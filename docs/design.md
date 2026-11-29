@@ -147,16 +147,19 @@ which Ctrl+V reads the clipboard from.
   than taken for the answer (`docs/unfinished-replies.md`). An
   `edit`/`write` cell renders its output as a **diff** — green `+` / red `-` rows
   in the `⎿` gutter.
-- **Collapsed read/search groups.** Unless the `/settings` **Verbose output**
-  row is on, a run of reads, searches and listings — `Read` calls and the
-  `bash` commands `read_only::read_kind` classifies (`ls`, `grep`, `rg`,
-  `find`, `cat`, `head`, …) — is one cell instead of a cell per call:
+- **Collapsed tool groups.** Unless the `/settings` **Verbose output** row
+  is on, a run of reads, searches and listings — `Read` calls and the `bash`
+  commands `read_only::read_kind` classifies (`ls`, `grep`, `rg`, `find`,
+  `cat`, `head`, …) — and of every other `bash` command and the session
+  steps that work what one left running (`bashsend`, `bashwait`,
+  `bashkill`, `bashlist`) is one cell instead of a cell per call:
   `● Searching for 1 pattern, reading 2 files, listing 1 directory… (ctrl+o
-  to expand)` live, its bullet blinking for as long as the group is open,
-  between calls too, then one dim bullet-less `Searched for 1 pattern, read 2
-  files, listed 1 directory (ctrl+o to expand)` line once something that is
-  not a read arrives — a call of another kind, reply text, an error, the
-  turn's end. The group is derived from the history (`app::group_run`), so
+  to expand)` live — a described command's own words, `● Run the test
+  suite…`, while the row shows it — its bullet blinking for as long as the
+  group is open, between calls too, then one dim bullet-less `Ran 1 shell
+  command · 1 failed, read 2 files, listed 1 directory (ctrl+o to expand)`
+  line once something that is not part of it arrives — a call of another
+  kind, reply text, an error, the turn's end. The group is derived from the history (`app::group_run`), so
   every rebuild paints the same line; Ctrl+O keeps every call whole
   (`docs/tool-groups.md`). In auto mode the same commands, when they
   *provably* only read (`read_only::is_read_only`), skip the classifier
@@ -1776,9 +1779,9 @@ stream for their own reasons).
   `docs/interactive-shell.md` *Limits*.
 - Tool output shown inline is always collapsed to a one-line peek; the only way to
   read it in full is the Ctrl+O conversation view, which shows the whole transcript
-  with every tool expanded (by design — keeps the inline chat compact). Reads and
-  searches go further by default and fold into one line per run
-  (`docs/tool-groups.md`); an agent's session view keeps a cell per call.
+  with every tool expanded (by design — keeps the inline chat compact). Reads,
+  searches and shell commands go further by default and fold into one line per
+  run (`docs/tool-groups.md`); an agent's session view keeps a cell per call.
 - The slash-command palette only matches a **bare** `/token` (a leading slash, no
   whitespace); there's no argument parsing yet. Adding a command is a one-line
   `COMMANDS` entry plus an effect arm in `run_selected_command`. Esc's

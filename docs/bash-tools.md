@@ -354,7 +354,15 @@ The emulation's cost measured nothing on a trivial command: `echo hi` took
   `● BashWait(cargo build)`, `● BashKill(npm run dev)` — a session named by
   its command from the moment the call is announced
   (`tools::summarize_call_naming`). The running cell's clock names the wait:
-  `(22s · wait 2m)`.
+  `(22s · wait 2m)`. Those are the **Verbose output** view's; by default the
+  family folds into the collapsed group (`docs/tool-groups.md` *Shell
+  commands*, *Session steps*): a command is the clause `ran N shell
+  commands`, a companion its step — `typed into`, `waited on`, `stopped`
+  that session, `listed the running sessions` — the launch's own
+  `description` heads the group while it or a step on its session is on the
+  row (`● Run the setup wizard…` over `⎿ $ ./configure.sh ← y⏎`), and the
+  row's tail says where a session stands, `(waiting for input)`, or how a
+  command failed, `(exit 101)`.
 
 [`SEND_WAIT`]: ../src/llm/tools.rs
 [`KILL_GRACE`]: ../src/background.rs

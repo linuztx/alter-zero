@@ -1,4 +1,4 @@
-# Collapsed read/search groups — the non-verbose tool view
+# Collapsed tool groups — the non-verbose tool view
 
 An agent spends much of a turn finding its way around before it changes
 anything: a listing, a search, a file, another file. Drawn as a cell per call,
@@ -8,7 +8,8 @@ over a directory listing, a `● Read(src/app.rs)` over ten numbered lines, a
 matters, the change and the reply, off the top. Claude Code's non-verbose view
 folds such a run into one line, and this is that, ported — with the
 throwaway files the agent writes into its own scratchpad folded in beside the
-reads (*Scratchpad edits*, below).
+reads (*Scratchpad edits*, below), and the **shell commands** it runs and the
+running programs it drives (*Shell commands*, *Session steps*, below).
 
 ```
 ● I'll get my bearings first.
@@ -17,15 +18,26 @@ reads (*Scratchpad edits*, below).
   ⎿  $ grep -rn 'card()' .
 ```
 
-while it runs, and once something that is not a read arrives:
+while it runs, and once something that is not part of it arrives:
 
 ```
 ● I'll get my bearings first.
 
-Searched for 1 pattern, read 2 files, listed 1 directory (ctrl+o to expand)
+Ran 1 shell command, searched for 1 pattern, read 2 files, listed 1 directory (ctrl+o to expand)
 
-● Bash(python3 about.py)
-  ⎿  alter-zero — an autonomous AI agent that lives in your terminal
+● Found it: `card()` in `about.py` builds the line.
+```
+
+A shell command the model described shows what it is for while it runs —
+the model's own `description` over the command itself:
+
+```
+● Showing current directory and list its contents… (ctrl+o to expand)
+  ⎿  $ pwd && ls -la
+```
+
+```
+Ran 1 shell command (ctrl+o to expand)
 ```
 
 Every call is still recorded whole: the **Ctrl+O** transcript expands each one
@@ -44,11 +56,12 @@ already in scrollback changes shape at once; `ALTER_ZERO_VERBOSE` seeds it for
 a run (the smoke suite exports `1`, so its phases keep the per-call cells they
 assert on).
 
-Turned **off in the middle of a turn**, the reads the turn already showed as
-cells of their own become the **open** group (`App::hold_trailing_group`), so
-the rebuild draws them in the strip and the next read joins them: otherwise
-scrollback would get one line for the reads before the switch and another for
-the ones after it, while every later rebuild — which reads the history as one
+Turned **off in the middle of a turn**, the members the turn already showed as
+cells of their own — reads, commands, session steps — become the **open**
+group (`App::hold_trailing_group`), so the rebuild draws them in the strip and
+the next member joins them: otherwise scrollback would get one line for the
+calls before the switch and another for the ones after it, while every later
+rebuild — which reads the history as one
 run — drew a single line. Nothing is held between turns, where a rebuild draws
 a finished run's line by itself, nor once the run has ended (reply text, a
 call of another kind, a subagent launch — though a `write` the model is still
@@ -71,12 +84,16 @@ go and the rebuild paints its calls as cells.
   rounds only to start again would say the work had stopped when it had not.
   It stops when the group closes (below): a call of another kind, text, an
   error, the turn's end.
-- The clauses are in the reference's order — what the group changed, then
-  what it read: scratchpad edits, then searches, reads and listings — each
-  verb in the tense the group is in (`Making`, `searching for`, `reading`,
-  `listing`), the first capitalised, the counts **bold**, the nouns
-  pluralised past one (`1 pattern`, `2 patterns`; `1 directory`,
+- The clauses are in the reference's order — what the group did, then what
+  it read: scratchpad edits, shell commands and the steps that worked a
+  running program (typed into, waited on, stopped, listed the running
+  sessions), then searches, reads and listings — each verb in the tense the
+  group is in (`Making`, `running`, `typing into`, `searching for`,
+  `reading`, `listing`), the first capitalised, the counts **bold**, the
+  nouns pluralised past one (`1 pattern`, `2 patterns`; `1 directory`,
   `2 directories`), the line closed by a `…`.
+- While the row shows a shell command the model **described**, the headline
+  is that description instead of the clauses (*Shell commands*, below).
 - The `⎿` row says what the group is doing, **one call's value at a time,
   in the order the calls ran** (*The hint row*, below), and between rounds it
   keeps saying what the group last did. A read or a scratchpad edit names its
@@ -85,8 +102,9 @@ go and the rebuild paints its calls as cells.
   file name is at its end, which a cut would take — over as many rows as it
   takes; a command is `$ {command}` as it was typed — every line that has
   text on a row of its own, its spacing kept — **wrapped** the same way, the
-  rows after the first hanging under the text after the `$ `. Nothing on
-  the row is ever cut with a `…`.
+  rows after the first hanging under the text after the `$ `; a session step
+  names the session by its command and what it typed, `$ ./configure.sh ←
+  y⏎` (*Session steps*, below). Nothing on the row is ever cut with a `…`.
 - The dim `(ctrl+o to expand)` is the first thing a narrow terminal drops;
   past that the clauses are cut with a `…`.
 
@@ -147,7 +165,14 @@ rides the command's last row while it fits there, and moves to a row of its
 own under the command when it does not. The clock is the command's own
 (`App::command_elapsed`) and rides only its own value: while the row is still
 showing an earlier call, it shows no clock at all. A command running long
-enough for Ctrl+B keeps that hint too, hung off the group's cell.
+enough for Ctrl+B keeps that hint too, hung off the group's cell — or, under
+a `bashwait` or `bashsend`, whose session already runs in the background,
+`(ctrl+b to stop waiting)`. A running `bashwait` and `bashsend` wear the
+clock like a command: they stream their session's output the same way.
+
+Once a shell command or a session step has resolved, the same slot says how
+it ended when that is not plainly done (*What the row says*, below):
+`$ ./configure.sh (waiting for input)`, `$ cargo test (exit 101)`.
 
 **Settled**, in scrollback, once the group closes:
 
@@ -176,18 +201,28 @@ A **member** is a call the group takes ([`app::is_group_member`]):
   reference's precedence — so `ls | grep x` lists and `cat f | grep x`
   searches; `echo`, `printf`, `true` and `cd` ride along without a kind of
   their own, so `cd src && ls` is a listing;
+- any other `Bash` command — a **shell command**: a build, a test run, a
+  script, `pwd && ls -la` (*Shell commands*, below);
+- a `bashsend`, `bashwait`, `bashkill` or `bashlist` — a **session step**,
+  working a program `bash` left running (*Session steps*, below), and the
+  legacy `bash_session` as the step its call does now;
 - a `Write` or `Edit` of a file in a session's **scratchpad** — but only
   once it has **succeeded** (*Scratchpad edits*, below).
 
-and a read joins only once it has **run**, whether it succeeded or failed in
-the running — a search that matched nothing exits 1, a read of a missing file
-fails; the model read the error either way, and Ctrl+O keeps it. A call that
-never ran or never finished keeps a cell of its own, because its cell is the
-record of *why*: refused at the prompt or by the classifier, blocked by a hook,
-cut by Esc or a backend error, refused by the tool-call limit, or moved to the
-background (`wait: 0`, `run_in_background`, or Ctrl+B on a long search). So
-does a `!` command the user ran, and an MCP call, which has a collapsed line of
-its own (`docs/mcp.md`).
+and a read, a command or a session step joins only once it has **run**,
+whether it succeeded or failed in the running — a search that matched nothing
+exits 1, a read of a missing file fails, a test run exits 101; the model read
+the error either way, and Ctrl+O keeps it. A call that never ran or never
+finished keeps a cell of its own, because its cell is the record of *why*:
+refused at the prompt or by the classifier, blocked by a hook, cut by Esc or a
+backend error, refused by the tool-call limit, stopped at its time limit, or
+moved to the background (`wait: 0`, `run_in_background`, a trailing `&`, or
+Ctrl+B on a long command — the cell is the process it left running, `⎿
+Running in the background (↓ to manage)`). The call's own record says which:
+its `ToolRun::error_kind` — only `ToolError`, *it ran and failed*, joins — and,
+on a record from before the field, the refusal text it carries and the
+interrupt's output. So does a `!` command the user ran, and an MCP call, which
+has a collapsed line of its own (`docs/mcp.md`).
 
 A member's own extras ride with it into Ctrl+O: the `⎿ Allowed by auto mode
 classifier` note a command the strict check could not vouch for earned
@@ -222,6 +257,12 @@ the tokenizer and nothing else.
 - **Listings** — every listing command, each one a "directory".
 - **Scratchpad edits** — every scratchpad `write` and `edit`, each one an
   "edit", with the lines they added and removed.
+- **Shell commands** — every shell command, each one a "shell command",
+  with how many of them **failed** (*Failures*, below).
+- **Session steps** — the sessions typed into, waited on and stopped, each
+  session **once** however many steps worked it (three answers to one
+  installer are one session typed into, the way a re-read file is one file),
+  and whether the running sessions were listed.
 
 ## Scratchpad edits
 
@@ -283,6 +324,145 @@ N edits" stays true. That is stricter than a read, which joins however it
 ended once it ran: a read that failed still told the model something, an
 edit that failed did nothing.
 
+## Shell commands
+
+A `bash` command that is no read — a build, a test run, a script, an
+install, `pwd && ls -la` (`pwd` is no read by `read_kind`) — joins the group
+as a **shell command**: the clause `running`/`ran` **N** `shell command(s)`,
+right after the scratchpad edits. Drawn as a cell per call, a turn's builds and
+test runs were the other half of what pushed the reply off the screen: a
+`● Bash(cargo test)` over three rows of its output and a `… +N lines` hint, for
+an output the model reads and the reply sums up. Once something else arrives,
+the run is one fact about the turn:
+
+```
+Ran 2 shell commands, read 3 files (ctrl+o to expand)
+```
+
+While it runs the group's cell shows the command on the `⎿` row and its clock
+(`$ cargo test (12s · 34 lines)`) — not the four-row tail of its output the
+verbose cell streams (`docs/tool-streaming.md`): that is the collapsed view's
+trade, the reference's too, and the live output is one **Ctrl+O** away, where
+the transcript tail-follows it, or a `/settings` switch away.
+
+### The headline is the model's description
+
+A clause says how much a run of reads covered and the row names the file or
+the search, so the two together say what is happening. `Running 1 shell
+command` says nothing a command could not be doing. The `bash` schema asks the
+model for what the command does in five to ten words — its `description`
+argument — so while the `⎿` row shows a command whose call carries one, the
+live cell's **headline is that description** in place of the clauses:
+
+```
+● Showing current directory and list its contents… (ctrl+o to expand)
+  ⎿  $ pwd && ls -la
+```
+
+The headline says what the command is for, the row exactly what runs. The
+rest of the row's values keep the clauses — a read's path, a search (a
+described `grep` still reads `Searching for 1 pattern`: its clause and its row
+already say what it does), a command with no description, a scratchpad write —
+so the headline changes with the row only around a described command, and the
+**settled line is always the clauses**: the description belongs to the call
+it described, and the line is about the run.
+
+The description is cleaned for a one-row headline (`app::group_description`):
+whitespace runs, newlines included, become one space, control characters go,
+and a closing `.` or `…` gives way to the headline's own `…`. One too long for
+the row is cut with a `…` after the hint goes, the clauses' rule. It is read
+off the call's verbatim arguments (`ToolCall::arguments`), so a `/resume`
+shows it too; a record without them — the `!` shell's, one from before the
+field — has none.
+
+### Failures
+
+A command joins whatever its exit code: the model read the failure, and the
+reply says what it made of it. But a failed build should not vanish into "ran
+2 shell commands", so the clause counts the commands that **failed** — exited
+non-zero, or died of a signal — in the error red softened toward the dim
+(`tool_group_failed_color`, the error toast's mix), after the group's first
+clause about commands or sessions:
+
+```
+Ran 3 shell commands · 1 failed, read 2 files (ctrl+o to expand)
+```
+
+A command is counted **once**: a `bash` call that exited on its own is one,
+and a session — a command `bash` left running — is one however many of its
+steps saw it fail, by its session id. The common case is a long build: `bash`
+returns it still running past its `wait`, `bashwait` reports `Exit code: 101`,
+and the line reads `Ran 1 shell command · 1 failed, waited on 1 session` — the
+failure counted once, though neither call alone holds both halves.
+
+A read counts no failures: a search that matched nothing exits 1, and that
+is its answer.
+
+### What the row says
+
+The row is `$ {command}`, wrapped and never cut. Its tail — the slot the clock
+rides — says how the call is doing:
+
+- while it runs, past [`TOOL_GROUP_CLOCK_DELAY`]: the clock, `(12s)`, then
+  `(12s · 34 lines)`;
+- once it returned with its program still running — the session frame the
+  verbose cell's dim state row reads (`docs/interactive-shell.md`): `(waiting
+  for input)`, `(waiting for a password)`, `(still running)`, `(stopped)`;
+- once it ended in failure: `(exit 101)`, `(killed by signal)`.
+
+A clean exit adds nothing. A **read**'s row keeps no exit tail — `grep`'s exit
+1 is no failure — but a read left running says so like a command: `$ less
+README.md (waiting for input)`.
+
+## Session steps
+
+`bashsend`, `bashwait`, `bashkill` and `bashlist` work a program `bash` left
+running (`docs/bash-tools.md`). Each one is a step of a command already
+running, so each gets a clause of its own naming what it did, to how many
+sessions:
+
+| tool | live | settled |
+| --- | --- | --- |
+| `bashsend` | `typing into 1 session` | `typed into 1 session` |
+| `bashwait` | `waiting on 1 session` | `waited on 1 session` |
+| `bashkill` | `stopping 1 session` | `stopped 1 session` |
+| `bashlist` | `listing the running sessions` | `listed the running sessions` |
+
+counted by **distinct session** (its `session_id`), the way a re-read file
+counts once: a launch and three answers to one installer are `Ran 1 shell
+command, typed into 1 session`. `bashlist` names no session, so its clause has
+no number. The legacy `bash_session` counts as the step its call does now
+(`llm::tools::legacy_session_call`: a kill, typed input, else a wait).
+
+The row names the session **by its command** — the header the verbose cell
+wears (`llm::tools::summarize_call_naming`, refined by the executor's title):
+`$ ./configure.sh ← demo⏎` for typed input, `$ cargo build` for a wait or a
+stop. A session the call could not name keeps its id, `session b7x2k9m1q ←
+y⏎`, since `$ b7x2k9m1q` would read as a program. A `bashlist` has nothing to
+name and takes no turn on the row.
+
+**The headline follows the session's launch.** The model usually starts a
+program, reads its prompt and answers in the same run — nothing said between
+the rounds — so the `bash` call that started the session is in the open group,
+and its description is still the best name for what is happening. A step on a
+session a described command in the open group started (the command's own
+session frame names it) wears that description:
+
+```
+● Run the setup wizard… (ctrl+o to expand)
+  ⎿  $ ./configure.sh ← demo⏎ (waiting for input)
+```
+
+and settles with the rest:
+
+```
+Ran 1 shell command, typed into 1 session (ctrl+o to expand)
+```
+
+A step whose launch is not in the group — a wait on an earlier turn's build —
+keeps the clauses, `● Waiting on 1 session… ⎿ $ cargo build (1m 2s · 340
+lines)`.
+
 ## The group's lifecycle
 
 A group is a property of the **history**, like the parallel MCP run
@@ -313,18 +493,25 @@ no-op with none open):
 - **reply text that says something** — the line lands above the reply's first
   row; whitespace closes nothing, since it records nothing;
 - **a call of another kind**: its batch announcement, its start, or its
-  resolution, whichever comes first — a parallel batch led by a read joins the
-  group, one led by anything else closes it;
+  resolution, whichever comes first — a parallel batch led by a member (a
+  read, a command, a session step) joins the group, one led by anything else
+  closes it. A `bash` call that starts **in the background** is another kind:
+  its cell is the process it left running, so it commits after the group's
+  line; and a member that does not end as one — a command refused at its
+  prompt, cut by Esc, or moved to the background with Ctrl+B — closes the
+  group at its resolution, its own cell landing after the line;
 - a **subagent launch**, a **`write` starting to stream** into a cell of
   its own — one whose path is out and lies outside every scratchpad; until
   its path is out nothing says where it writes, so its cell streams **under**
   the open group, which stays up over it, and a scratchpad write joins it
   instead —, a **steered message** landing, a **notice** (an error notice, a
   background shell's or an agent's completion);
-- a **permission prompt** about a call that is no read, so the line commits
-  above the question; a prompt about a *read* (manual mode asking about `ls`)
-  keeps the group open and shows it at rest above the asked-about call's own
-  cell in the prompt's context;
+- a **permission prompt** about a call that is no member, so the line
+  commits above the question; a prompt about a *member* — manual mode asking
+  about `ls`, any mode asking about `cargo test` or a `bashsend` — keeps the
+  group open and shows it at rest above the asked-about call's own cell in the
+  prompt's context, so a turn that asks before each command still folds the
+  commands it was allowed into one line;
 - a **backend error**, an **Esc interrupt**, and the **turn's end** — with a
   backstop at every turn end (`dispatch_after_turn`), so no path can leave a
   group holding its reads out of scrollback.
@@ -380,34 +567,55 @@ its block and its line (`docs/thinking-stream.md`).
 The pure halves are unit-tested: membership, runs, counts, placement and the
 hint row's queue (every value in order, each held, none skipped, a new group
 starting over) in `app/tests/tool_group.rs`, with the scratchpad edits'
-membership, line counts and streaming drafts beside them; the two looks, the
-path display, the narrow-width fit, a wrapped path and command, the clock
-moving under a command too wide for it, the `+A -D` counts, a parallel batch's
-first value then its next, a thought inside the open group leaving the strip
-to its cell and the conversation to the group's line, and the rebuild in
-`ui/tests/tool_group.rs`; `read_kind` and `is_read_only` over the reference's
-own cases plus adversarial ones (redirect spellings, unicode spaces, `find`
-grouping, line continuations) in `read_only/tests.rs`; the scratchpad layout
-in `scratchpad.rs`.
+membership, line counts and streaming drafts beside them, and the shell
+commands' and session steps' — each kind, the background launches that keep
+their cells, the record's own reason deciding whether a failed call ran, each
+session counted once, a failed command counted once across its session's
+steps, the description cleaned for a headline and a step borrowing its
+launch's; the two looks, the path display, the narrow-width fit, a wrapped
+path and command, the clock moving under a command too wide for it, the `+A
+-D` counts, a parallel batch's first value then its next, a thought inside the
+open group leaving the strip to its cell and the conversation to the group's
+line, the rebuild, and for the shell — the settled `Ran 2 shell commands · 1
+failed, typed into 1 session, …` line and its softened red, the description
+headline and its cut, a session named by its command or by its id, every
+tail the row can wear (`(exit 101)`, `(waiting for a password)`, `(still
+running)`, `(stopped)`, none for a clean exit or a read's exit 1), a
+`bashlist` with no turn on the row, the Ctrl+B hint off a grouped command —
+in `ui/tests/tool_group.rs`; `read_kind` and `is_read_only` over the
+reference's own cases plus adversarial ones (redirect spellings, unicode
+spaces, `find` grouping, line continuations) in `read_only/tests.rs`; the
+scratchpad layout in `scratchpad.rs`. The unit tests of the per-call running
+cell — its tail, its clock row, the strip's flow — run with **Verbose
+output** on, the view that cell belongs to now.
 
 The offline dummy's **`explore`** scenario (a prompt naming "explore") drives
 a whole group with no network: a listing, a thought between the rounds, a
 parallel search and two reads, a second thought — a live model's pause before
 its next call, in which the hint row plays the round's values through — then
-a script run that closes it, every call resolving with the real executor's
-output. Its **`scratchpad`** scenario (a prompt naming "scratchpad") streams
-a `write` of a little game into the session's scratchpad the way a live model
-generates one, then `edit`s it, both resolving through the real
-`write_report`/`update_report`.
+a script run that joins it, and the reply that closes it, every call resolving
+with the real executor's output. Its **`scratchpad`** scenario (a prompt
+naming "scratchpad") streams a `write` of a little game into the session's
+scratchpad the way a live model generates one, then `edit`s it, both
+resolving through the real `write_report`/`update_report`. Its
+**`interactive`** scenario launches a described setup wizard that stops at its
+prompt and answers it twice with `bashsend`, every result the real report
+formatter's; its **`parallel`** one runs three pings, one of which fails.
 
 `scripts/smoke.sh` Phase 146 plays the first against the real binary — the
 live cell alone while the model thinks (the status line counting the thought,
 no block under the cell), the clauses growing, the parallel round's three
-values taking the hint row in turn, the one settled line above the closing
-call with no per-read cell, no `Thought for` line for either thought it held,
+values taking the hint row in turn, the one settled `Ran 1 shell command,
+searched for 1 pattern, read 2 files, listed 1 directory` line above the reply
+with no per-call cell, no `Thought for` line for either thought it held,
 Ctrl+O expanding every call and both thoughts, a resize rebuild painting the
 same line, and **Verbose output** unfolding it. Phase 147 plays the second —
 the live `Making 1 scratchpad edit +N…` line counting up over the file's path
 while the write streams, no `Write(` cell anywhere, one settled
-`Made 2 scratchpad edits +26 -1` line, and Ctrl+O expanding both calls. Every
-other phase runs with `ALTER_ZERO_VERBOSE=1`.
+`Made 2 scratchpad edits +26 -1` line, and Ctrl+O expanding both calls.
+Phase 177 plays the third and the fourth — the launch's description as the
+headline over `$ ./configure.sh`, then `$ ./configure.sh ← y⏎`, one settled
+`Ran 1 shell command, typed into 1 session` line with no cell, state row or
+frame line on the screen, Ctrl+O expanding all three calls, and the pings
+settling as `Ran 3 shell commands · 1 failed`. Every other phase runs with
+`ALTER_ZERO_VERBOSE=1`.

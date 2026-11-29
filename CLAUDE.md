@@ -1831,10 +1831,23 @@ nothing new probes as zero) in
 `docs/checkpoint.md`; the **parallel tool-call batch** (the model's several tool
 calls in one round announced up front so the running one shows live while the
 not-yet-run ones show `⎿ Waiting…`, executed sequentially) in
-`docs/parallel-tools.md`; the **collapsed read/search groups** (Claude Code's
+`docs/parallel-tools.md`; the **collapsed tool groups** (Claude Code's
 non-verbose tool view, the default unless `/settings` **Verbose output** is
 on: a run of `Read` calls and `bash` commands that only read —
 `read_only::read_kind`'s listings, searches and reads, never an image read —
+every other `bash` command as a **shell command** (`Running 1 shell
+command…`, settling as `Ran 1 shell command`, a failed one counted once —
+by its session where it ran in one — as a softened-red `· 1 failed`), the
+**session steps** working what one left running (`bashsend`, `bashwait`,
+`bashkill`, `bashlist`: `typed into`, `waited on`, `stopped` each session
+once, `listed the running sessions`), and while the row shows a command the
+model described its own `description` as the live headline in place of the
+clauses (`● Run the setup wizard…`, a step on that command's session
+borrowing it, `App::group_headline`), the row's tail saying how a call
+ended — `(waiting for input)`, `(exit 101)` — and a background launch,
+Ctrl+B or a refusal keeping its cell (`ToolRun::error_kind` deciding what
+ran; `docs/tool-groups.md` *Shell commands*, *Session steps*, `smoke.sh`
+Phase 177) —
 and the `write`/`edit` calls that succeeded in a session's **scratchpad**,
 their own leading clause `Making 1 scratchpad edit +55…` with the edits'
 `+A -D` dim beside it, a scratchpad `write` still being generated
@@ -1850,8 +1863,9 @@ batch produces during its hold and so jumps to the last: each value held
 `App::advance_group_hint` stepping it on the boundary's frame clock, a
 closed group resetting it (`docs/tool-groups.md` *The hint row*) — its
 bullet blinking for as long as the group is open, between calls too, then one dim bullet-less `Searched for 1
-pattern, read 2 files (ctrl+o to expand)` line once something that is not a
-read arrives — reply text, a call of another kind, an error, the turn's end;
+pattern, read 2 files (ctrl+o to expand)` line once something that is not
+part of it arrives — reply text, a call of another kind, an error, the turn's
+end;
 the grouping is a property of the history (`app::group_run`, the parallel MCP
 run's pattern), the open group held by the commit path from
 `App::tool_group`'s index on (`App::place_resolved_tool`, the boundary's
@@ -1859,9 +1873,9 @@ run's pattern), the open group held by the commit path from
 out of rebuilds), every thought it held shown only in Ctrl+O — no block
 while it streams, no `Thought for` line once it settles; Ctrl+O always
 verbose, an agent session view per call; the
-dummy's `explore` and `scratchpad` scenarios and `smoke.sh` Phases 146 and
-147, every other phase exporting `ALTER_ZERO_VERBOSE=1`) in
-`docs/tool-groups.md`; the
+dummy's `explore`, `scratchpad` and `interactive` scenarios and `smoke.sh`
+Phases 146, 147 and 177, every other phase exporting `ALTER_ZERO_VERBOSE=1`)
+in `docs/tool-groups.md`; the
 **live-streaming `bash` tool** (a running command
 tails its output — a four-row window ending at the lowest row **still
 moving** (`app::LiveTail`: each live row stamped with the command clock
@@ -3340,8 +3354,8 @@ a hard-coded `agent::MAX_TOOL_ITERATIONS`, and an always-on auto-compaction —
 made *visible and changeable mid-session*
 in the `/model` picker's inline frame, the third composer-replacing picker:
 twenty-two rows (**Hide thinking**, **Verbose output** — **off** by default,
-so a run of reads, searches and listings folds into one collapsed line,
-`docs/tool-groups.md` —, **Show images**, **Image width**,
+so a run of reads, searches, listings and shell commands folds into one
+collapsed line, `docs/tool-groups.md` —, **Show images**, **Image width**,
 **Auto-resize images** — the three from `docs/images.md` — **Animate
 mascot** — the banner mascot's idle animation, read by the frame that poses
 the banner, `docs/mascot-animation.md` — **Error retry**,

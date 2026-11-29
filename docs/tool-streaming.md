@@ -27,6 +27,14 @@ The footer's clause is the **command's own clock beside the wait its call
 runs under** — `(9s · wait 2m)` — and it is on the live cell whatever
 the output's shape (*The clock row is always there*, below).
 
+These are the cells of the **Verbose output** view. By default a model's
+`bash` command folds into the collapsed group (`docs/tool-groups.md` *Shell
+commands*): while it runs, the group's cell shows the command on its `⎿` row
+with its clock and how much it has printed — `$ ping -c 10 google.com (9s ·
+14 lines)` — under the model's description of it, and once the run is over it
+is one `Ran 1 shell command` line. The tail streams either way: Ctrl+O
+follows it live (below), and the verbose cell is a `/settings` switch away.
+
 The two states are deliberately asymmetric — while **running** you want the
 **tail** (what just happened); once **finished** you want the **head** with an
 expand hint. The tail shows the last `TOOL_PEEK_ROWS` (4) display rows; the
