@@ -16,7 +16,8 @@ release heading when a version is cut.
 
 - **`/effort` sets how much the model thinks, on a slider.** The new command
   lays out every thinking level the active model takes, lowest to highest:
-  **←/→** move the knob, **Enter** confirms, **Esc** cancels. Under the
+  **←/→** move the knob, **d** takes it back to the model's default,
+  **Enter** confirms, **Esc** cancels. Under the
   track it says what the level is for — in the provider's own words where
   the model's listing describes its levels, as ChatGPT's does — and marks
   the level the provider calls the model's default and the one the session

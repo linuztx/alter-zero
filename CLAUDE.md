@@ -1332,7 +1332,9 @@ gradient from the accent to the reasoning purple that is keyed on the
 session's current one wearing the family's `✓`, a dim `default` under the
 default stop, and under it the knob's level spelled out over what it is
 for; **←/→** adjust and stop at the ends, ↓/↑ beside them, Home/End and
-digits jump, Enter/Space confirm through Ctrl+T's own `Action::SetThinking`
+digits jump, `d` returns to the default stop (the hint naming it only where
+the whole hint fits, `EFFORT_HINT_SHORT` otherwise), Enter/Space confirm
+through Ctrl+T's own `Action::SetThinking`
 arm, Esc cancels — the knob is a preview until confirmed, and
 `App::effort_picker` holds the **mode** it is on, never a position, the
 stops derived per draw from `App::thinking` (`App::effort_stops`), so a

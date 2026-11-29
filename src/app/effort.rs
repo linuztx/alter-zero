@@ -163,10 +163,10 @@ impl App {
     /// the top of [`on_key`]): ←/→ step the knob and stop at the ends — a
     /// slider does not wrap — with ↓/↑ beside them, the slider convention
     /// (up and right raise, down and left lower); Home/End jump to the
-    /// lowest and highest stop and a digit to the stop it numbers from the
-    /// left; Enter and Space confirm; Esc and Ctrl+C close with nothing
-    /// changed. The rest do nothing — Ctrl+T included, inert under every
-    /// picker (`docs/reasoning.md`).
+    /// lowest and highest stop, a digit to the stop it numbers from the
+    /// left, and `d` to the model's default; Enter and Space confirm; Esc
+    /// and Ctrl+C close with nothing changed. The rest do nothing — Ctrl+T
+    /// included, inert under every picker (`docs/reasoning.md`).
     ///
     /// [`on_key`]: App::on_key
     pub(super) fn on_key_effort_picker(&mut self, key: KeyEvent) -> Action {
@@ -190,6 +190,8 @@ impl App {
             KeyCode::Right | KeyCode::Up => (at + 1).min(last),
             KeyCode::Home => 0,
             KeyCode::End => last,
+            // The stop tagged `default`, wherever the knob was moved to.
+            KeyCode::Char('d') if plain => stops.iter().position(|stop| stop.default).unwrap_or(at),
             KeyCode::Enter => return self.confirm_effort(),
             KeyCode::Char(' ') if plain => return self.confirm_effort(),
             KeyCode::Esc => {

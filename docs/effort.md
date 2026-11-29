@@ -23,14 +23,18 @@ knob is for, and marks the one the model's provider calls its default.
   High
   Greater reasoning depth for complex problems
 
-  ←/→ to adjust · Enter to confirm · Esc to cancel
+  ←/→ to adjust · d for default · Enter to confirm · Esc to cancel
 ────────────────────────────────────────────────────────────────────────────────
 ```
 
 **←/→** move the knob one level and stop at the ends (a slider does not
 wrap), with **↓/↑** beside them — the slider convention, up and right raise
 it, down and left lower it. **Home/End** jump to the lowest and highest
-stop, and a **digit** to the stop it numbers from the left. **Enter** or
+stop, a **digit** to the stop it numbers from the left, and **`d`** back to
+the stop tagged `default` from wherever the knob was moved to (a key the
+`feat/effort-slider` branch had; the hint names it where the terminal is
+wide enough for the whole hint, and drops just that clause where it is not,
+so `Esc to cancel` is never what a `…` cuts off). **Enter** or
 **Space** confirms: the mode becomes the session's, the page closes, and the
 toast Ctrl+T raises confirms it. **Esc** or **Ctrl+C** closes the page with
 nothing changed, as does Enter on the level the session already runs.

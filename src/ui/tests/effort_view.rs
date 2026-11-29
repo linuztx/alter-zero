@@ -196,7 +196,7 @@ fn the_page_reads_header_axis_track_labels_caption_and_hint() {
             "  Medium · default".to_string(),
             "  A balance of speed and depth for everyday work".to_string(),
             String::new(),
-            "  ←/→ to adjust · Enter to confirm · Esc to cancel".to_string(),
+            "  ←/→ to adjust · d for default · Enter to confirm · Esc to cancel".to_string(),
             "─".repeat(80),
         ]
     );
@@ -640,6 +640,31 @@ fn an_on_off_reasoner_is_a_two_stop_toggle() {
 }
 
 #[test]
+fn the_hint_names_d_for_the_default_where_it_fits_and_never_cuts_esc() {
+    // `d` takes the knob to the default (docs/effort.md). On a
+    // terminal too narrow for the whole hint that clause goes first, so the
+    // three the page cannot be used without — adjust, confirm, cancel — stay
+    // whole rather than losing their end to a `…`.
+    let app = open(trio(), MEDIUM);
+    let hint_row = |width: u16| {
+        page_at(&app, width, TALL)
+            .into_iter()
+            .find(|row| row.contains("to adjust"))
+            .unwrap_or_else(|| panic!("{width}: no hint"))
+    };
+    let whole = "  ←/→ to adjust · d for default · Enter to confirm · Esc to cancel";
+    let short = "  ←/→ to adjust · Enter to confirm · Esc to cancel";
+    for width in [80, 67, 66] {
+        assert_eq!(hint_row(width), whole, "{width}");
+    }
+    for width in [65, 56, 50] {
+        assert_eq!(hint_row(width), short, "{width}");
+    }
+    // Under that the short one is cut like any row.
+    assert!(hint_row(40).ends_with('…'), "{}", hint_row(40));
+}
+
+#[test]
 fn a_model_with_one_level_shows_its_stop_and_says_there_is_nothing_to_adjust() {
     // A mandatory reasoner that takes one effort: the knob, its name, what
     // it is for — and a hint that does not offer keys that move nothing.
@@ -720,7 +745,7 @@ fn a_short_terminal_sheds_the_adornments_then_the_frame() {
         " ".repeat(14),
         " ".repeat(13)
     );
-    let hint = "  ←/→ to adjust · Enter to confirm · Esc to cancel".to_string();
+    let hint = "  ←/→ to adjust · d for default · Enter to confirm · Esc to cancel".to_string();
     let rule = "─".repeat(80);
     // One row short of the whole page: the axis, the tag row and the
     // subtitle go, and the description keeps one row.

@@ -389,10 +389,15 @@ pub fn effort_view_lines(app: &App, width: u16, height: u16) -> Vec<Line<'static
     let labels_row = || labels_line(&stops, track, width);
     let caption_one_row = || caption_row(selected, support, width);
     let hint = || {
-        let text = if stops.len() > 1 {
+        // The `d for default` clause goes first on a narrow terminal, so
+        // adjust, confirm and cancel are never what a `…` cuts off.
+        let room = usize::from(width).saturating_sub(cols(MODEL_INDENT));
+        let text = if stops.len() < 2 {
+            EFFORT_HINT_SINGLE
+        } else if cols(EFFORT_HINT) <= room {
             EFFORT_HINT
         } else {
-            EFFORT_HINT_SINGLE
+            EFFORT_HINT_SHORT
         };
         model_placeholder_row(text, model_meta_color(), width)
     };

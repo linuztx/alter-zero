@@ -5,7 +5,8 @@
 smoke_begin
 
 # `/effort` lays the active model's thinking levels out as a slider
-# (docs/effort.md): ←/→ move the knob, Enter confirms, Esc cancels, and under
+# (docs/effort.md): ←/→ move the knob, `d` takes it back to the default,
+# Enter confirms, Esc cancels, and under
 # the track sits what the knob's level is for — the provider's own words
 # where its record gives them. Two halves. The offline dummy has no thinking,
 # so the command must answer with Ctrl+T's toast and open nothing. Then a
@@ -181,7 +182,7 @@ expect_has "$page" -E "^  off +low +medium +high ✓ +xhigh$" "the levels are no
 expect_has "$page" -E "^ +default$" "the default stop is not tagged"
 expect_has "$page" -E "^  High · current$" "the caption does not name the knob's level"
 expect_has "$page" -F "  Stub says: greater depth for complex problems" "the page does not show the record's own description"
-expect_has "$page" -F "←/→ to adjust · Enter to confirm · Esc to cancel" "the hint is missing"
+expect_has "$page" -F "←/→ to adjust · d for default · Enter to confirm · Esc to cancel" "the hint is missing"
 expect_lacks "$page" -E "^❯" "the composer is still on screen under the page"
 # The `default` tag stands under `medium`: the record's own default.
 default_col="$(printf '%s\n' "$page" | grep -E '^ +default$' | head -1 | awk '{ print index($0, "default") }')"
@@ -215,10 +216,12 @@ sleep 0.4
 top="$(pane "$S176B")"
 expect_has "$top" -E "^  Extra high$" "→ past the last stop moved the knob"
 
-# Enter confirms: the page closes, the toast names the level and repeats
-# the record's own line for it, the footer wears it, and the file records it.
-keys "$S176B" Left Left
-wait_for 5 "$S176B" -E "^  Medium · default$" || fail "the knob did not come back to medium"
+# `d` takes the knob back to the default — medium, the record's own — from
+# wherever it was moved to. Then Enter confirms: the page closes, the toast
+# names the level and repeats the record's own line for it, the footer wears
+# it, and the file records it.
+keys "$S176B" d
+wait_for 5 "$S176B" -E "^  Medium · default$" || fail "d did not take the knob back to the default"
 keys "$S176B" Enter
 confirmed="$(wait_pane 8 "$S176B" -F "Thinking: medium")"
 dump "after Enter" "$confirmed"

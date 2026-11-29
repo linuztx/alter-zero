@@ -219,6 +219,34 @@ fn home_end_and_a_digit_jump_to_a_stop() {
 }
 
 #[test]
+fn d_takes_the_knob_back_to_the_models_default() {
+    // The stop tagged `default` — the provider's own where its record names
+    // one (docs/effort.md *The default*) — one key away from wherever the
+    // knob was moved to. It moves the knob; nothing changes until Enter.
+    let mut app = App::new();
+    app.set_thinking(Some((
+        ReasoningSupport {
+            default_effort: Some(HIGH),
+            ..trio_support()
+        },
+        LOW,
+    )));
+    assert!(app.open_effort_picker());
+    app.on_key(key(KeyCode::Home));
+    assert_eq!(app.on_key(key(KeyCode::Char('d'))), Action::None);
+    assert_eq!(knob(&app), HIGH);
+    assert_eq!(app.thinking.as_ref().map(|t| t.mode), Some(LOW));
+    // With no word from the provider, the ladder's own default: medium.
+    let mut app = effort_app(HIGH);
+    app.on_key(key(KeyCode::Char('d')));
+    assert_eq!(knob(&app), MEDIUM);
+    // …and with a modifier it is not the key.
+    app.on_key(key(KeyCode::End));
+    app.on_key(alt(KeyCode::Char('d')));
+    assert_eq!(knob(&app), HIGH);
+}
+
+#[test]
 fn enter_confirms_the_level_and_closes() {
     let mut app = effort_app(MEDIUM);
     app.on_key(key(KeyCode::Right));

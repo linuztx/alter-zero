@@ -1656,8 +1656,13 @@ pub(super) const EFFORT_SUBTITLE_MID_TURN: &str = ", from the next message on";
 /// The subtitle's subject before the boundary has named the model.
 pub(super) const EFFORT_MODEL_FALLBACK: &str = "the model";
 
-/// The key hint closing the page.
-pub(super) const EFFORT_HINT: &str = "←/→ to adjust · Enter to confirm · Esc to cancel";
+/// The key hint closing the page, `d` taking the knob to the default.
+pub(super) const EFFORT_HINT: &str =
+    "←/→ to adjust · d for default · Enter to confirm · Esc to cancel";
+
+/// The hint where [`EFFORT_HINT`] does not fit: the `d` clause goes, so the
+/// three the page cannot be used without stay whole.
+pub(super) const EFFORT_HINT_SHORT: &str = "←/→ to adjust · Enter to confirm · Esc to cancel";
 
 /// The hint on a model that takes exactly one level: no key moves a knob
 /// with nowhere to go, so the page does not offer one.
