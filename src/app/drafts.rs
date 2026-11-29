@@ -416,6 +416,17 @@ impl ToolDraft {
             .map(|field| field.value.as_str())
     }
 
+    /// Whether the header is still **waiting for its path**: no `path` has
+    /// closed yet and the round may still send one — it is not sealed. A
+    /// model may write the `content` first, so a whole file can stream
+    /// while nothing names it, and the header says so instead of reading
+    /// like a call that takes no arguments (`docs/write-streaming.md`
+    /// *Waiting for the path*).
+    #[must_use]
+    pub fn path_pending(&self) -> bool {
+        !self.sealed && self.path().is_none()
+    }
+
     /// The `content` argument as far as it has arrived — empty before its
     /// opening quote. It only ever grows ([`ArgField::value`]).
     #[must_use]

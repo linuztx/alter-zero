@@ -1095,7 +1095,9 @@ file-search worker ► tokio mpsc ───┘                           draw ti
 - On `ToolCallDelta(piece)`: the model is generating a call. The piece is
   counted into the tally and folded into the round's drafts
   (`App::push_tool_call_fragment`); a `write`'s file streams into a live cell
-  — the newest ten rows while it arrives, the first ten once it has — and the
+  — the newest ten rows while it arrives, the first ten once it has, under a
+  `● Write(waiting for path…)` header until the path has arrived, since some
+  models write the content first — and the
   piece that opens it flushes the text segment first, like a `ToolStart`.
   Nothing is committed: the cell commits when the call resolves
   (`docs/write-streaming.md`).

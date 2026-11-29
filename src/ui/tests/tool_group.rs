@@ -697,7 +697,7 @@ fn a_write_whose_path_is_not_out_yet_keeps_the_group_over_its_cell() {
             "● Reading 1 file… (ctrl+o to expand)",
             "  ⎿  mathutil.py",
             "",
-            "● Write",
+            "● Write(waiting for path…)",
             "  ⎿  Writing…",
         ]
     );

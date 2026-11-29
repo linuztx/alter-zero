@@ -651,16 +651,17 @@ pub(super) fn strip_flow_key(app: &App) -> u64 {
     if app.viewed_agent().is_none() {
         app.tool_group_range().hash(&mut hasher);
     }
-    // A previewed call is signed on what its cell is *of* — its path, and
-    // whether it shows the tail it follows while streaming or the head it
-    // settles on — never on its rows: a streamed line re-signs nothing,
-    // while the flip, which replaces every row, does
+    // A previewed call is signed on what its cell is *of* — its path or the
+    // note waiting for one, and whether it shows the tail it follows while
+    // streaming or the head it settles on — never on its rows: a streamed
+    // line re-signs nothing, while the flip, which replaces every row, does
     // (docs/write-streaming.md).
     let drafts = app
         .viewed_agent()
         .map_or_else(|| app.tool_drafts(), |run| run.drafts());
     for draft in drafts.previews() {
         draft.path().hash(&mut hasher);
+        draft.path_pending().hash(&mut hasher);
         draft.finished().hash(&mut hasher);
     }
     hasher.finish()

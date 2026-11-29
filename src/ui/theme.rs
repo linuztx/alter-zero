@@ -755,6 +755,14 @@ pub(super) const TOOL_WRITING: &str = "Writing…";
 pub(super) const TOOL_WRITING_PREFIX: &str = "Writing ";
 pub(super) const TOOL_WRITING_SUFFIX: &str = "…";
 
+/// The dim note a `write` still being generated shows **in its path's
+/// place**, `● Write(waiting for path…)`, until the path has closed
+/// (`docs/write-streaming.md` *Waiting for the path*). Some models write the
+/// `content` first, so a whole file can stream while nothing names it, and a
+/// bare `● Write` read like a call that takes no arguments. On a row too
+/// narrow for it the note gives way to [`TOOL_HEADER_ELLIPSIS`].
+pub(super) const TOOL_PATH_PENDING: &str = "waiting for path…";
+
 /// The display-row budget — and ceiling — of a `read`/`write`/`edit` cell's
 /// inline peek before the `… +N lines (ctrl+o to expand)` hint (Claude-Code's
 /// ~10-row Write preview): the peek starts numbered lines while it has rows

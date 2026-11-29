@@ -129,6 +129,13 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **A file the agent writes contents-first says its path is still to come.**
+  Some models write a file's contents before its path, so the whole file
+  streamed into its cell under a bare `● Write`, which looked like a call
+  with no file at all. The header now keeps its parentheses and reads
+  `● Write(waiting for path…)` until the path arrives, then names the file
+  as before (`docs/write-streaming.md`).
+
 - **Re-reading a model's capabilities at startup no longer resets your
   thinking level.** The app checks a saved model's listing again when an
   update has something new to remember about it. That check used to put the

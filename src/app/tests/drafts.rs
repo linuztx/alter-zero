@@ -305,6 +305,39 @@ fn the_path_shows_only_once_its_string_has_closed() {
 }
 
 #[test]
+fn a_draft_waits_for_its_path_until_the_path_closes_or_the_round_seals() {
+    // A model may write the `content` before the `path`, so the whole file
+    // can stream while nothing names it. The header says it is waiting for
+    // the path for as long as one can still arrive (docs/write-streaming.md
+    // *Waiting for the path*).
+    let pending = |drafts: &ToolDrafts| {
+        drafts
+            .previews()
+            .next()
+            .expect("the write's draft")
+            .path_pending()
+    };
+    let mut drafts = ToolDrafts::default();
+    drafts.push(&piece(0, "write", ""));
+    assert!(pending(&drafts), "named, and nothing else yet");
+    drafts.push(&piece(0, "", r#"{"content":"a\nb\n","#));
+    assert!(pending(&drafts), "the content came first");
+    drafts.push(&piece(0, "", r#""path":"/tmp/a"#));
+    assert!(pending(&drafts), "a path still arriving is not one yet");
+    drafts.push(&piece(0, "", r#".py"}"#));
+    assert!(!pending(&drafts), "the path has closed");
+
+    let mut sealed = ToolDrafts::default();
+    sealed.push(&piece(0, "write", r#"{"content":"x"}"#));
+    assert!(pending(&sealed));
+    sealed.seal();
+    assert!(
+        !pending(&sealed),
+        "a sealed round streams nothing more, the path included"
+    );
+}
+
+#[test]
 fn parallel_writes_preview_in_the_order_they_opened() {
     let mut drafts = ToolDrafts::default();
     drafts.push(&piece(0, "write", r#"{"path":"a.py","content":"A"}"#));

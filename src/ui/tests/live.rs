@@ -1331,6 +1331,22 @@ fn a_queued_write_previews_its_head_under_waiting() {
     );
 }
 
+#[test]
+fn a_write_that_stops_waiting_for_its_path_re_signs_the_strip_flow() {
+    // A header row the strip flowed into scrollback stays frozen until the
+    // strip's flow key moves (docs/strip-flow.md), so whatever changes the
+    // header must move it: here a round sealed on a `write` that never named
+    // its path, whose content had already closed — the header drops its
+    // `waiting for path…` note while its path and its window stay as they
+    // were (docs/write-streaming.md *Where it sits in the strip*).
+    let mut app = App::new();
+    app.begin_stream();
+    app.push_tool_call_fragment(&write_piece("write", r#"{"content":"x\n"}"#));
+    let waiting = crate::ui::live::strip_flow_key(&app);
+    app.open_round(Vec::new());
+    assert_ne!(crate::ui::live::strip_flow_key(&app), waiting);
+}
+
 // --- One build of the strip's live cells a frame (docs/input-latency.md) ---
 
 /// A turn whose strip is a running command tailing `lines` lines of output.

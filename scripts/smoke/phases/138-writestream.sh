@@ -14,10 +14,13 @@ smoke_begin
 #   - once it has all arrived it shows the FIRST ten over the
 #     `… +N lines (ctrl+o to expand)` hint, the committed cell's own peek, so
 #     the cell does not change shape again when the call resolves.
-# Driven twice: through the offline dummy (its file-change demo), and through
-# the REAL backend against a stub provider that streams a 30-line write a
-# few characters at a time — the Chat Completions slots, the backend's
-# pieces and the boundary's flush, end to end.
+# Driven through the offline dummy (its file-change demo), and through the
+# REAL backend against a stub provider that streams a 30-line write a few
+# characters at a time — the Chat Completions slots, the backend's pieces and
+# the boundary's flush, end to end — twice: path first, and content first,
+# the order some models write a call in, where the header must keep its
+# parentheses and wait in them for the path (`waiting for path…`) instead of
+# reading a bare `● Write` for as long as the file streams.
 
 # --- the offline demo ---
 S138="${S}_writestream"
@@ -42,7 +45,10 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 port = int(sys.argv[1])
 content = "".join("row %02d = %d\n" % (i, i * i) for i in range(1, 31))
-arguments = json.dumps({"path": "squares.py", "content": content})
+path_first = json.dumps({"path": "squares.py", "content": content})
+# Some models write a call's content before its path: a prompt asking for
+# that gets the same file the other way round, under a name of its own.
+content_first = json.dumps({"content": content, "path": "late.py"})
 
 def frame(payload):
     return ("data: %s\n\n" % json.dumps(payload)).encode()
@@ -66,6 +72,8 @@ class Stub(BaseHTTPRequestHandler):
         self.send_header("connection", "close")
         self.end_headers()
         if messages[-1].get("role") == "user":
+            late = "content first" in json.dumps(messages[-1].get("content"))
+            arguments = content_first if late else path_first
             self.wfile.write(frame({"choices": [{"delta": {"content": "Writing the table now.\n\n"}}]}))
             # The call named first, then its arguments a few characters at a
             # time, slowly enough that the window visibly moves.
@@ -142,5 +150,54 @@ note "$(ws_streaming) samples past ten lines, $(ws_ends) distinct bottom rows, $
 [ "$(ws_ends)" -ge 5 ] || fail "the window's bottom row never moved down the file"
 expect_eq "$(ws_tail_from_one)" "0" "a window past ten lines still showed line 1"
 [ "$(ws_head)" -ge 1 ] || fail "the finished cell never showed lines 1 to 10"
+
+# --- the content before the path ---
+# The same file, written content first: the whole of it streams before
+# anything names it. Sample every Write header until the turn settles — what
+# it held (the waiting note, the path, or nothing at all) and the corner row
+# under it.
+S138C="${S}_writestreamlate"
+launch -c "$(work_dir writestreamlate)" "$S138C" 100 40 "$WS_APP"
+submit "$S138C" "smoke138 write the squares, content first"
+WC_SAMPLES="$SMOKE_TMP/samples138c.tsv"
+python3 - "$SMOKE_TMUX_SOCKET" "$S138C" "$WC_SAMPLES" <<'PY'
+import subprocess, sys, time
+
+sock, target, out = sys.argv[1:]
+end = time.time() + 40
+with open(out, "w", encoding="utf-8") as f:
+    while time.time() < end:
+        rows = subprocess.run(["tmux", "-S", sock, "-f", "/dev/null", "capture-pane", "-t", target, "-p"],
+                              capture_output=True, encoding="utf-8", errors="replace").stdout.split("\n")
+        if any("Done." in row for row in rows):
+            break
+        for i, row in enumerate(rows):
+            # The bullet blinks: on a hidden frame the header opens on blanks.
+            header = row.strip().lstrip("●").strip()
+            if header == "Write":
+                kind = "bare"
+            elif header.startswith("Write(waiting for path…)"):
+                kind = "waiting"
+            elif header.startswith("Write(late.py)"):
+                kind = "named"
+            else:
+                continue
+            corner = rows[i + 1].strip() if i + 1 < len(rows) else ""
+            f.write(f"{kind}\t{corner}\n")
+        time.sleep(0.02)
+PY
+late="$(wait_settled 30 "$S138C" -S -80 -- -F "Done.")" || fail "the content-first turn never settled"
+dump "the content-first turn" "$late"
+expect_has "$late" -F "Wrote 30 lines to late.py" "the content-first write ran and committed under its path"
+expect_lacks "$late" -F "waiting for path" "the waiting note outlived the call"
+wc_waiting() {
+	awk -F'\t' '$1 == "waiting" && $2 ~ /^⎿  Writing [0-9]+ lines…$/ {
+		n = $2; gsub(/[^0-9]/, "", n); if (n + 0 >= 5) c++
+	} END { print c + 0 }' "$WC_SAMPLES"
+}
+wc_bare() { awk -F'\t' '$1 == "bare"' "$WC_SAMPLES" | wc -l | tr -d ' '; }
+note "$(wc_waiting) samples of five lines or more waiting for the path, $(wc_bare) bare headers"
+[ "$(wc_waiting)" -ge 3 ] || fail "the file never streamed under a header waiting for its path"
+expect_eq "$(wc_bare)" "0" "a content-first write showed a header with nothing in it"
 
 smoke_finish

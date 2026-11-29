@@ -6,7 +6,9 @@ use super::assistant::{code_content_head_rows, code_content_rows, code_content_t
 use super::inline::wrap_inline_hanging;
 use super::inline_diff::{RefineRow, refine_rows};
 use super::theme::*;
-use super::tool::{more_hint_line, result_row, tool_header_lines, tool_output_lines};
+use super::tool::{
+    more_hint_line, pending_header_line, result_row, tool_header_lines, tool_output_lines,
+};
 use super::wrap::{cols, legible_on, truncate_cols};
 use super::*;
 
@@ -804,7 +806,14 @@ pub(super) fn draft_cell(
     } else {
         DraftWindow::Tail
     };
-    let mut lines = tool_header_lines(tool, width, !whole, pulse, paths);
+    // A call still being generated whose path has not arrived — the model
+    // may write the content first — keeps its parentheses, the note in them
+    // saying what they wait for; once queued the header is the batch's.
+    let mut lines = if queued.is_none() && draft.path_pending() {
+        vec![pending_header_line(tool, TOOL_PATH_PENDING, width, pulse)]
+    } else {
+        tool_header_lines(tool, width, !whole, pulse, paths)
+    };
     let header = lines.len();
     let lang = draft.path().and_then(file_cell_lang);
     let code = super::palette::palette().code;
