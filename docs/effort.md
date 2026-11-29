@@ -60,7 +60,8 @@ each shape `llm::models::reasoning_support_of` sniffs:
 | GitHub Copilot | `capabilities.supports.reasoning_effort` | no | none |
 | Anthropic | `capabilities.effort.{level}.supported` | no | none |
 | a gateway's flat list (OmniRoute) | `capabilities.effort_tiers` | no | none |
-| Venice, Ollama, Antigravity, Cline | a flag, a parameter name, or level-suffixed model ids | no | none |
+| Venice (and the Agent Zero proxy) | `model_spec.capabilities.reasoningEffortOptions` | no | `defaultReasoningEffort` |
+| Ollama, Antigravity, Cline | a flag, a parameter name, or level-suffixed model ids | no | none |
 
 OpenRouter's was checked against its live public listing: 476 records, the
 `reasoning` object on 356 of them carrying `mandatory`, `default_enabled`,
@@ -70,9 +71,13 @@ half of the models that name one and `high`, `xhigh`, `max`, `low` or
 `minimal` on the rest, and `default_enabled: false` on 31 (*The default*,
 below). The page was then driven in the real binary against
 OpenRouter, Anthropic, Antigravity, the Agent Zero Venice proxy and Cline,
-whose ladders run from a single mandatory level to off and six.
+whose ladders run from a single mandatory level to off and six. Venice's
+public listing was read again afterwards and found to name each model's own
+levels and default (`reasoningEffortOptions`, `defaultReasoningEffort`, on
+all 101 of its effort-capable models), which the first reading had missed;
+the `feat/effort-slider` branch caught it.
 
-So one provider describes its levels, and three name a default.
+So one provider describes its levels, and four name a default.
 
 ### Descriptions
 

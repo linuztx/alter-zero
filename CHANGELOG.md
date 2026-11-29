@@ -78,6 +78,13 @@ release heading when a version is cut.
   Models whose listing names no default still start at `medium`, and a
   level you chose yourself is kept.
 
+- **Venice models offer their own thinking levels and start at their own
+  default.** Every effort-capable Venice model used to get `low`, `medium`
+  and `high`. Venice lists each model's levels, so those are what Ctrl+T and
+  `/effort` offer now, `xhigh` and `max` included where a model takes them,
+  and `medium` left out where it does not. A model starts at the level
+  Venice names as its default. This applies through the Agent Zero API too.
+
 - **A long turn compacts while it runs, without stopping.** Compaction used
   to wait until a turn ended, so one long task (twenty rounds of file reads
   and test logs) could fill the model's context window and end on the

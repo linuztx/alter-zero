@@ -452,8 +452,9 @@ fn is_callable(record: &serde_json::Value) -> bool {
 
 /// The effort ladder offered when a provider says "reasoning-capable" without
 /// enumerating levels (OpenRouter's null `supported_efforts` means "all
-/// accepted"; Venice's `supportsReasoningEffort` names none) — the three
-/// levels every effort-taking provider accepts.
+/// accepted"; a Venice record with `supportsReasoningEffort` and no
+/// `reasoningEffortOptions` names none) — the three levels every
+/// effort-taking provider accepts.
 const DEFAULT_EFFORTS: [ReasoningEffort; 3] = [
     ReasoningEffort::Low,
     ReasoningEffort::Medium,
@@ -470,8 +471,9 @@ const DEFAULT_EFFORTS: [ReasoningEffort; 3] = [
 ///   `default_effort`. Absent that object, `"reasoning"`/`"reasoning_effort"`
 ///   in `supported_parameters` still marks support (default ladder).
 /// - **Venice**: `model_spec.capabilities.supportsReasoning` (+
-///   `supportsReasoningEffort` for the ladder; without it the model is an
-///   on/off-only reasoner — efforts empty).
+///   `supportsReasoningEffort` for a ladder — `reasoningEffortOptions` where
+///   the record lists it, `defaultReasoningEffort` its default; without it
+///   the model is an on/off-only reasoner — efforts empty).
 ///
 /// `None` when the record advertises no reasoning at all.
 fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> {
@@ -699,14 +701,30 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
     if !flag("supportsReasoning") {
         return None;
     }
+    // Venice names each effort-capable model's exact ladder and the level it
+    // starts at (`reasoningEffortOptions`, `defaultReasoningEffort`), its
+    // `"none"` the off switch rather than a rung; a model with effort
+    // support and no list keeps the standard trio (docs/reasoning.md).
+    let listed: Vec<&str> = capabilities
+        .get("reasoningEffortOptions")
+        .and_then(serde_json::Value::as_array)
+        .map(|list| list.iter().filter_map(serde_json::Value::as_str).collect())
+        .unwrap_or_default();
+    let (options, _) = listed_efforts(&listed);
+    let efforts = if !flag("supportsReasoningEffort") {
+        Vec::new()
+    } else if options.is_empty() {
+        DEFAULT_EFFORTS.to_vec()
+    } else {
+        options
+    };
     Some(ReasoningSupport {
-        efforts: if flag("supportsReasoningEffort") {
-            DEFAULT_EFFORTS.to_vec()
-        } else {
-            Vec::new()
-        },
+        efforts,
+        // The off switch Venice honours is `disable_thinking`, which the
+        // payload builder sends for Off whatever the list says
+        // (docs/reasoning.md *The Venice quirk*).
         can_disable: true,
-        default_effort: None,
+        default_effort: default_level(capabilities.get("defaultReasoningEffort")),
         descriptions: Some(LevelDescriptions::NONE),
     })
 }
@@ -2680,6 +2698,88 @@ mod tests {
         assert!(claude.efforts.is_empty());
         assert!(claude.can_disable);
         assert!(by_id("plain").reasoning.is_none());
+    }
+
+    #[test]
+    fn venice_lists_each_models_own_levels_and_default() {
+        // Venice's live records name the exact ladder and the level the
+        // model starts at — `reasoningEffortOptions` and
+        // `defaultReasoningEffort` on every one of its 101 effort-capable
+        // models, November 2026, 64 of them a ladder other than low, medium
+        // and high (docs/reasoning.md). Its `"none"` is the off switch, not
+        // a rung.
+        let body = r#"{"data":[
+            {"id":"claude-fable-5-2","model_spec":{"capabilities":{"supportsReasoning":true,
+                "supportsReasoningEffort":true,"reasoningEffortOptions":["low","medium","high","xhigh","max"],
+                "defaultReasoningEffort":"high"}}},
+            {"id":"kimi-k3-1-pro","model_spec":{"capabilities":{"supportsReasoning":true,
+                "supportsReasoningEffort":true,"reasoningEffortOptions":["none","low","high","max"],
+                "defaultReasoningEffort":"max"}}}
+        ]}"#;
+        let models = parse_models(body, "a0_venice").unwrap();
+        let by_id = |id: &str| {
+            models
+                .iter()
+                .find(|m| m.id == id)
+                .and_then(|m| m.reasoning.clone())
+                .expect("a reasoner")
+        };
+        let fable = by_id("claude-fable-5-2");
+        assert_eq!(
+            fable.efforts,
+            vec![
+                ReasoningEffort::Low,
+                ReasoningEffort::Medium,
+                ReasoningEffort::High,
+                ReasoningEffort::XHigh,
+                ReasoningEffort::Max,
+            ]
+        );
+        assert_eq!(
+            fable.default_mode(),
+            ThinkingMode::Effort(ReasoningEffort::High)
+        );
+        let kimi = by_id("kimi-k3-1-pro");
+        assert_eq!(
+            kimi.efforts,
+            vec![
+                ReasoningEffort::Low,
+                ReasoningEffort::High,
+                ReasoningEffort::Max
+            ],
+            "no medium, which the model does not list"
+        );
+        // Venice's off switch is `disable_thinking`, sent for Off whatever
+        // the list says (docs/reasoning.md *The Venice quirk*).
+        assert!(kimi.can_disable);
+        assert_eq!(
+            kimi.default_mode(),
+            ThinkingMode::Effort(ReasoningEffort::Max)
+        );
+    }
+
+    #[test]
+    fn a_venice_list_only_counts_where_the_model_takes_an_effort() {
+        // Without `supportsReasoningEffort` the model is an on/off reasoner
+        // whatever else the record lists, and an empty list keeps the trio.
+        let body = r#"{"data":[
+            {"id":"onoff","model_spec":{"capabilities":{"supportsReasoning":true,
+                "supportsReasoningEffort":false,"reasoningEffortOptions":["low","high"]}}},
+            {"id":"empty","model_spec":{"capabilities":{"supportsReasoning":true,
+                "supportsReasoningEffort":true,"reasoningEffortOptions":[]}}}
+        ]}"#;
+        let models = parse_models(body, "a0_venice").unwrap();
+        let by_id = |id: &str| {
+            models
+                .iter()
+                .find(|m| m.id == id)
+                .and_then(|m| m.reasoning.clone())
+                .unwrap()
+        };
+        let onoff = by_id("onoff");
+        assert!(onoff.efforts.is_empty());
+        assert_eq!(onoff.default_mode(), ThinkingMode::On);
+        assert_eq!(by_id("empty").efforts, DEFAULT_EFFORTS.to_vec());
     }
 
     #[test]

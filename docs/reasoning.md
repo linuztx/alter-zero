@@ -49,9 +49,14 @@ them works unconfigured:
   is offered. Records without the object but with
   `"reasoning"`/`"reasoning_effort"` in `supported_parameters` count too.
 - **Venice / Agent Zero** — `model_spec.capabilities.supportsReasoning` (+
-  `supportsReasoningEffort`). With effort support the default ladder is
-  offered; without it the model is an **on/off-only reasoner** (`efforts`
-  empty) — it thinks at its own default, and the cycle is just `off ↔ on`.
+  `supportsReasoningEffort`). With effort support the model's own
+  `reasoningEffortOptions` is the ladder (`"none"` the off switch, not a
+  rung) and `defaultReasoningEffort` its default, the default
+  `low/medium/high` ladder standing in only where a record lists none — on
+  the live catalog (November 2026) all 101 effort-capable models list both,
+  64 a ladder other than the trio and 17 without `medium` at all. Without
+  effort support the model is an **on/off-only reasoner** (`efforts` empty)
+  — it thinks at its own default, and the cycle is just `off ↔ on`.
 - **A gateway's flat capabilities** (OmniRoute) —
   `capabilities.effort_tiers` as the ladder, read whether or not a
   `capabilities.thinking` boolean stands beside it: the gateway writes one
@@ -200,10 +205,10 @@ runs (`docs/llm.md`'s testing notes).
 
 ## Known limitations (v1)
 
-- Venice enumerates no per-model effort list (just the boolean), so
-  effort-capable Venice models get the safe `low/medium/high` ladder;
-  `minimal`/`xhigh`/`max` are not offered there even where a model might
-  accept them. OpenRouter models use their exact advertised list.
+- A Venice record with effort support but no `reasoningEffortOptions` gets
+  the safe `low/medium/high` ladder; one that lists its options — every
+  effort-capable model in Venice's catalog, November 2026 — gets exactly
+  those. OpenRouter models use their exact advertised list.
 - The probe only covers the startup model; a model switched to via
   `ALTER_ZERO_MODEL` mid-flight (impossible — env is read once) needs no more
   than that.
