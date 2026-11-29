@@ -285,6 +285,7 @@ pub(super) fn trio_support() -> ReasoningSupport {
         ],
         can_disable: true,
         default_effort: None,
+        descriptions: None,
     }
 }
 

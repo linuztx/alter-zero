@@ -1,12 +1,18 @@
-//! Reasoning ("thinking") modes — the pure core behind the Ctrl+T cycle.
+//! Reasoning ("thinking") modes — the pure core behind the Ctrl+T cycle and
+//! the `/effort` page.
 //!
 //! A reasoning-capable model advertises what it supports in the provider's
 //! `/v1/models` record ([`ReasoningSupport`], parsed in [`super::models`]);
-//! the user cycles the active [`ThinkingMode`] with Ctrl+T and the choice
-//! rides the request payload (`docs/reasoning.md`). Pure and unit-tested; no
-//! HTTP here.
+//! the user cycles the active [`ThinkingMode`] with Ctrl+T, or picks it on
+//! the `/effort` slider, and the choice rides the request payload
+//! (`docs/reasoning.md`, `docs/effort.md`). Pure and unit-tested; no HTTP
+//! here.
+
+use std::collections::BTreeMap;
 
 use serde_json::json;
+
+use super::truncate_chars;
 
 /// One reasoning-effort level — the canonical ladder both OpenRouter's
 /// `reasoning.effort` and Venice's accept (`"minimal"` … `"max"`). A model
@@ -98,6 +104,148 @@ impl ThinkingMode {
             other => ReasoningEffort::parse(other).map(Self::Effort),
         }
     }
+
+    /// What the mode is for, in one line — the built-in wording the
+    /// `/effort` page shows where a provider's record describes nothing
+    /// ([`ReasoningSupport::describe`]; one provider's does,
+    /// `docs/effort.md`). Each reads whole on one row of a standard
+    /// terminal.
+    #[must_use]
+    pub const fn description(self) -> &'static str {
+        match self {
+            Self::Off => "No thinking before the answer, for the fastest replies",
+            Self::On => "Thinks at the model's own depth; it takes no level",
+            Self::Effort(ReasoningEffort::Minimal) => {
+                "The least thinking the model offers, for simple requests"
+            }
+            Self::Effort(ReasoningEffort::Low) => {
+                "Light thinking for quick answers to simple tasks"
+            }
+            Self::Effort(ReasoningEffort::Medium) => {
+                "A balance of speed and depth for everyday work"
+            }
+            Self::Effort(ReasoningEffort::High) => {
+                "More thinking for harder problems, at a slower pace"
+            }
+            Self::Effort(ReasoningEffort::XHigh) => {
+                "Extra depth for the hardest problems, slower still"
+            }
+            Self::Effort(ReasoningEffort::Max) => {
+                "The most thinking the model allows; slowest, most thorough"
+            }
+            Self::Effort(ReasoningEffort::Ultra) => {
+                "Beyond max: the deepest thinking this model offers"
+            }
+        }
+    }
+
+    /// Where the mode stands among all of them — `off`, `on`, then the
+    /// ladder lowest first: the order a cycle and a slider run in, and the
+    /// one [`LevelDescriptions`] keeps its entries in.
+    fn rank(self) -> usize {
+        match self {
+            Self::Off => 0,
+            Self::On => 1,
+            Self::Effort(effort) => {
+                2 + ReasoningEffort::LADDER
+                    .iter()
+                    .position(|rung| *rung == effort)
+                    .unwrap_or(ReasoningEffort::LADDER.len())
+            }
+        }
+    }
+}
+
+/// The longest description kept for one level
+/// ([`LevelDescriptions`]). A provider's line runs to a few dozen
+/// characters; the bound is for the record that sends a paragraph, since the
+/// text is persisted with the model's selection and laid out on a page.
+pub const LEVEL_DESCRIPTION_MAX_CHARS: usize = 200;
+
+/// What a provider's **own record** says each thinking level is for — its
+/// words, per mode (`docs/effort.md`). The ChatGPT backend lists
+/// `{effort, description}` for every level a model takes; no other provider
+/// describes one, and theirs is the empty set.
+///
+/// Kept in one canonical form, so two readings of the same words are the
+/// same value whatever order a record or a file listed them in: one entry
+/// per mode (the first said wins), `off` and `on` ahead of the ladder,
+/// lowest level first. Each text is one plain line — a provider's string is
+/// read off the network and shown on a row of a page, so runs of whitespace
+/// (line breaks and tabs included) fold to single spaces, a control
+/// character becomes a space rather than reach the terminal, a text left
+/// blank is not a description, and one past
+/// [`LEVEL_DESCRIPTION_MAX_CHARS`] is cut with a `…`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LevelDescriptions(Vec<(ThinkingMode, String)>);
+
+impl LevelDescriptions {
+    /// No level described — what every record but the ChatGPT backend's
+    /// reads as. `Some(NONE)` on a [`ReasoningSupport`] is a record that was
+    /// read and said nothing, which is not the `None` of one never read.
+    pub const NONE: Self = Self(Vec::new());
+
+    /// The descriptions `entries` name, in canonical form.
+    #[must_use]
+    pub fn new(entries: impl IntoIterator<Item = (ThinkingMode, String)>) -> Self {
+        let mut kept: Vec<(ThinkingMode, String)> = Vec::new();
+        for (mode, text) in entries {
+            let plain: String = text
+                .chars()
+                .map(|c| if c.is_control() { ' ' } else { c })
+                .collect();
+            let line = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+            if line.is_empty() || kept.iter().any(|(seen, _)| *seen == mode) {
+                continue;
+            }
+            kept.push((mode, truncate_chars(&line, LEVEL_DESCRIPTION_MAX_CHARS)));
+        }
+        kept.sort_by_key(|(mode, _)| mode.rank());
+        Self(kept)
+    }
+
+    /// The provider's line for `mode`, if its record gave one.
+    #[must_use]
+    pub fn get(&self, mode: ThinkingMode) -> Option<&str> {
+        self.0
+            .iter()
+            .find(|(described, _)| *described == mode)
+            .map(|(_, text)| text.as_str())
+    }
+
+    /// Whether the record described no level at all.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Every described mode with its line, in canonical order.
+    pub fn iter(&self) -> impl Iterator<Item = (ThinkingMode, &str)> {
+        self.0.iter().map(|(mode, text)| (*mode, text.as_str()))
+    }
+
+    /// The descriptions as a file keeps them: each mode's
+    /// [label](ThinkingMode::label) over its line — the `descriptions`
+    /// object of `config.json`'s thinking blob and of a `/model` cache row.
+    #[must_use]
+    pub fn labelled(&self) -> BTreeMap<&'static str, &str> {
+        self.iter()
+            .map(|(mode, text)| (mode.label(), text))
+            .collect()
+    }
+
+    /// The descriptions a file's `label → line` object names
+    /// ([`labelled`](Self::labelled) read back). A label this version does
+    /// not know is skipped, never fatal — a hand-edited or newer file
+    /// degrades.
+    #[must_use]
+    pub fn from_labelled<'a>(entries: impl IntoIterator<Item = (&'a str, &'a str)>) -> Self {
+        Self::new(
+            entries
+                .into_iter()
+                .filter_map(|(label, text)| Some((ThinkingMode::parse(label)?, text.to_string()))),
+        )
+    }
 }
 
 /// What a model's `/v1/models` record said about its reasoning: which effort
@@ -114,8 +262,17 @@ pub struct ReasoningSupport {
     /// reasoner).
     pub can_disable: bool,
     /// The provider-reported default effort, when named (OpenRouter's
-    /// `default_effort`) — the fallback when `medium` isn't offered.
+    /// `default_effort`, the ChatGPT backend's `default_reasoning_level`,
+    /// xAI's `default_reasoning_effort`) — where a freshly picked model
+    /// starts ([`default_mode`](Self::default_mode)).
     pub default_effort: Option<ReasoningEffort>,
+    /// What the record says each level is for
+    /// ([`describe`](Self::describe)) — and whether that is known at all.
+    /// `Some` is a record that was read, an empty set where it described
+    /// nothing (every provider but one); `None` is a state restored from a
+    /// file written before descriptions were kept, which the startup probe
+    /// asks about once (`docs/effort.md` *An older file learns them once*).
+    pub descriptions: Option<LevelDescriptions>,
 }
 
 impl ReasoningSupport {
@@ -136,24 +293,51 @@ impl ReasoningSupport {
         modes
     }
 
-    /// The mode a freshly-selected model starts in: `medium` when offered
-    /// (the requested default), else the provider's own `default_effort`,
-    /// else the middle of the ladder — and `On` for an effort-less reasoner.
-    /// Never `Off`: a reasoning model defaults to reasoning.
+    /// The mode a freshly-selected model starts in, and the stop the
+    /// `/effort` page tags `default`: **the provider's own default** when its
+    /// record names one the ladder offers — what the same request would run
+    /// at with no effort sent — else `medium` when offered, else the middle
+    /// of the ladder, and `On` for an effort-less reasoner. Never `Off`: a
+    /// reasoning model defaults to reasoning. See `docs/effort.md` *The
+    /// default*.
     #[must_use]
     pub fn default_mode(&self) -> ThinkingMode {
-        if self.efforts.contains(&ReasoningEffort::Medium) {
-            return ThinkingMode::Effort(ReasoningEffort::Medium);
-        }
         if let Some(default) = self.default_effort
             && self.efforts.contains(&default)
         {
             return ThinkingMode::Effort(default);
         }
+        if self.efforts.contains(&ReasoningEffort::Medium) {
+            return ThinkingMode::Effort(ReasoningEffort::Medium);
+        }
         match self.efforts.get(self.efforts.len() / 2) {
             Some(&middle) => ThinkingMode::Effort(middle),
             None => ThinkingMode::On,
         }
+    }
+
+    /// `current` when the ladder offers it, else the
+    /// [default](Self::default_mode) — the mode a fresh reading of the
+    /// record leaves the session in: what the user chose stands while it
+    /// can, and a mode the model no longer takes (or none chosen yet) is
+    /// the default's to decide.
+    #[must_use]
+    pub fn mode_or_default(&self, current: Option<ThinkingMode>) -> ThinkingMode {
+        current
+            .filter(|mode| self.modes().contains(mode))
+            .unwrap_or_else(|| self.default_mode())
+    }
+
+    /// What `mode` is for, in one line: the provider's own words when its
+    /// record gave them ([`descriptions`](Self::descriptions)), else the
+    /// built-in line ([`ThinkingMode::description`]). What the `/effort`
+    /// page shows under its slider.
+    #[must_use]
+    pub fn describe(&self, mode: ThinkingMode) -> &str {
+        self.descriptions
+            .as_ref()
+            .and_then(|notes| notes.get(mode))
+            .unwrap_or_else(|| mode.description())
     }
 
     /// The mode after `current` in the cycle, wrapping at the end. A `current`
@@ -165,6 +349,58 @@ impl ReasoningSupport {
             Some(i) => modes[(i + 1) % modes.len()],
             None => self.default_mode(),
         }
+    }
+}
+
+/// Whether the startup capability probe still has something to learn about
+/// a model's thinking, given what a file restored — the outer `None` when it
+/// said nothing, `Some(None)` for a known non-reasoner, `Some(Some(_))` for a
+/// ladder. Nothing known is the probe's oldest reason
+/// (`docs/reasoning.md`); a ladder whose level descriptions were never read
+/// — a file from before they were kept — is the other (`docs/effort.md` *An
+/// older file learns them once*). A ladder whose record was read owes
+/// nothing, whether it described its levels or not.
+#[must_use]
+pub fn probe_due(restored: Option<&Option<(ReasoningSupport, ThinkingMode)>>) -> bool {
+    match restored {
+        None => true,
+        Some(None) => false,
+        Some(Some((support, _))) => support.descriptions.is_none(),
+    }
+}
+
+/// What a capability probe's answer makes of the session's thinking state
+/// (`docs/reasoning.md` *Where the support state comes from*, `docs/effort.md`
+/// *An older file learns them once*). `known` is the state the session
+/// holds — `None` when it knew nothing — and `record` what the fetched
+/// listing says about the model: `Some(Some(_))` its ladder, `Some(None)` a
+/// record with no reasoning in it, and `None` a listing that **does not name
+/// the model** at all.
+///
+/// - A ladder replaces what was known, under the mode the user had chosen
+///   wherever the fresh ladder still offers it
+///   ([`ReasoningSupport::mode_or_default`]). The probe once answered with
+///   the default outright, which is right only while nothing was chosen.
+/// - A record with no reasoning is the provider's answer: the state clears.
+/// - A listing without the model says nothing about it — an alias the
+///   provider resolves, a model since delisted — so what the session knows
+///   stands. Its descriptions are marked asked-about, so an older file's
+///   state is not asked about again at every launch.
+#[must_use]
+pub fn after_probe(
+    known: Option<(ReasoningSupport, ThinkingMode)>,
+    record: Option<Option<ReasoningSupport>>,
+) -> Option<(ReasoningSupport, ThinkingMode)> {
+    match record {
+        Some(Some(support)) => {
+            let mode = support.mode_or_default(known.map(|(_, mode)| mode));
+            Some((support, mode))
+        }
+        Some(None) => None,
+        None => known.map(|(mut support, mode)| {
+            support.descriptions.get_or_insert_default();
+            (support, mode)
+        }),
     }
 }
 
@@ -279,6 +515,7 @@ mod tests {
             ],
             can_disable: true,
             default_effort: None,
+            descriptions: None,
         }
     }
 
@@ -303,6 +540,7 @@ mod tests {
             efforts: vec![ReasoningEffort::Max],
             can_disable: false,
             default_effort: None,
+            descriptions: None,
         };
         assert_eq!(
             support.modes(),
@@ -319,6 +557,7 @@ mod tests {
             efforts: vec![],
             can_disable: true,
             default_effort: None,
+            descriptions: None,
         };
         assert_eq!(support.modes(), vec![ThinkingMode::Off, ThinkingMode::On]);
     }
@@ -332,12 +571,33 @@ mod tests {
     }
 
     #[test]
+    fn default_mode_prefers_the_providers_own_default_over_medium() {
+        // A record naming its own default is asked for exactly that: a model
+        // its provider runs at `high` when no effort is sent starts at
+        // `high`, not a step below (OpenRouter names `high`, `xhigh`, `max`,
+        // `low` or `minimal` on about half the models that name a default —
+        // docs/effort.md).
+        for default in [
+            ReasoningEffort::Low,
+            ReasoningEffort::High,
+            ReasoningEffort::Medium,
+        ] {
+            let support = ReasoningSupport {
+                default_effort: Some(default),
+                ..trio()
+            };
+            assert_eq!(support.default_mode(), ThinkingMode::Effort(default));
+        }
+    }
+
+    #[test]
     fn default_mode_falls_back_to_the_models_default_effort() {
         // OpenRouter's deepseek-v4-flash shape: only xhigh/high, default high.
         let support = ReasoningSupport {
             efforts: vec![ReasoningEffort::High, ReasoningEffort::XHigh],
             can_disable: true,
             default_effort: Some(ReasoningEffort::High),
+            descriptions: None,
         };
         assert_eq!(
             support.default_mode(),
@@ -356,6 +616,7 @@ mod tests {
             ],
             can_disable: true,
             default_effort: None,
+            descriptions: None,
         };
         // Four levels, middle = index 4/2 = xhigh — never Off, never a panic.
         assert_eq!(
@@ -370,6 +631,7 @@ mod tests {
             efforts: vec![],
             can_disable: true,
             default_effort: None,
+            descriptions: None,
         };
         assert_eq!(support.default_mode(), ThinkingMode::On);
     }
@@ -382,6 +644,7 @@ mod tests {
             efforts: vec![ReasoningEffort::Low, ReasoningEffort::High],
             can_disable: true,
             default_effort: Some(ReasoningEffort::Max),
+            descriptions: None,
         };
         assert_eq!(
             support.default_mode(),
@@ -418,6 +681,7 @@ mod tests {
             efforts: vec![ReasoningEffort::Max],
             can_disable: false,
             default_effort: None,
+            descriptions: None,
         };
         let max = ThinkingMode::Effort(ReasoningEffort::Max);
         assert_eq!(support.next_mode(max), max);
@@ -469,5 +733,224 @@ mod tests {
         );
         assert_eq!(reasoning_effort_value(ThinkingMode::Off), Some("none"));
         assert_eq!(reasoning_effort_value(ThinkingMode::On), None);
+    }
+
+    // ===== what each level is for, and the probe's answer (docs/effort.md) =====
+
+    /// Every mode there is: off, on, and the whole ladder.
+    fn every_mode() -> Vec<ThinkingMode> {
+        [ThinkingMode::Off, ThinkingMode::On]
+            .into_iter()
+            .chain(
+                ReasoningEffort::LADDER
+                    .iter()
+                    .map(|&e| ThinkingMode::Effort(e)),
+            )
+            .collect()
+    }
+
+    #[test]
+    fn every_mode_has_a_built_in_description_that_reads_whole() {
+        // The line the `/effort` page shows where a provider's record says
+        // nothing about a level: one for every mode, each its own, and short
+        // enough to read whole on one row of a standard terminal.
+        use unicode_width::UnicodeWidthStr;
+        let mut seen = std::collections::HashSet::new();
+        for mode in every_mode() {
+            let text = mode.description();
+            assert!(!text.trim().is_empty(), "{mode:?}: no description");
+            assert!(
+                text.width() <= 60,
+                "{mode:?}: {text:?} is too long to read whole"
+            );
+            assert!(
+                !text.ends_with('.'),
+                "{mode:?}: a line, not a sentence: {text:?}"
+            );
+            assert!(seen.insert(text), "{mode:?}: {text:?} describes two modes");
+        }
+    }
+
+    #[test]
+    fn descriptions_are_kept_one_per_mode_in_ladder_order() {
+        let high = ThinkingMode::Effort(ReasoningEffort::High);
+        let low = ThinkingMode::Effort(ReasoningEffort::Low);
+        let medium = ThinkingMode::Effort(ReasoningEffort::Medium);
+        let notes = LevelDescriptions::new([
+            (high, "Greater depth".to_string()),
+            (ThinkingMode::Off, "No reasoning".to_string()),
+            (low, "Fast".to_string()),
+            // A mode described twice keeps what was said first…
+            (high, "said again".to_string()),
+            // …and one described with nothing is not described.
+            (medium, "   ".to_string()),
+        ]);
+        let listed: Vec<(ThinkingMode, &str)> = notes.iter().collect();
+        assert_eq!(
+            listed,
+            [
+                (ThinkingMode::Off, "No reasoning"),
+                (low, "Fast"),
+                (high, "Greater depth"),
+            ],
+            "off, then the ladder lowest first — never the record's order"
+        );
+        assert_eq!(notes.get(high), Some("Greater depth"));
+        assert_eq!(notes.get(medium), None);
+        assert!(!notes.is_empty());
+        assert!(LevelDescriptions::default().is_empty());
+        // The order a record listed them in never shows, so two readings of
+        // the same words are the same value (a persisted blob round-trips).
+        assert_eq!(
+            notes,
+            LevelDescriptions::new([
+                (low, "Fast".to_string()),
+                (high, "Greater depth".to_string()),
+                (ThinkingMode::Off, "No reasoning".to_string()),
+            ])
+        );
+    }
+
+    #[test]
+    fn a_description_is_one_bounded_line_of_plain_text() {
+        // A provider's text is a string off the network: it is shown on one
+        // row of a page, so line breaks and tabs fold to single spaces, a
+        // control character never reaches the terminal, and a text past the
+        // bound is cut with a mark saying so.
+        let notes = LevelDescriptions::new([(
+            ThinkingMode::On,
+            "  Fast\n\tresponses\u{1b}[31m  here ".to_string(),
+        )]);
+        assert_eq!(
+            notes.get(ThinkingMode::On),
+            Some("Fast responses [31m here")
+        );
+        let long = "x".repeat(LEVEL_DESCRIPTION_MAX_CHARS + 50);
+        let cut = LevelDescriptions::new([(ThinkingMode::On, long)]);
+        let text = cut.get(ThinkingMode::On).expect("kept, cut");
+        assert_eq!(text.chars().count(), LEVEL_DESCRIPTION_MAX_CHARS + 1);
+        assert!(text.ends_with('…'), "{text:?}");
+    }
+
+    #[test]
+    fn describe_gives_the_providers_words_and_else_the_built_in_line() {
+        let medium = ThinkingMode::Effort(ReasoningEffort::Medium);
+        let high = ThinkingMode::Effort(ReasoningEffort::High);
+        let support = ReasoningSupport {
+            descriptions: Some(LevelDescriptions::new([(
+                medium,
+                "Balances speed and reasoning depth".to_string(),
+            )])),
+            ..trio()
+        };
+        assert_eq!(
+            support.describe(medium),
+            "Balances speed and reasoning depth"
+        );
+        assert_eq!(support.describe(high), high.description());
+        assert_eq!(
+            support.describe(ThinkingMode::Off),
+            ThinkingMode::Off.description()
+        );
+        // Not known yet (a state restored from an older file) reads as
+        // nothing said.
+        assert_eq!(trio().describe(medium), medium.description());
+    }
+
+    #[test]
+    fn mode_or_default_keeps_a_mode_the_ladder_still_offers() {
+        let support = trio();
+        let high = ThinkingMode::Effort(ReasoningEffort::High);
+        assert_eq!(support.mode_or_default(Some(high)), high);
+        assert_eq!(
+            support.mode_or_default(Some(ThinkingMode::Off)),
+            ThinkingMode::Off
+        );
+        // A mode the ladder does not offer, or none chosen at all, is the
+        // default's to decide.
+        assert_eq!(
+            support.mode_or_default(Some(ThinkingMode::Effort(ReasoningEffort::Max))),
+            support.default_mode()
+        );
+        assert_eq!(support.mode_or_default(None), support.default_mode());
+    }
+
+    #[test]
+    fn a_probe_is_due_for_a_state_never_read_or_never_described() {
+        // What the startup probe is owed (docs/effort.md *An older file
+        // learns them once*): a model nothing is known about, and one whose
+        // ladder a file from before descriptions were kept restored. A known
+        // non-reasoner, and a ladder whose record was read — whatever it
+        // said — owe it nothing.
+        let high = ThinkingMode::Effort(ReasoningEffort::High);
+        assert!(probe_due(None), "nothing known");
+        assert!(!probe_due(Some(&None)), "a known non-reasoner");
+        assert!(probe_due(Some(&Some((trio(), high)))), "never described");
+        let read = ReasoningSupport {
+            descriptions: Some(LevelDescriptions::NONE),
+            ..trio()
+        };
+        assert!(!probe_due(Some(&Some((read, high)))), "read, said nothing");
+    }
+
+    #[test]
+    fn a_probes_ladder_replaces_the_known_one_and_keeps_the_chosen_mode() {
+        // The refresh an older file's state gets (docs/effort.md): the fresh
+        // record's ladder and descriptions, under the mode the user chose.
+        let high = ThinkingMode::Effort(ReasoningEffort::High);
+        let fresh = ReasoningSupport {
+            descriptions: Some(LevelDescriptions::new([(high, "Deep".to_string())])),
+            ..trio()
+        };
+        assert_eq!(
+            after_probe(Some((trio(), high)), Some(Some(fresh.clone()))),
+            Some((fresh.clone(), high))
+        );
+        // A mode the fresh ladder dropped falls to its default…
+        let max = ThinkingMode::Effort(ReasoningEffort::Max);
+        assert_eq!(
+            after_probe(Some((trio(), max)), Some(Some(fresh.clone()))),
+            Some((fresh.clone(), fresh.default_mode()))
+        );
+        // …as does a model nothing was known about.
+        assert_eq!(
+            after_probe(None, Some(Some(fresh.clone()))),
+            Some((fresh.clone(), fresh.default_mode()))
+        );
+    }
+
+    #[test]
+    fn a_record_that_lists_no_reasoning_clears_the_state() {
+        // The record is the provider's answer: named, and not a reasoner.
+        let high = ThinkingMode::Effort(ReasoningEffort::High);
+        assert_eq!(after_probe(Some((trio(), high)), Some(None)), None);
+        assert_eq!(after_probe(None, Some(None)), None);
+    }
+
+    #[test]
+    fn a_listing_that_does_not_name_the_model_leaves_what_is_known() {
+        // An alias the provider resolves, a model since delisted: the
+        // listing says nothing about it, so the ladder the session holds
+        // stands — marked as asked, so the next launch does not ask again.
+        let high = ThinkingMode::Effort(ReasoningEffort::High);
+        let kept = after_probe(Some((trio(), high)), None).expect("the state stands");
+        assert_eq!(kept.1, high);
+        assert_eq!(kept.0.efforts, trio().efforts);
+        assert_eq!(
+            kept.0.descriptions,
+            Some(LevelDescriptions::default()),
+            "asked, and nothing was said"
+        );
+        // What a record did say is never thrown away for it.
+        let described = ReasoningSupport {
+            descriptions: Some(LevelDescriptions::new([(high, "Deep".to_string())])),
+            ..trio()
+        };
+        assert_eq!(
+            after_probe(Some((described.clone(), high)), None),
+            Some((described, high))
+        );
+        // Nothing known and nothing listed is still nothing.
+        assert_eq!(after_probe(None, None), None);
     }
 }

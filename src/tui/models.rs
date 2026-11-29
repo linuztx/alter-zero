@@ -566,9 +566,13 @@ impl ModelSession {
         // real backend is active but the saved settings don't say whether its
         // model reasons or sees images (an env-selected model, or the first run
         // since the upgrade that added the blob), fetch the provider's
-        // `/models` once in the background and read the record out of it.
+        // `/models` once in the background and read the record out of it. A
+        // ladder saved before its levels' descriptions were kept is asked
+        // about the same way, once (docs/effort.md).
         let probe = (real_backend
-            && (saved_thinking.is_none() || saved_vision.is_none() || saved_speed.is_none()))
+            && (llm::reasoning::probe_due(saved_thinking.as_ref())
+                || saved_vision.is_none()
+                || saved_speed.is_none()))
         .then(|| active_provider.as_deref().zip(env_model.as_deref()))
         .flatten()
         .map(|(p, m)| {
@@ -1415,21 +1419,23 @@ impl ModelSession {
         // What the record never learned, the probe finds out — the startup
         // rule (docs/reasoning.md, docs/tools.md, docs/fast-mode.md). It
         // replaces any probe still queued for the model this one supersedes.
-        self.probe = (thinking.is_none() || recorded.vision.is_none() || recorded.speed.is_none())
-            .then(|| {
-                let cfg = config::model_config_for(
-                    &self.providers,
-                    &self.env_file,
-                    &recorded.provider,
-                    &recorded.model,
-                    self.temperature,
-                    None,
-                    None,
-                    None,
-                    None,
-                );
-                (recorded.provider.clone(), cfg)
-            });
+        self.probe = (llm::reasoning::probe_due(thinking.as_ref())
+            || recorded.vision.is_none()
+            || recorded.speed.is_none())
+        .then(|| {
+            let cfg = config::model_config_for(
+                &self.providers,
+                &self.env_file,
+                &recorded.provider,
+                &recorded.model,
+                self.temperature,
+                None,
+                None,
+                None,
+                None,
+            );
+            (recorded.provider.clone(), cfg)
+        });
         self.probe_pending = self.probe.is_some();
         Restore::Restored(seed)
     }
@@ -1532,33 +1538,39 @@ impl ModelSession {
     /// `docs/tools.md`): read the active model's record, adopt its reasoning /
     /// vision / context, rebind the next turn's backend when that changes what
     /// a request looks like, and persist so later startups seed from the file
-    /// instead of probing. Returns the thinking state for `App`. A record for
-    /// a provider that is no longer active is ignored.
+    /// instead of probing. `known` is the thinking state the session holds
+    /// (`App::thinking`): the mode chosen in it outlives a fresh ladder that
+    /// still offers it (`llm::reasoning::after_probe`). Returns the thinking
+    /// state for `App`. A record for a provider that is no longer active is
+    /// ignored.
+    ///
+    /// A listing that **does not name the model** — an alias the provider
+    /// resolves, a model since delisted — says nothing about it, so what the
+    /// session already knows of its ladder, its sight, its window and its
+    /// tiers stands. The probe now also runs for a state that was known
+    /// (`docs/effort.md` *An older file learns them once*), and reading
+    /// "not listed" as "has none of these" would cost such a model its
+    /// Ctrl+T ladder and its context gauge.
     pub(crate) fn apply_probe(
         &mut self,
         provider: &str,
         models: &[ModelEntry],
+        known: Option<Thinking>,
     ) -> Option<Option<Thinking>> {
         if self.active_provider.as_deref() != Some(provider) {
             return None;
         }
         let entry = models.iter().find(|m| m.id == self.active_model);
-        let thinking = entry
-            .and_then(|entry| entry.reasoning.clone())
-            .map(|support| {
-                let mode = support.default_mode();
-                (support, mode)
-            });
-        let vision = entry.and_then(|entry| entry.vision);
-        let context = entry.and_then(|entry| entry.context);
+        let thinking =
+            llm::reasoning::after_probe(known, entry.map(|entry| entry.reasoning.clone()));
+        let vision = entry.map_or(self.active_vision, |entry| entry.vision);
+        let context = entry.map_or(self.active_context, |entry| entry.context);
         // The listed speed tiers, keeping the current /fast choice only when
         // the record still offers it (docs/fast-mode.md).
-        let speed = SpeedState::new(
-            entry
-                .map(|entry| entry.service_tiers.clone())
-                .unwrap_or_default(),
-            self.active_tier(),
-        );
+        let speed = match entry {
+            Some(entry) => SpeedState::new(entry.service_tiers.clone(), self.active_tier()),
+            None => self.active_speed.clone(),
+        };
         let tier = speed.as_ref().and_then(|s| s.tier.clone());
         // Rebind when something actually changes a request: a thinking mode to
         // ride it, a known-blind model whose attachments must degrade
@@ -2479,8 +2491,15 @@ impl Session<'_> {
         result: Result<Vec<ModelEntry>, String>,
     ) {
         self.models.settle_probe();
+        // What the session holds of the model's thinking: the mode chosen in
+        // it survives the fresh ladder (docs/effort.md).
+        let known = self
+            .app
+            .thinking
+            .as_ref()
+            .map(|t| (t.support.clone(), t.mode));
         if let Ok(entries) = result
-            && let Some(thinking) = self.models.apply_probe(provider, &entries)
+            && let Some(thinking) = self.models.apply_probe(provider, &entries, known)
         {
             self.app.set_thinking(thinking);
             // The listed speed tiers, for /fast (docs/fast-mode.md).

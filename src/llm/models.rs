@@ -7,7 +7,7 @@ use std::io::Read;
 use serde::Deserialize;
 
 use super::config::ModelConfig;
-use super::reasoning::{ReasoningEffort, ReasoningSupport};
+use super::reasoning::{LevelDescriptions, ReasoningEffort, ReasoningSupport, ThinkingMode};
 use super::service_tier::ServiceTier;
 use super::{LlmError, Result};
 use crate::stream::CancelToken;
@@ -333,6 +333,7 @@ fn anthropic_reasoning(caps: &serde_json::Value) -> Option<ReasoningSupport> {
             .and_then(|types| types.get("disabled"))
             .is_none_or(|leaf| supported(Some(leaf))),
         default_effort: None,
+        descriptions: Some(LevelDescriptions::NONE),
     })
 }
 
@@ -368,6 +369,7 @@ fn flat_reasoning(record: &serde_json::Value) -> Option<ReasoningSupport> {
         can_disable: offers_none,
         efforts,
         default_effort: None,
+        descriptions: Some(LevelDescriptions::NONE),
     })
 }
 
@@ -499,6 +501,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
             efforts,
             can_disable: !mandatory || offers_none,
             default_effort,
+            descriptions: Some(LevelDescriptions::NONE),
         });
     }
     // OpenRouter's supported_parameters, when no reasoning object was sent.
@@ -512,6 +515,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
                 efforts: DEFAULT_EFFORTS.to_vec(),
                 can_disable: true,
                 default_effort: None,
+                descriptions: Some(LevelDescriptions::NONE),
             });
         }
     }
@@ -540,6 +544,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
                 efforts: Vec::new(),
                 can_disable: true,
                 default_effort: None,
+                descriptions: Some(LevelDescriptions::NONE),
             });
         };
         let mut efforts: Vec<ReasoningEffort> = levels
@@ -558,6 +563,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
             can_disable: true,
             efforts,
             default_effort: None,
+            descriptions: Some(LevelDescriptions::NONE),
         });
     }
     // The ChatGPT backend's `supported_reasoning_levels` — like Copilot it
@@ -584,6 +590,20 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
         if efforts.is_empty() {
             return None;
         }
+        // The one listing that says what a level is **for**: each object
+        // entry's `description`, kept per mode for the `/effort` page
+        // (`docs/effort.md`). A listed `none` is the off switch, so its line
+        // describes `Off`; an entry without one describes nothing.
+        let described = levels.iter().filter_map(|level| {
+            let label = level.get("effort")?.as_str()?;
+            let text = level.get("description")?.as_str()?;
+            let mode = if label.trim().eq_ignore_ascii_case("none") {
+                ThinkingMode::Off
+            } else {
+                ThinkingMode::Effort(ReasoningEffort::parse(label)?)
+            };
+            Some((mode, text.to_string()))
+        });
         return Some(ReasoningSupport {
             // An offered `"none"` is the off switch, not a rung — and
             // omitting the parameter is always allowed here besides.
@@ -593,6 +613,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
                 .get("default_reasoning_level")
                 .and_then(serde_json::Value::as_str)
                 .and_then(ReasoningEffort::parse),
+            descriptions: Some(LevelDescriptions::new(described)),
         });
     }
     // xAI's `capabilities.reasoning_effort` (`docs/xai.md`) — the third
@@ -622,6 +643,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
                 .and_then(|caps| caps.get("default_reasoning_effort"))
                 .and_then(serde_json::Value::as_str)
                 .and_then(ReasoningEffort::parse),
+            descriptions: Some(LevelDescriptions::NONE),
         });
     }
     // A gateway's flat `capabilities` (OmniRoute's). Its `effort_tiers` is the
@@ -662,6 +684,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
         },
         can_disable: true,
         default_effort: None,
+        descriptions: Some(LevelDescriptions::NONE),
     })
 }
 
@@ -1195,6 +1218,7 @@ fn clinepass_entry(
                 efforts: DEFAULT_EFFORTS.to_vec(),
                 can_disable: true,
                 default_effort: None,
+                descriptions: Some(LevelDescriptions::NONE),
             }),
             vision: Some(false),
             context: Some(CLINEPASS_DEFAULT_CONTEXT),
@@ -1897,6 +1921,124 @@ mod tests {
         );
         assert!(support.can_disable, "omitting the parameter is allowed");
         assert_eq!(support.default_effort, Some(ReasoningEffort::Low));
+    }
+
+    #[test]
+    fn a_chatgpt_records_level_descriptions_are_kept_per_mode() {
+        // The one listing that says what a level is for (docs/effort.md):
+        // every entry is `{effort, description}`, and the `/effort` page
+        // shows those words rather than its own. A listed `none` is the off
+        // switch, so its line describes `Off`.
+        use crate::llm::reasoning::{LevelDescriptions, ThinkingMode};
+        let models = chatgpt_catalog(
+            r#"{"slug":"gpt-5.5","default_reasoning_level":"medium",
+                "supported_reasoning_levels":[
+                    {"effort":"none","description":"No reasoning"},
+                    {"effort":"low","description":"Fast responses with lighter reasoning"},
+                    {"effort":"medium","description":"Balances speed and reasoning depth for everyday tasks"},
+                    {"effort":"high","description":"Greater reasoning depth for complex problems"},
+                    {"effort":"xhigh"},
+                    {"effort":"max","description":"  "}]}"#,
+        );
+        let support = models[0].reasoning.clone().expect("reasoning-capable");
+        let low = ThinkingMode::Effort(ReasoningEffort::Low);
+        let medium = ThinkingMode::Effort(ReasoningEffort::Medium);
+        let high = ThinkingMode::Effort(ReasoningEffort::High);
+        let xhigh = ThinkingMode::Effort(ReasoningEffort::XHigh);
+        let max = ThinkingMode::Effort(ReasoningEffort::Max);
+        assert_eq!(
+            support.descriptions,
+            Some(LevelDescriptions::new([
+                (ThinkingMode::Off, "No reasoning".to_string()),
+                (low, "Fast responses with lighter reasoning".to_string()),
+                (
+                    medium,
+                    "Balances speed and reasoning depth for everyday tasks".to_string()
+                ),
+                (
+                    high,
+                    "Greater reasoning depth for complex problems".to_string()
+                ),
+            ]))
+        );
+        assert_eq!(
+            support.describe(high),
+            "Greater reasoning depth for complex problems"
+        );
+        assert_eq!(support.describe(ThinkingMode::Off), "No reasoning");
+        // An entry with no description, or a blank one, is a level the
+        // record offers and does not describe: the built-in line stands in.
+        assert_eq!(support.describe(xhigh), xhigh.description());
+        assert_eq!(support.describe(max), max.description());
+        // The record's own default is where a fresh pick starts.
+        assert_eq!(support.default_mode(), medium);
+    }
+
+    #[test]
+    fn a_chatgpt_ladder_that_describes_nothing_says_so() {
+        // Bare strings, as some fixtures list them: a record that was read
+        // and described no level — never the "not known yet" of a file from
+        // before descriptions were kept.
+        use crate::llm::reasoning::LevelDescriptions;
+        let models = chatgpt_catalog(r#"{"slug":"m","supported_reasoning_levels":["high","low"]}"#);
+        assert_eq!(
+            models[0].reasoning.clone().unwrap().descriptions,
+            Some(LevelDescriptions::NONE)
+        );
+    }
+
+    #[test]
+    fn every_parsed_ladder_says_whether_its_record_described_the_levels() {
+        // A parsed record always answers the question (`Some`), whichever
+        // provider's shape it is — an unanswered one would have the startup
+        // probe ask again at every launch (docs/effort.md *An older file
+        // learns them once*). Only the ChatGPT backend's has anything to say.
+        use crate::llm::reasoning::LevelDescriptions;
+        let bodies = [
+            // OpenRouter's `reasoning` object, as its live listing sends it.
+            r#"{"data":[{"id":"m","reasoning":{"mandatory":false,"default_enabled":false,
+                "supported_efforts":["high","medium","low","none"],"default_effort":"medium"}}]}"#
+                .to_string(),
+            // OpenRouter's `supported_parameters`, with no object.
+            r#"{"data":[{"id":"m","supported_parameters":["reasoning","tools"]}]}"#.to_string(),
+            // GitHub Copilot's exact ladder, and its budgeted reasoner.
+            r#"{"data":[{"id":"m","capabilities":{"type":"chat",
+                "supports":{"reasoning_effort":["low","high"]}}}]}"#
+                .to_string(),
+            r#"{"data":[{"id":"m","capabilities":{"type":"chat",
+                "supports":{"max_thinking_budget":32000}}}]}"#
+                .to_string(),
+            // Anthropic's `{supported}` leaves.
+            anthropic_record(
+                r#""image_input":{"supported":true},"thinking":{"supported":true},
+                   "effort":{"supported":true,"low":{"supported":true},"high":{"supported":true}}"#,
+            ),
+            // xAI's `capabilities.reasoning_effort`.
+            r#"{"data":[{"id":"m","capabilities":{"reasoning_effort":["low","high"],
+                "default_reasoning_effort":"high"}}]}"#
+                .to_string(),
+            // A gateway's flat `effort_tiers`.
+            gateway_record(
+                r#""thinking":true,"effort_tiers":["low","medium","high"]"#,
+                "",
+            ),
+            // Venice's capability booleans.
+            r#"{"data":[{"id":"m","model_spec":{"capabilities":{"supportsReasoning":true,
+                "supportsReasoningEffort":true}}}]}"#
+                .to_string(),
+        ];
+        for body in bodies {
+            let models = parse_models(&body, "p").expect("a listing");
+            let support = models[0]
+                .reasoning
+                .clone()
+                .unwrap_or_else(|| panic!("a reasoner: {body}"));
+            assert_eq!(
+                support.descriptions,
+                Some(LevelDescriptions::NONE),
+                "read, and described nothing: {body}"
+            );
+        }
     }
 
     #[test]
@@ -2633,7 +2775,13 @@ mod tests {
         assert_eq!(qwen.display_name, "cline-pass/qwen3.8-max");
         assert_eq!(qwen.context, Some(CLINEPASS_DEFAULT_CONTEXT));
         assert_eq!(qwen.vision, Some(false));
-        assert!(qwen.reasoning.is_some());
+        // …a ladder that is assumed, and so describes nothing — which is
+        // still an answer, not the "not known yet" the startup probe would
+        // keep asking about (docs/effort.md).
+        assert_eq!(
+            qwen.reasoning.as_ref().and_then(|r| r.descriptions.clone()),
+            Some(LevelDescriptions::NONE)
+        );
     }
 
     #[test]

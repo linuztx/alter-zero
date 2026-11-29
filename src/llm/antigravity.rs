@@ -35,7 +35,7 @@ use super::cloud_code::level_suffix;
 use super::loopback::{self, CallbackServer, Expected, Pages};
 use super::mcp::{form_encode, pkce_and_state};
 use super::models::ModelEntry;
-use super::reasoning::{ReasoningEffort, ReasoningSupport};
+use super::reasoning::{LevelDescriptions, ReasoningEffort, ReasoningSupport};
 use super::{LlmError, Result};
 use crate::stream::CancelToken;
 
@@ -659,9 +659,13 @@ pub fn model_entries(rows: &[CatalogRow], provider: &str) -> Vec<ModelEntry> {
                     efforts: row.levels.clone(),
                     can_disable: false,
                     default_effort: None,
+                    descriptions: Some(LevelDescriptions::NONE),
                 })
             } else {
-                row.thinks.then(ReasoningSupport::default)
+                row.thinks.then(|| ReasoningSupport {
+                    descriptions: Some(LevelDescriptions::NONE),
+                    ..ReasoningSupport::default()
+                })
             };
             ModelEntry {
                 id: row.id.clone(),
@@ -1359,7 +1363,7 @@ pub fn account_email(bearer: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::llm::reasoning::{ReasoningSupport, ThinkingMode};
+    use crate::llm::reasoning::{LevelDescriptions, ReasoningSupport, ThinkingMode};
 
     #[test]
     fn the_authorize_url_asks_for_offline_access_on_antigravitys_client() {
@@ -1719,12 +1723,15 @@ mod tests {
             ladder.default_mode(),
             ThinkingMode::Effort(ReasoningEffort::Medium)
         );
+        // A catalog that was read, and described no level (docs/effort.md).
+        assert_eq!(ladder.descriptions, Some(LevelDescriptions::NONE));
         assert_eq!(
             entries[1].reasoning,
             Some(ReasoningSupport {
                 efforts: Vec::new(),
                 can_disable: false,
                 default_effort: None,
+                descriptions: Some(LevelDescriptions::NONE),
             }),
             "a thinking route thinks, on or not at all"
         );

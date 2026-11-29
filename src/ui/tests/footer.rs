@@ -321,6 +321,7 @@ fn an_agent_pinned_to_another_model_names_it_in_its_views_footer() {
             efforts: vec![ReasoningEffort::Medium],
             can_disable: true,
             default_effort: None,
+            descriptions: None,
         },
         ThinkingMode::Effort(ReasoningEffort::Medium),
     )));
@@ -699,6 +700,7 @@ fn footer_line_shows_the_thinking_mode_beside_the_model() {
             efforts: vec![ReasoningEffort::Medium],
             can_disable: true,
             default_effort: None,
+            descriptions: None,
         },
         ThinkingMode::Effort(ReasoningEffort::Medium),
     )));
@@ -1146,6 +1148,7 @@ fn footer_line_shows_the_speed_tier_beside_the_thinking_mode() {
             efforts: vec![ReasoningEffort::Medium],
             can_disable: true,
             default_effort: None,
+            descriptions: None,
         },
         ThinkingMode::Effort(ReasoningEffort::Medium),
     )));

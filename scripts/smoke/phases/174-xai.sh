@@ -244,18 +244,21 @@ xa_env="$(cat "$SMOKE_CFG/.env" 2>/dev/null)"
 expect_has "$xa_env" -F "XAI_GROK_REFRESH_TOKEN=xai-refresh-174-r1" "the rotated refresh token was not written back"
 
 # Pick grok-4.7: its thinking level and window are the listings' — the footer
-# shows the level beside the model and gauges against the window.
+# shows the level beside the model and gauges against the window. The level
+# is the one the listing names as the model's default, `high`, not `medium`
+# because the ladder has one (docs/effort.md *The default*).
 type_text "$S174" "grok-4.7"
 sleep 0.3
 keys "$S174" Enter
 wait_for 5 "$S174" -F "Switched model to grok-4.7" || fail "grok-4.7 was not selected"
 footer="$(wait_pane 5 "$S174" -F "/500k")"
 dump "the footer on grok-4.7" "$footer"
-expect_has "$footer" -F "grok-4.7 medium" "the footer did not carry the ladder's thinking level"
+expect_has "$footer" -F "grok-4.7 high" "the footer did not carry the listing's default thinking level"
+expect_lacks "$footer" -F "grok-4.7 medium" "the pick started at medium over the listing's own default"
 expect_has "$footer" -E "[0-9.]+k?/500k" "the footer did not gauge against the lent window"
-# Ctrl+T steps the ladder xAI listed — medium to high — and the turn sends it.
+# Ctrl+T steps the ladder xAI listed — high to xhigh — and the turn sends it.
 keys "$S174" C-t
-wait_for 5 "$S174" -F "grok-4.7 high" || fail "Ctrl+T did not step grok-4.7 to high"
+wait_for 5 "$S174" -F "grok-4.7 xhigh" || fail "Ctrl+T did not step grok-4.7 to xhigh"
 
 # A turn: the reply streams back over `/responses`, with the cached bearer.
 submit "$S174" "$USER_MSG"
@@ -277,7 +280,7 @@ if r.get("model") != "grok-4.7": problems.append("model")
 if r.get("store") is not False: problems.append("store is not false")
 if not isinstance(r.get("instructions"), str) or not r["instructions"]: problems.append("no instructions")
 if not r.get("prompt_cache_key"): problems.append("no prompt_cache_key")
-if r.get("reasoning") != {"effort": "high", "summary": "auto"}: problems.append(f"reasoning {r.get('reasoning')!r}")
+if r.get("reasoning") != {"effort": "xhigh", "summary": "auto"}: problems.append(f"reasoning {r.get('reasoning')!r}")
 if "include" in r: problems.append("include was asked for")
 def walk(node):
     if isinstance(node, dict):
