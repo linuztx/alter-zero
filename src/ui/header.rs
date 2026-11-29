@@ -10,7 +10,10 @@ use crate::app::{MASCOT_GLITTER_STEPS, MASCOT_LIDS, Mascot, MascotPose, MascotSh
 
 /// `text` as spans styled cell by cell — `style_at(glyph, column)` for each
 /// glyph at its display column — with equal-style runs coalesced.
-fn styled_spans(text: &str, style_at: impl Fn(&str, usize) -> Style) -> Vec<Span<'static>> {
+pub(super) fn styled_spans(
+    text: &str,
+    style_at: impl Fn(&str, usize) -> Style,
+) -> Vec<Span<'static>> {
     let mut spans: Vec<Span<'static>> = Vec::new();
     let mut col = 0usize;
     let mut run: Option<(Style, String)> = None;

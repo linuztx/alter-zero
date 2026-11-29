@@ -2421,11 +2421,13 @@ impl Session<'_> {
         }
     }
 
-    /// Ctrl+T advanced the thinking mode (the pure state already moved —
-    /// `docs/reasoning.md`). Rebind the *next* turn's backend so the mode rides
-    /// its request (the running turn streams on its own thread, untouched — the
-    /// `/model` pattern), persist the choice beside the model selection, and
-    /// confirm with a transient toast.
+    /// Ctrl+T advanced the thinking mode, or the `/effort` page confirmed one
+    /// (the pure state already moved — `docs/reasoning.md`, `docs/effort.md`).
+    /// Rebind the *next* turn's backend so the mode rides its request (the
+    /// running turn streams on its own thread, untouched — the `/model`
+    /// pattern), persist the choice beside the model selection, and confirm
+    /// with a transient toast, which repeats the provider's own line for the
+    /// level where the model's record gave one (`App::thinking_notice`).
     pub(crate) fn set_thinking(&mut self, mode: ThinkingMode) {
         self.models.rebind_thinking(mode);
         let thinking = self
@@ -2435,7 +2437,7 @@ impl Session<'_> {
             .map(|t| (t.support.clone(), t.mode));
         self.models.persist(thinking.as_ref());
         self.record_session_model(false);
-        self.toast(format!("Thinking: {}", mode.label()), ToastKind::Info);
+        self.toast(self.app.thinking_notice(mode), ToastKind::Info);
     }
 
     /// A tier's palette command toggled the speed tier (the pure state

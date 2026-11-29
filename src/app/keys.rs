@@ -96,6 +96,11 @@ impl App {
         if self.view == View::Conversation && self.export_picker.is_some() {
             return self.on_key_export_picker(key);
         }
+        // …and the `/effort` slider, which has no text entry either. See
+        // `docs/effort.md`.
+        if self.view == View::Conversation && self.effort_picker.is_some() {
+            return self.on_key_effort_picker(key);
+        }
         // …and the read-only `/context` page, its sibling too. See
         // `docs/context-usage.md`.
         if self.view == View::Conversation && self.context_usage.is_some() {

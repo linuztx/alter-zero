@@ -162,6 +162,18 @@ pub enum Action {
     /// its expiry — why this isn't a direct `show_toast`). See
     /// `docs/reasoning.md`.
     SetThinking(ThinkingMode),
+    /// `/effort`: open the thinking effort slider. Like `/model` it works
+    /// mid-turn — it only replaces the composer, and a confirmed level
+    /// rides the *next* request. The pure open already happened (the stops
+    /// are derived from [`App::thinking`], nothing to fetch); the loop just
+    /// repaints. See `docs/effort.md`.
+    OpenEffortPicker,
+    /// The `/effort` page was dismissed with nothing changed (Esc, Ctrl+C,
+    /// or Enter on the level the session already runs):
+    /// [`App::effort_picker`] is already cleared; the loop repaints the
+    /// collapsed region. A confirmed change answers [`Action::SetThinking`]
+    /// instead.
+    CloseEffortPicker,
     /// A tier's palette command (`/fast`, `/ultrafast`, …) toggled the speed
     /// tier ([`App::speed`] already moved to the carried selection — `None`
     /// is standard). The loop rebinds the *next* turn's backend to it,

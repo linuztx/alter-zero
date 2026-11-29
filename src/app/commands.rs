@@ -118,6 +118,12 @@ pub enum CommandEffect {
     /// self-describing: it is the one effect no static registry entry
     /// carries, since the rows are built from the listing.
     ServiceTier(ServiceTier),
+    /// Open the `/effort` page: the active model's thinking levels as a
+    /// slider — Ctrl+T's cycle laid out, with what each level is for and
+    /// the model's default marked. Works **mid-turn** like `/model`; on a
+    /// model with no thinking it answers with Ctrl+T's toast instead. See
+    /// `docs/effort.md`.
+    Effort,
     /// Open the inline `/login` API-key onboarding flow. Works **mid-turn** like
     /// `/model` — saving a key never touches the running turn. See `docs/llm.md`
     /// / `docs/toast.md`.
@@ -291,6 +297,12 @@ pub const COMMANDS: &[SlashCommand] = &[
     // The active model's speed tiers list right after this row
     // (`App::commands`).
     SlashCommand::builtin("model", "Switch the active model", CommandEffect::Model),
+    // …then, behind them, the model's other qualifier: how hard it thinks.
+    SlashCommand::builtin(
+        "effort",
+        "Choose the thinking effort",
+        CommandEffect::Effort,
+    ),
     SlashCommand::builtin("diff", "Review Git changes", CommandEffect::Diff),
     SlashCommand::builtin(
         "login",
@@ -565,6 +577,19 @@ impl App {
                 // thread). Selecting rebinds only the *next* turn's backend. The
                 // *loop* fetches the model list. See docs/llm.md / docs/toast.md.
                 Action::OpenModelPicker
+            }
+            CommandEffect::Effort => {
+                // /effort works mid-turn like /model: the page only replaces
+                // the composer, and a confirmed level rides the next request.
+                // The stops are derived from the thinking state App already
+                // holds, so the pure open happens right here — and a model
+                // with no thinking has no ladder to show, which is Ctrl+T's
+                // toast rather than an empty page (docs/effort.md).
+                if self.open_effort_picker() {
+                    Action::OpenEffortPicker
+                } else {
+                    Action::Toast(self.no_thinking_notice())
+                }
             }
             CommandEffect::ServiceTier(tier) => {
                 // A tier's command works mid-turn like Ctrl+T: the pure state

@@ -24,6 +24,7 @@ mod context_usage_view;
 mod context_view;
 mod discord_view;
 mod donate_view;
+mod effort_view;
 mod export_view;
 mod file_cell;
 mod footer;

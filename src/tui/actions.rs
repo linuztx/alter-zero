@@ -201,6 +201,12 @@ impl Session<'_> {
             } => self.select_model(&provider, &id, reasoning, vision, context, service_tiers),
             Action::SetThinking(mode) => self.set_thinking(mode),
             Action::SetSpeed(tier) => self.set_speed(tier),
+            Action::OpenEffortPicker | Action::CloseEffortPicker => {
+                // The pure open or close already happened — the slider's
+                // stops are derived from the thinking state App holds,
+                // nothing to fetch — and after_key schedules the frame. A
+                // confirmed level arrives as SetThinking (docs/effort.md).
+            }
             Action::OpenKeyOnboarding => self.open_key_onboarding(),
             Action::CloseKeyOnboarding => {
                 // Esc/Ctrl+C dismissed the flow. A device sign-in it was
@@ -649,6 +655,8 @@ impl Session<'_> {
             View::Conversation if self.app.discord_page.is_some() => {}
             // …nor does the `/export` page, its sibling (docs/export.md)…
             View::Conversation if self.app.export_picker.is_some() => {}
+            // …nor the `/effort` slider (docs/effort.md)…
+            View::Conversation if self.app.effort_picker.is_some() => {}
             // …nor the `/context` page (docs/context-usage.md).
             View::Conversation if self.app.context_usage.is_some() => {}
             // …nor the `/usage` page (docs/usage.md).

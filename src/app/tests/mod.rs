@@ -24,6 +24,7 @@ mod context_usage;
 mod discord;
 mod donate;
 mod drafts;
+mod effort;
 mod export;
 mod file_picker;
 mod hooks_menu;

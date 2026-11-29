@@ -269,6 +269,16 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
             term_height,
         ));
     }
+    if app.effort_picker.is_some() {
+        // The `/effort` slider is still — it changes on a keystroke, or
+        // when the capability probe's answer replaces its ladder — and
+        // every rung of its ladder fits, so it signs its rows and never has
+        // any to flow (`docs/effort.md`).
+        return Some(FlowPage::framed(
+            super::effort_view::effort_view_lines(app, width, term_height),
+            term_height,
+        ));
+    }
     if app.context_usage.is_some() {
         // The `/context` page never ticks — it changes when the
         // conversation does (a round lands, a server connects) — so it signs
