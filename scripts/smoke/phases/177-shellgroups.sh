@@ -9,13 +9,17 @@ smoke_begin
 # cells stay; this launch drops it, so the session comes up in the DEFAULT,
 # where a `bash` command and the steps that work the program it left running
 # fold into the one collapsed group:
-#   - the offline `interactive` demo launches a setup wizard that stops at its
-#     prompt, then answers it twice with `bashsend`. While it runs, the group's
-#     headline is the launch's own description — `● Run the setup wizard…` —
-#     over the session's command on the `⎿` row (`$ ./configure.sh`, then
-#     `$ ./configure.sh ← y⏎`), not a cell per call;
-#   - once the reply starts, ONE settled line above it — `Ran 1 shell command,
-#     typed into 1 session (ctrl+o to expand)` — with no `Bash(` or
+#   - the offline `shell` demo runs `pwd && ls -la`, described the way a live
+#     model describes it, then thinks: through the thought the group's
+#     headline is that description — `● Showing current directory and list
+#     its contents…` — over `⎿  $ pwd && ls -la`, not a cell of its own;
+#   - it then launches a setup wizard that stops at its prompt and answers it
+#     with `bashsend`, and thinks again: the headline is the launch's own
+#     description, `● Run the setup wizard…`, over the answer's row, which
+#     names the session by its command and says it waits for input —
+#     `⎿  $ ./configure.sh ← demo⏎ (waiting for input)`;
+#   - once the reply starts, ONE settled line above it — `Ran 2 shell
+#     commands, typed into 1 session (ctrl+o to expand)` — with no `Bash(` or
 #     `BashSend(` cell, no `Waiting for input · session` row and no frame line
 #     on the screen, bullet-less at the edge;
 #   - Ctrl+O still shows every call whole;
@@ -23,42 +27,47 @@ smoke_begin
 #     host, settle as `Ran 3 shell commands · 1 failed (ctrl+o to expand)`.
 S177="${S}_shellgroups"
 APP177="env ${CFG_ENV_NOHIST/ ALTER_ZERO_VERBOSE=1/} ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS $BIN"
-LINE177="Ran 1 shell command, typed into 1 session (ctrl+o to expand)"
+LINE177="Ran 2 shell commands, typed into 1 session (ctrl+o to expand)"
 PINGS177="Ran 3 shell commands · 1 failed (ctrl+o to expand)"
 case "$APP177" in
 *ALTER_ZERO_VERBOSE*) fail "the launch string still sets ALTER_ZERO_VERBOSE: $APP177" ;;
 esac
 
 launch "$S177" 100 40 "env -u ALTER_ZERO_VERBOSE ${APP177#env }"
-submit "$S177" "run an interactive installer"
+submit "$S177" "run some shell commands"
 
-# The launch's description is the headline for the whole exchange: it names
-# the launch, and each answer borrows it for the session the launch started.
-live="$(wait_pane 15 "$S177" -F "Run the setup wizard… (ctrl+o to expand)")" ||
-	fail "the open group's headline is not the launch's description"
-dump "captured pane (the open group while the wizard runs)" "$live"
-expect_has "$live" -F "  ⎿  \$ ./configure.sh" "the group's row does not name the session by its command"
-expect_lacks "$live" -F "Bash(./configure.sh)" "the launch got a cell of its own"
-expect_lacks "$live" -F "session b7x2k9m1q" "the row named the session by its id, not its command"
-# The last answer takes the row in its turn, the input it typed beside the
-# session's command.
-answered="$(wait_pane 10 "$S177" -F "  ⎿  \$ ./configure.sh ← y⏎")" ||
-	fail "the last answer never took the group's row"
-dump "captured pane (the last answer on the row)" "$answered"
-expect_has "$answered" -F "Run the setup wizard…" "an answer did not keep the launch's description as the headline"
-expect_lacks "$answered" -F "BashSend(" "an answer got a cell of its own"
+# The user's own example, through the thought after it: the description over
+# the command.
+described="$(wait_pane 15 "$S177" -F "Showing current directory and list its contents… (ctrl+o to expand)")" ||
+	fail "the open group's headline is not the command's description"
+dump "captured pane (the described command, through the thought after it)" "$described"
+expect_has "$described" -F "  ⎿  \$ pwd && ls -la" "the group's row does not show the command"
+expect_lacks "$described" -F "Bash(pwd && ls -la)" "the command got a cell of its own"
+expect_lacks "$described" -F "Thinking…" "a thinking block opened under the open group"
 
-wait_summaries 25 "$S177" 1 >/dev/null || fail "the interactive demo never finished"
+# The wizard's answer, through the second thought: the launch's description
+# over the session's command, what was typed, and where the session stands.
+answered="$(wait_pane 15 "$S177" -F "  ⎿  \$ ./configure.sh ← demo⏎ (waiting for input)")" ||
+	fail "the answer's row does not name the session by its command and say it waits for input"
+dump "captured pane (an answer typed into the wizard, through the thought after it)" "$answered"
+expect_has "$answered" -F "Run the setup wizard… (ctrl+o to expand)" "the answer did not keep the launch's description as the headline"
+for cell in "Bash(./configure.sh)" "BashSend(" "session b7x2k9m1q"; do
+	expect_lacks "$answered" -F "$cell" "the open group showed this instead of folding it: $cell"
+done
+
+wait_summaries 25 "$S177" 1 >/dev/null || fail "the shell demo never finished"
 settled="$(pane "$S177" -S -400)"
-dump "captured pane + scrollback (the wizard's run, settled)" "$settled"
-expect_eq "$(grep -cF "$LINE177" <<<"$settled")" "1" "the wizard's run did not settle as exactly one line"
+dump "captured pane + scrollback (the shell demo, settled)" "$settled"
+expect_eq "$(grep -cF "$LINE177" <<<"$settled")" "1" "the run did not settle as exactly one line"
 expect_eq "$(grep -cxF "$LINE177" <<<"$settled")" "1" "the settled line is not bullet-less at the edge"
-for cell in "Bash(./configure.sh)" "BashSend(" "Waiting for input · session" "Running (session" "Exit code: 0"; do
+for cell in "Bash(" "BashSend(" "Waiting for input · session" "Running (session" "Exit code: 0"; do
 	expect_lacks "$settled" -F "$cell" "the collapsed run left this on the screen: $cell"
 done
-expect_lacks "$settled" -F "Run the setup wizard…" "the live headline was left behind in scrollback"
+for headline in "Showing current directory and list its contents…" "Run the setup wizard…"; do
+	expect_lacks "$settled" -F "$headline" "a live headline was left behind in scrollback: $headline"
+done
 group_line="$(grep -nF "$LINE177" <<<"$settled" | head -1 | cut -d: -f1)"
-reply_line="$(grep -nF "Done: each answer went in" <<<"$settled" | head -1 | cut -d: -f1)"
+reply_line="$(grep -nF "Done: the wizard created" <<<"$settled" | head -1 | cut -d: -f1)"
 if [ -z "$group_line" ] || [ -z "$reply_line" ] || [ "$group_line" -ge "$reply_line" ]; then
 	fail "the group's line and the reply that closed it are out of order (rows ${group_line:-none}, ${reply_line:-none})"
 fi
@@ -74,7 +83,7 @@ sleep 0.4
 bottom="$(pane "$S177")"
 dump "the transcript, top" "$top"
 dump "the transcript, bottom" "$bottom"
-for cell in "Bash(./configure.sh)" "BashSend(./configure.sh ← demo⏎)" "BashSend(./configure.sh ← y⏎)"; do
+for cell in "Bash(pwd && ls -la)" "Bash(./configure.sh)" "BashSend(./configure.sh ← demo⏎)" "BashSend(./configure.sh ← y⏎)"; do
 	expect_has "$top
 $bottom" -F "$cell" "Ctrl+O does not expand $cell"
 done

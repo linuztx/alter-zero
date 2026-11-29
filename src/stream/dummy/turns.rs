@@ -170,6 +170,18 @@ impl ScriptedCall {
         }
     }
 
+    /// A `bash` run of `command` the way a live model sends one, with its own
+    /// `description` of what the command does — the words the collapsed
+    /// group's live cell is headed by while it runs (`docs/tool-groups.md`
+    /// *The headline is the model's description*).
+    fn described_command(command: &str, description: &str, output: &str, exit: u8) -> Self {
+        Self {
+            arguments: serde_json::json!({ "command": command, "description": description })
+                .to_string(),
+            ..Self::command(command, output, exit)
+        }
+    }
+
     /// One step of an interactive session (`docs/bash-tools.md`): a `bash`
     /// launch or a companion call, named by its display `name` — which
     /// lowercases to the wire name, the task tools' convention — with its
@@ -1084,6 +1096,121 @@ pub(in crate::stream) fn interactive_turn(cue: &Cue) -> Vec<StreamEvent> {
     }
     events.extend(say(&second));
     events.push(StreamEvent::StreamDone);
+    events
+}
+
+/// The **shell-commands** demo's narration (`docs/tool-groups.md` *Shell
+/// commands*): what the collapsed view made of the commands it ran, and
+/// where each one is whole.
+const SHELL_REPLY: &str = concat!(
+    "I'll check where we are first, then run the setup wizard and answer its \
+     questions.\n\n",
+    "Done: the wizard created `./demo`. Unless **Verbose output** is on in \
+     `/settings`, every command went into the one line above, headed while it \
+     ran by what it was doing — and one that failed would have been counted \
+     there. **ctrl+o** shows each command whole.\n\n",
+    handoff!()
+);
+
+/// The directory the shell demo's `pwd` prints.
+const SHELL_CWD: &str = "/home/you/demo-project";
+
+/// The thought after the shell demo's first command — the pause in which the
+/// open group's live cell is headed by that command's own description.
+const SHELL_THINKING: &str = "A project with a setup wizard and nothing installed yet.\n\
+     Run the wizard and answer what it asks.";
+
+/// The thought after the wizard's first answer — the cell keeps the wizard's
+/// description over what was typed into it, and the row says the session is
+/// waiting for input.
+const SHELL_SECOND_THINKING: &str = "It asks where to install now.\n\
+     The default is the right place, so say yes.";
+
+/// The **shell-commands** demo (`docs/tool-groups.md` *Shell commands*,
+/// *Session steps*): a command that is no read — `pwd && ls -la`, described
+/// the way a live model describes it — then a setup wizard launched with
+/// `bash`, stopping at its first question, and answered twice with
+/// `bashsend`, with a thought after the first command and after the first
+/// answer. Nothing is said between the calls, so unless **Verbose output** is
+/// on they are one collapsed group: its live cell headed by the running
+/// command's description — the wizard's kept over what is typed into it —
+/// and settled as `Ran 2 shell commands, typed into 1 session`. Every session
+/// step resolves with the real [`crate::pty::report::report`] and the
+/// executor's own header refinement, as the interactive demo's do.
+pub(in crate::stream) fn shell_turn(cue: &Cue) -> Vec<StreamEvent> {
+    use crate::pty::report::{Status, View, Waiting, report};
+    let lines = |text: &str| View::Lines {
+        text: text.to_string(),
+        omitted: 0,
+        at: String::new(),
+    };
+    let waiting = Status::Running {
+        waiting: Waiting::Input,
+    };
+    let send = |input: &str, status, text: &str| {
+        ScriptedCall::step(
+            crate::llm::tools::BASH_SEND_DISPLAY,
+            serde_json::json!({ "session_id": DUMMY_SESSION_ID, "input": input }),
+            report(DUMMY_SESSION_ID, status, &lines(text)),
+        )
+    };
+    let (first, second) = reply_parts(SHELL_REPLY);
+    let mut events = opening(cue);
+    events.extend(say(&first));
+    events.extend(round(&[ScriptedCall::described_command(
+        "pwd && ls -la",
+        "Showing current directory and list its contents",
+        &format!("{SHELL_CWD}\n{EXPLORE_LISTING}"),
+        0,
+    )]));
+    events.extend(thought(SHELL_THINKING));
+    events.extend(session_round(
+        &ScriptedCall::step(
+            "Bash",
+            serde_json::json!({
+                "command": DUMMY_SESSION_COMMAND,
+                "description": "Run the setup wizard",
+            }),
+            report(DUMMY_SESSION_ID, waiting, &lines("Project name:")),
+        ),
+        None,
+    ));
+    events.extend(session_round(
+        &send(
+            "demo<Enter>",
+            waiting,
+            "Project name: demo\nInstall into ./demo? [Y/n]",
+        ),
+        Some("demo<Enter>"),
+    ));
+    events.extend(thought(SHELL_SECOND_THINKING));
+    events.extend(session_round(
+        &send(
+            "y<Enter>",
+            Status::Exited(Some(0)),
+            "Install into ./demo? [Y/n] y\nCreated ./demo (3 files).",
+        ),
+        Some("y<Enter>"),
+    ));
+    events.extend(say(&second));
+    events.push(StreamEvent::StreamDone);
+    events
+}
+
+/// One round of a single session step: announced, started, its header
+/// refined to name the session's command and what `typed` into it — the
+/// executor's own refinement ([`crate::llm::tools::session_title`]) — then
+/// resolved.
+fn session_round(step: &ScriptedCall, typed: Option<&str>) -> Vec<StreamEvent> {
+    let mut events = vec![StreamEvent::ToolBatch(vec![step.summary()]), step.start()];
+    if let Some(input) = typed {
+        events.push(StreamEvent::ToolTitle(crate::llm::tools::session_title(
+            DUMMY_SESSION_COMMAND,
+            Some(input),
+            false,
+        )));
+    }
+    events.push(step.end());
     events
 }
 
