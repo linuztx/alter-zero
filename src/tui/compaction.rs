@@ -317,7 +317,7 @@ impl Session<'_> {
         }
         // Flush before you interleave (invariant 4): a round top has nothing
         // streaming, but whatever is goes ahead of the cell, as does the
-        // read/search group the turn has open (docs/tool-groups.md).
+        // collapsed group the turn has open (docs/tool-groups.md).
         self.flush_segment(committing, width);
         self.render.reset();
         self.close_tool_group(committing, width);

@@ -121,7 +121,7 @@ pub struct HookNote {
 
 impl HookNote {
     /// Whether the note shows inline — it carries the hooks' cell. A note
-    /// without one is transcript-only, and lets an open read/search group
+    /// without one is transcript-only, and lets an open collapsed group
     /// run on through it (`docs/tool-groups.md`).
     #[must_use]
     pub const fn has_cell(&self) -> bool {

@@ -158,11 +158,12 @@ smoke_sanitize_env() {
 	# exported (a phase's own launch string inherits it) and spelled out in
 	# every launch string; Phase 64 unsets it to cover the default.
 	export ALTER_ZERO_PERMISSION_MODE=manual
-	# Reads, searches and listings fold into one collapsed line unless
-	# Verbose output is on (docs/tool-groups.md) — and the suite's phases
-	# assert on the per-call cells (`● Read(about.py)`, a numbered peek, a
-	# `● Bash(ls …)` tail). On for the suite, exported and spelled out in
-	# every launch string; Phase 146 turns it off for its own launches.
+	# Reads, searches, listings and shell commands fold into one collapsed
+	# line unless Verbose output is on (docs/tool-groups.md) — and the
+	# suite's phases assert on the per-call cells (`● Read(about.py)`, a
+	# numbered peek, a `● Bash(ls …)` tail). On for the suite, exported and
+	# spelled out in every launch string; Phases 146, 147 and 177 turn it off
+	# for their own launches.
 	export ALTER_ZERO_VERBOSE=1
 	# A session opens on a random status verb (docs/status-indicator.md *The
 	# verb catalog*), and the phases tell a launch's turns apart by theirs

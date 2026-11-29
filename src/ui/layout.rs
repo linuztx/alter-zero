@@ -73,7 +73,7 @@ pub(super) const fn strip_rows(has_status: bool, preview_rows: u16, hang_rows: u
 #[must_use]
 pub fn preview_rows(app: &App, width: u16) -> u16 {
     // Live cells — a running or queued call, a live agent group, a `write`
-    // still being generated, the open read/search group, an open thinking
+    // still being generated, the open collapsed group, an open thinking
     // phase, in the main conversation or the viewed agent's — preview whole:
     // sized from the very rows the strip draws ([`live_cell_lines`], built
     // once a frame), so the count and the paint agree by construction.

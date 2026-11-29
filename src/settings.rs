@@ -178,7 +178,7 @@ impl SettingKey {
                 "Hide the model's chain-of-thought instead of streaming it above the composer"
             }
             Self::Verbose => {
-                "A cell per read, search, listing and scratchpad edit, not one collapsed line"
+                "A cell per read, search, command and scratchpad edit, not one collapsed line"
             }
             Self::ShowImages => {
                 "Render pasted screenshots and image reads as pictures in the terminal"
@@ -329,8 +329,8 @@ pub struct SessionSettings {
     #[serde(skip_serializing_if = "is_false")]
     pub hide_thinking: bool,
     /// Show every tool call as its own cell (default `false` — a run of
-    /// reads, searches and listings collapses into one line, Claude Code's
-    /// default, `docs/tool-groups.md`).
+    /// reads, searches, listings, shell commands and session steps collapses
+    /// into one line, Claude Code's default, `docs/tool-groups.md`).
     #[serde(skip_serializing_if = "is_false")]
     pub verbose: bool,
     /// Draw pictures inline (default `true` — a terminal that can't draw one

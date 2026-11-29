@@ -1941,6 +1941,10 @@ fn render_live_grows_the_preview_to_fit_a_long_running_command() {
     let cmd = "curl -s \"wttr.in/Warsaw?format=%C+%t+%w+%h\" 2>/dev/null \
                || echo \"wttr.in unavailable, trying alternative...\"";
     let mut app = App::new();
+    // The per-call running cell is the Verbose output view: in the
+    // default one a command folds into the collapsed group
+    // (docs/tool-groups.md *Shell commands*).
+    app.settings_mut().verbose = true;
     app.begin_stream();
     app.start_tool("Bash", cmd, None);
     let width = 40;
@@ -5064,6 +5068,10 @@ fn the_strip_follows_the_apps_live_tail() {
     // The main strip renders the running call with the App's own live tail:
     // what `push_tool_screen` stamped is what the window follows.
     let mut app = App::new();
+    // The per-call running cell is the Verbose output view: in the
+    // default one a command folds into the collapsed group
+    // (docs/tool-groups.md *Shell commands*).
+    app.settings_mut().verbose = true;
     app.begin_stream();
     app.start_tool("Bash", "sudo pacman -Syy", None);
     app.set_command_elapsed(Some(Duration::from_secs(4)));
@@ -5138,6 +5146,10 @@ fn the_running_window_counts_only_what_settled_since_the_last_frame() {
     // key's echo measured 117 ms at the median under `yes`). A settled line
     // never changes, so its rows are counted once, the frame it settles.
     let mut app = App::new();
+    // The per-call running cell is the Verbose output view: in the
+    // default one a command folds into the collapsed group
+    // (docs/tool-groups.md *Shell commands*).
+    app.settings_mut().verbose = true;
     app.begin_stream();
     app.start_tool("Bash", "flood", None);
     app.set_command_elapsed(Some(Duration::from_secs(1)));
@@ -5166,6 +5178,10 @@ fn a_piped_command_counts_only_what_it_printed_since_the_last_frame() {
     // (`App::push_tool_output`), and making the previous live rows final
     // there must not throw away what was already counted.
     let mut app = App::new();
+    // The per-call running cell is the Verbose output view: in the
+    // default one a command folds into the collapsed group
+    // (docs/tool-groups.md *Shell commands*).
+    app.settings_mut().verbose = true;
     app.begin_stream();
     app.start_tool("Bash", "flood", None);
     app.set_command_elapsed(Some(Duration::from_secs(1)));

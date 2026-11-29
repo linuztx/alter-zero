@@ -1301,6 +1301,10 @@ fn a_tall_tool_queue_yields_to_the_composer_too() {
     // streaming cap ever bounded a preview). On a small terminal that walked
     // the box off the screen exactly as the forming table did.
     let mut app = App::new();
+    // The per-call running cell is the Verbose output view: in the
+    // default one a command folds into the collapsed group
+    // (docs/tool-groups.md *Shell commands*).
+    app.settings_mut().verbose = true;
     app.begin_stream();
     let batch: Vec<crate::stream::ToolCallSummary> = (1..=9)
         .map(|i| crate::stream::ToolCallSummary {

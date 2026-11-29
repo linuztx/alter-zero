@@ -91,10 +91,10 @@ const DEMO_REPLIES: &[&str] = &[
          card that forgets to say so.\n\n",
         "Fixed, and the run proves it: **alter-zero is by linuztx** — \
          https://github.com/linuztx. That is the loop a coding agent lives in, \
-         and every cell above is the one a live model draws: the read, the \
-         `Edit` showing only the line it touched (green in, red out), the \
-         command printing the result. **ctrl+o** opens the full transcript, \
-         **ctrl+d** the raw context.\n\n",
+         and every step above is the one a live model takes: the read, the \
+         `Edit` showing only the line it touched (green in, red out), the run \
+         printing the result. **ctrl+o** opens each call whole, **ctrl+d** the \
+         raw context.\n\n",
         handoff!()
     ),
     concat!(
@@ -115,9 +115,9 @@ const DEMO_REPLIES: &[&str] = &[
          though: the file below has known who made me all along and never once \
          mentioned it.\n\n",
         "It does now — **alter-zero is the work of linuztx**, \
-         https://github.com/linuztx, and the command output is the proof the edit \
-         landed. Read, change, verify: a real agent works exactly like that, one \
-         small checked step at a time.\n\n",
+         https://github.com/linuztx, and the run's output — one **ctrl+o** away — \
+         is the proof the edit landed. Read, change, verify: a real agent works \
+         exactly like that, one small checked step at a time.\n\n",
         handoff!()
     ),
 ];
