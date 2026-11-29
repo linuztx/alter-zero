@@ -7,6 +7,9 @@
 //! parser is pure; [`EnvFile::update`] is the shared atomic file boundary
 //! used by both sign-in and background refreshes — the latter through
 //! [`EnvFile::update_if`], which writes only over a value it recognises.
+//! Every write holds a lock file beside the store across its read, its merge
+//! and its rename, so two sessions sharing a config home never bring back a
+//! value the other one replaced.
 //!
 //! The grammar is the common `.env` subset: `KEY=VALUE` lines, `#` comments,
 //! blank lines, an optional `export ` prefix, and optional surrounding quotes
@@ -25,10 +28,12 @@ pub struct EnvFile {
 
 impl EnvFile {
     /// Update a persisted provider credential, returning the new file text.
-    /// Read, merge and replacement are serialized within the process so
-    /// simultaneous provider refreshes preserve each other's values. A
-    /// private temporary file is synced before atomically replacing the
-    /// store — the file a symlinked store names, so the link survives.
+    /// Read, merge and replacement are serialized across every process using
+    /// the store — a lock file of its own beside it — so a sign-in and the
+    /// refreshes of every session sharing a config home preserve each
+    /// other's values. A private temporary file is synced before atomically
+    /// replacing the store — the file a symlinked store names, so the link
+    /// survives.
     ///
     /// # Errors
     /// Returns file-system errors without replacing an unreadable store or
@@ -42,9 +47,10 @@ impl EnvFile {
     /// [`update`](Self::update), but only when `replaces` accepts what the
     /// store holds for `key` right now — its parsed value, or `None` for a
     /// key (or a store) that does not exist yet. The check and the write are
-    /// one serialized read-modify-write, so a value another writer lands
-    /// between the two cannot be lost. Returns the new file text, or `None`
-    /// when the current value was kept.
+    /// one read-modify-write, serialized across processes as `update`'s is,
+    /// so a value another writer lands between the two — in this process or
+    /// another — cannot be lost. Returns the new file text, or `None` when
+    /// the current value was kept.
     ///
     /// This is what a rotated OAuth refresh token is written back with: a
     /// sign-in that lands while a refresh is in flight stores its own token,
@@ -63,6 +69,12 @@ impl EnvFile {
 
         static UPDATES: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _update = UPDATES.lock().unwrap_or_else(|error| error.into_inner());
+        // Another process's write replaces the whole file, so it has to land
+        // either before this read or after this rename. Without the lock —
+        // the wait ran out, or no lock file could be made — the write goes
+        // on, as before there was one: dropping it would lose a rotated
+        // refresh token outright.
+        let _store = lock_store(path, STORE_WRITE_WAIT);
         let current = match std::fs::read_to_string(path) {
             Ok(text) => text,
             Err(error) if error.kind() == ErrorKind::NotFound => String::new(),
@@ -282,6 +294,79 @@ pub fn update_secrets_file<R>(
     persist_private(path, &crate::secrets::format_secrets_file(&store))
         .map_err(|error| format!("Couldn't write {}: {error}", path.display()))?;
     Ok((store, result))
+}
+
+/// How often a write or a refresh waiting on a lock beside the store asks
+/// again.
+const LOCK_POLL: std::time::Duration = std::time::Duration::from_millis(25);
+
+/// How long a write of the store waits for another process's write of it
+/// ([`EnvFile::update_if`]): a write takes milliseconds, so only a session
+/// stopped in the middle of one holds the lock this long.
+const STORE_WRITE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Take the lock on one credential of the store at `path` — the variable
+/// `key` names — across every process using the store: an advisory lock on
+/// a file of its own beside the store (the store is replaced by a rename on
+/// every write, so a lock on the store itself would not outlive one), held
+/// until the returned file is dropped. A sign-in whose refresh token is
+/// single-use takes it around reading the stored token, the refresh, and
+/// writing back what the token rotated into, so a second session waits for
+/// the first and then reads that instead of presenting the token the first
+/// one spent (`docs/xai.md`).
+///
+/// Waits at most `wait`, since a session stopped with Ctrl+Z while holding
+/// it must not wedge every other one. `None` — the wait ran out, or the lock
+/// file could not be made — means going on without it, as before there was
+/// one.
+#[must_use]
+pub fn lock_credential(
+    path: &std::path::Path,
+    key: &str,
+    wait: std::time::Duration,
+) -> Option<std::fs::File> {
+    lock_beside(path, &format!("{key}.lock"), wait)
+}
+
+/// Take the lock on the store at `path` itself — what every write of it
+/// holds across its read, its merge and its replacement, in every process
+/// ([`EnvFile::update_if`]). A lock of its own beside the per-credential
+/// ones, so a write never waits behind a refresh that is out.
+fn lock_store(path: &std::path::Path, wait: std::time::Duration) -> Option<std::fs::File> {
+    lock_beside(path, "lock", wait)
+}
+
+/// An advisory lock on `{store}.{suffix}` beside the store at `path`, as
+/// [`lock_credential`] describes.
+fn lock_beside(
+    path: &std::path::Path,
+    suffix: &str,
+    wait: std::time::Duration,
+) -> Option<std::fs::File> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::Path::new("."));
+    let name = path.file_name()?.to_string_lossy();
+    std::fs::create_dir_all(parent).ok()?;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(parent.join(format!("{name}.{suffix}")))
+        .ok()?;
+    let until = std::time::Instant::now() + wait;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Some(file),
+            Err(std::fs::TryLockError::WouldBlock) if std::time::Instant::now() < until => {
+                std::thread::sleep(
+                    LOCK_POLL.min(until.saturating_duration_since(std::time::Instant::now())),
+                );
+            }
+            Err(_) => return None,
+        }
+    }
 }
 
 /// Replace the file at `path` with `text`, owner-only: a synced temporary
@@ -658,5 +743,65 @@ mod tests {
         assert_eq!(out.lines().count(), 1, "one line, not a torn file: {out:?}");
         let env = EnvFile::parse(&out);
         assert_eq!(env.get("K"), Some("a\nb\tc\r"));
+    }
+
+    #[test]
+    fn a_write_waits_for_another_process_s_write_of_the_store() {
+        // Another process writing the store replaces the whole file, so a
+        // write that read the file before that one landed would bring the
+        // other's old values back — a rotated refresh token, a sign-in. The
+        // other process is a thread here, its lock on a file description of
+        // its own and its rewrite done by hand, as another process does it.
+        use std::sync::Barrier;
+        use std::time::Duration;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".env");
+        std::fs::write(&path, "A_TOKEN=a0\nB_TOKEN=b0\n").unwrap();
+        let locked = Barrier::new(2);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let held = lock_store(&path, Duration::ZERO).expect("the lock is free");
+                let text = std::fs::read_to_string(&path).unwrap();
+                locked.wait();
+                std::thread::sleep(Duration::from_millis(300));
+                std::fs::write(&path, EnvFile::upsert(&text, "B_TOKEN", "b1")).unwrap();
+                drop(held);
+            });
+            locked.wait();
+            EnvFile::update(&path, "A_TOKEN", "a1").unwrap();
+        });
+        let store = EnvFile::parse(&std::fs::read_to_string(&path).unwrap());
+        assert_eq!(store.get("A_TOKEN"), Some("a1"), "this write was undone");
+        assert_eq!(
+            store.get("B_TOKEN"),
+            Some("b1"),
+            "the other write was undone"
+        );
+    }
+
+    #[test]
+    fn a_credential_lock_is_held_until_dropped_and_a_waiter_gives_up() {
+        // Another session's lock is a second open file description, which
+        // `flock` keeps apart even within one process — so one test process
+        // can play both sessions.
+        use std::time::{Duration, Instant};
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = dir.path().join("not-made-yet").join(".env");
+        let held = lock_credential(&store, "SOME_TOKEN", Duration::ZERO).expect("free");
+        let asked = Instant::now();
+        assert!(lock_credential(&store, "SOME_TOKEN", Duration::from_millis(200)).is_none());
+        assert!(
+            asked.elapsed() >= Duration::from_millis(200),
+            "gave up before its wait was out: {:?}",
+            asked.elapsed()
+        );
+        // Another credential's lock is its own.
+        assert!(lock_credential(&store, "OTHER_TOKEN", Duration::ZERO).is_some());
+        drop(held);
+        assert!(lock_credential(&store, "SOME_TOKEN", Duration::ZERO).is_some());
+        // Nothing was written into the store itself.
+        assert!(!store.exists());
     }
 }
