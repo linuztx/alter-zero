@@ -255,18 +255,18 @@ enum HintText {
     /// A command as it was typed — every line that has any text, its spacing
     /// kept — or the session a step worked and what it typed, behind its
     /// `prompt`: `$ ` for a command, `session ` for a session its call could
-    /// not name.
+    /// not name, nothing for what a listing of the sessions found.
     Command { prompt: &'static str, text: String },
 }
 
 fn hint_text(item: GroupHintItem<'_>, paths: &PathDisplay) -> HintText {
     let tool = match item {
         GroupHintItem::Call(tool) if tool.name == "Bash" => tool,
-        GroupHintItem::Call(tool)
-            if group_kind(tool, paths).is_some_and(GroupKind::is_session_step) =>
-        {
-            return session_hint(tool);
-        }
+        GroupHintItem::Call(tool) => match group_kind(tool, paths) {
+            Some(kind) if kind.is_session_step() => return session_hint(tool),
+            Some(GroupKind::SessionList) => return listing_hint(tool),
+            _ => return HintText::Path(paths.display(&tool.args)),
+        },
         other => return HintText::Path(paths.display(other.target())),
     };
     let lines: Vec<&str> = tool
@@ -299,6 +299,25 @@ fn session_hint(tool: &ToolCall) -> HintText {
             TOOL_GROUP_COMMAND_PROMPT
         },
         text,
+    }
+}
+
+/// What a `bashlist` found, as its report's first line says it — `2 sessions
+/// running`, `No sessions are running` (`pty::report::list`) — with no
+/// prompt, since a listing names no command; empty while it has found
+/// nothing yet, which leaves the row out (`docs/tool-groups.md` *Session
+/// steps*).
+fn listing_hint(tool: &ToolCall) -> HintText {
+    let head = tool
+        .output
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .trim_end_matches([':', '.']);
+    HintText::Command {
+        prompt: "",
+        text: head.to_string(),
     }
 }
 
@@ -422,6 +441,8 @@ pub(super) fn live_group_lines(
         let room = usize::from(width).saturating_sub(cols(TOOL_RESULT_PREFIX));
         match hint_text(item, paths) {
             HintText::Path(path) => lines.extend(path_hint_rows(&path, room)),
+            // A listing that has found nothing yet has nothing to say.
+            HintText::Command { text, .. } if text.is_empty() => {}
             HintText::Command { prompt, text } => {
                 let tail = hint_tail(app, item, with_queue);
                 lines.extend(command_hint_rows(prompt, &text, tail.as_deref(), room));

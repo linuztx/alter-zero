@@ -1047,8 +1047,42 @@ fn the_row_says_how_a_command_or_step_ended_when_it_did_not_plainly_finish() {
 }
 
 #[test]
-fn a_listing_of_the_sessions_has_a_clause_and_no_turn_on_the_row() {
-    let app = holding(&[("BashList", "", "{}", true, "No running sessions.")]);
+fn a_listing_of_the_sessions_says_on_the_row_what_it_found() {
+    // Its report's first line — the real formatter's — with no prompt: a
+    // listing names no command.
+    use crate::pty::report::{Listed, Waiting, list};
+    let none = list(&[]);
+    let app = holding(&[("BashList", "", "{}", true, &none)]);
+    assert_eq!(
+        texts(&live_group_lines(&app, 80, None, true)),
+        [
+            "● Listing the running sessions… (ctrl+o to expand)",
+            "  ⎿  No sessions are running",
+        ]
+    );
+    let two = list(&[
+        Listed {
+            id: "b1".to_string(),
+            command: "npm run dev".to_string(),
+            running_for: Duration::from_secs(70),
+            waiting: Waiting::No,
+        },
+        Listed {
+            id: "b2".to_string(),
+            command: "python3".to_string(),
+            running_for: Duration::from_secs(5),
+            waiting: Waiting::Input,
+        },
+    ]);
+    let app = holding(&[("BashList", "", "{}", true, &two)]);
+    assert_eq!(
+        texts(&live_group_lines(&app, 80, None, true))[1],
+        "  ⎿  2 sessions running"
+    );
+    // Still running, it has found nothing yet: the clause alone says it.
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool("BashList", "", Some("{}"));
     assert_eq!(
         texts(&live_group_lines(&app, 80, None, true)),
         ["● Listing the running sessions… (ctrl+o to expand)"]

@@ -733,6 +733,49 @@ fn a_session_step_takes_the_description_of_the_launch_that_started_it() {
     assert_eq!(app.group_headline(true), None);
 }
 
+/// [`wizard_launched`]'s App with a `name` step on its session `b1` resolved
+/// with `output` and held — the row's newest value once a hold has passed.
+fn stepped(description: &str, name: &str, arguments: &str, output: &str) -> App {
+    let mut app = wizard_launched(description);
+    app.advance_group_hint(std::time::Duration::ZERO);
+    app.start_tool(name, "npm run dev", Some(arguments));
+    app.end_tool(output, true);
+    assert_eq!(app.place_resolved_tool(), ToolPlacement::Held);
+    app.advance_group_hint(GROUP_HINT_HOLD);
+    app
+}
+
+#[test]
+fn a_wait_borrows_the_launch_s_description_and_a_stop_never_does() {
+    // A wait goes on with what the launch started; a stop ends it, so the
+    // launch's "Start the dev server" over `$ npm run dev (stopped)` would
+    // say the opposite of what happened.
+    let waited = stepped(
+        "Start the dev server",
+        "BashWait",
+        r#"{"session_id":"b1"}"#,
+        "Running (session b1)\nready",
+    );
+    assert_eq!(
+        waited.group_headline(true).as_deref(),
+        Some("Start the dev server")
+    );
+    let stopped = stepped(
+        "Start the dev server",
+        "BashKill",
+        r#"{"session_id":"b1"}"#,
+        "Stopped (session b1)",
+    );
+    assert_eq!(
+        stopped
+            .group_hint(true)
+            .map(|item| item.target().to_string()),
+        Some("npm run dev".to_string()),
+        "the stop is the row's value"
+    );
+    assert_eq!(stopped.group_headline(true), None);
+}
+
 #[test]
 fn a_refused_read_closes_the_group_too() {
     let mut app = App::new();

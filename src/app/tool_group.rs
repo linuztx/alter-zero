@@ -632,20 +632,13 @@ impl App {
     /// batch's first call, about to run. With `with_queue` false, the held
     /// calls alone: the permission prompt's still frame, where the call being
     /// asked about has a cell of its own. Empty with **Verbose output** on.
-    ///
-    /// A `bashlist` names nothing, so it takes no turn on the row.
     #[must_use]
     pub fn group_hint_items(&self, with_queue: bool) -> Vec<GroupHintItem<'_>> {
         if self.settings.verbose {
             return Vec::new();
         }
-        let named =
-            |tool: &&ToolCall| group_kind(tool, &self.path_display) != Some(GroupKind::SessionList);
-        let mut items: Vec<GroupHintItem<'_>> = self
-            .held_group_calls()
-            .filter(named)
-            .map(GroupHintItem::Call)
-            .collect();
+        let mut items: Vec<GroupHintItem<'_>> =
+            self.held_group_calls().map(GroupHintItem::Call).collect();
         if with_queue {
             let leading: Vec<&ToolCall> =
                 leading_group_calls(&self.tool_queue, &self.path_display).collect();
@@ -656,19 +649,11 @@ impl App {
             items.extend(
                 leading[..started]
                     .iter()
-                    .copied()
-                    .filter(named)
-                    .map(GroupHintItem::Call),
+                    .map(|tool| GroupHintItem::Call(tool)),
             );
             items.extend(self.group_drafts().map(GroupHintItem::Draft));
             if items.is_empty() {
-                items.extend(
-                    leading
-                        .first()
-                        .copied()
-                        .filter(named)
-                        .map(GroupHintItem::Call),
-                );
+                items.extend(leading.first().map(|tool| GroupHintItem::Call(tool)));
             }
         }
         items
@@ -689,11 +674,13 @@ impl App {
     /// What the open group's live cell says it is doing in place of its
     /// clauses, when the value on its `⎿` row says so itself
     /// (`docs/tool-groups.md` *Shell commands*): a shell command's own
-    /// [description](group_description), or — for a session step — the
-    /// description of the described command in the open group that started
-    /// its session, which its own report frame names. `None` for everything
-    /// else on the row (a read, a search, an undescribed command, a step
-    /// whose launch is not in the group), which keeps the clauses.
+    /// [description](group_description), or — for typed input or a wait,
+    /// which go on with what the launch started — the description of the
+    /// described command in the open group that started its session, which
+    /// its own report frame names. `None` for everything else on the row (a
+    /// read, a search, an undescribed command, a step whose launch is not in
+    /// the group, and a stop, which ends what that description describes),
+    /// which keeps the clauses.
     #[must_use]
     pub fn group_headline(&self, with_queue: bool) -> Option<String> {
         let GroupHintItem::Call(tool) = self.group_hint(with_queue)? else {
@@ -703,7 +690,7 @@ impl App {
         if kind == GroupKind::Command {
             return group_description(tool);
         }
-        if !kind.is_session_step() {
+        if !matches!(kind, GroupKind::SessionSend | GroupKind::SessionWait) {
             return None;
         }
         let session = step_session(tool)?;
