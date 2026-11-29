@@ -96,7 +96,9 @@ effort-less reasoner — and `next_mode` steps it, wrapping; a stale persisted
 mode the model no longer offers steps to `default_mode()`: the
 provider-reported default (OpenRouter's `default_effort`, or `off` where its
 `default_enabled` is false; the ChatGPT backend's `default_reasoning_level`;
-xAI's `default_reasoning_effort`) where the model offers it — a `none`
+xAI's `default_reasoning_effort`; Venice's `defaultReasoningEffort`; for one
+Antigravity group, the level its catalog's `defaultAgentModelId` names)
+where the model offers it — a `none`
 default being `off` — else medium, else the ladder's middle, else `On`. It
 is also where a freshly picked model starts — at what the same request would
 run with nothing sent — and it put medium first, and was never `off`, until

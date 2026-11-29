@@ -35,7 +35,7 @@ use super::cloud_code::level_suffix;
 use super::loopback::{self, CallbackServer, Expected, Pages};
 use super::mcp::{form_encode, pkce_and_state};
 use super::models::ModelEntry;
-use super::reasoning::{LevelDescriptions, ReasoningEffort, ReasoningSupport};
+use super::reasoning::{LevelDescriptions, ReasoningEffort, ReasoningSupport, ThinkingMode};
 use super::{LlmError, Result};
 use crate::stream::CancelToken;
 
@@ -367,6 +367,11 @@ pub struct CatalogRow {
     /// A group's levels, lowest first — the Ctrl+T ladder. Empty for a
     /// model listed verbatim.
     pub levels: Vec<ReasoningEffort>,
+    /// The level of a group the backend starts its own agent on — the
+    /// group's default, where the catalog's `defaultAgentModelId` names one
+    /// of its levels (`docs/effort.md` *The default*). `None` for every
+    /// other row.
+    pub default_level: Option<ReasoningEffort>,
     /// Whether a model listed verbatim thinks.
     pub thinks: bool,
     /// The scarcest quota among its models.
@@ -382,6 +387,10 @@ struct CatalogBody<'a> {
     models: Option<BTreeMap<String, &'a RawValue>>,
     #[serde(default, rename = "agentModelSorts")]
     sorts: Vec<Sort>,
+    /// The model the backend starts its own agent on — a group's level on
+    /// the live catalog (`gemini-4-hydrogen-high`).
+    #[serde(default, rename = "defaultAgentModelId")]
+    default_agent_model: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -578,6 +587,7 @@ pub fn catalog_rows(body: &str) -> Result<Vec<CatalogRow>> {
                     context: None,
                     vision: None,
                     levels: Vec::new(),
+                    default_level: None,
                     thinks: false,
                     quota: None,
                 });
@@ -624,6 +634,12 @@ pub fn catalog_rows(body: &str) -> Result<Vec<CatalogRow>> {
                     .unwrap_or(usize::MAX)
             });
             levels.dedup();
+            row.default_level = parsed
+                .default_agent_model
+                .as_deref()
+                .and_then(level_suffix)
+                .filter(|(base, level)| *base == row.id && levels.contains(level))
+                .map(|(_, level)| level);
             row.levels = levels;
         } else {
             let (id, record) = variants[0];
@@ -658,7 +674,7 @@ pub fn model_entries(rows: &[CatalogRow], provider: &str) -> Vec<ModelEntry> {
                 Some(ReasoningSupport {
                     efforts: row.levels.clone(),
                     can_disable: false,
-                    default_effort: None,
+                    default_effort: row.default_level.map(ThinkingMode::Effort),
                     descriptions: Some(LevelDescriptions::NONE),
                 })
             } else {
@@ -1699,6 +1715,53 @@ mod tests {
             ],
             "a base the catalog lists itself is never a group: the ids stay as listed"
         );
+    }
+
+    #[test]
+    fn the_default_agent_models_level_is_its_groups_default() {
+        // `defaultAgentModelId` names the model the backend starts its own
+        // agent on — a level of a group on the live catalog, as the
+        // feat/effort-slider branch read it (`gemini-4-hydrogen-high`) — so
+        // that level is the group's default (docs/effort.md *The default*).
+        let mut body: serde_json::Value = serde_json::from_str(&catalog_body()).unwrap();
+        body["defaultAgentModelId"] = serde_json::json!("gemini-3.8-flash-high");
+        let rows = catalog_rows(&body.to_string()).unwrap();
+        let entries = model_entries(&rows, "antigravity");
+        let flash = entries[0].reasoning.clone().expect("a ladder");
+        assert_eq!(
+            flash.default_effort,
+            Some(ThinkingMode::Effort(ReasoningEffort::High))
+        );
+        assert_eq!(
+            flash.default_mode(),
+            ThinkingMode::Effort(ReasoningEffort::High)
+        );
+        // A group it does not name, and a catalog naming none, keep the
+        // fallback.
+        assert!(
+            entries[1..]
+                .iter()
+                .filter_map(|e| e.reasoning.as_ref())
+                .all(|r| r.default_effort.is_none())
+        );
+        let rows = catalog_rows(&catalog_body()).unwrap();
+        let entries = model_entries(&rows, "antigravity");
+        assert_eq!(entries[0].reasoning.clone().unwrap().default_effort, None);
+        // A name off the group's own ladder, or no level at all, is no
+        // default either.
+        for named in ["gemini-3.8-flash-xhigh", "gemini-3.8-flash", "chat_20706"] {
+            body["defaultAgentModelId"] = serde_json::json!(named);
+            let rows = catalog_rows(&body.to_string()).unwrap();
+            let flash = model_entries(&rows, "antigravity")[0]
+                .reasoning
+                .clone()
+                .unwrap();
+            assert_eq!(
+                flash.default_mode(),
+                ThinkingMode::Effort(ReasoningEffort::Medium),
+                "{named}"
+            );
+        }
     }
 
     #[test]

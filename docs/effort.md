@@ -61,7 +61,8 @@ each shape `llm::models::reasoning_support_of` sniffs:
 | Anthropic | `capabilities.effort.{level}.supported` | no | none |
 | a gateway's flat list (OmniRoute) | `capabilities.effort_tiers` | no | none |
 | Venice (and the Agent Zero proxy) | `model_spec.capabilities.reasoningEffortOptions` | no | `defaultReasoningEffort` |
-| Ollama, Antigravity, Cline | a flag, a parameter name, or level-suffixed model ids | no | none |
+| Antigravity | level-suffixed model ids, grouped | no | for one group: the level `defaultAgentModelId` names |
+| Ollama, Cline | a flag or a parameter name | no | none |
 
 OpenRouter's was checked against its live public listing: 476 records, the
 `reasoning` object on 356 of them carrying `mandatory`, `default_enabled`,
@@ -75,7 +76,10 @@ whose ladders run from a single mandatory level to off and six. Venice's
 public listing was read again afterwards and found to name each model's own
 levels and default (`reasoningEffortOptions`, `defaultReasoningEffort`, on
 all 101 of its effort-capable models), which the first reading had missed;
-the `feat/effort-slider` branch caught it.
+the `feat/effort-slider` branch caught it, and also read Antigravity's
+`defaultAgentModelId` off its live catalog (`gemini-4-hydrogen-high`), the
+one group it names a default for. That field was not checked again here;
+a catalog without it, or naming a model outside a group, changes nothing.
 
 So one provider describes its levels, and four name a default.
 

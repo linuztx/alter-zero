@@ -69,7 +69,8 @@ release heading when a version is cut.
 
 - **A model you pick starts at its provider's own default thinking level.**
   It used to start at `medium` whenever the model offered it. Where a
-  model's listing names a default (OpenRouter, ChatGPT and xAI do), a fresh
+  model's listing names a default (OpenRouter, ChatGPT, xAI and Venice do,
+  and Antigravity for the model its own agent starts on), a fresh
   `/model` pick now starts there instead: a model its provider runs at
   `high` starts at `high`, and one it runs at `minimal` starts at
   `minimal`. A model its provider says does not think unless asked starts
