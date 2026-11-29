@@ -47,7 +47,7 @@ fn a_settled_group_is_one_dim_bullet_less_line_in_the_references_clause_order() 
         ok("Bash", "grep -rn add ."),
         ok("Bash", "ls -la"),
     ];
-    let lines = tool_group_lines(&items, 100, &PathDisplay::VERBATIM);
+    let lines = tool_group_lines(&items, 0..items.len(), 100, &PathDisplay::VERBATIM);
     assert_eq!(
         texts(&lines),
         ["Searched for 1 pattern, read 1 file, listed 1 directory (ctrl+o to expand)"]
@@ -71,7 +71,7 @@ fn the_clauses_count_in_the_plural_and_the_counts_stand_out() {
         ok("Bash", "ls"),
         ok("Bash", "ls src"),
     ];
-    let lines = tool_group_lines(&items, 100, &PathDisplay::VERBATIM);
+    let lines = tool_group_lines(&items, 0..items.len(), 100, &PathDisplay::VERBATIM);
     assert_eq!(
         texts(&lines),
         ["Read 3 files, listed 2 directories (ctrl+o to expand)"]
@@ -95,7 +95,7 @@ fn the_thoughts_a_group_held_leave_only_its_line() {
         ok("Bash", "ls -la"),
         thought(1),
     ];
-    let lines = tool_group_lines(&items, 100, &PathDisplay::VERBATIM);
+    let lines = tool_group_lines(&items, 0..items.len(), 100, &PathDisplay::VERBATIM);
     assert_eq!(
         texts(&lines),
         ["Read 1 file, listed 1 directory (ctrl+o to expand)"]
@@ -134,9 +134,9 @@ fn only_a_thought_outside_the_group_keeps_its_line() {
 #[test]
 fn a_narrow_terminal_drops_the_hint_before_it_cuts_the_clauses() {
     let items = [ok("Read", "a.py"), ok("Bash", "ls -la")];
-    let line = &tool_group_lines(&items, 34, &PathDisplay::VERBATIM)[0];
+    let line = &tool_group_lines(&items, 0..items.len(), 34, &PathDisplay::VERBATIM)[0];
     assert_eq!(plain(line), "Read 1 file, listed 1 directory");
-    let line = &tool_group_lines(&items, 20, &PathDisplay::VERBATIM)[0];
+    let line = &tool_group_lines(&items, 0..items.len(), 20, &PathDisplay::VERBATIM)[0];
     assert!(cols(&plain(line)) <= 20, "{:?}", plain(line));
     assert!(plain(line).ends_with('…'), "{:?}", plain(line));
 }
@@ -556,7 +556,7 @@ fn scratchpad_edits_settle_as_made_with_the_lines_they_changed() {
             "Updated guess.py (+2 -1)\n3 -a\n3 +b",
         ),
     ];
-    let lines = tool_group_lines(&items, 100, &PathDisplay::VERBATIM);
+    let lines = tool_group_lines(&items, 0..items.len(), 100, &PathDisplay::VERBATIM);
     assert_eq!(
         texts(&lines),
         ["Made 2 scratchpad edits +57 -1 (ctrl+o to expand)"]
@@ -589,13 +589,23 @@ fn a_scratchpad_edit_leads_the_reads_on_their_line() {
         edited("Write", &pad("guess.py"), "Wrote 55 lines to guess.py"),
     ];
     assert_eq!(
-        texts(&tool_group_lines(&items, 100, &PathDisplay::VERBATIM)),
+        texts(&tool_group_lines(
+            &items,
+            0..items.len(),
+            100,
+            &PathDisplay::VERBATIM
+        )),
         ["Made 1 scratchpad edit +55, read 1 file (ctrl+o to expand)"]
     );
     // An edit that changed nothing names no lines at all.
     let items = [edited("Write", &pad("guess.py"), "No changes to guess.py")];
     assert_eq!(
-        texts(&tool_group_lines(&items, 100, &PathDisplay::VERBATIM)),
+        texts(&tool_group_lines(
+            &items,
+            0..items.len(),
+            100,
+            &PathDisplay::VERBATIM
+        )),
         ["Made 1 scratchpad edit (ctrl+o to expand)"]
     );
 }
@@ -757,12 +767,22 @@ fn a_settled_run_of_shell_commands_is_how_many_ran() {
         "Exit code: 0\n/home/u",
     ))];
     assert_eq!(
-        texts(&tool_group_lines(&one, 100, &PathDisplay::VERBATIM)),
+        texts(&tool_group_lines(
+            &one,
+            0..one.len(),
+            100,
+            &PathDisplay::VERBATIM
+        )),
         ["Ran 1 shell command (ctrl+o to expand)"]
     );
     let two = [ok("Bash", "cargo build"), ok("Bash", "cargo test")];
     assert_eq!(
-        texts(&tool_group_lines(&two, 100, &PathDisplay::VERBATIM)),
+        texts(&tool_group_lines(
+            &two,
+            0..two.len(),
+            100,
+            &PathDisplay::VERBATIM
+        )),
         ["Ran 2 shell commands (ctrl+o to expand)"]
     );
 }
@@ -799,7 +819,7 @@ fn the_settled_line_names_every_step_and_counts_the_failures() {
     .into_iter()
     .map(HistoryItem::Tool)
     .collect();
-    let lines = tool_group_lines(&items, 200, &PathDisplay::VERBATIM);
+    let lines = tool_group_lines(&items, 0..items.len(), 200, &PathDisplay::VERBATIM);
     assert_eq!(
         texts(&lines),
         [
@@ -823,7 +843,12 @@ fn the_settled_line_names_every_step_and_counts_the_failures() {
         "Exit code: 101",
     ))];
     assert_eq!(
-        texts(&tool_group_lines(&waited, 100, &PathDisplay::VERBATIM)),
+        texts(&tool_group_lines(
+            &waited,
+            0..waited.len(),
+            100,
+            &PathDisplay::VERBATIM
+        )),
         ["Waited on 1 session · 1 failed (ctrl+o to expand)"]
     );
 }
@@ -855,7 +880,8 @@ fn a_running_described_command_is_its_description_over_the_command() {
     let range = app.tool_group_range().expect("held");
     assert_eq!(
         texts(&tool_group_lines(
-            &app.history[range],
+            &app.history,
+            range,
             100,
             &PathDisplay::VERBATIM
         )),
@@ -916,7 +942,8 @@ fn a_session_step_wears_its_launch_s_description_and_names_the_session() {
     let range = app.tool_group_range().expect("held");
     assert_eq!(
         texts(&tool_group_lines(
-            &app.history[range],
+            &app.history,
+            range,
             100,
             &PathDisplay::VERBATIM
         )),
@@ -1043,6 +1070,75 @@ fn the_row_says_how_a_command_or_step_ended_when_it_did_not_plainly_finish() {
             "Running (session b1, waiting for input)\n# about"
         ),
         "  ⎿  $ less README.md (waiting for input)"
+    );
+}
+
+#[test]
+fn a_read_s_late_exit_is_its_answer_on_the_row_and_the_line() {
+    // `grep` past its `wait`, then the `bashwait` that sees it exit 1: the
+    // same answer it would have been inside the first call, so no exit on
+    // the row and no failure on the line.
+    let search = r#"{"command":"grep -rn missing .","wait":10}"#;
+    let mut app = holding(&[(
+        "Bash",
+        "grep -rn missing .",
+        search,
+        true,
+        "Running (session b1)",
+    )]);
+    app.advance_group_hint(Duration::ZERO);
+    app.start_tool(
+        "BashWait",
+        "grep -rn missing .",
+        Some(r#"{"session_id":"b1"}"#),
+    );
+    app.end_tool("Exit code: 1", false);
+    app.place_resolved_tool();
+    app.advance_group_hint(crate::app::GROUP_HINT_HOLD);
+    assert_eq!(
+        texts(&live_group_lines(&app, 80, None, true)),
+        [
+            "● Waiting on 1 session, searching for 1 pattern… (ctrl+o to expand)",
+            "  ⎿  $ grep -rn missing .",
+        ]
+    );
+    let range = app.tool_group_range().expect("held");
+    assert_eq!(
+        texts(&tool_group_lines(
+            &app.history,
+            range,
+            100,
+            &PathDisplay::VERBATIM
+        )),
+        ["Waited on 1 session, searched for 1 pattern (ctrl+o to expand)"]
+    );
+    // The model said something between the two: the wait settles as a group
+    // of its own, and the session it waited on is still a read's.
+    let narrated = [
+        HistoryItem::Tool(called(
+            "Bash",
+            "grep -rn missing .",
+            search,
+            ToolStatus::Ok,
+            "Running (session b1)",
+        )),
+        msg(Role::Assistant, "The search is still running."),
+        HistoryItem::Tool(called(
+            "BashWait",
+            "grep -rn missing .",
+            r#"{"session_id":"b1"}"#,
+            ToolStatus::Failed,
+            "Exit code: 1",
+        )),
+    ];
+    assert_eq!(
+        texts(&tool_group_lines(
+            &narrated,
+            2..3,
+            100,
+            &PathDisplay::VERBATIM
+        )),
+        ["Waited on 1 session (ctrl+o to expand)"]
     );
 }
 

@@ -694,7 +694,7 @@ fn the_shell_demo_runs_the_users_example_then_answers_a_wizard_as_one_group() {
     let range = app.close_tool_group().expect("one group held every call");
     assert_eq!(range, 0..app.history.len());
     let lines =
-        crate::ui::tool_group_lines(&app.history[range], 100, &crate::app::PathDisplay::VERBATIM);
+        crate::ui::tool_group_lines(&app.history, range, 100, &crate::app::PathDisplay::VERBATIM);
     let text: String = lines[0].spans.iter().map(|s| s.content.as_ref()).collect();
     assert_eq!(
         text,

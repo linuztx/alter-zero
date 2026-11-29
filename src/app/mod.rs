@@ -142,7 +142,7 @@ pub use self::tips::ShownTip;
 pub use self::tool_group::{
     EditLines, GROUP_HINT_HOLD, GroupCounts, GroupHintItem, GroupKind, ToolPlacement, edit_lines,
     group_counts, group_description, group_kind, group_run, is_group_member, leading_group_calls,
-    pending_edit_lines, step_session,
+    pending_edit_lines, read_session, step_session,
 };
 pub use self::tools::{
     ERROR_TOOL_OUTPUT, INTERRUPT_TOOL_OUTPUT, LIVE_ACTIVE_SPAN, LiveTail, PathDisplay,

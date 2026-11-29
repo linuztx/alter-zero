@@ -30,13 +30,15 @@
 //! Every call stays whole in the Ctrl+O transcript; this is only what the
 //! conversation shows of them.
 
+use std::ops::Range;
+
 use super::theme::*;
 use super::tool::{bullet_span, is_command_tool, result_row, running_line_count};
 use super::wrap::{cols, truncate_cols, wrap_output};
 use super::*;
 use crate::app::{
     EditLines, GroupCounts, GroupHintItem, GroupKind, ToolDraft, group_counts, group_kind,
-    leading_group_calls, pending_edit_lines, previewed_display, step_session,
+    leading_group_calls, pending_edit_lines, previewed_display, read_session, step_session,
 };
 
 /// One clause of a group's line: its verb, its count, its noun — and, for
@@ -223,22 +225,24 @@ fn fit(mut spans: Vec<Span<'static>>, hint: Style, room: usize) -> Vec<Span<'sta
 
 /// A closed group as **committed** lines — what the commit path writes when
 /// the group closes and what every rebuild paints in its place
-/// ([`conversation_lines`]): the one settled line over the members of
-/// `items` (a [`crate::app::group_run`]), and nothing else. The thoughts the
-/// turn settled while the group was open are part of the run but show only
-/// in the Ctrl+O transcript, the line's `(ctrl+o to expand)` saying where
-/// (`docs/tool-groups.md` *Thoughts*).
+/// ([`conversation_lines`]): the one settled line over the members of the
+/// group over `group` of `history` (a [`crate::app::group_run`]), and nothing
+/// else. The thoughts the turn settled while the group was open are part of
+/// the run but show only in the Ctrl+O transcript, the line's `(ctrl+o to
+/// expand)` saying where (`docs/tool-groups.md` *Thoughts*).
 #[must_use]
 pub fn tool_group_lines(
-    items: &[HistoryItem],
+    history: &[HistoryItem],
+    group: Range<usize>,
     width: u16,
     paths: &PathDisplay,
 ) -> Vec<Line<'static>> {
-    let members = items.iter().filter_map(|item| match item {
+    let through = &history[..group.end];
+    let members = history[group].iter().filter_map(|item| match item {
         HistoryItem::Tool(tool) => Some(tool),
         _ => None,
     });
-    let counts = group_counts(members, paths);
+    let counts = group_counts(members, through, paths);
     let style = Style::new().fg(reasoning_label_color());
     vec![Line::from(fit(
         summary_spans(counts, false, style, style),
@@ -393,7 +397,11 @@ pub(super) fn live_group_lines(
         Vec::new()
     };
     let paths = app.path_display();
-    let mut counts = group_counts(held.iter().chain(queued.iter()).copied(), paths);
+    let mut counts = group_counts(
+        held.iter().chain(queued.iter()).copied(),
+        &app.history,
+        paths,
+    );
     if with_queue {
         // A queued scratchpad write counts the content it carries: the draft
         // it streamed, which the batch handed its cell
@@ -465,7 +473,9 @@ fn hint_tail(app: &App, shown: GroupHintItem<'_>, with_queue: bool) -> Option<St
     };
     match shown.status {
         ToolStatus::Running => {}
-        ToolStatus::Ok | ToolStatus::Failed => return outcome_tail(shown, app.path_display()),
+        ToolStatus::Ok | ToolStatus::Failed => {
+            return outcome_tail(shown, &app.history, app.path_display());
+        }
         ToolStatus::Waiting | ToolStatus::Backgrounded => return None,
     }
     let running = app
@@ -490,12 +500,14 @@ fn hint_tail(app: &App, shown: GroupHintItem<'_>, with_queue: bool) -> Option<St
 /// reads, ` (waiting for input)`, ` (still running)`, ` (stopped)` — and a
 /// command or session step that ended in failure says how, ` (exit 101)`,
 /// ` (killed by signal)`. A clean exit adds nothing, and so does a read's
-/// failure: `grep`'s exit 1 is its answer.
-fn outcome_tail(tool: &ToolCall, paths: &PathDisplay) -> Option<String> {
+/// failure, whichever call sees it — the read's own, or a step on the
+/// session it left running ([`read_session`], over `history`): `grep`'s
+/// exit 1 is its answer.
+fn outcome_tail(tool: &ToolCall, history: &[HistoryItem], paths: &PathDisplay) -> Option<String> {
     use crate::pty::report::{Frame, Waiting};
     let kind = group_kind(tool, paths)?;
-    let runs = kind == GroupKind::Command || kind.is_session_step();
-    if !runs && tool.name != "Bash" {
+    let step = kind.is_session_step();
+    if !step && tool.name != "Bash" {
         return None;
     }
     let first = tool.output.lines().next().unwrap_or_default();
@@ -517,7 +529,15 @@ fn outcome_tail(tool: &ToolCall, paths: &PathDisplay) -> Option<String> {
         };
         return Some(format!(" ({})", state.to_lowercase()));
     }
-    let code = first.strip_prefix("Exit code: ").filter(|_| runs)?.trim();
+    let code = first.strip_prefix("Exit code: ")?.trim();
+    let read = match kind {
+        GroupKind::Command => false,
+        _ if step => step_session(tool).is_some_and(|id| read_session(history, &id)),
+        _ => true,
+    };
+    if read {
+        return None;
+    }
     match code.parse::<i64>() {
         Ok(0) => None,
         Ok(code) => Some(format!(" ({TOOL_GROUP_EXIT_LABEL}{code})")),

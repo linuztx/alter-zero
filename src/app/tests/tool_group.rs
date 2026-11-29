@@ -402,7 +402,7 @@ fn a_group_counts_every_command_and_each_session_once() {
         ),
         session_call("BashList", "", "{}", true, "No running sessions."),
     ];
-    let counts = group_counts(calls.iter(), &PathDisplay::VERBATIM);
+    let counts = group_counts(calls.iter(), &[], &PathDisplay::VERBATIM);
     assert_eq!(
         counts,
         GroupCounts {
@@ -418,7 +418,7 @@ fn a_group_counts_every_command_and_each_session_once() {
     assert!(!counts.is_empty());
     let listed = [session_call("BashList", "", "{}", true, "x")];
     assert!(
-        !group_counts(listed.iter(), &PathDisplay::VERBATIM).is_empty(),
+        !group_counts(listed.iter(), &[], &PathDisplay::VERBATIM).is_empty(),
         "a listing of the sessions is something to show"
     );
 }
@@ -454,9 +454,70 @@ fn a_failed_command_counts_once_however_many_of_its_steps_saw_it() {
         // A read's failure is its answer: `grep` found nothing.
         resolved("Bash", "grep -rn nope .", false),
     ];
-    let counts = group_counts(calls.iter(), &PathDisplay::VERBATIM);
+    let counts = group_counts(calls.iter(), &[], &PathDisplay::VERBATIM);
     assert_eq!((counts.commands, counts.failed), (2, 2));
     assert_eq!(counts.searches, 1);
+}
+
+#[test]
+fn a_read_s_late_exit_counts_no_failure_wherever_its_launch_is() {
+    // A search past its `wait`: `bash` hands it back still running, and the
+    // `bashwait` that sees it end reads `grep`'s exit 1 — no match, the same
+    // answer it would have been inside the first call, so no failure.
+    let paths = PathDisplay::VERBATIM;
+    let search = session_call(
+        "Bash",
+        "grep -rn missing .",
+        r#"{"command":"grep -rn missing .","wait":10}"#,
+        true,
+        "Running (session b1)",
+    );
+    let waited = session_call(
+        "BashWait",
+        "grep -rn missing .",
+        r#"{"session_id":"b1"}"#,
+        false,
+        "Exit code: 1",
+    );
+    let history = vec![
+        HistoryItem::Tool(search.clone()),
+        HistoryItem::Tool(waited.clone()),
+    ];
+    let counts = group_counts([&search, &waited], &history, &paths);
+    assert_eq!((counts.searches, counts.waits, counts.failed), (1, 1, 0));
+    // The model said something between the two, so the wait is a group of
+    // its own: its session's launch is found where it is in the conversation.
+    let narrated = vec![
+        HistoryItem::Tool(search),
+        assistant("The search is still running."),
+        HistoryItem::Tool(waited.clone()),
+    ];
+    let alone = group_counts([&waited], &narrated, &paths);
+    assert_eq!((alone.waits, alone.failed), (1, 0));
+    // A command's session is still a command's: a build that failed did.
+    let build = session_call(
+        "Bash",
+        "cargo build",
+        r#"{"command":"cargo build"}"#,
+        true,
+        "Running (session b2)\nCompiling",
+    );
+    let built = session_call(
+        "BashWait",
+        "cargo build",
+        r#"{"session_id":"b2"}"#,
+        false,
+        "Exit code: 101",
+    );
+    let history = vec![
+        HistoryItem::Tool(build),
+        assistant("Still building."),
+        HistoryItem::Tool(built.clone()),
+    ];
+    assert_eq!(group_counts([&built], &history, &paths).failed, 1);
+    // So is a session no call in the conversation started — one from before
+    // a rewind, or a subagent's: nothing says it was a read.
+    assert_eq!(group_counts([&waited], &[], &paths).failed, 1);
 }
 
 #[test]
@@ -584,7 +645,7 @@ fn a_group_counts_each_file_once_and_every_search_and_listing() {
         resolved("Bash", "rg y", true),
         resolved("Bash", "ls -la", true),
     ];
-    let counts = group_counts(calls.iter(), &PathDisplay::VERBATIM);
+    let counts = group_counts(calls.iter(), &[], &PathDisplay::VERBATIM);
     assert_eq!(
         counts,
         GroupCounts {
@@ -861,7 +922,7 @@ fn a_group_counts_its_scratchpad_edits_and_their_lines() {
         resolved_with("Write", &pad_file("guess.py"), true, "Wrote 55 lines to x"),
         resolved_with("Edit", &pad_file("guess.py"), true, "Updated x (+2 -1)"),
     ];
-    let counts = group_counts(calls.iter(), &paths);
+    let counts = group_counts(calls.iter(), &[], &paths);
     assert_eq!((counts.reads, counts.edits), (1, 2));
     assert_eq!(
         counts.lines,

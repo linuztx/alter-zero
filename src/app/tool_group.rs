@@ -148,6 +148,33 @@ fn launched_session(tool: &ToolCall) -> Option<&str> {
     }
 }
 
+/// Whether `session` is a **read**'s: the `bash` call whose report left it
+/// running (`launched_session`) — a search past its `wait` — only reads by
+/// [`crate::read_only::read_kind`]. It is looked for anywhere in `history`,
+/// the open group or before it, so a step that sees the read end counts no
+/// failure and wears no exit tail however long the read took and whatever
+/// the model said in between: `grep`'s exit 1 is its answer whenever it
+/// arrives (`docs/tool-groups.md` *Failures*). `false` for a session no call
+/// in `history` left running — one started in the background, one from
+/// before a rewind, a subagent's — since nothing says it is a read.
+#[must_use]
+pub fn read_session(history: &[HistoryItem], session: &str) -> bool {
+    history
+        .iter()
+        .rev()
+        .find_map(|item| match item {
+            HistoryItem::Tool(tool)
+                if tool.name == "Bash"
+                    && !tool.shell
+                    && launched_session(tool) == Some(session) =>
+            {
+                Some(crate::read_only::read_kind(&tool.args).is_some())
+            }
+            _ => None,
+        })
+        .unwrap_or(false)
+}
+
 /// A `bash` call's own description of its command — the `description`
 /// argument the schema asks for, "what the command does in 5-10 words" —
 /// cleaned for a one-row headline (`docs/tool-groups.md` *Shell commands*):
@@ -415,10 +442,13 @@ impl GroupCounts {
 /// pending lines are the caller's to add ([`pending_edit_lines`]), since only
 /// the caller knows the draft that may carry them. A session step counts its
 /// session once per kind ([`step_session`]), and a failed command once — by
-/// the session it ran in, where it ran in one ([`GroupCounts::failed`]).
+/// the session it ran in, where it ran in one ([`GroupCounts::failed`]),
+/// never a read's ([`read_session`], over `history`: the conversation up to
+/// the last of `calls`).
 #[must_use]
 pub fn group_counts<'a>(
     calls: impl IntoIterator<Item = &'a ToolCall>,
+    history: &[HistoryItem],
     paths: &PathDisplay,
 ) -> GroupCounts {
     let mut counts = GroupCounts::default();
@@ -467,6 +497,8 @@ pub fn group_counts<'a>(
         let commands = kind == GroupKind::Command || kind.is_session_step();
         if commands && call.status == ToolStatus::Failed {
             match session {
+                // A read's exit code is its answer, whichever step sees it.
+                Some(id) if kind.is_session_step() && read_session(history, &id) => {}
                 Some(id) => {
                     failed_sessions.insert(id);
                 }

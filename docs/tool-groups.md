@@ -396,7 +396,16 @@ and the line reads `Ran 1 shell command · 1 failed, waited on 1 session` — th
 failure counted once, though neither call alone holds both halves.
 
 A read counts no failures: a search that matched nothing exits 1, and that
-is its answer.
+is its answer — whichever call sees it. A `grep -rn` over a large tree can
+outlive its `wait`, so `bash` returns it still running and the `bashwait`
+that sees it end reads the exit 1; counted there, the same search would be a
+failure or not by how long it took. So a step's session is traced to the
+`bash` call whose report left it running (`app::read_session`), **anywhere**
+earlier in the conversation, not only in the open group, since a model often
+says *still searching* between the two and the wait is then a group of its
+own. A step on a session a read started counts no failure: `Waited on 1
+session, searched for 1 pattern`. A session no call in the conversation left
+running is traced to nothing and counts as a command's (*Limitations*).
 
 ### What the row says
 
@@ -411,7 +420,8 @@ rides — says how the call is doing:
 - once it ended in failure: `(exit 101)`, `(killed by signal)`.
 
 A clean exit adds nothing. A **read**'s row keeps no exit tail — `grep`'s exit
-1 is no failure — but a read left running says so like a command: `$ less
+1 is no failure — and nor does a step's on the session a read left running,
+by the same trace; but a read left running says so like a command: `$ less
 README.md (waiting for input)`.
 
 ## Session steps
@@ -566,6 +576,13 @@ its block and its line (`docs/thinking-stream.md`).
   closed group stays closed, and if the restarted round reads again a second
   group opens beside the first. Scrollback then shows two lines where the next
   rebuild shows one — harmless, and rare enough not to carry a reopen path.
+- A read's session is traced by the frame its `bash` call's report opens on
+  (`Running (session …)`). A read **started in the background** (`wait: 0`, a
+  trailing `&`) or moved there with Ctrl+B reports its session in a sentence
+  instead, so a step that later sees it exit non-zero counts it as a
+  command's failure — as does a step on a session a rewind took the launch of,
+  or a subagent's. Rare, and the over-count is a soft-red `· 1 failed`, never a
+  hidden one.
 
 ## Testing
 
@@ -576,7 +593,8 @@ membership, line counts and streaming drafts beside them, and the shell
 commands' and session steps' — each kind, the background launches that keep
 their cells, the record's own reason deciding whether a failed call ran, each
 session counted once, a failed command counted once across its session's
-steps, the description cleaned for a headline and a step borrowing its
+steps, a read's late exit counting no failure with its launch in the group or
+before it, the description cleaned for a headline and a step borrowing its
 launch's; the two looks, the path display, the narrow-width fit, a wrapped
 path and command, the clock moving under a command too wide for it, the `+A
 -D` counts, a parallel batch's first value then its next, a thought inside the
@@ -585,7 +603,8 @@ line, the rebuild, and for the shell — the settled `Ran 2 shell commands · 1
 failed, typed into 1 session, …` line and its softened red, the description
 headline and its cut, a session named by its command or by its id, every
 tail the row can wear (`(exit 101)`, `(waiting for a password)`, `(still
-running)`, `(stopped)`, none for a clean exit or a read's exit 1), a
+running)`, `(stopped)`, none for a clean exit or a read's exit 1, its own
+or a later step's), a
 `bashlist`'s row saying what it found, a stop keeping the clauses, the Ctrl+B
 hint off a grouped command —
 in `ui/tests/tool_group.rs`; `read_kind` and `is_read_only` over the
