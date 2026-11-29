@@ -1840,10 +1840,11 @@ command…`, settling as `Ran 1 shell command`, a failed one counted once —
 by its session where it ran in one — as a softened-red `· 1 failed`), the
 **session steps** working what one left running (`bashsend`, `bashwait`,
 `bashkill`, `bashlist`: `typed into`, `waited on`, `stopped` each session
-once, `listed the running sessions`), and while the row shows a command the
-model described its own `description` as the live headline in place of the
-clauses (`● Run the setup wizard…`, a step on that command's session
-borrowing it, `App::group_headline`), the row's tail saying how a call
+once, `listed the running sessions` with its row what it found), and while
+the row shows a command the model described its own `description` as the
+live headline in place of the clauses (`● Run the setup wizard…`, an answer
+or a wait on that command's session borrowing it — never a stop,
+`App::group_headline`), the row's tail saying how a call
 ended — `(waiting for input)`, `(exit 101)` — and a background launch,
 Ctrl+B or a refusal keeping its cell (`ToolRun::error_kind` deciding what
 ran; `docs/tool-groups.md` *Shell commands*, *Session steps*, `smoke.sh`
@@ -1873,9 +1874,9 @@ run's pattern), the open group held by the commit path from
 out of rebuilds), every thought it held shown only in Ctrl+O — no block
 while it streams, no `Thought for` line once it settles; Ctrl+O always
 verbose, an agent session view per call; the
-dummy's `explore`, `scratchpad` and `interactive` scenarios and `smoke.sh`
-Phases 146, 147 and 177, every other phase exporting `ALTER_ZERO_VERBOSE=1`)
-in `docs/tool-groups.md`; the
+dummy's `explore`, `scratchpad` and `shell` scenarios and `smoke.sh` Phases
+146, 147 and 177, every other phase exporting `ALTER_ZERO_VERBOSE=1`) in
+`docs/tool-groups.md`; the
 **live-streaming `bash` tool** (a running command
 tails its output — a four-row window ending at the lowest row **still
 moving** (`app::LiveTail`: each live row stamped with the command clock

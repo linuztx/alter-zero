@@ -438,8 +438,10 @@ The row names the session **by its command** — the header the verbose cell
 wears (`llm::tools::summarize_call_naming`, refined by the executor's title):
 `$ ./configure.sh ← demo⏎` for typed input, `$ cargo build` for a wait or a
 stop. A session the call could not name keeps its id, `session b7x2k9m1q ←
-y⏎`, since `$ b7x2k9m1q` would read as a program. A `bashlist` has nothing to
-name and takes no turn on the row.
+y⏎`, since `$ b7x2k9m1q` would read as a program. A `bashlist` names no
+session, so its row says what it found — its report's first line, with no
+prompt: `⎿  2 sessions running`, `⎿  No sessions are running` — and nothing
+while it has found nothing yet.
 
 **The headline follows the session's launch.** The model usually starts a
 program, reads its prompt and answers in the same run — nothing said between
@@ -461,7 +463,10 @@ Ran 1 shell command, typed into 1 session (ctrl+o to expand)
 
 A step whose launch is not in the group — a wait on an earlier turn's build —
 keeps the clauses, `● Waiting on 1 session… ⎿ $ cargo build (1m 2s · 340
-lines)`.
+lines)`. So does a **stop**, whatever started its session: it ends what the
+launch's words describe, and `● Start the dev server…` over `$ npm run dev
+(stopped)` would say the opposite of what happened — `● Ran 1 shell command,
+stopping 1 session… ⎿ $ npm run dev (stopped)` says what did.
 
 ## The group's lifecycle
 
@@ -581,7 +586,8 @@ failed, typed into 1 session, …` line and its softened red, the description
 headline and its cut, a session named by its command or by its id, every
 tail the row can wear (`(exit 101)`, `(waiting for a password)`, `(still
 running)`, `(stopped)`, none for a clean exit or a read's exit 1), a
-`bashlist` with no turn on the row, the Ctrl+B hint off a grouped command —
+`bashlist`'s row saying what it found, a stop keeping the clauses, the Ctrl+B
+hint off a grouped command —
 in `ui/tests/tool_group.rs`; `read_kind` and `is_read_only` over the
 reference's own cases plus adversarial ones (redirect spellings, unicode
 spaces, `find` grouping, line continuations) in `read_only/tests.rs`; the
@@ -597,10 +603,13 @@ a script run that joins it, and the reply that closes it, every call resolving
 with the real executor's output. Its **`scratchpad`** scenario (a prompt
 naming "scratchpad") streams a `write` of a little game into the session's
 scratchpad the way a live model generates one, then `edit`s it, both
-resolving through the real `write_report`/`update_report`. Its
-**`interactive`** scenario launches a described setup wizard that stops at its
-prompt and answers it twice with `bashsend`, every result the real report
-formatter's; its **`parallel`** one runs three pings, one of which fails.
+resolving through the real `write_report`/`update_report`. Its **`shell`**
+scenario (a prompt naming "shell command") runs `pwd && ls -la` with the
+description a live model writes for it, thinks, launches a described setup
+wizard that stops at its prompt and answers it twice with `bashsend`,
+thinking after the first answer — the thoughts are what hold each live state
+on screen long enough to read — every result the real report formatter's;
+its **`parallel`** one runs three pings, one of which fails.
 
 `scripts/smoke.sh` Phase 146 plays the first against the real binary — the
 live cell alone while the model thinks (the status line counting the thought,
@@ -613,9 +622,10 @@ same line, and **Verbose output** unfolding it. Phase 147 plays the second —
 the live `Making 1 scratchpad edit +N…` line counting up over the file's path
 while the write streams, no `Write(` cell anywhere, one settled
 `Made 2 scratchpad edits +26 -1` line, and Ctrl+O expanding both calls.
-Phase 177 plays the third and the fourth — the launch's description as the
-headline over `$ ./configure.sh`, then `$ ./configure.sh ← y⏎`, one settled
-`Ran 1 shell command, typed into 1 session` line with no cell, state row or
-frame line on the screen, Ctrl+O expanding all three calls, and the pings
-settling as `Ran 3 shell commands · 1 failed`. Every other phase runs with
-`ALTER_ZERO_VERBOSE=1`.
+Phase 177 plays the third and the fourth — `● Showing current directory and
+list its contents…` over `$ pwd && ls -la` through the first thought, the
+wizard's `● Run the setup wizard…` over `$ ./configure.sh ← demo⏎ (waiting
+for input)` through the second, one settled `Ran 2 shell commands, typed into
+1 session` line with no cell, state row or frame line on the screen, Ctrl+O
+expanding all four calls, and the pings settling as `Ran 3 shell commands · 1
+failed`. Every other phase runs with `ALTER_ZERO_VERBOSE=1`.

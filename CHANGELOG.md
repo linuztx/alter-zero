@@ -80,8 +80,12 @@ release heading when a version is cut.
   - `bashsend`, `bashwait`, `bashkill` and `bashlist` fold in too, as `typed
     into 1 session`, `waited on 1 session`, `stopped 1 session` and `listed
     the running sessions`. Each session counts once. Their row names the
-    session by its command, such as `$ ./configure.sh ← y⏎`, and a step on a
-    session started in the same run keeps that command's description.
+    session by its command, such as `$ ./configure.sh ← y⏎`, and a listing's
+    row says what it found, such as `2 sessions running`. An answer to a
+    session started in the same run, or a wait on it, keeps that command's
+    description; a stop does not, since it ends what the description
+    describes.
+  - Type *run some shell commands* in the offline demo to watch it.
   - A command that fails is counted in soft red, `Ran 3 shell commands · 1
     failed`. The row says how a command ended when it did not simply finish:
     `(exit 101)`, `(waiting for input)`, `(waiting for a password)`,

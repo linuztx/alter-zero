@@ -358,11 +358,12 @@ The emulation's cost measured nothing on a trivial command: `echo hi` took
   family folds into the collapsed group (`docs/tool-groups.md` *Shell
   commands*, *Session steps*): a command is the clause `ran N shell
   commands`, a companion its step — `typed into`, `waited on`, `stopped`
-  that session, `listed the running sessions` — the launch's own
-  `description` heads the group while it or a step on its session is on the
-  row (`● Run the setup wizard…` over `⎿ $ ./configure.sh ← y⏎`), and the
-  row's tail says where a session stands, `(waiting for input)`, or how a
-  command failed, `(exit 101)`.
+  that session, `listed the running sessions` (its row what it found, `2
+  sessions running`) — the launch's own `description` heads the group while
+  it, an answer to it or a wait on it is on the row (`● Run the setup
+  wizard…` over `⎿ $ ./configure.sh ← y⏎`; a stop keeps the clauses), and
+  the row's tail says where a session stands, `(waiting for input)`, or how
+  a command failed, `(exit 101)`.
 
 [`SEND_WAIT`]: ../src/llm/tools.rs
 [`KILL_GRACE`]: ../src/background.rs
