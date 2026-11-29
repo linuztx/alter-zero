@@ -14,6 +14,20 @@ release heading when a version is cut.
 
 ### Added
 
+- **`/effort` sets how much the model thinks, on a slider.** The new command
+  lays out every thinking level the active model takes, lowest to highest:
+  **←/→** move the knob, **d** takes it back to the model's default,
+  **Enter** confirms, **Esc** cancels. Under the
+  track it says what the level is for — in the provider's own words where
+  the model's listing describes its levels, as ChatGPT's does — and marks
+  the level the provider calls the model's default and the one the session
+  is running. It works while a turn is running; the new level applies from
+  your next message. Ctrl+T still cycles the same levels one step at a time,
+  and both now confirm with the level's description where the provider gives
+  one, such as `Thinking: high — Greater reasoning depth for complex
+  problems`. On a model with no thinking, `/effort` says so and opens
+  nothing (`docs/effort.md`).
+
 - **Image generation uses Images 2.6 and can edit the newest images in the
   conversation.** The `imagegen` tool now asks for OpenAI's newest image
   model, `gpt-image-2.6-sunburst`.
@@ -53,6 +67,25 @@ release heading when a version is cut.
   (`docs/xai.md`).
 
 ### Changed
+
+- **A model you pick starts at its provider's own default thinking level.**
+  It used to start at `medium` whenever the model offered it. Where a
+  model's listing names a default (OpenRouter, ChatGPT, xAI and Venice do,
+  and Antigravity for the model its own agent starts on), a fresh
+  `/model` pick now starts there instead: a model its provider runs at
+  `high` starts at `high`, and one it runs at `minimal` starts at
+  `minimal`. A model its provider says does not think unless asked starts
+  at `off`: a default of `none`, or OpenRouter's `default_enabled: false`
+  (`anthropic/claude-opus-4.8`, `openai/gpt-5.4`, `deepseek/deepseek-v3.2`).
+  Models whose listing names no default still start at `medium`, and a
+  level you chose yourself is kept.
+
+- **Venice models offer their own thinking levels and start at their own
+  default.** Every effort-capable Venice model used to get `low`, `medium`
+  and `high`. Venice lists each model's levels, so those are what Ctrl+T and
+  `/effort` offer now, `xhigh` and `max` included where a model takes them,
+  and `medium` left out where it does not. A model starts at the level
+  Venice names as its default. This applies through the Agent Zero API too.
 
 - **A long turn compacts while it runs, without stopping.** Compaction used
   to wait until a turn ended, so one long task (twenty rounds of file reads
@@ -95,6 +128,15 @@ release heading when a version is cut.
   the summary repeated it.
 
 ### Fixed
+
+- **Re-reading a model's capabilities at startup no longer resets your
+  thinking level.** The app checks a saved model's listing again when an
+  update has something new to remember about it. That check used to put the
+  thinking level back to the model's default; it now keeps the level you
+  chose wherever the model still offers it. And when the provider's list no
+  longer names the model at all, the app keeps what it knew, where it used
+  to drop the model's thinking levels and its context gauge
+  (`docs/effort.md`).
 
 - **Two sessions saving a key at the same moment no longer undo each
   other.** API keys and sign-in tokens are kept in one file,

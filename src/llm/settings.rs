@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
-use super::reasoning::{ReasoningEffort, ReasoningSupport, ThinkingMode};
+use super::reasoning::{LevelDescriptions, ReasoningEffort, ReasoningSupport, ThinkingMode};
 use super::service_tier::{ServiceTier, SpeedState};
 
 /// The persisted `config.json`.
@@ -199,9 +199,19 @@ pub struct ThinkingSettings {
     /// Whether the model's reasoning can be turned off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub can_disable: Option<bool>,
-    /// The provider-reported default effort, when named.
+    /// The level the provider's record names as the model's default, when
+    /// it names one — an effort's label, or `off` for a model that does not
+    /// think unless asked (`docs/effort.md` *The default*). An older build
+    /// reads `off` as no default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_effort: Option<String>,
+    /// What the model's record says each level is for, mode label → line
+    /// (`docs/effort.md`). The key is **absent** until a record has been
+    /// read for it — a blob written before descriptions were kept, which
+    /// the startup probe then asks about once — and an empty object once one
+    /// was read and described nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub descriptions: Option<BTreeMap<String, String>>,
 }
 
 impl ThinkingSettings {
@@ -219,7 +229,14 @@ impl ThinkingSettings {
                     .collect(),
             ),
             can_disable: Some(support.can_disable),
-            default_effort: support.default_effort.map(|e| e.as_str().to_string()),
+            default_effort: support.default_effort.map(|m| m.label().to_string()),
+            descriptions: support.descriptions.as_ref().map(|notes| {
+                notes
+                    .labelled()
+                    .into_iter()
+                    .map(|(label, text)| (label.to_string(), text.to_string()))
+                    .collect()
+            }),
         }
     }
 
@@ -257,10 +274,14 @@ impl ThinkingSettings {
                 .filter_map(|label| ReasoningEffort::parse(label))
                 .collect(),
             can_disable: self.can_disable.unwrap_or(true),
-            default_effort: self
-                .default_effort
-                .as_deref()
-                .and_then(ReasoningEffort::parse),
+            default_effort: self.default_effort.as_deref().and_then(ThinkingMode::parse),
+            descriptions: self.descriptions.as_ref().map(|labelled| {
+                LevelDescriptions::from_labelled(
+                    labelled
+                        .iter()
+                        .map(|(label, text)| (label.as_str(), text.as_str())),
+                )
+            }),
         };
         let mode = self
             .mode
@@ -569,7 +590,8 @@ mod tests {
                 ReasoningEffort::High,
             ],
             can_disable: true,
-            default_effort: Some(ReasoningEffort::Medium),
+            default_effort: Some(ThinkingMode::Effort(ReasoningEffort::Medium)),
+            descriptions: None,
         }
     }
 
@@ -589,6 +611,33 @@ mod tests {
     }
 
     #[test]
+    fn a_default_of_off_round_trips_and_an_older_effort_default_still_reads() {
+        // A provider default of Off (docs/effort.md *The default*) keeps the
+        // key and is written as the mode's own label — which an older build
+        // reads as no default at all, since `off` is no effort.
+        let support = ReasoningSupport {
+            default_effort: Some(ThinkingMode::Off),
+            ..trio_support()
+        };
+        let blob = ThinkingSettings::from_state(&support, ThinkingMode::Off);
+        assert_eq!(blob.default_effort.as_deref(), Some("off"));
+        assert_eq!(blob.to_state().0, support);
+        // A file written before reads exactly as it did.
+        let old = Settings::parse(
+            r#"{"thinking":{"mode":"high","efforts":["low","medium","high"],"can_disable":true,"default_effort":"medium"}}"#,
+        );
+        assert_eq!(old.thinking.unwrap().to_state().0, trio_support());
+        // And a provider's own `none`, should a file carry it, is Off too.
+        let none = Settings::parse(
+            r#"{"thinking":{"mode":"low","efforts":["low","medium","high"],"can_disable":true,"default_effort":"none"}}"#,
+        );
+        assert_eq!(
+            none.thinking.unwrap().to_state().0.default_effort,
+            Some(ThinkingMode::Off)
+        );
+    }
+
+    #[test]
     fn an_effortless_reasoner_round_trips() {
         // efforts = [] (Venice's on/off-only shape) must survive the file —
         // it is a real state, distinct from "no thinking support at all".
@@ -596,11 +645,85 @@ mod tests {
             efforts: vec![],
             can_disable: true,
             default_effort: None,
+            descriptions: None,
         };
         let blob = ThinkingSettings::from_state(&support, ThinkingMode::On);
         let (restored, mode) = blob.to_state();
         assert_eq!(restored, support);
         assert_eq!(mode, ThinkingMode::On);
+    }
+
+    #[test]
+    fn level_descriptions_round_trip_and_an_older_blob_leaves_them_unknown() {
+        // What a provider's record says each level is for rides the blob
+        // (docs/effort.md) — as an object, label → text — and its three
+        // states each survive the file: described, read-and-undescribed (the
+        // key written empty, so the next launch does not ask), and not known
+        // yet (no key at all, which is also what an older file reads as).
+        use crate::llm::reasoning::LevelDescriptions;
+        let high = ThinkingMode::Effort(ReasoningEffort::High);
+        let described = ReasoningSupport {
+            descriptions: Some(LevelDescriptions::new([
+                (ThinkingMode::Off, "No reasoning".to_string()),
+                (high, "Greater reasoning depth".to_string()),
+            ])),
+            ..trio_support()
+        };
+        let s = Settings::for_selection("chatgpt_codex", "gpt-5.5")
+            .with_thinking(Some(ThinkingSettings::from_state(&described, high)));
+        let json = s.to_json();
+        let value: serde_json::Value = serde_json::from_str(&json).expect("JSON");
+        assert_eq!(
+            value["thinking"]["descriptions"],
+            serde_json::json!({"off": "No reasoning", "high": "Greater reasoning depth"}),
+            "{json}"
+        );
+        assert_eq!(
+            Settings::parse(&json).thinking.unwrap().to_state(),
+            (described, high)
+        );
+
+        let undescribed = ReasoningSupport {
+            descriptions: Some(LevelDescriptions::NONE),
+            ..trio_support()
+        };
+        let blob = ThinkingSettings::from_state(&undescribed, high);
+        assert_eq!(
+            serde_json::to_value(&blob).unwrap()["descriptions"],
+            serde_json::json!({}),
+            "read, and nothing said: the key is there"
+        );
+        assert_eq!(blob.to_state().0, undescribed);
+
+        let unknown = ThinkingSettings::from_state(&trio_support(), high);
+        assert!(
+            serde_json::to_value(&unknown)
+                .unwrap()
+                .get("descriptions")
+                .is_none(),
+            "not known yet: no key, so the next launch asks"
+        );
+        let older = Settings::parse(
+            r#"{"thinking":{"mode":"high","efforts":["low","medium","high"],"can_disable":true}}"#,
+        );
+        assert_eq!(older.thinking.unwrap().to_state().0.descriptions, None);
+    }
+
+    #[test]
+    fn a_description_under_a_label_this_version_does_not_know_is_skipped() {
+        use crate::llm::reasoning::LevelDescriptions;
+        let s = Settings::parse(
+            r#"{"thinking":{"mode":"low","efforts":["low","high"],
+                "descriptions":{"low":"Fast","warp":"Faster than light","on":""}}}"#,
+        );
+        let (support, _) = s.thinking.unwrap().to_state();
+        assert_eq!(
+            support.descriptions,
+            Some(LevelDescriptions::new([(
+                ThinkingMode::Effort(ReasoningEffort::Low),
+                "Fast".to_string()
+            )]))
+        );
     }
 
     #[test]

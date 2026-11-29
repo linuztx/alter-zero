@@ -38,6 +38,7 @@ mod diff;
 mod discord;
 mod donate;
 mod drafts;
+mod effort;
 mod export;
 mod file_picker;
 mod hooks_menu;
@@ -92,6 +93,7 @@ pub use self::diff::{DiffFilter, DiffFocus, DiffReview};
 pub use self::discord::{DISCORD_COPIED_NOTICE, DISCORD_INVITE, DiscordPage};
 pub use self::donate::{DONATION_ADDRESSES, DonatePicker, DonationAddress};
 pub use self::drafts::{ArgField, ArgsScanner, ToolDraft, ToolDrafts, previewed_display};
+pub use self::effort::{EffortPicker, EffortStop};
 pub use self::export::{EXPORT_EMPTY_NOTICE, ExportPicker, ExportTarget, export_file_name};
 pub use self::file_picker::FileSearch;
 pub use self::hooks_menu::{HooksLevel, HooksMenu};
@@ -688,6 +690,10 @@ pub struct App {
     /// sibling (no text entry) over the two export targets — the clipboard
     /// or a `conversation-….txt` file in the cwd. See `docs/export.md`.
     pub export_picker: Option<ExportPicker>,
+    /// The open `/effort` page; `None` when closed. A composer-replacing
+    /// page with no text entry: the active model's thinking levels as a
+    /// slider, its knob a preview until confirmed. See `docs/effort.md`.
+    pub effort_picker: Option<EffortPicker>,
     /// The open `/context` page; `None` when closed. The `/donate` page's
     /// sibling (no text entry) over the context window's breakdown, counted
     /// when it opens and re-counted at the loop bottom whenever its inputs
@@ -1139,10 +1145,16 @@ impl App {
 
     /// Inject the active model's reasoning capability + mode (a `/model`
     /// switch, the startup seed, or the boundary's support probe) — `None`
-    /// for a model with no reasoning, which also blanks the footer's mode and
-    /// makes Ctrl+T explain instead of cycle. See `docs/reasoning.md`.
+    /// for a model with no reasoning, which also blanks the footer's mode,
+    /// makes Ctrl+T explain instead of cycle, and closes an open `/effort`
+    /// page, which has no ladder left to show. A new ladder under that page
+    /// needs nothing here: its stops are derived per draw and its knob holds
+    /// a mode, not a position (`docs/effort.md`). See `docs/reasoning.md`.
     pub fn set_thinking(&mut self, thinking: Option<(ReasoningSupport, ThinkingMode)>) {
         self.thinking = thinking.map(|(support, mode)| ThinkingState { support, mode });
+        if self.thinking.is_none() {
+            self.effort_picker = None;
+        }
     }
 
     /// Inject the active model's speed tiers + selection (a `/model` switch,
@@ -1162,13 +1174,7 @@ impl App {
                 state.mode = state.support.next_mode(state.mode);
                 Action::SetThinking(state.mode)
             }
-            None => {
-                let model = self
-                    .session
-                    .as_ref()
-                    .map_or("This model", |s| s.model.as_str());
-                Action::Toast(format!("{model} does not support thinking"))
-            }
+            None => Action::Toast(self.no_thinking_notice()),
         }
     }
 

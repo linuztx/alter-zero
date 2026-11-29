@@ -38,7 +38,7 @@ use serde_json::{Value, json};
 use super::config::ModelConfig;
 use super::models::ModelEntry;
 use super::openai::Delta;
-use super::reasoning::{ReasoningEffort, ReasoningSupport, ThinkingMode};
+use super::reasoning::{LevelDescriptions, ReasoningEffort, ReasoningSupport, ThinkingMode};
 use super::thinking::{ChatStreamResult, ThinkingSplitter};
 use super::tools::ToolCallRequest;
 use super::{ChatMessage, ContentPart, LlmError, MessageContent, Result};
@@ -824,12 +824,14 @@ pub fn entry_of(
                 ],
                 can_disable: false,
                 default_effort: None,
+                descriptions: Some(LevelDescriptions::NONE),
             }
         } else {
             ReasoningSupport {
                 efforts: Vec::new(),
                 can_disable: true,
                 default_effort: None,
+                descriptions: Some(LevelDescriptions::NONE),
             }
         }
     });
@@ -1544,6 +1546,8 @@ mod tests {
         let support = qwen.reasoning.clone().expect("thinking");
         assert!(support.efforts.is_empty(), "on/off only");
         assert!(support.can_disable);
+        // A record that was read, and described no level (docs/effort.md).
+        assert_eq!(support.descriptions, Some(LevelDescriptions::NONE));
         assert_eq!(
             qwen.context,
             Some(DEFAULT_NUM_CTX_CAP),
@@ -1566,6 +1570,7 @@ mod tests {
                 ReasoningEffort::High
             ]
         );
+        assert_eq!(support.descriptions, Some(LevelDescriptions::NONE));
         assert!(
             !support.can_disable,
             "gpt-oss cannot stop thinking — a footer reading `off` would lie"

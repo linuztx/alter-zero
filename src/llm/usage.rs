@@ -2514,6 +2514,7 @@ mod tests {
             context: None,
             vision: None,
             levels: Vec::new(),
+            default_level: None,
             thinks: false,
             quota,
         };

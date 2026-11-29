@@ -888,6 +888,7 @@ pub fn cursor_visible(app: &App) -> bool {
         || app.sponsor_page.is_some()
         || app.discord_page.is_some()
         || app.export_picker.is_some()
+        || app.effort_picker.is_some()
         || app.context_usage.is_some()
         || app.usage_page.is_some()
         || app.background_view.is_some()
@@ -1013,6 +1014,14 @@ fn title_row(lines: &[ratatui::text::Line<'_>]) -> Option<u16> {
 /// reported artifact). The far corner stays the last resort, for a region
 /// too short to paint even the hint.
 fn menu_marker_seat(lines: &[ratatui::text::Line<'_>], area: Rect) -> (u16, u16) {
+    glyph_seat(lines, area, HOOKS_MARKER)
+}
+
+/// [`menu_marker_seat`] for a page whose selection is some other span than
+/// the `❯` marker — the `/effort` slider's knob: the seat is the first span
+/// whose text is exactly `marker`, with the same fallbacks for a page that
+/// paints none.
+fn glyph_seat(lines: &[ratatui::text::Line<'_>], area: Rect, marker: &str) -> (u16, u16) {
     let corner = (
         area.x + area.width.saturating_sub(1),
         area.y + area.height.saturating_sub(1),
@@ -1030,7 +1039,7 @@ fn menu_marker_seat(lines: &[ratatui::text::Line<'_>], area: Rect) -> (u16, u16)
     let marker = lines.iter().enumerate().find_map(|(i, line)| {
         let mut before = 0usize;
         for span in &line.spans {
-            if span.content.as_ref() == HOOKS_MARKER {
+            if span.content.as_ref() == marker {
                 return Some((i, before));
             }
             before += cols(&span.content);
@@ -1216,6 +1225,12 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
     if app.export_picker.is_some() {
         let lines = super::export_view::export_view_lines(app, area.width);
         return menu_marker_seat(&lines, area);
+    }
+    // The `/effort` slider has no `❯` row: what its keys move is the knob,
+    // so that is where the hidden cursor sits (docs/effort.md).
+    if app.effort_picker.is_some() {
+        let lines = super::effort_view::effort_view_lines(app, area.width, area.height);
+        return glyph_seat(&lines, area, EFFORT_KNOB);
     }
     // …and the read-only `/context` page, on its highlighted legend row
     // (docs/context-usage.md).

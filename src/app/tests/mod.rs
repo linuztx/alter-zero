@@ -24,6 +24,7 @@ mod context_usage;
 mod discord;
 mod donate;
 mod drafts;
+mod effort;
 mod export;
 mod file_picker;
 mod hooks_menu;
@@ -285,6 +286,7 @@ pub(super) fn trio_support() -> ReasoningSupport {
         ],
         can_disable: true,
         default_effort: None,
+        descriptions: None,
     }
 }
 

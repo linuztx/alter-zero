@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize, Serializer};
 
 use super::config::ModelConfig;
 use super::models::ModelEntry;
-use super::reasoning::{ReasoningEffort, ReasoningSupport};
+use super::reasoning::{LevelDescriptions, ReasoningEffort, ReasoningSupport, ThinkingMode};
 use super::service_tier::ServiceTier;
 use crate::stream::CancelToken;
 
@@ -362,7 +362,7 @@ struct RowOut<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    reasoning: Option<ReasoningOut>,
+    reasoning: Option<ReasoningOut<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     vision: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -385,21 +385,30 @@ impl<'a> RowOut<'a> {
 }
 
 /// A row's reasoning ladder as plain labels — `config.json`'s thinking
-/// blob's spelling.
+/// blob's spelling, its `descriptions` object included: the key is written
+/// (empty, where the record described nothing) for every ladder a record
+/// was read for, and left out only for one whose descriptions are not known
+/// (`docs/effort.md`).
 #[derive(Serialize)]
-struct ReasoningOut {
+struct ReasoningOut<'a> {
     efforts: Vec<&'static str>,
     can_disable: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     default_effort: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    descriptions: Option<BTreeMap<&'static str, &'a str>>,
 }
 
-impl ReasoningOut {
-    fn of(support: &ReasoningSupport) -> Self {
+impl<'a> ReasoningOut<'a> {
+    fn of(support: &'a ReasoningSupport) -> Self {
         Self {
             efforts: support.efforts.iter().map(|e| e.as_str()).collect(),
             can_disable: support.can_disable,
-            default_effort: support.default_effort.map(ReasoningEffort::as_str),
+            default_effort: support.default_effort.map(ThinkingMode::label),
+            descriptions: support
+                .descriptions
+                .as_ref()
+                .map(LevelDescriptions::labelled),
         }
     }
 }
@@ -454,6 +463,9 @@ struct ReasoningIn {
     can_disable: bool,
     #[serde(default)]
     default_effort: Option<String>,
+    /// Absent in a file written before descriptions were kept: not known.
+    #[serde(default)]
+    descriptions: Option<BTreeMap<String, String>>,
 }
 
 /// What a ladder that does not say reads as — the thinking blob's default.
@@ -470,10 +482,14 @@ impl ReasoningIn {
                 .filter_map(|label| ReasoningEffort::parse(label))
                 .collect(),
             can_disable: self.can_disable,
-            default_effort: self
-                .default_effort
-                .as_deref()
-                .and_then(ReasoningEffort::parse),
+            default_effort: self.default_effort.as_deref().and_then(ThinkingMode::parse),
+            descriptions: self.descriptions.as_ref().map(|labelled| {
+                LevelDescriptions::from_labelled(
+                    labelled
+                        .iter()
+                        .map(|(label, text)| (label.as_str(), text.as_str())),
+                )
+            }),
         }
     }
 }
@@ -508,7 +524,8 @@ mod tests {
                     ReasoningEffort::High,
                 ],
                 can_disable: false,
-                default_effort: Some(ReasoningEffort::Medium),
+                default_effort: Some(ThinkingMode::Effort(ReasoningEffort::Medium)),
+                descriptions: None,
             }),
             vision: Some(true),
             context: Some(400_000),
@@ -549,6 +566,7 @@ mod tests {
                     efforts: Vec::new(),
                     can_disable: true,
                     default_effort: None,
+                    descriptions: None,
                 }),
                 vision: Some(false),
                 ..entry("venice/uncensored", "Venice Uncensored")
@@ -557,6 +575,86 @@ mod tests {
         let text = written(&kept);
         let read = CachedListing::read_from(text.as_bytes(), "openrouter");
         assert_eq!(read, Some(kept), "{text}");
+    }
+
+    #[test]
+    fn a_rows_default_of_off_reads_back_as_off() {
+        // A record whose model does not think unless asked
+        // (docs/effort.md *The default*): kept as the mode's own label.
+        use crate::llm::reasoning::ThinkingMode;
+        let kept = listing(vec![ModelEntry {
+            reasoning: Some(ReasoningSupport {
+                efforts: vec![ReasoningEffort::Low, ReasoningEffort::High],
+                can_disable: true,
+                default_effort: Some(ThinkingMode::Off),
+                descriptions: None,
+            }),
+            ..entry("anthropic/claude-opus-4.8", "Claude Opus 4.8")
+        }]);
+        let text = written(&kept);
+        assert!(text.contains(r#""default_effort":"off""#), "{text}");
+        let read = CachedListing::read_from(text.as_bytes(), "openrouter");
+        assert_eq!(read, Some(kept), "{text}");
+    }
+
+    #[test]
+    fn a_rows_level_descriptions_read_back_and_an_older_file_leaves_them_unknown() {
+        // A row keeps what its record said each level is for
+        // (docs/effort.md), and whether it was read at all: a described
+        // ladder, one read and left undescribed, and — a file written before
+        // descriptions were kept — one not known yet, which a pick made from
+        // it carries on to the startup probe.
+        use crate::llm::reasoning::{LevelDescriptions, ThinkingMode};
+        let ladder = |descriptions| {
+            Some(ReasoningSupport {
+                efforts: vec![ReasoningEffort::Low, ReasoningEffort::High],
+                can_disable: true,
+                default_effort: Some(ThinkingMode::Effort(ReasoningEffort::Low)),
+                descriptions,
+            })
+        };
+        let described = LevelDescriptions::new([
+            (ThinkingMode::Off, "No reasoning".to_string()),
+            (
+                ThinkingMode::Effort(ReasoningEffort::High),
+                "Greater reasoning depth".to_string(),
+            ),
+        ]);
+        let kept = listing(vec![
+            ModelEntry {
+                reasoning: ladder(Some(described)),
+                ..entry("openai/gpt-5.5", "GPT-5.5")
+            },
+            ModelEntry {
+                reasoning: ladder(Some(LevelDescriptions::NONE)),
+                ..entry("vendor/plain", "Plain")
+            },
+        ]);
+        let text = written(&kept);
+        assert!(
+            text.contains(
+                r#""descriptions":{"high":"Greater reasoning depth","off":"No reasoning"}"#
+            ),
+            "{text}"
+        );
+        assert!(text.contains(r#""descriptions":{}"#), "{text}");
+        let read = CachedListing::read_from(text.as_bytes(), "openrouter");
+        assert_eq!(read, Some(kept), "{text}");
+
+        let older = format!(
+            r#"{{"version":{CACHE_VERSION},"app_version":"{VERSION}","source":"s","fetched_at":{NOW},
+            "models":[{{"id":"m","reasoning":{{"efforts":["low","high"],"can_disable":true}}}}]}}"#
+        );
+        let read = CachedListing::read_from(older.as_bytes(), "p").expect("it parses");
+        assert_eq!(
+            read.models[0]
+                .reasoning
+                .clone()
+                .expect("the ladder")
+                .descriptions,
+            None,
+            "a file from before the key says nothing either way"
+        );
     }
 
     #[test]
