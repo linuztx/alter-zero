@@ -95,11 +95,14 @@ impl ThinkingMode {
         }
     }
 
-    /// Parse a persisted label back into a mode.
+    /// Parse a persisted label back into a mode. A provider's `none` — the
+    /// word the APIs use for a model that does not think — reads as
+    /// [`Off`](Self::Off) too, so a record or a file naming it as a model's
+    /// default keeps that meaning.
     #[must_use]
     pub fn parse(label: &str) -> Option<Self> {
         match label.trim().to_ascii_lowercase().as_str() {
-            "off" => Some(Self::Off),
+            "off" | "none" => Some(Self::Off),
             "on" => Some(Self::On),
             other => ReasoningEffort::parse(other).map(Self::Effort),
         }
@@ -261,11 +264,17 @@ pub struct ReasoningSupport {
     /// Whether [`ThinkingMode::Off`] is available (false for a `mandatory`
     /// reasoner).
     pub can_disable: bool,
-    /// The provider-reported default effort, when named (OpenRouter's
-    /// `default_effort`, the ChatGPT backend's `default_reasoning_level`,
-    /// xAI's `default_reasoning_effort`) — where a freshly picked model
-    /// starts ([`default_mode`](Self::default_mode)).
-    pub default_effort: Option<ReasoningEffort>,
+    /// The level the provider's own record names as the model's default,
+    /// when it names one — OpenRouter's `default_effort` (or Off, where its
+    /// `default_enabled` is false), the ChatGPT backend's
+    /// `default_reasoning_level`, xAI's `default_reasoning_effort`, Venice's
+    /// `defaultReasoningEffort`, the level Antigravity's
+    /// `defaultAgentModelId` names — and so where a freshly picked model
+    /// starts ([`default_mode`](Self::default_mode)). A mode rather than an
+    /// effort, because a default can be `none`: a model that does not think
+    /// unless asked ([`ThinkingMode::Off`]). See `docs/effort.md` *The
+    /// default*.
+    pub default_effort: Option<ThinkingMode>,
     /// What the record says each level is for
     /// ([`describe`](Self::describe)) — and whether that is known at all.
     /// `Some` is a record that was read, an empty set where it described
@@ -295,17 +304,18 @@ impl ReasoningSupport {
 
     /// The mode a freshly-selected model starts in, and the stop the
     /// `/effort` page tags `default`: **the provider's own default** when its
-    /// record names one the ladder offers — what the same request would run
-    /// at with no effort sent — else `medium` when offered, else the middle
-    /// of the ladder, and `On` for an effort-less reasoner. Never `Off`: a
-    /// reasoning model defaults to reasoning. See `docs/effort.md` *The
-    /// default*.
+    /// record names one the model offers — what the same request would run
+    /// at with nothing sent, `Off` included for a model that does not think
+    /// unless asked — else `medium` when offered, else the middle of the
+    /// ladder, and `On` for an effort-less reasoner. Without a named default
+    /// it is never `Off`: a reasoning model defaults to reasoning. See
+    /// `docs/effort.md` *The default*.
     #[must_use]
     pub fn default_mode(&self) -> ThinkingMode {
         if let Some(default) = self.default_effort
-            && self.efforts.contains(&default)
+            && self.modes().contains(&default)
         {
-            return ThinkingMode::Effort(default);
+            return default;
         }
         if self.efforts.contains(&ReasoningEffort::Medium) {
             return ThinkingMode::Effort(ReasoningEffort::Medium);
@@ -583,7 +593,7 @@ mod tests {
             ReasoningEffort::Medium,
         ] {
             let support = ReasoningSupport {
-                default_effort: Some(default),
+                default_effort: Some(ThinkingMode::Effort(default)),
                 ..trio()
             };
             assert_eq!(support.default_mode(), ThinkingMode::Effort(default));
@@ -596,7 +606,7 @@ mod tests {
         let support = ReasoningSupport {
             efforts: vec![ReasoningEffort::High, ReasoningEffort::XHigh],
             can_disable: true,
-            default_effort: Some(ReasoningEffort::High),
+            default_effort: Some(ThinkingMode::Effort(ReasoningEffort::High)),
             descriptions: None,
         };
         assert_eq!(
@@ -643,13 +653,55 @@ mod tests {
         let support = ReasoningSupport {
             efforts: vec![ReasoningEffort::Low, ReasoningEffort::High],
             can_disable: true,
-            default_effort: Some(ReasoningEffort::Max),
+            default_effort: Some(ThinkingMode::Effort(ReasoningEffort::Max)),
             descriptions: None,
         };
         assert_eq!(
             support.default_mode(),
             ThinkingMode::Effort(ReasoningEffort::High)
         );
+    }
+
+    #[test]
+    fn a_provider_default_of_off_starts_the_model_without_thinking() {
+        // A record can say the model does not think unless asked — a `none`
+        // default, or OpenRouter's `default_enabled: false` — and where Off
+        // is offered that is where a fresh pick starts (docs/effort.md *The
+        // default*).
+        let support = ReasoningSupport {
+            default_effort: Some(ThinkingMode::Off),
+            ..trio()
+        };
+        assert_eq!(support.default_mode(), ThinkingMode::Off);
+        assert_eq!(support.mode_or_default(None), ThinkingMode::Off);
+        // A level the user chose still stands over it.
+        let high = ThinkingMode::Effort(ReasoningEffort::High);
+        assert_eq!(support.mode_or_default(Some(high)), high);
+    }
+
+    #[test]
+    fn a_default_of_off_on_a_model_that_cannot_stop_thinking_is_no_default() {
+        // Off is not a mode a mandatory reasoner has, so the fallbacks apply.
+        let support = ReasoningSupport {
+            can_disable: false,
+            default_effort: Some(ThinkingMode::Off),
+            ..trio()
+        };
+        assert_eq!(
+            support.default_mode(),
+            ThinkingMode::Effort(ReasoningEffort::Medium)
+        );
+    }
+
+    #[test]
+    fn a_providers_none_reads_as_off() {
+        // `none` is the word the APIs use for a model that does not think;
+        // read wherever a mode label is, so a record or a file naming it as
+        // the default keeps that meaning.
+        assert_eq!(ThinkingMode::parse("none"), Some(ThinkingMode::Off));
+        assert_eq!(ThinkingMode::parse(" NONE "), Some(ThinkingMode::Off));
+        // …but it is never a rung of the ladder.
+        assert_eq!(ReasoningEffort::parse("none"), None);
     }
 
     #[test]

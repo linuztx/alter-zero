@@ -199,7 +199,10 @@ pub struct ThinkingSettings {
     /// Whether the model's reasoning can be turned off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub can_disable: Option<bool>,
-    /// The provider-reported default effort, when named.
+    /// The level the provider's record names as the model's default, when
+    /// it names one — an effort's label, or `off` for a model that does not
+    /// think unless asked (`docs/effort.md` *The default*). An older build
+    /// reads `off` as no default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_effort: Option<String>,
     /// What the model's record says each level is for, mode label → line
@@ -226,7 +229,7 @@ impl ThinkingSettings {
                     .collect(),
             ),
             can_disable: Some(support.can_disable),
-            default_effort: support.default_effort.map(|e| e.as_str().to_string()),
+            default_effort: support.default_effort.map(|m| m.label().to_string()),
             descriptions: support.descriptions.as_ref().map(|notes| {
                 notes
                     .labelled()
@@ -271,10 +274,7 @@ impl ThinkingSettings {
                 .filter_map(|label| ReasoningEffort::parse(label))
                 .collect(),
             can_disable: self.can_disable.unwrap_or(true),
-            default_effort: self
-                .default_effort
-                .as_deref()
-                .and_then(ReasoningEffort::parse),
+            default_effort: self.default_effort.as_deref().and_then(ThinkingMode::parse),
             descriptions: self.descriptions.as_ref().map(|labelled| {
                 LevelDescriptions::from_labelled(
                     labelled
@@ -590,7 +590,7 @@ mod tests {
                 ReasoningEffort::High,
             ],
             can_disable: true,
-            default_effort: Some(ReasoningEffort::Medium),
+            default_effort: Some(ThinkingMode::Effort(ReasoningEffort::Medium)),
             descriptions: None,
         }
     }
@@ -608,6 +608,33 @@ mod tests {
         let (support, mode) = restored.thinking.unwrap().to_state();
         assert_eq!(support, trio_support());
         assert_eq!(mode, ThinkingMode::Effort(ReasoningEffort::High));
+    }
+
+    #[test]
+    fn a_default_of_off_round_trips_and_an_older_effort_default_still_reads() {
+        // A provider default of Off (docs/effort.md *The default*) keeps the
+        // key and is written as the mode's own label — which an older build
+        // reads as no default at all, since `off` is no effort.
+        let support = ReasoningSupport {
+            default_effort: Some(ThinkingMode::Off),
+            ..trio_support()
+        };
+        let blob = ThinkingSettings::from_state(&support, ThinkingMode::Off);
+        assert_eq!(blob.default_effort.as_deref(), Some("off"));
+        assert_eq!(blob.to_state().0, support);
+        // A file written before reads exactly as it did.
+        let old = Settings::parse(
+            r#"{"thinking":{"mode":"high","efforts":["low","medium","high"],"can_disable":true,"default_effort":"medium"}}"#,
+        );
+        assert_eq!(old.thinking.unwrap().to_state().0, trio_support());
+        // And a provider's own `none`, should a file carry it, is Off too.
+        let none = Settings::parse(
+            r#"{"thinking":{"mode":"low","efforts":["low","medium","high"],"can_disable":true,"default_effort":"none"}}"#,
+        );
+        assert_eq!(
+            none.thinking.unwrap().to_state().0.default_effort,
+            Some(ThinkingMode::Off)
+        );
     }
 
     #[test]

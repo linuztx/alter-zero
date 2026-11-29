@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize, Serializer};
 
 use super::config::ModelConfig;
 use super::models::ModelEntry;
-use super::reasoning::{LevelDescriptions, ReasoningEffort, ReasoningSupport};
+use super::reasoning::{LevelDescriptions, ReasoningEffort, ReasoningSupport, ThinkingMode};
 use super::service_tier::ServiceTier;
 use crate::stream::CancelToken;
 
@@ -404,7 +404,7 @@ impl<'a> ReasoningOut<'a> {
         Self {
             efforts: support.efforts.iter().map(|e| e.as_str()).collect(),
             can_disable: support.can_disable,
-            default_effort: support.default_effort.map(ReasoningEffort::as_str),
+            default_effort: support.default_effort.map(ThinkingMode::label),
             descriptions: support
                 .descriptions
                 .as_ref()
@@ -482,10 +482,7 @@ impl ReasoningIn {
                 .filter_map(|label| ReasoningEffort::parse(label))
                 .collect(),
             can_disable: self.can_disable,
-            default_effort: self
-                .default_effort
-                .as_deref()
-                .and_then(ReasoningEffort::parse),
+            default_effort: self.default_effort.as_deref().and_then(ThinkingMode::parse),
             descriptions: self.descriptions.as_ref().map(|labelled| {
                 LevelDescriptions::from_labelled(
                     labelled
@@ -527,7 +524,7 @@ mod tests {
                     ReasoningEffort::High,
                 ],
                 can_disable: false,
-                default_effort: Some(ReasoningEffort::Medium),
+                default_effort: Some(ThinkingMode::Effort(ReasoningEffort::Medium)),
                 descriptions: None,
             }),
             vision: Some(true),
@@ -581,6 +578,26 @@ mod tests {
     }
 
     #[test]
+    fn a_rows_default_of_off_reads_back_as_off() {
+        // A record whose model does not think unless asked
+        // (docs/effort.md *The default*): kept as the mode's own label.
+        use crate::llm::reasoning::ThinkingMode;
+        let kept = listing(vec![ModelEntry {
+            reasoning: Some(ReasoningSupport {
+                efforts: vec![ReasoningEffort::Low, ReasoningEffort::High],
+                can_disable: true,
+                default_effort: Some(ThinkingMode::Off),
+                descriptions: None,
+            }),
+            ..entry("anthropic/claude-opus-4.8", "Claude Opus 4.8")
+        }]);
+        let text = written(&kept);
+        assert!(text.contains(r#""default_effort":"off""#), "{text}");
+        let read = CachedListing::read_from(text.as_bytes(), "openrouter");
+        assert_eq!(read, Some(kept), "{text}");
+    }
+
+    #[test]
     fn a_rows_level_descriptions_read_back_and_an_older_file_leaves_them_unknown() {
         // A row keeps what its record said each level is for
         // (docs/effort.md), and whether it was read at all: a described
@@ -592,7 +609,7 @@ mod tests {
             Some(ReasoningSupport {
                 efforts: vec![ReasoningEffort::Low, ReasoningEffort::High],
                 can_disable: true,
-                default_effort: Some(ReasoningEffort::Low),
+                default_effort: Some(ThinkingMode::Effort(ReasoningEffort::Low)),
                 descriptions,
             })
         };

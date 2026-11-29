@@ -72,8 +72,11 @@ release heading when a version is cut.
   model's listing names a default (OpenRouter, ChatGPT and xAI do), a fresh
   `/model` pick now starts there instead: a model its provider runs at
   `high` starts at `high`, and one it runs at `minimal` starts at
-  `minimal`. Models whose listing names no default still start at `medium`,
-  and a level you chose yourself is kept.
+  `minimal`. A model its provider says does not think unless asked starts
+  at `off`: a default of `none`, or OpenRouter's `default_enabled: false`
+  (`anthropic/claude-opus-4.8`, `openai/gpt-5.4`, `deepseek/deepseek-v3.2`).
+  Models whose listing names no default still start at `medium`, and a
+  level you chose yourself is kept.
 
 - **A long turn compacts while it runs, without stopping.** Compaction used
   to wait until a turn ended, so one long task (twenty rounds of file reads

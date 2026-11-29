@@ -389,6 +389,21 @@ fn listed_efforts(labels: &[&str]) -> (Vec<ReasoningEffort>, bool) {
     (efforts, offers_none)
 }
 
+/// The level a record names as the model's default (`docs/effort.md` *The
+/// default*) — OpenRouter's `default_effort`, the ChatGPT backend's
+/// `default_reasoning_level`, xAI's `default_reasoning_effort`, Venice's
+/// `defaultReasoningEffort` — as a mode: an effort, or the APIs' `none` as
+/// [`ThinkingMode::Off`], a model that does not think unless asked. `None` for
+/// a missing value or a label off the ladder; whether the model offers it is
+/// [`ReasoningSupport::default_mode`]'s to check.
+fn default_level(value: Option<&serde_json::Value>) -> Option<ThinkingMode> {
+    let label = value?.as_str()?;
+    if label.trim().eq_ignore_ascii_case("none") {
+        return Some(ThinkingMode::Off);
+    }
+    ReasoningEffort::parse(label).map(ThinkingMode::Effort)
+}
+
 /// Can this client actually call the model? Copilot's list carries records
 /// this one can't use, and offering them puts models in the picker that fail
 /// every turn:
@@ -493,13 +508,24 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
             }
             None => (DEFAULT_EFFORTS.to_vec(), false),
         };
-        let default_effort = reasoning
-            .get("default_effort")
-            .and_then(serde_json::Value::as_str)
-            .and_then(ReasoningEffort::parse);
+        let can_disable = !mandatory || offers_none;
+        // `default_enabled: false` is the record saying the model does not
+        // reason unless the request asks, so the API's default is Off, and
+        // `default_effort` only the level it reasons at once asked. Where Off
+        // is not a mode the model has, that named level stays the default
+        // (docs/effort.md *The default*).
+        let thinks_by_default = reasoning
+            .get("default_enabled")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(true);
+        let default_effort = if thinks_by_default || !can_disable {
+            default_level(reasoning.get("default_effort"))
+        } else {
+            Some(ThinkingMode::Off)
+        };
         return Some(ReasoningSupport {
             efforts,
-            can_disable: !mandatory || offers_none,
+            can_disable,
             default_effort,
             descriptions: Some(LevelDescriptions::NONE),
         });
@@ -609,10 +635,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
             // omitting the parameter is always allowed here besides.
             can_disable: true,
             efforts,
-            default_effort: record
-                .get("default_reasoning_level")
-                .and_then(serde_json::Value::as_str)
-                .and_then(ReasoningEffort::parse),
+            default_effort: default_level(record.get("default_reasoning_level")),
             descriptions: Some(LevelDescriptions::new(described)),
         });
     }
@@ -638,11 +661,11 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
         return Some(ReasoningSupport {
             efforts,
             can_disable: offers_none,
-            default_effort: record
-                .get("capabilities")
-                .and_then(|caps| caps.get("default_reasoning_effort"))
-                .and_then(serde_json::Value::as_str)
-                .and_then(ReasoningEffort::parse),
+            default_effort: default_level(
+                record
+                    .get("capabilities")
+                    .and_then(|caps| caps.get("default_reasoning_effort")),
+            ),
             descriptions: Some(LevelDescriptions::NONE),
         });
     }
@@ -1920,7 +1943,21 @@ mod tests {
             ]
         );
         assert!(support.can_disable, "omitting the parameter is allowed");
-        assert_eq!(support.default_effort, Some(ReasoningEffort::Low));
+        assert_eq!(
+            support.default_effort,
+            Some(ThinkingMode::Effort(ReasoningEffort::Low))
+        );
+    }
+
+    #[test]
+    fn a_chatgpt_default_of_none_starts_the_model_without_thinking() {
+        let models = chatgpt_catalog(
+            r#"{"slug":"m","default_reasoning_level":"none",
+                "supported_reasoning_levels":[{"effort":"none"},{"effort":"low"},{"effort":"medium"}]}"#,
+        );
+        let support = models[0].reasoning.clone().expect("reasoning-capable");
+        assert_eq!(support.default_effort, Some(ThinkingMode::Off));
+        assert_eq!(support.default_mode(), ThinkingMode::Off);
     }
 
     #[test]
@@ -2469,7 +2506,10 @@ mod tests {
             "canonically ordered regardless of the wire order"
         );
         assert!(support.can_disable);
-        assert_eq!(support.default_effort, Some(ReasoningEffort::Medium));
+        assert_eq!(
+            support.default_effort,
+            Some(ThinkingMode::Effort(ReasoningEffort::Medium))
+        );
     }
 
     #[test]
@@ -2527,7 +2567,74 @@ mod tests {
             ]
         );
         assert!(support.can_disable);
-        assert_eq!(support.default_effort, None);
+        // `default_enabled: false`: the model does not think unless asked,
+        // which is where it starts (docs/effort.md *The default*).
+        assert_eq!(support.default_effort, Some(ThinkingMode::Off));
+    }
+
+    #[test]
+    fn an_openrouter_model_that_does_not_think_by_default_starts_off() {
+        // `default_enabled: false` is OpenRouter saying the model does not
+        // reason unless the request asks (anthropic/claude-opus-4.8's live
+        // record); its `default_effort` is only the level it reasons at once
+        // asked. So the API's own default is Off.
+        let body = r#"{"data":[{
+            "id":"anthropic/claude-opus-4.8",
+            "reasoning":{"mandatory":false,"default_enabled":false,
+                         "supported_efforts":["max","xhigh","high","medium","low","none"],
+                         "default_effort":"high"}
+        }]}"#;
+        let support = parse_models(body, "openrouter").unwrap()[0]
+            .reasoning
+            .clone()
+            .unwrap();
+        assert_eq!(support.default_effort, Some(ThinkingMode::Off));
+        assert_eq!(support.default_mode(), ThinkingMode::Off);
+        // `default_enabled: true` leaves the named effort the default.
+        let on = body.replace(r#""default_enabled":false"#, r#""default_enabled":true"#);
+        let support = parse_models(&on, "openrouter").unwrap()[0]
+            .reasoning
+            .clone()
+            .unwrap();
+        assert_eq!(
+            support.default_mode(),
+            ThinkingMode::Effort(ReasoningEffort::High)
+        );
+    }
+
+    #[test]
+    fn a_model_that_cannot_stop_thinking_keeps_its_named_effort_as_the_default() {
+        // Off is no default for a reasoner that cannot be turned off, so the
+        // effort the record names stands rather than being thrown away.
+        let body = r#"{"data":[{
+            "id":"vendor/always",
+            "reasoning":{"mandatory":true,"default_enabled":false,
+                         "supported_efforts":["high","medium","low"],"default_effort":"high"}
+        }]}"#;
+        let support = parse_models(body, "openrouter").unwrap()[0]
+            .reasoning
+            .clone()
+            .unwrap();
+        assert!(!support.can_disable);
+        assert_eq!(
+            support.default_mode(),
+            ThinkingMode::Effort(ReasoningEffort::High)
+        );
+    }
+
+    #[test]
+    fn an_openrouter_default_effort_of_none_is_off() {
+        // OpenRouter's `default_effort` may be `none` (its documented enum);
+        // on a model that can stop thinking that is where it starts.
+        let body = r#"{"data":[{
+            "id":"vendor/hybrid",
+            "reasoning":{"mandatory":false,"supported_efforts":["low","high","none"],"default_effort":"none"}
+        }]}"#;
+        let support = parse_models(body, "openrouter").unwrap()[0]
+            .reasoning
+            .clone()
+            .unwrap();
+        assert_eq!(support.default_mode(), ThinkingMode::Off);
     }
 
     #[test]
@@ -3120,7 +3227,10 @@ mod tests {
             ]
         );
         assert!(!support.can_disable, "no `none` in the list: no Off");
-        assert_eq!(support.default_effort, Some(ReasoningEffort::High));
+        assert_eq!(
+            support.default_effort,
+            Some(ThinkingMode::Effort(ReasoningEffort::High))
+        );
         assert_eq!(models[0].context, Some(500_000));
     }
 
@@ -3137,8 +3247,34 @@ mod tests {
             vec![ReasoningEffort::Low, ReasoningEffort::Medium]
         );
         assert!(support.can_disable, "the listed `none` is Off");
-        assert_eq!(support.default_effort, Some(ReasoningEffort::Low));
+        assert_eq!(
+            support.default_effort,
+            Some(ThinkingMode::Effort(ReasoningEffort::Low))
+        );
         assert_eq!(models[0].vision, Some(true), "`input_modalities` decides");
+    }
+
+    #[test]
+    fn an_xai_default_of_none_starts_the_model_without_thinking() {
+        let body = r#"{"models":[{"id":"grok-4.3",
+            "capabilities":{"reasoning_effort":["none","low","medium"],
+                            "default_reasoning_effort":"none"}}]}"#;
+        let support = parse_models(body, "xai_grok").unwrap()[0]
+            .reasoning
+            .clone()
+            .unwrap();
+        assert_eq!(support.default_mode(), ThinkingMode::Off);
+        // A `none` default on a model whose list has no Off is no default.
+        let mandatory = body.replace(r#""none","low""#, r#""low""#);
+        let support = parse_models(&mandatory, "xai_grok").unwrap()[0]
+            .reasoning
+            .clone()
+            .unwrap();
+        assert!(!support.can_disable);
+        assert_eq!(
+            support.default_mode(),
+            ThinkingMode::Effort(ReasoningEffort::Medium)
+        );
     }
 
     /// An xAI sign-in's config listing from the stub at `port`.
@@ -3186,7 +3322,7 @@ mod tests {
         assert_eq!(heavy.vision, Some(true));
         assert_eq!(
             heavy.reasoning.as_ref().map(|r| r.default_effort),
-            Some(Some(ReasoningEffort::High))
+            Some(Some(ThinkingMode::Effort(ReasoningEffort::High)))
         );
         assert_eq!(light.context, Some(1_000_000));
         assert_eq!(light.vision, Some(false));

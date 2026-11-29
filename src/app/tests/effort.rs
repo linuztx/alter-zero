@@ -130,7 +130,7 @@ fn the_default_stop_is_the_providers_own_default() {
     let mut app = App::new();
     app.set_thinking(Some((
         ReasoningSupport {
-            default_effort: Some(ReasoningEffort::High),
+            default_effort: Some(ThinkingMode::Effort(ReasoningEffort::High)),
             ..trio_support()
         },
         LOW,

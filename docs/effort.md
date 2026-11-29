@@ -55,7 +55,7 @@ each shape `llm::models::reasoning_support_of` sniffs:
 | provider | levels | description per level | default |
 | --- | --- | --- | --- |
 | ChatGPT backend | `supported_reasoning_levels: [{effort, description}]` | **yes** — `description`, one per entry | `default_reasoning_level` |
-| OpenRouter | `reasoning.supported_efforts` | no | `reasoning.default_effort` |
+| OpenRouter | `reasoning.supported_efforts` | no | `reasoning.default_effort`, or `off` where `reasoning.default_enabled` is `false` |
 | xAI | `capabilities.reasoning_effort` | no | `capabilities.default_reasoning_effort` |
 | GitHub Copilot | `capabilities.supports.reasoning_effort` | no | none |
 | Anthropic | `capabilities.effort.{level}.supported` | no | none |
@@ -65,9 +65,10 @@ each shape `llm::models::reasoning_support_of` sniffs:
 OpenRouter's was checked against its live public listing: 476 records, the
 `reasoning` object on 356 of them carrying `mandatory`, `default_enabled`,
 `supported_efforts`, `default_effort` and `supports_max_tokens` — no text
-about a level anywhere, and a `default_effort` that is `medium` on about
+about a level anywhere, a `default_effort` that is `medium` on about
 half of the models that name one and `high`, `xhigh`, `max`, `low` or
-`minimal` on the rest. The page was then driven in the real binary against
+`minimal` on the rest, and `default_enabled: false` on 31 (*The default*,
+below). The page was then driven in the real binary against
 OpenRouter, Anthropic, Antigravity, the Agent Zero Venice proxy and Cline,
 whose ladders run from a single mandatory level to off and six.
 
@@ -145,13 +146,30 @@ again.
 
 `ReasoningSupport::default_mode` — the mode a freshly picked model starts
 in, and the stop the page tags `default` — is **the provider's own default
-when the record names one the ladder offers**, then `medium`, then the
+when the record names one the model offers**, then `medium`, then the
 ladder's middle, then `On` for a model that takes no level. It preferred
 `medium` first until this page: a model whose provider runs it at `high`
 when no effort is sent started a step below that, and one that defaults to
 `minimal` three steps above. A mode the user has chosen is never moved by
 this — the rule decides only where a fresh `/model` pick starts, and where
 a mode the ladder no longer offers falls back to.
+
+The default can be **`off`**: a model whose provider says it does not think
+unless the request asks starts without thinking, which is what the same
+request would do with nothing sent. A record says so two ways. The APIs'
+own word is a default of `none` — the ChatGPT backend's
+`default_reasoning_level`, xAI's `default_reasoning_effort`, OpenRouter's
+`default_effort` — read as `ThinkingMode::Off` (`ThinkingMode::parse` takes
+`none` wherever it takes `off`). And OpenRouter's `default_enabled: false`,
+which it documents as the reasoning state when the client does not set one
+and sends on 31 of its 356 reasoning records (`anthropic/claude-opus-4.8`,
+`openai/gpt-5.4`, `deepseek/deepseek-v3.2` among them, November 2026):
+`default_effort` beside it is then only the level the model reasons at once
+asked. Off is a default only where it is a mode the model has — a
+reasoner that cannot be turned off keeps the effort its record names, and a
+`none` on a ladder without Off is no default. So `default_effort` is a
+`ThinkingMode`, not an effort; the files keep its key and labels (`medium`,
+and now `off`), and an older build reads `off` as no default at all.
 
 ## The page
 

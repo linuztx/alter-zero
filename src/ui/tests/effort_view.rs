@@ -483,13 +483,29 @@ fn the_default_tag_sits_under_the_default_stop() {
     // …and the provider's own where its record names one, here the last
     // stop, so the tag ends flush with the track.
     let named = ReasoningSupport {
-        default_effort: Some(ReasoningEffort::High),
+        default_effort: Some(ThinkingMode::Effort(ReasoningEffort::High)),
         ..trio()
     };
     let page = texts(&open(named, LOW), WIDE);
     let stops = stop_cols(&page[track_at(&page)]);
     let (start, word) = words(&page[track_at(&page) + 2]).remove(0);
     assert_eq!(start + cols(&word) - 1, stops[3], "{page:#?}");
+    // …and `off` for a model whose provider says it does not think unless
+    // asked: the first stop, so the tag starts flush with the track, and
+    // the caption says so when the knob is on it.
+    let quiet = ReasoningSupport {
+        default_effort: Some(ThinkingMode::Off),
+        ..trio()
+    };
+    let page = texts(&open(quiet, ThinkingMode::Off), WIDE);
+    let stops = stop_cols(&page[track_at(&page)]);
+    let (start, word) = words(&page[track_at(&page) + 2]).remove(0);
+    assert_eq!((start, word.as_str()), (stops[0], "default"), "{page:#?}");
+    assert!(
+        page.iter()
+            .any(|row| row.trim() == "Off · current · default"),
+        "{page:#?}"
+    );
 }
 
 // ===== the caption =====

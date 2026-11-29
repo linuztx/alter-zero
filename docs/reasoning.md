@@ -41,12 +41,13 @@ them works unconfigured:
 
 - **OpenRouter** — a `reasoning` object on the record:
   `{"mandatory": bool, "supported_efforts": ["low", …] | null,
-  "default_effort": "medium"}`. A null/absent `supported_efforts` means "all
-  accepted" (the default `low/medium/high` ladder is offered); an offered
-  `"none"` maps to the Off switch, not a ladder rung; `mandatory: true` drops
-  Off (e.g. kimi-k3, whose only mode is `max`). Records without the object
-  but with `"reasoning"`/`"reasoning_effort"` in `supported_parameters` count
-  too.
+  "default_effort": "medium", "default_enabled": bool}`. A null/absent
+  `supported_efforts` means "all accepted" (the default `low/medium/high`
+  ladder is offered); an offered `"none"` maps to the Off switch, not a
+  ladder rung; `mandatory: true` drops Off (e.g. kimi-k3, whose only mode is
+  `max`); `default_enabled: false` makes Off the model's default where Off
+  is offered. Records without the object but with
+  `"reasoning"`/`"reasoning_effort"` in `supported_parameters` count too.
 - **Venice / Agent Zero** — `model_spec.capabilities.supportsReasoning` (+
   `supportsReasoningEffort`). With effort support the default ladder is
   offered; without it the model is an **on/off-only reasoner** (`efforts`
@@ -88,12 +89,13 @@ model's own record listed it). `ReasoningSupport::modes()` builds the cycle — 
 (when disableable) then the model's efforts, or `[Off, On]` for an
 effort-less reasoner — and `next_mode` steps it, wrapping; a stale persisted
 mode the model no longer offers steps to `default_mode()`: the
-provider-reported default (OpenRouter's `default_effort`, the ChatGPT
-backend's `default_reasoning_level`, xAI's `default_reasoning_effort`) where
-the ladder offers it, else medium, else the ladder's middle, else `On`. It is
-also where a freshly picked model starts — at what the same request would
-run with no effort sent — and it put medium first until the `/effort` page
-(`docs/effort.md` *The default*).
+provider-reported default (OpenRouter's `default_effort`, or `off` where its
+`default_enabled` is false; the ChatGPT backend's `default_reasoning_level`;
+xAI's `default_reasoning_effort`) where the model offers it — a `none`
+default being `off` — else medium, else the ladder's middle, else `On`. It
+is also where a freshly picked model starts — at what the same request would
+run with nothing sent — and it put medium first, and was never `off`, until
+the `/effort` page (`docs/effort.md` *The default*).
 
 On the wire (`openai::build_payload`, applied **after** the provider
 `extra_body` merge so the user's choice wins over a file-configured static):
