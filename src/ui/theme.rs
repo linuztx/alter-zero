@@ -235,13 +235,35 @@ pub(super) const MCP_CALLING_PREFIX: &str = "Calling ";
 pub(super) const MCP_CALLING_SUFFIX: &str = "…";
 pub(super) const MCP_CALLED_PREFIX: &str = "Called ";
 
-/// The collapsed read/search group's glyphs (`docs/tool-groups.md`): the `…`
+/// The collapsed group's glyphs (`docs/tool-groups.md`): the `…`
 /// that closes an open group's `● Reading 2 files…` line, and the `$ ` its
 /// `⎿` hint row puts in front of a command (a read's hint is its path).
 pub(super) const TOOL_GROUP_ACTIVE_SUFFIX: &str = "…";
 pub(super) const TOOL_GROUP_COMMAND_PROMPT: &str = "$ ";
 
-/// How long a command in an open read/search group must have run before the
+/// What a session step's `⎿` row puts in front of a session its call could
+/// not name by its command — `session b7x2k9m1q ← y⏎`, since `$ b7x2k9m1q`
+/// would read as a program (`docs/tool-groups.md` *Session steps*).
+pub(super) const TOOL_GROUP_SESSION_PROMPT: &str = "session ";
+
+/// What a failed command's `⎿` row says before its exit code —
+/// `$ cargo test (exit 101)` (`docs/tool-groups.md` *What the row says*).
+pub(super) const TOOL_GROUP_EXIT_LABEL: &str = "exit ";
+
+/// Between a group's first clause about commands or sessions and how many of
+/// them failed — `Ran 3 shell commands · 1 failed` (`docs/tool-groups.md`
+/// *Failures*).
+pub(super) const TOOL_GROUP_FAILED_SEPARATOR: &str = " · ";
+
+/// The collapsed group's failure count, `· 1 failed`: the error red softened
+/// toward the dim — the error toast's mix ([`toast_error_color`]) — so a
+/// failure catches the eye on a line that is otherwise dim, without the full
+/// red of a failed cell's bullet (`docs/tool-groups.md` *Failures*).
+pub(super) fn tool_group_failed_color() -> Color {
+    toast_error_color()
+}
+
+/// How long a command in an open collapsed group must have run before the
 /// group's `⎿` row wears its clock — `$ grep -rn todo . (12s · 34 lines)` —
 /// the reference's two seconds, so a fast command never flashes one and a
 /// slow one does not look frozen (`docs/tool-groups.md` *The hint row*).

@@ -359,6 +359,17 @@ pub(in crate::stream) const SCENARIOS: &[Scenario] = &[
         selects: |cue| cue.mentions("pacman") || cue.mentions("download"),
         play: Play::Script(turns::download_turn),
     },
+    // Shell commands folded into the collapsed group unless Verbose output is
+    // on — `pwd && ls -la` headed by its own description while it runs, then
+    // a wizard answered through `bashsend` (docs/tool-groups.md *Shell
+    // commands*). Ahead of the interactive demo, which runs the same wizard
+    // with no command before it.
+    Scenario {
+        #[cfg(test)]
+        name: "shell",
+        selects: |cue| cue.mentions("shell command"),
+        play: Play::Script(turns::shell_turn),
+    },
     // An interactive program driven through its terminal: a `bash` launch
     // stopping at a prompt, answers typed with `bashsend`
     // (docs/bash-tools.md). Only the whole word — "tty" hides in "pretty",
@@ -370,9 +381,8 @@ pub(in crate::stream) const SCENARIOS: &[Scenario] = &[
         play: Play::Script(turns::interactive_turn),
     },
     // Finding the way around before changing anything: a listing, a search
-    // and two reads over three rounds, folded into one collapsed group
-    // unless Verbose output is on, then a script run that keeps its own cell
-    // (docs/tool-groups.md).
+    // and two reads over three rounds, then a script run, folded into one
+    // collapsed group unless Verbose output is on (docs/tool-groups.md).
     Scenario {
         #[cfg(test)]
         name: "explore",

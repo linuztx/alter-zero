@@ -57,7 +57,7 @@ impl Session<'_> {
                 // before them (the ToolBatch dance), then seed the roster + the
                 // live group cell. No scrollback commit — the cell is live
                 // until the group resolves. See docs/agent-tool.md. A launch
-                // is no read: the open read/search group closes ahead of it
+                // is no member: the open collapsed group closes ahead of it
                 // (docs/tool-groups.md).
                 self.close_tool_group(committing, width);
                 self.flush_segment(committing, width);
@@ -75,7 +75,7 @@ impl Session<'_> {
                 // resolution boundary like ToolEnd (the caller drained the agent
                 // channel first, so the roster snapshots are final). See
                 // docs/agent-tool.md.
-                // Its launch closed any open read/search group already; this
+                // Its launch closed any open collapsed group already; this
                 // close keeps the tree cell's record and commit together even
                 // so (docs/tool-groups.md).
                 self.close_tool_group(committing, width);
@@ -92,7 +92,7 @@ impl Session<'_> {
             }
             StreamEvent::Chunk(chunk) => {
                 self.app.push_chunk(&chunk);
-                // A reply that says something ends the open read/search group
+                // A reply that says something ends the open collapsed group
                 // — its line lands above the reply's first row. Whitespace
                 // records nothing, so it ends nothing (docs/tool-groups.md).
                 if self
@@ -127,10 +127,10 @@ impl Session<'_> {
                 self.flush_segment(committing, width);
                 self.render.reset();
                 self.app.start_tool_batch(&items);
-                // A batch led by a call that is no read closes the open
-                // read/search group; one led by a read joins it
-                // (docs/tool-groups.md).
-                self.close_group_unless_the_front_reads(committing, width);
+                // A batch led by a call that is no member closes the open
+                // group; one led by a read, a command or a session step
+                // joins it (docs/tool-groups.md).
+                self.close_group_unless_the_front_joins(committing, width);
                 false
             }
             StreamEvent::ToolStart {
@@ -150,10 +150,10 @@ impl Session<'_> {
                 self.flush_segment(committing, width);
                 self.render.reset();
                 self.app.start_tool(&name, &args, arguments.as_deref());
-                // A call that is no read closes the open read/search group
-                // before it runs, so the group's line sits above its cell
+                // A call that is no member closes the open group before it
+                // runs, so the group's line sits above its cell
                 // (docs/tool-groups.md).
-                self.close_group_unless_the_front_reads(committing, width);
+                self.close_group_unless_the_front_joins(committing, width);
                 // Start this command's own clock — the delayed Ctrl+B hint waits
                 // on it, so a fast command never flashes the hint (a model tool
                 // that starts deep into a turn can't inherit the turn's elapsed).
@@ -327,7 +327,7 @@ impl Session<'_> {
                 //
                 // Never a compact turn: `App::turn_steerable` refuses one, so
                 // nothing was ever queued against it to take. The bubble ends
-                // the open read/search group (docs/tool-groups.md).
+                // the open collapsed group (docs/tool-groups.md).
                 self.flush_segment(committing, width);
                 self.close_tool_group(committing, width);
                 self.render.reset();
@@ -389,12 +389,13 @@ impl Session<'_> {
                 // the gate until an `Action::ResolvePermission` answers it.
                 // Nothing is committed: the prompt is live-only, and no call has
                 // started. See docs/permissions.md. A main-turn call that is
-                // no read will close the open read/search group when it
-                // resolves either way, so the group's line commits now, above
-                // the question; a read being asked about keeps it open, shown
-                // at rest over the prompt (docs/tool-groups.md).
+                // no member will close the open group when it resolves either
+                // way, so the group's line commits now, above the question; a
+                // member being asked about — a read, a command, a session
+                // step — keeps it open, shown at rest over the prompt
+                // (docs/tool-groups.md).
                 if request.agent_id.is_none() {
-                    self.close_group_unless_the_front_reads(committing, width);
+                    self.close_group_unless_the_front_joins(committing, width);
                 }
                 self.app.open_permission(request);
                 false
@@ -562,7 +563,7 @@ impl Session<'_> {
                 // — settled first, so its cell sits ahead of the partial reply
                 // and the red notice (docs/thinking-stream.md).
                 self.settle_reasoning();
-                // …and the open read/search group closes on what it held, the
+                // …and the open collapsed group closes on what it held, the
                 // settled thought included, above the failure's remains
                 // (docs/tool-groups.md).
                 self.close_tool_group(committing, width);
@@ -615,7 +616,7 @@ impl Session<'_> {
     /// text, the held completions, and the `Done for Ns` summary — in that order,
     /// which is what keeps a late completion's notice *above* the summary.
     fn on_stream_done(&mut self, committing: bool, width: u16) -> bool {
-        // The turn's end closes the open read/search group above whatever
+        // The turn's end closes the open collapsed group above whatever
         // closes the turn (docs/tool-groups.md).
         self.close_tool_group(committing, width);
         // A /compact turn's end (docs/compact.md): the marker is appended here
@@ -739,7 +740,7 @@ impl Session<'_> {
         let Some(reasoning) = self.app.finish_reasoning(secs) else {
             return;
         };
-        // A thought settled inside an open read/search group is held with it:
+        // A thought settled inside an open collapsed group is held with it:
         // part of the work its line stands for, which commits alone when the
         // group closes — the thought shows only in Ctrl+O
         // (docs/tool-groups.md *Thoughts*).
@@ -761,7 +762,7 @@ impl Session<'_> {
     /// buffer is already empty — which is the common case for a batched call,
     /// whose batch event flushed first.
     pub(crate) fn flush_segment(&mut self, committing: bool, width: u16) {
-        // Text is no part of an open read/search group: the group closes
+        // Text is no part of an open collapsed group: the group closes
         // before the text is recorded behind it (docs/tool-groups.md).
         if self
             .app
@@ -780,12 +781,13 @@ impl Session<'_> {
 }
 
 impl Session<'_> {
-    /// Close the open read/search group unless the live queue's front call is
-    /// itself a read, search or listing that will join it
-    /// (`docs/tool-groups.md`) — what a batch announcement, a call's start and
-    /// a main-turn permission prompt each decide. With no call queued at all
-    /// the group closes: whatever comes next is no read.
-    fn close_group_unless_the_front_reads(&mut self, committing: bool, width: u16) {
+    /// Close the open collapsed group unless the live queue's front call is
+    /// itself a member that will join it — a read, a search, a listing, a
+    /// shell command or a session step (`docs/tool-groups.md`) — what a batch
+    /// announcement, a call's start and a main-turn permission prompt each
+    /// decide. With no call queued at all the group closes: whatever comes
+    /// next is no member.
+    fn close_group_unless_the_front_joins(&mut self, committing: bool, width: u16) {
         let joins = self
             .app
             .tool_queue()

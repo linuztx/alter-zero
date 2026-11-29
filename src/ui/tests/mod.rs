@@ -262,6 +262,17 @@ pub(super) fn buffer(width: u16, height: u16) -> Buffer {
 
 // --- conversation repaint (after a resize) ---
 
+/// An app whose calls keep a cell each — **Verbose output** on — so a
+/// running `bash` command shows its own live cell (its output tail, its clock
+/// row, its batch's `⎿ Waiting…` siblings) rather than the collapsed group's,
+/// which takes every foreground command otherwise (`docs/tool-groups.md`
+/// *Shell commands*).
+pub(super) fn verbose_app() -> App {
+    let mut app = App::new();
+    app.settings_mut().verbose = true;
+    app
+}
+
 pub(super) fn msg(role: Role, text: &str) -> HistoryItem {
     HistoryItem::Message(Message {
         role,

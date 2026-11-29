@@ -41,7 +41,7 @@ same thing on every row and the menu never needs an edit mode.
 | Setting | Values | What it changes |
 |---|---|---|
 | **Hide thinking** | `false` / `true` | Whether the model's chain-of-thought streams in the live `● Thinking…` cell and collapses into a `Thought for …` line (`docs/thinking-stream.md`). `true` restores the counted-and-dropped behaviour. Seeded from `ALTER_ZERO_SHOW_THINKING`. |
-| **Verbose output** | **`false`** / `true` | Whether every read, search, listing and scratchpad edit keeps a cell of its own (`true`, the tool cells exactly as they always were) or a run of them folds into one collapsed line — `● Reading 2 files, listing 1 directory…` while it runs, the dim `Read 2 files, listed 1 directory (ctrl+o to expand)` once it is over, a `write`/`edit` in the session's scratchpad its own leading `made 1 scratchpad edit +55` clause (`docs/tool-groups.md`). **Off by default**, Claude Code's non-verbose view; Ctrl+O shows every call whole either way. Cycling it purge-rebuilds, so the committed conversation changes shape at once. Seeded from `ALTER_ZERO_VERBOSE`. |
+| **Verbose output** | **`false`** / `true` | Whether every read, search, listing, shell command, session step (`bashsend`, `bashwait`, `bashkill`, `bashlist`) and scratchpad edit keeps a cell of its own (`true`, the tool cells exactly as they always were) or a run of them folds into one collapsed line — `● Reading 2 files, listing 1 directory…` while it runs (a described command's own description, `● Run the test suite…`, while the row shows it), the dim `Ran 1 shell command, read 2 files, listed 1 directory (ctrl+o to expand)` once it is over, a `write`/`edit` in the session's scratchpad its own leading `made 1 scratchpad edit +55` clause (`docs/tool-groups.md`). **Off by default**, Claude Code's non-verbose view; Ctrl+O shows every call whole either way. Cycling it purge-rebuilds, so the committed conversation changes shape at once. Seeded from `ALTER_ZERO_VERBOSE`. |
 | **Show images** | `true` / `false` | Whether a pasted screenshot and the `read` tool's image reads are drawn as pictures in the conversation (`docs/images.md`). `false (unavailable)` when the terminal can't draw one. Cycling it purge-rebuilds, so committed pictures appear or vanish at once. |
 | **Image width** | `60` / `80` / `120` | An inline picture's width **cap**, in columns — clamped to the terminal, and never used to blow a small picture up. Cycling it purge-rebuilds like **Show images**. |
 | **Auto-resize images** | `true` / `false` | Whether a large picture is downscaled to 2000×2000 before it is **sent to the model** (`docs/images.md`). Nothing to do with the display, so the row stays available even on a terminal that can't draw. |
@@ -309,10 +309,10 @@ docs`.
     `imagegen` skill is read only while its tool is offered
     (`docs/imagegen.md`). **Tools** rescans for the same reason.
   - **Verbose output** purge-rebuilds the conversation, the **Show images**
-    rule: every committed read and search changes shape — a cell per call, or
-    one collapsed line — and the rebuild repaints them from history. Turning
-    it on first lets go of an open group, so the reads it held come back as
-    cells of their own (`docs/tool-groups.md`).
+    rule: every committed read, search and shell command changes shape — a
+    cell per call, or one collapsed line — and the rebuild repaints them from
+    history. Turning it on first lets go of an open group, so the calls it
+    held come back as cells of their own (`docs/tool-groups.md`).
   - **Hide thinking** and **Auto compact** need nothing beyond the pure flag:
     `tui::stream` consults `App::settings().show_thinking()` per phase, and
     `App::compaction_window` gates on the flag — the loop bottom configures

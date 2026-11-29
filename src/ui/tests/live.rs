@@ -15,7 +15,7 @@ fn render_live_tails_a_running_bash_tool_with_its_streamed_output() {
     // End-to-end: streamed output accumulates on the running call and the
     // live strip tails it — the newest line and the `+N lines (Ns)` footer
     // both show (docs/tool-streaming.md).
-    let mut app = App::new();
+    let mut app = verbose_app();
     app.begin_stream();
     app.start_tool("Bash", "ping -c 10 x", None);
     for i in 1..=9 {
@@ -48,7 +48,7 @@ fn a_silent_running_command_shows_its_clock_and_timeout_live() {
     // `⎿ Running… (10s · wait 2m)` — with the delayed Ctrl+B hint under
     // it, instead of a bare `⎿ Running…` that said nothing for as long as
     // the command took (docs/tool-streaming.md).
-    let mut app = App::new();
+    let mut app = verbose_app();
     app.begin_stream();
     let command = r#"python3 -c "import time; time.sleep(100)""#;
     app.start_tool(
@@ -99,7 +99,7 @@ fn a_running_command_whose_output_fits_shows_the_clock_row_under_it() {
     // Second shape: output, but nothing hidden above the window — the clock
     // row stands alone under the output, counting against the model's own
     // `timeout` (600 000 ms here, read off the verbatim arguments).
-    let mut app = App::new();
+    let mut app = verbose_app();
     app.begin_stream();
     app.start_tool(
         "Bash",
@@ -130,7 +130,7 @@ fn the_running_tails_footer_counts_from_the_commands_own_start() {
     // the boundary already keeps for the delayed Ctrl+B hint
     // (`set_command_elapsed`, docs/background.md), read unmasked
     // (docs/tool-streaming.md).
-    let mut app = App::new();
+    let mut app = verbose_app();
     app.begin_stream();
     app.set_status_times(Duration::from_secs(60), None);
     app.start_tool(
@@ -395,7 +395,7 @@ fn preview_shows_the_whole_parallel_batch_running_plus_waiting() {
     // `render_live` paints the running cell alongside the `⎿ Waiting…`
     // siblings — so the batch is visible and clear. See
     // `docs/parallel-tools.md`.
-    let mut app = App::new();
+    let mut app = verbose_app();
     app.begin_stream();
     let batch: Vec<crate::stream::ToolCallSummary> =
         ["ping google.com", "ping facebook.com", "ping x.com"]
@@ -443,7 +443,7 @@ fn preview_shows_the_whole_parallel_batch_running_plus_waiting() {
 fn render_live_previews_a_running_tool_with_its_running_row() {
     // While a backend tool runs the strip shows the whole cell — the header
     // *and* a `⎿ Running…` row beneath it — not just the header (req 2).
-    let mut app = App::new();
+    let mut app = verbose_app();
     app.begin_stream();
     app.start_tool("Bash", "sleep 1", None);
     let pv = preview_rows(&app, 40);
@@ -699,7 +699,7 @@ fn the_model_picker_keeps_the_running_turn_strip_above_it() {
     // indicator and the running tool's live cell. Like the ↓ manager band, the
     // picker replaces the composer only — the strip stays above it
     // (docs/llm.md, docs/background.md).
-    let mut app = App::new();
+    let mut app = verbose_app();
     app.begin_stream();
     app.start_tool("Bash", "seq 1 100", None);
     app.push_tool_output("35\n36\n");
@@ -1010,7 +1010,7 @@ fn the_manager_band_keeps_the_running_tool_strip_above_it() {
     // replaced the whole region. It replaces the composer only: the
     // streaming strip stays above it, the running cell tailing its output
     // and the spinner status still ticking.
-    let mut app = App::new();
+    let mut app = verbose_app();
     app.bg_started("bash_1", "sleep 100", None, true, None);
     app.begin_stream();
     app.start_tool("Bash", "seq 1 100", None);
@@ -1335,7 +1335,7 @@ fn a_queued_write_previews_its_head_under_waiting() {
 
 /// A turn whose strip is a running command tailing `lines` lines of output.
 fn app_with_a_running_command(lines: usize) -> App {
-    let mut app = App::new();
+    let mut app = verbose_app();
     app.begin_stream();
     app.start_tool("Bash", "make", None);
     for i in 1..=lines {

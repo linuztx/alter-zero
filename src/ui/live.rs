@@ -90,7 +90,7 @@ pub fn render_live(area: Rect, buf: &mut Buffer, app: &App) {
 /// (`docs/thinking-stream.md`) — after the agent/tool branches (what is
 /// genuinely executing is what the user waits on) and before the reply's,
 /// which cannot be streaming while the model is still thinking; an open
-/// read/search group's cell outranks it, so a thought between two reads opens
+/// collapsed group's cell outranks it, so a thought between two reads opens
 /// no block at all (`docs/tool-groups.md` *Thoughts*).
 /// Empty when there is nothing to preview (the pre-stream pause / idle).
 ///
@@ -152,10 +152,10 @@ pub(super) fn preview_lines(
 /// - a `write` the model is still generating, its file streaming into the
 ///   cell (docs/write-streaming.md) — before any batch exists, so it never
 ///   meets the queue above, and after the backend closed any thinking phase,
-///   so it never meets the block below; under the open read/search group,
+///   so it never meets the block below; under the open collapsed group,
 ///   which a scratchpad write streams into instead of a cell of its own
 ///   (docs/tool-groups.md *Scratchpad edits*);
-/// - the open read/search group's cell, alone: between rounds — the reads
+/// - the open collapsed group's cell, alone: between rounds — the reads
 ///   resolved, the model writing its next call — it stays up, its bullet
 ///   still blinking, and it holds the slot through a thought too, which
 ///   opens no block while the group is up (docs/tool-groups.md *Thoughts*);
@@ -335,7 +335,7 @@ pub(super) fn preview_tool_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     {
         return batch;
     }
-    // The open collapsed group (docs/tool-groups.md): the reads it holds and
+    // The open collapsed group (docs/tool-groups.md): the members it holds and
     // the ones leading the queue are one live cell; the queue's other calls
     // keep cells of their own below it.
     let group = super::tool_group::live_group_lines(app, width, Some(pulse), true);
@@ -349,7 +349,7 @@ pub(super) fn preview_tool_lines(app: &App, width: u16) -> Vec<Line<'static>> {
             lines.push(Line::default());
         }
         lines.extend(group);
-        // A long search can go to the background like any command — its
+        // A long command can go to the background like any other — its
         // cell is the group's, so the hint hangs off the group's.
         if let Some(front) = app.tool_queue().front().filter(|_| grouped > 0)
             && front.status == ToolStatus::Running

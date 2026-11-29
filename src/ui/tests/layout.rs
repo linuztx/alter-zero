@@ -1300,7 +1300,7 @@ fn a_tall_tool_queue_yields_to_the_composer_too() {
     // every call's cell (`preview_tool_lines`, uncapped — only the boundary's
     // streaming cap ever bounded a preview). On a small terminal that walked
     // the box off the screen exactly as the forming table did.
-    let mut app = App::new();
+    let mut app = verbose_app();
     app.begin_stream();
     let batch: Vec<crate::stream::ToolCallSummary> = (1..=9)
         .map(|i| crate::stream::ToolCallSummary {

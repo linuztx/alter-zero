@@ -68,6 +68,33 @@ release heading when a version is cut.
 
 ### Changed
 
+- **Shell commands fold into the collapsed tool line, and say what they are
+  for while they run.** With **Verbose output** off, the default, a `bash`
+  command no longer gets a cell of its own with three rows of output. It
+  joins the collapsed line beside the reads and searches. While it runs, the
+  line shows the model's own description of the command over the command
+  itself, `● Run the setup wizard… (ctrl+o to expand)` over
+  `⎿ $ ./configure.sh`, with its clock once it has run two seconds. Once the
+  run is over the line reads `Ran 2 shell commands, read 3 files (ctrl+o to
+  expand)`.
+  - `bashsend`, `bashwait`, `bashkill` and `bashlist` fold in too, as `typed
+    into 1 session`, `waited on 1 session`, `stopped 1 session` and `listed
+    the running sessions`. Each session counts once. Their row names the
+    session by its command, such as `$ ./configure.sh ← y⏎`, and a listing's
+    row says what it found, such as `2 sessions running`. An answer to a
+    session started in the same run, or a wait on it, keeps that command's
+    description; a stop does not, since it ends what the description
+    describes.
+  - Type *run some shell commands* in the offline demo to watch it.
+  - A command that fails is counted in soft red, `Ran 3 shell commands · 1
+    failed`. The row says how a command ended when it did not simply finish:
+    `(exit 101)`, `(waiting for input)`, `(waiting for a password)`,
+    `(still running)`.
+  - A command started in the background, moved there with **Ctrl+B**, or
+    refused keeps its own cell. Ctrl+O still shows every call whole, and
+    turning **Verbose output** on in `/settings` brings back a cell per call
+    with its live output (`docs/tool-groups.md`).
+
 - **A model you pick starts at its provider's own default thinking level.**
   It used to start at `medium` whenever the model offered it. Where a
   model's listing names a default (OpenRouter, ChatGPT, xAI and Venice do,

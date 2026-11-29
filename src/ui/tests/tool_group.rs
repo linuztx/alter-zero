@@ -7,7 +7,8 @@ use super::*;
 use crate::app::Reasoning;
 use crate::ui::live::preview_lines;
 use crate::ui::theme::{
-    TOOL_PULSE_PERIOD, reasoning_label_color, tool_dim_color, tool_running_color,
+    TOOL_PULSE_PERIOD, reasoning_label_color, tool_dim_color, tool_group_failed_color,
+    tool_running_color,
 };
 use crate::ui::tool_group::{live_group_lines, tool_group_lines};
 use crate::ui::wrap::cols;
@@ -46,7 +47,7 @@ fn a_settled_group_is_one_dim_bullet_less_line_in_the_references_clause_order() 
         ok("Bash", "grep -rn add ."),
         ok("Bash", "ls -la"),
     ];
-    let lines = tool_group_lines(&items, 100, &PathDisplay::VERBATIM);
+    let lines = tool_group_lines(&items, 0..items.len(), 100, &PathDisplay::VERBATIM);
     assert_eq!(
         texts(&lines),
         ["Searched for 1 pattern, read 1 file, listed 1 directory (ctrl+o to expand)"]
@@ -70,7 +71,7 @@ fn the_clauses_count_in_the_plural_and_the_counts_stand_out() {
         ok("Bash", "ls"),
         ok("Bash", "ls src"),
     ];
-    let lines = tool_group_lines(&items, 100, &PathDisplay::VERBATIM);
+    let lines = tool_group_lines(&items, 0..items.len(), 100, &PathDisplay::VERBATIM);
     assert_eq!(
         texts(&lines),
         ["Read 3 files, listed 2 directories (ctrl+o to expand)"]
@@ -94,7 +95,7 @@ fn the_thoughts_a_group_held_leave_only_its_line() {
         ok("Bash", "ls -la"),
         thought(1),
     ];
-    let lines = tool_group_lines(&items, 100, &PathDisplay::VERBATIM);
+    let lines = tool_group_lines(&items, 0..items.len(), 100, &PathDisplay::VERBATIM);
     assert_eq!(
         texts(&lines),
         ["Read 1 file, listed 1 directory (ctrl+o to expand)"]
@@ -133,9 +134,9 @@ fn only_a_thought_outside_the_group_keeps_its_line() {
 #[test]
 fn a_narrow_terminal_drops_the_hint_before_it_cuts_the_clauses() {
     let items = [ok("Read", "a.py"), ok("Bash", "ls -la")];
-    let line = &tool_group_lines(&items, 34, &PathDisplay::VERBATIM)[0];
+    let line = &tool_group_lines(&items, 0..items.len(), 34, &PathDisplay::VERBATIM)[0];
     assert_eq!(plain(line), "Read 1 file, listed 1 directory");
-    let line = &tool_group_lines(&items, 20, &PathDisplay::VERBATIM)[0];
+    let line = &tool_group_lines(&items, 0..items.len(), 20, &PathDisplay::VERBATIM)[0];
     assert!(cols(&plain(line)) <= 20, "{:?}", plain(line));
     assert!(plain(line).ends_with('…'), "{:?}", plain(line));
 }
@@ -555,7 +556,7 @@ fn scratchpad_edits_settle_as_made_with_the_lines_they_changed() {
             "Updated guess.py (+2 -1)\n3 -a\n3 +b",
         ),
     ];
-    let lines = tool_group_lines(&items, 100, &PathDisplay::VERBATIM);
+    let lines = tool_group_lines(&items, 0..items.len(), 100, &PathDisplay::VERBATIM);
     assert_eq!(
         texts(&lines),
         ["Made 2 scratchpad edits +57 -1 (ctrl+o to expand)"]
@@ -588,13 +589,23 @@ fn a_scratchpad_edit_leads_the_reads_on_their_line() {
         edited("Write", &pad("guess.py"), "Wrote 55 lines to guess.py"),
     ];
     assert_eq!(
-        texts(&tool_group_lines(&items, 100, &PathDisplay::VERBATIM)),
+        texts(&tool_group_lines(
+            &items,
+            0..items.len(),
+            100,
+            &PathDisplay::VERBATIM
+        )),
         ["Made 1 scratchpad edit +55, read 1 file (ctrl+o to expand)"]
     );
     // An edit that changed nothing names no lines at all.
     let items = [edited("Write", &pad("guess.py"), "No changes to guess.py")];
     assert_eq!(
-        texts(&tool_group_lines(&items, 100, &PathDisplay::VERBATIM)),
+        texts(&tool_group_lines(
+            &items,
+            0..items.len(),
+            100,
+            &PathDisplay::VERBATIM
+        )),
         ["Made 1 scratchpad edit (ctrl+o to expand)"]
     );
 }
@@ -722,5 +733,515 @@ fn a_queued_scratchpad_write_stays_the_group_with_the_lines_it_streamed() {
             "● Making 1 scratchpad edit +2… (ctrl+o to expand)",
             "  ⎿  /tmp/alter-zero-0/s1/scratchpad/g.py",
         ]
+    );
+}
+
+// ===== shell commands and session steps (docs/tool-groups.md) =====
+
+/// `tool` carrying the verbatim `arguments` its call was made with.
+fn called(name: &str, args: &str, arguments: &str, status: ToolStatus, output: &str) -> ToolCall {
+    ToolCall {
+        arguments: Some(arguments.to_string()),
+        ..tool(name, args, status, output)
+    }
+}
+
+/// An app mid-turn with `calls` resolved, in order, into the open group.
+fn holding(calls: &[(&str, &str, &str, bool, &str)]) -> App {
+    let mut app = App::new();
+    app.begin_stream();
+    for (name, args, arguments, ok, output) in calls {
+        app.start_tool(name, args, Some(arguments));
+        app.end_tool(output, *ok).expect("running");
+        assert_eq!(app.place_resolved_tool(), crate::app::ToolPlacement::Held);
+    }
+    app
+}
+
+#[test]
+fn a_settled_run_of_shell_commands_is_how_many_ran() {
+    let one = [HistoryItem::Tool(tool(
+        "Bash",
+        "pwd && ls -la",
+        ToolStatus::Ok,
+        "Exit code: 0\n/home/u",
+    ))];
+    assert_eq!(
+        texts(&tool_group_lines(
+            &one,
+            0..one.len(),
+            100,
+            &PathDisplay::VERBATIM
+        )),
+        ["Ran 1 shell command (ctrl+o to expand)"]
+    );
+    let two = [ok("Bash", "cargo build"), ok("Bash", "cargo test")];
+    assert_eq!(
+        texts(&tool_group_lines(
+            &two,
+            0..two.len(),
+            100,
+            &PathDisplay::VERBATIM
+        )),
+        ["Ran 2 shell commands (ctrl+o to expand)"]
+    );
+}
+
+#[test]
+fn the_settled_line_names_every_step_and_counts_the_failures() {
+    let items: Vec<HistoryItem> = [
+        tool("Bash", "cargo build", ToolStatus::Ok, "Exit code: 0"),
+        tool("Bash", "cargo test", ToolStatus::Failed, "Exit code: 101"),
+        called(
+            "BashSend",
+            "python3 ← 1⏎",
+            r#"{"session_id":"b1","input":"1<Enter>"}"#,
+            ToolStatus::Ok,
+            "Running (session b1, waiting for input)\n>>>",
+        ),
+        called(
+            "BashWait",
+            "npm run dev",
+            r#"{"session_id":"b2"}"#,
+            ToolStatus::Ok,
+            "Running (session b2)",
+        ),
+        called(
+            "BashKill",
+            "npm run dev",
+            r#"{"session_id":"b2"}"#,
+            ToolStatus::Ok,
+            "Stopped (session b2)",
+        ),
+        called("BashList", "", "{}", ToolStatus::Ok, "No running sessions."),
+        tool("Read", "a.rs", ToolStatus::Ok, "1 a"),
+    ]
+    .into_iter()
+    .map(HistoryItem::Tool)
+    .collect();
+    let lines = tool_group_lines(&items, 0..items.len(), 200, &PathDisplay::VERBATIM);
+    assert_eq!(
+        texts(&lines),
+        [
+            "Ran 2 shell commands · 1 failed, typed into 1 session, waited on 1 session, \
+             stopped 1 session, listed the running sessions, read 1 file (ctrl+o to expand)"
+        ]
+    );
+    let failed = lines[0]
+        .spans
+        .iter()
+        .find(|span| span.content.contains("1 failed"))
+        .expect("the failures are a span of their own");
+    assert_eq!(failed.style.fg, Some(tool_group_failed_color()));
+    // The failure marker rides the first clause about commands or sessions,
+    // so a run of waits that saw its build fail still says so.
+    let waited = [HistoryItem::Tool(called(
+        "BashWait",
+        "cargo build",
+        r#"{"session_id":"b1"}"#,
+        ToolStatus::Failed,
+        "Exit code: 101",
+    ))];
+    assert_eq!(
+        texts(&tool_group_lines(
+            &waited,
+            0..waited.len(),
+            100,
+            &PathDisplay::VERBATIM
+        )),
+        ["Waited on 1 session · 1 failed (ctrl+o to expand)"]
+    );
+}
+
+#[test]
+fn a_running_described_command_is_its_description_over_the_command() {
+    // The user's own example: what the command is for, over exactly what runs.
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool(
+        "Bash",
+        "pwd && ls -la",
+        Some(
+            r#"{"command":"pwd && ls -la","description":"Showing current directory and list its contents"}"#,
+        ),
+    );
+    let lines = live_group_lines(&app, 100, Some(Duration::ZERO), true);
+    assert_eq!(
+        texts(&lines),
+        [
+            "● Showing current directory and list its contents… (ctrl+o to expand)",
+            "  ⎿  $ pwd && ls -la",
+        ]
+    );
+    assert_eq!(lines[0].spans[0].style.fg, Some(tool_running_color()));
+    // Once it ran, the line it settles into is the clauses.
+    app.end_tool("Exit code: 0\n/home/u", true);
+    app.place_resolved_tool();
+    let range = app.tool_group_range().expect("held");
+    assert_eq!(
+        texts(&tool_group_lines(
+            &app.history,
+            range,
+            100,
+            &PathDisplay::VERBATIM
+        )),
+        ["Ran 1 shell command (ctrl+o to expand)"]
+    );
+}
+
+#[test]
+fn a_narrow_terminal_drops_the_hint_before_it_cuts_the_description() {
+    let app = holding(&[(
+        "Bash",
+        "cargo test",
+        r#"{"command":"cargo test","description":"Run the whole test suite"}"#,
+        true,
+        "Exit code: 0",
+    )]);
+    let head = |width: u16| plain(&live_group_lines(&app, width, None, true)[0]);
+    assert_eq!(head(30), "● Run the whole test suite…");
+    assert!(cols(&head(20)) <= 20, "{:?}", head(20));
+    assert!(head(20).ends_with('…'), "{:?}", head(20));
+}
+
+#[test]
+fn a_session_step_wears_its_launch_s_description_and_names_the_session() {
+    let mut app = holding(&[(
+        "Bash",
+        "./configure.sh",
+        r#"{"command":"./configure.sh","description":"Run the setup wizard"}"#,
+        true,
+        "Running (session b1, waiting for input)\nProject name:",
+    )]);
+    assert_eq!(
+        texts(&live_group_lines(&app, 80, None, true)),
+        [
+            "● Run the setup wizard… (ctrl+o to expand)",
+            "  ⎿  $ ./configure.sh (waiting for input)",
+        ]
+    );
+    app.advance_group_hint(Duration::ZERO);
+    app.start_tool(
+        "BashSend",
+        "./configure.sh ← demo⏎",
+        Some(r#"{"session_id":"b1","input":"demo<Enter>"}"#),
+    );
+    app.end_tool(
+        "Running (session b1, waiting for input)\nInstall? [Y/n]",
+        true,
+    );
+    app.place_resolved_tool();
+    app.advance_group_hint(crate::app::GROUP_HINT_HOLD);
+    assert_eq!(
+        texts(&live_group_lines(&app, 80, None, true)),
+        [
+            "● Run the setup wizard… (ctrl+o to expand)",
+            "  ⎿  $ ./configure.sh ← demo⏎ (waiting for input)",
+        ]
+    );
+    let range = app.tool_group_range().expect("held");
+    assert_eq!(
+        texts(&tool_group_lines(
+            &app.history,
+            range,
+            100,
+            &PathDisplay::VERBATIM
+        )),
+        ["Ran 1 shell command, typed into 1 session (ctrl+o to expand)"]
+    );
+}
+
+#[test]
+fn a_step_on_a_session_the_group_did_not_start_keeps_the_clauses() {
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool("BashWait", "cargo build", Some(r#"{"session_id":"b1"}"#));
+    app.set_command_elapsed(Some(Duration::from_secs(62)));
+    app.push_tool_output("Compiling a\n");
+    assert_eq!(
+        texts(&live_group_lines(&app, 80, None, true)),
+        [
+            "● Waiting on 1 session… (ctrl+o to expand)",
+            "  ⎿  $ cargo build (1m 2s · 1 line)",
+        ]
+    );
+}
+
+#[test]
+fn a_session_the_call_could_not_name_is_named_by_its_id() {
+    let app = holding(&[(
+        "BashSend",
+        "b7x2k9m1q ← y⏎",
+        r#"{"session_id":"b7x2k9m1q","input":"y<Enter>"}"#,
+        false,
+        "No running session b7x2k9m1q.",
+    )]);
+    assert_eq!(
+        texts(&live_group_lines(&app, 80, None, true))[1],
+        "  ⎿  session b7x2k9m1q ← y⏎"
+    );
+}
+
+#[test]
+fn the_row_says_how_a_command_or_step_ended_when_it_did_not_plainly_finish() {
+    let row = |name: &str, args: &str, arguments: &str, ok: bool, output: &str| {
+        let app = holding(&[(name, args, arguments, ok, output)]);
+        texts(&live_group_lines(&app, 80, None, true))[1].clone()
+    };
+    let bash = |command: &str| serde_json::json!({ "command": command }).to_string();
+    assert_eq!(
+        row(
+            "Bash",
+            "cargo test",
+            &bash("cargo test"),
+            false,
+            "Exit code: 101\nFAILED"
+        ),
+        "  ⎿  $ cargo test (exit 101)"
+    );
+    assert_eq!(
+        row(
+            "Bash",
+            "sleep 9",
+            &bash("sleep 9"),
+            false,
+            "Exit code: killed by signal\n(no output)"
+        ),
+        "  ⎿  $ sleep 9 (killed by signal)"
+    );
+    assert_eq!(
+        row(
+            "Bash",
+            "sudo apt update",
+            &bash("sudo apt update"),
+            true,
+            "Running (session b1, waiting for a password — only bashsend can type it)\n[sudo] password:"
+        ),
+        "  ⎿  $ sudo apt update (waiting for a password)"
+    );
+    assert_eq!(
+        row(
+            "Bash",
+            "npm run dev",
+            &bash("npm run dev"),
+            true,
+            "Running (session b1)\nready"
+        ),
+        "  ⎿  $ npm run dev (still running)"
+    );
+    assert_eq!(
+        row(
+            "BashKill",
+            "npm run dev",
+            r#"{"session_id":"b1"}"#,
+            true,
+            "Stopped (session b1)"
+        ),
+        "  ⎿  $ npm run dev (stopped)"
+    );
+    assert_eq!(
+        row(
+            "Bash",
+            "cargo build",
+            &bash("cargo build"),
+            true,
+            "Exit code: 0\nok"
+        ),
+        "  ⎿  $ cargo build",
+        "a clean exit adds nothing"
+    );
+    // A read's exit 1 is its answer; a read left running says so.
+    assert_eq!(
+        row(
+            "Bash",
+            "grep -rn nope .",
+            &bash("grep -rn nope ."),
+            false,
+            "Exit code: 1"
+        ),
+        "  ⎿  $ grep -rn nope ."
+    );
+    assert_eq!(
+        row(
+            "Bash",
+            "less README.md",
+            &bash("less README.md"),
+            true,
+            "Running (session b1, waiting for input)\n# about"
+        ),
+        "  ⎿  $ less README.md (waiting for input)"
+    );
+}
+
+#[test]
+fn a_read_s_late_exit_is_its_answer_on_the_row_and_the_line() {
+    // `grep` past its `wait`, then the `bashwait` that sees it exit 1: the
+    // same answer it would have been inside the first call, so no exit on
+    // the row and no failure on the line.
+    let search = r#"{"command":"grep -rn missing .","wait":10}"#;
+    let mut app = holding(&[(
+        "Bash",
+        "grep -rn missing .",
+        search,
+        true,
+        "Running (session b1)",
+    )]);
+    app.advance_group_hint(Duration::ZERO);
+    app.start_tool(
+        "BashWait",
+        "grep -rn missing .",
+        Some(r#"{"session_id":"b1"}"#),
+    );
+    app.end_tool("Exit code: 1", false);
+    app.place_resolved_tool();
+    app.advance_group_hint(crate::app::GROUP_HINT_HOLD);
+    assert_eq!(
+        texts(&live_group_lines(&app, 80, None, true)),
+        [
+            "● Waiting on 1 session, searching for 1 pattern… (ctrl+o to expand)",
+            "  ⎿  $ grep -rn missing .",
+        ]
+    );
+    let range = app.tool_group_range().expect("held");
+    assert_eq!(
+        texts(&tool_group_lines(
+            &app.history,
+            range,
+            100,
+            &PathDisplay::VERBATIM
+        )),
+        ["Waited on 1 session, searched for 1 pattern (ctrl+o to expand)"]
+    );
+    // The model said something between the two: the wait settles as a group
+    // of its own, and the session it waited on is still a read's.
+    let narrated = [
+        HistoryItem::Tool(called(
+            "Bash",
+            "grep -rn missing .",
+            search,
+            ToolStatus::Ok,
+            "Running (session b1)",
+        )),
+        msg(Role::Assistant, "The search is still running."),
+        HistoryItem::Tool(called(
+            "BashWait",
+            "grep -rn missing .",
+            r#"{"session_id":"b1"}"#,
+            ToolStatus::Failed,
+            "Exit code: 1",
+        )),
+    ];
+    assert_eq!(
+        texts(&tool_group_lines(
+            &narrated,
+            2..3,
+            100,
+            &PathDisplay::VERBATIM
+        )),
+        ["Waited on 1 session (ctrl+o to expand)"]
+    );
+}
+
+#[test]
+fn a_listing_of_the_sessions_says_on_the_row_what_it_found() {
+    // Its report's first line — the real formatter's — with no prompt: a
+    // listing names no command.
+    use crate::pty::report::{Listed, Waiting, list};
+    let none = list(&[]);
+    let app = holding(&[("BashList", "", "{}", true, &none)]);
+    assert_eq!(
+        texts(&live_group_lines(&app, 80, None, true)),
+        [
+            "● Listing the running sessions… (ctrl+o to expand)",
+            "  ⎿  No sessions are running",
+        ]
+    );
+    let two = list(&[
+        Listed {
+            id: "b1".to_string(),
+            command: "npm run dev".to_string(),
+            running_for: Duration::from_secs(70),
+            waiting: Waiting::No,
+        },
+        Listed {
+            id: "b2".to_string(),
+            command: "python3".to_string(),
+            running_for: Duration::from_secs(5),
+            waiting: Waiting::Input,
+        },
+    ]);
+    let app = holding(&[("BashList", "", "{}", true, &two)]);
+    assert_eq!(
+        texts(&live_group_lines(&app, 80, None, true))[1],
+        "  ⎿  2 sessions running"
+    );
+    // Still running, it has found nothing yet: the clause alone says it.
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool("BashList", "", Some("{}"));
+    assert_eq!(
+        texts(&live_group_lines(&app, 80, None, true)),
+        ["● Listing the running sessions… (ctrl+o to expand)"]
+    );
+}
+
+#[test]
+fn a_long_command_running_in_the_group_hangs_its_ctrl_b_hint_off_the_cell() {
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool("Bash", "cargo build", Some(r#"{"command":"cargo build"}"#));
+    app.set_command_elapsed(Some(Duration::from_secs(5)));
+    let lines = texts(&crate::ui::live::preview_tool_lines(&app, 80));
+    assert_eq!(
+        lines,
+        [
+            "● Running 1 shell command… (ctrl+o to expand)",
+            "  ⎿  $ cargo build (5s)",
+            "     (ctrl+b to run in background)",
+        ]
+    );
+    // A wait on a session already in the background stops waiting instead.
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool("BashWait", "cargo build", Some(r#"{"session_id":"b1"}"#));
+    app.set_command_elapsed(Some(Duration::from_secs(5)));
+    assert_eq!(
+        texts(&crate::ui::live::preview_tool_lines(&app, 80))[2],
+        "     (ctrl+b to stop waiting)"
+    );
+}
+
+#[test]
+fn the_conversation_collapses_a_run_of_commands_unless_verbose() {
+    let history = vec![
+        msg(Role::User, "build it"),
+        ok("Bash", "cargo build"),
+        msg(Role::Assistant, "Built."),
+    ];
+    let collapsed = texts(&conversation_lines(
+        &history,
+        80,
+        &PathDisplay::VERBATIM,
+        false,
+    ));
+    assert!(
+        collapsed.contains(&"Ran 1 shell command (ctrl+o to expand)".to_string()),
+        "{collapsed:#?}"
+    );
+    assert!(
+        !collapsed.iter().any(|row| row.starts_with("● Bash(")),
+        "{collapsed:#?}"
+    );
+    let verbose = texts(&conversation_lines(
+        &history,
+        80,
+        &PathDisplay::VERBATIM,
+        true,
+    ));
+    assert!(
+        verbose
+            .iter()
+            .any(|row| row.starts_with("● Bash(cargo build)")),
+        "{verbose:#?}"
     );
 }

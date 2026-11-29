@@ -1603,16 +1603,22 @@ pub fn display_name(name: &str) -> String {
 /// line (`docs/agent-tool.md`).
 #[must_use]
 pub fn call_description(name: &str, arguments: &str) -> Option<String> {
+    /// The one field read — the command beside it is skipped, never copied:
+    /// the collapsed group reads this every frame, and a command can be a
+    /// heredoc of a whole file (`docs/memory.md`).
+    #[derive(Deserialize)]
+    struct Described {
+        #[serde(default)]
+        description: Option<String>,
+    }
     if name != "bash" {
         return None;
     }
-    let value: Value = serde_json::from_str(arguments.trim()).ok()?;
-    value
-        .get("description")
-        .and_then(Value::as_str)
-        .map(str::trim)
+    let described: Described = serde_json::from_str(arguments.trim()).ok()?;
+    described
+        .description
+        .map(|d| d.trim().to_string())
         .filter(|d| !d.is_empty())
-        .map(str::to_string)
 }
 
 /// A short one-line summary of a tool call for the cell header's `(args)` —
@@ -4650,6 +4656,13 @@ mod tests {
             None
         );
         assert_eq!(call_description("write", r#"{"path":"game.py"}"#), None);
+        // A description that is no string, or arguments that are no object,
+        // describe nothing.
+        assert_eq!(
+            call_description("bash", r#"{"command":"x","description":5}"#),
+            None
+        );
+        assert_eq!(call_description("bash", "not json"), None);
     }
 
     #[test]

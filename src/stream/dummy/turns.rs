@@ -170,18 +170,34 @@ impl ScriptedCall {
         }
     }
 
+    /// A `bash` run of `command` the way a live model sends one, with its own
+    /// `description` of what the command does — the words the collapsed
+    /// group's live cell is headed by while it runs (`docs/tool-groups.md`
+    /// *The headline is the model's description*).
+    fn described_command(command: &str, description: &str, output: &str, exit: u8) -> Self {
+        Self {
+            arguments: serde_json::json!({ "command": command, "description": description })
+                .to_string(),
+            ..Self::command(command, output, exit)
+        }
+    }
+
     /// One step of an interactive session (`docs/bash-tools.md`): a `bash`
     /// launch or a companion call, named by its display `name` — which
     /// lowercases to the wire name, the task tools' convention — with its
     /// verbatim `arguments` and the session report it resolves with, already
     /// framed (`Running (session …)`, or `Exit code: N` once the program
-    /// ends), so it is carried as it is.
+    /// ends), so it is carried as it is. A companion names the demo's session
+    /// by its command from the announcement on, as a live one does through
+    /// the registry ([`crate::llm::tools::summarize_call_naming`]).
     fn step(name: &'static str, arguments: serde_json::Value, report: String) -> Self {
         let wire = name.to_ascii_lowercase();
         let arguments = arguments.to_string();
+        let session =
+            |id: &str| (id == DUMMY_SESSION_ID).then(|| DUMMY_SESSION_COMMAND.to_string());
         Self {
             name,
-            args: crate::llm::tools::summarize_call(&wire, &arguments),
+            args: crate::llm::tools::summarize_call_naming(&wire, &arguments, &session),
             arguments,
             ack: None,
             output: report,
@@ -454,9 +470,11 @@ fn opening(cue: &Cue) -> Vec<StreamEvent> {
 const PARALLEL_REPLY: &str = concat!(
     "Three at once, coming up. A real model asks for its parallel calls in one \
      round; these are scripted, but the choreography is identical.\n\n",
-    "The whole batch was announced before any of it ran, so the calls that hadn't \
-     started sat at `⎿ Waiting…` while the front one tailed its output live — and \
-     the one that couldn't resolve its host came back red.\n\n",
+    "The whole batch was announced before any of it ran, and the calls ran one \
+     after another — the one that couldn't resolve its host came back failed. \
+     With **Verbose output** on in `/settings` each has a cell of its own: the \
+     ones still queued sit at `⎿ Waiting…` while the front one tails its output \
+     live.\n\n",
     handoff!()
 );
 
@@ -1081,18 +1099,134 @@ pub(in crate::stream) fn interactive_turn(cue: &Cue) -> Vec<StreamEvent> {
     events
 }
 
+/// The **shell-commands** demo's narration (`docs/tool-groups.md` *Shell
+/// commands*): what the collapsed view made of the commands it ran, and
+/// where each one is whole.
+const SHELL_REPLY: &str = concat!(
+    "I'll check where we are first, then run the setup wizard and answer its \
+     questions.\n\n",
+    "Done: the wizard created `./demo`. Unless **Verbose output** is on in \
+     `/settings`, every command went into the one line above, headed while it \
+     ran by what it was doing — and one that failed would have been counted \
+     there. **ctrl+o** shows each command whole.\n\n",
+    handoff!()
+);
+
+/// The directory the shell demo's `pwd` prints.
+const SHELL_CWD: &str = "/home/you/demo-project";
+
+/// The thought after the shell demo's first command — the pause in which the
+/// open group's live cell is headed by that command's own description.
+const SHELL_THINKING: &str = "A project with a setup wizard and nothing installed yet.\n\
+     Run the wizard and answer what it asks.";
+
+/// The thought after the wizard's first answer — the cell keeps the wizard's
+/// description over what was typed into it, and the row says the session is
+/// waiting for input.
+const SHELL_SECOND_THINKING: &str = "It asks where to install now.\n\
+     The default is the right place, so say yes.";
+
+/// The **shell-commands** demo (`docs/tool-groups.md` *Shell commands*,
+/// *Session steps*): a command that is no read — `pwd && ls -la`, described
+/// the way a live model describes it — then a setup wizard launched with
+/// `bash`, stopping at its first question, and answered twice with
+/// `bashsend`, with a thought after the first command and after the first
+/// answer. Nothing is said between the calls, so unless **Verbose output** is
+/// on they are one collapsed group: its live cell headed by the running
+/// command's description — the wizard's kept over what is typed into it —
+/// and settled as `Ran 2 shell commands, typed into 1 session`. Every session
+/// step resolves with the real [`crate::pty::report::report`] and the
+/// executor's own header refinement, as the interactive demo's do.
+pub(in crate::stream) fn shell_turn(cue: &Cue) -> Vec<StreamEvent> {
+    use crate::pty::report::{Status, View, Waiting, report};
+    let lines = |text: &str| View::Lines {
+        text: text.to_string(),
+        omitted: 0,
+        at: String::new(),
+    };
+    let waiting = Status::Running {
+        waiting: Waiting::Input,
+    };
+    let send = |input: &str, status, text: &str| {
+        ScriptedCall::step(
+            crate::llm::tools::BASH_SEND_DISPLAY,
+            serde_json::json!({ "session_id": DUMMY_SESSION_ID, "input": input }),
+            report(DUMMY_SESSION_ID, status, &lines(text)),
+        )
+    };
+    let (first, second) = reply_parts(SHELL_REPLY);
+    let mut events = opening(cue);
+    events.extend(say(&first));
+    events.extend(round(&[ScriptedCall::described_command(
+        "pwd && ls -la",
+        "Showing current directory and list its contents",
+        &format!("{SHELL_CWD}\n{EXPLORE_LISTING}"),
+        0,
+    )]));
+    events.extend(thought(SHELL_THINKING));
+    events.extend(session_round(
+        &ScriptedCall::step(
+            "Bash",
+            serde_json::json!({
+                "command": DUMMY_SESSION_COMMAND,
+                "description": "Run the setup wizard",
+            }),
+            report(DUMMY_SESSION_ID, waiting, &lines("Project name:")),
+        ),
+        None,
+    ));
+    events.extend(session_round(
+        &send(
+            "demo<Enter>",
+            waiting,
+            "Project name: demo\nInstall into ./demo? [Y/n]",
+        ),
+        Some("demo<Enter>"),
+    ));
+    events.extend(thought(SHELL_SECOND_THINKING));
+    events.extend(session_round(
+        &send(
+            "y<Enter>",
+            Status::Exited(Some(0)),
+            "Install into ./demo? [Y/n] y\nCreated ./demo (3 files).",
+        ),
+        Some("y<Enter>"),
+    ));
+    events.extend(say(&second));
+    events.push(StreamEvent::StreamDone);
+    events
+}
+
+/// One round of a single session step: announced, started, its header
+/// refined to name the session's command and what `typed` into it — the
+/// executor's own refinement ([`crate::llm::tools::session_title`]) — then
+/// resolved.
+fn session_round(step: &ScriptedCall, typed: Option<&str>) -> Vec<StreamEvent> {
+    let mut events = vec![StreamEvent::ToolBatch(vec![step.summary()]), step.start()];
+    if let Some(input) = typed {
+        events.push(StreamEvent::ToolTitle(crate::llm::tools::session_title(
+            DUMMY_SESSION_COMMAND,
+            Some(input),
+            false,
+        )));
+    }
+    events.push(step.end());
+    events
+}
+
 /// The **parallel-download** demo's narration (`docs/tool-streaming.md` *The
 /// window follows what is still moving*): what pacman's multibar does to a
 /// cell whose window is the output's end, and where the finished bars went.
 const DOWNLOAD_REPLY: &str = concat!(
     "Refreshing the package databases. pacman fetches them in parallel and keeps \
      one bar per file, redrawing the ones still going above the ones that have \
-     finished — watch the running cell stay on the bars that move.\n\n",
+     finished — with **Verbose output** on in `/settings`, watch the running \
+     cell stay on the bars that move.\n\n",
     "All four databases are current. The two small ones finished in the first \
      second and sat *below* the two still downloading, so a window pinned to the \
-     output's end would have shown only them; the cell followed the moving bars \
-     instead and left the finished ones to the `+N lines` count, which **ctrl+o** \
-     expands in full.\n\n",
+     output's end would have shown only them; the running cell follows the \
+     moving bars instead and leaves the finished ones to the `+N lines` count, \
+     and **ctrl+o** shows every bar in full either way.\n\n",
     handoff!()
 );
 
@@ -1340,14 +1474,14 @@ pub(in crate::stream) fn scratchpad_turn(cue: &Cue) -> Vec<StreamEvent> {
 }
 
 /// The **explore** demo's narration (`docs/tool-groups.md`): what the reads
-/// folded into, and the one call that kept a cell.
+/// and the script's run folded into.
 const EXPLORE_REPLY: &str = concat!(
     "I'll get my bearings before touching anything: list the folder, search \
      for where the card is built, and read the files that matter.\n\n",
     "Found it: `card()` in `about.py` builds the one line the script prints. \
-     Unless **Verbose output** is on in `/settings`, the listing, the search \
-     and the reads went into the one line above — **ctrl+o** shows every call \
-     whole — while the script that actually ran kept a cell of its own.\n\n",
+     Unless **Verbose output** is on in `/settings`, the listing, the search, \
+     the reads and the script's run all went into the one line above — \
+     **ctrl+o** shows every call whole.\n\n",
     handoff!()
 );
 
@@ -1420,11 +1554,10 @@ fn round(calls: &[ScriptedCall]) -> Vec<StreamEvent> {
 /// around before it changes anything — a listing; a thought; a parallel
 /// round of a search and two reads, whose values the group's `⎿` row shows
 /// one after another; another thought; then a command that runs something.
-/// Nothing is said between the reads, so they are one collapsed group from
-/// the first call to the last read, its bullet blinking between the rounds
-/// too; the script run closes it and keeps a cell of its own. Every call
-/// resolves with the real executor's output, so Ctrl+O expands them as the
-/// live ones.
+/// Nothing is said between the calls, so they are one collapsed group from
+/// the first call to the script's run, its bullet blinking between the
+/// rounds too; the reply after the run closes it. Every call resolves with
+/// the real executor's output, so Ctrl+O expands them as the live ones.
 pub(in crate::stream) fn explore_turn(cue: &Cue) -> Vec<StreamEvent> {
     let (first, second) = reply_parts(EXPLORE_REPLY);
     let mut events = opening(cue);
