@@ -158,7 +158,16 @@ already holds a working token. So a refresh does three things more:
   when this process has never seen it — another session's rotation, or a
   sign-in made in another terminal — rather than the one it last knew;
 - it presents its own when the store holds a token this process knows is
-  retired (a write-back that was lost), and writes the rotation back over it.
+  retired, however many rotations back (a write-back that was lost), and
+  writes the rotation back over it.
+
+The write-back itself holds **the store's own lock** too, `{store}.lock` —
+every write of the store does, `/login`'s save and every provider's rotation
+alike (`EnvFile::update_if`, `docs/llm.md`). The store is one file for every
+variable, replaced whole, so without it a session writing another variable
+(a sign-in to another provider, another sign-in's rotation) could read the
+file before this rotation landed and rename its copy over it after, putting
+the retired token back.
 
 A token exported in the shell is the exception: it outranks the store at
 every launch, so whatever the store holds beside it is no newer version of it,
@@ -326,7 +335,7 @@ try again"*.
 | file | what's in it |
 | --- | --- |
 | `src/llm/xai.rs` | the client id, scopes and endpoints; the device-code/poll/refresh shapes and verdicts, the poll's cadence (the slow-down rule and its cap), the link check, the cache-lifetime rule, the account's name, the schema sanitizer, the advice and which refresh token to present (pure); the code request, the cancel-aware poll, the token mint, the cache, the store's re-read, the rotation write-back and the issuer override (boundary) |
-| `src/llm/keystore.rs` | `lock_credential` — the per-credential lock beside the key store that sessions sharing it take around a refresh |
+| `src/llm/keystore.rs` | `lock_credential` — the per-credential lock beside the key store that sessions sharing it take around a refresh; the store's own lock every write takes (`EnvFile::update_if`) |
 | `src/llm/auth.rs` | `request_auth` — the one seam every outbound call resolves through, handing the mint the variable the provider's key is stored under |
 | `src/llm/config.rs` | `AuthScheme::XaiGrok` — the scheme that puts the row under *Sign in with an account* and runs the device page |
 | `src/llm/models.rs` | `fetch_models`' xAI arm — `/v1/language-models` merged with `/v1/models`, an empty sign-in listing an error — and the `capabilities.reasoning_effort` ladder sniff |

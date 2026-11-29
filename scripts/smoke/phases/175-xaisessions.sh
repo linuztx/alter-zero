@@ -18,7 +18,8 @@ smoke_begin
 #   refreshes between the first one's requests leaves the first one working:
 #   its next refresh reads the store again and presents what the second one
 #   wrote, so no spent token is ever presented — off the stub's log;
-# - the lock keeping the two refreshes apart is a file beside the store.
+# - the lock keeping the two refreshes apart is a file beside the store, and
+#   so is the one every write of the store takes.
 S175="${S}_xaisessions"
 XS_LOG="$SMOKE_TMP/xai175.log"
 XS_LIVE="$SMOKE_TMP/xai175.live"
@@ -216,6 +217,7 @@ dump "the key store at the end" "$xs_env"
 expect_has "$xs_env" -F "MY_GROK_TOKEN=$(cat "$XS_LIVE")" "the store does not hold the newest refresh token"
 expect_lacks "$xs_env" -F "XAI_GROK_REFRESH_TOKEN" "a rotation was written under the shipped name"
 [ -e "$SMOKE_CFG/.env.MY_GROK_TOKEN.lock" ] || fail "no credential lock beside the store"
+[ -e "$SMOKE_CFG/.env.lock" ] || fail "no store lock beside the store"
 
 kill "$XS_SERVER" 2>/dev/null
 wait "$XS_SERVER" 2>/dev/null

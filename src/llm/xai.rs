@@ -1281,16 +1281,18 @@ fn exchange_refresh(presented: &str) -> Result<TokenSet> {
 
 /// Write `rotated` under `key` in the store at `path`, but only while the
 /// store still holds this session's own `chain` — the token it started with,
-/// the newest it knew, and the one it actually presented — or no token at all
-/// (a credential from the process environment, or a store not created yet).
-/// A sign-in that landed while the refresh was in flight wrote its own token
-/// there, and a rotation of the chain it replaced must not overwrite it.
-/// Best-effort: a store we cannot write still leaves a working session, and
-/// the failure surfaces as a re-login at the next launch rather than a
-/// mid-turn error the user can do nothing about. Returns whether it wrote.
+/// the newest it knew, and the one it actually presented — a token this
+/// process knows is retired (an earlier write-back that never landed, which
+/// this one mends), or no token at all (a credential from the process
+/// environment, or a store not created yet). A sign-in that landed while the
+/// refresh was in flight wrote its own token there, and a rotation of the
+/// chain it replaced must not overwrite it. Best-effort: a store we cannot
+/// write still leaves a working session, and the failure surfaces as a
+/// re-login at the next launch rather than a mid-turn error the user can do
+/// nothing about. Returns whether it wrote.
 fn persist_refresh_to(path: &std::path::Path, key: &str, rotated: &str, chain: &[&str]) -> bool {
     super::EnvFile::update_if(path, key, rotated, |current| {
-        current.is_none_or(|held| held.is_empty() || chain.contains(&held))
+        current.is_none_or(|held| held.is_empty() || chain.contains(&held) || is_retired(held))
     })
     .is_ok_and(|written| written.is_some())
 }
@@ -2261,6 +2263,39 @@ mod tests {
         assert_eq!(presented.as_deref(), Some("xai-lost-r1"));
         assert_eq!(stored_token(&slot).as_deref(), Some("xai-lost-r2"));
         forget("xai-lost-r0");
+    }
+
+    #[test]
+    fn a_store_left_holding_a_token_rotated_away_from_twice_ago_is_mended() {
+        // The same lost write-back, a rotation later: the store holds the
+        // token between the one the config holds and the newest — one this
+        // session knows is retired, though no longer in the chain it presents
+        // with. Left there, the next launch presents it and has to sign in.
+        let dir = tempfile::tempdir().unwrap();
+        let slot = store_holding(dir.path(), "XAI_MEND_TOKEN", "xai-mend-r0");
+        let expire = |token: &str| {
+            cache().lock().unwrap().get_mut(token).unwrap().until = Instant::now();
+        };
+        authorize_with("xai-mend-r0", Some(&slot), |_| {
+            Ok(rotation_to("xai-mend-r1"))
+        })
+        .unwrap();
+        expire("xai-mend-r1");
+        authorize_with("xai-mend-r0", Some(&slot), |_| {
+            Ok(rotation_to("xai-mend-r2"))
+        })
+        .unwrap();
+        std::fs::write(&slot.path, "XAI_MEND_TOKEN=xai-mend-r1\n").unwrap();
+        expire("xai-mend-r2");
+        let mut presented = None;
+        authorize_with("xai-mend-r0", Some(&slot), |token| {
+            presented = Some(token.to_string());
+            Ok(rotation_to("xai-mend-r3"))
+        })
+        .unwrap();
+        assert_eq!(presented.as_deref(), Some("xai-mend-r2"));
+        assert_eq!(stored_token(&slot).as_deref(), Some("xai-mend-r3"));
+        forget("xai-mend-r0");
     }
 
     #[test]

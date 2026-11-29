@@ -1242,8 +1242,11 @@ sessions sharing a config home share the credential, a refresh takes
 the store again under it and presents a token found there this process has
 never seen (another session's rotation) rather than the one it last knew —
 one it knows is retired, or any while the token is exported in the shell,
-it does not (`docs/xai.md` *Two sessions, one sign-in*, `smoke.sh` Phase
-175). A refresh **clears** `forgotten` as it starts, so a sign-in's own `forget` of
+it does not, writing its rotation over a retired one — while every write of
+the store, any provider's, holds `{store}.lock` across its read and rename,
+so two sessions writing different variables never undo each other
+(`docs/xai.md` *Two sessions, one sign-in*, `smoke.sh` Phase 175). A
+refresh **clears** `forgotten` as it starts, so a sign-in's own `forget` of
 the token it then stores no longer throws away the first bearer minted from
 it (the other sign-ins' copies still do); a bearer's cached life is the
 shorter of `expires_in` and the JWT's `exp`, and a bearer the API rejects —

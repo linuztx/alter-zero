@@ -96,6 +96,15 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **Two sessions saving a key at the same moment no longer undo each
+  other.** API keys and sign-in tokens are kept in one file,
+  `~/.alter-zero/.env`, rewritten whole on each save. A save in one terminal
+  could land between another session's read and write of that file, and the
+  other session's write then put back what was there before: a key you had
+  just saved was gone, or a renewed sign-in token was replaced by the spent
+  one and the next launch asked you to sign in again. Each save now waits for
+  the other to finish (`docs/llm.md`).
+
 - **A pasted-key xAI provider handles MCP tools that use `format` or
   `pattern`.** A tool schema's `format` keyword can make xAI fail or hang a
   request, and a `pattern` it can't compile is refused outright, so one MCP

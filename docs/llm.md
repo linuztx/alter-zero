@@ -245,7 +245,15 @@ precedence — an exported `OPENROUTER_API_KEY` still wins) and falls back to th
 `EnvFile` is a small **pure, tested** `.env` reader/writer: `parse` reads
 `KEY=VALUE` pairs (comments, blanks, `export ` prefix, and quotes handled), and
 `upsert` rewrites one key **in place** — every other line, comments and all,
-preserved — which is what the `/login` flow writes back.
+preserved — which is what the `/login` flow writes back. Every write of the
+store (`EnvFile::update`, and its conditional twin `update_if` that rotated
+refresh tokens go through) holds an advisory `flock` on `{store}.lock` beside
+it across its read, its merge and its rename: the store is one file for every
+variable, replaced whole, so without it a session writing one variable could
+read the file before another session's write landed and rename its copy over
+it after, bringing back the value that write replaced — a retired refresh
+token, which costs a sign-in at the next launch. A write waits at most two
+seconds for another's, which takes milliseconds, then goes on without it.
 
 ### Persisting the model: `config.json`
 
