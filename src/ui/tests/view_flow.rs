@@ -510,11 +510,7 @@ fn the_managers_list_page_signs_its_rows_like_every_other_menu() {
 /// A turn with a `bash` call streaming its output — the strip content the
 /// user reported losing on a short terminal (`docs/strip-flow.md`).
 fn streaming_bash_app() -> App {
-    let mut app = App::new();
-    // The per-call running cell is the Verbose output view: in the default
-    // one a command folds into the collapsed group (docs/tool-groups.md
-    // *Shell commands*).
-    app.settings_mut().verbose = true;
+    let mut app = verbose_app();
     app.begin_stream();
     app.start_tool("Bash", "ping google.com -c 100 -4", None);
     for i in 1..=20 {
