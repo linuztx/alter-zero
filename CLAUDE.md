@@ -338,13 +338,13 @@ Session` block in its area module, reaching the private fields the way `app/`'s
 submodules reach `App`'s). The four big ones are **directories
 of per-area modules**, not single files — `src/app/` (`types`, `action`, `keys`,
 `composer`, `commands`, `file_picker`, `input_history`, `queue`, `tools`, `turn`,
-`compact`, `backtrack`, `views`, `resume`, `model_picker`, `login`, `settings`, `look`, `mascot`, `mascot_motion`, `spinner`, `theme`, `donate`, `sponsor`, `discord`, `export`, `context_usage`, `usage`, `secrets`, `hooks_menu`, `mcp_menu`, `plugins_menu`, `config_review`, `background`,
+`compact`, `backtrack`, `views`, `resume`, `model_picker`, `login`, `settings`, `look`, `mascot`, `mascot_motion`, `spinner`, `theme`, `donate`, `sponsor`, `discord`, `export`, `effort`, `context_usage`, `usage`, `secrets`, `hooks_menu`, `mcp_menu`, `plugins_menu`, `config_review`, `background`,
 `agent`, `status`, `tips`, `permission`, `tool_group`, with the `App` struct itself in `mod.rs` so every submodule and
 the test tree keeps its private-field access), `src/ui/` (`theme`, `wrap`,
 `layout`, `assistant`, `inline`, `table`, `message`, `conversation`, `tool`,
 `file_cell`, `inline_diff`, `tool_group`, `status`, `tips`, `offline`, `agent`, `menu`, `footer`, `header`, `hooks_view`, `live`, `transcript`,
 `context_view`, `resume_view`, `model_view`, `login_view`, `background_view`,
-`permission_view`, `settings_view`, `mascot_view`, `spinner_view`, `palette`, `theme_view`, `donate_view`, `sponsor_view`, `discord_view`, `export_view`, `context_usage_view`, `usage_view`, `secrets_view`, `mcp_view`, `plugins_view`, `config_review_view`, `view_flow`, `stream_render`, `frame_memo`), and **`src/stream/`** — the backend seam
+`permission_view`, `settings_view`, `mascot_view`, `spinner_view`, `palette`, `theme_view`, `donate_view`, `sponsor_view`, `discord_view`, `export_view`, `effort_view`, `context_usage_view`, `usage_view`, `secrets_view`, `mcp_view`, `plugins_view`, `config_review_view`, `view_flow`, `stream_render`, `frame_memo`), and **`src/stream/`** — the backend seam
 kept apart from the offline demo that used to crowd it: `event` (the whole
 `StreamEvent` wire format), `source` (the `ReplySource` trait), `cancel`
 (`CancelToken`), `stall` (`StallAi`), and the self-contained **`dummy/`**
@@ -1323,6 +1323,47 @@ cycle** (a reasoning-capable model's effort — detected per model from the
 provider's `/v1/models`, shown beside the model name in the footer, cycled
 with a `Thinking: {mode}` toast, riding the request as the unified `reasoning`
 parameter, persisted beside the `/model` selection) in `docs/reasoning.md`;
+the **`/effort` slider** over that same state (`docs/effort.md`: a
+composer-replacing page with no text entry, the active model's thinking
+modes as one track — `●━━━●━━━◉───○`, everything up to the knob filled in a
+gradient from the accent to the reasoning purple that is keyed on the
+*track's* columns so a cell keeps its colour as the knob passes
+(`effort_track_color`), each level's wire label under its stop, the
+session's current one wearing the family's `✓`, a dim `default` under the
+default stop, and under it the knob's level spelled out over what it is
+for; **←/→** adjust and stop at the ends, ↓/↑ beside them, Home/End and
+digits jump, Enter/Space confirm through Ctrl+T's own `Action::SetThinking`
+arm, Esc cancels — the knob is a preview until confirmed, and
+`App::effort_picker` holds the **mode** it is on, never a position, the
+stops derived per draw from `App::thinking` (`App::effort_stops`), so a
+ladder the capability probe replaces under the open page leaves the knob on
+its level. A level's description is **the provider's own words where its
+record gives them** — only the ChatGPT backend's `supported_reasoning_levels`
+entries, `{effort, description}`, do — kept as
+`ReasoningSupport::descriptions` (`llm::reasoning::LevelDescriptions`: one
+plain bounded line per mode, in ladder order) and read by
+`ReasoningSupport::describe`, which falls back to the built-in
+`ThinkingMode::description`; the confirmation toast repeats the provider's
+line too (`App::thinking_notice`, Ctrl+T's and the page's). `descriptions`
+is an `Option` whose two empty answers differ — `Some(NONE)` a record read
+that said nothing, `None` a state restored from a file written before they
+were kept — persisted that way in the thinking blob and the `/model` cache
+(the key left out only while unknown), and an unknown one is one more
+reason for the startup capability probe (`llm::reasoning::probe_due`),
+whose answer now **keeps the mode the user chose** wherever the fresh
+ladder offers it and leaves a model the listing does not name with
+everything the session knew of it (`llm::reasoning::after_probe`,
+`ModelSession::apply_probe`). `ReasoningSupport::default_mode` — where a
+fresh `/model` pick starts, and the stop tagged `default` — is the
+provider's own default first (OpenRouter's `default_effort`, the ChatGPT
+backend's `default_reasoning_level`, xAI's `default_reasoning_effort`),
+then medium, the ladder's middle, `On`. On a terminal too narrow for every
+label the ones that would touch give way in a fixed order, the knob's never
+(`placed_labels`), the `✓` last of all; the description block is as tall as
+the tallest level's so the page is one height wherever the knob is; on a
+short terminal the page sheds its axis, tag row and subtitle, then its
+title, its rules, its labels and its hint, down to the track alone; the
+hidden cursor seats on the knob; `smoke.sh` Phase 176);
 the **thinking stream** — that reasoning, *shown* (a phase's
 chain-of-thought streams live in the strip wearing the **tool cell's shape**:
 a `● Thinking…` header — the same `TOOL_BULLET` a running tool wears, because
@@ -4392,7 +4433,7 @@ live in the pure `file_search` module, and the `/resume` primitives
 Typing a bare `/token` opens a **slash-command palette** below the input box (a
 third live-region band): `App::command_menu` holds the highlight, the registry
 `app::COMMANDS` (`SlashCommand { name, description, effect }` — currently
-`/clear`, `/copy`, `/export`, `/init`, `/compact`, `/context`, `/usage`, `/resume`, `/model`, `/login`, `/settings`, `/theme`, `/mascot`, `/spinner`, `/hooks`, `/skills`, `/mcp`, `/plugins`, `/donate`, `/sponsor`, `/discord`, `/secrets`, and `/quit` — plus, right after `/model`, one row per speed tier the active model lists, `/fast`, `/ultrafast`, built from the listing by `App::commands` rather than registered, `docs/fast-mode.md`) is filtered by `matching_commands`, and ↑/↓ scroll / Tab+Enter run
+`/clear`, `/copy`, `/export`, `/init`, `/compact`, `/context`, `/usage`, `/resume`, `/model`, `/effort`, `/login`, `/settings`, `/theme`, `/mascot`, `/spinner`, `/hooks`, `/skills`, `/mcp`, `/plugins`, `/donate`, `/sponsor`, `/discord`, `/secrets`, and `/quit` — plus, right after `/model`, one row per speed tier the active model lists, `/fast`, `/ultrafast`, built from the listing by `App::commands` rather than registered, `docs/fast-mode.md`) is filtered by `matching_commands`, and ↑/↓ scroll / Tab+Enter run
 the highlighted command. It lists five commands at a time (`MENU_MAX_COMMANDS`,
 the window centered on the highlight) over a dim `(n/total)` counter in the
 names' column — the pickers' counter, saying which match the highlight is on of

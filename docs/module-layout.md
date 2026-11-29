@@ -62,6 +62,7 @@ widened for the split.
 | `sponsor.rs` | The sponsor catalog and the read-only `/sponsor` page's state (`docs/sponsor.md`). |
 | `discord.rs` | The Discord invite, the read-only `/discord` page's state, and its keys (`docs/discord.md`). |
 | `export.rs` | The `/export` page's state, its two targets, and the `conversation-YYYY-MM-DD-HHMMSS.txt` file name (`docs/export.md`). |
+| `effort.rs` | The `/effort` slider's state — the mode its knob is on, the stops derived from the model's thinking ladder — its key grammar, and the toast a thinking mode change confirms with (`docs/effort.md`). |
 | `context_usage.rs` | The `/context` page's state — the counted breakdown, its signature, the highlight that follows the largest category until moved — the injected tool sets, the provider's last frame and the since-launch ledger (`docs/context-usage.md`). The counting itself is the top-level `crate::context_usage`. |
 | `secrets.rs` | The `/secrets` page's state — the list, the three-field form with its masked value — and its key grammar, plus the redaction of what the user types (`set_secret_redactor`, `redact_typed`) (`docs/secrets.md`). |
 | `plugins_menu.rs` | The `/plugins` page's state — the boundary-injected catalog, the tabs (every plugin, the installed ones, one per marketplace, and the add tab), the list's search, a page per plugin, the add page's field, the confirmation — every operation a typed `PluginOp` the boundary runs under a round, and its keys (`docs/plugins.md`). The store and the catalog themselves are the top-level `crate::plugins`. |
@@ -107,6 +108,7 @@ widened for the split.
 | `sponsor_view.rs` | The read-only `/sponsor` page — `/donate`'s frame over the sponsor link and the contact address (`docs/sponsor.md`). |
 | `discord_view.rs` | The read-only `/discord` page — `/sponsor`'s frame over the one invite (`docs/discord.md`). |
 | `export_view.rs` | The read-only `/export` page — two target rows over the highlighted one's description — and `export_text`, the transcript as plain text (`docs/export.md`). |
+| `effort_view.rs` | The `/effort` slider — the gradient track filled up to the knob, each level named under its stop, the default tagged, the knob's level described — and its shedding ladder (`docs/effort.md`). |
 | `context_usage_view.rs` | The read-only `/context` page — the window bar, the legend with the highlighted category's parts beside or under it, the provider's usage rows and cache meter, and its shedding ladder (`docs/context-usage.md`). |
 | `secrets_view.rs` | The `/secrets` page — the list by placeholder with a fixed mask, the form with the value masked in the builder — and the form's caret seat (`docs/secrets.md`). |
 | `plugins_view.rs` | The `/plugins` page — the list a search-line picker under the ask modal's chip strip of tabs, with its shedding ladder; a plugin's page the `/mcp` server page's twin (its field rows, borrowed); the add page's field with its caret; the confirmation; the job line (`docs/plugins.md`). |

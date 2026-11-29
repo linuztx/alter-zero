@@ -278,7 +278,11 @@ ladder with that title row as its anchor (`docs/context-usage.md`), and
 highlighted one to its fullest limit — `/donate`'s accordion — then folds
 its title and subtitle into one row with how fresh the numbers are, and
 ends on the compact pages' ladder, one folded row per subscription windowed
-around the highlight under that title row (`docs/usage.md`). The `AskUserQuestion` modal walks the same kind of
+around the highlight under that title row (`docs/usage.md`), and `/effort`,
+a slider rather than a list: its axis words, its `default` tag row and its
+subtitle go first, then its title and the gaps, then its rules, its labels
+and its hint, down to the track alone — the one thing its keys move, kept on
+every page (`docs/effort.md`). The `AskUserQuestion` modal walks the same kind of
 ladder (`docs/ask.md`): its options' descriptions yield, then its rows
 window around the selection, and its chip strip of question tabs goes last,
 codex's tabs-stay-longest order. `smoke.sh` Phase 139 opens them on a
@@ -287,7 +291,7 @@ codex's tabs-stay-longest order. `smoke.sh` Phase 139 opens them on a
 ## Scope — which views flow
 
 - **Flow + bottom anchor**: every content-driven framed view — the browsing
-  menus (`/mcp`, `/hooks`, the startup review, `/donate`, `/export`, `/context`, `/usage`, `/secrets`, `/plugins`) *and* the windowed pickers (`/model`,
+  menus (`/mcp`, `/hooks`, the startup review, `/donate`, `/export`, `/effort`, `/context`, `/usage`, `/secrets`, `/plugins`) *and* the windowed pickers (`/model`,
   `/login`, `/settings`, `/skills`), all of them line builders now
   (`*_view_lines` / `key_onboarding_lines`, their heights the built line
   count). Their content is **static per state**: it changes only on a user

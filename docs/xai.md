@@ -197,7 +197,9 @@ xAI splits a model's facts across two listings (`docs.x.ai`, *Models*), and
   (where `/v1/models` also carries the image and video models, which cannot
   chat), each with its `input_modalities` (`"image"` there is vision) and its
   `capabilities.reasoning_effort` — the exact levels the model accepts, which
-  **is the Ctrl+T ladder** — beside `capabilities.default_reasoning_effort`.
+  **is the Ctrl+T ladder** — beside `capabilities.default_reasoning_effort`,
+  the level a freshly picked model starts at and the `/effort` slider tags
+  `default` (`docs/effort.md`).
 - **`GET /v1/models`** — each model's `context_length`, the window the footer
   gauges and compaction plans against, borrowed onto the row of the same id.
 

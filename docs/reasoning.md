@@ -22,8 +22,14 @@ and the next request carries the new effort. On a model with no reasoning at
 all, Ctrl+T raises `{model} does not support thinking` instead — the key is
 never silently dead. (The cycle sat on Shift+Tab until the terminal-shortcut
 work, `docs/textarea.md` — Shift+Tab cycles the *permission* mode now,
-`docs/permissions.md`.) The default for a reasoning model is **medium** (where
-offered).
+`docs/permissions.md`.) A reasoning model starts at **its provider's own
+default** where the listing names one, and at **medium** (where offered)
+where it does not.
+
+**`/effort`** is the same state on a page (`docs/effort.md`): the whole
+ladder as a slider, ←/→ to adjust, what each level is for, and the default
+marked. Everything below — detection, the wire, persistence — is what both
+the key and the page move.
 
 ## Detection: what `/v1/models` says
 
@@ -65,6 +71,13 @@ whose listed `"none"` is the one way its `Off` is offered).
 A model advertising none of these shapes has no thinking: no footer mode, and
 Ctrl+T explains.
 
+One of those listings also says what each level is **for**: the ChatGPT
+backend's `supported_reasoning_levels` entries are `{effort, description}`.
+Those lines are kept beside the ladder (`ReasoningSupport::descriptions`)
+for the `/effort` page and the confirmation toast; every other provider's
+record describes nothing, and a built-in line stands in (`docs/effort.md`
+*What the providers say about a level*).
+
 ## The mode, the cycle, and the wire
 
 [`llm::reasoning::ThinkingMode`] is `Off`, `On`, or `Effort(level)` with the
@@ -74,8 +87,13 @@ models — `docs/chatgpt.md` — and, like every rung, is offered only where a
 model's own record listed it). `ReasoningSupport::modes()` builds the cycle — `Off`
 (when disableable) then the model's efforts, or `[Off, On]` for an
 effort-less reasoner — and `next_mode` steps it, wrapping; a stale persisted
-mode the model no longer offers steps to `default_mode()` (medium →
-provider-reported default → the ladder's middle → `On`).
+mode the model no longer offers steps to `default_mode()`: the
+provider-reported default (OpenRouter's `default_effort`, the ChatGPT
+backend's `default_reasoning_level`, xAI's `default_reasoning_effort`) where
+the ladder offers it, else medium, else the ladder's middle, else `On`. It is
+also where a freshly picked model starts — at what the same request would
+run with no effort sent — and it put medium first until the `/effort` page
+(`docs/effort.md` *The default*).
 
 On the wire (`openai::build_payload`, applied **after** the provider
 `extra_body` merge so the user's choice wins over a file-configured static):
@@ -119,7 +137,11 @@ The pure `App::cycle_thinking` advances `App::thinking`
 (`ThinkingState { support, mode }`) and returns `Action::SetThinking(mode)`;
 the loop rebuilds the backend with the mode in its `ModelConfig`, persists,
 and presents the `Thinking: {mode}` toast (presented by the loop so the
-boundary's expiry timer arms — `docs/toast.md`).
+boundary's expiry timer arms — `docs/toast.md`). Where the model's record
+describes the level, the toast repeats the provider's line after it —
+`Thinking: high — Greater reasoning depth for complex problems`
+(`App::thinking_notice`). The `/effort` page's Enter returns the same action,
+so a mode confirmed there goes through the same arm.
 
 ## Where the support state comes from
 
@@ -128,8 +150,9 @@ boundary's expiry timer arms — `docs/toast.md`).
   `Action::SelectModel` so a successful switch seeds the cycle at the model's
   default mode with no refetch.
 - **Startup, saved selection** — `config.json` persists a `thinking` blob
-  (`llm::settings::ThinkingSettings`: the mode + efforts + `can_disable`, or
-  the `supported: false` marker for a known non-reasoner) beside the saved
+  (`llm::settings::ThinkingSettings`: the mode + efforts + `can_disable` +
+  the provider's default and its level descriptions, or the
+  `supported: false` marker for a known non-reasoner) beside the saved
   provider/model — the working directory's own entry
   (`docs/per-directory-state.md`) — so startup seeds `App::set_thinking`
   straight from the file.
@@ -147,6 +170,13 @@ boundary's expiry timer arms — `docs/toast.md`).
   reads the model's **image-input** support out of the record — the graceful
   image-attachment gate of `docs/tools.md` "Vision detection" — firing when
   *either* capability is unknown.
+- **Startup, a ladder from an older file** — a blob written before level
+  descriptions were kept has no `descriptions` key, and is owed the same
+  probe once (`llm::reasoning::probe_due`). Its answer replaces the ladder
+  and **keeps the mode the user chose** wherever the fresh ladder still
+  offers it; a listing that does not name the model at all leaves what the
+  session knew of it standing (`llm::reasoning::after_probe`,
+  `docs/effort.md` *An older file learns them once*).
 
 `/clear` and `/resume` never touch the state (the model didn't change); a
 switch to a non-reasoning model clears it (`App::set_thinking(None)`), which
@@ -154,11 +184,14 @@ blanks the footer mode.
 
 ## Testing
 
-The mode/support/cycle logic, the models-record parse (both provider shapes),
-the payload mapping (including the Venice `disable_thinking` sync), the
-settings round-trip (including stale-blob degradation), the Ctrl+T
-grammar (mid-turn, picker-inert, unsupported-toast),
-and the footer rendering are all unit-tested in their modules. The boundary
+The mode/support/cycle logic, the models-record parse (every provider shape,
+the ChatGPT backend's level descriptions among them), the payload mapping
+(including the Venice `disable_thinking` sync), the settings round-trip
+(including stale-blob degradation and the descriptions' three states), what
+a probe's answer makes of a known state, the Ctrl+T grammar (mid-turn,
+picker-inert, unsupported-toast), and the footer rendering are all
+unit-tested in their modules; the `/effort` page's tests and its smoke
+phase are `docs/effort.md`'s. The boundary
 wiring (probe, persistence, backend rebinds) is exercised against the real
 providers — `tests/live_openrouter.rs`'s ignored live tests plus manual tmux
 runs (`docs/llm.md`'s testing notes).
