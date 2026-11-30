@@ -1277,6 +1277,14 @@ fn run_read(arguments: &str, vision: Option<bool>, cancel: &CancelToken) -> Tool
         ToolOutcome::error(format!("could not read {}: {err}", args.file_path))
     };
     if tools::is_image_path(&args.file_path) {
+        // A file too large to shrink is answered from its header, never read
+        // whole: a disk image named `.png` is gigabytes.
+        if let Ok(meta) = std::fs::metadata(path)
+            && meta.is_file()
+            && meta.len() > READ_IMAGE_WHOLE_MAX_BYTES
+        {
+            return read_large_image(&args.file_path, meta.len());
+        }
         return match std::fs::read(path) {
             Ok(bytes) => read_image(&args.file_path, &bytes),
             Err(err) => failed(err),
@@ -1325,29 +1333,11 @@ impl<R: Read> Read for Cancellable<'_, R> {
 /// [`ToolOutcome::image`] — the agent loop attaches it as a follow-up user
 /// message. Every failure is a recoverable error the model reads.
 fn read_image(path: &str, bytes: &[u8]) -> ToolOutcome {
-    const MB: f64 = 1024.0 * 1024.0;
     // Sniff the content (magic bytes), the clipboard module's pattern — an
     // io::Error is impossible over an in-memory cursor but handled anyway.
-    let reader = match image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format() {
-        Ok(reader) => reader,
-        Err(err) => return ToolOutcome::error(format!("could not inspect {path}: {err}")),
-    };
-    // The sniffed format is kept, not just its MIME: the auto-resize below
-    // needs a decoder for it.
-    let Some((format, (mime, label))) = reader
-        .format()
-        .and_then(|format| Some((format, vision_format(format)?)))
-    else {
-        return ToolOutcome::error(format!(
-            "{path} is not a supported image (its content is not png/jpeg/gif/webp) — \
-             read it as text or convert it first"
-        ));
-    };
-    let (width, height) = match reader.into_dimensions() {
-        Ok(dimensions) => dimensions,
-        Err(err) => {
-            return ToolOutcome::error(format!("could not decode {path} as an image: {err}"));
-        }
+    let header = match image_header(path, std::io::Cursor::new(bytes)) {
+        Ok(header) => header,
+        Err(refusal) => return ToolOutcome::error(refusal),
     };
     // `/settings` **Auto-resize images**: a 12-megapixel photo is megabytes of
     // base64 the model reads no better than the same picture at 2000 pixels,
@@ -1356,21 +1346,109 @@ fn read_image(path: &str, bytes: &[u8]) -> ToolOutcome {
     // leads with the file's own size and names the sent one after
     // (`docs/images.md`). Through the session's payload cache: a picture the
     // model reads twice is shrunk once.
-    let sent = crate::images::downscale_for_model_at(std::path::Path::new(path), bytes, format);
+    let sent =
+        crate::images::downscale_for_model_at(std::path::Path::new(path), bytes, header.format);
+    attach_image(path, &header, sent, bytes, bytes.len())
+}
+
+/// The most of an image file `read` reads whole. Past it the downscale
+/// declines the bytes ([`crate::images::downscale_to`] — this is its source
+/// cap, pinned by a test), so all the answer can hold is read off the file's
+/// header and the session's payload cache ([`read_large_image`]).
+const READ_IMAGE_WHOLE_MAX_BYTES: u64 = 64 * 1024 * 1024;
+
+/// [`read_image`] for a file past [`READ_IMAGE_WHOLE_MAX_BYTES`], answered
+/// without reading it whole: its header says what it is and how big, and
+/// what can be sent of it is a copy an earlier turn shrank, or nothing —
+/// the answer [`read_image`] gives over the whole file's bytes.
+fn read_large_image(path: &str, len: u64) -> ToolOutcome {
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(err) => return ToolOutcome::error(format!("could not read {path}: {err}")),
+    };
+    let header = match image_header(path, std::io::BufReader::new(file)) {
+        Ok(header) => header,
+        Err(refusal) => return ToolOutcome::error(refusal),
+    };
+    let len = usize::try_from(len).unwrap_or(usize::MAX);
+    match crate::images::cached_downscale(std::path::Path::new(path), header.format) {
+        Some(small) => attach_image(path, &header, Some(small), &[], len),
+        None => image_too_large(path, len),
+    }
+}
+
+/// What a picture's header says: what it is, and its size in pixels.
+struct ImageHeader {
+    /// The sniffed format, kept for a decoder: the auto-resize needs one.
+    format: image::ImageFormat,
+    mime: &'static str,
+    label: &'static str,
+    width: u32,
+    height: u32,
+}
+
+/// Sniff and size the picture `source` holds — the MIME must match the
+/// content, not the extension, or a provider decodes garbage — or the
+/// recoverable error the model reads.
+fn image_header(
+    path: &str,
+    source: impl std::io::BufRead + std::io::Seek,
+) -> Result<ImageHeader, String> {
+    let reader = image::ImageReader::new(source)
+        .with_guessed_format()
+        .map_err(|err| format!("could not inspect {path}: {err}"))?;
+    let Some((format, (mime, label))) = reader
+        .format()
+        .and_then(|format| Some((format, vision_format(format)?)))
+    else {
+        return Err(format!(
+            "{path} is not a supported image (its content is not png/jpeg/gif/webp) — \
+             read it as text or convert it first"
+        ));
+    };
+    let (width, height) = reader
+        .into_dimensions()
+        .map_err(|err| format!("could not decode {path} as an image: {err}"))?;
+    Ok(ImageHeader {
+        format,
+        mime,
+        label,
+        width,
+        height,
+    })
+}
+
+/// The refusal of a picture past the attachment cap, `size` bytes to send.
+fn image_too_large(path: &str, size: usize) -> ToolOutcome {
+    const MB: f64 = 1024.0 * 1024.0;
+    ToolOutcome::error(format!(
+        "image {path} is too large to attach ({:.1} MB; the limit is {:.2} MB) — \
+         turn on Auto-resize images in /settings, or downscale it with a bash command first",
+        size as f64 / MB,
+        tools::READ_IMAGE_MAX_BYTES as f64 / MB,
+    ))
+}
+
+/// Attach the picture at `path`: `sent`, the copy shrunk for the model, or
+/// when there is none the file's own `bytes` — `file_len` of them — and
+/// answer with the facts line.
+fn attach_image(
+    path: &str,
+    header: &ImageHeader,
+    sent: Option<crate::images::Downscaled>,
+    bytes: &[u8],
+    file_len: usize,
+) -> ToolOutcome {
+    let (width, height) = (header.width, header.height);
     let (payload, mime, label) = match &sent {
         Some(small) => {
-            let (mime, label) = vision_format(small.format).unwrap_or((mime, label));
+            let (mime, label) = vision_format(small.format).unwrap_or((header.mime, header.label));
             (small.bytes.as_slice(), mime, label)
         }
-        None => (bytes, mime, label),
+        None => (bytes, header.mime, header.label),
     };
     if payload.len() > tools::READ_IMAGE_MAX_BYTES {
-        return ToolOutcome::error(format!(
-            "image {path} is too large to attach ({:.1} MB; the limit is {:.2} MB) — \
-             turn on Auto-resize images in /settings, or downscale it with a bash command first",
-            payload.len() as f64 / MB,
-            tools::READ_IMAGE_MAX_BYTES as f64 / MB,
-        ));
+        return image_too_large(path, payload.len());
     }
     // The session keeps this one encoding: every later turn re-sends the
     // picture, and reads it back from the cache rather than from the file
@@ -1387,11 +1465,11 @@ fn read_image(path: &str, bytes: &[u8]) -> ToolOutcome {
             label,
             width,
             height,
-            bytes.len(),
+            file_len,
             small.size,
             small.bytes.len(),
         ),
-        None => tools::format_read_image(label, width, height, bytes.len()),
+        None => tools::format_read_image(label, width, height, file_len),
     };
     ToolOutcome::ok(text).with_image(url)
 }
@@ -2014,6 +2092,33 @@ os.write(1, b"\n")'"#;
             out.output.contains("not a supported image"),
             "the model learns what is actually wrong: {}",
             out.output
+        );
+    }
+
+    #[test]
+    fn the_downscale_declines_an_image_past_what_read_reads_whole() {
+        // An image past `READ_IMAGE_WHOLE_MAX_BYTES` is answered from its
+        // header, which is what a read of the whole file answered only while
+        // the downscale declines a source that large. A picture that needs
+        // shrinking, and that bytes after it do not keep from decoding, is
+        // shrunk short of the size and declined past it.
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_fn(2400, 2400, |x, y| {
+            image::Rgb([(x % 256) as u8, (y % 256) as u8, 90])
+        })
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+        let mut bytes = png.into_inner();
+        let cap = crate::images::AUTO_RESIZE_MAX_PIXELS;
+        bytes.resize(bytes.len() + (1 << 20), 0);
+        assert!(
+            crate::images::downscale_to(&bytes, image::ImageFormat::Png, cap).is_some(),
+            "shrunk short of the size"
+        );
+        bytes.resize(usize::try_from(READ_IMAGE_WHOLE_MAX_BYTES).unwrap() + 1, 0);
+        assert!(
+            crate::images::downscale_to(&bytes, image::ImageFormat::Png, cap).is_none(),
+            "declined past it"
         );
     }
 

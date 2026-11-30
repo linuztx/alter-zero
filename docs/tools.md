@@ -367,7 +367,11 @@ plots it just generated.
 - **Size cap**: `READ_IMAGE_MAX_BYTES` (3.75 MB raw, so the base64 form stays
   under the strictest mainstream provider's 5 MB per-image limit — Claude
   Code's own bound). An oversized file fails with a recoverable "downscale or
-  convert it with a bash command first".
+  convert it with a bash command first". A file past 64 MiB, more than the
+  downscale will decode, is never read whole: its header is sniffed and sized
+  through a buffered reader, and what is sent of it is a copy an earlier turn
+  shrank, else nothing — the answer a whole read gave, without the gigabytes a
+  mis-named disk image used to cost (`read_large_image`).
 - **Rendering**: the cell shows the fact line as a plain `⎿` output block —
   `ui::parse_file_cell` requires the numbered gutter and falls back to the
   legacy rendering, and the terminal can't show pixels anyway (same stance as
