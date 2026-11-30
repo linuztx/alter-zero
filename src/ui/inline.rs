@@ -243,16 +243,17 @@ fn host_end(address: &str) -> usize {
 /// Append a plain-text node's segments under `base`, autolinking bare URLs
 /// (`docs/links.md`): each detected URL takes the markdown-target dress —
 /// [`link_url_color`] + underline, a URL is a URL — plus the carrier that
-/// keeps every wrapped fragment opening the whole target; the prose around it
-/// is untouched.
+/// keeps every wrapped fragment opening the whole target (on a line still
+/// streaming, a URL still forming only once it was interned — *A URL still
+/// forming*); the prose around it is untouched.
 fn autolink_text(text: &str, base: Style, out: &mut Vec<(String, Style)>) {
     let mut at = 0;
     for range in links::find_urls(text) {
         if range.start > at {
             out.push((text[at..range.start].to_string(), base));
         }
-        let url = &text[range.clone()];
-        out.push((url.to_string(), links::linked(link_dress(base), url)));
+        let style = links::linked_detected(link_dress(base), text, range.clone());
+        out.push((text[range.clone()].to_string(), style));
         at = range.end;
     }
     if at < text.len() {
@@ -303,7 +304,7 @@ fn linkify_with(
             let stop = range.end.min(end);
             out.push((
                 text[start..stop].to_string(),
-                links::linked(style, &text[range.clone()]),
+                links::linked_detected(style, &text, range.clone()),
             ));
             at = stop;
             if range.end <= end {

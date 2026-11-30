@@ -562,18 +562,23 @@ impl StreamRender {
         // (`tail_rows` carries the same guard, so commit and preview agree on
         // the frontier).
         let tail_src = &text[self.consumed..];
-        let mut tail = if tail_src.is_empty() && clone.in_table() {
-            Vec::new()
-        } else {
-            clone.feed_line(tail_src)
-        };
-        // A table is open — entering the trailing line (`self.renderer`), or
-        // opened/kept open by it (`clone`): flush the buffered block off the
-        // clone so the forming grid renders whole. Nothing of it has committed,
-        // so it all falls inside the uncommitted range below.
-        if self.renderer.in_table() || clone.in_table() {
-            tail.extend(clone.flush());
-        }
+        // The line is still growing, on every chunk: a URL running to its end
+        // is looked up, never interned (`docs/links.md` *A URL still forming*).
+        let tail = crate::links::rendering_growing_line(tail_src, || {
+            let mut tail = if tail_src.is_empty() && clone.in_table() {
+                Vec::new()
+            } else {
+                clone.feed_line(tail_src)
+            };
+            // A table is open — entering the trailing line (`self.renderer`),
+            // or opened/kept open by it (`clone`): flush the buffered block off
+            // the clone so the forming grid renders whole. Nothing of it has
+            // committed, so it all falls inside the uncommitted range below.
+            if self.renderer.in_table() || clone.in_table() {
+                tail.extend(clone.flush());
+            }
+            tail
+        });
         // The uncommitted rows of the virtual `frozen ++ tail`.
         let skip = self.committed.min(self.frozen.len());
         let mut rows = self.frozen.owned_range(skip..self.frozen.len());
