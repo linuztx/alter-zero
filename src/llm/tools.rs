@@ -1027,7 +1027,7 @@ fn read_spec() -> Value {
         json!({
             "type": "object",
             "properties": {
-                "path": {
+                "file_path": {
                     "type": "string",
                     "description": "The absolute path to the file to read."
                 },
@@ -1041,7 +1041,7 @@ fn read_spec() -> Value {
                     "description": "Maximum number of lines to read."
                 }
             },
-            "required": ["path"],
+            "required": ["file_path"],
             "additionalProperties": false
         }),
     )
@@ -1058,7 +1058,7 @@ fn write_spec() -> Value {
         json!({
             "type": "object",
             "properties": {
-                "path": {
+                "file_path": {
                     "type": "string",
                     "description": "The absolute path to the file to write \
                         (must be absolute, not relative)."
@@ -1068,7 +1068,7 @@ fn write_spec() -> Value {
                     "description": "The full contents to write to the file."
                 }
             },
-            "required": ["path", "content"],
+            "required": ["file_path", "content"],
             "additionalProperties": false
         }),
     )
@@ -1086,7 +1086,7 @@ fn edit_spec() -> Value {
         json!({
             "type": "object",
             "properties": {
-                "path": {
+                "file_path": {
                     "type": "string",
                     "description": "The absolute path to the file to modify."
                 },
@@ -1104,7 +1104,7 @@ fn edit_spec() -> Value {
                         a unique match. Defaults to false."
                 }
             },
-            "required": ["path", "old_string", "new_string"],
+            "required": ["file_path", "old_string", "new_string"],
             "additionalProperties": false
         }),
     )
@@ -1466,10 +1466,46 @@ fn effective_session_timeout_ms(timeout: Option<u64>) -> u64 {
         .clamp(1, BASH_MAX_TIMEOUT_MS)
 }
 
+/// The names a file tool's file arrives under, in the order they are read:
+/// `file_path`, the parameter — Claude Code's spelling, so a model trained on
+/// its tools and a hook written for them read the same key — then `path`, its
+/// name before, still taken because a resumed conversation replays calls made
+/// with it (`docs/tools.md`). The argument structs below say the same with a
+/// serde alias; this is the list for the readers that never parse a whole
+/// call — the header summary, the streaming preview, the inline picture.
+pub const FILE_PATH_KEYS: [&str; 2] = ["file_path", "path"];
+
+/// The file a file tool's arguments name, under either of
+/// [`FILE_PATH_KEYS`] — `None` when neither is a string.
+#[must_use]
+pub fn file_path_arg(arguments: &Value) -> Option<&str> {
+    FILE_PATH_KEYS
+        .iter()
+        .find_map(|key| arguments.get(*key))
+        .and_then(Value::as_str)
+}
+
+/// The file a file tool's arguments name when they are no whole JSON object
+/// — a call the output cap cut off part-way (`docs/unfinished-replies.md`):
+/// read as the streaming preview reads them, so a path that closed before the
+/// cut names the file and one still arriving names nothing.
+fn partial_file_path(arguments: &str) -> Option<String> {
+    let mut scanner = crate::app::ArgsScanner::default();
+    scanner.feed(arguments);
+    FILE_PATH_KEYS
+        .iter()
+        .find_map(|key| scanner.field(key))
+        .filter(|field| field.closed)
+        .map(|field| field.value.clone())
+}
+
 /// Parsed `read` arguments.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ReadArgs {
-    pub path: String,
+    /// The file to read — sent as `file_path`, or as `path`, the name it had
+    /// before ([`FILE_PATH_KEYS`]).
+    #[serde(alias = "path")]
+    pub file_path: String,
     #[serde(default, deserialize_with = "lenient::count_usize")]
     pub offset: Option<usize>,
     #[serde(default, deserialize_with = "lenient::count_usize")]
@@ -1479,14 +1515,18 @@ pub struct ReadArgs {
 /// Parsed `write` arguments.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct WriteArgs {
-    pub path: String,
+    /// The file to write — `file_path`, or the old `path` ([`FILE_PATH_KEYS`]).
+    #[serde(alias = "path")]
+    pub file_path: String,
     pub content: String,
 }
 
 /// Parsed `edit` arguments.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct EditArgs {
-    pub path: String,
+    /// The file to edit — `file_path`, or the old `path` ([`FILE_PATH_KEYS`]).
+    #[serde(alias = "path")]
+    pub file_path: String,
     pub old_string: String,
     pub new_string: String,
     #[serde(default, deserialize_with = "lenient::flag")]
@@ -1679,7 +1719,10 @@ pub fn summarize_call(name: &str, arguments: &str) -> String {
     let summary = match name {
         // Handled above; an unparseable call falls back to the flatten below.
         "bash" => None,
-        "read" | "write" | "edit" => field("path"),
+        "read" | "write" | "edit" => match value.as_ref() {
+            Some(value) => file_path_arg(value).map(str::to_string),
+            None => Some(partial_file_path(arguments).unwrap_or_default()),
+        },
         AGENT_TOOL_NAME => field("description"),
         // `● Skill(dataviz)` — the name alone, the reference's header. The
         // optional `args` stay out of it: they are prose, and the cell has
@@ -3360,7 +3403,48 @@ mod tests {
         let bash = &specs[0]["function"]["parameters"]["required"];
         assert_eq!(*bash, json!(["command"]));
         let edit = &specs[3]["function"]["parameters"]["required"];
-        assert_eq!(*edit, json!(["path", "old_string", "new_string"]));
+        assert_eq!(*edit, json!(["file_path", "old_string", "new_string"]));
+    }
+
+    #[test]
+    fn the_file_tools_name_their_file_file_path() {
+        // Claude Code's spelling, so a model trained on its tools and a hook
+        // written for them read the same key — listed first, so a model that
+        // writes the keys in the schema's order names the file before its
+        // content (docs/tools.md).
+        for spec in [read_spec(), write_spec(), edit_spec()] {
+            let name = spec["function"]["name"].as_str().unwrap().to_string();
+            let params = &spec["function"]["parameters"];
+            let properties = params["properties"].as_object().unwrap();
+            assert_eq!(
+                properties.keys().next().map(String::as_str),
+                Some("file_path"),
+                "{name}: {params}"
+            );
+            assert!(
+                !properties.contains_key("path"),
+                "{name} still offers `path`: {params}"
+            );
+            assert_eq!(params["required"][0], "file_path", "{name}: {params}");
+        }
+    }
+
+    #[test]
+    fn the_file_tools_read_file_path_and_still_take_the_old_path() {
+        // `path`, the parameter's old name, still parses: a resumed
+        // conversation replays calls made with it, and a model copying them
+        // is not refused for it (docs/tools.md).
+        let write: WriteArgs = parse_args(r#"{"file_path":"a.py","content":"x"}"#).unwrap();
+        assert_eq!(write.file_path, "a.py");
+        let old: WriteArgs = parse_args(r#"{"path":"a.py","content":"x"}"#).unwrap();
+        assert_eq!(old.file_path, "a.py");
+        let read: ReadArgs = parse_args(r#"{"file_path":"b.txt","offset":3}"#).unwrap();
+        assert_eq!(read.file_path, "b.txt");
+        let edit: EditArgs =
+            parse_args(r#"{"file_path":"c.rs","old_string":"x","new_string":"y"}"#).unwrap();
+        assert_eq!(edit.file_path, "c.rs");
+        let missing = parse_args::<WriteArgs>(r#"{"content":"x"}"#).unwrap_err();
+        assert!(missing.contains("`file_path`"), "{missing}");
     }
 
     #[test]
@@ -3521,13 +3605,44 @@ mod tests {
             "cargo test"
         );
         assert_eq!(
-            summarize_call("read", r#"{"path":"src/app.rs","offset":10}"#),
+            summarize_call("read", r#"{"file_path":"src/app.rs","offset":10}"#),
             "src/app.rs"
         );
+        assert_eq!(
+            summarize_call("edit", r#"{"file_path":"a/b.rs","old_string":"x"}"#),
+            "a/b.rs"
+        );
+        assert_eq!(
+            summarize_call("write", r#"{"file_path":"c.py","content":"x"}"#),
+            "c.py"
+        );
+        // The parameter's old name still names the file: a resumed
+        // conversation's calls were made with it (docs/tools.md).
         assert_eq!(
             summarize_call("edit", r#"{"path":"a/b.rs","old_string":"x"}"#),
             "a/b.rs"
         );
+    }
+
+    #[test]
+    fn a_file_call_cut_off_mid_arguments_still_names_its_file() {
+        // The output cap can stop a `write` part-way through its content:
+        // the arguments never close, but a path that came first did — and the
+        // cell answering the call should say which file was not written
+        // (docs/unfinished-replies.md), not show half a JSON object.
+        assert_eq!(
+            summarize_call("write", r#"{"file_path":"/tmp/a.py","content":"print("#),
+            "/tmp/a.py"
+        );
+        assert_eq!(
+            summarize_call("edit", r#"{"path":"b.rs","old_string":"fn ma"#),
+            "b.rs",
+            "the old name too"
+        );
+        // A path still arriving names nothing — and neither do the raw
+        // arguments, which only spelled half an object.
+        assert_eq!(summarize_call("write", r#"{"content":"x = 1"#), "");
+        assert_eq!(summarize_call("write", r#"{"file_path":"/tmp/a"#), "");
     }
 
     #[test]
@@ -4328,7 +4443,7 @@ mod tests {
         // every word, and "the absolute path to the file to X" says it all.
         for spec in [read_spec(), write_spec(), edit_spec()] {
             let name = spec["function"]["name"].as_str().unwrap().to_string();
-            let desc = spec["function"]["parameters"]["properties"]["path"]["description"]
+            let desc = spec["function"]["parameters"]["properties"]["file_path"]["description"]
                 .as_str()
                 .unwrap();
             assert!(

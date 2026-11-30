@@ -69,7 +69,7 @@ pub fn permission_request(
     match call.name.as_str() {
         "write" => {
             let args: WriteArgs = tools::parse_args(&call.arguments).ok()?;
-            let old = std::fs::read_to_string(&args.path).ok();
+            let old = std::fs::read_to_string(&args.file_path).ok();
             let (kind, body) = match &old {
                 Some(old) => (
                     PermissionKind::Edit,
@@ -83,7 +83,7 @@ pub fn permission_request(
             Some(PermissionRequest {
                 id: String::new(),
                 kind,
-                target: args.path,
+                target: args.file_path,
                 body,
                 detail: None,
                 agent,
@@ -93,14 +93,14 @@ pub fn permission_request(
         }
         "edit" => {
             let args: EditArgs = tools::parse_args(&call.arguments).ok()?;
-            let old = std::fs::read_to_string(&args.path).ok()?;
+            let old = std::fs::read_to_string(&args.file_path).ok()?;
             let result =
                 tools::apply_edit(&old, &args.old_string, &args.new_string, args.replace_all)
                     .ok()?;
             Some(PermissionRequest {
                 id: String::new(),
                 kind: PermissionKind::Edit,
-                target: args.path,
+                target: args.file_path,
                 body: render_numbered_diff(&tools::diff_lines(&old, &result.new_content)),
                 detail: None,
                 agent,

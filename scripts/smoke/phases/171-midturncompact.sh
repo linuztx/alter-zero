@@ -74,7 +74,7 @@ class Stub(BaseHTTPRequestHandler):
                           {"choices": [{"delta": {}, "finish_reason": "stop"}]}, usage(30000 * n)]
             else:
                 call = {"index": 0, "id": "call_171_%d" % n, "type": "function",
-                        "function": {"name": "read", "arguments": json.dumps({"path": notes})}}
+                        "function": {"name": "read", "arguments": json.dumps({"file_path": notes})}}
                 frames = [{"choices": [{"delta": {"tool_calls": [call]}}]},
                           {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]},
                           usage(30000 * n)]

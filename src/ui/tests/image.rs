@@ -45,7 +45,7 @@ fn image_read(path: &str, px: (u32, u32)) -> HistoryItem {
         truncated: false,
         context_output: None,
         approval_note: None,
-        arguments: Some(format!("{{\"path\":\"{path}\"}}")),
+        arguments: Some(format!("{{\"file_path\":\"{path}\"}}")),
         batch: None,
         call_id: None,
         position: None,
@@ -253,10 +253,17 @@ fn the_path_comes_from_the_models_verbatim_arguments() {
         _ => unreachable!(),
     };
     tool.args = "…truncated…".to_string();
-    let item = HistoryItem::Tool(tool);
+    let item = HistoryItem::Tool(tool.clone());
     assert_eq!(
         item_images(&item),
         vec![("/tmp/real.png".to_string(), (64, 64))]
+    );
+    // A call recorded under the parameter's old name, `path`, still finds
+    // its file (docs/tools.md).
+    tool.arguments = Some(r#"{"path":"/tmp/old.png"}"#.to_string());
+    assert_eq!(
+        item_images(&HistoryItem::Tool(tool)),
+        vec![("/tmp/old.png".to_string(), (64, 64))]
     );
     restore();
 }

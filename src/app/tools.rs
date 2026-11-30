@@ -901,8 +901,9 @@ pub struct ToolCall {
     /// `tool_calls` entry, so a later turn sees the call the model really
     /// made: a `write`'s whole `content`, an `edit`'s two strings, a `bash`
     /// call's `timeout`. The summary alone was lossy — a `write` replayed as
-    /// `{"path": …}` — which is why the executor could not collapse its
-    /// result to one line before (`docs/context.md`, `docs/tools.md`).
+    /// `{"file_path": …}`, its content gone — which is why the executor could
+    /// not collapse its result to one line before (`docs/context.md`,
+    /// `docs/tools.md`).
     ///
     /// `None` for a `!` shell cell, a call the app synthesized itself, and
     /// every record written before the field existed — the summary

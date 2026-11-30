@@ -1253,7 +1253,7 @@ fn a_streaming_write_takes_the_preview_slot_and_is_counted_exactly() {
     app.begin_stream();
     app.push_tool_call_fragment(&write_piece(
         "write",
-        r#"{"path":"a.py","content":"one\ntwo\nthr"#,
+        r#"{"file_path":"a.py","content":"one\ntwo\nthr"#,
     ));
     let rows = preview_rows(&app, 60);
     let lines = preview_lines(&app, 60, None, rows);
@@ -1277,7 +1277,7 @@ fn a_streaming_write_shows_in_the_painted_region() {
     app.begin_stream();
     app.push_tool_call_fragment(&write_piece(
         "write",
-        r#"{"path":"a.py","content":"print(1)\npri"#,
+        r#"{"file_path":"a.py","content":"print(1)\npri"#,
     ));
     let pv = preview_rows(&app, 60);
     let h = live_height(&app.input, 60, 30, true, pv, 0, 0, 0, 0, 0, 0);
@@ -1301,7 +1301,7 @@ fn a_queued_write_previews_its_head_under_waiting() {
     app.begin_stream();
     app.push_tool_call_fragment(&write_piece(
         "write",
-        r#"{"path":"a.py","content":"one\ntwo\n"}"#,
+        r#"{"file_path":"a.py","content":"one\ntwo\n"}"#,
     ));
     app.push_tool_call_fragment(&crate::stream::ToolCallFragment {
         index: 1,
@@ -1329,6 +1329,22 @@ fn a_queued_write_previews_its_head_under_waiting() {
         ["  ⎿  Waiting…", "      1 one", "      2 two"],
         "{texts:#?}"
     );
+}
+
+#[test]
+fn a_write_that_stops_waiting_for_its_path_re_signs_the_strip_flow() {
+    // A header row the strip flowed into scrollback stays frozen until the
+    // strip's flow key moves (docs/strip-flow.md), so whatever changes the
+    // header must move it: here a round sealed on a `write` that never named
+    // its path, whose content had already closed — the header drops its
+    // `waiting for path…` note while its path and its window stay as they
+    // were (docs/write-streaming.md *Where it sits in the strip*).
+    let mut app = App::new();
+    app.begin_stream();
+    app.push_tool_call_fragment(&write_piece("write", r#"{"content":"x\n"}"#));
+    let waiting = crate::ui::live::strip_flow_key(&app);
+    app.open_round(Vec::new());
+    assert_ne!(crate::ui::live::strip_flow_key(&app), waiting);
 }
 
 // --- One build of the strip's live cells a frame (docs/input-latency.md) ---

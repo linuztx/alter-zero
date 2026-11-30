@@ -715,7 +715,7 @@ fn a_write_streaming_into_the_scratchpad_is_the_group_counting_its_lines() {
     app.begin_stream();
     app.push_tool_call_fragment(&write_piece(
         "write",
-        &format!(r#"{{"path":"{}","content":"a\nb\nc"#, pad("g.py")),
+        &format!(r#"{{"file_path":"{}","content":"a\nb\nc"#, pad("g.py")),
     ));
     let rows = preview_rows(&app, 80);
     let lines = preview_lines(&app, 80, None, rows);
@@ -734,7 +734,7 @@ fn a_scratchpad_write_joins_the_reads_while_it_streams() {
     let mut app = holding_a_read("mathutil.py");
     app.push_tool_call_fragment(&write_piece(
         "write",
-        &format!(r#"{{"path":"{}","content":"a\nb"#, pad("g.py")),
+        &format!(r#"{{"file_path":"{}","content":"a\nb"#, pad("g.py")),
     ));
     let rows = preview_rows(&app, 80);
     let lines = preview_lines(&app, 80, None, rows);
@@ -763,7 +763,7 @@ fn a_write_whose_path_is_not_out_yet_keeps_the_group_over_its_cell() {
             "● Reading 1 file… (ctrl+o to expand)",
             "  ⎿  mathutil.py",
             "",
-            "● Write",
+            "● Write(waiting for path…)",
             "  ⎿  Writing…",
         ]
     );
@@ -775,7 +775,7 @@ fn a_queued_scratchpad_write_stays_the_group_with_the_lines_it_streamed() {
     app.begin_stream();
     app.push_tool_call_fragment(&write_piece(
         "write",
-        &format!(r#"{{"path":"{}","content":"a\nb\n"}}"#, pad("g.py")),
+        &format!(r#"{{"file_path":"{}","content":"a\nb\n"}}"#, pad("g.py")),
     ));
     app.start_tool_batch(&[crate::stream::ToolCallSummary {
         name: "Write".to_string(),

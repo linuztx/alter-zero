@@ -1105,7 +1105,7 @@ fn ctrl_o_shows_a_streaming_write_whole_and_follows_it() {
     app.push_tool_call_fragment(&crate::stream::ToolCallFragment {
         index: 0,
         name: "write".to_string(),
-        arguments: r#"{"path":"a.py","content":"first\nsecond\n"#.to_string(),
+        arguments: r#"{"file_path":"a.py","content":"first\nsecond\n"#.to_string(),
     });
     let mut cache = TranscriptCache::new();
     let texts: Vec<String> = cache.lines(&app, 80).iter().map(plain).collect();
@@ -1132,7 +1132,7 @@ fn ctrl_o_shows_a_queued_writes_whole_file() {
     let mut app = App::new();
     app.begin_stream();
     let content: String = (1..=14).map(|i| format!("row {i}\n")).collect();
-    let arguments = serde_json::json!({ "path": "a.py", "content": content }).to_string();
+    let arguments = serde_json::json!({ "file_path": "a.py", "content": content }).to_string();
     app.push_tool_call_fragment(&crate::stream::ToolCallFragment {
         index: 0,
         name: "write".to_string(),

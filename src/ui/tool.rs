@@ -100,27 +100,11 @@ pub(super) fn tool_header_lines(
     pulse: Option<Duration>,
     paths: &PathDisplay,
 ) -> Vec<Line<'static>> {
-    let name_style = Style::new()
-        .fg(tool_name_color())
-        .add_modifier(Modifier::BOLD);
-    let bullet = || {
-        bullet_span(
-            tool_status_color(tool.status),
-            running_blink(tool.status, pulse),
-        )
-    };
-    // An MCP header wears its server capitalized (`Deepwiki - ask_question
-    // (MCP)`) while the record keeps the configured spelling — the context
-    // replay inverts `tool.name`, so the capitalization lives only at this
-    // render seam (`docs/mcp.md`). The same string feeds the width math
-    // below: `to_uppercase` can widen a non-ASCII first char, and the
-    // painted row and the reserved indent must agree.
-    let display = if crate::mcp::is_mcp_display_name(&tool.name) {
-        crate::mcp::capitalize_display(&tool.name)
-    } else {
-        tool.name.clone()
-    };
-    let name = || Span::styled(display.clone(), name_style);
+    // The same string feeds the width math below: `to_uppercase` can widen a
+    // non-ASCII first char, and the painted row and the reserved indent must
+    // agree.
+    let display = header_display_name(tool);
+    let lead = || header_lead(tool, &display, pulse);
     // An MCP call stores its **raw arguments JSON** (what makes the record
     // replayable — `docs/mcp.md`); the header derives the pretty
     // `key: "value"` form at render time instead.
@@ -140,7 +124,7 @@ pub(super) fn tool_header_lines(
         shown_args(&tool.name, &tool.args, paths)
     };
     if args.is_empty() {
-        return vec![Line::from(vec![bullet(), name()])];
+        return vec![Line::from(lead())];
     }
     let args_style = Style::new()
         .fg(tool_args_color())
@@ -221,11 +205,9 @@ pub(super) fn tool_header_lines(
         .enumerate()
         .map(|(i, row)| {
             let mut spans = if i == 0 {
-                vec![
-                    bullet(),
-                    name(),
-                    Span::styled(TOOL_HEADER_OPEN.to_string(), args_style),
-                ]
+                let mut spans = lead();
+                spans.push(Span::styled(TOOL_HEADER_OPEN.to_string(), args_style));
+                spans
             } else {
                 vec![Span::raw(" ".repeat(indent_cols))]
             };
@@ -254,6 +236,69 @@ pub(super) fn tool_header_lines(
             Line::from(spans)
         })
         .collect()
+}
+
+/// The name a call's header shows. An MCP header wears its server
+/// capitalized (`Deepwiki - ask_question (MCP)`) while the record keeps the
+/// configured spelling — the context replay inverts `tool.name`, so the
+/// capitalization lives only at this render seam (`docs/mcp.md`).
+fn header_display_name(tool: &ToolCall) -> String {
+    if crate::mcp::is_mcp_display_name(&tool.name) {
+        crate::mcp::capitalize_display(&tool.name)
+    } else {
+        tool.name.clone()
+    }
+}
+
+/// What every header row opens with: the `●` in the call's status colour,
+/// blinking while it runs ([`bullet_span`]), then `display` — the header's
+/// name ([`header_display_name`]) — in bold.
+fn header_lead(tool: &ToolCall, display: &str, pulse: Option<Duration>) -> Vec<Span<'static>> {
+    let name_style = Style::new()
+        .fg(tool_name_color())
+        .add_modifier(Modifier::BOLD);
+    vec![
+        bullet_span(
+            tool_status_color(tool.status),
+            running_blink(tool.status, pulse),
+        ),
+        Span::styled(display.to_string(), name_style),
+    ]
+}
+
+/// The header of a call whose arguments have not yet said what the header
+/// names — a `write` still **waiting for its path**, since a model may write
+/// the `content` first (`docs/write-streaming.md` *Waiting for the path*):
+/// the lead of [`tool_header_lines`] and its own `(`/`)` around the dim
+/// `note`, which stands where the path will. One row, never wrapped: the
+/// note is a placeholder, and wrapping it would grow the header by a row
+/// only until the path arrives. A note too wide for what is left of the row
+/// beside `● {name}(` and `)` gives way to the bare [`TOOL_HEADER_ELLIPSIS`].
+pub(super) fn pending_header_line(
+    tool: &ToolCall,
+    note: &str,
+    width: u16,
+    pulse: Option<Duration>,
+) -> Line<'static> {
+    let display = header_display_name(tool);
+    let frame = Style::new()
+        .fg(tool_args_color())
+        .add_modifier(Modifier::BOLD);
+    let room = (width as usize).saturating_sub(
+        cols(TOOL_BULLET) + cols(&display) + cols(TOOL_HEADER_OPEN) + cols(TOOL_HEADER_CLOSE),
+    );
+    let note = if cols(note) <= room {
+        note
+    } else {
+        TOOL_HEADER_ELLIPSIS
+    };
+    let mut spans = header_lead(tool, &display, pulse);
+    spans.extend([
+        Span::styled(TOOL_HEADER_OPEN.to_string(), frame),
+        Span::styled(note.to_string(), Style::new().fg(tool_dim_color())),
+        Span::styled(TOOL_HEADER_CLOSE.to_string(), frame),
+    ]);
+    Line::from(spans)
 }
 
 /// The collapsed header's cut of a call's `args` — Claude Code's

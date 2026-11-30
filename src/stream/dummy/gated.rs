@@ -34,8 +34,8 @@ pub(in crate::stream) fn unattended_refusal(
     request: &PermissionRequest,
 ) -> crate::permission::UnattendedRefusal {
     let (tool_name, input) = match request.kind {
-        PermissionKind::Write => ("write", serde_json::json!({ "path": request.target })),
-        PermissionKind::Edit => ("edit", serde_json::json!({ "path": request.target })),
+        PermissionKind::Write => ("write", serde_json::json!({ "file_path": request.target })),
+        PermissionKind::Edit => ("edit", serde_json::json!({ "file_path": request.target })),
         PermissionKind::Bash => ("bash", serde_json::json!({ "command": request.target })),
         PermissionKind::Mcp => (request.target.as_str(), serde_json::json!({})),
         PermissionKind::Session => (
@@ -78,7 +78,7 @@ impl ScriptedTool {
         Self {
             kind: "Write",
             args: path.to_string(),
-            arguments: serde_json::json!({ "path": path, "content": content }).to_string(),
+            arguments: serde_json::json!({ "file_path": path, "content": content }).to_string(),
             ack: Some(crate::llm::tools::write_ack(path, /*created=*/ true)),
         }
     }

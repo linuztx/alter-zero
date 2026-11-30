@@ -1967,7 +1967,7 @@ fn a_retry_drops_an_open_thought_and_a_call_being_generated() {
     assert_eq!(app.reasoning(), None, "dropped, never settled into a cell");
     assert_eq!(history_lines(&app), ["User: explain the parser"]);
 
-    let arguments = r##"{"path": "notes.md", "content": "# Notes\n"}"##;
+    let arguments = r##"{"file_path": "notes.md", "content": "# Notes\n"}"##;
     let (head, tail) = arguments.split_at(arguments.len() / 2);
     for (name, piece) in [("write", head), ("", tail)] {
         stream_event(

@@ -1520,7 +1520,7 @@ fn an_agent_views_strip_streams_the_subagents_write_like_the_main_one() {
         &StreamEvent::ToolCallDelta(ToolCallFragment {
             index: 0,
             name: "write".to_string(),
-            arguments: r#"{"path":"a.py","content":"one\ntwo"#.to_string(),
+            arguments: r#"{"file_path":"a.py","content":"one\ntwo"#.to_string(),
         }),
     );
     app.open_agent_view("a1");

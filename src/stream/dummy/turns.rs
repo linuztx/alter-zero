@@ -37,14 +37,19 @@ const DUMMY_THINKING: &str = "Let me read the file first.\nThen edit it and run 
 /// [`DUMMY_THINKING`] does for reasoning, `docs/status-indicator.md`). The
 /// file-change demo's `write` is generated from its real arguments instead,
 /// so the file streams into its cell (`files_turn`, `docs/write-streaming.md`).
-const DUMMY_READ_CALL: &[&str] = &["read", "{\"path\":", "\"about.py\"}"];
-const DUMMY_ABOUT_EDIT_CALL: &[&str] = &["edit", "{\"path\":", "\"about.py\",", "\"old_string\":"];
+const DUMMY_READ_CALL: &[&str] = &["read", "{\"file_path\":", "\"about.py\"}"];
+const DUMMY_ABOUT_EDIT_CALL: &[&str] = &[
+    "edit",
+    "{\"file_path\":",
+    "\"about.py\",",
+    "\"old_string\":",
+];
 const DUMMY_ABOUT_BASH_CALL: &[&str] = &["bash", "{\"command\":", "\"python3 about.py\"}"];
 const DUMMY_PING_CALL: &[&str] = &["bash", "{\"command\":", "\"ping x.invalid\"}"];
 const DUMMY_FIZZ_BASH_CALL: &[&str] = &["bash", "{\"command\":", "\"python3 fizzbuzz.py\"}"];
 const DUMMY_EDIT_CALL: &[&str] = &[
     "edit",
-    "{\"path\":",
+    "{\"file_path\":",
     "\"fizzbuzz.py\",",
     "\"old_string\":",
     "…",
@@ -149,7 +154,7 @@ impl ScriptedCall {
         Self {
             name: "Read",
             args: path.to_string(),
-            arguments: serde_json::json!({ "path": path }).to_string(),
+            arguments: serde_json::json!({ "file_path": path }).to_string(),
             ack: None,
             output: crate::llm::tools::format_read(source, None, None),
             exit: None,
@@ -214,7 +219,7 @@ impl ScriptedCall {
         Self {
             name: "Write",
             args: path.to_string(),
-            arguments: serde_json::json!({ "path": path, "content": content }).to_string(),
+            arguments: serde_json::json!({ "file_path": path, "content": content }).to_string(),
             // The live executor's two-text split: the numbered body is the
             // cell, one line is what the model reads (`docs/tools.md`).
             ack: Some(crate::llm::tools::write_ack(path, /*created=*/ true)),
@@ -232,7 +237,7 @@ impl ScriptedCall {
             name: "Edit",
             args: path.to_string(),
             arguments: serde_json::json!({
-                "path": path,
+                "file_path": path,
                 "old_string": old,
                 "new_string": new,
             })

@@ -86,6 +86,7 @@ fn every_error_kind_reads_back_from_its_rollout_name() {
             "approval_required",
             "tool_call_limit",
             "backend_error",
+            "cut_off",
         ]
     );
     for kind in ToolErrorKind::ALL {

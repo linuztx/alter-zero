@@ -79,19 +79,14 @@ fn tool_image(tool: &ToolCall) -> Option<(String, (u32, u32))> {
     Some((read_path(tool), px))
 }
 
-/// The file a `read` call names: the model's verbatim `path` argument when it
-/// parses, else the one-line summary the header shows (a pre-`arguments`
-/// rollout, where the summary *is* the path).
+/// The file a `read` call names: the model's verbatim `file_path` argument —
+/// or `path`, its old name — when it parses, else the one-line summary the
+/// header shows (a pre-`arguments` rollout, where the summary *is* the path).
 fn read_path(tool: &ToolCall) -> String {
     tool.arguments
         .as_deref()
         .and_then(|args| serde_json::from_str::<serde_json::Value>(args).ok())
-        .and_then(|value| {
-            value
-                .get("path")
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_string)
-        })
+        .and_then(|value| crate::llm::tools::file_path_arg(&value).map(str::to_string))
         .unwrap_or_else(|| tool.args.clone())
 }
 
