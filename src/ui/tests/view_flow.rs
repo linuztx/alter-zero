@@ -655,7 +655,7 @@ fn streaming_write_app(lines: usize, closed: bool) -> App {
     app.push_tool_call_fragment(&crate::stream::ToolCallFragment {
         index: 0,
         name: "write".to_string(),
-        arguments: format!(r#"{{"path":"a.py","content":{content}"#),
+        arguments: format!(r#"{{"file_path":"a.py","content":{content}"#),
     });
     app
 }

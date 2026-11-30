@@ -422,10 +422,12 @@ fn reconstruct_arguments(tool: &ToolCall) -> String {
     // The legacy table: what a record with no arguments of its own can be
     // rebuilt into from the one-line summary. Lossy by construction — it is
     // why the arguments are recorded now — but it keeps a pre-field rollout
-    // replaying exactly as it always did.
+    // replaying as a call the tools offered today would take: a file tool's
+    // under `file_path`, the parameter it names its file by now
+    // (`docs/tools.md`).
     let key = match tool.name.as_str() {
         "Bash" => "command",
-        "Read" | "Write" | "Edit" => "path",
+        "Read" | "Write" | "Edit" => "file_path",
         // A `skill` call's summary *is* the skill name (`docs/skills.md`), so
         // it reconstructs exactly — and it must, since `skill` is a required
         // parameter a validating provider rejects the call without. The
@@ -1339,7 +1341,7 @@ mod tests {
                     vec![ContextToolCall::new(
                         "call_0",
                         "read",
-                        r#"{"path":"src/main.rs"}"#
+                        r#"{"file_path":"src/main.rs"}"#
                     )]
                 ),
                 ContextMessage::tool_result("call_0", "fn main() {}"),
@@ -1482,7 +1484,11 @@ mod tests {
             vec![
                 ContextMessage::assistant_tool_calls(
                     "let me check",
-                    vec![ContextToolCall::new("call_0", "read", r#"{"path":"f"}"#)]
+                    vec![ContextToolCall::new(
+                        "call_0",
+                        "read",
+                        r#"{"file_path":"f"}"#
+                    )]
                 ),
                 ContextMessage::tool_result("call_0", "L1"),
             ]
@@ -1521,8 +1527,8 @@ mod tests {
         assert_eq!(
             ctx[1].tool_calls,
             vec![
-                ContextToolCall::new("call_provider_a", "read", r#"{"path":"a.rs"}"#),
-                ContextToolCall::new("call_provider_b", "read", r#"{"path":"b.rs"}"#),
+                ContextToolCall::new("call_provider_a", "read", r#"{"file_path":"a.rs"}"#),
+                ContextToolCall::new("call_provider_b", "read", r#"{"file_path":"b.rs"}"#),
             ]
         );
         assert_eq!(
@@ -1786,7 +1792,7 @@ mod tests {
                     vec![ContextToolCall::new(
                         "call_0",
                         "read",
-                        r#"{"path":"src/main.rs"}"#
+                        r#"{"file_path":"src/main.rs"}"#
                     )]
                 ),
                 ContextMessage::tool_result("call_0", "L1"),
@@ -2018,7 +2024,11 @@ mod tests {
                 ContextMessage::new(ContextRole::User, "do the thing"),
                 ContextMessage::assistant_tool_calls(
                     "let me check",
-                    vec![ContextToolCall::new("call_0", "read", r#"{"path":"f"}"#)]
+                    vec![ContextToolCall::new(
+                        "call_0",
+                        "read",
+                        r#"{"file_path":"f"}"#
+                    )]
                 ),
                 ContextMessage::tool_result("call_0", "L1"),
                 ContextMessage::new(ContextRole::Assistant, "all done"),
@@ -3109,7 +3119,7 @@ mod tests {
         // no content, while the whole content rode the result as a numbered
         // body. The verbatim arguments make the replay lossless, which is
         // what lets the result collapse to one line (`docs/tools.md`).
-        let arguments = r#"{"path":"/tmp/a.py","content":"print(1)\n"}"#;
+        let arguments = r#"{"file_path":"/tmp/a.py","content":"print(1)\n"}"#;
         let history = vec![tool_with_arguments(
             "Write",
             "/tmp/a.py",
@@ -3127,7 +3137,7 @@ mod tests {
 
     #[test]
     fn an_edit_replays_with_both_strings_and_the_replace_all_flag() {
-        let arguments = r#"{"path":"/tmp/n.txt","old_string":"Rivero","new_string":"Rivera","replace_all":true}"#;
+        let arguments = r#"{"file_path":"/tmp/n.txt","old_string":"Rivero","new_string":"Rivera","replace_all":true}"#;
         let history = vec![tool_with_arguments("Edit", "/tmp/n.txt", arguments, "ok")];
         let ctx = context_messages(&history);
         assert_eq!(ctx[0].tool_calls[0].arguments, arguments);
@@ -3146,7 +3156,10 @@ mod tests {
             false,
         )];
         let ctx = context_messages(&history);
-        assert_eq!(ctx[0].tool_calls[0].arguments, r#"{"path":"hello.py"}"#);
+        assert_eq!(
+            ctx[0].tool_calls[0].arguments,
+            r#"{"file_path":"hello.py"}"#
+        );
     }
 
     #[test]

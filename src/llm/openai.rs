@@ -74,6 +74,13 @@ pub struct StreamOutcome {
     pub tool_calls: Vec<ToolCallRequest>,
     pub finish_reason: Option<String>,
     pub usage: Option<TokenUsage>,
+    /// A tool call the model was still writing when the stream stopped and
+    /// the wire never delivered — its tool's wire name, empty when no frame
+    /// named it. Only a wire that hands a call over whole can drop one: the
+    /// Responses API (`output_item.done`) and Anthropic's
+    /// (`content_block_stop`). Chat Completions keeps a cut call, truncated
+    /// arguments and all (`docs/unfinished-replies.md`).
+    pub unfinished_call: Option<String>,
 }
 
 /// Why a stream ended, in the crate's own terms — every wire's spelling of
@@ -956,6 +963,9 @@ fn drain_responses(
         tool_calls,
         finish_reason,
         usage,
+        // A call the output cap cut off never finished its item, so it is
+        // in none of `tool_calls` (docs/unfinished-replies.md).
+        unfinished_call: streams.unfinished(),
     })
 }
 
@@ -1001,6 +1011,9 @@ fn drain_anthropic(
             }),
         }
     })?;
+    // A block the stream never closed is no call to run — but one the model
+    // was writing when it stopped (docs/unfinished-replies.md).
+    let unfinished_call = acc.unfinished_call();
     let (tool_calls, finish_reason, usage) = acc.finish();
     Ok(StreamOutcome {
         text: super::thinking::ChatStreamResult {
@@ -1010,6 +1023,7 @@ fn drain_anthropic(
         tool_calls,
         finish_reason,
         usage,
+        unfinished_call,
     })
 }
 
@@ -1058,6 +1072,8 @@ fn drain_ollama(
         tool_calls,
         finish_reason,
         usage,
+        // A call arrives whole in one frame here: none is ever half-made.
+        unfinished_call: None,
     })
 }
 
@@ -1109,6 +1125,8 @@ fn drain_cloud_code(
         tool_calls: end.calls,
         finish_reason: end.finish_reason,
         usage: end.usage,
+        // A `functionCall` part arrives whole: none is ever half-made.
+        unfinished_call: None,
     })
 }
 
@@ -1240,6 +1258,8 @@ fn drain_stream(
         tool_calls: tools.finish(),
         finish_reason,
         usage,
+        // A cut call stays in `tool_calls`, its arguments truncated.
+        unfinished_call: None,
     })
 }
 
@@ -3317,6 +3337,24 @@ data: {"type":"response.completed","response":{"status":"completed"}}
             ]
         );
         assert_eq!(out.expect("the stream completes").tool_calls.len(), 1);
+    }
+
+    #[test]
+    fn a_responses_call_the_output_cap_cut_off_is_named_though_never_delivered() {
+        // The cut call never finishes its item, so the round delivers no
+        // call to run — and the continuation must still know one was being
+        // written, or it tells the model to carry on from where it stopped,
+        // which a model mid-file reads as "paste the rest"
+        // (docs/unfinished-replies.md).
+        let (out, _) = drain_responses_queued(vec![Ok(br#"data: {"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","call_id":"call_a","name":"write","arguments":""}}
+data: {"type":"response.function_call_arguments.delta","output_index":0,"delta":"{\"content\":\"line 1\\nli"}
+data: {"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"}}}
+"#
+        .to_vec())]);
+        let out = out.expect("an incomplete response still ends the stream");
+        assert!(out.tool_calls.is_empty(), "no call was delivered whole");
+        assert_eq!(out.finish_reason.as_deref(), Some("max_output_tokens"));
+        assert_eq!(out.unfinished_call.as_deref(), Some("write"));
     }
 
     #[test]

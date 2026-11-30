@@ -137,7 +137,19 @@ A draft's lifecycle is the round's:
    subagent fold's resolutions). A `Write` gives up the front adopted draft. The
    adopted drafts are front-first in queue order, so the k-th queued `Write` is
    always paired with the k-th adopted draft.
-5. **`clear`**: every turn edge drops it all (`begin_stream`, `begin_shell`,
+5. **`drop_unannounced`**: the round ended **without** announcing its calls,
+   so no batch will adopt the ones it was generating. The output cap stopped
+   the reply mid-call and the wire dropped the unfinished call — the
+   Responses API delivers a call only whole — and the turn goes on with a
+   continuation (`docs/unfinished-replies.md` *A call cut off part-way*).
+   The `HookNote` carrying that continuation is the boundary: a note only
+   ever comes between rounds, so `App::record_hook_note` and a subagent's
+   fold (`AgentRun::apply`) drop the generating drafts there, and the queue's
+   adopted ones stay. Left up, the cut call's preview froze on screen, and
+   the next round's call in the same wire slot folded into it: its file
+   streamed unseen while the cell showed the old one's head under `waiting
+   for path…`, and once queued, under the new call's path.
+6. **`clear`**: every turn edge drops it all (`begin_stream`, `begin_shell`,
    `finish_stream`, `fail_stream`, an interrupt, a blocked prompt, the end of a
    `/compact` turn, `/clear`). A half-generated call is never recorded. Its
    JSON is incomplete and the model never finished asking for it, so there is
@@ -161,8 +173,10 @@ geometry is the committed cell's, so the two cannot drift:
 - **The header** is the ordinary `● Write({path})` row (`tool_header_lines`,
   so the path display rule and the file link come with it). The path shows once
   its string has closed, since a header spelling `/home/us` for one frame would
-  read as a bug. While generating, the bullet blinks in the running grey
-  (`docs/tool-pulse.md`). Once queued it wears the queue's colours.
+  read as a bug. Until then the parentheses hold a dim **`waiting for path…`**
+  in the path's place (see *Waiting for the path* below). While generating,
+  the bullet blinks in the running grey (`docs/tool-pulse.md`). Once queued it
+  wears the queue's colours.
 - **The corner row** says where the call stands: `Writing {n} lines…` while it
   is generated, the line count growing as the lines arrive (`Writing…` before the
   first), then `Waiting…`/`Running…` once queued.
@@ -184,8 +198,8 @@ geometry is the committed cell's, so the two cannot drift:
 
 The window flips from tail to head on the content's closing quote, or when the
 round seals without one. It does not wait for the call to be announced. A
-`content` streamed before its `path` shows its head while the path is still
-arriving.
+`content` streamed before its `file_path` shows its head, under the waiting
+header, while the path is still arriving.
 
 Queued, a `Write` with an adopted draft shows the head under `Waiting…` instead
 of the bare `⎿ Waiting…` row. This applies in the live strip only. The
@@ -230,6 +244,46 @@ of a streaming 5,000-line write at four copies of the file. It measures one copy
 where the every-line cache's resident cost was about twenty-seven
 (`docs/memory.md`).
 
+## Waiting for the path
+
+A model writes a call's arguments in whatever order it chooses, and some write
+the `content` first. The whole file then streams before anything names it,
+and for that long the cell's header used to read a bare `● Write` — the look
+of a call that takes no arguments, or of a header that had lost its path. It
+keeps its parentheses now, and says what they wait for:
+
+```
+The content streaming, no path yet:            Once the path has arrived:
+
+● Write(waiting for path…)                     ● Write(fizzbuzz.py)
+  ⎿  Writing 12 lines…                           ⎿  Writing 17 lines…
+       3                                              1 #!/usr/bin/env python3
+       4                                              2 """Print FizzBuzz for the first n numbers."""
+       5 def fizzbuzz(n: int) -> None:                3
+       …                                              …
+```
+
+- **When.** `ToolDraft::path_pending`: no `file_path` has closed (nor
+  `path`, the parameter's old name, `docs/tools.md`) and the round is not
+  sealed, so one may still arrive. The note shows from the moment the
+  call is named, whichever field comes first, so the header changes once,
+  from the note to the path. A model that writes the path first shows the note
+  for the moment its path takes to stream. A round sealed on a call with no
+  path has nothing more to send, so its draft waits for nothing and shows the
+  bare name. The queued cell that takes over a moment later is the batch's.
+- **How it looks.** `tool::pending_header_line`: the header's own bullet,
+  name and bold `(`/`)` around the note, in the dim grey of the cell's other
+  placeholders (`Writing…`, `Waiting…`), never the bold white of the path it
+  stands in for. The same header shows in Ctrl+O.
+- **One row.** The note never wraps: it is a placeholder, and wrapping it
+  would grow the header by a row only for as long as the path takes to
+  arrive. On a row too narrow for it (under 26 columns) the note gives way to
+  a bare `…`: `● Write(…)`.
+- **Only the header changes** when the path arrives. A path written after
+  the content arrives once the content has closed, when the cell already
+  shows its head, so the body keeps the same rows, re-coloured once the path
+  names a language (the highlight cache's *path arriving after the content*).
+
 ## Where it sits in the strip
 
 `preview_lines`/`preview_rows` share a branch: the previews come after a live
@@ -240,9 +294,10 @@ the first fragment. Several previewed `write`s stack blank-separated, like a bat
 The cells count as **live cells** (`strip_preview_is_live_cells`), so a strip
 too tall for a small terminal flows its head into scrollback rather than
 trimming it (`docs/strip-flow.md`). `strip_flow_key` signs on each preview's
-path and whether it has finished, never on its rows. A streamed line therefore
-re-signs nothing, while the flip from tail to head, which replaces every row,
-does.
+path, whether it is still waiting for one, and whether it has finished, never
+on its rows. A streamed line therefore re-signs nothing, while the flip from
+tail to head, which replaces every row, does, and so does every change to the
+header: a header row flowed into scrollback is frozen until the key moves.
 
 **A write into the scratchpad has no cell here** while **Verbose output** is
 off (the default): once its path is out and inside a session's scratchpad
@@ -252,8 +307,9 @@ off (the default): once its path is out and inside a session's scratchpad
 is one walk, `ui::live::drafting_lines`, shared by the rows reserved and the
 rows drawn: the open group, then a cell for every draft that is not part of
 it. A draft whose path has not finished arriving is one of those — nothing
-says yet where it writes — so its cell streams under the group, which stays
-open over it; only a path outside every scratchpad closes the group
+says yet where it writes — so its cell, `waiting for path…`, streams under
+the group, which stays open over it; only a path outside every scratchpad
+closes the group
 (`App::draft_ends_group`, asked by the boundary after each piece). Once the
 batch adopts the drafts, a scratchpad `Write` the group counts takes its
 adopted draft along, so the k-th previewed cell outside the group still pairs
@@ -281,7 +337,10 @@ drives the **real** backend against a stub provider that streams a 30-line
 `write` six characters at a time, sampling the cell as it moves. Past ten
 lines the window's bottom row must keep moving down the file and line 1 must
 never show. Once the content closes, the cell must show lines 1 to 10, and the
-committed cell must keep them over `… +20 lines`. Phase 138b streams one long
+committed cell must keep them over `… +20 lines`. Then the stub streams the
+same file content first: the lines must stream under `Write(waiting for
+path…)`, no sample may show a header with nothing in it, and the write must
+commit under the path that came last. Phase 138b streams one long
 paragraph line the same way and reads the file back: the streaming cell must
 show more than three rows of it with no row ending in `…`, and the committed
 `Write` and `Read` cells must both show its last word (`docs/long-lines.md`
@@ -299,4 +358,8 @@ their tenth row with a `…` over `… +6 lines` (`docs/long-lines.md` §8).
   cannot know whether the file exists, so it previews the content as new, and
   the diff replaces it when the executor reports.
 - **A call the round never finished** (an Esc, an error, a request cut off) is not
-  recorded, as before. Its cell disappears with the turn's other live rows.
+  recorded, as before. Its cell disappears with the turn's other live rows —
+  or, when the output cap cut it off and the turn goes on, with its round: a
+  wire that drops such a call leaves its preview to `drop_unannounced`, and a
+  wire that keeps it, half an object, resolves it as a red `Cut off at the
+  output token limit · never ran` cell (`docs/unfinished-replies.md`).

@@ -63,7 +63,7 @@ fn every_entry_opens_on_a_role_chip_over_a_body_hung_on_the_gutter() {
     // id its result answers to.
     assert_eq!(
         texts[8],
-        format!(r#"     → read({{"path":"f"}})  {id}"#),
+        format!(r#"     → read({{"file_path":"f"}})  {id}"#),
         "{texts:?}"
     );
     assert!(!texts.iter().any(|t| t.contains("[tool")), "{texts:?}");
@@ -124,7 +124,7 @@ fn a_header_numbers_its_entry_and_estimates_its_size() {
         texts[3],
         format!(" USER  #2 · {}", estimate(count("hello")))
     );
-    let call = count("read") + count(r#"{"path":"f"}"#);
+    let call = count("read") + count(r#"{"file_path":"f"}"#);
     assert_eq!(
         texts[6],
         format!(
@@ -147,7 +147,10 @@ fn a_tool_call_row_lifts_the_tool_name_and_closes_on_its_id() {
     let id = first_call_id(&app);
     let lines = context_lines(&app, 80);
     let call = &lines[8];
-    assert_eq!(plain(call), format!(r#"     → read({{"path":"f"}})  {id}"#));
+    assert_eq!(
+        plain(call),
+        format!(r#"     → read({{"file_path":"f"}})  {id}"#)
+    );
     let name = call
         .spans
         .iter()
@@ -161,7 +164,7 @@ fn a_tool_call_row_lifts_the_tool_name_and_closes_on_its_id() {
         .iter()
         .find(|s| s.content.starts_with('('))
         .expect("an arguments span");
-    assert_eq!(args.content, r#"({"path":"f"})"#);
+    assert_eq!(args.content, r#"({"file_path":"f"})"#);
     assert_eq!(
         args.style.fg,
         Some(context_text_color()),
@@ -184,7 +187,10 @@ fn a_call_id_with_no_room_beside_its_call_takes_a_row_of_its_own() {
         .iter()
         .position(|t| t.contains("→ read("))
         .unwrap_or_else(|| panic!("{texts:?}"));
-    assert_eq!(texts[call], r#"     → read({"path":"f"})"#, "{texts:?}");
+    assert_eq!(
+        texts[call], r#"     → read({"file_path":"f"})"#,
+        "{texts:?}"
+    );
     assert_eq!(texts[call + 1], format!("     {id}"), "{texts:?}");
     assert!(texts.iter().all(|t| cols(t) <= 30), "{texts:?}");
 }

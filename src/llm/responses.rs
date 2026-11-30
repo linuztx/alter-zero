@@ -443,6 +443,8 @@ pub struct ToolStreams {
 struct StreamedCall {
     /// The [`ToolCallFragment::index`] its pieces carry.
     key: usize,
+    /// Its tool's wire name, once a frame named it.
+    name: String,
     named: bool,
     /// Some of its arguments streamed as deltas.
     streamed: bool,
@@ -460,6 +462,7 @@ impl ToolStreams {
             return None;
         }
         call.named = true;
+        call.name = name.to_string();
         Some(ToolCallFragment {
             index: call.key,
             name: name.to_string(),
@@ -499,6 +502,9 @@ impl ToolStreams {
             request.arguments.clone()
         };
         call.named = true;
+        if call.name.is_empty() {
+            call.name.clone_from(&request.name);
+        }
         call.streamed = true;
         call.finished = true;
         (!name.is_empty() || !arguments.is_empty()).then_some(ToolCallFragment {
@@ -506,6 +512,20 @@ impl ToolStreams {
             name,
             arguments,
         })
+    }
+
+    /// The call the model was still writing when the stream stopped — one
+    /// that opened or streamed but whose `output_item.done` never came — by
+    /// its tool's name, empty when no frame named it. The output cap stopping
+    /// a response mid-call is what leaves one: the round then has no call to
+    /// run, and the continuation says one was cut off
+    /// (`docs/unfinished-replies.md`).
+    #[must_use]
+    pub fn unfinished(&self) -> Option<String> {
+        self.calls
+            .iter()
+            .find(|call| !call.finished)
+            .map(|call| call.name.clone())
     }
 
     /// The call a frame belongs to, made when new: the one its `slot` names;
@@ -529,6 +549,7 @@ impl ToolStreams {
         });
         self.calls.push(StreamedCall {
             key,
+            name: String::new(),
             named: false,
             streamed: false,
             finished: false,
@@ -949,6 +970,27 @@ mod tests {
             }),
             "the finished item still owes its arguments, never the name"
         );
+    }
+
+    #[test]
+    fn a_call_whose_item_never_finished_is_named_as_unfinished() {
+        // A response the output cap stopped mid-call never sends the call's
+        // `output_item.done`, so the round has no call to run — but the
+        // model was writing one, and the continuation says so
+        // (docs/unfinished-replies.md).
+        let mut streams = ToolStreams::default();
+        assert_eq!(streams.unfinished(), None, "no call at all");
+        streams.opened(Some(0), "read");
+        streams.finished(Some(0), &request("read", "{}"));
+        assert_eq!(streams.unfinished(), None, "every call finished");
+        streams.opened(Some(1), "write");
+        streams.fragment(Some(1), r#"{"content":"x"#.to_string());
+        assert_eq!(streams.unfinished().as_deref(), Some("write"));
+
+        // One that streamed without ever being named is a call all the same.
+        let mut unnamed = ToolStreams::default();
+        unnamed.fragment(None, "{".to_string());
+        assert_eq!(unnamed.unfinished().as_deref(), Some(""));
     }
 
     #[test]

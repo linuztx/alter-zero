@@ -517,8 +517,10 @@ no-op with none open):
   group at its resolution, its own cell landing after the line;
 - a **subagent launch**, a **`write` starting to stream** into a cell of
   its own — one whose path is out and lies outside every scratchpad; until
-  its path is out nothing says where it writes, so its cell streams **under**
-  the open group, which stays up over it, and a scratchpad write joins it
+  its path is out nothing says where it writes, so its cell,
+  `● Write(waiting for path…)` (`docs/write-streaming.md` *Waiting for the
+  path*), streams **under** the open group, which stays up over it, and a
+  scratchpad write joins it
   instead —, a **steered message** landing, a **notice** (an error notice, a
   background shell's or an agent's completion);
 - a **permission prompt** about a call that is no member, so the line

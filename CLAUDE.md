@@ -5003,7 +5003,11 @@ but bug fixes still get a failing test first (TDD applies to fixes too).
   (empty, or cut off at the output cap: `RoundOutcome::CutOff`, read off each
   wire's stop reason by `StreamOutcome::stop_reason`) is answered with a
   continuation prompt recorded as a `HookNote`, two in a row at most, then a
-  red error (`docs/unfinished-replies.md`). The pure pieces — the tool defs +
+  red error (`docs/unfinished-replies.md`); a call the cap cut off part-way
+  never runs — answered as cut off where the wire kept it half an object,
+  named by the continuation where the wire dropped it
+  (`StreamOutcome::unfinished_call`), its streaming preview dropped with its
+  round (`ToolDrafts::drop_unannounced`). The pure pieces — the tool defs +
   edit engine (`llm::tools`), the streamed `tool_calls` accumulator
   (`llm::openai::ToolCallAccumulator`), and the loop itself — are unit-tested;
   the executor's file/process I/O is boundary code. Tools are on by default,
@@ -5048,7 +5052,7 @@ but bug fixes still get a failing test first (TDD applies to fixes too).
   `context::reconstruct_arguments` replays them whenever they parse as an
   object — so a `write`'s `content`, an `edit`'s two strings and a `bash`
   call's `wait` all ride the *call* now instead of being rebuilt from
-  `{"path": …}`, with the old per-tool reconstruction left as the fallback
+  `{"file_path": …}`, with the old per-tool reconstruction left as the fallback
   for pre-field rollouts and the `!` shell. Both file schemas close with the
   matching sentence (*do not read the file back to check it*), since a model
   that cannot see why the result shrank reaches for a verifying `read` that

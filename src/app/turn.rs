@@ -263,6 +263,11 @@ impl App {
         text: &str,
         report: Option<crate::hooks::HookReport>,
     ) {
+        // A note only ever comes between rounds — at the turn's start, after
+        // a round that called nothing, or at its end — so a preview still up
+        // is a call its round never announced: one the output cap cut off
+        // and the wire dropped (docs/write-streaming.md).
+        self.tool_drafts.drop_unannounced();
         let timestamp = self.now_stamp();
         self.history
             .push(HistoryItem::HookNote(crate::app::HookNote {

@@ -742,6 +742,15 @@ impl MessageAccumulator {
         }
     }
 
+    /// A `tool_use` block the stream opened and never closed — the call the
+    /// model was writing when the reply stopped, by its tool's name. It is no
+    /// call to run ([`finish`](Self::finish) delivers closed blocks only), so
+    /// the continuation says one was cut off (`docs/unfinished-replies.md`).
+    #[must_use]
+    pub fn unfinished_call(&self) -> Option<String> {
+        self.open.values().next().map(|block| block.name.clone())
+    }
+
     /// What the round produced: its tool calls, the `finish_reason` the rest
     /// of the crate speaks, and the provider's own usage.
     #[must_use]
@@ -1398,6 +1407,28 @@ mod tests {
         assert_eq!(calls[0].arguments, r#"{"path":"x"}"#);
         assert_eq!(calls[1].id, "b");
         assert_eq!(calls[1].arguments, r#"{"cmd":"ls"}"#);
+    }
+
+    #[test]
+    fn a_tool_use_block_the_stream_never_closed_is_named_as_unfinished() {
+        // A stream stopped at `max_tokens` without closing the block it was
+        // writing has no call to run — but the model was writing one, and the
+        // continuation says so (docs/unfinished-replies.md).
+        let (_, acc, _) = fold(&[
+            r#"{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"a","name":"read","input":{}}}"#,
+            r#"{"type":"content_block_stop","index":0}"#,
+            r#"{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"b","name":"write","input":{}}}"#,
+            r#"{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"content\":\"x"}}"#,
+        ]);
+        assert_eq!(acc.unfinished_call().as_deref(), Some("write"));
+        let (calls, _, _) = acc.finish();
+        assert_eq!(calls.len(), 1, "only the closed block is a call");
+
+        let (_, closed, _) = fold(&[
+            r#"{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"a","name":"read","input":{}}}"#,
+            r#"{"type":"content_block_stop","index":0}"#,
+        ]);
+        assert_eq!(closed.unfinished_call(), None);
     }
 
     #[test]

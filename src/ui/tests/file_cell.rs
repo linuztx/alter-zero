@@ -5,7 +5,7 @@ use super::*;
 use crate::app::{ToolDraft, ToolDrafts};
 use crate::stream::ToolCallFragment;
 use crate::ui::file_cell::draft_cell_lines;
-use crate::ui::theme::FILE_PEEK_LINES;
+use crate::ui::theme::{FILE_PEEK_LINES, tool_args_color, tool_dim_color};
 
 const WIDTH: u16 = 80;
 
@@ -32,7 +32,7 @@ fn drafts_with(path: &str, content: &str, closed: bool) -> ToolDrafts {
     drafts.push(&ToolCallFragment {
         index: 0,
         name: "write".to_string(),
-        arguments: format!(r#"{{"path":{path},"content":{content}"#),
+        arguments: format!(r#"{{"file_path":{path},"content":{content}"#),
     });
     drafts
 }
@@ -284,7 +284,7 @@ fn before_its_first_line_the_corner_says_writing_alone() {
     drafts.push(&ToolCallFragment {
         index: 0,
         name: "write".to_string(),
-        arguments: r#"{"path":"a.py","#.to_string(),
+        arguments: r#"{"file_path":"a.py","#.to_string(),
     });
     let lines = texts(&streaming_cell(draft(&drafts)));
     assert_eq!(lines, ["● Write(a.py)", "  ⎿  Writing…"]);
@@ -296,8 +296,121 @@ fn the_header_names_the_path_only_once_it_has_closed() {
     drafts.push(&ToolCallFragment {
         index: 0,
         name: "write".to_string(),
-        arguments: r#"{"path":"/tmp/half"#.to_string(),
+        arguments: r#"{"file_path":"/tmp/half"#.to_string(),
     });
+    let lines = texts(&streaming_cell(draft(&drafts)));
+    assert_eq!(lines[0], "● Write(waiting for path…)");
+}
+
+/// Drafts holding one `write` streamed **content first**: `arguments` is the
+/// call's whole argument text so far.
+fn content_first(arguments: &str) -> ToolDrafts {
+    let mut drafts = ToolDrafts::default();
+    drafts.push(&ToolCallFragment {
+        index: 0,
+        name: "write".to_string(),
+        arguments: arguments.to_string(),
+    });
+    drafts
+}
+
+/// The opening of a `content` value carrying `text`, its string still open.
+fn open_content(text: &str) -> String {
+    let encoded = serde_json::to_string(text).expect("a string encodes");
+    format!(r#"{{"content":{}"#, &encoded[..encoded.len() - 1])
+}
+
+#[test]
+fn a_write_whose_path_has_not_arrived_says_so_in_its_header() {
+    // Some models write a call's `content` before its `path`: the whole file
+    // streams while nothing names it. The header keeps its parentheses and
+    // says what they wait for, where it used to read a bare `● Write`, the
+    // look of a call that takes no arguments (docs/write-streaming.md
+    // *Waiting for the path*).
+    let drafts = content_first(&open_content(&numbered_text(14)));
+    let lines = streaming_cell(draft(&drafts));
+    assert_eq!(plain(&lines[0]), "● Write(waiting for path…)");
+    assert_eq!(plain(&lines[1]), "  ⎿  Writing 14 lines…");
+    assert_eq!(
+        lines.len(),
+        2 + FILE_PEEK_LINES,
+        "the body streams as before"
+    );
+    // A note in the path's place, dim and plain — never the bold path it
+    // stands in for — between the header's own parentheses.
+    let spans = &lines[0].spans;
+    let span = |text: &str| {
+        spans
+            .iter()
+            .find(|span| span.content == text)
+            .unwrap_or_else(|| panic!("no `{text}` span in {spans:?}"))
+    };
+    let note = span("waiting for path…");
+    assert_eq!(note.style.fg, Some(tool_dim_color()));
+    assert!(!note.style.add_modifier.contains(Modifier::BOLD));
+    assert_eq!(span("(").style.fg, Some(tool_args_color()));
+    assert_eq!(span(")").style, span("(").style);
+    // The Ctrl+O transcript's header waits the same way.
+    let whole = draft_cell_lines(
+        draft(&drafts),
+        None,
+        None,
+        WIDTH,
+        &PathDisplay::VERBATIM,
+        true,
+    );
+    assert_eq!(plain(&whole[0]), "● Write(waiting for path…)");
+}
+
+#[test]
+fn the_path_takes_the_notes_place_when_it_arrives() {
+    let content = format!("{}\n", numbered_text(14));
+    let encoded = serde_json::to_string(&content).expect("a string encodes");
+    let mut drafts = content_first(&format!(r#"{{"content":{encoded},"file_path":"a.p"#));
+    let waiting = streaming_cell(draft(&drafts));
+    drafts.push(&ToolCallFragment {
+        index: 0,
+        name: String::new(),
+        arguments: r#"y"}"#.to_string(),
+    });
+    let named = streaming_cell(draft(&drafts));
+    assert_eq!(plain(&waiting[0]), "● Write(waiting for path…)");
+    assert_eq!(plain(&named[0]), "● Write(a.py)");
+    assert_eq!(
+        texts(&waiting[1..]),
+        texts(&named[1..]),
+        "only the header changes"
+    );
+}
+
+#[test]
+fn on_a_narrow_terminal_the_note_gives_way_to_an_ellipsis() {
+    // The note never wraps onto a second header row: on a row too narrow
+    // for it, it shrinks to the bare `…`.
+    let drafts = content_first(&open_content("x"));
+    let header = |width: u16| {
+        plain(
+            &draft_cell_lines(
+                draft(&drafts),
+                None,
+                None,
+                width,
+                &PathDisplay::VERBATIM,
+                false,
+            )[0],
+        )
+    };
+    assert_eq!(header(26), "● Write(waiting for path…)", "an exact fit");
+    assert_eq!(header(25), "● Write(…)");
+    assert_eq!(header(12), "● Write(…)");
+}
+
+#[test]
+fn a_sealed_write_without_a_path_waits_for_nothing() {
+    // The round was announced: nothing more of the call will stream, so its
+    // header no longer claims a path is on the way.
+    let mut drafts = content_first(r#"{"content":"x\n"}"#);
+    drafts.seal();
     let lines = texts(&streaming_cell(draft(&drafts)));
     assert_eq!(lines[0], "● Write");
 }

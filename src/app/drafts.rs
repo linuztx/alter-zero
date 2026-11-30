@@ -406,14 +406,29 @@ impl ToolDraft {
         previewed_wire(&self.name)
     }
 
-    /// The `path` argument, once its string has **closed** — a header that
-    /// spelled `/home/us` for a frame would read as a bug.
+    /// The file the call writes — its `file_path` argument, or `path`, the
+    /// parameter's old name the executor still takes
+    /// ([`FILE_PATH_KEYS`](crate::llm::tools::FILE_PATH_KEYS)) — once its
+    /// string has **closed**: a header that spelled `/home/us` for a frame
+    /// would read as a bug.
     #[must_use]
     pub fn path(&self) -> Option<&str> {
-        self.args
-            .field("path")
+        crate::llm::tools::FILE_PATH_KEYS
+            .iter()
+            .find_map(|key| self.args.field(key))
             .filter(|field| field.closed)
             .map(|field| field.value.as_str())
+    }
+
+    /// Whether the header is still **waiting for its path**: no `path` has
+    /// closed yet and the round may still send one — it is not sealed. A
+    /// model may write the `content` first, so a whole file can stream
+    /// while nothing names it, and the header says so instead of reading
+    /// like a call that takes no arguments (`docs/write-streaming.md`
+    /// *Waiting for the path*).
+    #[must_use]
+    pub fn path_pending(&self) -> bool {
+        !self.sealed && self.path().is_none()
     }
 
     /// The `content` argument as far as it has arrived — empty before its
@@ -604,6 +619,23 @@ impl ToolDrafts {
         if previewed_display(display) && self.queued.pop_front().is_some() {
             self.revision += 1;
         }
+    }
+
+    /// The round ended without announcing the calls it was generating, so no
+    /// batch will ever adopt them: their drafts go, and the next piece opens
+    /// a new round. It happens when a provider cut the reply off at its
+    /// output cap mid-call and the wire dropped the unfinished call — the
+    /// Responses API delivers a call only whole — and the turn goes on with
+    /// a continuation (`docs/write-streaming.md`). Left up, the preview froze
+    /// on screen, and the next round's call in the same wire slot folded into
+    /// it. The queue's adopted drafts stay: their calls were announced.
+    pub fn drop_unannounced(&mut self) {
+        if self.generating.is_empty() && !self.sealed {
+            return;
+        }
+        self.generating.clear();
+        self.sealed = false;
+        self.revision += 1;
     }
 
     /// Drop everything — a turn edge: its start, its end, an interrupt, an

@@ -65,10 +65,10 @@ acts on, purely, so every branch is a unit test:
 
 | the stream | the round |
 | --- | --- |
-| asked for tools | `ToolCalls` — whatever the stop reason, a finished call runs |
+| asked for tools | `ToolCalls` — whatever the stop reason, a finished call runs; `cut_off` when the cap stopped it (*A call cut off part-way*) |
 | filled the context window | `Failed`: the conversation has no room for a continuation either, and the message points at `/compact` |
 | was stopped by a content filter | `Failed`, naming the filter: asking again meets the same filter |
-| hit the output cap | `CutOff { text }`, the reply so far kept |
+| hit the output cap | `CutOff { text, call }`, the reply so far kept, and the call it was writing when its wire dropped it |
 | anything else | `Complete { text }` — empty or not |
 
 Whether an **empty** `Complete` may end the turn is deliberately not the
@@ -154,6 +154,61 @@ notice derives into (`docs/context.md`).
 round, and never on a turn that ran out — so a hook sees the reply it was
 written to check.
 
+## A call cut off part-way
+
+The output cap can stop a reply in the middle of a **tool call**, and a
+`write` is the call most often still being written then: a whole file is the
+longest thing a model generates in a turn. The wires disagree about what is
+left of the call, so the app made the model read two different wrong things:
+
+- **Chat Completions and Anthropic keep it**, its arguments half a JSON
+  object. It ran and failed on `invalid tool arguments: EOF while parsing a
+  string at line 1 column 4821`, which says neither that the reply was cut
+  off nor that nothing was written, and the model often wrote the same file
+  again, to be cut off again — the loop had no bound on that, since a round
+  with a call counted as progress.
+- **The Responses API drops it** (ChatGPT, xAI): a call is delivered whole,
+  on its `output_item.done`, and a cut call never gets one. The round then
+  looked like a reply cut off mid-sentence, and the continuation said
+  *continue directly from where it stopped* — which a model halfway through
+  a file read as "paste the rest", so the rest of the code arrived in the
+  reply and no file was written.
+
+Now a call the cap cut off **never runs**, and the model is told what
+happened, the same way on every wire:
+
+- **A kept call** is answered by the loop instead of the executor. A round
+  the cap stopped comes back `ToolCalls { cut_off: true }`, and a call whose
+  arguments are not a whole JSON object (`arguments_whole`, read with
+  `serde::de::IgnoredAny`, since a `write`'s can be a whole file) resolves
+  the way a refusal does — its `ToolStart`, then a `ToolRejected` — without
+  a hook, a permission prompt or the executor, since nothing would run. Its
+  red cell says `Cut off at the output token limit · never ran`, under a
+  header that names the file when its path closed before the cut
+  (`tools::summarize_call` reads half an object as the streaming preview
+  does), and the model reads: *This `write` call was cut off at the output
+  token limit before its arguments were complete, so it never ran and
+  nothing was changed. Make it again with less in it: write a long file in
+  parts — `write` its first part, then add the rest with `edit` calls.* The
+  rollout records the call with the error kind `cut_off`
+  (`docs/rollout-records.md`). A whole call in the same round still runs.
+- **A dropped call** is named by the wire: `StreamOutcome::unfinished_call`,
+  the tool of a call that opened or streamed but was never delivered
+  (`responses::ToolStreams::unfinished`, and Anthropic's
+  `MessageAccumulator::unfinished_call` for a `tool_use` block the stream
+  never closed). The round comes back `CutOff { call: Some("write") }`, and
+  the continuation — labelled `Tool call cut off` in Ctrl+O — says the call
+  never ran, with the same advice, instead of asking for the rest of the
+  reply.
+- **A round of nothing but cut calls** made no progress, so it counts as
+  unfinished: it spends a continuation (without a second prompt — the
+  results already said why), and the third in a row ends the turn on the
+  `max_output_tokens` error above, rather than looping for as long as the
+  model keeps trying.
+
+On screen, a dropped call's streaming cell goes when its round ends
+(`docs/write-streaming.md`); a kept one becomes the red cell.
+
 ## What it looks like
 
 Inline, the empty round's `Thought for …` cell stays where it settled, and
@@ -184,9 +239,10 @@ carry (Ctrl+D).
   stopped. A subagent's answer is likewise its last message, the rule a
   `SubagentStop` continuation already follows: the part before the cut is on
   its record as a progress update (`docs/agent-progress.md`).
-- **A tool call cut at the cap on Chat Completions** keeps its truncated
-  arguments and runs, failing to parse — the model reads that error and
-  tries again, as it did before.
+- **A Responses round cut off after some of its calls were delivered**
+  runs those, and drops the one still being written without a word to the
+  model: the round has calls, so it is no cut-off reply to continue, and the
+  dropped call never reached the loop to be answered.
 - **Prevention is not here.** Anthropic's first cause for an empty reply is
   a user text block straight after the tool results, which teaches the model
   that its turn ends there. An image a tool returns (a `read` of a picture,
@@ -204,7 +260,13 @@ carry (Ctrl+D).
   one with and without text, `Stop` hearing only the answer, the give-up on
   each kind with its `StopFailure` type, progress earning the budget back, an
   Esc under an unfinished round, the prompts' `[system]` tag, and the errors'
-  wording.
+  wording; a cut call answered and never run, a whole one beside it run,
+  rounds of nothing but cut calls giving up, and a dropped call's
+  continuation.
+- `smoke.sh` Phase 138d — both wires against one stub, in tmux: a `write`
+  the Responses API dropped must leave no cell behind for the next write to
+  fold into, the continuation must name it, and one Chat Completions kept
+  must resolve red as cut off with no file written.
 - `llm::backend::tests` — `round_outcome` for every stop reason, and
   `stream_round` against a loopback stub that stops at its output cap.
 - `llm::openai::tests` / `llm::responses::tests` — every wire's spelling of

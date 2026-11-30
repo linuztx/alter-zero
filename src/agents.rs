@@ -609,6 +609,10 @@ impl AgentRun {
                 report,
             } => {
                 self.flush_segment();
+                // Between rounds, like the main session's: a preview still
+                // up is a call its round never announced
+                // (docs/write-streaming.md).
+                self.drafts.drop_unannounced();
                 self.history
                     .push(HistoryItem::HookNote(crate::app::HookNote {
                         label: label.clone(),
@@ -4372,12 +4376,36 @@ mod tests {
     }
 
     #[test]
+    fn a_subagents_hook_note_drops_the_previews_its_round_never_announced() {
+        // The main session's rule on the agent's own fold: a call the output
+        // cap cut off, dropped by its wire, is gone when the continuation's
+        // note arrives — and the agent's next write starts its own preview
+        // (docs/write-streaming.md).
+        let mut run = AgentRun::new("a1", "d", GENERAL_PURPOSE, "p", false);
+        run.apply(&piece(0, "write", r#"{"content":"line 1\nli"#));
+        run.apply(&StreamEvent::HookNote {
+            label: "Reply cut off".to_string(),
+            text: "[system] continue".to_string(),
+            report: None,
+        });
+        assert!(run.drafts().is_empty(), "the cut call's preview went");
+        run.apply(&piece(0, "write", r#"{"file_path":"b.py","content":"x"#));
+        let draft = run.drafts().previews().next().expect("the new write");
+        assert_eq!(draft.path(), Some("b.py"));
+        assert_eq!(draft.content(), "x");
+    }
+
+    #[test]
     fn a_subagents_write_previews_as_it_streams_after_its_text() {
         let mut run = AgentRun::new("a1", "d", GENERAL_PURPOSE, "p", false);
         run.apply(&StreamEvent::Chunk("Writing it now:".to_string()));
         // That the opening piece is a segment boundary, and that a bash
         // call's is not, is `every_flush_point_is_declared`'s to pin.
-        run.apply(&piece(0, "write", r#"{"path":"a.py","content":"x = 1\ny"#));
+        run.apply(&piece(
+            0,
+            "write",
+            r#"{"file_path":"a.py","content":"x = 1\ny"#,
+        ));
         let draft = run.drafts().previews().next().expect("a preview");
         assert_eq!(draft.path(), Some("a.py"));
         assert_eq!(draft.content(), "x = 1\ny");
@@ -4397,7 +4425,11 @@ mod tests {
     #[test]
     fn a_subagents_batch_adopts_its_previews_and_each_resolution_drains_its_own() {
         let mut run = AgentRun::new("a1", "d", GENERAL_PURPOSE, "p", false);
-        run.apply(&piece(0, "write", r#"{"path":"a.py","content":"A\n"}"#));
+        run.apply(&piece(
+            0,
+            "write",
+            r#"{"file_path":"a.py","content":"A\n"}"#,
+        ));
         run.apply(&StreamEvent::ToolBatch(vec![ToolCallSummary {
             name: "Write".to_string(),
             args: "a.py".to_string(),
@@ -4430,9 +4462,9 @@ mod tests {
             detail: None,
             arguments: None,
         };
-        run.apply(&piece(0, "write", r#"{"path":"a.py","content":"A"}"#));
+        run.apply(&piece(0, "write", r#"{"file_path":"a.py","content":"A"}"#));
         run.apply(&start("a.py"));
-        run.apply(&piece(0, "write", r#"{"path":"b.py","content":"B"}"#));
+        run.apply(&piece(0, "write", r#"{"file_path":"b.py","content":"B"}"#));
         run.apply(&start("b.py"));
         let front = run.tool_queue.front().map(|call| call.args.clone());
         let paired = run.drafts().queued().next().and_then(|draft| draft.path());
@@ -4446,7 +4478,7 @@ mod tests {
     fn a_subagents_turn_edges_drop_its_drafts() {
         let streaming = || {
             let mut run = AgentRun::new("a1", "d", GENERAL_PURPOSE, "p", false);
-            run.apply(&piece(0, "write", r#"{"path":"a.py","content":"op"#));
+            run.apply(&piece(0, "write", r#"{"file_path":"a.py","content":"op"#));
             assert!(!run.drafts().is_empty());
             run
         };
@@ -5444,7 +5476,7 @@ mod tests {
             crate::stream::ToolCallFragment {
                 index: 0,
                 name: "write".into(),
-                arguments: r##"{"path": "notes.md", "content": "# No"##.into(),
+                arguments: r##"{"file_path": "notes.md", "content": "# No"##.into(),
             },
         ));
         run.apply(&StreamEvent::Retrying { attempt: 1, max: 3 });

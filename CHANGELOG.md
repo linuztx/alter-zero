@@ -95,6 +95,15 @@ release heading when a version is cut.
     turning **Verbose output** on in `/settings` brings back a cell per call
     with its live output (`docs/tool-groups.md`).
 
+- **The file tools name their file `file_path`, as Claude Code's do.**
+  `read`, `write` and `edit` now take the file as `file_path` instead of
+  `path`, so a model trained on Claude Code's tools sends the name it
+  expects, and a hook written for Claude Code reads `tool_input.file_path`
+  here too. **A hook of your own that reads `tool_input.path` needs the new
+  name.** A model that still sends `path` is not refused: a resumed
+  conversation replays calls made with it, and they keep working
+  (`docs/tools.md`).
+
 - **A model you pick starts at its provider's own default thinking level.**
   It used to start at `medium` whenever the model offered it. Where a
   model's listing names a default (OpenRouter, ChatGPT, xAI and Venice do,
@@ -155,6 +164,33 @@ release heading when a version is cut.
   the summary repeated it.
 
 ### Fixed
+
+- **A file cut off at the model's output limit is no longer half-handled.**
+  When a provider stops a reply at its output token limit in the middle of a
+  `write`, nothing was ever going to be written, but what happened next
+  depended on the provider:
+  - On ChatGPT and xAI (the Responses API), the half-written file's cell
+    stayed on screen, frozen, and the model's next `write` was drawn into it:
+    its file streamed unseen under the old one's lines. That cell now goes
+    when its round ends. The model was also told to "continue directly from
+    where it stopped", which some models took as "paste the rest of the file
+    into the reply". It is now told the call never ran and to write the file
+    in parts.
+  - On OpenRouter and the other Chat Completions providers, and on
+    Anthropic's API, the cut call ran with half its arguments and failed with
+    `EOF while parsing a string`. It now never runs: its cell says
+    `Cut off at the output token limit · never ran` under the file's name, and
+    the model is told the same as above.
+  - A model whose calls keep getting cut off stops after two more tries with
+    the usual output-limit error, instead of trying for as long as it likes
+    (`docs/unfinished-replies.md`).
+
+- **A file the agent writes contents-first says its path is still to come.**
+  Some models write a file's contents before its path, so the whole file
+  streamed into its cell under a bare `● Write`, which looked like a call
+  with no file at all. The header now keeps its parentheses and reads
+  `● Write(waiting for path…)` until the path arrives, then names the file
+  as before (`docs/write-streaming.md`).
 
 - **Re-reading a model's capabilities at startup no longer resets your
   thinking level.** The app checks a saved model's listing again when an

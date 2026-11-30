@@ -474,7 +474,7 @@ fn amended_rejection(feedback: &str) -> (String, ToolCall) {
     let call = ToolCallRequest {
         id: "c1".to_string(),
         name: "write".to_string(),
-        arguments: serde_json::json!({ "path": path.to_str().unwrap(), "content": "x\n" })
+        arguments: serde_json::json!({ "file_path": path.to_str().unwrap(), "content": "x\n" })
             .to_string(),
     };
     // The backend thread blocks on the gate, exactly as `run_agent` does.

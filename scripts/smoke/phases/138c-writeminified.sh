@@ -43,8 +43,8 @@ lines = [
     "@media(max-width:900px){.workspace{grid-template-columns:1fr}}",
     "@media(max-width:600px){.site-header{padding:0 18px}}",
 ]
-write_args = json.dumps({"path": "src/styles.css", "content": "\n".join(lines) + "\n"})
-read_args = json.dumps({"path": "src/styles.css"})
+write_args = json.dumps({"file_path": "src/styles.css", "content": "\n".join(lines) + "\n"})
+read_args = json.dumps({"file_path": "src/styles.css"})
 
 def frame(payload):
     return ("data: %s\n\n" % json.dumps(payload)).encode()
