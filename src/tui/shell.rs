@@ -110,7 +110,12 @@ pub(crate) fn spawn_shell_command(
         // wait; the loop below *caps* what it retains so a command with huge
         // output (e.g. `tree ~/`) can't spike memory.
         let cap = SHELL_OUTPUT_MAX_BYTES;
-        let (chunk_tx, chunk_rx) = std::sync::mpsc::channel::<Vec<u8>>();
+        // A few chunks deep, like the model's own commands: a Ctrl+B hands
+        // this channel to the background monitor, whose fold a flood of
+        // output can out-run (`docs/memory.md`).
+        let (chunk_tx, chunk_rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(
+            alter_zero::background::OUTPUT_QUEUE_CHUNKS,
+        );
         if let Some(pipe) = child.stdout.take() {
             let tx = chunk_tx.clone();
             std::thread::spawn(move || drain_shell_pipe(pipe, &tx));
@@ -130,7 +135,10 @@ pub(crate) fn spawn_shell_command(
         // Wait for the child, polling so an Esc interrupt (cancel) or a Ctrl+B
         // background request acts promptly.
         let status = loop {
-            while let Ok(chunk) = chunk_rx.try_recv() {
+            for chunk in chunk_rx
+                .try_iter()
+                .take(alter_zero::background::OUTPUT_QUEUE_CHUNKS)
+            {
                 append_capped(&mut combined, &chunk, cap, &mut truncated);
             }
             if cancel.is_cancelled() {
@@ -242,7 +250,7 @@ pub(crate) fn spawn_shell_command(
 
 /// Read `pipe` to EOF, forwarding raw chunks for the wait loop to merge (the
 /// `llm::exec` drain shape). Stops early if the receiver hung up.
-fn drain_shell_pipe(mut pipe: impl io::Read, tx: &std::sync::mpsc::Sender<Vec<u8>>) {
+fn drain_shell_pipe(mut pipe: impl io::Read, tx: &std::sync::mpsc::SyncSender<Vec<u8>>) {
     let mut chunk = vec![0u8; 64 * 1024];
     loop {
         match pipe.read(&mut chunk) {

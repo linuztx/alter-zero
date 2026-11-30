@@ -2126,7 +2126,7 @@ fn drain_pipe(mut pipe: impl Read, tx: &mpsc::SyncSender<Vec<u8>>) {
 /// MB of a 300 MB `yes` (`docs/memory.md`, *A flood of output queued without
 /// bound*). It is also how many a monitor folds before it looks at a kill or
 /// the call's wait again, so a flood cannot keep it from looking.
-pub(crate) const OUTPUT_QUEUE_CHUNKS: usize = 16;
+pub const OUTPUT_QUEUE_CHUNKS: usize = 16;
 
 /// SIGKILL the whole process group `pgid` — the `llm::exec` pattern (this
 /// crate forbids `unsafe`, so the shell's POSIX `kill` builtin does it; the
