@@ -14,9 +14,10 @@
 //! width it is asked for. The styles are dropped and nothing else is
 //! touched, so a file reads exactly as the terminal did.
 
+use super::cached_lines::CachedLines;
 use super::model_view::{model_placeholder_row, model_rule, model_wrapped_rows};
 use super::theme::*;
-use super::transcript::{agent_transcript_lines, transcript_lines};
+use super::transcript::{agent_transcript_rows, transcript_rows};
 use super::wrap::{clamp_spans, cols, ellipsize};
 use super::*;
 
@@ -178,23 +179,31 @@ pub fn render_export_picker(area: Rect, buf: &mut Buffer, app: &App) {
 /// (`docs/links.md` *Labelled links*). On screen the address may sit behind
 /// the label as a hyperlink; text has nothing behind it, and a style is
 /// exactly what this drops.
+///
+/// The rows are read as the walk leaves them, compact — a row's text is one
+/// slice of the page's text — and written into a `String` sized to fit, so
+/// the export holds the page and its text and no expanded copy of either: a
+/// `String` and a `Style` per highlighted token peaked near thirty times
+/// the text, and glibc kept most of it (`tests/export_memory.rs`).
 #[must_use]
 pub fn export_text(app: &App, width: u16) -> String {
-    let lines = crate::links::with_target_display(crate::links::TargetDisplay::Shown, || {
-        agent_transcript_lines(app, width).unwrap_or_else(|| transcript_lines(app, width))
+    let rows = crate::links::with_target_display(crate::links::TargetDisplay::Shown, || {
+        agent_transcript_rows(app, width).unwrap_or_else(|| transcript_rows(app, width))
     });
-    let mut rows: Vec<String> = lines
-        .iter()
-        .map(|line| {
-            let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
-            text.trim_end().to_string()
-        })
-        .collect();
-    while rows.last().is_some_and(String::is_empty) {
-        rows.pop();
-    }
-    let mut text = rows.join("\n");
-    if !text.is_empty() {
+    plain_text(&rows)
+}
+
+/// `rows` as plain text: each row's text without the padding a cell
+/// carries on screen, a line each, the trailing blank rows dropped and the
+/// text closed on one newline — or nothing at all when every row is blank.
+fn plain_text(rows: &CachedLines) -> String {
+    let row = |i: usize| rows.row_text(i).trim_end();
+    let Some(last) = (0..rows.len()).rev().find(|&i| !row(i).is_empty()) else {
+        return String::new();
+    };
+    let mut text = String::with_capacity((0..=last).map(|i| row(i).len() + 1).sum());
+    for i in 0..=last {
+        text.push_str(row(i));
         text.push('\n');
     }
     text

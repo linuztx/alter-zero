@@ -266,6 +266,18 @@ impl CachedLines {
             .collect()
     }
 
+    /// Row `i`'s text — its spans' contents joined, styles dropped — borrowed
+    /// from the slab: a row's spans are written to it back to back, so the
+    /// row is the one slice between the previous row's end and its own. What
+    /// `/export` reads, a row at a time, instead of expanding every row into
+    /// owned spans first (`docs/export.md`).
+    pub(super) fn row_text(&self, i: usize) -> &str {
+        let start = i
+            .checked_sub(1)
+            .map_or(0, |prev| self.rows[prev].text_end());
+        &self.text[start..self.rows[i].text_end()]
+    }
+
     /// Compatibility for callers that need independently owned rows. The
     /// interactive pager uses `range` and keeps its allocation to one window.
     pub(super) fn owned_range(&self, range: Range<usize>) -> Vec<Line<'static>> {
@@ -387,6 +399,56 @@ mod tests {
             Line::default(),
             Line::from("plain").style(fresh).alignment(Alignment::Right),
         ]
+    }
+
+    /// A row's spans' contents, joined — what `row_text` must answer.
+    fn joined(line: &Line<'_>) -> String {
+        line.spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect()
+    }
+
+    #[test]
+    fn a_rows_text_is_its_spans_text_joined() {
+        // Empty rows, empty spans, wide glyphs, a ZWJ emoji, a combining
+        // mark, multibyte varints — and the same after an append and a
+        // truncate, the two ways rows land on a page besides `extend`.
+        let wide: Vec<Line<'static>> = (0..200u16)
+            .map(|id| {
+                Line::from(vec![
+                    Span::raw(""),
+                    Span::styled(
+                        "界👩‍💻 ".repeat(usize::from(id % 7)),
+                        Style::new().underline_color(Color::Rgb(0x80, (id >> 8) as u8, id as u8)),
+                    ),
+                    Span::raw("e\u{301}"),
+                ])
+            })
+            .collect();
+        let mut chunk = CachedLines::default();
+        chunk.extend(second_fixture());
+        let mut cache = CachedLines::default();
+        cache.extend(fixture());
+        cache.append(chunk);
+        cache.extend(wide.clone());
+        let expected: Vec<Line<'static>> = fixture()
+            .into_iter()
+            .chain(second_fixture())
+            .chain(wide)
+            .collect();
+        assert_eq!(cache.len(), expected.len());
+        for (i, line) in expected.iter().enumerate() {
+            assert_eq!(cache.row_text(i), joined(line), "row {i}");
+        }
+        cache.truncate(4);
+        cache.extend([Line::from(vec![
+            Span::raw("你"),
+            Span::raw(""),
+            Span::raw("好"),
+        ])]);
+        assert_eq!(cache.row_text(3), joined(&expected[3]));
+        assert_eq!(cache.row_text(4), "你好");
     }
 
     #[test]
