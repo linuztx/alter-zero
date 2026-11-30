@@ -113,9 +113,8 @@ pub(crate) fn spawn_shell_command(
         // A few chunks deep, like the model's own commands: a Ctrl+B hands
         // this channel to the background monitor, whose fold a flood of
         // output can out-run (`docs/memory.md`).
-        let (chunk_tx, chunk_rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(
-            alter_zero::background::OUTPUT_QUEUE_CHUNKS,
-        );
+        let (chunk_tx, chunk_rx) =
+            std::sync::mpsc::sync_channel::<Vec<u8>>(alter_zero::background::OUTPUT_QUEUE_CHUNKS);
         if let Some(pipe) = child.stdout.take() {
             let tx = chunk_tx.clone();
             std::thread::spawn(move || drain_shell_pipe(pipe, &tx));
@@ -372,16 +371,19 @@ mod tests {
         }
     }
 
-    /// Run `reader` through the drain + cap pair the runner's wait loop uses.
-    fn drain_capped(reader: impl io::Read, cap: usize) -> (Vec<u8>, bool) {
-        let (tx, rx) = std::sync::mpsc::channel();
-        drain_shell_pipe(reader, &tx);
-        drop(tx);
+    /// Run `reader` through the drain + cap pair the runner's wait loop uses:
+    /// the drain on a thread of its own, as in the runner, since the channel
+    /// holds only a few chunks for the loop to take.
+    fn drain_capped(reader: impl io::Read + Send, cap: usize) -> (Vec<u8>, bool) {
+        let (tx, rx) = std::sync::mpsc::sync_channel(alter_zero::background::OUTPUT_QUEUE_CHUNKS);
         let mut buf = Vec::new();
         let mut truncated = false;
-        while let Ok(chunk) = rx.try_recv() {
-            append_capped(&mut buf, &chunk, cap, &mut truncated);
-        }
+        std::thread::scope(|scope| {
+            scope.spawn(move || drain_shell_pipe(reader, &tx));
+            for chunk in rx {
+                append_capped(&mut buf, &chunk, cap, &mut truncated);
+            }
+        });
         (buf, truncated)
     }
 
