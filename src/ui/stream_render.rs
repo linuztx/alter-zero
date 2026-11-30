@@ -6,6 +6,7 @@
 //! See `docs/markdown.md` and `docs/flicker.md`.
 
 use super::assistant::{AssistantRenderer, empty_assistant_row, row_is_blank};
+use super::cached_lines::CachedLines;
 use super::theme::*;
 use super::*;
 
@@ -35,8 +36,12 @@ pub struct StreamRender {
     pub(super) width: u16,
     /// Renderer state (fence + highlight) entering the trailing partial line.
     renderer: AssistantRenderer,
-    /// Rendered rows of every complete (newline-terminated) source line so far.
-    frozen: Vec<Line<'static>>,
+    /// Rendered rows of every complete (newline-terminated) source line so
+    /// far, kept **compact** (the Ctrl+O transcript's store: one text slab,
+    /// interned styles): they stay until the reply ends, and as owned `Line`s
+    /// a long code reply's rows were twelve times its text (`docs/memory.md`,
+    /// *A streaming reply kept every row it had drawn*).
+    frozen: CachedLines,
     /// Byte offset of the start of the trailing partial line (end of the last
     /// complete line consumed into `frozen`).
     consumed: usize,
@@ -99,7 +104,7 @@ impl StreamRender {
         Self {
             width: 0,
             renderer: AssistantRenderer::new(0, AI_BULLET, ai_color()),
-            frozen: Vec::new(),
+            frozen: CachedLines::default(),
             consumed: 0,
             committed: 0,
             nl_scanned: 0,
@@ -113,6 +118,31 @@ impl StreamRender {
     /// split, interrupt, `/clear`, resize) so the next reply starts clean.
     pub fn reset(&mut self) {
         *self = Self::new();
+    }
+
+    /// Test-only: what the cached rows hold.
+    #[cfg(test)]
+    #[must_use]
+    pub(super) fn retained_bytes(&self) -> usize {
+        self.frozen.retained_bytes()
+    }
+
+    /// Whether frozen row `i` is blank.
+    fn frozen_is_blank(&self, i: usize) -> bool {
+        self.frozen
+            .range(i..i + 1)
+            .first()
+            .is_some_and(row_is_blank)
+    }
+
+    /// Row `i` of the virtual `frozen ++ tail` is blank.
+    fn is_blank_at(&self, tail: &[Line<'static>], i: usize) -> bool {
+        let frozen_len = self.frozen.len();
+        if i < frozen_len {
+            self.frozen_is_blank(i)
+        } else {
+            row_is_blank(&tail[i - frozen_len])
+        }
     }
 
     /// Has any row of this reply reached scrollback since the last
@@ -179,15 +209,10 @@ impl StreamRender {
     fn take_rows(&mut self, tail: &[Line<'static>], stable: usize) -> Vec<Line<'static>> {
         let start = self.committed.min(stable);
         let frozen_len = self.frozen.len();
-        let out = (start..stable)
-            .map(|i| {
-                if i < frozen_len {
-                    self.frozen[i].clone()
-                } else {
-                    tail[i - frozen_len].clone()
-                }
-            })
-            .collect();
+        let mut out = self
+            .frozen
+            .owned_range(start.min(frozen_len)..stable.min(frozen_len));
+        out.extend((start.max(frozen_len)..stable).map(|i| tail[i - frozen_len].clone()));
         self.committed = stable.max(self.committed);
         out
     }
@@ -304,15 +329,9 @@ impl StreamRender {
     /// withheld. This is [`without_trailing_blanks`] backed off one further row, so
     /// a completed line is never both in scrollback and the preview at once.
     fn stable_keeping_preview_row(&self, tail: &[Line<'static>], total: usize) -> usize {
-        let frozen_len = self.frozen.len();
         let mut s = total;
         while s > self.committed {
-            let row = if s - 1 < frozen_len {
-                &self.frozen[s - 1]
-            } else {
-                &tail[s - 1 - frozen_len]
-            };
-            if row_is_blank(row) {
+            if self.is_blank_at(tail, s - 1) {
                 s -= 1; // withhold trailing blanks
             } else {
                 return s - 1; // withhold this last non-blank row too (it previews)
@@ -327,15 +346,9 @@ impl StreamRender {
     /// 3-newline bug). A blank followed by real content is no longer trailing on
     /// the next call, so it commits then. Gated by the caller to skip code.
     fn without_trailing_blanks(&self, tail: &[Line<'static>], stable: usize) -> usize {
-        let frozen_len = self.frozen.len();
         let mut s = stable;
         while s > self.committed {
-            let row = if s - 1 < frozen_len {
-                &self.frozen[s - 1]
-            } else {
-                &tail[s - 1 - frozen_len]
-            };
-            if row_is_blank(row) {
+            if self.is_blank_at(tail, s - 1) {
                 s -= 1;
             } else {
                 break;
@@ -356,13 +369,13 @@ impl StreamRender {
         tail.extend(self.renderer.flush());
         self.consumed = text.len();
         self.frozen.extend(tail);
-        if self.frozen.is_empty() {
+        if self.frozen.len() == 0 {
             // The whole reply rendered to zero rows (only a code fence) — commit
             // the bullet home once, matching `assistant_lines`.
-            self.frozen.push(empty_assistant_row(
+            self.frozen.extend([empty_assistant_row(
                 &self.renderer.bullet,
                 self.renderer.color,
-            ));
+            )]);
         }
         // Trim trailing blank rows (a model's `…\n\n` before a tool call, or at
         // the reply's end) — the caller adds exactly one spacer — unless the
@@ -371,7 +384,7 @@ impl StreamRender {
         // commits its bullet. Matches `assistant_lines` so the two agree.
         let mut total = self.frozen.len();
         if !self.renderer.in_code() {
-            while total > self.committed && row_is_blank(&self.frozen[total - 1]) {
+            while total > self.committed && self.frozen_is_blank(total - 1) {
                 total -= 1;
             }
         }
@@ -414,19 +427,12 @@ impl StreamRender {
         let mut tail = clone.feed_line(&text[self.consumed..]);
         tail.extend(clone.flush());
         let frozen = self.frozen.len();
-        let row = |i: usize| {
-            if i < frozen {
-                &self.frozen[i]
-            } else {
-                &tail[i - frozen]
-            }
-        };
         // The batch render's two closing rules (`assistant_lines`), in its
         // order: trailing blank rows go unless the reply ends inside an open
         // fence, and a reply that renders to nothing keeps its bullet.
         let mut total = frozen + tail.len();
         if !clone.in_code() {
-            while total > 0 && row_is_blank(row(total - 1)) {
+            while total > 0 && self.is_blank_at(&tail, total - 1) {
                 total -= 1;
             }
         }
@@ -435,10 +441,14 @@ impl StreamRender {
             return (vec![home], 0);
         }
         let mut settled = frozen;
-        while settled > 0 && row_is_blank(&self.frozen[settled - 1]) {
+        while settled > 0 && self.frozen_is_blank(settled - 1) {
             settled -= 1;
         }
-        let rows = (from.min(total)..total).map(|i| row(i).clone()).collect();
+        let start = from.min(total);
+        let mut rows = self
+            .frozen
+            .owned_range(start.min(frozen)..total.min(frozen));
+        rows.extend((start.max(frozen)..total).map(|i| tail[i - frozen].clone()));
         (rows, settled.min(total))
     }
 
@@ -455,8 +465,9 @@ impl StreamRender {
     #[must_use]
     pub fn committed_rows(&mut self, text: &str, width: u16) -> Vec<Line<'static>> {
         self.advance(text, width);
-        let mut rows: Vec<Line<'static>> =
-            self.frozen.iter().take(self.committed).cloned().collect();
+        let mut rows = self
+            .frozen
+            .owned_range(0..self.committed.min(self.frozen.len()));
         if self.committed > self.frozen.len() {
             let tail = self.tail_rows(text);
             rows.extend(tail.into_iter().take(self.committed - self.frozen.len()));
@@ -565,7 +576,7 @@ impl StreamRender {
         }
         // The uncommitted rows of the virtual `frozen ++ tail`.
         let skip = self.committed.min(self.frozen.len());
-        let mut rows: Vec<Line<'static>> = self.frozen[skip..].to_vec();
+        let mut rows = self.frozen.owned_range(skip..self.frozen.len());
         rows.extend(
             tail.into_iter()
                 .skip(self.committed.saturating_sub(self.frozen.len())),
@@ -582,7 +593,7 @@ impl StreamRender {
         // a code fence, or only whitespace): batch `assistant_lines` still
         // emits the bullet home, so the preview must match it or the strip
         // would diverge from a repaint.
-        if rows.is_empty() && self.committed == 0 && self.frozen.is_empty() {
+        if rows.is_empty() && self.committed == 0 && self.frozen.len() == 0 {
             rows.push(empty_assistant_row(
                 &self.renderer.bullet,
                 self.renderer.color,

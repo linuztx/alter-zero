@@ -1126,3 +1126,33 @@ fn a_tall_uncommitted_tail_tail_follows_the_row_cap() {
         "it tail-follows — the NEWEST rows survive, the top scrolls out"
     );
 }
+
+#[test]
+fn a_long_streaming_reply_keeps_its_rows_compact() {
+    // Every complete line's rows stay cached until the reply ends, so a long
+    // code reply held each of them as an owned `Line` — a `String` and a
+    // `Style` per highlighted token, ten times the text (docs/memory.md).
+    let mut text = String::from("Here is the module.\n\n```rust\n");
+    for i in 0..1_500 {
+        text.push_str(&format!(
+            "    let value_{i} = table.get({i}).copied().unwrap_or_default() + offset; // step {i}\n"
+        ));
+    }
+    text.push_str("```\n\nThat is all.\n");
+    let mut render = StreamRender::new();
+    let mut streamed = 0;
+    while streamed < text.len() {
+        streamed = (streamed + 97).min(text.len());
+        while !text.is_char_boundary(streamed) {
+            streamed += 1;
+        }
+        let _ = render.commit(&text[..streamed], 100);
+    }
+    let held = render.retained_bytes();
+    eprintln!("a {}-byte reply holds {held} bytes of rows", text.len());
+    assert!(
+        held < 3 * text.len(),
+        "a {}-byte reply holds {held} bytes of rows mid-stream",
+        text.len()
+    );
+}

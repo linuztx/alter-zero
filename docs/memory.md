@@ -846,6 +846,25 @@ methods, out-of-range numbers, deep nesting and malformed input.
 `tests/mcp_notification_memory.rs` drives a real stdio transport through
 200,000 idle notifications: **+86 KB** after.
 
+## A streaming reply kept every row it had drawn
+
+The incremental renderer that commits a reply to scrollback as it streams
+(`ui::StreamRender`, `docs/markdown.md`) caches the rendered rows of every
+complete source line, so that a chunk renders only what is new — and it
+kept them as owned rows, a `String` and a `Style` per highlighted token, for
+as long as the reply ran. A 130 KB code reply held **1.61 MB** of rows by
+the reply's own arithmetic, before the allocator's overhead, and a long
+answer set the loop thread's high-water mark for the rest of the session.
+
+The rows are now kept in the compact store the Ctrl+O transcript uses
+(`ui::cached_lines`), indexed exactly as before, so the commit frontier, the
+preview and the pager's view of a reply still streaming read the same rows:
+**353 KB** for the same reply (`a_long_streaming_reply_keeps_its_rows_compact`),
+with the stream differential and stress suites holding the committed rows and
+the preview to the batch render at every prefix, and `smoke.sh` Phase 121's
+token-paced stream holding the screen to no flicker, no duplicate and no
+rewritten row.
+
 ## An idle animation, on the emptiest screen
 
 The banner mascot moves while the conversation is empty
