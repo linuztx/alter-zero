@@ -1485,6 +1485,20 @@ pub fn file_path_arg(arguments: &Value) -> Option<&str> {
         .and_then(Value::as_str)
 }
 
+/// The file a file tool's arguments name when they are no whole JSON object
+/// — a call the output cap cut off part-way (`docs/unfinished-replies.md`):
+/// read as the streaming preview reads them, so a path that closed before the
+/// cut names the file and one still arriving names nothing.
+fn partial_file_path(arguments: &str) -> Option<String> {
+    let mut scanner = crate::app::ArgsScanner::default();
+    scanner.feed(arguments);
+    FILE_PATH_KEYS
+        .iter()
+        .find_map(|key| scanner.field(key))
+        .filter(|field| field.closed)
+        .map(|field| field.value.clone())
+}
+
 /// Parsed `read` arguments.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ReadArgs {
@@ -1699,7 +1713,10 @@ pub fn summarize_call(name: &str, arguments: &str) -> String {
     let summary = match name {
         // Handled above; an unparseable call falls back to the flatten below.
         "bash" => None,
-        "read" | "write" | "edit" => value.as_ref().and_then(file_path_arg).map(str::to_string),
+        "read" | "write" | "edit" => match value.as_ref() {
+            Some(value) => file_path_arg(value).map(str::to_string),
+            None => Some(partial_file_path(arguments).unwrap_or_default()),
+        },
         AGENT_TOOL_NAME => field("description"),
         // `● Skill(dataviz)` — the name alone, the reference's header. The
         // optional `args` stay out of it: they are prose, and the cell has
@@ -3599,6 +3616,27 @@ mod tests {
             summarize_call("edit", r#"{"path":"a/b.rs","old_string":"x"}"#),
             "a/b.rs"
         );
+    }
+
+    #[test]
+    fn a_file_call_cut_off_mid_arguments_still_names_its_file() {
+        // The output cap can stop a `write` part-way through its content:
+        // the arguments never close, but a path that came first did — and the
+        // cell answering the call should say which file was not written
+        // (docs/unfinished-replies.md), not show half a JSON object.
+        assert_eq!(
+            summarize_call("write", r#"{"file_path":"/tmp/a.py","content":"print("#),
+            "/tmp/a.py"
+        );
+        assert_eq!(
+            summarize_call("edit", r#"{"path":"b.rs","old_string":"fn ma"#),
+            "b.rs",
+            "the old name too"
+        );
+        // A path still arriving names nothing — and neither do the raw
+        // arguments, which only spelled half an object.
+        assert_eq!(summarize_call("write", r#"{"content":"x = 1"#), "");
+        assert_eq!(summarize_call("write", r#"{"file_path":"/tmp/a"#), "");
     }
 
     #[test]

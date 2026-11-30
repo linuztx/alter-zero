@@ -364,6 +364,63 @@ fn parallel_writes_preview_in_the_order_they_opened() {
 }
 
 #[test]
+fn a_round_ending_unannounced_drops_the_calls_it_was_writing() {
+    // A wire that drops a call the output cap cut off ends the round with no
+    // announcement, so no batch ever adopts the call: its preview goes, and
+    // the next round's call in the same slot starts fresh instead of folding
+    // into it (docs/write-streaming.md).
+    let mut drafts = ToolDrafts::default();
+    drafts.push(&piece(0, "write", r#"{"content":"line 1\nline 2\nli"#));
+    let revision = drafts.revision();
+    drafts.drop_unannounced();
+    assert!(drafts.is_empty());
+    assert!(drafts.revision() > revision, "the Ctrl+O pager re-signs");
+    assert!(drafts.push(&piece(
+        0,
+        "write",
+        r#"{"file_path":"/tmp/b.py","content":"x = 1"#
+    )));
+    let draft = drafts.previews().next().expect("the new write's draft");
+    assert_eq!(draft.path(), Some("/tmp/b.py"));
+    assert_eq!(draft.content(), "x = 1");
+}
+
+#[test]
+fn dropping_the_unannounced_calls_leaves_the_queues_drafts() {
+    let mut drafts = ToolDrafts::default();
+    drafts.push(&piece(0, "write", r#"{"file_path":"a.py","content":"A"}"#));
+    drafts.adopt(["Write"]);
+    drafts.drop_unannounced();
+    assert_eq!(drafts.queued().count(), 1, "the queued call was announced");
+}
+
+#[test]
+fn a_hook_note_drops_the_previews_its_round_never_announced() {
+    // The reported picture: a `write` cut off at the output cap on a wire
+    // that drops the unfinished call, the continuation's note, then the
+    // model's next `write` in the same slot — which used to fold into the
+    // stale preview and show the old file under `waiting for path…`. A note
+    // only ever comes between rounds, so a preview still up is a call its
+    // round never announced.
+    let mut app = App::new();
+    app.begin_stream();
+    app.push_tool_call_fragment(&piece(0, "write", r#"{"content":"line 1\nline 2\nli"#));
+    app.record_hook_note("Reply cut off", "[system] continue", None);
+    assert!(
+        app.tool_drafts().is_empty(),
+        "the cut call's preview went with its round"
+    );
+    app.push_tool_call_fragment(&piece(
+        0,
+        "write",
+        r#"{"file_path":"/tmp/b.py","content":"x = 1"#,
+    ));
+    let draft = app.tool_drafts().previews().next().expect("the new write");
+    assert_eq!(draft.path(), Some("/tmp/b.py"));
+    assert_eq!(draft.content(), "x = 1");
+}
+
+#[test]
 fn sealing_finishes_every_draft_and_the_next_piece_opens_a_new_round() {
     let mut drafts = ToolDrafts::default();
     drafts.push(&piece(

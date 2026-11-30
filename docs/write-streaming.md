@@ -137,7 +137,19 @@ A draft's lifecycle is the round's:
    subagent fold's resolutions). A `Write` gives up the front adopted draft. The
    adopted drafts are front-first in queue order, so the k-th queued `Write` is
    always paired with the k-th adopted draft.
-5. **`clear`**: every turn edge drops it all (`begin_stream`, `begin_shell`,
+5. **`drop_unannounced`**: the round ended **without** announcing its calls,
+   so no batch will adopt the ones it was generating. The output cap stopped
+   the reply mid-call and the wire dropped the unfinished call — the
+   Responses API delivers a call only whole — and the turn goes on with a
+   continuation (`docs/unfinished-replies.md` *A call cut off part-way*).
+   The `HookNote` carrying that continuation is the boundary: a note only
+   ever comes between rounds, so `App::record_hook_note` and a subagent's
+   fold (`AgentRun::apply`) drop the generating drafts there, and the queue's
+   adopted ones stay. Left up, the cut call's preview froze on screen, and
+   the next round's call in the same wire slot folded into it: its file
+   streamed unseen while the cell showed the old one's head under `waiting
+   for path…`, and once queued, under the new call's path.
+6. **`clear`**: every turn edge drops it all (`begin_stream`, `begin_shell`,
    `finish_stream`, `fail_stream`, an interrupt, a blocked prompt, the end of a
    `/compact` turn, `/clear`). A half-generated call is never recorded. Its
    JSON is incomplete and the model never finished asking for it, so there is
@@ -346,4 +358,8 @@ their tenth row with a `…` over `… +6 lines` (`docs/long-lines.md` §8).
   cannot know whether the file exists, so it previews the content as new, and
   the diff replaces it when the executor reports.
 - **A call the round never finished** (an Esc, an error, a request cut off) is not
-  recorded, as before. Its cell disappears with the turn's other live rows.
+  recorded, as before. Its cell disappears with the turn's other live rows —
+  or, when the output cap cut it off and the turn goes on, with its round: a
+  wire that drops such a call leaves its preview to `drop_unannounced`, and a
+  wire that keeps it, half an object, resolves it as a red `Cut off at the
+  output token limit · never ran` cell (`docs/unfinished-replies.md`).

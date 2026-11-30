@@ -4986,7 +4986,11 @@ but bug fixes still get a failing test first (TDD applies to fixes too).
   (empty, or cut off at the output cap: `RoundOutcome::CutOff`, read off each
   wire's stop reason by `StreamOutcome::stop_reason`) is answered with a
   continuation prompt recorded as a `HookNote`, two in a row at most, then a
-  red error (`docs/unfinished-replies.md`). The pure pieces — the tool defs +
+  red error (`docs/unfinished-replies.md`); a call the cap cut off part-way
+  never runs — answered as cut off where the wire kept it half an object,
+  named by the continuation where the wire dropped it
+  (`StreamOutcome::unfinished_call`), its streaming preview dropped with its
+  round (`ToolDrafts::drop_unannounced`). The pure pieces — the tool defs +
   edit engine (`llm::tools`), the streamed `tool_calls` accumulator
   (`llm::openai::ToolCallAccumulator`), and the loop itself — are unit-tested;
   the executor's file/process I/O is boundary code. Tools are on by default,

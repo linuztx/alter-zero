@@ -2619,6 +2619,10 @@ const CONTEXT_WINDOW_NOTICE: &str = "the reply filled the model's context window
 fn round_outcome(outcome: super::openai::StreamOutcome) -> RoundOutcome {
     use super::openai::StopReason;
     if !outcome.tool_calls.is_empty() {
+        // A finished call runs whatever the stop reason; one the output cap
+        // cut off, its arguments half an object, is the loop's to answer
+        // (docs/unfinished-replies.md).
+        let cut_off = outcome.stop_reason() == StopReason::OutputCap;
         let assistant = ChatMessage::assistant_tool_calls(
             outcome.text.response,
             to_tool_call_specs(&outcome.tool_calls),
@@ -2626,6 +2630,7 @@ fn round_outcome(outcome: super::openai::StreamOutcome) -> RoundOutcome {
         return RoundOutcome::ToolCalls {
             assistant,
             calls: outcome.tool_calls,
+            cut_off,
         };
     }
     let failed = |notice: &str| {
@@ -2640,6 +2645,7 @@ fn round_outcome(outcome: super::openai::StreamOutcome) -> RoundOutcome {
         StopReason::ContentFilter => failed(CONTENT_FILTER_NOTICE),
         StopReason::OutputCap => RoundOutcome::CutOff {
             text: outcome.text.response,
+            call: outcome.unfinished_call,
         },
         StopReason::Finished => RoundOutcome::Complete {
             text: outcome.text.response,
@@ -4044,14 +4050,15 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         // The reported stall: a long thought spent the whole output budget,
         // nothing was said, and the turn ended as though the model had
         // answered (docs/unfinished-replies.md).
-        let RoundOutcome::CutOff { text } =
+        let RoundOutcome::CutOff { text, call } =
             round_outcome(ended_stream("", "Weighing the options", "length"))
         else {
             panic!("a reply stopped at the cap is not the model's answer");
         };
         assert_eq!(text, "");
+        assert_eq!(call, None, "no call was being written");
         // Half a reply is kept, so the continuation picks up after it.
-        let RoundOutcome::CutOff { text } =
+        let RoundOutcome::CutOff { text, .. } =
             round_outcome(ended_stream("The plan: first", "", "max_tokens"))
         else {
             panic!("a reply stopped at the cap is not the model's answer");
@@ -4067,11 +4074,49 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             name: "read".into(),
             arguments: r#"{"path":"a.rs"}"#.into(),
         }];
-        let RoundOutcome::ToolCalls { assistant, calls } = round_outcome(outcome) else {
+        let RoundOutcome::ToolCalls {
+            assistant,
+            calls,
+            cut_off,
+        } = round_outcome(outcome)
+        else {
             panic!("the round's finished call must run");
         };
         assert_eq!(calls.len(), 1);
         assert_eq!(assistant.tool_calls.len(), 1);
+        assert!(
+            cut_off,
+            "the cap stopped it: a call whose arguments never closed was cut off"
+        );
+    }
+
+    #[test]
+    fn a_round_that_finished_its_tool_calls_was_not_cut_off() {
+        let mut outcome = ended_stream("", "", "tool_calls");
+        outcome.tool_calls = vec![ToolCallRequest {
+            id: "call_1".into(),
+            name: "read".into(),
+            arguments: r#"{"file_path":"a.rs"}"#.into(),
+        }];
+        let RoundOutcome::ToolCalls { cut_off, .. } = round_outcome(outcome) else {
+            panic!("the round's call must run");
+        };
+        assert!(!cut_off);
+    }
+
+    #[test]
+    fn a_round_cut_off_while_writing_a_call_it_never_delivered_names_the_call() {
+        // The Responses API delivers a call only whole, so one the cap cut
+        // off is no call to run — but the continuation must say a `write`
+        // was being written, not to carry on from where the reply stopped
+        // (docs/unfinished-replies.md).
+        let mut outcome = ended_stream("", "", "max_output_tokens");
+        outcome.unfinished_call = Some("write".to_string());
+        let RoundOutcome::CutOff { text, call } = round_outcome(outcome) else {
+            panic!("a reply stopped at the cap is not the model's answer");
+        };
+        assert_eq!(text, "");
+        assert_eq!(call.as_deref(), Some("write"));
     }
 
     #[test]
@@ -4148,7 +4193,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             &CancelToken::new(),
             MAX_RETRIES,
         );
-        let RoundOutcome::CutOff { text } = outcome else {
+        let RoundOutcome::CutOff { text, .. } = outcome else {
             panic!("a round stopped at the cap must come back cut off");
         };
         assert_eq!(text, "");

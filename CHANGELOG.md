@@ -138,6 +138,26 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **A file cut off at the model's output limit is no longer half-handled.**
+  When a provider stops a reply at its output token limit in the middle of a
+  `write`, nothing was ever going to be written, but what happened next
+  depended on the provider:
+  - On ChatGPT and xAI (the Responses API), the half-written file's cell
+    stayed on screen, frozen, and the model's next `write` was drawn into it:
+    its file streamed unseen under the old one's lines. That cell now goes
+    when its round ends. The model was also told to "continue directly from
+    where it stopped", which some models took as "paste the rest of the file
+    into the reply". It is now told the call never ran and to write the file
+    in parts.
+  - On OpenRouter and the other Chat Completions providers, and on
+    Anthropic's API, the cut call ran with half its arguments and failed with
+    `EOF while parsing a string`. It now never runs: its cell says
+    `Cut off at the output token limit · never ran` under the file's name, and
+    the model is told the same as above.
+  - A model whose calls keep getting cut off stops after two more tries with
+    the usual output-limit error, instead of trying for as long as it likes
+    (`docs/unfinished-replies.md`).
+
 - **A file the agent writes contents-first says its path is still to come.**
   Some models write a file's contents before its path, so the whole file
   streamed into its cell under a bare `● Write`, which looked like a call

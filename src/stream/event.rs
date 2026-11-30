@@ -165,11 +165,15 @@ pub enum ToolErrorKind {
     ToolCallLimit,
     /// It was in flight when the turn's request failed.
     BackendError,
+    /// The provider cut the model's reply off at its output-token cap while
+    /// the call's arguments were still arriving, so it never ran
+    /// (`docs/unfinished-replies.md`).
+    CutOff,
 }
 
 impl ToolErrorKind {
     /// Every kind, in the documented order.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::ToolError,
         Self::TimedOut,
         Self::Interrupted,
@@ -179,6 +183,7 @@ impl ToolErrorKind {
         Self::ApprovalRequired,
         Self::ToolCallLimit,
         Self::BackendError,
+        Self::CutOff,
     ];
 
     /// The rollout's spelling.
@@ -194,6 +199,7 @@ impl ToolErrorKind {
             Self::ApprovalRequired => "approval_required",
             Self::ToolCallLimit => "tool_call_limit",
             Self::BackendError => "backend_error",
+            Self::CutOff => "cut_off",
         }
     }
 

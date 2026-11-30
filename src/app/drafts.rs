@@ -621,6 +621,23 @@ impl ToolDrafts {
         }
     }
 
+    /// The round ended without announcing the calls it was generating, so no
+    /// batch will ever adopt them: their drafts go, and the next piece opens
+    /// a new round. It happens when a provider cut the reply off at its
+    /// output cap mid-call and the wire dropped the unfinished call — the
+    /// Responses API delivers a call only whole — and the turn goes on with
+    /// a continuation (`docs/write-streaming.md`). Left up, the preview froze
+    /// on screen, and the next round's call in the same wire slot folded into
+    /// it. The queue's adopted drafts stay: their calls were announced.
+    pub fn drop_unannounced(&mut self) {
+        if self.generating.is_empty() && !self.sealed {
+            return;
+        }
+        self.generating.clear();
+        self.sealed = false;
+        self.revision += 1;
+    }
+
     /// Drop everything — a turn edge: its start, its end, an interrupt, an
     /// error, `/clear`.
     pub fn clear(&mut self) {

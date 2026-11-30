@@ -100,10 +100,11 @@ a line without them reads exactly as before:
 | `approval_required` | needed an approval nobody could give: a headless (`-p`) run asks no one | the approval seam |
 | `tool_call_limit` | was refused by the `/settings` **Max tool calls** ceiling | `run_agent` |
 | `backend_error` | was in flight when the turn's request failed | `App::fail_stream` |
+| `cut_off` | never ran: the provider cut the reply off at its output-token cap while the call's arguments were still arriving (`docs/unfinished-replies.md` *A call cut off part-way*) | `run_agent` |
 
 The wire names are codex's where codex has one (`tool_error`, `timed_out`,
 `interrupted`, `rejected`). The rest name what only this app has: auto mode's
-classifier, hooks, headless runs and the call ceiling.
+classifier, hooks, headless runs, the call ceiling and a call cut off part-way.
 
 ### How the facts travel
 
