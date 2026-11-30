@@ -225,9 +225,9 @@ impl Session<'_> {
         let preview = match self.app.viewed_agent() {
             Some(run) => run
                 .streaming
-                .clone()
+                .as_deref()
                 .filter(|text| !text.is_empty() && run.tool_queue.is_empty())
-                .map(|text| self.agent_render.preview(&text, screen.width, max_rows)),
+                .map(|text| self.agent_render.preview(text, screen.width, max_rows)),
             None => match self.app.streaming_text() {
                 Some(text) if !text.is_empty() && self.app.current_tool().is_none() => {
                     Some(self.render.preview(text, screen.width, max_rows))
@@ -721,9 +721,7 @@ impl Session<'_> {
         // Only the agent's committed cells, the main view's rule
         // (`ui::committed_history`, `docs/mcp.md`) — and its pictures looked
         // for again, the main rebuild's rule.
-        let history = ui::committed_history(&run.history, &run.tool_queue, None).to_vec();
-        recheck_pictures(&history);
-        let streaming = run.streaming.clone().filter(|text| !text.is_empty());
+        recheck_pictures(ui::committed_history(&run.history, &run.tool_queue, None));
         // The rebuild's own frame, as in `repaint_conversation`.
         ui::frame(|| {
             // The preview comes FIRST, as in `repaint_conversation`: it
@@ -733,13 +731,24 @@ impl Session<'_> {
             // that frame (`docs/agent-view-streaming.md`).
             let preview = self.stream_preview_lines();
             let height = self.live_region_height();
+            // The agent's run is read where it is — borrowed beside
+            // `agent_render`, never copied — and its tail is the main view's:
+            // the newest `RESIZE_REFLOW_MAX_ROWS` rows, rendered from the end
+            // (`ui::repaint_tail`, `docs/memory.md`).
+            let Some(run) = self.app.viewed_agent() else {
+                return Ok(());
+            };
             // An agent's session view keeps a cell per call: its commits are
             // keyed on the records its own run makes (docs/tool-groups.md).
-            let mut tail =
-                ui::conversation_lines(&history, screen.width, self.app.path_display(), true);
-            if let Some(text) = &streaming {
-                tail.extend(self.agent_render.committed_rows(text, screen.width));
-            }
+            let tail = ui::repaint_tail(
+                ui::committed_history(&run.history, &run.tool_queue, None),
+                run.streaming.as_deref(),
+                &mut self.agent_render,
+                screen.width,
+                RESIZE_REFLOW_MAX_ROWS,
+                self.app.path_display(),
+                true,
+            );
             let mut tail = ui::banner_tail(ui::header_lines(&self.app, screen.width), tail);
             // A framed view opened from the agent view's own palette renders
             // over it and flows the same way (`docs/view-flow.md`) — the
@@ -762,7 +771,11 @@ impl Session<'_> {
         // a rebuild mid-reply leaves the same rows behind here as it does in
         // the main view (suppressed under a flow, for the same reason).
         if self.flowed_view.is_none()
-            && let Some(text) = streaming.as_deref()
+            && let Some(text) = self
+                .app
+                .viewed_agent()
+                .and_then(|run| run.streaming.as_deref())
+                .filter(|text| !text.is_empty())
         {
             let lines = self.agent_render.commit(text, screen.width);
             self.term.insert_before(lines);
