@@ -173,15 +173,20 @@ fn append_history_bytes(path: &Path, bytes: &[u8]) -> io::Result<()> {
     file.write_all(bytes)
 }
 
-/// Truncate-and-write the history file owner-only (`0o600` on unix) — the
-/// compaction rewrite — with `write` filling it through a
-/// [`HISTORY_WRITE_BUFFER`]-byte buffer, so the new contents are never built
-/// in memory first. Tightens the mode on a pre-existing file, since `mode()`
-/// only applies at creation (like `write_key_store`).
+/// Replace the history file, owner-only (`0o600` on unix) — the compaction
+/// rewrite — with `write` filling it through a [`HISTORY_WRITE_BUFFER`]-byte
+/// buffer, so the new contents are never built in memory first. They go to
+/// a file beside it, created owner-only, and are renamed over it once whole:
+/// emptying the history first and streaming into it would leave it cut off
+/// for as long as the write takes, and for good if the process were killed
+/// meanwhile. A failed write leaves the history as it was and nothing
+/// beside it.
 fn write_history_file(
     path: &Path,
     write: impl FnOnce(&mut BufWriter<std::fs::File>) -> io::Result<()>,
 ) -> io::Result<()> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let beside = path.with_file_name(format!(".{name}.rewrite"));
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
@@ -189,13 +194,54 @@ fn write_history_file(
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    let file = options.open(path)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = file.set_permissions(std::fs::Permissions::from_mode(0o600));
+    let written = options.open(&beside).and_then(|file| {
+        // A file left beside by an earlier run keeps the mode it was made
+        // with, which `mode()` sets only at creation.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        }
+        let mut out = BufWriter::with_capacity(HISTORY_WRITE_BUFFER, file);
+        write(&mut out)?;
+        out.flush()?;
+        std::fs::rename(&beside, path)
+    });
+    if written.is_err() {
+        let _ = std::fs::remove_file(&beside);
     }
-    let mut out = BufWriter::with_capacity(HISTORY_WRITE_BUFFER, file);
-    write(&mut out)?;
-    out.flush()
+    written
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A compaction that fails part way leaves the history as it was: the
+    /// new file is written beside it and takes its place only once whole,
+    /// owner-only like the file it replaces, with nothing left beside it.
+    #[test]
+    fn a_compaction_that_fails_part_way_leaves_the_history_as_it_was() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("history.jsonl");
+        std::fs::write(&path, "old\n").expect("write");
+        let failed = write_history_file(&path, |out| {
+            out.write_all(b"new\n")?;
+            out.flush()?;
+            Err(io::Error::other("the disk filled up"))
+        });
+        assert!(failed.is_err());
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), "old\n");
+        assert_eq!(std::fs::read_dir(dir.path()).expect("list").count(), 1);
+
+        write_history_file(&path, |out| out.write_all(b"new\n")).expect("rewrites");
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), "new\n");
+        assert_eq!(std::fs::read_dir(dir.path()).expect("list").count(), 1);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).expect("stat").permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+    }
 }

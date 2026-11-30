@@ -175,12 +175,14 @@ and `save_settings`):
 
 - **No advisory lock.** Appends rely on `O_APPEND` single-write atomicity, and
   startup compaction runs unlocked. Two instances appending very large
-  (>`PIPE_BUF`) inputs at the same instant, or one appending exactly during the
-  other's rare startup compaction (a few 64 KiB writes), could lose/tear one
-  line — the loader lossy-decodes the file and the parser skips a torn line, so
-  at worst one history entry is dropped (never the whole file). codex adds a
-  lock because it trims on every write; we trim only at startup when far over
-  cap, so the window is negligible.
+  (>`PIPE_BUF`) inputs at the same instant could tear one line, and one
+  appending exactly during the other's rare startup compaction (a few 64 KiB
+  writes to a file beside the history, renamed over it once whole) could lose
+  that one line — the loader lossy-decodes the file and the parser skips a torn
+  line, so at worst one history entry is dropped (never the whole file: a
+  compaction killed part way leaves the history as it was). codex adds a lock
+  because it trims on every write; we trim only at startup when far over cap,
+  so the window is negligible.
 - **Ordering is append-time, not global-clock.** Concurrent sessions interleave
   their appends; a single session is always in order.
 
