@@ -344,21 +344,35 @@ pub(super) fn header_cut(args: &str) -> (std::borrow::Cow<'_, str>, bool) {
 /// the word wrap's ragged ends all spend columns), and that row held what the
 /// cut left of a token — `scripts/parallel_se…)` — in a cell whose output
 /// stops at four rows. The whole command is one Ctrl+O away.
-fn cap_header_rows(mut rows: Vec<String>, first: usize, rest: usize) -> Vec<String> {
+fn cap_header_rows(rows: Vec<String>, first: usize, rest: usize) -> Vec<String> {
     let spilled = rows.len() > 1 && rows[0].is_empty();
     let keep = TOOL_HEADER_MAX_ROWS + usize::from(spilled);
+    let width = if keep == 1 { first } else { rest };
+    cut_rows(rows, keep, width, TOOL_HEADER_CLOSE)
+}
+
+/// `rows` held to their first `keep` (one at least): past them, the last
+/// kept row — `width` columns wide — is cut back to make room for
+/// [`TOOL_HEADER_ELLIPSIS`] and `close`, and trimmed so the marker sits on
+/// its last word. Rows within `keep` come back untouched. The collapsed
+/// header's ceiling ([`cap_header_rows`], `close` its `)`) and the collapsed
+/// group's `⎿ $` row (`close` nothing, `docs/tool-groups.md` *What the row
+/// says*) both end this way.
+pub(super) fn cut_rows(
+    mut rows: Vec<String>,
+    keep: usize,
+    width: usize,
+    close: &str,
+) -> Vec<String> {
+    let keep = keep.max(1);
     if rows.len() <= keep {
         return rows;
     }
     rows.truncate(keep);
     let last = keep - 1;
-    let width = if last == 0 { first } else { rest };
-    let room = width.saturating_sub(cols(TOOL_HEADER_ELLIPSIS) + cols(TOOL_HEADER_CLOSE));
+    let room = width.saturating_sub(cols(TOOL_HEADER_ELLIPSIS) + cols(close));
     let kept = truncate_cols(&rows[last], room);
-    rows[last] = format!(
-        "{}{TOOL_HEADER_ELLIPSIS}{TOOL_HEADER_CLOSE}",
-        kept.trim_end()
-    );
+    rows[last] = format!("{}{TOOL_HEADER_ELLIPSIS}{close}", kept.trim_end());
     rows
 }
 

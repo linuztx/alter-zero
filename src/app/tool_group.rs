@@ -396,11 +396,11 @@ pub struct GroupCounts {
     pub lines: EditLines,
     /// Shell commands — each one counts, however often it ran.
     pub commands: usize,
-    /// The commands that **failed** — exited non-zero or died of a signal —
-    /// each counted once: a command that exited inside its own call is one,
-    /// and a session is one however many of its steps saw it fail
-    /// (`docs/tool-groups.md` *Failures*). A read's failure is its answer, so
-    /// reads count none.
+    /// The commands that **failed** — exited non-zero or died of a signal,
+    /// shown as `· 1 errored`, since such a command still ran — each counted
+    /// once: a command that exited inside its own call is one, and a session
+    /// is one however many of its steps saw it fail (`docs/tool-groups.md`
+    /// *Failures*). A read's failure is its answer, so reads count none.
     pub failed: usize,
     /// Sessions typed into, each once.
     pub sends: usize,

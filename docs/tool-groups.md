@@ -379,20 +379,27 @@ field — has none.
 
 A command joins whatever its exit code: the model read the failure, and the
 reply says what it made of it. But a failed build should not vanish into "ran
-2 shell commands", so the clause counts the commands that **failed** — exited
-non-zero, or died of a signal — in the error red softened toward the dim
-(`tool_group_failed_color`, the error toast's mix), after the group's first
-clause about commands or sessions:
+2 shell commands", so the clause counts the commands that exited non-zero or
+died of a signal, after the group's first clause about commands or sessions:
 
 ```
-Ran 3 shell commands · 1 failed, read 2 files (ctrl+o to expand)
+Ran 3 shell commands · 1 errored, read 2 files (ctrl+o to expand)
 ```
+
+The word is **errored**, not *failed* (`TOOL_GROUP_ERRORED`): a command that
+exits non-zero has still run and printed what it printed, and the model read
+it, so *failed* overstated it. And it is **dim**, the line's own colour (the
+live cell's dim while the group is open): it was drawn in a softened red at
+first, which made a routine non-zero exit — a test run expected to fail, a
+`ping` to a host that is down — read as an alarm on a line that is a fact about
+the turn. A failed call's own cell, under **Verbose output**, still shows it
+red.
 
 A command is counted **once**: a `bash` call that exited on its own is one,
 and a session — a command `bash` left running — is one however many of its
 steps saw it fail, by its session id. The common case is a long build: `bash`
 returns it still running past its `wait`, `bashwait` reports `Exit code: 101`,
-and the line reads `Ran 1 shell command · 1 failed, waited on 1 session` — the
+and the line reads `Ran 1 shell command · 1 errored, waited on 1 session` — the
 failure counted once, though neither call alone holds both halves.
 
 A read counts no failures: a search that matched nothing exits 1, and that
@@ -409,8 +416,24 @@ running is traced to nothing and counts as a command's (*Limitations*).
 
 ### What the row says
 
-The row is `$ {command}`, wrapped and never cut. Its tail — the slot the clock
-rides — says how the call is doing:
+The row is `$ {command}`, wrapped, its blank lines left out — and a long one
+**cut** the way the verbose cell's `● Bash(…)` header cuts it
+(`ui::tool::header_cut`, then the header's row ceiling): its first two lines
+and at most 160 columns, held to two rows, a `…` on the last word kept. A model
+that writes a whole file with a heredoc sends the file as the command, and the
+row drew every line of it, pushing the group's headline and everything above it
+off the screen; now it is
+
+```
+● Write the snake game to snake.py… (ctrl+o to expand)
+  ⎿  $ cat > snake.py << 'EOF'
+       import curses…
+```
+
+and Ctrl+O shows the whole command. A commit's `"$(cat <<'EOF' … EOF)"`
+message shows as the message it carries, as on the header
+(`ui::tool::collapse_heredoc`). Its tail — the slot the clock rides — goes
+after the `…` when there is one, and says how the call is doing:
 
 - while it runs, past [`TOOL_GROUP_CLOCK_DELAY`]: the clock, `(12s)`, then
   `(12s · 34 lines)`;
@@ -583,7 +606,7 @@ its block and its line (`docs/thinking-stream.md`).
   trailing `&`) or moved there with Ctrl+B reports its session in a sentence
   instead, so a step that later sees it exit non-zero counts it as a
   command's failure — as does a step on a session a rewind took the launch of,
-  or a subagent's. Rare, and the over-count is a soft-red `· 1 failed`, never a
+  or a subagent's. Rare, and the over-count is a dim `· 1 errored`, never a
   hidden one.
 
 ## Testing
@@ -602,8 +625,9 @@ path and command, the clock moving under a command too wide for it, the `+A
 -D` counts, a parallel batch's first value then its next, a thought inside the
 open group leaving the strip to its cell and the conversation to the group's
 line, the rebuild, and for the shell — the settled `Ran 2 shell commands · 1
-failed, typed into 1 session, …` line and its softened red, the description
-headline and its cut, a session named by its command or by its id, every
+errored, typed into 1 session, …` line and its dim count in both looks, the
+description headline and its cut, a long command cut on the row the cell
+header's way, a session named by its command or by its id, every
 tail the row can wear (`(exit 101)`, `(waiting for a password)`, `(still
 running)`, `(stopped)`, none for a clean exit or a read's exit 1, its own
 or a later step's), a
@@ -649,4 +673,4 @@ wizard's `● Run the setup wizard…` over `$ ./configure.sh ← demo⏎ (waiti
 for input)` through the second, one settled `Ran 2 shell commands, typed into
 1 session` line with no cell, state row or frame line on the screen, Ctrl+O
 expanding all four calls, and the pings settling as `Ran 3 shell commands · 1
-failed`. Every other phase runs with `ALTER_ZERO_VERBOSE=1`.
+errored`. Every other phase runs with `ALTER_ZERO_VERBOSE=1`.

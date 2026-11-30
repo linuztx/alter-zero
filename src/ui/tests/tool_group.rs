@@ -7,8 +7,7 @@ use super::*;
 use crate::app::Reasoning;
 use crate::ui::live::preview_lines;
 use crate::ui::theme::{
-    TOOL_PULSE_PERIOD, reasoning_label_color, tool_dim_color, tool_group_failed_color,
-    tool_running_color,
+    TOOL_PULSE_PERIOD, reasoning_label_color, tool_dim_color, tool_running_color,
 };
 use crate::ui::tool_group::{live_group_lines, tool_group_lines};
 use crate::ui::wrap::cols;
@@ -373,9 +372,9 @@ fn between_calls_the_open_group_keeps_its_last_read_as_the_hint() {
 }
 
 #[test]
-fn a_command_hint_shows_every_line_of_the_command() {
-    // Nothing on the row is hidden: each line of the command on a row of its
-    // own, its spacing as typed, hanging under the text after the `$ `.
+fn a_short_command_hint_shows_each_of_its_lines_as_typed() {
+    // Each line of a short command on a row of its own, its spacing as typed,
+    // hanging under the text after the `$ ` — a longer one is cut (below).
     let mut app = App::new();
     app.begin_stream();
     app.start_tool(
@@ -409,6 +408,62 @@ fn a_long_command_wraps_under_the_hint_instead_of_being_cut() {
             "  ⎿  $ grep -rn \"fn render\" src/ui",
             "       src/app src/tui",
         ]
+    );
+}
+
+#[test]
+fn a_long_command_on_the_row_is_cut_the_way_its_cell_header_is() {
+    // A heredoc writing a whole file is two rows, not the file: its first two
+    // lines, the `…` on the last kept word — the verbose cell's `● Bash(…)`
+    // header's own cut (`docs/tool-groups.md` *What the row says*). Ctrl+O
+    // keeps the whole command.
+    let script =
+        "cat > snake.py << 'EOF'\nimport curses\nimport random\n\ndef main():\n    pass\nEOF";
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool("Bash", script, None);
+    assert_eq!(
+        texts(&live_group_lines(&app, 80, None, true))[1..],
+        ["  ⎿  $ cat > snake.py << 'EOF'", "       import curses…"]
+    );
+    // The clock still rides the end of the cut row.
+    app.set_command_elapsed(Some(Duration::from_secs(12)));
+    assert_eq!(
+        texts(&live_group_lines(&app, 80, None, true))[1..],
+        [
+            "  ⎿  $ cat > snake.py << 'EOF'",
+            "       import curses… (12s)"
+        ]
+    );
+    // One line past the header's 160 columns stops at them…
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool(
+        "Bash",
+        &format!("echo {}", vec!["word"; 60].join(" ")),
+        None,
+    );
+    assert_eq!(
+        texts(&live_group_lines(&app, 200, None, true))[1..],
+        [format!("  ⎿  $ echo {}…", vec!["word"; 31].join(" "))]
+    );
+    // …and a terminal too narrow to hold those in two rows stops at the second.
+    let narrow = texts(&live_group_lines(&app, 40, None, true));
+    assert_eq!(narrow.len(), 3, "{narrow:#?}");
+    assert!(narrow[2].ends_with('…'), "{narrow:#?}");
+    assert!(narrow.iter().all(|row| cols(row) <= 40), "{narrow:#?}");
+    // A commit's `"$(cat <<'EOF' … EOF)"` message is the message, as on the
+    // header: the scaffolding says nothing about the command.
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool(
+        "Bash",
+        "git commit -m \"$(cat <<'EOF'\nCut a long command on the row\nEOF\n)\"",
+        None,
+    );
+    assert_eq!(
+        texts(&live_group_lines(&app, 80, None, true))[1..],
+        ["  ⎿  $ git commit -m \"Cut a long command on the row\""]
     );
 }
 
@@ -788,7 +843,7 @@ fn a_settled_run_of_shell_commands_is_how_many_ran() {
 }
 
 #[test]
-fn the_settled_line_names_every_step_and_counts_the_failures() {
+fn the_settled_line_names_every_step_and_counts_what_errored() {
     let items: Vec<HistoryItem> = [
         tool("Bash", "cargo build", ToolStatus::Ok, "Exit code: 0"),
         tool("Bash", "cargo test", ToolStatus::Failed, "Exit code: 101"),
@@ -823,18 +878,21 @@ fn the_settled_line_names_every_step_and_counts_the_failures() {
     assert_eq!(
         texts(&lines),
         [
-            "Ran 2 shell commands · 1 failed, typed into 1 session, waited on 1 session, \
+            "Ran 2 shell commands · 1 errored, typed into 1 session, waited on 1 session, \
              stopped 1 session, listed the running sessions, read 1 file (ctrl+o to expand)"
         ]
     );
-    let failed = lines[0]
+    // A command that exited non-zero still ran and printed what it printed,
+    // so the count says it errored, in the line's own dim — no red on a line
+    // that is a fact about the turn.
+    let errored = lines[0]
         .spans
         .iter()
-        .find(|span| span.content.contains("1 failed"))
-        .expect("the failures are a span of their own");
-    assert_eq!(failed.style.fg, Some(tool_group_failed_color()));
-    // The failure marker rides the first clause about commands or sessions,
-    // so a run of waits that saw its build fail still says so.
+        .find(|span| span.content.contains("1 errored"))
+        .expect("the errors are a span of their own");
+    assert_eq!(errored.style.fg, Some(reasoning_label_color()));
+    // The count rides the first clause about commands or sessions, so a run
+    // of waits that saw its build exit non-zero still says so.
     let waited = [HistoryItem::Tool(called(
         "BashWait",
         "cargo build",
@@ -849,8 +907,32 @@ fn the_settled_line_names_every_step_and_counts_the_failures() {
             100,
             &PathDisplay::VERBATIM
         )),
-        ["Waited on 1 session · 1 failed (ctrl+o to expand)"]
+        ["Waited on 1 session · 1 errored (ctrl+o to expand)"]
     );
+    // The open group's cell says it in its own dim, separator and all.
+    let app = holding(&[(
+        "Bash",
+        "cargo test",
+        r#"{"command":"cargo test"}"#,
+        false,
+        "Exit code: 101\nFAILED",
+    )]);
+    let live = live_group_lines(&app, 80, None, true);
+    assert_eq!(
+        texts(&live),
+        [
+            "● Running 1 shell command · 1 errored… (ctrl+o to expand)",
+            "  ⎿  $ cargo test (exit 101)",
+        ]
+    );
+    for piece in [" · ", "1 errored"] {
+        let span = live[0]
+            .spans
+            .iter()
+            .find(|span| span.content == piece)
+            .unwrap_or_else(|| panic!("{piece:?} is a span of its own"));
+        assert_eq!(span.style.fg, Some(tool_dim_color()), "{piece:?}");
+    }
 }
 
 #[test]
