@@ -335,15 +335,20 @@ impl Changes {
         }
     }
 
-    /// Hand `message` to the sink when it is a notification.
-    fn deliver(&self, message: &str) {
+    /// Hand `message` to the sink when it is a notification — and say so,
+    /// since nothing else reads one: a request waiting on the server passes
+    /// over notifications, and with none waiting a notification forwarded
+    /// to it stays queued for good (`docs/memory.md`, *Notifications nobody
+    /// read*).
+    fn deliver(&self, message: &str) -> bool {
         let Some(method) = crate::mcp::notification_method(message) else {
-            return;
+            return false;
         };
         let sink = self.0.lock().ok().and_then(|slot| slot.clone());
         if let Some(sink) = sink {
             sink(&method);
         }
+        true
     }
 }
 
@@ -442,10 +447,9 @@ impl StdioTransport {
             let mut reader = BufReader::new(stdout);
             loop {
                 let line = match read_line_capped(&mut reader, MAX_MESSAGE_BYTES) {
-                    Ok(Some(line)) => {
-                        heard.deliver(&line);
-                        Ok(line)
-                    }
+                    // A notification goes to the sink and no further.
+                    Ok(Some(line)) if heard.deliver(&line) => continue,
+                    Ok(Some(line)) => Ok(line),
                     Ok(None) => break,
                     Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
                         // The rest of the oversized line is noise — skip it,
@@ -1663,7 +1667,9 @@ fn post_blocking(
                     }
                     answer_server_request(&endpoint, &id, &method);
                 }
-                _ => endpoint.changes.deliver(&event.data),
+                _ => {
+                    endpoint.changes.deliver(&event.data);
+                }
             }
         }
     }
@@ -1812,7 +1818,10 @@ impl SseTransport {
                             answer_server_request(endpoint, &id, &method);
                             continue;
                         }
-                        heard.deliver(&event.data);
+                        // A notification goes to the sink and no further.
+                        if heard.deliver(&event.data) {
+                            continue;
+                        }
                         if message_tx.send(event.data).is_err() {
                             return;
                         }

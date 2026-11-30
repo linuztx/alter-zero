@@ -472,13 +472,178 @@ pub const TOOLS_LIST_CHANGED: &str = "notifications/tools/list_changed";
 
 /// A notification's method — a message with a `method` and no `id` — when
 /// `message` is one.
+///
+/// Every line a server writes is asked this, a tool's multi-megabyte result
+/// included, so the message is read without a JSON tree of it: the probe
+/// keeps whether an `id` is named at all and the last `method`, and checks
+/// everything else the way a `Value` parse would — numbers in range, strings
+/// well formed, nesting bounded — keeping none of it (`docs/memory.md`,
+/// *Notifications nobody read*).
 #[must_use]
 pub fn notification_method(message: &str) -> Option<String> {
-    let value: Value = serde_json::from_str(message.trim()).ok()?;
-    if value.get("id").is_some() {
+    let probe: NotificationProbe = serde_json::from_str(message.trim()).ok()?;
+    if probe.id {
         return None;
     }
-    value.get("method")?.as_str().map(str::to_string)
+    probe.method
+}
+
+/// What [`notification_method`] reads of a message.
+struct NotificationProbe {
+    /// The message names an `id`, even a `null` one.
+    id: bool,
+    /// The last `method`, when it is a string.
+    method: Option<String>,
+}
+
+impl<'de> serde::Deserialize<'de> for NotificationProbe {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Fields;
+        impl<'de> serde::de::Visitor<'de> for Fields {
+            type Value = NotificationProbe;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a JSON-RPC message")
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<NotificationProbe, A::Error> {
+                let mut probe = NotificationProbe {
+                    id: false,
+                    method: None,
+                };
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "id" => {
+                            map.next_value::<Checked>()?;
+                            probe.id = true;
+                        }
+                        // A later `method` replaces an earlier one, as a map
+                        // would; only a string is a method.
+                        "method" => probe.method = map.next_value::<MethodName>()?.0,
+                        _ => {
+                            map.next_value::<Checked>()?;
+                        }
+                    }
+                }
+                Ok(probe)
+            }
+        }
+        deserializer.deserialize_map(Fields)
+    }
+}
+
+/// A `method` field's value: the string, or nothing for any other JSON.
+struct MethodName(Option<String>);
+
+impl<'de> serde::Deserialize<'de> for MethodName {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Name;
+        impl<'de> serde::de::Visitor<'de> for Name {
+            type Value = MethodName;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("any JSON value")
+            }
+
+            fn visit_str<E: serde::de::Error>(self, name: &str) -> Result<MethodName, E> {
+                Ok(MethodName(Some(name.to_string())))
+            }
+
+            fn visit_bool<E>(self, _: bool) -> Result<MethodName, E> {
+                Ok(MethodName(None))
+            }
+
+            fn visit_i64<E>(self, _: i64) -> Result<MethodName, E> {
+                Ok(MethodName(None))
+            }
+
+            fn visit_u64<E>(self, _: u64) -> Result<MethodName, E> {
+                Ok(MethodName(None))
+            }
+
+            fn visit_f64<E>(self, _: f64) -> Result<MethodName, E> {
+                Ok(MethodName(None))
+            }
+
+            fn visit_unit<E>(self) -> Result<MethodName, E> {
+                Ok(MethodName(None))
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                seq: A,
+            ) -> Result<MethodName, A::Error> {
+                CheckedVisitor.visit_seq(seq).map(|_| MethodName(None))
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                map: A,
+            ) -> Result<MethodName, A::Error> {
+                CheckedVisitor.visit_map(map).map(|_| MethodName(None))
+            }
+        }
+        deserializer.deserialize_any(Name)
+    }
+}
+
+/// Any JSON value, checked as a `Value` parse would check it and kept as
+/// nothing at all.
+struct Checked;
+
+impl<'de> serde::Deserialize<'de> for Checked {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(CheckedVisitor)
+    }
+}
+
+struct CheckedVisitor;
+
+impl<'de> serde::de::Visitor<'de> for CheckedVisitor {
+    type Value = Checked;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("any JSON value")
+    }
+
+    fn visit_bool<E>(self, _: bool) -> Result<Checked, E> {
+        Ok(Checked)
+    }
+
+    fn visit_i64<E>(self, _: i64) -> Result<Checked, E> {
+        Ok(Checked)
+    }
+
+    fn visit_u64<E>(self, _: u64) -> Result<Checked, E> {
+        Ok(Checked)
+    }
+
+    fn visit_f64<E>(self, _: f64) -> Result<Checked, E> {
+        Ok(Checked)
+    }
+
+    fn visit_str<E>(self, _: &str) -> Result<Checked, E> {
+        Ok(Checked)
+    }
+
+    fn visit_unit<E>(self) -> Result<Checked, E> {
+        Ok(Checked)
+    }
+
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Checked, A::Error> {
+        while seq.next_element::<Checked>()?.is_some() {}
+        Ok(Checked)
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Checked, A::Error> {
+        while map.next_key::<Checked>()?.is_some() {
+            map.next_value::<Checked>()?;
+        }
+        Ok(Checked)
+    }
 }
 
 /// The `subscriptions/listen` params (2026-07-28) asking for the tool list's
@@ -1031,6 +1196,55 @@ fn web_page(body: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What `notification_method` answered when it parsed the whole message.
+    fn notification_method_by_tree(message: &str) -> Option<String> {
+        let value: Value = serde_json::from_str(message.trim()).ok()?;
+        if value.get("id").is_some() {
+            return None;
+        }
+        value.get("method")?.as_str().map(str::to_string)
+    }
+
+    #[test]
+    fn notification_method_reads_what_the_whole_message_says() {
+        let big = format!(
+            r#"{{"jsonrpc":"2.0","id":3,"result":{{"text":"{}"}}}}"#,
+            "x".repeat(4096)
+        );
+        let deep = format!("{}{}", "[".repeat(200), "]".repeat(200));
+        let cases = [
+            r#"{"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info"}}"#,
+            r#"{"method":"notifications/tools/list_changed"}"#,
+            r#"  {"method":"notifications\/progress"}  "#,
+            r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#,
+            r#"{"id":null,"method":"x"}"#,
+            r#"{"method":7}"#,
+            r#"{"method":null}"#,
+            r#"{"method":{"nested":"x"}}"#,
+            r#"{"method":"first","method":"last"}"#,
+            r#"{"method":"first","method":2}"#,
+            r#"{"method":"m","params":{"v":1e400}}"#,
+            r#"{"method":"m","params":{"v":-0.5e-3,"w":18446744073709551615}}"#,
+            r#"{"method":"escaped key"}"#,
+            r#"{"method":"m","params":"\ud800"}"#,
+            r#"{"method":"m"} trailing"#,
+            r#"{"method":"m","#,
+            r#"["method","m"]"#,
+            r#""method""#,
+            "null",
+            "",
+            &big,
+            &format!(r#"{{"method":"m","params":{deep}}}"#),
+        ];
+        for message in cases {
+            assert_eq!(
+                notification_method(message),
+                notification_method_by_tree(message),
+                "{message:.80}"
+            );
+        }
+    }
 
     /// What a gateway answers a request it turns away with — nginx's page,
     /// byte for byte.

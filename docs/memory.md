@@ -821,6 +821,31 @@ room in it. `tests/output_flood_memory.rs` runs 300 MB through a pipe
 (**+3.4 MB** of peak), an endless printer with a three-second `wait`
 (stopped at 3.0 s) and 60 MB through a terminal session (**+1.1 MB**).
 
+## Notifications nobody read
+
+An MCP server on stdio writes one JSON-RPC message a line, and the
+transport's reader thread forwarded every line to a channel that only a
+waiting request drained — and that request passes over notifications. With
+no request waiting, nothing drained it at all. A server that logs while the
+session is idle (`notifications/message`, a progress stream, a heartbeat)
+grew the process by every line it wrote, for as long as it ran: 200,000 log
+lines measured **+40.2 MB**. The legacy HTTP+SSE stream forwarded its
+notifications the same way.
+
+A notification is now handed to the change sink, which is the only reader
+it ever had, and dropped where it is read. Nothing a request reads changes,
+since a request classifies a message with a `method` and no `id` as one to
+pass over. Telling a notification apart no longer builds a JSON tree of
+every line either, a tool's multi-megabyte result included:
+`notification_method` reads the message through a probe that keeps whether
+it names an `id` and its last `method`, and checks everything else the way a
+`Value` parse would (numbers in range, strings well formed, nesting bounded)
+while keeping none of it. `notification_method_reads_what_the_whole_message_says`
+holds it to the tree's answer over duplicate keys, a `null` id, non-string
+methods, out-of-range numbers, deep nesting and malformed input.
+`tests/mcp_notification_memory.rs` drives a real stdio transport through
+200,000 idle notifications: **+86 KB** after.
+
 ## An idle animation, on the emptiest screen
 
 The banner mascot moves while the conversation is empty
