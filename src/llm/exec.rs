@@ -1366,7 +1366,7 @@ fn read_large_image(path: &str, len: u64) -> ToolOutcome {
         Ok(file) => file,
         Err(err) => return ToolOutcome::error(format!("could not read {path}: {err}")),
     };
-    let header = match image_header(path, std::io::BufReader::new(file)) {
+    let header = match large_image_header(path, std::io::BufReader::new(file)) {
         Ok(header) => header,
         Err(refusal) => return ToolOutcome::error(refusal),
     };
@@ -1394,21 +1394,64 @@ fn image_header(
     path: &str,
     source: impl std::io::BufRead + std::io::Seek,
 ) -> Result<ImageHeader, String> {
+    let (reader, kind) = sniff_image(path, source)?;
+    let size = reader.into_dimensions();
+    sized_header(path, kind, size.map_err(|err| err.to_string()))
+}
+
+/// [`image_header`] for a file past [`READ_IMAGE_WHOLE_MAX_BYTES`]. A JPEG
+/// is sized off its frame header ([`crate::images::jpeg::frame_size`]):
+/// the image decoder reads the whole file before it parses one, and this
+/// file is too large for that to buy anything.
+fn large_image_header(
+    path: &str,
+    source: impl std::io::BufRead + std::io::Seek,
+) -> Result<ImageHeader, String> {
+    let (reader, kind) = sniff_image(path, source)?;
+    let size = if kind.0 == image::ImageFormat::Jpeg {
+        match crate::images::jpeg::frame_size(reader.into_inner()) {
+            Ok(Some(size)) => Ok(size),
+            Ok(None) => Err("it has no frame header the decoder reads".to_string()),
+            Err(err) => Err(err.to_string()),
+        }
+    } else {
+        reader.into_dimensions().map_err(|err| err.to_string())
+    };
+    sized_header(path, kind, size)
+}
+
+/// A sniffed picture's format, MIME type and label ([`vision_format`]).
+type ImageKind = (image::ImageFormat, &'static str, &'static str);
+
+/// The picture `source` holds, sniffed — the MIME must match the content,
+/// not the extension — with its reader back at the start.
+fn sniff_image<R: std::io::BufRead + std::io::Seek>(
+    path: &str,
+    source: R,
+) -> Result<(image::ImageReader<R>, ImageKind), String> {
     let reader = image::ImageReader::new(source)
         .with_guessed_format()
         .map_err(|err| format!("could not inspect {path}: {err}"))?;
-    let Some((format, (mime, label))) = reader
+    let kind = reader
         .format()
-        .and_then(|format| Some((format, vision_format(format)?)))
-    else {
-        return Err(format!(
+        .and_then(|format| vision_format(format).map(|(mime, label)| (format, mime, label)));
+    match kind {
+        Some(kind) => Ok((reader, kind)),
+        None => Err(format!(
             "{path} is not a supported image (its content is not png/jpeg/gif/webp) — \
              read it as text or convert it first"
-        ));
-    };
-    let (width, height) = reader
-        .into_dimensions()
-        .map_err(|err| format!("could not decode {path} as an image: {err}"))?;
+        )),
+    }
+}
+
+/// The header of a `kind` picture whose size reading gave `size`.
+fn sized_header(
+    path: &str,
+    (format, mime, label): ImageKind,
+    size: Result<(u32, u32), String>,
+) -> Result<ImageHeader, String> {
+    let (width, height) =
+        size.map_err(|err| format!("could not decode {path} as an image: {err}"))?;
     Ok(ImageHeader {
         format,
         mime,

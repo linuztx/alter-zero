@@ -48,33 +48,14 @@ fn read(path: &Path) -> ToolOutcome {
     RealToolExecutor::new().execute(&call, &CancelToken::new(), &mut |_| {})
 }
 
-#[test]
-fn an_image_too_large_to_shrink_is_answered_from_its_header() {
-    if status_kib("VmRSS").is_none() || !reset_peak() {
-        eprintln!("no /proc peak reset — skipping the resident-memory probe");
-        return;
-    }
-    let dir = tempfile::tempdir().expect("tempdir");
-    let encode = |width, height| {
-        let mut png = std::io::Cursor::new(Vec::new());
-        image::RgbImage::from_pixel(width, height, image::Rgb([10, 120, 220]))
-            .write_to(&mut png, image::ImageFormat::Png)
-            .expect("encode");
-        png.into_inner()
-    };
-
-    // Warm the path, so the reading below is the file's cost and not
-    // first-touch page faults.
-    let warm = dir.path().join("warm.png");
-    std::fs::write(&warm, encode(4, 4)).expect("write");
-    assert!(read(&warm).ok);
-
-    // A 3000 by 2000 picture with 128 MiB after it, written a megabyte at a
-    // time: past the downscale's reach, so too large to attach.
-    let path = dir.path().join("picture.png");
+/// Read `encoded` with 128 MiB after it, written a megabyte at a time —
+/// past the downscale's reach, so too large to attach — and check the
+/// answer and what reading it raised the peak by.
+fn answers_from_its_header(dir: &Path, name: &str, encoded: &[u8]) {
+    let path = dir.join(name);
     {
         let mut file = std::io::BufWriter::new(std::fs::File::create(&path).expect("create"));
-        file.write_all(&encode(3000, 2000)).expect("write");
+        file.write_all(encoded).expect("write");
         let zeros = vec![0u8; 1 << 20];
         for _ in 0..128 {
             file.write_all(&zeros).expect("write");
@@ -87,10 +68,10 @@ fn an_image_too_large_to_shrink_is_answered_from_its_header() {
     assert!(reset_peak());
     let out = read(&path);
     let peak = status_kib("VmHWM").expect("hwm").saturating_sub(before);
-    eprintln!("reading a {size}-byte picture raised the peak by {peak} KiB");
+    eprintln!("reading a {size}-byte {name} raised the peak by {peak} KiB");
 
     const MB: f64 = 1024.0 * 1024.0;
-    assert!(!out.ok);
+    assert!(!out.ok, "{}", out.output);
     assert_eq!(
         out.output,
         format!(
@@ -104,6 +85,43 @@ fn an_image_too_large_to_shrink_is_answered_from_its_header() {
     );
     assert!(
         peak < 16 * 1024,
-        "reading a {size}-byte picture raised the peak resident set by {peak} KiB"
+        "reading a {size}-byte {name} raised the peak resident set by {peak} KiB"
+    );
+    std::fs::remove_file(&path).expect("remove");
+}
+
+#[test]
+fn an_image_too_large_to_shrink_is_answered_from_its_header() {
+    if status_kib("VmRSS").is_none() || !reset_peak() {
+        eprintln!("no /proc peak reset — skipping the resident-memory probe");
+        return;
+    }
+    let dir = tempfile::tempdir().expect("tempdir");
+    let encode = |width, height, format| {
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(width, height, image::Rgb([10, 120, 220]))
+            .write_to(&mut out, format)
+            .expect("encode");
+        out.into_inner()
+    };
+
+    // Warm the path, so the reading below is the file's cost and not
+    // first-touch page faults.
+    let warm = dir.path().join("warm.png");
+    std::fs::write(&warm, encode(4, 4, image::ImageFormat::Png)).expect("write");
+    assert!(read(&warm).ok);
+
+    // A 3000 by 2000 picture in each format whose header the image decoder
+    // reads without the rest — and a JPEG, whose decoder reads the whole
+    // file before it looks at the header.
+    answers_from_its_header(
+        dir.path(),
+        "picture.png",
+        &encode(3000, 2000, image::ImageFormat::Png),
+    );
+    answers_from_its_header(
+        dir.path(),
+        "picture.jpg",
+        &encode(3000, 2000, image::ImageFormat::Jpeg),
     );
 }

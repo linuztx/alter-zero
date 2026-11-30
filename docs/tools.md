@@ -371,7 +371,11 @@ plots it just generated.
   downscale will decode, is never read whole: its header is sniffed and sized
   through a buffered reader, and what is sent of it is a copy an earlier turn
   shrank, else nothing — the answer a whole read gave, without the gigabytes a
-  mis-named disk image used to cost (`read_large_image`).
+  mis-named disk image used to cost (`read_large_image`). A JPEG is sized off
+  its frame header (`images::jpeg::frame_size`, seeking past the metadata
+  segments ahead of it), since the image decoder reads a whole JPEG before it
+  parses one: a 128 MiB photo's read cost 128 MiB that way, and costs a few
+  kilobytes now.
 - **Rendering**: the cell shows the fact line as a plain `⎿` output block —
   `ui::parse_file_cell` requires the numbered gutter and falls back to the
   legacy rendering, and the terminal can't show pixels anyway (same stance as

@@ -31,6 +31,7 @@
 pub mod attachment;
 pub mod fitted;
 pub mod geometry;
+pub(crate) mod jpeg;
 pub mod payload;
 pub mod registry;
 pub mod store;
