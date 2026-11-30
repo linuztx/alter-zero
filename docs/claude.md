@@ -269,6 +269,33 @@ Three things it gets right that are easy to get wrong:
   fails the turn with a reason; after text has streamed the partial *is* the
   answer and the turn ends normally.
 
+## Tool search
+
+Tool search (`docs/tool-search.md`) holds the rarely used and MCP tool schemas
+back until the model loads them with `toolsearch`. On every other wire a
+loaded tool simply joins `tools[]`, which re-reads the prompt once. This wire
+has the API's own mechanism, the one Claude Code uses, and takes it where it
+is offered (`supports_tool_references`: `api.anthropic.com`, and a model the
+API's tool search page lists — Claude Opus 4.5, Sonnet 4.5 and Haiku 4.5 on,
+never Opus 4 or 4.1, Sonnet 4 or a Claude 3):
+
+- a loaded tool's spec rides `"defer_loading": true` — the API leaves it out
+  of the rendered tools block (`anthropic_tools` carries the mark through);
+- a `toolsearch` result whose `Loaded:` line names tools the request defers
+  becomes `tool_reference` blocks, `{"type": "tool_reference", "tool_name":
+  …}` — the API renders each schema there, in the part of the history that
+  only grows, so the cached prefix never moves;
+- the result's text rides a text block after the round's last tool result,
+  never inside the reference block (a server error) nor ahead of a tool
+  result;
+- no header changes: the shape is stable on the API and asks for no
+  `anthropic-beta`, so an OAuth sign-in's `oauth-2025-04-20` stays the only
+  one.
+
+Nothing changes until something is loaded, and a 400 naming `defer_loading`
+or a tool reference puts the backend back on the plain shape for good, the
+same round asked again — see `docs/tool-search.md` *What each round sends*.
+
 ## Model metadata
 
 The listing answers all three capability questions natively — no hardcoded

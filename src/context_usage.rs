@@ -134,13 +134,16 @@ pub enum Category {
     Secrets,
     /// The reminder's MCP server instructions, one subsection per server.
     McpInstructions,
+    /// The reminder's listing of the tools tool search holds back
+    /// (`docs/tool-search.md`).
+    DeferredTools,
     /// The derived conversation.
     Messages,
 }
 
 impl Category {
     /// Every category, in the order the request carries them.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::SystemPrompt,
         Self::SystemTools,
         Self::McpTools,
@@ -149,6 +152,7 @@ impl Category {
         Self::AgentTypes,
         Self::Secrets,
         Self::McpInstructions,
+        Self::DeferredTools,
         Self::Messages,
     ];
 
@@ -164,6 +168,7 @@ impl Category {
             Self::AgentTypes => "Agent types",
             Self::Secrets => "Secrets",
             Self::McpInstructions => "MCP instructions",
+            Self::DeferredTools => "Deferred tools",
             Self::Messages => "Messages",
         }
     }
@@ -174,7 +179,7 @@ impl Category {
     pub const fn unit(self) -> (&'static str, &'static str) {
         match self {
             Self::SystemPrompt => ("block", "blocks"),
-            Self::SystemTools | Self::McpTools => ("tool", "tools"),
+            Self::SystemTools | Self::McpTools | Self::DeferredTools => ("tool", "tools"),
             Self::ProjectDocs => ("file", "files"),
             Self::Skills => ("skill", "skills"),
             Self::AgentTypes => ("type", "types"),
@@ -215,6 +220,19 @@ pub struct Slice {
 pub struct Breakdown {
     /// The non-empty slices, in request order.
     pub slices: Vec<Slice>,
+    /// What tool search keeps **out of** the window: the deferred tools the
+    /// conversation has not loaded, and their schemas' tokens
+    /// (`docs/tool-search.md` *`/context`*). `None` when nothing waits.
+    pub held_back: Option<HeldBack>,
+}
+
+/// The tool schemas tool search holds back from a request.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HeldBack {
+    /// How many tools.
+    pub tools: usize,
+    /// What their schemas would cost.
+    pub tokens: usize,
 }
 
 impl Breakdown {
@@ -288,6 +306,9 @@ pub struct Sources<'a> {
     pub system_prompt: Option<&'a str>,
     /// The tools the request offers.
     pub tools: &'a [ToolDefinition],
+    /// The tools tool search defers, loaded or not — what is not among
+    /// [`tools`](Self::tools) is held back (`docs/tool-search.md`).
+    pub deferred: &'a [ToolDefinition],
     /// The `<system-reminder>` the derived context leads with, whole — the
     /// main session's composed block (`reminder::reminder_message`), or a
     /// subagent's briefing exactly as its launch wrapped it.
@@ -367,7 +388,17 @@ pub fn breakdown(sources: &Sources<'_>, count: &dyn Fn(&str) -> usize) -> Breakd
                     tokens: count(item),
                 })
                 .collect();
-            slices.push(Slice::of(category, count(text), items.len(), parts));
+            // A deferred-tools row may name a whole family, or a server's
+            // count: the section holds tools, not rows.
+            let held = if category == Category::DeferredTools {
+                items
+                    .iter()
+                    .map(|(label, item)| named_tools(label, item))
+                    .sum()
+            } else {
+                items.len()
+            };
+            slices.push(Slice::of(category, count(text), held, parts));
         }
     }
     let message_parts = message_parts(sources, count, stray);
@@ -378,7 +409,30 @@ pub fn breakdown(sources: &Sources<'_>, count: &dyn Fn(&str) -> usize) -> Breakd
     ));
     slices.retain(|slice| slice.tokens > 0 || slice.category == Category::Messages);
     slices.sort_by_key(|slice| slice.category);
-    Breakdown { slices }
+    let waiting: Vec<&ToolDefinition> = sources
+        .deferred
+        .iter()
+        .filter(|deferred| !sources.tools.iter().any(|sent| sent.name == deferred.name))
+        .collect();
+    let held_back = (!waiting.is_empty()).then(|| HeldBack {
+        tools: waiting.len(),
+        tokens: waiting.iter().map(|tool| count(&tool.schema)).sum(),
+    });
+    Breakdown { slices, held_back }
+}
+
+/// How many tools one deferred-tools listing row names: a family row's
+/// names, one MCP tool, or — a server collapsed to one row — the count it
+/// gives (`- mcp__github__*: 93 tools — …`).
+fn named_tools(label: &str, row: &str) -> usize {
+    if label.ends_with('*') {
+        return row
+            .split_once(": ")
+            .and_then(|(_, rest)| rest.split_whitespace().next())
+            .and_then(|count| count.parse().ok())
+            .unwrap_or(1);
+    }
+    label.split(", ").count()
 }
 
 impl Slice {
@@ -489,6 +543,10 @@ fn reminder_sections<'a>(
     }
     let mut end = reminder.len();
     for (category, header) in [
+        (
+            Category::DeferredTools,
+            crate::llm::tool_search::DEFERRED_LISTING_HEADER,
+        ),
         (Category::McpInstructions, crate::mcp::INSTRUCTIONS_HEADER),
         (Category::Secrets, crate::secrets::SECRET_LISTING_HEADER),
         (Category::AgentTypes, crate::subagents::AGENT_LISTING_HEADER),
@@ -948,6 +1006,82 @@ mod tests {
         );
     }
 
+    fn deferred_section() -> String {
+        crate::llm::tool_search::deferred_section(
+            "- taskcreate, taskget: a task list\n- mcp__github__create_issue: Create an issue.",
+        )
+    }
+
+    #[test]
+    fn the_deferred_listing_is_its_own_section_counting_the_tools_it_names() {
+        // Last in the reminder, after the MCP servers' instructions
+        // (docs/tool-search.md *What the model is told*).
+        let (skills, deferred) = (skills_section(), deferred_section());
+        let text = reminder(&[&skills, &deferred]);
+        let breakdown = of(Sources {
+            reminder: Some(&text),
+            ..Sources::default()
+        });
+        assert_eq!(
+            tokens(&breakdown, Category::DeferredTools),
+            deferred.len() + "\n</system-reminder>".len()
+        );
+        assert_eq!(
+            tokens(&breakdown, Category::Skills) + tokens(&breakdown, Category::DeferredTools),
+            text.len(),
+            "every byte belongs to one section"
+        );
+        let slice = breakdown.slice(Category::DeferredTools).unwrap();
+        // A family row names several tools: the count is of tools, not rows.
+        assert_eq!(slice.items, 3);
+        assert_eq!(
+            parts(&breakdown, Category::DeferredTools)
+                .iter()
+                .map(|(label, _)| label.as_str())
+                .collect::<Vec<_>>(),
+            ["mcp__github__create_issue", "taskcreate, taskget"]
+        );
+        assert_eq!(Category::DeferredTools.label(), "Deferred tools");
+        assert_eq!(Category::DeferredTools.unit(), ("tool", "tools"));
+    }
+
+    #[test]
+    fn the_schemas_tool_search_holds_back_are_counted_but_not_in_the_window() {
+        let sent = [tool("bash", "aaaa"), tool("taskcreate", "bbbbbb")];
+        let catalog = [
+            tool("taskcreate", "bbbbbb"),
+            tool("taskget", "ccc"),
+            tool("mcp__github__create_issue", "dddddddd"),
+        ];
+        let breakdown = of(Sources {
+            tools: &sent,
+            deferred: &catalog,
+            ..Sources::default()
+        });
+        // `taskcreate` was loaded, so it rides the request; the other two wait.
+        assert_eq!(
+            breakdown.held_back,
+            Some(HeldBack {
+                tools: 2,
+                tokens: 3 + 8
+            })
+        );
+        assert_eq!(
+            breakdown.total(),
+            4 + 6,
+            "held-back schemas are no part of the window"
+        );
+        // Nothing deferred, nothing held back.
+        assert_eq!(
+            of(Sources {
+                tools: &sent,
+                ..Sources::default()
+            })
+            .held_back,
+            None
+        );
+    }
+
     #[test]
     fn each_section_names_its_items() {
         let (docs, skills, agents, secrets) = (
@@ -1372,6 +1506,7 @@ mod tests {
                 "Agent types",
                 "Secrets",
                 "MCP instructions",
+                "Deferred tools",
                 "Messages",
             ]
         );

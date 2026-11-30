@@ -33,7 +33,7 @@
 //! Pure and unit-tested — the HTTP lives in [`super::openai`].
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde_json::{Value, json};
 
@@ -91,7 +91,7 @@ struct Request<'a> {
 }
 
 fn request<'a>(cfg: &ModelConfig, tools: &[Value], messages: &'a [ChatMessage]) -> Request<'a> {
-    let (mut system, mut input) = blocks_of(messages);
+    let (mut system, mut input) = blocks_of(messages, &referable(tools));
     let mut fields = serde_json::Map::new();
     fields.insert("model".to_string(), json!(cfg.model));
     fields.insert("max_tokens".to_string(), json!(MAX_TOKENS));
@@ -180,7 +180,7 @@ pub fn thinking_body(mode: ThinkingMode) -> Value {
 /// array — as JSON trees, the tests' view of `blocks_of`.
 #[must_use]
 pub fn build_messages(messages: &[ChatMessage]) -> (Vec<Value>, Vec<Value>) {
-    let (system, input) = blocks_of(messages);
+    let (system, input) = blocks_of(messages, &BTreeSet::new());
     (
         system
             .iter()
@@ -219,10 +219,31 @@ enum Block<'a> {
     },
     ToolResult {
         tool_use_id: &'a str,
-        content: Cow<'a, str>,
+        content: ResultContent<'a>,
         #[serde(skip_serializing_if = "Option::is_none")]
         cache_control: Option<CacheControl>,
     },
+}
+
+/// A `tool_result`'s content: the result's text, or — for a tool search
+/// that loaded deferred tools — one `tool_reference` per tool, which the API
+/// expands into the tool's schema at that place in the history
+/// (`docs/tool-search.md` *What each round sends*). Never both: text beside a
+/// reference inside one result is a server error, so the search's own words
+/// ride a text block after the batch's results instead.
+#[derive(Debug, serde::Serialize)]
+#[serde(untagged)]
+enum ResultContent<'a> {
+    Text(Cow<'a, str>),
+    References(Vec<ToolReference>),
+}
+
+/// One `{"type": "tool_reference", "tool_name": …}` block.
+#[derive(Debug, serde::Serialize)]
+struct ToolReference {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    tool_name: String,
 }
 
 impl Block<'_> {
@@ -262,10 +283,23 @@ struct Message<'a> {
 /// folded into `user`/`assistant` messages, with **consecutive same-role
 /// messages merged**: a round's several `tool` results are one user message,
 /// not several.
-fn blocks_of(messages: &[ChatMessage]) -> (Vec<Block<'_>>, Vec<Message<'_>>) {
-    let mut system: Vec<Block<'_>> = Vec::new();
-    let mut out: Vec<Message<'_>> = Vec::new();
+fn blocks_of<'a>(
+    messages: &'a [ChatMessage],
+    referable: &BTreeSet<&str>,
+) -> (Vec<Block<'a>>, Vec<Message<'a>>) {
+    let mut system: Vec<Block<'a>> = Vec::new();
+    let mut out: Vec<Message<'a>> = Vec::new();
+    // The `toolsearch` calls seen so far, whose results may become
+    // references, and the texts such results leave to ride after their
+    // batch (docs/tool-search.md).
+    let mut searches: HashSet<&str> = HashSet::new();
+    let mut after_results: Vec<Block<'a>> = Vec::new();
     for message in messages {
+        if message.role != "tool" {
+            for block in after_results.drain(..) {
+                push_block("user", block, &mut out);
+            }
+        }
         match message.role.as_str() {
             "system" | "developer" => {
                 if let Some(text) = non_empty(flatten_text(&message.content)) {
@@ -276,9 +310,34 @@ fn blocks_of(messages: &[ChatMessage]) -> (Vec<Block<'_>>, Vec<Message<'_>>) {
                 }
             }
             "tool" => {
+                let tool_use_id = message.tool_call_id.as_deref().unwrap_or("");
+                let text = flatten_text(&message.content);
+                let references: Vec<ToolReference> = if searches.contains(tool_use_id) {
+                    super::tool_search::loaded_names(&text)
+                        .into_iter()
+                        .filter(|name| referable.contains(name))
+                        .map(|name| ToolReference {
+                            kind: "tool_reference",
+                            tool_name: name.to_string(),
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                let content = if references.is_empty() {
+                    ResultContent::Text(text)
+                } else {
+                    if let Some(text) = non_empty(text) {
+                        after_results.push(Block::Text {
+                            text,
+                            cache_control: None,
+                        });
+                    }
+                    ResultContent::References(references)
+                };
                 let block = Block::ToolResult {
-                    tool_use_id: message.tool_call_id.as_deref().unwrap_or(""),
-                    content: flatten_text(&message.content),
+                    tool_use_id,
+                    content,
                     cache_control: None,
                 };
                 push_block("user", block, &mut out);
@@ -297,6 +356,9 @@ fn blocks_of(messages: &[ChatMessage]) -> (Vec<Block<'_>>, Vec<Message<'_>>) {
                     );
                 }
                 for call in &message.tool_calls {
+                    if super::tool_search::is_tool_search(&call.function.name) {
+                        searches.insert(call.id.as_str());
+                    }
                     push_block("assistant", tool_use_block(call), &mut out);
                 }
             }
@@ -306,6 +368,9 @@ fn blocks_of(messages: &[ChatMessage]) -> (Vec<Block<'_>>, Vec<Message<'_>>) {
                 }
             }
         }
+    }
+    for block in after_results {
+        push_block("user", block, &mut out);
     }
     (system, out)
 }
@@ -453,8 +518,69 @@ pub fn anthropic_tools(tools: &[Value]) -> Vec<Value> {
             if let Some(description) = function.get("description") {
                 out["description"] = description.clone();
             }
+            // A deferred tool the conversation loaded (docs/tool-search.md):
+            // the API renders it where its reference is, not in this block.
+            if spec.get("defer_loading") == Some(&Value::Bool(true)) {
+                out["defer_loading"] = Value::Bool(true);
+            }
             Some(out)
         })
+        .collect()
+}
+
+/// Whether a request built for `cfg` may carry tool search's native shape
+/// (`docs/tool-search.md`) — `defer_loading` tools and `tool_reference`
+/// results: the Messages wire on Anthropic's own host, since a proxy in front
+/// of it may not know the shape, and a model that takes references.
+/// Everywhere else a loaded tool rides the request plainly. The shape is
+/// stable on the API, so it asks for no `anthropic-beta`.
+#[must_use]
+pub fn supports_tool_references(cfg: &ModelConfig) -> bool {
+    let host = cfg
+        .api_base
+        .split_once("://")
+        .map_or(cfg.api_base.as_str(), |(_, rest)| rest)
+        .split(['/', ':'])
+        .next()
+        .unwrap_or_default();
+    cfg.wire_api == super::WireApi::Anthropic
+        && host.eq_ignore_ascii_case("api.anthropic.com")
+        && !predates_tool_search(&cfg.model)
+}
+
+/// Whether `model` is one the API's tool search page leaves out: Claude Opus
+/// 4.1 and every model before it — Opus 4 and 4.1, Sonnet 4, every Claude 3.
+/// Claude Opus 4.5, Sonnet 4.5 and Haiku 4.5 on take references, and so does
+/// a model this rule has not heard of, which is newer than all of them.
+fn predates_tool_search(model: &str) -> bool {
+    let id = model.to_ascii_lowercase();
+    if ["claude-3", "claude-2", "claude-instant"]
+        .iter()
+        .any(|old| id.contains(old))
+    {
+        return true;
+    }
+    ["claude-opus-4", "claude-sonnet-4"].iter().any(|family| {
+        id.find(family).is_some_and(|at| {
+            // What follows the family: nothing, a `-0` or `-1` minor, or the
+            // first release's date (`-20250514`) is 4.0 or 4.1; `-5` on is
+            // 4.5 and later.
+            let rest = id[at + family.len()..].trim_start_matches('-');
+            let minor = &rest[..rest
+                .find(|c: char| !c.is_ascii_digit())
+                .unwrap_or(rest.len())];
+            minor.len() >= 8 || minor.parse::<u32>().ok().is_none_or(|n| n < 5)
+        })
+    })
+}
+
+/// The names of the tools `tools` defers — the ones a search's result may
+/// reference.
+fn referable(tools: &[Value]) -> BTreeSet<&str> {
+    tools
+        .iter()
+        .filter(|spec| spec.get("defer_loading") == Some(&Value::Bool(true)))
+        .filter_map(|spec| spec["function"]["name"].as_str())
         .collect()
 }
 
@@ -857,6 +983,164 @@ mod tests {
         cfg.api_base = "https://api.anthropic.com/v1".to_string();
         cfg.wire_api = super::super::WireApi::Anthropic;
         cfg
+    }
+
+    // --- tool search's native shape (docs/tool-search.md) -------------------
+
+    /// A deferred tool's spec as a round sends it on the native path.
+    fn deferred_spec(name: &str) -> Value {
+        let mut spec = crate::llm::tools::function_spec(
+            name,
+            "a deferred tool",
+            json!({"type": "object", "properties": {}}),
+        );
+        spec["defer_loading"] = json!(true);
+        spec
+    }
+
+    /// A round that searched and read a file in one batch: the search's
+    /// result loaded `loaded`.
+    fn searched_batch(loaded: &str) -> Vec<ChatMessage> {
+        vec![
+            text("user", "go"),
+            ChatMessage::assistant_tool_calls(
+                "",
+                vec![
+                    ToolCallSpec::function("t1", "toolsearch", r#"{"query":"select:x"}"#),
+                    ToolCallSpec::function("t2", "read", r#"{"file_path":"/a"}"#),
+                ],
+            ),
+            tool_result(
+                "t1",
+                &format!("Loaded: {loaded}\nThey are in your tool list now — call them directly."),
+            ),
+            tool_result("t2", "1 fn a() {}"),
+        ]
+    }
+
+    #[test]
+    fn a_deferred_tool_keeps_its_defer_loading_mark() {
+        let tools = anthropic_tools(&[deferred_spec("mcp__s__t")]);
+        assert_eq!(tools[0]["defer_loading"], true);
+        assert_eq!(tools[0]["name"], "mcp__s__t");
+        // An ordinary spec carries no such field.
+        let plain = anthropic_tools(&[crate::llm::tools::function_spec(
+            "bash",
+            "run",
+            json!({"type": "object"}),
+        )]);
+        assert!(plain[0].get("defer_loading").is_none());
+    }
+
+    #[test]
+    fn a_search_result_references_the_deferred_tools_it_loaded() {
+        let payload = build_payload(
+            &cfg(),
+            &[deferred_spec("mcp__s__t")],
+            &searched_batch("mcp__s__t"),
+        );
+        let results = &payload["messages"][2]["content"];
+        assert_eq!(results[0]["type"], "tool_result");
+        assert_eq!(results[0]["tool_use_id"], "t1");
+        assert_eq!(
+            results[0]["content"],
+            json!([{"type": "tool_reference", "tool_name": "mcp__s__t"}])
+        );
+        // The batch's other result stays where it was, ahead of any text —
+        // a tool result must not follow a text block in its message.
+        assert_eq!(results[1]["type"], "tool_result");
+        assert_eq!(results[1]["tool_use_id"], "t2");
+        // The search's own words ride as a text block after the results,
+        // never inside the reference block (a server error there).
+        assert_eq!(results[2]["type"], "text");
+        assert!(
+            results[2]["text"]
+                .as_str()
+                .unwrap()
+                .starts_with("Loaded: mcp__s__t"),
+            "{results}"
+        );
+        assert_eq!(results.as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn a_search_result_naming_no_deferred_tool_of_the_request_stays_text() {
+        // Nothing deferred in this request — the plain shape, byte for byte.
+        let plain = build_payload(&cfg(), &[], &searched_batch("mcp__s__t"));
+        let results = &plain["messages"][2]["content"];
+        assert_eq!(
+            results[0]["content"],
+            "Loaded: mcp__s__t\nThey are in your tool list now — call them directly."
+        );
+        assert_eq!(results.as_array().unwrap().len(), 2);
+        // A loaded name the request does not defer is never referenced: the
+        // API refuses a reference to a tool it was not given.
+        let other = build_payload(
+            &cfg(),
+            &[deferred_spec("mcp__s__other")],
+            &searched_batch("mcp__s__t"),
+        );
+        assert!(other["messages"][2]["content"][0]["content"].is_string());
+    }
+
+    #[test]
+    fn a_reference_names_only_the_deferred_tools_among_those_loaded() {
+        let payload = build_payload(
+            &cfg(),
+            &[deferred_spec("mcp__s__b")],
+            &searched_batch("mcp__s__a, mcp__s__b"),
+        );
+        assert_eq!(
+            payload["messages"][2]["content"][0]["content"],
+            json!([{"type": "tool_reference", "tool_name": "mcp__s__b"}])
+        );
+    }
+
+    #[test]
+    fn tool_references_are_for_the_first_party_api_and_models_that_take_them() {
+        let on = |model: &str| {
+            let mut cfg = cfg();
+            cfg.model = model.to_string();
+            supports_tool_references(&cfg)
+        };
+        // Every model from Claude Opus 4.5, Sonnet 4.5 and Haiku 4.5 on.
+        for model in [
+            "claude-opus-5",
+            "claude-opus-5-5",
+            "claude-fable-5-2",
+            "claude-sonnet-5-5",
+            "claude-haiku-5-5",
+            "claude-haiku-4-5",
+            "claude-haiku-4-5-20251001",
+            "claude-opus-4-5-20251101",
+            "claude-sonnet-4-5",
+            "claude-sonnet-4-6",
+            "claude-opus-4-8",
+        ] {
+            assert!(on(model), "{model} takes tool references");
+        }
+        // Claude Opus 4.1 and everything before it does not.
+        for model in [
+            "claude-opus-4-1-20250805",
+            "claude-opus-4-1",
+            "claude-opus-4-20250514",
+            "claude-opus-4-0",
+            "claude-sonnet-4-20250514",
+            "claude-sonnet-4-0",
+            "claude-3-7-sonnet-latest",
+            "claude-3-5-haiku-20241022",
+            "claude-3-opus-20240229",
+        ] {
+            assert!(!on(model), "{model} predates tool search");
+        }
+        // A proxy in front of the API may not know the shape.
+        let mut proxied = cfg();
+        proxied.api_base = "https://llm-gateway.example.com/anthropic".to_string();
+        assert!(!supports_tool_references(&proxied));
+        // Another wire has no such thing.
+        let mut chat = cfg();
+        chat.wire_api = super::super::WireApi::Chat;
+        assert!(!supports_tool_references(&chat));
     }
 
     // --- the request body -------------------------------------------------
@@ -1582,7 +1866,7 @@ mod tests {
             "user",
             vec![ContentPart::text("look"), ContentPart::image(url.clone())],
         )];
-        let (_, messages) = blocks_of(&messages_in);
+        let (_, messages) = blocks_of(&messages_in, &BTreeSet::new());
         let Block::Image {
             source: Source::Base64 { data, media_type },
             ..

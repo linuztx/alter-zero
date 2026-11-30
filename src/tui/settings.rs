@@ -278,6 +278,13 @@ impl Session<'_> {
                 // the tool set (docs/imagegen.md).
                 self.rescan_skills();
             }
+            // Which tools wait behind `toolsearch` is decided where the
+            // backend is built, and the listing that names them rides the
+            // context — so the row does both (docs/tool-search.md).
+            SettingKey::ToolSearch => {
+                self.models.set_tool_search(settings.tool_search);
+                self.sync_listings();
+            }
             // The retry budget rides every round of every turn — the main
             // one's and a subagent's.
             SettingKey::ErrorRetry => self.models.set_max_retries(settings.error_retry),

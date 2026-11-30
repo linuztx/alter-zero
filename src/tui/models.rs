@@ -111,6 +111,10 @@ pub(crate) struct ModelSession {
     /// seeded from `ALTER_ZERO_TOOLS`, then owned by the `/settings` **Tools**
     /// knob. Every rebuild reads it, so a switch mid-session sticks.
     tools: bool,
+    /// Whether tool search holds the deferrable tools back
+    /// (`docs/tool-search.md`) — seeded from `ALTER_ZERO_TOOL_SEARCH`, then
+    /// owned by the `/settings` **Tool search** knob. Every rebuild reads it.
+    tool_search: bool,
     /// The retry budget every round carries — the `/settings` **Error retry**
     /// knob (`docs/settings.md`).
     max_retries: u32,
@@ -359,6 +363,7 @@ impl ModelSession {
         // (`config::apply_setting_overrides`, docs/settings.md).
         let temperature = settings.temperature;
         let tools = settings.tools;
+        let tool_search = settings.tool_search;
         let max_retries = settings.error_retry;
         let max_tool_calls = settings.max_tool_calls;
         // The **Skills** knob and the discovered set are separate: an empty
@@ -510,6 +515,7 @@ impl ModelSession {
                 system_prompt.clone(),
                 prompt_context.clone(),
                 tools,
+                tool_search,
                 max_retries,
                 max_tool_calls,
                 registry,
@@ -603,6 +609,7 @@ impl ModelSession {
                 .map(|s| (s.provider.clone(), s.model.clone())),
             temperature,
             tools,
+            tool_search,
             max_retries,
             max_tool_calls,
             system_prompt,
@@ -958,6 +965,7 @@ impl ModelSession {
             self.system_prompt.clone(),
             self.prompt_context.clone(),
             self.tools,
+            self.tool_search,
             self.max_retries,
             self.max_tool_calls,
             &self.registry,
@@ -1004,6 +1012,14 @@ impl ModelSession {
     /// here on. See `docs/settings.md`.
     pub(crate) fn set_tools(&mut self, tools: bool) {
         self.tools = tools;
+        self.rebuild_current();
+    }
+
+    /// The `/settings` **Tool search** knob: hold the deferrable tools back
+    /// behind `toolsearch`, or send them all inline, from here on
+    /// (`docs/tool-search.md`).
+    pub(crate) fn set_tool_search(&mut self, on: bool) {
+        self.tool_search = on;
         self.rebuild_current();
     }
 
@@ -1977,6 +1993,7 @@ fn session_backend(
     system_prompt: Option<String>,
     prompt_context: Option<String>,
     tools: bool,
+    tool_search: bool,
     max_retries: u32,
     max_tool_calls: usize,
     registry: &BackgroundRegistry,
@@ -2001,6 +2018,9 @@ fn session_backend(
     // is passed in rather than re-read from the environment per build
     // (`docs/settings.md`).
     let mut backend = LlmBackend::configure(cfg, system_prompt, tools)
+        // Tool search (docs/tool-search.md): the deferrable tools wait behind
+        // `toolsearch` — every attachment below re-runs the split.
+        .with_tool_search(tool_search)
         .with_max_retries(max_retries)
         .with_max_tool_calls(max_tool_calls)
         // The runtime half of the prompt, for a subagent definition whose
@@ -2202,10 +2222,20 @@ impl Session<'_> {
         } else {
             String::new()
         };
+        // The tools tool search holds back (docs/tool-search.md), last: they
+        // come and go with the servers, as the instructions ahead of them
+        // do, and only what follows a changed section re-renders into the
+        // prompt cache. Empty unless the backend defers something — tool
+        // search off, or Tools off, defers nothing. Its own budget: it names
+        // tools, where the one above is the skills' and the agent types'.
+        let deferred = alter_zero::llm::tool_search::deferred_section(
+            &self.models.backend().deferred_tools_listing(budget),
+        );
         let listings = alter_zero::reminder::join_sections(&[
             &alter_zero::subagents::listing_sections(&skills, &agents),
             &alter_zero::secrets::secret_section(&secrets),
             &mcp_instructions,
+            &deferred,
         ]);
         self.app
             .set_listings((!listings.is_empty()).then_some(listings));

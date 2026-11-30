@@ -92,6 +92,24 @@ pub trait ReplySource {
         Arc::default()
     }
 
+    /// The tools **tool search** holds back from every request until the
+    /// model loads them (`docs/tool-search.md`), each with its schema as it
+    /// would be sent — what the `/context` page counts as held back, and
+    /// adds back for the ones the conversation has loaded. Empty for a
+    /// backend that defers nothing, the dummy among them.
+    fn deferred_tool_definitions(&self) -> Arc<[ToolDefinition]> {
+        Arc::default()
+    }
+
+    /// The deferred tools' listing rows within `budget` characters — the
+    /// `<system-reminder>` section the boundary renders into
+    /// `App::listings` (`docs/tool-search.md` *What the model is told*).
+    /// Empty when nothing is deferred.
+    fn deferred_tools_listing(&self, budget: usize) -> String {
+        let _ = budget;
+        String::new()
+    }
+
     /// The tools a **subagent** of `agent_type` is offered — the same
     /// allowlisted set its launch builds — for the `/context` page inside its
     /// session view, beside [`agent_system_prompt`](ReplySource::agent_system_prompt).

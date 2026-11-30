@@ -1197,6 +1197,14 @@ a scripted `sh` stdio server, `std::net::TcpListener` HTTP servers):
 
 ## The tool integration
 
+With **tool search** on — the default (`docs/tool-search.md`) — a server's
+tools do not ride every request: each is named in the `<system-reminder>`'s
+deferred-tools listing (with its description's first sentence, budget
+allowing), and its schema joins the request once the model loads it with
+`toolsearch` or calls it. A server connecting late then changes the
+reminder, not `tools[]`. Everything below holds for a loaded tool exactly as
+for one sent inline.
+
 The backend follows the skills pattern:
 
 - `LlmBackend::with_mcp(manager)` (gated on `tools_enabled`) attaches the

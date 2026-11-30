@@ -154,6 +154,22 @@ impl OpenAiClient {
         self
     }
 
+    /// The config this client sends with — what decides, among other
+    /// things, whether a request may take tool search's native shape
+    /// ([`super::anthropic::supports_tool_references`]).
+    #[must_use]
+    pub const fn config(&self) -> &ModelConfig {
+        &self.cfg
+    }
+
+    /// The tool definitions this client offers, as [`with_tools`] set them.
+    ///
+    /// [`with_tools`]: OpenAiClient::with_tools
+    #[must_use]
+    pub fn tools(&self) -> &[serde_json::Value] {
+        &self.tools
+    }
+
     /// Point this client at a different **model** on the same provider — an
     /// agent definition's `model:` (`docs/subagents.md`).
     ///
@@ -2095,6 +2111,87 @@ mod tests {
         let p = OpenAiClient::new(cfg).build_payload(&[ChatMessage::user("hi")]);
         assert!(p.get("prompt_cache_key").is_none(), "{p}");
         assert!(p.get("session_id").is_none(), "{p}");
+    }
+
+    // --- tool search's headers (docs/tool-search.md) ---
+
+    /// The request head (request line and header lines) of one request a
+    /// loopback server received, answered with a 400 once its body is read.
+    fn recorded_head(client: &OpenAiClient, port_rx: std::net::TcpListener) -> Vec<String> {
+        use std::io::{BufRead, BufReader, Write};
+        let (sent, heads) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let Ok((stream, _)) = port_rx.accept() else {
+                return;
+            };
+            let mut reader = BufReader::new(stream);
+            let mut head = Vec::new();
+            let mut length = 0usize;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
+                let line = line.trim_end().to_string();
+                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap_or(0);
+                }
+                head.push(line);
+            }
+            let mut body = vec![0u8; length];
+            let _ = reader.read_exact(&mut body);
+            let _ = sent.send(head);
+            let answer =
+                br#"{"type":"error","error":{"type":"invalid_request_error","message":"stub"}}"#;
+            let mut stream = reader.into_inner();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 400 Bad Request\r\ncontent-type: application/json\r\n\
+                 content-length: {}\r\nconnection: close\r\n\r\n",
+                answer.len()
+            );
+            let _ = stream.write_all(answer);
+        });
+        let _ = client.stream_chat(vec![ChatMessage::user("hi")], &CancelToken::new(), |_| {});
+        heads
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the request reached the loopback server")
+    }
+
+    #[test]
+    fn a_request_deferring_tools_sends_only_the_headers_it_always_did() {
+        // Tool search is stable on the Messages API: `defer_loading` and
+        // `tool_reference` need no `anthropic-beta`, so a request deferring a
+        // tool names no beta a pasted key does not.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut cfg = ModelConfig::fallback();
+        cfg.model = "claude-opus-5".to_string();
+        cfg.wire_api = super::super::WireApi::Anthropic;
+        cfg.api_base = format!("http://127.0.0.1:{port}/v1");
+        cfg.api_key = Some("test-key".to_string());
+        cfg.extra_headers = vec![("anthropic-version".to_string(), "2023-06-01".to_string())];
+        let mut deferred = super::super::tools::function_spec(
+            "mcp__s__a",
+            "a deferred tool",
+            json!({"type": "object", "properties": {}}),
+        );
+        deferred["defer_loading"] = json!(true);
+        let client = OpenAiClient::new(cfg).with_tools(vec![
+            super::super::tools::function_spec("bash", "run", json!({"type": "object"})),
+            deferred,
+        ]);
+        let head = recorded_head(&client, listener);
+        let named = |name: &str| {
+            head.iter()
+                .filter(|line| {
+                    line.split_once(':')
+                        .is_some_and(|(key, _)| key.trim().eq_ignore_ascii_case(name))
+                })
+                .count()
+        };
+        assert_eq!(named("anthropic-version"), 1, "{head:#?}");
+        assert_eq!(named("anthropic-beta"), 0, "{head:#?}");
     }
 
     // --- the ChatGPT backend's per-request headers (docs/chatgpt.md) ---

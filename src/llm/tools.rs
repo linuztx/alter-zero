@@ -1541,7 +1541,7 @@ pub struct EditArgs {
 /// cost a live run all twenty of its calls on one error it could not fix.
 /// Anything that cannot mean a count or a flag is still refused, with a
 /// reason.
-mod lenient {
+pub(crate) mod lenient {
     use serde::Deserialize;
     use serde::de::{Deserializer, Error};
     use serde_json::Value;
@@ -1620,6 +1620,9 @@ pub fn display_name(name: &str) -> String {
         AGENT_TOOL_NAME => "Agent".to_string(),
         ASK_TOOL_NAME => ASK_TOOL_DISPLAY.to_string(),
         crate::skills::SKILL_TOOL_NAME => crate::skills::SKILL_TOOL_DISPLAY.to_string(),
+        crate::llm::tool_search::TOOL_SEARCH_TOOL => {
+            crate::llm::tool_search::TOOL_SEARCH_DISPLAY.to_string()
+        }
         crate::llm::imagegen::IMAGEGEN_TOOL_NAME => {
             crate::llm::imagegen::IMAGEGEN_TOOL_DISPLAY.to_string()
         }
@@ -1728,6 +1731,9 @@ pub fn summarize_call(name: &str, arguments: &str) -> String {
         // optional `args` stay out of it: they are prose, and the cell has
         // one line (`docs/skills.md`).
         crate::skills::SKILL_TOOL_NAME => field("skill"),
+        // `● ToolSearch(select:taskcreate)` — the query, which is what loaded
+        // the tools (docs/tool-search.md).
+        crate::llm::tool_search::TOOL_SEARCH_TOOL => field("query"),
         // `● ImageGen(a red fox at dawn)` — the prompt, on one line
         // (`docs/imagegen.md`).
         crate::llm::imagegen::IMAGEGEN_TOOL_NAME => field("prompt"),
@@ -3215,6 +3221,23 @@ mod tests {
                 r#"{"skill":"dataviz","args":"revenue"}"#
             ),
             "dataviz"
+        );
+    }
+
+    #[test]
+    fn a_toolsearch_call_renders_as_its_query() {
+        // `● ToolSearch(select:taskcreate)` — Claude Code's spelling over the
+        // query the model sent (docs/tool-search.md).
+        assert_eq!(
+            display_name(crate::llm::tool_search::TOOL_SEARCH_TOOL),
+            "ToolSearch"
+        );
+        assert_eq!(
+            summarize_call(
+                crate::llm::tool_search::TOOL_SEARCH_TOOL,
+                r#"{"query":"select:taskcreate","max_results":3}"#
+            ),
+            "select:taskcreate"
         );
     }
 

@@ -1431,6 +1431,10 @@ pub(crate) fn apply_setting_overrides(mut settings: SessionSettings) -> SessionS
     if let Some(on) = env_flag_set("ALTER_ZERO_TOOLS") {
         settings.tools = on;
     }
+    // The **Tool search** row for the run, never saved (docs/tool-search.md).
+    if let Some(on) = env_flag_set("ALTER_ZERO_TOOL_SEARCH") {
+        settings.tool_search = on;
+    }
     // The **Verbose output** row: every tool call its own cell for the run
     // (docs/tool-groups.md) — the smoke suite exports it so its phases keep
     // the per-call cells they assert on.

@@ -1159,3 +1159,29 @@ fn a_docs_path_reads_by_the_sessions_path_rule() {
         "{texts:?}"
     );
 }
+
+#[test]
+fn the_deferred_tools_detail_says_what_tool_search_holds_back() {
+    let mut app = with_session();
+    app.set_deferred_tool_definitions(Arc::from(vec![
+        tool("taskcreate", 900),
+        tool("mcp__github__create_issue", 1_500),
+    ]));
+    app.set_listings(Some(crate::llm::tool_search::deferred_section(
+        "- taskcreate: a task list\n- mcp__github__create_issue: Create an issue.",
+    )));
+    app.set_context_window(Some(200_000));
+    app.open_context_usage();
+    select(&mut app, ContextUsageRow::Slice(Category::DeferredTools));
+    let texts = page_texts(&app, 100);
+    assert!(has(&texts, "Deferred tools · 2 tools"), "{texts:?}");
+    let held =
+        format_token_count(count_tokens(&"x".repeat(900)) + count_tokens(&"x".repeat(1_500)));
+    assert!(
+        has(
+            &texts,
+            &format!("2 tool schemas (≈{held} tokens) stay out of every request")
+        ),
+        "{texts:?}"
+    );
+}

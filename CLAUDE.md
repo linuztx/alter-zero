@@ -3358,13 +3358,15 @@ the **`/settings` menu** (`docs/settings.md`: the knobs that were only ever
 a hard-coded `agent::MAX_TOOL_ITERATIONS`, and an always-on auto-compaction —
 made *visible and changeable mid-session*
 in the `/model` picker's inline frame, the third composer-replacing picker:
-twenty-two rows (**Hide thinking**, **Verbose output** — **off** by default,
+twenty-three rows (**Hide thinking**, **Verbose output** — **off** by default,
 so a run of reads, searches, listings and shell commands folds into one
 collapsed line, `docs/tool-groups.md` —, **Show images**, **Image width**,
 **Auto-resize images** — the three from `docs/images.md` — **Animate
 mascot** — the banner mascot's idle animation, read by the frame that poses
 the banner, `docs/mascot-animation.md` — **Error retry**,
-**Tools**, **Permission
+**Tools**, **Tool search** — the deferred tool schemas, on until a
+directory turns it off, `ALTER_ZERO_TOOL_SEARCH` seeding it,
+`docs/tool-search.md` —, **Permission
 mode**, **Checkpoints**, **Auto compact**, **Project docs**, **Hooks**,
 **Skills**, **MCP** — the session-wide switch over the `/mcp` servers, on
 until a directory turns it off: off stops every server
@@ -3525,6 +3527,53 @@ under a red `Can't resume on …` toast and leaving the record alone — so the
 directory's entry is only what a *new* session starts on, and two instances
 in one directory each keep, and each resume, their own model; `smoke.sh`
 Phase 118) — and so are the **`/mascot` and `/spinner` looks** (`mascot.json`/`spinner.json` each gaining `config.json`'s `projects` map over the last choice, a directory pinning that last at its first launch and a choice made in it becoming its entry *and* the last, through one pure `app::LookFile<T>` shared by the two twin catalogs via the `app::Look` trait — `tui::config::adopt_look` at bootstrap, `save_look` from the pickers' Enter, `docs/per-directory-state.md`, `smoke.sh` Phase 114).
+
+**Tool search** (`docs/tool-search.md`): the schemas of the tools a
+conversation rarely calls wait behind one small tool, **`toolsearch`**, instead
+of riding every request — every MCP server's tools and four built-in
+**families**, each loading whole (`bashsend`/`bashwait`/`bashkill`/`bashlist`,
+the four agent companions, the four task tools, `imagegen`), while `bash`,
+`read`, `write`, `edit`, `agent`, `skill` and `askuserquestion` stay loaded
+(Hermes measured deferring its ask-the-user tool collapsing its use). Claude
+Code, Codex and Hermes were read at source first and the design takes a piece
+from each: the model sees a budgeted **listing** — one row per family, an MCP
+tool's name and first sentence, degrading to names then one row per server —
+as the `<system-reminder>`'s last section (`tool_search::deferred_section`,
+rendered at the boundary by `sync_listings` from
+`ReplySource::deferred_tools_listing`, its own **Deferred tools** category on
+the `/context` page beside a `N tool schemas (≈X tokens) stay out of every
+request` line); `toolsearch {query, max_results}` takes `select:a,b` (exact,
+case-insensitive, display names and a unique MCP tool part accepted), a bare
+name, an `mcp__server__` prefix, or keywords ranked by a field-weighted BM25
+behind Hermes's gates (the query's rarest term must match, a 4+ term query
+half its terms, a `+word` always) — each match loading its family — and
+answers with a `Loaded: a, b` line, never the schemas; and **what is loaded is
+derived, never stored**: `DeferredTools::loaded(messages)` reads the
+conversation a round sends — `toolsearch` results, every deferred tool the
+conversation **called** (so a tool the history names is always declared), and
+the families that load by themselves (the session tools once a `bash` result
+leaves a session alive or a waiting notice arrives, the agent companions once
+`agent` is called, `imagegen` with its skill) — so the round's tools
+(`backend::round_client`: the eager set, then the loaded specs in catalog
+order) are a pure function of its messages, and a resume, a rewind, a
+compaction (which drops what the summary replaced) and a subagent agree with
+no state. A call to a deferred tool never loaded still runs, all three
+references' rule, and a failed one gains `tool_search::not_loaded_hint`. On
+every wire but Anthropic's a load changes `tools[]` once; on the Anthropic
+wire to `api.anthropic.com` with a model that takes them (Claude Opus 4.5,
+Sonnet 4.5 and Haiku 4.5 on, the API's tool search page's list —
+`anthropic::supports_tool_references`) the loaded specs ride
+`defer_loading: true`, a search's result becomes `tool_reference` blocks with
+its text after the batch's results, no `anthropic-beta` is added (the shape
+is stable on the API), and a 400 naming `defer_loading` or a tool reference
+latches the native shape off and asks the round again plainly
+(`stream_searching_round`). Subagents
+split their own allowlisted set (a `tools:` list naming its tools without
+`ToolSearch` gets them inline, Claude Code's rule) and are briefed on their
+listing. On by default through the `/settings` **Tool search** row
+(`ALTER_ZERO_TOOL_SEARCH`); the library default is off
+(`LlmBackend::with_tool_search`), the smoke suite exports it `0`, and Phase
+178 drives the round trip against a recording stub.
 
 **Image generation** (`docs/imagegen.md`): with the **ChatGPT Codex sign-in
 stored** — the `chatgpt_codex` provider's own token variable resolving

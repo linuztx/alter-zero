@@ -45,7 +45,7 @@ sleep 0.4
 short_settings_walk="$(pane "$S139")"
 echo "==== Phase 139: /settings after eight ↓ ===="
 printf '%s\n' "$short_settings_walk"
-expect_has "$short_settings_walk" -E '^  → Permission mode +' "the /settings window did not follow the selection"
+expect_has "$short_settings_walk" -E '^  → Tool search +' "the /settings window did not follow the selection"
 expect_has "$short_settings_walk" -E '^  ↑ [0-9]+ more above$' "/settings does not name the rows over its window"
 expect_has "$short_settings_walk" -E '^  ↓ [0-9]+ more below$' "/settings lost the row naming what is under its window"
 tmux send-keys -t "$S139" Escape

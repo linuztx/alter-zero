@@ -5,6 +5,7 @@
 //! factored into the pure [`build_messages`] so it's unit-tested. See
 //! `docs/llm.md`.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -19,6 +20,7 @@ use super::exec::{RealToolExecutor, ToolExecutor};
 use super::hooks::{HookSink, NoHooks};
 use super::openai::{Delta, OpenAiClient};
 use super::retry::{self, AttemptResult, MAX_RETRIES};
+use super::tool_search::{self, DeferredTools};
 use super::tools::{self, AgentArgs, ToolCallRequest};
 use super::{ChatMessage, ContentPart, LlmError, ToolCallSpec};
 use crate::agents::{AgentEvent, AgentRegistry};
@@ -65,6 +67,23 @@ pub struct LlmBackend {
     /// places that set it, so the two cannot drift; shared by handle so the
     /// page's per-iteration pull costs a pointer copy.
     tool_definitions: Arc<[ToolDefinition]>,
+    /// Whether **tool search** holds the deferrable tools back
+    /// (`docs/tool-search.md`): off until the boundary turns it on
+    /// ([`with_tool_search`](Self::with_tool_search)), so an embedder or a
+    /// test sends every tool inline, as it always did.
+    tool_search: bool,
+    /// The tools tool search holds back — the catalog every round loads
+    /// from, derived per round from the conversation it sends. Empty with
+    /// tool search off. Rebuilt with the client's own set.
+    deferred: DeferredTools,
+    /// The catalog's definitions, for the `/context` page — shared by handle
+    /// like [`tool_definitions`](Self::tool_definitions).
+    deferred_definitions: Arc<[ToolDefinition]>,
+    /// Whether a loaded tool rides in the Anthropic wire's native shape
+    /// (`docs/tool-search.md` *What each round sends*): set where the
+    /// provider and model take it, and latched off — for every clone, its
+    /// subagents' included — the first time the provider refuses it.
+    native_tool_search: Arc<std::sync::atomic::AtomicBool>,
     /// The last subagent tool set `agent_tool_definitions` built, kept with
     /// the type and the allowlist it was built from — the one input a
     /// rescan rewrites in place. The skills verdict and the MCP set are this
@@ -228,6 +247,9 @@ impl LlmBackend {
         let model = cfg.model.clone();
         let vision = cfg.vision;
         let classifier = SafetyClassifier::new(&cfg);
+        let native_tool_search = Arc::new(std::sync::atomic::AtomicBool::new(
+            super::anthropic::supports_tool_references(&cfg),
+        ));
         let mut client = OpenAiClient::new(cfg);
         // Trim so the prompt-file trailing newline (or a whitespace-only
         // override) normalizes away; a now-empty prompt sends no system message.
@@ -250,6 +272,10 @@ impl LlmBackend {
             system_prompt,
             tools_enabled,
             tool_definitions,
+            tool_search: false,
+            deferred: DeferredTools::default(),
+            deferred_definitions: Arc::default(),
+            native_tool_search,
             agent_tools: Arc::default(),
             background: None,
             vision,
@@ -452,6 +478,21 @@ impl LlmBackend {
         self
     }
 
+    /// Hold the deferrable tools back behind the `toolsearch` tool
+    /// (`docs/tool-search.md`): every MCP tool and the four built-in
+    /// families leave the request, their names go to the listing, and each
+    /// round offers the ones its conversation has loaded. Tools must already
+    /// be enabled — a tools-off backend has nothing to defer. Composes with
+    /// the other attachments in any order, since each re-runs the split.
+    #[must_use]
+    pub fn with_tool_search(mut self, on: bool) -> Self {
+        if self.tools_enabled {
+            self.tool_search = on;
+            self.sync_tool_specs();
+        }
+        self
+    }
+
     /// Rebuild the client's tool set from what is attached — the `agent` spec
     /// when a subagent registry is, the ask spec when an ask gate is, the
     /// task specs when a task registry is, the MCP specs when a manager is —
@@ -479,6 +520,15 @@ impl LlmBackend {
         if let Some(manager) = &self.mcp {
             specs.extend(manager.tool_specs());
         }
+        // Tool search splits the set last, over everything attached: what is
+        // left is what every request carries (docs/tool-search.md).
+        let (specs, deferred) = if self.tool_search {
+            DeferredTools::split(specs)
+        } else {
+            (specs, DeferredTools::default())
+        };
+        self.deferred_definitions = ToolDefinition::from_specs(deferred.specs());
+        self.deferred = deferred;
         self.tool_definitions = ToolDefinition::from_specs(&specs);
         self.agent_tools = Arc::default();
         self.client = self.client.clone().with_tools(specs);
@@ -870,6 +920,10 @@ impl ReplySource for LlmBackend {
         cancel: CancelToken,
     ) -> JoinHandle<()> {
         let client = self.client.clone();
+        // Tool search's catalog (docs/tool-search.md): each round offers the
+        // tools its conversation has loaded from it.
+        let deferred = self.deferred.clone();
+        let native = Arc::clone(&self.native_tool_search);
         let wire_history = Arc::clone(&self.wire_history);
         let system = self.system_prompt.clone();
         let background = self.background.clone();
@@ -980,6 +1034,9 @@ impl ReplySource for LlmBackend {
             // the gauge until the first usage frame, then the provider's count
             // (docs/background-compaction.md *The lines on the gauge*).
             let mut meter = PromptMeter::from_gauge(baseline.used, baseline.overhead);
+            // The deferred tools the current round offers — set by the round,
+            // read by its calls (docs/tool-search.md).
+            let offered = std::cell::RefCell::new(BTreeSet::new());
             // The pictures the request each round sends carries, for an
             // `imagegen` call's `num_last_images_to_include`: recorded as the
             // round goes out, so a call sees what the model saw when it wrote
@@ -1073,9 +1130,19 @@ impl ReplySource for LlmBackend {
                     if let Some(images) = &conversation_images {
                         images.record(msgs);
                     }
+                    // Tool search (docs/tool-search.md): the round offers
+                    // what its conversation has loaded.
                     let sent = msgs.len();
-                    let (outcome, usage) =
-                        stream_round_measured(&client, msgs, &tx, &cancel, max_retries);
+                    let (outcome, usage) = stream_searching_round(
+                        &client,
+                        &deferred,
+                        &native,
+                        &offered,
+                        msgs,
+                        &tx,
+                        &cancel,
+                        max_retries,
+                    );
                     if let Some(usage) = usage {
                         meter.measured(usage.input, sent);
                     }
@@ -1097,11 +1164,21 @@ impl ReplySource for LlmBackend {
                     // The one seam every call runs through (docs/secrets.md):
                     // an acting tool gets its placeholders expanded, and
                     // whatever any tool reports comes back redacted.
-                    super::secret_exec::run_with_secrets(
+                    let outcome = super::secret_exec::run_with_secrets(
                         secrets.as_ref(),
                         call,
                         on_output,
                         |call, on_output| {
+                            // A `toolsearch` call (docs/tool-search.md): the
+                            // catalog answers it, and the next round offers
+                            // what it loaded. Nothing runs, so no gate.
+                            if tool_search::is_tool_search(&call.name) {
+                                let pending = mcp
+                                    .as_ref()
+                                    .map(super::mcp::McpManager::connecting_servers)
+                                    .unwrap_or_default();
+                                return deferred.run(call, &pending);
+                            }
                             if let Some(registry) = task_list
                                 .as_ref()
                                 .filter(|_| crate::tasks::is_task_tool(&call.name))
@@ -1169,7 +1246,8 @@ impl ReplySource for LlmBackend {
                                 _ => executor.execute(call, &cancel, on_output),
                             }
                         },
-                    )
+                    );
+                    with_not_loaded_hint(outcome, &call.name, &deferred, &offered.borrow())
                 },
                 // What the conversation gained since the last request
                 // (docs/queue.md): the background completions the model has
@@ -1327,6 +1405,16 @@ impl ReplySource for LlmBackend {
         Arc::clone(&self.tool_definitions)
     }
 
+    /// The tools tool search holds back (`docs/tool-search.md`).
+    fn deferred_tool_definitions(&self) -> Arc<[ToolDefinition]> {
+        Arc::clone(&self.deferred_definitions)
+    }
+
+    /// The catalog's listing rows within `budget` characters.
+    fn deferred_tools_listing(&self, budget: usize) -> String {
+        self.deferred.listing(budget)
+    }
+
     /// The tools a subagent of `agent_type` is launched with — built by the
     /// same `subagent_tool_specs` its launch calls, through the type's
     /// allowlist. Its session view's `/context` page asks at every loop
@@ -1340,13 +1428,22 @@ impl ReplySource for LlmBackend {
             .subagents
             .find(agent_type)
             .map_or(crate::subagents::AgentTools::All, |def| def.tools);
+        // What its rounds send: tool search's split, when it applies, leaves
+        // the deferred tools out (docs/tool-search.md *Subagents*).
+        let build = |allowed: &crate::subagents::AgentTools| {
+            ToolDefinition::from_specs(
+                &subagent_tools(
+                    self.skills.is_some(),
+                    self.imagegen.is_some(),
+                    self.mcp.as_ref(),
+                    allowed,
+                    self.tool_search,
+                )
+                .0,
+            )
+        };
         let Ok(mut memo) = self.agent_tools.lock() else {
-            return ToolDefinition::from_specs(&subagent_tool_specs(
-                self.skills.is_some(),
-                self.imagegen.is_some(),
-                self.mcp.as_ref(),
-                &allowed,
-            ));
+            return build(&allowed);
         };
         if let Some(kept) = memo.as_ref()
             && kept.agent_type == agent_type
@@ -1354,12 +1451,7 @@ impl ReplySource for LlmBackend {
         {
             return Arc::clone(&kept.tools);
         }
-        let tools = ToolDefinition::from_specs(&subagent_tool_specs(
-            self.skills.is_some(),
-            self.imagegen.is_some(),
-            self.mcp.as_ref(),
-            &allowed,
-        ));
+        let tools = build(&allowed);
         *memo = Some(AgentToolsMemo {
             agent_type: agent_type.to_string(),
             allowed,
@@ -1460,6 +1552,13 @@ struct SubagentConfig {
     /// The session's `imagegen` setup, so a subagent whose type allows it
     /// can make images too (`docs/imagegen.md`).
     imagegen: Option<super::imagegen::ImagegenSetup>,
+    /// Whether tool search defers a subagent's tools too
+    /// (`docs/tool-search.md` *Subagents*) — the session's setting, applied
+    /// to each type's own set.
+    tool_search: bool,
+    /// The backend's native-shape latch, shared: a refusal one agent meets
+    /// is one the others need not meet again.
+    native_tool_search: Arc<std::sync::atomic::AtomicBool>,
     /// The session's retry budget, so a subagent's rounds retry exactly as
     /// the main turn's do (`docs/settings.md`).
     max_retries: u32,
@@ -1500,6 +1599,8 @@ impl LlmBackend {
             skills: self.skills.clone(),
             mcp: self.mcp.clone(),
             imagegen: self.imagegen.clone(),
+            tool_search: self.tool_search,
+            native_tool_search: Arc::clone(&self.native_tool_search),
             max_retries: self.max_retries,
             max_tool_calls: self.max_tool_calls,
             hooks: Arc::clone(&self.hooks),
@@ -1560,6 +1661,15 @@ impl SubagentConfig {
             .and_then(|setup| setup.skill.as_deref())
             .into_iter()
             .collect();
+        // The tools it can load, when tool search holds any back from it —
+        // a subagent starts on a fresh context the lead's listing never
+        // reaches (docs/tool-search.md *Subagents*).
+        let deferred = tool_search::deferred_section(
+            &self
+                .tools_for(&allowed)
+                .1
+                .listing(crate::skills::listing_budget(None)),
+        );
         subagent_briefing(
             self.skills
                 .as_ref()
@@ -1567,6 +1677,26 @@ impl SubagentConfig {
             &hidden,
             self.secrets.as_ref().filter(|_| allowed.reaches_secrets()),
             &mcp_instructions,
+            &deferred,
+        )
+    }
+
+    /// The tools a subagent of `agent_type` is sent and the ones tool search
+    /// holds back from it (`docs/tool-search.md` *Subagents*): its type's
+    /// allowlisted set, split when the session searches — unless its
+    /// `tools:` names its tools explicitly and leaves out `ToolSearch`
+    /// (Claude Code's rule): the author listed what the agent needs, so
+    /// nothing waits behind a search it was never given.
+    fn tools_for(
+        &self,
+        allowed: &crate::subagents::AgentTools,
+    ) -> (Vec<serde_json::Value>, DeferredTools) {
+        subagent_tools(
+            self.skills.is_some(),
+            self.imagegen.is_some(),
+            self.mcp.as_ref(),
+            allowed,
+            self.tool_search,
         )
     }
 
@@ -1630,6 +1760,24 @@ fn subagent_tool_specs(
     specs
 }
 
+/// [`subagent_tool_specs`] split for tool search when `tool_search` is on and
+/// the type may search (`AgentTools::allows` of `toolsearch` — every type
+/// without a `tools:` list, and any list naming `ToolSearch`).
+fn subagent_tools(
+    skills: bool,
+    imagegen: bool,
+    mcp: Option<&super::mcp::McpManager>,
+    allowed: &crate::subagents::AgentTools,
+    tool_search: bool,
+) -> (Vec<serde_json::Value>, DeferredTools) {
+    let specs = subagent_tool_specs(skills, imagegen, mcp, allowed);
+    if tool_search && allowed.allows(tool_search::TOOL_SEARCH_TOOL) {
+        DeferredTools::split(specs)
+    } else {
+        (specs, DeferredTools::default())
+    }
+}
+
 /// A subagent's whole briefing — the skills it may load and, behind them,
 /// the secrets its tools can use (the lead's reminder order,
 /// `docs/secrets.md`) — wrapped as one `<system-reminder>`, `None` when
@@ -1646,6 +1794,7 @@ fn subagent_briefing(
     hidden: &[&std::path::Path],
     secrets: Option<&crate::secrets::SecretRegistry>,
     mcp_instructions: &str,
+    deferred: &str,
 ) -> Option<String> {
     let skills = skills
         .map(|skills| skills.listing_except(crate::skills::listing_budget(None), hidden))
@@ -1657,6 +1806,7 @@ fn subagent_briefing(
         &crate::skills::skill_section(&skills),
         &crate::secrets::secret_section(&secrets),
         mcp_instructions,
+        deferred,
     ]);
     (!rendered.is_empty()).then_some(rendered)
 }
@@ -1950,7 +2100,10 @@ fn spawn_subagent_run(
     let allowed = definition
         .as_ref()
         .map_or(crate::subagents::AgentTools::All, |def| def.tools.clone());
-    let specs = subagent_tool_specs(skills.is_some(), imagegen.is_some(), mcp.as_ref(), &allowed);
+    // Its type's set, split by tool search when that applies to it
+    // (docs/tool-search.md *Subagents*): `specs` is what every round sends,
+    // `deferred` the catalog each round loads from.
+    let (specs, deferred) = config.tools_for(&allowed);
     // What its tool schemas add to every request beside the messages — the
     // compaction measure counts it beside a list it estimates whole
     // (docs/background-compaction.md *The lines on the gauge*).
@@ -1980,6 +2133,13 @@ fn spawn_subagent_run(
         .is_none();
     let compaction = config.compaction.clone();
     let client = client.with_tools(specs);
+    // The session's latch, unless the type pins a model that takes no
+    // references — then a loaded tool rides plainly (docs/tool-search.md).
+    let native = if super::anthropic::supports_tool_references(client.config()) {
+        Arc::clone(&config.native_tool_search)
+    } else {
+        Arc::new(std::sync::atomic::AtomicBool::new(false))
+    };
     let detach = config.detach_helper.clone();
     let background = config.background.clone();
     let permissions = config.permissions.clone();
@@ -2109,6 +2269,8 @@ fn spawn_subagent_run(
         // The context's size at each round top, and the agent's own
         // background compaction (docs/background-compaction.md *Subagents*).
         let mut meter = PromptMeter::from_gauge(0, tools_overhead);
+        // The deferred tools the current round offers (docs/tool-search.md).
+        let offered = std::cell::RefCell::new(BTreeSet::new());
         let mut agent_compaction = super::compaction::AgentCompaction::for_list(&messages);
         let mut start_summary =
             |input: Vec<ChatMessage>| spawn_agent_summary(&summary_client, input, max_retries);
@@ -2150,9 +2312,19 @@ fn spawn_subagent_run(
                 if let Some(images) = &conversation_images {
                     images.record(msgs);
                 }
+                // What its conversation has loaded rides this round
+                // (docs/tool-search.md).
                 let sent = msgs.len();
-                let (outcome, usage) =
-                    stream_round_measured(&client, msgs, &tx2, &cancel, max_retries);
+                let (outcome, usage) = stream_searching_round(
+                    &client,
+                    &deferred,
+                    &native,
+                    &offered,
+                    msgs,
+                    &tx2,
+                    &cancel,
+                    max_retries,
+                );
                 if let Some(usage) = usage {
                     meter.measured(usage.input, sent);
                 }
@@ -2185,11 +2357,20 @@ fn spawn_subagent_run(
                     log.record_call(&call.name, &call.arguments);
                 }
                 // The lead's secrets seam, one level down (docs/secrets.md).
-                super::secret_exec::run_with_secrets(
+                let outcome = super::secret_exec::run_with_secrets(
                     secrets.as_ref(),
                     call,
                     on_output,
                     |call, on_output| {
+                        // Its `toolsearch` calls load from its own catalog
+                        // (docs/tool-search.md *Subagents*).
+                        if tool_search::is_tool_search(&call.name) {
+                            let pending = mcp
+                                .as_ref()
+                                .map(super::mcp::McpManager::connecting_servers)
+                                .unwrap_or_default();
+                            return deferred.run(call, &pending);
+                        }
                         // A subagent's `skill` call loads the same `SKILL.md`
                         // the lead would (docs/skills.md).
                         if let Some(registry) = skills
@@ -2214,7 +2395,8 @@ fn spawn_subagent_run(
                         }
                         executor.execute(call, &cancel, on_output)
                     },
-                )
+                );
+                with_not_loaded_hint(outcome, &call.name, &deferred, &offered.borrow())
             },
             // The chat seam: messages the user queued into this agent's
             // session arrive at its next round boundary — the main session's
@@ -2661,6 +2843,118 @@ fn to_tool_call_specs(calls: &[ToolCallRequest]) -> Vec<ToolCallSpec> {
         .iter()
         .map(|c| ToolCallSpec::function(&c.id, &c.name, &c.arguments))
         .collect()
+}
+
+/// What one round offers (`docs/tool-search.md` *What each round sends*):
+/// `None` to send with `client` as built — nothing deferred, or nothing of it
+/// loaded yet — else a copy offering the loaded tools after its own, in
+/// catalog order; and the loaded set, which the round's calls are checked
+/// against. A pure function of the messages the round sends, so every
+/// round, resume and rewind agrees with no state carried between them.
+///
+/// `native` is the Anthropic wire's own shape
+/// ([`super::anthropic::supports_tool_references`]): each loaded spec rides
+/// marked `defer_loading`, so the API renders its schema where the search's
+/// result references it rather than in the tools block, and the cached
+/// prefix never moves.
+fn round_client(
+    client: &OpenAiClient,
+    deferred: &DeferredTools,
+    messages: &[ChatMessage],
+    native: bool,
+) -> (Option<OpenAiClient>, BTreeSet<String>) {
+    if deferred.is_empty() {
+        return (None, BTreeSet::new());
+    }
+    let loaded = deferred.loaded(messages);
+    if loaded.is_empty() {
+        return (None, loaded);
+    }
+    let mut specs = client.tools().to_vec();
+    specs.extend(deferred.loaded_specs(&loaded).into_iter().map(|mut spec| {
+        if native {
+            spec["defer_loading"] = serde_json::Value::Bool(true);
+        }
+        spec
+    }));
+    (Some(client.clone().with_tools(specs)), loaded)
+}
+
+/// Whether a round failed because the provider refused tool search's native
+/// shape — a `400` naming `defer_loading` or a tool reference
+/// (`docs/tool-search.md` *What each round sends*). The round is then asked
+/// again in the plain shape, and the backend keeps to it: a refusal the
+/// session can route around never reaches the user.
+fn refuses_tool_references(outcome: &RoundOutcome) -> bool {
+    let RoundOutcome::Failed(LlmError::Api { status: 400, body }) = outcome else {
+        return false;
+    };
+    let body = body.to_ascii_lowercase();
+    ["defer_loading", "tool_reference", "tool reference"]
+        .iter()
+        .any(|needle| body.contains(needle))
+}
+
+/// Stream one round with what its conversation has loaded
+/// (`docs/tool-search.md`): the round's widened client, its loaded set
+/// recorded in `offered` for the calls it makes — and, should the provider
+/// refuse the native shape, the same round again in the plain one, with
+/// `native` latched off for the rest of the backend's life.
+#[allow(clippy::too_many_arguments)] // the round's seam set, as `stream_round_measured`'s
+fn stream_searching_round(
+    client: &OpenAiClient,
+    deferred: &DeferredTools,
+    native: &std::sync::atomic::AtomicBool,
+    offered: &std::cell::RefCell<BTreeSet<String>>,
+    messages: &[ChatMessage],
+    tx: &UnboundedSender<StreamEvent>,
+    cancel: &CancelToken,
+    max_retries: u32,
+) -> (RoundOutcome, Option<crate::stream::TokenUsage>) {
+    use std::sync::atomic::Ordering;
+    let shaped = native.load(Ordering::Relaxed);
+    let (widened, loaded) = round_client(client, deferred, messages, shaped);
+    *offered.borrow_mut() = loaded;
+    let result = stream_round_measured(
+        widened.as_ref().unwrap_or(client),
+        messages,
+        tx,
+        cancel,
+        max_retries,
+    );
+    if !(shaped && widened.is_some() && refuses_tool_references(&result.0)) {
+        return result;
+    }
+    native.store(false, Ordering::Relaxed);
+    let (plain, _) = round_client(client, deferred, messages, false);
+    stream_round_measured(
+        plain.as_ref().unwrap_or(client),
+        messages,
+        tx,
+        cancel,
+        max_retries,
+    )
+}
+
+/// A call of a deferred tool the round had **not** loaded still runs (all
+/// three reference harnesses dispatch one); when it fails — most likely its
+/// arguments, written without the schema — the model is told why, and that
+/// the call itself loaded the tool (`docs/tool-search.md` *A call to a tool
+/// that was never loaded*).
+fn with_not_loaded_hint(
+    mut outcome: tools::ToolOutcome,
+    name: &str,
+    deferred: &DeferredTools,
+    loaded: &BTreeSet<String>,
+) -> tools::ToolOutcome {
+    if !outcome.ok && deferred.contains(name) && !loaded.contains(name) {
+        outcome.context = Some(format!(
+            "{}\n\n{}",
+            outcome.context_text(),
+            tool_search::not_loaded_hint(name)
+        ));
+    }
+    outcome
 }
 
 /// The approve seam's description lookup ([`approval::DescribeTool`]): an
@@ -3504,16 +3798,16 @@ mod tests {
             path: std::path::PathBuf::from("/s/commit/SKILL.md"),
             plugin: None,
         }]);
-        let reminder = subagent_briefing(Some(&registry), &[], None, "").expect("a reminder");
+        let reminder = subagent_briefing(Some(&registry), &[], None, "", "").expect("a reminder");
         assert!(reminder.contains("<system-reminder>"), "{reminder}");
         assert!(
             reminder.contains("commit: Write a commit message"),
             "{reminder}"
         );
         // No registry (or nothing enabled) means no tool, so no reminder.
-        assert!(subagent_briefing(None, &[], None, "").is_none());
+        assert!(subagent_briefing(None, &[], None, "", "").is_none());
         registry.set_disabled(["commit".to_string()].into_iter().collect());
-        assert!(subagent_briefing(Some(&registry), &[], None, "").is_none());
+        assert!(subagent_briefing(Some(&registry), &[], None, "", "").is_none());
     }
 
     /// A subagent allowed an MCP server's tools is told how that server
@@ -3525,7 +3819,7 @@ mod tests {
             "deepwiki".to_string(),
             "Ask about one repo at a time.".to_string(),
         )]);
-        let reminder = subagent_briefing(None, &[], None, &section).expect("a reminder");
+        let reminder = subagent_briefing(None, &[], None, &section, "").expect("a reminder");
         assert!(
             reminder.contains("## deepwiki\nAsk about one repo at a time."),
             "{reminder}"
@@ -3535,7 +3829,7 @@ mod tests {
                 .trim_end()
                 .ends_with(&format!("{section}\n</system-reminder>"))
         );
-        assert!(subagent_briefing(None, &[], None, "").is_none());
+        assert!(subagent_briefing(None, &[], None, "", "").is_none());
     }
 
     #[test]
@@ -3962,6 +4256,449 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         assert_eq!(specs[0].id, "c1");
         assert_eq!(specs[0].function.name, "bash");
         assert_eq!(specs[0].function.arguments, r#"{"command":"ls"}"#);
+    }
+
+    // --- tool search (docs/tool-search.md) -----------------------------------
+
+    fn definition_names(definitions: &[ToolDefinition]) -> Vec<String> {
+        definitions
+            .iter()
+            .map(|definition| definition.name.clone())
+            .collect()
+    }
+
+    const SESSION_TOOLS: [&str; 4] = ["bashsend", "bashwait", "bashkill", "bashlist"];
+
+    #[test]
+    fn tool_search_holds_the_deferrable_tools_out_of_the_request() {
+        let backend =
+            LlmBackend::configure(ModelConfig::fallback(), None, true).with_tool_search(true);
+        assert_eq!(
+            definition_names(&ReplySource::tool_definitions(&backend)),
+            ["bash", "read", "write", "edit", "toolsearch"]
+        );
+        assert_eq!(
+            definition_names(&ReplySource::deferred_tool_definitions(&backend)),
+            SESSION_TOOLS
+        );
+    }
+
+    #[test]
+    fn without_tool_search_every_tool_rides_the_request() {
+        // The library's default: an embedder or a test sees the set it always
+        // did (docs/tool-search.md *Turning it on and off*).
+        let backend = LlmBackend::configure(ModelConfig::fallback(), None, true);
+        let sent = definition_names(&ReplySource::tool_definitions(&backend));
+        assert!(sent.contains(&"bashsend".to_string()), "{sent:?}");
+        assert!(!sent.contains(&"toolsearch".to_string()), "{sent:?}");
+        assert!(ReplySource::deferred_tool_definitions(&backend).is_empty());
+        // Switched off again, everything is back inline.
+        let back = backend.with_tool_search(true).with_tool_search(false);
+        assert_eq!(
+            definition_names(&ReplySource::tool_definitions(&back)),
+            sent
+        );
+        assert!(ReplySource::deferred_tool_definitions(&back).is_empty());
+        // A tools-off backend defers nothing, since it offers nothing.
+        let off =
+            LlmBackend::configure(ModelConfig::fallback(), None, false).with_tool_search(true);
+        assert!(ReplySource::tool_definitions(&off).is_empty());
+        assert!(ReplySource::deferred_tool_definitions(&off).is_empty());
+    }
+
+    #[test]
+    fn tool_search_composes_with_the_attachments_in_any_order() {
+        let (agent_tx, _agent_rx) = tokio::sync::mpsc::unbounded_channel();
+        let agents = AgentRegistry::new(agent_tx);
+        let first = LlmBackend::configure(ModelConfig::fallback(), None, true)
+            .with_tool_search(true)
+            .with_agents(agents.clone())
+            .with_tasks(crate::tasks::TaskRegistry::new())
+            .with_ask(AskGate::new());
+        let last = LlmBackend::configure(ModelConfig::fallback(), None, true)
+            .with_agents(agents)
+            .with_tasks(crate::tasks::TaskRegistry::new())
+            .with_ask(AskGate::new())
+            .with_tool_search(true);
+        for backend in [&first, &last] {
+            assert_eq!(
+                definition_names(&ReplySource::tool_definitions(backend)),
+                [
+                    "bash",
+                    "read",
+                    "write",
+                    "edit",
+                    "agent",
+                    "askuserquestion",
+                    "toolsearch"
+                ]
+            );
+            assert_eq!(
+                definition_names(&ReplySource::deferred_tool_definitions(backend)),
+                [
+                    "bashsend",
+                    "bashwait",
+                    "bashkill",
+                    "bashlist",
+                    "agentsend",
+                    "agentoutput",
+                    "agentkill",
+                    "agentlist",
+                    "taskcreate",
+                    "taskget",
+                    "tasklist",
+                    "taskupdate",
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn the_deferred_listing_is_the_catalogs_own() {
+        let backend =
+            LlmBackend::configure(ModelConfig::fallback(), None, true).with_tool_search(true);
+        assert_eq!(
+            ReplySource::deferred_tools_listing(&backend, 10_000),
+            "- bashsend, bashwait, bashkill, bashlist: answer, wait on, stop or list a command \
+             bash left running"
+        );
+        let inline = LlmBackend::configure(ModelConfig::fallback(), None, true);
+        assert_eq!(ReplySource::deferred_tools_listing(&inline, 10_000), "");
+    }
+
+    /// The messages of a round that ran `toolsearch` for `query`, its result
+    /// as the catalog answers it.
+    fn searched(
+        deferred: &super::super::tool_search::DeferredTools,
+        query: &str,
+    ) -> Vec<ChatMessage> {
+        let arguments = serde_json::json!({ "query": query }).to_string();
+        let call = ToolCallRequest {
+            id: "c1".to_string(),
+            name: "toolsearch".to_string(),
+            arguments: arguments.clone(),
+        };
+        vec![
+            ChatMessage::user("hi"),
+            ChatMessage::assistant_tool_calls(
+                "",
+                vec![ToolCallSpec::function("c1", "toolsearch", &arguments)],
+            ),
+            ChatMessage::tool_result("c1", deferred.run(&call, &[]).context_text()),
+        ]
+    }
+
+    #[test]
+    fn a_round_offers_the_tools_the_conversation_loaded() {
+        let (eager, deferred) =
+            super::super::tool_search::DeferredTools::split(tools::tool_specs());
+        let client = OpenAiClient::new(ModelConfig::fallback()).with_tools(eager);
+        // Nothing loaded: the client as built.
+        let (round, loaded) = round_client(&client, &deferred, &[ChatMessage::user("hi")], false);
+        assert!(round.is_none());
+        assert!(loaded.is_empty());
+        // Loaded: the eager set, then the loaded specs.
+        let (round, loaded) = round_client(
+            &client,
+            &deferred,
+            &searched(&deferred, "select:bashsend"),
+            false,
+        );
+        let round = round.expect("a loaded tool widens the round");
+        let names: Vec<&str> = round
+            .tools()
+            .iter()
+            .map(|spec| spec["function"]["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "toolsearch",
+                "bashsend",
+                "bashwait",
+                "bashkill",
+                "bashlist"
+            ]
+        );
+        assert_eq!(loaded.len(), 4);
+        assert!(
+            round
+                .tools()
+                .iter()
+                .all(|spec| spec.get("defer_loading").is_none()),
+            "the plain shape marks nothing"
+        );
+    }
+
+    #[test]
+    fn on_the_native_path_only_the_loaded_tools_are_marked_deferred() {
+        let (eager, deferred) =
+            super::super::tool_search::DeferredTools::split(tools::tool_specs());
+        let client = OpenAiClient::new(ModelConfig::fallback()).with_tools(eager);
+        let (round, _) = round_client(
+            &client,
+            &deferred,
+            &searched(&deferred, "select:bashsend"),
+            true,
+        );
+        let round = round.expect("a loaded tool widens the round");
+        for spec in round.tools() {
+            let name = spec["function"]["name"].as_str().unwrap();
+            let marked = spec.get("defer_loading") == Some(&serde_json::Value::Bool(true));
+            assert_eq!(marked, deferred.contains(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_refusal_of_the_native_shape_is_told_apart_from_any_other_failure() {
+        let refused = |body: &str| {
+            refuses_tool_references(&RoundOutcome::Failed(LlmError::Api {
+                status: 400,
+                body: body.to_string(),
+            }))
+        };
+        assert!(refused(
+            r#"{"type":"error","error":{"message":"tools.5.defer_loading: Extra inputs are not permitted"}}"#
+        ));
+        // The API's own two refusals of the shape.
+        assert!(refused(
+            "At least one tool must have defer_loading=false. All tools cannot be deferred."
+        ));
+        assert!(refused(
+            "Tool reference 'unknown_tool' not found in available tools"
+        ));
+        // Tool search sends no beta, so a complaint about the header is the
+        // credential's own and the plain shape would meet it too.
+        assert!(!refused(
+            "Unexpected value(s) for the `anthropic-beta` header"
+        ));
+        assert!(!refused("prompt is too long"));
+        assert!(!refuses_tool_references(&RoundOutcome::Failed(
+            LlmError::Api {
+                status: 500,
+                body: "defer_loading".to_string(),
+            }
+        )));
+        assert!(!refuses_tool_references(&RoundOutcome::Complete {
+            text: "fine".to_string()
+        }));
+    }
+
+    #[test]
+    fn a_failed_call_of_a_tool_the_round_had_not_loaded_says_so() {
+        let (_, deferred) = super::super::tool_search::DeferredTools::split(tools::tool_specs());
+        let hint = super::super::tool_search::not_loaded_hint("bashsend");
+        let failed = || tools::ToolOutcome::error("invalid tool arguments: missing field `input`");
+        let outcome = with_not_loaded_hint(failed(), "bashsend", &deferred, &BTreeSet::new());
+        assert_eq!(
+            outcome.output,
+            "invalid tool arguments: missing field `input`"
+        );
+        assert_eq!(
+            outcome.context_text(),
+            format!("invalid tool arguments: missing field `input`\n\n{hint}")
+        );
+        // Loaded, a success, or a tool that was never deferred: untouched.
+        let loaded: BTreeSet<String> = ["bashsend".to_string()].into();
+        assert!(
+            with_not_loaded_hint(failed(), "bashsend", &deferred, &loaded)
+                .context
+                .is_none()
+        );
+        assert!(
+            with_not_loaded_hint(
+                tools::ToolOutcome::ok("fine"),
+                "bashsend",
+                &deferred,
+                &BTreeSet::new()
+            )
+            .context
+            .is_none()
+        );
+        assert!(
+            with_not_loaded_hint(failed(), "bash", &deferred, &BTreeSet::new())
+                .context
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_subagent_defers_unless_its_type_lists_its_tools_without_toolsearch() {
+        let parse = |name: &str, tools: &str| {
+            crate::subagents::parse_agent(
+                &format!("---\nname: {name}\ndescription: d\ntools: {tools}\n---\n"),
+                name,
+            )
+            .expect("parses")
+        };
+        let defs = crate::subagents::SubagentRegistry::new(vec![
+            parse("runner", "Bash, Read"),
+            parse("searcher", "Bash, Read, ToolSearch"),
+        ]);
+        let backend = LlmBackend::configure(ModelConfig::fallback(), None, true)
+            .with_subagents(defs)
+            .with_tool_search(true);
+        let names = |agent_type: &str| {
+            definition_names(&ReplySource::agent_tool_definitions(&backend, agent_type))
+        };
+        let general = names(crate::agents::GENERAL_PURPOSE);
+        assert!(general.contains(&"toolsearch".to_string()), "{general:?}");
+        assert!(!general.contains(&"bashsend".to_string()), "{general:?}");
+        // The author listed what the agent needs: nothing waits behind a
+        // search it was never given (Claude Code's rule).
+        assert_eq!(
+            names("runner"),
+            [
+                "bash", "read", "bashsend", "bashwait", "bashkill", "bashlist"
+            ]
+        );
+        assert_eq!(names("searcher"), ["bash", "read", "toolsearch"]);
+    }
+
+    #[test]
+    fn a_subagent_is_briefed_on_the_tools_it_can_load() {
+        let backend =
+            LlmBackend::configure(ModelConfig::fallback(), None, true).with_tool_search(true);
+        let briefing = ReplySource::agent_system_reminder(&backend, crate::agents::GENERAL_PURPOSE)
+            .expect("a type with deferred tools is briefed on them");
+        assert!(
+            briefing.contains(super::super::tool_search::DEFERRED_LISTING_HEADER),
+            "{briefing}"
+        );
+        assert!(
+            briefing.contains("- bashsend, bashwait, bashkill, bashlist"),
+            "{briefing}"
+        );
+        // Search off: nothing deferred, so no section.
+        let inline = LlmBackend::configure(ModelConfig::fallback(), None, true);
+        assert!(
+            ReplySource::agent_system_reminder(&inline, crate::agents::GENERAL_PURPOSE).is_none()
+        );
+    }
+
+    /// A loopback chat-completions server answering its `n`th connection with
+    /// `answers[n]` and handing each request's body back.
+    fn recording_sse_server(answers: Vec<SseAnswer>) -> (u16, std::sync::mpsc::Receiver<String>) {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (sent, bodies) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            for answer in answers {
+                let Ok((stream, _)) = listener.accept() else {
+                    return;
+                };
+                let mut reader = BufReader::new(stream);
+                let mut length = 0usize;
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                        break;
+                    }
+                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = value.trim().parse().unwrap_or(0);
+                    }
+                }
+                let mut body = vec![0u8; length];
+                let _ = reader.read_exact(&mut body);
+                let _ = sent.send(String::from_utf8_lossy(&body).into_owned());
+                let mut stream = reader.into_inner();
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\
+                      transfer-encoding: chunked\r\n\r\n",
+                );
+                let mut frames = answer.frames;
+                frames.push("[DONE]".to_string());
+                for frame in frames {
+                    let data = format!("data: {frame}\n\n");
+                    let _ = write!(stream, "{:x}\r\n{data}\r\n", data.len());
+                    let _ = stream.flush();
+                }
+                let _ = stream.write_all(b"0\r\n\r\n");
+                let _ = stream.flush();
+            }
+        });
+        (port, bodies)
+    }
+
+    /// The tool names a recorded request body offered.
+    fn offered_names(body: &str) -> Vec<String> {
+        let body: serde_json::Value = serde_json::from_str(body).expect("a JSON body");
+        body["tools"]
+            .as_array()
+            .map(|tools| {
+                tools
+                    .iter()
+                    .map(|tool| tool["function"]["name"].as_str().unwrap().to_string())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_turn_that_loads_a_tool_offers_it_from_the_next_round_on() {
+        let tool_call = serde_json::json!({"choices": [{"index": 0, "delta": {"tool_calls": [{
+            "index": 0, "id": "call_1", "type": "function",
+            "function": {"name": "toolsearch", "arguments": "{\"query\":\"select:bashsend\"}"}
+        }]}}]})
+        .to_string();
+        let finish = |reason: &str| {
+            serde_json::json!({"choices": [{"index": 0, "delta": {}, "finish_reason": reason}]})
+                .to_string()
+        };
+        let (port, bodies) = recording_sse_server(vec![
+            SseAnswer {
+                frames: vec![tool_call, finish("tool_calls")],
+                cut: false,
+            },
+            SseAnswer {
+                frames: vec![delta_frame("content", "Ready."), finish("stop")],
+                cut: false,
+            },
+        ]);
+        let mut cfg = ModelConfig::fallback();
+        cfg.api_base = format!("http://127.0.0.1:{port}/v1");
+        cfg.api_key = Some("not-a-real-key".into());
+        let backend = LlmBackend::configure(cfg, None, true).with_tool_search(true);
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        backend
+            .spawn(
+                "get ready".to_string(),
+                Vec::new(),
+                vec![ContextMessage::new(ContextRole::User, "get ready")],
+                tx,
+                CancelToken::new(),
+            )
+            .join()
+            .expect("the turn's thread ends");
+        let first = bodies.recv().expect("the first request");
+        let second = bodies.recv().expect("the second request");
+        assert_eq!(
+            offered_names(&first),
+            ["bash", "read", "write", "edit", "toolsearch"]
+        );
+        let mut expected: Vec<String> = offered_names(&first);
+        expected.extend(SESSION_TOOLS.iter().map(|name| (*name).to_string()));
+        assert_eq!(offered_names(&second), expected);
+        // The second request carries the result the first round's call got.
+        assert!(
+            second.contains("Loaded: bashsend, bashwait, bashkill, bashlist"),
+            "{second}"
+        );
+        let mut answered = None;
+        while let Ok(event) = rx.try_recv() {
+            if let StreamEvent::ToolAnswered { display, .. } = event {
+                answered = Some(display);
+            }
+        }
+        assert_eq!(
+            answered.as_deref(),
+            Some("Loaded 4 tools: bashsend, bashwait, bashkill, bashlist")
+        );
     }
 
     // --- a connection lost mid-reply (docs/offline.md) ---------------------

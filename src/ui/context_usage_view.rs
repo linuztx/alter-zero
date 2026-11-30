@@ -481,6 +481,20 @@ fn detail(gauge: &Gauge<'_>, room: usize, max_rows: usize) -> Vec<Vec<Span<'stat
                 ],
                 room,
             ));
+            // What tool search keeps out of the window, ahead of the rows
+            // that list it (docs/tool-search.md *`/context`*).
+            let mut max_rows = max_rows;
+            if category == Category::DeferredTools
+                && let Some(held) = gauge.page.breakdown.held_back
+            {
+                let text = context_usage_held_back_text(
+                    held.tools,
+                    &token_text(u64::try_from(held.tokens).unwrap_or(u64::MAX)),
+                );
+                let lines = text_rows(&text, room, max_rows - 1);
+                max_rows -= lines.len();
+                rows.extend(lines);
+            }
             match slice.filter(|slice| !slice.parts.is_empty()) {
                 // A doc's path reads the way every file tool's header shows
                 // one (`docs/tools.md` *Path display*); the count keeps the

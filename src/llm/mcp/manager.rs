@@ -1529,6 +1529,22 @@ impl McpManager {
             .any(|s| s.status == McpServerStatus::Connected && !s.tools.is_empty())
     }
 
+    /// The servers still connecting, in name order — what a tool search
+    /// that found nothing mentions, since their tools may be the ones asked
+    /// for (`docs/tool-search.md` *The answer*).
+    #[must_use]
+    pub fn connecting_servers(&self) -> Vec<String> {
+        let inner = self.lock();
+        let mut names: Vec<String> = inner
+            .servers
+            .iter()
+            .filter(|server| server.status == McpServerStatus::Pending)
+            .map(|server| server.entry.name.clone())
+            .collect();
+        names.sort();
+        names
+    }
+
     /// A cheap identity of the offered tool set — the boundary rebuilds the
     /// backend only when this flips (the `skills_attached` pattern).
     #[must_use]
@@ -2410,6 +2426,29 @@ done"#
         let only_alpha = manager.instructions(&|wire| wire.starts_with("mcp__alpha__"));
         assert_eq!(only_alpha.len(), 1);
         assert_eq!(only_alpha[0].0, "alpha");
+    }
+
+    /// A search that found nothing names the servers still connecting
+    /// (`docs/tool-search.md` *The answer*): only those, in name order.
+    #[test]
+    fn connecting_servers_are_the_pending_ones_in_name_order() {
+        let (manager, _rx) = manager_with(vec![
+            stdio_entry("zeta"),
+            stdio_entry("alpha"),
+            stdio_entry("done"),
+            stdio_entry("broken"),
+        ]);
+        {
+            let mut inner = manager.lock();
+            for server in &mut inner.servers {
+                server.status = match server.entry.name.as_str() {
+                    "done" => McpServerStatus::Connected,
+                    "broken" => McpServerStatus::Failed("no".into()),
+                    _ => McpServerStatus::Pending,
+                };
+            }
+        }
+        assert_eq!(manager.connecting_servers(), ["alpha", "zeta"]);
     }
 
     #[test]

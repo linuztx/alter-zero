@@ -640,3 +640,47 @@ fn a_lesson_from_the_provider_recounts_the_open_page() {
     app.refresh_context_usage();
     assert!(tokens(&app, Category::SystemTools) > before);
 }
+
+// ===== tool search (docs/tool-search.md) =====
+
+#[test]
+fn a_deferred_tool_the_conversation_loaded_is_counted_with_the_tools_the_request_carries() {
+    let mut app = session();
+    app.set_deferred_tool_definitions(Arc::from(vec![
+        tool("taskcreate", 900),
+        tool("mcp__github__create_issue", 1_500),
+    ]));
+    app.open_context_usage();
+    let before = tokens(&app, Category::SystemTools);
+    let held = app
+        .context_usage
+        .as_ref()
+        .and_then(|page| page.breakdown.held_back)
+        .expect("both wait");
+    assert_eq!(held.tools, 2);
+    // The model loads the task tools.
+    app.begin_stream();
+    app.start_tool(
+        "ToolSearch",
+        "select:taskcreate",
+        Some(r#"{"query":"select:taskcreate"}"#),
+    );
+    app.answer_tool(
+        "Loaded 1 tool: taskcreate",
+        "Loaded: taskcreate\nThey are in your tool list now — call them directly.",
+    );
+    app.end_turn(1);
+    app.refresh_context_usage();
+    assert_eq!(
+        tokens(&app, Category::SystemTools),
+        before + count_tokens(&"x".repeat(900)),
+        "the loaded tool rides the request now"
+    );
+    let held = app
+        .context_usage
+        .as_ref()
+        .and_then(|page| page.breakdown.held_back)
+        .expect("the server's tool still waits");
+    assert_eq!(held.tools, 1);
+    assert_eq!(held.tokens, count_tokens(&"x".repeat(1_500)));
+}

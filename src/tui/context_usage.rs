@@ -32,6 +32,10 @@ impl Session<'_> {
             None => {
                 let tools = self.models.backend().tool_definitions();
                 self.app.set_tool_definitions(tools);
+                // …and what tool search holds back, which the page counts as
+                // loaded or waiting (docs/tool-search.md).
+                let deferred = self.models.backend().deferred_tool_definitions();
+                self.app.set_deferred_tool_definitions(deferred);
             }
         }
         self.app.refresh_context_usage();

@@ -95,6 +95,19 @@ the same three breakpoints on its own shape: the last system block, the last
 content block of the last message, the last block of the user message before
 that.
 
+## Tool search and the cached prefix
+
+Tool schemas render ahead of the conversation on every provider, so a change
+to `tools[]` re-reads the whole prompt once. Tool search
+(`docs/tool-search.md`) holds the rarely used and MCP schemas back, and a
+tool the model loads joins `tools[]` — one such re-read per load, against
+every request sending fewer schemas. On Anthropic's own API the loaded tool
+rides `defer_loading` and the search's result `tool_reference` blocks
+instead, so the API renders the schema in the history and the prefix never
+moves (`docs/claude.md` *Tool search*). A server connecting late changes the
+reminder's listing rather than `tools[]`, so the system prompt and the
+tools stay cached through it.
+
 ## Breakpoint placement (≤ 3 of Anthropic's 4)
 
 ```

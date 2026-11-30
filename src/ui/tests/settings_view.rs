@@ -705,9 +705,13 @@ fn the_compact_settings_window_keeps_the_selection_in_its_middle() {
     select(&mut app, at);
     let texts = page_at(&app, 78, 12);
     assert_eq!(texts[5], format!("  ↑ {} more above", at - 1), "{texts:#?}");
-    assert!(texts[6].starts_with("    Tools"), "{texts:#?}");
+    // The neighbours read off the inventory, so a row added elsewhere in the
+    // menu leaves the rule this pins — the selection in the middle — alone.
+    let above = SettingKey::ALL[at - 1].label();
+    let below = SettingKey::ALL[at + 1].label();
+    assert!(texts[6].starts_with(&format!("    {above}")), "{texts:#?}");
     assert!(texts[7].starts_with("  → Permission mode"), "{texts:#?}");
-    assert!(texts[8].starts_with("    Checkpoints"), "{texts:#?}");
+    assert!(texts[8].starts_with(&format!("    {below}")), "{texts:#?}");
     assert_eq!(
         texts[9],
         format!("  ↓ {} more below", SettingKey::ALL.len() - at - 2),

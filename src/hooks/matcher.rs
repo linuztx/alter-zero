@@ -55,6 +55,9 @@ pub fn claude_code_alias(tool: &str) -> Option<&'static str> {
         "agent" => Some("Task"),
         "askuserquestion" => Some("AskUserQuestion"),
         "skill" => Some("Skill"),
+        crate::llm::tool_search::TOOL_SEARCH_TOOL => {
+            Some(crate::llm::tool_search::TOOL_SEARCH_DISPLAY)
+        }
         // No reference tool to borrow a spelling from: the name the cell
         // header shows is the one a user writes (docs/bash-tools.md).
         crate::llm::tools::BASH_SEND_TOOL => Some(crate::llm::tools::BASH_SEND_DISPLAY),
@@ -126,6 +129,14 @@ mod tests {
         assert_eq!(constraint(Some(" Bash")), Some(" Bash"));
         assert_eq!(constraint(Some(" ")), Some(" "));
         assert!(!matches(Some(" Bash"), "Bash"));
+    }
+
+    #[test]
+    fn the_tool_search_tool_answers_to_its_claude_code_spelling() {
+        assert_eq!(
+            claude_code_alias(crate::llm::tool_search::TOOL_SEARCH_TOOL),
+            Some("ToolSearch")
+        );
     }
 
     #[test]

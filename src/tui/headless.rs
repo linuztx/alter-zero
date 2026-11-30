@@ -648,6 +648,8 @@ impl Session<'_> {
     fn after_headless_iteration(&mut self, compact: bool) {
         self.app
             .set_tool_definitions(self.models.backend().tool_definitions());
+        self.app
+            .set_deferred_tool_definitions(self.models.backend().deferred_tool_definitions());
         self.app.sync_context_used();
         self.tick_background_compaction(compact);
         self.recorder

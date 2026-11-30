@@ -76,6 +76,9 @@ pub enum SettingKey {
     ErrorRetry,
     /// Offer `bash`/`read`/`write`/`edit`/`agent` to the model (`docs/tools.md`).
     Tools,
+    /// Hold the rarely used tool schemas back until the model loads them with
+    /// `toolsearch` (`docs/tool-search.md`).
+    ToolSearch,
     /// The session's permission posture — Shift+Tab's cycle (`docs/permissions.md`).
     PermissionMode,
     /// Per-turn working-directory snapshots (`docs/checkpoint.md`).
@@ -125,6 +128,7 @@ impl SettingKey {
         Self::AnimateMascot,
         Self::ErrorRetry,
         Self::Tools,
+        Self::ToolSearch,
         Self::PermissionMode,
         Self::Checkpoints,
         Self::AutoCompact,
@@ -153,6 +157,7 @@ impl SettingKey {
             Self::AnimateMascot => "Animate mascot",
             Self::ErrorRetry => "Error retry",
             Self::Tools => "Tools",
+            Self::ToolSearch => "Tool search",
             Self::PermissionMode => "Permission mode",
             Self::Checkpoints => "Checkpoints",
             Self::AutoCompact => "Auto compact",
@@ -194,6 +199,9 @@ impl SettingKey {
                 "Retries before a failed request gives up — a lost connection is waited for"
             }
             Self::Tools => "Offer the bash, read, write, edit and agent tools to the model",
+            Self::ToolSearch => {
+                "Keep the schemas of rarely used built-ins and of every connected server out of each request until the model loads one"
+            }
             Self::PermissionMode => {
                 "Which tool calls ask before running — the same posture shift+tab cycles"
             }
@@ -356,6 +364,11 @@ pub struct SessionSettings {
     /// Offer tools to the model (default `true`).
     #[serde(skip_serializing_if = "is_true")]
     pub tools: bool,
+    /// Hold the deferrable tools back behind `toolsearch` (default `true` —
+    /// the reference harnesses' default, `docs/tool-search.md`; a directory
+    /// turning it off is what its entry records).
+    #[serde(skip_serializing_if = "is_true")]
+    pub tool_search: bool,
     /// Per-turn checkpoints (default `false` — a directory opts in: the
     /// session-start snapshot is a whole-cwd `git add -A` before the first
     /// frame, `docs/checkpoint.md`).
@@ -439,6 +452,7 @@ impl Default for SessionSettings {
             animate_mascot: true,
             error_retry: crate::llm::retry::MAX_RETRIES,
             tools: true,
+            tool_search: true,
             checkpoints: false,
             auto_compact: true,
             project_docs: true,
@@ -521,6 +535,14 @@ impl SessionSettings {
         self.tools && self.imagegen_active()
     }
 
+    /// Whether tool search actually defers anything: the knob **and** tools
+    /// at all — with Tools off nothing is offered, so nothing waits
+    /// ([`skills_offered`](Self::skills_offered)'s rule, `docs/tool-search.md`).
+    #[must_use]
+    pub const fn tool_search_offered(&self) -> bool {
+        self.tools && self.tool_search
+    }
+
     /// Whether the daily ping is actually sent: the knob **and** a config
     /// home to keep the install id in ([`hooks_active`](Self::hooks_active)'s
     /// twin, `docs/telemetry.md`).
@@ -601,6 +623,7 @@ impl SessionSettings {
             SettingKey::AnimateMascot => bool_text(self.animate_mascot),
             SettingKey::ErrorRetry => self.error_retry.to_string(),
             SettingKey::Tools => bool_text(self.tools),
+            SettingKey::ToolSearch => bool_text(self.tool_search),
             SettingKey::PermissionMode => mode.map_or_else(
                 || PERMISSIONS_DISABLED_LABEL.to_string(),
                 |m| m.label().to_string(),
@@ -645,6 +668,7 @@ impl SessionSettings {
             SettingKey::AnimateMascot => self.animate_mascot = !self.animate_mascot,
             SettingKey::ErrorRetry => self.error_retry = next_in(RETRY_CHOICES, &self.error_retry),
             SettingKey::Tools => self.tools = !self.tools,
+            SettingKey::ToolSearch => self.tool_search = !self.tool_search,
             SettingKey::PermissionMode => return false,
             SettingKey::Checkpoints => self.checkpoints = !self.checkpoints,
             SettingKey::AutoCompact => self.auto_compact = !self.auto_compact,
@@ -688,6 +712,7 @@ impl SessionSettings {
             SettingKey::AnimateMascot => self.animate_mascot = live.animate_mascot,
             SettingKey::ErrorRetry => self.error_retry = live.error_retry,
             SettingKey::Tools => self.tools = live.tools,
+            SettingKey::ToolSearch => self.tool_search = live.tool_search,
             SettingKey::Checkpoints => self.checkpoints = live.checkpoints,
             SettingKey::AutoCompact => self.auto_compact = live.auto_compact,
             SettingKey::ProjectDocs => self.project_docs = live.project_docs,

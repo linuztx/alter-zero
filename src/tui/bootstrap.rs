@@ -1308,6 +1308,8 @@ impl<'t> Session<'t> {
         // when it did not.
         self.app
             .set_tool_definitions(self.models.backend().tool_definitions());
+        self.app
+            .set_deferred_tool_definitions(self.models.backend().deferred_tool_definitions());
         self.app.sync_context_used();
         // Background compaction (docs/background-compaction.md): the slot
         // follows the gauge's window, a summary whose history moved is let

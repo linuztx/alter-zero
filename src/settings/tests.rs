@@ -1094,3 +1094,86 @@ fn a_cycled_image_generation_row_is_what_the_directory_records() {
     assert!(!file.settings_for("/a").imagegen, "the cycled key is saved");
     assert!(file.settings_for("/b").imagegen);
 }
+
+#[test]
+fn tool_search_is_on_until_a_directory_turns_it_off() {
+    // The deferred tools wait behind `toolsearch` by default; turning it off
+    // sends every tool inline, the behaviour before it (docs/tool-search.md).
+    let s = SessionSettings::default();
+    assert!(s.tool_search, "on by default");
+    assert!(s.tool_search_offered());
+    assert_eq!(s.value_text(SettingKey::ToolSearch, MANUAL), "true");
+    assert_eq!(s.to_json().trim(), "{}", "the default writes nothing");
+    let mut off = s;
+    assert!(off.cycle(SettingKey::ToolSearch));
+    assert!(!off.tool_search_offered());
+    let json = off.to_json();
+    assert!(json.contains("\"tool_search\": false"), "{json}");
+    assert_eq!(SessionSettings::parse(&json), off);
+}
+
+#[test]
+fn the_tool_search_row_follows_tools_and_says_what_it_saves() {
+    let at = |key| SettingKey::ALL.iter().position(|k| *k == key).unwrap();
+    assert_eq!(at(SettingKey::ToolSearch), at(SettingKey::Tools) + 1);
+    assert_eq!(SettingKey::ToolSearch.label(), "Tool search");
+    let description = SettingKey::ToolSearch.description();
+    assert!(description.contains("schemas"), "{description}");
+    // Every search a test or a smoke phase types must still find exactly
+    // the row it looks for, and the menu searches descriptions too.
+    let lower = description.to_ascii_lowercase();
+    for query in [
+        "tools",
+        "mcp",
+        "retry",
+        "max tool",
+        "images",
+        "telem",
+        "update",
+        "tips",
+        "verbose",
+        "generation",
+        "checkpoint",
+        "permission",
+        "scratchpad",
+        "agents.md",
+    ] {
+        assert!(
+            !lower.contains(query),
+            "{query:?} would find it: {description}"
+        );
+    }
+}
+
+#[test]
+fn tool_search_rides_the_tools_switch() {
+    // Nothing is offered with Tools off, so nothing is deferred — without the
+    // row's own value being rewritten (the `skills_offered` rule).
+    let s = SessionSettings {
+        tools: false,
+        ..SessionSettings::default()
+    };
+    assert!(s.tool_search);
+    assert!(!s.tool_search_offered());
+}
+
+#[test]
+fn a_cycled_tool_search_row_is_what_the_directory_records() {
+    let live = SessionSettings {
+        tool_search: false,
+        error_retry: 10,
+        ..SessionSettings::default()
+    };
+    let mut file = SettingsFile::default();
+    file.record_value("/a", SettingKey::ErrorRetry, &live);
+    assert!(
+        file.settings_for("/a").tool_search,
+        "a run's override never sticks"
+    );
+    file.record_value("/a", SettingKey::ToolSearch, &live);
+    assert!(
+        !file.settings_for("/a").tool_search,
+        "the cycled key is saved"
+    );
+    assert!(file.settings_for("/b").tool_search);
+}

@@ -434,6 +434,9 @@ fn reconstruct_arguments(tool: &ToolCall) -> String {
         // optional `args` are lossy the same way `bash`'s `timeout` is;
         // the result below carries the body they already rendered into.
         crate::skills::SKILL_TOOL_DISPLAY => "skill",
+        // A `toolsearch` call's summary is its query, the one required
+        // parameter (docs/tool-search.md).
+        crate::llm::tool_search::TOOL_SEARCH_DISPLAY => "query",
         // An `imagegen` call's summary is its prompt, the one required
         // parameter (`docs/imagegen.md`) — lossy past the header's one line,
         // but a request a validating provider accepts.
@@ -3261,6 +3264,29 @@ mod tests {
         assert_eq!(
             ctx[0].tool_calls[0].arguments,
             r#"{"skill":"haiku-writer"}"#
+        );
+    }
+
+    #[test]
+    fn a_toolsearch_call_recorded_without_arguments_replays_its_query() {
+        // A record from before calls kept their raw arguments rebuilds from
+        // the summary, which for `toolsearch` IS the query — required, so a
+        // validating provider would refuse `{}` (docs/tool-search.md).
+        let history = vec![tool(
+            "ToolSearch",
+            "select:imagegen",
+            "Loaded 1 tool: imagegen",
+            ToolStatus::Ok,
+            false,
+        )];
+        let ctx = context_messages(&history);
+        assert_eq!(
+            ctx[0].tool_calls[0].name,
+            crate::llm::tool_search::TOOL_SEARCH_TOOL
+        );
+        assert_eq!(
+            ctx[0].tool_calls[0].arguments,
+            r#"{"query":"select:imagegen"}"#
         );
     }
 

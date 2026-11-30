@@ -2117,6 +2117,17 @@ pub(super) fn context_usage_free_text(
     }
 }
 
+/// The **Deferred tools** detail's opening line: what tool search keeps out
+/// of every request (`docs/tool-search.md` *`/context`*) — `tokens` a
+/// humanized count.
+pub(super) fn context_usage_held_back_text(tools: usize, tokens: &str) -> String {
+    let noun = if tools == 1 { "schema" } else { "schemas" };
+    format!(
+        "{tools} tool {noun} (≈{tokens} tokens) stay out of every request until the model \
+         loads them."
+    )
+}
+
 /// The **Auto-compact** detail: the headroom it keeps, and what runs there.
 pub(super) fn context_usage_headroom_text(headroom: &str, threshold: &str) -> String {
     format!(
@@ -2157,13 +2168,14 @@ pub(super) const CONTEXT_USAGE_FULL_SHARE: f64 = 0.9;
 /// A category's colour — the bar's cells, the legend's swatch, the detail's
 /// bars. The system prompt and the tools wear the Ctrl+D view's system and
 /// tool tags (amber, purple), the conversation the brand accent, and the
-/// reminder's sections the other hues — three of them blends, so nine
+/// reminder's sections the other hues — four of them blends, so ten
 /// categories read apart on a palette of six. They are chosen in bar order,
 /// so every pair of neighbours on the bar differs in hue: amber, purple,
 /// peach (amber into red), blue, green, orchid (purple into red), red, teal
-/// (green into blue), cyan. Under the `ansi` theme the three blends are
-/// bright yellow, bright magenta and bright green ([`category_blend`]), so
-/// no two categories share a colour in any theme.
+/// (green into blue), indigo (blue into purple), cyan. Under the `ansi`
+/// theme the four blends are bright yellow, bright magenta, bright green and
+/// bright blue ([`category_blend`]), so no two categories share a colour in
+/// any theme.
 pub(super) fn context_usage_color(category: crate::context_usage::Category) -> Color {
     use crate::context_usage::Category;
     match category {
@@ -2175,6 +2187,7 @@ pub(super) fn context_usage_color(category: crate::context_usage::Category) -> C
         Category::AgentTypes => category_blend(palette().purple, palette().error),
         Category::Secrets => palette().error,
         Category::McpInstructions => category_blend(palette().success, palette().link),
+        Category::DeferredTools => category_blend(palette().link, palette().purple),
         Category::Messages => palette().accent,
     }
 }

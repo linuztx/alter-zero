@@ -207,6 +207,20 @@ impl App {
         }
     }
 
+    /// Inject the tools tool search holds back from the main session's
+    /// requests (from `ReplySource::deferred_tool_definitions`, pulled beside
+    /// [`set_tool_definitions`](Self::set_tool_definitions)): the page counts
+    /// the ones the conversation has loaded as part of what the request
+    /// carries, and the rest as held back (`docs/tool-search.md`).
+    pub fn set_deferred_tool_definitions(&mut self, tools: Arc<[ToolDefinition]>) {
+        if !Arc::ptr_eq(&self.deferred_tool_definitions, &tools)
+            && *self.deferred_tool_definitions != *tools
+        {
+            self.deferred_tool_definitions = tools;
+            self.tool_definitions_revision += 1;
+        }
+    }
+
     /// Inject the tools the **viewed** subagent's type is offered (from
     /// `ReplySource::agent_tool_definitions`) — its session view's page.
     pub fn set_agent_tool_definitions(&mut self, tools: Arc<[ToolDefinition]>) {
@@ -256,6 +270,7 @@ impl App {
                     &Sources {
                         system_prompt: self.agent_system_prompt.as_deref(),
                         tools: &self.agent_tool_definitions,
+                        deferred: &[],
                         reminder: self.agent_system_reminder.as_deref(),
                         instructions: None,
                         messages: &messages,
@@ -274,10 +289,25 @@ impl App {
                 ]);
                 let (messages, origins) =
                     crate::context::context_messages_with_origins(&self.history);
+                // What the next request carries: the tools every request
+                // does, then the deferred ones this conversation has loaded —
+                // the backend's own per-round rule over the same messages
+                // (docs/tool-search.md).
+                let deferred = &self.deferred_tool_definitions;
+                let loaded = crate::llm::tool_search::loaded_from_context(&messages, &|name| {
+                    deferred.iter().any(|tool| tool.name == name)
+                });
+                let tools: Vec<ToolDefinition> = self
+                    .tool_definitions
+                    .iter()
+                    .chain(deferred.iter().filter(|tool| loaded.contains(&tool.name)))
+                    .cloned()
+                    .collect();
                 crate::context_usage::breakdown(
                     &Sources {
                         system_prompt: self.system_prompt.as_deref(),
-                        tools: &self.tool_definitions,
+                        tools: &tools,
+                        deferred,
                         reminder: Some(&reminder),
                         instructions: self.user_instructions.as_deref(),
                         messages: &messages,

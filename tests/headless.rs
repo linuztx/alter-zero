@@ -2121,12 +2121,24 @@ fn a_chatgpt_sign_in_lets_another_providers_model_draw() {
     assert_eq!(stdout(&out).trim(), "Done.", "{}", stderr(&out));
     let chats = chat.chat_requests();
     assert_eq!(chats.len(), 2, "{chats:?}");
-    // The tool rode the stand-in provider's own request: the model that
-    // drew is not ChatGPT's.
+    // The tool reached the stand-in provider's own model — the model that
+    // drew is not ChatGPT's — waiting behind tool search: named in the first
+    // request's listing, and in the tools of the next once the model called
+    // it (docs/tool-search.md).
     assert!(
-        offered_tools(&chats[0]).contains(&"imagegen".to_string()),
+        !offered_tools(&chats[0]).contains(&"imagegen".to_string()),
         "{:?}",
         offered_tools(&chats[0])
+    );
+    assert!(
+        chats[0].contains("- imagegen: make or edit an image"),
+        "the first request lists the deferred tool: {}",
+        chats[0]
+    );
+    assert!(
+        offered_tools(&chats[1]).contains(&"imagegen".to_string()),
+        "{:?}",
+        offered_tools(&chats[1])
     );
     // The sign-in was minted, and the picture asked for of Images 2.6.
     let requests = chatgpt.requests();

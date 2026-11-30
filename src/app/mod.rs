@@ -723,6 +723,10 @@ pub struct App {
     /// The tools the **viewed** subagent's type is offered — its session
     /// view's `/context` ([`App::set_agent_tool_definitions`]).
     agent_tool_definitions: std::sync::Arc<[crate::context_usage::ToolDefinition]>,
+    /// The tools tool search holds back from the main session's requests
+    /// ([`App::set_deferred_tool_definitions`], `docs/tool-search.md`) —
+    /// empty for the dummy, and with tool search off.
+    deferred_tool_definitions: std::sync::Arc<[crate::context_usage::ToolDefinition]>,
     /// Bumped whenever either tool set changes, so the `/context` page's
     /// signature sees a new set without hashing every schema per refresh.
     tool_definitions_revision: u64,
