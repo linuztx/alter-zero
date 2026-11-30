@@ -176,10 +176,13 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   watermark compare is sound. Chunks never touch `history`, so streaming
   costs no I/O. Neither path builds its text as a string first: an append
   serializes its lines straight into the one buffer its single `write_all`
-  sends, and a rewrite truncates the file and streams it a line at a time
-  through a 64 KiB buffer (`session::write_history_lines`) — it used to build
-  the whole file in memory twice over, a string of the items copied into the
-  string of the file (`docs/memory.md`).
+  sends, and a rewrite streams the file a line at a time through a 64 KiB
+  buffer (`session::write_history_lines`) — it used to build the whole file in
+  memory twice over, a string of the items copied into the string of the file
+  (`docs/memory.md`). The rewrite goes to a hidden file beside the rollout and
+  is renamed over it once whole, so a kill or a crash part way through leaves
+  the conversation as it was rather than cut off, and a `/resume` in another
+  window never reads it half written.
 - Recording failures are ignored (`let _ =`) — the TUI must not die because
   a disk filled; codex logs and carries on similarly.
 - On resume, the recorder **adopts** the loaded file (path, its parsed meta,

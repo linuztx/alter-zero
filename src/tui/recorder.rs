@@ -498,7 +498,7 @@ impl SessionRecorder {
         // Written as it is serialized, a line at a time through a buffer: the
         // whole file used to be built in memory first — twice, a string of
         // the items copied into the string of the file (docs/memory.md). The
-        // same bytes, into the same truncated file `fs::write` wrote.
+        // same bytes `fs::write` wrote, put in the file's place once whole.
         let _ = write_rollout(&path, |out| {
             write_line(out, &session::meta_line(&meta, &meta.timestamp))?;
             if let Some(selection) = &selection {
@@ -526,14 +526,55 @@ fn push_line(text: &mut Vec<u8>, line: &str) {
     text.push(b'\n');
 }
 
-/// Truncate `path` and fill it through a buffer with what `write` writes —
-/// `fs::write`'s file (created if missing, emptied if not), without the
-/// contents built in memory first.
+/// Replace `path` with what `write` writes, through a buffer — without the
+/// contents built in memory first. They are written to a file beside it
+/// (hidden, so no listing takes it for a rollout) and renamed over it once
+/// whole: emptying the file first and streaming into it would leave a
+/// conversation cut off for as long as a long one takes to write, and for
+/// good if the process were killed meanwhile. A failed write leaves the
+/// file as it was and nothing beside it.
 fn write_rollout(
     path: &Path,
     write: impl FnOnce(&mut BufWriter<std::fs::File>) -> std::io::Result<()>,
 ) -> std::io::Result<()> {
-    let mut out = BufWriter::with_capacity(ROLLOUT_WRITE_BUFFER, std::fs::File::create(path)?);
-    write(&mut out)?;
-    out.flush()
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let beside = path.with_file_name(format!(".{name}.rewrite"));
+    let written = std::fs::File::create(&beside).and_then(|file| {
+        let mut out = BufWriter::with_capacity(ROLLOUT_WRITE_BUFFER, file);
+        write(&mut out)?;
+        out.flush()?;
+        std::fs::rename(&beside, path)
+    });
+    if written.is_err() {
+        let _ = std::fs::remove_file(&beside);
+    }
+    written
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A rewrite that fails part way leaves the file as it was: the new
+    /// contents are written beside it and take its place only once whole —
+    /// so a kill or a crash during a backtrack's rewrite never leaves a
+    /// conversation cut off, and nothing is left beside it.
+    #[test]
+    fn a_rewrite_that_fails_part_way_leaves_the_file_as_it_was() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("rollout-x.jsonl");
+        std::fs::write(&path, "old line\n").expect("write");
+        let failed = write_rollout(&path, |out| {
+            write_line(out, "new line")?;
+            out.flush()?;
+            Err(std::io::Error::other("the serializer failed"))
+        });
+        assert!(failed.is_err());
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), "old line\n");
+        assert_eq!(std::fs::read_dir(dir.path()).expect("list").count(), 1);
+
+        write_rollout(&path, |out| write_line(out, "new line")).expect("rewrites");
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), "new line\n");
+        assert_eq!(std::fs::read_dir(dir.path()).expect("list").count(), 1);
+    }
 }
