@@ -262,6 +262,38 @@ fn commit_slice_rows(width: u16) -> u16 {
     u16::try_from(rows.max(1)).unwrap_or(u16::MAX)
 }
 
+/// The next slice of a commit's `rows`: `per_slice` of them, at most `left`
+/// — and where that would end inside a picture block, the rest of the block
+/// too, as far as `left` allows. Pictures are stamped per slice, and a sixel
+/// piece is drawn in whole six-pixel bands: a block cut at a slice's edge
+/// would lose a strip of the picture at the cut, in scrollback for good. So
+/// a slice grows to hold a block whole, which the block's own size bounds.
+fn next_slice(
+    rows: &mut std::iter::Peekable<impl Iterator<Item = Line<'static>>>,
+    left: usize,
+    per_slice: usize,
+) -> Vec<Line<'static>> {
+    let mut slice: Vec<Line<'static>> = rows.by_ref().take(per_slice.min(left)).collect();
+    while slice.len() < left
+        && let Some((id, _)) = slice.last().and_then(block_row)
+        && rows
+            .peek()
+            .and_then(block_row)
+            .is_some_and(|(next, row)| next == id && row > 0)
+    {
+        slice.extend(rows.next());
+    }
+    slice
+}
+
+/// The picture block `line` is a row of — its `(placement id, row)` — when
+/// it is one ([`images::carrier_parts`]).
+fn block_row(line: &Line<'_>) -> Option<(u32, u16)> {
+    std::iter::once(&line.style)
+        .chain(line.spans.iter().map(|span| &span.style))
+        .find_map(|style| style.underline_color.and_then(images::carrier_parts))
+}
+
 impl InlineViewport {
     /// Enter raw mode and reserve `min_height` rows at the bottom for the live
     /// region, anchored to the current cursor row (mirrors how ratatui seats an
@@ -987,7 +1019,7 @@ impl InlineViewport {
         // through one scratch buffer — never the whole batch as one buffer,
         // which at ~40 bytes a cell made a 10,000-row rebuild 50–80 MB
         // (`draw_rendered`, `docs/memory.md`).
-        let mut rows = lines.into_iter();
+        let mut rows = lines.into_iter().peekable();
         let mut scratch = Buffer::empty(Rect::default());
 
         // i32 so the running sums never underflow/overflow a u16.
@@ -1604,30 +1636,33 @@ impl InlineViewport {
     }
 
     /// Render the next `n` of `rows` (one wrapped row each) and write them at
-    /// terminal row `y`, at most [`commit_slice_rows`] of them at a time
-    /// through `scratch` — so what a commit holds is a slice of rows however
-    /// many it writes. The reserved picture blocks are stamped per slice
-    /// *before* its rows are addressed: a committed image is written into the
-    /// terminal's real scrollback exactly once, and scrolls with the text from
-    /// then on; a block a slice boundary cuts through is drawn as two runs,
-    /// each from the row offset its first carrier names, as the Ctrl+O pager
-    /// draws one its window cuts (`docs/images.md`).
+    /// terminal row `y`, about [`commit_slice_rows`] of them at a time through
+    /// `scratch` — so what a commit holds is a slice of rows however many it
+    /// writes. The reserved picture blocks are stamped per slice *before* its
+    /// rows are addressed: a committed image is written into the terminal's
+    /// real scrollback exactly once, and scrolls with the text from then on.
+    /// A slice takes a block whole ([`next_slice`]); only the edge between
+    /// two draws, which a scroll separates, can cut one, and that block is
+    /// drawn as two runs, each from the row offset its first carrier names,
+    /// as the Ctrl+O pager draws one its window cuts (`docs/images.md`).
     fn draw_rendered(
         &mut self,
         y: u16,
         n: u16,
-        rows: &mut impl Iterator<Item = Line<'static>>,
+        rows: &mut std::iter::Peekable<impl Iterator<Item = Line<'static>>>,
         scratch: &mut Buffer,
     ) -> io::Result<()> {
         let width = self.screen.width;
-        let per_slice = commit_slice_rows(width);
+        let per_slice = usize::from(commit_slice_rows(width));
         let mut done = 0;
         while done < n {
-            let take = (n - done).min(per_slice);
+            let left = usize::from(n - done);
+            let slice = next_slice(rows, left, per_slice);
+            // As many rows as were planned even if the batch ran short.
+            let take = u16::try_from(slice.len().max(left.min(per_slice))).unwrap_or(n - done);
             let area = Rect::new(0, 0, width, take);
             scratch.resize(area);
             scratch.reset();
-            let slice: Vec<Line<'static>> = rows.by_ref().take(usize::from(take)).collect();
             Paragraph::new(slice).render(area, scratch);
             self.images.stamp(scratch);
             self.draw_lines(y.saturating_add(done), take, &scratch.content)?;
@@ -1950,9 +1985,68 @@ mod tests {
     use ratatui::style::Style;
 
     use super::{
-        HEADLESS_SIZE, InlineViewport, OverlayPaint, keyboard_enhancement_disabled, overlay_paint,
-        visible_cells,
+        HEADLESS_SIZE, InlineViewport, OverlayPaint, keyboard_enhancement_disabled, next_slice,
+        overlay_paint, visible_cells,
     };
+
+    /// A picture block's rows, `rows` of them, for placement `id` — the
+    /// shape `ui::image_lines` reserves.
+    fn block(id: u32, rows: u16) -> Vec<ratatui::text::Line<'static>> {
+        (0..rows)
+            .map(|row| {
+                ratatui::text::Span::styled(
+                    "  ",
+                    Style::default().underline_color(crate::images::carrier(id, row)),
+                )
+                .into()
+            })
+            .collect()
+    }
+
+    /// The sizes `next_slice` cuts `lines` into, `per_slice` at a time.
+    fn slice_sizes(lines: &[ratatui::text::Line<'static>], per_slice: usize) -> Vec<usize> {
+        let mut rows = lines.iter().cloned().peekable();
+        let mut left = lines.len();
+        let mut sizes = Vec::new();
+        while left > 0 {
+            let slice = next_slice(&mut rows, left, per_slice);
+            assert!(!slice.is_empty(), "rows ran out with {left} to go");
+            left -= slice.len();
+            sizes.push(slice.len());
+        }
+        sizes
+    }
+
+    #[test]
+    fn a_commit_slice_never_ends_inside_a_picture() {
+        // docs/memory.md: a commit is written a slice at a time, its
+        // pictures stamped per slice. A sixel piece is drawn in whole
+        // six-pixel bands, so a block cut at a slice's edge loses a strip at
+        // the cut for good — a slice that would end inside a block takes the
+        // rest of it.
+        use ratatui::text::Line;
+        let text = |n: usize| (0..n).map(|i| Line::from(format!("row {i}")));
+        let mut lines: Vec<Line<'static>> = text(3).collect(); // 0..3
+        lines.extend(block(7, 6)); // 3..9
+        lines.extend(text(2)); // 9..11
+        lines.push(Line::default()); // 11: the spacer before a picture
+        lines.extend(block(7, 4)); // 12..16: the same picture again
+        lines.extend(text(5)); // 16..21
+        assert_eq!(slice_sizes(&lines, 5), [9, 7, 5]);
+        // A block that starts at a slice's edge is not pulled back, and the
+        // same picture shown again after its spacer is a block of its own.
+        assert_eq!(slice_sizes(&lines, 3), [3, 6, 3, 4, 3, 2]);
+        // Two pictures back to back are two blocks.
+        let mut pair = block(7, 3);
+        pair.extend(block(8, 3));
+        assert_eq!(slice_sizes(&pair, 2), [3, 3]);
+        // A slice never takes more than it may: the rest of a block past
+        // `left` waits for the next draw (a screenful's edge, which the
+        // scroll between two draws cuts regardless).
+        let mut rows = lines.clone().into_iter().peekable();
+        assert_eq!(next_slice(&mut rows, 6, 5).len(), 6);
+        assert_eq!(next_slice(&mut rows, 100, 1).len(), 3, "the block's rest");
+    }
 
     #[test]
     fn a_headless_viewport_paints_nothing_and_keeps_nothing() {
