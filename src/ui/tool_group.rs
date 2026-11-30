@@ -1,6 +1,6 @@
 //! The collapsed tool group's two looks (`docs/tool-groups.md`) — Claude
 //! Code's non-verbose tool view, over reads, searches, listings, shell
-//! commands and the steps that work a running program.
+//! commands, the steps that work a running program and MCP calls.
 //!
 //! **Live**, in the strip while the group is open — its bullet blinking for
 //! as long as the group stays open, between calls too, because the next call
@@ -27,6 +27,10 @@
 //! Ran 1 shell command, read 1 file, listed 1 directory (ctrl+o to expand)
 //! ```
 //!
+//! An MCP call names the servers it reached — `Called Deepwiki 2 times, read
+//! 1 file (ctrl+o to expand)` — and its row the call itself, `Deepwiki -
+//! ask_question(repoName: "…")` (`docs/tool-groups.md` *MCP calls*).
+//!
 //! Every call stays whole in the Ctrl+O transcript; this is only what the
 //! conversation shows of them.
 
@@ -44,38 +48,47 @@ use crate::app::{
     leading_group_calls, pending_edit_lines, previewed_display, read_session, step_session,
 };
 
-/// One clause of a group's line: its verb, its count, its noun — and, for
-/// the scratchpad edits, the lines they changed.
+/// One clause of a group's line: its verb, what it acted on, its count, its
+/// noun — and, for the scratchpad edits, the lines they changed.
 struct Clause {
     verb: &'static str,
+    /// What the verb names ahead of any count — the servers an MCP clause
+    /// called, `Deepwiki, Context7` — `None` for every other clause.
+    object: Option<String>,
     /// `None` for a clause that names no number: a listing of the running
-    /// sessions names no session to count.
+    /// sessions names no session to count, and an MCP clause of one call
+    /// names its server alone.
     count: Option<usize>,
     noun: &'static str,
     lines: Option<EditLines>,
-    /// Whether the clause is about commands or the sessions they run in —
-    /// the first such clause carries the group's failures
-    /// (`docs/tool-groups.md` *Failures*).
-    commands: bool,
+    /// How many of the clause's calls errored, said dim after it — `· 1
+    /// errored`: the commands' failures ride the first clause about commands
+    /// or the sessions they run in, the MCP calls' their own clause
+    /// (`docs/tool-groups.md` *Failures*, *MCP calls*).
+    errors: Option<usize>,
 }
 
 /// A group's clauses in the reference's order — what it did, then what it
 /// read: scratchpad edits, shell commands and the steps that worked a running
-/// program, then searches, reads and listings — each verb in the tense the
-/// group is in (`Searching for` while it runs, `Searched for` once it is
-/// over), nouns in the plural past one.
-fn clauses(counts: GroupCounts, active: bool) -> Vec<Clause> {
+/// program, the MCP servers it called, then searches, reads and listings —
+/// each verb in the tense the group is in (`Searching for` while it runs,
+/// `Searched for` once it is over), nouns in the plural past one.
+fn clauses(counts: &GroupCounts, active: bool) -> Vec<Clause> {
     let pick = |live: &'static str, done: &'static str| if active { live } else { done };
     let plural = |count: usize, one: &'static str, many: &'static str| {
         if count == 1 { one } else { many }
     };
-    let clause = |verb, count, noun, commands| Clause {
+    let clause = |verb, count, noun| Clause {
         verb,
+        object: None,
         count: Some(count),
         noun,
         lines: None,
-        commands,
+        errors: None,
     };
+    // The commands' failures, for the first clause about commands or the
+    // sessions they run in.
+    let mut failed = (counts.failed > 0).then_some(counts.failed);
     let mut out = Vec::new();
     if counts.edits > 0 {
         out.push(Clause {
@@ -84,17 +97,18 @@ fn clauses(counts: GroupCounts, active: bool) -> Vec<Clause> {
                 pick("making", "made"),
                 counts.edits,
                 plural(counts.edits, "scratchpad edit", "scratchpad edits"),
-                false,
             )
         });
     }
     if counts.commands > 0 {
-        out.push(clause(
-            pick("running", "ran"),
-            counts.commands,
-            plural(counts.commands, "shell command", "shell commands"),
-            true,
-        ));
+        out.push(Clause {
+            errors: failed.take(),
+            ..clause(
+                pick("running", "ran"),
+                counts.commands,
+                plural(counts.commands, "shell command", "shell commands"),
+            )
+        });
     }
     for (count, live, done) in [
         (counts.sends, "typing into", "typed into"),
@@ -102,18 +116,29 @@ fn clauses(counts: GroupCounts, active: bool) -> Vec<Clause> {
         (counts.kills, "stopping", "stopped"),
     ] {
         if count > 0 {
-            out.push(clause(
-                pick(live, done),
-                count,
-                plural(count, "session", "sessions"),
-                true,
-            ));
+            out.push(Clause {
+                errors: failed.take(),
+                ..clause(
+                    pick(live, done),
+                    count,
+                    plural(count, "session", "sessions"),
+                )
+            });
         }
     }
     if counts.session_lists > 0 {
         out.push(Clause {
             count: None,
-            ..clause(pick("listing", "listed"), 0, "the running sessions", true)
+            errors: failed.take(),
+            ..clause(pick("listing", "listed"), 0, "the running sessions")
+        });
+    }
+    if counts.mcp_calls > 0 {
+        out.push(Clause {
+            object: Some(crate::mcp::servers_label(&counts.mcp_servers)),
+            count: (counts.mcp_calls > 1).then_some(counts.mcp_calls),
+            errors: (counts.mcp_failed > 0).then_some(counts.mcp_failed),
+            ..clause(pick("calling", "called"), 0, "times")
         });
     }
     if counts.searches > 0 {
@@ -121,7 +146,6 @@ fn clauses(counts: GroupCounts, active: bool) -> Vec<Clause> {
             pick("searching for", "searched for"),
             counts.searches,
             plural(counts.searches, "pattern", "patterns"),
-            false,
         ));
     }
     if counts.reads > 0 {
@@ -129,7 +153,6 @@ fn clauses(counts: GroupCounts, active: bool) -> Vec<Clause> {
             pick("reading", "read"),
             counts.reads,
             plural(counts.reads, "file", "files"),
-            false,
         ));
     }
     if counts.lists > 0 {
@@ -137,7 +160,6 @@ fn clauses(counts: GroupCounts, active: bool) -> Vec<Clause> {
             pick("listing", "listed"),
             counts.lists,
             plural(counts.lists, "directory", "directories"),
-            false,
         ));
     }
     out
@@ -145,18 +167,17 @@ fn clauses(counts: GroupCounts, active: bool) -> Vec<Clause> {
 
 /// The clauses as styled spans — `Read `, **`2`**, ` files, listed `, … —
 /// every piece in `style`, the counts bold on top of it, the first verb
-/// capitalised, and in `dim` the scratchpad edits' `+55 -2` and the commands
-/// that exited with an error — `· 1 errored` after the first clause about
-/// commands or sessions (`docs/tool-groups.md` *Failures*). `active` closes
-/// an open group's line with a `…`.
+/// capitalised, and in `dim` the scratchpad edits' `+55 -2` and the calls
+/// that errored — `· 1 errored` after the first clause about commands or
+/// sessions, and after the MCP clause for its own (`docs/tool-groups.md`
+/// *Failures*, *MCP calls*). `active` closes an open group's line with a `…`.
 fn summary_spans(
-    counts: GroupCounts,
+    counts: &GroupCounts,
     active: bool,
     style: Style,
     dim: Style,
 ) -> Vec<Span<'static>> {
     let mut spans = Vec::new();
-    let mut errors = (counts.failed > 0).then_some(counts.failed);
     for (i, clause) in clauses(counts, active).into_iter().enumerate() {
         let verb = if i == 0 {
             capitalize(clause.verb)
@@ -164,15 +185,21 @@ fn summary_spans(
             format!(", {}", clause.verb)
         };
         spans.push(Span::styled(format!("{verb} "), style));
-        match clause.count {
-            Some(count) => {
-                spans.push(Span::styled(
-                    count.to_string(),
-                    style.add_modifier(Modifier::BOLD),
-                ));
+        let bold = style.add_modifier(Modifier::BOLD);
+        match (clause.object, clause.count) {
+            // `called Deepwiki, Context7 3 times` — the servers, then the
+            // calls when there was more than one.
+            (Some(object), Some(count)) => {
+                spans.push(Span::styled(format!("{object} "), style));
+                spans.push(Span::styled(count.to_string(), bold));
                 spans.push(Span::styled(format!(" {}", clause.noun), style));
             }
-            None => spans.push(Span::styled(clause.noun.to_string(), style)),
+            (Some(object), None) => spans.push(Span::styled(object, style)),
+            (None, Some(count)) => {
+                spans.push(Span::styled(count.to_string(), bold));
+                spans.push(Span::styled(format!(" {}", clause.noun), style));
+            }
+            (None, None) => spans.push(Span::styled(clause.noun.to_string(), style)),
         }
         // `+55 -2`, dim beside the clause; a side that changed nothing is
         // left out.
@@ -183,9 +210,7 @@ fn summary_spans(
                 spans.push(Span::styled(format!("{sign}{count}"), dim));
             }
         }
-        if clause.commands
-            && let Some(errored) = errors.take()
-        {
+        if let Some(errored) = clause.errors {
             spans.push(Span::styled(TOOL_GROUP_ERRORED_SEPARATOR.to_string(), dim));
             spans.push(Span::styled(format!("{errored} {TOOL_GROUP_ERRORED}"), dim));
         }
@@ -246,7 +271,7 @@ pub fn tool_group_lines(
     let counts = group_counts(members, through, paths);
     let style = Style::new().fg(reasoning_label_color());
     vec![Line::from(fit(
-        summary_spans(counts, false, style, style),
+        summary_spans(&counts, false, style, style),
         style,
         usize::from(width),
     ))]
@@ -258,9 +283,10 @@ enum HintText {
     /// paths (`docs/tools.md` *Path display*).
     Path(String),
     /// A command as it was typed — every line that has any text, its spacing
-    /// kept — or the session a step worked and what it typed, behind its
-    /// `prompt`: `$ ` for a command, `session ` for a session its call could
-    /// not name, nothing for what a listing of the sessions found.
+    /// kept — the session a step worked and what it typed, or an MCP call as
+    /// its permission prompt names it, behind its `prompt`: `$ ` for a
+    /// command, `session ` for a session its call could not name, nothing
+    /// for what a listing of the sessions found or for an MCP call.
     Command { prompt: &'static str, text: String },
 }
 
@@ -270,6 +296,7 @@ fn hint_text(item: GroupHintItem<'_>, paths: &PathDisplay) -> HintText {
         GroupHintItem::Call(tool) => match group_kind(tool, paths) {
             Some(kind) if kind.is_session_step() => return session_hint(tool),
             Some(GroupKind::SessionList) => return listing_hint(tool),
+            Some(GroupKind::Mcp) => return mcp_hint(tool),
             _ => return HintText::Path(paths.display(&tool.args)),
         },
         other => return HintText::Path(paths.display(other.target())),
@@ -306,6 +333,30 @@ fn session_hint(tool: &ToolCall) -> HintText {
             TOOL_GROUP_COMMAND_PROMPT
         },
         text,
+    }
+}
+
+/// An MCP call's value: the call as its permission prompt names it — the
+/// server, capitalized for display, the tool, and the arguments in the
+/// `key: "value"` form in the model's own key order (`mcp::pretty_args`),
+/// `Deepwiki - ask_question(repoName: "…")` — with no prompt in front of it
+/// and no ` (MCP)` after it, the clause having said what it is
+/// (`docs/tool-groups.md` *MCP calls*). The record keeps the configured
+/// spelling and the raw arguments; this lives only at the render seam.
+fn mcp_hint(tool: &ToolCall) -> HintText {
+    let label = tool
+        .name
+        .strip_suffix(crate::mcp::MCP_DISPLAY_SUFFIX)
+        .unwrap_or(&tool.name);
+    let label = crate::mcp::capitalize_display(label);
+    let args = crate::mcp::pretty_args(&tool.args);
+    HintText::Command {
+        prompt: "",
+        text: if args.is_empty() {
+            label
+        } else {
+            format!("{label}({args})")
+        },
     }
 }
 
@@ -453,7 +504,7 @@ pub(super) fn live_group_lines(
             format!("{description}{TOOL_GROUP_ACTIVE_SUFFIX}"),
             label,
         )],
-        None => summary_spans(counts, true, label, dim),
+        None => summary_spans(&counts, true, label, dim),
     };
     spans.extend(fit(headline, dim, room));
     let mut lines = vec![Line::from(spans)];
@@ -472,10 +523,11 @@ pub(super) fn live_group_lines(
     lines
 }
 
-/// What the hint row adds after a command or a session step: while it
-/// runs, once it has run [`TOOL_GROUP_CLOCK_DELAY`], its clock — ` (12s)`,
-/// then ` (12s · 34 lines)` once it has printed: the reference's collapsed
-/// group, so a long command does not look frozen — and once it has resolved,
+/// What the hint row adds after a command, a session step or an MCP call:
+/// while it runs, once it has run [`TOOL_GROUP_CLOCK_DELAY`], its clock —
+/// ` (12s)`, then for a command ` (12s · 34 lines)` once it has printed: the
+/// reference's collapsed group, so a long command — or a server taking its
+/// time over a question — does not look frozen — and once it has resolved,
 /// how it ended when that is not plainly done ([`outcome_tail`]). Only the
 /// running call's own value wears the clock: a row still showing an earlier
 /// call never borrows the clock of the one behind it.
@@ -490,15 +542,20 @@ fn hint_tail(app: &App, shown: GroupHintItem<'_>, with_queue: bool) -> Option<St
         }
         ToolStatus::Waiting | ToolStatus::Backgrounded => return None,
     }
+    let mcp = group_kind(shown, app.path_display()) == Some(GroupKind::Mcp);
     let running = app
         .tool_queue()
         .front()
         .filter(|front| with_queue && std::ptr::eq(*front, shown))
-        .filter(|front| is_command_tool(front))?;
+        .filter(|front| mcp || is_command_tool(front))?;
     let elapsed = app
         .command_elapsed()
         .filter(|elapsed| *elapsed >= TOOL_GROUP_CLOCK_DELAY)?;
     let time = crate::app::format_elapsed(elapsed.as_secs());
+    // An MCP call streams nothing, so its clock counts no lines.
+    if mcp {
+        return Some(format!(" ({time})"));
+    }
     Some(match running_line_count(running, app.live_tail()) {
         0 => format!(" ({time})"),
         1 => format!(" ({time}{TOOL_CLOCK_SEPARATOR}1 line)"),
@@ -514,10 +571,16 @@ fn hint_tail(app: &App, shown: GroupHintItem<'_>, with_queue: bool) -> Option<St
 /// ` (killed by signal)`. A clean exit adds nothing, and so does a read's
 /// failure, whichever call sees it — the read's own, or a step on the
 /// session it left running ([`read_session`], over `history`): `grep`'s
-/// exit 1 is its answer.
+/// exit 1 is its answer. An MCP call that errored says ` (errored)`, the
+/// word its clause counts it by (`docs/tool-groups.md` *MCP calls*).
 fn outcome_tail(tool: &ToolCall, history: &[HistoryItem], paths: &PathDisplay) -> Option<String> {
     use crate::pty::report::{Frame, Waiting};
     let kind = group_kind(tool, paths)?;
+    // An MCP call has no exit code: one that errored says so
+    // (docs/tool-groups.md *MCP calls*).
+    if kind == GroupKind::Mcp {
+        return (tool.status == ToolStatus::Failed).then(|| format!(" ({TOOL_GROUP_ERRORED})"));
+    }
     let step = kind.is_session_step();
     if !step && tool.name != "Bash" {
         return None;

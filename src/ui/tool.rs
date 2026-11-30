@@ -1244,27 +1244,35 @@ pub fn held_run_len(history: &[HistoryItem], queue: &VecDeque<ToolCall>) -> usiz
 /// The scrollback lines a **just-resolved** tool call commits — the last item
 /// of `history`, with `queue` holding what is left of its batch.
 ///
-/// Normally that is simply its own collapsed cell. But an MCP call inside a
-/// parallel batch **holds** its line (`None`) while the next call of the same
-/// batch is about to run, so the run commits *once*, as the aggregated
-/// `Called deepwiki 2 times (ctrl+o to expand)` line — the very line the
-/// repaint builds from the same history ([`conversation_lines`]), so
-/// scrollback and a resize can never disagree. Whatever ends the run — its
-/// last call, or a failure/rejection in the middle of it — flushes the held
-/// cells with it. See `docs/mcp.md`.
+/// Normally that is simply its own collapsed cell. But with `verbose` (the
+/// `/settings` **Verbose output** row, and an agent session view's cell per
+/// call) an MCP call inside a parallel batch **holds** its line (`None`)
+/// while the next call of the same batch is about to run, so the run commits
+/// *once*, as the aggregated `Called deepwiki 2 times (ctrl+o to expand)`
+/// line — the very line the repaint builds from the same history
+/// ([`conversation_lines`]), so scrollback and a resize can never disagree.
+/// Whatever ends the run — its last call, or a failure/rejection in the
+/// middle of it — flushes the held cells with it. See `docs/mcp.md`.
+///
+/// The default view has no such run: every MCP call that ran is the open
+/// collapsed group's, held by it and committed in its line, so a call that
+/// reaches here — one that is no member, refused or cut by Esc — commits its
+/// own cell alone, never flushing again the calls the group's line holds
+/// (`docs/tool-groups.md` *MCP calls*).
 #[must_use]
 pub fn tool_commit_lines(
     history: &[HistoryItem],
     queue: &VecDeque<ToolCall>,
     width: u16,
     paths: &PathDisplay,
+    verbose: bool,
 ) -> Option<Vec<Line<'static>>> {
     let HistoryItem::Tool(last) = history.last()? else {
         return None;
     };
     // Still mid-run: the next call of this batch is about to start, and it
     // will render with this one.
-    if held_run_len(history, queue) > 0 {
+    if verbose && held_run_len(history, queue) > 0 {
         return None;
     }
     // The run this call ends: the cells **held** before it plus this call
@@ -1277,7 +1285,7 @@ pub fn tool_commit_lines(
     // (a mixed batch keeps per-cell rendering): it committed its own
     // `Called {server}` line at its own ToolEnd, and counting it into this
     // flush printed it twice — the reported duplicate.
-    let before = if crate::mcp::display_server(&last.name).is_some() {
+    let before = if verbose && crate::mcp::display_server(&last.name).is_some() {
         trailing_run_len(&history[..history.len() - 1], last.batch)
     } else {
         0
@@ -1316,17 +1324,20 @@ pub fn tool_commit_lines(
 /// the one call that just resolved — would find nothing to commit.
 ///
 /// Each record commits exactly as its own resolution would have, through
-/// [`tool_commit_lines`] on the history up to it: the first flushes a
-/// parallel MCP run it was holding (`docs/mcp.md`), and a blank row
-/// separates the cells — the rows a rebuild paints from the same history
-/// ([`conversation_lines`]). Nothing is left in the queue to hold for, so
-/// nothing is held back. Empty when `count` is zero.
+/// [`tool_commit_lines`] on the history up to it with the same `verbose`:
+/// the first flushes a parallel MCP run it was holding under **Verbose
+/// output** (`docs/mcp.md`) — the default view holds none, the calls that
+/// ran being the closed group's — and a blank row separates the cells — the
+/// rows a rebuild paints from the same history ([`conversation_lines`]).
+/// Nothing is left in the queue to hold for, so nothing is held back. Empty
+/// when `count` is zero.
 #[must_use]
 pub fn resolved_tools_commit_lines(
     history: &[HistoryItem],
     count: usize,
     width: u16,
     paths: &PathDisplay,
+    verbose: bool,
 ) -> Vec<Line<'static>> {
     let mut ends: Vec<usize> = history
         .iter()
@@ -1339,7 +1350,9 @@ pub fn resolved_tools_commit_lines(
     ends.reverse();
     let mut lines = Vec::new();
     for end in ends {
-        let Some(cell) = tool_commit_lines(&history[..end], &VecDeque::new(), width, paths) else {
+        let Some(cell) =
+            tool_commit_lines(&history[..end], &VecDeque::new(), width, paths, verbose)
+        else {
             continue;
         };
         if cell.is_empty() {
@@ -1392,14 +1405,19 @@ fn mcp_calling_header(
 /// with a `pulse`) or above a permission prompt asking about one of its calls
 /// (at rest, `pulse: None`).
 ///
-/// The count is the **batch's**, not the queue's: the siblings that already
-/// resolved are read back off the history, so a running batch's label doesn't
-/// count itself down. `None` when the queue is empty or holds anything that
-/// isn't an MCP call — a mixed batch keeps the ordinary per-cell rendering.
+/// With `with_resolved` the count is the **batch's**, not the queue's: the
+/// siblings that already resolved are read back off the history, so a running
+/// batch's label doesn't count itself down — **Verbose output**'s cell. In
+/// the default view the siblings that ran are the open collapsed group's,
+/// shown above the cell, so the permission prompt's context asks for the
+/// queue alone (`docs/tool-groups.md` *MCP calls*). `None` when the queue is
+/// empty or holds anything that isn't an MCP call — a mixed batch keeps the
+/// ordinary per-cell rendering.
 pub(super) fn mcp_batch_lines(
     app: &App,
     pulse: Option<Duration>,
     width: u16,
+    with_resolved: bool,
 ) -> Option<Vec<Line<'static>>> {
     let queue = app.tool_queue();
     if queue.is_empty() {
@@ -1411,7 +1429,7 @@ pub(super) fn mcp_batch_lines(
         .collect::<Option<_>>()?;
     // The batch's already-resolved calls, in call order, ahead of the queued
     // ones: the trailing history cells stamped with this batch's id.
-    if let Some(batch) = queue.front().and_then(|tool| tool.batch) {
+    if with_resolved && let Some(batch) = queue.front().and_then(|tool| tool.batch) {
         let mut done: Vec<&str> = Vec::new();
         for item in app.history.iter().rev() {
             match item {

@@ -392,8 +392,11 @@ fn live_a_parallel_deepwiki_batch_renders_as_one_cell() {
     );
 
     // Fold them into `App` exactly as `tui::stream` does, rendering at each
-    // step the way the loop would.
+    // step the way the loop would. The aggregated MCP cells are Verbose
+    // output's look: by default the calls fold into the collapsed tool group
+    // instead (`docs/tool-groups.md` *MCP calls*).
     let mut app = App::new();
+    app.settings_mut().verbose = true;
     let mut committed: Vec<String> = Vec::new();
     let mut strips: Vec<String> = Vec::new();
     for event in &events {
@@ -413,9 +416,13 @@ fn live_a_parallel_deepwiki_batch_renders_as_one_cell() {
             }
             StreamEvent::ToolEnd { output, ok, .. } => {
                 app.end_tool(output, *ok);
-                if let Some(lines) =
-                    ui::tool_commit_lines(&app.history, app.tool_queue(), 80, app.path_display())
-                {
+                if let Some(lines) = ui::tool_commit_lines(
+                    &app.history,
+                    app.tool_queue(),
+                    80,
+                    app.path_display(),
+                    true,
+                ) {
                     committed.extend(lines.iter().map(plain));
                 }
             }

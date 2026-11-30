@@ -1,8 +1,9 @@
 //! Collapsed tool groups (`docs/tool-groups.md`): Claude Code's non-verbose
-//! tool view, where a run of reads, searches, listings, shell commands and
-//! the steps that work a running program shows as one cell — `● Reading 2
-//! files, listing 1 directory…` while it runs, `Ran 1 shell command, read 2
-//! files (ctrl+o to expand)` once it is over — instead of a cell per call.
+//! tool view, where a run of reads, searches, listings, shell commands, the
+//! steps that work a running program and MCP calls shows as one cell —
+//! `● Reading 2 files, listing 1 directory…` while it runs, `Ran 1 shell
+//! command, called Deepwiki, read 2 files (ctrl+o to expand)` once it is
+//! over — instead of a cell per call.
 //!
 //! The grouping is a property of the **history**, like the parallel MCP run
 //! (`docs/mcp.md`), so scrollback and every rebuild derive it from the same
@@ -53,6 +54,9 @@ pub enum GroupKind {
     SessionKill,
     /// A `bashlist` of the running sessions.
     SessionList,
+    /// A call to an MCP server's tool — any server, any tool, the way any
+    /// `bash` command joins (`docs/tool-groups.md` *MCP calls*).
+    Mcp,
 }
 
 impl GroupKind {
@@ -82,8 +86,10 @@ impl From<ReadKind> for GroupKind {
 /// reads by [`crate::read_only::read_kind`] is that read, any other a
 /// [`GroupKind::Command`]), a session step (`bashsend`, `bashwait`,
 /// `bashkill`, `bashlist`, and the legacy `bash_session` as the step its call
-/// does now) or a `Write`/`Edit` of a file in a session's scratchpad
-/// ([`PathDisplay::in_scratchpad`]); a `!` command the user ran; a command
+/// does now), a `Write`/`Edit` of a file in a session's scratchpad
+/// ([`PathDisplay::in_scratchpad`]) or an MCP call (its display name's
+/// `{server} - {tool} (MCP)` shape, [`crate::mcp::is_mcp_display_name`]); a
+/// `!` command the user ran; a command
 /// started in the background, whose cell is the process it left running; and
 /// a read of an **image**, whose cell is the picture drawn under it
 /// (`docs/images.md`) — folded into a group's line it would draw nothing.
@@ -109,6 +115,7 @@ pub fn group_kind(tool: &ToolCall, paths: &PathDisplay) -> Option<GroupKind> {
         BASH_LIST_DISPLAY => Some(GroupKind::SessionList),
         BASH_SESSION_TOOL_DISPLAY => Some(legacy_step(tool)),
         "Write" | "Edit" if paths.in_scratchpad(&tool.args) => Some(GroupKind::ScratchpadEdit),
+        name if crate::mcp::is_mcp_display_name(name) => Some(GroupKind::Mcp),
         _ => None,
     }
 }
@@ -379,8 +386,8 @@ fn trailing_group_start(history: &[HistoryItem], paths: &PathDisplay) -> Option<
 }
 
 /// A group's clauses: how many searches, files read, listings, scratchpad
-/// edits, shell commands and session steps it holds.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// edits, shell commands, session steps and MCP calls it holds.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GroupCounts {
     /// Search commands — each one counts, the reference's "patterns".
     pub searches: usize,
@@ -411,6 +418,17 @@ pub struct GroupCounts {
     /// Listings of the running sessions — shown without a number, since a
     /// listing names no session.
     pub session_lists: usize,
+    /// MCP calls — each one counts, however often it asked the same thing
+    /// (`docs/tool-groups.md` *MCP calls*).
+    pub mcp_calls: usize,
+    /// The servers those calls reached, as their records name them (the
+    /// configured spelling — capitalized only where the line is drawn), each
+    /// once, in the order the run first called it.
+    pub mcp_servers: Vec<String>,
+    /// The MCP calls that **failed** — ran, and the server answered with an
+    /// error or could not answer at all — shown as `· 1 errored` after the
+    /// MCP clause, apart from the commands' [`failed`](GroupCounts::failed).
+    pub mcp_failed: usize,
 }
 
 impl GroupCounts {
@@ -426,6 +444,7 @@ impl GroupCounts {
             && self.waits == 0
             && self.kills == 0
             && self.session_lists == 0
+            && self.mcp_calls == 0
     }
 
     /// Count one more scratchpad edit — a `write` the model is still
@@ -444,7 +463,8 @@ impl GroupCounts {
 /// session once per kind ([`step_session`]), and a failed command once — by
 /// the session it ran in, where it ran in one ([`GroupCounts::failed`]),
 /// never a read's ([`read_session`], over `history`: the conversation up to
-/// the last of `calls`).
+/// the last of `calls`). An MCP call counts every time, its server once, and
+/// a failure of its own ([`GroupCounts::mcp_failed`]).
 #[must_use]
 pub fn group_counts<'a>(
     calls: impl IntoIterator<Item = &'a ToolCall>,
@@ -493,6 +513,17 @@ pub fn group_counts<'a>(
                 }
             }
             GroupKind::SessionList => counts.session_lists += 1,
+            GroupKind::Mcp => {
+                counts.mcp_calls += 1;
+                if let Some(server) = crate::mcp::display_server(&call.name)
+                    && !counts.mcp_servers.iter().any(|known| known == server)
+                {
+                    counts.mcp_servers.push(server.to_string());
+                }
+                if call.status == ToolStatus::Failed {
+                    counts.mcp_failed += 1;
+                }
+            }
         }
         let commands = kind == GroupKind::Command || kind.is_session_step();
         if commands && call.status == ToolStatus::Failed {

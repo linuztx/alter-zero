@@ -326,12 +326,15 @@ pub(super) fn preview_tool_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     // The round's live agent group leads the strip — its blue tree cell over
     // any ordinary tool cells of a mixed round (docs/agent-tool.md).
     lines.extend(live_agent_group_lines(app, width));
-    // A batch whose calls are ALL MCP collapses to one aggregated
-    // `● Calling {servers} {n} times…` cell (`docs/mcp.md`); a mixed batch
-    // keeps the ordinary per-cell strip below. `preview_rows` sizes from this
-    // same walk, so the count and the paint agree.
+    // Under Verbose output a batch whose calls are ALL MCP collapses to one
+    // aggregated `● Calling {servers} {n} times…` cell (`docs/mcp.md`); a
+    // mixed batch keeps the ordinary per-cell strip below. In the default view
+    // the calls are the open group's, whose cell below counts them and names
+    // each on its row (docs/tool-groups.md *MCP calls*). `preview_rows` sizes
+    // from this same walk, so the count and the paint agree.
     if lines.is_empty()
-        && let Some(batch) = super::tool::mcp_batch_lines(app, Some(pulse), width)
+        && app.settings().verbose
+        && let Some(batch) = super::tool::mcp_batch_lines(app, Some(pulse), width, true)
     {
         return batch;
     }

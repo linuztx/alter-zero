@@ -359,21 +359,33 @@ pub fn capitalize_display(name: &str) -> String {
 /// [`capitalize_server`]; the dedup still keys on the raw name.
 #[must_use]
 pub fn batch_label(servers: &[&str]) -> String {
-    let mut distinct: Vec<&str> = Vec::new();
-    for server in servers {
-        if !distinct.contains(server) {
-            distinct.push(server);
-        }
-    }
-    let names = distinct
-        .iter()
-        .map(|server| capitalize_server(server))
-        .collect::<Vec<_>>()
-        .join(", ");
+    let names = servers_label(servers);
     match servers.len() {
         0 | 1 => names,
         n => format!("{names} {n} times"),
     }
+}
+
+/// The servers of a run of MCP calls as the collapsed lines name them — each
+/// **once**, in the order the run first called it, capitalized for display
+/// ([`capitalize_server`]; the dedup keys on the raw name): `Deepwiki,
+/// Context7`. [`batch_label`] is this plus the call count; the collapsed tool
+/// group's MCP clause keeps its count apart, so the count can stand out
+/// (`docs/tool-groups.md` *MCP calls*).
+#[must_use]
+pub fn servers_label<S: AsRef<str>>(servers: &[S]) -> String {
+    let mut distinct: Vec<&str> = Vec::new();
+    for server in servers {
+        let server = server.as_ref();
+        if !distinct.contains(&server) {
+            distinct.push(server);
+        }
+    }
+    distinct
+        .iter()
+        .map(|server| capitalize_server(server))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 #[cfg(test)]
@@ -648,6 +660,21 @@ mod tests {
             "Deepwiki, Context7 3 times"
         );
         assert_eq!(batch_label(&[]), "");
+    }
+
+    #[test]
+    fn servers_label_names_each_server_once_in_call_order() {
+        // The collapsed tool group's MCP clause (docs/tool-groups.md *MCP
+        // calls*) names the servers this way and keeps its count apart, so
+        // the count can stand out on its own.
+        assert_eq!(servers_label(&["deepwiki"]), "Deepwiki");
+        assert_eq!(
+            servers_label(&["deepwiki", "context7", "deepwiki"]),
+            "Deepwiki, Context7"
+        );
+        let owned = vec!["linear".to_string(), "github".to_string()];
+        assert_eq!(servers_label(&owned), "Linear, Github");
+        assert_eq!(servers_label::<&str>(&[]), "");
     }
 
     #[test]

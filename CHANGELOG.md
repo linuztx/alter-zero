@@ -98,6 +98,22 @@ release heading when a version is cut.
     turning **Verbose output** on in `/settings` brings back a cell per call
     with its live output (`docs/tool-groups.md`).
 
+- **MCP calls fold into the collapsed tool line too.** With **Verbose
+  output** off, the default, a call to an MCP server's tool no longer leaves
+  a `Called Deepwiki (ctrl+o to expand)` line of its own between the reads
+  and commands around it. It joins their collapsed line, which names the
+  servers called and how many calls there were: `Called Deepwiki 2 times,
+  read 3 files (ctrl+o to expand)`. While a call runs, the line's row shows
+  the call the way its permission prompt does, `⎿ Deepwiki -
+  ask_question(repoName: "…")`, with its clock once it has run two seconds.
+  - A call the server answered with an error is counted, `Called Deepwiki 2
+    times · 1 errored`, and its row says `(errored)`. A call that never ran,
+    because it was refused or cut short with Esc, keeps its own red cell.
+  - A parallel batch of MCP calls is the same line, counting the whole
+    batch from the start.
+  - Ctrl+O still shows every call whole, and **Verbose output** brings back
+    a `Called Deepwiki` line per call (`docs/tool-groups.md`).
+
 - **The file tools name their file `file_path`, as Claude Code's do.**
   `read`, `write` and `edit` now take the file as `file_path` instead of
   `path`, so a model trained on Claude Code's tools sends the name it

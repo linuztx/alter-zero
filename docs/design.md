@@ -150,9 +150,10 @@ which Ctrl+V reads the clipboard from.
 - **Collapsed tool groups.** Unless the `/settings` **Verbose output** row
   is on, a run of reads, searches and listings — `Read` calls and the `bash`
   commands `read_only::read_kind` classifies (`ls`, `grep`, `rg`, `find`,
-  `cat`, `head`, …) — and of every other `bash` command and the session
+  `cat`, `head`, …) — and of every other `bash` command, the session
   steps that work what one left running (`bashsend`, `bashwait`,
-  `bashkill`, `bashlist`) is one cell instead of a cell per call:
+  `bashkill`, `bashlist`) and the MCP calls (`called Deepwiki 2 times`) is
+  one cell instead of a cell per call:
   `● Searching for 1 pattern, reading 2 files, listing 1 directory… (ctrl+o
   to expand)` live — a described command's own words, `● Run the test
   suite…`, while the row shows it — its bullet blinking for as long as the

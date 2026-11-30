@@ -534,9 +534,13 @@ impl Session<'_> {
                 // history-derived builder the rebuild uses (the history up to
                 // it), which also holds an MCP run's members until the run
                 // ends (`docs/mcp.md`).
-                HistoryItem::Tool(_) => {
-                    ui::tool_commit_lines(&run.history[..=index], &run.tool_queue, width, paths)
-                }
+                HistoryItem::Tool(_) => ui::tool_commit_lines(
+                    &run.history[..=index],
+                    &run.tool_queue,
+                    width,
+                    paths,
+                    true,
+                ),
                 // The turn's `Done for Ns · {n} tokens` receipt
                 // (`docs/agent-tool.md`).
                 HistoryItem::Summary(summary) => Some(ui::summary_lines(summary, width)),

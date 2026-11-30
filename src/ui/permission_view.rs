@@ -402,16 +402,22 @@ fn context_chunks(app: &App, width: u16) -> Vec<Vec<Line<'static>>> {
     if !agents.is_empty() {
         chunks.push(agents);
     }
-    // An all-MCP batch is one act and reads as one line here too — the strip's
+    // An all-MCP batch is one act and reads as one line here too — the
     // aggregated cell, drawn at rest (`docs/mcp.md`). A prompt raised while
     // three `⎿ Waiting…` copies of it stacked up said the same thing three
-    // times, in the rows the question needed.
-    if chunks.is_empty()
-        && let Some(batch) = super::tool::mcp_batch_lines(app, None, width)
-    {
-        return vec![batch];
-    }
-    let mut queue = queue_chunks(app.tool_queue().iter(), width, app.path_display());
+    // times, in the rows the question needed. Under Verbose output it counts
+    // the whole batch, as the strip's cell does; in the default view the
+    // calls that ran are the open group's, merged in above it, so it counts
+    // the ones still waiting (docs/tool-groups.md *MCP calls*).
+    let verbose = app.settings().verbose;
+    let batch = chunks
+        .is_empty()
+        .then(|| super::tool::mcp_batch_lines(app, None, width, verbose))
+        .flatten();
+    let mut queue = match batch {
+        Some(batch) => vec![batch],
+        None => queue_chunks(app.tool_queue().iter(), width, app.path_display()),
+    };
     // The open collapsed group the asked-about call follows, at rest
     // (docs/tool-groups.md) — merged into that call's chunk, so the budget
     // that may collapse the siblings never drops the call being asked about.
