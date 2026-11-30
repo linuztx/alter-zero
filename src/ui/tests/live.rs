@@ -1253,7 +1253,7 @@ fn a_streaming_write_takes_the_preview_slot_and_is_counted_exactly() {
     app.begin_stream();
     app.push_tool_call_fragment(&write_piece(
         "write",
-        r#"{"path":"a.py","content":"one\ntwo\nthr"#,
+        r#"{"file_path":"a.py","content":"one\ntwo\nthr"#,
     ));
     let rows = preview_rows(&app, 60);
     let lines = preview_lines(&app, 60, None, rows);
@@ -1277,7 +1277,7 @@ fn a_streaming_write_shows_in_the_painted_region() {
     app.begin_stream();
     app.push_tool_call_fragment(&write_piece(
         "write",
-        r#"{"path":"a.py","content":"print(1)\npri"#,
+        r#"{"file_path":"a.py","content":"print(1)\npri"#,
     ));
     let pv = preview_rows(&app, 60);
     let h = live_height(&app.input, 60, 30, true, pv, 0, 0, 0, 0, 0, 0);
@@ -1301,7 +1301,7 @@ fn a_queued_write_previews_its_head_under_waiting() {
     app.begin_stream();
     app.push_tool_call_fragment(&write_piece(
         "write",
-        r#"{"path":"a.py","content":"one\ntwo\n"}"#,
+        r#"{"file_path":"a.py","content":"one\ntwo\n"}"#,
     ));
     app.push_tool_call_fragment(&crate::stream::ToolCallFragment {
         index: 1,

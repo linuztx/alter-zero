@@ -210,7 +210,11 @@ fn a_piece_naming_write_opens_a_preview_that_decodes_as_the_rest_streams() {
         "naming the call opens its preview"
     );
     assert!(
-        !drafts.push(&piece(0, "", r#"{"path":"/tmp/a.py","content":"one\ntw"#)),
+        !drafts.push(&piece(
+            0,
+            "",
+            r#"{"file_path":"/tmp/a.py","content":"one\ntw"#
+        )),
         "a later piece of the same call opens nothing new"
     );
     let draft = drafts.previews().next().expect("one preview");
@@ -237,7 +241,7 @@ fn a_streaming_write_colours_only_the_lines_its_cell_can_show() {
         0,
         "write",
         &format!(
-            r#"{{"path":"a.py","content":{}"#,
+            r#"{{"file_path":"a.py","content":{}"#,
             &encoded[..encoded.len() - 1]
         ),
     ));
@@ -256,14 +260,14 @@ fn a_call_to_any_other_tool_is_tracked_but_never_previewed() {
     let mut drafts = ToolDrafts::default();
     assert!(!drafts.push(&piece(0, "bash", r#"{"command":"ls"}"#)));
     assert_eq!(drafts.previews().count(), 0);
-    assert!(drafts.push(&piece(1, "write", r#"{"path":"b.py""#)));
+    assert!(drafts.push(&piece(1, "write", r#"{"file_path":"b.py""#)));
     assert_eq!(preview_paths(&drafts), ["b.py"]);
 }
 
 #[test]
 fn a_name_that_arrives_after_the_first_piece_opens_the_preview_then() {
     let mut drafts = ToolDrafts::default();
-    assert!(!drafts.push(&piece(0, "", r#"{"path":"#)));
+    assert!(!drafts.push(&piece(0, "", r#"{"file_path":"#)));
     assert_eq!(drafts.previews().count(), 0);
     assert!(drafts.push(&piece(0, "write", r#""a.py","content":"x"#)));
     assert_eq!(preview_paths(&drafts), ["a.py"]);
@@ -283,7 +287,7 @@ fn opens_preview_predicts_push_and_changes_nothing() {
     assert_eq!(drafts.revision(), revision, "a question moves nothing");
     assert_eq!(drafts.previews().count(), 0);
     assert!(drafts.push(&opening));
-    let more = piece(0, "write", r#""path":"#);
+    let more = piece(0, "write", r#""file_path":"#);
     assert!(
         !drafts.opens_preview(&more),
         "the call is already previewed"
@@ -295,13 +299,25 @@ fn opens_preview_predicts_push_and_changes_nothing() {
 #[test]
 fn the_path_shows_only_once_its_string_has_closed() {
     let mut drafts = ToolDrafts::default();
-    drafts.push(&piece(0, "write", r#"{"path":"/home/us"#));
+    drafts.push(&piece(0, "write", r#"{"file_path":"/home/us"#));
     assert_eq!(drafts.previews().next().and_then(ToolDraft::path), None);
     drafts.push(&piece(0, "", r#"er/a.py","#));
     assert_eq!(
         drafts.previews().next().and_then(ToolDraft::path),
         Some("/home/user/a.py")
     );
+}
+
+#[test]
+fn a_write_naming_its_file_by_the_old_path_still_previews_it() {
+    // `path` was the parameter's name before `file_path`, and the executor
+    // still takes it — so the preview names the file it would write
+    // (docs/tools.md).
+    let mut drafts = ToolDrafts::default();
+    drafts.push(&piece(0, "write", r#"{"path":"/tmp/old.py","content":"x"#));
+    let draft = drafts.previews().next().expect("the write's draft");
+    assert_eq!(draft.path(), Some("/tmp/old.py"));
+    assert!(!draft.path_pending());
 }
 
 #[test]
@@ -322,7 +338,7 @@ fn a_draft_waits_for_its_path_until_the_path_closes_or_the_round_seals() {
     assert!(pending(&drafts), "named, and nothing else yet");
     drafts.push(&piece(0, "", r#"{"content":"a\nb\n","#));
     assert!(pending(&drafts), "the content came first");
-    drafts.push(&piece(0, "", r#""path":"/tmp/a"#));
+    drafts.push(&piece(0, "", r#""file_path":"/tmp/a"#));
     assert!(pending(&drafts), "a path still arriving is not one yet");
     drafts.push(&piece(0, "", r#".py"}"#));
     assert!(!pending(&drafts), "the path has closed");
@@ -340,8 +356,8 @@ fn a_draft_waits_for_its_path_until_the_path_closes_or_the_round_seals() {
 #[test]
 fn parallel_writes_preview_in_the_order_they_opened() {
     let mut drafts = ToolDrafts::default();
-    drafts.push(&piece(0, "write", r#"{"path":"a.py","content":"A"}"#));
-    drafts.push(&piece(1, "write", r#"{"path":"b.py","content":"B"#));
+    drafts.push(&piece(0, "write", r#"{"file_path":"a.py","content":"A"}"#));
+    drafts.push(&piece(1, "write", r#"{"file_path":"b.py","content":"B"#));
     assert_eq!(preview_paths(&drafts), ["a.py", "b.py"]);
     let finished: Vec<bool> = drafts.previews().map(ToolDraft::finished).collect();
     assert_eq!(finished, [true, false]);
@@ -350,7 +366,11 @@ fn parallel_writes_preview_in_the_order_they_opened() {
 #[test]
 fn sealing_finishes_every_draft_and_the_next_piece_opens_a_new_round() {
     let mut drafts = ToolDrafts::default();
-    drafts.push(&piece(0, "write", r#"{"path":"a.py","content":"never clo"#));
+    drafts.push(&piece(
+        0,
+        "write",
+        r#"{"file_path":"a.py","content":"never clo"#,
+    ));
     drafts.seal();
     assert!(
         drafts.previews().all(ToolDraft::finished),
@@ -358,7 +378,7 @@ fn sealing_finishes_every_draft_and_the_next_piece_opens_a_new_round() {
     );
     // The next round reuses the wire's slots from 0: its first piece must
     // not continue the last round's call.
-    assert!(drafts.push(&piece(0, "write", r#"{"path":"b.py""#)));
+    assert!(drafts.push(&piece(0, "write", r#"{"file_path":"b.py""#)));
     assert_eq!(preview_paths(&drafts), ["b.py"]);
     assert_eq!(drafts.previews().next().map(ToolDraft::content), Some(""));
 }
@@ -366,9 +386,9 @@ fn sealing_finishes_every_draft_and_the_next_piece_opens_a_new_round() {
 #[test]
 fn the_announced_batch_adopts_the_previews_one_per_queued_write() {
     let mut drafts = ToolDrafts::default();
-    drafts.push(&piece(0, "write", r#"{"path":"a.py","content":"A"}"#));
+    drafts.push(&piece(0, "write", r#"{"file_path":"a.py","content":"A"}"#));
     drafts.push(&piece(1, "bash", r#"{"command":"ls"}"#));
-    drafts.push(&piece(2, "write", r#"{"path":"b.py","content":"B"}"#));
+    drafts.push(&piece(2, "write", r#"{"file_path":"b.py","content":"B"}"#));
     drafts.adopt(["Write", "Bash", "Write"]);
     assert_eq!(drafts.previews().count(), 0, "the queue shows them now");
     let queued: Vec<Option<&str>> = drafts.queued().map(ToolDraft::path).collect();
@@ -384,7 +404,7 @@ fn the_announced_batch_adopts_the_previews_one_per_queued_write() {
 #[test]
 fn a_batch_that_does_not_match_the_previews_adopts_none_of_them() {
     let mut drafts = ToolDrafts::default();
-    drafts.push(&piece(0, "write", r#"{"path":"a.py","content":"A"}"#));
+    drafts.push(&piece(0, "write", r#"{"file_path":"a.py","content":"A"}"#));
     drafts.adopt(["Write", "Write"]);
     assert_eq!(
         drafts.queued().count(),
@@ -400,9 +420,9 @@ fn a_batch_that_does_not_match_the_previews_adopts_none_of_them() {
 #[test]
 fn clear_drops_the_round_and_the_queue_alike() {
     let mut drafts = ToolDrafts::default();
-    drafts.push(&piece(0, "write", r#"{"path":"a.py","content":"A"}"#));
+    drafts.push(&piece(0, "write", r#"{"file_path":"a.py","content":"A"}"#));
     drafts.adopt(["Write"]);
-    drafts.push(&piece(0, "write", r#"{"path":"b.py""#));
+    drafts.push(&piece(0, "write", r#"{"file_path":"b.py""#));
     assert!(!drafts.is_empty());
     drafts.clear();
     assert!(drafts.is_empty());
@@ -420,7 +440,7 @@ fn every_change_moves_the_revision() {
     };
     drafts.push(&piece(0, "write", "{"));
     moved(&drafts, "a piece");
-    drafts.push(&piece(0, "", r#""path":"a""#));
+    drafts.push(&piece(0, "", r#""file_path":"a""#));
     moved(&drafts, "a later piece");
     drafts.seal();
     moved(&drafts, "a seal");
@@ -444,7 +464,7 @@ fn turn() -> App {
 
 /// The pieces of one streamed `write` of `path` with `content`, under slot 0.
 fn write_pieces(path: &str, content: &str) -> Vec<ToolCallFragment> {
-    let arguments = serde_json::json!({ "path": path, "content": content }).to_string();
+    let arguments = serde_json::json!({ "file_path": path, "content": content }).to_string();
     let (head, tail) = arguments.split_at(arguments.len() / 2);
     vec![piece(0, "write", head), piece(0, "", tail)]
 }
@@ -473,13 +493,13 @@ fn summary(name: &str, args: &str) -> ToolCallSummary {
 #[test]
 fn a_streamed_piece_counts_into_the_tally_exactly_as_its_old_string_did() {
     let mut app = turn();
-    let piece = piece(0, "write", r#"{"path":"a.py","content":"x"#);
+    let piece = piece(0, "write", r#"{"file_path":"a.py","content":"x"#);
     let before = app.status().expect("a live turn").tokens;
     app.push_tool_call_fragment(&piece);
     let status = app.status().expect("a live turn");
     assert_eq!(
         status.tokens - before,
-        count_tokens(r#"write{"path":"a.py","content":"x"#)
+        count_tokens(r#"write{"file_path":"a.py","content":"x"#)
     );
     assert_eq!(status.arrow, TokenArrow::Down);
 }
@@ -534,7 +554,11 @@ fn a_lone_tool_start_adopts_its_preview() {
     for piece in write_pieces("a.py", "A\n") {
         app.push_tool_call_fragment(&piece);
     }
-    app.start_tool("Write", "a.py", Some(r#"{"path":"a.py","content":"A\n"}"#));
+    app.start_tool(
+        "Write",
+        "a.py",
+        Some(r#"{"file_path":"a.py","content":"A\n"}"#),
+    );
     assert_eq!(app.tool_drafts().queued().count(), 1);
 }
 
@@ -568,13 +592,13 @@ fn an_agent_group_or_a_task_call_seals_the_round() {
         finished == [true]
     };
     let mut app = turn();
-    app.push_tool_call_fragment(&piece(0, "write", r#"{"path":"a.py","content":"op"#));
+    app.push_tool_call_fragment(&piece(0, "write", r#"{"file_path":"a.py","content":"op"#));
     assert!(!sealed(&app), "the content is still open");
     app.start_agent_group(true, &[]);
     assert!(sealed(&app), "an agent group");
 
     let mut app = turn();
-    app.push_tool_call_fragment(&piece(0, "write", r#"{"path":"a.py","content":"op"#));
+    app.push_tool_call_fragment(&piece(0, "write", r#"{"file_path":"a.py","content":"op"#));
     app.record_task_call(
         "TaskList",
         "",
@@ -590,7 +614,7 @@ fn an_agent_group_or_a_task_call_seals_the_round() {
 fn every_turn_edge_drops_the_drafts() {
     let streaming = || {
         let mut app = turn();
-        app.push_tool_call_fragment(&piece(0, "write", r#"{"path":"a.py","content":"op"#));
+        app.push_tool_call_fragment(&piece(0, "write", r#"{"file_path":"a.py","content":"op"#));
         assert!(!app.tool_drafts().is_empty());
         app
     };
@@ -641,9 +665,17 @@ fn a_batch_announcement_replaces_what_an_earlier_one_left_queued() {
     // its adoptions replace too — an earlier round's leftover draft must
     // never pair with this round's `Write`.
     let mut drafts = ToolDrafts::default();
-    drafts.push(&piece(0, "write", r#"{"path":"old.py","content":"A"}"#));
+    drafts.push(&piece(
+        0,
+        "write",
+        r#"{"file_path":"old.py","content":"A"}"#,
+    ));
     drafts.adopt(["Write"]);
-    drafts.push(&piece(0, "write", r#"{"path":"new.py","content":"B"}"#));
+    drafts.push(&piece(
+        0,
+        "write",
+        r#"{"file_path":"new.py","content":"B"}"#,
+    ));
     drafts.adopt(["Write"]);
     let queued: Vec<Option<&str>> = drafts.queued().map(ToolDraft::path).collect();
     assert_eq!(queued, [Some("new.py")]);

@@ -32,7 +32,7 @@ fn drafts_with(path: &str, content: &str, closed: bool) -> ToolDrafts {
     drafts.push(&ToolCallFragment {
         index: 0,
         name: "write".to_string(),
-        arguments: format!(r#"{{"path":{path},"content":{content}"#),
+        arguments: format!(r#"{{"file_path":{path},"content":{content}"#),
     });
     drafts
 }
@@ -284,7 +284,7 @@ fn before_its_first_line_the_corner_says_writing_alone() {
     drafts.push(&ToolCallFragment {
         index: 0,
         name: "write".to_string(),
-        arguments: r#"{"path":"a.py","#.to_string(),
+        arguments: r#"{"file_path":"a.py","#.to_string(),
     });
     let lines = texts(&streaming_cell(draft(&drafts)));
     assert_eq!(lines, ["● Write(a.py)", "  ⎿  Writing…"]);
@@ -296,7 +296,7 @@ fn the_header_names_the_path_only_once_it_has_closed() {
     drafts.push(&ToolCallFragment {
         index: 0,
         name: "write".to_string(),
-        arguments: r#"{"path":"/tmp/half"#.to_string(),
+        arguments: r#"{"file_path":"/tmp/half"#.to_string(),
     });
     let lines = texts(&streaming_cell(draft(&drafts)));
     assert_eq!(lines[0], "● Write(waiting for path…)");
@@ -366,7 +366,7 @@ fn a_write_whose_path_has_not_arrived_says_so_in_its_header() {
 fn the_path_takes_the_notes_place_when_it_arrives() {
     let content = format!("{}\n", numbered_text(14));
     let encoded = serde_json::to_string(&content).expect("a string encodes");
-    let mut drafts = content_first(&format!(r#"{{"content":{encoded},"path":"a.p"#));
+    let mut drafts = content_first(&format!(r#"{{"content":{encoded},"file_path":"a.p"#));
     let waiting = streaming_cell(draft(&drafts));
     drafts.push(&ToolCallFragment {
         index: 0,

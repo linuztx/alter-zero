@@ -68,6 +68,15 @@ release heading when a version is cut.
 
 ### Changed
 
+- **The file tools name their file `file_path`, as Claude Code's do.**
+  `read`, `write` and `edit` now take the file as `file_path` instead of
+  `path`, so a model trained on Claude Code's tools sends the name it
+  expects, and a hook written for Claude Code reads `tool_input.file_path`
+  here too. **A hook of your own that reads `tool_input.path` needs the new
+  name.** A model that still sends `path` is not refused: a resumed
+  conversation replays calls made with it, and they keep working
+  (`docs/tools.md`).
+
 - **A model you pick starts at its provider's own default thinking level.**
   It used to start at `medium` whenever the model offered it. Where a
   model's listing names a default (OpenRouter, ChatGPT, xAI and Venice do,

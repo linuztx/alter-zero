@@ -73,7 +73,7 @@ fn start_tool_records_the_verbatim_arguments_on_the_call() {
     // queued `Waiting` cell is filled in when its own ToolStart flips it to
     // `Running` (an announced round fills it in up front — see
     // `an_announced_round_gives_each_waiting_call_the_models_own_arguments`).
-    let arguments = r#"{"path":"a.py","content":"print(1)\n"}"#;
+    let arguments = r#"{"file_path":"a.py","content":"print(1)\n"}"#;
     let mut app = App::new();
     app.start_tool("Write", "a.py", Some(arguments));
     assert_eq!(
@@ -733,7 +733,7 @@ fn an_announced_round_stamps_the_provider_ids_and_one_batch_on_every_record() {
         true,
         crate::tasks::TaskStore::new(),
     );
-    app.start_tool("Read", "a.rs", Some(r#"{"path":"a.rs"}"#));
+    app.start_tool("Read", "a.rs", Some(r#"{"file_path":"a.rs"}"#));
     app.end_tool("source", true);
     let identities: Vec<(Option<String>, Option<u64>)> = app
         .history
@@ -799,7 +799,7 @@ fn an_announced_round_stamps_each_records_position_in_the_models_order() {
         true,
         crate::tasks::TaskStore::new(),
     );
-    app.start_tool("Read", "a.rs", Some(r#"{"path":"a.rs"}"#));
+    app.start_tool("Read", "a.rs", Some(r#"{"file_path":"a.rs"}"#));
     app.end_tool("source", true);
     let positions: Vec<(Option<String>, Option<usize>)> = app
         .history

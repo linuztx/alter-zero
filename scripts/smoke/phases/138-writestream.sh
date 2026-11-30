@@ -45,10 +45,10 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 port = int(sys.argv[1])
 content = "".join("row %02d = %d\n" % (i, i * i) for i in range(1, 31))
-path_first = json.dumps({"path": "squares.py", "content": content})
+path_first = json.dumps({"file_path": "squares.py", "content": content})
 # Some models write a call's content before its path: a prompt asking for
 # that gets the same file the other way round, under a name of its own.
-content_first = json.dumps({"content": content, "path": "late.py"})
+content_first = json.dumps({"content": content, "file_path": "late.py"})
 
 def frame(payload):
     return ("data: %s\n\n" % json.dumps(payload)).encode()

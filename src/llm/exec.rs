@@ -1257,25 +1257,25 @@ fn run_read(arguments: &str, vision: Option<bool>) -> ToolOutcome {
         Ok(a) => a,
         Err(e) => return arg_error(e),
     };
-    if tools::is_image_path(&args.path) && vision == Some(false) {
+    if tools::is_image_path(&args.file_path) && vision == Some(false) {
         return ToolOutcome::error(format!(
             "cannot view {}: the current model does not support image input — \
              work with the file another way, or ask the user to switch to a \
              vision-capable model with /model",
-            args.path
+            args.file_path
         ));
     }
-    let path = Path::new(&args.path);
+    let path = Path::new(&args.file_path);
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
-        Err(err) => return ToolOutcome::error(format!("could not read {}: {err}", args.path)),
+        Err(err) => return ToolOutcome::error(format!("could not read {}: {err}", args.file_path)),
     };
-    if tools::is_image_path(&args.path) {
-        return read_image(&args.path, &bytes);
+    if tools::is_image_path(&args.file_path) {
+        return read_image(&args.file_path, &bytes);
     }
     let content = String::from_utf8_lossy(&bytes);
     if content.is_empty() {
-        return ToolOutcome::ok(format!("(file {} is empty)", args.path));
+        return ToolOutcome::ok(format!("(file {} is empty)", args.file_path));
     }
     let numbered = tools::format_read(&content, args.offset, args.limit);
     let (output, truncated) = tools::truncate_output(numbered, TOOL_OUTPUT_MAX_BYTES);
@@ -1379,7 +1379,7 @@ fn run_write(arguments: &str) -> ToolOutcome {
         Ok(a) => a,
         Err(e) => return arg_error(e),
     };
-    let path = Path::new(&args.path);
+    let path = Path::new(&args.file_path);
     let existed = path.exists();
     let old = if existed {
         std::fs::read_to_string(path).unwrap_or_default()
@@ -1390,9 +1390,9 @@ fn run_write(arguments: &str) -> ToolOutcome {
         return ToolOutcome::error(format!("could not create parent directories: {err}"));
     }
     if let Err(err) = std::fs::write(path, &args.content) {
-        return ToolOutcome::error(format!("could not write {}: {err}", args.path));
+        return ToolOutcome::error(format!("could not write {}: {err}", args.file_path));
     }
-    let display = describe_change(&args.path, &old, &args.content, !existed);
+    let display = describe_change(&args.file_path, &old, &args.content, !existed);
     // The cell keeps the numbered body; the model reads one line, because the
     // content it just sent replays verbatim on the call itself
     // (`docs/tools.md`, `docs/context.md`). A write that changed nothing has
@@ -1400,7 +1400,7 @@ fn run_write(arguments: &str) -> ToolOutcome {
     if old == args.content {
         return ToolOutcome::ok(display);
     }
-    ToolOutcome::ok(display).with_context(tools::write_ack(&args.path, !existed))
+    ToolOutcome::ok(display).with_context(tools::write_ack(&args.file_path, !existed))
 }
 
 /// `edit`: exact-string replacement (the pure [`tools::apply_edit`]), written
@@ -1410,10 +1410,10 @@ fn run_edit(arguments: &str) -> ToolOutcome {
         Ok(a) => a,
         Err(e) => return arg_error(e),
     };
-    let path = Path::new(&args.path);
+    let path = Path::new(&args.file_path);
     let old = match std::fs::read_to_string(path) {
         Ok(c) => c,
-        Err(err) => return ToolOutcome::error(format!("could not read {}: {err}", args.path)),
+        Err(err) => return ToolOutcome::error(format!("could not read {}: {err}", args.file_path)),
     };
     let result = match tools::apply_edit(&old, &args.old_string, &args.new_string, args.replace_all)
     {
@@ -1421,17 +1421,17 @@ fn run_edit(arguments: &str) -> ToolOutcome {
         Err(e) => return ToolOutcome::error(e.to_string()),
     };
     if let Err(err) = std::fs::write(path, &result.new_content) {
-        return ToolOutcome::error(format!("could not write {}: {err}", args.path));
+        return ToolOutcome::error(format!("could not write {}: {err}", args.file_path));
     }
     // [`run_write`]'s split: the diff hunks are the cell, the ack is the
     // conversation. `apply_edit` refuses a no-op, so there is always a change.
     ToolOutcome::ok(describe_change(
-        &args.path,
+        &args.file_path,
         &old,
         &result.new_content,
         false,
     ))
-    .with_context(tools::edit_ack(&args.path, result.replacements))
+    .with_context(tools::edit_ack(&args.file_path, result.replacements))
 }
 
 /// The model-facing result of a `write`/`edit` — also exactly what the cell
@@ -1843,7 +1843,7 @@ os.write(1, b"\n")'"#;
     fn read_returns_numbered_lines() {
         let path = temp_path("read.txt");
         std::fs::write(&path, "alpha\nbeta\n").unwrap();
-        let out = exec("read", &format!(r#"{{"path":"{}"}}"#, path.display()));
+        let out = exec("read", &format!(r#"{{"file_path":"{}"}}"#, path.display()));
         std::fs::remove_file(&path).ok();
         assert!(out.ok);
         assert!(out.output.contains("1 alpha"), "got {}", out.output);
@@ -1858,7 +1858,7 @@ os.write(1, b"\n")'"#;
         image::RgbaImage::from_pixel(3, 2, image::Rgba([220, 20, 20, 255]))
             .save_with_format(&path, image::ImageFormat::Png)
             .unwrap();
-        let out = exec("read", &format!(r#"{{"path":"{}"}}"#, path.display()));
+        let out = exec("read", &format!(r#"{{"file_path":"{}"}}"#, path.display()));
         std::fs::remove_file(&path).ok();
         assert!(out.ok, "got {}", out.output);
         assert!(
@@ -1902,7 +1902,7 @@ os.write(1, b"\n")'"#;
         image::RgbaImage::from_pixel(3, 2, image::Rgba([220, 20, 20, 255]))
             .save_with_format(&path, image::ImageFormat::Png)
             .unwrap();
-        let out = exec("read", &format!(r#"{{"path":"{name}"}}"#));
+        let out = exec("read", &format!(r#"{{"file_path":"{name}"}}"#));
         std::fs::remove_file(&path).ok();
         assert!(out.ok, "got {}", out.output);
         assert!(
@@ -1920,7 +1920,7 @@ os.write(1, b"\n")'"#;
         image::RgbImage::from_pixel(2, 2, image::Rgb([1, 2, 3]))
             .save_with_format(&path, image::ImageFormat::Jpeg)
             .unwrap();
-        let out = exec("read", &format!(r#"{{"path":"{}"}}"#, path.display()));
+        let out = exec("read", &format!(r#"{{"file_path":"{}"}}"#, path.display()));
         std::fs::remove_file(&path).ok();
         assert!(out.ok, "got {}", out.output);
         assert!(out.output.contains("JPEG"), "got {}", out.output);
@@ -1932,7 +1932,7 @@ os.write(1, b"\n")'"#;
     fn read_of_a_misnamed_non_image_is_a_recoverable_error() {
         let path = temp_path("read-not-an-image.png");
         std::fs::write(&path, "just text pretending to be pixels").unwrap();
-        let out = exec("read", &format!(r#"{{"path":"{}"}}"#, path.display()));
+        let out = exec("read", &format!(r#"{{"file_path":"{}"}}"#, path.display()));
         std::fs::remove_file(&path).ok();
         assert!(!out.ok, "got {}", out.output);
         assert!(out.image.is_none());
@@ -1951,7 +1951,7 @@ os.write(1, b"\n")'"#;
         // actually is is not a picture at all.
         let path = temp_path("read-image-huge.png");
         std::fs::write(&path, vec![0u8; tools::READ_IMAGE_MAX_BYTES + 1]).unwrap();
-        let out = exec("read", &format!(r#"{{"path":"{}"}}"#, path.display()));
+        let out = exec("read", &format!(r#"{{"file_path":"{}"}}"#, path.display()));
         std::fs::remove_file(&path).ok();
         assert!(!out.ok, "got {}", out.output);
         assert!(out.image.is_none());
@@ -1971,7 +1971,7 @@ os.write(1, b"\n")'"#;
         image::RgbImage::from_pixel(3000, 2000, image::Rgb([10, 120, 220]))
             .save_with_format(&path, image::ImageFormat::Png)
             .unwrap();
-        let out = exec("read", &format!(r#"{{"path":"{}"}}"#, path.display()));
+        let out = exec("read", &format!(r#"{{"file_path":"{}"}}"#, path.display()));
         std::fs::remove_file(&path).ok();
         assert!(out.ok, "got {}", out.output);
         assert!(
@@ -2003,7 +2003,7 @@ os.write(1, b"\n")'"#;
             .save_with_format(&path, image::ImageFormat::Png)
             .unwrap();
         let out = RealToolExecutor::new().with_vision(Some(false)).execute(
-            &call("read", &format!(r#"{{"path":"{}"}}"#, path.display())),
+            &call("read", &format!(r#"{{"file_path":"{}"}}"#, path.display())),
             &CancelToken::new(),
             &mut |_| {},
         );
@@ -2030,7 +2030,7 @@ os.write(1, b"\n")'"#;
             .unwrap();
         for vision in [Some(true), None] {
             let out = RealToolExecutor::new().with_vision(vision).execute(
-                &call("read", &format!(r#"{{"path":"{}"}}"#, path.display())),
+                &call("read", &format!(r#"{{"file_path":"{}"}}"#, path.display())),
                 &CancelToken::new(),
                 &mut |_| {},
             );
@@ -2042,7 +2042,7 @@ os.write(1, b"\n")'"#;
         let text = temp_path("read-text-no-vision.txt");
         std::fs::write(&text, "alpha\n").unwrap();
         let out = RealToolExecutor::new().with_vision(Some(false)).execute(
-            &call("read", &format!(r#"{{"path":"{}"}}"#, text.display())),
+            &call("read", &format!(r#"{{"file_path":"{}"}}"#, text.display())),
             &CancelToken::new(),
             &mut |_| {},
         );
@@ -2055,7 +2055,7 @@ os.write(1, b"\n")'"#;
     fn a_text_read_carries_no_image() {
         let path = temp_path("read-plain.txt");
         std::fs::write(&path, "alpha\n").unwrap();
-        let out = exec("read", &format!(r#"{{"path":"{}"}}"#, path.display()));
+        let out = exec("read", &format!(r#"{{"file_path":"{}"}}"#, path.display()));
         std::fs::remove_file(&path).ok();
         assert!(out.ok);
         assert!(out.image.is_none(), "text reads stay text-only");
@@ -2063,7 +2063,7 @@ os.write(1, b"\n")'"#;
 
     #[test]
     fn read_of_a_missing_file_is_a_recoverable_error() {
-        let out = exec("read", r#"{"path":"/definitely/not/here.txt"}"#);
+        let out = exec("read", r#"{"file_path":"/definitely/not/here.txt"}"#);
         assert!(!out.ok);
         assert!(out.output.contains("could not read"));
     }
@@ -2084,7 +2084,10 @@ os.write(1, b"\n")'"#;
         std::fs::remove_file(&path).ok();
         let out = exec(
             "write",
-            &format!(r#"{{"path":"{}","content":"one\ntwo\n"}}"#, path.display()),
+            &format!(
+                r#"{{"file_path":"{}","content":"one\ntwo\n"}}"#,
+                path.display()
+            ),
         );
         let written = std::fs::read_to_string(&path).unwrap();
         std::fs::remove_file(&path).ok();
@@ -2116,7 +2119,10 @@ os.write(1, b"\n")'"#;
         std::fs::write(&path, "keep\nold\n").unwrap();
         let out = exec(
             "write",
-            &format!(r#"{{"path":"{}","content":"keep\nnew\n"}}"#, path.display()),
+            &format!(
+                r#"{{"file_path":"{}","content":"keep\nnew\n"}}"#,
+                path.display()
+            ),
         );
         std::fs::remove_file(&path).ok();
         assert!(out.ok);
@@ -2138,7 +2144,7 @@ os.write(1, b"\n")'"#;
         let out = exec(
             "edit",
             &format!(
-                r#"{{"path":"{}","old_string":"let x = 1;","new_string":"let x = 42;"}}"#,
+                r#"{{"file_path":"{}","old_string":"let x = 1;","new_string":"let x = 42;"}}"#,
                 path.display()
             ),
         );
@@ -2158,7 +2164,10 @@ os.write(1, b"\n")'"#;
         std::fs::remove_file(&path).ok();
         let out = exec(
             "write",
-            &format!(r#"{{"path":"{}","content":"one\ntwo\n"}}"#, path.display()),
+            &format!(
+                r#"{{"file_path":"{}","content":"one\ntwo\n"}}"#,
+                path.display()
+            ),
         );
         std::fs::remove_file(&path).ok();
         assert!(out.output.contains("1 one"), "the cell keeps the body");
@@ -2175,7 +2184,10 @@ os.write(1, b"\n")'"#;
         std::fs::write(&path, "keep\nold\n").unwrap();
         let out = exec(
             "write",
-            &format!(r#"{{"path":"{}","content":"keep\nnew\n"}}"#, path.display()),
+            &format!(
+                r#"{{"file_path":"{}","content":"keep\nnew\n"}}"#,
+                path.display()
+            ),
         );
         std::fs::remove_file(&path).ok();
         assert!(out.output.contains("2 +new"), "the cell keeps the diff");
@@ -2193,7 +2205,7 @@ os.write(1, b"\n")'"#;
         std::fs::write(&path, "same\n").unwrap();
         let out = exec(
             "write",
-            &format!(r#"{{"path":"{}","content":"same\n"}}"#, path.display()),
+            &format!(r#"{{"file_path":"{}","content":"same\n"}}"#, path.display()),
         );
         std::fs::remove_file(&path).ok();
         assert!(
@@ -2214,7 +2226,7 @@ os.write(1, b"\n")'"#;
         let no_file = exec(
             "edit",
             &format!(
-                r#"{{"path":"{}","old_string":"a","new_string":"b"}}"#,
+                r#"{{"file_path":"{}","old_string":"a","new_string":"b"}}"#,
                 missing.display()
             ),
         );
@@ -2225,7 +2237,7 @@ os.write(1, b"\n")'"#;
         let no_match = exec(
             "edit",
             &format!(
-                r#"{{"path":"{}","old_string":"zzz","new_string":"y"}}"#,
+                r#"{{"file_path":"{}","old_string":"zzz","new_string":"y"}}"#,
                 seeded.display()
             ),
         );
@@ -2239,7 +2251,7 @@ os.write(1, b"\n")'"#;
         let blocked = exec(
             "write",
             &format!(
-                r#"{{"path":"{}/inside.txt","content":"x"}}"#,
+                r#"{{"file_path":"{}/inside.txt","content":"x"}}"#,
                 blocker.display()
             ),
         );
@@ -2254,7 +2266,7 @@ os.write(1, b"\n")'"#;
         let out = exec(
             "edit",
             &format!(
-                r#"{{"path":"{}","old_string":"a","new_string":"b","replace_all":true}}"#,
+                r#"{{"file_path":"{}","old_string":"a","new_string":"b","replace_all":true}}"#,
                 path.display()
             ),
         );
@@ -2274,7 +2286,7 @@ os.write(1, b"\n")'"#;
         let out = exec(
             "edit",
             &format!(
-                r#"{{"path":"{}","old_string":"zzz","new_string":"y"}}"#,
+                r#"{{"file_path":"{}","old_string":"zzz","new_string":"y"}}"#,
                 path.display()
             ),
         );

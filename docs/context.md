@@ -119,8 +119,8 @@ raw JSON it was made with (`ToolCall::arguments`, carried on
 `reconstruct_arguments` returns it whenever it parses as an object.
 
 That used to be a *reconstruction* from the summary — `{"command": …}` for
-`bash`, `{"path": …}` for the file tools — which is lossy in a way that
-mattered: a `write` replayed as `write({"path": "a.py"})`, the model watching
+`bash`, `{"file_path": …}` for the file tools — which is lossy in a way that
+mattered: a `write` replayed as `write({"file_path": "a.py"})`, the model watching
 itself create a file with no content, while the whole content rode the tool
 **result** as a numbered body re-uploaded every turn. Recording the arguments
 makes the replay lossless (a `write`'s `content`, an `edit`'s two strings and
@@ -280,7 +280,7 @@ context window, one entry per message the request carries:
 
  ASSISTANT  #3 · ≈25 tokens · 1 tool call                       (green chip)
   ⎿  Let me look at the file.
-     → read({"path":"src/main.rs"})  call_1      (the arrow and name purple,
+     → read({"file_path":"src/main.rs"})  call_1 (the arrow and name purple,
                                                   bold; the call's id dim)
 
  TOOL  #4 · read · call_1 · ≈310 tokens   (purple chip — names the call it answers)

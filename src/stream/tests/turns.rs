@@ -546,7 +546,7 @@ fn the_scripted_file_calls_carry_their_arguments_and_resolve_with_the_ack() {
             serde_json::from_str(arguments).unwrap_or_else(|e| panic!("{name} args: {e}"));
         assert!(
             parsed
-                .get("path")
+                .get("file_path")
                 .and_then(serde_json::Value::as_str)
                 .is_some(),
             "{name} carries its path: {arguments}"

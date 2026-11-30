@@ -262,7 +262,7 @@ Three facts the wire is built around, each verified live:
     {"role": "system", "content": "…"},
     {"role": "user", "content": "what is this?", "images": ["iVBOR…"]},
     {"role": "assistant", "content": "", "tool_calls": [
-      {"id": "call_1", "function": {"name": "read", "arguments": {"path": "f"}}}]},
+      {"id": "call_1", "function": {"name": "read", "arguments": {"file_path": "f"}}}]},
     {"role": "tool", "content": "L1", "tool_call_id": "call_1", "tool_name": "read"}
   ],
   "stream": true,

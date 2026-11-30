@@ -469,7 +469,7 @@ fn an_unresolved_write_counts_the_content_it_carries() {
     app.start_tool(
         "Write",
         &pad_file("x.py"),
-        Some(r#"{"path":"/tmp/alter-zero-0/s1/scratchpad/x.py","content":"a\nb\nc\n"}"#),
+        Some(r#"{"file_path":"/tmp/alter-zero-0/s1/scratchpad/x.py","content":"a\nb\nc\n"}"#),
     );
     let queued = app.tool_queue().front().expect("running").clone();
     assert_eq!(
@@ -519,7 +519,7 @@ fn a_streaming_write_ends_the_group_only_once_its_path_is_no_scratch_work() {
     let mut app = App::new();
     app.set_path_display(pad_paths());
     app.begin_stream();
-    let arguments = format!(r#"{{"path":"{}","content":"a"#, pad_file("g.py"));
+    let arguments = format!(r#"{{"file_path":"{}","content":"a"#, pad_file("g.py"));
     app.push_tool_call_fragment(&write_piece("write", &arguments));
     assert!(
         !app.draft_ends_group(),
@@ -538,7 +538,7 @@ fn verbose_output_leaves_a_scratchpad_write_its_own_cell() {
     app.set_path_display(pad_paths());
     app.settings_mut().verbose = true;
     app.begin_stream();
-    let arguments = format!(r#"{{"path":"{}","content":"a"#, pad_file("g.py"));
+    let arguments = format!(r#"{{"file_path":"{}","content":"a"#, pad_file("g.py"));
     app.push_tool_call_fragment(&write_piece("write", &arguments));
     assert_eq!(app.group_drafts().count(), 0);
     assert!(app.group_hint(true).is_none());
@@ -684,7 +684,7 @@ fn turning_verbose_off_while_a_scratchpad_write_streams_holds_the_reads() {
     app.set_path_display(pad_paths());
     app.push_tool_call_fragment(&write_piece(
         "write",
-        &format!(r#"{{"path":"{}","content":"a"#, pad_file("g.py")),
+        &format!(r#"{{"file_path":"{}","content":"a"#, pad_file("g.py")),
     ));
     cycle_verbose(&mut app);
     assert_eq!(app.tool_group_range(), Some(1..4));
@@ -692,7 +692,7 @@ fn turning_verbose_off_while_a_scratchpad_write_streams_holds_the_reads() {
     app.set_path_display(pad_paths());
     app.push_tool_call_fragment(&write_piece(
         "write",
-        r#"{"path":"/home/u/c.rs","content":"a"#,
+        r#"{"file_path":"/home/u/c.rs","content":"a"#,
     ));
     cycle_verbose(&mut app);
     assert_eq!(

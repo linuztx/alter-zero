@@ -5031,7 +5031,7 @@ but bug fixes still get a failing test first (TDD applies to fixes too).
   `context::reconstruct_arguments` replays them whenever they parse as an
   object — so a `write`'s `content`, an `edit`'s two strings and a `bash`
   call's `wait` all ride the *call* now instead of being rebuilt from
-  `{"path": …}`, with the old per-tool reconstruction left as the fallback
+  `{"file_path": …}`, with the old per-tool reconstruction left as the fallback
   for pre-field rollouts and the `!` shell. Both file schemas close with the
   matching sentence (*do not read the file back to check it*), since a model
   that cannot see why the result shrank reaches for a verifying `read` that

@@ -738,7 +738,7 @@ command, and lint after a file change:
         "hooks": [
           {
             "type": "command",
-            "command": "path=$(jq -r '.tool_input.path'); case \"$path\" in *.rs) cargo fmt -- \"$path\" >/dev/null 2>&1;; esac",
+            "command": "path=$(jq -r '.tool_input.file_path'); case \"$path\" in *.rs) cargo fmt -- \"$path\" >/dev/null 2>&1;; esac",
             "timeout": 60
           }
         ]

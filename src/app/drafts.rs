@@ -406,12 +406,16 @@ impl ToolDraft {
         previewed_wire(&self.name)
     }
 
-    /// The `path` argument, once its string has **closed** — a header that
-    /// spelled `/home/us` for a frame would read as a bug.
+    /// The file the call writes — its `file_path` argument, or `path`, the
+    /// parameter's old name the executor still takes
+    /// ([`FILE_PATH_KEYS`](crate::llm::tools::FILE_PATH_KEYS)) — once its
+    /// string has **closed**: a header that spelled `/home/us` for a frame
+    /// would read as a bug.
     #[must_use]
     pub fn path(&self) -> Option<&str> {
-        self.args
-            .field("path")
+        crate::llm::tools::FILE_PATH_KEYS
+            .iter()
+            .find_map(|key| self.args.field(key))
             .filter(|field| field.closed)
             .map(|field| field.value.as_str())
     }

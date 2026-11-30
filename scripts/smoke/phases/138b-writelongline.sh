@@ -30,8 +30,8 @@ port = int(sys.argv[1])
 # 460 columns of filler is exactly five rows of the cell's 92-column content
 # at 100 columns, so the marker opens the sixth row whole.
 paragraph = ("lorem ipsum dolor sit amet " * 30)[:460] + "END138B"
-write_args = json.dumps({"path": "notes.md", "content": "# Notes\n\n" + paragraph + "\n"})
-read_args = json.dumps({"path": "notes.md"})
+write_args = json.dumps({"file_path": "notes.md", "content": "# Notes\n\n" + paragraph + "\n"})
+read_args = json.dumps({"file_path": "notes.md"})
 
 def frame(payload):
     return ("data: %s\n\n" % json.dumps(payload)).encode()

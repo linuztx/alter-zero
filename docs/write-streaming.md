@@ -186,7 +186,7 @@ geometry is the committed cell's, so the two cannot drift:
 
 The window flips from tail to head on the content's closing quote, or when the
 round seals without one. It does not wait for the call to be announced. A
-`content` streamed before its `path` shows its head, under the waiting
+`content` streamed before its `file_path` shows its head, under the waiting
 header, while the path is still arriving.
 
 Queued, a `Write` with an adopted draft shows the head under `Waiting…` instead
@@ -251,8 +251,9 @@ The content streaming, no path yet:            Once the path has arrived:
        …                                              …
 ```
 
-- **When.** `ToolDraft::path_pending`: no `path` has closed and the round
-  is not sealed, so one may still arrive. The note shows from the moment the
+- **When.** `ToolDraft::path_pending`: no `file_path` has closed (nor
+  `path`, the parameter's old name, `docs/tools.md`) and the round is not
+  sealed, so one may still arrive. The note shows from the moment the
   call is named, whichever field comes first, so the header changes once,
   from the note to the path. A model that writes the path first shows the note
   for the moment its path takes to stream. A round sealed on a call with no
