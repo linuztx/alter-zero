@@ -698,7 +698,7 @@ impl BackgroundRegistry {
         // Drain both pipes on their own threads (a chatty command must never
         // block on a full pipe), forwarding raw chunks for the monitor to
         // merge in arrival order — the same shape as `llm::exec::run_bash`.
-        let (chunk_tx, chunk_rx) = mpsc::channel::<Vec<u8>>();
+        let (chunk_tx, chunk_rx) = mpsc::sync_channel::<Vec<u8>>(OUTPUT_QUEUE_CHUNKS);
         if let Some(pipe) = child.stdout.take() {
             let tx = chunk_tx.clone();
             std::thread::spawn(move || drain_pipe(pipe, &tx));
@@ -774,7 +774,7 @@ impl BackgroundRegistry {
             let reader = session.master.try_clone().map_err(no_terminal)?;
             // The terminal's output: one stream (stdout and stderr share the
             // terminal), read until the session lets go of it (`EIO`).
-            let (chunk_tx, chunk_rx) = mpsc::channel::<Vec<u8>>();
+            let (chunk_tx, chunk_rx) = mpsc::sync_channel::<Vec<u8>>(OUTPUT_QUEUE_CHUNKS);
             std::thread::spawn(move || drain_pipe(reader, &chunk_tx));
             // Its input: a writer thread, since a terminal write blocks while
             // the program is not reading, and no call may block holding state.
@@ -1713,7 +1713,10 @@ impl MonitorHandle {
             self.replay(&prior, &mut fold, file.as_mut());
         }
         let status = loop {
-            while let Ok(chunk) = chunk_rx.try_recv() {
+            // A few chunks at a time: a printer faster than the fold would
+            // keep the channel from ever emptying, and the kill and the exit
+            // below must still be looked at.
+            for chunk in chunk_rx.try_iter().take(OUTPUT_QUEUE_CHUNKS) {
                 self.absorb(&chunk, &mut fold, file.as_mut(), &mut screen);
             }
             if kill.is_cancelled() {
@@ -2099,7 +2102,7 @@ fn read_in_time(queue: &crate::pty::spawn::InputQueue) -> bool {
 
 /// Read `pipe` to EOF, forwarding raw chunks (the `llm::exec` shape). Stops
 /// early if the receiver hung up.
-fn drain_pipe(mut pipe: impl Read, tx: &mpsc::Sender<Vec<u8>>) {
+fn drain_pipe(mut pipe: impl Read, tx: &mpsc::SyncSender<Vec<u8>>) {
     let mut chunk = vec![0u8; 64 * 1024];
     loop {
         match pipe.read(&mut chunk) {
@@ -2114,6 +2117,16 @@ fn drain_pipe(mut pipe: impl Read, tx: &mpsc::Sender<Vec<u8>>) {
         }
     }
 }
+
+/// How many chunks of a command's output may wait for the monitor that folds
+/// them: the depth of the channel its reader threads feed, at most a
+/// megabyte of 64 KB reads. A command printing faster than its output is
+/// folded waits for room — the way a terminal holds back a program it cannot
+/// draw fast enough — where an unbounded channel queued the difference: 240
+/// MB of a 300 MB `yes` (`docs/memory.md`, *A flood of output queued without
+/// bound*). It is also how many a monitor folds before it looks at a kill or
+/// the call's wait again, so a flood cannot keep it from looking.
+pub(crate) const OUTPUT_QUEUE_CHUNKS: usize = 16;
 
 /// SIGKILL the whole process group `pgid` — the `llm::exec` pattern (this
 /// crate forbids `unsafe`, so the shell's POSIX `kill` builtin does it; the
@@ -3016,7 +3029,7 @@ mod tests {
             cmd.process_group(0);
         }
         let mut child = cmd.spawn().expect("spawns");
-        let (chunk_tx, chunk_rx) = mpsc::channel::<Vec<u8>>();
+        let (chunk_tx, chunk_rx) = mpsc::sync_channel::<Vec<u8>>(OUTPUT_QUEUE_CHUNKS);
         if let Some(pipe) = child.stdout.take() {
             let tx = chunk_tx.clone();
             std::thread::spawn(move || drain_pipe(pipe, &tx));
@@ -3112,7 +3125,7 @@ mod tests {
             cmd.process_group(0);
         }
         let mut child = cmd.spawn().expect("spawns");
-        let (chunk_tx, chunk_rx) = mpsc::channel::<Vec<u8>>();
+        let (chunk_tx, chunk_rx) = mpsc::sync_channel::<Vec<u8>>(OUTPUT_QUEUE_CHUNKS);
         if let Some(pipe) = child.stdout.take() {
             let tx = chunk_tx.clone();
             std::thread::spawn(move || drain_pipe(pipe, &tx));

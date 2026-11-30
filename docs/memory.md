@@ -798,6 +798,29 @@ fifty lines of a 90 MB log, a window past its end and its first three
 lines: **+90.6 MB** of peak before, **+1.2 MB** after, and three times faster.
 The stream also gives way to Esc, which a file with no end now needs.
 
+## A flood of output queued without bound
+
+A command's output reaches the code that folds it — the pipe runner's poll
+loop (`llm::exec`), a terminal session's monitor thread (`background`) —
+through a channel its reader threads feed, 64 KB a read. The channel had no
+bound, and the fold, which replays the stream the way a terminal draws it,
+runs slower than a pipe can be filled: `yes … | head -c 300000000` queued the
+difference, and the run raised the peak by **244 MB**. Worse, the loop that
+emptied the channel did so before it looked at Esc or the call's `wait`, and
+against a printer that never stops it never finished emptying it: an endless
+`yes` with a three-second `wait` was not stopped at all, and the test
+process grew until the kernel killed it.
+
+The channel is now a few chunks deep (`OUTPUT_QUEUE_CHUNKS`, sixteen, at most
+a megabyte), so a printer that out-runs the fold waits for room, the way a
+terminal holds back a program it cannot draw fast enough; the output is the
+same, only paced. Each pass folds at most that many chunks before it looks
+at the kill, the exit and the wait, and the pipe runner drains the channel
+to its end before it joins the readers, since a reader can be waiting for
+room in it. `tests/output_flood_memory.rs` runs 300 MB through a pipe
+(**+3.4 MB** of peak), an endless printer with a three-second `wait`
+(stopped at 3.0 s) and 60 MB through a terminal session (**+1.1 MB**).
+
 ## An idle animation, on the emptiest screen
 
 The banner mascot moves while the conversation is empty

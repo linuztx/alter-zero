@@ -16,7 +16,7 @@ use super::tools::{
     self, BashArgs, EditArgs, ReadArgs, TOOL_OUTPUT_MAX_BYTES, ToolCallRequest, ToolOutcome,
     WriteArgs,
 };
-use crate::background::{BackgroundRegistry, BgOrigin};
+use crate::background::{BackgroundRegistry, BgOrigin, OUTPUT_QUEUE_CHUNKS};
 use crate::stream::CancelToken;
 
 /// Runs the model's tool calls. Implemented by [`RealToolExecutor`] in
@@ -398,7 +398,9 @@ fn run_piped(
     // folds them in arrival order ([`PipeOutput`]) and streams the running
     // cell through `on_output`.
     let cap = TOOL_OUTPUT_MAX_BYTES;
-    let (chunk_tx, chunk_rx) = mpsc::channel::<Vec<u8>>();
+    // A few chunks deep: a command printing faster than the fold waits for
+    // room rather than queueing the difference (`docs/memory.md`).
+    let (chunk_tx, chunk_rx) = mpsc::sync_channel::<Vec<u8>>(OUTPUT_QUEUE_CHUNKS);
     let out_pipe = child.stdout.take();
     let out_tx = chunk_tx.clone();
     let out_reader = std::thread::spawn(move || {
@@ -419,8 +421,10 @@ fn run_piped(
     let start = Instant::now();
     let mut timed_out = false;
     let status = loop {
-        // Absorb whatever output is available right now.
-        while let Ok(chunk) = chunk_rx.try_recv() {
+        // Absorb what output is available right now — a few chunks at a
+        // time, so a printer faster than the fold cannot keep the loop from
+        // looking at Esc and the call's wait below.
+        for chunk in chunk_rx.try_iter().take(OUTPUT_QUEUE_CHUNKS) {
             output.absorb(&chunk, on_output);
         }
         if cancel.is_cancelled() {
@@ -509,14 +513,15 @@ fn run_piped(
     // looking for what it started (docs/bash-tools.md).
     let stranded = !timed_out && crate::subprocess::group_outlives(&child);
     crate::subprocess::kill_process_group(&mut child);
-    let _ = out_reader.join();
-    let _ = err_reader.join();
-    // Drain any output buffered after the last poll, then settle the line
-    // still being drawn (never newline-terminated) so `on_output` has seen it
-    // all.
-    while let Ok(chunk) = chunk_rx.try_recv() {
+    // Drain what the readers still hold until they end at EOF — before the
+    // joins, since a reader can be waiting for room in the channel — then
+    // settle the line still being drawn (never newline-terminated) so
+    // `on_output` has seen it all.
+    while let Ok(chunk) = chunk_rx.recv() {
         output.absorb(&chunk, on_output);
     }
+    let _ = out_reader.join();
+    let _ = err_reader.join();
     let combined = output.finish(on_output);
 
     if timed_out {
@@ -1110,7 +1115,7 @@ fn unknown_session_text(
 /// caller can merge and stream it. Draining to EOF (rather than stopping at a
 /// cap) keeps a chatty command from blocking on a full pipe; the caller bounds
 /// what it *retains*. Stops early if the receiver has hung up.
-fn drain_pipe(mut pipe: impl Read, tx: &mpsc::Sender<Vec<u8>>) {
+fn drain_pipe(mut pipe: impl Read, tx: &mpsc::SyncSender<Vec<u8>>) {
     let mut chunk = vec![0u8; 64 * 1024];
     loop {
         match pipe.read(&mut chunk) {
