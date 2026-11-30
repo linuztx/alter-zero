@@ -210,6 +210,28 @@ fn typing_filters_on_the_label_and_the_description() {
 }
 
 #[test]
+fn typing_a_one_word_setting_name_highlights_that_setting() {
+    // The search matches descriptions too, so a description that names
+    // another row puts itself first for a user typing that row's name — the
+    // Verbose output row listing MCP calls took `mcp` from the MCP switch
+    // (smoke Phase 152).
+    for &key in SettingKey::ALL.iter() {
+        let label = key.label();
+        if label.contains(' ') {
+            continue;
+        }
+        let mut app = settings_app();
+        type_query(&mut app, &label.to_lowercase());
+        assert_eq!(
+            app.highlighted_setting().map(|r| r.key),
+            Some(key),
+            "typing {label:?} lists {:?}",
+            labels(&app)
+        );
+    }
+}
+
+#[test]
 fn the_search_is_case_insensitive_and_backspace_pops_it() {
     let mut app = settings_app();
     type_query(&mut app, "TOOLS");

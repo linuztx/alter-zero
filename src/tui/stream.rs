@@ -128,8 +128,8 @@ impl Session<'_> {
                 self.render.reset();
                 self.app.start_tool_batch(&items);
                 // A batch led by a call that is no member closes the open
-                // group; one led by a read, a command or a session step
-                // joins it (docs/tool-groups.md).
+                // group; one led by a read, a command, a session step or an
+                // MCP call joins it (docs/tool-groups.md).
                 self.close_group_unless_the_front_joins(committing, width);
                 false
             }
@@ -392,8 +392,8 @@ impl Session<'_> {
                 // no member will close the open group when it resolves either
                 // way, so the group's line commits now, above the question; a
                 // member being asked about — a read, a command, a session
-                // step — keeps it open, shown at rest over the prompt
-                // (docs/tool-groups.md).
+                // step, an MCP call — keeps it open, shown at rest over the
+                // prompt (docs/tool-groups.md).
                 if request.agent_id.is_none() {
                     self.close_group_unless_the_front_joins(committing, width);
                 }
@@ -783,7 +783,8 @@ impl Session<'_> {
 impl Session<'_> {
     /// Close the open collapsed group unless the live queue's front call is
     /// itself a member that will join it — a read, a search, a listing, a
-    /// shell command or a session step (`docs/tool-groups.md`) — what a batch
+    /// shell command, a session step or an MCP call (`docs/tool-groups.md`)
+    /// — what a batch
     /// announcement, a call's start and a main-turn permission prompt each
     /// decide. With no call queued at all the group closes: whatever comes
     /// next is no member.

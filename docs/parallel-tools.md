@@ -22,13 +22,14 @@ started render as dim `⎿ Waiting…` cells — Claude-Code's parallel-tool loo
 ```
 
 That is **Verbose output**'s look for commands. By default a batch's reads,
-shell commands and session steps are the collapsed group's one cell — headed
-by the running command's own `description` where the model gave one, else by
-the clauses, `● Running 3 shell commands… (ctrl+o to expand)` over the
-running call's `$ ping -c 20 google.com`, the hint row stepping through the
-batch's calls in turn — and settle as one line, `Ran 3 shell commands · 1
-failed`; only the batch's calls of other kinds keep a `⎿ Waiting…` cell of
-their own (`docs/tool-groups.md` *Shell commands*).
+shell commands, session steps and MCP calls are the collapsed group's one
+cell — headed by the running command's own `description` where the model gave
+one, else by the clauses, `● Running 3 shell commands… (ctrl+o to expand)`
+over the running call's `$ ping -c 20 google.com`, the hint row stepping
+through the batch's calls in turn — and settle as one line, `Ran 3 shell
+commands · 1 errored`; only the batch's calls of other kinds keep a `⎿
+Waiting…` cell of their own (`docs/tool-groups.md` *Shell commands*, *MCP
+calls*).
 
 The running call **tails its live output** (the last lines + a `+N lines (Ns ·
 timeout …)` footer, its own clock beside the timeout it runs under) as it
@@ -177,8 +178,11 @@ Three pieces make that hold:
   rebuilt the screen from history (closing a permission prompt does, which is
   why the first cell sometimes appeared). `ui::resolved_tools_commit_lines`
   commits the last N tool records instead, each exactly as its own resolution
-  would have — the first flushing any parallel MCP run it was holding
-  (`docs/mcp.md`) — which is the rows a rebuild paints from the same history.
+  would have — the first flushing any parallel MCP run it was holding, which
+  only **Verbose output** holds (`docs/mcp.md`; in the default view the
+  collapsed group held those calls and committed its line first,
+  `docs/tool-groups.md` *MCP calls*) — which is the rows a rebuild paints
+  from the same history.
 
 A subagent's batch settles the same way (`AgentRun::resolve_tools`, on the
 roster's `x`, an Esc that takes its group down, or its own backend error):

@@ -81,17 +81,17 @@ impl Session<'_> {
     /// site every resolution (`ToolEnd`, a rejection, an answer, a background
     /// launch, an interrupt) goes through.
     ///
-    /// A read, a search, a listing, a shell command or a session step joins
-    /// the **open collapsed group** and commits nothing — the strip shows the
-    /// group until something that is not part of it arrives
+    /// A read, a search, a listing, a shell command, a session step or an MCP
+    /// call joins the **open collapsed group** and commits nothing — the
+    /// strip shows the group until something that is not part of it arrives
     /// (`docs/tool-groups.md`); any other call closes
     /// the group first, so the group's one line lands above the call's cell.
     /// What the call itself writes comes from [`ui::tool_commit_lines`],
     /// which reads the same history the resize repaint does: usually the
-    /// resolved call's collapsed cell, but a call inside a **parallel MCP
-    /// batch** holds its line until the run ends and then commits it as one
-    /// aggregated `Called deepwiki 2 times` line (`docs/mcp.md`). Returns
-    /// whether anything was due.
+    /// resolved call's collapsed cell, but under **Verbose output** a call
+    /// inside a **parallel MCP batch** holds its line until the run ends and
+    /// then commits it as one aggregated `Called deepwiki 2 times` line
+    /// (`docs/mcp.md`). Returns whether anything was due.
     ///
     /// The viewport is reseated first, like `StreamDone` does: a `!` shell
     /// turn's strip collapses the moment the call leaves the queue, and a
@@ -112,6 +112,7 @@ impl Session<'_> {
             self.app.tool_queue(),
             width,
             self.app.path_display(),
+            self.app.settings().verbose,
         ) else {
             return false;
         };
@@ -270,6 +271,7 @@ impl Session<'_> {
             tools.len(),
             width,
             self.app.path_display(),
+            self.app.settings().verbose,
         );
         if !lines.is_empty() {
             self.term.insert_before(lines);

@@ -1859,7 +1859,20 @@ their own leading clause `Making 1 scratchpad edit +55…` with the edits'
 counted as it streams and its path wrapped under the corner rather than cut
 (`PathDisplay::in_scratchpad` — this session's directory or any session's by
 its layout, so a `/resume` repaints the same line; `docs/tool-groups.md`
-*Scratchpad edits*) —
+*Scratchpad edits*) — and every **MCP call** that ran, a clause of its own
+after the session steps naming the servers it reached and how many calls
+past one (`Calling Deepwiki 2 times…`, `Called Deepwiki, Context7 3 times`,
+`mcp::servers_label`), its row the call as its permission prompt names it
+(`Deepwiki - ask_question(repoName: "…")`, the command row's cut) with a
+clock past two seconds and `(errored)` for a call that ran and failed,
+counted `· 1 errored` after its own clause — the `Calling`/`Called` cells,
+the all-MCP batch cell (`mcp_batch_lines`, `None` outside it) and the
+parallel run's hold (`ui::tool::mcp_run`, `held_run_len`) left to Verbose
+output, which `tool_commit_lines`, `resolved_tools_commit_lines`,
+`held_run_len` and `committed_history` now take, and a prompt's context
+showing the group over one cell for the MCP calls still waiting
+(`ui::tool::mcp_queue_lines`) (`docs/tool-groups.md` *MCP calls*,
+`smoke.sh` Phase 178) —
 is one cell, the live `● Searching for 1 pattern, reading 2 files…` over a
 `⎿` hint naming the calls **one at a time in the order they ran** — a
 queue, not the reference's throttle, which drops the values a fast parallel
@@ -1879,7 +1892,7 @@ out of rebuilds), every thought it held shown only in Ctrl+O — no block
 while it streams, no `Thought for` line once it settles; Ctrl+O always
 verbose, an agent session view per call; the
 dummy's `explore`, `scratchpad` and `shell` scenarios and `smoke.sh` Phases
-146, 147 and 177, every other phase exporting `ALTER_ZERO_VERBOSE=1`) in
+146, 147, 177 and 178, every other phase exporting `ALTER_ZERO_VERBOSE=1`) in
 `docs/tool-groups.md`; the
 **live-streaming `bash` tool** (a running command
 tails its output — a four-row window ending at the lowest row **still

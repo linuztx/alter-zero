@@ -214,11 +214,14 @@ fn a_call_that_is_not_a_read_keeps_its_cell_between_two_groups() {
 fn a_rebuild_leaves_out_the_group_still_open() {
     let history = vec![msg(Role::User, "look"), ok("Read", "a.py")];
     assert_eq!(
-        committed_history(&history, &VecDeque::new(), Some(1)).len(),
+        committed_history(&history, &VecDeque::new(), Some(1), false).len(),
         1,
         "the held read is the strip's, not scrollback's"
     );
-    assert_eq!(committed_history(&history, &VecDeque::new(), None).len(), 2);
+    assert_eq!(
+        committed_history(&history, &VecDeque::new(), None, false).len(),
+        2
+    );
 }
 
 #[test]
@@ -1325,5 +1328,599 @@ fn the_conversation_collapses_a_run_of_commands_unless_verbose() {
             .iter()
             .any(|row| row.starts_with("● Bash(cargo build)")),
         "{verbose:#?}"
+    );
+}
+
+// ===== MCP calls (docs/tool-groups.md *MCP calls*) =====
+
+use crate::ui::tool::{resolved_tools_commit_lines, tool_commit_lines};
+
+/// The arguments the MCP fixtures send, raw — the summary a call's record
+/// keeps (`llm::tools::summarize_call`).
+const ASK: &str = r#"{"repoName":"linuztx/flaredantic","question":"What does it do?"}"#;
+
+/// The `⎿` row a call made with [`ASK`] wears: the call as its permission
+/// prompt names it, the arguments in the `key: "value"` form.
+const ASK_ROW: &str = r#"  ⎿  Deepwiki - ask_question(repoName: "linuztx/flaredantic", question: "What does it do?")"#;
+
+/// An MCP call's record — the display name the loop records, [`ASK`] as
+/// both its summary and its verbatim arguments.
+fn mcp(server: &str, tool_name: &str, status: ToolStatus, output: &str) -> ToolCall {
+    called(
+        &format!("{server} - {tool_name} (MCP)"),
+        ASK,
+        ASK,
+        status,
+        output,
+    )
+}
+
+fn mcp_ok(server: &str, tool_name: &str) -> HistoryItem {
+    HistoryItem::Tool(mcp(server, tool_name, ToolStatus::Ok, "It tunnels."))
+}
+
+/// A batch announcement of MCP calls by display name, each made with [`ASK`].
+fn mcp_batch(names: &[&str]) -> Vec<crate::stream::ToolCallSummary> {
+    names
+        .iter()
+        .map(|name| crate::stream::ToolCallSummary {
+            name: (*name).to_string(),
+            args: ASK.to_string(),
+        })
+        .collect()
+}
+
+#[test]
+fn a_settled_run_of_mcp_calls_names_its_servers_and_counts_its_calls() {
+    let line = |items: &[HistoryItem]| {
+        texts(&tool_group_lines(
+            items,
+            0..items.len(),
+            120,
+            &PathDisplay::VERBATIM,
+        ))
+    };
+    // One call is the line the call's own cell always committed.
+    assert_eq!(
+        line(&[mcp_ok("deepwiki", "ask_question")]),
+        ["Called Deepwiki (ctrl+o to expand)"]
+    );
+    assert_eq!(
+        line(&[
+            mcp_ok("deepwiki", "ask_question"),
+            mcp_ok("deepwiki", "read_wiki_structure"),
+            ok("Read", "a.py"),
+        ]),
+        ["Called Deepwiki 2 times, read 1 file (ctrl+o to expand)"]
+    );
+    // Each server once, in the order the run first called it.
+    assert_eq!(
+        line(&[
+            mcp_ok("deepwiki", "ask_question"),
+            mcp_ok("context7", "get-library-docs"),
+            mcp_ok("deepwiki", "ask_question"),
+        ]),
+        ["Called Deepwiki, Context7 3 times (ctrl+o to expand)"]
+    );
+    let items = [
+        mcp_ok("deepwiki", "ask_question"),
+        mcp_ok("deepwiki", "ask_question"),
+    ];
+    let lines = tool_group_lines(&items, 0..items.len(), 120, &PathDisplay::VERBATIM);
+    let count = lines[0]
+        .spans
+        .iter()
+        .find(|span| span.content == "2")
+        .expect("the count is its own span");
+    assert!(count.style.add_modifier.contains(Modifier::BOLD));
+}
+
+#[test]
+fn the_mcp_clause_follows_the_commands_and_leads_the_reads() {
+    let items = [
+        ok("Read", "a.py"),
+        mcp_ok("deepwiki", "ask_question"),
+        ok("Bash", "cargo test"),
+        ok("Bash", "grep -rn tunnel ."),
+    ];
+    assert_eq!(
+        texts(&tool_group_lines(
+            &items,
+            0..items.len(),
+            120,
+            &PathDisplay::VERBATIM
+        )),
+        [
+            "Ran 1 shell command, called Deepwiki, searched for 1 pattern, read 1 file \
+             (ctrl+o to expand)"
+        ]
+    );
+}
+
+#[test]
+fn a_failed_mcp_call_is_counted_after_its_own_clause() {
+    let items = [
+        ok("Bash", "cargo build"),
+        HistoryItem::Tool(tool(
+            "Bash",
+            "cargo test",
+            ToolStatus::Failed,
+            "Exit code: 101",
+        )),
+        mcp_ok("deepwiki", "ask_question"),
+        HistoryItem::Tool(mcp(
+            "deepwiki",
+            "read_wiki_structure",
+            ToolStatus::Failed,
+            "Repository not found",
+        )),
+    ];
+    assert_eq!(
+        texts(&tool_group_lines(
+            &items,
+            0..items.len(),
+            120,
+            &PathDisplay::VERBATIM
+        )),
+        [
+            "Ran 2 shell commands · 1 errored, called Deepwiki 2 times · 1 errored \
+             (ctrl+o to expand)"
+        ],
+        "each clause counts its own failures"
+    );
+    // The open group's cell says it in its own dim.
+    let app = holding(&[(
+        "deepwiki - ask_question (MCP)",
+        ASK,
+        ASK,
+        false,
+        "Repository not found",
+    )]);
+    let live = live_group_lines(&app, 120, None, true);
+    assert_eq!(
+        texts(&live)[0],
+        "● Calling Deepwiki · 1 errored… (ctrl+o to expand)"
+    );
+    let errored = live[0]
+        .spans
+        .iter()
+        .find(|span| span.content == "1 errored")
+        .expect("the errors are a span of their own");
+    assert_eq!(errored.style.fg, Some(tool_dim_color()));
+}
+
+#[test]
+fn a_running_mcp_call_is_the_group_s_cell_over_the_call_it_makes() {
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool("deepwiki - ask_question (MCP)", ASK, Some(ASK));
+    let lines = live_group_lines(&app, 120, Some(Duration::ZERO), true);
+    assert_eq!(
+        texts(&lines),
+        ["● Calling Deepwiki… (ctrl+o to expand)", ASK_ROW]
+    );
+    assert_eq!(lines[0].spans[0].style.fg, Some(tool_running_color()));
+}
+
+#[test]
+fn a_running_mcp_call_wears_its_clock_after_two_seconds() {
+    // A server answering a question can take tens of seconds; a row with no
+    // clock reads as frozen. An MCP call streams nothing, so no line count.
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool("deepwiki - ask_question (MCP)", ASK, Some(ASK));
+    let row = |app: &App| texts(&live_group_lines(app, 120, None, true))[1].clone();
+    app.set_command_elapsed(Some(Duration::from_millis(1900)));
+    assert_eq!(row(&app), ASK_ROW);
+    app.set_command_elapsed(Some(Duration::from_secs(12)));
+    assert_eq!(row(&app), format!("{ASK_ROW} (12s)"));
+}
+
+#[test]
+fn a_failed_mcp_call_s_row_says_it_errored() {
+    let failed = holding(&[(
+        "deepwiki - ask_question (MCP)",
+        ASK,
+        ASK,
+        false,
+        "Repository not found",
+    )]);
+    assert_eq!(
+        texts(&live_group_lines(&failed, 120, None, true))[1],
+        format!("{ASK_ROW} (errored)")
+    );
+    let answered = holding(&[(
+        "deepwiki - ask_question (MCP)",
+        ASK,
+        ASK,
+        true,
+        "It tunnels.",
+    )]);
+    assert_eq!(
+        texts(&live_group_lines(&answered, 120, None, true))[1],
+        ASK_ROW,
+        "a call that answered adds nothing"
+    );
+}
+
+#[test]
+fn a_long_mcp_call_is_cut_on_the_row_the_way_a_command_is() {
+    let question = "What is this project about, and how is it typically used? ".repeat(8);
+    let arguments =
+        serde_json::json!({"repoName": "linuztx/flaredantic", "question": question}).to_string();
+    let app = holding(&[(
+        "deepwiki - ask_question (MCP)",
+        &arguments,
+        &arguments,
+        true,
+        "It tunnels.",
+    )]);
+    let rows = texts(&live_group_lines(&app, 80, None, true));
+    assert_eq!(
+        rows.len(),
+        1 + crate::ui::theme::TOOL_HEADER_MAX_ROWS,
+        "{rows:#?}"
+    );
+    assert!(
+        rows[1].starts_with("  ⎿  Deepwiki - ask_question(repoName: \"linuztx/flaredantic\""),
+        "{rows:#?}"
+    );
+    assert!(
+        rows[2].starts_with("     "),
+        "it wraps under the corner: {rows:#?}"
+    );
+    assert!(rows[2].ends_with('…'), "{rows:#?}");
+}
+
+#[test]
+fn an_all_mcp_batch_is_the_group_s_cell_in_the_strip() {
+    // The clause counts the whole batch from its announcement, and the row
+    // says what the running call asks — where the aggregated cell said only
+    // who was being asked.
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool_batch(&mcp_batch(&[
+        "deepwiki - ask_question (MCP)",
+        "context7 - get-library-docs (MCP)",
+        "deepwiki - read_wiki_structure (MCP)",
+    ]));
+    app.start_tool("deepwiki - ask_question (MCP)", ASK, Some(ASK));
+    let rows = preview_rows(&app, 120);
+    let preview = texts(&preview_lines(&app, 120, None, rows));
+    assert_eq!(usize::from(rows), preview.len());
+    assert_eq!(
+        preview,
+        [
+            "● Calling Deepwiki, Context7 3 times… (ctrl+o to expand)",
+            ASK_ROW
+        ]
+    );
+}
+
+#[test]
+fn verbose_output_keeps_the_aggregated_mcp_batch_cell() {
+    let mut app = App::new();
+    app.settings_mut().verbose = true;
+    app.begin_stream();
+    app.start_tool_batch(&mcp_batch(&[
+        "deepwiki - ask_question (MCP)",
+        "context7 - get-library-docs (MCP)",
+    ]));
+    app.start_tool("deepwiki - ask_question (MCP)", ASK, Some(ASK));
+    let rows = preview_rows(&app, 120);
+    let preview = texts(&preview_lines(&app, 120, None, rows));
+    assert_eq!(
+        preview,
+        ["● Calling Deepwiki, Context7 2 times… (ctrl+o to expand)"]
+    );
+}
+
+#[test]
+fn the_conversation_collapses_mcp_calls_into_the_group_unless_verbose() {
+    let history = vec![
+        msg(Role::User, "what is flaredantic?"),
+        ok("Read", "README.md"),
+        mcp_ok("deepwiki", "ask_question"),
+        mcp_ok("deepwiki", "read_wiki_structure"),
+        msg(Role::Assistant, "It tunnels."),
+    ];
+    let collapsed = texts(&conversation_lines(
+        &history,
+        120,
+        &PathDisplay::VERBATIM,
+        false,
+    ));
+    assert_eq!(
+        collapsed
+            .iter()
+            .filter(|row| row.contains("(ctrl+o to expand)"))
+            .collect::<Vec<_>>(),
+        ["Called Deepwiki 2 times, read 1 file (ctrl+o to expand)"],
+        "{collapsed:#?}"
+    );
+    let verbose = texts(&conversation_lines(
+        &history,
+        120,
+        &PathDisplay::VERBATIM,
+        true,
+    ));
+    assert_eq!(
+        verbose
+            .iter()
+            .filter(|row| *row == "Called Deepwiki (ctrl+o to expand)")
+            .count(),
+        2,
+        "every call its own line: {verbose:#?}"
+    );
+}
+
+#[test]
+fn a_refused_mcp_call_mid_batch_commits_its_own_cell_alone() {
+    // The call that ran is the group's, committed in its line when the
+    // refusal closes it; the refusal's own commit must not flush it again
+    // the way Verbose output's parallel run would.
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool_batch(&mcp_batch(&[
+        "deepwiki - ask_question (MCP)",
+        "deepwiki - read_wiki_structure (MCP)",
+    ]));
+    app.start_tool("deepwiki - ask_question (MCP)", ASK, Some(ASK));
+    app.end_tool("It tunnels.", true);
+    assert_eq!(app.place_resolved_tool(), crate::app::ToolPlacement::Held);
+    app.start_tool("deepwiki - read_wiki_structure (MCP)", ASK, Some(ASK));
+    app.reject_tool(
+        "User rejected Deepwiki - read_wiki_structure (MCP)",
+        "The user doesn't want to proceed",
+    );
+    let crate::app::ToolPlacement::Commit {
+        closed: Some(range),
+    } = app.place_resolved_tool()
+    else {
+        panic!("the refusal closes the group");
+    };
+    assert_eq!(
+        texts(&tool_group_lines(
+            &app.history,
+            range,
+            120,
+            &PathDisplay::VERBATIM
+        )),
+        ["Called Deepwiki (ctrl+o to expand)"]
+    );
+    let own = texts(
+        &tool_commit_lines(
+            &app.history,
+            app.tool_queue(),
+            120,
+            &PathDisplay::VERBATIM,
+            false,
+        )
+        .expect("the refusal's cell"),
+    );
+    assert!(
+        !own.iter().any(|row| row.starts_with("Called ")),
+        "the group's line already holds the call that ran: {own:#?}"
+    );
+    assert!(
+        own[0].starts_with("● Deepwiki - read_wiki_structure (MCP)("),
+        "{own:#?}"
+    );
+}
+
+#[test]
+fn an_interrupted_mcp_batch_commits_only_the_calls_the_group_does_not_hold() {
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool_batch(&mcp_batch(&[
+        "deepwiki - ask_question (MCP)",
+        "deepwiki - read_wiki_structure (MCP)",
+        "deepwiki - ask_question (MCP)",
+    ]));
+    app.start_tool("deepwiki - ask_question (MCP)", ASK, Some(ASK));
+    app.end_tool("It tunnels.", true);
+    app.place_resolved_tool();
+    app.start_tool("deepwiki - read_wiki_structure (MCP)", ASK, Some(ASK));
+    // Esc: the open group closes on what it held, then the interrupt
+    // resolves the running call and its waiting sibling.
+    let closed = app
+        .close_tool_group()
+        .expect("the group the interrupt closes");
+    let line = texts(&tool_group_lines(
+        &app.history,
+        closed,
+        120,
+        &PathDisplay::VERBATIM,
+    ));
+    assert_eq!(line, ["Called Deepwiki (ctrl+o to expand)"]);
+    let count = match app.interrupt_turn(0) {
+        Some(crate::app::InterruptedTurn::Kept { tools, .. }) => tools.len(),
+        other => panic!("a turn with calls in flight is kept: {other:?}"),
+    };
+    let rows = texts(&resolved_tools_commit_lines(
+        &app.history,
+        count,
+        120,
+        &PathDisplay::VERBATIM,
+        false,
+    ));
+    assert!(
+        !rows.iter().any(|row| row.starts_with("Called ")),
+        "the group's line already holds the call that ran: {rows:#?}"
+    );
+    assert_eq!(
+        rows.iter()
+            .filter(|row| row.contains(crate::app::INTERRUPT_TOOL_OUTPUT))
+            .count(),
+        2,
+        "{rows:#?}"
+    );
+    // A rebuild paints the same: the group's line, then the two red cells.
+    let repaint = texts(&conversation_lines(
+        &app.history,
+        120,
+        &PathDisplay::VERBATIM,
+        false,
+    ));
+    let mut committed = line;
+    committed.push(String::new());
+    committed.extend(rows);
+    assert_eq!(repaint[..committed.len()], committed[..], "{repaint:#?}");
+}
+
+#[test]
+fn a_rebuild_in_the_default_view_holds_back_no_mcp_run() {
+    // In the default view an MCP call that ran is the group's, never a
+    // parallel run's held cell: with no group open, nothing is held back.
+    let mut app = App::new();
+    app.start_tool_batch(&mcp_batch(&[
+        "deepwiki - ask_question (MCP)",
+        "deepwiki - read_wiki_structure (MCP)",
+    ]));
+    app.start_tool("deepwiki - ask_question (MCP)", ASK, Some(ASK));
+    app.end_tool("It tunnels.", true);
+    assert_eq!(
+        committed_history(&app.history, app.tool_queue(), None, false).len(),
+        1
+    );
+    assert_eq!(
+        committed_history(&app.history, app.tool_queue(), None, true).len(),
+        0,
+        "Verbose output's parallel run holds it until the run ends"
+    );
+}
+
+/// A permission request about the MCP call made with [`ASK`].
+fn mcp_request() -> crate::permission::PermissionRequest {
+    crate::permission::PermissionRequest {
+        id: "p1".to_string(),
+        kind: crate::permission::PermissionKind::Mcp,
+        target: "mcp__deepwiki__ask_question".to_string(),
+        body: r#"repoName: "linuztx/flaredantic", question: "What does it do?""#.to_string(),
+        detail: None,
+        agent: None,
+        agent_id: None,
+        check_failure: None,
+    }
+}
+
+#[test]
+fn a_prompt_about_an_mcp_call_keeps_the_group_over_the_calls_still_waiting() {
+    let mut app = holding_a_read("a.py");
+    app.start_tool_batch(&mcp_batch(&[
+        "deepwiki - ask_question (MCP)",
+        "deepwiki - read_wiki_structure (MCP)",
+    ]));
+    app.open_permission(mcp_request());
+    let page = texts(&permission_lines(&app, 120, 40));
+    assert_eq!(
+        page[..4],
+        [
+            "● Reading 1 file… (ctrl+o to expand)".to_string(),
+            "  ⎿  a.py".to_string(),
+            String::new(),
+            "● Calling Deepwiki 2 times… (ctrl+o to expand)".to_string(),
+        ],
+        "{page:#?}"
+    );
+}
+
+#[test]
+fn a_prompt_mid_mcp_batch_counts_only_the_calls_still_waiting() {
+    // The call that ran is the group's, at rest above; the aggregated cell
+    // under it is the call being asked about.
+    let mut app = holding_a_read("a.py");
+    app.start_tool_batch(&mcp_batch(&[
+        "deepwiki - ask_question (MCP)",
+        "deepwiki - read_wiki_structure (MCP)",
+    ]));
+    app.start_tool("deepwiki - ask_question (MCP)", ASK, Some(ASK));
+    app.end_tool("It tunnels.", true);
+    assert_eq!(app.place_resolved_tool(), crate::app::ToolPlacement::Held);
+    app.open_permission(mcp_request());
+    let page = texts(&permission_lines(&app, 120, 40));
+    assert_eq!(
+        page[0], "● Calling Deepwiki, reading 1 file… (ctrl+o to expand)",
+        "{page:#?}"
+    );
+    assert!(
+        page.iter()
+            .any(|row| row == "● Calling Deepwiki… (ctrl+o to expand)"),
+        "{page:#?}"
+    );
+    assert!(
+        !page.iter().any(|row| row.contains("2 times")),
+        "the call that ran is counted once, by the group: {page:#?}"
+    );
+    // Verbose output has no group: its one cell counts the whole batch.
+    app.settings_mut().verbose = true;
+    let verbose = texts(&permission_lines(&app, 120, 40));
+    assert_eq!(
+        verbose[0], "● Calling Deepwiki 2 times… (ctrl+o to expand)",
+        "{verbose:#?}"
+    );
+}
+
+#[test]
+fn a_subagent_s_prompt_shows_the_mcp_calls_still_waiting_as_one_cell() {
+    // A subagent's request lands while the round's MCP calls wait behind its
+    // tree: the strip counts them in one group cell, and the prompt's context
+    // keeps them one cell too — not a `⎿ Waiting…` cell per call.
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_agent_group(
+        false,
+        &[crate::stream::AgentSpec {
+            id: "a1".to_string(),
+            description: "Audit the wiki".to_string(),
+            agent_type: "general-purpose".to_string(),
+            prompt: "p".to_string(),
+            background: false,
+            call_id: None,
+            arguments: None,
+        }],
+    );
+    app.start_tool_batch(&mcp_batch(&[
+        "deepwiki - ask_question (MCP)",
+        "deepwiki - read_wiki_structure (MCP)",
+    ]));
+    let mut request = mcp_request();
+    request.kind = crate::permission::PermissionKind::Bash;
+    request.target = "ls -la".to_string();
+    request.body = String::new();
+    request.agent = Some("general-purpose".to_string());
+    request.agent_id = Some("a1".to_string());
+    app.open_permission(request);
+    let page = texts(&permission_lines(&app, 120, 40));
+    assert!(
+        page.iter()
+            .any(|row| row == "● Calling Deepwiki 2 times… (ctrl+o to expand)"),
+        "{page:#?}"
+    );
+    assert!(
+        !page.iter().any(|row| row.contains("Waiting…")),
+        "{page:#?}"
+    );
+    // Verbose output keeps a cell per call there, as it always did.
+    app.settings_mut().verbose = true;
+    let verbose = texts(&permission_lines(&app, 120, 40));
+    assert!(
+        verbose.iter().any(|row| row.contains("Waiting…")),
+        "{verbose:#?}"
+    );
+}
+
+#[test]
+fn an_mcp_call_with_no_arguments_is_named_alone_on_the_row() {
+    let app = holding(&[(
+        "deepwiki - list_repos (MCP)",
+        "{}",
+        "{}",
+        true,
+        "linuztx/alter-zero",
+    )]);
+    assert_eq!(
+        texts(&live_group_lines(&app, 100, None, true))[1],
+        "  ⎿  Deepwiki - list_repos"
     );
 }

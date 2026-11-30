@@ -44,8 +44,8 @@ pub use self::names::{
     MAX_WIRE_NAME_LEN, MCP_DISPLAY_SUFFIX, MCP_TOOL_PREFIX, batch_label, capitalize_display,
     capitalize_server, display_from_wire, display_server, display_tool, is_mcp_display_name,
     is_mcp_tool, label_from_wire, normalize_name, parse_wire_name, server_name_problems,
-    tool_display_name, tool_label, tool_wire_name, validate_server_name, wire_from_display,
-    wire_names,
+    servers_label, tool_display_name, tool_label, tool_wire_name, validate_server_name,
+    wire_from_display, wire_names,
 };
 pub use self::protocol::{
     CallOutcome, ExcludedTool, FOLDED_SCHEMA_NOTE, Incoming, InputRequired,

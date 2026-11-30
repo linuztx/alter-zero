@@ -2068,7 +2068,7 @@ fn tool_full_lines_expand_tabs_for_display() {
 // --- MCP cells (docs/mcp.md) ---
 
 use crate::ui::theme::{MCP_CALLED_PREFIX, MCP_CALLING_PREFIX, reasoning_label_color};
-use crate::ui::tool::{mcp_batch_lines, tool_commit_lines};
+use crate::ui::tool::{mcp_batch_lines, mcp_queue_lines, tool_commit_lines};
 
 /// An MCP cell fixture: the display name + raw-JSON args the loop records.
 fn mcp_tool(status: ToolStatus, output: &str) -> ToolCall {
@@ -2252,6 +2252,10 @@ fn the_ctrl_o_view_shows_the_full_mcp_story() {
 /// render from.
 fn app_calling(names: &[&str]) -> App {
     let mut app = App::new();
+    // The MCP cell's own looks are the Verbose output view's; the default
+    // view folds the calls into the collapsed tool group (docs/tool-groups.md
+    // *MCP calls*).
+    app.settings_mut().verbose = true;
     let items: Vec<crate::stream::ToolCallSummary> = names
         .iter()
         .map(|name| crate::stream::ToolCallSummary {
@@ -2294,6 +2298,14 @@ fn the_aggregated_label_counts_the_whole_batch_not_what_is_left_of_it() {
         plain(&lines[0]),
         format!("● {MCP_CALLING_PREFIX}Deepwiki 2 times…{EXPAND_HINT}")
     );
+    // The queue alone — the default view's permission prompt, where the call
+    // that ran is the open group's (docs/tool-groups.md *MCP calls*) —
+    // counts only what is still waiting.
+    let queued = mcp_queue_lines(app.tool_queue(), 120).expect("still an all-MCP queue");
+    assert_eq!(
+        plain(&queued[0]),
+        format!("● {MCP_CALLING_PREFIX}Deepwiki…{EXPAND_HINT}")
+    );
 }
 
 #[test]
@@ -2321,20 +2333,31 @@ fn a_mixed_batchs_mcp_cell_commits_exactly_once() {
     // decision and the flush must agree on what was held (`docs/mcp.md`).
     let mut app = app_calling(&["deepwiki - ask_question (MCP)", "Bash"]);
     app.end_tool("{\"answer\":\"…\"}", true);
-    let first = tool_commit_lines(&app.history, app.tool_queue(), 100, &PathDisplay::VERBATIM)
-        .expect("a mixed batch's MCP cell is never held");
+    let first = tool_commit_lines(
+        &app.history,
+        app.tool_queue(),
+        100,
+        &PathDisplay::VERBATIM,
+        true,
+    )
+    .expect("a mixed batch's MCP cell is never held");
     assert_eq!(
         first.iter().map(plain).collect::<Vec<_>>(),
         vec![format!("{MCP_CALLED_PREFIX}Deepwiki{EXPAND_HINT}")]
     );
     app.start_tool("Bash", "ls", None);
     app.end_tool("ok", true);
-    let second: Vec<String> =
-        tool_commit_lines(&app.history, app.tool_queue(), 100, &PathDisplay::VERBATIM)
-            .expect("the bash cell commits")
-            .iter()
-            .map(plain)
-            .collect();
+    let second: Vec<String> = tool_commit_lines(
+        &app.history,
+        app.tool_queue(),
+        100,
+        &PathDisplay::VERBATIM,
+        true,
+    )
+    .expect("the bash cell commits")
+    .iter()
+    .map(plain)
+    .collect();
     assert!(
         !second.iter().any(|row| row.contains(MCP_CALLED_PREFIX)),
         "the bash commit re-emitted the already-committed MCP line: {second:?}"
@@ -2370,30 +2393,46 @@ fn a_non_mcp_sibling_never_reflushes_the_committed_run() {
     ]);
     app.end_tool("{\"answer\":\"…\"}", true);
     assert_eq!(
-        tool_commit_lines(&app.history, app.tool_queue(), 100, &PathDisplay::VERBATIM),
+        tool_commit_lines(
+            &app.history,
+            app.tool_queue(),
+            100,
+            &PathDisplay::VERBATIM,
+            true
+        ),
         None,
         "the first call holds: the batch's next call is still MCP"
     );
     app.start_tool("deepwiki - read_wiki_structure (MCP)", "", None);
     app.end_tool("{\"topics\":[]}", true);
-    let run: Vec<String> =
-        tool_commit_lines(&app.history, app.tool_queue(), 100, &PathDisplay::VERBATIM)
-            .expect("the MCP run ends here — the batch continues non-MCP")
-            .iter()
-            .map(plain)
-            .collect();
+    let run: Vec<String> = tool_commit_lines(
+        &app.history,
+        app.tool_queue(),
+        100,
+        &PathDisplay::VERBATIM,
+        true,
+    )
+    .expect("the MCP run ends here — the batch continues non-MCP")
+    .iter()
+    .map(plain)
+    .collect();
     assert_eq!(
         run,
         vec![format!("{MCP_CALLED_PREFIX}Deepwiki 2 times{EXPAND_HINT}")]
     );
     app.start_tool("Bash", "ls", None);
     app.end_tool("ok", true);
-    let second: Vec<String> =
-        tool_commit_lines(&app.history, app.tool_queue(), 100, &PathDisplay::VERBATIM)
-            .expect("the bash cell commits")
-            .iter()
-            .map(plain)
-            .collect();
+    let second: Vec<String> = tool_commit_lines(
+        &app.history,
+        app.tool_queue(),
+        100,
+        &PathDisplay::VERBATIM,
+        true,
+    )
+    .expect("the bash cell commits")
+    .iter()
+    .map(plain)
+    .collect();
     assert!(
         !second.iter().any(|row| row.contains(MCP_CALLED_PREFIX)),
         "the bash commit re-flushed the committed run: {second:?}"
@@ -2412,14 +2451,26 @@ fn a_finished_parallel_mcp_run_commits_one_aggregated_line() {
     ]);
     app.end_tool("{\"answer\":\"…\"}", true);
     assert_eq!(
-        tool_commit_lines(&app.history, app.tool_queue(), 100, &PathDisplay::VERBATIM),
+        tool_commit_lines(
+            &app.history,
+            app.tool_queue(),
+            100,
+            &PathDisplay::VERBATIM,
+            true
+        ),
         None,
         "the run's first call holds its commit"
     );
     app.start_tool("deepwiki - read_wiki_structure (MCP)", "", None);
     app.end_tool("{\"topics\":[]}", true);
-    let lines = tool_commit_lines(&app.history, app.tool_queue(), 100, &PathDisplay::VERBATIM)
-        .expect("the run committed");
+    let lines = tool_commit_lines(
+        &app.history,
+        app.tool_queue(),
+        100,
+        &PathDisplay::VERBATIM,
+        true,
+    )
+    .expect("the run committed");
     assert_eq!(lines.len(), 1);
     assert_eq!(
         plain(&lines[0]),
@@ -2446,7 +2497,7 @@ fn a_rebuild_mid_run_leaves_the_held_cell_to_the_strip() {
     ]);
     app.end_tool("{\"answer\":\"…\"}", true);
     assert_eq!(app.history.len(), 1, "the call is recorded…");
-    let committed = crate::ui::committed_history(&app.history, app.tool_queue(), None);
+    let committed = crate::ui::committed_history(&app.history, app.tool_queue(), None, true);
     assert!(
         committed.is_empty(),
         "…but not yet committed: {committed:?}"
@@ -2455,7 +2506,7 @@ fn a_rebuild_mid_run_leaves_the_held_cell_to_the_strip() {
     // Once the run ends, the rebuild has the whole run — as its one line.
     app.start_tool("deepwiki - read_wiki_structure (MCP)", "", None);
     app.end_tool("{\"topics\":[]}", true);
-    let committed = crate::ui::committed_history(&app.history, app.tool_queue(), None);
+    let committed = crate::ui::committed_history(&app.history, app.tool_queue(), None, true);
     assert_eq!(committed.len(), 2);
     let rebuilt: Vec<String> =
         crate::ui::conversation_lines(committed, 100, &PathDisplay::VERBATIM, true)
@@ -2483,8 +2534,14 @@ fn a_failed_call_still_flushes_the_run_it_ends() {
     app.end_tool("{\"answer\":\"…\"}", true);
     app.start_tool("deepwiki - read_wiki_structure (MCP)", "", None);
     app.end_tool("server exploded", false);
-    let lines = tool_commit_lines(&app.history, app.tool_queue(), 100, &PathDisplay::VERBATIM)
-        .expect("the run committed");
+    let lines = tool_commit_lines(
+        &app.history,
+        app.tool_queue(),
+        100,
+        &PathDisplay::VERBATIM,
+        true,
+    )
+    .expect("the run committed");
     let texts: Vec<String> = lines.iter().map(plain).collect();
     assert_eq!(
         texts[0],
@@ -2535,7 +2592,7 @@ fn an_interrupted_batch_commits_a_cell_for_every_call_it_resolved() {
     app.start_tool("Bash", "ping google.com -c 10", None);
     let count = interrupt_count(&mut app);
     let texts: Vec<String> =
-        resolved_tools_commit_lines(&app.history, count, 80, &PathDisplay::VERBATIM)
+        resolved_tools_commit_lines(&app.history, count, 80, &PathDisplay::VERBATIM, true)
             .iter()
             .map(plain)
             .collect();
@@ -2581,7 +2638,7 @@ fn an_interrupted_mcp_run_flushes_its_held_line_ahead_of_the_resolved_calls() {
     let count = interrupt_count(&mut app);
     assert_eq!(count, 2, "the running call and its waiting sibling");
     let texts: Vec<String> =
-        resolved_tools_commit_lines(&app.history, count, 100, &PathDisplay::VERBATIM)
+        resolved_tools_commit_lines(&app.history, count, 100, &PathDisplay::VERBATIM, true)
             .iter()
             .map(plain)
             .collect();
@@ -2615,7 +2672,7 @@ fn resolving_nothing_commits_nothing() {
         timestamp: String::new(),
         images: Vec::new(),
     }));
-    assert!(resolved_tools_commit_lines(&history, 0, 80, &PathDisplay::VERBATIM).is_empty());
+    assert!(resolved_tools_commit_lines(&history, 0, 80, &PathDisplay::VERBATIM, true).is_empty());
 }
 
 #[test]
@@ -3890,8 +3947,8 @@ fn the_commit_and_the_rebuild_shorten_alike() {
         ToolStatus::Ok,
         output,
     ))];
-    let committed =
-        tool_commit_lines(&history, &VecDeque::new(), 80, &paths).expect("a resolved cell commits");
+    let committed = tool_commit_lines(&history, &VecDeque::new(), 80, &paths, true)
+        .expect("a resolved cell commits");
     assert_eq!(plain(&committed[0]), "● Write(~/hello.py)");
     assert_eq!(plain(&committed[1]), "  ⎿  Wrote 1 line to ../../hello.py");
     let rebuilt = conversation_lines(&history, 80, &paths, true);

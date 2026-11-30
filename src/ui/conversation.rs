@@ -20,19 +20,25 @@ pub(super) fn is_shell_header(item: &HistoryItem) -> bool {
 /// except what the commit path is still holding while the live strip speaks
 /// for it — the **open collapsed group** from `group_start` on
 /// ([`App::tool_group_range`](crate::app::App::tool_group_range),
-/// `docs/tool-groups.md`), else the trailing cells of a **parallel MCP run
-/// still in flight** ([`held_run_len`], `docs/mcp.md`). Every rebuild renders
-/// *this*, so a repaint landing mid-group or mid-run can't paint a line the
-/// commit is about to write.
+/// `docs/tool-groups.md`), else, with `verbose` (the `/settings` **Verbose
+/// output** row, and an agent session view's cell per call), the trailing
+/// cells of a **parallel MCP run still in flight** ([`held_run_len`],
+/// `docs/mcp.md`). Every rebuild renders *this*, so a repaint landing
+/// mid-group or mid-run can't paint a line the commit is about to write.
+///
+/// The default view holds no MCP run: every MCP call that ran is the open
+/// group's, so with no group open nothing is held back — the calls a closed
+/// group held are already in its line (`docs/tool-groups.md` *MCP calls*).
 #[must_use]
 pub fn committed_history<'a>(
     history: &'a [HistoryItem],
     queue: &VecDeque<ToolCall>,
     group_start: Option<usize>,
+    verbose: bool,
 ) -> &'a [HistoryItem] {
     match group_start {
         Some(start) => &history[..start.min(history.len())],
-        None => &history[..history.len() - super::tool::held_run_len(history, queue)],
+        None => &history[..history.len() - super::tool::held_run_len(history, queue, verbose)],
     }
 }
 
@@ -42,8 +48,9 @@ pub fn committed_history<'a>(
 /// clears the screen, or when returning from the tool-output view.
 ///
 /// Unless `verbose` (the `/settings` **Verbose output** row), a run of reads,
-/// searches and listings is one settled line — the one the commit path wrote
-/// when the group closed ([`tool_group_lines`], `docs/tool-groups.md`).
+/// searches, listings, shell commands, session steps and MCP calls is one
+/// settled line — the one the commit path wrote when the group closed
+/// ([`tool_group_lines`], `docs/tool-groups.md`).
 #[must_use]
 pub fn conversation_lines(
     history: &[HistoryItem],
@@ -62,7 +69,7 @@ pub fn conversation_lines(
 }
 
 /// What [`conversation_lines`] renders as one, starting at some item: a
-/// collapsed run of reads, a parallel MCP run, or the item alone. Where the
+/// collapsed group, a parallel MCP run, or the item alone. Where the
 /// steps fall depends on the history alone, so they are found without
 /// rendering anything ([`conversation_tail`]).
 enum Step<'a> {
@@ -81,6 +88,9 @@ fn step_at<'a>(
     if !verbose && let Some(len) = crate::app::group_run(&history[index..], paths) {
         return (Step::Group(len), len);
     }
+    // A parallel MCP run is Verbose output's alone: otherwise every such
+    // call is a member, and the group above took it (`docs/tool-groups.md`
+    // *MCP calls*).
     if let Some((len, servers)) = super::tool::mcp_run(&history[index..]) {
         return (Step::McpRun(servers), len);
     }

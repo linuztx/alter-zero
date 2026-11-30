@@ -1285,6 +1285,17 @@ The backend follows the skills pattern:
 
 ## Rendering — the collapsed inline cell vs the expanded transcript
 
+**In the default view an MCP call is no cell of its own.** With `/settings`
+**Verbose output** off — the default — every MCP call that ran joins the
+**collapsed tool group** beside the reads, searches and shell commands around
+it: `● Calling Deepwiki 2 times, reading 1 file…` over a `⎿  Deepwiki -
+ask_question(repoName: "…")` row while the run goes on, one dim `Called
+Deepwiki 2 times, read 1 file (ctrl+o to expand)` line once it is over, a
+failed call counted `· 1 errored` (`docs/tool-groups.md` *MCP calls*). A call
+that never ran — refused, blocked, cut by Esc — still gets the loud red cell
+below. What follows is the cell's own look: **Verbose output**'s, and an
+agent session view's, which keeps a cell per call.
+
 An MCP cell is recognised by its display name's ` (MCP)` suffix (pure —
 survives a `/resume` with no extra record field). Inline it is deliberately
 quiet; Ctrl+O carries the full story:
@@ -1343,7 +1354,12 @@ quiet; Ctrl+O carries the full story:
 
 **How one line can be both**: the aggregation is a property of the
 *history*, not of a live buffer, so scrollback and the resize repaint derive
-it from the same place (invariant 3). Every call of an announced batch
+it from the same place (invariant 3). It is Verbose output's alone: in the
+default view every MCP call that ran is held by the open collapsed group and
+committed in its line, so the run's hold below stands aside — the commit
+path and the rebuild take the view, and a refused call mid-batch commits its
+own cell without flushing again the calls the group's line holds
+(`docs/tool-groups.md` *MCP calls*). Every call of an announced batch
 carries that batch's id (`ToolCall::batch`, stamped by `App::
 start_tool_batch`, round-tripped through the rollout), and a **parallel MCP
 run** is a maximal run of consecutive history cells that are MCP, resolved
@@ -1839,7 +1855,12 @@ each **behind a gateway that answers any request naming no client with a
 them prove every request carries the `User-Agent`, whichever request it
 is. The same scripted server puts a gateway's `502`/`503` page, or a
 connection closed without a word, in the place of any answer it is told
-to, which is how a connect's retries are counted request by request. What
+to, which is how a connect's retries are counted request by request. The
+default view's folding of the calls into the collapsed tool group is tested
+with the group (`docs/tool-groups.md` *Testing*), and `smoke.sh` Phase 178
+drives it end to end: a stub provider's calls answered by a scripted stdio
+server, folded into one line, and the same turn under **Verbose output**,
+which keeps every call's own look. What
 those can't prove — that a real server's tools, descriptions and parallel
 batches come out looking right — lives in **`tests/live_mcp.rs`**, `#[ignore]`d
 like every other live test:

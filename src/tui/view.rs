@@ -629,6 +629,7 @@ impl Session<'_> {
             &self.app.history,
             self.app.tool_queue(),
             held,
+            self.app.settings().verbose,
         ));
         // The purge drops every committed row (screen and scrollback alike),
         // so nothing is "already committed" any more: reset, and let the
@@ -649,7 +650,12 @@ impl Session<'_> {
                 // collapsed group, or a parallel MCP run still in flight,
                 // has cells recorded but held, and the strip is showing them
                 // (`docs/tool-groups.md`, `docs/mcp.md`).
-                ui::committed_history(&self.app.history, self.app.tool_queue(), held),
+                ui::committed_history(
+                    &self.app.history,
+                    self.app.tool_queue(),
+                    held,
+                    self.app.settings().verbose,
+                ),
                 self.app.streaming_text(),
                 &mut self.render,
                 screen.width,
@@ -719,9 +725,15 @@ impl Session<'_> {
             return Ok(());
         };
         // Only the agent's committed cells, the main view's rule
-        // (`ui::committed_history`, `docs/mcp.md`) — and its pictures looked
-        // for again, the main rebuild's rule.
-        recheck_pictures(ui::committed_history(&run.history, &run.tool_queue, None));
+        // (`ui::committed_history`, `docs/mcp.md`) over a cell per call, as
+        // Verbose output draws them (docs/tool-groups.md) — and its pictures
+        // looked for again, the main rebuild's rule.
+        recheck_pictures(ui::committed_history(
+            &run.history,
+            &run.tool_queue,
+            None,
+            true,
+        ));
         // The rebuild's own frame, as in `repaint_conversation`.
         ui::frame(|| {
             // The preview comes FIRST, as in `repaint_conversation`: it
@@ -741,7 +753,7 @@ impl Session<'_> {
             // An agent's session view keeps a cell per call: its commits are
             // keyed on the records its own run makes (docs/tool-groups.md).
             let tail = ui::repaint_tail(
-                ui::committed_history(&run.history, &run.tool_queue, None),
+                ui::committed_history(&run.history, &run.tool_queue, None, true),
                 run.streaming.as_deref(),
                 &mut self.agent_render,
                 screen.width,
