@@ -8,6 +8,11 @@
 //! unknown-field lines ignored, and the optional single leading space after
 //! the colon stripped. `id:`/`retry:` are ignored — the MCP client never
 //! resumes a stream by id.
+//!
+//! An event's data is bounded. The transports bound each line where they
+//! read it, and the lines an event gathers until the blank one that ends it
+//! are bounded here ([`EventTooLarge`]): a server sending `data:` lines
+//! without end must not grow the process without end.
 
 /// One complete SSE event: its `event:` name (`message` when the stream
 /// didn't name one — the SSE default) and the joined `data:` payload.
@@ -17,11 +22,27 @@ pub struct SseEvent {
     pub data: String,
 }
 
+/// An event whose data ran past the parser's limit. The event is let go,
+/// and the rest of it passed over until the blank line that ends it — the
+/// next event reads as usual.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EventTooLarge {
+    /// The most an event's data may hold, in bytes.
+    pub limit: usize,
+}
+
 /// The incremental parser: push lines, collect events.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct SseParser {
     event: Option<String>,
     data: Vec<String>,
+    /// What `data` comes to once joined: its lines and a `\n` between each
+    /// two.
+    data_bytes: usize,
+    /// The most that may be.
+    limit: usize,
+    /// The event being read went past `limit` and is being passed over.
+    passing_over: bool,
     /// Carry for a chunk that ended mid-line ([`push_chunk`](Self::push_chunk)).
     partial: String,
     /// Has a line been seen — the stream's first may open on a byte-order
@@ -30,14 +51,27 @@ pub struct SseParser {
 }
 
 impl SseParser {
+    /// A parser whose events may carry at most `limit` bytes of data.
     #[must_use]
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(limit: usize) -> Self {
+        Self {
+            event: None,
+            data: Vec::new(),
+            data_bytes: 0,
+            limit,
+            passing_over: false,
+            partial: String::new(),
+            started: false,
+        }
     }
 
     /// Feed one **line** (no trailing newline). Returns the completed event
     /// when this line was the blank separator ending one.
-    pub fn push_line(&mut self, line: &str) -> Option<SseEvent> {
+    ///
+    /// # Errors
+    /// [`EventTooLarge`] when this line takes the event's data past the
+    /// limit.
+    pub fn push_line(&mut self, line: &str) -> Result<Option<SseEvent>, EventTooLarge> {
         // A CR left by a CRLF split is not content, and neither is a
         // byte-order mark opening the stream.
         let line = line.strip_suffix('\r').unwrap_or(line);
@@ -48,11 +82,14 @@ impl SseParser {
             line.strip_prefix('\u{feff}').unwrap_or(line)
         };
         if line.is_empty() {
-            return self.take_event();
+            if std::mem::take(&mut self.passing_over) {
+                return Ok(None);
+            }
+            return Ok(self.take_event());
         }
-        if let Some(rest) = line.strip_prefix(':') {
-            let _ = rest; // comment — ignored
-            return None;
+        // The rest of an event let go, and a comment, are ignored.
+        if self.passing_over || line.starts_with(':') {
+            return Ok(None);
         }
         let (field, value) = match line.split_once(':') {
             Some((field, value)) => (field, value.strip_prefix(' ').unwrap_or(value)),
@@ -60,28 +97,52 @@ impl SseParser {
         };
         match field {
             "event" => self.event = Some(value.to_string()),
-            "data" => self.data.push(value.to_string()),
+            "data" => {
+                let bytes = self
+                    .data_bytes
+                    .saturating_add(usize::from(!self.data.is_empty()))
+                    .saturating_add(value.len());
+                if bytes > self.limit {
+                    self.event = None;
+                    self.data = Vec::new();
+                    self.data_bytes = 0;
+                    self.passing_over = true;
+                    return Err(EventTooLarge { limit: self.limit });
+                }
+                self.data_bytes = bytes;
+                self.data.push(value.to_string());
+            }
             _ => {} // id/retry/unknown — ignored
         }
-        None
+        Ok(None)
     }
 
     /// Feed a raw **chunk** (any split point). Returns every event completed
     /// within it; a trailing partial line is carried to the next push.
-    pub fn push_chunk(&mut self, chunk: &str) -> Vec<SseEvent> {
+    ///
+    /// # Errors
+    /// [`EventTooLarge`] when a line of the chunk takes an event past the
+    /// limit. The events the chunk completed before it are let go with it,
+    /// and the rest of the chunk is read by the next push.
+    pub fn push_chunk(&mut self, chunk: &str) -> Result<Vec<SseEvent>, EventTooLarge> {
         let mut events = Vec::new();
         let mut buffer = std::mem::take(&mut self.partial);
         buffer.push_str(chunk);
         let mut start = 0;
         while let Some(nl) = buffer[start..].find('\n') {
-            let line = &buffer[start..start + nl];
-            if let Some(event) = self.push_line(line) {
-                events.push(event);
-            }
+            let pushed = self.push_line(&buffer[start..start + nl]);
             start += nl + 1;
+            match pushed {
+                Ok(Some(event)) => events.push(event),
+                Ok(None) => {}
+                Err(too_large) => {
+                    self.partial = buffer[start..].to_string();
+                    return Err(too_large);
+                }
+            }
         }
         self.partial = buffer[start..].to_string();
-        events
+        Ok(events)
     }
 
     /// The pending event, if any data accumulated — the blank-line flush.
@@ -89,7 +150,15 @@ impl SseParser {
         if self.data.is_empty() && self.event.is_none() {
             return None;
         }
-        let data = std::mem::take(&mut self.data).join("\n");
+        let mut lines = std::mem::take(&mut self.data);
+        self.data_bytes = 0;
+        // A lone line — what a server sends nearly always — is the data as
+        // it is, not a copy of it joined to nothing.
+        let data = if lines.len() == 1 {
+            lines.pop().unwrap_or_default()
+        } else {
+            lines.join("\n")
+        };
         let event = self.event.take().unwrap_or_else(|| "message".to_string());
         // A name with no data is dispatchable per spec, but neither MCP
         // transport sends one — treat it as noise rather than surfacing an
@@ -105,72 +174,77 @@ impl SseParser {
 mod tests {
     use super::*;
 
+    /// A parser with room for any event these tests send.
+    fn parser() -> SseParser {
+        SseParser::new(usize::MAX)
+    }
+
     /// A stream may open on a UTF-8 byte-order mark, which the SSE spec
     /// strips — kept, it made the first field `\u{feff}event` and the
     /// legacy transport's `endpoint` event never arrived.
     #[test]
     fn a_leading_byte_order_mark_is_not_part_of_the_first_field() {
-        let mut parser = SseParser::new();
-        assert_eq!(parser.push_line("\u{feff}event: endpoint"), None);
-        assert_eq!(parser.push_line("data: /messages"), None);
+        let mut parser = parser();
+        assert_eq!(parser.push_line("\u{feff}event: endpoint"), Ok(None));
+        assert_eq!(parser.push_line("data: /messages"), Ok(None));
         assert_eq!(
             parser.push_line(""),
-            Some(SseEvent {
+            Ok(Some(SseEvent {
                 event: "endpoint".to_string(),
                 data: "/messages".to_string(),
-            })
+            }))
         );
         // Only the stream's first line: a mark later on is content.
-        assert_eq!(parser.push_line("data: \u{feff}x"), None);
-        assert_eq!(parser.push_line("").unwrap().data, "\u{feff}x");
+        assert_eq!(parser.push_line("data: \u{feff}x"), Ok(None));
+        assert_eq!(parser.push_line("").unwrap().unwrap().data, "\u{feff}x");
     }
 
     #[test]
     fn a_data_line_and_a_blank_complete_an_event() {
-        let mut p = SseParser::new();
-        assert_eq!(p.push_line("data: {\"a\":1}"), None);
+        let mut p = parser();
+        assert_eq!(p.push_line("data: {\"a\":1}"), Ok(None));
         assert_eq!(
             p.push_line(""),
-            Some(SseEvent {
+            Ok(Some(SseEvent {
                 event: "message".to_string(),
                 data: "{\"a\":1}".to_string(),
-            })
+            }))
         );
     }
 
     #[test]
     fn named_events_and_multi_line_data_join() {
-        let mut p = SseParser::new();
-        p.push_line("event: endpoint");
-        p.push_line("data: /messages?session=1");
-        let ev = p.push_line("").unwrap();
+        let mut p = parser();
+        p.push_line("event: endpoint").unwrap();
+        p.push_line("data: /messages?session=1").unwrap();
+        let ev = p.push_line("").unwrap().unwrap();
         assert_eq!(ev.event, "endpoint");
         assert_eq!(ev.data, "/messages?session=1");
 
-        p.push_line("data: line one");
-        p.push_line("data: line two");
-        assert_eq!(p.push_line("").unwrap().data, "line one\nline two");
+        p.push_line("data: line one").unwrap();
+        p.push_line("data: line two").unwrap();
+        assert_eq!(p.push_line("").unwrap().unwrap().data, "line one\nline two");
     }
 
     #[test]
     fn comments_ids_and_crlf_are_tolerated() {
-        let mut p = SseParser::new();
-        p.push_line(": keep-alive");
-        p.push_line("id: 42");
-        p.push_line("retry: 100");
-        p.push_line("data: x\r");
-        let ev = p.push_line("\r").unwrap();
+        let mut p = parser();
+        p.push_line(": keep-alive").unwrap();
+        p.push_line("id: 42").unwrap();
+        p.push_line("retry: 100").unwrap();
+        p.push_line("data: x\r").unwrap();
+        let ev = p.push_line("\r").unwrap().unwrap();
         assert_eq!(ev.data, "x");
         // The bare blank after an already-flushed event yields nothing.
-        assert_eq!(p.push_line(""), None);
+        assert_eq!(p.push_line(""), Ok(None));
     }
 
     #[test]
     fn chunks_reassemble_across_arbitrary_splits() {
-        let mut p = SseParser::new();
+        let mut p = parser();
         let mut got = Vec::new();
         for chunk in ["data: hel", "lo\n\nda", "ta: world\n", "\n"] {
-            got.extend(p.push_chunk(chunk));
+            got.extend(p.push_chunk(chunk).unwrap());
         }
         assert_eq!(
             got.iter().map(|e| e.data.as_str()).collect::<Vec<_>>(),
@@ -180,10 +254,61 @@ mod tests {
 
     #[test]
     fn a_value_keeps_extra_colons_and_only_one_leading_space() {
-        let mut p = SseParser::new();
-        p.push_line("data: https://a/b?c=d");
-        assert_eq!(p.push_line("").unwrap().data, "https://a/b?c=d");
-        p.push_line("data:  two spaces");
-        assert_eq!(p.push_line("").unwrap().data, " two spaces");
+        let mut p = parser();
+        p.push_line("data: https://a/b?c=d").unwrap();
+        assert_eq!(p.push_line("").unwrap().unwrap().data, "https://a/b?c=d");
+        p.push_line("data:  two spaces").unwrap();
+        assert_eq!(p.push_line("").unwrap().unwrap().data, " two spaces");
+    }
+
+    /// An event's data is bounded, its lines and the `\n` between each two
+    /// counted: an event at the limit is kept, and the line that takes one
+    /// past it is refused. That event is let go, name and all, and the rest
+    /// of it passed over until the blank line that ends it — the next event
+    /// reads as usual.
+    #[test]
+    fn an_event_past_the_limit_is_let_go_and_the_next_one_reads() {
+        let mut p = SseParser::new(9);
+        assert_eq!(p.push_line("data: 1234"), Ok(None));
+        assert_eq!(p.push_line("data: 5678"), Ok(None));
+        assert_eq!(p.push_line("").unwrap().unwrap().data, "1234\n5678");
+        assert_eq!(p.push_line("event: big"), Ok(None));
+        assert_eq!(p.push_line("data: 1234"), Ok(None));
+        assert_eq!(p.push_line("data: 56789"), Err(EventTooLarge { limit: 9 }));
+        assert_eq!(p.push_line("data: more of it"), Ok(None));
+        assert_eq!(p.push_line(""), Ok(None), "the event let go ends here");
+        assert_eq!(p.push_line("data: next"), Ok(None));
+        assert_eq!(
+            p.push_line(""),
+            Ok(Some(SseEvent {
+                event: "message".to_string(),
+                data: "next".to_string(),
+            })),
+            "its name went with it"
+        );
+        // One line past the limit on its own is refused too.
+        assert_eq!(
+            p.push_line("data: 0123456789"),
+            Err(EventTooLarge { limit: 9 })
+        );
+        assert_eq!(p.push_line(""), Ok(None));
+    }
+
+    /// A chunk that takes an event past the limit is refused, and the part
+    /// of it after the refused line is read by the next push.
+    #[test]
+    fn a_chunk_past_the_limit_is_refused_and_its_rest_read_next() {
+        let mut p = SseParser::new(4);
+        assert_eq!(
+            p.push_chunk("data: 12345\ndata: x\n\ndata: ok\n"),
+            Err(EventTooLarge { limit: 4 })
+        );
+        assert_eq!(
+            p.push_chunk("\n").unwrap(),
+            [SseEvent {
+                event: "message".to_string(),
+                data: "ok".to_string(),
+            }]
+        );
     }
 }

@@ -327,7 +327,10 @@ in **`src/llm/mcp/`**.
   `x-mcp-header` stays).
 - `mcp::sse` — the Server-Sent-Events frame parser (`data:`/`event:` lines,
   multi-line data, comment lines) shared by both HTTP transports; pure over
-  `&str` pushes, tested without a socket.
+  `&str` pushes, tested without a socket. An event's data is bounded like a
+  message (`EventTooLarge` past the transports' 16 MiB), so a server sending
+  `data:` lines with no blank one to end them cannot grow the process
+  without end.
 - `mcp::status` — what the UI consumes: `McpServerSnapshot { name, scope,
   config_path, status, url_or_command, auth, server_info, tools }` with
   `McpServerStatus` (`Connected`/`Pending`/`NeedsAuth`/`Failed(reason)`/

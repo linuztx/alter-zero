@@ -1358,14 +1358,20 @@ fn listen_for_changes(live: &Mutex<Option<Endpoint>>, stop: &AtomicBool, modern:
         let opened = Instant::now();
         match open_change_stream(&endpoint, modern, id) {
             Ok(response) => {
-                let mut parser = SseParser::new();
+                let mut parser = SseParser::new(MAX_MESSAGE_BYTES);
                 let mut reader = BufReader::new(response);
                 while !stop.load(Ordering::Relaxed) {
                     let Ok(Some(line)) = read_line_capped(&mut reader, MAX_MESSAGE_BYTES) else {
                         break;
                     };
-                    if let Some(event) = parser.push_line(&line) {
-                        endpoint.changes.deliver(&event.data);
+                    match parser.push_line(&line) {
+                        Ok(Some(event)) => {
+                            endpoint.changes.deliver(&event.data);
+                        }
+                        Ok(None) => {}
+                        // An event past the cap ends the stream as a line
+                        // past it does, and the stream is opened again.
+                        Err(_) => break,
                     }
                 }
                 if opened.elapsed() < LISTEN_MIN_LIFE {
@@ -1461,10 +1467,16 @@ fn read_line_capped(reader: &mut impl BufRead, cap: usize) -> std::io::Result<Op
     } else if buf.len() > cap {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
-            format!("a message from the server is over {}", byte_size(cap)),
+            too_large(cap),
         ));
     }
     Ok(Some(lossy_text(buf)))
+}
+
+/// What a message past `cap` is refused with — a line past it, or an SSE
+/// event whose lines gather past it.
+fn too_large(cap: usize) -> String {
+    format!("a message from the server is over {}", byte_size(cap))
 }
 
 /// Read a whole body of at most `cap` bytes, decoded lossily.
@@ -1644,7 +1656,7 @@ fn post_blocking(
         .to_ascii_lowercase();
     if content_type.contains("text/event-stream") {
         // Drain the SSE body until the request's id answers.
-        let mut parser = SseParser::new();
+        let mut parser = SseParser::new(MAX_MESSAGE_BYTES);
         let mut reader = BufReader::new(response);
         loop {
             if abandoned.load(Ordering::Relaxed) {
@@ -1658,8 +1670,14 @@ fn post_blocking(
                 }
                 Err(_) => return wrap(PostOutcome::StreamBroken),
             };
-            let Some(event) = parser.push_line(&line) else {
-                continue;
+            let event = match parser.push_line(&line) {
+                Ok(Some(event)) => event,
+                Ok(None) => continue,
+                // An event past the cap fails the request as a line past it
+                // does.
+                Err(_) => {
+                    return PostOutcome::Err(TransportError::Failed(too_large(MAX_MESSAGE_BYTES)));
+                }
             };
             match parse_incoming(&event.data) {
                 Some(Incoming::Response { id, result }) if id == want => {
@@ -1795,15 +1813,19 @@ impl SseTransport {
                 ))));
                 return;
             }
-            let mut parser = SseParser::new();
+            let mut parser = SseParser::new(MAX_MESSAGE_BYTES);
             let mut answers: Option<Endpoint> = None;
             let mut reader = BufReader::new(response);
             while !stream_closed.load(Ordering::Relaxed) {
                 let Ok(Some(line)) = read_line_capped(&mut reader, MAX_MESSAGE_BYTES) else {
                     break;
                 };
-                let Some(event) = parser.push_line(&line) else {
-                    continue;
+                let event = match parser.push_line(&line) {
+                    Ok(Some(event)) => event,
+                    Ok(None) => continue,
+                    // An event past the cap ends the stream as a line past
+                    // it does.
+                    Err(_) => break,
                 };
                 match (event.event.as_str(), &answers) {
                     ("endpoint", None) => {
@@ -2729,6 +2751,37 @@ echo clean >> '{seen}'"#,
             *heard.lock().unwrap(),
             [crate::mcp::TOOLS_LIST_CHANGED, "notifications/progress"]
         );
+    }
+
+    /// An event that gathers `data:` lines past the message cap, with no
+    /// blank line to end it, fails the request the way a line past the cap
+    /// does — rather than being held while it grows.
+    #[test]
+    fn an_event_past_the_message_cap_fails_the_request() {
+        let url = http_fixture(|_, stream| {
+            let _ = stream.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
+            );
+            let line = format!("data: {}\n", "x".repeat(64 * 1024));
+            for _ in 0..=MAX_MESSAGE_BYTES / (64 * 1024) {
+                if stream.write_all(line.as_bytes()).is_err() {
+                    return;
+                }
+            }
+            let _ = stream.write_all(b"\n");
+        });
+        let mut t = legacy_http(url);
+        match t.request(
+            "tools/call",
+            json!({}),
+            Duration::from_secs(20),
+            &CancelToken::new(),
+        ) {
+            Err(TransportError::Failed(detail)) => {
+                assert_eq!(detail, "a message from the server is over 16 MB");
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
     }
 
     /// A legacy server's answer in its POST's body is read once, as the text

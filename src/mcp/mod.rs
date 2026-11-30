@@ -58,7 +58,7 @@ pub use self::protocol::{
     server_request, server_request_answer, tools_list_params, unsupported_versions, user_agent,
     with_meta,
 };
-pub use self::sse::{SseEvent, SseParser};
+pub use self::sse::{EventTooLarge, SseEvent, SseParser};
 pub use self::status::{
     McpAuthState, McpClientRequest, McpClientSource, McpEntryClient, McpServerSnapshot,
     McpServerStatus, ToolParameter, auth_state, issuer_display, issuer_host, oauth_redirect_uri,
