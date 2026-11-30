@@ -2128,7 +2128,13 @@ pub fn read_window(
     let mut kept_bytes = 0usize;
     let mut cut = false;
     'read: loop {
-        let buf = reader.fill_buf()?;
+        // A read a signal interrupted is read again, as reading the file
+        // whole retried it.
+        let buf = match reader.fill_buf() {
+            Ok(buf) => buf,
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(err) => return Err(err),
+        };
         if buf.is_empty() {
             break;
         }
@@ -4001,6 +4007,309 @@ mod tests {
     fn format_read_notes_an_offset_past_the_end() {
         let out = format_read("only one line", Some(5), None);
         assert!(out.contains("past the end"), "got {out}");
+    }
+
+    // --- the streamed read against the whole-file read (docs/tools.md) ---
+
+    /// [`read_window`] in the shape the oracle tests below ask it in: any
+    /// reader, through a buffer; `None` for an empty file.
+    fn read_numbered(
+        reader: impl std::io::Read,
+        offset: Option<usize>,
+        limit: Option<usize>,
+        max_bytes: usize,
+    ) -> std::io::Result<Option<(String, bool)>> {
+        let window = read_window(std::io::BufReader::new(reader), offset, limit, max_bytes)?;
+        Ok(match window {
+            ReadWindow::Empty => None,
+            ReadWindow::Text(text, truncated) => Some((text, truncated)),
+        })
+    }
+
+    /// The `read` tool's text path as it was, with the whole file in memory:
+    /// decoded lossily, numbered by [`format_read`], cut by
+    /// [`truncate_output`] — the oracle [`read_numbered`] is held to, byte for
+    /// byte. `None` for an empty file.
+    fn read_whole(
+        bytes: &[u8],
+        offset: Option<usize>,
+        limit: Option<usize>,
+        max_bytes: usize,
+    ) -> Option<(String, bool)> {
+        let content = String::from_utf8_lossy(bytes);
+        if content.is_empty() {
+            return None;
+        }
+        Some(truncate_output(
+            format_read(&content, offset, limit),
+            max_bytes,
+        ))
+    }
+
+    /// The next of a sequence of pseudo-random numbers (SplitMix64).
+    fn next_random(state: &mut u64) -> u64 {
+        *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = *state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// A file read a few bytes at a time — every split a read can make:
+    /// inside a character, between a `\r` and its `\n`, at a line's end —
+    /// with a read interrupted by a signal now and then, which is retried.
+    struct Trickle<'a> {
+        bytes: &'a [u8],
+        state: u64,
+    }
+
+    impl std::io::Read for Trickle<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let roll = next_random(&mut self.state);
+            if roll.is_multiple_of(11) {
+                return Err(std::io::ErrorKind::Interrupted.into());
+            }
+            let n = (roll % 7 + 1) as usize;
+            let n = n.min(self.bytes.len()).min(buf.len());
+            buf[..n].copy_from_slice(&self.bytes[..n]);
+            self.bytes = &self.bytes[n..];
+            Ok(n)
+        }
+    }
+
+    /// `read_numbered` over `bytes` — read whole and read a few bytes at a
+    /// time — answers what the whole-file composition answered.
+    fn assert_streams_like_the_whole_file(
+        bytes: &[u8],
+        offset: Option<usize>,
+        limit: Option<usize>,
+        max_bytes: usize,
+        seed: u64,
+    ) {
+        let want = read_whole(bytes, offset, limit, max_bytes);
+        let whole = read_numbered(std::io::Cursor::new(bytes), offset, limit, max_bytes)
+            .expect("an in-memory read cannot fail");
+        assert_eq!(
+            whole, want,
+            "{bytes:?} offset {offset:?} limit {limit:?} cap {max_bytes}"
+        );
+        let trickle = Trickle { bytes, state: seed };
+        let trickled =
+            read_numbered(trickle, offset, limit, max_bytes).expect("interruptions are retried");
+        assert_eq!(
+            trickled, want,
+            "read a few bytes at a time: {bytes:?} offset {offset:?} limit {limit:?} cap \
+             {max_bytes}"
+        );
+    }
+
+    /// The pieces a generated file is made of: text in every width UTF-8
+    /// has, both line endings and a bare `\r`, and bytes that are not UTF-8
+    /// — lone, truncated, and next to the line breaks.
+    const READ_PIECES: &[&[u8]] = &[
+        b"a",
+        b"bcd",
+        b" ",
+        b"\t",
+        b"\n",
+        b"\n",
+        b"\n",
+        b"\r",
+        b"\r\n",
+        b"\r\n",
+        "\u{e9}".as_bytes(),
+        "\u{65e5}".as_bytes(),
+        "\u{1F600}".as_bytes(),
+        b"\xff",
+        b"\x80",
+        b"\xe2\x82",
+        b"\xf0\x9f\x98",
+        b"\xc3",
+        b"\0",
+    ];
+
+    /// A generated file of about `pieces` pieces, some of them repeated into
+    /// long lines.
+    fn generated_file(state: &mut u64, pieces: usize) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for _ in 0..pieces {
+            let piece = READ_PIECES[(next_random(state) % READ_PIECES.len() as u64) as usize];
+            let repeat = if next_random(state).is_multiple_of(40) {
+                (next_random(state) % 300) as usize
+            } else {
+                1
+            };
+            for _ in 0..repeat {
+                bytes.extend_from_slice(piece);
+            }
+        }
+        bytes
+    }
+
+    /// An offset or a limit worth trying on a file of `lines` lines: none,
+    /// the edges, around the end, past it, and the largest there is.
+    fn generated_count(state: &mut u64, lines: usize) -> Option<usize> {
+        match next_random(state) % 8 {
+            0 => None,
+            1 => Some(0),
+            2 => Some(1),
+            3 => Some(usize::MAX),
+            _ => Some((next_random(state) % (lines as u64 + 3)) as usize),
+        }
+    }
+
+    #[test]
+    fn a_streamed_read_answers_what_the_whole_file_read_did() {
+        let mut state = 0x5EED;
+        for case in 0..20_000 {
+            let pieces = (next_random(&mut state) % 60) as usize;
+            let bytes = generated_file(&mut state, pieces);
+            let lines = bytes.iter().filter(|&&b| b == b'\n').count() + 1;
+            let offset = generated_count(&mut state, lines);
+            let limit = generated_count(&mut state, lines);
+            let max_bytes = match next_random(&mut state) % 4 {
+                0 => TOOL_OUTPUT_MAX_BYTES,
+                _ => (next_random(&mut state) % 120) as usize,
+            };
+            assert_streams_like_the_whole_file(&bytes, offset, limit, max_bytes, case);
+        }
+    }
+
+    #[test]
+    fn a_streamed_read_of_a_file_past_the_cap_answers_what_the_whole_file_read_did() {
+        // Files far past the output cap — long lines, many lines — read at the
+        // cap the tool uses.
+        let mut state = 0xB16;
+        for case in 0..60 {
+            let pieces = 2_000 + (next_random(&mut state) % 30_000) as usize;
+            let bytes = generated_file(&mut state, pieces);
+            let lines = bytes.iter().filter(|&&b| b == b'\n').count() + 1;
+            let offset = generated_count(&mut state, lines);
+            let limit = generated_count(&mut state, lines);
+            assert_streams_like_the_whole_file(&bytes, offset, limit, TOOL_OUTPUT_MAX_BYTES, case);
+        }
+    }
+
+    #[test]
+    fn a_streamed_read_cuts_at_the_cap_where_the_whole_file_read_did() {
+        // Every cap around the length of the answer — the answer one byte
+        // short of it, at it and past it, a character straddling it.
+        let files: [&[u8]; 6] = [
+            b"one\ntwo\nthree\n",
+            b"one\r\ntwo\r\nthree",
+            "\u{65e5}\u{672c}\n\u{1F600}x\n\u{e9}".as_bytes(),
+            b"a\xff\r\nb\xe2\x82\r\n\xf0\x9f\r",
+            b"\n\n\n\n\n\n\n\n\n\n\n",
+            b"x\r",
+        ];
+        for (n, bytes) in files.into_iter().enumerate() {
+            for max_bytes in 0..48 {
+                for offset in [None, Some(2), Some(9)] {
+                    for limit in [None, Some(0), Some(1), Some(2), Some(10)] {
+                        assert_streams_like_the_whole_file(
+                            bytes, offset, limit, max_bytes, n as u64,
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_streamed_read_strips_a_carriage_return_only_before_a_line_feed() {
+        // `str::lines`' rule: `\r\n` ends a line, a bare `\r` is text — even
+        // the one at the very end of the file.
+        let read = |bytes: &[u8]| {
+            read_numbered(
+                std::io::Cursor::new(bytes),
+                None,
+                None,
+                TOOL_OUTPUT_MAX_BYTES,
+            )
+            .expect("reads")
+            .expect("not empty")
+            .0
+        };
+        assert_eq!(read(b"a\r\nb\rc\r\n"), "1 a\n2 b\rc");
+        assert_eq!(read(b"a\r\nb\r"), "1 a\n2 b\r");
+        assert_eq!(read(b"\xe2\x82\r\n"), "1 \u{FFFD}");
+    }
+
+    #[test]
+    fn a_streamed_read_of_an_empty_file_says_it_is_empty() {
+        let read = |bytes: &[u8]| {
+            read_numbered(
+                std::io::Cursor::new(bytes),
+                None,
+                None,
+                TOOL_OUTPUT_MAX_BYTES,
+            )
+            .expect("reads")
+        };
+        assert_eq!(read(b""), None, "the executor says the file is empty");
+        assert_eq!(
+            read(b"\n"),
+            Some(("1 ".to_string(), false)),
+            "one empty line is not an empty file"
+        );
+    }
+
+    /// A file that never ends — a log still being written, a device — of
+    /// four-character lines, counting what was read of it.
+    struct Endless {
+        read: usize,
+    }
+
+    impl std::io::Read for Endless {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            for (i, byte) in buf.iter_mut().enumerate() {
+                *byte = if (self.read + i) % 5 == 4 {
+                    b'\n'
+                } else {
+                    b'x'
+                };
+            }
+            self.read += buf.len();
+            Ok(buf.len())
+        }
+    }
+
+    #[test]
+    fn a_streamed_read_stops_once_its_window_is_read() {
+        let mut file = Endless { read: 0 };
+        let out = read_numbered(&mut file, Some(3), Some(2), TOOL_OUTPUT_MAX_BYTES)
+            .expect("reads")
+            .expect("not empty");
+        assert_eq!(out, ("3 xxxx\n4 xxxx".to_string(), false));
+        assert!(
+            file.read <= 1 << 20,
+            "read {} bytes of the file for a two-line window",
+            file.read
+        );
+        let (out, truncated) =
+            read_numbered(Endless { read: 0 }, None, None, TOOL_OUTPUT_MAX_BYTES)
+                .expect("reads")
+                .expect("not empty");
+        assert!(out.starts_with("   1 xxxx\n   2 xxxx\n"), "{out}");
+        assert!(!truncated, "2,000 short lines fit the cap");
+        assert_eq!(out.lines().count(), READ_DEFAULT_LIMIT);
+    }
+
+    #[test]
+    fn a_streamed_read_fails_with_the_files_error() {
+        struct Broken(bool);
+        impl std::io::Read for Broken {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                if std::mem::replace(&mut self.0, true) {
+                    return Err(std::io::Error::other("a bad sector"));
+                }
+                buf[..4].copy_from_slice(b"a\nb\n");
+                Ok(4)
+            }
+        }
+        let err = read_numbered(Broken(false), None, None, TOOL_OUTPUT_MAX_BYTES)
+            .expect_err("the read fails");
+        assert_eq!(err.to_string(), "a bad sector");
     }
 
     #[test]
