@@ -174,15 +174,25 @@ release heading when a version is cut.
     of the context is kept the compact way the Ctrl+O transcript is.
   - Resizing the terminal, `/clear`, a rewind and `--resume` no longer build
     the whole conversation's screen at once to redraw it, which cost up to
-    96 MB on a wide terminal each time.
+    96 MB on a wide terminal each time, even with a picture in the
+    conversation, and they render only the part of a long conversation they
+    redraw. A subagent's session view no longer copies its conversation to
+    redraw it.
   - Each turn grows the app less: the conversation's text is shared between
     the copies a request makes instead of copied every round, and the
     transcript's bookkeeping for each row takes half the space it did.
   - `read` of a few lines of a huge file costs those lines, not the file: 50
     lines at the end of a 90 MB log took 90 MB.
   - Resuming a long conversation reads its file once instead of four times,
-    and launching reads your input history once instead of holding it
-    three times over.
+    the `/resume` list reads only the start of each file, and launching reads
+    your input history once instead of holding it three times over.
+  - `/export` of a long conversation takes a tenth of the memory it did:
+    85 MB to 9 MB for a 3 MB transcript.
+  - A lifecycle hook on one event no longer makes every other event build
+    its payload: a single `Stop` hook made an 8.9 MB `write` cost 30 MB.
+  - A large MCP tool result costs 40% less on its way in.
+  - `read` of an image too large to send no longer reads the file to say
+    so: a 128 MB photo took 128 MB.
   - A long streaming reply keeps a fifth of the memory it did while it
     streams.
   - A session at rest is about 2.5 MB smaller on Linux (12.6 MB to 10.0 MB
@@ -300,6 +310,16 @@ release heading when a version is cut.
 - **`read` of a file with no end stops at Esc.** `read` of `/dev/zero` or a
   similar file used to fill memory until the system killed the app; it now
   reads in bounded memory, and Esc stops it.
+
+- **An MCP server streaming one event without end no longer grows the app's
+  memory.** An event's data is now held to the 16 MiB a message may be, and
+  a sign-in server's answer to 64 KiB.
+
+- **A conversation or the input history is never left cut off by a
+  rewrite.** Closing the app while it rewrote a conversation after a rewind,
+  or compacted the input history at launch, could leave the file partly
+  written. Both are now written beside the file and put in its place once
+  whole.
 
 ## [0.20.0] - 2026-11-23
 
