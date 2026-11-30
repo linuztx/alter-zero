@@ -882,7 +882,11 @@ skips it inline: the **quiet resolved MCP cell** — its whole inline presence
 is the one dim `Called {server}` line, and in auto mode every server call
 resolves noted, so the row doubled each cell into noise (a parallel run's
 aggregated line never carried it anyway); the Ctrl+O transcript, the rollout
-and a failed MCP call's loud cell keep the record (`docs/mcp.md`).
+and a failed MCP call's loud cell keep the record (`docs/mcp.md`). That cell
+is **Verbose output**'s: in the default view the call folds into the
+collapsed tool group, whose line shows no member's note, the way it shows
+none for a command the classifier allowed (`docs/tool-groups.md` *MCP
+calls*).
 
 A **denied** call never runs: the seam returns `Approval::Reject` with
 `Denied by auto mode classifier` (+ `Reason: {…}` on a second line, the

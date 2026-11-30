@@ -48,24 +48,32 @@ use crate::app::{
     leading_group_calls, pending_edit_lines, previewed_display, read_session, step_session,
 };
 
-/// One clause of a group's line: its verb, what it acted on, its count, its
-/// noun — and, for the scratchpad edits, the lines they changed.
+/// One clause of a group's line: its verb, what it counts, and what rides
+/// beside it — the lines the scratchpad edits changed, the calls that
+/// errored.
 struct Clause {
     verb: &'static str,
-    /// What the verb names ahead of any count — the servers an MCP clause
-    /// called, `Deepwiki, Context7` — `None` for every other clause.
-    object: Option<String>,
-    /// `None` for a clause that names no number: a listing of the running
-    /// sessions names no session to count, and an MCP clause of one call
-    /// names its server alone.
-    count: Option<usize>,
-    noun: &'static str,
+    body: ClauseBody,
     lines: Option<EditLines>,
     /// How many of the clause's calls errored, said dim after it — `· 1
     /// errored`: the commands' failures ride the first clause about commands
     /// or the sessions they run in, the MCP calls' their own clause
-    /// (`docs/tool-groups.md` *Failures*, *MCP calls*).
-    errors: Option<usize>,
+    /// (`docs/tool-groups.md` *Failures*, *MCP calls*). None at 0.
+    errored: usize,
+}
+
+/// What a clause counts, in the order it reads.
+enum ClauseBody {
+    /// The count, bold, then its noun: `2 files`.
+    Counted { count: usize, noun: &'static str },
+    /// A noun that names no number: a listing of the running sessions names
+    /// no session to count.
+    Bare(&'static str),
+    /// The servers a run of MCP calls reached, then — past one call — how
+    /// many calls, bold: `Deepwiki, Context7 3 times`; one call is the server
+    /// alone, the line its own cell always settled as (`docs/tool-groups.md`
+    /// *MCP calls*).
+    Servers { names: String, calls: usize },
 }
 
 /// A group's clauses in the reference's order — what it did, then what it
@@ -78,22 +86,21 @@ fn clauses(counts: &GroupCounts, active: bool) -> Vec<Clause> {
     let plural = |count: usize, one: &'static str, many: &'static str| {
         if count == 1 { one } else { many }
     };
-    let clause = |verb, count, noun| Clause {
+    let clause = |verb, body| Clause {
         verb,
-        object: None,
-        count: Some(count),
-        noun,
+        body,
         lines: None,
-        errors: None,
+        errored: 0,
     };
+    let counted = |verb, count, noun| clause(verb, ClauseBody::Counted { count, noun });
     // The commands' failures, for the first clause about commands or the
     // sessions they run in.
-    let mut failed = (counts.failed > 0).then_some(counts.failed);
+    let mut failed = counts.failed;
     let mut out = Vec::new();
     if counts.edits > 0 {
         out.push(Clause {
             lines: Some(counts.lines),
-            ..clause(
+            ..counted(
                 pick("making", "made"),
                 counts.edits,
                 plural(counts.edits, "scratchpad edit", "scratchpad edits"),
@@ -102,8 +109,8 @@ fn clauses(counts: &GroupCounts, active: bool) -> Vec<Clause> {
     }
     if counts.commands > 0 {
         out.push(Clause {
-            errors: failed.take(),
-            ..clause(
+            errored: std::mem::take(&mut failed),
+            ..counted(
                 pick("running", "ran"),
                 counts.commands,
                 plural(counts.commands, "shell command", "shell commands"),
@@ -117,8 +124,8 @@ fn clauses(counts: &GroupCounts, active: bool) -> Vec<Clause> {
     ] {
         if count > 0 {
             out.push(Clause {
-                errors: failed.take(),
-                ..clause(
+                errored: std::mem::take(&mut failed),
+                ..counted(
                     pick(live, done),
                     count,
                     plural(count, "session", "sessions"),
@@ -128,35 +135,41 @@ fn clauses(counts: &GroupCounts, active: bool) -> Vec<Clause> {
     }
     if counts.session_lists > 0 {
         out.push(Clause {
-            count: None,
-            errors: failed.take(),
-            ..clause(pick("listing", "listed"), 0, "the running sessions")
+            errored: std::mem::take(&mut failed),
+            ..clause(
+                pick("listing", "listed"),
+                ClauseBody::Bare("the running sessions"),
+            )
         });
     }
     if counts.mcp_calls > 0 {
         out.push(Clause {
-            object: Some(crate::mcp::servers_label(&counts.mcp_servers)),
-            count: (counts.mcp_calls > 1).then_some(counts.mcp_calls),
-            errors: (counts.mcp_failed > 0).then_some(counts.mcp_failed),
-            ..clause(pick("calling", "called"), 0, "times")
+            errored: counts.mcp_failed,
+            ..clause(
+                pick("calling", "called"),
+                ClauseBody::Servers {
+                    names: crate::mcp::servers_label(&counts.mcp_servers),
+                    calls: counts.mcp_calls,
+                },
+            )
         });
     }
     if counts.searches > 0 {
-        out.push(clause(
+        out.push(counted(
             pick("searching for", "searched for"),
             counts.searches,
             plural(counts.searches, "pattern", "patterns"),
         ));
     }
     if counts.reads > 0 {
-        out.push(clause(
+        out.push(counted(
             pick("reading", "read"),
             counts.reads,
             plural(counts.reads, "file", "files"),
         ));
     }
     if counts.lists > 0 {
-        out.push(clause(
+        out.push(counted(
             pick("listing", "listed"),
             counts.lists,
             plural(counts.lists, "directory", "directories"),
@@ -186,20 +199,20 @@ fn summary_spans(
         };
         spans.push(Span::styled(format!("{verb} "), style));
         let bold = style.add_modifier(Modifier::BOLD);
-        match (clause.object, clause.count) {
-            // `called Deepwiki, Context7 3 times` — the servers, then the
-            // calls when there was more than one.
-            (Some(object), Some(count)) => {
-                spans.push(Span::styled(format!("{object} "), style));
+        match clause.body {
+            ClauseBody::Counted { count, noun } => {
                 spans.push(Span::styled(count.to_string(), bold));
-                spans.push(Span::styled(format!(" {}", clause.noun), style));
+                spans.push(Span::styled(format!(" {noun}"), style));
             }
-            (Some(object), None) => spans.push(Span::styled(object, style)),
-            (None, Some(count)) => {
-                spans.push(Span::styled(count.to_string(), bold));
-                spans.push(Span::styled(format!(" {}", clause.noun), style));
+            ClauseBody::Bare(noun) => spans.push(Span::styled(noun.to_string(), style)),
+            ClauseBody::Servers { names, calls } => {
+                spans.push(Span::styled(names, style));
+                if calls > 1 {
+                    spans.push(Span::styled(" ".to_string(), style));
+                    spans.push(Span::styled(calls.to_string(), bold));
+                    spans.push(Span::styled(" times".to_string(), style));
+                }
             }
-            (None, None) => spans.push(Span::styled(clause.noun.to_string(), style)),
         }
         // `+55 -2`, dim beside the clause; a side that changed nothing is
         // left out.
@@ -210,9 +223,12 @@ fn summary_spans(
                 spans.push(Span::styled(format!("{sign}{count}"), dim));
             }
         }
-        if let Some(errored) = clause.errors {
+        if clause.errored > 0 {
             spans.push(Span::styled(TOOL_GROUP_ERRORED_SEPARATOR.to_string(), dim));
-            spans.push(Span::styled(format!("{errored} {TOOL_GROUP_ERRORED}"), dim));
+            spans.push(Span::styled(
+                format!("{} {TOOL_GROUP_ERRORED}", clause.errored),
+                dim,
+            ));
         }
     }
     if active {

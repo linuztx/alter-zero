@@ -1850,7 +1850,12 @@ each **behind a gateway that answers any request naming no client with a
 them prove every request carries the `User-Agent`, whichever request it
 is. The same scripted server puts a gateway's `502`/`503` page, or a
 connection closed without a word, in the place of any answer it is told
-to, which is how a connect's retries are counted request by request. What
+to, which is how a connect's retries are counted request by request. The
+default view's folding of the calls into the collapsed tool group is tested
+with the group (`docs/tool-groups.md` *Testing*), and `smoke.sh` Phase 178
+drives it end to end: a stub provider's calls answered by a scripted stdio
+server, folded into one line, and the same turn under **Verbose output**,
+which keeps every call's own look. What
 those can't prove — that a real server's tools, descriptions and parallel
 batches come out looking right — lives in **`tests/live_mcp.rs`**, `#[ignore]`d
 like every other live test:

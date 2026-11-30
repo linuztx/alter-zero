@@ -178,8 +178,11 @@ Three pieces make that hold:
   rebuilt the screen from history (closing a permission prompt does, which is
   why the first cell sometimes appeared). `ui::resolved_tools_commit_lines`
   commits the last N tool records instead, each exactly as its own resolution
-  would have — the first flushing any parallel MCP run it was holding
-  (`docs/mcp.md`) — which is the rows a rebuild paints from the same history.
+  would have — the first flushing any parallel MCP run it was holding, which
+  only **Verbose output** holds (`docs/mcp.md`; in the default view the
+  collapsed group held those calls and committed its line first,
+  `docs/tool-groups.md` *MCP calls*) — which is the rows a rebuild paints
+  from the same history.
 
 A subagent's batch settles the same way (`AgentRun::resolve_tools`, on the
 roster's `x`, an Esc that takes its group down, or its own backend error):

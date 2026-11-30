@@ -542,7 +542,12 @@ Called Deepwiki 2 times, read 1 file (ctrl+o to expand)
   as the MCP cell always did; past one the number is **bold**, like every
   clause's count.
 - **Every call counts**, the way every shell command does: a run that asked
-  DeepWiki the same question twice asked it twice.
+  DeepWiki the same question twice asked it twice. And **every call joins**,
+  whatever it does — a lookup as much as a write to an issue tracker — the
+  way every `bash` command joins as a shell command: the line counts what
+  ran, and Ctrl+O has each call whole. That is also why the verb is
+  `called`: an MCP call can change something as easily as read it, and
+  `called`, unlike `read` or `searched`, does not pretend to know which.
 - The `⎿` row names the call the way its permission prompt does — the
   server, the tool, and the arguments in the `key: "value"` form, in the
   model's own key order (`mcp::pretty_args`) — with no prompt in front of it
@@ -552,7 +557,8 @@ Called Deepwiki 2 times, read 1 file (ctrl+o to expand)
 - A call still running after [`TOOL_GROUP_CLOCK_DELAY`] wears its clock at
   the end of the row, `(12s)`: a server answering a question can take tens of
   seconds, and a row with no clock reads as frozen. No line count follows it,
-  since an MCP call streams nothing.
+  since an MCP call streams nothing, and no Ctrl+B hint hangs off the cell:
+  an MCP call cannot move to the background.
 - A call that **ran and failed** — the server's own error (`isError`), a
   server that could not be reached, one that wants signing in to — joins like
   a failed command, the model having read the error. The clause counts it in
@@ -572,8 +578,10 @@ Called Deepwiki 2 times, read 1 file (ctrl+o to expand)
 - A **permission prompt** about an MCP call keeps the group open, as one
   about any member does: the group at rest over the call being asked about.
   When every call left in the batch is an MCP call, that call's cell is the
-  aggregated one, counting only the calls still waiting — the ones that ran
-  are the group's, above it.
+  aggregated one, counting only the calls still waiting
+  (`ui::tool::mcp_queue_lines`) — the ones that ran are the group's, above
+  it. So is a subagent's prompt raised while the round's MCP calls wait
+  behind its tree, where the strip's group cell counts them as one.
 
 **Verbose output** keeps the MCP cells' own look (`docs/mcp.md`
 *Rendering*): `● Calling Deepwiki…` while a call runs, a `Called Deepwiki
@@ -582,11 +590,13 @@ times` line — and the loud red cell for a failure. In the default view that
 look is gone from the conversation. Every MCP call that ran is a member, held
 by the open group and committed in its line, so the parallel run's own hold —
 which held a run's cells back while its batch went on and committed them as
-one line (`ui::tool::mcp_run`, `held_run_len`) — stands aside: the commit
-path and the rebuild take the view (`tool_commit_lines`,
-`resolved_tools_commit_lines`, `committed_history`), and a call that is no
-member, refused or cut by Esc mid-batch, commits its own cell alone rather
-than flushing again the calls the group's line already holds.
+one line (`ui::tool::mcp_run`) — stands aside: `held_run_len` holds nothing
+outside Verbose output, and the commit path and the rebuild take the view
+(`tool_commit_lines`, `resolved_tools_commit_lines`, `committed_history`),
+so a call that is no member, refused or cut by Esc mid-batch, commits its
+own cell alone rather than flushing again the calls the group's line already
+holds. `mcp_batch_lines`, the aggregated cell, is `None` outside Verbose
+output, so the strip draws the group's cell in its place.
 
 ## The group's lifecycle
 
@@ -721,11 +731,12 @@ or a later step's), a
 `bashlist`'s row saying what it found, a stop keeping the clauses, the Ctrl+B
 hint off a grouped command, and for MCP calls — the settled `Called Deepwiki
 2 times, read 1 file` line, the servers each once in call order, the clause
-after the commands, its own errored count, the call on the row, its clock and
-its `(errored)` tail, a long call cut, an all-MCP batch as the group's cell
-(the aggregated cell kept for Verbose output), the prompt's context, and a
-refusal or an Esc mid-batch committing its own cells without flushing the
-group's calls again —
+after the commands, its own errored count, the call on the row (alone when
+it has no arguments), its clock and its `(errored)` tail, a long call cut,
+an all-MCP batch as the group's cell (the aggregated cell kept for Verbose
+output), the prompt's context — under a subagent's tree too, and the whole
+batch's count under Verbose output — and a refusal or an Esc mid-batch
+committing its own cells without flushing the group's calls again —
 in `ui/tests/tool_group.rs`; `read_kind` and `is_read_only` over the
 reference's own cases plus adversarial ones (redirect spellings, unicode
 spaces, `find` grouping, line continuations) in `read_only/tests.rs`; the
@@ -767,11 +778,15 @@ for input)` through the second, one settled `Ran 2 shell commands, typed into
 1 session` line with no cell, state row or frame line on the screen, Ctrl+O
 expanding all four calls, and the pings settling as `Ran 3 shell commands · 1
 errored`. Phase 178 drives MCP calls through the real backend, a stub provider
-and a real stdio MCP server: a read and a question in one round as `● Calling
-Deepwiki, reading 1 file…` over the question on the row, two more questions,
-one the server refuses, as `Calling Deepwiki 3 times · 1 errored…` over
-`… (errored)`, one settled `Called Deepwiki 3 times · 1 errored, read 1 file`
-line above the reply, Ctrl+O expanding every call and the server's error, a
-resize painting the same line, and **Verbose output** giving each call its
-`Called Deepwiki` line back. Every other phase runs with
+and a real stdio MCP server: a read and a slow question in one round as `●
+Calling Deepwiki, reading 1 file…` over the question on the row, its clock
+past two seconds; two more questions, then `pwd` and a question the server
+refuses, as `Running 1 shell command, calling Deepwiki 4 times · 1 errored,
+reading 1 file…` over `… (errored)`; one settled `Ran 1 shell command,
+called Deepwiki 4 times · 1 errored, read 1 file` line above the reply,
+Ctrl+O expanding every call and the server's error, a resize painting the
+same line, and **Verbose output** — turned on in `/settings`, and in a
+session launched with it — giving every call its own look back: a `Called
+Deepwiki` line, the parallel run's one `Called Deepwiki 2 times`, `●
+Bash(pwd)` and the refused call's red cell. Every other phase runs with
 `ALTER_ZERO_VERBOSE=1`.

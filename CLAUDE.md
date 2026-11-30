@@ -1866,10 +1866,13 @@ past one (`Calling Deepwiki 2 times…`, `Called Deepwiki, Context7 3 times`,
 (`Deepwiki - ask_question(repoName: "…")`, the command row's cut) with a
 clock past two seconds and `(errored)` for a call that ran and failed,
 counted `· 1 errored` after its own clause — the `Calling`/`Called` cells,
-the all-MCP batch cell and the parallel run's hold (`ui::tool::mcp_run`,
-`held_run_len`) left to Verbose output, which `tool_commit_lines`,
-`resolved_tools_commit_lines` and `committed_history` now take
-(`docs/tool-groups.md` *MCP calls*, `smoke.sh` Phase 178) —
+the all-MCP batch cell (`mcp_batch_lines`, `None` outside it) and the
+parallel run's hold (`ui::tool::mcp_run`, `held_run_len`) left to Verbose
+output, which `tool_commit_lines`, `resolved_tools_commit_lines`,
+`held_run_len` and `committed_history` now take, and a prompt's context
+showing the group over one cell for the MCP calls still waiting
+(`ui::tool::mcp_queue_lines`) (`docs/tool-groups.md` *MCP calls*,
+`smoke.sh` Phase 178) —
 is one cell, the live `● Searching for 1 pattern, reading 2 files…` over a
 `⎿` hint naming the calls **one at a time in the order they ran** — a
 queue, not the reference's throttle, which drops the values a fast parallel

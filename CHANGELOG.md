@@ -110,7 +110,9 @@ release heading when a version is cut.
     times · 1 errored`, and its row says `(errored)`. A call that never ran,
     because it was refused or cut short with Esc, keeps its own red cell.
   - A parallel batch of MCP calls is the same line, counting the whole
-    batch from the start.
+    batch from the start. A permission prompt about one of its calls keeps
+    the line open above it, with the calls still waiting shown as one
+    `● Calling Deepwiki 2 times…` cell.
   - Ctrl+O still shows every call whole, and **Verbose output** brings back
     a `Called Deepwiki` line per call (`docs/tool-groups.md`).
 

@@ -1225,8 +1225,16 @@ fn trailing_run_len(history: &[HistoryItem], batch: Option<u64>) -> usize {
 /// closing between two calls of the batch, a resize — must skip exactly these
 /// (`conversation_lines_live`), or it paints a `Called deepwiki` line the
 /// commit path is about to replace with the run's own.
+///
+/// Only with `verbose` (the `/settings` **Verbose output** row, and an agent
+/// session view's cell per call): in the default view every MCP call that ran
+/// is a member of the open collapsed group, which holds it instead, so no run
+/// is ever held here (`docs/tool-groups.md` *MCP calls*).
 #[must_use]
-pub fn held_run_len(history: &[HistoryItem], queue: &VecDeque<ToolCall>) -> usize {
+pub fn held_run_len(history: &[HistoryItem], queue: &VecDeque<ToolCall>, verbose: bool) -> usize {
+    if !verbose {
+        return 0;
+    }
     let Some(HistoryItem::Tool(last)) = history.last() else {
         return 0;
     };
@@ -1272,7 +1280,7 @@ pub fn tool_commit_lines(
     };
     // Still mid-run: the next call of this batch is about to start, and it
     // will render with this one.
-    if verbose && held_run_len(history, queue) > 0 {
+    if held_run_len(history, queue, verbose) > 0 {
         return None;
     }
     // The run this call ends: the cells **held** before it plus this call
@@ -1405,31 +1413,27 @@ fn mcp_calling_header(
 /// with a `pulse`) or above a permission prompt asking about one of its calls
 /// (at rest, `pulse: None`).
 ///
-/// With `with_resolved` the count is the **batch's**, not the queue's: the
-/// siblings that already resolved are read back off the history, so a running
-/// batch's label doesn't count itself down — **Verbose output**'s cell. In
-/// the default view the siblings that ran are the open collapsed group's,
-/// shown above the cell, so the permission prompt's context asks for the
-/// queue alone (`docs/tool-groups.md` *MCP calls*). `None` when the queue is
-/// empty or holds anything that isn't an MCP call — a mixed batch keeps the
-/// ordinary per-cell rendering.
+/// The count is the **batch's**, not the queue's: the siblings that already
+/// resolved are read back off the history, so a running batch's label doesn't
+/// count itself down. `None` when the queue is empty or holds anything that
+/// isn't an MCP call — a mixed batch keeps the ordinary per-cell rendering.
+///
+/// This is the **Verbose output** view's cell, `None` in the default view:
+/// there the batch's calls are members of the open collapsed group, whose
+/// cell speaks for them (`docs/tool-groups.md` *MCP calls*).
 pub(super) fn mcp_batch_lines(
     app: &App,
     pulse: Option<Duration>,
     width: u16,
-    with_resolved: bool,
 ) -> Option<Vec<Line<'static>>> {
     let queue = app.tool_queue();
-    if queue.is_empty() {
+    if !app.settings().verbose || queue.is_empty() {
         return None;
     }
-    let mut servers: Vec<&str> = queue
-        .iter()
-        .map(|tool| crate::mcp::display_server(&tool.name))
-        .collect::<Option<_>>()?;
+    let mut servers = queued_servers(queue)?;
     // The batch's already-resolved calls, in call order, ahead of the queued
     // ones: the trailing history cells stamped with this batch's id.
-    if with_resolved && let Some(batch) = queue.front().and_then(|tool| tool.batch) {
+    if let Some(batch) = queue.front().and_then(|tool| tool.batch) {
         let mut done: Vec<&str> = Vec::new();
         for item in app.history.iter().rev() {
             match item {
@@ -1449,6 +1453,35 @@ pub(super) fn mcp_batch_lines(
         &crate::mcp::batch_label(&servers),
         ToolStatus::Running,
         pulse,
+        width,
+    )])
+}
+
+/// The servers of the queued calls, in call order — `None` when any of them
+/// is no MCP call.
+fn queued_servers(queue: &VecDeque<ToolCall>) -> Option<Vec<&str>> {
+    queue
+        .iter()
+        .map(|tool| crate::mcp::display_server(&tool.name))
+        .collect()
+}
+
+/// The calls still queued, when every one is an MCP call, as one cell at rest
+/// — `● Calling Deepwiki 2 times… (ctrl+o to expand)` — which the default
+/// view's permission prompt shows under the open collapsed group: the batch is
+/// one act, as [`mcp_batch_lines`] has it, but the group already counts the
+/// batch's calls that ran, so this counts only the queue
+/// (`docs/tool-groups.md` *MCP calls*). `None` when the queue is empty or
+/// holds anything that isn't an MCP call.
+pub(super) fn mcp_queue_lines(
+    queue: &VecDeque<ToolCall>,
+    width: u16,
+) -> Option<Vec<Line<'static>>> {
+    let servers = queued_servers(queue).filter(|servers| !servers.is_empty())?;
+    Some(vec![mcp_calling_header(
+        &crate::mcp::batch_label(&servers),
+        ToolStatus::Running,
+        None,
         width,
     )])
 }

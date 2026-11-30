@@ -2068,7 +2068,7 @@ fn tool_full_lines_expand_tabs_for_display() {
 // --- MCP cells (docs/mcp.md) ---
 
 use crate::ui::theme::{MCP_CALLED_PREFIX, MCP_CALLING_PREFIX, reasoning_label_color};
-use crate::ui::tool::{mcp_batch_lines, tool_commit_lines};
+use crate::ui::tool::{mcp_batch_lines, mcp_queue_lines, tool_commit_lines};
 
 /// An MCP cell fixture: the display name + raw-JSON args the loop records.
 fn mcp_tool(status: ToolStatus, output: &str) -> ToolCall {
@@ -2252,6 +2252,10 @@ fn the_ctrl_o_view_shows_the_full_mcp_story() {
 /// render from.
 fn app_calling(names: &[&str]) -> App {
     let mut app = App::new();
+    // The MCP cell's own looks are the Verbose output view's; the default
+    // view folds the calls into the collapsed tool group (docs/tool-groups.md
+    // *MCP calls*).
+    app.settings_mut().verbose = true;
     let items: Vec<crate::stream::ToolCallSummary> = names
         .iter()
         .map(|name| crate::stream::ToolCallSummary {
@@ -2271,7 +2275,7 @@ fn an_all_mcp_batch_collapses_the_strip_to_one_aggregated_cell() {
         "deepwiki - read_wiki_structure (MCP)",
         "plugin:context7:context7 - resolve-library-id (MCP)",
     ]);
-    let lines = mcp_batch_lines(&app, Some(Duration::ZERO), 120, true).expect("all-MCP batch");
+    let lines = mcp_batch_lines(&app, Some(Duration::ZERO), 120).expect("all-MCP batch");
     // One line, no peek: the servers in call order and the batch's own count.
     assert_eq!(lines.len(), 1);
     assert_eq!(
@@ -2289,16 +2293,15 @@ fn the_aggregated_label_counts_the_whole_batch_not_what_is_left_of_it() {
         "deepwiki - read_wiki_structure (MCP)",
     ]);
     app.end_tool("{\"answer\":\"…\"}", true);
-    let lines =
-        mcp_batch_lines(&app, Some(Duration::ZERO), 120, true).expect("still an all-MCP batch");
+    let lines = mcp_batch_lines(&app, Some(Duration::ZERO), 120).expect("still an all-MCP batch");
     assert_eq!(
         plain(&lines[0]),
         format!("● {MCP_CALLING_PREFIX}Deepwiki 2 times…{EXPAND_HINT}")
     );
-    // Asked for the queue alone — the default view's permission prompt,
-    // where the call that ran is the open group's (docs/tool-groups.md *MCP
-    // calls*) — it counts only what is still waiting.
-    let queued = mcp_batch_lines(&app, None, 120, false).expect("still an all-MCP queue");
+    // The queue alone — the default view's permission prompt, where the call
+    // that ran is the open group's (docs/tool-groups.md *MCP calls*) —
+    // counts only what is still waiting.
+    let queued = mcp_queue_lines(app.tool_queue(), 120).expect("still an all-MCP queue");
     assert_eq!(
         plain(&queued[0]),
         format!("● {MCP_CALLING_PREFIX}Deepwiki…{EXPAND_HINT}")
@@ -2308,16 +2311,16 @@ fn the_aggregated_label_counts_the_whole_batch_not_what_is_left_of_it() {
 #[test]
 fn a_mixed_batch_keeps_the_ordinary_per_cell_strip() {
     let app = app_calling(&["deepwiki - ask_question (MCP)", "Bash"]);
-    assert!(mcp_batch_lines(&app, Some(Duration::ZERO), 120, true).is_none());
+    assert!(mcp_batch_lines(&app, Some(Duration::ZERO), 120).is_none());
     // A lone MCP call aggregates to the same single line it renders anyway.
     let lone = app_calling(&["deepwiki - ask_question (MCP)"]);
-    let lines = mcp_batch_lines(&lone, Some(Duration::ZERO), 120, true).expect("a lone MCP call");
+    let lines = mcp_batch_lines(&lone, Some(Duration::ZERO), 120).expect("a lone MCP call");
     assert_eq!(
         plain(&lines[0]),
         format!("● {MCP_CALLING_PREFIX}Deepwiki…{EXPAND_HINT}")
     );
     // Nothing in flight is nothing to aggregate.
-    assert!(mcp_batch_lines(&App::new(), Some(Duration::ZERO), 120, true).is_none());
+    assert!(mcp_batch_lines(&App::new(), Some(Duration::ZERO), 120).is_none());
 }
 
 #[test]

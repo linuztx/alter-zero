@@ -333,8 +333,7 @@ pub(super) fn preview_tool_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     // each on its row (docs/tool-groups.md *MCP calls*). `preview_rows` sizes
     // from this same walk, so the count and the paint agree.
     if lines.is_empty()
-        && app.settings().verbose
-        && let Some(batch) = super::tool::mcp_batch_lines(app, Some(pulse), width, true)
+        && let Some(batch) = super::tool::mcp_batch_lines(app, Some(pulse), width)
     {
         return batch;
     }

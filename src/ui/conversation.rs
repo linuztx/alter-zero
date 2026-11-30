@@ -38,8 +38,7 @@ pub fn committed_history<'a>(
 ) -> &'a [HistoryItem] {
     match group_start {
         Some(start) => &history[..start.min(history.len())],
-        None if verbose => &history[..history.len() - super::tool::held_run_len(history, queue)],
-        None => history,
+        None => &history[..history.len() - super::tool::held_run_len(history, queue, verbose)],
     }
 }
 

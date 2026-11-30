@@ -1852,4 +1852,75 @@ fn a_prompt_mid_mcp_batch_counts_only_the_calls_still_waiting() {
         !page.iter().any(|row| row.contains("2 times")),
         "the call that ran is counted once, by the group: {page:#?}"
     );
+    // Verbose output has no group: its one cell counts the whole batch.
+    app.settings_mut().verbose = true;
+    let verbose = texts(&permission_lines(&app, 120, 40));
+    assert_eq!(
+        verbose[0], "● Calling Deepwiki 2 times… (ctrl+o to expand)",
+        "{verbose:#?}"
+    );
+}
+
+#[test]
+fn a_subagent_s_prompt_shows_the_mcp_calls_still_waiting_as_one_cell() {
+    // A subagent's request lands while the round's MCP calls wait behind its
+    // tree: the strip counts them in one group cell, and the prompt's context
+    // keeps them one cell too — not a `⎿ Waiting…` cell per call.
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_agent_group(
+        false,
+        &[crate::stream::AgentSpec {
+            id: "a1".to_string(),
+            description: "Audit the wiki".to_string(),
+            agent_type: "general-purpose".to_string(),
+            prompt: "p".to_string(),
+            background: false,
+            call_id: None,
+            arguments: None,
+        }],
+    );
+    app.start_tool_batch(&mcp_batch(&[
+        "deepwiki - ask_question (MCP)",
+        "deepwiki - read_wiki_structure (MCP)",
+    ]));
+    let mut request = mcp_request();
+    request.kind = crate::permission::PermissionKind::Bash;
+    request.target = "ls -la".to_string();
+    request.body = String::new();
+    request.agent = Some("general-purpose".to_string());
+    request.agent_id = Some("a1".to_string());
+    app.open_permission(request);
+    let page = texts(&permission_lines(&app, 120, 40));
+    assert!(
+        page.iter()
+            .any(|row| row == "● Calling Deepwiki 2 times… (ctrl+o to expand)"),
+        "{page:#?}"
+    );
+    assert!(
+        !page.iter().any(|row| row.contains("Waiting…")),
+        "{page:#?}"
+    );
+    // Verbose output keeps a cell per call there, as it always did.
+    app.settings_mut().verbose = true;
+    let verbose = texts(&permission_lines(&app, 120, 40));
+    assert!(
+        verbose.iter().any(|row| row.contains("Waiting…")),
+        "{verbose:#?}"
+    );
+}
+
+#[test]
+fn an_mcp_call_with_no_arguments_is_named_alone_on_the_row() {
+    let app = holding(&[(
+        "deepwiki - list_repos (MCP)",
+        "{}",
+        "{}",
+        true,
+        "linuztx/alter-zero",
+    )]);
+    assert_eq!(
+        texts(&live_group_lines(&app, 100, None, true))[1],
+        "  ⎿  Deepwiki - list_repos"
+    );
 }
