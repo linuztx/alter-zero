@@ -865,6 +865,24 @@ the preview to the batch render at every prefix, and `smoke.sh` Phase 121's
 token-paced stream holding the screen to no flicker, no duplicate and no
 rewritten row.
 
+## The input history, held three times to load once
+
+Every launch seeds ↑/↓ recall and Ctrl+R from `history.jsonl`
+(`docs/history-persistence.md`): up to ten thousand entries, each kept whole
+up to 100 KiB, so a history with pasted logs in it runs to tens of
+megabytes. The load read the file whole, parsed every entry into a list
+beside it, and the seed copied each entry again into the recall buffer — on
+the main thread, before the first frame, so every session afterwards kept
+that high-water mark at rest. A 20.7 MB history raised the load's peak by
+**42.8 MB**.
+
+The file is now read a line at a time (`history::parse_history_from`, the
+same entries as decoding the whole file and parsing it, which
+`reading_line_by_line_is_parsing_the_whole_file` holds it to at every prefix
+of a file of CRLF records, invalid bytes, blank and garbage lines) and the
+seed moves each entry in. `tests/history_memory.rs`: **+21.3 MB** for the
+same history, which is the entries themselves.
+
 ## An idle animation, on the emptiest screen
 
 The banner mascot moves while the conversation is empty

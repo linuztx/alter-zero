@@ -126,13 +126,17 @@ and `save_settings`):
   (`~/.alter-zero/history.jsonl` — beside `config.json`/`.env`/`sessions/`;
   `ALTER_ZERO_CONFIG_DIR` already redirects it, which is how the smoke test
   isolates it). `None` (no HOME, no override) disables persistence.
-- **`load()`** → `Vec<String>`: read the file's **bytes** and lossy-decode
-  (`String::from_utf8_lossy`, like the shell reader) — a torn/interleaved append
-  can leave invalid UTF-8, and `read_to_string` would error on it and throw away
-  the *whole* history; lossy decode turns only the bad bytes into U+FFFD so
-  `parse_history` skips just that one line. Missing/unreadable → empty. Capped to
-  the last `HISTORY_MAX_ENTRIES` (10 000) in memory so recall/search stay
-  O(small) no matter how big the file grew.
+- **`load()`** → `Vec<String>`: read the file's **bytes** a line at a time
+  and lossy-decode each (`history::parse_history_from`, the same entries as
+  `parse_history` over the whole file decoded at once) — a torn/interleaved
+  append can leave invalid UTF-8, and `read_to_string` would error on it and
+  throw away the *whole* history; lossy decode turns only the bad bytes into
+  U+FFFD so the parse skips just that one line. The file is never held whole,
+  and the seed **moves** each entry into the recall buffer rather than copying
+  it: a history with pasted logs in it is tens of megabytes, and it was held
+  three times over before the first frame (`docs/memory.md`). Missing/
+  unreadable → empty. Capped to the last `HISTORY_MAX_ENTRIES` (10 000) in
+  memory so recall/search stay O(small) no matter how big the file grew.
 - **Compaction**: when the file holds more than `HISTORY_MAX_ENTRIES * 5/4`
   entries, `load()` rewrites it down to the newest `HISTORY_MAX_ENTRIES`
   (codex's hard-cap → soft-cap idea, count-based instead of byte-based). Rewritten
