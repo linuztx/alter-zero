@@ -174,7 +174,12 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   and `/clear`, and `/clear` resets the recorder to a fresh (deferred) session
   file first, codex's `/new`. History is append-or-truncate only, so the
   watermark compare is sound. Chunks never touch `history`, so streaming
-  costs no I/O.
+  costs no I/O. Neither path builds its text as a string first: an append
+  serializes its lines straight into the one buffer its single `write_all`
+  sends, and a rewrite truncates the file and streams it a line at a time
+  through a 64 KiB buffer (`session::write_history_lines`) — it used to build
+  the whole file in memory twice over, a string of the items copied into the
+  string of the file (`docs/memory.md`).
 - Recording failures are ignored (`let _ =`) — the TUI must not die because
   a disk filled; codex logs and carries on similarly.
 - On resume, the recorder **adopts** the loaded file (path, its parsed meta,

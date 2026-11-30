@@ -682,6 +682,19 @@ fn line(stamp: &str, item: ItemRecord) -> String {
     .expect("session record types serialize infallibly")
 }
 
+/// [`line`] serialized straight into `out`, its newline included — the same
+/// bytes, with no string of them built first. Only a failing `out` can fail.
+fn write_line(out: &mut impl io::Write, stamp: &str, item: ItemRecord) -> io::Result<()> {
+    serde_json::to_writer(
+        &mut *out,
+        &LineRecord {
+            timestamp: stamp.to_string(),
+            item,
+        },
+    )?;
+    out.write_all(b"\n")
+}
+
 /// The lowercase on-disk name of `role`.
 const fn role_name(role: Role) -> &'static str {
     match role {
@@ -768,7 +781,12 @@ pub fn parse_model(text: &str) -> Option<ModelSelection> {
 /// write-time line stamp (UTC, boundary-supplied).
 #[must_use]
 pub fn item_line(item: &HistoryItem, stamp: &str) -> String {
-    let record = match item {
+    line(stamp, item_record(item))
+}
+
+/// The record one finished history item is written as.
+fn item_record(item: &HistoryItem) -> ItemRecord {
+    match item {
         HistoryItem::Message(message) => ItemRecord::Message(MessageRecord {
             role: role_name(message.role).to_string(),
             text: message.text.clone(),
@@ -916,8 +934,7 @@ pub fn item_line(item: &HistoryItem, stamp: &str) -> String {
             batch: record.batch,
             position: record.position,
         }),
-    };
-    line(stamp, record)
+    }
 }
 
 /// Serialize one filesystem checkpoint as a rollout line (`docs/checkpoint.md`).
@@ -957,21 +974,34 @@ pub fn history_lines(
     usage: &[RequestUsage],
     stamp: &str,
 ) -> String {
-    let mut text = String::new();
+    let mut text = Vec::new();
+    write_history_lines(&mut text, items, first, usage, stamp)
+        .expect("writing into memory cannot fail");
+    String::from_utf8(text).expect("serde_json writes UTF-8")
+}
+
+/// [`history_lines`] written straight into `out` as each line is serialized —
+/// the recorder's writer, so neither a rewrite of the whole file nor an
+/// append builds its text whole first (`docs/memory.md`). The same bytes.
+/// Only a failing `out` can fail.
+pub fn write_history_lines(
+    out: &mut impl io::Write,
+    items: &[HistoryItem],
+    first: usize,
+    usage: &[RequestUsage],
+    stamp: &str,
+) -> io::Result<()> {
     let mut usage = usage.iter().peekable();
     for (offset, item) in items.iter().enumerate() {
         while let Some(record) = usage.next_if(|record| record.after <= first + offset) {
-            text.push_str(&usage_line(record, stamp));
-            text.push('\n');
+            write_line(out, stamp, ItemRecord::Usage(UsageRecord::from(record)))?;
         }
-        text.push_str(&item_line(item, stamp));
-        text.push('\n');
+        write_line(out, stamp, item_record(item))?;
     }
     for record in usage {
-        text.push_str(&usage_line(record, stamp));
-        text.push('\n');
+        write_line(out, stamp, ItemRecord::Usage(UsageRecord::from(record)))?;
     }
-    text
+    Ok(())
 }
 
 /// The usage a rewrite down to `len` history items keeps
@@ -3486,6 +3516,31 @@ mod tests {
         pub(super) fn torn(text: &str) -> bool {
             !text.is_empty() && !text.ends_with('\n')
         }
+
+        /// The rollout lines as the recorder built them before they could be
+        /// written straight to the file: one string of them all.
+        pub(super) fn history_lines(
+            items: &[HistoryItem],
+            first: usize,
+            usage: &[RequestUsage],
+            stamp: &str,
+        ) -> String {
+            let mut text = String::new();
+            let mut usage = usage.iter().peekable();
+            for (offset, item) in items.iter().enumerate() {
+                while let Some(record) = usage.next_if(|record| record.after <= first + offset) {
+                    text.push_str(&usage_line(record, stamp));
+                    text.push('\n');
+                }
+                text.push_str(&item_line(item, stamp));
+                text.push('\n');
+            }
+            for record in usage {
+                text.push_str(&usage_line(record, stamp));
+                text.push('\n');
+            }
+            text
+        }
     }
 
     /// One item of every kind history records, each in a shape some test
@@ -4124,5 +4179,50 @@ mod tests {
         ] {
             assert_eq!(record_kind(line), None, "{line}");
         }
+    }
+    // ===== the recorder's writer (docs/memory.md) =====
+
+    #[test]
+    fn the_lines_written_to_a_writer_are_the_lines_the_recorder_built() {
+        // A rewrite streams the file now; it must still write exactly the
+        // bytes the one big string held — every item, and each request's
+        // usage line where it sat — for an append's slice and the whole.
+        let items = sample_items();
+        let usage = [
+            request(1, 1_000, 30),
+            agent_request(3),
+            request(3, 1_400, 20),
+            request(items.len() + 4, 9, 9),
+        ];
+        let cases: [(&[HistoryItem], usize, &[RequestUsage]); 5] = [
+            (&items, 0, &usage),
+            (&items[3..], 3, &usage[2..]),
+            (&items, 0, &[]),
+            (&[], 0, &usage),
+            (&[], 0, &[]),
+        ];
+        for (items, first, usage) in cases {
+            let expected = before::history_lines(items, first, usage, "t");
+            let mut written = Vec::new();
+            write_history_lines(&mut written, items, first, usage, "t").expect("writes");
+            assert_eq!(String::from_utf8(written).expect("UTF-8"), expected);
+            assert_eq!(history_lines(items, first, usage, "t"), expected);
+        }
+    }
+
+    #[test]
+    fn a_write_that_fails_fails_the_lines() {
+        struct Full;
+        impl std::io::Write for Full {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("no space left"))
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let error = write_history_lines(&mut Full, &tool_round(), 0, &[], "t")
+            .expect_err("the write failed");
+        assert_eq!(error.to_string(), "no space left");
     }
 }

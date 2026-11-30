@@ -17,6 +17,7 @@
 //!   failed write advances the watermark anyway and a later rewrite (which
 //!   writes the whole history) repairs it.
 
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use alter_zero::app::HistoryItem;
@@ -26,6 +27,11 @@ use alter_zero::session::{self, RequestUsage, SessionMeta};
 
 use super::host::{session_id, utc_stamp};
 use super::resume::sessions_root;
+
+/// A rewrite's buffer: a few hundred writes for a session of many
+/// megabytes, and below the allocator's mmap threshold, so it comes from the
+/// heap and goes back to it.
+const ROLLOUT_WRITE_BUFFER: usize = 64 * 1024;
 
 /// Records the conversation to a rollout file as it happens — codex's
 /// `RolloutRecorder`, sized down to this loop (see `docs/resume.md`).
@@ -381,7 +387,6 @@ impl SessionRecorder {
     /// Append `items` as rollout lines, materializing the file (date dirs +
     /// meta line) on the first-ever append. Failures are dropped.
     fn append(&mut self, items: &[HistoryItem]) {
-        use std::io::Write;
         if self.active.is_none() {
             self.active = self.create_session();
             self.publish_conversation();
@@ -397,38 +402,40 @@ impl SessionRecorder {
             return;
         };
         let stamp = utc_stamp();
-        let mut text = String::new();
+        // One buffer, written with one `write_all`, the lines serialized
+        // straight into it — never built as a string of their own first and
+        // copied in (docs/memory.md).
+        let mut text = Vec::new();
         // Terminate an adopted file's torn last line so the first new item
         // starts a line of its own (the junk stays, skipped by the reader).
         if std::mem::take(&mut self.repair_newline) {
-            text.push('\n');
+            text.push(b'\n');
         }
         // A changed model selection lands BEFORE the items it produced
         // (docs/session-model.md); the newest line is the one a resume reads.
         if self.selection_pending()
             && let Some(selection) = self.recorded_selection().cloned()
         {
-            text.push_str(&session::model_line(&selection, &stamp));
-            text.push('\n');
+            push_line(&mut text, &session::model_line(&selection, &stamp));
             self.written = Some(selection);
         }
         // The new items, each request's usage among them where it finished
         // (docs/rollout-records.md). `recorded` already counts `items`.
-        text.push_str(&session::history_lines(
+        let _ = session::write_history_lines(
+            &mut text,
             items,
             self.recorded - items.len(),
             &self.usage[self.usage_written..],
             &stamp,
-        ));
+        );
         self.usage_written = self.usage.len();
         // Flush any checkpoints recorded since the last append (docs/checkpoint.md)
         // — interleaved with the item lines; parsed back by their own reader.
         for checkpoint in &self.checkpoints[self.checkpoints_written..] {
-            text.push_str(&session::checkpoint_line(checkpoint, &stamp));
-            text.push('\n');
+            push_line(&mut text, &session::checkpoint_line(checkpoint, &stamp));
         }
         self.checkpoints_written = self.checkpoints.len();
-        let _ = file.write_all(text.as_bytes());
+        let _ = file.write_all(&text);
     }
 
     /// Create the session file lazily: derive the dated path from the local
@@ -485,20 +492,48 @@ impl SessionRecorder {
             return;
         };
         let stamp = utc_stamp();
-        let mut text = format!("{}\n", session::meta_line(&meta, &meta.timestamp));
         // One model line, right after the meta — the selection the file
         // should name (docs/session-model.md).
         let selection = self.recorded_selection().cloned();
-        if let Some(selection) = &selection {
-            text.push_str(&session::model_line(selection, &stamp));
-            text.push('\n');
-        }
-        text.push_str(&session::history_lines(history, 0, &self.usage, &stamp));
-        for checkpoint in &self.checkpoints {
-            text.push_str(&session::checkpoint_line(checkpoint, &stamp));
-            text.push('\n');
-        }
+        // Written as it is serialized, a line at a time through a buffer: the
+        // whole file used to be built in memory first — twice, a string of
+        // the items copied into the string of the file (docs/memory.md). The
+        // same bytes, into the same truncated file `fs::write` wrote.
+        let _ = write_rollout(&path, |out| {
+            write_line(out, &session::meta_line(&meta, &meta.timestamp))?;
+            if let Some(selection) = &selection {
+                write_line(out, &session::model_line(selection, &stamp))?;
+            }
+            session::write_history_lines(out, history, 0, &self.usage, &stamp)?;
+            for checkpoint in &self.checkpoints {
+                write_line(out, &session::checkpoint_line(checkpoint, &stamp))?;
+            }
+            Ok(())
+        });
         self.written = selection;
-        let _ = std::fs::write(path, text);
     }
+}
+
+/// Write `line` and its newline to `out`.
+fn write_line(out: &mut impl Write, line: &str) -> std::io::Result<()> {
+    out.write_all(line.as_bytes())?;
+    out.write_all(b"\n")
+}
+
+/// Append `line` and its newline to an append's buffer.
+fn push_line(text: &mut Vec<u8>, line: &str) {
+    text.extend_from_slice(line.as_bytes());
+    text.push(b'\n');
+}
+
+/// Truncate `path` and fill it through a buffer with what `write` writes —
+/// `fs::write`'s file (created if missing, emptied if not), without the
+/// contents built in memory first.
+fn write_rollout(
+    path: &Path,
+    write: impl FnOnce(&mut BufWriter<std::fs::File>) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let mut out = BufWriter::with_capacity(ROLLOUT_WRITE_BUFFER, std::fs::File::create(path)?);
+    write(&mut out)?;
+    out.flush()
 }
