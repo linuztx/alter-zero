@@ -373,9 +373,9 @@ fn between_calls_the_open_group_keeps_its_last_read_as_the_hint() {
 }
 
 #[test]
-fn a_command_hint_shows_every_line_of_the_command() {
-    // Nothing on the row is hidden: each line of the command on a row of its
-    // own, its spacing as typed, hanging under the text after the `$ `.
+fn a_short_command_hint_shows_each_of_its_lines_as_typed() {
+    // Each line of a short command on a row of its own, its spacing as typed,
+    // hanging under the text after the `$ ` — a longer one is cut (below).
     let mut app = App::new();
     app.begin_stream();
     app.start_tool(
@@ -409,6 +409,62 @@ fn a_long_command_wraps_under_the_hint_instead_of_being_cut() {
             "  ⎿  $ grep -rn \"fn render\" src/ui",
             "       src/app src/tui",
         ]
+    );
+}
+
+#[test]
+fn a_long_command_on_the_row_is_cut_the_way_its_cell_header_is() {
+    // A heredoc writing a whole file is two rows, not the file: its first two
+    // lines, the `…` on the last kept word — the verbose cell's `● Bash(…)`
+    // header's own cut (`docs/tool-groups.md` *What the row says*). Ctrl+O
+    // keeps the whole command.
+    let script =
+        "cat > snake.py << 'EOF'\nimport curses\nimport random\n\ndef main():\n    pass\nEOF";
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool("Bash", script, None);
+    assert_eq!(
+        texts(&live_group_lines(&app, 80, None, true))[1..],
+        ["  ⎿  $ cat > snake.py << 'EOF'", "       import curses…"]
+    );
+    // The clock still rides the end of the cut row.
+    app.set_command_elapsed(Some(Duration::from_secs(12)));
+    assert_eq!(
+        texts(&live_group_lines(&app, 80, None, true))[1..],
+        [
+            "  ⎿  $ cat > snake.py << 'EOF'",
+            "       import curses… (12s)"
+        ]
+    );
+    // One line past the header's 160 columns stops at them…
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool(
+        "Bash",
+        &format!("echo {}", vec!["word"; 60].join(" ")),
+        None,
+    );
+    assert_eq!(
+        texts(&live_group_lines(&app, 200, None, true))[1..],
+        [format!("  ⎿  $ echo {}…", vec!["word"; 31].join(" "))]
+    );
+    // …and a terminal too narrow to hold those in two rows stops at the second.
+    let narrow = texts(&live_group_lines(&app, 40, None, true));
+    assert_eq!(narrow.len(), 3, "{narrow:#?}");
+    assert!(narrow[2].ends_with('…'), "{narrow:#?}");
+    assert!(narrow.iter().all(|row| cols(row) <= 40), "{narrow:#?}");
+    // A commit's `"$(cat <<'EOF' … EOF)"` message is the message, as on the
+    // header: the scaffolding says nothing about the command.
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool(
+        "Bash",
+        "git commit -m \"$(cat <<'EOF'\nCut a long command on the row\nEOF\n)\"",
+        None,
+    );
+    assert_eq!(
+        texts(&live_group_lines(&app, 80, None, true))[1..],
+        ["  ⎿  $ git commit -m \"Cut a long command on the row\""]
     );
 }
 

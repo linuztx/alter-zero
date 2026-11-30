@@ -285,12 +285,15 @@ pub(super) const TOOL_PEEK_ROWS: usize = 4;
 /// The marker spliced in (before the closing `)`) when a collapsed header's
 /// command is cut at [`TOOL_HEADER_MAX_LINES`] lines,
 /// [`TOOL_HEADER_MAX_COLS`] columns or [`TOOL_HEADER_MAX_ROWS`] rows
-/// (`tool_header_lines`).
+/// (`tool_header_lines`) — and at the end of the collapsed group's `⎿ $`
+/// row, which cuts a command by the same three budgets
+/// (`docs/tool-groups.md` *What the row says*).
 pub(super) const TOOL_HEADER_ELLIPSIS: &str = "…";
 
-/// How many **lines** of a command the collapsed header shows before the rest
-/// is cut — Claude Code's `Bash(…)` header keeps two (`docs/tools.md`
-/// *Long headers*). The Ctrl+O transcript shows every line.
+/// How many **lines** of a command the collapsed header — and the collapsed
+/// group's `⎿ $` row — shows before the rest is cut — Claude Code's
+/// `Bash(…)` header keeps two (`docs/tools.md` *Long headers*). The Ctrl+O
+/// transcript shows every line.
 pub(super) const TOOL_HEADER_MAX_LINES: usize = 2;
 
 /// How many display **columns** of a command the collapsed header shows

@@ -409,8 +409,24 @@ running is traced to nothing and counts as a command's (*Limitations*).
 
 ### What the row says
 
-The row is `$ {command}`, wrapped and never cut. Its tail — the slot the clock
-rides — says how the call is doing:
+The row is `$ {command}`, wrapped, its blank lines left out — and a long one
+**cut** the way the verbose cell's `● Bash(…)` header cuts it
+(`ui::tool::header_cut`, then the header's row ceiling): its first two lines
+and at most 160 columns, held to two rows, a `…` on the last word kept. A model
+that writes a whole file with a heredoc sends the file as the command, and the
+row drew every line of it, pushing the group's headline and everything above it
+off the screen; now it is
+
+```
+● Write the snake game to snake.py… (ctrl+o to expand)
+  ⎿  $ cat > snake.py << 'EOF'
+       import curses…
+```
+
+and Ctrl+O shows the whole command. A commit's `"$(cat <<'EOF' … EOF)"`
+message shows as the message it carries, as on the header
+(`ui::tool::collapse_heredoc`). Its tail — the slot the clock rides — goes
+after the `…` when there is one, and says how the call is doing:
 
 - while it runs, past [`TOOL_GROUP_CLOCK_DELAY`]: the clock, `(12s)`, then
   `(12s · 34 lines)`;

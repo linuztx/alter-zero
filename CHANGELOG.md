@@ -86,6 +86,9 @@ release heading when a version is cut.
     description; a stop does not, since it ends what the description
     describes.
   - Type *run some shell commands* in the offline demo to watch it.
+  - A long command, such as a heredoc that writes a whole file, shows its
+    first two lines on the row, cut with `…`, as a command's own cell does.
+    Ctrl+O shows all of it.
   - A command that fails is counted in soft red, `Ran 3 shell commands · 1
     failed`. The row says how a command ended when it did not simply finish:
     `(exit 101)`, `(waiting for input)`, `(waiting for a password)`,

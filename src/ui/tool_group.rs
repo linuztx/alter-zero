@@ -33,7 +33,10 @@
 use std::ops::Range;
 
 use super::theme::*;
-use super::tool::{bullet_span, is_command_tool, result_row, running_line_count};
+use super::tool::{
+    bullet_span, collapse_heredoc, cut_rows, header_cut, is_command_tool, result_row,
+    running_line_count,
+};
 use super::wrap::{cols, truncate_cols, wrap_output};
 use super::*;
 use crate::app::{
@@ -273,8 +276,10 @@ fn hint_text(item: GroupHintItem<'_>, paths: &PathDisplay) -> HintText {
         },
         other => return HintText::Path(paths.display(other.target())),
     };
-    let lines: Vec<&str> = tool
-        .args
+    // A commit's `"$(cat <<'EOF' … EOF)"` gives way to the message it carries,
+    // as on the cell header; then every line with any text.
+    let command = collapse_heredoc(&tool.args).unwrap_or_else(|| tool.args.clone());
+    let lines: Vec<&str> = command
         .lines()
         .filter(|line| !line.trim().is_empty())
         .collect();
@@ -337,11 +342,14 @@ fn path_hint_rows(path: &str, room: usize) -> Vec<Line<'static>> {
         .collect()
 }
 
-/// A command on the `⎿` row — its `prompt` and then every line of it,
-/// **wrapped** rather than cut, each row after the first hanging under the
-/// text after the prompt — with its `tail` (the clock, or how the call
-/// ended) whole at the end: on the last row when it fits there, else on a
-/// row of its own.
+/// A command on the `⎿` row — its `prompt` and then its lines, **wrapped**,
+/// each row after the first hanging under the text after the prompt — and,
+/// when it is long, **cut** the collapsed cell header's way ([`header_cut`],
+/// then [`cut_rows`]): its first two lines and 160 columns, at most two
+/// rows, the `…` on the last kept word, so a heredoc that writes a whole
+/// file is two rows rather than the file (`docs/tool-groups.md` *What the
+/// row says*). Its `tail` (the clock, or how the call ended) goes whole at
+/// the end: on the last row when it fits there, else on a row of its own.
 fn command_hint_rows(
     prompt: &str,
     command: &str,
@@ -350,7 +358,13 @@ fn command_hint_rows(
 ) -> Vec<Line<'static>> {
     let hang = " ".repeat(cols(prompt));
     let text_room = room.saturating_sub(cols(prompt)).max(1);
-    let mut rows = wrap_output(command, u16::try_from(text_room).unwrap_or(u16::MAX));
+    let (shown, cut) = header_cut(command);
+    let marker = if cut { TOOL_HEADER_ELLIPSIS } else { "" };
+    let rows = wrap_output(
+        &format!("{shown}{marker}"),
+        u16::try_from(text_room).unwrap_or(u16::MAX),
+    );
+    let mut rows = cut_rows(rows, TOOL_HEADER_MAX_ROWS, text_room, "");
     if let Some(tail) = tail {
         match rows.last_mut() {
             Some(last) if cols(last.trim_end()) + cols(tail) <= text_room => {

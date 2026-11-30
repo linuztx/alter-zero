@@ -1846,7 +1846,9 @@ once, `listed the running sessions` with its row what it found), and while
 the row shows a command the model described its own `description` as the
 live headline in place of the clauses (`● Run the setup wizard…`, an answer
 or a wait on that command's session borrowing it — never a stop,
-`App::group_headline`), the row's tail saying how a call
+`App::group_headline`), a long command held on the row to the cell header's
+cut (two lines, 160 columns, two rows, then `…` — `ui::tool::header_cut`), the
+row's tail saying how a call
 ended — `(waiting for input)`, `(exit 101)` — and a background launch,
 Ctrl+B or a refusal keeping its cell (`ToolRun::error_kind` deciding what
 ran; `docs/tool-groups.md` *Shell commands*, *Session steps*, `smoke.sh`
