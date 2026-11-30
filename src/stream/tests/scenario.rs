@@ -33,6 +33,7 @@ const EXAMPLES: &[&str] = &[
     "demo the todo tool i want to see how it works",
     "load a skill for me",
     "refresh the package databases with pacman",
+    "run some shell commands",
     "run an interactive installer",
     "explore the project for me",
     "hello there",
@@ -523,12 +524,12 @@ fn the_scratchpad_demo_writes_then_edits_a_file_in_the_sessions_scratchpad() {
 
 #[test]
 fn the_explore_demo_reads_its_way_in_and_then_runs_one_command() {
-    // docs/tool-groups.md: the offline demo of the collapsed read/search
-    // group — a listing, a thought, a parallel round of a search and two
-    // reads, then a command that runs something. Every call before the last
-    // is one the group takes and nothing is said between them, so the group
-    // stays open across all three rounds; the last call is no read and
-    // closes it, keeping a cell of its own.
+    // docs/tool-groups.md: the offline demo of the collapsed group — a
+    // listing, a thought, a parallel round of a search and two reads, then a
+    // command that runs something. Every call before the last is a read and
+    // nothing is said between them, so the group stays open across all three
+    // rounds; the last call is no read, so it joins the group as a shell
+    // command, and the reply closes it.
     let scenario = SCENARIOS
         .iter()
         .find(|s| s.name == "explore")
@@ -561,7 +562,10 @@ fn the_explore_demo_reads_its_way_in_and_then_runs_one_command() {
         before.iter().all(|(name, args)| reads(name, args)),
         "every call before the last joins the group: {before:?}"
     );
-    assert!(!reads(last.0, last.1), "the last call closes it: {last:?}");
+    assert!(
+        !reads(last.0, last.1),
+        "the last call is a shell command: {last:?}"
+    );
     // Three rounds, the middle one a parallel batch.
     let batches: Vec<usize> = events
         .iter()
@@ -628,6 +632,95 @@ fn the_explore_demo_reads_its_way_in_and_then_runs_one_command() {
         ends[1].contains("about.py:10:def card() -> str:"),
         "the search finds what the read shows: {}",
         ends[1]
+    );
+}
+
+#[test]
+fn the_shell_demo_runs_the_users_example_then_answers_a_wizard_as_one_group() {
+    // docs/tool-groups.md *Shell commands*: `pwd && ls -la` described as the
+    // user described it, then a wizard launched with `bash` and answered
+    // twice with `bashsend`. Replayed into an App the way the boundary folds
+    // a turn, every call is held in one open group; while each is the row's
+    // value the headline is its command's own words — the wizard's kept over
+    // what is typed into it — and the group settles as its clauses.
+    let scenario = SCENARIOS
+        .iter()
+        .find(|s| s.name == "shell")
+        .expect("the shell demo is registered");
+    let Play::Script(script) = scenario.play else {
+        panic!("the shell demo is a script");
+    };
+    let events = script(&Cue::new("run some shell commands", 0));
+    let mut app = crate::app::App::new();
+    app.begin_stream();
+    let mut now = std::time::Duration::ZERO;
+    let mut headlines = Vec::new();
+    for event in &events {
+        match event {
+            StreamEvent::ToolStart {
+                name,
+                args,
+                arguments,
+                ..
+            } => app.start_tool(name, args, arguments.as_deref()),
+            StreamEvent::ToolTitle(title) => app.set_tool_title(title),
+            StreamEvent::ToolEnd { output, ok, .. } => {
+                assert!(ok, "every call succeeds: {output}");
+                app.end_tool(output, *ok).expect("a running call");
+                assert_eq!(
+                    app.place_resolved_tool(),
+                    crate::app::ToolPlacement::Held,
+                    "{output}"
+                );
+                // Each value holds the row for its turn (docs/tool-groups.md
+                // *The hint row*), so the call just held is the row's value.
+                app.advance_group_hint(now);
+                now += crate::app::GROUP_HINT_HOLD;
+                headlines.push(app.group_headline(false));
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(
+        headlines,
+        [
+            Some("Showing current directory and list its contents".to_string()),
+            Some("Run the setup wizard".to_string()),
+            Some("Run the setup wizard".to_string()),
+            Some("Run the setup wizard".to_string()),
+        ],
+        "each call heads the cell with its command's own words"
+    );
+    let range = app.close_tool_group().expect("one group held every call");
+    assert_eq!(range, 0..app.history.len());
+    let lines =
+        crate::ui::tool_group_lines(&app.history, range, 100, &crate::app::PathDisplay::VERBATIM);
+    let text: String = lines[0].spans.iter().map(|s| s.content.as_ref()).collect();
+    assert_eq!(
+        text,
+        "Ran 2 shell commands, typed into 1 session (ctrl+o to expand)"
+    );
+    // Two thoughts, after the first command and after the first answer — the
+    // pauses a smoke phase reads the live cell in — and nothing said between
+    // the calls, so nothing closes the group early.
+    let thoughts = events
+        .iter()
+        .filter(|e| matches!(e, StreamEvent::ThinkingStart))
+        .count();
+    assert_eq!(thoughts, 2);
+    let first_start = events
+        .iter()
+        .position(|e| matches!(e, StreamEvent::ToolStart { .. }))
+        .expect("a call");
+    let last_end = events
+        .iter()
+        .rposition(|e| matches!(e, StreamEvent::ToolEnd { .. }))
+        .expect("an end");
+    assert!(
+        !events[first_start..last_end]
+            .iter()
+            .any(|e| matches!(e, StreamEvent::Chunk(_))),
+        "no reply text between the calls"
     );
 }
 

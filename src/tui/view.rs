@@ -99,7 +99,7 @@ impl Session<'_> {
         let now = self.clocks.loop_start.elapsed();
         self.app.set_pulse(now);
         self.update_mascot_clock();
-        // The open read/search group's `⎿` row steps through its calls on
+        // The open collapsed group's `⎿` row steps through its calls on
         // the same clock, each value held long enough to read
         // (docs/tool-groups.md *The hint row*).
         self.app.advance_group_hint(now);
@@ -646,7 +646,7 @@ impl Session<'_> {
             let height = self.live_region_height();
             let tail = ui::repaint_tail(
                 // Only what has actually reached scrollback: the open
-                // read/search group, or a parallel MCP run still in flight,
+                // collapsed group, or a parallel MCP run still in flight,
                 // has cells recorded but held, and the strip is showing them
                 // (`docs/tool-groups.md`, `docs/mcp.md`).
                 ui::committed_history(&self.app.history, self.app.tool_queue(), held),

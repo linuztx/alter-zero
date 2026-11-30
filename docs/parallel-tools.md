@@ -21,6 +21,15 @@ started render as dim `⎿ Waiting…` cells — Claude-Code's parallel-tool loo
   ⎿  Waiting…
 ```
 
+That is **Verbose output**'s look for commands. By default a batch's reads,
+shell commands and session steps are the collapsed group's one cell — headed
+by the running command's own `description` where the model gave one, else by
+the clauses, `● Running 3 shell commands… (ctrl+o to expand)` over the
+running call's `$ ping -c 20 google.com`, the hint row stepping through the
+batch's calls in turn — and settle as one line, `Ran 3 shell commands · 1
+failed`; only the batch's calls of other kinds keep a `⎿ Waiting…` cell of
+their own (`docs/tool-groups.md` *Shell commands*).
+
 The running call **tails its live output** (the last lines + a `+N lines (Ns ·
 timeout …)` footer, its own clock beside the timeout it runs under) as it
 streams — see `docs/tool-streaming.md`; the `⎿ Waiting…` siblings are unchanged,

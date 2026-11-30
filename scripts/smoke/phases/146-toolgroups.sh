@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Phase 146 — collapsed read/search groups, and Verbose output unfolding them
+# Phase 146 — collapsed tool groups, and Verbose output unfolding them
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# The collapsed read/search group (docs/tool-groups.md). Every other phase
-# runs with ALTER_ZERO_VERBOSE=1 exported, so its per-call cells stay; this
-# launch drops it, so the session comes up in the DEFAULT, where a run of
-# reads, searches and listings is one cell. The offline `explore` demo lists
-# the folder, thinks, searches and reads in one parallel round, thinks again,
-# then runs the script — the one call that is no read, and so the one that
-# closes the group:
+# The collapsed tool group (docs/tool-groups.md). Every other phase runs
+# with ALTER_ZERO_VERBOSE=1 exported, so its per-call cells stay; this launch
+# drops it, so the session comes up in the DEFAULT, where a run of reads,
+# searches, listings and shell commands is one cell. The offline `explore`
+# demo lists the folder, thinks, searches and reads in one parallel round,
+# thinks again, then runs the script — a shell command, which joins the group
+# too — and replies, which closes it:
 #   - while the reads run, the group's live cell — `Listing 1 directory…
 #     (ctrl+o to expand)` over `⎿  $ ls -la` — held open through the thought
 #     between the rounds, which opens no `● Thinking…` block of its own: the
@@ -18,10 +18,10 @@ smoke_begin
 #   - the parallel round's three values take the `⎿` row ONE AFTER ANOTHER,
 #     in the order the calls ran — the search, then the file, then the
 #     README — each held long enough to read, never jumping to the last;
-#   - once the script runs, ONE settled line above the script's own cell —
-#     `Searched for 1 pattern, read 2 files, listed 1 directory (ctrl+o to
-#     expand)` — no cell for any read, and no `Thought for` line for either
-#     thought the group held;
+#   - once the reply starts, ONE settled line above it — `Ran 1 shell
+#     command, searched for 1 pattern, read 2 files, listed 1 directory
+#     (ctrl+o to expand)` — no cell for any call, and no `Thought for` line
+#     for either thought the group held;
 #   - Ctrl+O still shows every call whole, and both thoughts' text;
 #   - a resize's rebuild paints the same one line (it is derived from history);
 #   - /settings → Verbose output → true rebuilds the conversation with a cell
@@ -32,7 +32,10 @@ smoke_begin
 #     the switch.
 S146="${S}_toolgroups"
 APP146="env ${CFG_ENV_NOHIST/ ALTER_ZERO_VERBOSE=1/} ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS $BIN"
-GROUP146="Searched for 1 pattern, read 2 files, listed 1 directory (ctrl+o to expand)"
+# The line's clauses alone are wider than the 90 columns the resize below
+# leaves, past which the line drops its `(ctrl+o to expand)` first.
+CLAUSES146="Ran 1 shell command, searched for 1 pattern, read 2 files, listed 1 directory"
+GROUP146="$CLAUSES146 (ctrl+o to expand)"
 case "$APP146" in
 *ALTER_ZERO_VERBOSE*) fail "the launch string still sets ALTER_ZERO_VERBOSE: $APP146" ;;
 esac
@@ -71,22 +74,21 @@ wait_for 5 "$S146" -F "  ⎿  \$ head -n 20 README.md" ||
 
 wait_summaries 25 "$S146" 1 >/dev/null || fail "the explore demo never finished"
 settled="$(pane "$S146" -S -400)"
-dump "captured pane + scrollback (the group closed by the script run)" "$settled"
+dump "captured pane + scrollback (the group closed by the reply)" "$settled"
 expect_eq "$(grep -cF "$GROUP146" <<<"$settled")" "1" "the closed group is not exactly one settled line"
-for cell in "Bash(ls -la)" "Read(about.py)" "Bash(grep -rn 'card()' .)" "Bash(head -n 20 README.md)"; do
-	expect_lacks "$settled" -F "$cell" "a read inside the group kept a cell of its own: $cell"
+for cell in "Bash(ls -la)" "Read(about.py)" "Bash(grep -rn 'card()' .)" "Bash(head -n 20 README.md)" "Bash(python3 about.py)"; do
+	expect_lacks "$settled" -F "$cell" "a call inside the group kept a cell of its own: $cell"
 done
 expect_lacks "$settled" -F "Listing 1 directory" "the open group's live cell was left behind in scrollback"
 # Neither thought shows in the conversation — the group held both, and its
 # line is all the conversation shows of the run (Ctrl+O has them, below) —
-# and the call that closed the group comes after that line.
+# and the reply that closed the group comes after that line.
 expect_eq "$(grep -cE "^ *Thought for [0-9]+s" <<<"$settled")" "0" \
 	"a thought the model had while the group was open shows in the conversation"
-expect_has "$settled" -F "Bash(python3 about.py)" "the script run lost its own cell"
 group_line="$(grep -nF "$GROUP146" <<<"$settled" | head -1 | cut -d: -f1)"
-run_line="$(grep -nF "Bash(python3 about.py)" <<<"$settled" | head -1 | cut -d: -f1)"
-if [ -z "$group_line" ] || [ -z "$run_line" ] || [ "$group_line" -ge "$run_line" ]; then
-	fail "the group's line and the call that closed it are out of order (rows ${group_line:-none}, ${run_line:-none})"
+reply_line="$(grep -nF "Found it:" <<<"$settled" | head -1 | cut -d: -f1)"
+if [ -z "$group_line" ] || [ -z "$reply_line" ] || [ "$group_line" -ge "$reply_line" ]; then
+	fail "the group's line and the reply that closed it are out of order (rows ${group_line:-none}, ${reply_line:-none})"
 fi
 # The settled line wears no bullet: what is left is a fact about the turn, and
 # it starts at the edge, where the turn summary does.
@@ -121,7 +123,7 @@ tmux resize-window -t "$S146" -x 90 -y 44
 sleep 1.0
 resized="$(pane "$S146" -S -400)"
 dump "captured pane + scrollback (after a resize rebuild)" "$resized"
-expect_eq "$(grep -cF "$GROUP146" <<<"$resized")" "1" "the resize rebuild did not paint the group as its one line"
+expect_eq "$(grep -cxF "$CLAUSES146" <<<"$resized")" "1" "the resize rebuild did not paint the group as its one line"
 expect_lacks "$resized" -F "Read(about.py)" "the resize rebuild unfolded the group"
 
 # /settings → Verbose output → true: a cell per call again, at once.
@@ -144,7 +146,7 @@ dump "captured pane + scrollback (Verbose output on)" "$verbose"
 for cell in "Bash(ls -la)" "Read(about.py)" "Bash(grep -rn 'card()' .)" "Bash(head -n 20 README.md)" "Bash(python3 about.py)"; do
 	expect_has "$verbose" -F "$cell" "Verbose output did not give $cell its own cell back"
 done
-expect_lacks "$verbose" -F "$GROUP146" "Verbose output left the collapsed line on screen"
+expect_lacks "$verbose" -F "$CLAUSES146" "Verbose output left the collapsed line on screen"
 expect_eq "$(grep -cE "^Thought for [0-9]+s" <<<"$verbose")" "2" \
 	"Verbose output lost a thought"
 # …each back in its place: the first between the listing and the search.

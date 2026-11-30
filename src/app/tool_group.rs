@@ -1,8 +1,8 @@
-//! Collapsed read/search groups (`docs/tool-groups.md`): Claude Code's
-//! non-verbose tool view, where a run of reads, searches and listings shows
-//! as one cell — `● Reading 2 files, listing 1 directory…` while it runs,
-//! `Read 2 files, listed 1 directory (ctrl+o to expand)` once it is over —
-//! instead of a cell per call.
+//! Collapsed tool groups (`docs/tool-groups.md`): Claude Code's non-verbose
+//! tool view, where a run of reads, searches, listings, shell commands and
+//! the steps that work a running program shows as one cell — `● Reading 2
+//! files, listing 1 directory…` while it runs, `Ran 1 shell command, read 2
+//! files (ctrl+o to expand)` once it is over — instead of a cell per call.
 //!
 //! The grouping is a property of the **history**, like the parallel MCP run
 //! (`docs/mcp.md`), so scrollback and every rebuild derive it from the same
@@ -41,6 +41,30 @@ pub enum GroupKind {
     /// work, where the reference folds it (`docs/tool-groups.md` *Scratchpad
     /// edits*).
     ScratchpadEdit,
+    /// A `bash` command that is no read — a build, a test run, a script
+    /// (`docs/tool-groups.md` *Shell commands*).
+    Command,
+    /// A `bashsend`: input typed into a session `bash` left running
+    /// (`docs/tool-groups.md` *Session steps*).
+    SessionSend,
+    /// A `bashwait` on a running session.
+    SessionWait,
+    /// A `bashkill` stopping a running session.
+    SessionKill,
+    /// A `bashlist` of the running sessions.
+    SessionList,
+}
+
+impl GroupKind {
+    /// Whether the kind is a step that works a running session — typed
+    /// input, a wait or a stop, each naming the session it worked.
+    #[must_use]
+    pub const fn is_session_step(self) -> bool {
+        matches!(
+            self,
+            Self::SessionSend | Self::SessionWait | Self::SessionKill
+        )
+    }
 }
 
 impl From<ReadKind> for GroupKind {
@@ -54,27 +78,123 @@ impl From<ReadKind> for GroupKind {
 }
 
 /// What a call adds to a group, however it resolved — `None` for a call that
-/// never joins one: anything but a `Read`, a `Bash` command that only reads
-/// ([`crate::read_only::read_kind`]) or a `Write`/`Edit` of a file in a
-/// session's scratchpad ([`PathDisplay::in_scratchpad`]); a `!` command the
-/// user ran; a command started in the background, whose cell is the process
-/// it left running; and a read of an **image**, whose cell is the picture
-/// drawn under it (`docs/images.md`) — folded into a group's line it would
-/// draw nothing.
+/// never joins one: anything but a `Read`, a `Bash` command (one that only
+/// reads by [`crate::read_only::read_kind`] is that read, any other a
+/// [`GroupKind::Command`]), a session step (`bashsend`, `bashwait`,
+/// `bashkill`, `bashlist`, and the legacy `bash_session` as the step its call
+/// does now) or a `Write`/`Edit` of a file in a session's scratchpad
+/// ([`PathDisplay::in_scratchpad`]); a `!` command the user ran; a command
+/// started in the background, whose cell is the process it left running; and
+/// a read of an **image**, whose cell is the picture drawn under it
+/// (`docs/images.md`) — folded into a group's line it would draw nothing.
 #[must_use]
 pub fn group_kind(tool: &ToolCall, paths: &PathDisplay) -> Option<GroupKind> {
+    use crate::llm::tools::{
+        BASH_KILL_DISPLAY, BASH_LIST_DISPLAY, BASH_SEND_DISPLAY, BASH_SESSION_TOOL_DISPLAY,
+        BASH_WAIT_DISPLAY,
+    };
     if tool.shell {
         return None;
     }
     match tool.name.as_str() {
         "Read" if crate::llm::tools::is_image_path(&tool.args) => None,
         "Read" => Some(GroupKind::Read),
-        "Bash" if !backgrounds(tool) => {
-            crate::read_only::read_kind(&tool.args).map(GroupKind::from)
-        }
+        "Bash" if backgrounds(tool) => None,
+        "Bash" => Some(
+            crate::read_only::read_kind(&tool.args).map_or(GroupKind::Command, GroupKind::from),
+        ),
+        BASH_SEND_DISPLAY => Some(GroupKind::SessionSend),
+        BASH_WAIT_DISPLAY => Some(GroupKind::SessionWait),
+        BASH_KILL_DISPLAY => Some(GroupKind::SessionKill),
+        BASH_LIST_DISPLAY => Some(GroupKind::SessionList),
+        BASH_SESSION_TOOL_DISPLAY => Some(legacy_step(tool)),
         "Write" | "Edit" if paths.in_scratchpad(&tool.args) => Some(GroupKind::ScratchpadEdit),
         _ => None,
     }
+}
+
+/// The step a call to the **legacy** `bash_session` tool takes — the tool it
+/// replays as now ([`crate::llm::tools::legacy_session_call`]): a kill, typed
+/// input, else a wait.
+fn legacy_step(tool: &ToolCall) -> GroupKind {
+    use crate::llm::tools::{BASH_KILL_TOOL, BASH_SEND_TOOL};
+    let arguments = tool.arguments.as_deref().unwrap_or_default();
+    match crate::llm::tools::legacy_session_call(arguments).0 {
+        BASH_KILL_TOOL => GroupKind::SessionKill,
+        BASH_SEND_TOOL => GroupKind::SessionSend,
+        _ => GroupKind::SessionWait,
+    }
+}
+
+/// The session a session step worked — its `session_id` argument — or
+/// `None` for a call whose arguments name none.
+#[must_use]
+pub fn step_session(tool: &ToolCall) -> Option<String> {
+    let arguments = tool.arguments.as_deref()?;
+    crate::llm::tools::parse_args::<crate::llm::tools::KillArgs>(arguments)
+        .ok()
+        .map(|args| args.session_id.trim().to_string())
+        .filter(|id| !id.is_empty())
+}
+
+/// The session a `bash` call left running — the one its report's frame names
+/// (`Running (session …)`, `Stopped (session …)`, `docs/interactive-shell.md`)
+/// — or `None` for a call whose command exited inside it.
+fn launched_session(tool: &ToolCall) -> Option<&str> {
+    use crate::pty::report::Frame;
+    let first = tool.output.lines().next()?;
+    match crate::pty::report::parse_frame(first)? {
+        Frame::Running { session, .. } | Frame::Stopped { session } => Some(session),
+    }
+}
+
+/// Whether `session` is a **read**'s: the `bash` call whose report left it
+/// running (`launched_session`) — a search past its `wait` — only reads by
+/// [`crate::read_only::read_kind`]. It is looked for anywhere in `history`,
+/// the open group or before it, so a step that sees the read end counts no
+/// failure and wears no exit tail however long the read took and whatever
+/// the model said in between: `grep`'s exit 1 is its answer whenever it
+/// arrives (`docs/tool-groups.md` *Failures*). `false` for a session no call
+/// in `history` left running — one started in the background, one from
+/// before a rewind, a subagent's — since nothing says it is a read.
+#[must_use]
+pub fn read_session(history: &[HistoryItem], session: &str) -> bool {
+    history
+        .iter()
+        .rev()
+        .find_map(|item| match item {
+            HistoryItem::Tool(tool)
+                if tool.name == "Bash"
+                    && !tool.shell
+                    && launched_session(tool) == Some(session) =>
+            {
+                Some(crate::read_only::read_kind(&tool.args).is_some())
+            }
+            _ => None,
+        })
+        .unwrap_or(false)
+}
+
+/// A `bash` call's own description of its command — the `description`
+/// argument the schema asks for, "what the command does in 5-10 words" —
+/// cleaned for a one-row headline (`docs/tool-groups.md` *Shell commands*):
+/// control characters dropped, whitespace runs (newlines included) one space,
+/// and a closing `.` or `…` given way to the headline's own `…`. `None` for
+/// any other call, a call whose verbatim arguments the record lacks, and a
+/// description with nothing left to say.
+#[must_use]
+pub fn group_description(tool: &ToolCall) -> Option<String> {
+    if tool.shell || tool.name != "Bash" {
+        return None;
+    }
+    let raw = crate::llm::tools::call_description("bash", tool.arguments.as_deref()?)?;
+    let printable: String = raw
+        .chars()
+        .filter(|c| c.is_whitespace() || !c.is_control())
+        .collect();
+    let flat = crate::llm::tools::flatten_one_line(&printable);
+    let headline = flat.trim_end_matches(['.', '…']).trim_end();
+    (!headline.is_empty()).then(|| headline.to_string())
 }
 
 /// How many lines a scratchpad edit added and removed — the `+55 -2` its
@@ -148,29 +268,40 @@ pub fn pending_edit_lines(tool: &ToolCall, draft: Option<&str>) -> EditLines {
     EditLines { added, removed: 0 }
 }
 
-/// Whether a `bash` call starts its command in the background — `wait: 0`
-/// or the old `run_in_background: true` in its arguments (a trailing `&` the
-/// command classifier refuses on its own).
+/// Whether a `bash` call starts its command in the background — `wait: 0`,
+/// the old `run_in_background: true`, or a command ending in a lone `&`
+/// ([`crate::llm::tools::BashArgs::background`]), read off the command it
+/// shows when the record lacks its verbatim arguments.
 fn backgrounds(tool: &ToolCall) -> bool {
-    tool.arguments
-        .as_deref()
-        .and_then(|arguments| {
-            crate::llm::tools::parse_args::<crate::llm::tools::BashArgs>(arguments).ok()
-        })
-        .is_some_and(|args| args.explicit_background())
+    match tool.arguments.as_deref().and_then(|arguments| {
+        crate::llm::tools::parse_args::<crate::llm::tools::BashArgs>(arguments).ok()
+    }) {
+        Some(args) => args.background(),
+        None => crate::llm::tools::without_trailing_ampersand(&tool.args) != tool.args,
+    }
 }
 
 /// Whether a **resolved** record belongs in a group: a call of a group kind
 /// that ran — whether it succeeded or failed in the running (a search that
-/// found nothing exits 1, a missing file fails the read; the model reads the
-/// error either way, and Ctrl+O keeps it) — rather than one that never ran
-/// or never finished: refused at the prompt or by the classifier, blocked by
-/// a hook, cut by Esc or a backend error, refused by the tool-call limit, or
-/// moved to the background. Each of those keeps a cell of its own.
+/// found nothing exits 1, a missing file fails the read, a test run exits
+/// 101; the model reads the error either way, and Ctrl+O keeps it) — rather
+/// than one that never ran or never finished: refused at the prompt or by
+/// the classifier, blocked by a hook, cut by Esc or a backend error, refused
+/// by the tool-call limit, stopped at its time limit, or moved to the
+/// background. Each of those keeps a cell of its own.
+///
+/// The record's own reason decides a failure — its [`ToolRun::error_kind`]
+/// (`docs/rollout-records.md`): only [`ToolErrorKind::ToolError`], *it ran
+/// and failed*, joins. A record without one (the offline demo's, one from
+/// before the field) is read the way it always was: a refusal carries the
+/// longer text the model read beside it, an interrupt its fixed output.
 ///
 /// A scratchpad edit joins only once it **succeeded**: one that failed or was
 /// refused did not happen, so it keeps its red cell and the line's "made N
 /// edits" stays true.
+///
+/// [`ToolRun::error_kind`]: crate::stream::ToolRun::error_kind
+/// [`ToolErrorKind::ToolError`]: crate::stream::ToolErrorKind::ToolError
 #[must_use]
 pub fn is_group_member(tool: &ToolCall, paths: &PathDisplay) -> bool {
     match group_kind(tool, paths) {
@@ -180,16 +311,18 @@ pub fn is_group_member(tool: &ToolCall, paths: &PathDisplay) -> bool {
     }
     match tool.status {
         ToolStatus::Ok => true,
-        ToolStatus::Failed => {
-            // A refusal carries the longer text the model read beside it.
-            tool.context_output.is_none()
-                && !matches!(
-                    tool.output.as_str(),
-                    INTERRUPT_TOOL_OUTPUT
-                        | ERROR_TOOL_OUTPUT
-                        | crate::llm::agent::TOOL_LIMIT_OUTPUT
-                )
-        }
+        ToolStatus::Failed => match tool.run.error_kind {
+            Some(kind) => kind == crate::stream::ToolErrorKind::ToolError,
+            None => {
+                tool.context_output.is_none()
+                    && !matches!(
+                        tool.output.as_str(),
+                        INTERRUPT_TOOL_OUTPUT
+                            | ERROR_TOOL_OUTPUT
+                            | crate::llm::agent::TOOL_LIMIT_OUTPUT
+                    )
+            }
+        },
         ToolStatus::Waiting | ToolStatus::Running | ToolStatus::Backgrounded => false,
     }
 }
@@ -245,8 +378,8 @@ fn trailing_group_start(history: &[HistoryItem], paths: &PathDisplay) -> Option<
     (after..history.len()).find(|&at| joins(&history[at]))
 }
 
-/// A group's clauses: how many searches, files read, listings and
-/// scratchpad edits it holds.
+/// A group's clauses: how many searches, files read, listings, scratchpad
+/// edits, shell commands and session steps it holds.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct GroupCounts {
     /// Search commands — each one counts, the reference's "patterns".
@@ -261,13 +394,38 @@ pub struct GroupCounts {
     pub edits: usize,
     /// The lines those edits added and removed.
     pub lines: EditLines,
+    /// Shell commands — each one counts, however often it ran.
+    pub commands: usize,
+    /// The commands that **failed** — exited non-zero or died of a signal —
+    /// each counted once: a command that exited inside its own call is one,
+    /// and a session is one however many of its steps saw it fail
+    /// (`docs/tool-groups.md` *Failures*). A read's failure is its answer, so
+    /// reads count none.
+    pub failed: usize,
+    /// Sessions typed into, each once.
+    pub sends: usize,
+    /// Sessions waited on, each once.
+    pub waits: usize,
+    /// Sessions stopped, each once.
+    pub kills: usize,
+    /// Listings of the running sessions — shown without a number, since a
+    /// listing names no session.
+    pub session_lists: usize,
 }
 
 impl GroupCounts {
     /// Whether nothing is counted at all.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
-        self.searches == 0 && self.reads == 0 && self.lists == 0 && self.edits == 0
+        self.searches == 0
+            && self.reads == 0
+            && self.lists == 0
+            && self.edits == 0
+            && self.commands == 0
+            && self.sends == 0
+            && self.waits == 0
+            && self.kills == 0
+            && self.session_lists == 0
     }
 
     /// Count one more scratchpad edit — a `write` the model is still
@@ -282,33 +440,73 @@ impl GroupCounts {
 /// A scratchpad edit's lines are counted once it **resolved**
 /// ([`edit_lines`]); one still queued or running counts as an edit, and its
 /// pending lines are the caller's to add ([`pending_edit_lines`]), since only
-/// the caller knows the draft that may carry them.
+/// the caller knows the draft that may carry them. A session step counts its
+/// session once per kind ([`step_session`]), and a failed command once — by
+/// the session it ran in, where it ran in one ([`GroupCounts::failed`]),
+/// never a read's ([`read_session`], over `history`: the conversation up to
+/// the last of `calls`).
 #[must_use]
 pub fn group_counts<'a>(
     calls: impl IntoIterator<Item = &'a ToolCall>,
+    history: &[HistoryItem],
     paths: &PathDisplay,
 ) -> GroupCounts {
     let mut counts = GroupCounts::default();
     let mut read: HashSet<&str> = HashSet::new();
+    // Each session step's session, by kind — a step naming none counts alone.
+    let mut sessions: HashSet<(GroupKind, String)> = HashSet::new();
+    let mut failed_sessions: HashSet<String> = HashSet::new();
+    let mut failed_alone = 0;
     for call in calls {
-        match group_kind(call, paths) {
-            Some(GroupKind::Search) => counts.searches += 1,
-            Some(GroupKind::List) => counts.lists += 1,
-            Some(GroupKind::Read) if call.name == "Read" => {
+        let Some(kind) = group_kind(call, paths) else {
+            continue;
+        };
+        let session = if kind.is_session_step() {
+            step_session(call)
+        } else {
+            launched_session(call).map(str::to_string)
+        };
+        match kind {
+            GroupKind::Search => counts.searches += 1,
+            GroupKind::List => counts.lists += 1,
+            GroupKind::Read if call.name == "Read" => {
                 if read.insert(call.args.as_str()) {
                     counts.reads += 1;
                 }
             }
-            Some(GroupKind::Read) => counts.reads += 1,
-            Some(GroupKind::ScratchpadEdit) => {
+            GroupKind::Read => counts.reads += 1,
+            GroupKind::ScratchpadEdit => {
                 counts.edits += 1;
                 if call.status == ToolStatus::Ok {
                     counts.lines += edit_lines(call);
                 }
             }
-            None => {}
+            GroupKind::Command => counts.commands += 1,
+            GroupKind::SessionSend | GroupKind::SessionWait | GroupKind::SessionKill => {
+                let first = session.clone().is_none_or(|id| sessions.insert((kind, id)));
+                if first {
+                    match kind {
+                        GroupKind::SessionSend => counts.sends += 1,
+                        GroupKind::SessionWait => counts.waits += 1,
+                        _ => counts.kills += 1,
+                    }
+                }
+            }
+            GroupKind::SessionList => counts.session_lists += 1,
+        }
+        let commands = kind == GroupKind::Command || kind.is_session_step();
+        if commands && call.status == ToolStatus::Failed {
+            match session {
+                // A read's exit code is its answer, whichever step sees it.
+                Some(id) if kind.is_session_step() && read_session(history, &id) => {}
+                Some(id) => {
+                    failed_sessions.insert(id);
+                }
+                None => failed_alone += 1,
+            }
         }
     }
+    counts.failed = failed_sessions.len() + failed_alone;
     counts
 }
 
@@ -460,7 +658,7 @@ impl App {
     }
 
     /// The open group's values in the order they came — the calls it holds,
-    /// then the reads leading the live queue that have started, then the
+    /// then the members leading the live queue that have started, then the
     /// scratchpad writes still being generated ([`group_drafts`](App::group_drafts))
     /// — every value the `⎿` row steps through; before any of them, the
     /// batch's first call, about to run. With `with_queue` false, the held
@@ -471,20 +669,8 @@ impl App {
         if self.settings.verbose {
             return Vec::new();
         }
-        let mut items: Vec<GroupHintItem<'_>> = self
-            .tool_group_range()
-            .map(|range| {
-                self.history[range]
-                    .iter()
-                    .filter_map(|item| match item {
-                        HistoryItem::Tool(tool) if is_group_member(tool, &self.path_display) => {
-                            Some(GroupHintItem::Call(tool))
-                        }
-                        _ => None,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let mut items: Vec<GroupHintItem<'_>> =
+            self.held_group_calls().map(GroupHintItem::Call).collect();
         if with_queue {
             let leading: Vec<&ToolCall> =
                 leading_group_calls(&self.tool_queue, &self.path_display).collect();
@@ -503,6 +689,49 @@ impl App {
             }
         }
         items
+    }
+
+    /// The calls the open group holds — its members in the history, in the
+    /// order they ran. Empty with no group open.
+    pub fn held_group_calls(&self) -> impl Iterator<Item = &ToolCall> {
+        self.tool_group_range()
+            .map_or(&self.history[..0], |range| &self.history[range])
+            .iter()
+            .filter_map(|item| match item {
+                HistoryItem::Tool(tool) if is_group_member(tool, &self.path_display) => Some(tool),
+                _ => None,
+            })
+    }
+
+    /// What the open group's live cell says it is doing in place of its
+    /// clauses, when the value on its `⎿` row says so itself
+    /// (`docs/tool-groups.md` *Shell commands*): a shell command's own
+    /// [description](group_description), or — for typed input or a wait,
+    /// which go on with what the launch started — the description of the
+    /// described command in the open group that started its session, which
+    /// its own report frame names. `None` for everything else on the row (a
+    /// read, a search, an undescribed command, a step whose launch is not in
+    /// the group, and a stop, which ends what that description describes),
+    /// which keeps the clauses.
+    #[must_use]
+    pub fn group_headline(&self, with_queue: bool) -> Option<String> {
+        let GroupHintItem::Call(tool) = self.group_hint(with_queue)? else {
+            return None;
+        };
+        let kind = group_kind(tool, &self.path_display)?;
+        if kind == GroupKind::Command {
+            return group_description(tool);
+        }
+        if !matches!(kind, GroupKind::SessionSend | GroupKind::SessionWait) {
+            return None;
+        }
+        let session = step_session(tool)?;
+        let launch = self
+            .held_group_calls()
+            .filter(|call| group_kind(call, &self.path_display) == Some(GroupKind::Command))
+            .filter(|call| launched_session(call) == Some(session.as_str()))
+            .last()?;
+        group_description(launch)
     }
 
     /// The value the open group's `⎿` row shows — the one

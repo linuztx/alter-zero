@@ -412,7 +412,7 @@ fn context_chunks(app: &App, width: u16) -> Vec<Vec<Line<'static>>> {
         return vec![batch];
     }
     let mut queue = queue_chunks(app.tool_queue().iter(), width, app.path_display());
-    // The open read/search group the asked-about call follows, at rest
+    // The open collapsed group the asked-about call follows, at rest
     // (docs/tool-groups.md) — merged into that call's chunk, so the budget
     // that may collapse the siblings never drops the call being asked about.
     let group = super::tool_group::live_group_lines(app, width, None, false);

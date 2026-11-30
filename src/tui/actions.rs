@@ -441,7 +441,7 @@ impl Session<'_> {
         // `Thought for 0s` however long the model had thought
         // (docs/thinking-stream.md).
         self.settle_reasoning();
-        // The open read/search group closes on what it held — the thought
+        // The open collapsed group closes on what it held — the thought
         // just settled included — above the interrupt's remains
         // (docs/tool-groups.md).
         let committing = self.commits_allowed();
