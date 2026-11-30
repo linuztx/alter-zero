@@ -10,6 +10,7 @@
 //! the challenge parse, the store format, form encoding — are unit-tested;
 //! the HTTP/socket work is exercised by the manager's fixtures.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -1701,14 +1702,82 @@ fn get_json_within(url: &str, timeout: Duration) -> Result<Value, String> {
     if !response.status().is_success() {
         return Err(format!("HTTP {}", response.status().as_u16()));
     }
-    response
-        .json::<Value>()
-        .map_err(|e| format!("bad JSON: {e}"))
+    // Read up to the cap, then parsed from its bytes as the HTTP client's
+    // `json()` parsed them — failing in its words, which a failed read's
+    // error still carries.
+    let body = read_auth_body(response, timeout)
+        .map_err(|e| format!("bad JSON: {e}"))?
+        .ok_or_else(auth_body_too_large)?;
+    serde_json::from_slice(&body).map_err(|_| "bad JSON: error decoding response body".to_string())
+}
+
+/// The most of an authorization server's answer a sign-in reads. A
+/// metadata document, a token answer and a registration are each a few
+/// kilobytes, and the providers' own token reads stop at the same 64 KiB.
+/// Past it an answer is treated as an MCP message past its cap is: a
+/// success is refused with an error naming the cap, a refusal keeps its
+/// status and loses its body.
+const AUTH_BODY_MAX_BYTES: usize = 64 * 1024;
+
+/// An answer's body, read up to [`AUTH_BODY_MAX_BYTES`] — `Ok(None)` when it
+/// runs past that, the read's own error when it could not be read.
+///
+/// The whole body is read `within` the request's timeout, as the HTTP
+/// client's `text()` and `json()` read it: its `Read` restarts the timeout
+/// at every read, so a server dripping its answer a byte at a time would
+/// otherwise hold a sign-in for the cap's worth of timeouts. A read past
+/// the deadline fails in the words a timed-out `text()` failed in.
+fn read_auth_body(mut response: impl Read, within: Duration) -> std::io::Result<Option<Vec<u8>>> {
+    let started = Instant::now();
+    let mut body = Vec::new();
+    let mut chunk = [0u8; 8 * 1024];
+    loop {
+        let n = match response.read(&mut chunk) {
+            Ok(0) => return Ok(Some(body)),
+            Ok(n) => n,
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(err) => return Err(err),
+        };
+        if body.len() + n > AUTH_BODY_MAX_BYTES {
+            return Ok(None);
+        }
+        body.extend_from_slice(&chunk[..n]);
+        if started.elapsed() > within {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "error decoding response body",
+            ));
+        }
+    }
+}
+
+/// What a success past [`AUTH_BODY_MAX_BYTES`] is refused with.
+fn auth_body_too_large() -> String {
+    format!(
+        "the server's answer is over {} KB",
+        AUTH_BODY_MAX_BYTES / 1024
+    )
+}
+
+/// An answer as `(status, body)`, the body read as the HTTP client's
+/// `text()` read it — lossily, and empty when it could not be read — up to
+/// [`AUTH_BODY_MAX_BYTES`]. `Err` only for a success past it.
+fn answer_of(
+    response: reqwest::blocking::Response,
+    within: Duration,
+) -> Result<(u16, String), String> {
+    let status = response.status().as_u16();
+    let body = match read_auth_body(response, within) {
+        Ok(Some(body)) => String::from_utf8_lossy(&body).into_owned(),
+        Ok(None) if (200..300).contains(&status) => return Err(auth_body_too_large()),
+        Ok(None) | Err(_) => String::new(),
+    };
+    Ok((status, body))
 }
 
 /// POST a form and hand back `(status, body)` raw — the exchange and the
 /// refresh classify a refusal themselves (`Err` only when no answer arrived
-/// at all).
+/// at all, or a success too large to read: [`answer_of`]).
 /// `basic` is a client's HTTP Basic `Authorization` value
 /// ([`client_authentication`]).
 fn post_form_raw(
@@ -1728,8 +1797,7 @@ fn post_form_raw(
         .body(form_encode(params))
         .send()
         .map_err(|e| format!("request failed: {}", crate::llm::transport_message(&e)))?;
-    let status = response.status().as_u16();
-    Ok((status, response.text().unwrap_or_default()))
+    answer_of(response, HTTP_TIMEOUT)
 }
 
 /// An OAuth error answer in words: the `error` and `error_description` of
@@ -2173,8 +2241,8 @@ fn try_register(
                 crate::llm::transport_message(&e)
             ))
         })?;
-    let status = response.status().as_u16();
-    let text = response.text().unwrap_or_default();
+    let (status, text) = answer_of(response, HTTP_TIMEOUT)
+        .map_err(|e| Failed(format!("registration failed: {e}")))?;
     if !(200..300).contains(&status) {
         let detail = oauth_error_detail(status, &text);
         // 408 and 429 are "not now", like a 5xx: only a decision is a
@@ -2908,6 +2976,104 @@ mod tests {
     use super::*;
     use std::io::{Read, Write};
     use std::net::TcpListener;
+
+    /// A body a byte at a time, each byte after `pause`.
+    struct Drip {
+        left: usize,
+        pause: Duration,
+    }
+
+    impl Read for Drip {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.left == 0 || buf.is_empty() {
+                return Ok(0);
+            }
+            std::thread::sleep(self.pause);
+            self.left -= 1;
+            buf[0] = b' ';
+            Ok(1)
+        }
+    }
+
+    /// The HTTP client bounds each read of a body by its timeout, not the
+    /// body: an answer read up to the cap must still be bounded as a whole,
+    /// as the client's own `text()` and `json()` bounded it — or a server
+    /// dripping a byte at a time holds a sign-in for the cap's worth of
+    /// timeouts.
+    #[test]
+    fn an_answer_dripped_a_byte_at_a_time_is_bounded_as_a_whole() {
+        let started = Instant::now();
+        let read = read_auth_body(
+            Drip {
+                left: 200,
+                pause: Duration::from_millis(2),
+            },
+            Duration::from_millis(50),
+        );
+        let err = read.expect_err("a body slower than its deadline fails");
+        assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
+        assert_eq!(err.to_string(), "error decoding response body");
+        assert!(
+            started.elapsed() < Duration::from_millis(300),
+            "gave up only after {:?}",
+            started.elapsed()
+        );
+        // One within the deadline reads whole.
+        let body = read_auth_body(
+            Drip {
+                left: 5,
+                pause: Duration::from_millis(1),
+            },
+            Duration::from_secs(5),
+        )
+        .expect("a prompt body reads")
+        .expect("under the cap");
+        assert_eq!(body, b"     ");
+    }
+
+    /// The whole-body deadline end to end, through a real socket and the HTTP
+    /// client: a metadata answer a server drips a byte at a time, slower
+    /// than the request's timeout allows but each byte well inside the
+    /// client's per-read timeout, fails within about that timeout — the
+    /// HTTP client's own `json()` failed it so — rather than being read for
+    /// as long as the server cares to drip.
+    #[test]
+    fn a_dripped_metadata_answer_fails_within_the_timeout() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = stream.read(&mut buf);
+            let body = br#"{"issuer":"http://x"}            "#;
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(head.as_bytes());
+            for byte in body {
+                std::thread::sleep(Duration::from_millis(150));
+                if stream.write_all(&[*byte]).is_err() {
+                    return;
+                }
+            }
+        });
+        let started = Instant::now();
+        let got = get_json_within(
+            &format!("http://127.0.0.1:{port}/meta"),
+            Duration::from_millis(1000),
+        );
+        let took = started.elapsed();
+        eprintln!(
+            "dripped answer: {:?} after {took:?}",
+            got.as_ref().map(|_| "parsed")
+        );
+        assert!(got.is_err(), "answered after {took:?}");
+        assert!(
+            took < Duration::from_millis(2500),
+            "gave up only after {took:?}"
+        );
+    }
 
     #[test]
     fn b64url_matches_the_rfc_vectors() {
@@ -4819,6 +4985,63 @@ mod tests {
             }
         });
         format!("http://127.0.0.1:{port}/token")
+    }
+
+    /// An authorization server's answer is read up to 64 KiB — far more than
+    /// a metadata document, a token answer or a registration needs. One
+    /// within it reads as it always did; one past it is treated as an MCP
+    /// message past its cap is: a success refused with an error naming the
+    /// cap, a refusal kept as its status alone.
+    #[test]
+    fn an_authorization_servers_answer_is_read_up_to_its_cap() {
+        let timeout = Duration::from_secs(5);
+        let pad = "x".repeat(64 * 1024);
+        let big: &'static str =
+            Box::leak(format!(r#"{{"issuer":"i","pad":"{pad}"}}"#).into_boxed_str());
+        let base = discovery_fixture(vec![
+            ("/small", r#"{"issuer":"i"}"#),
+            ("/broken", "<html>not json</html>"),
+            ("/big", big),
+        ]);
+        let answer = format!(r#"{{"access_token":"{pad}"}}"#);
+        let endpoint = spawn_token_endpoint(move |form| match form {
+            "case=small" => (200, r#"{"access_token":"a"}"#.to_string()),
+            "case=refused" => (400, answer.clone()),
+            _ => (200, answer.clone()),
+        });
+        let post =
+            |case: &str| post_form_raw(&endpoint, &[("case".to_string(), case.to_string())], None);
+        // Within the cap: as it always read, in the words it always failed in.
+        assert_eq!(
+            get_json_within(&format!("{base}/small"), timeout),
+            Ok(serde_json::json!({"issuer": "i"}))
+        );
+        assert_eq!(
+            get_json_within(&format!("{base}/broken"), timeout),
+            Err("bad JSON: error decoding response body".to_string())
+        );
+        assert_eq!(
+            post("small"),
+            Ok((200, r#"{"access_token":"a"}"#.to_string()))
+        );
+        // Past it.
+        assert_eq!(
+            get_json_within(&format!("{base}/big"), timeout),
+            Err("the server's answer is over 64 KB".to_string())
+        );
+        assert_eq!(
+            post("refused"),
+            Ok((400, String::new())),
+            "a refusal keeps its status"
+        );
+        assert_eq!(
+            post("granted"),
+            Err("the server's answer is over 64 KB".to_string())
+        );
+        assert_eq!(
+            register_client(&endpoint, "http://127.0.0.1:1/callback", &[], None),
+            Err("registration failed: the server's answer is over 64 KB".to_string())
+        );
     }
 
     fn grant(access: &str, refresh: &str, token_endpoint: &str) -> StoredTokens {

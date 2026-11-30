@@ -773,14 +773,55 @@ pub fn build_messages_for<U: Into<AttachmentUrl>>(
     context: &[ContextMessage],
     encode_image: impl Fn(&Path) -> Option<U>,
 ) -> Vec<ChatMessage> {
+    messages_from(
+        vision,
+        system_prompt,
+        prompt,
+        context.iter().cloned(),
+        &encode_image,
+    )
+}
+
+/// [`build_messages_for`] over a context the caller is done with: each
+/// message's text **moves** into the request rather than being copied, so
+/// the turn thread holds the conversation once — the request — instead of
+/// the request beside the context it was built from (`docs/memory.md`, *A
+/// turn copied the conversation every round*).
+#[must_use]
+pub fn build_messages_owned<U: Into<AttachmentUrl>>(
+    vision: Option<bool>,
+    system_prompt: Option<&str>,
+    prompt: &str,
+    context: Vec<ContextMessage>,
+    encode_image: impl Fn(&Path) -> Option<U>,
+) -> Vec<ChatMessage> {
+    messages_from(
+        vision,
+        system_prompt,
+        prompt,
+        context.into_iter(),
+        &encode_image,
+    )
+}
+
+/// The two builders' one body.
+fn messages_from<U: Into<AttachmentUrl>>(
+    vision: Option<bool>,
+    system_prompt: Option<&str>,
+    prompt: &str,
+    context: impl Iterator<Item = ContextMessage>,
+    encode_image: &impl Fn(&Path) -> Option<U>,
+) -> Vec<ChatMessage> {
     let mut messages = Vec::new();
     if let Some(sys) = system_prompt {
         messages.push(ChatMessage::system(sys));
     }
+    let mut any = false;
     for message in context {
-        messages.push(chat_message(message, vision, &encode_image));
+        any = true;
+        messages.push(chat_message(message, vision, encode_image));
     }
-    if context.is_empty() {
+    if !any {
         messages.push(ChatMessage::user(prompt));
     }
     messages
@@ -803,8 +844,11 @@ pub(crate) fn omitted_image_line(path: &Path) -> String {
 /// imageless, or the multimodal parts array when attachments encode — unless
 /// the model is a known non-vision one, in which case attachments become
 /// `[image omitted: …]` text notes (see [`build_messages_for`]).
+///
+/// The message is taken by value: its text, and a call's arguments, become
+/// the request's own without a copy.
 fn chat_message<U: Into<AttachmentUrl>>(
-    message: &ContextMessage,
+    message: ContextMessage,
     vision: Option<bool>,
     encode_image: &impl Fn(&Path) -> Option<U>,
 ) -> ChatMessage {
@@ -812,25 +856,25 @@ fn chat_message<U: Into<AttachmentUrl>>(
     // A tool result carries its call id; an assistant entry may carry the native
     // tool calls it requested — both replay in the Chat Completions tool shape
     // (see docs/context.md), and neither ever has image attachments.
-    if let Some(id) = &message.tool_call_id {
-        return ChatMessage::tool_result(id, &message.text);
+    if let Some(id) = message.tool_call_id {
+        return ChatMessage::tool_result(id, message.text);
     }
     if !message.tool_calls.is_empty() {
         let specs = message
             .tool_calls
-            .iter()
-            .map(|c| ToolCallSpec::function(&c.id, &c.name, &c.arguments))
+            .into_iter()
+            .map(|c| ToolCallSpec::function(c.id, c.name, c.arguments))
             .collect();
-        return ChatMessage::assistant_tool_calls(&message.text, specs);
+        return ChatMessage::assistant_tool_calls(message.text, specs);
     }
     if message.images.is_empty() {
-        return ChatMessage::new(role, &message.text);
+        return ChatMessage::new(role, message.text);
     }
     if vision == Some(false) {
         // A known non-vision model: an image_url part would fail the whole
         // request, so the attachment degrades to a note the model reads —
         // it knows an image existed and why it can't see it.
-        let mut text = message.text.clone();
+        let mut text = message.text;
         for path in &message.images {
             text.push_str(&omitted_image_line(path));
         }
@@ -840,7 +884,7 @@ fn chat_message<U: Into<AttachmentUrl>>(
     // `[Image #1: /home/…/image-cache/{session}/1.png]`, stamped by
     // `context::context_messages` so Ctrl+D shows the same thing
     // (docs/image-paste.md).
-    let mut text = message.text.clone();
+    let mut text = message.text;
     let mut image_parts = Vec::new();
     for path in &message.images {
         match encode_image(path) {
@@ -918,11 +962,13 @@ impl ReplySource for LlmBackend {
                 .flat_map(|message| message.images.iter().map(PathBuf::as_path))
                 .collect();
             crate::images::retain_attachments(&carried);
-            let mut messages = build_messages_for(
+            // The context is spent on the request: its strings become the
+            // request's own, the turn's one copy of the conversation.
+            let mut messages = build_messages_owned(
                 vision,
                 system.as_deref(),
                 &prompt,
-                &context,
+                context,
                 crate::images::attachment_data_url,
             );
             // The turn's opening hooks (docs/hooks.md): the SessionStart
@@ -1041,11 +1087,11 @@ impl ReplySource for LlmBackend {
                         if let Some(context) =
                             crate::compaction::round_top(slot, used, &tx, &cancel, &mut pause)
                         {
-                            let rebuilt = build_messages_for(
+                            let rebuilt = build_messages_owned(
                                 vision,
                                 system.as_deref(),
                                 &prompt,
-                                &context,
+                                context,
                                 crate::images::attachment_data_url,
                             );
                             if let Some(registry) = &skills {

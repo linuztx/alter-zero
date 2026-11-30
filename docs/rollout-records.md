@@ -213,10 +213,10 @@ through the two ways it is rewritten:
   became of the conversation around it, and a background agent's request can
   finish inside a turn that is then cut (an undone submission, a withdrawn
   attempt) while the agent runs on.
-- **A resume** adopts the file. `session::parse_usage` reads the usage lines
-  back, each placed after the history items that precede it in the file, so a
-  later rewrite keeps them where they were. The payload holds no position: the
-  file's order is the record of it.
+- **A resume** adopts the file. The load's one pass (`session::parse_rollout`)
+  reads the usage lines back, each placed after the history items that
+  precede it in the file, so a later rewrite keeps them where they were. The
+  payload holds no position: the file's order is the record of it.
 
 The loop records the conversation's requests as their `Usage` event arrives
 (`tui::stream`) and a subagent's as its own does (`tui::agent`). One reply

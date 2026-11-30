@@ -327,7 +327,10 @@ in **`src/llm/mcp/`**.
   `x-mcp-header` stays).
 - `mcp::sse` — the Server-Sent-Events frame parser (`data:`/`event:` lines,
   multi-line data, comment lines) shared by both HTTP transports; pure over
-  `&str` pushes, tested without a socket.
+  `&str` pushes, tested without a socket. An event's data is bounded like a
+  message (`EventTooLarge` past the transports' 16 MiB), so a server sending
+  `data:` lines with no blank one to end them cannot grow the process
+  without end.
 - `mcp::status` — what the UI consumes: `McpServerSnapshot { name, scope,
   config_path, status, url_or_command, auth, server_info, tools }` with
   `McpServerStatus` (`Connected`/`Pending`/`NeedsAuth`/`Failed(reason)`/
@@ -988,7 +991,9 @@ a scripted `sh` stdio server, `std::net::TcpListener` HTTP servers):
   to a server behind one ended at discovery with the gateway's `403`.
   These requests follow any redirect, as a provider's do: they carry none
   of an entry's headers, and a metadata document may be served from
-  elsewhere.
+  elsewhere. Their answers are read up to 64 KiB (`AUTH_BODY_MAX_BYTES`, the
+  cap the providers' token reads use): a success past it fails naming the
+  cap, as an MCP message past its own does, and a refusal keeps its status.
 
   **The flow stops where it should.** The cancel token is checked between
   discovery, registration and the browser, so Esc during discovery never

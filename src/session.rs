@@ -16,8 +16,11 @@
 //!
 //! [`App::history`]: crate::app::App::history
 
+use std::fmt;
+use std::io::{self, BufRead};
 use std::path::{Path, PathBuf};
 
+use serde::de::{self, IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
 
 use crate::agents::AgentStatus;
@@ -679,6 +682,19 @@ fn line(stamp: &str, item: ItemRecord) -> String {
     .expect("session record types serialize infallibly")
 }
 
+/// [`line`] serialized straight into `out`, its newline included — the same
+/// bytes, with no string of them built first. Only a failing `out` can fail.
+fn write_line(out: &mut impl io::Write, stamp: &str, item: ItemRecord) -> io::Result<()> {
+    serde_json::to_writer(
+        &mut *out,
+        &LineRecord {
+            timestamp: stamp.to_string(),
+            item,
+        },
+    )?;
+    out.write_all(b"\n")
+}
+
 /// The lowercase on-disk name of `role`.
 const fn role_name(role: Role) -> &'static str {
     match role {
@@ -749,28 +765,28 @@ pub fn model_line(selection: &ModelSelection, stamp: &str) -> String {
 }
 
 /// The model a rollout's conversation runs on: its **newest** `model` line
-/// (`docs/session-model.md`) — a `/model` pick, a Ctrl+T cycle or the probe's
-/// answer appends a record rather than rewriting the file, so the walk is
-/// from the end and stops at the first one it parses. Malformed lines and
-/// other record types are skipped, like [`parse_checkpoints`]; `None` when
-/// the file records none (a session on the dummy, or one written by a build
-/// from before the record existed), in which case a resume keeps the
-/// session's model.
+/// (`docs/session-model.md`, [`Rollout::model`], read here from a whole
+/// text) — a `/model` pick, a Ctrl+T cycle or the probe's answer appends a
+/// record rather than rewriting the file, so the last one that parses wins.
+/// Malformed lines and other record types are skipped, like
+/// [`parse_checkpoints`]; `None` when the file records none (a session on the
+/// dummy, or one written by a build from before the record existed), in
+/// which case a resume keeps the session's model.
 #[must_use]
 pub fn parse_model(text: &str) -> Option<ModelSelection> {
-    text.lines().rev().find_map(|line| {
-        match serde_json::from_str::<LineRecord>(line.trim()).ok()?.item {
-            ItemRecord::Model(selection) => Some(selection),
-            _ => None,
-        }
-    })
+    Records::of(text).model
 }
 
 /// Serialize one finished history item as a rollout line. `stamp` is the
 /// write-time line stamp (UTC, boundary-supplied).
 #[must_use]
 pub fn item_line(item: &HistoryItem, stamp: &str) -> String {
-    let record = match item {
+    line(stamp, item_record(item))
+}
+
+/// The record one finished history item is written as.
+fn item_record(item: &HistoryItem) -> ItemRecord {
+    match item {
         HistoryItem::Message(message) => ItemRecord::Message(MessageRecord {
             role: role_name(message.role).to_string(),
             text: message.text.clone(),
@@ -918,8 +934,7 @@ pub fn item_line(item: &HistoryItem, stamp: &str) -> String {
             batch: record.batch,
             position: record.position,
         }),
-    };
-    line(stamp, record)
+    }
 }
 
 /// Serialize one filesystem checkpoint as a rollout line (`docs/checkpoint.md`).
@@ -959,21 +974,34 @@ pub fn history_lines(
     usage: &[RequestUsage],
     stamp: &str,
 ) -> String {
-    let mut text = String::new();
+    let mut text = Vec::new();
+    write_history_lines(&mut text, items, first, usage, stamp)
+        .expect("writing into memory cannot fail");
+    String::from_utf8(text).expect("serde_json writes UTF-8")
+}
+
+/// [`history_lines`] written straight into `out` as each line is serialized —
+/// the recorder's writer, so neither a rewrite of the whole file nor an
+/// append builds its text whole first (`docs/memory.md`). The same bytes.
+/// Only a failing `out` can fail.
+pub fn write_history_lines(
+    out: &mut impl io::Write,
+    items: &[HistoryItem],
+    first: usize,
+    usage: &[RequestUsage],
+    stamp: &str,
+) -> io::Result<()> {
     let mut usage = usage.iter().peekable();
     for (offset, item) in items.iter().enumerate() {
         while let Some(record) = usage.next_if(|record| record.after <= first + offset) {
-            text.push_str(&usage_line(record, stamp));
-            text.push('\n');
+            write_line(out, stamp, ItemRecord::Usage(UsageRecord::from(record)))?;
         }
-        text.push_str(&item_line(item, stamp));
-        text.push('\n');
+        write_line(out, stamp, item_record(item))?;
     }
     for record in usage {
-        text.push_str(&usage_line(record, stamp));
-        text.push('\n');
+        write_line(out, stamp, ItemRecord::Usage(UsageRecord::from(record)))?;
     }
-    text
+    Ok(())
 }
 
 /// The usage a rewrite down to `len` history items keeps
@@ -993,68 +1021,156 @@ pub fn retain_usage(usage: &mut Vec<RequestUsage>, len: usize) {
     });
 }
 
-/// Extract the [`Checkpoint`]s recorded in a rollout file, in file order —
-/// the code-reset side channel `/resume` reads alongside [`parse_session`]'s
-/// transcript. Malformed and non-checkpoint lines are skipped; an empty vec
-/// means the session recorded no checkpoints (an older rollout, or a run with
-/// the feature disabled), in which case a resume leaves the code untouched.
-#[must_use]
-pub fn parse_checkpoints(text: &str) -> Vec<Checkpoint> {
-    text.lines()
-        .filter_map(|line| serde_json::from_str::<LineRecord>(line.trim()).ok())
-        .filter_map(|record| match record.item {
-            ItemRecord::Checkpoint(cp) => Some(Checkpoint {
-                after: cp.after,
-                commit: cp.commit,
-            }),
-            _ => None,
-        })
-        .collect()
+/// Everything a resume reads out of a rollout file, gathered in **one pass**
+/// over it ([`parse_rollout`], `docs/resume.md`): the meta line, the history
+/// items, the three sidecars — the filesystem checkpoints
+/// (`docs/checkpoint.md`), each request's usage where it finished
+/// (`docs/rollout-records.md`) and the newest model selection
+/// (`docs/session-model.md`) — and whether the file's last line lost its
+/// newline.
+#[derive(Debug, PartialEq)]
+pub struct Rollout {
+    /// The file's first parseable `session_meta` record (codex: the file's
+    /// own meta is line 1, but the reader doesn't insist).
+    pub meta: SessionMeta,
+    /// The history items, in file order — [`parse_session`]'s.
+    pub items: Vec<HistoryItem>,
+    /// The checkpoints, in file order — [`parse_checkpoints`]'.
+    pub checkpoints: Vec<Checkpoint>,
+    /// Each request's usage, placed after the items ahead of it in the file
+    /// — [`parse_usage`]'s.
+    pub usage: Vec<RequestUsage>,
+    /// The newest `model` record — [`parse_model`]'s.
+    pub model: Option<ModelSelection>,
+    /// The file's last line lost its newline (a torn write): the recorder
+    /// terminates it before its first append, rather than gluing the next
+    /// item onto it.
+    pub torn: bool,
 }
 
-/// Parse a rollout file's text back into its meta + history items, in file
-/// order. Malformed lines, unknown record types, and unknown roles are
-/// **skipped** (codex's forward-compatible reader); `None` when no valid
-/// `session_meta` line exists (an empty or foreign file). Items are collected
-/// whether they precede or follow the meta line — in practice the meta is
-/// line 1, but the reader doesn't insist.
-#[must_use]
-pub fn parse_session(text: &str) -> Option<(SessionMeta, Vec<HistoryItem>)> {
-    let mut meta: Option<SessionMeta> = None;
-    let mut items = Vec::new();
-    for line in text.lines() {
-        match parse_line(line) {
-            // The first meta wins (codex: the file's own meta is line 1).
-            Some(ItemRecord::SessionMeta(parsed)) => {
-                meta.get_or_insert(parsed);
+/// A rollout's records as one pass over it gathers them: a [`Rollout`] that
+/// may lack its meta line — which the four readers of a whole text answer
+/// without.
+#[derive(Default)]
+struct Records {
+    meta: Option<SessionMeta>,
+    items: Vec<HistoryItem>,
+    checkpoints: Vec<Checkpoint>,
+    usage: Vec<RequestUsage>,
+    model: Option<ModelSelection>,
+    torn: bool,
+}
+
+impl Records {
+    /// Read `reader` to its end a line at a time into one reused buffer, so
+    /// a load holds the history it builds and one line of the file — never
+    /// the whole file, and never a second history (`docs/memory.md`). Every
+    /// line goes through the one parse each reader always shared, a blank,
+    /// malformed or unknown one skipped (codex's forward-compatible reader).
+    /// A line that isn't UTF-8 fails the read with the error reading the
+    /// file whole into a string gave: no UTF-8 sequence spans a newline byte,
+    /// so the lines are UTF-8 exactly when the file is.
+    fn read(mut reader: impl BufRead) -> io::Result<Self> {
+        let mut records = Self::default();
+        let mut line = String::new();
+        loop {
+            line.clear();
+            if reader.read_line(&mut line)? == 0 {
+                return Ok(records);
             }
-            Some(record) => push_history_item(&mut items, record),
-            None => {} // malformed or unknown-type line: skip, don't fail
+            records.torn = !line.ends_with('\n');
+            match parse_line(&line) {
+                // The first meta wins (codex: the file's own meta is line 1).
+                Some(ItemRecord::SessionMeta(meta)) => {
+                    records.meta.get_or_insert(meta);
+                }
+                Some(ItemRecord::Checkpoint(checkpoint)) => records.checkpoints.push(Checkpoint {
+                    after: checkpoint.after,
+                    commit: checkpoint.commit,
+                }),
+                // Placed after the items ahead of it: the file's order is the
+                // record of where the request finished.
+                Some(ItemRecord::Usage(usage)) => {
+                    let after = records.items.len();
+                    records.usage.push(usage.into_request(after));
+                }
+                // The newest wins: a pick, a Ctrl+T cycle or the probe's
+                // answer appends a record rather than rewriting one.
+                Some(ItemRecord::Model(selection)) => records.model = Some(selection),
+                Some(record) => push_history_item(&mut records.items, record),
+                None => {} // malformed or unknown-type line: skip, don't fail
+            }
         }
     }
+
+    /// The records of a whole text: reading a string cannot fail.
+    fn of(text: &str) -> Self {
+        Self::read(text.as_bytes()).expect("a string is UTF-8, and reading one cannot fail")
+    }
+}
+
+/// Read a rollout file back in **one pass**: its meta, history items,
+/// checkpoints, usage and model selection, and its torn tail (`docs/resume.md`,
+/// `docs/memory.md`) — what the `/resume` picker's load and `--resume` /
+/// `--continue` hand the conversation and the recorder. `reader` is read a
+/// line at a time, so the file is never held whole. `Ok(None)` when no valid
+/// `session_meta` line exists (an empty or foreign file); `Err` when reading
+/// fails or a line isn't UTF-8, exactly where reading the file into a string
+/// failed.
+pub fn parse_rollout(reader: impl BufRead) -> io::Result<Option<Rollout>> {
+    let Records {
+        meta,
+        items,
+        checkpoints,
+        usage,
+        model,
+        torn,
+    } = Records::read(reader)?;
+    Ok(meta.map(|meta| Rollout {
+        meta,
+        items,
+        checkpoints,
+        usage,
+        model,
+        torn,
+    }))
+}
+
+/// Extract the [`Checkpoint`]s recorded in a rollout's text, in file order —
+/// the code-reset side channel a resume reads alongside the transcript
+/// ([`Rollout::checkpoints`], read here from a whole text, meta line or not).
+/// Malformed and non-checkpoint lines are skipped; an empty vec means the
+/// session recorded no checkpoints (an older rollout, or a run with the
+/// feature disabled), in which case a resume leaves the code untouched.
+#[must_use]
+pub fn parse_checkpoints(text: &str) -> Vec<Checkpoint> {
+    Records::of(text).checkpoints
+}
+
+/// Parse a rollout's text back into its meta + history items, in file order
+/// ([`parse_rollout`] over a whole text). Malformed lines, unknown record
+/// types, and unknown roles are **skipped** (codex's forward-compatible
+/// reader); `None` when no valid `session_meta` line exists (an empty or
+/// foreign file). Items are collected whether they precede or follow the meta
+/// line — in practice the meta is line 1, but the reader doesn't insist.
+#[must_use]
+pub fn parse_session(text: &str) -> Option<(SessionMeta, Vec<HistoryItem>)> {
+    let Records { meta, items, .. } = Records::of(text);
     meta.map(|meta| (meta, items))
 }
 
 /// The usage of each model request a rollout recorded, in file order, each
 /// placed after the history items that precede it in the file
-/// (`docs/rollout-records.md`) — what a resume hands the recorder, so a later
-/// rewrite keeps every `usage` line where it was. Positions count exactly
-/// the items [`parse_session`] yields, by the same conversion: a malformed
-/// line, an unknown record type, a message in a role this build doesn't
-/// know and every sidecar move none. Empty for a file with no usage lines
-/// (one recorded on the dummy, or by a build from before them).
+/// (`docs/rollout-records.md`) — what a resume hands the recorder
+/// ([`Rollout::usage`], read here from a whole text), so a later rewrite
+/// keeps every `usage` line where it was. Positions count exactly the items
+/// the same pass yields: a malformed line, an unknown record type, a message
+/// in a role this build doesn't know and every sidecar move none. Empty for
+/// a file with no usage lines (one recorded on the dummy, or by a build from
+/// before them).
 #[must_use]
 pub fn parse_usage(text: &str) -> Vec<RequestUsage> {
-    let mut items = Vec::new();
-    let mut usage = Vec::new();
-    for line in text.lines() {
-        match parse_line(line) {
-            Some(ItemRecord::Usage(record)) => usage.push(record.into_request(items.len())),
-            Some(record) => push_history_item(&mut items, record),
-            None => {}
-        }
-    }
-    usage
+    Records::of(text).usage
 }
 
 /// One rollout line's record, or `None` for a blank, malformed or
@@ -1070,10 +1186,127 @@ fn parse_line(line: &str) -> Option<ItemRecord> {
         .map(|record| record.item)
 }
 
+/// The `/resume` listing's read of a rollout's head (`docs/resume.md`): the
+/// meta line and the first-user-message preview ([`preview_of`]'s) within
+/// `max_lines` lines and `cap` bytes of `reader` — `None` unless both are
+/// there, codex's eligibility. The head is read a line at a time as it always
+/// was: a line the ceiling cuts fails to parse and is skipped, and the scan
+/// stops at the first line that isn't UTF-8. But only a record that can
+/// still answer is parsed — a line whose type a cheap peek reads as any
+/// other (a tool's output, a thought, a sidecar) is stepped over without
+/// building it — and the scan returns the moment it has both, so the usual
+/// head (the meta, the model, the first message) is all it reads of a file.
+#[must_use]
+pub fn scan_head(
+    reader: impl BufRead,
+    max_lines: usize,
+    cap: u64,
+) -> Option<(SessionMeta, String)> {
+    let mut reader = reader.take(cap);
+    let mut line = String::new();
+    let mut meta = None;
+    let mut preview = None;
+    for _ in 0..max_lines {
+        line.clear();
+        match reader.read_line(&mut line) {
+            // The end, the ceiling, or a line that isn't UTF-8.
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        // A record of a known type that can no longer change the answer —
+        // the first meta and the first preview win — is not built at all.
+        if let Some(kind) = record_kind(line.trim()) {
+            let wanted = match kind.as_str() {
+                "session_meta" => meta.is_none(),
+                "message" => preview.is_none(),
+                _ => false,
+            };
+            if !wanted {
+                continue;
+            }
+        }
+        match parse_line(&line) {
+            Some(ItemRecord::SessionMeta(parsed)) => {
+                meta.get_or_insert(parsed);
+            }
+            Some(ItemRecord::Message(message)) if preview.is_none() => {
+                preview =
+                    role_from(&message.role).and_then(|role| message_preview(role, &message.text));
+            }
+            _ => {}
+        }
+        if meta.is_some() && preview.is_some() {
+            break;
+        }
+    }
+    Some((meta?, preview?))
+}
+
+/// A rollout line's record type, read without building its payload: the
+/// object's `type` when the line is an object naming one, once, as a string
+/// — `None` for anything else (not an object, no `type`, a `type` repeated
+/// or given otherwise), which a caller must parse whole to know.
+fn record_kind(line: &str) -> Option<String> {
+    serde_json::from_str::<KindPeek>(line).ok()?.0
+}
+
+/// [`record_kind`]'s reading of a line: each key compared where it lies,
+/// every value but the `type` stepped over unread.
+struct KindPeek(Option<String>);
+
+impl<'de> Deserialize<'de> for KindPeek {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Peek;
+        impl<'de> Visitor<'de> for Peek {
+            type Value = KindPeek;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+                formatter.write_str("a rollout record")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<KindPeek, A::Error> {
+                let mut kind = None;
+                while let Some(KeyIsType(is_type)) = map.next_key()? {
+                    if !is_type {
+                        map.next_value::<IgnoredAny>()?;
+                    } else if kind.is_some() {
+                        return Err(de::Error::duplicate_field("type"));
+                    } else {
+                        kind = Some(map.next_value::<String>()?);
+                    }
+                }
+                Ok(KindPeek(kind))
+            }
+        }
+        deserializer.deserialize_map(Peek)
+    }
+}
+
+/// An object key, read only for whether it is `type`.
+struct KeyIsType(bool);
+
+impl<'de> Deserialize<'de> for KeyIsType {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Key;
+        impl Visitor<'_> for Key {
+            type Value = KeyIsType;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+                formatter.write_str("a key")
+            }
+
+            fn visit_str<E: de::Error>(self, key: &str) -> Result<KeyIsType, E> {
+                Ok(KeyIsType(key == "type"))
+            }
+        }
+        deserializer.deserialize_str(Key)
+    }
+}
+
 /// Push the history item `record` is onto `items` — nothing for a record that
 /// is none: the meta, a sidecar, a message in a role this build doesn't know.
-/// The one conversion [`parse_session`] and [`parse_usage`] share, so a usage
-/// line's position can never count differently from the history it sits in.
+/// The one conversion of the one pass ([`Records::read`]), so a usage line's
+/// position can never count differently from the history it sits in.
 fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
     match record {
         ItemRecord::Message(message) => {
@@ -1257,24 +1490,38 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
 /// never list).
 #[must_use]
 pub fn preview_of(items: &[HistoryItem]) -> Option<String> {
-    items.iter().find_map(|item| {
-        let HistoryItem::Message(message) = item else {
-            return None;
-        };
-        let flat = message
-            .text
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
-        if flat.is_empty() {
-            return None; // blank input: keep hunting for a real message
-        }
-        match message.role {
-            Role::User => Some(flat),
-            Role::Shell => Some(format!("! {flat}")),
-            Role::Assistant | Role::Error | Role::System => None,
-        }
+    items.iter().find_map(|item| match item {
+        HistoryItem::Message(message) => message_preview(message.role, &message.text),
+        _ => None,
     })
+}
+
+/// The preview one message gives the picker ([`preview_of`], [`scan_head`]):
+/// its text, every whitespace run flattened to one space, behind `! ` for a
+/// shell header — `None` for a blank message (keep hunting for a real one) or
+/// a role that isn't user input. Built at its exact size in one pass over the
+/// words, so a large pasted first message is not first split into a list of
+/// them.
+fn message_preview(role: Role, text: &str) -> Option<String> {
+    let prefix = match role {
+        Role::User => "",
+        Role::Shell => "! ",
+        Role::Assistant | Role::Error | Role::System => return None,
+    };
+    let words = text.split_whitespace();
+    // Each word and the space after it, less the last one's: nothing at all
+    // for a text with no words.
+    let len = words.clone().map(|word| word.len() + 1).sum::<usize>();
+    let len = len.checked_sub(1)?;
+    let mut flat = String::with_capacity(prefix.len() + len);
+    flat.push_str(prefix);
+    for (index, word) in words.enumerate() {
+        if index > 0 {
+            flat.push(' ');
+        }
+        flat.push_str(word);
+    }
+    Some(flat)
 }
 
 /// Humanize how long ago something happened — codex's single-unit
@@ -3205,5 +3452,777 @@ mod tests {
             "the model record doesn't leak into the transcript"
         );
         assert!(parse_checkpoints(&text).is_empty());
+    }
+
+    // ===== one pass over the file (docs/memory.md) =====
+
+    /// The four readers exactly as they were before [`parse_rollout`]: each
+    /// a pass of its own over the whole text — the oracle the one pass is
+    /// held to.
+    mod before {
+        use super::super::*;
+
+        pub(super) fn parse_session(text: &str) -> Option<(SessionMeta, Vec<HistoryItem>)> {
+            let mut meta: Option<SessionMeta> = None;
+            let mut items = Vec::new();
+            for line in text.lines() {
+                match parse_line(line) {
+                    Some(ItemRecord::SessionMeta(parsed)) => {
+                        meta.get_or_insert(parsed);
+                    }
+                    Some(record) => push_history_item(&mut items, record),
+                    None => {}
+                }
+            }
+            meta.map(|meta| (meta, items))
+        }
+
+        pub(super) fn parse_checkpoints(text: &str) -> Vec<Checkpoint> {
+            text.lines()
+                .filter_map(|line| serde_json::from_str::<LineRecord>(line.trim()).ok())
+                .filter_map(|record| match record.item {
+                    ItemRecord::Checkpoint(cp) => Some(Checkpoint {
+                        after: cp.after,
+                        commit: cp.commit,
+                    }),
+                    _ => None,
+                })
+                .collect()
+        }
+
+        pub(super) fn parse_model(text: &str) -> Option<ModelSelection> {
+            text.lines().rev().find_map(|line| {
+                match serde_json::from_str::<LineRecord>(line.trim()).ok()?.item {
+                    ItemRecord::Model(selection) => Some(selection),
+                    _ => None,
+                }
+            })
+        }
+
+        pub(super) fn parse_usage(text: &str) -> Vec<RequestUsage> {
+            let mut items = Vec::new();
+            let mut usage = Vec::new();
+            for line in text.lines() {
+                match parse_line(line) {
+                    Some(ItemRecord::Usage(record)) => usage.push(record.into_request(items.len())),
+                    Some(record) => push_history_item(&mut items, record),
+                    None => {}
+                }
+            }
+            usage
+        }
+
+        /// The torn-tail test both load paths ran over the whole text.
+        pub(super) fn torn(text: &str) -> bool {
+            !text.is_empty() && !text.ends_with('\n')
+        }
+
+        /// The rollout lines as the recorder built them before they could be
+        /// written straight to the file: one string of them all.
+        pub(super) fn history_lines(
+            items: &[HistoryItem],
+            first: usize,
+            usage: &[RequestUsage],
+            stamp: &str,
+        ) -> String {
+            let mut text = String::new();
+            let mut usage = usage.iter().peekable();
+            for (offset, item) in items.iter().enumerate() {
+                while let Some(record) = usage.next_if(|record| record.after <= first + offset) {
+                    text.push_str(&usage_line(record, stamp));
+                    text.push('\n');
+                }
+                text.push_str(&item_line(item, stamp));
+                text.push('\n');
+            }
+            for record in usage {
+                text.push_str(&usage_line(record, stamp));
+                text.push('\n');
+            }
+            text
+        }
+    }
+
+    /// One item of every kind history records, each in a shape some test
+    /// above pins.
+    fn sample_items() -> Vec<HistoryItem> {
+        let mut items = tool_round();
+        items.extend([
+            message(Role::System, "notice"),
+            message(Role::Error, "boom"),
+            message(Role::Shell, "pwd"),
+            message(Role::User, "line one\nline \"two\" — emoji 🎉, CJK 汉字"),
+            HistoryItem::Message(Message {
+                role: Role::User,
+                text: "[Image #1] what is this?".into(),
+                timestamp: "03:20 PM".into(),
+                images: vec![PathBuf::from("/tmp/alter-zero-clipboard-a.png")],
+            }),
+            failed_command(),
+            HistoryItem::HookNote(crate::app::HookNote {
+                label: "Stop hook".into(),
+                text: "Stop hook feedback: commit first".into(),
+                report: Some(stop_report()),
+                timestamp: "03:20 PM".into(),
+            }),
+            HistoryItem::HookNote(crate::app::HookNote {
+                label: "Stop hook".into(),
+                text: String::new(),
+                report: Some(stop_report()),
+                timestamp: "03:20 PM".into(),
+            }),
+            HistoryItem::Compaction(crate::app::Compaction {
+                summary: "we did the thing".into(),
+                timestamp: "03:20 PM".into(),
+                before: 88_000,
+                after: 2_100,
+                auto: true,
+                secs: 36,
+                kept: 5,
+                background: true,
+            }),
+            HistoryItem::Compaction(crate::app::Compaction {
+                summary: "by hand".into(),
+                timestamp: String::new(),
+                before: 0,
+                after: 0,
+                auto: false,
+                secs: 0,
+                kept: 0,
+                background: false,
+            }),
+            HistoryItem::Reasoning(crate::app::Reasoning {
+                text: "I should read the file first.".into(),
+                secs: 65,
+                tokens: 1_500,
+                timestamp: "03:20 PM".into(),
+            }),
+            HistoryItem::Background(crate::app::BackgroundNotice {
+                description: "Ping x.com 200 times".into(),
+                id: "bash_1".into(),
+                code: None,
+                killed: true,
+                output_tail: "64 bytes from x.com".into(),
+                origin: Some("general-purpose".into()),
+                waiting: false,
+                timestamp: "03:21 PM".into(),
+            }),
+            HistoryItem::AgentGroup(AgentGroup {
+                background: true,
+                agents: vec![AgentGroupEntry {
+                    id: "a1".into(),
+                    description: "Fetch Warsaw".into(),
+                    agent_type: "general-purpose".into(),
+                    prompt: "weather?".into(),
+                    status: AgentStatus::Done,
+                    tool_uses: 2,
+                    tokens: 1600,
+                    secs: 39,
+                    result: "19°C".into(),
+                    tool_headers: vec!["Bash(curl)".into()],
+                    output: "launched".into(),
+                    call_id: Some("call_3".into()),
+                    position: Some(1),
+                    arguments: Some(r#"{"description":"Fetch Warsaw"}"#.into()),
+                }],
+                timestamp: "t".into(),
+                batch: Some(4),
+            }),
+            HistoryItem::AgentNotice(AgentNotice {
+                id: "a1".into(),
+                description: "Fetch Warsaw".into(),
+                status: AgentStatus::Interrupted,
+                secs: 12,
+                result: String::new(),
+                timestamp: "t".into(),
+                user_messages: vec!["also check Manila".into()],
+                resumed: true,
+            }),
+            HistoryItem::TaskCall(crate::app::TaskCallRecord {
+                name: "TaskUpdate".into(),
+                args: "#1 → completed".into(),
+                arguments: r#"{"taskId":"1","status":"completed"}"#.into(),
+                output: "Updated task #1 status".into(),
+                ok: true,
+                timestamp: "t".into(),
+                tasks: crate::tasks::TaskStore::new(),
+                call_id: Some("call_2".into()),
+                batch: Some(4),
+                position: Some(0),
+            }),
+        ]);
+        items
+    }
+
+    /// A line of every kind a rollout holds, and of every kind a reader
+    /// steps over — the pool the mixed files below are drawn from.
+    fn line_pool() -> Vec<String> {
+        let mut pool = vec![
+            meta_line(&meta(), "t0"),
+            meta_line(
+                &SessionMeta {
+                    id: "second".into(),
+                    ..meta()
+                },
+                "t1",
+            ),
+            model_line(&ModelSelection::new("p", "old"), "t"),
+            model_line(
+                &selection().with_thinking(Some(ThinkingSettings::unsupported())),
+                "t",
+            ),
+            model_line(&selection(), "t").replace("\"openrouter\"", "\"openai_chatgpt\""),
+            checkpoint_line(
+                &Checkpoint {
+                    after: 0,
+                    commit: "pristine".into(),
+                },
+                "t",
+            ),
+            checkpoint_line(
+                &Checkpoint {
+                    after: 2,
+                    commit: "after-turn".into(),
+                },
+                "t",
+            ),
+            usage_line(&request(1, 1_000, 30), "t"),
+            usage_line(&agent_request(2), "t"),
+            usage_line(
+                &RequestUsage {
+                    compact: true,
+                    ..request(4, 80_000, 2_000)
+                },
+                "t",
+            ),
+            r#"{"timestamp":"t","type":"usage","payload":{"input":5,"output":2,"extra":true}}"#
+                .to_string(),
+            r#"{"timestamp":"t","type":"hook_note","payload":{"label":"Stop hook","text":"keep going","timestamp":"03:20 PM"}}"#
+                .to_string(),
+            // Records from before their later fields.
+            r#"{"timestamp":"t","type":"compaction","payload":{"summary":"s","timestamp":""}}"#
+                .to_string(),
+            r#"{"timestamp":"t","type":"reasoning","payload":{"text":"hm","timestamp":""}}"#
+                .to_string(),
+            r#"{"timestamp":"t","type":"tool","payload":{"name":"Bash","args":"ls","ok":false,"exit_code":2,"duration_ms":7,"error_kind":"sandbox_denied","output":"Exit code: 2","timestamp":"","shell":false,"truncated":false}}"#
+                .to_string(),
+            // …and what a reader steps over.
+            String::new(),
+            "   ".to_string(),
+            "{".to_string(),
+            "not json at all".to_string(),
+            r#"{"timestamp":"t","type":"world_state","payload":{"future":true}}"#.to_string(),
+            r#"{"timestamp":"t","type":"message","payload":{"role":"overseer","text":"?","timestamp":""}}"#
+                .to_string(),
+            r#"{"type":"message","payload":{"role":"user","text":"no stamp","timestamp":""}}"#
+                .to_string(),
+            r#"{"timestamp":"t","type":"model"}"#.to_string(),
+            r#"{"timestamp":"t","type":"checkpoint","payload":{"commit":7,"after":1}}"#.to_string(),
+            format!("  {}\t", item_line(&message(Role::User, "padded"), "t")),
+        ];
+        pool.extend(sample_items().iter().map(|item| item_line(item, "t")));
+        pool
+    }
+
+    /// Files in the shapes the tests above build, and the edges a line
+    /// reader can get wrong.
+    fn fixture_files() -> Vec<String> {
+        let items = sample_items();
+        let mut placed = meta_line(&meta(), "t0");
+        placed.push('\n');
+        placed.push_str(&history_lines(
+            &tool_round(),
+            0,
+            &[
+                request(1, 1_000, 30),
+                agent_request(3),
+                request(3, 1_400, 20),
+            ],
+            "t",
+        ));
+        let cut = item_line(&message(Role::User, "cut short"), "t");
+        let mut files = vec![
+            String::new(),
+            "\n".to_string(),
+            "garbage\n".to_string(),
+            file_of(&[]),
+            file_of(&items),
+            file_of(&items).replace('\n', "\r\n"),
+            placed.clone(),
+            placed.trim_end().to_string(),
+            // A torn tail: the last line lost its newline, or half of it.
+            format!(
+                "{}{}",
+                file_of(&items),
+                item_line(&message(Role::User, "hi"), "t")
+            ),
+            format!("{}{}", file_of(&items), &cut[..cut.len() / 2]),
+            // Items before the meta, a second meta, and none at all.
+            format!(
+                "{}\n{}{}\n",
+                item_line(&message(Role::User, "early"), "t"),
+                file_of(&items),
+                meta_line(
+                    &SessionMeta {
+                        id: "later".into(),
+                        ..meta()
+                    },
+                    "t9"
+                ),
+            ),
+            history_lines(&items, 0, &[request(2, 10, 1)], "t"),
+        ];
+        // Sidecars among the items, newest model last.
+        let mut sidecars = file_of(&items[..3]);
+        for line in [
+            model_line(&ModelSelection::new("p", "old"), "t"),
+            checkpoint_line(
+                &Checkpoint {
+                    after: 3,
+                    commit: "abc".into(),
+                },
+                "t",
+            ),
+            usage_line(&request(3, 99, 9), "t"),
+            item_line(&items[3], "t"),
+            model_line(&selection(), "t"),
+            r#"{"timestamp":"t","type":"model"}"#.to_string(),
+        ] {
+            sidecars.push_str(&line);
+            sidecars.push('\n');
+        }
+        files.push(sidecars);
+        files
+    }
+
+    /// The one pass reads `text` exactly as the four readers did: the same
+    /// meta and items, the same sidecars — each usage line placed after the
+    /// same items — and the same torn tail, fed whole or a byte at a time.
+    fn assert_one_pass_matches(text: &str) {
+        let rollout = parse_rollout(text.as_bytes()).expect("a string reads");
+        assert_eq!(
+            rollout.as_ref().map(|r| (r.meta.clone(), r.items.clone())),
+            before::parse_session(text),
+            "{text:?}"
+        );
+        if let Some(rollout) = &rollout {
+            assert_eq!(
+                rollout.checkpoints,
+                before::parse_checkpoints(text),
+                "{text:?}"
+            );
+            assert_eq!(rollout.usage, before::parse_usage(text), "{text:?}");
+            assert_eq!(rollout.model, before::parse_model(text), "{text:?}");
+            assert_eq!(rollout.torn, before::torn(text), "{text:?}");
+        }
+        // The readers of a whole text are views of the same pass, so they
+        // answer as they did with or without a meta line.
+        assert_eq!(parse_session(text), before::parse_session(text), "{text:?}");
+        assert_eq!(
+            parse_checkpoints(text),
+            before::parse_checkpoints(text),
+            "{text:?}"
+        );
+        assert_eq!(parse_usage(text), before::parse_usage(text), "{text:?}");
+        assert_eq!(parse_model(text), before::parse_model(text), "{text:?}");
+        let trickled = std::io::BufReader::with_capacity(1, text.as_bytes());
+        assert_eq!(parse_rollout(trickled).expect("reads"), rollout, "{text:?}");
+    }
+
+    #[test]
+    fn one_pass_reads_every_fixture_as_the_four_readers_did() {
+        for text in fixture_files() {
+            assert_one_pass_matches(&text);
+        }
+    }
+
+    #[test]
+    fn one_pass_reads_mixed_files_as_the_four_readers_did() {
+        // Files drawn from every kind of line, in any order, with either
+        // line ending and with or without a torn tail.
+        let pool = line_pool();
+        let mut state: u64 = 0x2545_f491_4f6c_dd1d;
+        let mut next = |bound: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            usize::try_from(state % bound as u64).expect("below the bound")
+        };
+        for _ in 0..800 {
+            let ending = if next(4) == 0 { "\r\n" } else { "\n" };
+            let mut lines: Vec<&str> = (0..next(14))
+                .map(|_| pool[next(pool.len())].as_str())
+                .collect();
+            if next(2) == 0 {
+                lines.insert(0, pool[0].as_str());
+            }
+            let mut text = lines.join(ending);
+            if !lines.is_empty() && next(3) != 0 {
+                text.push_str(ending);
+            }
+            assert_one_pass_matches(&text);
+        }
+    }
+
+    #[test]
+    fn a_rollout_that_is_not_utf8_fails_as_reading_it_whole_did() {
+        // `read_to_string` failed the whole load on one bad byte; the line
+        // reader fails it the same way, with the same error.
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join("rollout.jsonl");
+        let mut bytes = file_of(&[message(Role::User, "hi")]).into_bytes();
+        bytes.extend_from_slice(
+            b"{\"timestamp\":\"t\",\"type\":\"message\",\"payload\":{\"role\":\"user\",\"text\":\"\xff\",\"timestamp\":\"\"}}\n",
+        );
+        bytes.extend_from_slice(item_line(&message(Role::User, "after"), "t").as_bytes());
+        std::fs::write(&path, &bytes).expect("write");
+        let whole = std::fs::read_to_string(&path).expect_err("not UTF-8");
+        let file = std::fs::File::open(&path).expect("open");
+        let lines = parse_rollout(std::io::BufReader::new(file)).expect_err("not UTF-8");
+        assert_eq!(
+            (lines.kind(), lines.to_string()),
+            (whole.kind(), whole.to_string())
+        );
+    }
+
+    #[test]
+    fn a_read_that_fails_part_way_fails_the_load() {
+        /// Serves `good` and then the disk goes away.
+        struct Failing(std::io::Cursor<Vec<u8>>);
+        impl std::io::Read for Failing {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                match std::io::Read::read(&mut self.0, buf)? {
+                    0 => Err(std::io::Error::other("the disk went away")),
+                    n => Ok(n),
+                }
+            }
+        }
+        let good = file_of(&sample_items()).into_bytes();
+        let reader = std::io::BufReader::new(Failing(std::io::Cursor::new(good)));
+        let error = parse_rollout(reader).expect_err("the read failed");
+        assert_eq!(error.to_string(), "the disk went away");
+    }
+
+    // ===== the picker's head scan (docs/resume.md) =====
+
+    /// The picker preview as it was before [`message_preview`], verbatim.
+    fn preview_before(items: &[HistoryItem]) -> Option<String> {
+        items.iter().find_map(|item| {
+            let HistoryItem::Message(message) = item else {
+                return None;
+            };
+            let flat = message
+                .text
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            if flat.is_empty() {
+                return None;
+            }
+            match message.role {
+                Role::User => Some(flat),
+                Role::Shell => Some(format!("! {flat}")),
+                Role::Assistant | Role::Error | Role::System => None,
+            }
+        })
+    }
+
+    /// The listing's head read as `tui::resume` ran it before [`scan_head`]:
+    /// up to `max_lines` lines under the `cap`-byte ceiling, stopping at the
+    /// first that isn't UTF-8, then the whole head parsed into history and
+    /// its preview taken — the oracle the scan is held to.
+    fn head_before(bytes: &[u8], max_lines: usize, cap: u64) -> Option<(SessionMeta, String)> {
+        use std::io::{BufRead, Read};
+        let mut reader = std::io::BufReader::new(bytes).take(cap);
+        let mut head = String::new();
+        for _ in 0..max_lines {
+            match reader.read_line(&mut head) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {}
+            }
+        }
+        let (meta, items) = before::parse_session(&head)?;
+        Some((meta, preview_before(&items)?))
+    }
+
+    /// Byte ceilings that cut `bytes` everywhere worth cutting: around every
+    /// line's end, inside each of a short file's characters, at a stride
+    /// through a long one's lines, and nowhere at all.
+    fn ceilings(bytes: &[u8]) -> Vec<u64> {
+        let len = bytes.len();
+        let stride = (len / 300).max(1);
+        let mut caps: Vec<usize> = (0..=len + 1).step_by(stride).collect();
+        for (at, byte) in bytes.iter().enumerate() {
+            if *byte == b'\n' {
+                caps.extend([at.saturating_sub(1), at, at + 1, at + 2]);
+            }
+        }
+        caps.extend([len.saturating_sub(1), len]);
+        let mut caps: Vec<u64> = caps.into_iter().map(|cap| cap as u64).collect();
+        caps.push(u64::MAX);
+        caps
+    }
+
+    fn assert_head_matches(bytes: &[u8], max_lines: usize, cap: u64) {
+        let scanned = scan_head(bytes, max_lines, cap);
+        assert_eq!(scanned, head_before(bytes, max_lines, cap), "{bytes:?}");
+        let trickled = std::io::BufReader::with_capacity(1, bytes);
+        assert_eq!(scan_head(trickled, max_lines, cap), scanned, "{bytes:?}");
+    }
+
+    /// A tool line of `bytes` bytes of output — what sits between a meta and
+    /// a late first message.
+    fn heavy_tool(bytes: usize) -> String {
+        let HistoryItem::Tool(mut call) = failed_command() else {
+            unreachable!()
+        };
+        call.output = "row\n".repeat(bytes / 4);
+        item_line(&HistoryItem::Tool(call), "t")
+    }
+
+    #[test]
+    fn the_head_scan_finds_what_the_whole_head_parse_found() {
+        let meta_text = meta_line(&meta(), "t0");
+        let model = model_line(&selection(), "t");
+        let user = item_line(&message(Role::User, "fix the\n  wrap   bug"), "t");
+        let typical = format!("{meta_text}\n{model}\n{user}\n{}\n", heavy_tool(4_000));
+        let lines = |lines: &[&str]| lines.iter().map(|line| format!("{line}\n")).collect();
+        let fixtures: Vec<String> = vec![
+            String::new(),
+            typical.clone(),
+            typical.replace('\n', "\r\n"),
+            // The message before its meta; no meta; no message; two metas.
+            lines(&[&user, &model, &meta_text]),
+            lines(&[&user, &model]),
+            lines(&[&meta_text, &model, &heavy_tool(100)]),
+            lines(&[
+                &meta_line(
+                    &SessionMeta {
+                        id: "first".into(),
+                        ..meta()
+                    },
+                    "t",
+                ),
+                &meta_text,
+                &user,
+            ]),
+            // What the hunt steps over: a blank message, a reply, an unknown
+            // role, a line without its stamp, heavy tools, garbage.
+            lines(&[
+                &meta_text,
+                &item_line(&message(Role::User, " \n\t "), "t"),
+                &item_line(&message(Role::Assistant, "unprompted?"), "t"),
+                r#"{"timestamp":"t","type":"message","payload":{"role":"overseer","text":"?","timestamp":""}}"#,
+                r#"{"type":"message","payload":{"role":"user","text":"no stamp","timestamp":""}}"#,
+                &heavy_tool(20_000),
+                "not json",
+                "",
+                &heavy_tool(30_000),
+                &item_line(&message(Role::Shell, "cargo   test"), "t"),
+                &user,
+            ]),
+            // A record type given as its variant index, an array, a type
+            // repeated, a type padded with whitespace in the line.
+            lines(&[
+                &meta_text,
+                r#"{"timestamp":"t","type":1,"payload":{"role":"user","text":"by index","timestamp":""}}"#,
+            ]),
+            lines(&[
+                &meta_text,
+                r#"["message",{"role":"user","text":"an array","timestamp":""}]"#,
+                r#"{"timestamp":"t","type":"tool","type":"message","payload":{"role":"user","text":"twice","timestamp":""}}"#,
+                &format!("   {}  ", item_line(&message(Role::User, "padded"), "t")),
+            ]),
+            // A bad byte in a line before the message stops the head there.
+            [
+                meta_text.as_str(),
+                "\n{\"timestamp\":\"t\",\"type\":\"tool\",\"payload\":{\"output\":\"",
+            ]
+            .concat(),
+        ];
+        let mut byte_fixtures: Vec<Vec<u8>> =
+            fixtures.into_iter().map(String::into_bytes).collect();
+        let mut bad = format!("{meta_text}\n").into_bytes();
+        bad.extend_from_slice(
+            b"{\"timestamp\":\"t\",\"type\":\"tool\",\"payload\":{\"output\":\"\xff\"}}\n",
+        );
+        bad.extend_from_slice(format!("{user}\n").as_bytes());
+        byte_fixtures.push(bad);
+        let mut multibyte = format!("{meta_text}\n").into_bytes();
+        multibyte.extend_from_slice(item_line(&message(Role::User, "日本語 é"), "t").as_bytes());
+        byte_fixtures.push(multibyte);
+        for bytes in &byte_fixtures {
+            for cap in ceilings(bytes) {
+                for max_lines in [0, 1, 2, 3, 6, 210] {
+                    assert_head_matches(bytes, max_lines, cap);
+                }
+            }
+        }
+        // …and the cut that lands right after a message's closing brace,
+        // before its newline, still previews it.
+        let exact = (meta_text.len() + 1 + user.len()) as u64;
+        let bytes = format!("{meta_text}\n{user}\n").into_bytes();
+        assert_head_matches(&bytes, 210, exact);
+        assert_eq!(
+            scan_head(bytes.as_slice(), 210, exact).map(|(_, preview)| preview),
+            Some("fix the wrap bug".to_string())
+        );
+    }
+
+    #[test]
+    fn the_head_scan_matches_the_whole_head_parse_on_mixed_files() {
+        let mut pool = line_pool();
+        pool.extend([
+            heavy_tool(3_000),
+            item_line(&message(Role::Shell, "ls"), "t"),
+            item_line(&message(Role::User, "  "), "t"),
+        ]);
+        let mut state: u64 = 0xd1b5_4a32_d192_ed03;
+        let mut next = |bound: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            usize::try_from(state % bound as u64).expect("below the bound")
+        };
+        for _ in 0..600 {
+            let text: String = (0..next(12))
+                .map(|_| format!("{}\n", pool[next(pool.len())]))
+                .collect();
+            let cap = if next(3) == 0 {
+                next(text.len() + 2) as u64
+            } else {
+                u64::MAX
+            };
+            assert_head_matches(text.as_bytes(), 1 + next(12), cap);
+        }
+    }
+
+    /// A reader that hands out one line per fill and fails the test if it is
+    /// asked for anything at or past `fence`.
+    struct Fenced<'a> {
+        bytes: &'a [u8],
+        at: usize,
+        fence: usize,
+    }
+
+    impl std::io::Read for Fenced<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let line = std::io::BufRead::fill_buf(self)?;
+            let n = line.len().min(buf.len());
+            buf[..n].copy_from_slice(&line[..n]);
+            std::io::BufRead::consume(self, n);
+            Ok(n)
+        }
+    }
+
+    impl std::io::BufRead for Fenced<'_> {
+        fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+            assert!(
+                self.at < self.fence,
+                "the scan read past what it needed (byte {} of a fence at {})",
+                self.at,
+                self.fence
+            );
+            let rest = &self.bytes[self.at..];
+            let line = rest
+                .iter()
+                .position(|byte| *byte == b'\n')
+                .map_or(rest.len(), |end| end + 1);
+            Ok(&rest[..line])
+        }
+
+        fn consume(&mut self, amount: usize) {
+            self.at += amount;
+        }
+    }
+
+    #[test]
+    fn the_head_scan_stops_reading_once_it_has_the_meta_and_a_preview() {
+        // The usual head — the meta, the model, the first message — is all a
+        // listing row needs; whatever the session did next is never read.
+        let head = format!(
+            "{}\n{}\n{}\n",
+            meta_line(&meta(), "t0"),
+            model_line(&selection(), "t"),
+            item_line(&message(Role::User, "first question"), "t"),
+        );
+        let text = format!("{head}{}\n{}\n", heavy_tool(50_000), heavy_tool(50_000));
+        let fenced = Fenced {
+            bytes: text.as_bytes(),
+            at: 0,
+            fence: head.len(),
+        };
+        let (meta_read, preview) = scan_head(fenced, 210, 2 * 1024 * 1024).expect("lists");
+        assert_eq!((meta_read, preview.as_str()), (meta(), "first question"));
+    }
+
+    #[test]
+    fn the_kind_peek_names_only_a_type_it_can_read() {
+        // A line's type is read without its payload; anything the peek
+        // cannot read for certain is parsed whole.
+        assert_eq!(record_kind(&heavy_tool(100)), Some("tool".into()));
+        assert_eq!(
+            record_kind(&meta_line(&meta(), "t")),
+            Some("session_meta".into())
+        );
+        assert_eq!(
+            record_kind(r#"{"timestamp":"t","type":"message","payload":{}}"#),
+            Some("message".into())
+        );
+        for line in [
+            "",
+            "not json",
+            r#"{"timestamp":"t","payload":{}}"#,
+            r#"{"timestamp":"t","type":1,"payload":{}}"#,
+            r#"{"timestamp":"t","type":"tool","type":"message","payload":{}}"#,
+            r#"["tool"]"#,
+        ] {
+            assert_eq!(record_kind(line), None, "{line}");
+        }
+    }
+    // ===== the recorder's writer (docs/memory.md) =====
+
+    #[test]
+    fn the_lines_written_to_a_writer_are_the_lines_the_recorder_built() {
+        // A rewrite streams the file now; it must still write exactly the
+        // bytes the one big string held — every item, and each request's
+        // usage line where it sat — for an append's slice and the whole.
+        let items = sample_items();
+        let usage = [
+            request(1, 1_000, 30),
+            agent_request(3),
+            request(3, 1_400, 20),
+            request(items.len() + 4, 9, 9),
+        ];
+        let cases: [(&[HistoryItem], usize, &[RequestUsage]); 5] = [
+            (&items, 0, &usage),
+            (&items[3..], 3, &usage[2..]),
+            (&items, 0, &[]),
+            (&[], 0, &usage),
+            (&[], 0, &[]),
+        ];
+        for (items, first, usage) in cases {
+            let expected = before::history_lines(items, first, usage, "t");
+            let mut written = Vec::new();
+            write_history_lines(&mut written, items, first, usage, "t").expect("writes");
+            assert_eq!(String::from_utf8(written).expect("UTF-8"), expected);
+            assert_eq!(history_lines(items, first, usage, "t"), expected);
+        }
+    }
+
+    #[test]
+    fn a_write_that_fails_fails_the_lines() {
+        struct Full;
+        impl std::io::Write for Full {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("no space left"))
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let error = write_history_lines(&mut Full, &tool_round(), 0, &[], "t")
+            .expect_err("the write failed");
+        assert_eq!(error.to_string(), "no space left");
     }
 }

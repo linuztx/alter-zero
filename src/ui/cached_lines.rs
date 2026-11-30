@@ -9,7 +9,7 @@ use ratatui::layout::Alignment;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
-#[derive(Default)]
+#[derive(Default, Clone, Debug)]
 pub(super) struct CachedLines {
     text: String,
     /// Each span's text length then style id, encoded as full-width usize
@@ -28,13 +28,79 @@ pub(super) struct CachedLines {
     pub(super) appended: usize,
 }
 
+/// One row's place in the store, in sixteen bytes: a session's store holds
+/// hundreds of thousands of rows, most of them a few bytes of command output,
+/// and three `usize`s and an alignment took thirty-two (`docs/memory.md`).
+///
+/// The exclusive span-stream and text offsets where the row ends — its starts
+/// are the previous row's ends, including for rows with no spans — keep 48
+/// bits each, 256 TiB, more than a process on any target this builds for can
+/// address; the row style's id keeps 30, beside the row's alignment.
+#[derive(Clone, Copy, Debug)]
 struct CachedLine {
-    /// Exclusive span-stream and text offsets. Their starts are the
-    /// previous row's ends, including for rows with no spans.
-    end: usize,
-    text_end: usize,
-    style: usize,
-    alignment: Option<Alignment>,
+    /// The span-stream offset's low 32 bits.
+    end: u32,
+    /// The text offset's low 32 bits.
+    text_end: u32,
+    /// Both offsets' high 16 bits: the span stream's low, the text's high.
+    high: u32,
+    /// The row style's id, over the alignment's two bits.
+    style: u32,
+}
+
+/// The bits a row keeps of each offset ([`CachedLine`]).
+const OFFSET_BITS: u32 = 48;
+
+/// The bits a row keeps of its style's id ([`CachedLine`]).
+const STYLE_BITS: u32 = 30;
+
+impl CachedLine {
+    fn new(end: usize, text_end: usize, style: usize, alignment: Option<Alignment>) -> Self {
+        let (end, text_end, style) = (end as u64, text_end as u64, style as u64);
+        assert!(
+            end >> OFFSET_BITS == 0 && text_end >> OFFSET_BITS == 0,
+            "a transcript row past 2^48 bytes"
+        );
+        assert!(style >> STYLE_BITS == 0, "more than 2^30 row styles");
+        let alignment = match alignment {
+            None => 0,
+            Some(Alignment::Left) => 1,
+            Some(Alignment::Center) => 2,
+            Some(Alignment::Right) => 3,
+        };
+        Self {
+            end: end as u32,
+            text_end: text_end as u32,
+            high: (end >> 32) as u32 | ((text_end >> 32) as u32) << 16,
+            style: (style as u32) << 2 | alignment,
+        }
+    }
+
+    fn end(self) -> usize {
+        (u64::from(self.end) | u64::from(self.high & 0xFFFF) << 32) as usize
+    }
+
+    fn text_end(self) -> usize {
+        (u64::from(self.text_end) | u64::from(self.high >> 16) << 32) as usize
+    }
+
+    fn style(self) -> usize {
+        (self.style >> 2) as usize
+    }
+
+    fn alignment(self) -> Option<Alignment> {
+        match self.style & 3 {
+            0 => None,
+            1 => Some(Alignment::Left),
+            2 => Some(Alignment::Center),
+            _ => Some(Alignment::Right),
+        }
+    }
+
+    /// The same row under another style.
+    fn with_style(self, style: usize) -> Self {
+        Self::new(self.end(), self.text_end(), style, self.alignment())
+    }
 }
 
 impl CachedLines {
@@ -86,12 +152,12 @@ impl CachedLines {
                 write_index(&mut self.spans, style);
             }
             let style = self.intern_style(line.style);
-            self.rows.push(CachedLine {
-                end: self.spans.len(),
-                text_end: self.text.len(),
+            self.rows.push(CachedLine::new(
+                self.spans.len(),
+                self.text.len(),
                 style,
-                alignment: line.alignment,
-            });
+                line.alignment,
+            ));
             #[cfg(test)]
             {
                 self.appended += 1;
@@ -127,20 +193,20 @@ impl CachedLines {
         self.rows.reserve(other.rows.len());
         let mut cursor = 0;
         for row in &other.rows {
-            while cursor < row.end {
+            while cursor < row.end() {
                 let len = read_index(&other.spans, &mut cursor);
                 let style = read_index(&other.spans, &mut cursor);
                 let style = mapped(self, style);
                 write_index(&mut self.spans, len);
                 write_index(&mut self.spans, style);
             }
-            let style = mapped(self, row.style);
-            self.rows.push(CachedLine {
-                end: self.spans.len(),
-                text_end: text_base + row.text_end,
+            let style = mapped(self, row.style());
+            self.rows.push(CachedLine::new(
+                self.spans.len(),
+                text_base + row.text_end(),
                 style,
-                alignment: row.alignment,
-            });
+                row.alignment(),
+            ));
             #[cfg(test)]
             {
                 self.appended += 1;
@@ -152,10 +218,10 @@ impl CachedLines {
         if len >= self.rows.len() {
             return;
         }
-        let span_end = len.checked_sub(1).map_or(0, |i| self.rows[i].end);
-        let text_end = len.checked_sub(1).map_or(0, |i| self.rows[i].text_end);
+        let span_end = len.checked_sub(1).map_or(0, |i| self.rows[i].end());
+        let text_end = len.checked_sub(1).map_or(0, |i| self.rows[i].text_end());
         for row in &self.rows[len..] {
-            self.style_refs[row.style] -= 1;
+            self.style_refs[row.style()] -= 1;
         }
         let mut cursor = span_end;
         while cursor < self.spans.len() {
@@ -172,16 +238,16 @@ impl CachedLines {
     /// Expand just this window, borrowing every span's text from the slab.
     /// Styles include invisible hyperlink/image carriers verbatim.
     pub(super) fn range(&self, range: Range<usize>) -> Vec<Line<'_>> {
-        let mut span_start = range.start.checked_sub(1).map_or(0, |i| self.rows[i].end);
+        let mut span_start = range.start.checked_sub(1).map_or(0, |i| self.rows[i].end());
         let mut text_start = range
             .start
             .checked_sub(1)
-            .map_or(0, |i| self.rows[i].text_end);
+            .map_or(0, |i| self.rows[i].text_end());
         self.rows[range]
             .iter()
             .map(|row| {
                 let mut spans = Vec::new();
-                while span_start < row.end {
+                while span_start < row.end() {
                     let len = read_index(&self.spans, &mut span_start);
                     let style = read_index(&self.spans, &mut span_start);
                     let end = text_start + len;
@@ -193,11 +259,23 @@ impl CachedLines {
                 }
                 Line {
                     spans,
-                    style: self.styles[row.style],
-                    alignment: row.alignment,
+                    style: self.styles[row.style()],
+                    alignment: row.alignment(),
                 }
             })
             .collect()
+    }
+
+    /// Row `i`'s text — its spans' contents joined, styles dropped — borrowed
+    /// from the slab: a row's spans are written to it back to back, so the
+    /// row is the one slice between the previous row's end and its own. What
+    /// `/export` reads, a row at a time, instead of expanding every row into
+    /// owned spans first (`docs/export.md`).
+    pub(super) fn row_text(&self, i: usize) -> &str {
+        let start = i
+            .checked_sub(1)
+            .map_or(0, |prev| self.rows[prev].text_end());
+        &self.text[start..self.rows[i].text_end()]
     }
 
     /// Compatibility for callers that need independently owned rows. The
@@ -221,10 +299,11 @@ impl CachedLines {
     /// expanded rows. Shared span styles remain untouched.
     pub(super) fn set_reversed(&mut self, range: Range<usize>, reversed: bool) {
         for i in range {
-            let previous = self.rows[i].style;
+            let previous = self.rows[i].style();
             let mut style = self.styles[previous];
             style.add_modifier.set(Modifier::REVERSED, reversed);
-            self.rows[i].style = self.intern_style(style);
+            let style = self.intern_style(style);
+            self.rows[i] = self.rows[i].with_style(style);
             self.style_refs[previous] -= 1;
         }
         self.release_unused_styles();
@@ -320,6 +399,56 @@ mod tests {
             Line::default(),
             Line::from("plain").style(fresh).alignment(Alignment::Right),
         ]
+    }
+
+    /// A row's spans' contents, joined — what `row_text` must answer.
+    fn joined(line: &Line<'_>) -> String {
+        line.spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect()
+    }
+
+    #[test]
+    fn a_rows_text_is_its_spans_text_joined() {
+        // Empty rows, empty spans, wide glyphs, a ZWJ emoji, a combining
+        // mark, multibyte varints — and the same after an append and a
+        // truncate, the two ways rows land on a page besides `extend`.
+        let wide: Vec<Line<'static>> = (0..200u16)
+            .map(|id| {
+                Line::from(vec![
+                    Span::raw(""),
+                    Span::styled(
+                        "界👩‍💻 ".repeat(usize::from(id % 7)),
+                        Style::new().underline_color(Color::Rgb(0x80, (id >> 8) as u8, id as u8)),
+                    ),
+                    Span::raw("e\u{301}"),
+                ])
+            })
+            .collect();
+        let mut chunk = CachedLines::default();
+        chunk.extend(second_fixture());
+        let mut cache = CachedLines::default();
+        cache.extend(fixture());
+        cache.append(chunk);
+        cache.extend(wide.clone());
+        let expected: Vec<Line<'static>> = fixture()
+            .into_iter()
+            .chain(second_fixture())
+            .chain(wide)
+            .collect();
+        assert_eq!(cache.len(), expected.len());
+        for (i, line) in expected.iter().enumerate() {
+            assert_eq!(cache.row_text(i), joined(line), "row {i}");
+        }
+        cache.truncate(4);
+        cache.extend([Line::from(vec![
+            Span::raw("你"),
+            Span::raw(""),
+            Span::raw("好"),
+        ])]);
+        assert_eq!(cache.row_text(3), joined(&expected[3]));
+        assert_eq!(cache.row_text(4), "你好");
     }
 
     #[test]
@@ -553,6 +682,43 @@ mod tests {
         // expand or otherwise grow the stored transcript.
         assert_eq!(cache.range(900..940).len(), 40);
         assert_eq!(cache.retained_bytes(), retained);
+    }
+
+    #[test]
+    fn a_row_is_sixteen_bytes() {
+        // A session's store holds hundreds of thousands of rows, most of
+        // them a few bytes of command output (docs/memory.md).
+        assert_eq!(size_of::<CachedLine>(), 16);
+    }
+
+    #[test]
+    fn a_row_keeps_its_offsets_style_and_alignment() {
+        let alignments = [
+            None,
+            Some(Alignment::Left),
+            Some(Alignment::Center),
+            Some(Alignment::Right),
+        ];
+        let offsets = [0, 1, u32::MAX as usize, (1 << 40) + 5, (1 << 48) - 1];
+        for alignment in alignments {
+            for end in offsets {
+                for text_end in offsets {
+                    for style in [0, 1, 7, (1 << 30) - 1] {
+                        let row = CachedLine::new(end, text_end, style, alignment);
+                        assert_eq!(row.end(), end);
+                        assert_eq!(row.text_end(), text_end);
+                        assert_eq!(row.style(), style);
+                        assert_eq!(row.alignment(), alignment);
+                        let restyled = row.with_style(3);
+                        assert_eq!(
+                            (restyled.end(), restyled.text_end(), restyled.style()),
+                            (end, text_end, 3)
+                        );
+                        assert_eq!(restyled.alignment(), alignment);
+                    }
+                }
+            }
+        }
     }
 
     #[test]

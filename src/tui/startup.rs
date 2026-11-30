@@ -20,10 +20,9 @@ use std::io::{IsTerminal, Read};
 use std::path::PathBuf;
 use std::time::Instant;
 
-use alter_zero::app::HistoryItem;
 use alter_zero::cli::{self, Cli, HelpPage, HelpStyle, SessionArgs, SessionStart, SystemText};
 use alter_zero::headless;
-use alter_zero::session::{self, SessionMeta};
+use alter_zero::session::{self, Rollout};
 
 use super::resume::{find_session_by_id, list_sessions, sessions_root};
 
@@ -63,14 +62,13 @@ pub(crate) enum StartupSession {
     Picker,
 }
 
-/// A rollout file read + parsed ahead of the TUI. `text` rides along for the
-/// pieces the picker's `ResumeSession` arm also derives from it (the recorded
-/// checkpoints, the torn-tail repair).
+/// A rollout file read + parsed ahead of the TUI, in the one pass the
+/// picker's `ResumeSession` arm reads it in too: the transcript, the recorded
+/// checkpoints, usage and model, and the torn-tail flag — never the file's
+/// text, which nothing after the read needs (`docs/memory.md`).
 pub(crate) struct LoadedSession {
     pub(crate) path: PathBuf,
-    pub(crate) text: String,
-    pub(crate) meta: SessionMeta,
-    pub(crate) items: Vec<HistoryItem>,
+    pub(crate) rollout: Rollout,
 }
 
 /// Parse the process arguments and resolve them to a [`Startup`] directive
@@ -282,17 +280,17 @@ fn resolve_session(start: SessionStart) -> Result<Option<StartupSession>, String
 
 /// Read + parse one rollout file for [`StartupSession::Load`], failing fast
 /// with what went wrong — the CLI twin of the picker arm's read, run before
-/// the terminal boots so an error never flashes a TUI.
+/// the terminal boots so an error never flashes a TUI. One pass a line at a
+/// time ([`session::parse_rollout`]): an unreadable file, or one that isn't
+/// UTF-8, fails with the error reading it whole into a string gave.
 fn load_rollout(path: PathBuf) -> Result<LoadedSession, String> {
-    let text = std::fs::read_to_string(&path)
-        .map_err(|err| format!("Failed to read session file {}: {err}", path.display()))?;
-    let Some((meta, items)) = session::parse_session(&text) else {
+    let unreadable =
+        |err: std::io::Error| format!("Failed to read session file {}: {err}", path.display());
+    let file = std::fs::File::open(&path).map_err(unreadable)?;
+    let Some(rollout) =
+        session::parse_rollout(std::io::BufReader::new(file)).map_err(unreadable)?
+    else {
         return Err(format!("Not a session file: {}", path.display()));
     };
-    Ok(LoadedSession {
-        path,
-        text,
-        meta,
-        items,
-    })
+    Ok(LoadedSession { path, rollout })
 }

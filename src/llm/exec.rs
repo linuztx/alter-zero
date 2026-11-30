@@ -16,7 +16,7 @@ use super::tools::{
     self, BashArgs, EditArgs, ReadArgs, TOOL_OUTPUT_MAX_BYTES, ToolCallRequest, ToolOutcome,
     WriteArgs,
 };
-use crate::background::{BackgroundRegistry, BgOrigin};
+use crate::background::{BackgroundRegistry, BgOrigin, OUTPUT_QUEUE_CHUNKS};
 use crate::stream::CancelToken;
 
 /// Runs the model's tool calls. Implemented by [`RealToolExecutor`] in
@@ -206,7 +206,7 @@ impl ToolExecutor for RealToolExecutor {
                 tools::parse_args::<tools::SessionArgs>(&call.arguments).map(SessionCall::legacy),
                 on_output,
             ),
-            "read" => run_read(&call.arguments, self.vision),
+            "read" => run_read(&call.arguments, self.vision, cancel),
             "write" => run_write(&call.arguments),
             "edit" => run_edit(&call.arguments),
             crate::llm::imagegen::IMAGEGEN_TOOL_NAME => match &self.imagegen {
@@ -398,7 +398,9 @@ fn run_piped(
     // folds them in arrival order ([`PipeOutput`]) and streams the running
     // cell through `on_output`.
     let cap = TOOL_OUTPUT_MAX_BYTES;
-    let (chunk_tx, chunk_rx) = mpsc::channel::<Vec<u8>>();
+    // A few chunks deep: a command printing faster than the fold waits for
+    // room rather than queueing the difference (`docs/memory.md`).
+    let (chunk_tx, chunk_rx) = mpsc::sync_channel::<Vec<u8>>(OUTPUT_QUEUE_CHUNKS);
     let out_pipe = child.stdout.take();
     let out_tx = chunk_tx.clone();
     let out_reader = std::thread::spawn(move || {
@@ -419,8 +421,10 @@ fn run_piped(
     let start = Instant::now();
     let mut timed_out = false;
     let status = loop {
-        // Absorb whatever output is available right now.
-        while let Ok(chunk) = chunk_rx.try_recv() {
+        // Absorb what output is available right now — a few chunks at a
+        // time, so a printer faster than the fold cannot keep the loop from
+        // looking at Esc and the call's wait below.
+        for chunk in chunk_rx.try_iter().take(OUTPUT_QUEUE_CHUNKS) {
             output.absorb(&chunk, on_output);
         }
         if cancel.is_cancelled() {
@@ -509,14 +513,15 @@ fn run_piped(
     // looking for what it started (docs/bash-tools.md).
     let stranded = !timed_out && crate::subprocess::group_outlives(&child);
     crate::subprocess::kill_process_group(&mut child);
-    let _ = out_reader.join();
-    let _ = err_reader.join();
-    // Drain any output buffered after the last poll, then settle the line
-    // still being drawn (never newline-terminated) so `on_output` has seen it
-    // all.
-    while let Ok(chunk) = chunk_rx.try_recv() {
+    // Drain what the readers still hold until they end at EOF — before the
+    // joins, since a reader can be waiting for room in the channel — then
+    // settle the line still being drawn (never newline-terminated) so
+    // `on_output` has seen it all.
+    while let Ok(chunk) = chunk_rx.recv() {
         output.absorb(&chunk, on_output);
     }
+    let _ = out_reader.join();
+    let _ = err_reader.join();
     let combined = output.finish(on_output);
 
     if timed_out {
@@ -1110,7 +1115,7 @@ fn unknown_session_text(
 /// caller can merge and stream it. Draining to EOF (rather than stopping at a
 /// cap) keeps a chatty command from blocking on a full pipe; the caller bounds
 /// what it *retains*. Stops early if the receiver has hung up.
-fn drain_pipe(mut pipe: impl Read, tx: &mpsc::Sender<Vec<u8>>) {
+fn drain_pipe(mut pipe: impl Read, tx: &mpsc::SyncSender<Vec<u8>>) {
     let mut chunk = vec![0u8; 64 * 1024];
     loop {
         match pipe.read(&mut chunk) {
@@ -1248,11 +1253,13 @@ impl PipeOutput {
 
 /// `read`: an image file (`tools::is_image_path`) is returned visually — see
 /// [`read_image`]; a text file returns `cat -n`-style numbered lines,
-/// byte-capped. On a model whose `/v1/models` record said "no image input"
-/// (`vision == Some(false)`), an image read fails as a recoverable error
-/// before touching the file — attaching would make the provider fail the
-/// whole turn instead (`docs/tools.md`).
-fn run_read(arguments: &str, vision: Option<bool>) -> ToolOutcome {
+/// byte-capped, read as a stream so that a window of a huge log costs the
+/// window ([`tools::read_window`], `docs/memory.md`). On a model whose
+/// `/v1/models` record said "no image input" (`vision == Some(false)`), an
+/// image read fails as a recoverable error before touching the file —
+/// attaching would make the provider fail the whole turn instead
+/// (`docs/tools.md`).
+fn run_read(arguments: &str, vision: Option<bool>, cancel: &CancelToken) -> ToolOutcome {
     let args: ReadArgs = match tools::parse_args(arguments) {
         Ok(a) => a,
         Err(e) => return arg_error(e),
@@ -1266,20 +1273,57 @@ fn run_read(arguments: &str, vision: Option<bool>) -> ToolOutcome {
         ));
     }
     let path = Path::new(&args.file_path);
-    let bytes = match std::fs::read(path) {
-        Ok(b) => b,
-        Err(err) => return ToolOutcome::error(format!("could not read {}: {err}", args.file_path)),
+    let failed = |err: std::io::Error| {
+        ToolOutcome::error(format!("could not read {}: {err}", args.file_path))
     };
     if tools::is_image_path(&args.file_path) {
-        return read_image(&args.file_path, &bytes);
+        // A file too large to shrink is answered from its header, never read
+        // whole: a disk image named `.png` is gigabytes.
+        if let Ok(meta) = std::fs::metadata(path)
+            && meta.is_file()
+            && meta.len() > READ_IMAGE_WHOLE_MAX_BYTES
+        {
+            return read_large_image(&args.file_path, meta.len());
+        }
+        return match std::fs::read(path) {
+            Ok(bytes) => read_image(&args.file_path, &bytes),
+            Err(err) => failed(err),
+        };
     }
-    let content = String::from_utf8_lossy(&bytes);
-    if content.is_empty() {
-        return ToolOutcome::ok(format!("(file {} is empty)", args.file_path));
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(err) => return failed(err),
+    };
+    let reader = std::io::BufReader::new(Cancellable {
+        inner: file,
+        cancel,
+    });
+    match tools::read_window(reader, args.offset, args.limit, TOOL_OUTPUT_MAX_BYTES) {
+        Ok(tools::ReadWindow::Empty) => {
+            ToolOutcome::ok(format!("(file {} is empty)", args.file_path))
+        }
+        Ok(tools::ReadWindow::Text(output, truncated)) => {
+            ToolOutcome::ok(output).with_truncated(truncated)
+        }
+        Err(err) => failed(err),
     }
-    let numbered = tools::format_read(&content, args.offset, args.limit);
-    let (output, truncated) = tools::truncate_output(numbered, TOOL_OUTPUT_MAX_BYTES);
-    ToolOutcome::ok(output).with_truncated(truncated)
+}
+
+/// A reader that gives way when the turn is cancelled: a `read` streams its
+/// file, so a file with no end (`/dev/zero`) or a very slow one stops at
+/// Esc instead of holding the turn's thread for good.
+struct Cancellable<'a, R> {
+    inner: R,
+    cancel: &'a CancelToken,
+}
+
+impl<R: Read> Read for Cancellable<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.cancel.is_cancelled() {
+            return Err(std::io::Error::other("the read was interrupted"));
+        }
+        self.inner.read(buf)
+    }
 }
 
 /// The image branch of `read` (`docs/tools.md`): bound the size, sniff the
@@ -1289,29 +1333,11 @@ fn run_read(arguments: &str, vision: Option<bool>) -> ToolOutcome {
 /// [`ToolOutcome::image`] — the agent loop attaches it as a follow-up user
 /// message. Every failure is a recoverable error the model reads.
 fn read_image(path: &str, bytes: &[u8]) -> ToolOutcome {
-    const MB: f64 = 1024.0 * 1024.0;
     // Sniff the content (magic bytes), the clipboard module's pattern — an
     // io::Error is impossible over an in-memory cursor but handled anyway.
-    let reader = match image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format() {
-        Ok(reader) => reader,
-        Err(err) => return ToolOutcome::error(format!("could not inspect {path}: {err}")),
-    };
-    // The sniffed format is kept, not just its MIME: the auto-resize below
-    // needs a decoder for it.
-    let Some((format, (mime, label))) = reader
-        .format()
-        .and_then(|format| Some((format, vision_format(format)?)))
-    else {
-        return ToolOutcome::error(format!(
-            "{path} is not a supported image (its content is not png/jpeg/gif/webp) — \
-             read it as text or convert it first"
-        ));
-    };
-    let (width, height) = match reader.into_dimensions() {
-        Ok(dimensions) => dimensions,
-        Err(err) => {
-            return ToolOutcome::error(format!("could not decode {path} as an image: {err}"));
-        }
+    let header = match image_header(path, std::io::Cursor::new(bytes)) {
+        Ok(header) => header,
+        Err(refusal) => return ToolOutcome::error(refusal),
     };
     // `/settings` **Auto-resize images**: a 12-megapixel photo is megabytes of
     // base64 the model reads no better than the same picture at 2000 pixels,
@@ -1320,21 +1346,152 @@ fn read_image(path: &str, bytes: &[u8]) -> ToolOutcome {
     // leads with the file's own size and names the sent one after
     // (`docs/images.md`). Through the session's payload cache: a picture the
     // model reads twice is shrunk once.
-    let sent = crate::images::downscale_for_model_at(std::path::Path::new(path), bytes, format);
+    let sent =
+        crate::images::downscale_for_model_at(std::path::Path::new(path), bytes, header.format);
+    attach_image(path, &header, sent, bytes, bytes.len())
+}
+
+/// The most of an image file `read` reads whole. Past it the downscale
+/// declines the bytes ([`crate::images::downscale_to`] — this is its source
+/// cap, pinned by a test), so all the answer can hold is read off the file's
+/// header and the session's payload cache ([`read_large_image`]).
+const READ_IMAGE_WHOLE_MAX_BYTES: u64 = 64 * 1024 * 1024;
+
+/// [`read_image`] for a file past [`READ_IMAGE_WHOLE_MAX_BYTES`], answered
+/// without reading it whole: its header says what it is and how big, and
+/// what can be sent of it is a copy an earlier turn shrank, or nothing —
+/// the answer [`read_image`] gives over the whole file's bytes.
+fn read_large_image(path: &str, len: u64) -> ToolOutcome {
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(err) => return ToolOutcome::error(format!("could not read {path}: {err}")),
+    };
+    let header = match large_image_header(path, std::io::BufReader::new(file)) {
+        Ok(header) => header,
+        Err(refusal) => return ToolOutcome::error(refusal),
+    };
+    let len = usize::try_from(len).unwrap_or(usize::MAX);
+    match crate::images::cached_downscale(std::path::Path::new(path), header.format) {
+        Some(small) => attach_image(path, &header, Some(small), &[], len),
+        None => image_too_large(path, len),
+    }
+}
+
+/// What a picture's header says: what it is, and its size in pixels.
+struct ImageHeader {
+    /// The sniffed format, kept for a decoder: the auto-resize needs one.
+    format: image::ImageFormat,
+    mime: &'static str,
+    label: &'static str,
+    width: u32,
+    height: u32,
+}
+
+/// Sniff and size the picture `source` holds — the MIME must match the
+/// content, not the extension, or a provider decodes garbage — or the
+/// recoverable error the model reads.
+fn image_header(
+    path: &str,
+    source: impl std::io::BufRead + std::io::Seek,
+) -> Result<ImageHeader, String> {
+    let (reader, kind) = sniff_image(path, source)?;
+    let size = reader.into_dimensions();
+    sized_header(path, kind, size.map_err(|err| err.to_string()))
+}
+
+/// [`image_header`] for a file past [`READ_IMAGE_WHOLE_MAX_BYTES`]. A JPEG
+/// is sized off its frame header ([`crate::images::jpeg::frame_size`]):
+/// the image decoder reads the whole file before it parses one, and this
+/// file is too large for that to buy anything.
+fn large_image_header(
+    path: &str,
+    source: impl std::io::BufRead + std::io::Seek,
+) -> Result<ImageHeader, String> {
+    let (reader, kind) = sniff_image(path, source)?;
+    let size = if kind.0 == image::ImageFormat::Jpeg {
+        match crate::images::jpeg::frame_size(reader.into_inner()) {
+            Ok(Some(size)) => Ok(size),
+            Ok(None) => Err("it has no frame header the decoder reads".to_string()),
+            Err(err) => Err(err.to_string()),
+        }
+    } else {
+        reader.into_dimensions().map_err(|err| err.to_string())
+    };
+    sized_header(path, kind, size)
+}
+
+/// A sniffed picture's format, MIME type and label ([`vision_format`]).
+type ImageKind = (image::ImageFormat, &'static str, &'static str);
+
+/// The picture `source` holds, sniffed — the MIME must match the content,
+/// not the extension — with its reader back at the start.
+fn sniff_image<R: std::io::BufRead + std::io::Seek>(
+    path: &str,
+    source: R,
+) -> Result<(image::ImageReader<R>, ImageKind), String> {
+    let reader = image::ImageReader::new(source)
+        .with_guessed_format()
+        .map_err(|err| format!("could not inspect {path}: {err}"))?;
+    let kind = reader
+        .format()
+        .and_then(|format| vision_format(format).map(|(mime, label)| (format, mime, label)));
+    match kind {
+        Some(kind) => Ok((reader, kind)),
+        None => Err(format!(
+            "{path} is not a supported image (its content is not png/jpeg/gif/webp) — \
+             read it as text or convert it first"
+        )),
+    }
+}
+
+/// The header of a `kind` picture whose size reading gave `size`.
+fn sized_header(
+    path: &str,
+    (format, mime, label): ImageKind,
+    size: Result<(u32, u32), String>,
+) -> Result<ImageHeader, String> {
+    let (width, height) =
+        size.map_err(|err| format!("could not decode {path} as an image: {err}"))?;
+    Ok(ImageHeader {
+        format,
+        mime,
+        label,
+        width,
+        height,
+    })
+}
+
+/// The refusal of a picture past the attachment cap, `size` bytes to send.
+fn image_too_large(path: &str, size: usize) -> ToolOutcome {
+    const MB: f64 = 1024.0 * 1024.0;
+    ToolOutcome::error(format!(
+        "image {path} is too large to attach ({:.1} MB; the limit is {:.2} MB) — \
+         turn on Auto-resize images in /settings, or downscale it with a bash command first",
+        size as f64 / MB,
+        tools::READ_IMAGE_MAX_BYTES as f64 / MB,
+    ))
+}
+
+/// Attach the picture at `path`: `sent`, the copy shrunk for the model, or
+/// when there is none the file's own `bytes` — `file_len` of them — and
+/// answer with the facts line.
+fn attach_image(
+    path: &str,
+    header: &ImageHeader,
+    sent: Option<crate::images::Downscaled>,
+    bytes: &[u8],
+    file_len: usize,
+) -> ToolOutcome {
+    let (width, height) = (header.width, header.height);
     let (payload, mime, label) = match &sent {
         Some(small) => {
-            let (mime, label) = vision_format(small.format).unwrap_or((mime, label));
+            let (mime, label) = vision_format(small.format).unwrap_or((header.mime, header.label));
             (small.bytes.as_slice(), mime, label)
         }
-        None => (bytes, mime, label),
+        None => (bytes, header.mime, header.label),
     };
     if payload.len() > tools::READ_IMAGE_MAX_BYTES {
-        return ToolOutcome::error(format!(
-            "image {path} is too large to attach ({:.1} MB; the limit is {:.2} MB) — \
-             turn on Auto-resize images in /settings, or downscale it with a bash command first",
-            payload.len() as f64 / MB,
-            tools::READ_IMAGE_MAX_BYTES as f64 / MB,
-        ));
+        return image_too_large(path, payload.len());
     }
     // The session keeps this one encoding: every later turn re-sends the
     // picture, and reads it back from the cache rather than from the file
@@ -1351,11 +1508,11 @@ fn read_image(path: &str, bytes: &[u8]) -> ToolOutcome {
             label,
             width,
             height,
-            bytes.len(),
+            file_len,
             small.size,
             small.bytes.len(),
         ),
-        None => tools::format_read_image(label, width, height, bytes.len()),
+        None => tools::format_read_image(label, width, height, file_len),
     };
     ToolOutcome::ok(text).with_image(url)
 }
@@ -1480,6 +1637,25 @@ fn temp_path(name: &str) -> std::path::PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_read_with_no_end_gives_way_to_a_cancel() {
+        // A streamed read of a file that never ends holds bounded memory, so
+        // it is the cancel that must end it (`docs/memory.md`).
+        let cancel = CancelToken::new();
+        let reading = cancel.clone();
+        let reader =
+            std::thread::spawn(move || run_read(r#"{"file_path":"/dev/zero"}"#, None, &reading));
+        std::thread::sleep(Duration::from_millis(100));
+        cancel.cancel();
+        let outcome = reader.join().expect("the read returns");
+        assert!(!outcome.ok);
+        assert_eq!(
+            outcome.output,
+            "could not read /dev/zero: the read was interrupted"
+        );
+    }
 
     fn call(name: &str, args: &str) -> ToolCallRequest {
         ToolCallRequest {
@@ -1959,6 +2135,33 @@ os.write(1, b"\n")'"#;
             out.output.contains("not a supported image"),
             "the model learns what is actually wrong: {}",
             out.output
+        );
+    }
+
+    #[test]
+    fn the_downscale_declines_an_image_past_what_read_reads_whole() {
+        // An image past `READ_IMAGE_WHOLE_MAX_BYTES` is answered from its
+        // header, which is what a read of the whole file answered only while
+        // the downscale declines a source that large. A picture that needs
+        // shrinking, and that bytes after it do not keep from decoding, is
+        // shrunk short of the size and declined past it.
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_fn(2400, 2400, |x, y| {
+            image::Rgb([(x % 256) as u8, (y % 256) as u8, 90])
+        })
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+        let mut bytes = png.into_inner();
+        let cap = crate::images::AUTO_RESIZE_MAX_PIXELS;
+        bytes.resize(bytes.len() + (1 << 20), 0);
+        assert!(
+            crate::images::downscale_to(&bytes, image::ImageFormat::Png, cap).is_some(),
+            "shrunk short of the size"
+        );
+        bytes.resize(usize::try_from(READ_IMAGE_WHOLE_MAX_BYTES).unwrap() + 1, 0);
+        assert!(
+            crate::images::downscale_to(&bytes, image::ImageFormat::Png, cap).is_none(),
+            "declined past it"
         );
     }
 
@@ -5205,4 +5408,59 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
     const BASH_WAIT: &str = crate::llm::tools::BASH_WAIT_TOOL;
     const BASH_KILL: &str = crate::llm::tools::BASH_KILL_TOOL;
     const BASH_LIST: &str = crate::llm::tools::BASH_LIST_TOOL;
+
+    /// `command` through the pipe runner on a thread of its own — its
+    /// outcome, or `None` when the call has not returned within `limit`.
+    fn exec_within(command: &str, cancel: &CancelToken, limit: Duration) -> Option<ToolOutcome> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let args = serde_json::json!({ "command": command }).to_string();
+        let cancel = cancel.clone();
+        std::thread::spawn(move || {
+            let out = RealToolExecutor::new().execute(&call("bash", &args), &cancel, &mut |_| {});
+            let _ = tx.send(out);
+        });
+        rx.recv_timeout(limit).ok()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_job_still_flooding_the_pipe_at_the_exit_never_wedges_the_call() {
+        // The command exits with a job of its own still writing as fast as
+        // it can, a byte a write, so the readers fill the bounded channel
+        // long before the reap is done. The reap stops the job, and the
+        // fold takes what the readers hold until they reach the end of the
+        // pipe before anything waits for them to finish.
+        let out = exec_within(
+            "yes | dd bs=1 2>/dev/null & sleep 0.3",
+            &CancelToken::new(),
+            Duration::from_secs(30),
+        )
+        .expect("the call returns");
+        assert!(out.ok, "{}", &out.output[..out.output.len().min(200)]);
+        assert!(
+            out.context
+                .as_deref()
+                .is_some_and(|context| context.contains(tools::REAPED_NOTE)),
+            "the job outlived the command and was stopped"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn esc_stops_a_command_that_floods_its_pipe() {
+        // `yes`: there is always more output to fold than the fold has
+        // taken, and the loop must still look up between chunks to see the
+        // Esc.
+        let cancel = CancelToken::new();
+        let esc = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            esc.cancel();
+        });
+        let out = exec_within("yes", &cancel, Duration::from_secs(30)).expect("Esc stops it");
+        assert_eq!(
+            out.error_kind,
+            Some(crate::stream::ToolErrorKind::Interrupted)
+        );
+    }
 }

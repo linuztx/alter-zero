@@ -508,7 +508,7 @@ fn the_body_marks_the_row_every_entry_header_sits_on() {
     let body = context_body(&context_fixture(), 80);
     assert_eq!(body.headers, vec![0, 3, 6, 10, 15]);
     for &at in &body.headers {
-        let chip = body.lines[at].spans[0].content.trim().to_string();
+        let chip = body.lines()[at].spans[0].content.trim().to_string();
         assert!(
             ["SYSTEM", "USER", "ASSISTANT", "TOOL"].contains(&chip.as_str()),
             "row {at} opens an entry: {chip:?}"
@@ -867,7 +867,7 @@ fn context_cache_matches_a_fresh_build_and_reuses_it_unchanged() {
     let cached = cache.body(&app, 60).clone();
     assert_eq!(cached, fresh, "the cache serves exactly a fresh build");
     assert_eq!(cache.builds, 1, "first access builds");
-    assert_eq!(cache.line_count(&app, 60), fresh.lines.len());
+    assert_eq!(cache.line_count(&app, 60), fresh.len());
     let _ = cache.body(&app, 60);
     assert_eq!(cache.builds, 1, "an unchanged conversation is a cache hit");
 }
@@ -879,7 +879,7 @@ fn context_cache_rebuilds_on_new_history_a_width_change_and_a_rewind() {
     let _ = cache.body(&app, 60);
     assert_eq!(cache.builds, 1);
     app.record_user_message("fresh turn");
-    let grown: Vec<String> = cache.body(&app, 60).lines.iter().map(plain).collect();
+    let grown: Vec<String> = cache.body(&app, 60).lines().iter().map(plain).collect();
     assert_eq!(cache.builds, 2, "a history append rebuilds");
     assert!(
         grown.iter().any(|t| t.trim_end() == "  ⎿  fresh turn"),
@@ -888,7 +888,7 @@ fn context_cache_rebuilds_on_new_history_a_width_change_and_a_rewind() {
     let _ = cache.body(&app, 50);
     assert_eq!(cache.builds, 3, "a width change rebuilds");
     app.load_session(Vec::new()); // a rewind: same-or-shorter history, new generation
-    let cleared: Vec<String> = cache.body(&app, 50).lines.iter().map(plain).collect();
+    let cleared: Vec<String> = cache.body(&app, 50).lines().iter().map(plain).collect();
     assert_eq!(cache.builds, 4, "a generation bump rebuilds");
     assert!(
         !cleared.iter().any(|t| t.contains("fresh turn")),
@@ -948,7 +948,7 @@ fn context_cache_rebuilds_when_the_leading_fragments_change() {
         "Contents of /r/AGENTS.md (project instructions, checked into the codebase):\n\nguide"
             .to_string(),
     ));
-    let cached: Vec<String> = cache.body(&app, 60).lines.iter().map(plain).collect();
+    let cached: Vec<String> = cache.body(&app, 60).lines().iter().map(plain).collect();
     assert_eq!(cache.builds, 2, "an instructions change rebuilds");
     assert!(cached.iter().any(|t| t.contains("AGENTS.md")), "{cached:?}");
 }
@@ -968,7 +968,7 @@ fn context_cache_tracks_the_viewed_agents_window() {
     let rows = |cache: &mut ContextCache, app: &App| -> Vec<String> {
         cache
             .body(app, 80)
-            .lines
+            .lines()
             .iter()
             .map(|l| plain(l).trim_end().to_string())
             .collect()
@@ -1018,12 +1018,12 @@ fn the_context_cache_rebuilds_when_the_theme_changes() {
     let mocha = palette_of(Theme::Mocha).link;
     let dracula = palette_of(Theme::Dracula).link;
     assert!(
-        wears(&cache.body(&app, 60).lines, mocha),
+        wears(&cache.body(&app, 60).lines(), mocha),
         "the user chip in Mocha's link blue"
     );
     assert_eq!(cache.builds, 1);
     let switched = with_theme(Theme::Dracula, || {
-        let lines = cache.body(&app, 60).lines.clone();
+        let lines = cache.body(&app, 60).lines();
         (wears(&lines, dracula), wears(&lines, mocha))
     });
     assert_eq!(

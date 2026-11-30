@@ -26,6 +26,71 @@ fn the_render_says_whether_any_of_the_reply_reached_scrollback() {
     );
 }
 
+/// Stream `reply` a character at a time through what the loop runs per
+/// chunk — the commit, then the strip's preview — and finish it, returning
+/// every row that reached scrollback.
+fn stream_char_by_char(reply: &str, width: u16) -> Vec<Line<'static>> {
+    let mut render = StreamRender::new();
+    let mut committed = Vec::new();
+    for end in (1..=reply.len()).filter(|&end| reply.is_char_boundary(end)) {
+        let prefix = &reply[..end];
+        committed.extend(render.commit(prefix, width));
+        let _ = render.preview(prefix, width, 8);
+    }
+    committed.extend(render.finish(reply, width));
+    committed
+}
+
+/// Whether some span of `rows` carries `url` as its link target.
+fn links_to(rows: &[Line<'_>], url: &str) -> bool {
+    rows.iter()
+        .flat_map(|line| &line.spans)
+        .any(|span| crate::links::style_link(&span.style).as_deref() == Some(url))
+}
+
+#[test]
+fn a_streamed_url_is_interned_once_not_once_per_prefix() {
+    // The interner is append-only for the process, and the strip's preview
+    // renders the line still growing on every chunk: each prefix a URL
+    // passed through — `https://q`, `https://qx`, … — used to be interned
+    // and kept for good (`docs/links.md`). Only the URL itself may be.
+    let url = "https://qx-streamed-once.test/guide/page?q=1";
+    let committed = stream_char_by_char(&format!("Read {url} first.\n\nThen ask."), 80);
+    assert_eq!(crate::links::interned_prefixes_of(url), [url]);
+    assert!(links_to(&committed, url), "scrollback links the whole URL");
+}
+
+#[test]
+fn a_url_still_forming_in_the_preview_looks_like_a_link_and_opens_nothing_yet() {
+    // What not interning it costs, and all it costs: while a bare URL is
+    // the last thing on the line still streaming, the strip shows it in the
+    // link dress with no target behind it — clicking it would have opened a
+    // truncated address — and links it the moment a character ends it.
+    let url = "https://qx-preview-forming.test/path";
+    let mut render = StreamRender::new();
+    let forming = render.preview(&format!("Read {url}"), 80, 8);
+    let span = forming
+        .iter()
+        .flat_map(|line| &line.spans)
+        .find(|span| span.content.contains("qx-preview-forming"))
+        .expect("the URL is previewed");
+    assert_eq!(span.style.fg, Some(crate::ui::theme::link_url_color()));
+    assert!(span.style.add_modifier.contains(Modifier::UNDERLINED));
+    assert_eq!(crate::links::style_link(&span.style), None);
+    let settled = render.preview(&format!("Read {url} now"), 80, 8);
+    assert!(links_to(&settled, url), "linked once a space ends it");
+}
+
+#[test]
+fn a_streamed_url_in_a_code_block_is_interned_once() {
+    // A code line is withheld whole until its newline, and previewed on
+    // every chunk meanwhile — the same rule holds for a URL in it.
+    let url = "https://qx-code-once.test/x/y?z=1";
+    let committed = stream_char_by_char(&format!("```sh\ncurl {url}\n```\nDone."), 80);
+    assert_eq!(crate::links::interned_prefixes_of(url), [url]);
+    assert!(links_to(&committed, url), "scrollback links the whole URL");
+}
+
 #[test]
 fn wrapped_code_and_heading_links_never_commit_partial_targets() {
     let url = format!(
@@ -56,7 +121,7 @@ fn wrapped_code_and_heading_links_never_commit_partial_targets() {
                 assert!(
                     matches_up_to_padding(
                         &visible,
-                        &message_lines(Role::Assistant, prefix, width),
+                        &reply_so_far(prefix, width),
                         crate::ui::assistant::row_is_blank,
                     ),
                     "live preview matches batch including link carriers: {prefix:?}"
@@ -1124,5 +1189,35 @@ fn a_tall_uncommitted_tail_tail_follows_the_row_cap() {
             .map(plain)
             .collect::<Vec<_>>(),
         "it tail-follows — the NEWEST rows survive, the top scrolls out"
+    );
+}
+
+#[test]
+fn a_long_streaming_reply_keeps_its_rows_compact() {
+    // Every complete line's rows stay cached until the reply ends, so a long
+    // code reply held each of them as an owned `Line` — a `String` and a
+    // `Style` per highlighted token, ten times the text (docs/memory.md).
+    let mut text = String::from("Here is the module.\n\n```rust\n");
+    for i in 0..1_500 {
+        text.push_str(&format!(
+            "    let value_{i} = table.get({i}).copied().unwrap_or_default() + offset; // step {i}\n"
+        ));
+    }
+    text.push_str("```\n\nThat is all.\n");
+    let mut render = StreamRender::new();
+    let mut streamed = 0;
+    while streamed < text.len() {
+        streamed = (streamed + 97).min(text.len());
+        while !text.is_char_boundary(streamed) {
+            streamed += 1;
+        }
+        let _ = render.commit(&text[..streamed], 100);
+    }
+    let held = render.retained_bytes();
+    eprintln!("a {}-byte reply holds {held} bytes of rows", text.len());
+    assert!(
+        held < 3 * text.len(),
+        "a {}-byte reply holds {held} bytes of rows mid-stream",
+        text.len()
     );
 }

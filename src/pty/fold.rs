@@ -130,15 +130,29 @@ pub const TAIL_BYTES: usize = crate::llm::tools::TOOL_OUTPUT_MAX_BYTES - HEAD_BY
 /// split — and a count of the lines that fell between, which
 /// [`render`](Self::render) marks on a line of its own. A line longer than
 /// the whole tail keeps its end, and counts as one of those left out.
+///
+/// The tail is one run of bytes, not a `String` a line: `yes` fills a 48 KiB
+/// tail with 24,576 two-byte lines, which as strings of their own cost the
+/// process some 1.8 MiB for 48 KiB of text (`docs/memory.md`). A line ends
+/// at its `\n`, read off the bytes as the line goes; beside them are noted
+/// only the two kinds of line the bytes cannot speak for — one left
+/// unfinished (a command's last, at its exit) and one cut to fit (longer
+/// than the whole tail) — which are rare.
 #[derive(Debug, Clone)]
 pub struct HeadTail {
     head: String,
     /// The head has turned a line away: everything after goes to the tail.
     head_closed: bool,
-    /// The last lines, each marked when it was cut to fit (and so already
-    /// counted among the omitted).
-    tail: std::collections::VecDeque<(String, bool)>,
-    tail_bytes: usize,
+    /// The last lines, oldest first, as their bytes — whole lines of UTF-8.
+    tail: std::collections::VecDeque<u8>,
+    /// Where each line in the tail that does not end in `\n` ends, counted
+    /// in bytes from the first the tail ever kept.
+    open_ends: std::collections::VecDeque<u64>,
+    /// Where each line in the tail that was cut to fit starts — counted
+    /// among the omitted when it was cut, so not again when it goes.
+    cut_starts: std::collections::VecDeque<u64>,
+    /// How many bytes have left the tail's front: where `tail[0]` is.
+    dropped: u64,
     omitted: usize,
     head_cap: usize,
     tail_cap: usize,
@@ -164,7 +178,9 @@ impl HeadTail {
             head: String::new(),
             head_closed: false,
             tail: std::collections::VecDeque::new(),
-            tail_bytes: 0,
+            open_ends: std::collections::VecDeque::new(),
+            cut_starts: std::collections::VecDeque::new(),
+            dropped: 0,
             omitted: 0,
             head_cap: head,
             tail_cap: tail,
@@ -197,17 +213,55 @@ impl HeadTail {
         } else {
             (line, false)
         };
-        self.tail_bytes += line.len();
-        self.tail.push_back((line.to_string(), cut));
-        while self.tail_bytes > self.tail_cap && self.tail.len() > 1 {
-            let Some((old, cut)) = self.tail.pop_front() else {
-                break;
-            };
-            self.tail_bytes -= old.len();
-            if !cut {
-                self.omitted += 1;
-            }
+        // A cut can leave nothing of a line (a tail of a few bytes and a wide
+        // character): it is counted, and there is nothing to keep.
+        if line.is_empty() {
+            return;
         }
+        // Room first: the oldest lines go until the new one fits, or none are
+        // left — the new line itself always stays.
+        while !self.tail.is_empty() && self.tail.len() + line.len() > self.tail_cap {
+            self.drop_oldest();
+        }
+        let at = self.dropped + self.tail.len() as u64;
+        if cut {
+            self.cut_starts.push_back(at);
+        }
+        if !line.ends_with('\n') {
+            self.open_ends.push_back(at + line.len() as u64);
+        }
+        self.tail.extend(line.as_bytes());
+    }
+
+    /// Let the tail's oldest line go, counted among the omitted unless its
+    /// cut already counted it.
+    fn drop_oldest(&mut self) {
+        let start = self.dropped;
+        let newline = self
+            .tail
+            .iter()
+            .position(|&byte| byte == b'\n')
+            .map(|at| start + at as u64 + 1);
+        let end = match (newline, self.open_ends.front().copied()) {
+            (Some(newline), Some(open)) if open > newline => newline,
+            (Some(newline), None) => newline,
+            (_, Some(open)) => {
+                self.open_ends.pop_front();
+                open
+            }
+            // Every line kept ends at a `\n` or is noted open; were one not,
+            // the whole tail would be that one line.
+            (None, None) => start + self.tail.len() as u64,
+        };
+        if self.cut_starts.front() == Some(&start) {
+            self.cut_starts.pop_front();
+        } else {
+            self.omitted += 1;
+        }
+        let len =
+            usize::try_from(end - start).map_or(self.tail.len(), |len| len.min(self.tail.len()));
+        self.tail.drain(..len);
+        self.dropped = start + len as u64;
     }
 
     /// How many lines fell between the two ends so far.
@@ -221,23 +275,28 @@ impl HeadTail {
     /// tail.
     #[must_use]
     pub fn render(&self, log: Option<&std::path::Path>) -> String {
-        let mut out = self.head.clone();
-        if self.omitted > 0 {
+        let marker = if self.omitted > 0 {
             let lines = if self.omitted == 1 { "line" } else { "lines" };
-            let marker = match log {
+            match log {
                 Some(path) => format!(
                     "[… {} {lines} omitted — the full output is in {}]\n",
                     self.omitted,
                     path.display()
                 ),
                 None => format!("[… {} {lines} omitted]\n", self.omitted),
-            };
-            out.push_str(&marker);
-        }
-        for (line, _) in &self.tail {
-            out.push_str(line);
-        }
-        out
+            }
+        } else {
+            String::new()
+        };
+        let (front, back) = self.tail.as_slices();
+        let mut out = Vec::with_capacity(self.head.len() + marker.len() + self.tail.len());
+        out.extend_from_slice(self.head.as_bytes());
+        out.extend_from_slice(marker.as_bytes());
+        out.extend_from_slice(front);
+        out.extend_from_slice(back);
+        // Whole lines of UTF-8 make whole UTF-8.
+        String::from_utf8(out)
+            .unwrap_or_else(|err| String::from_utf8_lossy(err.as_bytes()).into_owned())
     }
 }
 
@@ -471,6 +530,182 @@ mod tests {
         let mut kept = HeadTail::with_caps(0, 4);
         kept.push("xx日本\n");
         assert_eq!(kept.render(None), "[… 1 line omitted]\n本\n");
+    }
+
+    /// [`HeadTail`] as it was, a `String` a tail line — the oracle the one
+    /// buffer is held to, byte for byte.
+    struct LinesHeadTail {
+        head: String,
+        head_closed: bool,
+        tail: std::collections::VecDeque<(String, bool)>,
+        tail_bytes: usize,
+        omitted: usize,
+        head_cap: usize,
+        tail_cap: usize,
+    }
+
+    impl LinesHeadTail {
+        fn with_caps(head: usize, tail: usize) -> Self {
+            Self {
+                head: String::new(),
+                head_closed: false,
+                tail: std::collections::VecDeque::new(),
+                tail_bytes: 0,
+                omitted: 0,
+                head_cap: head,
+                tail_cap: tail,
+            }
+        }
+
+        fn push(&mut self, text: &str) {
+            for line in text.split_inclusive('\n') {
+                if !self.head_closed {
+                    if self.head.len() + line.len() <= self.head_cap {
+                        self.head.push_str(line);
+                        continue;
+                    }
+                    self.head_closed = true;
+                }
+                let (line, cut) = if line.len() > self.tail_cap {
+                    let mut start = line.len() - self.tail_cap;
+                    while !line.is_char_boundary(start) {
+                        start += 1;
+                    }
+                    self.omitted += 1;
+                    (&line[start..], true)
+                } else {
+                    (line, false)
+                };
+                self.tail_bytes += line.len();
+                self.tail.push_back((line.to_string(), cut));
+                while self.tail_bytes > self.tail_cap && self.tail.len() > 1 {
+                    let Some((old, cut)) = self.tail.pop_front() else {
+                        break;
+                    };
+                    self.tail_bytes -= old.len();
+                    if !cut {
+                        self.omitted += 1;
+                    }
+                }
+            }
+        }
+
+        fn render(&self, log: Option<&std::path::Path>) -> String {
+            let mut out = self.head.clone();
+            if self.omitted > 0 {
+                let lines = if self.omitted == 1 { "line" } else { "lines" };
+                let marker = match log {
+                    Some(path) => format!(
+                        "[… {} {lines} omitted — the full output is in {}]\n",
+                        self.omitted,
+                        path.display()
+                    ),
+                    None => format!("[… {} {lines} omitted]\n", self.omitted),
+                };
+                out.push_str(&marker);
+            }
+            for (line, _) in &self.tail {
+                out.push_str(line);
+            }
+            out
+        }
+    }
+
+    /// The next of a sequence of pseudo-random numbers (SplitMix64).
+    fn next_random(state: &mut u64) -> u64 {
+        *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = *state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// A push of a few lines as a fold hands them out — short and long, in
+    /// every width UTF-8 has, the last one sometimes left unfinished.
+    fn generated_push(state: &mut u64) -> String {
+        const PIECES: &[&str] = &[
+            "y",
+            "ab",
+            " ",
+            "\t",
+            "\u{e9}",
+            "\u{65e5}",
+            "\u{1F600}",
+            "line of text ",
+        ];
+        let mut text = String::new();
+        let lines = next_random(state) % 6;
+        for _ in 0..lines {
+            let len = match next_random(state) % 10 {
+                0 => 0,
+                1 => 20 + next_random(state) % 200,
+                _ => next_random(state) % 6,
+            };
+            for _ in 0..len {
+                text.push_str(PIECES[(next_random(state) % PIECES.len() as u64) as usize]);
+            }
+            text.push('\n');
+        }
+        if next_random(state).is_multiple_of(3) {
+            for _ in 0..next_random(state) % 8 {
+                text.push_str(PIECES[(next_random(state) % PIECES.len() as u64) as usize]);
+            }
+        }
+        text
+    }
+
+    #[test]
+    fn the_tail_in_one_buffer_keeps_what_a_string_a_line_kept() {
+        let log = std::path::Path::new("/tmp/t/b1.output");
+        let mut state = 0x7A11;
+        for case in 0..3_000 {
+            let (head, tail) = match next_random(&mut state) % 4 {
+                0 => (HEAD_BYTES, TAIL_BYTES),
+                1 => (
+                    (next_random(&mut state) % 5) as usize,
+                    (next_random(&mut state) % 5) as usize,
+                ),
+                _ => (
+                    (next_random(&mut state) % 60) as usize,
+                    (next_random(&mut state) % 90) as usize,
+                ),
+            };
+            let mut kept = HeadTail::with_caps(head, tail);
+            let mut oracle = LinesHeadTail::with_caps(head, tail);
+            for push in 0..(next_random(&mut state) % 40) {
+                let text = generated_push(&mut state);
+                kept.push(&text);
+                oracle.push(&text);
+                assert_eq!(
+                    (kept.render(None), kept.omitted()),
+                    (oracle.render(None), oracle.omitted),
+                    "case {case}, push {push} ({text:?}), caps {head}/{tail}"
+                );
+            }
+            assert_eq!(
+                kept.render(Some(log)),
+                oracle.render(Some(log)),
+                "case {case}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_tail_of_tiny_lines_keeps_one_buffer_the_size_of_its_text() {
+        // `yes`: 24,576 two-byte lines fill a 48 KiB tail, and a `String` a
+        // line cost 1.5 MiB to hold them.
+        let mut kept = HeadTail::new();
+        for _ in 0..100_000 {
+            kept.push("y\n");
+        }
+        assert_eq!(kept.tail.len(), TAIL_BYTES);
+        assert!(
+            kept.tail.capacity() <= 2 * TAIL_BYTES,
+            "{}",
+            kept.tail.capacity()
+        );
+        assert!(kept.open_ends.is_empty() && kept.cut_starts.is_empty());
+        assert_eq!(kept.omitted(), 100_000 - HEAD_BYTES / 2 - TAIL_BYTES / 2);
     }
 
     #[test]

@@ -78,15 +78,19 @@ pub(crate) fn list_sessions(root: Option<&Path>, exclude: Option<&Path>) -> Vec<
     let now = std::time::SystemTime::now();
     let mut sessions = Vec::new();
     for (modified, path) in stamped {
-        let Some(head) = read_head(&path, RESUME_HEAD_LINES, RESUME_HEAD_BYTES) else {
+        let Ok(file) = std::fs::File::open(&path) else {
             continue;
         };
         // Eligibility (codex's): a parseable meta line AND a user message to
-        // preview, both within the head window.
-        let Some((meta, items)) = session::parse_session(&head) else {
-            continue;
-        };
-        let Some(preview) = session::preview_of(&items) else {
+        // preview, both within the head window — scanned a line at a time,
+        // parsing only the records that can answer and stopping once both
+        // have (docs/resume.md), where the whole head used to be read and
+        // parsed into history for each of the files.
+        let Some((meta, preview)) = session::scan_head(
+            std::io::BufReader::new(file),
+            RESUME_HEAD_LINES,
+            RESUME_HEAD_BYTES,
+        ) else {
             continue;
         };
         let updated_secs = now.duration_since(modified).map_or(0, |age| age.as_secs());
@@ -237,30 +241,6 @@ fn numeric_dirs_desc(dir: &Path) -> Vec<PathBuf> {
     dirs.into_iter().map(|(_, path)| path).collect()
 }
 
-/// Read up to `max_lines` lines of `path`'s head, stopping past the `cap`
-/// byte ceiling (so a pathological no-newline file stays bounded). Line-based
-/// like codex's head scan, so a long line — a large pasted first message —
-/// is read whole; a line cut by the ceiling fails to parse and is skipped by
-/// the caller. `None` when the file can't be opened or isn't UTF-8.
-fn read_head(path: &Path, max_lines: usize, cap: u64) -> Option<String> {
-    use std::io::{BufRead, Read};
-    let file = std::fs::File::open(path).ok()?;
-    let mut reader = std::io::BufReader::new(file).take(cap);
-    let mut head = String::new();
-    for _ in 0..max_lines {
-        match reader.read_line(&mut head) {
-            Ok(0) => break, // EOF (or the ceiling exhausted)
-            Ok(_) => {}
-            // A ceiling cut inside a multi-byte character makes read_line
-            // report InvalidData — keep the (valid) lines already read
-            // instead of discarding the whole head, so a session whose
-            // preview was already in the buffer still lists.
-            Err(_) => break,
-        }
-    }
-    Some(head)
-}
-
 // ===== the loop's `/resume` + backtrack arms =====
 
 impl Session<'_> {
@@ -296,10 +276,23 @@ impl Session<'_> {
     /// leaves the current conversation unharmed under a red notice (codex).
     /// Either way the overlay closes and the inline view catches up.
     pub(crate) fn resume_session(&mut self, path: std::path::PathBuf) -> std::io::Result<()> {
-        let loaded = std::fs::read_to_string(&path).ok().and_then(|text| {
-            session::parse_session(&text).map(|(meta, items)| (text, meta, items))
-        });
-        let Some((text, meta, items)) = loaded else {
+        // One pass over the file, a line at a time: the transcript and every
+        // sidecar come out of it together, and the file is never held whole
+        // (docs/memory.md). An unreadable file — or one that isn't UTF-8 —
+        // fails the load as reading it into a string did.
+        let loaded = std::fs::File::open(&path)
+            .ok()
+            .and_then(|file| session::parse_rollout(std::io::BufReader::new(file)).ok())
+            .flatten();
+        let Some(session::Rollout {
+            meta,
+            items,
+            checkpoints: session_checkpoints,
+            usage,
+            model: recorded_model,
+            torn,
+        }) = loaded
+        else {
             self.app.close_resume_picker();
             self.term.exit_overlay()?;
             self.overlay_return_repaint()?;
@@ -312,8 +305,6 @@ impl Session<'_> {
         // being loaded. Back up the current tree first (recoverable via the
         // store's reflog); an unknown commit (a session from a different cwd) or
         // no checkpoints leave the code untouched.
-        let session_checkpoints = session::parse_checkpoints(&text);
-        let recorded_model = session::parse_model(&text);
         // The conversation being replaced ends for the hooks — SessionEnd
         // (resume), Claude Code's reason for a switch — before anything of it
         // is swapped out, so the event names it (docs/hooks.md).
@@ -336,7 +327,6 @@ impl Session<'_> {
         // the next append glued onto it — the recorder prefixes the repair. The
         // parsed checkpoints are adopted too so later turns extend the same chain
         // and a backtrack restores against them.
-        let torn = !text.is_empty() && !text.ends_with('\n');
         self.recorder.adopt(
             path,
             meta,
@@ -345,7 +335,7 @@ impl Session<'_> {
             session_checkpoints,
             // Each request's usage line stays where it sat
             // (docs/rollout-records.md).
-            session::parse_usage(&text),
+            usage,
             self.app.history_generation(),
             recorded_model,
             model.honoured,

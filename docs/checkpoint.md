@@ -317,11 +317,12 @@ store-local file), no prompts, all stdio detached.
   create). A truncation rewrite re-emits the survivors; `adopt` (resume) takes
   over the file's own checkpoints; `start_new` (`/clear`) clears them and a fresh
   pristine snapshot re-seeds the chain.
-- **Restore triggers.** The `ResumeSession` arm parses the file's checkpoints
-  (`session::parse_checkpoints`), backs up the current tree, and restores the
-  final one before the purge-repaint. The new `ConfirmBacktrack` action (the
-  Enter arm of the backtrack preview now returns it instead of `ToggleToolView`)
-  restores `restore_target(recorder.checkpoints(), history.len())` before a
+- **Restore triggers.** The `ResumeSession` arm reads the file's checkpoints
+  (the load's one pass, `session::parse_rollout`), backs up the current tree,
+  and restores the final one before the purge-repaint. The new
+  `ConfirmBacktrack` action (the Enter arm of the backtrack preview now
+  returns it instead of `ToggleToolView`) restores
+  `restore_target(recorder.checkpoints(), history.len())` before a
   **purge-rebuild** repaint (backtrack shrinks history, so — like `/resume` — an
   in-place overwrite would leave the dropped exchange stale in scrollback;
   `docs/backtrack.md`); the loop-bottom `recorder.sync` then rewrites the file,
