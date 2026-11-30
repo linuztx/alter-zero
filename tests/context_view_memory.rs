@@ -67,10 +67,10 @@ fn the_context_window_keeps_its_rows_compact() {
         growth / rows.max(1)
     );
     assert!(rows > calls * 8_000, "every output row is in the window");
-    // A compact row is its text, its span stream and a row header — some
-    // fifty bytes for a short one. An owned `Line`/`Span`/`String` row was
-    // about 230.
-    let budget = rows * 80;
+    // A compact row is its text, its span stream and a sixteen-byte row
+    // header — some thirty-five bytes for a short one. An owned
+    // `Line`/`Span`/`String` row was about 230, and a 32-byte header made 49.
+    let budget = rows * 48;
     assert!(
         growth < budget,
         "building the Ctrl+D window grew RSS by {growth} bytes for {rows} rows \

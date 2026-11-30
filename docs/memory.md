@@ -695,9 +695,18 @@ The window now goes into the Ctrl+O transcript's compact store
 styles interned, a few bytes a span. A draw expands only the rows it paints,
 borrowing their text, and the stale window is dropped before a rebuild so an
 open view never holds two. `tests/context_view_memory.rs` builds the window
-over twelve 64 KiB outputs of short lines and allows 80 bytes a row; it
-failed at **230** and passes at **49**, where the whole window went from
-26.2 MB to 5.6 MB.
+over twelve 64 KiB outputs of short lines and allows 48 bytes a row; it
+failed at **230**, where the whole window was 26.2 MB.
+
+A short row's cost was then mostly its row header: two `usize` offsets, a
+`usize` style id and an alignment, 32 bytes for a few bytes of text. The
+header is sixteen bytes now (`CachedLine`): each offset keeps 48 bits —
+256 TiB, more than a process on any target this builds for can address —
+and the style id 30, beside the alignment's two, an impossible overflow
+failing loudly rather than wrapping. That halves the per-row cost of the
+always-warm Ctrl+O transcript too, which holds the same rows all session.
+The window went to 49 bytes a row with the compact store and to **33** with
+the smaller header: 5.6 MB, then 3.8 MB.
 
 ## A rebuild rendered the whole tail at once
 
