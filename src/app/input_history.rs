@@ -69,25 +69,12 @@ impl InputHistory {
     /// The shared record body: exit browsing, drop blanks and adjacent
     /// duplicates, append otherwise.
     fn record_inner(&mut self, text: &str) {
-        if self.keeps(text) {
-            self.entries.push(text.to_string());
-        }
-    }
-
-    /// [`record_inner`](Self::record_inner) for a text the caller is done
-    /// with: kept, it is moved in rather than copied.
-    fn record_owned(&mut self, text: String) {
-        if self.keeps(&text) {
-            self.entries.push(text);
-        }
-    }
-
-    /// Exit browsing, and say whether `text` is an entry to append — not
-    /// blank, not the entry it would follow.
-    fn keeps(&mut self, text: &str) -> bool {
         self.cursor = None;
         self.last_recall = None;
-        !text.is_empty() && self.entries.last().is_none_or(|prev| prev != text)
+        if text.is_empty() || self.entries.last().is_some_and(|prev| prev == text) {
+            return;
+        }
+        self.entries.push(text.to_string());
     }
 
     /// Seed `entries` from the persistent history file at startup (oldest
@@ -102,10 +89,8 @@ impl InputHistory {
     ///
     /// [`record`]: InputHistory::record
     pub fn seed(&mut self, entries: Vec<String>) {
-        // Moved in, not copied: a seed is the whole history file
-        // (`docs/memory.md`).
         for text in entries {
-            self.record_owned(text);
+            self.record_inner(&text);
         }
         self.last_persisted = self.entries.last().cloned();
     }

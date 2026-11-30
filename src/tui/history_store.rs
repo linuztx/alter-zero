@@ -81,18 +81,17 @@ impl InputHistoryStore {
         let Some(path) = &self.path else {
             return Vec::new();
         };
-        // Read a line at a time + lossy-decode (not `read_to_string`): a
-        // torn/interleaved append can leave invalid UTF-8 in the file, and
-        // `read_to_string` would error on it and discard the WHOLE history.
-        // Lossy decoding turns only the bad bytes into U+FFFD, so the parse
-        // skips just that one line (and the compaction below can then repair
-        // the file). This mirrors the shell reader's lossy decode. See
-        // `docs/history-persistence.md`. Never the whole file at once: it is
-        // the history itself, before the first frame (`docs/memory.md`).
-        let Ok(file) = std::fs::File::open(path) else {
+        // Read bytes + lossy-decode (not `read_to_string`): a torn/interleaved
+        // append can leave invalid UTF-8 in the file, and `read_to_string`
+        // would error on it and discard the WHOLE history. Lossy decoding turns
+        // only the bad bytes into U+FFFD, so `parse_history` skips just that one
+        // line (and the compaction below can then repair the file). This mirrors
+        // the shell reader's lossy decode. See `docs/history-persistence.md`.
+        let Ok(bytes) = std::fs::read(path) else {
             return Vec::new();
         };
-        let mut texts = history::parse_history_from(std::io::BufReader::new(file));
+        let contents = String::from_utf8_lossy(&bytes);
+        let mut texts = history::parse_history(&contents);
         let over_hard_cap = texts.len() > HISTORY_COMPACT_AT;
         if texts.len() > HISTORY_MAX_ENTRIES {
             texts.drain(..texts.len() - HISTORY_MAX_ENTRIES);

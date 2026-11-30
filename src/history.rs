@@ -69,78 +69,9 @@ pub fn parse_history(contents: &str) -> Vec<String> {
         .collect()
 }
 
-/// [`parse_history`] over the history file read from `reader`, **a line at a
-/// time**: the file is never held whole beside the entries it yields — up to
-/// ten thousand of them, a pasted log among them kept whole, before the first
-/// frame (`docs/memory.md`, *The input history, held three times to load
-/// once*). The same entries as decoding the whole file lossily and calling
-/// [`parse_history`]: a `\n` byte never sits inside a UTF-8 sequence, so each
-/// line decodes alone exactly as it does in place, and a line ends where
-/// `str::lines` ends it (a `\r` dropped only before its `\n`). A read that
-/// fails part way keeps the entries read so far.
-pub fn parse_history_from(mut reader: impl std::io::BufRead) -> Vec<String> {
-    let mut texts = Vec::new();
-    let mut line = Vec::new();
-    loop {
-        line.clear();
-        match reader.read_until(b'\n', &mut line) {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {}
-        }
-        let bytes = match line.strip_suffix(b"\n") {
-            Some(ended) => ended.strip_suffix(b"\r").unwrap_or(ended),
-            None => &line[..],
-        };
-        let text = String::from_utf8_lossy(bytes);
-        if text.trim().is_empty() {
-            continue;
-        }
-        if let Ok(record) = serde_json::from_str::<HistoryRecord>(&text)
-            && !record.text.is_empty()
-        {
-            texts.push(record.text);
-        }
-    }
-    texts
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn reading_line_by_line_is_parsing_the_whole_file() {
-        let record = |text: &str| history_line("s", 1, text);
-        let mut file = Vec::new();
-        for (i, text) in ["cargo test", "first\nsecond", "猫 🐈‍⬛", "a\tb \"q\"", "x"]
-            .iter()
-            .enumerate()
-        {
-            file.extend_from_slice(record(text).as_bytes());
-            file.extend_from_slice(if i % 2 == 0 { b"\n" } else { b"\r\n" });
-        }
-        file.extend_from_slice(b"\n   \n\t\r\n");
-        file.extend_from_slice(br#"{"session_id":"s","ts":1,"text":""}"#);
-        file.extend_from_slice(b"\nnot json at all\n");
-        file.extend_from_slice(br#"{"session_id":"s","ts":1,"text":"bad \xFF byte"}"#);
-        file.extend_from_slice(b"\n");
-        file.extend_from_slice(br#"{"session_id":"s","ts":1,"text":"ends with cr"}"#);
-        file.extend_from_slice(b"\r");
-        file.extend_from_slice(b"\n");
-        file.extend_from_slice(record("no newline at the end").as_bytes());
-        for end in 0..=file.len() {
-            let bytes = &file[..end];
-            let whole = parse_history(&String::from_utf8_lossy(bytes));
-            for capacity in [1, 7, 8192] {
-                let reader = std::io::BufReader::with_capacity(capacity, bytes);
-                assert_eq!(
-                    parse_history_from(reader),
-                    whole,
-                    "the first {end} bytes, read {capacity} at a time"
-                );
-            }
-        }
-    }
 
     #[test]
     fn history_line_round_trips_through_parse() {
