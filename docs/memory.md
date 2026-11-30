@@ -699,6 +699,37 @@ over twelve 64 KiB outputs of short lines and allows 80 bytes a row; it
 failed at **230** and passes at **49**, where the whole window went from
 26.2 MB to 5.6 MB.
 
+## A rebuild rendered the whole tail at once
+
+The same session's resize took the peak from 101 MB to **124.8 MB**. Every
+purge rebuild — a resize, `/clear`, a rewind, `--resume`, the close of a
+prompt that scrolled — writes the conversation's tail above the live region
+in one batch of up to `RESIZE_REFLOW_MAX_ROWS` rows, and `write_above`
+rendered the whole batch into one `Buffer` before drawing it a screenful at
+a time. A cell is 48 bytes: 26 MB for a long session's 4,500 rows at 120
+columns, 96 MB at the row cap at 200, on every rebuild — and two resizes in a
+row asked for two such blocks of slightly different sizes, which is how the
+dynamic `mmap` threshold puts the second one in the heap for good.
+
+A text batch is now rendered piece by piece as the pieces are drawn, into
+one screen-sized buffer reused for each (`term::batch::BatchCells`). A
+`Paragraph` puts line *i* on row *i* and nothing else, so a piece's cells
+are the whole batch's cells for those rows, which
+`the_pieces_are_the_whole_batchs_rows` holds it to for every piece size; a
+batch holding a picture is still rendered whole and stamped once, since the
+stamp draws each reserved block into its whole extent (`docs/images.md`).
+
+The twelve-turn stress session, before both fixes and after them (release
+builds, 120 by 40, `RssAnon` and the peak `VmHWM`):
+
+| stage | private before | private after | peak before | peak after |
+| --- | --- | --- | --- | --- |
+| after twelve turns | 42.6 MB | 40.5 MB | 63.7 MB | 63.1 MB |
+| Ctrl+D open | 82.5 MB | 51.2 MB | 101.1 MB | 70.6 MB |
+| resized both ways | 64.4 MB | 37.3 MB | 124.8 MB | 70.6 MB |
+| after `/clear` | 64.4 MB | 31.6 MB | 124.8 MB | 70.6 MB |
+| three turns later | 65.9 MB | 32.7 MB | 124.8 MB | 70.6 MB |
+
 ## An idle animation, on the emptiest screen
 
 The banner mascot moves while the conversation is empty

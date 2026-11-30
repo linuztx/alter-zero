@@ -80,7 +80,6 @@ use ratatui::crossterm::{execute, queue};
 use ratatui::layout::{Position, Rect};
 use ratatui::style::Color;
 use ratatui::text::Line;
-use ratatui::widgets::{Paragraph, Widget};
 use rustix::termios::{OptionalActions, SpecialCodeIndex};
 
 use crate::app::App;
@@ -89,6 +88,7 @@ use crate::links;
 use crate::ui;
 
 mod anchor;
+mod batch;
 mod output;
 pub mod query;
 
@@ -952,15 +952,13 @@ impl InlineViewport {
         if self.screen.height == 0 {
             return Ok(());
         }
-        let area = Rect::new(0, 0, self.screen.width, height);
-        let mut buffer = Buffer::empty(area);
-        Paragraph::new(lines).render(area, &mut buffer);
+        // The batch's rows, rendered as they are drawn (`batch::BatchCells`).
+        let mut cells = batch::BatchCells::new(lines, self.screen.width);
         // Turn the reserved blocks into pictures *before* the rows are
         // addressed: a committed image is written into the terminal's real
         // scrollback exactly once, and scrolls with the text from then on
         // (`docs/images.md`).
-        self.images.stamp(&mut buffer);
-        let mut cells = buffer.content.as_slice();
+        cells.stamp(&mut self.images);
 
         // i32 so the running sums never underflow/overflow a u16.
         let mut drawn: i32 = self.view.top().into();
@@ -974,13 +972,21 @@ impl InlineViewport {
             let to_draw = remaining.min(screen);
             let scroll = 0.max(drawn + to_draw - screen);
             self.scroll_up(scroll as u16)?;
-            cells = self.draw_lines((drawn - scroll) as u16, to_draw as u16, cells)?;
+            self.draw_lines(
+                (drawn - scroll) as u16,
+                to_draw as u16,
+                cells.take(to_draw as u16),
+            )?;
             drawn += to_draw - scroll;
             remaining -= to_draw;
         }
         let scroll = 0.max(drawn + remaining + viewport - screen);
         self.scroll_up(scroll as u16)?;
-        self.draw_lines((drawn - scroll) as u16, remaining as u16, cells)?;
+        self.draw_lines(
+            (drawn - scroll) as u16,
+            remaining as u16,
+            cells.take(remaining as u16),
+        )?;
         drawn += remaining - scroll;
 
         self.view.y = drawn as u16;
