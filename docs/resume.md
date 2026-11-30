@@ -136,14 +136,21 @@ overlay machinery.
   model the file was created on and is never read back — and `"usage"`,
   one per model request with the provider's own counts, written where the
   request finished (`docs/rollout-records.md`: `session::usage_line`,
-  placed among the items by `session::history_lines`, read back by
-  `session::parse_usage` so a rewrite keeps each where it sat).
+  placed among the items by `session::history_lines`, read back where it
+  sat so a rewrite keeps it there).
 - Serialization is `serde`/`serde_json` on **module-local record types**
   (`SessionMeta`, a tagged line enum) mapped to/from the app types, so the
   on-disk format is decoupled from `app/` and the app types stay
-  serde-free. Parsing skips malformed/unknown lines (forward compatibility);
-  `parse_session` yields the meta + items and `None` for a file with no valid
-  meta line.
+  serde-free. Parsing skips malformed/unknown lines (forward compatibility).
+  A load reads the file **once, a line at a time** (`session::parse_rollout`,
+  over any `BufRead`): the meta, the items, the three sidecars and whether
+  the last line lost its newline, from one pass that holds the history it
+  builds and one line of the file — never the whole file, and never a second
+  copy of the history (`docs/memory.md`); `None` for a file with no valid
+  meta line, and an error where reading the file into a string failed (a
+  line that isn't UTF-8 among them). `parse_session`, `parse_checkpoints`,
+  `parse_model` and `parse_usage` are views of the same pass over a whole
+  text.
 - Listing helpers: `preview_of` (the first non-blank `user` — or `shell`, see
   divergences — message's text, whitespace flattened, `! ` prefix for shell)
   and `relative_age(secs)` (codex's `now`/`Ns ago`/`Nm ago`/`Nh ago`/`Nd ago`
@@ -235,8 +242,11 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
 - `Action::CloseResumePicker` → `term.exit_overlay()` + the ordinary
   overlay return (`overlay_return_repaint` — flush what queued, repaint the
   live region).
-- `Action::ResumeSession(path)` → read + `session::parse_session` at the
-  boundary. Ok: `app.load_session(items)`, recorder adopts the file, **the
+- `Action::ResumeSession(path)` → open the file and read it in one pass
+  (`session::parse_rollout`) at the boundary — `--resume` and `--continue`
+  run the same read in `tui::startup`, before the terminal boots, and hand
+  the bootstrap the parsed rollout rather than the file's text.
+  Ok: `app.load_session(items)`, recorder adopts the file, **the
   session's model is restored** from the file's newest `model` record
   (`Session::restore_session_model` → `ModelSession::restore`, a `/model`
   switch minus the `config.json` write — the footer, the Ctrl+T seed and

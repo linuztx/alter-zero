@@ -16,6 +16,7 @@
 //!
 //! [`App::history`]: crate::app::App::history
 
+use std::io::{self, BufRead};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -749,21 +750,16 @@ pub fn model_line(selection: &ModelSelection, stamp: &str) -> String {
 }
 
 /// The model a rollout's conversation runs on: its **newest** `model` line
-/// (`docs/session-model.md`) — a `/model` pick, a Ctrl+T cycle or the probe's
-/// answer appends a record rather than rewriting the file, so the walk is
-/// from the end and stops at the first one it parses. Malformed lines and
-/// other record types are skipped, like [`parse_checkpoints`]; `None` when
-/// the file records none (a session on the dummy, or one written by a build
-/// from before the record existed), in which case a resume keeps the
-/// session's model.
+/// (`docs/session-model.md`, [`Rollout::model`], read here from a whole
+/// text) — a `/model` pick, a Ctrl+T cycle or the probe's answer appends a
+/// record rather than rewriting the file, so the last one that parses wins.
+/// Malformed lines and other record types are skipped, like
+/// [`parse_checkpoints`]; `None` when the file records none (a session on the
+/// dummy, or one written by a build from before the record existed), in
+/// which case a resume keeps the session's model.
 #[must_use]
 pub fn parse_model(text: &str) -> Option<ModelSelection> {
-    text.lines().rev().find_map(|line| {
-        match serde_json::from_str::<LineRecord>(line.trim()).ok()?.item {
-            ItemRecord::Model(selection) => Some(selection),
-            _ => None,
-        }
-    })
+    Records::of(text).model
 }
 
 /// Serialize one finished history item as a rollout line. `stamp` is the
@@ -993,68 +989,156 @@ pub fn retain_usage(usage: &mut Vec<RequestUsage>, len: usize) {
     });
 }
 
-/// Extract the [`Checkpoint`]s recorded in a rollout file, in file order —
-/// the code-reset side channel `/resume` reads alongside [`parse_session`]'s
-/// transcript. Malformed and non-checkpoint lines are skipped; an empty vec
-/// means the session recorded no checkpoints (an older rollout, or a run with
-/// the feature disabled), in which case a resume leaves the code untouched.
-#[must_use]
-pub fn parse_checkpoints(text: &str) -> Vec<Checkpoint> {
-    text.lines()
-        .filter_map(|line| serde_json::from_str::<LineRecord>(line.trim()).ok())
-        .filter_map(|record| match record.item {
-            ItemRecord::Checkpoint(cp) => Some(Checkpoint {
-                after: cp.after,
-                commit: cp.commit,
-            }),
-            _ => None,
-        })
-        .collect()
+/// Everything a resume reads out of a rollout file, gathered in **one pass**
+/// over it ([`parse_rollout`], `docs/resume.md`): the meta line, the history
+/// items, the three sidecars — the filesystem checkpoints
+/// (`docs/checkpoint.md`), each request's usage where it finished
+/// (`docs/rollout-records.md`) and the newest model selection
+/// (`docs/session-model.md`) — and whether the file's last line lost its
+/// newline.
+#[derive(Debug, PartialEq)]
+pub struct Rollout {
+    /// The file's first parseable `session_meta` record (codex: the file's
+    /// own meta is line 1, but the reader doesn't insist).
+    pub meta: SessionMeta,
+    /// The history items, in file order — [`parse_session`]'s.
+    pub items: Vec<HistoryItem>,
+    /// The checkpoints, in file order — [`parse_checkpoints`]'.
+    pub checkpoints: Vec<Checkpoint>,
+    /// Each request's usage, placed after the items ahead of it in the file
+    /// — [`parse_usage`]'s.
+    pub usage: Vec<RequestUsage>,
+    /// The newest `model` record — [`parse_model`]'s.
+    pub model: Option<ModelSelection>,
+    /// The file's last line lost its newline (a torn write): the recorder
+    /// terminates it before its first append, rather than gluing the next
+    /// item onto it.
+    pub torn: bool,
 }
 
-/// Parse a rollout file's text back into its meta + history items, in file
-/// order. Malformed lines, unknown record types, and unknown roles are
-/// **skipped** (codex's forward-compatible reader); `None` when no valid
-/// `session_meta` line exists (an empty or foreign file). Items are collected
-/// whether they precede or follow the meta line — in practice the meta is
-/// line 1, but the reader doesn't insist.
-#[must_use]
-pub fn parse_session(text: &str) -> Option<(SessionMeta, Vec<HistoryItem>)> {
-    let mut meta: Option<SessionMeta> = None;
-    let mut items = Vec::new();
-    for line in text.lines() {
-        match parse_line(line) {
-            // The first meta wins (codex: the file's own meta is line 1).
-            Some(ItemRecord::SessionMeta(parsed)) => {
-                meta.get_or_insert(parsed);
+/// A rollout's records as one pass over it gathers them: a [`Rollout`] that
+/// may lack its meta line — which the four readers of a whole text answer
+/// without.
+#[derive(Default)]
+struct Records {
+    meta: Option<SessionMeta>,
+    items: Vec<HistoryItem>,
+    checkpoints: Vec<Checkpoint>,
+    usage: Vec<RequestUsage>,
+    model: Option<ModelSelection>,
+    torn: bool,
+}
+
+impl Records {
+    /// Read `reader` to its end a line at a time into one reused buffer, so
+    /// a load holds the history it builds and one line of the file — never
+    /// the whole file, and never a second history (`docs/memory.md`). Every
+    /// line goes through the one parse each reader always shared, a blank,
+    /// malformed or unknown one skipped (codex's forward-compatible reader).
+    /// A line that isn't UTF-8 fails the read with the error reading the
+    /// file whole into a string gave: no UTF-8 sequence spans a newline byte,
+    /// so the lines are UTF-8 exactly when the file is.
+    fn read(mut reader: impl BufRead) -> io::Result<Self> {
+        let mut records = Self::default();
+        let mut line = String::new();
+        loop {
+            line.clear();
+            if reader.read_line(&mut line)? == 0 {
+                return Ok(records);
             }
-            Some(record) => push_history_item(&mut items, record),
-            None => {} // malformed or unknown-type line: skip, don't fail
+            records.torn = !line.ends_with('\n');
+            match parse_line(&line) {
+                // The first meta wins (codex: the file's own meta is line 1).
+                Some(ItemRecord::SessionMeta(meta)) => {
+                    records.meta.get_or_insert(meta);
+                }
+                Some(ItemRecord::Checkpoint(checkpoint)) => records.checkpoints.push(Checkpoint {
+                    after: checkpoint.after,
+                    commit: checkpoint.commit,
+                }),
+                // Placed after the items ahead of it: the file's order is the
+                // record of where the request finished.
+                Some(ItemRecord::Usage(usage)) => {
+                    let after = records.items.len();
+                    records.usage.push(usage.into_request(after));
+                }
+                // The newest wins: a pick, a Ctrl+T cycle or the probe's
+                // answer appends a record rather than rewriting one.
+                Some(ItemRecord::Model(selection)) => records.model = Some(selection),
+                Some(record) => push_history_item(&mut records.items, record),
+                None => {} // malformed or unknown-type line: skip, don't fail
+            }
         }
     }
+
+    /// The records of a whole text: reading a string cannot fail.
+    fn of(text: &str) -> Self {
+        Self::read(text.as_bytes()).expect("a string is UTF-8, and reading one cannot fail")
+    }
+}
+
+/// Read a rollout file back in **one pass**: its meta, history items,
+/// checkpoints, usage and model selection, and its torn tail (`docs/resume.md`,
+/// `docs/memory.md`) — what the `/resume` picker's load and `--resume` /
+/// `--continue` hand the conversation and the recorder. `reader` is read a
+/// line at a time, so the file is never held whole. `Ok(None)` when no valid
+/// `session_meta` line exists (an empty or foreign file); `Err` when reading
+/// fails or a line isn't UTF-8, exactly where reading the file into a string
+/// failed.
+pub fn parse_rollout(reader: impl BufRead) -> io::Result<Option<Rollout>> {
+    let Records {
+        meta,
+        items,
+        checkpoints,
+        usage,
+        model,
+        torn,
+    } = Records::read(reader)?;
+    Ok(meta.map(|meta| Rollout {
+        meta,
+        items,
+        checkpoints,
+        usage,
+        model,
+        torn,
+    }))
+}
+
+/// Extract the [`Checkpoint`]s recorded in a rollout's text, in file order —
+/// the code-reset side channel a resume reads alongside the transcript
+/// ([`Rollout::checkpoints`], read here from a whole text, meta line or not).
+/// Malformed and non-checkpoint lines are skipped; an empty vec means the
+/// session recorded no checkpoints (an older rollout, or a run with the
+/// feature disabled), in which case a resume leaves the code untouched.
+#[must_use]
+pub fn parse_checkpoints(text: &str) -> Vec<Checkpoint> {
+    Records::of(text).checkpoints
+}
+
+/// Parse a rollout's text back into its meta + history items, in file order
+/// ([`parse_rollout`] over a whole text). Malformed lines, unknown record
+/// types, and unknown roles are **skipped** (codex's forward-compatible
+/// reader); `None` when no valid `session_meta` line exists (an empty or
+/// foreign file). Items are collected whether they precede or follow the meta
+/// line — in practice the meta is line 1, but the reader doesn't insist.
+#[must_use]
+pub fn parse_session(text: &str) -> Option<(SessionMeta, Vec<HistoryItem>)> {
+    let Records { meta, items, .. } = Records::of(text);
     meta.map(|meta| (meta, items))
 }
 
 /// The usage of each model request a rollout recorded, in file order, each
 /// placed after the history items that precede it in the file
-/// (`docs/rollout-records.md`) — what a resume hands the recorder, so a later
-/// rewrite keeps every `usage` line where it was. Positions count exactly
-/// the items [`parse_session`] yields, by the same conversion: a malformed
-/// line, an unknown record type, a message in a role this build doesn't
-/// know and every sidecar move none. Empty for a file with no usage lines
-/// (one recorded on the dummy, or by a build from before them).
+/// (`docs/rollout-records.md`) — what a resume hands the recorder
+/// ([`Rollout::usage`], read here from a whole text), so a later rewrite
+/// keeps every `usage` line where it was. Positions count exactly the items
+/// the same pass yields: a malformed line, an unknown record type, a message
+/// in a role this build doesn't know and every sidecar move none. Empty for
+/// a file with no usage lines (one recorded on the dummy, or by a build from
+/// before them).
 #[must_use]
 pub fn parse_usage(text: &str) -> Vec<RequestUsage> {
-    let mut items = Vec::new();
-    let mut usage = Vec::new();
-    for line in text.lines() {
-        match parse_line(line) {
-            Some(ItemRecord::Usage(record)) => usage.push(record.into_request(items.len())),
-            Some(record) => push_history_item(&mut items, record),
-            None => {}
-        }
-    }
-    usage
+    Records::of(text).usage
 }
 
 /// One rollout line's record, or `None` for a blank, malformed or
@@ -1072,8 +1156,8 @@ fn parse_line(line: &str) -> Option<ItemRecord> {
 
 /// Push the history item `record` is onto `items` — nothing for a record that
 /// is none: the meta, a sidecar, a message in a role this build doesn't know.
-/// The one conversion [`parse_session`] and [`parse_usage`] share, so a usage
-/// line's position can never count differently from the history it sits in.
+/// The one conversion of the one pass ([`Records::read`]), so a usage line's
+/// position can never count differently from the history it sits in.
 fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
     match record {
         ItemRecord::Message(message) => {
@@ -3205,5 +3289,429 @@ mod tests {
             "the model record doesn't leak into the transcript"
         );
         assert!(parse_checkpoints(&text).is_empty());
+    }
+
+    // ===== one pass over the file (docs/memory.md) =====
+
+    /// The four readers exactly as they were before [`parse_rollout`]: each
+    /// a pass of its own over the whole text — the oracle the one pass is
+    /// held to.
+    mod before {
+        use super::super::*;
+
+        pub(super) fn parse_session(text: &str) -> Option<(SessionMeta, Vec<HistoryItem>)> {
+            let mut meta: Option<SessionMeta> = None;
+            let mut items = Vec::new();
+            for line in text.lines() {
+                match parse_line(line) {
+                    Some(ItemRecord::SessionMeta(parsed)) => {
+                        meta.get_or_insert(parsed);
+                    }
+                    Some(record) => push_history_item(&mut items, record),
+                    None => {}
+                }
+            }
+            meta.map(|meta| (meta, items))
+        }
+
+        pub(super) fn parse_checkpoints(text: &str) -> Vec<Checkpoint> {
+            text.lines()
+                .filter_map(|line| serde_json::from_str::<LineRecord>(line.trim()).ok())
+                .filter_map(|record| match record.item {
+                    ItemRecord::Checkpoint(cp) => Some(Checkpoint {
+                        after: cp.after,
+                        commit: cp.commit,
+                    }),
+                    _ => None,
+                })
+                .collect()
+        }
+
+        pub(super) fn parse_model(text: &str) -> Option<ModelSelection> {
+            text.lines().rev().find_map(|line| {
+                match serde_json::from_str::<LineRecord>(line.trim()).ok()?.item {
+                    ItemRecord::Model(selection) => Some(selection),
+                    _ => None,
+                }
+            })
+        }
+
+        pub(super) fn parse_usage(text: &str) -> Vec<RequestUsage> {
+            let mut items = Vec::new();
+            let mut usage = Vec::new();
+            for line in text.lines() {
+                match parse_line(line) {
+                    Some(ItemRecord::Usage(record)) => usage.push(record.into_request(items.len())),
+                    Some(record) => push_history_item(&mut items, record),
+                    None => {}
+                }
+            }
+            usage
+        }
+
+        /// The torn-tail test both load paths ran over the whole text.
+        pub(super) fn torn(text: &str) -> bool {
+            !text.is_empty() && !text.ends_with('\n')
+        }
+    }
+
+    /// One item of every kind history records, each in a shape some test
+    /// above pins.
+    fn sample_items() -> Vec<HistoryItem> {
+        let mut items = tool_round();
+        items.extend([
+            message(Role::System, "notice"),
+            message(Role::Error, "boom"),
+            message(Role::Shell, "pwd"),
+            message(Role::User, "line one\nline \"two\" — emoji 🎉, CJK 汉字"),
+            HistoryItem::Message(Message {
+                role: Role::User,
+                text: "[Image #1] what is this?".into(),
+                timestamp: "03:20 PM".into(),
+                images: vec![PathBuf::from("/tmp/alter-zero-clipboard-a.png")],
+            }),
+            failed_command(),
+            HistoryItem::HookNote(crate::app::HookNote {
+                label: "Stop hook".into(),
+                text: "Stop hook feedback: commit first".into(),
+                report: Some(stop_report()),
+                timestamp: "03:20 PM".into(),
+            }),
+            HistoryItem::HookNote(crate::app::HookNote {
+                label: "Stop hook".into(),
+                text: String::new(),
+                report: Some(stop_report()),
+                timestamp: "03:20 PM".into(),
+            }),
+            HistoryItem::Compaction(crate::app::Compaction {
+                summary: "we did the thing".into(),
+                timestamp: "03:20 PM".into(),
+                before: 88_000,
+                after: 2_100,
+                auto: true,
+                secs: 36,
+                kept: 5,
+                background: true,
+            }),
+            HistoryItem::Compaction(crate::app::Compaction {
+                summary: "by hand".into(),
+                timestamp: String::new(),
+                before: 0,
+                after: 0,
+                auto: false,
+                secs: 0,
+                kept: 0,
+                background: false,
+            }),
+            HistoryItem::Reasoning(crate::app::Reasoning {
+                text: "I should read the file first.".into(),
+                secs: 65,
+                tokens: 1_500,
+                timestamp: "03:20 PM".into(),
+            }),
+            HistoryItem::Background(crate::app::BackgroundNotice {
+                description: "Ping x.com 200 times".into(),
+                id: "bash_1".into(),
+                code: None,
+                killed: true,
+                output_tail: "64 bytes from x.com".into(),
+                origin: Some("general-purpose".into()),
+                waiting: false,
+                timestamp: "03:21 PM".into(),
+            }),
+            HistoryItem::AgentGroup(AgentGroup {
+                background: true,
+                agents: vec![AgentGroupEntry {
+                    id: "a1".into(),
+                    description: "Fetch Warsaw".into(),
+                    agent_type: "general-purpose".into(),
+                    prompt: "weather?".into(),
+                    status: AgentStatus::Done,
+                    tool_uses: 2,
+                    tokens: 1600,
+                    secs: 39,
+                    result: "19°C".into(),
+                    tool_headers: vec!["Bash(curl)".into()],
+                    output: "launched".into(),
+                    call_id: Some("call_3".into()),
+                    position: Some(1),
+                    arguments: Some(r#"{"description":"Fetch Warsaw"}"#.into()),
+                }],
+                timestamp: "t".into(),
+                batch: Some(4),
+            }),
+            HistoryItem::AgentNotice(AgentNotice {
+                id: "a1".into(),
+                description: "Fetch Warsaw".into(),
+                status: AgentStatus::Interrupted,
+                secs: 12,
+                result: String::new(),
+                timestamp: "t".into(),
+                user_messages: vec!["also check Manila".into()],
+                resumed: true,
+            }),
+            HistoryItem::TaskCall(crate::app::TaskCallRecord {
+                name: "TaskUpdate".into(),
+                args: "#1 → completed".into(),
+                arguments: r#"{"taskId":"1","status":"completed"}"#.into(),
+                output: "Updated task #1 status".into(),
+                ok: true,
+                timestamp: "t".into(),
+                tasks: crate::tasks::TaskStore::new(),
+                call_id: Some("call_2".into()),
+                batch: Some(4),
+                position: Some(0),
+            }),
+        ]);
+        items
+    }
+
+    /// A line of every kind a rollout holds, and of every kind a reader
+    /// steps over — the pool the mixed files below are drawn from.
+    fn line_pool() -> Vec<String> {
+        let mut pool = vec![
+            meta_line(&meta(), "t0"),
+            meta_line(
+                &SessionMeta {
+                    id: "second".into(),
+                    ..meta()
+                },
+                "t1",
+            ),
+            model_line(&ModelSelection::new("p", "old"), "t"),
+            model_line(
+                &selection().with_thinking(Some(ThinkingSettings::unsupported())),
+                "t",
+            ),
+            model_line(&selection(), "t").replace("\"openrouter\"", "\"openai_chatgpt\""),
+            checkpoint_line(
+                &Checkpoint {
+                    after: 0,
+                    commit: "pristine".into(),
+                },
+                "t",
+            ),
+            checkpoint_line(
+                &Checkpoint {
+                    after: 2,
+                    commit: "after-turn".into(),
+                },
+                "t",
+            ),
+            usage_line(&request(1, 1_000, 30), "t"),
+            usage_line(&agent_request(2), "t"),
+            usage_line(
+                &RequestUsage {
+                    compact: true,
+                    ..request(4, 80_000, 2_000)
+                },
+                "t",
+            ),
+            r#"{"timestamp":"t","type":"usage","payload":{"input":5,"output":2,"extra":true}}"#
+                .to_string(),
+            r#"{"timestamp":"t","type":"hook_note","payload":{"label":"Stop hook","text":"keep going","timestamp":"03:20 PM"}}"#
+                .to_string(),
+            // Records from before their later fields.
+            r#"{"timestamp":"t","type":"compaction","payload":{"summary":"s","timestamp":""}}"#
+                .to_string(),
+            r#"{"timestamp":"t","type":"reasoning","payload":{"text":"hm","timestamp":""}}"#
+                .to_string(),
+            r#"{"timestamp":"t","type":"tool","payload":{"name":"Bash","args":"ls","ok":false,"exit_code":2,"duration_ms":7,"error_kind":"sandbox_denied","output":"Exit code: 2","timestamp":"","shell":false,"truncated":false}}"#
+                .to_string(),
+            // …and what a reader steps over.
+            String::new(),
+            "   ".to_string(),
+            "{".to_string(),
+            "not json at all".to_string(),
+            r#"{"timestamp":"t","type":"world_state","payload":{"future":true}}"#.to_string(),
+            r#"{"timestamp":"t","type":"message","payload":{"role":"overseer","text":"?","timestamp":""}}"#
+                .to_string(),
+            r#"{"type":"message","payload":{"role":"user","text":"no stamp","timestamp":""}}"#
+                .to_string(),
+            r#"{"timestamp":"t","type":"model"}"#.to_string(),
+            r#"{"timestamp":"t","type":"checkpoint","payload":{"commit":7,"after":1}}"#.to_string(),
+            format!("  {}\t", item_line(&message(Role::User, "padded"), "t")),
+        ];
+        pool.extend(sample_items().iter().map(|item| item_line(item, "t")));
+        pool
+    }
+
+    /// Files in the shapes the tests above build, and the edges a line
+    /// reader can get wrong.
+    fn fixture_files() -> Vec<String> {
+        let items = sample_items();
+        let mut placed = meta_line(&meta(), "t0");
+        placed.push('\n');
+        placed.push_str(&history_lines(
+            &tool_round(),
+            0,
+            &[
+                request(1, 1_000, 30),
+                agent_request(3),
+                request(3, 1_400, 20),
+            ],
+            "t",
+        ));
+        let cut = item_line(&message(Role::User, "cut short"), "t");
+        let mut files = vec![
+            String::new(),
+            "\n".to_string(),
+            "garbage\n".to_string(),
+            file_of(&[]),
+            file_of(&items),
+            file_of(&items).replace('\n', "\r\n"),
+            placed.clone(),
+            placed.trim_end().to_string(),
+            // A torn tail: the last line lost its newline, or half of it.
+            format!(
+                "{}{}",
+                file_of(&items),
+                item_line(&message(Role::User, "hi"), "t")
+            ),
+            format!("{}{}", file_of(&items), &cut[..cut.len() / 2]),
+            // Items before the meta, a second meta, and none at all.
+            format!(
+                "{}\n{}{}\n",
+                item_line(&message(Role::User, "early"), "t"),
+                file_of(&items),
+                meta_line(
+                    &SessionMeta {
+                        id: "later".into(),
+                        ..meta()
+                    },
+                    "t9"
+                ),
+            ),
+            history_lines(&items, 0, &[request(2, 10, 1)], "t"),
+        ];
+        // Sidecars among the items, newest model last.
+        let mut sidecars = file_of(&items[..3]);
+        for line in [
+            model_line(&ModelSelection::new("p", "old"), "t"),
+            checkpoint_line(
+                &Checkpoint {
+                    after: 3,
+                    commit: "abc".into(),
+                },
+                "t",
+            ),
+            usage_line(&request(3, 99, 9), "t"),
+            item_line(&items[3], "t"),
+            model_line(&selection(), "t"),
+            r#"{"timestamp":"t","type":"model"}"#.to_string(),
+        ] {
+            sidecars.push_str(&line);
+            sidecars.push('\n');
+        }
+        files.push(sidecars);
+        files
+    }
+
+    /// The one pass reads `text` exactly as the four readers did: the same
+    /// meta and items, the same sidecars — each usage line placed after the
+    /// same items — and the same torn tail, fed whole or a byte at a time.
+    fn assert_one_pass_matches(text: &str) {
+        let rollout = parse_rollout(text.as_bytes()).expect("a string reads");
+        assert_eq!(
+            rollout.as_ref().map(|r| (r.meta.clone(), r.items.clone())),
+            before::parse_session(text),
+            "{text:?}"
+        );
+        if let Some(rollout) = &rollout {
+            assert_eq!(
+                rollout.checkpoints,
+                before::parse_checkpoints(text),
+                "{text:?}"
+            );
+            assert_eq!(rollout.usage, before::parse_usage(text), "{text:?}");
+            assert_eq!(rollout.model, before::parse_model(text), "{text:?}");
+            assert_eq!(rollout.torn, before::torn(text), "{text:?}");
+        }
+        // The readers of a whole text are views of the same pass, so they
+        // answer as they did with or without a meta line.
+        assert_eq!(parse_session(text), before::parse_session(text), "{text:?}");
+        assert_eq!(
+            parse_checkpoints(text),
+            before::parse_checkpoints(text),
+            "{text:?}"
+        );
+        assert_eq!(parse_usage(text), before::parse_usage(text), "{text:?}");
+        assert_eq!(parse_model(text), before::parse_model(text), "{text:?}");
+        let trickled = std::io::BufReader::with_capacity(1, text.as_bytes());
+        assert_eq!(parse_rollout(trickled).expect("reads"), rollout, "{text:?}");
+    }
+
+    #[test]
+    fn one_pass_reads_every_fixture_as_the_four_readers_did() {
+        for text in fixture_files() {
+            assert_one_pass_matches(&text);
+        }
+    }
+
+    #[test]
+    fn one_pass_reads_mixed_files_as_the_four_readers_did() {
+        // Files drawn from every kind of line, in any order, with either
+        // line ending and with or without a torn tail.
+        let pool = line_pool();
+        let mut state: u64 = 0x2545_f491_4f6c_dd1d;
+        let mut next = |bound: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            usize::try_from(state % bound as u64).expect("below the bound")
+        };
+        for _ in 0..800 {
+            let ending = if next(4) == 0 { "\r\n" } else { "\n" };
+            let mut lines: Vec<&str> = (0..next(14))
+                .map(|_| pool[next(pool.len())].as_str())
+                .collect();
+            if next(2) == 0 {
+                lines.insert(0, pool[0].as_str());
+            }
+            let mut text = lines.join(ending);
+            if !lines.is_empty() && next(3) != 0 {
+                text.push_str(ending);
+            }
+            assert_one_pass_matches(&text);
+        }
+    }
+
+    #[test]
+    fn a_rollout_that_is_not_utf8_fails_as_reading_it_whole_did() {
+        // `read_to_string` failed the whole load on one bad byte; the line
+        // reader fails it the same way, with the same error.
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join("rollout.jsonl");
+        let mut bytes = file_of(&[message(Role::User, "hi")]).into_bytes();
+        bytes.extend_from_slice(
+            b"{\"timestamp\":\"t\",\"type\":\"message\",\"payload\":{\"role\":\"user\",\"text\":\"\xff\",\"timestamp\":\"\"}}\n",
+        );
+        bytes.extend_from_slice(item_line(&message(Role::User, "after"), "t").as_bytes());
+        std::fs::write(&path, &bytes).expect("write");
+        let whole = std::fs::read_to_string(&path).expect_err("not UTF-8");
+        let file = std::fs::File::open(&path).expect("open");
+        let lines = parse_rollout(std::io::BufReader::new(file)).expect_err("not UTF-8");
+        assert_eq!(
+            (lines.kind(), lines.to_string()),
+            (whole.kind(), whole.to_string())
+        );
+    }
+
+    #[test]
+    fn a_read_that_fails_part_way_fails_the_load() {
+        /// Serves `good` and then the disk goes away.
+        struct Failing(std::io::Cursor<Vec<u8>>);
+        impl std::io::Read for Failing {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                match std::io::Read::read(&mut self.0, buf)? {
+                    0 => Err(std::io::Error::other("the disk went away")),
+                    n => Ok(n),
+                }
+            }
+        }
+        let good = file_of(&sample_items()).into_bytes();
+        let reader = std::io::BufReader::new(Failing(std::io::Cursor::new(good)));
+        let error = parse_rollout(reader).expect_err("the read failed");
+        assert_eq!(error.to_string(), "the disk went away");
     }
 }
