@@ -20,9 +20,10 @@ use std::io::{IsTerminal, Read};
 use std::path::PathBuf;
 use std::time::Instant;
 
+use alter_zero::app::HistoryItem;
 use alter_zero::cli::{self, Cli, HelpPage, HelpStyle, SessionArgs, SessionStart, SystemText};
 use alter_zero::headless;
-use alter_zero::session;
+use alter_zero::session::{self, SessionMeta};
 
 use super::resume::{find_session_by_id, list_sessions, sessions_root};
 
@@ -67,9 +68,9 @@ pub(crate) enum StartupSession {
 /// checkpoints, the torn-tail repair).
 pub(crate) struct LoadedSession {
     pub(crate) path: PathBuf,
-    /// Everything the resume takes from the file, read in one pass
-    /// (`session::read_rollout`, `docs/memory.md`).
-    pub(crate) rollout: session::Rollout,
+    pub(crate) text: String,
+    pub(crate) meta: SessionMeta,
+    pub(crate) items: Vec<HistoryItem>,
 }
 
 /// Parse the process arguments and resolve them to a [`Startup`] directive
@@ -283,11 +284,15 @@ fn resolve_session(start: SessionStart) -> Result<Option<StartupSession>, String
 /// with what went wrong — the CLI twin of the picker arm's read, run before
 /// the terminal boots so an error never flashes a TUI.
 fn load_rollout(path: PathBuf) -> Result<LoadedSession, String> {
-    let read = std::fs::File::open(&path)
-        .and_then(|file| session::read_rollout(std::io::BufReader::new(file)))
+    let text = std::fs::read_to_string(&path)
         .map_err(|err| format!("Failed to read session file {}: {err}", path.display()))?;
-    let Some(rollout) = read else {
+    let Some((meta, items)) = session::parse_session(&text) else {
         return Err(format!("Not a session file: {}", path.display()));
     };
-    Ok(LoadedSession { path, rollout })
+    Ok(LoadedSession {
+        path,
+        text,
+        meta,
+        items,
+    })
 }

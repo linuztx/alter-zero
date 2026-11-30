@@ -296,21 +296,10 @@ impl Session<'_> {
     /// leaves the current conversation unharmed under a red notice (codex).
     /// Either way the overlay closes and the inline view catches up.
     pub(crate) fn resume_session(&mut self, path: std::path::PathBuf) -> std::io::Result<()> {
-        // One pass, a line at a time: the history is held once, never beside
-        // the file's whole text (`session::read_rollout`, `docs/memory.md`).
-        let loaded = std::fs::File::open(&path)
-            .and_then(|file| session::read_rollout(std::io::BufReader::new(file)))
-            .ok()
-            .flatten();
-        let Some(session::Rollout {
-            meta,
-            items,
-            checkpoints: session_checkpoints,
-            model: recorded_model,
-            usage,
-            torn,
-        }) = loaded
-        else {
+        let loaded = std::fs::read_to_string(&path).ok().and_then(|text| {
+            session::parse_session(&text).map(|(meta, items)| (text, meta, items))
+        });
+        let Some((text, meta, items)) = loaded else {
             self.app.close_resume_picker();
             self.term.exit_overlay()?;
             self.overlay_return_repaint()?;
@@ -323,6 +312,8 @@ impl Session<'_> {
         // being loaded. Back up the current tree first (recoverable via the
         // store's reflog); an unknown commit (a session from a different cwd) or
         // no checkpoints leave the code untouched.
+        let session_checkpoints = session::parse_checkpoints(&text);
+        let recorded_model = session::parse_model(&text);
         // The conversation being replaced ends for the hooks — SessionEnd
         // (resume), Claude Code's reason for a switch — before anything of it
         // is swapped out, so the event names it (docs/hooks.md).
@@ -345,6 +336,7 @@ impl Session<'_> {
         // the next append glued onto it — the recorder prefixes the repair. The
         // parsed checkpoints are adopted too so later turns extend the same chain
         // and a backtrack restores against them.
+        let torn = !text.is_empty() && !text.ends_with('\n');
         self.recorder.adopt(
             path,
             meta,
@@ -353,7 +345,7 @@ impl Session<'_> {
             session_checkpoints,
             // Each request's usage line stays where it sat
             // (docs/rollout-records.md).
-            usage,
+            session::parse_usage(&text),
             self.app.history_generation(),
             recorded_model,
             model.honoured,

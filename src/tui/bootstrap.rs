@@ -1093,15 +1093,14 @@ impl<'t> Session<'t> {
     fn apply_startup(&mut self, startup: Option<StartupSession>) -> bool {
         match startup {
             Some(StartupSession::Load(loaded)) => {
-                let LoadedSession { path, rollout } = *loaded;
-                let session::Rollout {
+                let LoadedSession {
+                    path,
+                    text,
                     meta,
                     items,
-                    checkpoints: session_checkpoints,
-                    model: recorded_model,
-                    usage,
-                    torn,
-                } = rollout;
+                } = *loaded;
+                let session_checkpoints = session::parse_checkpoints(&text);
+                let recorded_model = session::parse_model(&text);
                 // A headless resume leaves the working tree as it is: in a
                 // pipeline the tree is whatever the pipeline made it, and
                 // reverting it to the conversation's last checkpoint would
@@ -1125,6 +1124,7 @@ impl<'t> Session<'t> {
                 // before the recorder adopts the file, which is told whether
                 // that record is what the session now runs.
                 let model = self.restore_session_model(recorded_model.as_ref());
+                let torn = !text.is_empty() && !text.ends_with('\n');
                 self.recorder.adopt(
                     path,
                     meta,
@@ -1133,7 +1133,7 @@ impl<'t> Session<'t> {
                     session_checkpoints,
                     // Each request's usage line stays where it sat
                     // (docs/rollout-records.md).
-                    usage,
+                    session::parse_usage(&text),
                     self.app.history_generation(),
                     recorded_model,
                     model.honoured,
