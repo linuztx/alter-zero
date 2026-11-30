@@ -4135,6 +4135,15 @@ fn batch_rows(text: &str, width: u16) -> StyledRows {
         .collect()
 }
 
+/// [`batch_rows`] for a reply streamed as far as `text`, its last line
+/// rendered the way the strip renders a line still growing: a URL running
+/// to its end carries a target only once it was interned
+/// (`docs/links.md` *A URL still forming*).
+fn batch_rows_so_far(text: &str, width: u16) -> StyledRows {
+    let growing = text.rsplit('\n').next().unwrap_or_default();
+    alter_zero::links::rendering_growing_line(growing, || batch_rows(text, width))
+}
+
 /// CLAUDE.md invariant 2 over a real reply, at `width`: every committed row
 /// extends a stable prefix of the final render, scrollback + strip are the
 /// reply so far at every prefix, and the commits plus `finish` reconstruct it
@@ -4166,7 +4175,7 @@ fn assert_live_stream_renders(full: &str, width: u16, bounds: &[usize], ctx: &st
         on_screen.extend(preview.iter().cloned());
         assert_eq!(
             on_screen,
-            batch_rows(prefix, width),
+            batch_rows_so_far(prefix, width),
             "{ctx}: scrollback + strip must be the reply so far after {end} bytes \
              (chunk boundary: {at_chunk}, w={width})\ncommitted {committed:?}\npreview {preview:?}"
         );

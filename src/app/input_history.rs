@@ -71,10 +71,15 @@ impl InputHistory {
     fn record_inner(&mut self, text: &str) {
         self.cursor = None;
         self.last_recall = None;
-        if text.is_empty() || self.entries.last().is_some_and(|prev| prev == text) {
-            return;
+        if self.admits(text) {
+            self.entries.push(text.to_string());
         }
-        self.entries.push(text.to_string());
+    }
+
+    /// Whether `record` keeps `text`: not blank, and not the newest entry
+    /// again.
+    fn admits(&self, text: &str) -> bool {
+        !text.is_empty() && self.entries.last().is_none_or(|prev| prev != text)
     }
 
     /// Seed `entries` from the persistent history file at startup (oldest
@@ -85,12 +90,31 @@ impl InputHistory {
     /// persistence — but the newest seeded entry becomes the `last_persisted`
     /// dedup target, so a first submission identical to it isn't re-written.
     /// Both ↑/↓ recall and Ctrl+R search read `entries`, so seeding makes both
-    /// span sessions with no other change. See `docs/history-persistence.md`.
+    /// span sessions with no other change. The texts are **kept, not copied**
+    /// — on the fresh history of a startup, their vector too: copying ten
+    /// thousand entries while freeing each original behind its copy left the
+    /// startup heap holding both (`docs/memory.md`). See
+    /// `docs/history-persistence.md`.
     ///
     /// [`record`]: InputHistory::record
-    pub fn seed(&mut self, entries: Vec<String>) {
-        for text in entries {
-            self.record_inner(&text);
+    pub fn seed(&mut self, mut entries: Vec<String>) {
+        if !entries.is_empty() {
+            // `record` ends browsing for every text, kept or dropped.
+            self.cursor = None;
+            self.last_recall = None;
+        }
+        if self.entries.is_empty() {
+            // Replaying `record` from nothing drops the blanks and collapses
+            // each run of a repeated text to one: `retain` and `dedup`.
+            entries.retain(|text| !text.is_empty());
+            entries.dedup();
+            self.entries = entries;
+        } else {
+            for text in entries {
+                if self.admits(&text) {
+                    self.entries.push(text);
+                }
+            }
         }
         self.last_persisted = self.entries.last().cloned();
     }

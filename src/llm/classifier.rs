@@ -356,10 +356,10 @@ pub fn latest_user_text(messages: &[super::ChatMessage]) -> String {
         .rev()
         .filter(|message| message.role == "user")
         .find_map(|message| match &message.content {
-            super::MessageContent::Text(text) if !text.trim().is_empty() => Some(text.clone()),
+            super::MessageContent::Text(text) if !text.trim().is_empty() => Some(text.to_string()),
             super::MessageContent::Parts(parts) => parts.iter().find_map(|part| match part {
                 super::ContentPart::Text { text, .. } if !text.trim().is_empty() => {
-                    Some(text.clone())
+                    Some(text.to_string())
                 }
                 _ => None,
             }),
@@ -1947,7 +1947,7 @@ mod tests {
     /// A message's text, for the repair-turn assertions.
     fn text_of(message: &crate::llm::ChatMessage) -> String {
         match &message.content {
-            crate::llm::MessageContent::Text(text) => text.clone(),
+            crate::llm::MessageContent::Text(text) => text.to_string(),
             other => panic!("a text message, got {other:?}"),
         }
     }

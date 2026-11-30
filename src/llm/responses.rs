@@ -707,7 +707,7 @@ mod tests {
     fn a_tool_round_becomes_a_function_call_item_and_its_output_item() {
         let assistant = ChatMessage {
             role: "assistant".to_string(),
-            content: MessageContent::Text("running it".to_string()),
+            content: MessageContent::Text("running it".into()),
             tool_calls: vec![ToolCallSpec::function(
                 "call_1",
                 "bash",
@@ -717,7 +717,7 @@ mod tests {
         };
         let result = ChatMessage {
             role: "tool".to_string(),
-            content: MessageContent::Text("a.txt".to_string()),
+            content: MessageContent::Text("a.txt".into()),
             tool_calls: Vec::new(),
             tool_call_id: Some("call_1".to_string()),
         };
@@ -740,7 +740,7 @@ mod tests {
         // tolerates `""`.
         let assistant = ChatMessage {
             role: "assistant".to_string(),
-            content: MessageContent::Text(String::new()),
+            content: MessageContent::Text(String::new().into()),
             tool_calls: vec![ToolCallSpec::function("c", "bash", "{}")],
             tool_call_id: None,
         };

@@ -407,6 +407,17 @@ the rows); a streamed chunk doesn't invalidate it at all (the window shows
 finished items only). No incremental prefix is needed — unlike the
 transcript, the window only changes at item boundaries, never per chunk.
 
+The built page is kept **compact** — the Ctrl+O transcript's own store
+(`ui::cached_lines`): one text slab, interned styles and a few bytes a span
+— and each row goes into it as it is wrapped (`EntryRows`), so a message of
+ten thousand rows is never held as ten thousand owned rows on its way in. A
+draw expands only the window it paints (`DebugBody::window`), its text
+borrowed from the page. The stale page is dropped before a rebuild, so a
+rebuild under an open view never holds two. Held as owned `Line`s, a short
+row of command output cost some 230 bytes for its six bytes of text, and
+opening Ctrl+D over a long working session grew the process by 40 MB
+(`docs/memory.md`, *The Ctrl+D window*; `tests/context_view_memory.rs`).
+
 The headers' token estimates put every text through the estimator, which on
 a long conversation is the most expensive part of a build — so the cache
 keeps a `context_usage::CountMemo` (the `/context` page's own) across

@@ -836,7 +836,7 @@ mod tests {
     fn text(role: &str, body: &str) -> ChatMessage {
         ChatMessage {
             role: role.to_string(),
-            content: MessageContent::Text(body.to_string()),
+            content: MessageContent::Text(body.into()),
             tool_calls: Vec::new(),
             tool_call_id: None,
         }
@@ -845,7 +845,7 @@ mod tests {
     fn tool_result(id: &str, body: &str) -> ChatMessage {
         ChatMessage {
             role: "tool".to_string(),
-            content: MessageContent::Text(body.to_string()),
+            content: MessageContent::Text(body.into()),
             tool_calls: Vec::new(),
             tool_call_id: Some(id.to_string()),
         }
@@ -980,7 +980,7 @@ mod tests {
         // arrive here as an object.
         let message = ChatMessage {
             role: "assistant".to_string(),
-            content: MessageContent::Text("let me look".to_string()),
+            content: MessageContent::Text("let me look".into()),
             tool_calls: vec![ToolCallSpec::function(
                 "toolu_1",
                 "read",
@@ -1005,7 +1005,7 @@ mod tests {
         // A call the model truncated must not fail the whole request.
         let message = ChatMessage {
             role: "assistant".to_string(),
-            content: MessageContent::Text(String::new()),
+            content: MessageContent::Text(String::new().into()),
             tool_calls: vec![ToolCallSpec::function("toolu_1", "read", "{\"path\":")],
             tool_call_id: None,
         };
@@ -1018,7 +1018,7 @@ mod tests {
         // An empty `content` array is a 400.
         let message = ChatMessage {
             role: "assistant".to_string(),
-            content: MessageContent::Text("   ".to_string()),
+            content: MessageContent::Text("   ".into()),
             tool_calls: Vec::new(),
             tool_call_id: None,
         };
@@ -1032,7 +1032,7 @@ mod tests {
         // is where an ordering or merging slip would actually land.
         let assistant = ChatMessage {
             role: "assistant".to_string(),
-            content: MessageContent::Text("Checking both.".to_string()),
+            content: MessageContent::Text("Checking both.".into()),
             tool_calls: vec![
                 ToolCallSpec::function("toolu_1", "read", r#"{"path":"a.rs"}"#),
                 ToolCallSpec::function("toolu_2", "read", r#"{"path":"b.rs"}"#),

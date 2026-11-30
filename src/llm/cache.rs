@@ -470,7 +470,7 @@ mod tests {
         messages.push(ChatMessage::with_parts(
             "user",
             vec![ContentPart::Text {
-                text: " ".to_string(),
+                text: " ".into(),
                 cache_control: Some(CacheControl::EPHEMERAL),
             }],
         ));

@@ -90,7 +90,12 @@ sink; `run_agent` maps `ToolProgress::Screen` onto `ToolScreen` (and
 `ToolProgress::Title`, a companion call's refined header, onto
 `ToolTitle`). `run_bash` drains both pipes on reader threads (so a chatty
 command can't deadlock a full pipe); each reader sends raw byte chunks over an
-`mpsc` channel, and the main poll loop feeds them in arrival order to a
+`mpsc` channel a few chunks deep (`background::OUTPUT_QUEUE_CHUNKS`, at most a
+megabyte), so a command printing faster than the fold waits for room the way a
+terminal holds back a program it cannot draw fast enough, and the poll loop
+folds at most that many before it looks at Esc and the call's `wait` again
+(`docs/memory.md`, *A flood of output queued without bound*); the main poll
+loop feeds them in arrival order to a
 `PipeOutput`: a **fold** (`pty::fold`) that replays the stream the way a
 terminal shows it — `\r` and backspace overwrite, colour escapes vanish, tabs
 and trailing spaces stay — keeping each line once it ends, within the output

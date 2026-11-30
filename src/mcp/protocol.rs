@@ -3,6 +3,7 @@
 //! page, the `tools/call` result mapping — all pure over `serde_json::Value`,
 //! so every transport speaks through the same tested vocabulary.
 
+use serde::de::{self, Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::{Value, json};
 
 /// The modern protocol revision this client proposes — 2026-07-28, the
@@ -121,9 +122,12 @@ impl std::fmt::Display for RpcError {
 /// beside a result (Go structs without `omitempty`) is no error, and an
 /// error with `id: null` is surfaced as [`Incoming::OrphanError`] rather than
 /// dropped — dropped, it left the request waiting out its whole deadline.
+///
+/// A response's result is moved out of the message rather than copied: it
+/// is most of the message, and a copy of a 5 MB tool result was 5 MB more.
 #[must_use]
 pub fn parse_incoming(text: &str) -> Option<Incoming> {
-    let value: Value = serde_json::from_str(text.trim()).ok()?;
+    let mut value: Value = serde_json::from_str(text.trim()).ok()?;
     let error = value.get("error").filter(|error| !error.is_null());
     if let Some(method) = value.get("method").and_then(Value::as_str) {
         // A message with a method is the server's: with an id it is a
@@ -150,9 +154,13 @@ pub fn parse_incoming(text: &str) -> Option<Incoming> {
             result: Err(rpc_error(error)),
         });
     }
+    let result = value
+        .get_mut("result")
+        .map(Value::take)
+        .unwrap_or(Value::Null);
     Some(Incoming::Response {
         id,
-        result: Ok(value.get("result").cloned().unwrap_or(Value::Null)),
+        result: Ok(result),
     })
 }
 
@@ -472,13 +480,197 @@ pub const TOOLS_LIST_CHANGED: &str = "notifications/tools/list_changed";
 
 /// A notification's method — a message with a `method` and no `id` — when
 /// `message` is one.
+///
+/// A reader thread asks this of every message a server sends, a 5 MB tool
+/// result included, so the message's top level is read first, passing over
+/// every other value without building it. Only a message that could be a
+/// notification is then read whole — a few hundred bytes, as a notification
+/// is — and the answer is that whole read's.
 #[must_use]
 pub fn notification_method(message: &str) -> Option<String> {
+    let top = TopLevel::of(message)?;
+    let could_be = top.reparsed || (top.method && top.id.is_none());
+    if !could_be {
+        return None;
+    }
     let value: Value = serde_json::from_str(message.trim()).ok()?;
     if value.get("id").is_some() {
         return None;
     }
     value.get("method")?.as_str().map(str::to_string)
+}
+
+/// A server's own request — its `id` and `method` — when `message` is one:
+/// [`parse_incoming`]'s [`Incoming::Request`], for a reader that answers
+/// requests and passes every other message on. Read like
+/// [`notification_method`]: the top level first, the whole message only
+/// when it could be a request.
+#[must_use]
+pub fn server_request(message: &str) -> Option<(Value, String)> {
+    let top = TopLevel::of(message)?;
+    let could_be = top.reparsed || (top.method && matches!(top.id, Some(Kind::Str | Kind::Other)));
+    if !could_be {
+        return None;
+    }
+    match parse_incoming(message)? {
+        Incoming::Request { id, method } => Some((id, method)),
+        _ => None,
+    }
+}
+
+/// `serde_json`'s raw-value token. With the `raw_value` feature on, a
+/// `Value` parse reads an object whose **first** key is this as the JSON its
+/// string holds, so such a message means whatever that string says.
+const RAW_VALUE_TOKEN: &str = "$serde_json::private::RawValue";
+
+/// What a message's top level says about who sent it, read without building
+/// any of it: whether its `method` is a string and what its `id` is. Every
+/// other value is passed over as it is scanned ([`IgnoredAny`]), so a 5 MB
+/// result costs one pass over its bytes and no allocation.
+///
+/// Passing over a value checks less than parsing it: an array nested deeper
+/// than a `Value` parse allows, a lone surrogate escape or a number too
+/// large for an `f64` all pass. So the top level only ever rules a message
+/// **out**; a message it leaves in is read whole, and the whole read
+/// decides.
+#[derive(Debug, Default)]
+struct TopLevel {
+    /// The last `method` is a string — a repeated key read the way a
+    /// `Value` keeps it, the last one winning.
+    method: bool,
+    /// What the last `id` is — `None` when there is no `id` at all.
+    id: Option<Kind>,
+    /// The first key is [`RAW_VALUE_TOKEN`]: the keys say nothing, and the
+    /// whole read decides.
+    reparsed: bool,
+}
+
+impl TopLevel {
+    /// `message`'s top level — `None` when it is not a JSON object.
+    fn of(message: &str) -> Option<Self> {
+        serde_json::from_str(message.trim()).ok()
+    }
+}
+
+impl<'de> Deserialize<'de> for TopLevel {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Keys;
+        impl<'de> Visitor<'de> for Keys {
+            type Value = TopLevel;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a JSON-RPC message")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<TopLevel, A::Error> {
+                let mut top = TopLevel::default();
+                let mut first = true;
+                while let Some(key) = map.next_key::<Key>()? {
+                    if std::mem::take(&mut first) && key == Key::RawValueToken {
+                        top.reparsed = true;
+                    }
+                    match key {
+                        Key::Method => top.method = map.next_value::<Kind>()? == Kind::Str,
+                        Key::Id => top.id = Some(map.next_value::<Kind>()?),
+                        Key::RawValueToken | Key::Other => {
+                            map.next_value::<IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(top)
+            }
+        }
+        deserializer.deserialize_map(Keys)
+    }
+}
+
+/// A top-level key, as far as [`TopLevel`] cares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Key {
+    Method,
+    Id,
+    RawValueToken,
+    Other,
+}
+
+impl<'de> Deserialize<'de> for Key {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Name;
+        impl Visitor<'_> for Name {
+            type Value = Key;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a key")
+            }
+
+            fn visit_str<E: de::Error>(self, key: &str) -> Result<Key, E> {
+                Ok(match key {
+                    "method" => Key::Method,
+                    "id" => Key::Id,
+                    RAW_VALUE_TOKEN => Key::RawValueToken,
+                    _ => Key::Other,
+                })
+            }
+        }
+        deserializer.deserialize_str(Name)
+    }
+}
+
+/// What a top-level value is, as far as [`TopLevel`] cares: a string,
+/// `null`, or anything else — passed over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Str,
+    Null,
+    Other,
+}
+
+impl<'de> Deserialize<'de> for Kind {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Look;
+        impl<'de> Visitor<'de> for Look {
+            type Value = Kind;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a JSON value")
+            }
+
+            fn visit_str<E: de::Error>(self, _: &str) -> Result<Kind, E> {
+                Ok(Kind::Str)
+            }
+
+            fn visit_unit<E: de::Error>(self) -> Result<Kind, E> {
+                Ok(Kind::Null)
+            }
+
+            fn visit_bool<E: de::Error>(self, _: bool) -> Result<Kind, E> {
+                Ok(Kind::Other)
+            }
+
+            fn visit_i64<E: de::Error>(self, _: i64) -> Result<Kind, E> {
+                Ok(Kind::Other)
+            }
+
+            fn visit_u64<E: de::Error>(self, _: u64) -> Result<Kind, E> {
+                Ok(Kind::Other)
+            }
+
+            fn visit_f64<E: de::Error>(self, _: f64) -> Result<Kind, E> {
+                Ok(Kind::Other)
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Kind, A::Error> {
+                while seq.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(Kind::Other)
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Kind, A::Error> {
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(Kind::Other)
+            }
+        }
+        deserializer.deserialize_any(Look)
+    }
 }
 
 /// The `subscriptions/listen` params (2026-07-28) asking for the tool list's
@@ -831,7 +1023,13 @@ pub fn parse_call_result(result: &Value) -> CallOutcome {
                     texts.push(text);
                 }
             }
-            texts.join("\n")
+            // A lone item is its text as it is, not a copy of it joined to
+            // nothing — the common shape, and a large result's whole size.
+            if texts.len() == 1 {
+                texts.pop().unwrap_or_default()
+            } else {
+                texts.join("\n")
+            }
         }
         None => String::new(),
     };
@@ -1032,6 +1230,55 @@ fn web_page(body: &str) -> Option<String> {
 mod tests {
     use super::*;
 
+    /// What `notification_method` answered when it parsed the whole message.
+    fn notification_method_by_tree(message: &str) -> Option<String> {
+        let value: Value = serde_json::from_str(message.trim()).ok()?;
+        if value.get("id").is_some() {
+            return None;
+        }
+        value.get("method")?.as_str().map(str::to_string)
+    }
+
+    #[test]
+    fn notification_method_reads_what_the_whole_message_says() {
+        let big = format!(
+            r#"{{"jsonrpc":"2.0","id":3,"result":{{"text":"{}"}}}}"#,
+            "x".repeat(4096)
+        );
+        let deep = format!("{}{}", "[".repeat(200), "]".repeat(200));
+        let cases = [
+            r#"{"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info"}}"#,
+            r#"{"method":"notifications/tools/list_changed"}"#,
+            r#"  {"method":"notifications\/progress"}  "#,
+            r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#,
+            r#"{"id":null,"method":"x"}"#,
+            r#"{"method":7}"#,
+            r#"{"method":null}"#,
+            r#"{"method":{"nested":"x"}}"#,
+            r#"{"method":"first","method":"last"}"#,
+            r#"{"method":"first","method":2}"#,
+            r#"{"method":"m","params":{"v":1e400}}"#,
+            r#"{"method":"m","params":{"v":-0.5e-3,"w":18446744073709551615}}"#,
+            r#"{"method":"escaped key"}"#,
+            r#"{"method":"m","params":"\ud800"}"#,
+            r#"{"method":"m"} trailing"#,
+            r#"{"method":"m","#,
+            r#"["method","m"]"#,
+            r#""method""#,
+            "null",
+            "",
+            &big,
+            &format!(r#"{{"method":"m","params":{deep}}}"#),
+        ];
+        for message in cases {
+            assert_eq!(
+                notification_method(message),
+                notification_method_by_tree(message),
+                "{message:.80}"
+            );
+        }
+    }
+
     /// What a gateway answers a request it turns away with — nginx's page,
     /// byte for byte.
     const FORBIDDEN_PAGE: &str = "<html>\r\n<head><title>403 Forbidden</title></head>\r\n\
@@ -1122,6 +1369,214 @@ mod tests {
         assert_eq!(
             listen_params(),
             serde_json::json!({"notifications": {"toolsListChanged": true}})
+        );
+    }
+
+    /// [`notification_method`] as it was when it read every message whole —
+    /// what reading the top level first must still answer.
+    fn notification_method_whole(message: &str) -> Option<String> {
+        let value: Value = serde_json::from_str(message.trim()).ok()?;
+        if value.get("id").is_some() {
+            return None;
+        }
+        value.get("method")?.as_str().map(str::to_string)
+    }
+
+    /// [`parse_incoming`] as it was when it copied the result out.
+    fn parse_incoming_copying(text: &str) -> Option<Incoming> {
+        let value: Value = serde_json::from_str(text.trim()).ok()?;
+        let error = value.get("error").filter(|error| !error.is_null());
+        if let Some(method) = value.get("method").and_then(Value::as_str) {
+            return Some(match value.get("id").filter(|id| !id.is_null()) {
+                Some(id) => Incoming::Request {
+                    id: id.clone(),
+                    method: method.to_string(),
+                },
+                None => Incoming::Other,
+            });
+        }
+        let Some(id) = value.get("id").and_then(request_id) else {
+            return Some(match error {
+                Some(error) if value.get("id").is_none_or(Value::is_null) => {
+                    Incoming::OrphanError(rpc_error(error))
+                }
+                _ => Incoming::Other,
+            });
+        };
+        if let Some(error) = error {
+            return Some(Incoming::Response {
+                id,
+                result: Err(rpc_error(error)),
+            });
+        }
+        Some(Incoming::Response {
+            id,
+            result: Ok(value.get("result").cloned().unwrap_or(Value::Null)),
+        })
+    }
+
+    /// The messages a reader meets — requests, answers, notifications — and
+    /// the ones it must not take for any of them.
+    fn message_corpus() -> Vec<String> {
+        let deep = format!("{}{}", "[".repeat(200), "]".repeat(200));
+        let mut corpus: Vec<String> = [
+            // A server's requests of us.
+            r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#,
+            r#"{"jsonrpc":"2.0","id":"p1","method":"roots/list","params":{}}"#,
+            r#"{"method":"ping","id":0}"#,
+            r#"{"method":"ping","id":{"nested":[1,2]}}"#,
+            r#"{"method":"ping","id":[1]}"#,
+            r#"{"method":"ping","id":false}"#,
+            r#"{"method":"ping","id":-3.5}"#,
+            // Answers, in both orders the SDKs write them.
+            r#"{"jsonrpc":"2.0","id":1,"result":{}}"#,
+            r#"{"result":{"content":[{"type":"text","text":"a\nb \"c\" é"}]},"jsonrpc":"2.0","id":2}"#,
+            r#"{"jsonrpc":"2.0","id":"5","result":[1,2]}"#,
+            r#"{"jsonrpc":"2.0","id":5.0,"result":null}"#,
+            r#"{"jsonrpc":"2.0","id":7}"#,
+            r#"{"jsonrpc":"2.0","id":-1,"result":{}}"#,
+            r#"{"jsonrpc":"2.0","id":1.5,"result":{}}"#,
+            r#"{"jsonrpc":"2.0","id":" 9 ","result":true}"#,
+            r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"no such method","data":{"x":1}}}"#,
+            r#"{"jsonrpc":"2.0","id":1,"error":null,"result":{"ok":true}}"#,
+            r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"parse error"}}"#,
+            r#"{"jsonrpc":"2.0","error":{"code":-32600}}"#,
+            r#"{"jsonrpc":"2.0","id":"x","error":{"code":1,"message":"m"}}"#,
+            // Notifications.
+            r#"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#,
+            r#"{"jsonrpc":"2.0","method":"notifications/tools/list_changed","params":{"_meta":{"io.modelcontextprotocol/subscriptionId":3}}}"#,
+            r#"{"method":"notifications/progress","params":{"progressToken":1,"progress":0.5,"total":1e3}}"#,
+            // `"id": null` beside a method: neither a notification nor a
+            // request.
+            r#"{"jsonrpc":"2.0","id":null,"method":"notifications/tools/list_changed"}"#,
+            // A method that is not a string.
+            r#"{"method":5}"#,
+            r#"{"method":null}"#,
+            r#"{"method":{"name":"notifications/tools/list_changed"}}"#,
+            r#"{"method":["notifications/tools/list_changed"]}"#,
+            r#"{"id":1,"method":true}"#,
+            // A repeated key: the last one counts.
+            r#"{"method":"a","method":"b"}"#,
+            r#"{"method":"a","method":1}"#,
+            r#"{"method":1,"method":"b"}"#,
+            r#"{"id":1,"id":null,"method":"m"}"#,
+            r#"{"id":null,"id":2,"method":"m"}"#,
+            r#"{"id":1,"result":1,"result":2}"#,
+            // An escaped key is the key it spells.
+            r#"{"method":"notifications/x"}"#,
+            r#"{"id":1,"method":"ping"}"#,
+            r#"{"me\thod":"x"}"#,
+            // A method only nested inside something else.
+            r#"{"jsonrpc":"2.0","id":1,"result":{"method":"notifications/tools/list_changed"}}"#,
+            r#"{"params":{"method":"x"}}"#,
+            r#"{"result":{"method":"x","id":3}}"#,
+            // The white space a line can carry around a message.
+            "  {\"method\":\"notifications/x\"}  ",
+            "\t{\"method\":\"notifications/x\"}\r",
+            "\u{a0}{\"method\":\"notifications/x\"}\u{2003}",
+            "{ \"method\" : \"notifications/x\" , \"params\" : [ ] }",
+            // Not an object.
+            "[]",
+            r#"[{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}]"#,
+            r#""notifications/tools/list_changed""#,
+            "42",
+            "true",
+            "null",
+            // Not JSON.
+            "",
+            "   ",
+            "not json",
+            "{",
+            r#"{"method":"x""#,
+            r#"{"method":"x",}"#,
+            r#"{"method":"x"} trailing"#,
+            r#"{"method":"x"}{"method":"y"}"#,
+            r#"{method:"x"}"#,
+            r#"{"method":"x","params":[1,]}"#,
+            r#"{"id":1,"result":{"a":tru}}"#,
+            // What a whole parse refuses and a pass over it does not — a lone
+            // surrogate, a number past `f64`: the whole read decides.
+            r#"{"method":"m","params":"\ud800"}"#,
+            r#"{"method":"m","params":1e400}"#,
+            r#"{"id":1,"result":"\udc00"}"#,
+            r#"{"method":"ping","id":1,"params":{"x":-1e999}}"#,
+            r#"{"method":"m","params":{"\ud800":1}}"#,
+            r#"{"method":"m\ud800"}"#,
+            // The key `serde_json` reads an object's string as JSON for.
+            r#"{"$serde_json::private::RawValue":"{\"method\":\"notifications/tools/list_changed\"}"}"#,
+            r#"{"$serde_json::private::RawValue":"{\"id\":7,\"method\":\"ping\"}"}"#,
+            r#"{"$serde_json::private::RawValue":"{\"id\":7,\"result\":{\"ok\":1}}"}"#,
+            r#"{"$serde_json::private::RawValue":"not json"}"#,
+            r#"{"$serde_json::private::RawValue":"[1]","method":"m"}"#,
+            r#"{"method":"m","$serde_json::private::RawValue":"[1]"}"#,
+            r#"{"method":"m","params":{"$serde_json::private::RawValue":"oops"}}"#,
+            r#"{"method":"m","params":{"$serde_json::private::RawValue":"{\"a\":1}"}}"#,
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+        // Nested deeper than a whole parse goes.
+        corpus.push(format!(r#"{{"method":"m","params":{deep}}}"#));
+        corpus.push(format!(r#"{{"method":"m","id":1,"params":{deep}}}"#));
+        corpus.push(format!(r#"{{"id":1,"result":{deep}}}"#));
+        corpus.push(format!(r#"{{"method":{deep}}}"#));
+        corpus.push(format!(r#"{{"id":{deep},"method":"m"}}"#));
+        corpus
+    }
+
+    /// A reader asks every message whether it is a notification or the
+    /// server's own request, reading its top level and passing over the
+    /// rest — and must answer exactly what reading it whole did, whatever
+    /// the message. The answer to a request moves its result out rather
+    /// than copying it, and is the same answer.
+    #[test]
+    fn a_message_read_by_its_top_level_answers_what_a_whole_read_did() {
+        for message in message_corpus() {
+            assert_eq!(
+                notification_method(&message),
+                notification_method_whole(&message),
+                "{message}"
+            );
+            let whole = match parse_incoming_copying(&message) {
+                Some(Incoming::Request { id, method }) => Some((id, method)),
+                _ => None,
+            };
+            assert_eq!(server_request(&message), whole, "{message}");
+            assert_eq!(
+                parse_incoming(&message),
+                parse_incoming_copying(&message),
+                "{message}"
+            );
+        }
+        // The corpus reaches every answer.
+        let notifications = message_corpus()
+            .iter()
+            .filter(|message| notification_method(message).is_some())
+            .count();
+        let requests = message_corpus()
+            .iter()
+            .filter(|message| server_request(message).is_some())
+            .count();
+        assert!(notifications >= 8, "{notifications}");
+        assert!(requests >= 8, "{requests}");
+    }
+
+    /// `serde_json` still reads an object whose first key is its raw-value
+    /// token as the JSON that key's string holds — the one way a message's
+    /// keys can say nothing about it, which the top-level read hands to a
+    /// whole read ([`RAW_VALUE_TOKEN`]).
+    #[test]
+    fn the_raw_value_token_is_still_read_as_the_json_it_holds() {
+        let reparsed: Value =
+            serde_json::from_str(&format!(r#"{{"{RAW_VALUE_TOKEN}":"[1,{{\"a\":2}}]"}}"#))
+                .expect("parses");
+        assert_eq!(reparsed, json!([1, {"a": 2}]));
+        assert_eq!(
+            notification_method(&format!(
+                r#"{{"{RAW_VALUE_TOKEN}":"{{\"method\":\"notifications/tools/list_changed\"}}"}}"#
+            ))
+            .as_deref(),
+            Some(TOOLS_LIST_CHANGED)
         );
     }
 

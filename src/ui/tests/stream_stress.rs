@@ -235,10 +235,7 @@ fn assert_stream_matches_batch(full: &str, width: u16, ctx: &str) {
             committed.len() <= expected.len() && committed[..] == expected[..committed.len()],
             "{ctx}: a committed row diverged at {prefix:?} (w={width})\nfull doc: {full:?}\n got {committed:?}\nwant a prefix of {expected:?}"
         );
-        let batch_prefix: Vec<Vec<Row>> = message_lines(Role::Assistant, prefix, width)
-            .iter()
-            .map(styled)
-            .collect();
+        let batch_prefix: Vec<Vec<Row>> = reply_so_far(prefix, width).iter().map(styled).collect();
         let got_preview: Vec<Vec<Row>> = render
             .preview(prefix, width, usize::MAX)
             .iter()
@@ -1058,10 +1055,7 @@ fn assert_agent_view_matches_batch(full: &str, width: u16, ctx: &str) {
                 .iter()
                 .map(styled),
         );
-        let batch: Vec<Vec<Row>> = message_lines(Role::Assistant, prefix, width)
-            .iter()
-            .map(styled)
-            .collect();
+        let batch: Vec<Vec<Row>> = reply_so_far(prefix, width).iter().map(styled).collect();
         assert!(
             matches_up_to_padding(&on_screen, &batch, |r| blank_row(r)),
             "{ctx}: the agent view's scrollback + strip must be its reply so far at {prefix:?} (w={width}): {on_screen:?} vs {batch:?}"

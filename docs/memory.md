@@ -29,6 +29,21 @@ what is resident now, `VmHWM` for the peak a transient spike leaves behind):
 End-to-end numbers below come from driving the real binary under tmux with an
 OpenRouter key and sampling the process's `VmRSS`.
 
+For a whole working session with no key at all, `scripts/stress_mem.py`
+drives the release binary under tmux against a loopback stand-in for the
+model, which plays an agent that works hard every turn: two large command
+outputs and a big read in one parallel batch, an edit and a write, a long
+markdown reply. It samples `VmRSS`, `RssAnon` and the peak after every turn,
+after Ctrl+O and Ctrl+D, a resize both ways, `/clear` and the turns after
+it; `--massif DIR` runs it under valgrind and writes a detailed heap
+snapshot per stage, which names the allocation sites behind each reading.
+The sections from *The Ctrl+D window* on were found and measured with it.
+`scripts/mixed_mem.py` replays a lighter session — a 2 MB command output,
+a 4,000-line read and a 24 KB reply a turn — and ends on `/resume` of the
+session it recorded, which the other does not reach; `--wrap` runs the
+binary under a prefix command and `--massif-snapshots DIR` takes a massif
+snapshot per stage through `vgdb`.
+
 ## What was wrong
 
 `llm::models::parse_models` deserialized the response into
@@ -672,6 +687,332 @@ HTTP/TLS state remain, and raw conversation history still grows as work
 is recorded. A single item's temporary expanded rows and the allocator's
 retained pages can also affect RSS, so the reduction varies with the session.
 
+## The Ctrl+D window
+
+`scripts/stress_mem.py` drives the real binary through a working session
+against a loopback stand-in for the model: every turn a parallel batch of two
+`bash` commands with large outputs (`seq 1 60000`, `yes … | head -n 20000`)
+and a `read` of a 3,000-line file, then an `edit` and a 1,500-line `write`,
+then a long markdown reply. After twelve such turns the request was 4.2 MB
+and the process's private memory (`RssAnon`) 42.6 MB. Opening Ctrl+D took it
+to **82.5 MB**, and closing it gave back only part of that.
+
+The view builds its whole window when it opens so that scrolling it is
+O(viewport) (`docs/context.md`), and it built it as owned ratatui rows: per
+wrapped row a `Line`, a `Vec<Span>`, the gutter's `String` and the text's
+`String`. massif put that at about 230 bytes for a row of `seq` output, whose
+text is six bytes, and a model reads hundreds of thousands of such rows in a
+long session. Nothing of it was kept past the close (`ContextCache::release`),
+but four small blocks a row are exactly what glibc never returns.
+
+The window now goes into the Ctrl+O transcript's compact store
+(`ui::cached_lines`), a row at a time as it is wrapped: text in one slab,
+styles interned, a few bytes a span. A draw expands only the rows it paints,
+borrowing their text, and the stale window is dropped before a rebuild so an
+open view never holds two. `tests/context_view_memory.rs` builds the window
+over twelve 64 KiB outputs of short lines and allows 48 bytes a row; it
+failed at **230**, where the whole window was 26.2 MB.
+
+A short row's cost was then mostly its row header: two `usize` offsets, a
+`usize` style id and an alignment, 32 bytes for a few bytes of text. The
+header is sixteen bytes now (`CachedLine`): each offset keeps 48 bits —
+256 TiB, more than a process on any target this builds for can address —
+and the style id 30, beside the alignment's two, an impossible overflow
+failing loudly rather than wrapping. That halves the per-row cost of the
+always-warm Ctrl+O transcript too, which holds the same rows all session.
+The window went to 49 bytes a row with the compact store and to **33** with
+the smaller header: 5.6 MB, then 3.8 MB.
+
+## A rebuild rendered the whole tail at once
+
+The same session's resize took the peak from 101 MB to **124.8 MB**. Every
+purge rebuild — a resize, `/clear`, a rewind, `--resume`, the close of a
+prompt that scrolled — writes the conversation's tail above the live region
+in one batch of up to `RESIZE_REFLOW_MAX_ROWS` rows, and `write_above`
+rendered the whole batch into one `Buffer` before drawing it a screenful at
+a time. A cell is 48 bytes: 26 MB for a long session's 4,500 rows at 120
+columns, 96 MB at the row cap at 200, on every rebuild — and two resizes in a
+row asked for two such blocks of slightly different sizes, which is how the
+dynamic `mmap` threshold puts the second one in the heap for good.
+
+A batch is now rendered as it is drawn, a slice at a time, into one reused
+buffer of at most `COMMIT_SLICE_CELLS` (2,048) cells — about 80 KiB at any
+width, under glibc's default `mmap` threshold, which a screenful at 200 by
+50 was not (`InlineViewport::draw_rendered`). A `Paragraph` puts line *i* on
+row *i* and nothing else, so a slice's cells are the whole batch's cells for
+those rows; `a_commit_rendered_in_slices_reaches_the_terminal_cell_for_cell`
+feeds the bytes a sliced commit writes through the `vt100` emulator and
+compares every row, scrollback included, with one whole-batch render.
+Pictures are stamped per slice — a batch holding one used to be rendered
+whole, the full 26–96 MB again — and a slice that would end inside a picture
+block takes the rest of the block (`term::next_slice`): sixel draws in whole
+six-pixel bands, so a block cut at a slice's edge would lose a strip at the
+cut for good. `tests/commit_memory.rs` writes a 10,000-row commit and a
+10,000-row rebuild at 200 columns through `InlineViewport::offscreen` (every
+paint run, the bytes dropped) and holds the paint's own peak under 4 MiB; it
+was 91.6 MiB.
+
+Two copies of the conversation went with it. The rebuild rendered and
+highlighted **every** item only to keep the newest `RESIZE_REFLOW_MAX_ROWS`
+rows (`ui::repaint_lines`); it now finds its steps without rendering them —
+an item, a collapsed group, a parallel MCP run — and renders them newest
+first until it has the rows it keeps, the same rows as the whole render's
+tail at every cap. And the agent session view copied the agent's whole
+history to rebuild it, and its strip the agent's reply every frame, only to
+hold a borrow apart from `&mut self`; both now borrow the run, and the
+rebuild shares the main view's capped tail.
+
+The twelve-turn stress session, before both fixes and after them (release
+builds, 120 by 40, `RssAnon` and the peak `VmHWM`):
+
+| stage | private before | private after | peak before | peak after |
+| --- | --- | --- | --- | --- |
+| after twelve turns | 42.6 MB | 40.5 MB | 63.7 MB | 63.1 MB |
+| Ctrl+D open | 82.5 MB | 51.2 MB | 101.1 MB | 70.6 MB |
+| resized both ways | 64.4 MB | 37.3 MB | 124.8 MB | 70.6 MB |
+| after `/clear` | 64.4 MB | 31.6 MB | 124.8 MB | 70.6 MB |
+| three turns later | 65.9 MB | 32.7 MB | 124.8 MB | 70.6 MB |
+
+## A turn copied the conversation every round
+
+Every request re-sends the whole conversation, and a turn thread held it
+over and over as owned strings. The context the loop derived was moved into
+the thread and kept for the whole turn beside the request built from it,
+every text cloned across. Each round, the retained wire prefix
+(`llm::wire_history`, the cache's stable prefix) copied every message again,
+the new copy built before the old one was freed. And each attempt handed the
+thread that serializes the body its own `to_vec()` of the list. At a round's
+peak the conversation's text was there four times over, on a thread arena
+that keeps what it is given: the larger the session, the larger each turn's
+high-water mark.
+
+Message text is now a [`MessageText`], an immutable `Arc<String>` beside the
+[`ToolArguments`] that already shared a call's arguments. Every copy of the
+messages is shallow, the wire bytes unchanged since it serializes as the bare
+string. The request is built by moving the context's own strings
+(`backend::build_messages_owned`), so the thread holds the conversation once.
+The retained prefix charges a handle's whole buffer to its 8 MiB budget, as
+it does an argument's, since sharing does not make a retained allocation
+free. `tests/turn_copies_memory.rs` runs a real eight-round turn over 3 MB of
+tool output against a stand-in on the loopback, after a warm-up turn has
+paid for the HTTP client. The turn raised the peak by **10.3 MB (3.3x the
+text)** before and by **0.6 MB** after; the gate allows less than one copy.
+
+For library callers, `MessageContent::Text` and `ContentPart::Text` now hold
+a `MessageText`. Construct one from a `String` (its buffer is taken, not
+copied) or a `&str` with `.into()`, read it as a `&str` through `Deref` or
+`as_str()`, and change one in place with `make_mut()`, which copies the text
+first only when another snapshot still shares it.
+
+[`MessageText`]: ../src/llm/message_text.rs
+[`ToolArguments`]: ../src/llm/tool_arguments.rs
+
+## A read held the whole file
+
+The `read` tool took the window the model asked for — `offset`, `limit`, a
+2,000-line default — out of the whole file, which it read into memory first
+(`fs::read`) and copied once more when the bytes were not valid UTF-8
+(`from_utf8_lossy`). A model asked to look at the end of a log paid for the
+log: fifty lines of a 200 MB file cost 200 MB, or 400 MB, and the dynamic
+`mmap` threshold had kept many such blocks by then, so the pages stayed.
+
+A text file is now read as a stream (`tools::read_window`): the lines before
+the window are counted and passed over, the window's bytes are kept only as
+far as the 64 KiB output cap can show, and the lines after it only as far as
+the gutter's width needs to know — the end of the window, or the file's line
+count when the window reaches its end. The output is the old output byte for
+byte: decoding lossily a line at a time is the whole decoding, since a `\n`
+byte never sits inside a UTF-8 sequence, and numbering and decoding never
+shrink text, so the raw bytes up to the cap and one character past it are
+all the cut can show. `read_window_is_format_read_over_the_whole_file` holds
+it to the old pipeline over CRLF, a lone `\r`, invalid and cut-short UTF-8,
+long lines, empty lines and every offset, limit and cap, through buffers
+small enough to split every line. `tests/read_memory.rs` reads the last
+fifty lines of a 90 MB log, a window past its end and its first three
+lines: **+90.6 MB** of peak before, **+1.2 MB** after, and three times faster.
+The stream also gives way to Esc, which a file with no end now needs.
+
+## A flood of output queued without bound
+
+A command's output reaches the code that folds it — the pipe runner's poll
+loop (`llm::exec`), a terminal session's monitor thread (`background`) —
+through a channel its reader threads feed, 64 KB a read. The channel had no
+bound, and the fold, which replays the stream the way a terminal draws it,
+runs slower than a pipe can be filled: `yes … | head -c 300000000` queued the
+difference, and the run raised the peak by **244 MB**. Worse, the loop that
+emptied the channel did so before it looked at Esc or the call's `wait`, and
+against a printer that never stops it never finished emptying it: an endless
+`yes` with a three-second `wait` was not stopped at all, and the test
+process grew until the kernel killed it.
+
+The channel is now a few chunks deep (`OUTPUT_QUEUE_CHUNKS`, sixteen, at most
+a megabyte), so a printer that out-runs the fold waits for room, the way a
+terminal holds back a program it cannot draw fast enough; the output is the
+same, only paced. Each pass folds at most that many chunks before it looks
+at the kill, the exit and the wait, and the pipe runner drains the channel
+to its end before it joins the readers, since a reader can be waiting for
+room in it. `tests/output_flood_memory.rs` runs 300 MB through a pipe
+(**+3.4 MB** of peak), an endless printer with a three-second `wait`
+(stopped at 3.0 s) and 60 MB through a terminal session (**+1.1 MB**).
+
+## Notifications nobody read
+
+An MCP server on stdio writes one JSON-RPC message a line, and the
+transport's reader thread forwarded every line to a channel that only a
+waiting request drained — and that request passes over notifications. With
+no request waiting, nothing drained it at all. A server that logs while the
+session is idle (`notifications/message`, a progress stream, a heartbeat)
+grew the process by every line it wrote, for as long as it ran: 200,000 log
+lines measured **+40.2 MB**. The legacy HTTP+SSE stream forwarded its
+notifications the same way.
+
+A notification is now handed to the change sink, which is the only reader
+it ever had, and dropped where it is read. Nothing a request reads changes,
+since a request classifies a message with a `method` and no `id` as one to
+pass over. Telling a notification apart no longer builds a JSON tree of
+every line either, a tool's multi-megabyte result included:
+`notification_method` reads the message through a probe that keeps whether
+it names an `id` and its last `method`, and checks everything else the way a
+`Value` parse would (numbers in range, strings well formed, nesting bounded)
+while keeping none of it. `notification_method_reads_what_the_whole_message_says`
+holds it to the tree's answer over duplicate keys, a `null` id, non-string
+methods, out-of-range numbers, deep nesting and malformed input.
+`tests/mcp_notification_memory.rs` drives a real stdio transport through
+200,000 idle notifications: **+86 KB** after.
+
+## A streaming reply kept every row it had drawn
+
+The incremental renderer that commits a reply to scrollback as it streams
+(`ui::StreamRender`, `docs/markdown.md`) caches the rendered rows of every
+complete source line, so that a chunk renders only what is new — and it
+kept them as owned rows, a `String` and a `Style` per highlighted token, for
+as long as the reply ran. A 130 KB code reply held **1.61 MB** of rows by
+the reply's own arithmetic, before the allocator's overhead, and a long
+answer set the loop thread's high-water mark for the rest of the session.
+
+The rows are now kept in the compact store the Ctrl+O transcript uses
+(`ui::cached_lines`), indexed exactly as before, so the commit frontier, the
+preview and the pager's view of a reply still streaming read the same rows:
+**353 KB** for the same reply (`a_long_streaming_reply_keeps_its_rows_compact`),
+with the stream differential and stress suites holding the committed rows and
+the preview to the batch render at every prefix, and `smoke.sh` Phase 121's
+token-paced stream holding the screen to no flicker, no duplicate and no
+rewritten row.
+
+## The input history, held three times to load once
+
+Every launch seeds ↑/↓ recall and Ctrl+R from `history.jsonl`
+(`docs/history-persistence.md`): up to ten thousand entries, each kept whole
+up to 100 KiB, so a history with pasted logs in it runs to tens of
+megabytes. The load read the file whole, parsed every entry into a list
+beside it, and the seed copied each entry again into the recall buffer — on
+the main thread, before the first frame, so every session afterwards kept
+that high-water mark at rest. A 20.7 MB history raised the load's peak by
+**42.8 MB**.
+
+The file is now read a line at a time (`history::read_history_tail`), each
+line decoded on its own — the same as decoding the file whole, since no
+UTF-8 sequence spans a newline byte — keeping only the newest entries in a
+bounded queue while counting them all for the compaction decision, and the
+seed keeps the strings it is handed. A compaction, still only past the hard
+cap, writes a line at a time to a file beside the history and renames it
+over the history once whole (`history::write_history_line`). Unit tests
+hold the reader to the whole-file load, kept as the oracle, over torn
+lines, bad bytes of every class, CRLF and a thousand generated files, fed
+through a one-byte buffer too. `tests/history_memory.rs` loads a 1.6 MB file
+of 12,500 entries, keeping 10,000 (733 KB of text): the peak rises by
+1.25 MB (1.71× the kept text), where the whole-file load raised it by
+3.28 MB.
+
+## A resume read the rollout four times
+
+`/resume`, `--resume` and `--continue` read the rollout file whole into a
+string and parsed the history out of it, then walked the text three times
+more: for its checkpoints, for its newest model line and for its usage
+lines. The last of those built a whole second history to count positions
+with, and the text was kept until all four had run (on the `--resume` path,
+across the terminal's boot). A long session's rollout is tens of megabytes:
+a 20.3 MB one raised the load's peak by **59.8 MB**, on the main thread,
+before the first frame.
+
+`session::parse_rollout` reads the file once, a line at a time through one
+reused buffer: the meta, the items, the checkpoints, the newest model, the
+placed usage lines and whether the file ends torn — and the four whole-text
+readers are views of that pass rather than copies of its parsing. The old
+readers, kept verbatim as the tests' oracle, are what it is held to on every
+fixture shape and on 800 generated files fed whole and a byte at a time; a
+line that is not UTF-8 fails the load as `read_to_string` did, and a read
+that fails part way fails it. `tests/resume_memory.rs` loads a 16.8 MB
+rollout of 3,690 items: the peak rises by 17.2 MB, 1.09× the history, where
+the four walks took 50.7 MB.
+
+Two more readers of a rollout went the same way. The `/resume` **listing**
+parsed up to 210 lines of each of 200 files to find one preview;
+`session::scan_head` parses only the meta and message records — a cheap
+peek at each line's `type` steps over the rest unbuilt — and returns once it
+has both, usually by line 3. And a **rewrite** (a backtrack, a refused
+prompt) built the whole file in memory twice, a string of the items copied
+into the string of the file; it now streams a line at a time through a
+64 KiB buffer (`session::write_history_lines`) into a file beside the
+rollout, renamed over it once whole, so a kill part way leaves the
+conversation as it was.
+
+## A second audit: transients sized by their input
+
+A second pass over every subsystem looked for the same shape — a block
+sized by what came in rather than by what is kept — and found these. Each
+has its gate in a test binary of its own (`ls tests/*_memory.rs`), and each
+change is held to the old code's output by a test.
+
+| what | stress input | peak before | peak after | gate |
+| --- | --- | --- | --- | --- |
+| `/export` | 3.0 MB transcript | 84.6 MB, 78.7 MB kept | 8.7 MB, 0.3 MB kept | `export_memory` |
+| an MCP tool result | 5 MiB result | 26.2 MB | 15.9 MB | `mcp_result_memory` |
+| hook payloads nobody reads | an 8.9 MB `write`, one `Stop` hook | 29.7 MB | 0 | `hook_payload_memory` |
+| a tail of short lines | 48 KiB of `y\n` | 1.8 MB | 80 KiB | `head_tail_memory` |
+| an image too large to send | 128 MiB `.png` or `.jpg` | 128 MB | 0 | `image_read_memory` |
+
+- **`/export` expanded every transcript row into owned spans** to join their
+  text. A row's spans sit back to back in the compact store's slab, so
+  `CachedLines::row_text` hands each row over as one borrowed slice.
+- **An MCP tool result was parsed into a tree and deep-copied out of it**,
+  after the read had copied its line once more to decode it. The result is
+  now moved out of the parsed message, a line that is UTF-8 becomes its
+  `String` without a copy, and a lone text item is returned as it is. The
+  reader tells a notification or a server request apart by the message's
+  top level alone (`mcp::notification_method`, `mcp::server_request`),
+  passing over every other value unbuilt; a message that could be one is
+  then read whole, so what counts as one is exactly what did.
+- **An SSE event's data was gathered without a bound** until the blank line
+  that ends it. It is held to the 16 MiB message cap (`EventTooLarge`), and
+  gathered as one string, so what it holds is what the cap counts — a line
+  apiece kept a 24-byte `String` for every empty `data:` line, about 400 MB
+  under a 16 MiB bound.
+- **An authorization server's answer was read whole** however long it was.
+  It is read up to 64 KiB, the cap the providers' own token reads use, and
+  within the request's timeout as a whole: the HTTP client's `Read` restarts
+  its timeout at every read, so without a deadline of its own a server
+  dripping a byte at a time could hold a sign-in for the cap's worth of
+  timeouts.
+- **Hook payloads were built before any handler was chosen**, so one `Stop`
+  hook made every tool call parse and serialize its arguments for nobody. A
+  payload is built only when a handler will read it, once, and shared with
+  the writers.
+- **The link interner kept every streamed prefix of a URL**
+  (`https://ex`, `https://exam`, …) for the life of the process, since the
+  strip re-renders the growing line on each chunk.
+  `links::rendering_growing_line` looks up a URL that runs to the line's end
+  without adding it: one entry per URL, where a 44-character URL left 34.
+  Such a URL gets its OSC 8 target once a character ends it
+  (`docs/links.md`).
+- **`HeadTail` kept the tail of a long output as a `String` a line**; it is
+  one byte buffer, with only unfinished and cut lines tracked beside it.
+- **An image too large to shrink was read whole** to say so. Past the
+  downscale's 64 MiB source cap it is answered from its header, and a JPEG
+  — whose decoder reads its whole input before it parses a header — is
+  sized off its frame header (`images::jpeg::frame_size`), seeking past the
+  metadata segments ahead of it.
+
 ## An idle animation, on the emptiest screen
 
 The banner mascot moves while the conversation is empty
@@ -780,3 +1121,19 @@ good, with whatever the linker left beside it.** Keep the functions an idle
 session runs listed (`layout/idle-functions.txt`, `docs/text-layout.md`),
 so a session keeps in memory the megabyte it runs and not the eight around
 it, and take the list again when startup changes.
+
+And an eighth for anything a session reads: **read what you need, a line at a
+time, never the whole file to take a part of it.** A log the model reads
+fifty lines of, a rollout a resume adopts, the input history a launch seeds:
+each was read whole and walked, some of them several times, and each is now
+read once, as a stream (`tools::read_window`, `session::parse_rollout`,
+`history::read_history_tail`), into what is kept and nothing beside it —
+and a file that is too large to be worth reading is answered from its head
+(`session::scan_head`, `images::jpeg::frame_size`).
+
+And a ninth for anything that queues: **every queue needs a bound and a
+reader.** A command's output out-ran its fold and queued hundreds of
+megabytes; an MCP server's notifications queued for a reader that ignored
+them. A bounded channel holds a producer back the way a terminal holds back
+a program it cannot draw fast enough, and a message nobody will read is
+dropped where it is read.

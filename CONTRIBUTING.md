@@ -187,7 +187,8 @@ red run is read for what it is.
 | Smoke suite | `cargo build && scripts/smoke.sh` | you changed `src/tui/`, `term.rs`, or anything you can only see on screen |
 | Smoke suite's own tests | `bash scripts/smoke/selftest.sh` | you changed `scripts/smoke/lib.sh` or `scripts/smoke.sh` — the phase readers and the selector, in under a second |
 | Live provider tests | `OPENROUTER_API_KEY=… cargo test --test live_openrouter -- --ignored --nocapture` | you changed a provider, a wire format, or the context assembly |
-| Memory gates | `cargo test --test image_turn_memory`, `--test model_parse_memory`, `--test image_paste_memory` | you changed anything that allocates per turn, per request or per picture |
+| Memory gates | `cargo test --test <name>` for the matching `tests/*_memory.rs` (`ls tests/*_memory.rs`: per turn, per request, per picture, per command's output, per read, per resume, …) | you changed anything that allocates per turn, per request, per picture, per command or per file it reads |
+| Whole-session stress | `cargo build --release && python3 scripts/stress_mem.py target/release/alter-zero --turns 12` (`--massif DIR` for heap snapshots per stage), and `python3 scripts/mixed_mem.py target/release/alter-zero` for a session that ends on `/resume` | you want the end-to-end figure: a real binary, a loopback stand-in for the model, large outputs, reads, edits, writes, Ctrl+O, Ctrl+D, a resize, `/clear` and `/resume` (`docs/memory.md`) |
 | Telemetry collector | `(cd telemetry && node --test)` | you changed `telemetry/` |
 | Release tooling | `scripts/release.sh selftest` and `scripts/release.sh check` | you changed `scripts/release/`, `install.sh` or `npm/` |
 | npm launcher | `(cd npm && node --test)` | you changed `npm/` |

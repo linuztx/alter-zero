@@ -493,8 +493,9 @@ paint as a colour — it just writes no OSC.
 - **Prefix-stability untouched** (invariant 2): marking happens inside a
   line's own render — `find_urls` never looks across lines — so a completed
   line's rows still never change. The strip's preview of a *partial* URL
-  links the partial (it interns a few short-lived ids as it grows — bounded,
-  bytes-cheap); the committed row links the whole thing. Within the
+  shows the partial in the link dress with no target behind it until a
+  character ends it (*A URL still forming*); the committed row links the
+  whole thing. Within the
   **trailing, still-growing** line, detection is retroactive — `ht` is plain
   prose until enough of `http://…` arrives to restyle the whole word, and a
   URL whose body reaches the line's end keeps growing (trimmed tail
@@ -513,6 +514,38 @@ paint as a colour — it just writes no OSC.
   pure module (like `markdown`), reachable by `ui` and `term` without
   widening the `ui` surface `tests/api_surface.rs` locks.
 
+## A URL still forming
+
+The interner is append-only for the life of the process, and the strip
+previews the line still streaming on every chunk. A bare URL streaming in
+passes through prefixes of itself on the way — `https://e`, `https://ex`,
+`https://exa`, … — and each one the preview rendered used to be interned and
+kept: about 120 bytes an entry, one for every chunk that ended inside a URL
+(up to one per character), for every URL a session streamed, for good
+(`/clear` keeps the interner too).
+
+So the strip renders the line still growing inside
+`links::rendering_growing_line` (`StreamRender::preview`), and there a bare
+URL that may still be forming is **looked up, never interned**
+(`links::linked_detected`, which prose autolinking and code linking both
+call): one whose own run reaches the end of the text it was found in, on a
+line a URL runs to the end of — `has_forming_url`'s first shape, the one
+with a URL in it. Everything else is interned exactly as before: a URL a
+stopper has sealed, even on the growing line; a markdown link's target and
+an `<…>` autolink, which are links only once whole; and every line already
+complete. A URL interned once keeps its target wherever it turns up again,
+forming or not.
+
+What this changes on screen is the hyperlink and nothing else: while a bare
+URL is the last thing on the line still streaming — before a space, a quote
+or anything else that ends it has arrived — the strip shows it in the link
+dress with no hyperlink behind it, unless that exact URL was interned
+already, and links it the frame a character ends it or its line commits.
+Clicking it a moment earlier would have opened a truncated address; the
+terminal's own URL detection still sees the text. Streamed a character at a
+time, a 44-character URL now leaves one interner entry where it left 34
+(`ui/tests/stream_render.rs`).
+
 ## Testing
 
 The pure core (detection, interner, carrier round-trip, framing/encoding,
@@ -522,8 +555,11 @@ unit-tested in `ui`. A synthetic token URL is rendered at several narrow
 widths in plain prose, inline code, fenced/highlighted and indented code,
 headings, lists, quotes, and tables. Tests also split URLs across every
 possible syntax-style boundary, preserve Unicode and spacing, and compare
-every streamed prefix including carriers against batch rendering so no
-partial target commits. Quote-delimited code URLs, punctuation-ending
+every streamed prefix including carriers against the batch render of the
+reply so far — its last line rendered the way the strip renders a line
+still growing — so no partial target commits, and a URL streamed a
+character at a time is interned once, not once per prefix.
+Quote-delimited code URLs, punctuation-ending
 literals, carrier-only diff repaints, and combining marks in painted
 headings have explicit regressions. The decoration parens have both halves
 too — the segments' own dress in `ui/tests/inline.rs`, and the whole
@@ -684,6 +720,10 @@ now instead of one per word.
   it and the app. If the sequences are disabled or discarded, the terminal's
   ordinary per-row auto-detection cannot recover a wrapped URL. The default
   app gate is on; check that `ALTER_ZERO_HYPERLINKS` is not falsy.
+- Only the strip's preview keeps a URL still forming out of the interner
+  (*A URL still forming*). The Ctrl+O pager open on a reply still
+  streaming, and an agent's transcript page, render the growing line their
+  own way and still intern each prefix they draw while open.
 - A real newline inside a source URL is not a visual wrap: separate source
   lines stay separate rather than guessing whether to concatenate them.
 - Scheme-less `www.…` text is not linked (OSC 8 needs a real URI; fabricating

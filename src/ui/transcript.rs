@@ -47,6 +47,13 @@ pub fn transcript_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     cache.rows.owned_range(0..cache.rows.len())
 }
 
+/// [`transcript_lines`]' rows as the walk leaves them — compact, not one
+/// expanded: what `/export` reads a row's text at a time
+/// ([`CachedLines::row_text`], `docs/export.md`).
+pub(super) fn transcript_rows(app: &App, width: u16) -> CachedLines {
+    transcript_build(app, width).rows
+}
+
 /// One entry of the Ctrl+O transcript — a message, a tool call, a `!`
 /// command with its output, one agent of a group, a thought — as the pager
 /// navigates it: ←/→ open the previous or next entry at the window's top,
@@ -584,22 +591,41 @@ impl<R: RowSink> CellWriter<'_, R> {
 /// incremental cache isn't warranted.
 #[must_use]
 pub fn agent_transcript(app: &App, width: u16) -> Option<TranscriptPage> {
+    let mut page = TranscriptPage::default();
+    agent_transcript_into(app, width, &mut page.lines, &mut page.entries)?;
+    Some(page)
+}
+
+/// [`agent_transcript`]'s rows, compact — what `/export` reads inside an
+/// agent session view, a row's text at a time ([`transcript_rows`]' rule).
+pub(super) fn agent_transcript_rows(app: &App, width: u16) -> Option<CachedLines> {
+    let mut rows = CachedLines::default();
+    agent_transcript_into(app, width, &mut rows, &mut Vec::new())?;
+    Some(rows)
+}
+
+/// The walk behind [`agent_transcript`]: the banner, the viewed agent's
+/// items and its live tail onto `rows`, the entries onto `entries` — `None`,
+/// nothing put down, when no agent view is up.
+fn agent_transcript_into<R: RowSink>(
+    app: &App,
+    width: u16,
+    rows: &mut R,
+    entries: &mut Vec<TranscriptEntry>,
+) -> Option<()> {
     let run = app.viewed_agent()?;
-    let mut page = TranscriptPage {
-        lines: header_lines(app, width),
-        entries: Vec::new(),
-    };
-    page.lines.push(Line::default());
-    let chrome_rows = page.lines.len();
+    rows.push_rows(header_lines(app, width));
+    rows.push_row(Line::default());
+    let chrome_rows = rows.row_count();
     let mut walk = EntryWalk::default();
     for item in &run.history {
-        let at = page.lines.len();
-        let item = transcript_item_into(&mut page.lines, item, width, app.path_display());
-        walk.item(&mut page.entries, at, item.content, &item.cells);
+        let at = rows.row_count();
+        let item = transcript_item_into(rows, item, width, app.path_display());
+        walk.item(entries, at, item.content, &item.cells);
     }
     let mut out = CellWriter {
-        rows: &mut page.lines,
-        entries: &mut page.entries,
+        rows: &mut *rows,
+        entries,
         walk,
     };
     if let Some(text) = run.streaming.as_deref().filter(|text| !text.is_empty()) {
@@ -629,17 +655,17 @@ pub fn agent_transcript(app: &App, width: u16) -> Option<TranscriptPage> {
         out.cell(queued_lines(app, width), 0);
     }
     out.finish();
-    if page.lines.len() == chrome_rows {
-        page.lines.push(Line::from(Span::styled(
+    if rows.row_count() == chrome_rows {
+        rows.push_row(Line::from(Span::styled(
             TOOL_VIEW_EMPTY.to_string(),
             Style::new().fg(tool_dim_color()),
         )));
     }
-    Some(page)
+    Some(())
 }
 
-/// [`agent_transcript`]'s rows alone — what `/export` writes inside an agent
-/// session view (`docs/export.md`).
+/// [`agent_transcript`]'s rows alone, as owned lines. (`/export` reads the
+/// page's compact rows instead, a row's text at a time — `docs/export.md`.)
 #[must_use]
 pub fn agent_transcript_lines(app: &App, width: u16) -> Option<Vec<Line<'static>>> {
     agent_transcript(app, width).map(|page| page.lines)

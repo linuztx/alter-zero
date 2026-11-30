@@ -463,11 +463,9 @@ fn export_text_spells_out_the_address_a_label_hides_on_screen() {
     );
 }
 
-#[test]
-fn export_text_inside_an_agent_view_is_that_agents_transcript() {
-    // The export is of the conversation on screen: inside a subagent's
-    // session view that is the agent's own transcript, not the lead's (the
-    // `/copy` rule, `docs/agent-view-streaming.md`).
+/// A lead conversation with a subagent launched under it, its session
+/// view open on it — the agent's prompt and its reply so far on screen.
+fn agent_view_app() -> App {
     let mut app = with_session();
     app.record_user_message("lead question");
     app.begin_stream();
@@ -488,6 +486,15 @@ fn export_text_inside_an_agent_view_is_that_agents_transcript() {
         &crate::stream::StreamEvent::Chunk("agent answer".to_string()),
     );
     app.open_agent_view("a1");
+    app
+}
+
+#[test]
+fn export_text_inside_an_agent_view_is_that_agents_transcript() {
+    // The export is of the conversation on screen: inside a subagent's
+    // session view that is the agent's own transcript, not the lead's (the
+    // `/copy` rule, `docs/agent-view-streaming.md`).
+    let app = agent_view_app();
     let text = export_text(&app, 80);
     assert!(text.contains("warsaw?"), "the agent's prompt: {text:?}");
     assert!(text.contains("agent answer"), "the agent's reply: {text:?}");
@@ -500,4 +507,115 @@ fn export_text_inside_an_agent_view_is_that_agents_transcript() {
         "the agent's page opens with the banner too: {text:?}"
     );
     let _ = ExportTarget::File;
+}
+
+/// The export as it was built before it read the compact rows: the pager's
+/// rows expanded into owned spans, each row's text collected and trimmed,
+/// the trailing blank rows dropped, the rest joined and closed on one
+/// newline — kept as the oracle the slab read must match byte for byte.
+fn owned_rows_export(app: &App, width: u16) -> String {
+    let lines = crate::links::with_target_display(crate::links::TargetDisplay::Shown, || {
+        crate::ui::agent_transcript_lines(app, width)
+            .unwrap_or_else(|| transcript_lines(app, width))
+    });
+    let mut rows: Vec<String> = lines
+        .iter()
+        .map(|line| plain(line).trim_end().to_string())
+        .collect();
+    while rows.last().is_some_and(String::is_empty) {
+        rows.pop();
+    }
+    let mut text = rows.join("\n");
+    if !text.is_empty() {
+        text.push('\n');
+    }
+    text
+}
+
+/// A long conversation of every shape a row can take: user bubbles in CJK
+/// with trailing spaces, thoughts, a table of wide glyphs and combining
+/// marks, labelled and bare links, a fenced block with a tab, failed and
+/// blank-padded tool output, a `write`, a `!` command — and a live tail: a
+/// reply streaming with a link in it, a running tool, a queued message.
+fn varied_conversation() -> App {
+    let mut app = with_session();
+    for turn in 0..12 {
+        app.record_user_message(&format!(
+            "turn {turn}: 你好, 世界 — make the table 👩\u{200d}💻\nsecond line   "
+        ));
+        app.begin_stream();
+        app.begin_reasoning();
+        app.push_thinking("Let me think about e\u{301}tudes and the 界 table.");
+        let _ = app.finish_reasoning(3);
+        app.push_chunk(&format!(
+            "| name | 状态 |\n|---|---|\n| 👩\u{200d}💻 dev | ✅ ok |\n| e\u{301}cole | 界 |\n\n\
+             See [the docs](https://example.com/docs/{turn}) and https://example.org/raw/{turn}.\n\n\
+             ```rust\nfn main() {{\n\tprintln!(\"{turn} 你好\");   \n}}\n```\n"
+        ));
+        app.flush_streaming_segment();
+        app.start_tool("Bash", "ls -la", None);
+        app.end_tool("total 0\n\tfile with tab   \n\n\nlast", turn % 2 == 0);
+        app.start_tool("Write", "src/a.rs", None);
+        app.end_tool(
+            &crate::llm::tools::write_report("src/a.rs", "fn a() {}\n// 界\n"),
+            true,
+        );
+        app.push_chunk("done — **bold** and `code`");
+        app.finish_stream();
+    }
+    app.begin_shell("echo hi");
+    app.end_tool("hi   \n", true);
+    app.finish_stream();
+    app.record_user_message("one more");
+    app.begin_stream();
+    app.push_chunk("streaming [a source](https://example.net/x) and more");
+    app.flush_streaming_segment();
+    app.start_tool("Bash", "sleep 1", None);
+    app.queued.push_back(batch(&["after this"]));
+    app
+}
+
+#[test]
+fn export_text_is_byte_identical_to_the_owned_rows_render() {
+    // The export reads each row's text out of the transcript's compact
+    // rows rather than expanding them into owned spans first — which must
+    // change nothing a file holds: every shape, every width, whichever way
+    // the terminal shows a link.
+    let cases = [
+        ("the transcript fixture", transcript_fixture()),
+        ("an empty conversation", with_session()),
+        ("the banner and one message", open_app()),
+        ("the agent view", agent_view_app()),
+        ("a varied conversation", varied_conversation()),
+    ];
+    for (what, app) in &cases {
+        for width in [24u16, 40, 80, 120, 200] {
+            for display in [
+                crate::links::TargetDisplay::Shown,
+                crate::links::TargetDisplay::Hidden,
+            ] {
+                let (actual, expected) = crate::links::with_target_display(display, || {
+                    (export_text(app, width), owned_rows_export(app, width))
+                });
+                assert!(
+                    actual == expected,
+                    "{what} at {width} columns ({display:?}):\n{actual}\n--- expected ---\n{expected}"
+                );
+            }
+        }
+    }
+    // The varied conversation is what it says: every shape is in it.
+    let text = export_text(&cases[4].1, 80);
+    for needle in [
+        "你好, 世界",
+        "Thought for 3s",
+        "状态",
+        "the docs (https://example.com/docs/11)",
+        "! echo hi",
+        "a source (https://example.net/x)",
+        "● Bash(sleep 1)",
+        "❯ after this",
+    ] {
+        assert!(text.contains(needle), "{needle:?} in:\n{text}");
+    }
 }
