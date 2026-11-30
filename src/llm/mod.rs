@@ -39,6 +39,7 @@ pub mod keystore;
 pub mod local;
 mod loopback;
 pub mod mcp;
+mod message_text;
 pub mod model_cache;
 pub mod models;
 pub mod ollama;
@@ -65,6 +66,7 @@ pub use crate::images::AttachmentUrl;
 pub use backend::LlmBackend;
 pub use config::{AuthScheme, ModelConfig, ProvidersFile, ReasoningParam, Selection, WireApi};
 pub use keystore::EnvFile;
+pub use message_text::MessageText;
 pub use models::ModelEntry;
 pub use reasoning::{ReasoningEffort, ReasoningSupport, ThinkingMode};
 pub use service_tier::{STANDARD_LABEL, ServiceTier, SpeedState};
@@ -136,7 +138,7 @@ impl ToolCallSpec {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(untagged)]
 pub enum MessageContent {
-    Text(String),
+    Text(MessageText),
     Parts(Vec<ContentPart>),
 }
 
@@ -146,7 +148,7 @@ pub enum MessageContent {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ContentPart {
     Text {
-        text: String,
+        text: MessageText,
         /// A prompt-caching breakpoint (`docs/prompt-caching.md`), set on the
         /// round's copy of the messages by [`cache::apply_cache_breakpoints`]
         /// for the models that need one; absent — and unserialized — on
@@ -184,7 +186,7 @@ pub struct ImageUrl {
 
 impl ContentPart {
     #[must_use]
-    pub fn text(t: impl Into<String>) -> Self {
+    pub fn text(t: impl Into<MessageText>) -> Self {
         Self::Text {
             text: t.into(),
             cache_control: None,
@@ -201,7 +203,7 @@ impl ContentPart {
 
 impl ChatMessage {
     #[must_use]
-    pub fn new(role: &str, c: impl Into<String>) -> Self {
+    pub fn new(role: &str, c: impl Into<MessageText>) -> Self {
         Self {
             role: role.into(),
             content: MessageContent::Text(c.into()),
@@ -225,7 +227,10 @@ impl ChatMessage {
     /// empty when the model only called tools). Echoed back so the provider
     /// can pair each `role:"tool"` result to its call (see `docs/tools.md`).
     #[must_use]
-    pub fn assistant_tool_calls(text: impl Into<String>, tool_calls: Vec<ToolCallSpec>) -> Self {
+    pub fn assistant_tool_calls(
+        text: impl Into<MessageText>,
+        tool_calls: Vec<ToolCallSpec>,
+    ) -> Self {
         Self {
             role: "assistant".to_string(),
             content: MessageContent::Text(text.into()),
@@ -236,7 +241,7 @@ impl ChatMessage {
 
     /// A `role:"tool"` result message answering the call `tool_call_id`.
     #[must_use]
-    pub fn tool_result(tool_call_id: impl Into<String>, content: impl Into<String>) -> Self {
+    pub fn tool_result(tool_call_id: impl Into<String>, content: impl Into<MessageText>) -> Self {
         Self {
             role: "tool".to_string(),
             content: MessageContent::Text(content.into()),
@@ -246,17 +251,17 @@ impl ChatMessage {
     }
 
     #[must_use]
-    pub fn system(c: impl Into<String>) -> Self {
+    pub fn system(c: impl Into<MessageText>) -> Self {
         Self::new("system", c)
     }
 
     #[must_use]
-    pub fn user(c: impl Into<String>) -> Self {
+    pub fn user(c: impl Into<MessageText>) -> Self {
         Self::new("user", c)
     }
 
     #[must_use]
-    pub fn assistant(c: impl Into<String>) -> Self {
+    pub fn assistant(c: impl Into<MessageText>) -> Self {
         Self::new("assistant", c)
     }
 }

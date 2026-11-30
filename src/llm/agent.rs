@@ -1153,7 +1153,7 @@ pub fn run_agent(
                         || crate::app::INTERRUPT_TOOL_OUTPUT.to_string(),
                         |(_, out)| out.clone(),
                     );
-                    messages.push(ChatMessage::tool_result(&call.id, &output));
+                    messages.push(ChatMessage::tool_result(&call.id, output));
                 }
                 messages.append(&mut attachments);
                 // A cancel that landed during a tool run reaps us here rather
@@ -2412,7 +2412,7 @@ mod tests {
             .iter()
             .rev()
             .find_map(|m| match (&m.role[..], &m.content) {
-                ("tool", crate::llm::MessageContent::Text(text)) => Some(text.clone()),
+                ("tool", crate::llm::MessageContent::Text(text)) => Some(text.to_string()),
                 _ => None,
             })
             .unwrap_or_default();
@@ -2461,7 +2461,7 @@ mod tests {
             .iter()
             .rev()
             .find_map(|m| match (&m.role[..], &m.content) {
-                ("tool", crate::llm::MessageContent::Text(text)) => Some(text.clone()),
+                ("tool", crate::llm::MessageContent::Text(text)) => Some(text.to_string()),
                 _ => None,
             })
             .unwrap_or_default();
@@ -2630,7 +2630,7 @@ mod tests {
                 (
                     m.role.clone(),
                     match &m.content {
-                        crate::llm::MessageContent::Text(t) => t.clone(),
+                        crate::llm::MessageContent::Text(t) => t.to_string(),
                         _ => String::new(),
                     },
                 )
@@ -3649,7 +3649,7 @@ mod tests {
                 .expect("the call was answered");
             assert_eq!(
                 result.content,
-                crate::llm::MessageContent::Text(r#"{"answers":{"Q":"A"}}"#.to_string())
+                crate::llm::MessageContent::Text(r#"{"answers":{"Q":"A"}}"#.into())
             );
         }
     }
@@ -4325,7 +4325,7 @@ mod tests {
     /// The plain text of a message, for order assertions.
     fn text_of(msg: &ChatMessage) -> String {
         match &msg.content {
-            crate::llm::MessageContent::Text(t) => t.clone(),
+            crate::llm::MessageContent::Text(t) => t.to_string(),
             crate::llm::MessageContent::Parts(_) => panic!("no multimodal messages here"),
         }
     }
@@ -5324,7 +5324,7 @@ mod tests {
         assert_eq!(
             result.content,
             crate::llm::MessageContent::Text(
-                "Task #1 created successfully: Set up project structure".to_string()
+                "Task #1 created successfully: Set up project structure".into()
             )
         );
         assert!(events.iter().any(|e| matches!(e, StreamEvent::StreamDone)));
@@ -5523,7 +5523,7 @@ mod tests {
             .expect("the refused call is still answered");
         assert_eq!(
             refused.content,
-            crate::llm::MessageContent::Text(TOOL_LIMIT_OUTPUT.to_string())
+            crate::llm::MessageContent::Text(TOOL_LIMIT_OUTPUT.into())
         );
     }
 
@@ -5583,7 +5583,7 @@ mod tests {
                 (
                     m.tool_call_id.clone().unwrap(),
                     match &m.content {
-                        crate::llm::MessageContent::Text(t) => t.clone(),
+                        crate::llm::MessageContent::Text(t) => t.to_string(),
                         crate::llm::MessageContent::Parts(_) => String::new(),
                     },
                 )

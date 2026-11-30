@@ -43,11 +43,13 @@ impl WireHistory {
 fn retained_bytes(messages: &[ChatMessage]) -> usize {
     fn content_bytes(content: &MessageContent) -> usize {
         match content {
-            MessageContent::Text(text) => text.len(),
+            // A shared handle keeps its whole buffer alive: charge what it
+            // retains, not just what it says.
+            MessageContent::Text(text) => text.retained_bytes(),
             MessageContent::Parts(parts) => parts.iter().fold(0usize, |size, part| {
                 size.saturating_add(std::mem::size_of_val(part))
                     .saturating_add(match part {
-                        super::ContentPart::Text { text, .. } => text.len(),
+                        super::ContentPart::Text { text, .. } => text.retained_bytes(),
                         // Account for retained image handles and their payloads
                         // too: sharing does not make a retained allocation free.
                         super::ContentPart::ImageUrl { image_url } => image_url.url.len(),
@@ -103,6 +105,7 @@ fn push_message<'a>(
         let MessageContent::Text(previous) = content.to_mut() else {
             unreachable!("matched plain text above");
         };
+        let previous = previous.make_mut();
         previous.push_str(crate::context::MERGE_SEPARATOR);
         previous.push_str(text);
         // A tool-call assistant's text ends inside its batch. Clear the old

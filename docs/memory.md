@@ -739,6 +739,40 @@ builds, 120 by 40, `RssAnon` and the peak `VmHWM`):
 | after `/clear` | 64.4 MB | 31.6 MB | 124.8 MB | 70.6 MB |
 | three turns later | 65.9 MB | 32.7 MB | 124.8 MB | 70.6 MB |
 
+## A turn copied the conversation every round
+
+Every request re-sends the whole conversation, and a turn thread held it
+over and over as owned strings. The context the loop derived was moved into
+the thread and kept for the whole turn beside the request built from it,
+every text cloned across. Each round, the retained wire prefix
+(`llm::wire_history`, the cache's stable prefix) copied every message again,
+the new copy built before the old one was freed. And each attempt handed the
+thread that serializes the body its own `to_vec()` of the list. At a round's
+peak the conversation's text was there four times over, on a thread arena
+that keeps what it is given: the larger the session, the larger each turn's
+high-water mark.
+
+Message text is now a [`MessageText`], an immutable `Arc<String>` beside the
+[`ToolArguments`] that already shared a call's arguments. Every copy of the
+messages is shallow, the wire bytes unchanged since it serializes as the bare
+string. The request is built by moving the context's own strings
+(`backend::build_messages_owned`), so the thread holds the conversation once.
+The retained prefix charges a handle's whole buffer to its 8 MiB budget, as
+it does an argument's, since sharing does not make a retained allocation
+free. `tests/turn_copies_memory.rs` runs a real eight-round turn over 3 MB of
+tool output against a stand-in on the loopback, after a warm-up turn has
+paid for the HTTP client. The turn raised the peak by **10.3 MB (3.3x the
+text)** before and by **0.6 MB** after; the gate allows less than one copy.
+
+For library callers, `MessageContent::Text` and `ContentPart::Text` now hold
+a `MessageText`. Construct one from a `String` (its buffer is taken, not
+copied) or a `&str` with `.into()`, read it as a `&str` through `Deref` or
+`as_str()`, and change one in place with `make_mut()`, which copies the text
+first only when another snapshot still shares it.
+
+[`MessageText`]: ../src/llm/message_text.rs
+[`ToolArguments`]: ../src/llm/tool_arguments.rs
+
 ## An idle animation, on the emptiest screen
 
 The banner mascot moves while the conversation is empty
