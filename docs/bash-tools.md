@@ -16,6 +16,12 @@ The companions' wire names are one lowercase word each — `bashsend`,
 `tasklist`): the cell shows `BashSend`, and the display name lowercases to the
 wire name, so the context replay needs no table for them.
 
+When tool search defers (`docs/tool-search.md`) the four companions wait
+until the conversation needs them: the round after a `bash` result leaves a
+session alive — the `Running (session …)` frame, a background launch, a
+Ctrl+B handoff — or a waiting-session notice arrives declares all four, so
+the model never searches for `bashsend` to answer a prompt it was just shown.
+
 It replaces `bash`'s `tty`, `timeout` and `run_in_background` flags and the
 four-actions-in-one `bash_session` tool (`docs/interactive-shell.md` has that
 design's history, and the pty engine both share).

@@ -7,22 +7,26 @@ smoke_begin
 # Tool search (docs/tool-search.md): the rarely used built-in families and
 # every MCP tool wait behind `toolsearch`, named in the reminder's listing,
 # until the model loads them. Every other phase runs with
-# ALTER_ZERO_TOOL_SEARCH=0 exported; these launches turn it back on.
+# ALTER_ZERO_TOOL_SEARCH=0 exported; these launches say `on` (defer whatever
+# can wait), `off` and `auto` (the default) themselves.
 #
 # Against the real backend over a local OpenAI-compatible stub that records
 # each request body, numbered as it arrives: a fresh turn's answer is a
-# `toolsearch` call selecting `taskcreate`, the round after its result a
+# `toolsearch` call selecting `agentlist`, the round after its result a
 # plain reply.
-#   (a) the first request offers `toolsearch` but none of the deferred
-#       tools, and its reminder lists them;
-#   (b) the call's cell reads `ToolSearch(select:taskcreate)` over
-#       `Loaded 4 tools: taskcreate, taskget, tasklist, taskupdate`;
-#   (c) the second request — the next round — offers the whole task family
+#   (a) on: the first request offers `toolsearch` but none of the deferred
+#       tools — the task tools ride it, never deferred — and its reminder
+#       lists them;
+#   (b) the call's cell reads `ToolSearch(select:agentlist)` over
+#       `Loaded 4 tools: agentsend, agentoutput, agentkill, agentlist`;
+#   (c) the second request — the next round — offers the whole agent family
 #       after the first request's tools, and carries the search's result;
 #   (d) the /context page counts the listing as its own **Deferred tools**
 #       row and says what stays out of every request;
-#   (e) with ALTER_ZERO_TOOL_SEARCH=0 every tool rides the first request
-#       inline, with no `toolsearch` and no listing.
+#   (e) off: every tool rides the first request inline, with no
+#       `toolsearch` and no listing;
+#   (f) auto: the same, since the built-ins alone are far under auto's line
+#       on the stub's 200k window.
 S178="${S}_toolsearch"
 T_LOG="$SMOKE_TMP/requests"
 mkdir -p "$T_LOG"
@@ -58,13 +62,13 @@ class Stub(BaseHTTPRequestHandler):
         answered = bool(messages) and messages[-1].get("role") == "tool"
         if answered:
             frames = [
-                {"choices": [{"index": 0, "delta": {"content": "The task tools are loaded."}}]},
+                {"choices": [{"index": 0, "delta": {"content": "The agent tools are loaded."}}]},
                 {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
             ]
         else:
             call = {"index": 0, "id": f"call_{seen['requests']}", "type": "function",
                     "function": {"name": "toolsearch",
-                                 "arguments": json.dumps({"query": "select:taskcreate"})}}
+                                 "arguments": json.dumps({"query": "select:agentlist"})}}
             frames = [
                 {"choices": [{"index": 0, "delta": {"tool_calls": [call]}}]},
                 {"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]},
@@ -98,8 +102,8 @@ name = "Stub"
 api_base = "http://127.0.0.1:$T_PORT/v1"
 TOML
 T_DIR="$(work_dir tools)"
-# The suite exports 0 and spells it in CFG_ENV (lib.sh): these launches say 1.
-T_ENV="${CFG_ENV_NOHIST/ALTER_ZERO_TOOL_SEARCH=0/ALTER_ZERO_TOOL_SEARCH=1}"
+# The suite exports 0 and spells it in CFG_ENV (lib.sh): these launches say on.
+T_ENV="${CFG_ENV_NOHIST/ALTER_ZERO_TOOL_SEARCH=0/ALTER_ZERO_TOOL_SEARCH=on}"
 T_APP="env NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 $T_ENV ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS ALTER_ZERO_PROVIDERS_FILE=$T_PROVIDERS ALTER_ZERO_PROVIDER=stub ALTER_ZERO_MODEL=stub-model STUB_API_KEY=smoke-178 $BIN_ABS"
 case "$T_APP" in
 *ALTER_ZERO_TOOL_SEARCH=0*) fail "the launch string still turns tool search off: $T_APP" ;;
@@ -114,17 +118,17 @@ t_seen() {
 	find "$T_LOG" -name '*.json' | wc -l | tr -d ' '
 }
 
-# ---- (a)–(c) a turn that loads the task tools ----
+# ---- (a)–(c) a turn that loads the agent tools ----
 launch -c "$T_DIR" "$S178" 110 40 "$T_APP"
 wait_for 10 "$S178" -F "stub-model · ~/tools" || fail "the stub provider's model never reached the footer"
 submit "$S178" "plan the work"
-done178="$(wait_pane 20 "$S178" -F "The task tools are loaded.")" || {
+done178="$(wait_pane 20 "$S178" -F "The agent tools are loaded.")" || {
 	dump "the turn never answered" "$done178"
-	fail "the turn that loads the task tools never finished"
+	fail "the turn that loads the agent tools never finished"
 }
-dump "captured pane (a turn that loaded the task tools)" "$done178"
-expect_has "$done178" -F "ToolSearch(select:taskcreate)" "the toolsearch call has no cell"
-expect_has "$done178" -F "Loaded 4 tools: taskcreate, taskget, tasklist, taskupdate" \
+dump "captured pane (a turn that loaded the agent tools)" "$done178"
+expect_has "$done178" -F "ToolSearch(select:agentlist)" "the toolsearch call has no cell"
+expect_has "$done178" -F "Loaded 4 tools: agentsend, agentoutput, agentkill, agentlist" \
 	"the cell does not say what the search loaded"
 wait_file 5 "$T_LOG/2.json" -F '"messages"' || fail "the stub never saw the second round"
 first="$(t_tools "$T_LOG/1.json")"
@@ -136,15 +140,19 @@ case " $first " in
 *) fail "the first request does not offer toolsearch: $first" ;;
 esac
 case " $first " in
-*" taskcreate "* | *" bashsend "* | *" agentsend "*) fail "a deferred tool rode the first request inline: $first" ;;
+*" bashsend "* | *" agentsend "*) fail "a deferred tool rode the first request inline: $first" ;;
+esac
+case " $first " in
+*" taskcreate "*) ;;
+*) fail "the task tools did not ride the first request: $first" ;;
 esac
 expect_file_has "$T_LOG/1.json" -F "The following deferred tools are available through toolsearch." \
 	"the first request's reminder does not list the deferred tools"
-expect_file_has "$T_LOG/1.json" -F "taskcreate, taskget, tasklist, taskupdate: a task list" \
-	"the listing does not name the task family"
-expect_eq "$second" "$first taskcreate taskget tasklist taskupdate" \
+expect_file_has "$T_LOG/1.json" -F "agentsend, agentoutput, agentkill, agentlist: message, check on" \
+	"the listing does not name the agent family"
+expect_eq "$second" "$first agentsend agentoutput agentkill agentlist" \
 	"the second request does not offer exactly the loaded family after the first one's tools"
-expect_file_has "$T_LOG/2.json" -F "Loaded: taskcreate, taskget, tasklist, taskupdate" \
+expect_file_has "$T_LOG/2.json" -F "Loaded: agentsend, agentoutput, agentkill, agentlist" \
 	"the second request does not carry the search's result"
 
 # ---- (d) the /context page counts the listing and what it holds back ----
@@ -171,25 +179,27 @@ wait_for 5 "$S178" -F "stub-model · ~/tools" || fail "Esc did not close /contex
 submit "$S178" "/quit"
 wait_gone 10 "$S178" || fail "/quit did not exit"
 
-# ---- (e) off: every tool inline, no toolsearch ----
-T_OFF="${T_APP/ALTER_ZERO_TOOL_SEARCH=1/ALTER_ZERO_TOOL_SEARCH=0}"
-next="$(($(t_seen) + 1))"
-launch -c "$T_DIR" "$S178" 110 40 "$T_OFF"
-wait_for 10 "$S178" -F "stub-model · ~/tools" || fail "the stub provider's model never reached the footer (off)"
-submit "$S178" "plan the work"
-wait_file 15 "$T_LOG/$next.json" -F '"messages"' || fail "the stub never saw a request with tool search off"
-inline="$(t_tools "$T_LOG/$next.json")"
-note "tool search off — first request's tools: $inline"
-case " $inline " in
-*" toolsearch "*) fail "toolsearch is offered with tool search off: $inline" ;;
-esac
-case " $inline " in
-*" taskcreate "*) ;;
-*) fail "with tool search off the task tools are not inline: $inline" ;;
-esac
-expect_file_lacks "$T_LOG/$next.json" -F "The following deferred tools are available through toolsearch." \
-	"the listing rides a request with tool search off"
-submit "$S178" "/quit"
-wait_gone 10 "$S178" || fail "/quit did not exit (off)"
+# ---- (e)–(f) off, and auto over a set this small: every tool inline ----
+for mode in off auto; do
+	T_MODE="${T_APP/ALTER_ZERO_TOOL_SEARCH=on/ALTER_ZERO_TOOL_SEARCH=$mode}"
+	next="$(($(t_seen) + 1))"
+	launch -c "$T_DIR" "$S178" 110 40 "$T_MODE"
+	wait_for 10 "$S178" -F "stub-model · ~/tools" || fail "the stub provider's model never reached the footer ($mode)"
+	submit "$S178" "plan the work"
+	wait_file 15 "$T_LOG/$next.json" -F '"messages"' || fail "the stub never saw a request with tool search $mode"
+	inline="$(t_tools "$T_LOG/$next.json")"
+	note "tool search $mode — first request's tools: $inline"
+	case " $inline " in
+	*" toolsearch "*) fail "toolsearch is offered with tool search $mode: $inline" ;;
+	esac
+	case " $inline " in
+	*" agentsend "*) ;;
+	*) fail "with tool search $mode the agent companions are not inline: $inline" ;;
+	esac
+	expect_file_lacks "$T_LOG/$next.json" -F "The following deferred tools are available through toolsearch." \
+		"the listing rides a request with tool search $mode"
+	submit "$S178" "/quit"
+	wait_gone 10 "$S178" || fail "/quit did not exit ($mode)"
+done
 
 smoke_finish

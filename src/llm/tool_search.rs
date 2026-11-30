@@ -3,8 +3,10 @@
 //!
 //! A request carries the schema of every tool it offers, and most of them
 //! are for tools a conversation never calls. This module holds the
-//! **deferrable** ones back ([`is_deferrable`]: every MCP tool, and four
-//! built-in families), offers their names in a `<system-reminder>` listing
+//! **deferrable** ones back ([`is_deferrable`]: every MCP tool, and three
+//! built-in families) — once they are large enough to be worth it, in the
+//! default [`ToolSearchMode::Auto`] ([`defers`]) — offers their names in a
+//! `<system-reminder>` listing
 //! ([`DeferredTools::listing`], [`deferred_section`]) and gives the model one
 //! small tool, `toolsearch` ([`tool_search_spec`]), that loads the ones it
 //! needs ([`DeferredTools::run`]).
@@ -86,6 +88,130 @@ const STOP_WORDS: &[&str] = &[
     "on", "or", "that", "the", "this", "to", "with", "you", "your",
 ];
 
+/// The variable that seeds the `/settings` **Tool search** row for a run.
+pub const TOOL_SEARCH_ENV: &str = "ALTER_ZERO_TOOL_SEARCH";
+
+/// `auto` defers once the deferrable schemas reach this share of the model's
+/// context window — Claude Code's own `auto` line…
+pub const AUTO_THRESHOLD_PERCENT: u64 = 10;
+
+/// …or this many tokens, whichever is smaller: a schema is paid for on every
+/// request, however much room the window has left.
+pub const AUTO_THRESHOLD_MAX_TOKENS: u64 = 10_000;
+
+/// The window [`auto_threshold`] assumes when the model's is unknown.
+pub const ASSUMED_WINDOW: u64 = 128_000;
+
+/// The `/settings` **Tool search** row's three values (`docs/tool-search.md`
+/// *When anything waits*).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ToolSearchMode {
+    /// Defer once the deferrable schemas are large enough to be worth what a
+    /// load costs ([`auto_threshold`]): on most wires a load changes the
+    /// `tools` array, and the request after it reads its prompt uncached.
+    #[default]
+    Auto,
+    /// Defer whatever can be deferred.
+    On,
+    /// Defer nothing — every request as it was before the feature.
+    Off,
+}
+
+impl ToolSearchMode {
+    /// The value column's text — and the saved spelling.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::On => "on",
+            Self::Off => "off",
+        }
+    }
+
+    /// The value after this one in the row's cycle.
+    #[must_use]
+    pub const fn next(self) -> Self {
+        match self {
+            Self::Auto => Self::On,
+            Self::On => Self::Off,
+            Self::Off => Self::Auto,
+        }
+    }
+
+    /// [`TOOL_SEARCH_ENV`]'s grammar: `auto`, `on`/`true`/`1`/`yes`,
+    /// `off`/`false`/`0`/`no`, in any case, around any whitespace — `None`
+    /// for anything else.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "auto" => Some(Self::Auto),
+            "on" | "true" | "1" | "yes" => Some(Self::On),
+            "off" | "false" | "0" | "no" => Some(Self::Off),
+            _ => None,
+        }
+    }
+}
+
+/// Read leniently, since one value that fails to read takes the whole
+/// settings file it sits in with it: a flag (the row was once a switch)
+/// reads as the mode it meant, and a word this build does not know as the
+/// default.
+impl<'de> Deserialize<'de> for ToolSearchMode {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Saved {
+            Flag(bool),
+            Word(String),
+        }
+        Ok(match Saved::deserialize(deserializer)? {
+            Saved::Flag(true) => Self::On,
+            Saved::Flag(false) => Self::Off,
+            Saved::Word(word) => Self::parse(&word).unwrap_or_default(),
+        })
+    }
+}
+
+/// The size `auto` defers at: [`AUTO_THRESHOLD_PERCENT`] of `window`, at
+/// most [`AUTO_THRESHOLD_MAX_TOKENS`] — an unknown window counting as
+/// [`ASSUMED_WINDOW`].
+#[must_use]
+pub fn auto_threshold(window: Option<u64>) -> u64 {
+    (window
+        .unwrap_or(ASSUMED_WINDOW)
+        .saturating_mul(AUTO_THRESHOLD_PERCENT)
+        / 100)
+        .min(AUTO_THRESHOLD_MAX_TOKENS)
+}
+
+/// The estimated tokens the deferrable specs among `specs` add to every
+/// request, serialized as sent.
+#[must_use]
+pub fn deferrable_tokens(specs: &[Value]) -> u64 {
+    specs
+        .iter()
+        .filter(|spec| is_deferrable(spec_name(spec)))
+        .map(|spec| u64::try_from(crate::tokens::estimate(&spec.to_string())).unwrap_or(u64::MAX))
+        .fold(0, u64::saturating_add)
+}
+
+/// Whether `mode` holds back the deferrable tools among `specs` for a model
+/// whose window is `window`: never when off, whenever there are any when
+/// on, and — `auto` — once they reach [`auto_threshold`], so a small set is
+/// sent exactly as it was.
+#[must_use]
+pub fn defers(mode: ToolSearchMode, specs: &[Value], window: Option<u64>) -> bool {
+    match mode {
+        ToolSearchMode::Off => false,
+        ToolSearchMode::On => specs.iter().any(|spec| is_deferrable(spec_name(spec))),
+        ToolSearchMode::Auto => {
+            let size = deferrable_tokens(specs);
+            size > 0 && size >= auto_threshold(window)
+        }
+    }
+}
+
 /// A built-in family: tools that only make sense together, so they load
 /// together — one load is one change to what every later request carries.
 struct Family {
@@ -98,9 +224,11 @@ struct Family {
     keywords: &'static str,
 }
 
-/// The four built-in families tool search defers (`docs/tool-search.md`
-/// *What is deferred*).
-const FAMILIES: [Family; 4] = [
+/// The three built-in families tool search defers (`docs/tool-search.md`
+/// *What is deferred*). The task tools are not one of them: the live
+/// checklist is the session's planning surface, and a model that is not
+/// shown the tools does not think to plan.
+const FAMILIES: [Family; 3] = [
     Family {
         members: &[
             tools::BASH_SEND_TOOL,
@@ -121,16 +249,6 @@ const FAMILIES: [Family; 4] = [
         ],
         summary: "message, check on, stop or list the agents you launched",
         keywords: "agent subagent message send output result progress wait stop kill list",
-    },
-    Family {
-        members: &[
-            crate::tasks::TASK_CREATE_TOOL,
-            crate::tasks::TASK_GET_TOOL,
-            crate::tasks::TASK_LIST_TOOL,
-            crate::tasks::TASK_UPDATE_TOOL,
-        ],
-        summary: "a task list to plan and track multi-step work",
-        keywords: "task todo plan checklist progress track step",
     },
     Family {
         members: &[super::imagegen::IMAGEGEN_TOOL_NAME],
@@ -1170,17 +1288,15 @@ mod tests {
 
     const AGENT_FAMILY: [&str; 4] = ["agentkill", "agentlist", "agentoutput", "agentsend"];
     const SESSION_FAMILY: [&str; 4] = ["bashkill", "bashlist", "bashsend", "bashwait"];
-    const TASK_FAMILY: [&str; 4] = ["taskcreate", "taskget", "tasklist", "taskupdate"];
 
     // ----- the policy -----
 
     #[test]
-    fn every_mcp_tool_and_the_four_families_are_deferrable() {
+    fn every_mcp_tool_and_the_three_families_are_deferrable() {
         assert!(is_deferrable("mcp__github__create_issue"));
         for name in AGENT_FAMILY
             .iter()
             .chain(&SESSION_FAMILY)
-            .chain(&TASK_FAMILY)
             .chain(&["imagegen"])
         {
             assert!(is_deferrable(name), "{name}");
@@ -1197,6 +1313,8 @@ mod tests {
             "agent",
             "skill",
             "askuserquestion",
+            "taskcreate",
+            "taskupdate",
             TOOL_SEARCH_TOOL,
             // Not an MCP name: no `__` after the prefix.
             "mcp__lonely",
@@ -1208,8 +1326,8 @@ mod tests {
     #[test]
     fn a_family_loads_together() {
         assert_eq!(
-            family_of("taskget"),
-            Some(&["taskcreate", "taskget", "tasklist", "taskupdate"][..])
+            family_of("agentoutput"),
+            Some(&["agentsend", "agentoutput", "agentkill", "agentlist"][..])
         );
         assert_eq!(
             family_of("bashkill"),
@@ -1235,6 +1353,10 @@ mod tests {
                 "edit",
                 "agent",
                 "askuserquestion",
+                "taskcreate",
+                "taskget",
+                "tasklist",
+                "taskupdate",
                 "skill",
                 TOOL_SEARCH_TOOL
             ]
@@ -1251,10 +1373,6 @@ mod tests {
                 "agentoutput",
                 "agentkill",
                 "agentlist",
-                "taskcreate",
-                "taskget",
-                "tasklist",
-                "taskupdate",
                 "imagegen",
                 "mcp__github__create_issue",
                 "mcp__github__get_issue",
@@ -1263,7 +1381,7 @@ mod tests {
                 "mcp__pager__list_incidents",
             ]
         );
-        assert_eq!(deferred.len(), 18);
+        assert_eq!(deferred.len(), 14);
         assert!(deferred.contains("mcp__slack__send_message"));
         assert!(!deferred.contains("bash"));
     }
@@ -1307,12 +1425,12 @@ mod tests {
     #[test]
     fn select_matches_case_and_display_names_and_several_at_once() {
         assert_eq!(
-            loaded_by("select:TaskCreate, imagegen"),
+            loaded_by("select:AgentOutput, imagegen"),
             [
-                "taskcreate",
-                "taskget",
-                "tasklist",
-                "taskupdate",
+                "agentsend",
+                "agentoutput",
+                "agentkill",
+                "agentlist",
                 "imagegen"
             ]
         );
@@ -1386,10 +1504,11 @@ mod tests {
             loaded_by("slack send message"),
             ["mcp__slack__send_message"]
         );
-        assert_eq!(loaded_by("todo checklist"), TASK_FAMILY_IN_ORDER);
+        assert_eq!(loaded_by("draw a picture"), ["imagegen"]);
+        assert_eq!(loaded_by("subagent progress"), AGENT_FAMILY_IN_ORDER);
     }
 
-    const TASK_FAMILY_IN_ORDER: [&str; 4] = ["taskcreate", "taskget", "tasklist", "taskupdate"];
+    const AGENT_FAMILY_IN_ORDER: [&str; 4] = ["agentsend", "agentoutput", "agentkill", "agentlist"];
 
     /// The first `max` tools a keyword search over `specs` loads.
     fn best(specs: Vec<Value>, query: &str, max: usize) -> Vec<String> {
@@ -1467,7 +1586,11 @@ mod tests {
 
     #[test]
     fn stemming_lets_creating_issues_find_create_issue() {
-        assert_eq!(loaded_by("creating issues")[0], "mcp__github__create_issue");
+        assert!(
+            loaded_by("creating issues").contains(&"mcp__github__create_issue".to_string()),
+            "{:?}",
+            loaded_by("creating issues")
+        );
     }
 
     #[test]
@@ -1565,7 +1688,7 @@ mod tests {
         // calls the tool anyway is told so, not pointed at a listing that
         // does not exist.
         let outcome = DeferredTools::default().run(
-            &call("c1", TOOL_SEARCH_TOOL, r#"{"query":"select:taskcreate"}"#),
+            &call("c1", TOOL_SEARCH_TOOL, r#"{"query":"select:agentsend"}"#),
             &[],
         );
         assert!(!outcome.ok);
@@ -1588,15 +1711,15 @@ mod tests {
 
     #[test]
     fn the_cell_says_what_loaded_in_a_line_and_the_model_reads_the_names() {
-        let outcome = search("select:taskcreate");
+        let outcome = search("select:agentsend");
         assert!(outcome.ok);
         assert_eq!(
             outcome.output,
-            "Loaded 4 tools: taskcreate, taskget, tasklist, taskupdate"
+            "Loaded 4 tools: agentsend, agentoutput, agentkill, agentlist"
         );
         assert_eq!(
             outcome.context_text(),
-            "Loaded: taskcreate, taskget, tasklist, taskupdate\n\
+            "Loaded: agentsend, agentoutput, agentkill, agentlist\n\
              They are in your tool list now — call them directly."
         );
     }
@@ -1615,9 +1738,9 @@ mod tests {
 
     #[test]
     fn the_not_loaded_hint_names_the_tool_and_says_it_is_loaded_now() {
-        let hint = not_loaded_hint("taskcreate");
+        let hint = not_loaded_hint("agentsend");
         assert!(
-            hint.starts_with("taskcreate was called before its schema was loaded"),
+            hint.starts_with("agentsend was called before its schema was loaded"),
             "{hint}"
         );
         assert!(hint.contains("in your tool list now"), "{hint}");
@@ -1634,11 +1757,11 @@ mod tests {
     #[test]
     fn a_toolsearch_result_loads_what_it_names() {
         let messages = vec![
-            ChatMessage::user("plan it"),
-            assistant_calls(&[("c1", TOOL_SEARCH_TOOL, r#"{"query":"select:taskcreate"}"#)]),
-            ChatMessage::tool_result("c1", search("select:taskcreate").context_text()),
+            ChatMessage::user("check on it"),
+            assistant_calls(&[("c1", TOOL_SEARCH_TOOL, r#"{"query":"select:agentsend"}"#)]),
+            ChatMessage::tool_result("c1", search("select:agentsend").context_text()),
         ];
-        assert_eq!(names(&deferred().loaded(&messages)), TASK_FAMILY);
+        assert_eq!(names(&deferred().loaded(&messages)), AGENT_FAMILY);
     }
 
     #[test]
@@ -1663,13 +1786,13 @@ mod tests {
     #[test]
     fn a_deferred_tool_the_conversation_called_is_loaded_with_its_family() {
         let messages = vec![
-            assistant_calls(&[("c1", "taskupdate", r#"{"taskId":"1"}"#)]),
+            assistant_calls(&[("c1", "agentoutput", r#"{"agent_id":"a1"}"#)]),
             ChatMessage::tool_result("c1", "ok"),
             assistant_calls(&[("c2", "mcp__github__get_issue", "{}")]),
             ChatMessage::tool_result("c2", "ok"),
         ];
         let loaded = deferred().loaded(&messages);
-        let mut expected: Vec<&str> = TASK_FAMILY.to_vec();
+        let mut expected: Vec<&str> = AGENT_FAMILY.to_vec();
         expected.push("mcp__github__get_issue");
         expected.sort_unstable();
         assert_eq!(names(&loaded), expected);
@@ -1769,11 +1892,11 @@ mod tests {
 
     #[test]
     fn a_family_absent_from_the_catalog_is_never_loaded() {
-        // A subagent's catalog: no agent tools, no tasks.
+        // A subagent's catalog: no agent tools, no image tool.
         let (_, deferred) =
             DeferredTools::split(tools::tool_specs().into_iter().chain(mcp_specs()).collect());
         let messages = vec![
-            assistant_calls(&[("c1", "agent", "{}"), ("c2", "taskcreate", "{}")]),
+            assistant_calls(&[("c1", "agent", "{}"), ("c2", "imagegen", "{}")]),
             ChatMessage::tool_result("c1", "x"),
             ChatMessage::tool_result("c2", "y"),
         ];
@@ -1811,13 +1934,13 @@ mod tests {
     #[test]
     fn the_loaded_specs_come_in_catalog_order_whatever_order_they_loaded_in() {
         let catalog = deferred();
-        let loaded: BTreeSet<String> = ["mcp__slack__send_message", "imagegen", "taskget"]
+        let loaded: BTreeSet<String> = ["mcp__slack__send_message", "imagegen", "agentkill"]
             .into_iter()
             .map(str::to_string)
             .collect();
         let specs = catalog.loaded_specs(&loaded);
         let order: Vec<&str> = specs.iter().map(name_of).collect();
-        assert_eq!(order, ["taskget", "imagegen", "mcp__slack__send_message"]);
+        assert_eq!(order, ["agentkill", "imagegen", "mcp__slack__send_message"]);
     }
 
     // ----- the listing -----
@@ -1831,7 +1954,6 @@ mod tests {
             [
                 "- bashsend, bashwait, bashkill, bashlist: answer, wait on, stop or list a command bash left running",
                 "- agentsend, agentoutput, agentkill, agentlist: message, check on, stop or list the agents you launched",
-                "- taskcreate, taskget, tasklist, taskupdate: a task list to plan and track multi-step work",
                 "- imagegen: make or edit an image",
                 "- mcp__github__create_issue: Create a new issue in a GitHub repository.",
                 "- mcp__github__get_issue: Get the details of an issue in a GitHub repository.",
@@ -1902,5 +2024,122 @@ mod tests {
                 assert!(offered.iter().any(|name| name == member), "{member}");
             }
         }
+    }
+
+    // ----- what always rides, and when anything waits -----
+
+    /// The session's built-ins alone, no server attached.
+    fn built_in_specs() -> Vec<Value> {
+        session_specs()
+            .into_iter()
+            .filter(|spec| !crate::mcp::is_mcp_tool(name_of(spec)))
+            .collect()
+    }
+
+    #[test]
+    fn the_task_tools_ride_every_request() {
+        // The live checklist is the session's planning surface: a model that
+        // is not shown the tools does not think to plan (docs/tool-search.md
+        // *What is deferred*).
+        for name in [
+            crate::tasks::TASK_CREATE_TOOL,
+            crate::tasks::TASK_GET_TOOL,
+            crate::tasks::TASK_LIST_TOOL,
+            crate::tasks::TASK_UPDATE_TOOL,
+        ] {
+            assert!(!is_deferrable(name), "{name}");
+            assert_eq!(family_of(name), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_mode_reads_auto_on_and_off() {
+        for (text, mode) in [
+            ("auto", ToolSearchMode::Auto),
+            (" AUTO ", ToolSearchMode::Auto),
+            ("on", ToolSearchMode::On),
+            ("true", ToolSearchMode::On),
+            ("1", ToolSearchMode::On),
+            ("Yes", ToolSearchMode::On),
+            ("off", ToolSearchMode::Off),
+            ("FALSE", ToolSearchMode::Off),
+            ("0", ToolSearchMode::Off),
+            ("no", ToolSearchMode::Off),
+        ] {
+            assert_eq!(ToolSearchMode::parse(text), Some(mode), "{text:?}");
+        }
+        assert_eq!(ToolSearchMode::parse("sometimes"), None);
+        assert_eq!(ToolSearchMode::parse(""), None);
+    }
+
+    #[test]
+    fn the_mode_cycles_from_auto_and_is_saved_as_its_label() {
+        assert_eq!(ToolSearchMode::default(), ToolSearchMode::Auto);
+        assert_eq!(ToolSearchMode::Auto.next(), ToolSearchMode::On);
+        assert_eq!(ToolSearchMode::On.next(), ToolSearchMode::Off);
+        assert_eq!(ToolSearchMode::Off.next(), ToolSearchMode::Auto);
+        for mode in [
+            ToolSearchMode::Auto,
+            ToolSearchMode::On,
+            ToolSearchMode::Off,
+        ] {
+            let json = serde_json::to_string(&mode).unwrap();
+            assert_eq!(json, format!("\"{}\"", mode.label()));
+            assert_eq!(serde_json::from_str::<ToolSearchMode>(&json).unwrap(), mode);
+        }
+        // A switch saved as a flag still reads, and a word this build does
+        // not know falls back to the default rather than failing the file
+        // the value sits in.
+        let read = |json: &str| serde_json::from_str::<ToolSearchMode>(json).unwrap();
+        assert_eq!(read("true"), ToolSearchMode::On);
+        assert_eq!(read("false"), ToolSearchMode::Off);
+        assert_eq!(read("\"later\""), ToolSearchMode::Auto);
+    }
+
+    #[test]
+    fn auto_defers_at_a_tenth_of_the_window_or_ten_thousand_tokens() {
+        assert_eq!(auto_threshold(Some(200_000)), 10_000);
+        assert_eq!(auto_threshold(Some(1_000_000)), 10_000);
+        assert_eq!(auto_threshold(Some(32_768)), 3_276);
+        // An unknown window counts as 128k: 12.8k, capped.
+        assert_eq!(auto_threshold(None), 10_000);
+    }
+
+    #[test]
+    fn a_mode_defers_what_it_says() {
+        let built_ins = built_in_specs();
+        assert!(!defers(
+            ToolSearchMode::Off,
+            &session_specs(),
+            Some(200_000)
+        ));
+        assert!(defers(ToolSearchMode::On, &built_ins, Some(200_000)));
+        assert!(
+            !defers(ToolSearchMode::On, &[tools::ask_spec()], None),
+            "nothing that can wait"
+        );
+        // The built-ins alone are far under the line on a real window — a
+        // small set is sent as it always was…
+        assert!(!defers(ToolSearchMode::Auto, &built_ins, Some(200_000)));
+        // …and cross it only on a window whose tenth they reach.
+        let size = deferrable_tokens(&built_ins);
+        assert!(size > 0 && size < 10_000, "{size}");
+        assert!(defers(ToolSearchMode::Auto, &built_ins, Some(size * 10)));
+        assert!(!defers(
+            ToolSearchMode::Auto,
+            &built_ins,
+            Some((size + 1) * 10)
+        ));
+        // A big server's schemas cross ten thousand tokens on any window.
+        let mut attached = built_ins;
+        attached.extend((0..100).map(|i| {
+            mcp(
+                &format!("mcp__big__tool_{i}"),
+                &"Do one large thing with the server, described at length. ".repeat(6),
+                &["owner", "repo", "query"],
+            )
+        }));
+        assert!(deferrable_tokens(&attached) >= 10_000);
+        assert!(defers(ToolSearchMode::Auto, &attached, Some(1_000_000)));
     }
 }

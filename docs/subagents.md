@@ -112,7 +112,12 @@ property the tool depends on, not a convenience.
   recoverable error naming the tool and the type, so the agent picks another
   way in the same round. A type that excludes `Skill` loses the skills
   `<system-reminder>` with it, the tool-and-listing pairing `docs/skills.md`
-  keeps everywhere.
+  keeps everywhere. When tool search defers (`docs/tool-search.md`) the
+  allowed set is split the lead's way, and weighed on its own — in `auto`, a
+  type that reaches no server defers nothing: what the type reaches of the
+  deferred tools waits behind the agent's own `toolsearch`, whose listing
+  briefs it at launch, and a `tools:` line that names its tools without
+  `ToolSearch` gets them inline (Claude Code's rule).
 - **model** — `AgentModel::Named(id)` swaps `ModelConfig::model` for this run
   (same provider, base, key and temperature) and clears the thinking mode and
   the vision flag, which describe the *session's* model and not this one.

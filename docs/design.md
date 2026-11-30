@@ -669,6 +669,18 @@ which Ctrl+V reads the clipboard from.
   images by path or, for a picture with no file, by
   `num_last_images_to_include`, the newest images the request the model
   answered carried, as the conversation's own copies; never both.
+- **Rarely needed tools are loaded on demand** (`docs/tool-search.md`): every
+  MCP tool, the session and agent companions and `imagegen` can wait behind
+  one small `toolsearch` tool, named in the `<system-reminder>`'s last
+  section, and the model loads them by name or by keywords; a loaded tool is
+  declared from the next round on. What is loaded is derived from the
+  conversation every round — a search's result, a call of the tool, a launch
+  or a session left running for the companions — never stored, so a resume,
+  a rewind, a compaction and a subagent agree. The `/settings` **Tool
+  search** row's default, `auto`, defers only once those schemas reach a
+  tenth of the model's window or 10,000 tokens, since a load re-reads the
+  prompt uncached once on every wire but Anthropic's own, where the loaded
+  tools ride `defer_loading` and the result `tool_reference` blocks.
 - **A release reaches the built-ins it changed** (`docs/builtin-updates.md`):
   every launch syncs the built-in skills and agent types before the walks
   read them. A copy whose bytes `prompts/shipped.sha256` lists — every

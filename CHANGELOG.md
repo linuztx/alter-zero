@@ -15,20 +15,22 @@ release heading when a version is cut.
 ### Added
 
 - **Tool search: tools the model rarely needs no longer ride every
-  request.** The schemas of every MCP server's tools, the agent companions,
-  the task tools, the session tools that work a running command and
-  `imagegen` now wait behind one small tool, `toolsearch`: the model sees
-  their names in its context and loads the ones it needs, by name or by what
-  they do, and a loaded tool stays callable for the rest of the
+  request.** Once a session's MCP servers bring enough tools to matter — a
+  tenth of the model's context window or 10,000 tokens of schemas — their
+  schemas, the agent companions, the session tools that work a running
+  command and `imagegen` wait behind one small tool, `toolsearch`: the model
+  sees their names in its context and loads the ones it needs, by name or by
+  what they do, and a loaded tool stays callable for the rest of the
   conversation. The companions load by themselves at the moment they are
   needed — the session tools once a command is left running, the agent
   companions once an agent is launched — so the model never has to search
-  for them. A session with no MCP server sends about 1,300 fewer tokens with
-  every request (1,600 with image generation on), and one with servers sends
-  none of their schemas until the model asks for one. On Anthropic's own API the prompt cache is kept even
-  as tools load. The `/context` page shows what is held back, and the new
-  `/settings` **Tool search** row (or `ALTER_ZERO_TOOL_SEARCH=0`) sends every
-  tool inline again.
+  for them, and the task tools always ride, so the model keeps planning
+  with them. A smaller set is sent exactly as before, since on most
+  providers a load re-reads the prompt uncached once; on Anthropic's own API
+  the prompt cache is kept even as tools load. The `/context` page shows
+  what is held back, and the new `/settings` **Tool search** row — `auto`,
+  `on` to defer whatever can wait, or `off` (`ALTER_ZERO_TOOL_SEARCH`) —
+  chooses.
 
 - **`/effort` sets how much the model thinks, on a slider.** The new command
   lays out every thinking level the active model takes, lowest to highest:

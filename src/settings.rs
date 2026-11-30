@@ -200,7 +200,7 @@ impl SettingKey {
             }
             Self::Tools => "Offer the bash, read, write, edit and agent tools to the model",
             Self::ToolSearch => {
-                "Keep the schemas of rarely used built-ins and of every connected server out of each request until the model loads one"
+                "Keep rarely used schemas out of each request until the model loads one — auto once they are big enough to matter"
             }
             Self::PermissionMode => {
                 "Which tool calls ask before running — the same posture shift+tab cycles"
@@ -364,11 +364,11 @@ pub struct SessionSettings {
     /// Offer tools to the model (default `true`).
     #[serde(skip_serializing_if = "is_true")]
     pub tools: bool,
-    /// Hold the deferrable tools back behind `toolsearch` (default `true` —
-    /// the reference harnesses' default, `docs/tool-search.md`; a directory
-    /// turning it off is what its entry records).
-    #[serde(skip_serializing_if = "is_true")]
-    pub tool_search: bool,
+    /// Which tools wait behind `toolsearch` (default `auto`: only once the
+    /// deferrable schemas are big enough to be worth a load,
+    /// `docs/tool-search.md` *When anything waits*).
+    #[serde(skip_serializing_if = "is_default_tool_search")]
+    pub tool_search: crate::llm::tool_search::ToolSearchMode,
     /// Per-turn checkpoints (default `false` — a directory opts in: the
     /// session-start snapshot is a whole-cwd `git add -A` before the first
     /// frame, `docs/checkpoint.md`).
@@ -452,7 +452,7 @@ impl Default for SessionSettings {
             animate_mascot: true,
             error_retry: crate::llm::retry::MAX_RETRIES,
             tools: true,
-            tool_search: true,
+            tool_search: crate::llm::tool_search::ToolSearchMode::Auto,
             checkpoints: false,
             auto_compact: true,
             project_docs: true,
@@ -535,12 +535,16 @@ impl SessionSettings {
         self.tools && self.imagegen_active()
     }
 
-    /// Whether tool search actually defers anything: the knob **and** tools
-    /// at all — with Tools off nothing is offered, so nothing waits
+    /// The mode tool search actually runs in: the row's, while tools are
+    /// offered at all — with Tools off nothing is offered, so nothing waits
     /// ([`skills_offered`](Self::skills_offered)'s rule, `docs/tool-search.md`).
     #[must_use]
-    pub const fn tool_search_offered(&self) -> bool {
-        self.tools && self.tool_search
+    pub const fn tool_search_mode(&self) -> crate::llm::tool_search::ToolSearchMode {
+        if self.tools {
+            self.tool_search
+        } else {
+            crate::llm::tool_search::ToolSearchMode::Off
+        }
     }
 
     /// Whether the daily ping is actually sent: the knob **and** a config
@@ -623,7 +627,7 @@ impl SessionSettings {
             SettingKey::AnimateMascot => bool_text(self.animate_mascot),
             SettingKey::ErrorRetry => self.error_retry.to_string(),
             SettingKey::Tools => bool_text(self.tools),
-            SettingKey::ToolSearch => bool_text(self.tool_search),
+            SettingKey::ToolSearch => self.tool_search.label().to_string(),
             SettingKey::PermissionMode => mode.map_or_else(
                 || PERMISSIONS_DISABLED_LABEL.to_string(),
                 |m| m.label().to_string(),
@@ -668,7 +672,7 @@ impl SessionSettings {
             SettingKey::AnimateMascot => self.animate_mascot = !self.animate_mascot,
             SettingKey::ErrorRetry => self.error_retry = next_in(RETRY_CHOICES, &self.error_retry),
             SettingKey::Tools => self.tools = !self.tools,
-            SettingKey::ToolSearch => self.tool_search = !self.tool_search,
+            SettingKey::ToolSearch => self.tool_search = self.tool_search.next(),
             SettingKey::PermissionMode => return false,
             SettingKey::Checkpoints => self.checkpoints = !self.checkpoints,
             SettingKey::AutoCompact => self.auto_compact = !self.auto_compact,
@@ -844,6 +848,11 @@ fn is_default_image_width(v: &u16) -> bool {
 #[allow(clippy::trivially_copy_pass_by_ref)]
 fn is_zero(v: &usize) -> bool {
     *v == 0
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_default_tool_search(v: &crate::llm::tool_search::ToolSearchMode) -> bool {
+    *v == crate::llm::tool_search::ToolSearchMode::Auto
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)]

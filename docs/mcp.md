@@ -1197,13 +1197,16 @@ a scripted `sh` stdio server, `std::net::TcpListener` HTTP servers):
 
 ## The tool integration
 
-With **tool search** on — the default (`docs/tool-search.md`) — a server's
-tools do not ride every request: each is named in the `<system-reminder>`'s
-deferred-tools listing (with its description's first sentence, budget
-allowing), and its schema joins the request once the model loads it with
-`toolsearch` or calls it. A server connecting late then changes the
-reminder, not `tools[]`. Everything below holds for a loaded tool exactly as
-for one sent inline.
+Once **tool search** defers (`docs/tool-search.md` *When anything waits*: by
+default, once the deferrable schemas reach a tenth of the model's window or
+10,000 tokens — a server of a few dozen tools), a server's tools do not ride
+every request: each is named in the `<system-reminder>`'s deferred-tools
+listing (with its description's first sentence, budget allowing), and its
+schema joins the request once the model loads it with `toolsearch` or calls
+it. A server connecting late then changes the reminder, not `tools[]` — or,
+in `auto`, takes the session over the line, a one-time change from inline
+to deferred that keeps every tool the conversation already called declared.
+Everything below holds for a loaded tool exactly as for one sent inline.
 
 The backend follows the skills pattern:
 

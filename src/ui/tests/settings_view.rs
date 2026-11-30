@@ -577,6 +577,33 @@ fn a_never_ask_timeout_is_dimmed_like_any_off_value() {
     );
 }
 
+#[test]
+fn an_off_tool_search_is_dimmed_like_any_off_value() {
+    // `off` is the Tool search row's off state (docs/tool-search.md); `auto`
+    // and `on` both leave it doing something.
+    use crate::llm::tool_search::ToolSearchMode;
+    for (mode, label, colour) in [
+        (ToolSearchMode::Off, "off", settings_value_off_color()),
+        (ToolSearchMode::On, "on", settings_value_color()),
+        (ToolSearchMode::Auto, "auto", settings_value_color()),
+    ] {
+        let mut app = settings_app();
+        app.settings_mut().tool_search = mode;
+        // One word only this row's description has: Space cycles the
+        // highlighted row rather than typing.
+        for c in "schemas".chars() {
+            app.on_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+        }
+        let buf = render(&app, 78);
+        let line = row(&buf, FIRST_ROW, 78);
+        assert!(line.contains("Tool search"), "{line:?}");
+        // In columns, not bytes: the selected row's `→` is one column.
+        let byte = line.rfind(label).expect("the value");
+        let at = u16::try_from(line[..byte].chars().count()).unwrap();
+        assert_eq!(buf[(at, FIRST_ROW)].fg, colour, "{label}");
+    }
+}
+
 // --- the compact page: a short terminal keeps the choices on screen ---
 
 /// A terminal tall enough for the whole page.

@@ -1096,20 +1096,44 @@ fn a_cycled_image_generation_row_is_what_the_directory_records() {
 }
 
 #[test]
-fn tool_search_is_on_until_a_directory_turns_it_off() {
-    // The deferred tools wait behind `toolsearch` by default; turning it off
-    // sends every tool inline, the behaviour before it (docs/tool-search.md).
+fn tool_search_is_auto_until_a_directory_changes_it() {
+    // `auto` defers only once the deferrable schemas are worth a cache miss
+    // per load; `on` defers whatever can wait and `off` nothing at all
+    // (docs/tool-search.md *When anything waits*).
+    use crate::llm::tool_search::ToolSearchMode;
     let s = SessionSettings::default();
-    assert!(s.tool_search, "on by default");
-    assert!(s.tool_search_offered());
-    assert_eq!(s.value_text(SettingKey::ToolSearch, MANUAL), "true");
+    assert_eq!(s.tool_search, ToolSearchMode::Auto, "auto by default");
+    assert_eq!(s.tool_search_mode(), ToolSearchMode::Auto);
+    assert_eq!(s.value_text(SettingKey::ToolSearch, MANUAL), "auto");
     assert_eq!(s.to_json().trim(), "{}", "the default writes nothing");
-    let mut off = s;
-    assert!(off.cycle(SettingKey::ToolSearch));
-    assert!(!off.tool_search_offered());
-    let json = off.to_json();
-    assert!(json.contains("\"tool_search\": false"), "{json}");
-    assert_eq!(SessionSettings::parse(&json), off);
+    let mut cycled = s;
+    for (mode, label) in [
+        (ToolSearchMode::On, "on"),
+        (ToolSearchMode::Off, "off"),
+        (ToolSearchMode::Auto, "auto"),
+    ] {
+        assert!(cycled.cycle(SettingKey::ToolSearch));
+        assert_eq!(cycled.tool_search, mode);
+        assert_eq!(cycled.value_text(SettingKey::ToolSearch, MANUAL), label);
+        let json = cycled.to_json();
+        if mode != ToolSearchMode::Auto {
+            assert!(
+                json.contains(&format!("\"tool_search\": \"{label}\"")),
+                "{json}"
+            );
+        }
+        assert_eq!(SessionSettings::parse(&json), cycled);
+    }
+}
+
+#[test]
+fn a_tool_search_switch_saved_as_a_flag_still_reads() {
+    // A settings file written while the row was a switch keeps every other
+    // setting it holds: the flag reads as the mode it meant.
+    use crate::llm::tool_search::ToolSearchMode;
+    let parsed = SessionSettings::parse(r#"{"tool_search": false, "error_retry": 7}"#);
+    assert_eq!(parsed.tool_search, ToolSearchMode::Off);
+    assert_eq!(parsed.error_retry, 7);
 }
 
 #[test]
@@ -1137,6 +1161,8 @@ fn the_tool_search_row_follows_tools_and_says_what_it_saves() {
         "permission",
         "scratchpad",
         "agents.md",
+        "hooks",
+        "temperature",
     ] {
         assert!(
             !lower.contains(query),
@@ -1149,31 +1175,36 @@ fn the_tool_search_row_follows_tools_and_says_what_it_saves() {
 fn tool_search_rides_the_tools_switch() {
     // Nothing is offered with Tools off, so nothing is deferred — without the
     // row's own value being rewritten (the `skills_offered` rule).
+    use crate::llm::tool_search::ToolSearchMode;
     let s = SessionSettings {
         tools: false,
+        tool_search: ToolSearchMode::On,
         ..SessionSettings::default()
     };
-    assert!(s.tool_search);
-    assert!(!s.tool_search_offered());
+    assert_eq!(s.tool_search, ToolSearchMode::On);
+    assert_eq!(s.tool_search_mode(), ToolSearchMode::Off);
 }
 
 #[test]
 fn a_cycled_tool_search_row_is_what_the_directory_records() {
+    use crate::llm::tool_search::ToolSearchMode;
     let live = SessionSettings {
-        tool_search: false,
+        tool_search: ToolSearchMode::Off,
         error_retry: 10,
         ..SessionSettings::default()
     };
     let mut file = SettingsFile::default();
     file.record_value("/a", SettingKey::ErrorRetry, &live);
-    assert!(
+    assert_eq!(
         file.settings_for("/a").tool_search,
+        ToolSearchMode::Auto,
         "a run's override never sticks"
     );
     file.record_value("/a", SettingKey::ToolSearch, &live);
-    assert!(
-        !file.settings_for("/a").tool_search,
+    assert_eq!(
+        file.settings_for("/a").tool_search,
+        ToolSearchMode::Off,
         "the cycled key is saved"
     );
-    assert!(file.settings_for("/b").tool_search);
+    assert_eq!(file.settings_for("/b").tool_search, ToolSearchMode::Auto);
 }

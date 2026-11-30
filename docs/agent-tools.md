@@ -20,7 +20,11 @@ companions' convention: the cell shows `AgentSend`, and the display name
 lowercases to the wire name, so the context replay needs no table for them.
 They are the **lead's** tools: a subagent is never offered them, exactly as
 it is never offered `agent` — agents don't nest, and an agent steering its
-siblings is a coordination problem this TUI does not take on.
+siblings is a coordination problem this TUI does not take on. When tool
+search defers (`docs/tool-search.md`) the four wait until the conversation
+has called `agent`: the round after the launch declares all four, so the
+launch result's `agentoutput` is callable at once and the model never
+searches for it.
 
 ## Ids
 

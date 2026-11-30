@@ -1533,12 +1533,14 @@ pub(super) fn settings_value_off_color() -> Color {
 }
 
 /// The values rendered in the dim "off" colour — `never` being the **Ask
-/// timeout** row's (no clock runs, `docs/ask.md`).
+/// timeout** row's (no clock runs, `docs/ask.md`) and `off` the **Tool
+/// search** row's (`docs/tool-search.md`).
 pub(super) const SETTINGS_OFF_VALUES: &[&str] = &[
     "false",
     "default",
     "0",
     "disabled",
+    "off",
     crate::settings::ASK_TIMEOUT_NEVER_LABEL,
 ];
 

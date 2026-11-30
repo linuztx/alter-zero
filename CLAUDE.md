@@ -3364,9 +3364,10 @@ collapsed line, `docs/tool-groups.md` —, **Show images**, **Image width**,
 **Auto-resize images** — the three from `docs/images.md` — **Animate
 mascot** — the banner mascot's idle animation, read by the frame that poses
 the banner, `docs/mascot-animation.md` — **Error retry**,
-**Tools**, **Tool search** — the deferred tool schemas, on until a
-directory turns it off, `ALTER_ZERO_TOOL_SEARCH` seeding it,
-`docs/tool-search.md` —, **Permission
+**Tools**, **Tool search** — the deferred tool schemas, `auto`/`on`/`off`,
+`auto` by default (only once they reach a tenth of the window or 10k
+tokens), `ALTER_ZERO_TOOL_SEARCH` seeding it, `docs/tool-search.md` —,
+**Permission
 mode**, **Checkpoints**, **Auto compact**, **Project docs**, **Hooks**,
 **Skills**, **MCP** — the session-wide switch over the `/mcp` servers, on
 until a directory turns it off: off stops every server
@@ -3530,11 +3531,18 @@ Phase 118) — and so are the **`/mascot` and `/spinner` looks** (`mascot.json`/
 
 **Tool search** (`docs/tool-search.md`): the schemas of the tools a
 conversation rarely calls wait behind one small tool, **`toolsearch`**, instead
-of riding every request — every MCP server's tools and four built-in
+of riding every request — every MCP server's tools and three built-in
 **families**, each loading whole (`bashsend`/`bashwait`/`bashkill`/`bashlist`,
-the four agent companions, the four task tools, `imagegen`), while `bash`,
-`read`, `write`, `edit`, `agent`, `skill` and `askuserquestion` stay loaded
-(Hermes measured deferring its ask-the-user tool collapsing its use). Claude
+the four agent companions, `imagegen`), while `bash`, `read`, `write`,
+`edit`, `agent`, `skill`, `askuserquestion` and the four task tools stay
+loaded (Hermes measured deferring its ask-the-user tool collapsing its use;
+the live checklist is the session's planning surface). When is the
+`/settings` **Tool search** row's: `auto` (the default) defers only once the
+deferrable schemas reach a tenth of the model's window or 10,000 tokens,
+whichever is smaller (`tool_search::defers`, the window the config's
+`context`), since on a client-side wire a load re-reads the prompt uncached
+once — a session with no server is sent exactly as before; `on` defers
+whatever can wait, `off` nothing. Claude
 Code, Codex and Hermes were read at source first and the design takes a piece
 from each: the model sees a budgeted **listing** — one row per family, an MCP
 tool's name and first sentence, degrading to names then one row per server —
@@ -3570,10 +3578,12 @@ latches the native shape off and asks the round again plainly
 (`stream_searching_round`). Subagents
 split their own allowlisted set (a `tools:` list naming its tools without
 `ToolSearch` gets them inline, Claude Code's rule) and are briefed on their
-listing. On by default through the `/settings` **Tool search** row
-(`ALTER_ZERO_TOOL_SEARCH`); the library default is off
+listing. The row persists per directory and `ALTER_ZERO_TOOL_SEARCH` seeds
+it (`auto`, `on`, `off`; a value saved while it was a switch reads as the
+mode it meant); the library default is off
 (`LlmBackend::with_tool_search`), the smoke suite exports it `0`, and Phase
-178 drives the round trip against a recording stub.
+178 drives the round trip under `on` and both inline modes against a
+recording stub.
 
 **Image generation** (`docs/imagegen.md`): with the **ChatGPT Codex sign-in
 stored** — the `chatgpt_codex` provider's own token variable resolving

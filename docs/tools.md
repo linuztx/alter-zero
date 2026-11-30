@@ -73,10 +73,11 @@ least one `SKILL.md` was discovered, since with none it could answer nothing
 but "unknown skill" — and `imagegen` (`docs/imagegen.md`), offered while the
 ChatGPT Codex sign-in is stored, whatever provider the session runs on.
 
-**Tool search** (`docs/tool-search.md`, on by default) then decides which of
-them ride every request: the session companions (`bashsend`, `bashwait`,
-`bashkill`, `bashlist`), the agent companions, the task tools, `imagegen` and
-every MCP tool wait behind `toolsearch`, named in the `<system-reminder>`,
+**Tool search** (`docs/tool-search.md`; by default only once they are big
+enough to matter) then decides which of them ride every request: the session
+companions (`bashsend`, `bashwait`, `bashkill`, `bashlist`), the agent
+companions, `imagegen` and every MCP tool wait behind `toolsearch`, named in
+the `<system-reminder>`,
 until the model loads them — or the conversation reaches the state they serve
 (a session left running, an agent launched, the `imagegen` skill loaded). The
 `/settings` **Tool search** row sends them all inline again.

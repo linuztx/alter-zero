@@ -3,8 +3,9 @@
 Every request carries the schema of every tool it offers, and an agentic turn
 sends a request per round. Most of those schemas are for tools a given
 conversation never calls: the four agent companions until an agent is
-launched, the four task tools until the model plans, `imagegen` until someone
-wants a picture, and above all the MCP servers' tools — one connected server
+launched, the four session companions until a command is left running,
+`imagegen` until someone wants a picture, and above all the MCP servers'
+tools — one connected server
 can bring dozens of them, and a GitHub server alone is tens of thousands of
 tokens. **Tool search** holds those schemas back. The request carries their
 **names** instead, plus one small tool, `toolsearch`, that loads the ones the
@@ -23,14 +24,16 @@ rule):
 | `askuserquestion` | 485 | no — see *What stays loaded* |
 | `bashsend` `bashwait` `bashkill` `bashlist` | 528 | yes, loaded by themselves once a session exists |
 | `agentsend` `agentoutput` `agentkill` `agentlist` | 436 | yes, loaded by themselves once an agent is launched |
-| `taskcreate` `taskget` `tasklist` `taskupdate` | 676 | yes |
+| `taskcreate` `taskget` `tasklist` `taskupdate` | 676 | no — see *What stays loaded* |
 | `imagegen` | 301 | yes, loaded by itself with its skill |
 | every MCP tool | anything | yes |
 
-So a session with no MCP server holds ≈1.9k tokens of schemas out of every
-request — ≈1.6k where `imagegen` is not offered, which is any session without
-the ChatGPT sign-in — less ≈300 for `toolsearch` itself and the listing, and
-one with servers sends none of their schemas until the model asks for one.
+So the built-ins that can wait come to ≈1.3k tokens — ≈1k where `imagegen`
+is not offered, which is any session without the ChatGPT sign-in — against
+≈300 for `toolsearch` itself and the listing: too little to be worth a
+prompt-cache miss per load, which is why the default, `auto`, leaves a set
+this small inline (*When anything waits*). An MCP server is another matter:
+one sends none of its schemas until the model asks for one.
 
 ## What the three reference harnesses do
 
@@ -61,7 +64,10 @@ The lessons that shaped this:
 - **A loaded tool must not move the cached prefix**, where the wire allows
   it. Tool schemas render *ahead of* the conversation on every provider, so
   a change to `tools[]` re-reads the whole prompt once. Claude Code and Codex
-  both lean on a provider-side mechanism for exactly this reason.
+  both lean on a provider-side mechanism for exactly this reason, and Hermes
+  never changes the array at all — which is why all three can defer by
+  default. A client-side load cannot say the same, so here the default
+  defers only what is big enough to be worth a miss.
 - **Search must admit few, precise matches.** Here a match is *loaded*, so a
   loose search grows every later request. Hermes's two gates — the query's
   rarest term must match, and a long query must match half its terms — were
@@ -78,7 +84,7 @@ The lessons that shaped this:
 `llm::tool_search::is_deferrable` is the whole policy:
 
 - **Every MCP tool** (`mcp__server__tool`).
-- **Four built-in families**, each loading whole — a member loaded loads its
+- **Three built-in families**, each loading whole — a member loaded loads its
   siblings, since they only make sense together and one load is one change
   to the request:
 
@@ -86,7 +92,6 @@ The lessons that shaped this:
   | --- | --- | --- |
   | sessions | `bashsend` `bashwait` `bashkill` `bashlist` | a `bash` result leaves a session alive — the `Running (session …)` frame, a background launch, a Ctrl+B handoff — or a waiting-session notice arrives |
   | agents | `agentsend` `agentoutput` `agentkill` `agentlist` | the conversation calls `agent` |
-  | tasks | `taskcreate` `taskget` `tasklist` `taskupdate` | never — the model loads them when it plans |
   | images | `imagegen` | the conversation loads the `imagegen` skill |
 
   The loads-by-itself column is what keeps the deferral free where a result
@@ -98,18 +103,43 @@ The lessons that shaped this:
 
 `bash`, `read`, `write`, `edit` (every turn), `agent` (delegation's entry
 point — the subagent types ride the reminder), `skill` (the skills listing
-names it) and `askuserquestion` (Hermes's measurement above). `toolsearch`
-itself, whenever anything is deferred.
+names it), `askuserquestion` (Hermes's measurement above) and the four task
+tools: the live checklist under the status line is the session's planning
+surface (`docs/task-tools.md`), a model that is not shown the tools does not
+think to plan, and Claude Code, which defers its own, makes up for it with
+recurring reminders to use them — not worth ≈680 tokens. `toolsearch` itself,
+whenever anything is deferred.
 
-### Turning it on and off
+### When anything waits
 
-On by default. The `/settings` **Tool search** row (per directory, like the
-others, `docs/per-directory-state.md`) turns it off, and
-`ALTER_ZERO_TOOL_SEARCH` seeds the row for a run (`0`/`false`/`no`/`off`).
-Off is exactly the behaviour before this existed: every tool inline, no
-`toolsearch`, no listing. The library default is **off** —
-`LlmBackend::configure` sends everything, so an embedder or a test sees the
-same tool set as before; the boundary turns it on (`with_tool_search`).
+The `/settings` **Tool search** row (per directory, like the others,
+`docs/per-directory-state.md`) has three values, and `ALTER_ZERO_TOOL_SEARCH`
+seeds it for a run (`auto`, `on`/`true`/`1`/`yes`, `off`/`false`/`0`/`no`):
+
+- **`auto`** (the default) defers only once the deferrable schemas together
+  reach **a tenth of the model's context window or 10,000 tokens, whichever
+  is smaller** (`tool_search::auto_threshold`, `defers`) — Claude Code's
+  `auto` line, capped, since a schema costs what it costs on every request
+  however much room the window has left. The window is the session's (the
+  config's `context`, which `ALTER_ZERO_CONTEXT_WINDOW` overrides); an unknown
+  one counts as 128k. The built-ins alone are ≈1.3k, so they cross it only on
+  a window under ≈13k tokens: below the line every request is exactly what
+  `off` sends. One server of a few dozen tools crosses it.
+- **`on`** defers whatever can be deferred, whatever its size.
+- **`off`** is exactly the behaviour before this existed: every tool
+  inline, no `toolsearch`, no listing.
+
+The choice is made where a tool set is built — `sync_tool_specs` for the
+lead, `subagent_tools` for each subagent type over what its own allowlist
+admits, against the session's window or, for a type pinned to another
+model, the unknown one — so a server connecting mid-session can take a
+session over the line, and the derivation below keeps every tool the
+conversation already called declared across the switch. A value saved while
+the row was a switch reads as `on`/`off`, and one this build does not know
+as `auto`, rather than failing the settings file. The library default is
+**off** — `LlmBackend::configure` sends everything, so an embedder or a test
+sees the same tool set as before; the boundary sets the mode
+(`with_tool_search`).
 
 ### What the model is told
 
@@ -123,7 +153,6 @@ The following deferred tools are available through toolsearch. Their schemas are
 
 - bashsend, bashwait, bashkill, bashlist: answer, wait on, stop or list a command bash left running
 - agentsend, agentoutput, agentkill, agentlist: message, check on, stop or list the agents you launched
-- taskcreate, taskget, tasklist, taskupdate: a task list to plan and track multi-step work
 - imagegen: make or edit an image
 - mcp__github__create_issue: Create a new issue in a GitHub repository.
 ```
@@ -173,8 +202,8 @@ reason).
 - **Keywords** — ranked. Each tool is a document of its name's parts
   (`mcp__`, `__`, `_`, `-` and camelCase split; the server part kept apart),
   its description, its top-level parameter names and, for a built-in family,
-  a few curated keywords (`todo plan checklist` for the tasks — Codex's
-  `spawn_agent` carries the same kind of list). Terms are lowercased and
+  a few curated keywords (`subagent progress output` for the agent
+  companions — Codex's `spawn_agent` carries the same kind of list). Terms are lowercased and
   lightly stemmed (`creating`/`created`/`creates` → `creat`). Scoring is
   BM25 (k1 1.2, b 0.75) with the name weighted ×3 and the server and keywords
   ×2. Then the gates, before anything is loaded:
@@ -192,7 +221,7 @@ The model reads a short text — never the schemas, which ride the request
 itself from the next round on:
 
 ```text
-Loaded: taskcreate, taskget, tasklist, taskupdate
+Loaded: agentsend, agentoutput, agentkill, agentlist
 They are in your tool list now — call them directly.
 ```
 
@@ -215,7 +244,7 @@ that does not exist.
 
 The **cell** says it in a line, through the two-text split every
 `ToolOutcome::context` call uses (`docs/ask.md`): `● ToolSearch(select:…)`
-over `⎿ Loaded 4 tools: taskcreate, taskget, tasklist, taskupdate` — red
+over `⎿ Loaded 4 tools: agentsend, agentoutput, agentkill, agentlist` — red
 `⎿ No deferred tool matched` when nothing was loaded. Claude Code hides its
 call outright; here it is shown, quietly, because a loaded tool changes what
 every later request carries and the user can see why.
@@ -306,7 +335,7 @@ answer when it **fails** — most likely its arguments, written without the
 schema: the model-facing text gains
 
 ```text
-taskcreate was called before its schema was loaded, so its parameters were guessed. It is in your tool list now — check them there and call it again.
+agentsend was called before its schema was loaded, so its parameters were guessed. It is in your tool list now — check them there and call it again.
 ```
 
 and rule 2 above loads it (with its family) from the next round. The
@@ -343,10 +372,15 @@ them.` (`context_usage::Breakdown::held_back`) — over its rows.
   request carries the tool the first round loaded.
 - `llm::anthropic` / `llm::openai` — the native shape, its gates, and a
   request deferring a tool sending no header it did not send before.
-- `tests/headless.rs` — the real binary: `imagegen` named in the first
-  request's listing and in the tools of the next once the model called it.
-- `smoke.sh` Phase 178 — the cell, both requests' tools, the `/context` row
-  and the off switch, against a recording stub. Every other phase runs with
+- `llm::tool_search` / `settings` — the three values, their grammar and
+  saved spelling (a flag read as the mode it meant), `auto`'s line, and the
+  task tools riding every request.
+- `tests/headless.rs` — the real binary: under `auto` `imagegen` rides the
+  first request inline, and under `on` it is named in the first request's
+  listing and in the tools of the next once the model called it.
+- `smoke.sh` Phase 178 — under `on` the cell, both requests' tools, the
+  `/context` row; under `off` and `auto` every tool inline on the stub's 200k
+  window — against a recording stub. Every other phase runs with
   `ALTER_ZERO_TOOL_SEARCH=0` exported, so the screens they assert on — an MCP
   server's tools on `/context`, a companion a stub model calls — are the ones
   they were written against.

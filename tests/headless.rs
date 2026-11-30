@@ -2030,6 +2030,35 @@ fn draw_run(world: &World, chat: &StandIn, chatgpt: &ChatGpt, signed_in: bool) -
         .expect("the binary runs")
 }
 
+#[test]
+fn with_tool_search_on_imagegen_waits_until_the_model_calls_it() {
+    // Tool search `on` holds the tool back however small the set: the first
+    // request names it in the listing and carries `toolsearch` instead, and
+    // the round after the model called it declares it (docs/tool-search.md).
+    let world = World::new("draw-deferred");
+    let chat = StandIn::start();
+    let chatgpt = ChatGpt::start();
+    let out = draw_command(&world, &chat, &chatgpt, true)
+        .env("ALTER_ZERO_TOOL_SEARCH", "on")
+        .stdin(Stdio::null())
+        .output()
+        .expect("the binary runs");
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(stdout(&out).trim(), "Done.", "{}", stderr(&out));
+    let chats = chat.chat_requests();
+    assert_eq!(chats.len(), 2, "{chats:?}");
+    let first = offered_tools(&chats[0]);
+    assert!(!first.contains(&"imagegen".to_string()), "{first:?}");
+    assert!(first.contains(&"toolsearch".to_string()), "{first:?}");
+    assert!(
+        chats[0].contains("- imagegen: make or edit an image"),
+        "the first request lists the deferred tool: {}",
+        chats[0]
+    );
+    let second = offered_tools(&chats[1]);
+    assert!(second.contains(&"imagegen".to_string()), "{second:?}");
+}
+
 /// [`draw_run`]'s command, for a run that adds to its environment.
 fn draw_command(world: &World, chat: &StandIn, chatgpt: &ChatGpt, signed_in: bool) -> Command {
     imagegen_command(
@@ -2121,24 +2150,18 @@ fn a_chatgpt_sign_in_lets_another_providers_model_draw() {
     assert_eq!(stdout(&out).trim(), "Done.", "{}", stderr(&out));
     let chats = chat.chat_requests();
     assert_eq!(chats.len(), 2, "{chats:?}");
-    // The tool reached the stand-in provider's own model — the model that
-    // drew is not ChatGPT's — waiting behind tool search: named in the first
-    // request's listing, and in the tools of the next once the model called
-    // it (docs/tool-search.md).
+    // The tool rode the stand-in provider's own request: the model that
+    // drew is not ChatGPT's. (Tool search's `auto` leaves a set this small
+    // inline — docs/tool-search.md *When anything waits*.)
     assert!(
-        !offered_tools(&chats[0]).contains(&"imagegen".to_string()),
+        offered_tools(&chats[0]).contains(&"imagegen".to_string()),
         "{:?}",
         offered_tools(&chats[0])
     );
     assert!(
-        chats[0].contains("- imagegen: make or edit an image"),
-        "the first request lists the deferred tool: {}",
-        chats[0]
-    );
-    assert!(
-        offered_tools(&chats[1]).contains(&"imagegen".to_string()),
+        !offered_tools(&chats[0]).contains(&"toolsearch".to_string()),
         "{:?}",
-        offered_tools(&chats[1])
+        offered_tools(&chats[0])
     );
     // The sign-in was minted, and the picture asked for of Images 2.6.
     let requests = chatgpt.requests();

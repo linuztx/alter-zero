@@ -67,11 +67,11 @@ pub struct LlmBackend {
     /// places that set it, so the two cannot drift; shared by handle so the
     /// page's per-iteration pull costs a pointer copy.
     tool_definitions: Arc<[ToolDefinition]>,
-    /// Whether **tool search** holds the deferrable tools back
-    /// (`docs/tool-search.md`): off until the boundary turns it on
+    /// Which tools **tool search** holds back (`docs/tool-search.md`): off
+    /// until the boundary sets the session's mode
     /// ([`with_tool_search`](Self::with_tool_search)), so an embedder or a
     /// test sends every tool inline, as it always did.
-    tool_search: bool,
+    tool_search: tool_search::ToolSearchMode,
     /// The tools tool search holds back — the catalog every round loads
     /// from, derived per round from the conversation it sends. Empty with
     /// tool search off. Rebuilt with the client's own set.
@@ -272,7 +272,7 @@ impl LlmBackend {
             system_prompt,
             tools_enabled,
             tool_definitions,
-            tool_search: false,
+            tool_search: tool_search::ToolSearchMode::Off,
             deferred: DeferredTools::default(),
             deferred_definitions: Arc::default(),
             native_tool_search,
@@ -479,15 +479,18 @@ impl LlmBackend {
     }
 
     /// Hold the deferrable tools back behind the `toolsearch` tool
-    /// (`docs/tool-search.md`): every MCP tool and the four built-in
-    /// families leave the request, their names go to the listing, and each
-    /// round offers the ones its conversation has loaded. Tools must already
-    /// be enabled — a tools-off backend has nothing to defer. Composes with
-    /// the other attachments in any order, since each re-runs the split.
+    /// (`docs/tool-search.md`) as `mode` says: when it defers, every MCP
+    /// tool and the three built-in families leave the request, their names
+    /// go to the listing, and each round offers the ones its conversation
+    /// has loaded — `auto` only once they reach a tenth of the model's
+    /// window (its config's `context`) or ten thousand tokens. Tools must
+    /// already be enabled — a tools-off backend has nothing to defer.
+    /// Composes with the other attachments in any order, since each re-runs
+    /// the split.
     #[must_use]
-    pub fn with_tool_search(mut self, on: bool) -> Self {
+    pub fn with_tool_search(mut self, mode: tool_search::ToolSearchMode) -> Self {
         if self.tools_enabled {
-            self.tool_search = on;
+            self.tool_search = mode;
             self.sync_tool_specs();
         }
         self
@@ -520,13 +523,15 @@ impl LlmBackend {
         if let Some(manager) = &self.mcp {
             specs.extend(manager.tool_specs());
         }
-        // Tool search splits the set last, over everything attached: what is
-        // left is what every request carries (docs/tool-search.md).
-        let (specs, deferred) = if self.tool_search {
-            DeferredTools::split(specs)
-        } else {
-            (specs, DeferredTools::default())
-        };
+        // Tool search splits the set last, over everything attached, when its
+        // mode says so for this model's window: what is left is what every
+        // request carries (docs/tool-search.md).
+        let (specs, deferred) =
+            if tool_search::defers(self.tool_search, &specs, self.client.config().context) {
+                DeferredTools::split(specs)
+            } else {
+                (specs, DeferredTools::default())
+            };
         self.deferred_definitions = ToolDefinition::from_specs(deferred.specs());
         self.deferred = deferred;
         self.tool_definitions = ToolDefinition::from_specs(&specs);
@@ -1438,6 +1443,7 @@ impl ReplySource for LlmBackend {
                     self.mcp.as_ref(),
                     allowed,
                     self.tool_search,
+                    self.subagent_config().window_for(agent_type),
                 )
                 .0,
             )
@@ -1552,10 +1558,10 @@ struct SubagentConfig {
     /// The session's `imagegen` setup, so a subagent whose type allows it
     /// can make images too (`docs/imagegen.md`).
     imagegen: Option<super::imagegen::ImagegenSetup>,
-    /// Whether tool search defers a subagent's tools too
+    /// The mode tool search defers a subagent's tools in
     /// (`docs/tool-search.md` *Subagents*) — the session's setting, applied
     /// to each type's own set.
-    tool_search: bool,
+    tool_search: tool_search::ToolSearchMode,
     /// The backend's native-shape latch, shared: a refusal one agent meets
     /// is one the others need not meet again.
     native_tool_search: Arc<std::sync::atomic::AtomicBool>,
@@ -1666,7 +1672,7 @@ impl SubagentConfig {
         // reaches (docs/tool-search.md *Subagents*).
         let deferred = tool_search::deferred_section(
             &self
-                .tools_for(&allowed)
+                .tools_for(agent_type, &allowed)
                 .1
                 .listing(crate::skills::listing_budget(None)),
         );
@@ -1689,6 +1695,7 @@ impl SubagentConfig {
     /// nothing waits behind a search it was never given.
     fn tools_for(
         &self,
+        agent_type: &str,
         allowed: &crate::subagents::AgentTools,
     ) -> (Vec<serde_json::Value>, DeferredTools) {
         subagent_tools(
@@ -1697,7 +1704,20 @@ impl SubagentConfig {
             self.mcp.as_ref(),
             allowed,
             self.tool_search,
+            self.window_for(agent_type),
         )
+    }
+
+    /// The window a subagent of `agent_type` weighs its tools against for
+    /// `auto` — the session's, unless its definition pins another model,
+    /// whose window this session never learned (`docs/tool-search.md`
+    /// *Subagents*).
+    fn window_for(&self, agent_type: &str) -> Option<u64> {
+        if self.pinned_model(agent_type).is_some() {
+            None
+        } else {
+            self.client.config().context
+        }
     }
 
     /// The model a subagent of `agent_type` runs on when its definition pins
@@ -1760,18 +1780,21 @@ fn subagent_tool_specs(
     specs
 }
 
-/// [`subagent_tool_specs`] split for tool search when `tool_search` is on and
-/// the type may search (`AgentTools::allows` of `toolsearch` — every type
-/// without a `tools:` list, and any list naming `ToolSearch`).
+/// [`subagent_tool_specs`] split for tool search when `mode` defers its set
+/// for `window` and the type may search (`AgentTools::allows` of
+/// `toolsearch` — every type without a `tools:` list, and any list naming
+/// `ToolSearch`): a type is weighed on what its own allowlist admits, so in
+/// `auto` one that admits no server defers nothing.
 fn subagent_tools(
     skills: bool,
     imagegen: bool,
     mcp: Option<&super::mcp::McpManager>,
     allowed: &crate::subagents::AgentTools,
-    tool_search: bool,
+    mode: tool_search::ToolSearchMode,
+    window: Option<u64>,
 ) -> (Vec<serde_json::Value>, DeferredTools) {
     let specs = subagent_tool_specs(skills, imagegen, mcp, allowed);
-    if tool_search && allowed.allows(tool_search::TOOL_SEARCH_TOOL) {
+    if allowed.allows(tool_search::TOOL_SEARCH_TOOL) && tool_search::defers(mode, &specs, window) {
         DeferredTools::split(specs)
     } else {
         (specs, DeferredTools::default())
@@ -2103,7 +2126,7 @@ fn spawn_subagent_run(
     // Its type's set, split by tool search when that applies to it
     // (docs/tool-search.md *Subagents*): `specs` is what every round sends,
     // `deferred` the catalog each round loads from.
-    let (specs, deferred) = config.tools_for(&allowed);
+    let (specs, deferred) = config.tools_for(&agent_type, &allowed);
     // What its tool schemas add to every request beside the messages — the
     // compaction measure counts it beside a list it estimates whole
     // (docs/background-compaction.md *The lines on the gauge*).
@@ -4271,8 +4294,8 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
 
     #[test]
     fn tool_search_holds_the_deferrable_tools_out_of_the_request() {
-        let backend =
-            LlmBackend::configure(ModelConfig::fallback(), None, true).with_tool_search(true);
+        let backend = LlmBackend::configure(ModelConfig::fallback(), None, true)
+            .with_tool_search(tool_search::ToolSearchMode::On);
         assert_eq!(
             definition_names(&ReplySource::tool_definitions(&backend)),
             ["bash", "read", "write", "edit", "toolsearch"]
@@ -4293,17 +4316,45 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         assert!(!sent.contains(&"toolsearch".to_string()), "{sent:?}");
         assert!(ReplySource::deferred_tool_definitions(&backend).is_empty());
         // Switched off again, everything is back inline.
-        let back = backend.with_tool_search(true).with_tool_search(false);
+        let back = backend
+            .with_tool_search(tool_search::ToolSearchMode::On)
+            .with_tool_search(tool_search::ToolSearchMode::Off);
         assert_eq!(
             definition_names(&ReplySource::tool_definitions(&back)),
             sent
         );
         assert!(ReplySource::deferred_tool_definitions(&back).is_empty());
         // A tools-off backend defers nothing, since it offers nothing.
-        let off =
-            LlmBackend::configure(ModelConfig::fallback(), None, false).with_tool_search(true);
+        let off = LlmBackend::configure(ModelConfig::fallback(), None, false)
+            .with_tool_search(tool_search::ToolSearchMode::On);
         assert!(ReplySource::tool_definitions(&off).is_empty());
         assert!(ReplySource::deferred_tool_definitions(&off).is_empty());
+    }
+
+    #[test]
+    fn auto_tool_search_sends_a_small_set_as_it_was() {
+        // `auto` defers only once the deferrable schemas reach a tenth of the
+        // session's window or ten thousand tokens: the companions alone are
+        // far under that line on a real window, so the request is the one
+        // tool search off sends (docs/tool-search.md *When anything waits*).
+        let mut cfg = ModelConfig::fallback();
+        cfg.context = Some(200_000);
+        let plain = LlmBackend::configure(cfg.clone(), None, true);
+        let auto = LlmBackend::configure(cfg.clone(), None, true)
+            .with_tool_search(tool_search::ToolSearchMode::Auto);
+        assert_eq!(
+            definition_names(&ReplySource::tool_definitions(&auto)),
+            definition_names(&ReplySource::tool_definitions(&plain))
+        );
+        assert!(ReplySource::deferred_tool_definitions(&auto).is_empty());
+        // On a window whose tenth they reach, the same companions wait.
+        cfg.context = Some(1_000);
+        let cramped = LlmBackend::configure(cfg, None, true)
+            .with_tool_search(tool_search::ToolSearchMode::Auto);
+        assert_eq!(
+            definition_names(&ReplySource::deferred_tool_definitions(&cramped)),
+            SESSION_TOOLS
+        );
     }
 
     #[test]
@@ -4311,7 +4362,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         let (agent_tx, _agent_rx) = tokio::sync::mpsc::unbounded_channel();
         let agents = AgentRegistry::new(agent_tx);
         let first = LlmBackend::configure(ModelConfig::fallback(), None, true)
-            .with_tool_search(true)
+            .with_tool_search(tool_search::ToolSearchMode::On)
             .with_agents(agents.clone())
             .with_tasks(crate::tasks::TaskRegistry::new())
             .with_ask(AskGate::new());
@@ -4319,7 +4370,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             .with_agents(agents)
             .with_tasks(crate::tasks::TaskRegistry::new())
             .with_ask(AskGate::new())
-            .with_tool_search(true);
+            .with_tool_search(tool_search::ToolSearchMode::On);
         for backend in [&first, &last] {
             assert_eq!(
                 definition_names(&ReplySource::tool_definitions(backend)),
@@ -4330,6 +4381,10 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
                     "edit",
                     "agent",
                     "askuserquestion",
+                    "taskcreate",
+                    "taskget",
+                    "tasklist",
+                    "taskupdate",
                     "toolsearch"
                 ]
             );
@@ -4344,10 +4399,6 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
                     "agentoutput",
                     "agentkill",
                     "agentlist",
-                    "taskcreate",
-                    "taskget",
-                    "tasklist",
-                    "taskupdate",
                 ]
             );
         }
@@ -4355,8 +4406,8 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
 
     #[test]
     fn the_deferred_listing_is_the_catalogs_own() {
-        let backend =
-            LlmBackend::configure(ModelConfig::fallback(), None, true).with_tool_search(true);
+        let backend = LlmBackend::configure(ModelConfig::fallback(), None, true)
+            .with_tool_search(tool_search::ToolSearchMode::On);
         assert_eq!(
             ReplySource::deferred_tools_listing(&backend, 10_000),
             "- bashsend, bashwait, bashkill, bashlist: answer, wait on, stop or list a command \
@@ -4541,7 +4592,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         ]);
         let backend = LlmBackend::configure(ModelConfig::fallback(), None, true)
             .with_subagents(defs)
-            .with_tool_search(true);
+            .with_tool_search(tool_search::ToolSearchMode::On);
         let names = |agent_type: &str| {
             definition_names(&ReplySource::agent_tool_definitions(&backend, agent_type))
         };
@@ -4561,8 +4612,8 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
 
     #[test]
     fn a_subagent_is_briefed_on_the_tools_it_can_load() {
-        let backend =
-            LlmBackend::configure(ModelConfig::fallback(), None, true).with_tool_search(true);
+        let backend = LlmBackend::configure(ModelConfig::fallback(), None, true)
+            .with_tool_search(tool_search::ToolSearchMode::On);
         let briefing = ReplySource::agent_system_reminder(&backend, crate::agents::GENERAL_PURPOSE)
             .expect("a type with deferred tools is briefed on them");
         assert!(
@@ -4663,7 +4714,8 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         let mut cfg = ModelConfig::fallback();
         cfg.api_base = format!("http://127.0.0.1:{port}/v1");
         cfg.api_key = Some("not-a-real-key".into());
-        let backend = LlmBackend::configure(cfg, None, true).with_tool_search(true);
+        let backend = LlmBackend::configure(cfg, None, true)
+            .with_tool_search(tool_search::ToolSearchMode::On);
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         backend
             .spawn(

@@ -111,10 +111,10 @@ pub(crate) struct ModelSession {
     /// seeded from `ALTER_ZERO_TOOLS`, then owned by the `/settings` **Tools**
     /// knob. Every rebuild reads it, so a switch mid-session sticks.
     tools: bool,
-    /// Whether tool search holds the deferrable tools back
-    /// (`docs/tool-search.md`) — seeded from `ALTER_ZERO_TOOL_SEARCH`, then
-    /// owned by the `/settings` **Tool search** knob. Every rebuild reads it.
-    tool_search: bool,
+    /// Which tools wait behind `toolsearch` (`docs/tool-search.md`) —
+    /// seeded from `ALTER_ZERO_TOOL_SEARCH`, then owned by the `/settings`
+    /// **Tool search** knob. Every rebuild reads it.
+    tool_search: alter_zero::llm::tool_search::ToolSearchMode,
     /// The retry budget every round carries — the `/settings` **Error retry**
     /// knob (`docs/settings.md`).
     max_retries: u32,
@@ -1015,11 +1015,11 @@ impl ModelSession {
         self.rebuild_current();
     }
 
-    /// The `/settings` **Tool search** knob: hold the deferrable tools back
-    /// behind `toolsearch`, or send them all inline, from here on
+    /// The `/settings` **Tool search** knob: which tools wait behind
+    /// `toolsearch` from here on — `auto`, `on` or `off`
     /// (`docs/tool-search.md`).
-    pub(crate) fn set_tool_search(&mut self, on: bool) {
-        self.tool_search = on;
+    pub(crate) fn set_tool_search(&mut self, mode: alter_zero::llm::tool_search::ToolSearchMode) {
+        self.tool_search = mode;
         self.rebuild_current();
     }
 
@@ -1993,7 +1993,7 @@ fn session_backend(
     system_prompt: Option<String>,
     prompt_context: Option<String>,
     tools: bool,
-    tool_search: bool,
+    tool_search: alter_zero::llm::tool_search::ToolSearchMode,
     max_retries: u32,
     max_tool_calls: usize,
     registry: &BackgroundRegistry,
@@ -2019,7 +2019,8 @@ fn session_backend(
     // (`docs/settings.md`).
     let mut backend = LlmBackend::configure(cfg, system_prompt, tools)
         // Tool search (docs/tool-search.md): the deferrable tools wait behind
-        // `toolsearch` — every attachment below re-runs the split.
+        // `toolsearch` when the mode says so for this model's window — every
+        // attachment below re-runs the split.
         .with_tool_search(tool_search)
         .with_max_retries(max_retries)
         .with_max_tool_calls(max_tool_calls)
