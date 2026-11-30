@@ -254,6 +254,10 @@ read the file before another session's write landed and rename its copy over
 it after, bringing back the value that write replaced — a retired refresh
 token, which costs a sign-in at the next launch. A write waits at most two
 seconds for another's, which takes milliseconds, then goes on without it.
+Both the store lock and the per-credential lock explicitly unlock when their
+scope ends. A concurrent fork can keep a copy of the file descriptor until
+`exec`, even if the descriptor is marked close-on-exec, so closing the original
+descriptor alone can leave the lock held past the write or refresh.
 
 ### Persisting the model: `config.json`
 

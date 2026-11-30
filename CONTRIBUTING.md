@@ -21,6 +21,20 @@ paid for.
 | **Improve the docs** | A `docs/` page that no longer matches the code is a bug. So is a `CHANGELOG.md` entry that does not say what a user will notice. |
 | **Add a model provider** | Usually a `[providers.<id>]` block in [`providers.toml`](providers.toml) — the file's own header documents every key. For your own use alone, the same block in `~/.alter-zero/providers.toml` needs no change here ([`docs/user-providers.md`](docs/user-providers.md)). A provider with a new authentication shape or wire format is a feature: agree it first ([`docs/llm.md`](docs/llm.md)). |
 
+## AI-assisted contributions
+
+AI-assisted and AI-generated code are welcome. If you use AI to implement a
+feature, use the most capable coding model you have access to rather than
+choosing a model for speed alone.
+
+If you used AI, name the model or models in your pull request description and
+briefly say what you used each one for. Include the model version if you know it.
+
+You're responsible for what you submit. Review the diff, make sure you can
+explain the changes, and run the relevant checks. The same
+[design](#design-before-implementing) and [testing](#test-driven-development)
+requirements apply whether you wrote the code yourself or generated it with AI.
+
 ## Getting set up
 
 You need [rustup](https://rustup.rs) and a C compiler. The toolchain is pinned

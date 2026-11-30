@@ -305,11 +305,23 @@ const LOCK_POLL: std::time::Duration = std::time::Duration::from_millis(25);
 /// stopped in the middle of one holds the lock this long.
 const STORE_WRITE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
+/// An advisory keystore lock released when this guard is dropped.
+#[derive(Debug)]
+pub struct StoreLock(std::fs::File);
+
+impl Drop for StoreLock {
+    fn drop(&mut self) {
+        // A concurrent fork can duplicate the descriptor until exec. Closing
+        // our copy alone would leave the flock held until the child closes its.
+        let _ = self.0.unlock();
+    }
+}
+
 /// Take the lock on one credential of the store at `path` — the variable
 /// `key` names — across every process using the store: an advisory lock on
 /// a file of its own beside the store (the store is replaced by a rename on
 /// every write, so a lock on the store itself would not outlive one), held
-/// until the returned file is dropped. A sign-in whose refresh token is
+/// until the returned guard is dropped. A sign-in whose refresh token is
 /// single-use takes it around reading the stored token, the refresh, and
 /// writing back what the token rotated into, so a second session waits for
 /// the first and then reads that instead of presenting the token the first
@@ -324,7 +336,7 @@ pub fn lock_credential(
     path: &std::path::Path,
     key: &str,
     wait: std::time::Duration,
-) -> Option<std::fs::File> {
+) -> Option<StoreLock> {
     lock_beside(path, &format!("{key}.lock"), wait)
 }
 
@@ -332,7 +344,7 @@ pub fn lock_credential(
 /// holds across its read, its merge and its replacement, in every process
 /// ([`EnvFile::update_if`]). A lock of its own beside the per-credential
 /// ones, so a write never waits behind a refresh that is out.
-fn lock_store(path: &std::path::Path, wait: std::time::Duration) -> Option<std::fs::File> {
+fn lock_store(path: &std::path::Path, wait: std::time::Duration) -> Option<StoreLock> {
     lock_beside(path, "lock", wait)
 }
 
@@ -342,7 +354,7 @@ fn lock_beside(
     path: &std::path::Path,
     suffix: &str,
     wait: std::time::Duration,
-) -> Option<std::fs::File> {
+) -> Option<StoreLock> {
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -358,7 +370,7 @@ fn lock_beside(
     let until = std::time::Instant::now() + wait;
     loop {
         match file.try_lock() {
-            Ok(()) => return Some(file),
+            Ok(()) => return Some(StoreLock(file)),
             Err(std::fs::TryLockError::WouldBlock) if std::time::Instant::now() < until => {
                 std::thread::sleep(
                     LOCK_POLL.min(until.saturating_duration_since(std::time::Instant::now())),
@@ -790,6 +802,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = dir.path().join("not-made-yet").join(".env");
         let held = lock_credential(&store, "SOME_TOKEN", Duration::ZERO).expect("free");
+        // A child forked by another thread can hold a copy until it execs.
+        // Duplicate the descriptor to keep that window open deterministically.
+        let inherited = held.0.try_clone().unwrap();
         let asked = Instant::now();
         assert!(lock_credential(&store, "SOME_TOKEN", Duration::from_millis(200)).is_none());
         assert!(
@@ -800,7 +815,11 @@ mod tests {
         // Another credential's lock is its own.
         assert!(lock_credential(&store, "OTHER_TOKEN", Duration::ZERO).is_some());
         drop(held);
-        assert!(lock_credential(&store, "SOME_TOKEN", Duration::ZERO).is_some());
+        assert!(
+            lock_credential(&store, "SOME_TOKEN", Duration::ZERO).is_some(),
+            "the lock outlived its owner while a duplicate descriptor was still open"
+        );
+        drop(inherited);
         // Nothing was written into the store itself.
         assert!(!store.exists());
     }
