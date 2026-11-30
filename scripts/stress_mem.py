@@ -13,6 +13,10 @@ after Ctrl+O and Ctrl+D, after a resize both ways, after `/clear` and after
 the turns that follow it. No API key is used and nothing leaves the machine.
 
 `--output FILE` saves the readings as JSON; `--keep` keeps the scratch tree.
+`--massif DIR` runs the binary under valgrind's massif and writes a detailed
+heap snapshot per stage (`DIR/massif.turn_3` …, read with `ms_print`), which
+names the allocation sites behind each reading; everything runs about thirty
+times slower there, so ask for a few turns.
 """
 import argparse
 import hashlib
@@ -82,6 +86,7 @@ def main():
     parser.add_argument('--reply-lines', type=int, default=300, help='lines of the closing reply')
     parser.add_argument('--chunk', type=int, default=48, help='characters per streamed text piece')
     parser.add_argument('--verbose', action='store_true', help='each tool call its own cell (/settings Verbose output)')
+    parser.add_argument('--massif', type=Path, help='heap snapshots per stage under valgrind massif, into DIR')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--keep', action='store_true')
     args = parser.parse_args()
@@ -92,6 +97,9 @@ def main():
     if shutil.which('tmux') is None:
         parser.error('tmux must be available on PATH')
     binary = args.binary.resolve(strict=True)
+    if args.massif and shutil.which('valgrind') is None:
+        parser.error('--massif needs valgrind on PATH')
+    slow = 10 if args.massif else 1
     scratch = Path(__file__).resolve().parent.parent / 'work'
     scratch.mkdir(exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix='stress-memory-', dir=scratch))
@@ -207,7 +215,7 @@ def main():
         return tmux('capture-pane', '-t', 'stress', '-p')
 
     def wait_for(check, timeout=300, interval=.05):
-        deadline = time.monotonic() + timeout
+        deadline = time.monotonic() + timeout * slow
         while time.monotonic() < deadline:
             if check():
                 return
@@ -228,7 +236,13 @@ def main():
 
     readings = []
 
+    def pause(seconds):
+        time.sleep(seconds * slow)
+
     def sample(stage):
+        if args.massif:
+            subprocess.run(['vgdb', f'--pid={pid}', 'detailed_snapshot', str(args.massif / f'massif.{stage}')],
+                           capture_output=True, timeout=600)
         reading = {'stage': stage, **memory(pid)}
         readings.append(reading)
         print(json.dumps(reading), flush=True)
@@ -237,17 +251,22 @@ def main():
         prompt = f'Keep improving the module. Revision {turn}.'
         tmux('send-keys', '-t', 'stress', '-l', prompt)
         wait_for(lambda: prompt in pane())
-        time.sleep(.2)
+        pause(.2)
         tmux('send-keys', '-t', 'stress', 'Enter')
         wait_for(lambda: summaries() >= done_before + 1)
-        time.sleep(.6)
+        pause(.6)
 
     try:
-        command = 'exec ' + shlex.join(['env', *[f'{key}={val}' for key, val in overrides.items()], str(binary)])
+        launch = [str(binary)]
+        if args.massif:
+            args.massif.mkdir(parents=True, exist_ok=True)
+            launch = ['valgrind', '--tool=massif', f'--massif-out-file={args.massif / "massif.out"}',
+                      '--depth=40', '--threshold=0.5', '--vgdb=yes', *launch]
+        command = 'exec ' + shlex.join(['env', *[f'{key}={val}' for key, val in overrides.items()], *launch])
         tmux('new-session', '-d', '-s', 'stress', '-x', 120, '-y', 40, '-c', root / 'project', command)
         pid = int(tmux('display-message', '-p', '-t', 'stress', '#{pane_pid}').strip())
         wait_for(lambda: '❯' in pane(), 20)
-        time.sleep(.5)
+        pause(.5)
         sample('startup')
         started = time.monotonic()
         for turn in range(1, args.turns + 1):
@@ -256,26 +275,26 @@ def main():
         elapsed = time.monotonic() - started
         tmux('send-keys', '-t', 'stress', 'C-o')
         wait_for(lambda: 'T R A N S C R I P T' in pane(), interval=.01)
-        time.sleep(.5)
+        pause(.5)
         sample('transcript_open')
         tmux('send-keys', '-t', 'stress', 'C-o')
-        time.sleep(.3)
+        pause(.3)
         tmux('send-keys', '-t', 'stress', 'C-d')
-        time.sleep(.8)
+        pause(.8)
         sample('context_open')
         tmux('send-keys', '-t', 'stress', 'C-d')
-        time.sleep(.3)
+        pause(.3)
         tmux('resize-window', '-t', 'stress', '-x', 90, '-y', 30)
-        time.sleep(1)
+        pause(1)
         tmux('resize-window', '-t', 'stress', '-x', 120, '-y', 40)
-        time.sleep(1)
+        pause(1)
         sample('resized')
         tmux('send-keys', '-t', 'stress', '-l', '/clear')
         wait_for(lambda: '/clear' in pane())
-        time.sleep(.2)
+        pause(.2)
         tmux('send-keys', '-t', 'stress', 'Enter')
         wait_for(lambda: 'Revision' not in pane())
-        time.sleep(1)
+        pause(1)
         sample('clear')
         done = summaries()
         for extra in range(1, args.after_clear + 1):
