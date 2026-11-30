@@ -80,6 +80,7 @@ use ratatui::crossterm::{execute, queue};
 use ratatui::layout::{Position, Rect};
 use ratatui::style::Color;
 use ratatui::text::Line;
+use ratatui::widgets::{Paragraph, Widget};
 use rustix::termios::{OptionalActions, SpecialCodeIndex};
 
 use crate::app::App;
@@ -88,7 +89,6 @@ use crate::links;
 use crate::ui;
 
 mod anchor;
-mod batch;
 mod output;
 pub mod query;
 
@@ -249,6 +249,19 @@ pub struct InlineViewport {
 /// renderers wrap to for rows nobody sees.
 const HEADLESS_SIZE: (u16, u16) = (100, 50);
 
+/// The most cells one slice of a commit is rendered into
+/// ([`InlineViewport::draw_rendered`]). A ratatui cell is about 40 bytes, so
+/// a slice stays near 80 KiB at any width — under glibc's default 128 KiB
+/// mmap threshold, which a freed buffer larger than that would raise for the
+/// rest of the session (`docs/memory.md`).
+const COMMIT_SLICE_CELLS: usize = 2_048;
+
+/// The rows of a `width`-column screen one commit slice holds — at least one.
+fn commit_slice_rows(width: u16) -> u16 {
+    let rows = COMMIT_SLICE_CELLS / usize::from(width.max(1));
+    u16::try_from(rows.max(1)).unwrap_or(u16::MAX)
+}
+
 impl InlineViewport {
     /// Enter raw mode and reserve `min_height` rows at the bottom for the live
     /// region, anchored to the current cursor row (mirrors how ratatui seats an
@@ -398,6 +411,24 @@ impl InlineViewport {
             typeahead: Vec::new(),
             headless: true,
             anchor: None,
+        }
+    }
+
+    /// A viewport over a `width` × `height` screen that is painted exactly as
+    /// a terminal's is — every paint path runs and renders the same cells —
+    /// with the bytes dropped instead of sent. What a paint costs is measured
+    /// on it (`tests/commit_memory.rs`, `docs/memory.md`); a session runs on
+    /// [`init`] or [`headless`].
+    ///
+    /// [`init`]: InlineViewport::init
+    /// [`headless`]: InlineViewport::headless
+    #[must_use]
+    pub fn offscreen(width: u16, height: u16) -> Self {
+        Self {
+            screen: Rect::new(0, 0, width, height),
+            view: Rect::new(0, 0, width, 1),
+            headless: false,
+            ..Self::headless()
         }
     }
 
@@ -952,13 +983,12 @@ impl InlineViewport {
         if self.screen.height == 0 {
             return Ok(());
         }
-        // The batch's rows, rendered as they are drawn (`batch::BatchCells`).
-        let mut cells = batch::BatchCells::new(lines, self.screen.width);
-        // Turn the reserved blocks into pictures *before* the rows are
-        // addressed: a committed image is written into the terminal's real
-        // scrollback exactly once, and scrolls with the text from then on
-        // (`docs/images.md`).
-        cells.stamp(&mut self.images);
+        // The rows are rendered as they are written, a slice at a time
+        // through one scratch buffer — never the whole batch as one buffer,
+        // which at ~40 bytes a cell made a 10,000-row rebuild 50–80 MB
+        // (`draw_rendered`, `docs/memory.md`).
+        let mut rows = lines.into_iter();
+        let mut scratch = Buffer::empty(Rect::default());
 
         // i32 so the running sums never underflow/overflow a u16.
         let mut drawn: i32 = self.view.top().into();
@@ -966,26 +996,28 @@ impl InlineViewport {
         let viewport: i32 = self.view.height.into();
         let screen: i32 = self.screen.height.into();
 
-        // Draw screen-fulls, scrolling up minimally, until the rest of the buffer
+        // Draw screen-fulls, scrolling up minimally, until the rest of the batch
         // plus the viewport fits — so the final batch is a single draw.
         while remaining + viewport > screen {
             let to_draw = remaining.min(screen);
             let scroll = 0.max(drawn + to_draw - screen);
             self.scroll_up(scroll as u16)?;
-            self.draw_lines(
+            self.draw_rendered(
                 (drawn - scroll) as u16,
                 to_draw as u16,
-                cells.take(to_draw as u16),
+                &mut rows,
+                &mut scratch,
             )?;
             drawn += to_draw - scroll;
             remaining -= to_draw;
         }
         let scroll = 0.max(drawn + remaining + viewport - screen);
         self.scroll_up(scroll as u16)?;
-        self.draw_lines(
+        self.draw_rendered(
             (drawn - scroll) as u16,
             remaining as u16,
-            cells.take(remaining as u16),
+            &mut rows,
+            &mut scratch,
         )?;
         drawn += remaining - scroll;
 
@@ -1571,6 +1603,39 @@ impl InlineViewport {
         Ok(tail)
     }
 
+    /// Render the next `n` of `rows` (one wrapped row each) and write them at
+    /// terminal row `y`, at most [`commit_slice_rows`] of them at a time
+    /// through `scratch` — so what a commit holds is a slice of rows however
+    /// many it writes. The reserved picture blocks are stamped per slice
+    /// *before* its rows are addressed: a committed image is written into the
+    /// terminal's real scrollback exactly once, and scrolls with the text from
+    /// then on; a block a slice boundary cuts through is drawn as two runs,
+    /// each from the row offset its first carrier names, as the Ctrl+O pager
+    /// draws one its window cuts (`docs/images.md`).
+    fn draw_rendered(
+        &mut self,
+        y: u16,
+        n: u16,
+        rows: &mut impl Iterator<Item = Line<'static>>,
+        scratch: &mut Buffer,
+    ) -> io::Result<()> {
+        let width = self.screen.width;
+        let per_slice = commit_slice_rows(width);
+        let mut done = 0;
+        while done < n {
+            let take = (n - done).min(per_slice);
+            let area = Rect::new(0, 0, width, take);
+            scratch.resize(area);
+            scratch.reset();
+            let slice: Vec<Line<'static>> = rows.by_ref().take(usize::from(take)).collect();
+            Paragraph::new(slice).render(area, scratch);
+            self.images.stamp(scratch);
+            self.draw_lines(y.saturating_add(done), take, &scratch.content)?;
+            done += take;
+        }
+        Ok(())
+    }
+
     /// Paint a live-region `buffer` (its area is the current viewport) to the
     /// screen in one shot — the region is small, so a full repaint is cheap and
     /// flicker-free.
@@ -1911,6 +1976,127 @@ mod tests {
         assert!(term.exit_overlay().is_ok());
         assert!(term.restore().is_ok());
         assert!(term.take_typeahead().is_empty());
+    }
+
+    /// Where a [`captured`] viewport's bytes go.
+    type Capture = std::sync::Arc<std::sync::Mutex<Vec<u8>>>;
+
+    /// A viewport over a `width` × `height` screen that keeps every byte its
+    /// paints write in the returned capture.
+    fn captured(width: u16, height: u16) -> (InlineViewport, Capture) {
+        let capture = Capture::default();
+        let term = InlineViewport {
+            backend: ratatui::backend::CrosstermBackend::new(super::Output::Captured(
+                std::sync::Arc::clone(&capture),
+            )),
+            ..InlineViewport::offscreen(width, height)
+        };
+        (term, capture)
+    }
+
+    /// Everything written into `capture` since the last call.
+    fn written(capture: &Capture) -> Vec<u8> {
+        std::mem::take(&mut *capture.lock().expect("the capture's lock"))
+    }
+
+    /// The cell a terminal shows for `cell`, in the emulator's terms: what
+    /// it reads, its two colours and the attributes a row here can carry.
+    fn shown_as(cell: &Cell) -> (String, vt100::Color, vt100::Color, bool, bool, bool) {
+        let colour = |c: ratatui::style::Color| match c {
+            ratatui::style::Color::Rgb(r, g, b) => vt100::Color::Rgb(r, g, b),
+            ratatui::style::Color::Indexed(i) => vt100::Color::Idx(i),
+            _ => vt100::Color::Default,
+        };
+        let m = cell.modifier;
+        (
+            cell.symbol().to_string(),
+            colour(cell.fg),
+            colour(cell.bg),
+            m.contains(ratatui::style::Modifier::BOLD),
+            m.contains(ratatui::style::Modifier::ITALIC),
+            m.contains(ratatui::style::Modifier::UNDERLINED),
+        )
+    }
+
+    #[test]
+    fn a_commit_rendered_in_slices_reaches_the_terminal_cell_for_cell() {
+        // docs/memory.md: a commit is rendered a slice at a time through one
+        // scratch buffer instead of as one buffer of every row. The terminal
+        // must end up holding, in its scrollback and on screen, exactly what
+        // the whole batch rendered at once would show — every symbol, colour
+        // and attribute, wide glyphs and all.
+        use ratatui::style::{Color, Modifier};
+        use ratatui::text::{Line, Span};
+        use ratatui::widgets::{Paragraph, Widget};
+        let (width, height) = (256, 20);
+        assert!(
+            super::commit_slice_rows(width) < height,
+            "the fixture must cut every screenful into several slices"
+        );
+        let lines: Vec<Line<'static>> = (0..70u8)
+            .map(|i| {
+                let row = Line::from(vec![
+                    Span::styled(
+                        format!("{i:>3} "),
+                        Style::default().fg(Color::Indexed(i % 16)),
+                    ),
+                    Span::styled(
+                        format!("row {i} 日本語 text"),
+                        Style::default()
+                            .fg(Color::Rgb(i, 200 - i, 7))
+                            .bg(Color::Rgb(10, 20, i))
+                            .add_modifier(if i % 3 == 0 {
+                                Modifier::BOLD
+                            } else {
+                                Modifier::ITALIC
+                            }),
+                    ),
+                    Span::styled(" tail", Style::default().add_modifier(Modifier::UNDERLINED)),
+                ]);
+                if i % 5 == 0 { row.right_aligned() } else { row }
+            })
+            .collect();
+        let area = Rect::new(0, 0, width, lines.len() as u16);
+        let mut whole = Buffer::empty(area);
+        Paragraph::new(lines.clone()).render(area, &mut whole);
+
+        let app = crate::app::App::new();
+        let (mut term, capture) = captured(width, height);
+        term.insert_before(lines.clone());
+        term.draw(1, |_, _| {}, &app).expect("the paint");
+        let mut parser = vt100::Parser::new(height, width, 1_000);
+        parser.process(&written(&capture));
+
+        // The emulator's rows oldest first: its scrollback, then its screen.
+        parser.screen_mut().set_scrollback(usize::MAX);
+        let kept = parser.screen().scrollback();
+        for (i, _) in lines.iter().enumerate() {
+            let (offset, row) = if i < kept {
+                (kept - i, 0)
+            } else {
+                (0, (i - kept) as u16)
+            };
+            parser.screen_mut().set_scrollback(offset);
+            for x in 0..width {
+                let cell = parser.screen().cell(row, x).expect("in the grid");
+                if cell.is_wide_continuation() {
+                    continue;
+                }
+                let got = (
+                    cell.contents().to_string(),
+                    cell.fgcolor(),
+                    cell.bgcolor(),
+                    cell.bold(),
+                    cell.italic(),
+                    cell.underline(),
+                );
+                assert_eq!(
+                    got,
+                    shown_as(&whole[(x, i as u16)]),
+                    "committed row {i}, column {x}"
+                );
+            }
+        }
     }
 
     /// Render `line` into a `width`-wide one-row buffer the way every full-cell

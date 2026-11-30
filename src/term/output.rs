@@ -77,6 +77,9 @@ impl<W: Write> Write for FrameWriter<W> {
 pub(super) enum Output {
     Terminal(FrameWriter<File>),
     Nowhere,
+    /// Every byte a paint wrote, kept where a test can read it back.
+    #[cfg(test)]
+    Captured(std::sync::Arc<std::sync::Mutex<Vec<u8>>>),
 }
 
 impl Output {
@@ -94,6 +97,14 @@ impl Write for Output {
         match self {
             Self::Terminal(out) => out.write(buf),
             Self::Nowhere => Ok(buf.len()),
+            #[cfg(test)]
+            Self::Captured(bytes) => {
+                bytes
+                    .lock()
+                    .expect("the capture's lock")
+                    .extend_from_slice(buf);
+                Ok(buf.len())
+            }
         }
     }
 
@@ -101,6 +112,8 @@ impl Write for Output {
         match self {
             Self::Terminal(out) => out.flush(),
             Self::Nowhere => Ok(()),
+            #[cfg(test)]
+            Self::Captured(_) => Ok(()),
         }
     }
 }
