@@ -672,6 +672,33 @@ HTTP/TLS state remain, and raw conversation history still grows as work
 is recorded. A single item's temporary expanded rows and the allocator's
 retained pages can also affect RSS, so the reduction varies with the session.
 
+## The Ctrl+D window
+
+`scripts/stress_mem.py` drives the real binary through a working session
+against a loopback stand-in for the model: every turn a parallel batch of two
+`bash` commands with large outputs (`seq 1 60000`, `yes … | head -n 20000`)
+and a `read` of a 3,000-line file, then an `edit` and a 1,500-line `write`,
+then a long markdown reply. After twelve such turns the request was 4.2 MB
+and the process's private memory (`RssAnon`) 42.6 MB. Opening Ctrl+D took it
+to **82.5 MB**, and closing it gave back only part of that.
+
+The view builds its whole window when it opens so that scrolling it is
+O(viewport) (`docs/context.md`), and it built it as owned ratatui rows: per
+wrapped row a `Line`, a `Vec<Span>`, the gutter's `String` and the text's
+`String`. massif put that at about 230 bytes for a row of `seq` output, whose
+text is six bytes, and a model reads hundreds of thousands of such rows in a
+long session. Nothing of it was kept past the close (`ContextCache::release`),
+but four small blocks a row are exactly what glibc never returns.
+
+The window now goes into the Ctrl+O transcript's compact store
+(`ui::cached_lines`), a row at a time as it is wrapped: text in one slab,
+styles interned, a few bytes a span. A draw expands only the rows it paints,
+borrowing their text, and the stale window is dropped before a rebuild so an
+open view never holds two. `tests/context_view_memory.rs` builds the window
+over twelve 64 KiB outputs of short lines and allows 80 bytes a row; it
+failed at **230** and passes at **49**, where the whole window went from
+26.2 MB to 5.6 MB.
+
 ## An idle animation, on the emptiest screen
 
 The banner mascot moves while the conversation is empty

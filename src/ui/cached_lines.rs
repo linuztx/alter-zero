@@ -9,7 +9,7 @@ use ratatui::layout::Alignment;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
-#[derive(Default)]
+#[derive(Default, Clone, Debug)]
 pub(super) struct CachedLines {
     text: String,
     /// Each span's text length then style id, encoded as full-width usize
@@ -28,6 +28,7 @@ pub(super) struct CachedLines {
     pub(super) appended: usize,
 }
 
+#[derive(Clone, Debug)]
 struct CachedLine {
     /// Exclusive span-stream and text offsets. Their starts are the
     /// previous row's ends, including for rows with no spans.

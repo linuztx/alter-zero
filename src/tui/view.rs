@@ -461,7 +461,7 @@ impl Session<'_> {
         }
         let screen = self.term.screen();
         let body = self.context.body(&self.app, screen.width);
-        let max = ui::tool_view_max_scroll_for(body.lines.len(), screen.height);
+        let max = ui::tool_view_max_scroll_for(body.len(), screen.height);
         // A ←/→ press lands against the page as built — its width, its
         // wrapping — before the settle clamps it.
         self.app.resolve_debug_moves(&body.headers, max);
@@ -498,7 +498,7 @@ impl Session<'_> {
         self.app.set_classifier_context(context);
         let screen = self.term.screen();
         let body = ui::classifier_body(&self.app, screen.width);
-        let max = ui::tool_view_max_scroll_for(body.lines.len(), screen.height);
+        let max = ui::tool_view_max_scroll_for(body.len(), screen.height);
         self.app.resolve_debug_moves(&body.headers, max);
         self.app.settle_classifier_scroll(max);
         let app = &self.app;

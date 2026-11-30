@@ -69,7 +69,7 @@ fn the_page_opens_each_message_on_its_role_chip() {
     app.set_classifier_context(Some("## Task context\n- Read(/p/a.rs)".to_string()));
     let page = classifier_body(&app, 80);
     let texts: Vec<String> = page
-        .lines
+        .lines()
         .iter()
         .map(|l| plain(l).trim_end().to_string())
         .collect();
