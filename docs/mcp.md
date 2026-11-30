@@ -991,7 +991,9 @@ a scripted `sh` stdio server, `std::net::TcpListener` HTTP servers):
   to a server behind one ended at discovery with the gateway's `403`.
   These requests follow any redirect, as a provider's do: they carry none
   of an entry's headers, and a metadata document may be served from
-  elsewhere.
+  elsewhere. Their answers are read up to 64 KiB (`AUTH_BODY_MAX_BYTES`, the
+  cap the providers' token reads use): a success past it fails naming the
+  cap, as an MCP message past its own does, and a refusal keeps its status.
 
   **The flow stops where it should.** The cancel token is checked between
   discovery, registration and the browser, so Esc during discovery never

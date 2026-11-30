@@ -10,6 +10,7 @@
 //! the challenge parse, the store format, form encoding — are unit-tested;
 //! the HTTP/socket work is exercised by the manager's fixtures.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -1701,14 +1702,58 @@ fn get_json_within(url: &str, timeout: Duration) -> Result<Value, String> {
     if !response.status().is_success() {
         return Err(format!("HTTP {}", response.status().as_u16()));
     }
-    response
-        .json::<Value>()
-        .map_err(|e| format!("bad JSON: {e}"))
+    // Read up to the cap, then parsed from its bytes as the HTTP client's
+    // `json()` parsed them — failing in its words, which a failed read's
+    // error still carries.
+    let body = read_auth_body(response)
+        .map_err(|e| format!("bad JSON: {e}"))?
+        .ok_or_else(auth_body_too_large)?;
+    serde_json::from_slice(&body).map_err(|_| "bad JSON: error decoding response body".to_string())
+}
+
+/// The most of an authorization server's answer a sign-in reads. A
+/// metadata document, a token answer and a registration are each a few
+/// kilobytes, and the providers' own token reads stop at the same 64 KiB.
+/// Past it an answer is treated as an MCP message past its cap is: a
+/// success is refused with an error naming the cap, a refusal keeps its
+/// status and loses its body.
+const AUTH_BODY_MAX_BYTES: usize = 64 * 1024;
+
+/// An answer's body, read up to [`AUTH_BODY_MAX_BYTES`] — `Ok(None)` when it
+/// runs past that, the read's own error when it could not be read.
+fn read_auth_body(response: impl Read) -> std::io::Result<Option<Vec<u8>>> {
+    let mut body = Vec::new();
+    let limit = u64::try_from(AUTH_BODY_MAX_BYTES)
+        .unwrap_or(u64::MAX)
+        .saturating_add(1);
+    response.take(limit).read_to_end(&mut body)?;
+    Ok((body.len() <= AUTH_BODY_MAX_BYTES).then_some(body))
+}
+
+/// What a success past [`AUTH_BODY_MAX_BYTES`] is refused with.
+fn auth_body_too_large() -> String {
+    format!(
+        "the server's answer is over {} KB",
+        AUTH_BODY_MAX_BYTES / 1024
+    )
+}
+
+/// An answer as `(status, body)`, the body read as the HTTP client's
+/// `text()` read it — lossily, and empty when it could not be read — up to
+/// [`AUTH_BODY_MAX_BYTES`]. `Err` only for a success past it.
+fn answer_of(response: reqwest::blocking::Response) -> Result<(u16, String), String> {
+    let status = response.status().as_u16();
+    let body = match read_auth_body(response) {
+        Ok(Some(body)) => String::from_utf8_lossy(&body).into_owned(),
+        Ok(None) if (200..300).contains(&status) => return Err(auth_body_too_large()),
+        Ok(None) | Err(_) => String::new(),
+    };
+    Ok((status, body))
 }
 
 /// POST a form and hand back `(status, body)` raw — the exchange and the
 /// refresh classify a refusal themselves (`Err` only when no answer arrived
-/// at all).
+/// at all, or a success too large to read: [`answer_of`]).
 /// `basic` is a client's HTTP Basic `Authorization` value
 /// ([`client_authentication`]).
 fn post_form_raw(
@@ -1728,8 +1773,7 @@ fn post_form_raw(
         .body(form_encode(params))
         .send()
         .map_err(|e| format!("request failed: {}", crate::llm::transport_message(&e)))?;
-    let status = response.status().as_u16();
-    Ok((status, response.text().unwrap_or_default()))
+    answer_of(response)
 }
 
 /// An OAuth error answer in words: the `error` and `error_description` of
@@ -2173,8 +2217,8 @@ fn try_register(
                 crate::llm::transport_message(&e)
             ))
         })?;
-    let status = response.status().as_u16();
-    let text = response.text().unwrap_or_default();
+    let (status, text) =
+        answer_of(response).map_err(|e| Failed(format!("registration failed: {e}")))?;
     if !(200..300).contains(&status) {
         let detail = oauth_error_detail(status, &text);
         // 408 and 429 are "not now", like a 5xx: only a decision is a
@@ -4819,6 +4863,63 @@ mod tests {
             }
         });
         format!("http://127.0.0.1:{port}/token")
+    }
+
+    /// An authorization server's answer is read up to 64 KiB — far more than
+    /// a metadata document, a token answer or a registration needs. One
+    /// within it reads as it always did; one past it is treated as an MCP
+    /// message past its cap is: a success refused with an error naming the
+    /// cap, a refusal kept as its status alone.
+    #[test]
+    fn an_authorization_servers_answer_is_read_up_to_its_cap() {
+        let timeout = Duration::from_secs(5);
+        let pad = "x".repeat(64 * 1024);
+        let big: &'static str =
+            Box::leak(format!(r#"{{"issuer":"i","pad":"{pad}"}}"#).into_boxed_str());
+        let base = discovery_fixture(vec![
+            ("/small", r#"{"issuer":"i"}"#),
+            ("/broken", "<html>not json</html>"),
+            ("/big", big),
+        ]);
+        let answer = format!(r#"{{"access_token":"{pad}"}}"#);
+        let endpoint = spawn_token_endpoint(move |form| match form {
+            "case=small" => (200, r#"{"access_token":"a"}"#.to_string()),
+            "case=refused" => (400, answer.clone()),
+            _ => (200, answer.clone()),
+        });
+        let post =
+            |case: &str| post_form_raw(&endpoint, &[("case".to_string(), case.to_string())], None);
+        // Within the cap: as it always read, in the words it always failed in.
+        assert_eq!(
+            get_json_within(&format!("{base}/small"), timeout),
+            Ok(serde_json::json!({"issuer": "i"}))
+        );
+        assert_eq!(
+            get_json_within(&format!("{base}/broken"), timeout),
+            Err("bad JSON: error decoding response body".to_string())
+        );
+        assert_eq!(
+            post("small"),
+            Ok((200, r#"{"access_token":"a"}"#.to_string()))
+        );
+        // Past it.
+        assert_eq!(
+            get_json_within(&format!("{base}/big"), timeout),
+            Err("the server's answer is over 64 KB".to_string())
+        );
+        assert_eq!(
+            post("refused"),
+            Ok((400, String::new())),
+            "a refusal keeps its status"
+        );
+        assert_eq!(
+            post("granted"),
+            Err("the server's answer is over 64 KB".to_string())
+        );
+        assert_eq!(
+            register_client(&endpoint, "http://127.0.0.1:1/callback", &[], None),
+            Err("registration failed: the server's answer is over 64 KB".to_string())
+        );
     }
 
     fn grant(access: &str, refresh: &str, token_endpoint: &str) -> StoredTokens {
