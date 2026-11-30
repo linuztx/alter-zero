@@ -185,6 +185,10 @@ release heading when a version is cut.
     three times over.
   - A long streaming reply keeps a fifth of the memory it did while it
     streams.
+  - A session at rest is about 2.5 MB smaller on Linux (12.6 MB to 10.0 MB
+    for a signed-in session of a release build): the functions it runs at
+    startup are laid out side by side again, a list that had fallen behind
+    several recent features (`docs/text-layout.md`).
 
 ### Fixed
 
