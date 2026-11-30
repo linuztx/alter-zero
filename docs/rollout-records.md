@@ -213,7 +213,8 @@ through the two ways it is rewritten:
   became of the conversation around it, and a background agent's request can
   finish inside a turn that is then cut (an undone submission, a withdrawn
   attempt) while the agent runs on.
-- **A resume** adopts the file. `session::parse_usage` reads the usage lines
+- **A resume** adopts the file. `session::read_rollout` (the one pass a
+  resume reads the file in, `parse_usage`'s rule) reads the usage lines
   back, each placed after the history items that precede it in the file, so a
   later rewrite keeps them where they were. The payload holds no position: the
   file's order is the record of it.

@@ -141,7 +141,14 @@ overlay machinery.
 - Serialization is `serde`/`serde_json` on **module-local record types**
   (`SessionMeta`, a tagged line enum) mapped to/from the app types, so the
   on-disk format is decoupled from `app/` and the app types stay
-  serde-free. Parsing skips malformed/unknown lines (forward compatibility);
+  serde-free. A resume reads the file **once, a line at a time**
+  (`session::read_rollout` → a `Rollout`: the meta, the items, the
+  checkpoints, the newest model line, the placed usage lines and whether the
+  file ends torn — what `parse_session`, `parse_checkpoints`, `parse_model`
+  and `parse_usage` give for its text, which a differential test holds it to),
+  never holding the file's text beside the history it yields
+  (`docs/memory.md`, *A resume read the rollout four times*). Parsing skips
+  malformed/unknown lines (forward compatibility);
   `parse_session` yields the meta + items and `None` for a file with no valid
   meta line.
 - Listing helpers: `preview_of` (the first non-blank `user` — or `shell`, see

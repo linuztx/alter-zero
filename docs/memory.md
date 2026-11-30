@@ -883,6 +883,26 @@ of a file of CRLF records, invalid bytes, blank and garbage lines) and the
 seed moves each entry in. `tests/history_memory.rs`: **+21.3 MB** for the
 same history, which is the entries themselves.
 
+## A resume read the rollout four times
+
+`/resume`, `--resume` and `--continue` read the rollout file whole into a
+string and parsed the history out of it, then walked the text three times
+more: for its checkpoints, for its newest model line and for its usage
+lines. The last of those built a whole second history to count positions
+with, and the text was kept until all four had run (on the `--resume` path,
+across the terminal's boot). A long session's rollout is tens of megabytes:
+a 20.3 MB one raised the load's peak by **59.8 MB**, on the main thread,
+before the first frame.
+
+`session::read_rollout` reads the file once, a line at a time, into a
+`Rollout`: the meta, the items, the checkpoints, the newest model, the placed
+usage lines and whether the file ends torn. These are the answers the four
+walks give for its text, which
+`reading_a_rollout_once_is_parsing_its_text_four_times` holds it to at every
+prefix of a file with a torn end, CRLF, two metas, a meta that is not the
+first line and garbage between. `tests/resume_memory.rs`: **+20.1 MB** for the
+same rollout, which is the history itself.
+
 ## An idle animation, on the emptiest screen
 
 The banner mascot moves while the conversation is empty
