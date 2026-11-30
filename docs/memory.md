@@ -773,6 +773,31 @@ first only when another snapshot still shares it.
 [`MessageText`]: ../src/llm/message_text.rs
 [`ToolArguments`]: ../src/llm/tool_arguments.rs
 
+## A read held the whole file
+
+The `read` tool took the window the model asked for — `offset`, `limit`, a
+2,000-line default — out of the whole file, which it read into memory first
+(`fs::read`) and copied once more when the bytes were not valid UTF-8
+(`from_utf8_lossy`). A model asked to look at the end of a log paid for the
+log: fifty lines of a 200 MB file cost 200 MB, or 400 MB, and the dynamic
+`mmap` threshold had kept many such blocks by then, so the pages stayed.
+
+A text file is now read as a stream (`tools::read_window`): the lines before
+the window are counted and passed over, the window's bytes are kept only as
+far as the 64 KiB output cap can show, and the lines after it only as far as
+the gutter's width needs to know — the end of the window, or the file's line
+count when the window reaches its end. The output is the old output byte for
+byte: decoding lossily a line at a time is the whole decoding, since a `\n`
+byte never sits inside a UTF-8 sequence, and numbering and decoding never
+shrink text, so the raw bytes up to the cap and one character past it are
+all the cut can show. `read_window_is_format_read_over_the_whole_file` holds
+it to the old pipeline over CRLF, a lone `\r`, invalid and cut-short UTF-8,
+long lines, empty lines and every offset, limit and cap, through buffers
+small enough to split every line. `tests/read_memory.rs` reads the last
+fifty lines of a 90 MB log, a window past its end and its first three
+lines: **+90.6 MB** of peak before, **+1.2 MB** after, and three times faster.
+The stream also gives way to Esc, which a file with no end now needs.
+
 ## An idle animation, on the emptiest screen
 
 The banner mascot moves while the conversation is empty

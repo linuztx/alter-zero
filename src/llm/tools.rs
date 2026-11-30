@@ -2077,6 +2077,140 @@ pub fn format_read(content: &str, offset: Option<usize>, limit: Option<usize>) -
     out
 }
 
+/// What a text `read` returns: [`format_read`]'s numbered window cut by
+/// [`truncate_output`] — or nothing, for a file with no bytes at all.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReadWindow {
+    /// The file is empty.
+    Empty,
+    /// The numbered window (or the past-the-end note), and whether the cap
+    /// cut it.
+    Text(String, bool),
+}
+
+/// [`format_read`] then [`truncate_output`] over a file read as a **stream**:
+/// the lines before the window are counted and passed over, the window's
+/// text is kept only as far as `max_bytes` can show, and the lines after it
+/// are counted only as far as the gutter's width needs. A read of fifty
+/// lines of a 200 MB log costs the fifty lines, where reading the file whole
+/// cost the log, and twice the log when it was not valid UTF-8
+/// (`docs/memory.md`, *A read held the whole file*).
+///
+/// The result is the whole file's: decoding lossily a line at a time is the
+/// whole decoding (a `\n` byte never sits inside a UTF-8 sequence), and
+/// numbering and decoding never shrink text, so the window's raw bytes up to
+/// the cap and one character past it are all the cut can show.
+pub fn read_window(
+    mut reader: impl std::io::BufRead,
+    offset: Option<usize>,
+    limit: Option<usize>,
+    max_bytes: usize,
+) -> std::io::Result<ReadWindow> {
+    /// One window line as far as the cap keeps it.
+    struct Kept {
+        bytes: Vec<u8>,
+        /// Every byte of the line is here, its `\n` seen.
+        whole: bool,
+    }
+    let start = offset.unwrap_or(1).max(1); // 1-based
+    let limit = limit.unwrap_or(READ_DEFAULT_LIMIT);
+    // The line number one past the window.
+    let past = start.saturating_add(limit);
+    // Lines past this one cannot change the result: the window is known to
+    // end at `past`, and the file to reach the window.
+    let enough = past.saturating_sub(1).max(start);
+    // Four bytes past the cap: one character, whole, beyond the cut.
+    let budget = max_bytes.saturating_add(4);
+    let mut lines = 0usize; // complete lines seen
+    let mut open = false; // bytes seen since the last `\n`
+    let mut any = false;
+    let mut kept: Vec<Kept> = Vec::new();
+    let mut kept_bytes = 0usize;
+    let mut cut = false;
+    'read: loop {
+        let buf = reader.fill_buf()?;
+        if buf.is_empty() {
+            break;
+        }
+        any = true;
+        let mut at = 0;
+        while at < buf.len() {
+            let rest = &buf[at..];
+            let newline = rest.iter().position(|&byte| byte == b'\n');
+            let piece = &rest[..newline.unwrap_or(rest.len())];
+            let number = lines + 1;
+            if (start..past).contains(&number) {
+                if !open {
+                    kept.push(Kept {
+                        bytes: Vec::new(),
+                        whole: true,
+                    });
+                }
+                let line = kept.last_mut().expect("the line just opened");
+                let room = budget.saturating_sub(kept_bytes);
+                if piece.len() > room {
+                    cut = true;
+                    line.whole = false;
+                }
+                let take = piece.len().min(room);
+                line.bytes.extend_from_slice(&piece[..take]);
+                kept_bytes += take;
+            }
+            match newline {
+                Some(newline) => {
+                    lines += 1;
+                    open = false;
+                    at += newline + 1;
+                    if lines >= enough {
+                        break 'read;
+                    }
+                }
+                None => {
+                    open = true;
+                    at = buf.len();
+                }
+            }
+        }
+        let consumed = at;
+        reader.consume(consumed);
+    }
+    if !any {
+        return Ok(ReadWindow::Empty);
+    }
+    // A last line with no `\n` is a line; a `\n` ending the file opens none.
+    let total = lines + usize::from(open);
+    if total < start && lines < enough {
+        let note = format!(
+            "(file has {total} line{}; offset {start} is past the end)",
+            if total == 1 { "" } else { "s" }
+        );
+        let (text, truncated) = truncate_output(note, max_bytes);
+        return Ok(ReadWindow::Text(text, truncated));
+    }
+    let end = if lines >= enough {
+        past
+    } else {
+        past.min(total + 1)
+    };
+    let width = (end - 1).max(1).to_string().len();
+    let mut out = String::new();
+    for (i, line) in kept.iter().enumerate() {
+        // `lines()` drops the `\r` of a `\r\n`, and only that one.
+        let ended = line.whole && start + i <= lines;
+        let bytes = match line.bytes.strip_suffix(b"\r") {
+            Some(stripped) if ended => stripped,
+            _ => &line.bytes[..],
+        };
+        let n = start + i;
+        out.push_str(&format!("{n:>width$} {}\n", String::from_utf8_lossy(bytes)));
+    }
+    if out.ends_with('\n') {
+        out.pop();
+    }
+    let (text, truncated) = truncate_output(out, max_bytes);
+    Ok(ReadWindow::Text(text, truncated || cut))
+}
+
 /// The compact display form of a file tool's `path` for the summary line —
 /// Claude-Code's look: a file under `cwd` reads by its relative path
 /// (`src/main.rs`), one outside it climbs with `../` segments
@@ -2734,6 +2868,68 @@ pub fn truncate_output(s: String, max_bytes: usize) -> (String, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_window_is_format_read_over_the_whole_file() {
+        let files: Vec<Vec<u8>> = vec![
+            b"".to_vec(),
+            b"a".to_vec(),
+            b"a\n".to_vec(),
+            b"\n".to_vec(),
+            b"\n\n".to_vec(),
+            b"one\ntwo\r\nthree\r\n\r\nfour".to_vec(),
+            b"tail\r".to_vec(),
+            b"x\r\r\ny\r".to_vec(),
+            b"bad \xE2\x82\nbytes \xFF\xFE end\n\xF0\x9F\x98".to_vec(),
+            "猫 cat\n🐈‍⬛ black cat\n".repeat(50).into_bytes(),
+            (0..300)
+                .map(|i| format!("{i}\n"))
+                .collect::<String>()
+                .into_bytes(),
+            ("x".repeat(5000) + "\n" + &"y".repeat(3000)).into_bytes(),
+            ("ä".repeat(70) + "\r\n").repeat(40).into_bytes(),
+        ];
+        let offsets = [
+            None,
+            Some(0),
+            Some(1),
+            Some(2),
+            Some(7),
+            Some(299),
+            Some(301),
+            Some(10_000),
+        ];
+        let limits = [None, Some(0), Some(1), Some(3), Some(50), Some(2_000)];
+        for bytes in &files {
+            let content = String::from_utf8_lossy(bytes);
+            for offset in offsets {
+                for limit in limits {
+                    for max_bytes in [0, 1, 2, 5, 64, 100, 999, 64 * 1024] {
+                        let expected = if content.is_empty() {
+                            ReadWindow::Empty
+                        } else {
+                            let (text, truncated) =
+                                truncate_output(format_read(&content, offset, limit), max_bytes);
+                            ReadWindow::Text(text, truncated)
+                        };
+                        // Small buffers put every chunk edge inside a line,
+                        // a `\r\n` and a multi-byte character.
+                        for capacity in [1, 3, 8192] {
+                            let reader = std::io::BufReader::with_capacity(capacity, &bytes[..]);
+                            let got = read_window(reader, offset, limit, max_bytes)
+                                .expect("an in-memory read");
+                            assert_eq!(
+                                got,
+                                expected,
+                                "{:?} offset {offset:?} limit {limit:?} cap {max_bytes} buffer {capacity}",
+                                String::from_utf8_lossy(&bytes[..bytes.len().min(40)])
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn tool_specs_offers_the_named_tools() {

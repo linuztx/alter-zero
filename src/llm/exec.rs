@@ -206,7 +206,7 @@ impl ToolExecutor for RealToolExecutor {
                 tools::parse_args::<tools::SessionArgs>(&call.arguments).map(SessionCall::legacy),
                 on_output,
             ),
-            "read" => run_read(&call.arguments, self.vision),
+            "read" => run_read(&call.arguments, self.vision, cancel),
             "write" => run_write(&call.arguments),
             "edit" => run_edit(&call.arguments),
             crate::llm::imagegen::IMAGEGEN_TOOL_NAME => match &self.imagegen {
@@ -1248,11 +1248,13 @@ impl PipeOutput {
 
 /// `read`: an image file (`tools::is_image_path`) is returned visually — see
 /// [`read_image`]; a text file returns `cat -n`-style numbered lines,
-/// byte-capped. On a model whose `/v1/models` record said "no image input"
-/// (`vision == Some(false)`), an image read fails as a recoverable error
-/// before touching the file — attaching would make the provider fail the
-/// whole turn instead (`docs/tools.md`).
-fn run_read(arguments: &str, vision: Option<bool>) -> ToolOutcome {
+/// byte-capped, read as a stream so that a window of a huge log costs the
+/// window ([`tools::read_window`], `docs/memory.md`). On a model whose
+/// `/v1/models` record said "no image input" (`vision == Some(false)`), an
+/// image read fails as a recoverable error before touching the file —
+/// attaching would make the provider fail the whole turn instead
+/// (`docs/tools.md`).
+fn run_read(arguments: &str, vision: Option<bool>, cancel: &CancelToken) -> ToolOutcome {
     let args: ReadArgs = match tools::parse_args(arguments) {
         Ok(a) => a,
         Err(e) => return arg_error(e),
@@ -1266,20 +1268,49 @@ fn run_read(arguments: &str, vision: Option<bool>) -> ToolOutcome {
         ));
     }
     let path = Path::new(&args.file_path);
-    let bytes = match std::fs::read(path) {
-        Ok(b) => b,
-        Err(err) => return ToolOutcome::error(format!("could not read {}: {err}", args.file_path)),
+    let failed = |err: std::io::Error| {
+        ToolOutcome::error(format!("could not read {}: {err}", args.file_path))
     };
     if tools::is_image_path(&args.file_path) {
-        return read_image(&args.file_path, &bytes);
+        return match std::fs::read(path) {
+            Ok(bytes) => read_image(&args.file_path, &bytes),
+            Err(err) => failed(err),
+        };
     }
-    let content = String::from_utf8_lossy(&bytes);
-    if content.is_empty() {
-        return ToolOutcome::ok(format!("(file {} is empty)", args.file_path));
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(err) => return failed(err),
+    };
+    let reader = std::io::BufReader::new(Cancellable {
+        inner: file,
+        cancel,
+    });
+    match tools::read_window(reader, args.offset, args.limit, TOOL_OUTPUT_MAX_BYTES) {
+        Ok(tools::ReadWindow::Empty) => {
+            ToolOutcome::ok(format!("(file {} is empty)", args.file_path))
+        }
+        Ok(tools::ReadWindow::Text(output, truncated)) => {
+            ToolOutcome::ok(output).with_truncated(truncated)
+        }
+        Err(err) => failed(err),
     }
-    let numbered = tools::format_read(&content, args.offset, args.limit);
-    let (output, truncated) = tools::truncate_output(numbered, TOOL_OUTPUT_MAX_BYTES);
-    ToolOutcome::ok(output).with_truncated(truncated)
+}
+
+/// A reader that gives way when the turn is cancelled: a `read` streams its
+/// file, so a file with no end (`/dev/zero`) or a very slow one stops at
+/// Esc instead of holding the turn's thread for good.
+struct Cancellable<'a, R> {
+    inner: R,
+    cancel: &'a CancelToken,
+}
+
+impl<R: Read> Read for Cancellable<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.cancel.is_cancelled() {
+            return Err(std::io::Error::other("the read was interrupted"));
+        }
+        self.inner.read(buf)
+    }
 }
 
 /// The image branch of `read` (`docs/tools.md`): bound the size, sniff the
@@ -1480,6 +1511,25 @@ fn temp_path(name: &str) -> std::path::PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_read_with_no_end_gives_way_to_a_cancel() {
+        // A streamed read of a file that never ends holds bounded memory, so
+        // it is the cancel that must end it (`docs/memory.md`).
+        let cancel = CancelToken::new();
+        let reading = cancel.clone();
+        let reader =
+            std::thread::spawn(move || run_read(r#"{"file_path":"/dev/zero"}"#, None, &reading));
+        std::thread::sleep(Duration::from_millis(100));
+        cancel.cancel();
+        let outcome = reader.join().expect("the read returns");
+        assert!(!outcome.ok);
+        assert_eq!(
+            outcome.output,
+            "could not read /dev/zero: the read was interrupted"
+        );
+    }
 
     fn call(name: &str, args: &str) -> ToolCallRequest {
         ToolCallRequest {

@@ -216,7 +216,13 @@ cores in `llm::tools`:
   (`docs/tool-streaming.md`).
 - **`read`** — reads the file; a text file applies `offset`/`limit`, formats
   numbered lines (`format_read`, pure), byte-caps the result; an image file
-  takes the image branch below.
+  takes the image branch below. A text file is read as a **stream**
+  (`tools::read_window`): the lines before the window are counted and passed
+  over and the window is kept only as far as the cap, so fifty lines of a
+  200 MB log cost the fifty lines — the same output, byte for byte, as
+  formatting the whole file (`docs/memory.md`, *A read held the whole
+  file*). The stream gives way to Esc, so a file with no end (`/dev/zero`)
+  cannot hold the turn's thread.
 - **`write`** — creates parent dirs, writes, and **displays** `describe_change`:
   a brand-new
   file is a `Wrote {N} lines to <path>` head over the **numbered contents**
