@@ -24,11 +24,12 @@ smoke_begin
 #     on the screen, bullet-less at the edge;
 #   - Ctrl+O still shows every call whole;
 #   - the `parallel` demo's three pings, one of which cannot resolve its
-#     host, settle as `Ran 3 shell commands · 1 failed (ctrl+o to expand)`.
+#     host, settle as `Ran 3 shell commands · 1 errored (ctrl+o to expand)`,
+#     the count in the line's own dim.
 S177="${S}_shellgroups"
 APP177="env ${CFG_ENV_NOHIST/ ALTER_ZERO_VERBOSE=1/} ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS $BIN"
 LINE177="Ran 2 shell commands, typed into 1 session (ctrl+o to expand)"
-PINGS177="Ran 3 shell commands · 1 failed (ctrl+o to expand)"
+PINGS177="Ran 3 shell commands · 1 errored (ctrl+o to expand)"
 case "$APP177" in
 *ALTER_ZERO_VERBOSE*) fail "the launch string still sets ALTER_ZERO_VERBOSE: $APP177" ;;
 esac
@@ -90,11 +91,12 @@ done
 keys "$S177" q
 wait_for 5 "$S177" -E '^❯' || fail "q did not close the transcript"
 
-# A failed command is counted: one of the three pings cannot resolve its host.
+# A command that errored is counted: one of the three pings cannot resolve its
+# host. The count is dim, never red.
 submit "$S177" "run three pings in parallel"
 wait_summaries 25 "$S177" 2 >/dev/null || fail "the parallel demo never finished"
 pings="$(pane "$S177" -S -400)"
-dump "captured pane + scrollback (three pings, one failed)" "$pings"
+dump "captured pane + scrollback (three pings, one errored)" "$pings"
 expect_eq "$(grep -cF "$PINGS177" <<<"$pings")" "1" "the three pings did not settle as one line counting the failure"
 expect_lacks "$pings" -F "Bash(ping -c 20" "a ping kept a cell of its own"
 

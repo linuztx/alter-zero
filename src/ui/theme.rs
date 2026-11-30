@@ -251,17 +251,16 @@ pub(super) const TOOL_GROUP_SESSION_PROMPT: &str = "session ";
 pub(super) const TOOL_GROUP_EXIT_LABEL: &str = "exit ";
 
 /// Between a group's first clause about commands or sessions and how many of
-/// them failed — `Ran 3 shell commands · 1 failed` (`docs/tool-groups.md`
+/// them errored — `Ran 3 shell commands · 1 errored` (`docs/tool-groups.md`
 /// *Failures*).
-pub(super) const TOOL_GROUP_FAILED_SEPARATOR: &str = " · ";
+pub(super) const TOOL_GROUP_ERRORED_SEPARATOR: &str = " · ";
 
-/// The collapsed group's failure count, `· 1 failed`: the error red softened
-/// toward the dim — the error toast's mix ([`toast_error_color`]) — so a
-/// failure catches the eye on a line that is otherwise dim, without the full
-/// red of a failed cell's bullet (`docs/tool-groups.md` *Failures*).
-pub(super) fn tool_group_failed_color() -> Color {
-    toast_error_color()
-}
+/// What the collapsed group calls the commands that exited non-zero or died
+/// of a signal, `· 1 errored`: such a command still ran and printed what it
+/// printed, which the model read, so `failed` overstated it. Drawn in the
+/// line's dim like the rest of it — no red on what is a fact about the turn
+/// (`docs/tool-groups.md` *Failures*).
+pub(super) const TOOL_GROUP_ERRORED: &str = "errored";
 
 /// How long a command in an open collapsed group must have run before the
 /// group's `⎿` row wears its clock — `$ grep -rn todo . (12s · 34 lines)` —

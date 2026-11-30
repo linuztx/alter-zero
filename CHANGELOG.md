@@ -89,10 +89,10 @@ release heading when a version is cut.
   - A long command, such as a heredoc that writes a whole file, shows its
     first two lines on the row, cut with `…`, as a command's own cell does.
     Ctrl+O shows all of it.
-  - A command that fails is counted in soft red, `Ran 3 shell commands · 1
-    failed`. The row says how a command ended when it did not simply finish:
-    `(exit 101)`, `(waiting for input)`, `(waiting for a password)`,
-    `(still running)`.
+  - A command that exits with an error is counted, in the line's own dim,
+    `Ran 3 shell commands · 1 errored`. The row says how a command ended when
+    it did not simply finish: `(exit 101)`, `(waiting for input)`,
+    `(waiting for a password)`, `(still running)`.
   - A command started in the background, moved there with **Ctrl+B**, or
     refused keeps its own cell. Ctrl+O still shows every call whole, and
     turning **Verbose output** on in `/settings` brings back a cell per call

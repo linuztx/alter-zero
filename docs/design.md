@@ -157,7 +157,7 @@ which Ctrl+V reads the clipboard from.
   to expand)` live — a described command's own words, `● Run the test
   suite…`, while the row shows it — its bullet blinking for as long as the
   group is open, between calls too, then one dim bullet-less `Ran 1 shell
-  command · 1 failed, read 2 files, listed 1 directory (ctrl+o to expand)`
+  command · 1 errored, read 2 files, listed 1 directory (ctrl+o to expand)`
   line once something that is not part of it arrives — a call of another
   kind, reply text, an error, the turn's end. The group is derived from the history (`app::group_run`), so
   every rebuild paints the same line; Ctrl+O keeps every call whole

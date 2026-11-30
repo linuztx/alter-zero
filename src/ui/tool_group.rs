@@ -145,9 +145,10 @@ fn clauses(counts: GroupCounts, active: bool) -> Vec<Clause> {
 
 /// The clauses as styled spans — `Read `, **`2`**, ` files, listed `, … —
 /// every piece in `style`, the counts bold on top of it, the first verb
-/// capitalised, the scratchpad edits' `+55 -2` in `dim`, and the failures —
-/// `· 1 failed` after the first clause about commands or sessions — in the
-/// group's softened red. `active` closes an open group's line with a `…`.
+/// capitalised, and in `dim` the scratchpad edits' `+55 -2` and the commands
+/// that exited with an error — `· 1 errored` after the first clause about
+/// commands or sessions (`docs/tool-groups.md` *Failures*). `active` closes
+/// an open group's line with a `…`.
 fn summary_spans(
     counts: GroupCounts,
     active: bool,
@@ -155,7 +156,7 @@ fn summary_spans(
     dim: Style,
 ) -> Vec<Span<'static>> {
     let mut spans = Vec::new();
-    let mut failures = (counts.failed > 0).then_some(counts.failed);
+    let mut errors = (counts.failed > 0).then_some(counts.failed);
     for (i, clause) in clauses(counts, active).into_iter().enumerate() {
         let verb = if i == 0 {
             capitalize(clause.verb)
@@ -183,13 +184,10 @@ fn summary_spans(
             }
         }
         if clause.commands
-            && let Some(failed) = failures.take()
+            && let Some(errored) = errors.take()
         {
-            spans.push(Span::styled(TOOL_GROUP_FAILED_SEPARATOR.to_string(), style));
-            spans.push(Span::styled(
-                format!("{failed} failed"),
-                Style::new().fg(tool_group_failed_color()),
-            ));
+            spans.push(Span::styled(TOOL_GROUP_ERRORED_SEPARATOR.to_string(), dim));
+            spans.push(Span::styled(format!("{errored} {TOOL_GROUP_ERRORED}"), dim));
         }
     }
     if active {

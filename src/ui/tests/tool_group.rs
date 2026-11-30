@@ -7,8 +7,7 @@ use super::*;
 use crate::app::Reasoning;
 use crate::ui::live::preview_lines;
 use crate::ui::theme::{
-    TOOL_PULSE_PERIOD, reasoning_label_color, tool_dim_color, tool_group_failed_color,
-    tool_running_color,
+    TOOL_PULSE_PERIOD, reasoning_label_color, tool_dim_color, tool_running_color,
 };
 use crate::ui::tool_group::{live_group_lines, tool_group_lines};
 use crate::ui::wrap::cols;
@@ -844,7 +843,7 @@ fn a_settled_run_of_shell_commands_is_how_many_ran() {
 }
 
 #[test]
-fn the_settled_line_names_every_step_and_counts_the_failures() {
+fn the_settled_line_names_every_step_and_counts_what_errored() {
     let items: Vec<HistoryItem> = [
         tool("Bash", "cargo build", ToolStatus::Ok, "Exit code: 0"),
         tool("Bash", "cargo test", ToolStatus::Failed, "Exit code: 101"),
@@ -879,18 +878,21 @@ fn the_settled_line_names_every_step_and_counts_the_failures() {
     assert_eq!(
         texts(&lines),
         [
-            "Ran 2 shell commands · 1 failed, typed into 1 session, waited on 1 session, \
+            "Ran 2 shell commands · 1 errored, typed into 1 session, waited on 1 session, \
              stopped 1 session, listed the running sessions, read 1 file (ctrl+o to expand)"
         ]
     );
-    let failed = lines[0]
+    // A command that exited non-zero still ran and printed what it printed,
+    // so the count says it errored, in the line's own dim — no red on a line
+    // that is a fact about the turn.
+    let errored = lines[0]
         .spans
         .iter()
-        .find(|span| span.content.contains("1 failed"))
-        .expect("the failures are a span of their own");
-    assert_eq!(failed.style.fg, Some(tool_group_failed_color()));
-    // The failure marker rides the first clause about commands or sessions,
-    // so a run of waits that saw its build fail still says so.
+        .find(|span| span.content.contains("1 errored"))
+        .expect("the errors are a span of their own");
+    assert_eq!(errored.style.fg, Some(reasoning_label_color()));
+    // The count rides the first clause about commands or sessions, so a run
+    // of waits that saw its build exit non-zero still says so.
     let waited = [HistoryItem::Tool(called(
         "BashWait",
         "cargo build",
@@ -905,8 +907,32 @@ fn the_settled_line_names_every_step_and_counts_the_failures() {
             100,
             &PathDisplay::VERBATIM
         )),
-        ["Waited on 1 session · 1 failed (ctrl+o to expand)"]
+        ["Waited on 1 session · 1 errored (ctrl+o to expand)"]
     );
+    // The open group's cell says it in its own dim, separator and all.
+    let app = holding(&[(
+        "Bash",
+        "cargo test",
+        r#"{"command":"cargo test"}"#,
+        false,
+        "Exit code: 101\nFAILED",
+    )]);
+    let live = live_group_lines(&app, 80, None, true);
+    assert_eq!(
+        texts(&live),
+        [
+            "● Running 1 shell command · 1 errored… (ctrl+o to expand)",
+            "  ⎿  $ cargo test (exit 101)",
+        ]
+    );
+    for piece in [" · ", "1 errored"] {
+        let span = live[0]
+            .spans
+            .iter()
+            .find(|span| span.content == piece)
+            .unwrap_or_else(|| panic!("{piece:?} is a span of its own"));
+        assert_eq!(span.style.fg, Some(tool_dim_color()), "{piece:?}");
+    }
 }
 
 #[test]

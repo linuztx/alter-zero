@@ -1837,7 +1837,7 @@ on: a run of `Read` calls and `bash` commands that only read —
 `read_only::read_kind`'s listings, searches and reads, never an image read —
 every other `bash` command as a **shell command** (`Running 1 shell
 command…`, settling as `Ran 1 shell command`, a failed one counted once —
-by its session where it ran in one — as a softened-red `· 1 failed`, and a
+by its session where it ran in one — as a dim `· 1 errored`, and a
 read's exit never, even one a later step sees, its session traced back
 through the conversation by `app::read_session`), the
 **session steps** working what one left running (`bashsend`, `bashwait`,
