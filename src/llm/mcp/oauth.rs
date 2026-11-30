@@ -1705,7 +1705,7 @@ fn get_json_within(url: &str, timeout: Duration) -> Result<Value, String> {
     // Read up to the cap, then parsed from its bytes as the HTTP client's
     // `json()` parsed them — failing in its words, which a failed read's
     // error still carries.
-    let body = read_auth_body(response)
+    let body = read_auth_body(response, timeout)
         .map_err(|e| format!("bad JSON: {e}"))?
         .ok_or_else(auth_body_too_large)?;
     serde_json::from_slice(&body).map_err(|_| "bad JSON: error decoding response body".to_string())
@@ -1721,13 +1721,34 @@ const AUTH_BODY_MAX_BYTES: usize = 64 * 1024;
 
 /// An answer's body, read up to [`AUTH_BODY_MAX_BYTES`] — `Ok(None)` when it
 /// runs past that, the read's own error when it could not be read.
-fn read_auth_body(response: impl Read) -> std::io::Result<Option<Vec<u8>>> {
+///
+/// The whole body is read `within` the request's timeout, as the HTTP
+/// client's `text()` and `json()` read it: its `Read` restarts the timeout
+/// at every read, so a server dripping its answer a byte at a time would
+/// otherwise hold a sign-in for the cap's worth of timeouts. A read past
+/// the deadline fails in the words a timed-out `text()` failed in.
+fn read_auth_body(mut response: impl Read, within: Duration) -> std::io::Result<Option<Vec<u8>>> {
+    let started = Instant::now();
     let mut body = Vec::new();
-    let limit = u64::try_from(AUTH_BODY_MAX_BYTES)
-        .unwrap_or(u64::MAX)
-        .saturating_add(1);
-    response.take(limit).read_to_end(&mut body)?;
-    Ok((body.len() <= AUTH_BODY_MAX_BYTES).then_some(body))
+    let mut chunk = [0u8; 8 * 1024];
+    loop {
+        let n = match response.read(&mut chunk) {
+            Ok(0) => return Ok(Some(body)),
+            Ok(n) => n,
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(err) => return Err(err),
+        };
+        if body.len() + n > AUTH_BODY_MAX_BYTES {
+            return Ok(None);
+        }
+        body.extend_from_slice(&chunk[..n]);
+        if started.elapsed() > within {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "error decoding response body",
+            ));
+        }
+    }
 }
 
 /// What a success past [`AUTH_BODY_MAX_BYTES`] is refused with.
@@ -1741,9 +1762,12 @@ fn auth_body_too_large() -> String {
 /// An answer as `(status, body)`, the body read as the HTTP client's
 /// `text()` read it — lossily, and empty when it could not be read — up to
 /// [`AUTH_BODY_MAX_BYTES`]. `Err` only for a success past it.
-fn answer_of(response: reqwest::blocking::Response) -> Result<(u16, String), String> {
+fn answer_of(
+    response: reqwest::blocking::Response,
+    within: Duration,
+) -> Result<(u16, String), String> {
     let status = response.status().as_u16();
-    let body = match read_auth_body(response) {
+    let body = match read_auth_body(response, within) {
         Ok(Some(body)) => String::from_utf8_lossy(&body).into_owned(),
         Ok(None) if (200..300).contains(&status) => return Err(auth_body_too_large()),
         Ok(None) | Err(_) => String::new(),
@@ -1773,7 +1797,7 @@ fn post_form_raw(
         .body(form_encode(params))
         .send()
         .map_err(|e| format!("request failed: {}", crate::llm::transport_message(&e)))?;
-    answer_of(response)
+    answer_of(response, HTTP_TIMEOUT)
 }
 
 /// An OAuth error answer in words: the `error` and `error_description` of
@@ -2217,8 +2241,8 @@ fn try_register(
                 crate::llm::transport_message(&e)
             ))
         })?;
-    let (status, text) =
-        answer_of(response).map_err(|e| Failed(format!("registration failed: {e}")))?;
+    let (status, text) = answer_of(response, HTTP_TIMEOUT)
+        .map_err(|e| Failed(format!("registration failed: {e}")))?;
     if !(200..300).contains(&status) {
         let detail = oauth_error_detail(status, &text);
         // 408 and 429 are "not now", like a 5xx: only a decision is a
@@ -2952,6 +2976,60 @@ mod tests {
     use super::*;
     use std::io::{Read, Write};
     use std::net::TcpListener;
+
+    /// A body a byte at a time, each byte after `pause`.
+    struct Drip {
+        left: usize,
+        pause: Duration,
+    }
+
+    impl Read for Drip {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.left == 0 || buf.is_empty() {
+                return Ok(0);
+            }
+            std::thread::sleep(self.pause);
+            self.left -= 1;
+            buf[0] = b' ';
+            Ok(1)
+        }
+    }
+
+    /// The HTTP client bounds each read of a body by its timeout, not the
+    /// body: an answer read up to the cap must still be bounded as a whole,
+    /// as the client's own `text()` and `json()` bounded it — or a server
+    /// dripping a byte at a time holds a sign-in for the cap's worth of
+    /// timeouts.
+    #[test]
+    fn an_answer_dripped_a_byte_at_a_time_is_bounded_as_a_whole() {
+        let started = Instant::now();
+        let read = read_auth_body(
+            Drip {
+                left: 200,
+                pause: Duration::from_millis(2),
+            },
+            Duration::from_millis(50),
+        );
+        let err = read.expect_err("a body slower than its deadline fails");
+        assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
+        assert_eq!(err.to_string(), "error decoding response body");
+        assert!(
+            started.elapsed() < Duration::from_millis(300),
+            "gave up only after {:?}",
+            started.elapsed()
+        );
+        // One within the deadline reads whole.
+        let body = read_auth_body(
+            Drip {
+                left: 5,
+                pause: Duration::from_millis(1),
+            },
+            Duration::from_secs(5),
+        )
+        .expect("a prompt body reads")
+        .expect("under the cap");
+        assert_eq!(body, b"     ");
+    }
 
     #[test]
     fn b64url_matches_the_rfc_vectors() {
