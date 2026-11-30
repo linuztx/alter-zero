@@ -3031,6 +3031,50 @@ mod tests {
         assert_eq!(body, b"     ");
     }
 
+    /// The whole-body deadline end to end, through a real socket and the HTTP
+    /// client: a metadata answer a server drips a byte at a time, slower
+    /// than the request's timeout allows but each byte well inside the
+    /// client's per-read timeout, fails within about that timeout — the
+    /// HTTP client's own `json()` failed it so — rather than being read for
+    /// as long as the server cares to drip.
+    #[test]
+    fn a_dripped_metadata_answer_fails_within_the_timeout() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = stream.read(&mut buf);
+            let body = br#"{"issuer":"http://x"}            "#;
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(head.as_bytes());
+            for byte in body {
+                std::thread::sleep(Duration::from_millis(150));
+                if stream.write_all(&[*byte]).is_err() {
+                    return;
+                }
+            }
+        });
+        let started = Instant::now();
+        let got = get_json_within(
+            &format!("http://127.0.0.1:{port}/meta"),
+            Duration::from_millis(1000),
+        );
+        let took = started.elapsed();
+        eprintln!(
+            "dripped answer: {:?} after {took:?}",
+            got.as_ref().map(|_| "parsed")
+        );
+        assert!(got.is_err(), "answered after {took:?}");
+        assert!(
+            took < Duration::from_millis(2500),
+            "gave up only after {took:?}"
+        );
+    }
+
     #[test]
     fn b64url_matches_the_rfc_vectors() {
         assert_eq!(b64url(b""), "");
