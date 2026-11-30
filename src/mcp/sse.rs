@@ -35,11 +35,14 @@ pub struct EventTooLarge {
 #[derive(Debug)]
 pub struct SseParser {
     event: Option<String>,
-    data: Vec<String>,
-    /// What `data` comes to once joined: its lines and a `\n` between each
-    /// two.
-    data_bytes: usize,
-    /// The most that may be.
+    /// The event's data so far — its `data:` lines and a `\n` between each
+    /// two — gathered as one string, so what it holds is what the limit
+    /// counts: a line apiece would keep a `String` for each empty one.
+    data: String,
+    /// Whether a `data:` line was read for the event: the first may be
+    /// empty, and the next one is still joined to it.
+    has_data: bool,
+    /// The most `data` may hold.
     limit: usize,
     /// The event being read went past `limit` and is being passed over.
     passing_over: bool,
@@ -56,8 +59,8 @@ impl SseParser {
     pub fn new(limit: usize) -> Self {
         Self {
             event: None,
-            data: Vec::new(),
-            data_bytes: 0,
+            data: String::new(),
+            has_data: false,
             limit,
             passing_over: false,
             partial: String::new(),
@@ -99,18 +102,22 @@ impl SseParser {
             "event" => self.event = Some(value.to_string()),
             "data" => {
                 let bytes = self
-                    .data_bytes
-                    .saturating_add(usize::from(!self.data.is_empty()))
+                    .data
+                    .len()
+                    .saturating_add(usize::from(self.has_data))
                     .saturating_add(value.len());
                 if bytes > self.limit {
                     self.event = None;
-                    self.data = Vec::new();
-                    self.data_bytes = 0;
+                    self.data = String::new();
+                    self.has_data = false;
                     self.passing_over = true;
                     return Err(EventTooLarge { limit: self.limit });
                 }
-                self.data_bytes = bytes;
-                self.data.push(value.to_string());
+                if self.has_data {
+                    self.data.push('\n');
+                }
+                self.data.push_str(value);
+                self.has_data = true;
             }
             _ => {} // id/retry/unknown — ignored
         }
@@ -145,20 +152,19 @@ impl SseParser {
         Ok(events)
     }
 
+    /// The bytes the event being read holds on the heap for its data.
+    #[cfg(test)]
+    fn retained_bytes(&self) -> usize {
+        self.data.capacity()
+    }
+
     /// The pending event, if any data accumulated — the blank-line flush.
     fn take_event(&mut self) -> Option<SseEvent> {
-        if self.data.is_empty() && self.event.is_none() {
+        if !self.has_data && self.event.is_none() {
             return None;
         }
-        let mut lines = std::mem::take(&mut self.data);
-        self.data_bytes = 0;
-        // A lone line — what a server sends nearly always — is the data as
-        // it is, not a copy of it joined to nothing.
-        let data = if lines.len() == 1 {
-            lines.pop().unwrap_or_default()
-        } else {
-            lines.join("\n")
-        };
+        self.has_data = false;
+        let data = std::mem::take(&mut self.data);
         let event = self.event.take().unwrap_or_else(|| "message".to_string());
         // A name with no data is dispatchable per spec, but neither MCP
         // transport sends one — treat it as noise rather than surfacing an
@@ -310,5 +316,24 @@ mod tests {
                 data: "ok".to_string(),
             }]
         );
+    }
+
+    /// The bound is on what an event holds, not only on the bytes it
+    /// counts: an event of empty `data:` lines — a byte each, the `\n`
+    /// between two — must not keep a line's bookkeeping for every byte.
+    #[test]
+    fn an_event_of_empty_data_lines_holds_about_what_it_counts() {
+        let limit = 1 << 20;
+        let mut p = SseParser::new(limit);
+        for _ in 0..limit - 1 {
+            assert_eq!(p.push_line("data:"), Ok(None));
+        }
+        assert!(
+            p.retained_bytes() <= 2 * limit,
+            "{} bytes held for an event of {limit} bytes",
+            p.retained_bytes()
+        );
+        let event = p.push_line("").unwrap().unwrap();
+        assert_eq!(event.data, "\n".repeat(limit - 2));
     }
 }
