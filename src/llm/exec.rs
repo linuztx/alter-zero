@@ -5408,4 +5408,59 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
     const BASH_WAIT: &str = crate::llm::tools::BASH_WAIT_TOOL;
     const BASH_KILL: &str = crate::llm::tools::BASH_KILL_TOOL;
     const BASH_LIST: &str = crate::llm::tools::BASH_LIST_TOOL;
+
+    /// `command` through the pipe runner on a thread of its own — its
+    /// outcome, or `None` when the call has not returned within `limit`.
+    fn exec_within(command: &str, cancel: &CancelToken, limit: Duration) -> Option<ToolOutcome> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let args = serde_json::json!({ "command": command }).to_string();
+        let cancel = cancel.clone();
+        std::thread::spawn(move || {
+            let out = RealToolExecutor::new().execute(&call("bash", &args), &cancel, &mut |_| {});
+            let _ = tx.send(out);
+        });
+        rx.recv_timeout(limit).ok()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_job_still_flooding_the_pipe_at_the_exit_never_wedges_the_call() {
+        // The command exits with a job of its own still writing as fast as
+        // it can, a byte a write, so the readers fill the bounded channel
+        // long before the reap is done. The reap stops the job, and the
+        // fold takes what the readers hold until they reach the end of the
+        // pipe before anything waits for them to finish.
+        let out = exec_within(
+            "yes | dd bs=1 2>/dev/null & sleep 0.3",
+            &CancelToken::new(),
+            Duration::from_secs(30),
+        )
+        .expect("the call returns");
+        assert!(out.ok, "{}", &out.output[..out.output.len().min(200)]);
+        assert!(
+            out.context
+                .as_deref()
+                .is_some_and(|context| context.contains(tools::REAPED_NOTE)),
+            "the job outlived the command and was stopped"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn esc_stops_a_command_that_floods_its_pipe() {
+        // `yes`: there is always more output to fold than the fold has
+        // taken, and the loop must still look up between chunks to see the
+        // Esc.
+        let cancel = CancelToken::new();
+        let esc = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            esc.cancel();
+        });
+        let out = exec_within("yes", &cancel, Duration::from_secs(30)).expect("Esc stops it");
+        assert_eq!(
+            out.error_kind,
+            Some(crate::stream::ToolErrorKind::Interrupted)
+        );
+    }
 }
