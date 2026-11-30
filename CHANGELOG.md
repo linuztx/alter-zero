@@ -166,6 +166,26 @@ release heading when a version is cut.
   kept word for word beside your messages, where it used to survive only if
   the summary repeated it.
 
+- **Long sessions take about half the memory.** In a twelve-turn session of
+  large command outputs, big file reads, edits, writes and long replies,
+  measured with the new `scripts/stress_mem.py`, the app's peak went from
+  124 MB to 60 MB, and what it holds after a `/clear` from 65 MB to 32 MB.
+  - Opening Ctrl+D took 40 MB on that session and now takes 8 MB: its view
+    of the context is kept the compact way the Ctrl+O transcript is.
+  - Resizing the terminal, `/clear`, a rewind and `--resume` no longer build
+    the whole conversation's screen at once to redraw it, which cost up to
+    96 MB on a wide terminal each time.
+  - Each turn grows the app less: the conversation's text is shared between
+    the copies a request makes instead of copied every round, and the
+    transcript's bookkeeping for each row takes half the space it did.
+  - `read` of a few lines of a huge file costs those lines, not the file: 50
+    lines at the end of a 90 MB log took 90 MB.
+  - Resuming a long conversation reads its file once instead of four times,
+    and launching reads your input history once instead of holding it
+    three times over.
+  - A long streaming reply keeps a fifth of the memory it did while it
+    streams.
+
 ### Fixed
 
 - **A file cut off at the model's output limit is no longer half-handled.**
@@ -260,6 +280,22 @@ release heading when a version is cut.
   turn's connection then dropped, the retry kept the thought the failed
   attempt had shown, next to the one the retried reply showed
   (`docs/offline.md`).
+
+- **A command that prints without end no longer takes the app down.** A
+  command printing faster than the app could take in its output, such as
+  `yes` or a `cat` of a big file, had its output queued without bound, and
+  the queue kept the app from noticing the command's time was up: an endless
+  one was never stopped, and the app grew until the system killed it. A
+  command now waits for the app to catch up, as it would in a terminal, and
+  stops when its time is up (`docs/memory.md`).
+
+- **An MCP server that logs while you are idle no longer grows the app's
+  memory.** Every notification a server sent between tool calls was kept
+  for good: 200,000 log lines took 40 MB. They are now read and let go.
+
+- **`read` of a file with no end stops at Esc.** `read` of `/dev/zero` or a
+  similar file used to fill memory until the system killed the app; it now
+  reads in bounded memory, and Esc stops it.
 
 ## [0.20.0] - 2026-11-23
 

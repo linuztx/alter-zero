@@ -29,6 +29,16 @@ what is resident now, `VmHWM` for the peak a transient spike leaves behind):
 End-to-end numbers below come from driving the real binary under tmux with an
 OpenRouter key and sampling the process's `VmRSS`.
 
+For a whole working session with no key at all, `scripts/stress_mem.py`
+drives the release binary under tmux against a loopback stand-in for the
+model, which plays an agent that works hard every turn: two large command
+outputs and a big read in one parallel batch, an edit and a write, a long
+markdown reply. It samples `VmRSS`, `RssAnon` and the peak after every turn,
+after Ctrl+O and Ctrl+D, a resize both ways, `/clear` and the turns after
+it; `--massif DIR` runs it under valgrind and writes a detailed heap
+snapshot per stage, which names the allocation sites behind each reading.
+The sections from *The Ctrl+D window* on were found and measured with it.
+
 ## What was wrong
 
 `llm::models::parse_models` deserialized the response into
@@ -1011,3 +1021,17 @@ good, with whatever the linker left beside it.** Keep the functions an idle
 session runs listed (`layout/idle-functions.txt`, `docs/text-layout.md`),
 so a session keeps in memory the megabyte it runs and not the eight around
 it, and take the list again when startup changes.
+
+And an eighth for anything a session reads: **read what you need, a line at a
+time, never the whole file to take a part of it.** A log the model reads
+fifty lines of, a rollout a resume adopts, the input history a launch seeds:
+each was read whole and walked, some of them several times, and each is now
+read once, as a stream (`tools::read_window`, `session::read_rollout`,
+`history::parse_history_from`), into what is kept and nothing beside it.
+
+And a ninth for anything that queues: **every queue needs a bound and a
+reader.** A command's output out-ran its fold and queued hundreds of
+megabytes; an MCP server's notifications queued for a reader that ignored
+them. A bounded channel holds a producer back the way a terminal holds back
+a program it cannot draw fast enough, and a message nobody will read is
+dropped where it is read.
