@@ -16,9 +16,11 @@
 //!
 //! [`App::history`]: crate::app::App::history
 
+use std::fmt;
 use std::io::{self, BufRead};
 use std::path::{Path, PathBuf};
 
+use serde::de::{self, IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
 
 use crate::agents::AgentStatus;
@@ -1154,6 +1156,123 @@ fn parse_line(line: &str) -> Option<ItemRecord> {
         .map(|record| record.item)
 }
 
+/// The `/resume` listing's read of a rollout's head (`docs/resume.md`): the
+/// meta line and the first-user-message preview ([`preview_of`]'s) within
+/// `max_lines` lines and `cap` bytes of `reader` — `None` unless both are
+/// there, codex's eligibility. The head is read a line at a time as it always
+/// was: a line the ceiling cuts fails to parse and is skipped, and the scan
+/// stops at the first line that isn't UTF-8. But only a record that can
+/// still answer is parsed — a line whose type a cheap peek reads as any
+/// other (a tool's output, a thought, a sidecar) is stepped over without
+/// building it — and the scan returns the moment it has both, so the usual
+/// head (the meta, the model, the first message) is all it reads of a file.
+#[must_use]
+pub fn scan_head(
+    reader: impl BufRead,
+    max_lines: usize,
+    cap: u64,
+) -> Option<(SessionMeta, String)> {
+    let mut reader = reader.take(cap);
+    let mut line = String::new();
+    let mut meta = None;
+    let mut preview = None;
+    for _ in 0..max_lines {
+        line.clear();
+        match reader.read_line(&mut line) {
+            // The end, the ceiling, or a line that isn't UTF-8.
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        // A record of a known type that can no longer change the answer —
+        // the first meta and the first preview win — is not built at all.
+        if let Some(kind) = record_kind(line.trim()) {
+            let wanted = match kind.as_str() {
+                "session_meta" => meta.is_none(),
+                "message" => preview.is_none(),
+                _ => false,
+            };
+            if !wanted {
+                continue;
+            }
+        }
+        match parse_line(&line) {
+            Some(ItemRecord::SessionMeta(parsed)) => {
+                meta.get_or_insert(parsed);
+            }
+            Some(ItemRecord::Message(message)) if preview.is_none() => {
+                preview =
+                    role_from(&message.role).and_then(|role| message_preview(role, &message.text));
+            }
+            _ => {}
+        }
+        if meta.is_some() && preview.is_some() {
+            break;
+        }
+    }
+    Some((meta?, preview?))
+}
+
+/// A rollout line's record type, read without building its payload: the
+/// object's `type` when the line is an object naming one, once, as a string
+/// — `None` for anything else (not an object, no `type`, a `type` repeated
+/// or given otherwise), which a caller must parse whole to know.
+fn record_kind(line: &str) -> Option<String> {
+    serde_json::from_str::<KindPeek>(line).ok()?.0
+}
+
+/// [`record_kind`]'s reading of a line: each key compared where it lies,
+/// every value but the `type` stepped over unread.
+struct KindPeek(Option<String>);
+
+impl<'de> Deserialize<'de> for KindPeek {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Peek;
+        impl<'de> Visitor<'de> for Peek {
+            type Value = KindPeek;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+                formatter.write_str("a rollout record")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<KindPeek, A::Error> {
+                let mut kind = None;
+                while let Some(KeyIsType(is_type)) = map.next_key()? {
+                    if !is_type {
+                        map.next_value::<IgnoredAny>()?;
+                    } else if kind.is_some() {
+                        return Err(de::Error::duplicate_field("type"));
+                    } else {
+                        kind = Some(map.next_value::<String>()?);
+                    }
+                }
+                Ok(KindPeek(kind))
+            }
+        }
+        deserializer.deserialize_map(Peek)
+    }
+}
+
+/// An object key, read only for whether it is `type`.
+struct KeyIsType(bool);
+
+impl<'de> Deserialize<'de> for KeyIsType {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Key;
+        impl Visitor<'_> for Key {
+            type Value = KeyIsType;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+                formatter.write_str("a key")
+            }
+
+            fn visit_str<E: de::Error>(self, key: &str) -> Result<KeyIsType, E> {
+                Ok(KeyIsType(key == "type"))
+            }
+        }
+        deserializer.deserialize_str(Key)
+    }
+}
+
 /// Push the history item `record` is onto `items` — nothing for a record that
 /// is none: the meta, a sidecar, a message in a role this build doesn't know.
 /// The one conversion of the one pass ([`Records::read`]), so a usage line's
@@ -1341,24 +1460,38 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
 /// never list).
 #[must_use]
 pub fn preview_of(items: &[HistoryItem]) -> Option<String> {
-    items.iter().find_map(|item| {
-        let HistoryItem::Message(message) = item else {
-            return None;
-        };
-        let flat = message
-            .text
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
-        if flat.is_empty() {
-            return None; // blank input: keep hunting for a real message
-        }
-        match message.role {
-            Role::User => Some(flat),
-            Role::Shell => Some(format!("! {flat}")),
-            Role::Assistant | Role::Error | Role::System => None,
-        }
+    items.iter().find_map(|item| match item {
+        HistoryItem::Message(message) => message_preview(message.role, &message.text),
+        _ => None,
     })
+}
+
+/// The preview one message gives the picker ([`preview_of`], [`scan_head`]):
+/// its text, every whitespace run flattened to one space, behind `! ` for a
+/// shell header — `None` for a blank message (keep hunting for a real one) or
+/// a role that isn't user input. Built at its exact size in one pass over the
+/// words, so a large pasted first message is not first split into a list of
+/// them.
+fn message_preview(role: Role, text: &str) -> Option<String> {
+    let prefix = match role {
+        Role::User => "",
+        Role::Shell => "! ",
+        Role::Assistant | Role::Error | Role::System => return None,
+    };
+    let words = text.split_whitespace();
+    // Each word and the space after it, less the last one's: nothing at all
+    // for a text with no words.
+    let len = words.clone().map(|word| word.len() + 1).sum::<usize>();
+    let len = len.checked_sub(1)?;
+    let mut flat = String::with_capacity(prefix.len() + len);
+    flat.push_str(prefix);
+    for (index, word) in words.enumerate() {
+        if index > 0 {
+            flat.push(' ');
+        }
+        flat.push_str(word);
+    }
+    Some(flat)
 }
 
 /// Humanize how long ago something happened — codex's single-unit
@@ -3713,5 +3846,283 @@ mod tests {
         let reader = std::io::BufReader::new(Failing(std::io::Cursor::new(good)));
         let error = parse_rollout(reader).expect_err("the read failed");
         assert_eq!(error.to_string(), "the disk went away");
+    }
+
+    // ===== the picker's head scan (docs/resume.md) =====
+
+    /// The picker preview as it was before [`message_preview`], verbatim.
+    fn preview_before(items: &[HistoryItem]) -> Option<String> {
+        items.iter().find_map(|item| {
+            let HistoryItem::Message(message) = item else {
+                return None;
+            };
+            let flat = message
+                .text
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            if flat.is_empty() {
+                return None;
+            }
+            match message.role {
+                Role::User => Some(flat),
+                Role::Shell => Some(format!("! {flat}")),
+                Role::Assistant | Role::Error | Role::System => None,
+            }
+        })
+    }
+
+    /// The listing's head read as `tui::resume` ran it before [`scan_head`]:
+    /// up to `max_lines` lines under the `cap`-byte ceiling, stopping at the
+    /// first that isn't UTF-8, then the whole head parsed into history and
+    /// its preview taken — the oracle the scan is held to.
+    fn head_before(bytes: &[u8], max_lines: usize, cap: u64) -> Option<(SessionMeta, String)> {
+        use std::io::{BufRead, Read};
+        let mut reader = std::io::BufReader::new(bytes).take(cap);
+        let mut head = String::new();
+        for _ in 0..max_lines {
+            match reader.read_line(&mut head) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {}
+            }
+        }
+        let (meta, items) = before::parse_session(&head)?;
+        Some((meta, preview_before(&items)?))
+    }
+
+    /// Byte ceilings that cut `bytes` everywhere worth cutting: around every
+    /// line's end, inside each of a short file's characters, at a stride
+    /// through a long one's lines, and nowhere at all.
+    fn ceilings(bytes: &[u8]) -> Vec<u64> {
+        let len = bytes.len();
+        let stride = (len / 300).max(1);
+        let mut caps: Vec<usize> = (0..=len + 1).step_by(stride).collect();
+        for (at, byte) in bytes.iter().enumerate() {
+            if *byte == b'\n' {
+                caps.extend([at.saturating_sub(1), at, at + 1, at + 2]);
+            }
+        }
+        caps.extend([len.saturating_sub(1), len]);
+        let mut caps: Vec<u64> = caps.into_iter().map(|cap| cap as u64).collect();
+        caps.push(u64::MAX);
+        caps
+    }
+
+    fn assert_head_matches(bytes: &[u8], max_lines: usize, cap: u64) {
+        let scanned = scan_head(bytes, max_lines, cap);
+        assert_eq!(scanned, head_before(bytes, max_lines, cap), "{bytes:?}");
+        let trickled = std::io::BufReader::with_capacity(1, bytes);
+        assert_eq!(scan_head(trickled, max_lines, cap), scanned, "{bytes:?}");
+    }
+
+    /// A tool line of `bytes` bytes of output — what sits between a meta and
+    /// a late first message.
+    fn heavy_tool(bytes: usize) -> String {
+        let HistoryItem::Tool(mut call) = failed_command() else {
+            unreachable!()
+        };
+        call.output = "row\n".repeat(bytes / 4);
+        item_line(&HistoryItem::Tool(call), "t")
+    }
+
+    #[test]
+    fn the_head_scan_finds_what_the_whole_head_parse_found() {
+        let meta_text = meta_line(&meta(), "t0");
+        let model = model_line(&selection(), "t");
+        let user = item_line(&message(Role::User, "fix the\n  wrap   bug"), "t");
+        let typical = format!("{meta_text}\n{model}\n{user}\n{}\n", heavy_tool(4_000));
+        let lines = |lines: &[&str]| lines.iter().map(|line| format!("{line}\n")).collect();
+        let fixtures: Vec<String> = vec![
+            String::new(),
+            typical.clone(),
+            typical.replace('\n', "\r\n"),
+            // The message before its meta; no meta; no message; two metas.
+            lines(&[&user, &model, &meta_text]),
+            lines(&[&user, &model]),
+            lines(&[&meta_text, &model, &heavy_tool(100)]),
+            lines(&[
+                &meta_line(
+                    &SessionMeta {
+                        id: "first".into(),
+                        ..meta()
+                    },
+                    "t",
+                ),
+                &meta_text,
+                &user,
+            ]),
+            // What the hunt steps over: a blank message, a reply, an unknown
+            // role, a line without its stamp, heavy tools, garbage.
+            lines(&[
+                &meta_text,
+                &item_line(&message(Role::User, " \n\t "), "t"),
+                &item_line(&message(Role::Assistant, "unprompted?"), "t"),
+                r#"{"timestamp":"t","type":"message","payload":{"role":"overseer","text":"?","timestamp":""}}"#,
+                r#"{"type":"message","payload":{"role":"user","text":"no stamp","timestamp":""}}"#,
+                &heavy_tool(20_000),
+                "not json",
+                "",
+                &heavy_tool(30_000),
+                &item_line(&message(Role::Shell, "cargo   test"), "t"),
+                &user,
+            ]),
+            // A record type given as its variant index, an array, a type
+            // repeated, a type padded with whitespace in the line.
+            lines(&[
+                &meta_text,
+                r#"{"timestamp":"t","type":1,"payload":{"role":"user","text":"by index","timestamp":""}}"#,
+            ]),
+            lines(&[
+                &meta_text,
+                r#"["message",{"role":"user","text":"an array","timestamp":""}]"#,
+                r#"{"timestamp":"t","type":"tool","type":"message","payload":{"role":"user","text":"twice","timestamp":""}}"#,
+                &format!("   {}  ", item_line(&message(Role::User, "padded"), "t")),
+            ]),
+            // A bad byte in a line before the message stops the head there.
+            [
+                meta_text.as_str(),
+                "\n{\"timestamp\":\"t\",\"type\":\"tool\",\"payload\":{\"output\":\"",
+            ]
+            .concat(),
+        ];
+        let mut byte_fixtures: Vec<Vec<u8>> =
+            fixtures.into_iter().map(String::into_bytes).collect();
+        let mut bad = format!("{meta_text}\n").into_bytes();
+        bad.extend_from_slice(
+            b"{\"timestamp\":\"t\",\"type\":\"tool\",\"payload\":{\"output\":\"\xff\"}}\n",
+        );
+        bad.extend_from_slice(format!("{user}\n").as_bytes());
+        byte_fixtures.push(bad);
+        let mut multibyte = format!("{meta_text}\n").into_bytes();
+        multibyte.extend_from_slice(item_line(&message(Role::User, "日本語 é"), "t").as_bytes());
+        byte_fixtures.push(multibyte);
+        for bytes in &byte_fixtures {
+            for cap in ceilings(bytes) {
+                for max_lines in [0, 1, 2, 3, 6, 210] {
+                    assert_head_matches(bytes, max_lines, cap);
+                }
+            }
+        }
+        // …and the cut that lands right after a message's closing brace,
+        // before its newline, still previews it.
+        let exact = (meta_text.len() + 1 + user.len()) as u64;
+        let bytes = format!("{meta_text}\n{user}\n").into_bytes();
+        assert_head_matches(&bytes, 210, exact);
+        assert_eq!(
+            scan_head(bytes.as_slice(), 210, exact).map(|(_, preview)| preview),
+            Some("fix the wrap bug".to_string())
+        );
+    }
+
+    #[test]
+    fn the_head_scan_matches_the_whole_head_parse_on_mixed_files() {
+        let mut pool = line_pool();
+        pool.extend([
+            heavy_tool(3_000),
+            item_line(&message(Role::Shell, "ls"), "t"),
+            item_line(&message(Role::User, "  "), "t"),
+        ]);
+        let mut state: u64 = 0xd1b5_4a32_d192_ed03;
+        let mut next = |bound: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            usize::try_from(state % bound as u64).expect("below the bound")
+        };
+        for _ in 0..600 {
+            let text: String = (0..next(12))
+                .map(|_| format!("{}\n", pool[next(pool.len())]))
+                .collect();
+            let cap = if next(3) == 0 {
+                next(text.len() + 2) as u64
+            } else {
+                u64::MAX
+            };
+            assert_head_matches(text.as_bytes(), 1 + next(12), cap);
+        }
+    }
+
+    /// A reader that hands out one line per fill and fails the test if it is
+    /// asked for anything at or past `fence`.
+    struct Fenced<'a> {
+        bytes: &'a [u8],
+        at: usize,
+        fence: usize,
+    }
+
+    impl std::io::Read for Fenced<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let line = std::io::BufRead::fill_buf(self)?;
+            let n = line.len().min(buf.len());
+            buf[..n].copy_from_slice(&line[..n]);
+            std::io::BufRead::consume(self, n);
+            Ok(n)
+        }
+    }
+
+    impl std::io::BufRead for Fenced<'_> {
+        fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+            assert!(
+                self.at < self.fence,
+                "the scan read past what it needed (byte {} of a fence at {})",
+                self.at,
+                self.fence
+            );
+            let rest = &self.bytes[self.at..];
+            let line = rest
+                .iter()
+                .position(|byte| *byte == b'\n')
+                .map_or(rest.len(), |end| end + 1);
+            Ok(&rest[..line])
+        }
+
+        fn consume(&mut self, amount: usize) {
+            self.at += amount;
+        }
+    }
+
+    #[test]
+    fn the_head_scan_stops_reading_once_it_has_the_meta_and_a_preview() {
+        // The usual head — the meta, the model, the first message — is all a
+        // listing row needs; whatever the session did next is never read.
+        let head = format!(
+            "{}\n{}\n{}\n",
+            meta_line(&meta(), "t0"),
+            model_line(&selection(), "t"),
+            item_line(&message(Role::User, "first question"), "t"),
+        );
+        let text = format!("{head}{}\n{}\n", heavy_tool(50_000), heavy_tool(50_000));
+        let fenced = Fenced {
+            bytes: text.as_bytes(),
+            at: 0,
+            fence: head.len(),
+        };
+        let (meta_read, preview) = scan_head(fenced, 210, 2 * 1024 * 1024).expect("lists");
+        assert_eq!((meta_read, preview.as_str()), (meta(), "first question"));
+    }
+
+    #[test]
+    fn the_kind_peek_names_only_a_type_it_can_read() {
+        // A line's type is read without its payload; anything the peek
+        // cannot read for certain is parsed whole.
+        assert_eq!(record_kind(&heavy_tool(100)), Some("tool".into()));
+        assert_eq!(
+            record_kind(&meta_line(&meta(), "t")),
+            Some("session_meta".into())
+        );
+        assert_eq!(
+            record_kind(r#"{"timestamp":"t","type":"message","payload":{}}"#),
+            Some("message".into())
+        );
+        for line in [
+            "",
+            "not json",
+            r#"{"timestamp":"t","payload":{}}"#,
+            r#"{"timestamp":"t","type":1,"payload":{}}"#,
+            r#"{"timestamp":"t","type":"tool","type":"message","payload":{}}"#,
+            r#"["tool"]"#,
+        ] {
+            assert_eq!(record_kind(line), None, "{line}");
+        }
     }
 }

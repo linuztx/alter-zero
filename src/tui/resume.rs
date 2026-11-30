@@ -78,15 +78,19 @@ pub(crate) fn list_sessions(root: Option<&Path>, exclude: Option<&Path>) -> Vec<
     let now = std::time::SystemTime::now();
     let mut sessions = Vec::new();
     for (modified, path) in stamped {
-        let Some(head) = read_head(&path, RESUME_HEAD_LINES, RESUME_HEAD_BYTES) else {
+        let Ok(file) = std::fs::File::open(&path) else {
             continue;
         };
         // Eligibility (codex's): a parseable meta line AND a user message to
-        // preview, both within the head window.
-        let Some((meta, items)) = session::parse_session(&head) else {
-            continue;
-        };
-        let Some(preview) = session::preview_of(&items) else {
+        // preview, both within the head window — scanned a line at a time,
+        // parsing only the records that can answer and stopping once both
+        // have (docs/resume.md), where the whole head used to be read and
+        // parsed into history for each of the files.
+        let Some((meta, preview)) = session::scan_head(
+            std::io::BufReader::new(file),
+            RESUME_HEAD_LINES,
+            RESUME_HEAD_BYTES,
+        ) else {
             continue;
         };
         let updated_secs = now.duration_since(modified).map_or(0, |age| age.as_secs());
@@ -235,30 +239,6 @@ fn numeric_dirs_desc(dir: &Path) -> Vec<PathBuf> {
         .unwrap_or_default();
     dirs.sort_by(|a, b| b.0.cmp(&a.0));
     dirs.into_iter().map(|(_, path)| path).collect()
-}
-
-/// Read up to `max_lines` lines of `path`'s head, stopping past the `cap`
-/// byte ceiling (so a pathological no-newline file stays bounded). Line-based
-/// like codex's head scan, so a long line — a large pasted first message —
-/// is read whole; a line cut by the ceiling fails to parse and is skipped by
-/// the caller. `None` when the file can't be opened or isn't UTF-8.
-fn read_head(path: &Path, max_lines: usize, cap: u64) -> Option<String> {
-    use std::io::{BufRead, Read};
-    let file = std::fs::File::open(path).ok()?;
-    let mut reader = std::io::BufReader::new(file).take(cap);
-    let mut head = String::new();
-    for _ in 0..max_lines {
-        match reader.read_line(&mut head) {
-            Ok(0) => break, // EOF (or the ceiling exhausted)
-            Ok(_) => {}
-            // A ceiling cut inside a multi-byte character makes read_line
-            // report InvalidData — keep the (valid) lines already read
-            // instead of discarding the whole head, so a session whose
-            // preview was already in the buffer still lists.
-            Err(_) => break,
-        }
-    }
-    Some(head)
 }
 
 // ===== the loop's `/resume` + backtrack arms =====

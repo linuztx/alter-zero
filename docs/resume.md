@@ -151,9 +151,10 @@ overlay machinery.
   line that isn't UTF-8 among them). `parse_session`, `parse_checkpoints`,
   `parse_model` and `parse_usage` are views of the same pass over a whole
   text.
-- Listing helpers: `preview_of` (the first non-blank `user` — or `shell`, see
-  divergences — message's text, whitespace flattened, `! ` prefix for shell)
-  and `relative_age(secs)` (codex's `now`/`Ns ago`/`Nm ago`/`Nh ago`/`Nd ago`
+- Listing helpers: `scan_head` (the listing's head scan, below),
+  `preview_of` (the first non-blank `user` — or `shell`, see divergences —
+  message's text, whitespace flattened, `! ` prefix for shell) and
+  `relative_age(secs)` (codex's `now`/`Ns ago`/`Nm ago`/`Nh ago`/`Nd ago`
   buckets). `SessionSummary { path, updated_secs, created_secs, cwd,
   preview }` is what the picker holds: both sort keys as scan-frozen
   seconds-ago values (the displayed age is `relative_age` of the active key's
@@ -190,9 +191,17 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   part — only the newest `RESUME_SCAN_CAP` files get their heads read
   (`RESUME_HEAD_LINES` lines under a generous `RESUME_HEAD_BYTES` ceiling, so
   a large pasted first message still yields its preview), keep files with a
-  meta line + a preview (`session::parse_session` + `session::preview_of`),
-  exclude the recorder's active file, and hand `Vec<SessionSummary>` (ages
-  computed here, frozen at open) to the pure core.
+  meta line + a preview, exclude the recorder's active file, and hand
+  `Vec<SessionSummary>` (ages computed here, frozen at open) to the pure core.
+  The head is **scanned**, not parsed (`session::scan_head`): a line at a time
+  under those two bounds, as before — a line the ceiling cuts is skipped and
+  the first line that isn't UTF-8 ends the head — but only the `session_meta`
+  and `message` records that can still answer are built (a cheap peek at each
+  line's `type` steps over a tool's output, a thought or a sidecar unbuilt),
+  and the scan stops once it has the meta and a preview, usually at line 3.
+  It used to read the whole window — up to 210 lines or 2 MiB — and parse every
+  record in it into history, tool outputs included, for each of up to 200
+  files, to find one message.
 
 ### State + keys (app/resume.rs)
 
@@ -376,7 +385,15 @@ the highlight back up the rows already on screen without scrolling at all.
   message (flattening whitespace, `! ` for shell, whitespace-only messages
   skipped) and `None` without one;
   `relative_age` buckets (`now`, `59s ago`, `1m`, `59m`, `1h`, `23h`, `1d`);
-  `rollout_rel_path` zero-pads and swaps `:` for `-`.
+  `rollout_rel_path` zero-pads and swaps `:` for `-`. `parse_rollout` reads
+  what the four whole-text readers it replaced (kept verbatim as the oracle)
+  read, on every fixture shape and on mixed files, whole or a byte at a time,
+  and fails where `read_to_string` failed; `scan_head` finds the meta and
+  preview the old whole-head read and parse found (also kept as the oracle)
+  under every ceiling worth cutting at and every line limit, a meta after the
+  message, blank and non-user messages, bad bytes, records it must parse
+  whole to know, and mixed files — and a reader that fails the test if read
+  past the third line shows it stops there.
 - `app`: the `/resume` palette entry runs to `OpenResumePicker` idle and a
   `Toast(RESUME_BUSY_NOTICE)` mid-turn (2026-07-08; was `ErrorNotice`);
   `open_resume_picker` enters the view (and resets a
