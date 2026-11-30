@@ -1,0 +1,22 @@
+Alter Zero
+Copyright 2026 linuztx <linuztx@gmail.com>
+
+Alter Zero is licensed under the Apache License, Version 2.0. See LICENSE.
+
+Third-party attributions
+------------------------
+
+Crossterm (https://github.com/crossterm-rs/crossterm)
+Copyright (c) 2019 Timon
+Alter Zero includes a modified copy under the MIT License.
+See vendor/crossterm/LICENSE for the full license text.
+
+Syntect (https://github.com/trishume/syntect)
+Copyright (c) 2017 Tristan Hume, Keith Hall, Google Inc and other contributors
+Alter Zero includes a modified copy under the MIT License.
+See vendor/syntect/LICENSE.txt for the full license text.
+
+OpenAI Codex (https://github.com/openai/codex)
+The built-in imagegen skill incorporates scripts and adapted documentation
+from the Codex imagegen skill, licensed under the Apache License, Version 2.0.
+See prompts/skills/imagegen/LICENSE.txt for the full license text.
