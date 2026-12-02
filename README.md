@@ -77,7 +77,7 @@ Or install the same build with npm:
 npm install -g @linuztx/alter-zero
 ```
 
-The [installation guide](docs/guides/installation.md) covers every method, including the AUR packages, a manual download and uninstalling, and [Update Alter Zero](docs/guides/updating.md) covers `alter-zero update` and pinning a version.
+The [installation guide](docs/guides/installation.md) covers every method, including the AUR package, a manual download and uninstalling, and [Update Alter Zero](docs/guides/updating.md) covers `alter-zero update` and pinning a version.
 
 <details>
 <summary><strong>Install options</strong></summary>
@@ -89,7 +89,7 @@ ALTER_ZERO_INSTALL_DIR="$HOME/bin" ALTER_ZERO_VERSION=v0.1.0 \
   sh -c "$(curl -fsSL https://raw.githubusercontent.com/linuztx/alter-zero/main/install.sh)"
 ```
 
-For a manual install, each release's notes list every archive with its SHA-256, so you can download, verify, and extract one by hand.
+For a manual install, each release publishes a `SHA256SUMS` file beside its archives, so you can [download, verify, and extract one by hand](docs/guides/installation.md#download-a-release-by-hand).
 
 </details>
 
@@ -228,7 +228,7 @@ Save its key with `/login` (this one is read from `GROQ_API_KEY`), then choose a
 
 ### Choose how much control to keep
 
-- **Review at the approval prompt.** Inspect proposed file content, diffs, and commands before approving them. Approve once, allow a session rule, or reject with instructions using **Tab**. **Ctrl+E** asks for a command explanation.
+- **Review at the approval prompt.** Inspect proposed file content, diffs, and commands before approving them. Approve once, allow a rule for the project, or reject with instructions using **Tab**. **Ctrl+E** asks for a command explanation.
 - **Four permission modes.** `manual` asks before file changes and commands; `edit` allows file changes; `auto`, the default, adds a reviewer for routine commands; `master` runs unattended. Cycle modes with **Shift+Tab** and keep rules per project.
 - **Run it without a screen.** `alter-zero -p "…"` answers one prompt for a script, a cron job or a CI step: the answer on stdout, or JSON with `--output-format`, and an exit status to branch on. Nothing waits for a reply; `--permission-mode` decides what runs unasked. See [Scripting and CI](docs/guides/scripting-and-ci.md).
 - **Checkpoints and rewind.** Enable checkpoints per directory to snapshot your working files in a separate store. **Esc Esc** returns to an earlier message and, when a checkpoint is available, restores the files with it.
@@ -250,13 +250,13 @@ The guides cover each in turn: [skills](docs/guides/using-skills.md), [subagents
 ### Pick up where you left off
 
 - **Saved conversations.** `/resume` opens a searchable session picker. Use `--continue` for the latest session in this directory or `--resume <id>` for a specific one.
-- **Settings that stay with the project.** Model choices, permissions, skills, and appearance are remembered per directory, and every saved conversation resumes on the model it was using. Input history carries across sessions and is searchable with **Ctrl+R**.
-- **Managed context.** `/context` shows what fills the context window and how much of it the prompt cache served, and `/usage` how much of each subscription's plan is left. `/compact` summarises long conversations, with automatic compaction as the window fills. A session scratchpad holds temporary scripts and notes outside your project.
+- **Settings that stay with the project.** Model choices, permissions, skills, the mascot and the spinner are remembered per directory, and every saved conversation resumes on the model it was using. Input history carries across sessions and is searchable with **Ctrl+R**.
+- **Managed context.** `/context` shows what fills the context window and how much of it the prompt cache served, and `/usage` how much of each subscription's plan you've used. `/compact` summarises long conversations, with automatic compaction as the window fills. A session scratchpad holds temporary scripts and notes outside your project.
 
 ### Make the terminal yours
 
 - **Rich output.** Stream Markdown, tables, highlighted code, and collapsible reasoning blocks, with clickable URLs and file paths in supported terminals.
-- **Inline images.** Paste screenshots with **Ctrl+V**. Images render natively in kitty, iTerm2, and sixel terminals, with a character-based fallback elsewhere.
+- **Inline images.** Paste screenshots with **Ctrl+V**. Images render natively in kitty, Ghostty, iTerm2 and WezTerm, with a character-based fallback elsewhere.
 - **Inspect the session.** **Ctrl+O** opens the expanded transcript; **Ctrl+D** shows the context sent to the model. Start a line with `!` for a shell command or use `@` to pick a file.
 - **Live customisation.** Preview eleven themes with `/theme`, six animated mascots with `/mascot`, and nine spinner styles with `/spinner`. `/settings` brings the remaining controls together in a searchable menu.
 - **Works with herdr.** In a [herdr](https://herdr.dev) pane, the sidebar shows when the agent is working, waiting on your approval, or done, and a restarted herdr resumes the conversation. There is nothing to set up.
