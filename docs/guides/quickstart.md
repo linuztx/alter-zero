@@ -56,10 +56,10 @@ Run `/login`. It offers three ways in:
 | **Sign in with an API key** | Pay-as-you-go API access | Agent Zero API, Anthropic, Cline, Ollama Cloud, OpenRouter, Venice |
 | **Sign in with a local model** | A model server on your own machine | LM Studio, Ollama |
 
-Follow the prompts: an account sign-in opens a browser page or shows a one-time
-code, an API key is pasted in, and a local server's address is tested before
-it is saved. Keys and tokens are kept in `~/.alter-zero/.env`, outside your
-repository.
+Follow the prompts. An account sign-in shows a link to open in your browser,
+with a one-time code to enter there for some providers. An API key is pasted
+in. A local server's address is tested before it is saved. Keys and tokens are
+kept in `~/.alter-zero/.env`, outside your repository.
 
 Then run `/model` and choose a model. The choice applies to this session and to
 new ones started in this directory, so you pick once per project.
@@ -82,9 +82,20 @@ paths. The agent then works step by step in front of you: it reads code, edits
 files (each edit shown as a diff), runs commands with their output streaming
 in, and keeps a checklist for longer jobs.
 
-## 5. Approve what it wants to do
+## 5. Choose what needs your approval
 
-Some actions stop and ask first. The prompt replaces the composer and shows
+The last word in the footer is the permission mode, and it decides what the
+agent may do without asking. **Shift+Tab** cycles through the four:
+
+| Mode | File changes | Commands |
+| --- | --- | --- |
+| `manual` | Ask first | Ask first |
+| `edit` | Run | Ask first |
+| `auto` (the default) | Run | Read-only ones run; a reviewer model checks the rest, letting routine work through and refusing anything risky, with the reason shown |
+| `master` | Run | Run |
+
+For a first task, `manual` lets you see every step before it happens. When
+something needs your approval, a prompt replaces the composer and shows
 exactly what will run:
 
 ```text
@@ -101,22 +112,18 @@ exactly what will run:
 | Key | What happens |
 | --- | --- |
 | **Enter** or **1** | Run it this once |
-| **2** | Run it, and stop asking about commands like it |
-| **3** | Refuse this call; the agent is told and carries on |
-| **Tab** | Type what to do instead; the call is refused and your note goes to the agent |
-| **Ctrl+E** | Ask for an explanation of the command before you decide |
+| **2** | Run it, and don't ask again in this directory for commands like it |
+| **3** | Refuse; the agent is told to stop and wait for you |
+| **Tab** | Refuse with a note: type what to do instead, and the agent reads it |
+| **Ctrl+E** | Have the agent explain the command before you decide |
 | **Esc** | Refuse and stop the turn |
 
-A file change asks the same way, with the new content or the diff above the
-choices.
+A file change asks the same way, with the new file or the diff above the
+choices. Its option 2 switches to `edit` mode instead, so later file changes
+go through without asking.
 
-How often you are asked depends on the permission mode in the footer.
-**Shift+Tab** cycles through the four: `auto` (the default) lets file edits
-through and has a reviewer pass routine commands, asking you about the rest;
-`master` runs everything without asking; `manual` asks before every file change
-and command; `edit` allows file changes and asks about commands.
-[Permissions and safety](permissions-and-safety.md) explains each mode and how
-to keep rules for a project.
+[Permissions and safety](permissions-and-safety.md) explains the modes and the
+reviewer in full, and how rules are kept for each project.
 
 ## 6. Steer it while it works
 
