@@ -124,6 +124,8 @@ model is told it didn't run and not to work around it.
 
 Some practical consequences:
 
+- Always pass `--permission-mode` in a script. Otherwise the run uses whatever
+  mode was last chosen interactively in that directory.
 - For a read-only job such as a review, use `--permission-mode manual` and pipe
   the material in, since even `git diff` is refused.
 - Rules you saved in the app with "don't ask again" apply here too, so you can

@@ -138,6 +138,11 @@ so more of the limit goes to the answer.
 Your terminal reports Shift+Enter as a plain Enter. Use **Ctrl+J** or
 **Alt+Enter**, which work everywhere.
 
+If other keys behave oddly after Alter Zero starts, set
+`ALTER_ZERO_DISABLE_KEYBOARD_ENHANCEMENT=1`: it stops asking the terminal to
+report keys like Shift+Enter, which then sends, while **Ctrl+J** and
+**Alt+Enter** still start a new line.
+
 ### Alt shortcuts don't work on macOS
 
 **Alt+↑** (edit the queue) and **Alt+B**/**Alt+F** need the terminal to send
@@ -147,13 +152,21 @@ Option as Meta. Turn that on in Terminal's or iTerm2's keyboard settings.
 
 Real images need a terminal with an image protocol, such as kitty, Ghostty,
 iTerm2 or WezTerm. Inside tmux, Alter Zero draws blocks unless tmux passes
-images through. Turn passthrough on and tell Alter Zero which protocol your
-terminal speaks:
+images through. With tmux 3.3 or newer, turn passthrough on for the pane, then
+tell Alter Zero which protocol your terminal speaks:
 
 ```bash
-tmux set-option -g allow-passthrough on
+tmux set-option -p allow-passthrough on
 ALTER_ZERO_IMAGE_PROTOCOL=kitty alter-zero      # iterm2 for iTerm2 and WezTerm
 ```
+
+To keep it, add `set -g allow-passthrough on` and
+`set -g default-terminal "tmux-256color"` to `~/.tmux.conf`, then open a new
+pane.
+
+If pictures come out blank instead, your terminal claimed an image protocol it
+can't fully draw: start with `ALTER_ZERO_IMAGE_PROTOCOL=halfblocks` to use
+blocks.
 
 In a container, pass your terminal's identity into `docker exec` with
 `-e TERM -e COLORTERM -e TERM_PROGRAM -e KITTY_WINDOW_ID -e TMUX`. The
@@ -165,7 +178,7 @@ both cases in detail. To turn pictures off, set **Show images** to `false` in
 
 | Message | What to do |
 | --- | --- |
-| `no desktop clipboard in this session (neither DISPLAY nor WAYLAND_DISPLAY is set). …` | You're over SSH or in a container: save the image where the agent can reach it and ask it to read the path |
+| `no desktop clipboard in this session (neither DISPLAY nor WAYLAND_DISPLAY is set). …` | You're over SSH or in a container: save the image where the agent can reach it and ask it to read the path. The Kali container can reach your desktop's clipboard if you create it with `docker/run.sh --clipboard` |
 | `no image on the clipboard — …` | Copy the picture itself, not a link or a page selection |
 | `<model> does not support image input` | Switch to a model that reads images with `/model` |
 

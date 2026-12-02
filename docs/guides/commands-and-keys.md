@@ -9,7 +9,9 @@ on an empty composer shows the most-used keys.
 Type `/` on an empty composer to open the command palette. Keep typing to
 filter it; **Enter** or **Tab** runs the highlighted command, so a unique
 start is enough: `/co` and **Enter** runs `/copy`. Commands take no arguments.
-Once you type a space, the line is an ordinary message to the agent.
+Once you type a space, the line is an ordinary message to the agent. A word
+after `/` that matches no command shows `No matching commands`, and **Enter**
+does nothing; add a space and more text to send it as a message instead.
 
 | Command | What it does | More |
 | --- | --- | --- |

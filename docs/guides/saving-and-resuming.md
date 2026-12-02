@@ -50,7 +50,9 @@ recently updated first.
 file.
 
 `-r` also accepts a unique start of an id, or a session file's path. To send a
-message straight into the conversation you reopen, add it after the flag:
+message straight into the conversation you reopen, add it after the id. `-r`
+takes the word after it as the id, so `alter-zero -r "fix the bug"` looks for a
+session with that id:
 
 ```bash
 alter-zero -c "now update the changelog"
