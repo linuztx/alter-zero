@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/release/verify.sh — prove the assets in dist/ are what a release may
-# carry, before anything is uploaded.
+# carry, before anything is uploaded (docs/distribution/release.md).
 #
 #   scripts/release.sh verify                      # dist/, for Cargo.toml's version
 #   scripts/release.sh verify out/ --version 0.1.0

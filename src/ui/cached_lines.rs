@@ -1,6 +1,8 @@
-//! Compact storage for already-rendered transcript rows. Text lives in one
-//! slab and repeated styles are interned; paging expands only the visible
-//! rows, borrowing their text rather than allocating a string per token.
+//! Compact storage for already-rendered transcript rows
+//! (`docs/rendering/tool-view-performance.md`, `docs/performance/memory.md`).
+//! Text lives in one slab and repeated styles are interned; paging expands
+//! only the visible rows, borrowing their text rather than allocating a
+//! string per token.
 
 use std::collections::HashMap;
 use std::ops::Range;

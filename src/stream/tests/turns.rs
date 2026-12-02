@@ -1,4 +1,5 @@
-//! The pure scripted turns: [`turn_events`]'s whole event order.
+//! The pure scripted turns: [`turn_events`]'s whole event order
+//! (`docs/testing/dummy-backend.md`).
 
 use super::*;
 use crate::app::PathDisplay;

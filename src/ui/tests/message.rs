@@ -1,4 +1,5 @@
-//! Committed conversation lines and the repaint helpers.
+//! Committed conversation lines and the repaint helpers
+//! (`docs/architecture/design.md`).
 
 use super::*;
 use crate::ui::theme::{ai_color, error_color, list_marker_color, system_color, user_bg_color};

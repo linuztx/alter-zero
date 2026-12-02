@@ -1,4 +1,5 @@
-//! What a terminal event asks the loop to do.
+//! What a terminal event asks the loop to do
+//! (`docs/architecture/module-layout.md`).
 //!
 //! `App::on_key` is pure: it updates the composer, moves a selection, decides —
 //! and returns an [`Action`] describing the I/O it cannot do itself. This module

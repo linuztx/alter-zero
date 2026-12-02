@@ -1,4 +1,5 @@
-//! macOS: AppKit's own TIFF→PNG coercion, for the pictures arboard can't read.
+//! macOS: AppKit's own TIFF→PNG coercion, for the pictures arboard can't read
+//! (`docs/input/image-paste.md`).
 //!
 //! A macOS screenshot lands on the pasteboard as a **`public.tiff`**, and
 //! `NSImage.tiffRepresentation` writes **16 bits per channel** by default

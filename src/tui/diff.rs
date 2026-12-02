@@ -1,4 +1,5 @@
-//! Off-thread Git reads and the alternate-screen review lifecycle.
+//! Off-thread Git reads and the alternate-screen review lifecycle
+//! (`docs/commands/diff.md`).
 
 use std::io;
 

@@ -14,6 +14,7 @@ smoke_begin
 # shrink the height again MID-STREAM: after each step the visible screen must
 # hold exactly ONE input box (one bare `❯` prompt row, two rules, one footer)
 # with the conversation tail above it.
+# See docs/architecture/design.md *Resize reflow*.
 S14="${S}_resize"
 launch "$S14" 80 24
 submit "$S14" "hello there"

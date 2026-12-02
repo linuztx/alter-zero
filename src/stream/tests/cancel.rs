@@ -1,4 +1,4 @@
-//! [`CancelToken`] — the shared stop flag.
+//! [`CancelToken`] — the shared stop flag (`docs/input/interrupt.md`).
 
 use super::*;
 

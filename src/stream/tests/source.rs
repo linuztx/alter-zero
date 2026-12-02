@@ -1,4 +1,5 @@
-//! The [`ReplySource`] seam itself — the contract every backend keeps.
+//! The [`ReplySource`] seam itself — the contract every backend keeps
+//! (`docs/architecture/module-layout.md`).
 
 use std::path::PathBuf;
 use std::thread::{self, JoinHandle};

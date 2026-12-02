@@ -1,4 +1,5 @@
-//! Share a message's text between the request snapshots a turn makes.
+//! Share a message's text between the request snapshots a turn makes
+//! (`docs/performance/memory.md`).
 
 use std::fmt;
 use std::ops::Deref;

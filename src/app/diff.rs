@@ -1,4 +1,5 @@
-//! Pure state and keyboard navigation for the full-screen Git review.
+//! Pure state and keyboard navigation for the full-screen Git review
+//! (`docs/commands/diff.md`).
 
 use super::*;
 use crate::git_diff::{DiffFile, DiffLineKind, DiffSection, DiffSnapshot};

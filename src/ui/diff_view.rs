@@ -1,4 +1,5 @@
-//! A read-only Git workbench: a file navigator beside a numbered unified patch.
+//! A read-only Git workbench: a file navigator beside a numbered unified patch
+//! (`docs/commands/diff.md`).
 //! Rendering only visits the selected file's viewport; horizontal movement is
 //! measured in terminal columns and never cuts UTF-8 or a grapheme cluster.
 

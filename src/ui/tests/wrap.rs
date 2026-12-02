@@ -1,4 +1,5 @@
-//! Width math and the wrapping primitives.
+//! Width math and the wrapping primitives (`docs/architecture/design.md`,
+//! invariant 2).
 
 use super::*;
 use crate::ui::theme::{

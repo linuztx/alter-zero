@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Offline, real-CLI mixed-workload RAM stress probe (Linux, tmux).
+"""Offline, real-CLI mixed-workload RAM stress probe (Linux, tmux;
+docs/performance/memory.md).
 
 python3 scripts/stress_mem.py target/release/alter-zero --turns 12
 

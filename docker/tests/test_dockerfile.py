@@ -1,4 +1,5 @@
-"""Offline checks for the image's default packages, exposed ports and apt mirrors."""
+"""Offline checks for the image's default packages, exposed ports and apt mirrors
+(docs/distribution/docker.md)."""
 import re
 import subprocess
 import tempfile

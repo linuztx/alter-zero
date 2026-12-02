@@ -1,4 +1,5 @@
-//! The backend seam: the one trait the event loop depends on.
+//! The backend seam: the one trait the event loop depends on
+//! (`docs/architecture/module-layout.md`, `docs/llm/llm.md`).
 
 use std::path::PathBuf;
 use std::sync::Arc;

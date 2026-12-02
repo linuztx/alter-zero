@@ -1,7 +1,8 @@
-//! Unit tests for the pure half of [`super`] — the cell math, the carrier,
-//! and the two format helpers. The boundary ([`super::store`]) is smoke-tested,
-//! save for its cache's file-state rule, which a half-block store proves here
-//! with no terminal anywhere (it draws real coloured cells into a `Buffer`).
+//! Unit tests for the pure half of [`super`] (`docs/rendering/images.md`) —
+//! the cell math, the carrier, and the two format helpers. The boundary
+//! ([`super::store`]) is smoke-tested, save for its cache's file-state rule,
+//! which a half-block store proves here with no terminal anywhere (it draws
+//! real coloured cells into a `Buffer`).
 
 use std::sync::{Mutex, MutexGuard, OnceLock};
 

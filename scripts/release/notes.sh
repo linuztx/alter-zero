@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/release/notes.sh — the release notes for one version, as markdown
-# on stdout.
+# on stdout (docs/distribution/release.md).
 #
 #   scripts/release.sh notes 0.1.0
 #

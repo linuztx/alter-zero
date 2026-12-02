@@ -1,4 +1,5 @@
-//! The Ctrl+O transcript pager and Ctrl+D context-debug view state.
+//! The Ctrl+O transcript pager and Ctrl+D context-debug view state
+//! (`docs/rendering/transcript-navigation.md`, `docs/context/context.md`).
 
 use super::*;
 use crate::app::views::TOOL_VIEW_PAGE;

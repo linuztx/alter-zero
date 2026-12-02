@@ -11,6 +11,7 @@ smoke_begin
 # terminal exactly once, and the resize-under-overlay return (the one case
 # that still rebuilds — the emulator reflowed the main screen underneath)
 # must not duplicate them either.
+# See docs/architecture/design.md *The Ctrl+O tool-output view*.
 S82="${S}_holedup"
 launch "$S82" 80 24
 submit "$S82" "$USER_MSG"

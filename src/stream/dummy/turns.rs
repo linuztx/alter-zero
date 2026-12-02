@@ -1,5 +1,5 @@
 //! The dummy's **scripted** turns: one pure `Cue -> Vec<StreamEvent>` per
-//! scenario.
+//! scenario (`docs/testing/dummy-backend.md`).
 //!
 //! Everything here is deterministic and side-effect free, so a turn's whole
 //! event order is unit-testable; [`super::DummyAi`] just plays a script back on

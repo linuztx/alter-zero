@@ -1,4 +1,5 @@
-//! [`DummyAi`]'s playback: the startup pause, the streamed turn, the cancel.
+//! [`DummyAi`]'s playback: the startup pause, the streamed turn, the cancel
+//! (`docs/testing/dummy-backend.md`).
 
 use std::path::PathBuf;
 use std::time::Duration;

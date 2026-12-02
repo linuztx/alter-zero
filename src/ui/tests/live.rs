@@ -1,4 +1,5 @@
-//! Painting the live region and its streaming strip.
+//! Painting the live region and its streaming strip
+//! (`docs/architecture/design.md`, `docs/architecture/strip-flow.md`).
 
 use super::*;
 use crate::ui::frame_memo::live_cell_builds;

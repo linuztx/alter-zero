@@ -1,4 +1,5 @@
-//! The dummy's canned replies and streaming primitives.
+//! The dummy's canned replies and streaming primitives
+//! (`docs/testing/dummy-backend.md`).
 
 use super::super::dummy::script::{HANDOFF, reply_parts};
 use super::*;

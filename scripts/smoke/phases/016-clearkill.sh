@@ -12,6 +12,7 @@ smoke_begin
 # turn's schedule would still have been streaming (the pre-fix bug: the screen
 # cleared but chunks kept flowing in). The loop must survive the kill: a fresh
 # message streams and finishes normally.
+# See docs/input/interrupt.md.
 S13="${S}_clearkill"
 launch "$S13" 80 24
 submit "$S13" "hello there"

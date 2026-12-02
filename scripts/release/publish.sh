@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/release/publish.sh — create the GitHub release for a version from
-# the assets in dist/.
+# the assets in dist/ (docs/distribution/release.md).
 #
 #   scripts/release.sh publish 0.1.0                     # dist/, notes from CHANGELOG.md
 #   scripts/release.sh publish 0.1.0 out/ --notes notes.md

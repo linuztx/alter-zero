@@ -1,4 +1,5 @@
-//! The fourteen lifecycle events a hook can attach to, and their wire names.
+//! The fourteen lifecycle events a hook can attach to, and their wire names
+//! (`docs/extensions/hooks.md`).
 //!
 //! The names are Claude Code's `HOOK_EVENTS` spellings and are also the keys
 //! of a `hooks.json` `"hooks"` object, so they are `PascalCase` strings rather

@@ -1,4 +1,5 @@
-//! The reply protocol: what a backend sends the event loop.
+//! The reply protocol: what a backend sends the event loop
+//! (`docs/architecture/design.md`).
 //!
 //! [`StreamEvent`] and its payload types are the whole wire between a
 //! [`ReplySource`](super::ReplySource) and the app — plain data with no I/O, so

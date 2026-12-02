@@ -1,4 +1,5 @@
-//! Performance probe for the streaming-render hot path (NOT part of the app).
+//! Performance probe for the streaming-render hot path (NOT part of the app;
+//! `docs/rendering/markdown.md`).
 //!
 //! Contrasts the OLD whole-reply re-render (what `stable_commit`/the preview did
 //! every chunk/frame — O(reply) each, so O(reply²) over a stream) against the NEW

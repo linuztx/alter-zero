@@ -1,4 +1,5 @@
-//! Unit tests for [`crate::app`], split to mirror the module layout.
+//! Unit tests for [`crate::app`], split to mirror the module layout
+//! (`docs/architecture/module-layout.md`).
 //!
 //! Every file here is a descendant of `crate::app`, so the tests keep the
 //! same access to `App`'s private state that the single flat `mod tests`

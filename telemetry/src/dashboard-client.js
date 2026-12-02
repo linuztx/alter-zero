@@ -1,5 +1,6 @@
 // These scripts contain application code only. Dashboard values are supplied
 // through escaped HTML attributes and read as text, never embedded in JavaScript.
+// See docs/distribution/telemetry.md *The dashboard*.
 export const DASHBOARD_BOOT = String.raw`
 (() => {
   const themes = ['system', 'mocha', 'macchiato', 'frappe', 'latte', 'nord', 'dracula'];

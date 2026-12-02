@@ -1,5 +1,6 @@
 // Colors mirror the editor families offered by Alter Zero's /theme picker.
 // All surfaces and charts use roles so a theme changes the entire workspace.
+// See docs/distribution/telemetry.md *The dashboard*.
 export const DASHBOARD_STYLE = `
 :root{color-scheme:dark;--bg:#11111b;--sidebar:#181825;--surface:#1e1e2e;--surface-2:#313244;--text:#cdd6f4;--muted:#a6adc8;--dim:#9399b2;--border:#353548;--accent:#89dceb;--purple:#cba6f7;--blue:#89b4fa;--good:#a6e3a1;--peach:#fab387;--red:#f38ba8;--on-accent:#11111b;--radius:14px;--mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace}
 

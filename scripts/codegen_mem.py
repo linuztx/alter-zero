@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Offline, real-CLI code-generation RAM stress probe. Run in an activated shell.
+"""Offline, real-CLI code-generation RAM stress probe (docs/performance/memory.md).
+Run in an activated shell.
 
 python3 scripts/codegen_mem.py target/release/alter-zero --lines 800 --turns 4
 A loopback Chat Completions stand-in streams TSX/CSS/JSON write calls; no API

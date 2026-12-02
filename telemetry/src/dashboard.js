@@ -1,5 +1,6 @@
 // Server-rendered telemetry. Enhancements read escaped DOM attributes, never
 // interpolate telemetry or authentication values into executable JavaScript.
+// See docs/distribution/telemetry.md *The dashboard*.
 import { countryLabel, dashboardHref, escapeHtml, windowDays } from './lib.js';
 import { renderWorldMap } from './world-map.js';
 import { DASHBOARD_BOOT, DASHBOARD_SCRIPT } from './dashboard-client.js';

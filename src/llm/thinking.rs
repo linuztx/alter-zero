@@ -1,4 +1,5 @@
-//! Splits reasoning out of a streamed completion.
+//! Splits reasoning out of a streamed completion
+//! (`docs/rendering/thinking-stream.md`).
 //!
 //! Two provider conventions are normalised here into one `(response, reasoning)`
 //! pair per fed chunk:

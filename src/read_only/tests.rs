@@ -1,3 +1,8 @@
+//! Unit tests for [`super`]'s two questions about a `bash` command: what it
+//! reads ([`read_kind`], the collapsed cell's count —
+//! `docs/tools/tool-groups.md`) and whether it provably only reads
+//! ([`is_read_only`], auto mode's fast path — `docs/tools/permissions.md`).
+
 use super::*;
 
 // ===== read_kind: what a command reads, for the collapsed cell =====

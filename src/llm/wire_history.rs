@@ -1,4 +1,5 @@
-//! Keep an active conversation's already-sent prefix byte-for-byte stable.
+//! Keep an active conversation's already-sent prefix byte-for-byte stable
+//! (`docs/llm/prompt-caching.md`).
 //!
 //! The display history reconstructs generated tool IDs and splits parallel
 //! calls into individual assistant/result pairs. Those are equivalent tool

@@ -1,4 +1,5 @@
-//! Paste-burst detection — a pure state machine ported from openai/codex.
+//! Paste-burst detection — a pure state machine ported from openai/codex
+//! (`docs/input/paste.md`).
 //!
 //! Characters that keep arriving within [`BURST_CHAR_INTERVAL`] of each other are
 //! a *burst* (a paste, or very fast typing) once [`BURST_MIN_CHARS`] pile up. The

@@ -10,6 +10,7 @@ smoke_begin
 # once: before the coalescing fix it took ~0.9s (O(n²) — a full redraw per key),
 # after it is a single redraw (~10ms). Assert the marker lands well inside that
 # gap. (Kept under tmux's 1024-char single-burst cap so it's delivered at once.)
+# See docs/input/paste.md (the paste burst) and docs/performance/input-latency.md.
 S3="${S}_burst"
 launch "$S3" 80 24
 BURST="$(printf 'x%.0s' $(seq 1 997))END"

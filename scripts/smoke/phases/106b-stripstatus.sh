@@ -10,6 +10,7 @@ smoke_begin
 # ("freeze the status indicator if it's not visible in the active window").
 # A wedged backend (ALTER_ZERO_STALL_MS) holds the turn open so the check is
 # not a race.
+# See docs/architecture/strip-flow.md.
 S106B="${S}_stripstatus"
 APP_STALL="env $CFG_ENV_NOHIST ALTER_ZERO_STALL_MS=60000 $BIN"
 tmux new-session -d -s "$S106B" -x 80 -y 4 "$APP_STALL"

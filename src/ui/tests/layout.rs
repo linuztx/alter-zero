@@ -1,4 +1,5 @@
-//! Live-region geometry: height, re-pin, and the cursor seat.
+//! Live-region geometry: height, re-pin, and the cursor seat
+//! (`docs/architecture/design.md`).
 
 use super::*;
 

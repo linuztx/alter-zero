@@ -1,4 +1,5 @@
-//! The reply protocol's own vocabulary ([`crate::stream::StreamEvent`]).
+//! The reply protocol's own vocabulary ([`crate::stream::StreamEvent`],
+//! `docs/architecture/design.md`).
 
 use super::*;
 use crate::stream::{TokenUsage, ToolCallFragment, ToolCallSummary, ToolErrorKind, ToolRun};

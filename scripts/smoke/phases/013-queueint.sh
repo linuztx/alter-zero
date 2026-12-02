@@ -10,6 +10,7 @@ smoke_begin
 # interrupted" notice commits for turn 1 with its receipt under it, and "world"
 # is sent immediately as turn 2 ("❯ world" + its summary — the second on
 # screen, turn 1's receipt being the first).
+# See docs/input/queue.md and docs/input/interrupt.md.
 S10="${S}_queueint"
 launch "$S10" 80 24
 submit "$S10" "hello there"

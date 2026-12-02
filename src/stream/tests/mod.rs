@@ -1,4 +1,5 @@
-//! Unit tests for [`crate::stream`], split to mirror the module layout.
+//! Unit tests for [`crate::stream`], split to mirror the module layout
+//! (`docs/architecture/module-layout.md`).
 //!
 //! Every file here is a descendant of `crate::stream`, so the tests keep the
 //! same reach into the seam's internals that the single flat `mod tests` had

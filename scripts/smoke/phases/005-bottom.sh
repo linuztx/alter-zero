@@ -9,6 +9,7 @@ smoke_begin
 # *above* the box) clears. A short 40x12 terminal makes one exchange overflow the
 # screen so the box is pushed to the bottom while streaming; the bug let the box
 # rise by the strip's height once the reply finished, leaving blank rows beneath.
+# See docs/architecture/design.md *The custom inline viewport*.
 S2="${S}_bottom"
 TMP5="$(mktemp)"
 launch "$S2" 40 12

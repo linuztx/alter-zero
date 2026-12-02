@@ -1,5 +1,6 @@
 //! Manual end-to-end check of the real tool-calling loop against a live
-//! provider. NOT run by `cargo test` (it needs the network + an API key).
+//! provider (`docs/tools/tools.md`). NOT run by `cargo test` (it needs the
+//! network + an API key).
 //!
 //! Usage:
 //! ```bash

@@ -1,4 +1,5 @@
-//! Unit tests for [`crate::ui`], split to mirror the module layout.
+//! Unit tests for [`crate::ui`], split to mirror the module layout
+//! (`docs/architecture/module-layout.md`).
 //!
 //! Every file here is a descendant of `crate::ui`, so the tests keep the
 //! same reach into the renderers' private helpers that the single flat

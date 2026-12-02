@@ -7,6 +7,7 @@ smoke_begin
 # Keep every Git operation and file mutation in disposable fixtures. The
 # viewer itself is read-only; compare the fixture's index, patches, and file
 # contents before and after the review to guard that boundary too.
+# See docs/commands/diff.md.
 DIFF_DIR="$(work_dir review)"
 git -C "$DIFF_DIR" init -q
 git -C "$DIFF_DIR" config user.name "Smoke Test"
