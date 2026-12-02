@@ -825,7 +825,8 @@ peek), so old sessions and edge cases keep rendering sensibly.
   the whole batch is now **visible**: it is announced up front (a
   `StreamEvent::ToolBatch`), so the running call shows live while the not-yet-run
   ones show `⎿ Waiting…`, each committing as it finishes (`docs/tools/parallel-tools.md`;
-  invariant 4 in `CLAUDE.md`). True concurrent *execution* is still future work.
+  invariant 4 in `docs/architecture/design.md`). True concurrent *execution* is
+  still future work.
 - Token counts remain an app-side estimate (the protocol's `usage` is still not
   surfaced).
 - A `write`'s replayed arguments are **uncapped**, where the numbered result

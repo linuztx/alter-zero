@@ -7,7 +7,7 @@ and where the rest is written down.
 
 The design rationale is deliberately not here. [`docs/`](docs/) holds a page per
 feature saying what it does *and why it is built that way*, grouped in one
-folder per area of the code, and `CLAUDE.md` is the architecture map.
+folder per area of the code, and [`AGENTS.md`](AGENTS.md) is the architecture map.
 [`docs/README.md`](docs/README.md) is where to look a page up — by folder, by
 source directory, by slash command or by key — and every source file's header
 comment names its own page. Read the page for the area you are touching before
@@ -158,7 +158,8 @@ helper it calls (the live-region geometry works this way: `term.rs` acts on
 
 ### The four invariants
 
-`CLAUDE.md` states them in full, under *The runtime model and its invariants*.
+[`docs/architecture/design.md`](docs/architecture/design.md) states them in full, under
+*The four invariants*, and [`AGENTS.md`](AGENTS.md) summarises each in a line.
 They are not style preferences — breaking one reintroduces a class of bug that is
 very hard to see in a diff:
 

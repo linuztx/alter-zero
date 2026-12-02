@@ -656,7 +656,7 @@ fn incremental_commits_reconstruct_the_whole_reply() {
 
 /// Exhaustively drive [`StreamRender`] over **every prefix** of a reply
 /// (char-by-char) and prove two invariants that keep immutable scrollback
-/// sound (CLAUDE.md invariant 2): a row, once committed, is **never**
+/// sound (AGENTS.md invariant 2): a row, once committed, is **never**
 /// re-emitted or changed, and committed rows + the final flush reconstruct
 /// the whole rendered reply exactly. Runs a prose reply and a fenced-code
 /// reply (the highlight-carry case).

@@ -29,7 +29,7 @@ the event (`StreamEvent::Steered`) and the rendering (`ui::queued_lines`); each
 reconciles what its loop never read, the session at its turn end and an agent
 inside its own run's thread. See `docs/agents/agent-tool.md`.
 
-See `CLAUDE.md` for where this sits in the runtime model.
+See `docs/architecture/design.md` for where this sits in the runtime model.
 
 ## What codex does (findings)
 

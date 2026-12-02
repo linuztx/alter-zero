@@ -16,7 +16,7 @@
 //! `A0_VENICE_API_KEY` (and `ALTER_ZERO_LIVE_VENICE_MODEL` to override that
 //! provider's churning model ids).
 //!
-//! The streaming-render contract (CLAUDE.md invariant 2) and the live
+//! The streaming-render contract (AGENTS.md invariant 2) and the live
 //! region's **geometry** under a real reply are checked here too — a model
 //! writes markdown a fuzzer only approximates, and its chunk boundaries are
 //! the ones the renderer actually meets (`docs/rendering/table-streaming.md`).
@@ -3796,7 +3796,7 @@ fn live_mcp_deepwiki_tool_call_round_trips() {
 #[ignore = "hits the network; needs OPENROUTER_API_KEY"]
 fn live_streamed_reply_render_is_prefix_stable_at_real_chunk_boundaries() {
     // The whole streaming display pipeline against REAL provider chunking
-    // (docs/rendering/markdown.md, CLAUDE.md invariant 2): ask a live model for a
+    // (docs/rendering/markdown.md, AGENTS.md invariant 2): ask a live model for a
     // torture reply — heading, emphasis + inline code + a bare URL, a fenced
     // code block, a GFM table with emoji/CJK cells, a list — capture the
     // actual `StreamEvent::Chunk` boundaries the wire produced, and replay
@@ -4144,7 +4144,7 @@ fn batch_rows_so_far(text: &str, width: u16) -> StyledRows {
     alter_zero::links::rendering_growing_line(growing, || batch_rows(text, width))
 }
 
-/// CLAUDE.md invariant 2 over a real reply, at `width`: every committed row
+/// AGENTS.md invariant 2 over a real reply, at `width`: every committed row
 /// extends a stable prefix of the final render, scrollback + strip are the
 /// reply so far at every prefix, and the commits plus `finish` reconstruct it
 /// whole.

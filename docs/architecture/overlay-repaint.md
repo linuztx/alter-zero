@@ -212,8 +212,9 @@ Two different failures, neither of which subsumes the other:
 
 ## Invariants this touches
 
-Invariant 4 (`CLAUDE.md`) is unchanged in substance and slightly stronger in
-practice: commits made under an overlay still only *queue* — `insert_before`
+Invariant 4 (`docs/architecture/design.md`) is unchanged in substance and
+slightly stronger in practice: commits made under an overlay still only
+*queue* — `insert_before`
 does no I/O and `draw_overlay` never flushes the queue — and the return's
 ordinary draw still flushes the whole backlog above the live region. The overlay
 now simply refuses to write cells it does not need to, which is the alternate

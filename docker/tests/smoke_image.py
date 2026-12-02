@@ -285,7 +285,7 @@ class Collector(http.server.BaseHTTPRequestHandler):
 
 class Terminal:
     """The CLI on a real PTY. It asks for the cursor position at startup
-    (CLAUDE.md invariant 1), so every query gets an answer."""
+    (AGENTS.md invariant 1), so every query gets an answer."""
 
     def __init__(self, env, cwd):
         self.pid, self.fd = pty.fork()

@@ -28,7 +28,7 @@ git commit … && git tag -a vX.Y.Z -m "alter-zero vX.Y.Z" && git push origin HE
    README's version badge and `CHANGELOG.md` all agree with it; then the
    tooling's own `selftest` and `shellcheck`. Every mismatch is reported
    before the job fails, so one run names all of them.
-2. **`gate`** — the pre-commit gate from `CLAUDE.md`, unchanged: `cargo fmt
+2. **`gate`** — the pre-commit gate from `AGENTS.md`, unchanged: `cargo fmt
    --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`,
    `cargo doc --no-deps --lib`.
 3. **`build`** — one job per target (the matrix below), each running

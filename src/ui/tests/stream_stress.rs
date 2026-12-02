@@ -9,7 +9,7 @@
 //! whole reply (`committed ++ preview == assistant_lines(prefix)`, the
 //! one-frontier contract) — but over *generated* fragment soup, so
 //! combinations no hand-written corpus thought of are still machine-checked.
-//! See `docs/rendering/markdown.md` and CLAUDE.md invariant 2.
+//! See `docs/rendering/markdown.md` and AGENTS.md invariant 2.
 
 use super::*;
 use crate::ui::live::preview_lines;
@@ -1023,7 +1023,7 @@ fn the_strip_redraw_stays_inside_a_frame_on_a_huge_prose_line() {
 /// The view keeps its own copy of the main strip's branches, and the copy is
 /// what fell behind — a subagent's forming table lived on screen NOWHERE
 /// (`docs/agents/agent-view-streaming.md`). The contract is the main one's
-/// (CLAUDE.md invariant 2), so it earns the same generated fragment soup, run
+/// (AGENTS.md invariant 2), so it earns the same generated fragment soup, run
 /// through the real `preview_lines` dispatch (which routes on
 /// `App::viewed_agent`).
 fn assert_agent_view_matches_batch(full: &str, width: u16, ctx: &str) {

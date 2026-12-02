@@ -15,7 +15,7 @@
 //!
 //! Unlike codex — which highlights a whole code block in one call
 //! (`highlight_code_to_lines`) — this crate streams a reply line-by-line into
-//! scrollback (CLAUDE.md invariant 2), so highlighting here is **incremental**:
+//! scrollback (AGENTS.md invariant 2), so highlighting here is **incremental**:
 //! [`Highlighter`] threads syntect's per-line [`ParseState`] + [`HighlightState`]
 //! across [`Highlighter::line`] calls exactly as syntect's own `HighlightLines`
 //! does internally. That keeps a growing code block O(new line) per chunk and,

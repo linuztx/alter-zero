@@ -73,7 +73,7 @@ the gate is the stored sign-in, not the active model.
 ```
 
 The description is short on purpose: every word rides every request that
-offers the tool (CLAUDE.md's tool-prose rule), and the craft Codex's 315-word
+offers the tool (AGENTS.md's tool-prose rule), and the craft Codex's 315-word
 `imagegen_description.md` spells out — when to make a bitmap, how to word a
 prompt, where a picture belongs — is the skill's, which is listed whenever the
 tool is offered. What stays is the capability and its sharp edges: one image

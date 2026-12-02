@@ -218,8 +218,8 @@ directly, but it cannot be used here. It spawns a reader thread on stdin
 behind a two-second timeout and *never joins it*, so on a terminal that does
 not answer, that thread outlives the query and eats the user's keystrokes.
 Observed under tmux while building this: a two-second startup stall, and then
-every key swallowed. That is CLAUDE.md invariant 1 — one stdin reader — and it
-is not negotiable.
+every key swallowed. That is invariant 1 (`docs/architecture/design.md`) — one
+stdin reader — and it is not negotiable.
 
 So, like the reference harness, the environment decides first:
 

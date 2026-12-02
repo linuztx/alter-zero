@@ -1023,6 +1023,265 @@ edits and incompatible histories keep the newly derived messages. See
 Credential refreshes share a per-provider exchange gate, while login and
 rotation share `EnvFile::update` for serialized, atomic credential-file updates.
 
+### The four invariants
+
+ratatui's `Viewport::Inline` can't change height after startup, so
+`term::InlineViewport` is a *custom* inline viewport over a `CrosstermBackend`
+whose height is **dynamic** — the input box grows with the wrapped input, the
+streaming strip, the palette band, and the session footer (`ui::live_height`).
+Four non-obvious invariants hold the whole thing together — breaking any one
+reintroduces a class of bug. Code comments and other pages cite them by number
+("invariant 2"), and [`AGENTS.md`](../../AGENTS.md) carries a one-line summary
+of each.
+
+1. **One stdin reader, created after the init cursor query.** The async loop reads
+   keys from a single crossterm `EventStream`; the reply backend (a
+   `stream::ReplySource`, e.g. `DummyAi`) streams on a background thread that *only
+   sends* `StreamEvent`s on a tokio channel. `InlineViewport::init` queries the
+   cursor position (DSR) over stdin *once, synchronously, before the `EventStream`
+   exists*; a second stdin reader would steal that reply and cause "cursor position
+   could not be read". So: create the `EventStream` only after init, and never add
+   another thread or task that reads stdin (`insert_before` tracks the viewport row
+   itself and never queries the cursor). **Any other question for the terminal
+   rides in that same read** (`term::query` — today the kitty graphics query and
+   XTVERSION, `docs/rendering/images.md` *Asking the terminal*): written ahead of the DSR,
+   answered in order, the read stopping on the cursor report's last byte so
+   everything typed after it reaches the `EventStream` whole, and the keys typed
+   *before* it — which the read took in — replayed through the ordinary key
+   handler ahead of the loop's first `select!` (`InlineViewport::take_typeahead`). **Relatedly, the detached-exec hook
+   (`subprocess::run_detached_exec_if_requested`) must stay the *first statement*
+   of `main()`** — before the tokio runtime and any terminal I/O: in a helper
+   re-exec (`{exe} __alter-zero-detached-exec {cmd}`) the process must `setsid`
+   away and `exec` `sh` before it ever touches stdin/stdout or spawns a thread, or
+   it would boot a TUI into the caller's pipes and the tty detach would silently
+   break (`docs/tools/tty-detach.md`). Never move it, and never let anything run above it.
+
+2. **Greedy word-wrap is prefix-stable** (`ui::wrap_text`): appending text only
+   ever changes the *last* wrapped line. This is what makes streaming-to-scrollback
+   safe — the **incremental** `ui::StreamRender` flushes every completed line to
+   scrollback via `term::InlineViewport::insert_before` as the reply grows,
+   *caching* the rendered rows of already-complete source lines and only rendering
+   the newly-arrived tail (so streaming a reply is **O(reply)**, not O(reply²) — it
+   replaced a per-chunk *whole-reply* re-render that starved the status animation on
+   long code; see `docs/rendering/markdown.md`). `StreamRender::commit` withholds the
+   still-growing last line (and, inside a fenced code block, the **whole**
+   in-progress line — a code line's colour isn't final until its closing `(`/`//`
+   streams in, and it may span several wrapped rows), plus any **trailing blank
+   rows** (a model's `…\n\n` before a tool call — trimmed so they don't stack on
+   the boundary's single spacer into three blank rows; the batch `assistant_lines`
+   trims them too, both gated on `!in_code` so a blank inside an open fence
+   survives), `StreamRender::preview` renders
+   just that last line for the strip (cheap enough to redraw every animation frame),
+   and `StreamRender::finish` flushes the remainder on `StreamDone`. The tests
+   `ui::tests::incremental_commits_reconstruct_the_whole_reply`,
+   `stream_render_is_prefix_stable_over_every_prefix`, and
+   `streamed_code_never_recolours_a_committed_row` lock this property (committed rows
+   + final flush == the fully-rendered message, and no committed row ever changes
+   text *or* colour). Don't change the wrap algorithm — or the markdown/highlight
+   line renderers (`AssistantRenderer`, driven by `markdown::BlockScanner` +
+   `highlight::Highlighter`) — without re-checking those invariants.
+
+3. **The viewport is content-anchored (top fixed), and resize reflows both
+   directions** (`tui::view::Session::repaint_conversation`). Like Claude Code / codex, the
+   box grows *downward* in place — `term::draw` keeps its top put and only scrolls
+   the screen *up* (oldest chat into scrollback) once the box would overflow the
+   bottom; a shrink blanks the rows it vacates (the decision is the pure
+   `ui::repin`). Never force it to `screen.height - height` — that reintroduces
+   the "box jumps to the bottom" bug. **One view closes differently: an inline
+   *modal*** — the tool-permission prompt, `ui::region_is_modal`, the one region
+   that can be as tall as the terminal. It *grows* by the same `ui::repin` as
+   everything else — the chat it displaces scrolls into the terminal's real
+   scrollback, staying reachable while it asks (`docs/tools/permissions.md`) — but
+   those scrolls are one-way, so a plain shrink at the close would strand the
+   box above the rows it vacates. `InlineViewport` notes every one-way move
+   under an open prompt (`modal_scrolled`, set by `paint_live`'s scrolls and by
+   any `reflow` run while the prompt is open), and the first draw after the
+   prompt closes consumes the note with a purge rebuild — box flush at the
+   bottom, scrollback rebuilt from history, nothing lost or doubled
+   (`smoke.sh` Phases 58/60/62). A shrink **while the prompt is still open**
+   gets the same answer *before* the paint (back-to-back prompts of different
+   heights): `ui::modal_needs_rebuild` rebuilds when the frame's plan —
+   `view_top` + pending rows + the new height — would seat the region short
+   of the screen bottom the last frame was *painted* flush against
+   (`InlineViewport::painted_bottom`; the tracked height re-syncs between
+   paints, so it can't serve), since painted in place it would strand the
+   open prompt above that same blank band for as long as it asks (Phase 63).
+   The streaming strip (preview + gap + status
+   + gap) sits *above* the box, so it grows the region upward; when a reply ends the
+   strip's rows become the committed final line + spacer + the `Done for Ns` summary
+   and the box must **stay put**, so `StreamDone`/`Error` call `term::set_view_height`
+   to reseat the viewport to its idle height *before* the final `insert_before`s —
+   the queued lines flush with the *latest* tracked height, so skipping the reseat
+   makes the flush over-scroll, the box rise off the bottom, and blank rows appear
+   beneath it (guarded by `smoke.sh` Phase 5; and because a strip collapse can now
+   coincide with a flush *mid-stream* too — a forming table's whole block commits
+   at its close while the multi-row preview drops to one row — `term::paint_live`
+   syncs the tracked height to the frame's height before `flush_pending` whenever
+   lines are pending, `docs/rendering/table-streaming.md`, guarded by Phase 41). (`insert_before` itself only
+   **queues**: the next `term::draw` writes the lines and repaints the live region
+   inside one synchronized update, so a commit can never flash a boxless frame —
+   `docs/architecture/flicker.md`, guarded by `smoke.sh` Phase 15.) On **any** size change the
+   conversation repaints from source — a width change stales every wrapped line, and
+   a height-only change moves the screen contents out from under the tracked
+   viewport row (the emulator scrolls/clips to fit; repainting at the stale row
+   leaves phantom input boxes — `term::resized` re-clamps the viewport like codex,
+   and the repaint reseats it; guarded by `smoke.sh` Phase 17). `App` retains a
+   `history: Vec<HistoryItem>` of finished messages *and
+   tool calls* (kept for two reasons: this repaint, and listing tools in the Ctrl+O
+   view) and `term::reflow` **purges scrollback + clears the whole screen** first
+   (codex's `clear_scrollback_and_visible_screen_ansi` — `ESC[2J` then the `ESC[3J`
+   scrollback purge, emitted as one ANSI write), seats the viewport at the top,
+   writes the re-wrapped **full** history (`RESIZE_REFLOW_MAX_ROWS`-capped,
+   `ui::repaint_lines`) into the blank screen — `write_above` scrolling the
+   overflow back into the now-empty scrollback — and paints the live region below
+   it, all in the same synchronized frame (stale queued lines are dropped: the
+   tail regenerates them). Every full rebuild goes through it: `/clear` (truly
+   wiping scrollback — scrolling up shows nothing, not the old chat), every
+   resize (the purge is what stops the emulator's own reflowed copy of the old
+   rows surviving — the TUI-text duplication an in-place overwrite showed on a
+   width change; guarded by `smoke.sh` Phases 16 and 17), and every history
+   rewind (a backtrack, a `/resume` load, an interrupt-undo, a blocked prompt).
+   An **ordinary overlay return is deliberately *not* one of them**: everything
+   that committed while the overlay was up sits in the viewport's pending queue
+   (invariant 4), so the return is one ordinary `draw` — the flush writes the
+   backlog above the live region (overwriting the stale strip in place, no tmux
+   spill) and the terminal's own scrollback survives untouched
+   (`Session::overlay_return_repaint`; a resize that landed *while* the overlay
+   was up is the exception that forces the purge rebuild — `overlay_resized`,
+   the emulator reflowed the main screen underneath and the queued lines carry
+   the stale width). A mid-stream purge rebuild must not lose the in-flight
+   partial reply (it lives in the streaming buffer, not `history`): the purge
+   dropped its committed rows with everything else, so the render resets and
+   the whole partial is re-committed right after via the normal `insert_before`
+   pipeline, reaching scrollback exactly once (guarded by `smoke.sh` Phases 35
+   and 82).
+
+4. **Tool calls interleave with text, and Ctrl+O opens a separate overlay.** A
+   tool call splits the assistant text around it: `App::flush_streaming_segment`
+   finalises the run of text before a `ToolStart` as its own history message so the
+   tool slots *after* it in order (the scrollback and the resize/return repaint
+   must agree). Inline a tool is collapsed (`ui::tool_lines` — coloured bullet +
+   one-line peek). When the model requests a **parallel batch** of calls in one
+   round, they are announced up front (`StreamEvent::ToolBatch` →
+   `App::start_tool_batch`, filling the `App::tool_queue` `VecDeque`) so the live
+   region shows *every* call at once — the running one live (blinking grey), the not-yet-run
+   siblings as dim `⎿ Waiting…` cells (`ToolStatus::Waiting`), each committing to
+   scrollback as its `ToolEnd` arrives. Execution stays **sequential** (only the
+   front of the queue is ever `Running`, so the invariant is "at most one running
+   tool", not "at most one live tool"); an interrupt/error resolves the **whole
+   queue** — the running call and every un-started `Waiting` sibling, each red
+   `⎿ Interrupted by user` (`… by a backend error`), recorded in batch order and
+   committed above the notice through `ui::resolved_tools_commit_lines`, so the
+   screen keeps a cell per call and the next request replays the whole round
+   with each call's own arguments (`RoundCall::arguments`) — `docs/input/interrupt.md`,
+   `docs/tools/parallel-tools.md`. The
+   Ctrl+O overlay (`ui::render_tool_view` on the alternate
+   screen) is codex's **Ctrl+T transcript pager** — a slash-tiled dim
+   `/ T R A N S C R I P T` title row, the scrolling transcript body with
+   vi-style `~` filler past its end, a `─` separator carrying the scroll
+   percentage right-aligned, and two dim key-hint rows (↑/↓, ←/→ to the
+   previous or next entry — Ctrl+D's step, resolved at the draw against the
+   build it paints, `App::resolve_tool_moves` — pgup/pgdn,
+   home/end jump; q/esc/ctrl+o close — though Esc when idle with a previous
+   user message instead *begins the backtrack preview* in place, the closing
+   hint row saying so honestly (`q/ctrl+o to quit   esc to edit prev`, the
+   key arm and the row sharing `App::overlay_esc_backtracks`), and while one
+   highlights a message the second hint row swaps to the backtrack keys,
+   ← and → stepping the highlight and the first row dropping the entry
+   step; `docs/input/backtrack.md`) — with the header of the cell the window opens
+   inside **pinned over the body's top rows** while it is scrolled off (a
+   command's `● Bash(…)` over the middle of its output, a `!` command's
+   `! cmd`, an agent's `● Agent(…)`; at most two rows, the last ending on
+   `…` when the header goes on — the pure `transcript::pinned_rows` over the
+   `ui::TranscriptEntry`s every build records beside its rows, applied at
+   paint time only; an agent session view's title naming the agent;
+   `docs/rendering/transcript-navigation.md`) — showing the **full conversation
+   transcript**: `ui::transcript_lines`
+   walks `history` (messages + each tool's *expanded* output) plus the live tail
+   (in-progress reply / the running tool **and any `⎿ Waiting…` batch siblings**,
+   the whole `tool_queue` in order) plus the still-queued backlog
+   (`ui::queued_lines`' inset rows, so Ctrl+O never hides a queued message —
+   `docs/input/queue.md`). That walk is **O(history)** and re-runs the markdown +
+   syntax highlighter over the whole transcript, so the loop drives it through a
+   **`ui::TranscriptCache`** (a `Session`-owned cache, like `StreamRender`) that
+   builds **incrementally** (`docs/rendering/tool-view-performance.md`): committed items
+   are immutable and history otherwise only grows — every non-append mutation
+   (a `/clear`, a `/resume` load, a backtrack truncation, an interrupt-undo
+   pop) bumps `App::history_generation` — so the cache keeps a **frozen
+   prefix** of per-item rendered rows pinned on `(generation, width, cwd)` and
+   each refresh re-renders only the newly committed items + the volatile live
+   tail (the Esc-Esc highlight is an in-place style diff on the frozen rows,
+   never a re-render). A cheap signature (generation, history length, live-tail
+   length, the tool queue's shape — its length + front-call status **+ front
+   output length**, so a Waiting→Running flip, a batch call committing, *or a
+   running `bash` call streaming its output* invalidates it — the last is what
+   makes the overlay show the **live streaming output** (unlike Claude Code,
+   which only shows a tool's output once it finishes; the overlay tail-follows
+   the frontier, `docs/tools/tool-streaming.md`) — backtrack selection, width)
+   short-circuits a refresh entirely, so a scroll keypress is a cache hit
+   (O(viewport)) and a streamed chunk costs O(live tail), not O(history).
+   `draw_tool_view` refreshes it **once** per draw (shared by the scroll clamp
+   and the render); it is **retained across overlay closes** and pre-warmed at
+   the loop bottom (`TranscriptCache::warm` — a no-op when nothing committed,
+   the whole loaded history on the iteration a `/resume` swaps it in), so
+   Ctrl+O never opens cold: the switch itself is atomic (`term::enter_overlay`
+   only *queues* hide+switch+clear; the first `draw_overlay` flush delivers
+   them **with** the painted frame as one write — no blank alt screen for a
+   kitty cursor-trail to streak across, `docs/rendering/tool-view-performance.md`).
+   **The overlay paints diffed, like the inline region** — `draw_overlay`
+   emits only `overlay_paint`'s cells and an unchanged frame emits *nothing*,
+   which is what keeps a mouse selection alive there while a turn streams
+   (`docs/architecture/overlay-repaint.md`); the draw tick correspondingly stops re-arming
+   the status animation's clock chain under an overlay, where nothing it
+   animates is on screen.
+   Only the **user** message shows its
+   wall-clock `timestamp` (`hh:mm AM/PM`, no seconds): dim, **right-aligned on
+   its own line below the message** — the *only* stamp displayed anywhere
+   (AI/tool/summary stamps are recorded but never shown; never inline; the
+   clock is injected via `App::set_clock`, see `docs/rendering/timestamps.md`). **While
+   the overlay is up the loop keeps draining reply events into `App` and keeps
+   committing — the commits merely *queue*** (`insert_before` never does I/O,
+   and only the inline `draw`/`reflow`/`restore` flush the queue — never
+   `draw_overlay` — so nothing can write the alt screen); the return's ordinary
+   draw then flushes the whole backlog above the live region, so a turn that
+   streamed — or *finished* — under the overlay keeps every row in the
+   terminal (`smoke.sh` Phases 81 and 82; the retired regenerate-from-history
+   return could re-emit at most one screenful, which silently dropped the rest
+   — the scrollback-hole bug). The one view that truly *defers* commits is an
+   open **agent session view** covering the inline screen (the one gate,
+   `tui::commit::Session::commits_allowed` — its screen shows a different
+   conversation, and its returns purge-rebuild from history; an open
+   permission prompt is deliberately *not* on the list — a commit beneath it
+   scrolls in above the region, visible at once, and the scroll it causes is
+   one of the one-way moves the close's purge rebuild answers —
+   `docs/tools/permissions.md`). **Quitting from the overlay is also a return**:
+   the `Action::Quit` arm must `exit_overlay` *then* `overlay_return_repaint`
+   before breaking — otherwise `restore` lands on the stale streaming strip a turn
+   that finished in the overlay left behind, instead of the committed `Done for Ns`
+   summary (`smoke.sh` Phase 7).
+
+**One block of committed rows is repainted after it is written** — the
+startup banner, while the conversation under it is empty, so its mascot can
+blink (`docs/screen/mascot-animation.md`). It bends none of the four: a row above
+the live region is an ordinary screen row until a scroll carries it off the
+top, and `InlineViewport`'s **anchored block** (`term::anchor`) is repainted
+only while every one of its rows is still on screen — inside the frame the
+live region paints in, or, when nothing but its mascot asked for the frame,
+in **a frame of its own** that writes its cells and nothing else
+(`InlineViewport::draw_anchor`; which frames those are is
+`frame::FrameLedger`'s to say, and it says so only when no other request
+for a frame has been made since the last one began, so a frame anything
+else wanted is still a whole `draw`). Three rules are the whole contract, and breaking one
+puts a blink in scrollback for good: the block is **put back to the rows it
+was committed as before anything scrolls** (`flush_pending`, a `repin`
+scroll, `restore`); a block with a row off the top, and every resize or
+`reflow`, **drops** it (the rebuild that wrote only the banner declares it
+again); and the loop **releases** it the moment `App::banner_is_live` is
+false, so the first cell lands under a banner at rest. Anything new that
+commits rows or moves the screen goes through `insert_before`/`draw`/
+`reflow` and inherits all three — a path that wrote above the region any
+other way would not.
+
 ### Data flow
 
 The loop is **async** (tokio, single-threaded `current_thread` runtime), built as a

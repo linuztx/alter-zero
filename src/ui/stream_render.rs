@@ -21,7 +21,7 @@ use super::*;
 /// lines on each call — so [`commit`](Self::commit)/[`preview`](Self::preview)
 /// cost O(new text), and streaming a whole reply is O(reply).
 ///
-/// Prefix-stability (CLAUDE.md invariant 2) holds by construction: a completed
+/// Prefix-stability (AGENTS.md invariant 2) holds by construction: a completed
 /// source line's rows are frozen (markdown fence + highlight carry are threaded
 /// left-to-right, wrapping is prefix-stable), so a row committed to scrollback
 /// never changes. The still-growing trailing line is withheld from

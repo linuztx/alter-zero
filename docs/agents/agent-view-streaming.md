@@ -32,7 +32,8 @@ That is **not** the frontier the agent's commits leave behind.
 `Session::agent_render` — a `ui::StreamRender`, the same incremental renderer
 the main session uses — and `StreamRender::commit` withholds **by source
 line**: an open table, a fenced code line, a partial fence / heading / list
-marker, an unclosed inline marker, a forming URL (CLAUDE.md invariant 2).
+marker, an unclosed inline marker, a forming URL (invariant 2,
+`docs/architecture/design.md`).
 
 The contract those two halves are supposed to keep is
 `committed ++ preview == the whole reply at every instant`

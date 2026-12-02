@@ -7,9 +7,9 @@ codebase they cover, and source files point back: a file's header comment names
 the page that explains it, as a repo-root path such as
 `docs/tools/permissions.md`.
 
-Which command to run after a change is not here — it is
-[`AGENTS.md`](../AGENTS.md). How the code fits together at a glance is
-[`CLAUDE.md`](../CLAUDE.md).
+Which command to run after a change, the rules every change follows and how
+the code fits together at a glance are not here — they are
+[`AGENTS.md`](../AGENTS.md), which `CLAUDE.md` imports.
 
 ## Start here
 

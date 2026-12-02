@@ -4,8 +4,9 @@ GFM pipe tables (`docs/rendering/markdown.md`) went through two designs before t
 
 1. **Buffered whole, invisible while forming.** The block committed to scrollback
    only at the close (a later row can widen a column, so a grid isn't
-   prefix-stable — CLAUDE.md invariant 2). Correct, but the strip preview was one
-   row, so a long table was a blank stare at its last row until the whole grid
+   prefix-stable — invariant 2, `docs/architecture/design.md`). Correct, but
+   the strip preview was one row, so a long table was a blank stare at its last
+   row until the whole grid
    popped in at the close.
 2. **Column widths locked at the first data row, streamed row-by-row.** Each row
    committed as it arrived, wrapping into widths locked from the header + first

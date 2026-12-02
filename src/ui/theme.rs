@@ -3,7 +3,7 @@
 //! Bullets, prompts, colours, the tool-cell and overlay chrome, the status
 //! indicator's spinner/shimmer, the band and footer metrics — retheme or
 //! re-size here, never inline at a call site. That rule is a project convention
-//! (CLAUDE.md); the consts each feature owns are described in its own doc, e.g.
+//! (AGENTS.md); the consts each feature owns are described in its own doc, e.g.
 //! `docs/screen/status-indicator.md`, `docs/screen/footer.md`, `docs/screen/toast.md`,
 //! `docs/input/shortcuts.md`.
 //!

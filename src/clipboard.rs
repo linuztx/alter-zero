@@ -811,7 +811,7 @@ mod tests {
     #[test]
     fn both_paste_refusals_speak_the_apps_own_name() {
         // Wording ported from a reference tool arrives carrying that tool's
-        // name (CLAUDE.md *Conventions*), so each sentence is pinned to ours.
+        // name (AGENTS.md *Conventions*), so each sentence is pinned to ours.
         for sentence in [NO_DISPLAY_REASON, UNREACHABLE_HINT] {
             assert!(sentence.contains(crate::APP_NAME), "{sentence}");
         }

@@ -156,7 +156,7 @@ vte = "0.15"
 # where the model writes code in many languages, fancy's footprint is unacceptable,
 # so onig wins here. Used from the pure `highlight` module (process-global
 # grammar/theme singletons); the per-line `ParseState`/`HighlightState` are threaded
-# incrementally so streaming stays prefix-stable (CLAUDE.md invariant 2).
+# incrementally so streaming stays prefix-stable (AGENTS.md invariant 2).
 #
 # Features are the minimum that loads two-face's prebuilt dumps: syntect's
 # `parsing` (which implies `dump-load`, the deserializer those dumps go

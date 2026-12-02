@@ -11,7 +11,7 @@
 //! function of the lines *before* it (a left-to-right scan of fence state, no
 //! lookahead). Appending text never reclassifies an earlier line — which is what
 //! lets [`crate::ui::StreamRender::commit`] keep flushing completed lines to
-//! scrollback as a reply streams (CLAUDE.md invariant 2). An **unterminated**
+//! scrollback as a reply streams (AGENTS.md invariant 2). An **unterminated**
 //! fence still renders as code, identically to a closed one, so nothing changes
 //! when the closing fence finally arrives.
 

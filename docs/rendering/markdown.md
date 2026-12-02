@@ -28,8 +28,9 @@ common set — matching the clean codex/Claude-Code look:
 - **GFM pipe tables** — box-drawing grids (see *Tables*).
 - **Thematic breaks** (`---` / `***` / `___`) as a `———` rule.
 
-The hard constraint throughout is **prefix-stability** (CLAUDE.md invariant 2):
-`StreamRender` flushes finished rows to the terminal's real scrollback as the
+The hard constraint throughout is **prefix-stability** (invariant 2,
+`docs/architecture/design.md`): `StreamRender` flushes finished rows to the
+terminal's real scrollback as the
 reply streams, so a construct whose rendering depends on *later* text must be
 **held back** until it settles. **Inline emphasis** needs this (a closing marker
 can restyle an already-wrapped row), reusing the same withholding machinery the
@@ -218,8 +219,9 @@ disappear-then-flicker bug; `smoke.sh` Phases 35 and 82).
 
 `StreamRender` flushes every completed reply line to the terminal's real
 scrollback as the reply streams, keeping only the **last** rendered line back
-(CLAUDE.md invariant 2). That is only sound if the render is *prefix-stable*:
-appending to the reply may change only the last produced line; every earlier line
+(invariant 2, `docs/architecture/design.md`). That is only sound if the render
+is *prefix-stable*: appending to the reply may change only the last produced
+line; every earlier line
 is frozen forever. Because `StreamRender` caches a completed line's rows and never
 revisits them, prefix-stability holds *by construction* — but only if each line's
 rows genuinely depend on nothing after it:

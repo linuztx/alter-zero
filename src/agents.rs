@@ -500,7 +500,7 @@ impl AgentRun {
     }
 
     /// Does folding `event` **finalise the run of streamed text before it**
-    /// — the segment boundaries [`apply`](Self::apply) flushes at (CLAUDE.md
+    /// — the segment boundaries [`apply`](Self::apply) flushes at (AGENTS.md
     /// invariant 4's flush-before-you-interleave)?
     ///
     /// One definition, two readers: `apply` consumes the buffer at these
@@ -1435,7 +1435,7 @@ impl AgentRun {
     /// no buffer exists and every delta stays counted-and-dropped
     /// (`docs/agents/agent-view-streaming.md`).
     ///
-    /// **Flush before you interleave** (CLAUDE.md invariant 4): a model can
+    /// **Flush before you interleave** (AGENTS.md invariant 4): a model can
     /// reason after it has begun answering, so the run of text before the
     /// phase becomes its own message here, as the live block goes up — the
     /// `ThinkingStart` dance the main session does.
@@ -5549,7 +5549,7 @@ mod tests {
     fn opening_a_phase_finalises_the_text_before_it() {
         // Flush before you interleave: a model that reasons *after* it has
         // begun answering must not have the cell spliced into the paragraph
-        // that was streaming (CLAUDE.md invariant 4).
+        // that was streaming (AGENTS.md invariant 4).
         let mut run = AgentRun::new("a1", "d", GENERAL_PURPOSE, "p", false);
         run.apply(&chunk("Let me think. "));
         run.begin_reasoning();
@@ -5607,7 +5607,7 @@ mod tests {
         // — and *ahead of any text still buffered*, which is the order the
         // boundary commits in too (`Session::settle_agent_reasoning` runs
         // before the segment flush). Screen and history must agree or a
-        // rebuild reorders them (CLAUDE.md invariant 4).
+        // rebuild reorders them (AGENTS.md invariant 4).
         let mut run = AgentRun::new("a1", "d", GENERAL_PURPOSE, "p", false);
         run.begin_reasoning();
         run.apply(&StreamEvent::ThinkingChunk("thinking".into()));

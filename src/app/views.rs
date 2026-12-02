@@ -7,7 +7,7 @@
 //! (`docs/tools/permissions.md`).
 //!
 //! What each shows is `docs/rendering/tool-view-performance.md` and `docs/context/context.md`; the
-//! rule that nothing commits to scrollback while an overlay is up is CLAUDE.md
+//! rule that nothing commits to scrollback while an overlay is up is AGENTS.md
 //! invariant 4.
 
 use super::*;

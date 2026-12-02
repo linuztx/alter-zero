@@ -14,7 +14,7 @@ below the input box's bottom rule, giving ambient session context —
 ` · `, and — pinned flush at the row's **right edge**, its own zone — the
 session's **permission mode** (`auto` until a project saves another, the
 posture Shift+Tab cycles — `docs/tools/permissions.md`; hidden when permissions are
-disabled). See `CLAUDE.md` for where this sits in the runtime model.
+disabled). See `docs/architecture/design.md` for where this sits in the runtime model.
 
 ## What codex does (findings)
 

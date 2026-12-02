@@ -854,7 +854,7 @@ pub fn agent_view_status(run: &crate::agents::AgentRun) -> crate::app::TurnStatu
 /// handed to [`super::live::preview_lines`] like the main view's. Rendering
 /// one batch-rendered row there while the commits withheld a whole block was
 /// the reported "streaming disappears" bug: `committed ++ preview` must be
-/// the reply here as much as in the main view (CLAUDE.md invariant 2,
+/// the reply here as much as in the main view (AGENTS.md invariant 2,
 /// `docs/agents/agent-view-streaming.md`).
 pub(super) fn agent_view_cell_lines(
     run: &crate::agents::AgentRun,

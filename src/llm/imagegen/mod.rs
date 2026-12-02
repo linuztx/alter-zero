@@ -1279,7 +1279,7 @@ mod tests {
         let description = spec["function"]["description"].as_str().unwrap();
         assert!(description.contains("ChatGPT"), "{description}");
         // Every word rides every request that offers the tool; the craft —
-        // when to draw, how to word a prompt — is the skill's (CLAUDE.md's
+        // when to draw, how to word a prompt — is the skill's (AGENTS.md's
         // tool prose rule, docs/tools/imagegen.md).
         let words = description.split_whitespace().count();
         assert!(words <= 80, "{words} words: {description}");
@@ -1302,7 +1302,7 @@ mod tests {
         for absent in ["view_image", "@exec", "gif", "GIF"] {
             assert!(!description.contains(absent), "{absent}: {description}");
         }
-        // Every parameter is short (CLAUDE.md's tool prose rule).
+        // Every parameter is short (AGENTS.md's tool prose rule).
         let props = &spec["function"]["parameters"]["properties"];
         for (name, param) in props.as_object().unwrap() {
             let text = param["description"].as_str().unwrap();

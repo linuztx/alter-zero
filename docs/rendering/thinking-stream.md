@@ -60,8 +60,8 @@ back, so `Thought for …` could not replace it. So the reasoning block lives
 **only in the live region**, in the streaming strip's preview slot (where a
 running tool's tail already lives), and the *only* thing that ever commits is
 the one-line cell. That is the same collapsed-inline / expanded-in-Ctrl+O
-contract every tool call has (CLAUDE.md invariant 4), and it needs no new
-machinery in `term.rs`.
+contract every tool call has (invariant 4, `docs/architecture/design.md`), and
+it needs no new machinery in `term.rs`.
 
 ## The pieces
 

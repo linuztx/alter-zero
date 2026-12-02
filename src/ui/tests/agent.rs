@@ -712,7 +712,7 @@ fn an_agent_views_strip_previews_the_rows_its_commits_withheld() {
     // through a `StreamRender`, which withholds a forming table WHOLE — so
     // the strip must show that whole block, not the one row a batch render
     // happened to end on. `committed ++ preview` is the reply, in this view
-    // exactly as in the main one (CLAUDE.md invariant 2).
+    // exactly as in the main one (AGENTS.md invariant 2).
     let width = 44;
     let mut app = streaming_agent_view(FORMING_TABLE);
     let text = app
