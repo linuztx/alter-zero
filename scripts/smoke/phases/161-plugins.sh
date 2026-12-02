@@ -4,7 +4,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# The `/plugins` page (docs/plugins.md), end to end against a REAL local
+# The `/plugins` page (docs/extensions/plugins.md), end to end against a REAL local
 # marketplace this phase plants — a directory, whose plugins load in place,
 # so nothing is cloned or copied: open the page from the palette on an
 # empty config home (it lands on the + Add tab, the official catalogs one

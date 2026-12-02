@@ -1,4 +1,4 @@
-//! The plugin core's tests, one file per area (`docs/plugins.md`).
+//! The plugin core's tests, one file per area (`docs/extensions/plugins.md`).
 
 mod catalog;
 mod components;

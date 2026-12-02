@@ -4,7 +4,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# The `/context` page (docs/context-usage.md): a read-only, composer-replacing
+# The `/context` page (docs/context/context-usage.md): a read-only, composer-replacing
 # page that breaks the context window down by what fills it — the system
 # prompt, the built-in tools' schemas, an MCP server's tools, the project's
 # AGENTS.md, the skills and agent-type listings, the conversation — over the
@@ -199,7 +199,7 @@ for row in "System prompt" "System tools" "Project docs" "Skills" "Agent types" 
 	expect_has "$first" -E "[■□╱] $row +[0-9.]+k? +[<0-9.]+%" "the legend has no '$row' row with tokens and a share"
 done
 # The reserve is what background compaction's ceiling keeps free: 15% of
-# the window, at least 16k (docs/background-compaction.md).
+# the window, at least 16k (docs/context/background-compaction.md).
 expect_has "$first" -E "Auto-compact +30k +15\.0%" \
 	"the auto-compact reserve is not the last 15% of the window"
 # The largest slice opens selected, its parts beside the legend.

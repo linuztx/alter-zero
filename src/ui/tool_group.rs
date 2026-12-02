@@ -1,4 +1,4 @@
-//! The collapsed tool group's two looks (`docs/tool-groups.md`) — Claude
+//! The collapsed tool group's two looks (`docs/tools/tool-groups.md`) — Claude
 //! Code's non-verbose tool view, over reads, searches, listings, shell
 //! commands, the steps that work a running program and MCP calls.
 //!
@@ -29,7 +29,7 @@
 //!
 //! An MCP call names the servers it reached — `Called Deepwiki 2 times, read
 //! 1 file (ctrl+o to expand)` — and its row the call itself, `Deepwiki -
-//! ask_question(repoName: "…")` (`docs/tool-groups.md` *MCP calls*).
+//! ask_question(repoName: "…")` (`docs/tools/tool-groups.md` *MCP calls*).
 //!
 //! Every call stays whole in the Ctrl+O transcript; this is only what the
 //! conversation shows of them.
@@ -58,7 +58,7 @@ struct Clause {
     /// How many of the clause's calls errored, said dim after it — `· 1
     /// errored`: the commands' failures ride the first clause about commands
     /// or the sessions they run in, the MCP calls' their own clause
-    /// (`docs/tool-groups.md` *Failures*, *MCP calls*). None at 0.
+    /// (`docs/tools/tool-groups.md` *Failures*, *MCP calls*). None at 0.
     errored: usize,
 }
 
@@ -71,7 +71,7 @@ enum ClauseBody {
     Bare(&'static str),
     /// The servers a run of MCP calls reached, then — past one call — how
     /// many calls, bold: `Deepwiki, Context7 3 times`; one call is the server
-    /// alone, the line its own cell always settled as (`docs/tool-groups.md`
+    /// alone, the line its own cell always settled as (`docs/tools/tool-groups.md`
     /// *MCP calls*).
     Servers { names: String, calls: usize },
 }
@@ -182,7 +182,7 @@ fn clauses(counts: &GroupCounts, active: bool) -> Vec<Clause> {
 /// every piece in `style`, the counts bold on top of it, the first verb
 /// capitalised, and in `dim` the scratchpad edits' `+55 -2` and the calls
 /// that errored — `· 1 errored` after the first clause about commands or
-/// sessions, and after the MCP clause for its own (`docs/tool-groups.md`
+/// sessions, and after the MCP clause for its own (`docs/tools/tool-groups.md`
 /// *Failures*, *MCP calls*). `active` closes an open group's line with a `…`.
 fn summary_spans(
     counts: &GroupCounts,
@@ -271,7 +271,7 @@ fn fit(mut spans: Vec<Span<'static>>, hint: Style, room: usize) -> Vec<Span<'sta
 /// group over `group` of `history` (a [`crate::app::group_run`]), and nothing
 /// else. The thoughts the turn settled while the group was open are part of
 /// the run but show only in the Ctrl+O transcript, the line's `(ctrl+o to
-/// expand)` saying where (`docs/tool-groups.md` *Thoughts*).
+/// expand)` saying where (`docs/tools/tool-groups.md` *Thoughts*).
 #[must_use]
 pub fn tool_group_lines(
     history: &[HistoryItem],
@@ -296,7 +296,7 @@ pub fn tool_group_lines(
 /// What the group's `⎿` row says a value is about.
 enum HintText {
     /// A file — read, or edited in the scratchpad — as the session shows
-    /// paths (`docs/tools.md` *Path display*).
+    /// paths (`docs/tools/tools.md` *Path display*).
     Path(String),
     /// A command as it was typed — every line that has any text, its spacing
     /// kept — the session a step worked and what it typed, or an MCP call as
@@ -333,7 +333,7 @@ fn hint_text(item: GroupHintItem<'_>, paths: &PathDisplay) -> HintText {
 /// A session step's value: the session by its command, as the cell header
 /// names it — `./configure.sh ← demo⏎`, `cargo build` — behind the `$ ` a
 /// command wears; one its call could not name keeps its id, which `$ ` would
-/// pass off as a program (`docs/tool-groups.md` *Session steps*).
+/// pass off as a program (`docs/tools/tool-groups.md` *Session steps*).
 fn session_hint(tool: &ToolCall) -> HintText {
     let text = crate::llm::tools::flatten_one_line(&tool.args);
     let unnamed = step_session(tool).is_some_and(|id| {
@@ -357,7 +357,7 @@ fn session_hint(tool: &ToolCall) -> HintText {
 /// `key: "value"` form in the model's own key order (`mcp::pretty_args`),
 /// `Deepwiki - ask_question(repoName: "…")` — with no prompt in front of it
 /// and no ` (MCP)` after it, the clause having said what it is
-/// (`docs/tool-groups.md` *MCP calls*). The record keeps the configured
+/// (`docs/tools/tool-groups.md` *MCP calls*). The record keeps the configured
 /// spelling and the raw arguments; this lives only at the render seam.
 fn mcp_hint(tool: &ToolCall) -> HintText {
     let label = tool
@@ -379,7 +379,7 @@ fn mcp_hint(tool: &ToolCall) -> HintText {
 /// What a `bashlist` found, as its report's first line says it — `2 sessions
 /// running`, `No sessions are running` (`pty::report::list`) — with no
 /// prompt, since a listing names no command; empty while it has found
-/// nothing yet, which leaves the row out (`docs/tool-groups.md` *Session
+/// nothing yet, which leaves the row out (`docs/tools/tool-groups.md` *Session
 /// steps*).
 fn listing_hint(tool: &ToolCall) -> HintText {
     let head = tool
@@ -412,7 +412,7 @@ fn path_hint_rows(path: &str, room: usize) -> Vec<Line<'static>> {
 /// when it is long, **cut** the collapsed cell header's way ([`header_cut`],
 /// then [`cut_rows`]): its first two lines and 160 columns, at most two
 /// rows, the `…` on the last kept word, so a heredoc that writes a whole
-/// file is two rows rather than the file (`docs/tool-groups.md` *What the
+/// file is two rows rather than the file (`docs/tools/tool-groups.md` *What the
 /// row says*). Its `tail` (the clock, or how the call ended) goes whole at
 /// the end: on the last row when it fits there, else on a row of its own.
 fn command_hint_rows(
@@ -484,7 +484,7 @@ pub(super) fn live_group_lines(
     if with_queue {
         // A queued scratchpad write counts the content it carries: the draft
         // it streamed, which the batch handed its cell
-        // (docs/write-streaming.md), else its announced arguments. The k-th
+        // (docs/tools/write-streaming.md), else its announced arguments. The k-th
         // previewed call pairs with the k-th adopted draft, and the group's
         // calls lead the queue.
         let mut adopted = app.tool_drafts().queued();
@@ -514,7 +514,7 @@ pub(super) fn live_group_lines(
     let mut spans = vec![bullet_span(tool_running_color(), pulse)];
     // A described shell command on the row says what it is for in its own
     // words, in place of a clause that could only say a command ran
-    // (docs/tool-groups.md *Shell commands*).
+    // (docs/tools/tool-groups.md *Shell commands*).
     let headline = match app.group_headline(with_queue) {
         Some(description) => vec![Span::styled(
             format!("{description}{TOOL_GROUP_ACTIVE_SUFFIX}"),
@@ -580,7 +580,7 @@ fn hint_tail(app: &App, shown: GroupHintItem<'_>, with_queue: bool) -> Option<St
 }
 
 /// How a resolved `bash`-family call ended, for its row's tail
-/// (`docs/tool-groups.md` *What the row says*): a program it left running
+/// (`docs/tools/tool-groups.md` *What the row says*): a program it left running
 /// says where it stands — the session frame its verbose cell's state row
 /// reads, ` (waiting for input)`, ` (still running)`, ` (stopped)` — and a
 /// command or session step that ended in failure says how, ` (exit 101)`,
@@ -588,12 +588,12 @@ fn hint_tail(app: &App, shown: GroupHintItem<'_>, with_queue: bool) -> Option<St
 /// failure, whichever call sees it — the read's own, or a step on the
 /// session it left running ([`read_session`], over `history`): `grep`'s
 /// exit 1 is its answer. An MCP call that errored says ` (errored)`, the
-/// word its clause counts it by (`docs/tool-groups.md` *MCP calls*).
+/// word its clause counts it by (`docs/tools/tool-groups.md` *MCP calls*).
 fn outcome_tail(tool: &ToolCall, history: &[HistoryItem], paths: &PathDisplay) -> Option<String> {
     use crate::pty::report::{Frame, Waiting};
     let kind = group_kind(tool, paths)?;
     // An MCP call has no exit code: one that errored says so
-    // (docs/tool-groups.md *MCP calls*).
+    // (docs/tools/tool-groups.md *MCP calls*).
     if kind == GroupKind::Mcp {
         return (tool.status == ToolStatus::Failed).then(|| format!(" ({TOOL_GROUP_ERRORED})"));
     }

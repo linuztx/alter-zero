@@ -1,5 +1,5 @@
 //! A turn must not copy the conversation's text once per round
-//! (`docs/memory.md`, *A turn copied the conversation every round*).
+//! (`docs/performance/memory.md`, *A turn copied the conversation every round*).
 //!
 //! Every request re-sends the whole conversation, and the turn thread built
 //! it as owned strings: the context the loop derived was kept for the whole

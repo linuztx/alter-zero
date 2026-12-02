@@ -9,28 +9,28 @@
 //! loop keeps animating and the result arrives as just another event.
 //!
 //! - [`spawn_file_search_worker`] — the `@` picker's walk + rank
-//!   (`docs/file-search.md`), fed by [`dispatch_file_search`].
-//! - [`spawn_image_paste`] — one Ctrl+V clipboard read (`docs/image-paste.md`).
+//!   (`docs/input/file-search.md`), fed by [`dispatch_file_search`].
+//! - [`spawn_image_paste`] — one Ctrl+V clipboard read (`docs/input/image-paste.md`).
 //! - [`spawn_model_fetch`] — one provider's model list for the `/model`
-//!   picker, outliving the picker that asked (`docs/llm.md`,
-//!   `docs/model-cache.md`); [`spawn_probe_fetch`] — the active provider's,
+//!   picker, outliving the picker that asked (`docs/llm/llm.md`,
+//!   `docs/llm/model-cache.md`); [`spawn_probe_fetch`] — the active provider's,
 //!   for the startup capability probe.
-//! - [`spawn_signin`] — the `/login` subscription sign-in (`docs/copilot.md`,
-//!   `docs/chatgpt.md`, `docs/claude.md`, `docs/cline.md`), chosen by the
+//! - [`spawn_signin`] — the `/login` subscription sign-in (`docs/providers/copilot.md`,
+//!   `docs/providers/chatgpt.md`, `docs/providers/claude.md`, `docs/providers/cline.md`), chosen by the
 //!   row's auth scheme — the one worker that runs for **minutes** rather than
 //!   milliseconds: it waits on the provider until the user approves, or
 //!   `cancel` trips.
 //! - [`spawn_usage_fetch`] — one subscription's usage, for the `/usage` page
-//!   (`docs/usage.md`).
+//!   (`docs/commands/usage.md`).
 //! - [`spawn_telemetry_ping`] — the once-a-day anonymous usage ping
-//!   (`docs/telemetry.md`), fire-and-forget: it reports only success, so the
+//!   (`docs/distribution/telemetry.md`), fire-and-forget: it reports only success, so the
 //!   loop can record the day, and a dead collector costs the user nothing.
 //! - [`spawn_background_compaction`] — one background summary of the
 //!   conversation, written while the agent keeps working
-//!   (`docs/background-compaction.md`): it drains the summarizer's own
+//!   (`docs/context/background-compaction.md`): it drains the summarizer's own
 //!   stream and answers with the summary.
 //! - [`spawn_transcript_worker`] — the Ctrl+O transcript's rows for every
-//!   item the conversation commits (`docs/input-latency.md`), the one worker
+//!   item the conversation commits (`docs/performance/input-latency.md`), the one worker
 //!   that lives as long as the session: a whole file through the grammar is
 //!   work with nothing to wait on but the CPU, and the loop has keys to read.
 //!
@@ -57,8 +57,8 @@ use super::Session;
 /// loop drops it unless that is still the provider's live fetch), when it
 /// was listed — the date the cache keeps it under — and the provider's
 /// models or a one-line error. The picker fetches every configured provider
-/// in parallel and merges these as they land. See `docs/llm.md`,
-/// `docs/model-cache.md`.
+/// in parallel and merges these as they land. See `docs/llm/llm.md`,
+/// `docs/llm/model-cache.md`.
 #[derive(Debug)]
 pub(crate) struct ModelFetch {
     pub(crate) provider: String,
@@ -106,13 +106,13 @@ impl Drop for AnswerOnPanic {
 }
 
 /// The startup capability probe's answer: the provider it fetched and
-/// either its models or a one-line error (`docs/reasoning.md`).
+/// either its models or a one-line error (`docs/llm/reasoning.md`).
 pub(crate) type ProbeFetch = (String, Result<Vec<ModelEntry>, String>);
 
 /// What the `/login` workers report back. A sign-in sends two messages, in
-/// order — the code to show, then the flow's verdict (`docs/copilot.md`); a
+/// order — the code to show, then the flow's verdict (`docs/providers/copilot.md`); a
 /// local server's connection test sends one, its verdict
-/// (`docs/local-models.md`).
+/// (`docs/providers/local-models.md`).
 #[derive(Debug)]
 pub(crate) enum DeviceEvent {
     /// The provider issued a code — show it, and start counting it down.
@@ -141,7 +141,7 @@ pub(crate) enum DeviceEvent {
 /// way `/model` will (`llm::models::fetch_models`, over `cfg`), and report
 /// the verdict — unless `cancel` tripped meanwhile (Esc stopped the test, or
 /// the page went away), when nothing is sent. `name` and `label` are what
-/// the verdict's sentences call the server. See `docs/local-models.md`.
+/// the verdict's sentences call the server. See `docs/providers/local-models.md`.
 pub(crate) fn spawn_server_test(
     cfg: ModelConfig,
     name: String,
@@ -166,12 +166,12 @@ pub(crate) fn spawn_server_test(
 /// flow being closed out from under it).
 ///
 /// Which flow runs is the row's **auth scheme** and its `kind`, not a guess:
-/// GitHub's device code (`docs/copilot.md`), OpenAI's browser PKCE or its
-/// device code (`docs/chatgpt.md` — the one scheme offering two, so its
+/// GitHub's device code (`docs/providers/copilot.md`), OpenAI's browser PKCE or its
+/// device code (`docs/providers/chatgpt.md` — the one scheme offering two, so its
 /// `kind` is what the user picked on the method choice), Anthropic's browser
-/// PKCE (`docs/claude.md`), Cline's WorkOS device code (`docs/cline.md`), the
-/// device code Grok's own CLI runs for xAI (`docs/xai.md`), or Google's
-/// browser PKCE for Antigravity (`docs/antigravity.md`) — the one
+/// PKCE (`docs/providers/claude.md`), Cline's WorkOS device code (`docs/providers/cline.md`), the
+/// device code Grok's own CLI runs for xAI (`docs/providers/xai.md`), or Google's
+/// browser PKCE for Antigravity (`docs/providers/antigravity.md`) — the one
 /// sign-in that also sets the account up, on `base`, the provider's own host.
 /// All report on the same two messages, because every page is the same page
 /// — something to show, then a wait.
@@ -213,7 +213,7 @@ pub(crate) fn spawn_signin(
 
 /// Run OpenAI's device-code flow: ask for a code, publish it with the page
 /// to enter it at, then poll until the user approves it there — the same
-/// shape as GitHub's, on OpenAI's own endpoints (`docs/chatgpt.md`).
+/// shape as GitHub's, on OpenAI's own endpoints (`docs/providers/chatgpt.md`).
 fn spawn_chatgpt_device_login(
     cancel: CancelToken,
     tx: tokio::sync::mpsc::UnboundedSender<DeviceEvent>,
@@ -255,7 +255,7 @@ fn spawn_chatgpt_device_login(
 /// Run Cline's device-code sign-in: ask WorkOS for a code, publish it with
 /// the page to confirm it at, then poll until the user confirms it there —
 /// and, once they have, register the WorkOS pair with Cline's own API for
-/// the refresh token the key store takes. See `docs/cline.md`.
+/// the refresh token the key store takes. See `docs/providers/cline.md`.
 fn spawn_cline_login(cancel: CancelToken, tx: tokio::sync::mpsc::UnboundedSender<DeviceEvent>) {
     std::thread::spawn(move || {
         let device = match llm::cline::request_device_code() {
@@ -289,7 +289,7 @@ fn spawn_cline_login(cancel: CancelToken, tx: tokio::sync::mpsc::UnboundedSender
 
 /// Run the xAI device-code sign-in: ask for a code, publish it with the page
 /// to approve it at — the prefilled one, so a click is the whole step — then
-/// poll until the user approves it there. See `docs/xai.md`.
+/// poll until the user approves it there. See `docs/providers/xai.md`.
 fn spawn_xai_login(cancel: CancelToken, tx: tokio::sync::mpsc::UnboundedSender<DeviceEvent>) {
     std::thread::spawn(move || {
         let device = match llm::xai::request_device_code() {
@@ -321,7 +321,7 @@ fn spawn_xai_login(cancel: CancelToken, tx: tokio::sync::mpsc::UnboundedSender<D
 }
 
 /// Run Anthropic's Console PKCE flow: bind the callback port, publish the URL
-/// to open, then block until the browser comes back. See `docs/claude.md`.
+/// to open, then block until the browser comes back. See `docs/providers/claude.md`.
 fn spawn_claude_login(cancel: CancelToken, tx: tokio::sync::mpsc::UnboundedSender<DeviceEvent>) {
     std::thread::spawn(move || {
         let signin = match llm::claude::begin_signin() {
@@ -368,7 +368,7 @@ fn spawn_claude_login(cancel: CancelToken, tx: tokio::sync::mpsc::UnboundedSende
 /// port (Antigravity's own first, any free one after), publish the URL to
 /// open, block until the browser comes back — then set the account up on
 /// `base`, onboarding it when the backend has never seen it, which is why
-/// this is the one place that may wait on it. See `docs/antigravity.md`.
+/// this is the one place that may wait on it. See `docs/providers/antigravity.md`.
 fn spawn_antigravity_login(
     base: String,
     cancel: CancelToken,
@@ -407,7 +407,7 @@ fn spawn_antigravity_login(
 }
 
 /// Run OpenAI's PKCE loopback flow: bind the callback port, publish the URL
-/// to open, then block until the browser comes back. See `docs/chatgpt.md`.
+/// to open, then block until the browser comes back. See `docs/providers/chatgpt.md`.
 fn spawn_chatgpt_login(cancel: CancelToken, tx: tokio::sync::mpsc::UnboundedSender<DeviceEvent>) {
     std::thread::spawn(move || {
         let signin = match llm::chatgpt::begin_signin() {
@@ -448,7 +448,7 @@ fn spawn_chatgpt_login(cancel: CancelToken, tx: tokio::sync::mpsc::UnboundedSend
 }
 
 /// Run GitHub's device flow on a worker thread, reporting the code and then
-/// the verdict. See `docs/copilot.md`.
+/// the verdict. See `docs/providers/copilot.md`.
 fn spawn_copilot_login(cancel: CancelToken, tx: tokio::sync::mpsc::UnboundedSender<DeviceEvent>) {
     std::thread::spawn(move || {
         let device = match llm::copilot::request_device_code() {
@@ -476,7 +476,7 @@ fn spawn_copilot_login(cancel: CancelToken, tx: tokio::sync::mpsc::UnboundedSend
         // org's SSO has not authorised, signs in perfectly and fails later. So
         // verify here, while the page that can explain it is still up, rather
         // than reporting "Signed in ✓" and letting `/model` fail cryptically a
-        // minute later (`docs/copilot.md`).
+        // minute later (`docs/providers/copilot.md`).
         let result = llm::copilot::poll_for_token(&device, &cancel).and_then(|token| {
             llm::copilot::authorize(&token)
                 // The seat the exchange named rides back with the token: the
@@ -494,7 +494,7 @@ fn spawn_copilot_login(cancel: CancelToken, tx: tokio::sync::mpsc::UnboundedSend
     });
 }
 
-/// Deliver the day's telemetry ping on a detached thread (`docs/telemetry.md`),
+/// Deliver the day's telemetry ping on a detached thread (`docs/distribution/telemetry.md`),
 /// sending `day` and the version the ping carried back on success
 /// (`telemetry::Delivery`) so the loop — never this thread — records them in
 /// `telemetry.json`. A failure sends nothing: there is nothing the user
@@ -519,7 +519,7 @@ pub(crate) fn spawn_telemetry_ping(
 }
 
 /// Ask the repository for its newest release on a detached thread
-/// (`docs/update.md`), sending the version back on success so the loop —
+/// (`docs/distribution/update.md`), sending the version back on success so the loop —
 /// never this thread — records it in `update.json` and commits the notice.
 /// A failure sends nothing: the attempt's day was recorded at the spawn, so
 /// a dead network costs one request per day and nothing the user sees. The
@@ -537,7 +537,7 @@ pub(crate) fn spawn_update_check(
     });
 }
 
-/// A background summary's outcome (`docs/background-compaction.md`): the job
+/// A background summary's outcome (`docs/context/background-compaction.md`): the job
 /// it answers, the summary or why there is none, how long it took to write,
 /// the compact hooks' reports for the cells above its `Context compacted`
 /// line, and the usage frames it was billed.
@@ -554,7 +554,7 @@ pub(crate) struct CompactionDone {
 /// ending its stream — a cancel, or a thread that panicked.
 pub(crate) const SUMMARY_STOPPED: &str = "the summary stopped before it was written";
 
-/// Write background summary `id` off the loop (`docs/background-compaction.md`
+/// Write background summary `id` off the loop (`docs/context/background-compaction.md`
 /// *The lifecycle*): drain the summarizer's private stream — `events`, sent by
 /// the `summarizer` thread the loop spawned — fold it into the summary
 /// (`compaction::SummaryStream`), and send the outcome back with how long it
@@ -627,7 +627,7 @@ struct Walk {
 /// `truncated` only when an entry it would have listed is left out: it reads
 /// on past the cap until it meets one, so a tree that exactly fills the cap is
 /// complete. Breadth-first, so a cut drops the deepest entries. Dependency-free
-/// (the agreed design — no `.gitignore` parsing). See `docs/file-search.md`.
+/// (the agreed design — no `.gitignore` parsing). See `docs/input/file-search.md`.
 ///
 /// Each path is built **once**, as its folder's path plus its name joined by
 /// `/`: one allocation per entry beside the name `read_dir` hands back, where
@@ -722,7 +722,7 @@ fn own_name(path: &str, start: usize, is_dir: bool) -> &str {
 /// **afresh** and ranks the result ([`rank_files`]), sending a
 /// [`FileSearchResult`] back with every match in it, not just the first
 /// screenful: the picker scrolls through and counts them all, five rows at a
-/// time (`docs/file-search.md`). The walk is per-query (bounded by
+/// time (`docs/input/file-search.md`). The walk is per-query (bounded by
 /// [`FILE_INDEX_CAP`]) rather than cached at startup, so a file the agent just
 /// created — or anything else new on disk — appears in the picker immediately;
 /// codex gets the same freshness by starting a new walk per `@`-token session.
@@ -807,7 +807,7 @@ impl TranscriptWorker {
 ///
 /// The loop used to render them itself, at the bottom of the iteration that
 /// committed the item: a 2000-line `read` put the whole file through the
-/// grammar there, ~200 ms in which no key was read (`docs/input-latency.md`).
+/// grammar there, ~200 ms in which no key was read (`docs/performance/input-latency.md`).
 ///
 /// It holds the only sender of `done`, so the channel closing means the
 /// worker is gone — a render that panicked, the panic hook having already
@@ -872,7 +872,7 @@ fn fetch_list(cfg: Option<&ModelConfig>, cancel: &CancelToken) -> Result<Vec<Mod
 /// and a reopen waits on it rather than asking again. A cancelled fetch —
 /// superseded, retired by a `/login` save, or the app quitting — sends
 /// nothing; one that panics still answers ([`AnswerOnPanic`]). See
-/// `docs/llm.md`, `docs/model-cache.md`.
+/// `docs/llm/llm.md`, `docs/llm/model-cache.md`.
 pub(crate) fn spawn_model_fetch(
     job: ModelFetchJob,
     tx: tokio::sync::mpsc::UnboundedSender<ModelFetch>,
@@ -898,7 +898,7 @@ pub(crate) fn spawn_model_fetch(
 
 /// Fetch the active provider's `/models` list for the startup capability
 /// probe on a background thread, sending the answer to the loop
-/// (`docs/reasoning.md`).
+/// (`docs/llm/reasoning.md`).
 pub(crate) fn spawn_probe_fetch(
     provider: String,
     cfg: Option<ModelConfig>,
@@ -914,7 +914,7 @@ pub(crate) fn spawn_probe_fetch(
 /// pattern), sending the result — tagged with the page's `round` and the
 /// provider it read — to the loop. One of these runs per signed-in
 /// subscription, so they read in parallel; a cancelled read (the page closed,
-/// a newer round began) sends nothing. See `docs/usage.md`.
+/// a newer round began) sends nothing. See `docs/commands/usage.md`.
 pub(crate) fn spawn_usage_fetch(
     round: u64,
     provider: String,
@@ -941,7 +941,7 @@ impl Session<'_> {
 
     /// A file-search result from the worker: feed it into the open `@` picker
     /// (stale results — the token moved on — are dropped by `set_file_matches`),
-    /// then repaint. See `docs/file-search.md`.
+    /// then repaint. See `docs/input/file-search.md`.
     pub(crate) fn on_file_matches(&mut self, result: FileSearchResult) {
         self.app
             .set_file_matches(&result.query, result.matches, result.truncated);
@@ -951,13 +951,13 @@ impl Session<'_> {
     /// A finished Ctrl+V clipboard read: attach the temp image to the composer, or
     /// surface the red failure notice. Committing is view-gated (invariant 4) —
     /// the result may arrive with an overlay up, where the notice is recorded only
-    /// and the return repaints it from history. See `docs/image-paste.md`.
+    /// and the return repaints it from history. See `docs/input/image-paste.md`.
     pub(crate) fn on_image_paste(&mut self, result: Result<PathBuf, String>) {
         match result {
             Ok(path) => {
                 // Read the header once, here at the boundary, so the pure line
                 // builders can reserve the right rows for the picture under
-                // the bubble it will be sent with (`docs/images.md`). A path
+                // the bubble it will be sent with (`docs/rendering/images.md`). A path
                 // whose size never lands simply isn't drawn.
                 if let Some(name) = path.to_str()
                     && let Some(px) = image_dimensions(&path)
@@ -967,7 +967,7 @@ impl Session<'_> {
                 self.app.attach_image(path);
                 // A known non-vision model can't see the paste: warn at once with
                 // a toast — the attachment still rides the request as a text note
-                // the model reads, so it can tell the user too (docs/tools.md).
+                // the model reads, so it can tell the user too (docs/tools/tools.md).
                 if self.models.is_blind() {
                     let model = self.models.active_model().to_string();
                     self.toast(
@@ -1011,7 +1011,7 @@ mod tests {
     fn a_model_fetch_that_panics_still_answers() {
         // A worker that dies mid-fetch must not leave its provider waiting
         // on an answer that never comes: the guard answers as it unwinds
-        // (docs/model-cache.md).
+        // (docs/llm/model-cache.md).
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let worker = std::thread::spawn(move || {
             let _answer = AnswerOnPanic {

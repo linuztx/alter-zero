@@ -1,6 +1,6 @@
 //! The `imagegen` tool: images made and edited with OpenAI's Images 2.6
 //! (`gpt-image-2.6-sunburst`) through the user's **ChatGPT Codex sign-in**,
-//! whatever provider the conversation itself runs on (`docs/imagegen.md`).
+//! whatever provider the conversation itself runs on (`docs/tools/imagegen.md`).
 //!
 //! Ported from OpenAI Codex's built-in `image_gen.imagegen`, which is a
 //! client-side function rather than the hosted Responses tool: the model
@@ -37,13 +37,13 @@ pub const IMAGEGEN_TOOL_DISPLAY: &str = "ImageGen";
 /// The image model every request names unless [`IMAGEGEN_MODEL_ENV`] names
 /// another: Images 2.6's Sunburst, the model for detailed work that keeps an
 /// edit consistent with what it edits. Its fast sibling is
-/// `gpt-image-2.6-flare` (`docs/imagegen.md`).
+/// `gpt-image-2.6-flare` (`docs/tools/imagegen.md`).
 pub const IMAGE_MODEL: &str = "gpt-image-2.6-sunburst";
 
 /// The model a request is sent again with when the backend refuses
 /// [`IMAGE_MODEL`] by name: the one images were made with before it, so a
 /// backend that does not take the newest yet still makes the image
-/// (`docs/imagegen.md` *The model*).
+/// (`docs/tools/imagegen.md` *The model*).
 pub const FALLBACK_IMAGE_MODEL: &str = "gpt-image-2";
 
 /// Names another image model for the run, never saved — `gpt-image-2.6-flare`
@@ -77,7 +77,7 @@ pub fn is_imagegen_tool(name: &str) -> bool {
     name == IMAGEGEN_TOOL_NAME
 }
 
-/// The tool's Chat Completions spec (`docs/imagegen.md` *The tool*).
+/// The tool's Chat Completions spec (`docs/tools/imagegen.md` *The tool*).
 #[must_use]
 pub fn imagegen_spec() -> Value {
     crate::llm::tools::function_spec(
@@ -116,7 +116,7 @@ pub fn imagegen_spec() -> Value {
 /// word rides every request that offers it, and the craft (when to draw, how
 /// to word a prompt, where a picture belongs, which images to name) is the
 /// `imagegen` skill's, listed whenever the tool is offered
-/// (`docs/imagegen.md`).
+/// (`docs/tools/imagegen.md`).
 const IMAGEGEN_DESCRIPTION: &str = "\
 Generate an image from a prompt, or edit images, with ChatGPT's image model \
 through the user's ChatGPT sign-in. Each call makes one image (it can take \
@@ -211,11 +211,11 @@ impl ImagegenArgs {
 /// image parts of the request the model wrote its calls against, oldest
 /// first — a paste, an image `read`, an image made earlier, an MCP tool's
 /// result — each as the conversation's own copy, never the file it came from
-/// (`docs/imagegen.md` *Images already in the conversation*). Shared by
+/// (`docs/tools/imagegen.md` *Images already in the conversation*). Shared by
 /// handle: each round records the request it sends, and an `imagegen` call's
 /// `num_last_images_to_include` takes the newest from it ([`Self::newest`]).
 /// The copies are the messages' own encodings, shared rather than duplicated
-/// (`docs/memory.md`).
+/// (`docs/performance/memory.md`).
 #[derive(Debug, Clone, Default)]
 pub struct ConversationImages(Arc<Mutex<Vec<AttachmentUrl>>>);
 
@@ -302,7 +302,7 @@ impl crate::llm::body::BodySource for ImageRequest {
         }
         // Codex's fields, in its order: the backend chooses the size and the
         // quality, and `background` is never `auto` — opaque unless a cutout
-        // was asked for (`docs/imagegen.md`).
+        // was asked for (`docs/tools/imagegen.md`).
         #[derive(serde::Serialize)]
         struct Body<'a> {
             prompt: &'a str,
@@ -373,7 +373,7 @@ pub fn generated_image(output: &str) -> Option<(String, (u32, u32))> {
 
 /// The facts a [`format_generated`] line opens with —
 /// `Generated image (PNG, 1536x1024, 2.1 MB)` — which the cell shows on a
-/// row of its own, the file under it (`docs/imagegen.md`).
+/// row of its own, the file under it (`docs/tools/imagegen.md`).
 #[must_use]
 pub fn generated_facts(output: &str) -> Option<&str> {
     generated_image(output)?;
@@ -584,7 +584,7 @@ pub struct ImagegenSetup {
     pub dir: PathBuf,
     /// The seeded `imagegen` skill's folder, when there is one: a subagent
     /// whose type may not call the tool is not briefed on it either — the
-    /// tool and the listing travel together (`docs/subagents.md`).
+    /// tool and the listing travel together (`docs/agents/subagents.md`).
     pub skill: Option<PathBuf>,
     /// The image model every request names ([`image_model`]).
     pub model: String,
@@ -714,7 +714,7 @@ pub(crate) fn request_image(
     // A new image's body is a few hundred bytes, sent whole so a refused
     // connection is told apart from a failed upload; an edit's carries its
     // pictures and is streamed from the shared encodings, never built whole
-    // (`docs/memory.md`).
+    // (`docs/performance/memory.md`).
     builder = if request.images.is_empty() {
         let mut body = Vec::new();
         crate::llm::body::BodySource::write_to(request, &mut body)
@@ -829,7 +829,7 @@ fn format_names(format: image::ImageFormat) -> Option<(&'static str, &'static st
 }
 
 /// How an image was made where that is not what the call asked for — what
-/// the model's note and the cell's row say about it (`docs/imagegen.md` *The
+/// the model's note and the cell's row say about it (`docs/tools/imagegen.md` *The
 /// model*). The default is an image made as asked.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Made {
@@ -910,7 +910,7 @@ fn refuses_model(status: u16, body: &str, model: &str) -> bool {
 /// Make the image `asked` asks for, and, when the backend refuses
 /// [`IMAGE_MODEL`] by name ([`refuses_model`]), once more with
 /// [`FALLBACK_IMAGE_MODEL`], handing back how it was made
-/// (`docs/imagegen.md` *The model*). Any other failure stands, since another
+/// (`docs/tools/imagegen.md` *The model*). Any other failure stands, since another
 /// model would be refused the same way, and so does the refusal of a model
 /// `ALTER_ZERO_IMAGEGEN_MODEL` named — that one is the run's choice. Nothing
 /// more is sent once `cancel` is set — an Esc while the refusal came back
@@ -971,7 +971,7 @@ fn with_retries<T>(
 
 /// Where the sign-in's requests go and the headers they carry — the bearer
 /// minted from the stored refresh token through the cache every ChatGPT
-/// request shares (`docs/chatgpt.md`), the provider's own headers, the
+/// request shares (`docs/providers/chatgpt.md`), the provider's own headers, the
 /// account the backend routes on, and the two Codex sends with every image
 /// request. A Free-plan account is refused here, without a request: Codex
 /// does not offer the tool there.
@@ -1115,7 +1115,7 @@ fn finished(saved: &Saved, dir: &Path, attachment: Attachment, made: &Made) -> T
     }
 }
 
-/// Run one `imagegen` call (`docs/imagegen.md` *The call*): check the
+/// Run one `imagegen` call (`docs/tools/imagegen.md` *The call*): check the
 /// arguments and the images they name — files, or the newest of the
 /// conversation's `images` — then mint, send and save on a worker thread the
 /// turn abandons on Esc, and hand back the fact line, the model's note and
@@ -1192,7 +1192,7 @@ pub(crate) fn run_imagegen(
         Some(Ok((saved, attachment, made))) => {
             let shown = saved.path.to_string_lossy().into_owned();
             // The cell this call resolves draws the picture from the file
-            // (`docs/images.md`).
+            // (`docs/rendering/images.md`).
             crate::images::remember_size(&shown, saved.size);
             finished(&saved, &dir, attachment, &made)
         }
@@ -1255,7 +1255,7 @@ mod tests {
         );
         // No size, quality, count, model or output format: the backend
         // chooses the size and the quality, a call makes one image, and the
-        // model is the session's (docs/imagegen.md).
+        // model is the session's (docs/tools/imagegen.md).
         let names: Vec<&str> = props
             .as_object()
             .unwrap()
@@ -1280,7 +1280,7 @@ mod tests {
         assert!(description.contains("ChatGPT"), "{description}");
         // Every word rides every request that offers the tool; the craft —
         // when to draw, how to word a prompt — is the skill's (CLAUDE.md's
-        // tool prose rule, docs/imagegen.md).
+        // tool prose rule, docs/tools/imagegen.md).
         let words = description.split_whitespace().count();
         assert!(words <= 80, "{words} words: {description}");
         assert!(description.contains("path"), "names what it returns");
@@ -1635,7 +1635,7 @@ mod tests {
     #[test]
     fn a_refusal_keeps_what_the_endpoint_said_beside_the_advice() {
         // A 403 has more causes than the plan: the endpoint's own words are
-        // what says which (docs/imagegen.md).
+        // what says which (docs/tools/imagegen.md).
         let body = r#"{"error": {"message": "Image generation is disabled for this workspace."}}"#;
         let text = failure_text(403, body, 0);
         assert!(text.contains("disabled for this workspace"), "{text}");

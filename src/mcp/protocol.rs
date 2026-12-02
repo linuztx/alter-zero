@@ -1,4 +1,4 @@
-//! The MCP JSON-RPC protocol shapes (`docs/mcp.md`): request/notification
+//! The MCP JSON-RPC protocol shapes (`docs/extensions/mcp.md`): request/notification
 //! builders, the response parse, the `initialize` handshake, the `tools/list`
 //! page, the `tools/call` result mapping — all pure over `serde_json::Value`,
 //! so every transport speaks through the same tested vocabulary.
@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 /// the spec's own recipe and runs at **every** connect: probe modern first,
 /// fall back to the legacy handshake when the server answers with anything
 /// but a modern error. This is what the probe *proposes*; what a connect
-/// settles on is whatever the server names back (`docs/mcp.md`).
+/// settles on is whatever the server names back (`docs/extensions/mcp.md`).
 pub const PROTOCOL_VERSION: &str = "2026-07-28";
 
 /// The newest handshake-based ("legacy") revision — what the `initialize`
@@ -294,7 +294,7 @@ fn client_info() -> Value {
 /// `name/version` product, `alter-zero/{version}`. What `clientInfo` tells
 /// the server in the protocol, this tells whatever stands in front of it —
 /// and a gateway's stock rules turn away a request naming no client with a
-/// `403` web page, the server never asked (`docs/mcp.md`).
+/// `403` web page, the server never asked (`docs/extensions/mcp.md`).
 #[must_use]
 pub fn user_agent() -> String {
     format!("alter-zero/{}", env!("CARGO_PKG_VERSION"))
@@ -461,7 +461,7 @@ pub struct ServerIdentity {
     /// and carried by the `<system-reminder>` (`mcp::instructions_section`).
     pub instructions: Option<String>,
     /// `capabilities.tools.listChanged`: the server says when its tools
-    /// change — what the client opens a change stream for (`docs/mcp.md`).
+    /// change — what the client opens a change stream for (`docs/extensions/mcp.md`).
     pub tools_list_changed: bool,
 }
 
@@ -1157,7 +1157,7 @@ const PAGE_TITLE_MAX_CHARS: usize = 80;
 /// page** is described instead, by its title (`a web page titled "403
 /// Forbidden"`): an HTML document is what a gateway, a firewall or a
 /// website's own error handler answers with, and printed whole its markup
-/// buried the one thing it says (`docs/mcp.md`).
+/// buried the one thing it says (`docs/extensions/mcp.md`).
 #[must_use]
 pub fn body_line(body: &str, max: usize) -> String {
     if let Some(page) = web_page(body) {

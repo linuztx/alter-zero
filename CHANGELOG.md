@@ -5,7 +5,7 @@ All notable changes to Alter Zero are recorded here. The format follows
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 A release's notes on GitHub are generated from its section below
-(`scripts/release.sh notes`, see `docs/release.md`), so the entry written
+(`scripts/release.sh notes`, see `docs/distribution/release.md`), so the entry written
 here is the entry users read. Changes land under **Unreleased** as they
 merge; `scripts/release.sh prepare X.Y.Z` rolls that section into a dated
 release heading when a version is cut.

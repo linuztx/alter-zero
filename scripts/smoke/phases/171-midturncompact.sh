@@ -4,7 +4,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# A running turn compacts without ending (docs/background-compaction.md
+# A running turn compacts without ending (docs/context/background-compaction.md
 # *The lifecycle*). A local stub stands in for an OpenAI-compatible provider:
 # every turn request answers with a `read` of a 740-line file — some 14k
 # tokens by the estimate, under the read tool's cap — and a usage frame whose

@@ -4,7 +4,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# docs/tool-groups.md *MCP calls*, driven through the REAL backend against a
+# docs/tools/tool-groups.md *MCP calls*, driven through the REAL backend against a
 # stub provider and a real stdio MCP server, in the DEFAULT view. Every other
 # phase but 146, 147 and 177 runs with ALTER_ZERO_VERBOSE=1 exported, so its
 # per-call cells stay; the first launch here drops it:

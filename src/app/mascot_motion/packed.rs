@@ -7,7 +7,7 @@
 //! fills in at startup, so the pages that hold one are private to the
 //! process from its first instruction, whether the animation is on or not.
 //! The timeline read those tables directly once, and they came to 2,300
-//! references in 52 kB (`docs/mascot-animation.md` *What it costs in
+//! references in 52 kB (`docs/chrome/mascot-animation.md` *What it costs in
 //! memory*).
 //!
 //! So the tables as written are read **at compile time** — and by the

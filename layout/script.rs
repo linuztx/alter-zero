@@ -1,4 +1,4 @@
-//! The linker script behind the idle text layout (`docs/text-layout.md`).
+//! The linker script behind the idle text layout (`docs/performance/text-layout.md`).
 //!
 //! An idle session runs about a megabyte of this binary's code, and the
 //! linker's default order scatters that megabyte across all of it. Resident
@@ -115,7 +115,7 @@ pub fn groups(list: &str) -> Result<Vec<Group<'_>>, String> {
 pub fn linker_script(groups: &[Group<'_>]) -> String {
     let mut script = String::from(
         "/* Written by build.rs from layout/idle-functions.txt: the functions an\n   \
-         idle session runs, side by side (docs/text-layout.md). */\n\
+         idle session runs, side by side (docs/performance/text-layout.md). */\n\
          SECTIONS\n{\n",
     );
     script.push_str("  ");

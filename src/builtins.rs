@@ -1,5 +1,5 @@
 //! The built-in skills and agent types on disk, kept current
-//! (`docs/builtin-updates.md`).
+//! (`docs/extensions/builtin-updates.md`).
 //!
 //! The binary seeds its built-in skills and agent types as editable files.
 //! This module decides, at every launch, what each one needs — a missing file
@@ -28,7 +28,7 @@ pub const MANIFEST_FILE_NAME: &str = ".alter-zero-builtins.json";
 /// What this release's version of an edited file is written beside it under.
 pub const OFFER_SUFFIX: &str = ".new";
 
-/// The `Edited built-ins` card's title (`docs/builtin-updates.md`).
+/// The `Edited built-ins` card's title (`docs/extensions/builtin-updates.md`).
 pub const OFFERED_NOTICE_TITLE: &str = "Edited built-ins";
 
 /// The most of a file read to hash it — far more than any built-in, so a
@@ -388,7 +388,7 @@ pub struct SyncPlan {
     pub manifest: Manifest,
 }
 
-/// Decide what a seeded directory needs (`docs/builtin-updates.md`).
+/// Decide what a seeded directory needs (`docs/extensions/builtin-updates.md`).
 ///
 /// `files` is this release's built-ins for the directory — `(path, bytes)`,
 /// the path relative to it — and `read` says what a path in the directory
@@ -576,7 +576,7 @@ pub struct SyncReport {
 /// How far a sync may go in a directory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reach {
-    /// The app's own directory: everything `docs/builtin-updates.md`
+    /// The app's own directory: everything `docs/extensions/builtin-updates.md`
     /// describes. `offer` is whether an edited copy may be offered this
     /// release's version beside it — off in a headless run, which has no
     /// card to say so on: the offer is made once, so it waits for a launch

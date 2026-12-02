@@ -6,7 +6,7 @@
 //! layout, the strip's content rows and the cursor seat each derive it, and
 //! each derivation **built the cells** to count them — a running command's
 //! tail, a `write` streaming into its cell, a batch's queue. Eight builds a
-//! frame, measured (`docs/input-latency.md`): a `write`'s preview cost
+//! frame, measured (`docs/performance/input-latency.md`): a `write`'s preview cost
 //! 5–15 ms a frame and a command with 60 KB of output held every keystroke
 //! 13–46 ms, the loop at half a core, to paint cells that had not changed
 //! between the builds.

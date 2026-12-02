@@ -1,5 +1,5 @@
 //! A subscription's usage against its plan — what the `/usage` page shows
-//! (`docs/usage.md`): the pure parse of each provider's own answer into one
+//! (`docs/commands/usage.md`): the pure parse of each provider's own answer into one
 //! provider-neutral [`UsageReport`], and the boundary [`fetch_usage`] that
 //! asks for it.
 //!
@@ -1102,7 +1102,7 @@ fn copilot_meter(
 // ---------------------------------------------------------------------------
 
 /// Where a Grok subscription's usage is shown — the page both reference
-/// clients send a user to (`docs/xai.md` */usage*).
+/// clients send a user to (`docs/providers/xai.md` */usage*).
 pub const XAI_DASHBOARD: &str = "https://grok.com/?_s=usage";
 
 /// What the page says for an xAI Grok sign-in — asked of nobody. xAI
@@ -1157,7 +1157,7 @@ const ANTIGRAVITY_SHARED_POOLS: &str =
     "Models of one family share their quota, so their bars move together.";
 
 /// An Antigravity account's usage, from the catalog rows `fetchAvailableModels`
-/// gave (`docs/antigravity.md` */usage*): a bar per `/model` row with a
+/// gave (`docs/providers/antigravity.md` */usage*): a bar per `/model` row with a
 /// quota — the share used, `1 - remainingFraction`, spent at none left —
 /// grouped by family, Gemini first.
 #[must_use]
@@ -1458,7 +1458,7 @@ pub fn fetch_usage(cfg: &ModelConfig, cancel: &CancelToken) -> Result<UsageRepor
         AuthScheme::XaiGrok => xai_report(),
         // The catalog carries each model's quota: the same seam as the chat
         // request mints the bearer and finds the project, then one
-        // `fetchAvailableModels` (`docs/antigravity.md` */usage*).
+        // `fetchAvailableModels` (`docs/providers/antigravity.md` */usage*).
         AuthScheme::GoogleAntigravity => {
             let refresh = signed_in(cfg.api_key.as_deref())?;
             let access = super::antigravity::authorize(refresh, &cfg.api_base)?;
@@ -2479,7 +2479,7 @@ mod tests {
 
     #[test]
     fn an_xai_sign_in_says_its_usage_lives_on_grok_com() {
-        // xAI publishes no usage endpoint for a Grok sign-in (`docs/xai.md`
+        // xAI publishes no usage endpoint for a Grok sign-in (`docs/providers/xai.md`
         // */usage*): the page says so instead of drawing an empty section,
         // and links grok.com's own usage page.
         assert_eq!(XAI_DASHBOARD, "https://grok.com/?_s=usage");

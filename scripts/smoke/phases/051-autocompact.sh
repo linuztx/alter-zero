@@ -4,8 +4,8 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# AUTO-compact + the footer context gauge (docs/compact.md,
-# docs/background-compaction.md). `ALTER_ZERO_CONTEXT_WINDOW=100` forces a
+# AUTO-compact + the footer context gauge (docs/context/compact.md,
+# docs/context/background-compaction.md). `ALTER_ZERO_CONTEXT_WINDOW=100` forces a
 # tiny window onto the dummy: the footer shows the `{used}/{window} ({pct}%)`
 # gauge, and one turn's estimate blows past the start line — the idle loop
 # bottom then starts a summary IN THE BACKGROUND (no /compact typed, no
@@ -25,7 +25,7 @@ submit "$S51" "hello there"
 # starts the background summary — poll straight for its marker cell.
 auto_pane=""
 # The budget covers the WHOLE sequence — the demo turn (which now streams a
-# thinking phase too, docs/thinking-stream.md), the summary's own startup
+# thinking phase too, docs/rendering/thinking-stream.md), the summary's own startup
 # pause, and its stream — so it is generous on purpose: at ~10s the turn
 # alone could eat it and the phase failed on speed, not behaviour.
 auto_pane="$(wait_pane 25 "$S51" -S -80 -- -E "tokens( · [0-9]+[hms][0-9ms ]*)? · background")" # up to ~25s

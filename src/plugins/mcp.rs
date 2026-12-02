@@ -1,4 +1,4 @@
-//! A plugin's MCP servers, read onto [`McpServerConfig`] (`docs/plugins.md`).
+//! A plugin's MCP servers, read onto [`McpServerConfig`] (`docs/extensions/plugins.md`).
 //!
 //! Two file formats, two postures:
 //!

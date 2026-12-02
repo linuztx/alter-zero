@@ -1,5 +1,5 @@
 //! Loading a recorded conversation must cost about the history it keeps
-//! (`docs/memory.md`, `docs/resume.md`).
+//! (`docs/performance/memory.md`, `docs/sessions/resume.md`).
 //!
 //! `/resume`, `--resume` and `--continue` used to read the rollout whole into
 //! one string and keep it alive while four readers parsed it: the transcript,

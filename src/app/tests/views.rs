@@ -14,7 +14,7 @@ fn question_mark_is_ignored_in_the_tool_view() {
 #[test]
 fn ctrl_o_dismisses_the_band_like_any_other_key() {
     // The band's rule is "any key but Esc closes it, then acts normally"
-    // (docs/shortcuts.md) — the global Ctrl+O arm is no exception, so the
+    // (docs/input/shortcuts.md) — the global Ctrl+O arm is no exception, so the
     // band must not re-show under the box after the overlay round-trip.
     let mut app = App::new();
     app.on_key(key(KeyCode::Char('?')));
@@ -38,7 +38,7 @@ fn ctrl_o_toggles_into_and_out_of_the_tool_view() {
     assert_eq!(app.view, View::Conversation);
 }
 
-// ===== Ctrl+D context-debug view (docs/context.md) =====
+// ===== Ctrl+D context-debug view (docs/context/context.md) =====
 
 #[test]
 fn ctrl_d_toggles_into_and_out_of_the_context_debug_view() {
@@ -133,7 +133,7 @@ fn settle_debug_scroll_caps_a_stale_offset_and_repins_follow() {
 fn left_and_right_queue_a_step_between_entries() {
     // The key only says which way: where the neighbouring entry starts is a
     // fact about the rendered page — its width, its wrapping — so the draw
-    // resolves it (`docs/context.md`).
+    // resolves it (`docs/context/context.md`).
     let mut app = App::new();
     app.on_key(ctrl('d'));
     assert_eq!(app.on_key(key(KeyCode::Left)), Action::None);
@@ -497,7 +497,7 @@ fn ctrl_o_is_inert_while_the_picker_is_up() {
     assert_eq!(app.view, View::ResumePicker);
 }
 
-// ===== the Ctrl+D view's classifier page (docs/permissions.md) =====
+// ===== the Ctrl+D view's classifier page (docs/tools/permissions.md) =====
 
 #[test]
 fn tab_flips_the_context_view_between_its_two_pages() {
@@ -614,7 +614,7 @@ fn the_boundary_injects_the_classifier_system_prompt() {
 }
 
 // --- The animation-frame chain under an alternate-screen overlay
-// (docs/overlay-repaint.md) ---
+// (docs/architecture/overlay-repaint.md) ---
 
 #[test]
 fn the_three_full_screen_views_are_overlays_and_the_conversation_is_not() {
@@ -669,7 +669,7 @@ fn an_idle_conversation_asks_for_no_animation_frames() {
     assert!(!app.wants_animation_frames());
 }
 
-// --- ←/→ in the Ctrl+O transcript (docs/transcript-navigation.md) ---
+// --- ←/→ in the Ctrl+O transcript (docs/rendering/transcript-navigation.md) ---
 
 #[test]
 fn left_and_right_queue_a_step_between_transcript_entries() {
@@ -695,7 +695,7 @@ fn left_and_right_queue_a_step_between_transcript_entries() {
 #[test]
 fn a_backtrack_preview_keeps_left_and_right_for_its_own_steps() {
     // While a preview highlights a user message, ← and → step the highlight
-    // (docs/backtrack.md); they queue no transcript step there.
+    // (docs/input/backtrack.md); they queue no transcript step there.
     let mut app = App::new();
     exchange(&mut app, "first", "a");
     exchange(&mut app, "second", "b");

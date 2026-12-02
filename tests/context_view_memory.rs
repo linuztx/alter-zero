@@ -1,5 +1,5 @@
 //! Opening Ctrl+D must not cost many times the context it shows
-//! (`docs/memory.md`, *The Ctrl+D window*).
+//! (`docs/performance/memory.md`, *The Ctrl+D window*).
 //!
 //! The context-debug view builds the whole derived context window when it
 //! opens, so that scrolling it is O(viewport). Built as owned ratatui rows —

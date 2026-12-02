@@ -1,4 +1,4 @@
-//! Plugins at the boundary (`docs/plugins.md`): reading what the enabled
+//! Plugins at the boundary (`docs/extensions/plugins.md`): reading what the enabled
 //! plugins add to the session, reading what the `/plugins` page shows,
 //! running its operations on a worker, and taking a change into the running
 //! session.
@@ -40,7 +40,7 @@ use super::trust::TrustState;
 /// whether it may have changed what the session loads, so the reload runs
 /// even when the page that asked has closed. No catalog: what the page
 /// shows next is read on the loop as this lands, never on the worker, whose
-/// thread's heap would keep what the read once held (`docs/memory.md`).
+/// thread's heap would keep what the read once held (`docs/performance/memory.md`).
 #[derive(Debug)]
 pub(crate) struct PluginResult {
     round: u64,
@@ -68,7 +68,7 @@ pub(crate) fn load_plugins(store: Option<&PluginStore>, project: &Path) -> Loade
 
 /// The marketplaces found for `project` without being added — the home
 /// folder's and the project's `.agents/plugins/marketplace.json`
-/// (`docs/agents-dir.md`). Read only while the page is open or a job runs,
+/// (`docs/config/agents-dir.md`). Read only while the page is open or a job runs,
 /// never at startup: the catalogs are the page's to read.
 pub(crate) fn found_marketplaces(project: &Path) -> Vec<FoundMarketplace> {
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
@@ -147,9 +147,9 @@ fn run_op(
     match op {
         PluginOp::Install(id) => {
             // A plugin of a marketplace found and never added adds it first
-            // (`docs/agents-dir.md`) — looked for only when no marketplace
+            // (`docs/config/agents-dir.md`) — looked for only when no marketplace
             // of its name is added, so an ordinary install reads no other
-            // catalog on this thread (`docs/memory.md`).
+            // catalog on this thread (`docs/performance/memory.md`).
             let known = store
                 .registry()
                 .is_ok_and(|registry| registry.marketplaces.contains_key(&id.marketplace));
@@ -330,7 +330,7 @@ impl Session<'_> {
     /// its rows and says a failure in red — and take any change into the
     /// session. What a page that has closed did not take is a toast instead,
     /// the one place left to say what it did: never one over the page, which
-    /// would move it (docs/plugins.md *No flicker*).
+    /// would move it (docs/extensions/plugins.md *No flicker*).
     pub(crate) fn on_plugin_result(&mut self, result: PluginResult) {
         let PluginResult {
             round,
@@ -406,7 +406,7 @@ impl Session<'_> {
     }
 
     /// Take what is installed and on now into the running session
-    /// (`docs/plugins.md`): the plugins read again; their hooks and servers
+    /// (`docs/extensions/plugins.md`): the plugins read again; their hooks and servers
     /// handed to the trust layer and from there to the runner and the MCP
     /// manager — a server gone is stopped, one new is held for the review —
     /// their skills and agents re-listed; and, when something that runs

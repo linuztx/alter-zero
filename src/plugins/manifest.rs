@@ -1,5 +1,5 @@
 //! The three plugin manifest formats, read onto one [`PluginManifest`]
-//! (`docs/plugins.md` *The three formats*).
+//! (`docs/extensions/plugins.md` *The three formats*).
 //!
 //! Two parse postures, deliberately different:
 //!

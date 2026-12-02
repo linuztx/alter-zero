@@ -1,5 +1,5 @@
 //! Plugin and marketplace names, and the `plugin@marketplace` id a plugin is
-//! installed, enabled and recorded under (`docs/plugins.md`).
+//! installed, enabled and recorded under (`docs/extensions/plugins.md`).
 
 use std::fmt;
 

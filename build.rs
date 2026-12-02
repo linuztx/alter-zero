@@ -1,4 +1,4 @@
-//! The build script: the idle text layout (`docs/text-layout.md`).
+//! The build script: the idle text layout (`docs/performance/text-layout.md`).
 //!
 //! It writes one linker script and asks for it on the `alter-zero` binary's
 //! link, and does nothing else. The script gathers the functions an idle

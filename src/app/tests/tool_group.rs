@@ -1,4 +1,4 @@
-//! Collapsed read/search groups (`docs/tool-groups.md`): which calls join
+//! Collapsed read/search groups (`docs/tools/tool-groups.md`): which calls join
 //! one, how far a group runs through the history, what it counts, and how
 //! the open group is held and closed.
 
@@ -80,7 +80,7 @@ fn a_command_that_is_no_read_joins_a_group_as_a_shell_command() {
     }
 }
 
-/// A session tool's call (`docs/bash-tools.md`) as its record keeps it:
+/// A session tool's call (`docs/tools/bash-tools.md`) as its record keeps it:
 /// display `name`, the header it showed, its verbatim `arguments`.
 fn session_call(name: &str, args: &str, arguments: &str, ok: bool, output: &str) -> ToolCall {
     let mut app = App::new();
@@ -146,7 +146,7 @@ fn every_other_call_keeps_its_own_cell() {
 
 #[test]
 fn an_image_read_keeps_its_own_cell_so_its_picture_still_draws() {
-    // An image `read` is drawn as a picture under its cell (docs/images.md);
+    // An image `read` is drawn as a picture under its cell (docs/rendering/images.md);
     // folded into a group's one line it would draw nothing at all.
     for path in ["shot.png", "/tmp/Photo.JPG", "logo.webp", "anim.gif"] {
         assert_eq!(
@@ -278,7 +278,7 @@ fn a_refused_interrupted_or_backgrounded_read_keeps_its_own_cell() {
 #[test]
 fn a_command_or_session_step_that_ran_stays_in_its_group_whatever_its_exit() {
     // A test run that fails exits 101; the model read the failure, and the
-    // line counts it (`docs/tool-groups.md` *Failures*).
+    // line counts it (`docs/tools/tool-groups.md` *Failures*).
     assert!(is_group_member(
         &resolved("Bash", "cargo test", false),
         &PathDisplay::VERBATIM
@@ -601,7 +601,7 @@ fn a_group_runs_through_task_calls_hook_notes_and_thoughts() {
 #[test]
 fn a_hook_note_runs_through_a_group_only_while_it_has_no_cell() {
     // A cell-less note has nothing inline to interrupt the group's line; a
-    // note carrying the hooks' cell (docs/hooks.md *The hook-run cell*) is a
+    // note carrying the hooks' cell (docs/extensions/hooks.md *The hook-run cell*) is a
     // cell of its own, which the group's line must land above.
     let note = |report: Option<crate::hooks::HookReport>| {
         HistoryItem::HookNote(crate::app::HookNote {
@@ -1182,7 +1182,7 @@ fn turning_verbose_off_holds_nothing_the_turn_has_moved_past() {
 #[test]
 fn turning_verbose_off_while_a_scratchpad_write_streams_holds_the_reads() {
     // A write into the scratchpad continues the run rather than ending it
-    // (docs/tool-groups.md *Scratchpad edits*): the reads it follows join it
+    // (docs/tools/tool-groups.md *Scratchpad edits*): the reads it follows join it
     // in the open group. One anywhere else has ended the run.
     let mut app = verbose_turn_with_reads();
     app.set_path_display(pad_paths());
@@ -1245,7 +1245,7 @@ fn shown_hint(app: &App) -> Option<String> {
 
 #[test]
 fn a_parallel_batch_shows_each_calls_value_in_turn() {
-    // docs/tool-groups.md *The hint row*: a batch of reads resolves in
+    // docs/tools/tool-groups.md *The hint row*: a batch of reads resolves in
     // milliseconds, and a row that followed the newest call showed only the
     // last one's value. Each value holds the row for GROUP_HINT_HOLD, in the
     // order the calls ran, the first one first — and none is skipped, however
@@ -1383,7 +1383,7 @@ fn verbose_output_shows_no_hint() {
     assert!(app.group_hint(true).is_none());
 }
 
-// ===== MCP calls (docs/tool-groups.md *MCP calls*) =====
+// ===== MCP calls (docs/tools/tool-groups.md *MCP calls*) =====
 
 /// The arguments the MCP fixtures send — the raw JSON a call's record keeps
 /// as its summary (`llm::tools::summarize_call`).
@@ -1418,7 +1418,7 @@ fn an_mcp_call_joins_a_group_as_a_call_of_its_own_kind() {
 #[test]
 fn an_mcp_call_that_ran_stays_in_its_group_whatever_its_outcome() {
     // The server's own error is an answer the model read, as a command's
-    // exit code is (docs/tool-groups.md *MCP calls*).
+    // exit code is (docs/tools/tool-groups.md *MCP calls*).
     assert!(is_group_member(
         &mcp_call("deepwiki", "ask_question", true, "It tunnels."),
         &PathDisplay::VERBATIM

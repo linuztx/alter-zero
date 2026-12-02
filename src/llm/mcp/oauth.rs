@@ -1,4 +1,4 @@
-//! The MCP OAuth flow (`docs/mcp.md`): RFC 9728 protected-resource
+//! The MCP OAuth flow (`docs/extensions/mcp.md`): RFC 9728 protected-resource
 //! discovery → RFC 8414 authorization-server metadata (with the OIDC
 //! fallback) → RFC 7591 dynamic client registration when offered → the
 //! authorization-code + PKCE (S256) grant with an RFC 8707 `resource`
@@ -250,7 +250,7 @@ pub fn save_tokens(
 
 /// A client kept for one server in the store's `clients` section — apart
 /// from its login, so "Clear authentication" leaves the client the user
-/// set up (`docs/mcp.md` *Pre-registered clients*). Two things write one:
+/// set up (`docs/extensions/mcp.md` *Pre-registered clients*). Two things write one:
 /// the `/mcp` auth page's client form, which keeps the whole client it was
 /// given, and `mcp add --client-secret`, which keeps only the secret of the
 /// client the server's own entry names (`client_id` is `None` there).
@@ -468,7 +468,7 @@ pub fn save_client(
 }
 
 /// Keep — or, with `None`, forget — a pre-registered client's secret for
-/// `server_url` (`mcp add --client-secret`, `docs/mcp.md`): the secret of
+/// `server_url` (`mcp add --client-secret`, `docs/extensions/mcp.md`): the secret of
 /// the client the server's entry names, in the store's `clients` section,
 /// owner-only and never in `mcp.json`, and apart from the login, so "Clear
 /// authentication" leaves the client the user configured. It replaces
@@ -573,7 +573,7 @@ impl std::fmt::Debug for EnteredClient {
 
 /// The record the token store keeps for a server once its client form is
 /// submitted, from what it keeps now (`kept`) and the entry's own client
-/// (`configured`) — `None` keeps nothing (`docs/mcp.md` *The client form*).
+/// (`configured`) — `None` keeps nothing (`docs/extensions/mcp.md` *The client form*).
 ///
 /// - **The entry's own client** — its id on the entry's exact port (none
 ///   for one that takes any free port): a typed secret is kept as that
@@ -1815,7 +1815,7 @@ fn oauth_error_detail(status: u16, body: &str) -> String {
 
 /// Resolve the authorization server for `server_url`, seeded by the 401's
 /// challenge when one was captured — every document checked before it is
-/// trusted (`docs/mcp.md`):
+/// trusted (`docs/extensions/mcp.md`):
 ///
 /// 1. **Protected-resource metadata** (RFC 9728): the challenge's named URL
 ///    first, then the well-known candidates on the server itself; a
@@ -1946,7 +1946,7 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 /// call. Hugging Face's, Context7's and Exa's publish the same metadata but
 /// answer calls without a token, and their authorization servers register
 /// apps, so they read `false`. The manager holds an anonymous connect to a
-/// server this says `true` for as needing a sign-in (`docs/mcp.md`). `false`
+/// server this says `true` for as needing a sign-in (`docs/extensions/mcp.md`). `false`
 /// too whenever a document couldn't be read: only positive evidence holds a
 /// server that connected.
 #[must_use]
@@ -2171,7 +2171,7 @@ fn client_authentication_of(tokens: &StoredTokens) -> (Vec<(String, String)>, Op
 enum RegistrationFailure {
     /// The authorization server answered, and its answer was no — the
     /// server's own reason. Registration is not a way in here, which leaves
-    /// a client of the user's own (`docs/mcp.md` *Pre-registered clients*).
+    /// a client of the user's own (`docs/extensions/mcp.md` *Pre-registered clients*).
     Refused(String),
     /// No answer, a server that couldn't answer, or an answer that is no
     /// registration — worded whole.
@@ -2384,7 +2384,7 @@ pub fn provider_authorize_params(issuer: Option<&str>) -> Vec<(&'static str, &'s
 /// — fixed, never ephemeral, because the client form shows the redirect URI
 /// before the user creates the client, and a provider that matches redirect
 /// URIs exactly has to be told the very one the sign-in will send
-/// (`docs/mcp.md` *Pre-registered clients*).
+/// (`docs/extensions/mcp.md` *Pre-registered clients*).
 pub const DEFAULT_CALLBACK_PORT: u16 = 8976;
 
 /// What a sign-in asks the user for — [`crate::mcp::McpClientRequest`], the
@@ -2554,7 +2554,7 @@ pub fn client_lookup(target: &SignIn<'_>, cancel: &CancelToken) -> Result<Client
 }
 
 /// What `mcp get` says of the OAuth client a server signs in with
-/// (`docs/mcp-cli.md`), a line each, naming where it is from: a client
+/// (`docs/cli/mcp-cli.md`), a line each, naming where it is from: a client
 /// entered on the `/mcp` auth page — it outranks the entry's own, which is
 /// then named as not used — with the port it signs in on; else the entry's
 /// own, with its port and the redirect URI its `callbackUrl` names; then the

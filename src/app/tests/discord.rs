@@ -1,4 +1,4 @@
-//! The Discord invite and the `/discord` page (`docs/discord.md`).
+//! The Discord invite and the `/discord` page (`docs/commands/discord.md`).
 
 use super::*;
 
@@ -14,7 +14,7 @@ fn discord_app() -> App {
 #[test]
 fn the_invite_is_the_servers_own_bare_url() {
     // A const the binary carries, never a file a stranger could edit: a
-    // fake Discord invite is a phishing lure (docs/discord.md).
+    // fake Discord invite is a phishing lure (docs/commands/discord.md).
     assert_eq!(DISCORD_INVITE, "https://discord.gg/EDBSpmq2fV");
     // Copied verbatim and pasted into a browser or Discord itself: a stray
     // space or newline would break both.

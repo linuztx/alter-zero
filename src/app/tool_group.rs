@@ -1,4 +1,4 @@
-//! Collapsed tool groups (`docs/tool-groups.md`): Claude Code's non-verbose
+//! Collapsed tool groups (`docs/tools/tool-groups.md`): Claude Code's non-verbose
 //! tool view, where a run of reads, searches, listings, shell commands, the
 //! steps that work a running program and MCP calls shows as one cell —
 //! `● Reading 2 files, listing 1 directory…` while it runs, `Ran 1 shell
@@ -6,7 +6,7 @@
 //! over — instead of a cell per call.
 //!
 //! The grouping is a property of the **history**, like the parallel MCP run
-//! (`docs/mcp.md`), so scrollback and every rebuild derive it from the same
+//! (`docs/extensions/mcp.md`), so scrollback and every rebuild derive it from the same
 //! place: [`group_run`] finds a group wherever one starts, and the open one
 //! — still collecting calls, so not yet in scrollback — is the history from
 //! [`App::tool_group_range`]'s start on, held by the commit path until
@@ -25,7 +25,7 @@ use crate::read_only::ReadKind;
 /// How long each call's value holds the open group's `⎿` row before the next
 /// call's replaces it — the reference's `MIN_HINT_DISPLAY_MS`. A parallel
 /// batch of reads resolves in milliseconds, so a row that followed the newest
-/// call showed only the last one's value (`docs/tool-groups.md` *The hint
+/// call showed only the last one's value (`docs/tools/tool-groups.md` *The hint
 /// row*).
 pub const GROUP_HINT_HOLD: Duration = Duration::from_millis(700);
 
@@ -39,14 +39,14 @@ pub enum GroupKind {
     /// A directory listing: `ls`, `tree`, `du`.
     List,
     /// A `write` or `edit` of a file in a session's scratchpad — scratch
-    /// work, where the reference folds it (`docs/tool-groups.md` *Scratchpad
+    /// work, where the reference folds it (`docs/tools/tool-groups.md` *Scratchpad
     /// edits*).
     ScratchpadEdit,
     /// A `bash` command that is no read — a build, a test run, a script
-    /// (`docs/tool-groups.md` *Shell commands*).
+    /// (`docs/tools/tool-groups.md` *Shell commands*).
     Command,
     /// A `bashsend`: input typed into a session `bash` left running
-    /// (`docs/tool-groups.md` *Session steps*).
+    /// (`docs/tools/tool-groups.md` *Session steps*).
     SessionSend,
     /// A `bashwait` on a running session.
     SessionWait,
@@ -55,7 +55,7 @@ pub enum GroupKind {
     /// A `bashlist` of the running sessions.
     SessionList,
     /// A call to an MCP server's tool — any server, any tool, the way any
-    /// `bash` command joins (`docs/tool-groups.md` *MCP calls*).
+    /// `bash` command joins (`docs/tools/tool-groups.md` *MCP calls*).
     Mcp,
 }
 
@@ -92,7 +92,7 @@ impl From<ReadKind> for GroupKind {
 /// `!` command the user ran; a command
 /// started in the background, whose cell is the process it left running; and
 /// a read of an **image**, whose cell is the picture drawn under it
-/// (`docs/images.md`) — folded into a group's line it would draw nothing.
+/// (`docs/rendering/images.md`) — folded into a group's line it would draw nothing.
 #[must_use]
 pub fn group_kind(tool: &ToolCall, paths: &PathDisplay) -> Option<GroupKind> {
     use crate::llm::tools::{
@@ -145,7 +145,7 @@ pub fn step_session(tool: &ToolCall) -> Option<String> {
 }
 
 /// The session a `bash` call left running — the one its report's frame names
-/// (`Running (session …)`, `Stopped (session …)`, `docs/interactive-shell.md`)
+/// (`Running (session …)`, `Stopped (session …)`, `docs/tools/interactive-shell.md`)
 /// — or `None` for a call whose command exited inside it.
 fn launched_session(tool: &ToolCall) -> Option<&str> {
     use crate::pty::report::Frame;
@@ -161,7 +161,7 @@ fn launched_session(tool: &ToolCall) -> Option<&str> {
 /// the open group or before it, so a step that sees the read end counts no
 /// failure and wears no exit tail however long the read took and whatever
 /// the model said in between: `grep`'s exit 1 is its answer whenever it
-/// arrives (`docs/tool-groups.md` *Failures*). `false` for a session no call
+/// arrives (`docs/tools/tool-groups.md` *Failures*). `false` for a session no call
 /// in `history` left running — one started in the background, one from
 /// before a rewind, a subagent's — since nothing says it is a read.
 #[must_use]
@@ -184,7 +184,7 @@ pub fn read_session(history: &[HistoryItem], session: &str) -> bool {
 
 /// A `bash` call's own description of its command — the `description`
 /// argument the schema asks for, "what the command does in 5-10 words" —
-/// cleaned for a one-row headline (`docs/tool-groups.md` *Shell commands*):
+/// cleaned for a one-row headline (`docs/tools/tool-groups.md` *Shell commands*):
 /// control characters dropped, whitespace runs (newlines included) one space,
 /// and a closing `.` or `…` given way to the headline's own `…`. `None` for
 /// any other call, a call whose verbatim arguments the record lacks, and a
@@ -298,7 +298,7 @@ fn backgrounds(tool: &ToolCall) -> bool {
 /// background. Each of those keeps a cell of its own.
 ///
 /// The record's own reason decides a failure — its [`ToolRun::error_kind`]
-/// (`docs/rollout-records.md`): only [`ToolErrorKind::ToolError`], *it ran
+/// (`docs/sessions/rollout-records.md`): only [`ToolErrorKind::ToolError`], *it ran
 /// and failed*, joins. A record without one (the offline demo's, one from
 /// before the field) is read the way it always was: a refusal carries the
 /// longer text the model read beside it, an interrupt its fixed output.
@@ -337,9 +337,9 @@ pub fn is_group_member(tool: &ToolCall, paths: &PathDisplay) -> bool {
 /// Whether `item` lets a group run on through it: a task call and a
 /// cell-less hook note have no cell inline at all, and a thought the model
 /// has while the group is open is part of the run its line stands for rather
-/// than ending it — shown only in the Ctrl+O transcript (`docs/tool-groups.md`
+/// than ending it — shown only in the Ctrl+O transcript (`docs/tools/tool-groups.md`
 /// *Thoughts*). A hook note carrying the hooks' cell is a cell of its own
-/// (`docs/hooks.md` *The hook-run cell*), so the group ends there.
+/// (`docs/extensions/hooks.md` *The hook-run cell*), so the group ends there.
 fn passes_through(item: &HistoryItem) -> bool {
     match item {
         HistoryItem::TaskCall(_) | HistoryItem::Reasoning(_) => true,
@@ -406,7 +406,7 @@ pub struct GroupCounts {
     /// The commands that **failed** — exited non-zero or died of a signal,
     /// shown as `· 1 errored`, since such a command still ran — each counted
     /// once: a command that exited inside its own call is one, and a session
-    /// is one however many of its steps saw it fail (`docs/tool-groups.md`
+    /// is one however many of its steps saw it fail (`docs/tools/tool-groups.md`
     /// *Failures*). A read's failure is its answer, so reads count none.
     pub failed: usize,
     /// Sessions typed into, each once.
@@ -419,7 +419,7 @@ pub struct GroupCounts {
     /// listing names no session.
     pub session_lists: usize,
     /// MCP calls — each one counts, however often it asked the same thing
-    /// (`docs/tool-groups.md` *MCP calls*).
+    /// (`docs/tools/tool-groups.md` *MCP calls*).
     pub mcp_calls: usize,
     /// The servers those calls reached, as their records name them (the
     /// configured spelling — capitalized only where the line is drawn), each
@@ -602,7 +602,7 @@ pub enum ToolPlacement {
 impl App {
     /// Place the call just resolved — the last record of the history — the
     /// one decision every resolution (`ToolEnd`, a rejection, an answer, a
-    /// background launch) makes before it commits (`docs/tool-groups.md`). A
+    /// background launch) makes before it commits (`docs/tools/tool-groups.md`). A
     /// group member is **held** in the open group, opening one at itself
     /// when none is; anything else closes the open group ahead of itself.
     /// With **Verbose output** on nothing is ever held.
@@ -736,7 +736,7 @@ impl App {
 
     /// What the open group's live cell says it is doing in place of its
     /// clauses, when the value on its `⎿` row says so itself
-    /// (`docs/tool-groups.md` *Shell commands*): a shell command's own
+    /// (`docs/tools/tool-groups.md` *Shell commands*): a shell command's own
     /// [description](group_description), or — for typed input or a wait,
     /// which go on with what the launch started — the description of the
     /// described command in the open group that started its session, which
@@ -779,7 +779,7 @@ impl App {
     /// Whether `draft` — a `write` the model is still generating — is part
     /// of the open group rather than a cell of its own: a write into a
     /// session's scratchpad, once its path is out, with **Verbose output**
-    /// off (`docs/tool-groups.md` *Scratchpad edits*).
+    /// off (`docs/tools/tool-groups.md` *Scratchpad edits*).
     #[must_use]
     pub fn is_group_draft(&self, draft: &ToolDraft) -> bool {
         !self.settings.verbose
@@ -799,7 +799,7 @@ impl App {
     /// Whether a write still being generated ends the open group: one whose
     /// path is out and lies outside every scratchpad. Until its path is out
     /// nothing says where it writes, so the group stays open over its cell
-    /// (`docs/tool-groups.md` *Scratchpad edits*).
+    /// (`docs/tools/tool-groups.md` *Scratchpad edits*).
     #[must_use]
     pub fn draft_ends_group(&self) -> bool {
         self.tool_drafts.previews().any(|draft| {

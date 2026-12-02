@@ -1,4 +1,4 @@
-//! The `/mcp` manager (`docs/mcp.md`) — the sixth composer-replacing inline
+//! The `/mcp` manager (`docs/extensions/mcp.md`) — the sixth composer-replacing inline
 //! picker, and deliberately the hooks-menu twin: no text entry (except the
 //! auth page's `URL >` field and its client form), ↑/↓/digits/Enter/Esc, a
 //! page walk servers → server detail → tools → tool detail, plus the OAuth
@@ -73,11 +73,11 @@ impl McpServerAction {
 }
 
 /// The actions a server's state affords, in display order — the reference's
-/// menus (`docs/mcp.md`).
+/// menus (`docs/extensions/mcp.md`).
 #[must_use]
 pub fn server_actions(server: &McpServerSnapshot) -> Vec<McpServerAction> {
     use McpServerAction as A;
-    // The OAuth client a sign-in presents (`docs/mcp.md` *Pre-registered
+    // The OAuth client a sign-in presents (`docs/extensions/mcp.md` *Pre-registered
     // clients*), one row under the sign-in itself wherever a sign-in can be
     // made and a client is in effect: changed — entered here, or the entry's
     // own, whose shipped client a project's or a plugin's file would
@@ -96,7 +96,7 @@ pub fn server_actions(server: &McpServerSnapshot) -> Vec<McpServerAction> {
     // What the auth row affords: a stored grant can be re-run and cleared, a
     // server that never issued one can only be logged into, and a written-in
     // header or a public server affords neither — there is nothing stored to
-    // re-run (`docs/mcp.md`) — and no client to change.
+    // re-run (`docs/extensions/mcp.md`) — and no client to change.
     let auth_actions = |out: &mut Vec<A>| match server.auth {
         Some(McpAuthState::Authenticated | McpAuthState::Expired) => {
             out.push(A::Reauthenticate);
@@ -146,11 +146,11 @@ pub fn server_actions(server: &McpServerSnapshot) -> Vec<McpServerAction> {
         McpServerStatus::Pending => vec![A::Reconnect, A::Disable],
         // A project server waiting for the startup review has no actions
         // here: the review on screen is where it is answered
-        // (`docs/config-review.md`).
+        // (`docs/config/config-review.md`).
         McpServerStatus::AwaitingReview => Vec::new(),
         // MCP is off for the session (`/settings`): nothing connects, so
         // the one decision left is the server's own switch — whether it
-        // runs once MCP is back on (`docs/mcp.md`).
+        // runs once MCP is back on (`docs/extensions/mcp.md`).
         McpServerStatus::Off => vec![A::Disable],
     }
 }
@@ -169,7 +169,7 @@ pub struct McpAuthView {
     /// the URL is edited.
     pub error: Option<String>,
     /// The client form, while the sign-in waits on the user for an OAuth
-    /// client (`docs/mcp.md` *Pre-registered clients*) — the page is the
+    /// client (`docs/extensions/mcp.md` *Pre-registered clients*) — the page is the
     /// form instead of the URL and its field.
     pub client: Option<McpClientForm>,
     /// Why the sign-in failed, shown whole in place of everything else on

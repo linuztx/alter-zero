@@ -4,7 +4,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# LABELLED LINKS (docs/links.md *Labelled links*). A reply's `[label](url)`
+# LABELLED LINKS (docs/rendering/links.md *Labelled links*). A reply's `[label](url)`
 # used to print `label (url)` everywhere — `Source: FIDE (https://www.fide.com/
 # geneva-to-host-…/)` — an address nobody reads, spending a row. Where the
 # terminal is known to open an OSC 8 hyperlink the label IS the link now:

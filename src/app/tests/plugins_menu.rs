@@ -1,4 +1,4 @@
-//! The `/plugins` page's state machine (`docs/plugins.md`).
+//! The `/plugins` page's state machine (`docs/extensions/plugins.md`).
 
 use super::*;
 use crate::app::{
@@ -563,7 +563,7 @@ fn a_marketplace_tab_updates_with_ctrl_u_and_removes_with_ctrl_r() {
 
 #[test]
 fn a_found_marketplace_has_nothing_to_remove() {
-    // A marketplace found in the project, never added (docs/agents-dir.md):
+    // A marketplace found in the project, never added (docs/config/agents-dir.md):
     // Ctrl+R says so, rather than asking to remove what was never added.
     let mut found = catalog();
     found.marketplaces[1].found = Some(crate::plugins::FoundIn::Project);

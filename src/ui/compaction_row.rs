@@ -1,4 +1,4 @@
-//! The background compaction row (`docs/background-compaction.md` *What the
+//! The background compaction row (`docs/context/background-compaction.md` *What the
 //! user sees*): while a summary of the conversation is written in the
 //! background, a dim row hangs off the status line in the gutter a tool's
 //! output hangs from — how long it has been writing, then, once written and

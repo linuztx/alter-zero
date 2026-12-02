@@ -1,6 +1,6 @@
 //! A long command output's tail must cost memory in proportion to the text it
 //! keeps — 48 KiB — not to how many lines that text is cut into
-//! (`docs/bash-tools.md`, `docs/memory.md`).
+//! (`docs/tools/bash-tools.md`, `docs/performance/memory.md`).
 //!
 //! `pty::fold::HeadTail` keeps both ends of a command's output for the model,
 //! and it kept the tail as a `String` a line: `yes` fills 48 KiB with 24,576

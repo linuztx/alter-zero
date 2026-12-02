@@ -1,5 +1,5 @@
 //! An MCP server's notifications must not pile up between calls
-//! (`docs/memory.md`, *Notifications nobody read*).
+//! (`docs/performance/memory.md`, *Notifications nobody read*).
 //!
 //! The stdio transport's reader thread forwarded every line the server wrote
 //! to a channel that only a waiting request drained, and that request

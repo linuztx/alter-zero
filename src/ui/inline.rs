@@ -1,6 +1,6 @@
 //! Inline-span rendering: one markdown line's `**bold**`, `` `code` ``, links
 //! and emphasis turned into styled [`Span`]s, and the word-wrap that keeps those
-//! spans intact across a row boundary. See `docs/markdown.md`.
+//! spans intact across a row boundary. See `docs/rendering/markdown.md`.
 
 use crate::links;
 
@@ -15,7 +15,7 @@ use super::*;
 /// composes styles. URLs — a link's target and every bare `http(s)://…` in
 /// plain text — additionally carry the link **carrier** ([`links::linked`]),
 /// so each wrapped fragment still opens the whole target at the paint
-/// boundary (`docs/links.md`). Code URLs carry targets too, without changing
+/// boundary (`docs/rendering/links.md`). Code URLs carry targets too, without changing
 /// their literal text or code styling.
 pub(super) fn inline_spans(nodes: &[markdown::Inline], base: Style) -> Vec<(String, Style)> {
     let mut out = Vec::new();
@@ -60,7 +60,7 @@ fn link_dress(style: Style) -> Style {
         .add_modifier(Modifier::UNDERLINED)
 }
 
-/// Append a `[text](url)` link's segments under `base` (`docs/links.md`
+/// Append a `[text](url)` link's segments under `base` (`docs/rendering/links.md`
 /// *Labelled links*), in one of two presentations:
 ///
 /// - **The label alone** ([`hides_target`]): every run of it in the link
@@ -70,7 +70,7 @@ fn link_dress(style: Style) -> Style {
 ///   target in the link dress between parentheses. The parens are decoration
 ///   this renderer adds, not link text — they take neither the dress nor the
 ///   carrier, so what the eye reads as the link is exactly what a click opens
-///   (`docs/links.md` *The decoration parens*).
+///   (`docs/rendering/links.md` *The decoration parens*).
 ///
 /// Three links read the same in both, since the target after the label would
 /// add nothing: one with **no label to see** — empty, or only spaces and
@@ -241,7 +241,7 @@ fn host_end(address: &str) -> usize {
 }
 
 /// Append a plain-text node's segments under `base`, autolinking bare URLs
-/// (`docs/links.md`): each detected URL takes the markdown-target dress —
+/// (`docs/rendering/links.md`): each detected URL takes the markdown-target dress —
 /// [`link_url_color`] + underline, a URL is a URL — plus the carrier that
 /// keeps every wrapped fragment opening the whole target (on a line still
 /// streaming, a URL still forming only once it was interned — *A URL still
@@ -421,7 +421,7 @@ pub(super) struct Word {
     /// between two words of **one link** ([`Gap`]), where it is the style
     /// the link wrote its own space in — so a label of several words is
     /// underlined across its spaces and painted as one hyperlink, rather
-    /// than a link per word with holes between them (`docs/links.md`).
+    /// than a link per word with holes between them (`docs/rendering/links.md`).
     pub(super) joiner: Style,
 }
 

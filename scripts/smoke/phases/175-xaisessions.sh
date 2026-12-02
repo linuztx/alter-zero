@@ -4,7 +4,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# xAI's refresh tokens are single-use (docs/xai.md *Two sessions, one
+# xAI's refresh tokens are single-use (docs/providers/xai.md *Two sessions, one
 # sign-in*): a refresh rotates the pair and the token presented is spent.
 # Two sessions sharing one key store both start from the token it holds, so
 # once one of them refreshes, the other's token is spent. The stub here

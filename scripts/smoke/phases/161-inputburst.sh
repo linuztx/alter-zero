@@ -10,7 +10,7 @@ smoke_begin
 # it and went back to waiting on a readiness event that fires when NEW input
 # arrives, not while input remains, so the rest sat unread until the next key:
 # the composer showed the first kilobyte and the burst's end turned up one
-# keypress late (docs/input-latency.md, vendor/README.md).
+# keypress late (docs/performance/input-latency.md, vendor/README.md).
 S161="${S}_burst"
 launch "$S161" 100 30
 burst="$(awk 'BEGIN { for (i = 0; i < 400; i++) printf "word%03d ", i }')ENDBURST"

@@ -1,5 +1,5 @@
 //! ↑/↓ input recall and the Ctrl+R reverse search over it
-//! (`docs/input-history.md`, `docs/history-search.md`).
+//! (`docs/input/input-history.md`, `docs/input/history-search.md`).
 
 use super::*;
 
@@ -105,7 +105,7 @@ fn seed_collapses_adjacent_duplicates_like_record() {
 fn seed_keeps_the_texts_it_is_handed_rather_than_copying_them() {
     // A long-time user's history is ten thousand entries read at every
     // launch: copying each one and freeing the original left the startup
-    // heap holding both (docs/history-persistence.md).
+    // heap holding both (docs/input/history-persistence.md).
     let texts: Vec<String> = ["old-a", "old-b", "old-b", "", "old-c"]
         .iter()
         .map(|text| (*text).to_string())
@@ -355,7 +355,7 @@ fn history_browsing_steps_past_a_recalled_shell_entry() {
     // Recalling "!ls" absorbs the bang into shell_mode (composer "ls"),
     // but the recorded entry is "!ls" — the unedited-recall comparison
     // must account for the absorbed bang or browsing strands on the
-    // shell entry (docs/input-history.md: unedited recalls keep browsing).
+    // shell entry (docs/input/input-history.md: unedited recalls keep browsing).
     let mut app = App::new();
     submit(&mut app, "hello");
     type_query(&mut app, "!ls");

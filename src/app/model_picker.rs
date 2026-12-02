@@ -1,5 +1,5 @@
 //! The inline `/model` picker: the per-provider model load, its search query,
-//! and the selection. See `docs/llm.md`.
+//! and the selection. See `docs/llm/llm.md`.
 
 use super::views::TOOL_VIEW_PAGE;
 use super::*;
@@ -9,7 +9,7 @@ const MODEL_PAGE: usize = TOOL_VIEW_PAGE;
 
 /// The load state of the inline `/model` picker's list: the boundary spawns a
 /// worker that fetches the provider's models, so the picker shows a placeholder
-/// until the result lands. See `docs/llm.md`.
+/// until the result lands. See `docs/llm/llm.md`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum ModelLoad {
     /// The fetch is in flight — the picker shows `Loading models…`.
@@ -21,7 +21,7 @@ pub enum ModelLoad {
     Error(String),
     /// No provider has a resolvable API key yet, so no list is fetched — the
     /// picker points the user at `/login` instead of showing models they can't
-    /// use. See `docs/llm.md`.
+    /// use. See `docs/llm/llm.md`.
     NeedsLogin,
 }
 
@@ -30,7 +30,7 @@ pub enum ModelLoad {
 /// in the bottom live region with its own `>` search prompt and a scrolling
 /// model list. Its rows are every configured provider's listing — kept from
 /// an earlier fetch, or fetched by this round ([`App::begin_model_round`],
-/// [`App::finish_model_fetch`], `docs/model-cache.md`); the filtered view
+/// [`App::finish_model_fetch`], `docs/llm/model-cache.md`); the filtered view
 /// derives on demand ([`matches`]).
 ///
 /// [`matches`]: ModelPicker::matches
@@ -57,7 +57,7 @@ pub struct ModelPicker {
     /// them — where its rows on screen came from, whether this round is
     /// fetching it, and why its fetch failed — the `/model` picker fetches
     /// **every** configured provider in parallel and merges their lists as
-    /// they arrive (`docs/llm.md`, `docs/model-cache.md`). What the counter's
+    /// they arrive (`docs/llm/llm.md`, `docs/llm/model-cache.md`). What the counter's
     /// notes are read off (`loading more…`, `refreshing…`, `updated 2h ago`,
     /// `… unavailable`, `… not refreshed`), and with no rows and nothing
     /// out, whether the page settles on the all-failed error.
@@ -73,7 +73,7 @@ pub struct ModelPicker {
 }
 
 /// One configured provider's list in the open picker
-/// (`docs/model-cache.md`).
+/// (`docs/llm/model-cache.md`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProviderList {
     /// The provider's id — what its rows carry as [`ModelEntry::provider`].
@@ -161,7 +161,7 @@ impl ModelPicker {
     }
 
     /// Whether a provider whose kept rows are on screen is being fetched
-    /// again — the counter's `refreshing…` (`docs/model-cache.md`).
+    /// again — the counter's `refreshing…` (`docs/llm/model-cache.md`).
     #[must_use]
     pub fn refreshing(&self) -> bool {
         self.lists
@@ -242,7 +242,7 @@ impl App {
     /// boundary's fetch fills it via [`set_models`]. Abandons any `?` band /
     /// palette / file picker (they share the composer the picker takes over),
     /// but stays in [`View::Conversation`] — the picker is inline, not an
-    /// overlay. See `docs/llm.md`.
+    /// overlay. See `docs/llm/llm.md`.
     ///
     /// [`set_models`]: App::set_models
     pub fn open_model_picker(&mut self, active_id: impl Into<String>) {
@@ -296,7 +296,7 @@ impl App {
     /// Lay a round of fetches over the open picker — on open, and on every
     /// Ctrl+R. No-op when the picker is closed. `loads` is every configured
     /// provider, in the order the boundary found them
-    /// (`docs/model-cache.md`):
+    /// (`docs/llm/model-cache.md`):
     ///
     /// - a provider the picker already shows, from the source it reads now,
     ///   keeps the rows on screen and their date through the round — a
@@ -411,7 +411,7 @@ impl App {
     /// Record that no provider is configured yet — the picker shows a `/login`
     /// hint in place of a model list (the boundary skips the fetch entirely, so
     /// the user isn't offered models they have no key for). No-op if the picker
-    /// was closed meanwhile. See `docs/llm.md`.
+    /// was closed meanwhile. See `docs/llm/llm.md`.
     pub fn set_models_needs_login(&mut self) {
         if let Some(picker) = self.model_picker.as_mut() {
             picker.status = ModelLoad::NeedsLogin;
@@ -434,7 +434,7 @@ impl App {
     /// used to be dropped on the floor to keep it out of the composer draft
     /// underneath — routing it here keeps that draft untouched *and* makes
     /// the key work. No-op if the picker was closed meanwhile. See
-    /// `docs/llm.md`.
+    /// `docs/llm/llm.md`.
     pub fn paste_into_model_filter(&mut self, pasted: &str) {
         let flat = pasted.split_whitespace().collect::<Vec<_>>().join(" ");
         if flat.is_empty() {
@@ -467,7 +467,7 @@ impl App {
         let Some(picker) = self.model_picker.as_mut() else {
             return Action::None;
         };
-        // Ctrl+R asks every provider again (`docs/model-cache.md`) — not a
+        // Ctrl+R asks every provider again (`docs/llm/model-cache.md`) — not a
         // plain `r`, which has to keep typing into the search
         // (`deepseek-r1`). Not while a fetch is still out: it already
         // answers the question, the `/usage` page's `r` rule.

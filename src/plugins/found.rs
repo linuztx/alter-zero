@@ -1,5 +1,5 @@
 //! Marketplaces found where Codex looks for one, without being added
-//! (`docs/agents-dir.md`): the home directory's, and the project's.
+//! (`docs/config/agents-dir.md`): the home directory's, and the project's.
 //!
 //! Finding one only lists it — on the `/plugins` page and in `alter-zero
 //! plugin list --available` — and nothing it offers is installed. Installing

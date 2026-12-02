@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The shipped history's completeness (docs/builtin-updates.md):
+# The shipped history's completeness (docs/extensions/builtin-updates.md):
 # prompts/shipped.sha256 must list every version of every built-in skill file
 # and agent definition that any commit reachable from HEAD carried, since a
 # build of that commit could have seeded it into someone's config home. A

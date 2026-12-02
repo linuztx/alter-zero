@@ -1,7 +1,7 @@
-//! The `plugin` subcommand boundary (`docs/plugins.md` *From a shell*): the
+//! The `plugin` subcommand boundary (`docs/extensions/plugins.md` *From a shell*): the
 //! store operations behind `alter-zero plugin …`, run by
 //! [`super::startup::resolve_cli`] in cooked mode — before the tokio runtime
-//! and the terminal, like every other CLI resolution (`docs/cli.md`).
+//! and the terminal, like every other CLI resolution (`docs/cli/cli.md`).
 //!
 //! The grammar is the pure `cli` module's and every operation the pure
 //! `plugins` store's — the same ones the `/plugins` page runs. What this file
@@ -60,7 +60,7 @@ fn counted(n: usize, noun: &str) -> String {
 }
 
 /// The catalog — the added marketplaces', then those found without being
-/// added (`docs/agents-dir.md`) — or why it cannot be read.
+/// added (`docs/config/agents-dir.md`) — or why it cannot be read.
 fn catalog(store: &PluginStore, cwd: &Path) -> Result<PluginCatalog, String> {
     let catalog = build_catalog(store, &cwd.display().to_string(), &found_marketplaces(cwd));
     match catalog.error {
@@ -126,7 +126,7 @@ fn version_label(version: Option<&str>) -> String {
 /// Install (or update) `id` and say so — with what it adds, and, when it
 /// brings something that runs, that the app asks before it does. A plugin
 /// of a marketplace found in `cwd` or the home folder, and never added, adds
-/// that marketplace first (`docs/agents-dir.md`).
+/// that marketplace first (`docs/config/agents-dir.md`).
 fn install(store: &PluginStore, id: &PluginId, cwd: &Path) -> Result<(), String> {
     let found = found_marketplaces(cwd);
     let (installed, added) =

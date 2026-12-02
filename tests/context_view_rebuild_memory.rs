@@ -1,5 +1,5 @@
 //! The Ctrl+D window rebuilt while it is open must not hold two windows at
-//! once (`docs/context.md`, `docs/memory.md`).
+//! once (`docs/context/context.md`, `docs/performance/memory.md`).
 //!
 //! Every history item that lands while the view is up rebuilds its window,
 //! and the new window used to be built while the old one was still alive:

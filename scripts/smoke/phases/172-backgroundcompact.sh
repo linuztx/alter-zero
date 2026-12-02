@@ -4,7 +4,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# Background compaction (docs/background-compaction.md), driven through the
+# Background compaction (docs/context/background-compaction.md), driven through the
 # REAL backend against a stub provider whose usage frames set the measure:
 # a 100k window puts the ceiling at 84k and a cold cycle's start at 42k.
 #

@@ -4,7 +4,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# the `/export` page (docs/export.md). `/copy`'s sibling over the WHOLE
+# the `/export` page (docs/commands/export.md). `/copy`'s sibling over the WHOLE
 # conversation: a read-only two-row page — `❯ 1. Copy to clipboard` over
 # `2. Save to file`, the highlighted row's description under the list, a
 # key hint — that closes on the pick. Launched in a throwaway cwd so the
@@ -18,7 +18,7 @@ smoke_begin
 # the composer comes back. A second
 # `/export` picks the clipboard row: the app, inside the phase's tmux, hands
 # the same text to tmux (`tmux load-buffer`), which keeps it in its paste
-# buffer (Phase 169, docs/copy.md).
+# buffer (Phase 169, docs/commands/copy.md).
 S122="${S}_export"
 EXDIR="$(mktemp -d "$SMOKE_TMP/export.XXXXXX")"
 launch -c "$EXDIR" "$S122" 90 40 "$APP_ABS"

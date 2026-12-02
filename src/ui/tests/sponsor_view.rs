@@ -1,4 +1,4 @@
-//! The read-only `/sponsor` page (`docs/sponsor.md`).
+//! The read-only `/sponsor` page (`docs/commands/sponsor.md`).
 
 use super::*;
 use crate::app::SPONSOR_LINKS;
@@ -100,7 +100,7 @@ fn the_title_wears_the_red_heart_and_the_selection_lights_its_row_and_box() {
 fn each_boxed_value_is_a_link_to_its_target() {
     // A click opens the sponsor page, or a message to the address — and on
     // a pane too narrow for the URL every wrapped fragment opens the whole
-    // target (docs/links.md).
+    // target (docs/rendering/links.md).
     for width in [80u16, 30] {
         let lines = sponsor_view_lines(&open_at(0), width, TALL);
         for link in SPONSOR_LINKS {
@@ -131,7 +131,7 @@ fn each_boxed_value_is_a_link_to_its_target() {
 fn every_page_fits_the_width_and_hugs_its_frame() {
     // Whichever page a height builds — the whole one, the accordion, the
     // highlighted row alone — nothing overflows and no blank row meets a
-    // rule or another blank (docs/view-flow.md).
+    // rule or another blank (docs/architecture/view-flow.md).
     for width in [20u16, 30, 60, 90] {
         for selected in 0..SPONSOR_LINKS.len() {
             let app = open_at(selected);

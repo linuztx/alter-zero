@@ -1,7 +1,7 @@
 //! The **write** side of the clipboard: `/copy`, and every page that copies a
 //! value (`/export`, `/donate`, `/sponsor`, `/discord`, `/login`, `/mcp`,
 //! `/secrets`, `/usage`), puts text on the user's clipboard through
-//! [`copy_to_clipboard`]. See `docs/copy.md`.
+//! [`copy_to_clipboard`]. See `docs/commands/copy.md`.
 //!
 //! A copy has two halves, and where the session runs decides how they
 //! combine (`CopyEnvironment` → `copy_plan`):
@@ -47,7 +47,7 @@ use super::base64_encode;
 /// [`arboard::Clipboard`]'s lifetime, so dropping it right after `set_text`
 /// can clear what was just set. The caller (the event loop) holds this for
 /// the app's lifetime. Empty on other platforms, whose OS owns the clipboard
-/// once set. See `docs/copy.md`.
+/// once set. See `docs/commands/copy.md`.
 pub struct ClipboardLease {
     #[cfg(target_os = "linux")]
     _clipboard: arboard::Clipboard,
@@ -64,7 +64,7 @@ pub struct ClipboardLease {
 /// client's terminal (`tmux load-buffer -w -`). Anywhere else, or when tmux
 /// cannot take it, an OSC 52 escape is written to the controlling terminal.
 /// `Err` only when every route failed, naming each cause in the order tried.
-/// See `docs/copy.md`.
+/// See `docs/commands/copy.md`.
 ///
 /// Boundary I/O. The routing it runs is pure and unit-tested, and so is the
 /// escape framing.
@@ -419,7 +419,7 @@ const OSC52_MAX_BYTES: usize = 100_000;
 /// error when `text` exceeds [`OSC52_MAX_BYTES`]. The `c` selects the
 /// clipboard (vs the primary selection); `\x1b]52;c;{b64}\x07` is the
 /// BEL-terminated form terminals and tmux (`set-clipboard on`) understand.
-/// Pure, so it's unit-tested. See `docs/copy.md`.
+/// Pure, so it's unit-tested. See `docs/commands/copy.md`.
 fn osc52_sequence(text: &str) -> Result<String, String> {
     if text.len() > OSC52_MAX_BYTES {
         return Err(format!(

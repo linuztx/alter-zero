@@ -1,5 +1,5 @@
 //! The background compaction row under the status line
-//! (`docs/background-compaction.md` *What the user sees*): what it says while
+//! (`docs/context/background-compaction.md` *What the user sees*): what it says while
 //! a summary is written and once it is held, and the strip reserving exactly
 //! the rows it paints.
 

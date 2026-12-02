@@ -1,5 +1,5 @@
 //! A tool call must cost the hooks nothing when no hook is for it
-//! (`docs/hooks.md`, `docs/memory.md`).
+//! (`docs/extensions/hooks.md`, `docs/performance/memory.md`).
 //!
 //! Every hook is handed its event as JSON on stdin, and a tool event's
 //! payload carries the call: the arguments parsed into `tool_input`, and

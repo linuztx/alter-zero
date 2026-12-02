@@ -3,18 +3,18 @@
 //!
 //! The event loop depends on **this module's seam only** — never on a concrete
 //! backend — so swapping in a real model is one `let backend = …;` line (see
-//! `tui::event_loop::run` and `docs/design.md`). Everything a backend must speak
+//! `tui::event_loop::run` and `docs/architecture/design.md`). Everything a backend must speak
 //! is here; everything a backend *is* lives behind the trait.
 //!
-//! One module per area, like `app/` and `ui/` (see `docs/module-layout.md`):
+//! One module per area, like `app/` and `ui/` (see `docs/architecture/module-layout.md`):
 //!
 //! - `event`  — [`StreamEvent`] and its payloads: the whole wire format.
 //! - `source` — [`ReplySource`], the trait a backend implements.
 //! - `cancel` — [`CancelToken`], the shared stop flag a backend polls.
 //! - `dummy`  — [`DummyAi`], the canned offline demo backend
-//!   (`docs/dummy-backend.md`).
+//!   (`docs/testing/dummy-backend.md`).
 //! - `stall`  — [`StallAi`], the wedged-backend test double
-//!   (`docs/interrupt.md`).
+//!   (`docs/input/interrupt.md`).
 //!
 //! The real OpenAI-compatible backend is the separate [`crate::llm`] module; it
 //! implements the same trait and speaks the same events.

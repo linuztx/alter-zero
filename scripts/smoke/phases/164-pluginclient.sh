@@ -4,8 +4,8 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# A CODEX PLUGIN'S OAUTH CLIENT (docs/mcp.md *Pre-registered clients*,
-# docs/plugins.md). codex's plugins write a remote server's sign-in in
+# A CODEX PLUGIN'S OAUTH CLIENT (docs/extensions/mcp.md *Pre-registered clients*,
+# docs/extensions/plugins.md). codex's plugins write a remote server's sign-in in
 # codex's own spellings — `oauth.client_id` / `client_secret` /
 # `callback_port` / `callback_url`, the scopes beside the entry's `url` — and
 # its catalog ships several with the client left as a template's slot

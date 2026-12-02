@@ -1,8 +1,8 @@
 //! The `/effort` page: the active model's thinking levels as a slider, and
-//! the keys that move its knob. See `docs/effort.md`.
+//! the keys that move its knob. See `docs/commands/effort.md`.
 //!
 //! Ctrl+T cycles the thinking mode one blind step at a time
-//! (`docs/reasoning.md`); this page lays the whole ladder out, says what the
+//! (`docs/llm/reasoning.md`); this page lays the whole ladder out, says what the
 //! level under the knob is for, and marks the one the model's provider calls
 //! its default. Like every composer-replacing page it owns every key while
 //! open and has **no text entry**, so the hardware cursor hides.
@@ -48,7 +48,7 @@ pub struct EffortPicker {
 impl App {
     /// The toast for a thinking control used on a model with no thinking —
     /// Ctrl+T's and `/effort`'s alike, so the key and the command are never
-    /// silently dead and never word it two ways (`docs/reasoning.md`).
+    /// silently dead and never word it two ways (`docs/llm/reasoning.md`).
     pub(super) fn no_thinking_notice(&self) -> String {
         let model = self
             .session
@@ -62,7 +62,7 @@ impl App {
     /// own line for the level where the model's record gave one (`Thinking:
     /// high — Greater reasoning depth for complex problems`), the way a
     /// speed tier's toast repeats the backend's cost statement
-    /// (`docs/fast-mode.md`). The built-in lines are the page's to show: a
+    /// (`docs/llm/fast-mode.md`). The built-in lines are the page's to show: a
     /// key pressed five times in a row should not read out five sentences
     /// of this app's own.
     #[must_use]
@@ -166,7 +166,7 @@ impl App {
     /// lowest and highest stop, a digit to the stop it numbers from the
     /// left, and `d` to the model's default; Enter and Space confirm; Esc
     /// and Ctrl+C close with nothing changed. The rest do nothing — Ctrl+T
-    /// included, inert under every picker (`docs/reasoning.md`).
+    /// included, inert under every picker (`docs/llm/reasoning.md`).
     ///
     /// [`on_key`]: App::on_key
     pub(super) fn on_key_effort_picker(&mut self, key: KeyEvent) -> Action {

@@ -17,7 +17,7 @@
 //! true. With every branch drawn at random a due frame won one poll in
 //! fourteen against a reply channel that always had an event ready, so a fast
 //! stream held each keystroke's paint behind a dozen more of its own events
-//! (`docs/input-latency.md`).
+//! (`docs/performance/input-latency.md`).
 //!
 //! Every branch is one call on the [`Session`] that owns both ends of all the
 //! channels, then [`Session::after_iteration`] for the loop-bottom bookkeeping.
@@ -70,7 +70,7 @@ use super::workers::{CompactionDone, DeviceEvent, FileSearchResult, ModelFetch, 
 /// Run the app to completion.
 ///
 /// `startup` is the CLI's `--continue`/`--resume` directive plus the optional
-/// `[PROMPT]`, applied before the first frame (`docs/cli.md`). Returns the
+/// `[PROMPT]`, applied before the first frame (`docs/cli/cli.md`). Returns the
 /// active session's id when the run recorded a conversation — the exit hint
 /// `main` prints after the terminal is restored — else `None`.
 pub(crate) async fn run(term: &mut InlineViewport, startup: Startup) -> io::Result<Option<String>> {
@@ -149,12 +149,12 @@ enum Wake {
     /// A git review worker's update.
     Diff(DiffResult),
     /// The `/login` device flow's worker: the code to show, then the
-    /// sign-in's verdict (`docs/copilot.md`).
+    /// sign-in's verdict (`docs/providers/copilot.md`).
     Device(DeviceEvent),
-    /// One subscription's `/usage` read (`docs/usage.md`).
+    /// One subscription's `/usage` read (`docs/commands/usage.md`).
     Usage(UsageResult),
     /// The `/plugins` page's one job — a read, an install, a clone —
-    /// answered (`docs/plugins.md`).
+    /// answered (`docs/extensions/plugins.md`).
     Plugin(PluginResult),
     /// A finished `/model` fetch from one provider's worker thread.
     Model(ModelFetch),
@@ -163,21 +163,21 @@ enum Wake {
     /// A background-shell event from the registry's monitors.
     Background(BgEvent),
     /// A subagent event — its own stream, its settle, or the lead's stop or
-    /// resume of it (`docs/agent-tools.md`).
+    /// resume of it (`docs/agents/agent-tools.md`).
     Agent(AgentEvent),
     /// An MCP server's state changed (a connect resolved, an auth flow
-    /// progressed) — `docs/mcp.md`.
+    /// progressed) — `docs/extensions/mcp.md`.
     Mcp(McpEvent),
     /// The background summary was written, or failed
-    /// (`docs/background-compaction.md`).
+    /// (`docs/context/background-compaction.md`).
     Compaction(CompactionDone),
-    /// The day's telemetry ping was delivered (`docs/telemetry.md`).
+    /// The day's telemetry ping was delivered (`docs/distribution/telemetry.md`).
     Telemetry(Delivery),
-    /// The update check answered (`docs/update.md`).
+    /// The update check answered (`docs/distribution/update.md`).
     Update(String),
     /// A history item's rows for the Ctrl+O transcript, rendered off this
     /// thread — or `None`: the worker is gone, which only a render that
-    /// panicked does (`docs/input-latency.md`).
+    /// panicked does (`docs/performance/input-latency.md`).
     Transcript(Option<ui::RenderedTranscriptItem>),
 }
 

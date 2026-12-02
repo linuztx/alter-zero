@@ -1,4 +1,4 @@
-//! The sponsor catalog and the `/sponsor` page (`docs/sponsor.md`).
+//! The sponsor catalog and the `/sponsor` page (`docs/commands/sponsor.md`).
 
 use super::*;
 

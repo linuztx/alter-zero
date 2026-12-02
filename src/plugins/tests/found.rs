@@ -1,5 +1,5 @@
 //! Marketplaces found where Codex looks for one, without being added
-//! (`docs/agents-dir.md`).
+//! (`docs/config/agents-dir.md`).
 
 use std::path::{Path, PathBuf};
 

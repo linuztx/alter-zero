@@ -1,4 +1,4 @@
-//! The `/model` picker's list cache (`docs/model-cache.md`): each provider's
+//! The `/model` picker's list cache (`docs/llm/model-cache.md`): each provider's
 //! listing as it was last fetched, kept on disk so the picker opens on the
 //! rows at once instead of on `Loading models…`.
 //!
@@ -67,7 +67,7 @@ impl CachedListing {
     /// Write the listing as its cache file: compact JSON, each row without
     /// its provider (the file is the provider's own) and without a name that
     /// only repeats its id. Serialized from the rows by reference, never
-    /// copied into a tree first (`docs/memory.md`).
+    /// copied into a tree first (`docs/performance/memory.md`).
     ///
     /// # Errors
     /// Whatever `out` refuses.
@@ -164,7 +164,7 @@ pub fn listing_source(cfg: &ModelConfig) -> String {
 
 /// Whether the provider is a server the user runs — Ollama, LM Studio, a
 /// keyless server of their own: the providers whose key is optional
-/// (`docs/local-models.md`). Its listing is the one a cache must never keep
+/// (`docs/providers/local-models.md`). Its listing is the one a cache must never keep
 /// from the user for an hour, since pulling a model is exactly how such a
 /// list changes, and asking costs one request to a server they own. Read off
 /// the kind of provider rather than its address: one on another machine of
@@ -218,7 +218,7 @@ pub enum FetchPlan {
     Start,
 }
 
-/// What to do about one provider's list (`docs/model-cache.md`): wait on a
+/// What to do about one provider's list (`docs/llm/model-cache.md`): wait on a
 /// fetch already `out` for it from the same source, whatever else holds;
 /// else keep a `Fresh` kept list as it is, unless `force` (Ctrl+R) says ask
 /// anyway; else start a fetch. `kept` is what its kept listing is worth,
@@ -235,7 +235,7 @@ pub fn plan(kept: Option<Freshness>, out: bool, force: bool) -> FetchPlan {
 }
 
 /// The list fetches still out: one live **ticket** per provider
-/// (`docs/model-cache.md`). A fetch outlives the picker that started it —
+/// (`docs/llm/model-cache.md`). A fetch outlives the picker that started it —
 /// what it reads is no less true for the picker having closed — so whether
 /// its answer is kept and shown is decided when it lands, by whether its
 /// ticket is still the provider's live one. A newer fetch for the provider
@@ -388,7 +388,7 @@ impl<'a> RowOut<'a> {
 /// blob's spelling, its `descriptions` object included: the key is written
 /// (empty, where the record described nothing) for every ladder a record
 /// was read for, and left out only for one whose descriptions are not known
-/// (`docs/effort.md`).
+/// (`docs/commands/effort.md`).
 #[derive(Serialize)]
 struct ReasoningOut<'a> {
     efforts: Vec<&'static str>,
@@ -580,7 +580,7 @@ mod tests {
     #[test]
     fn a_rows_default_of_off_reads_back_as_off() {
         // A record whose model does not think unless asked
-        // (docs/effort.md *The default*): kept as the mode's own label.
+        // (docs/commands/effort.md *The default*): kept as the mode's own label.
         use crate::llm::reasoning::ThinkingMode;
         let kept = listing(vec![ModelEntry {
             reasoning: Some(ReasoningSupport {
@@ -600,7 +600,7 @@ mod tests {
     #[test]
     fn a_rows_level_descriptions_read_back_and_an_older_file_leaves_them_unknown() {
         // A row keeps what its record said each level is for
-        // (docs/effort.md), and whether it was read at all: a described
+        // (docs/commands/effort.md), and whether it was read at all: a described
         // ladder, one read and left undescribed, and — a file written before
         // descriptions were kept — one not known yet, which a pick made from
         // it carries on to the startup probe.

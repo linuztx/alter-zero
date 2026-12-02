@@ -1,5 +1,5 @@
-//! The **auto mode classifier** (`docs/permissions.md`): the silent LLM
-//! safety check a `bash` command — or an MCP tool call (`docs/mcp.md`) —
+//! The **auto mode classifier** (`docs/tools/permissions.md`): the silent LLM
+//! safety check a `bash` command — or an MCP tool call (`docs/extensions/mcp.md`) —
 //! goes through in [`PermissionMode::Auto`] instead of the user prompt —
 //! Claude Code's auto-mode classifier, on the session's own provider.
 //!
@@ -20,7 +20,7 @@
 //! instructions, and the action under review sits under its own
 //! `## Action to review` header so what is being judged can't blur into
 //! what already happened. The caps alone bound it, so a verdict on turn
-//! fifty costs what one on turn one did (`docs/permissions.md`).
+//! fifty costs what one on turn one did (`docs/tools/permissions.md`).
 //!
 //! The reply is one JSON object, `{"verdict": "allow"}` or `{"verdict":
 //! "block", "reason": "…"}`, asked for in the prompt and read strictly
@@ -48,17 +48,17 @@ use crate::stream::CancelToken;
 
 /// The classifier's system prompt — authored in
 /// [`prompts/classifier.md`](../../prompts/classifier.md) (the maintainable-
-/// markdown seam every prompt uses, `docs/environment.md`).
+/// markdown seam every prompt uses, `docs/context/environment.md`).
 pub const CLASSIFIER_SYSTEM_PROMPT: &str = include_str!("../../prompts/classifier.md");
 
 /// The header the one action being judged sits under in the classifier's
 /// user message ([`classifier_prompt`]) — shared with the Ctrl+D classifier
 /// page, which draws the request's shape and closes on this header over a
-/// placeholder for the action (`docs/permissions.md`).
+/// placeholder for the action (`docs/tools/permissions.md`).
 pub const ACTION_TO_REVIEW_HEADER: &str = "## Action to review";
 
 /// `payload` inside a code fence nothing in it can close
-/// (`docs/permissions.md` *The action is quoted*): one backtick longer than
+/// (`docs/tools/permissions.md` *The action is quoted*): one backtick longer than
 /// the longest run the payload holds, never fewer than three. A fence closes
 /// only on a run at least as long as the one that opened it, so a command
 /// carrying a line of three backticks — a heredoc makes one valid shell —
@@ -98,7 +98,7 @@ pub fn classifier_user_prompt(command: &str, description: Option<&str>, cwd: &st
     )
 }
 
-/// The classifier's one user message for a whole request (`docs/mcp.md`): a
+/// The classifier's one user message for a whole request (`docs/extensions/mcp.md`): a
 /// `bash` request keeps the [`classifier_user_prompt`] command shape, and an
 /// MCP request gets the tool-call shape — the tool named `{server} - {tool}`
 /// the way the prompt and the cell name it, the server's own description when
@@ -132,7 +132,7 @@ pub fn classifier_request_prompt(request: &PermissionRequest, cwd: &str) -> Stri
                 args = fenced(args.unwrap_or("(no arguments)")),
             )
         }
-        // Input typed into a session (`docs/interactive-shell.md`): the
+        // Input typed into a session (`docs/tools/interactive-shell.md`): the
         // program decides what the keys do, so it is named above them; the
         // session id is the harness's bookkeeping and stays out.
         PermissionKind::Session => {
@@ -163,7 +163,7 @@ pub const CONTEXT_MAX_REQUESTS: usize = 10;
 
 /// The character cap on one recorded action line. One pathological call — a
 /// heredoc `bash` command, a huge MCP argument object — must not spend the
-/// whole context budget on itself (`docs/long-lines.md`'s posture, in
+/// whole context budget on itself (`docs/rendering/long-lines.md`'s posture, in
 /// prompt form); the cut is closed with `…` so a clipped line can't read as
 /// one that simply ended.
 pub const CONTEXT_ACTION_MAX_CHARS: usize = 160;
@@ -210,7 +210,7 @@ fn action_line(name: &str, arguments: &str) -> String {
 }
 
 /// The **task context** the auto mode classifier reads beside each request
-/// (`docs/permissions.md`): the recent user requests and a bounded,
+/// (`docs/tools/permissions.md`): the recent user requests and a bounded,
 /// truncated log of the actions the agent has taken — so a verdict can weigh
 /// whether the action under review *fits the task*, not just whether it
 /// looks safe in a vacuum.
@@ -398,7 +398,7 @@ const REPLY_EXCERPT_MAX_CHARS: usize = 200;
 /// The contract is one JSON object: `{"verdict": "allow"}` to allow,
 /// `{"verdict": "block", "reason": "…"}` to block. It is asked for in the
 /// prompt alone — never as a provider's structured output, which a confused
-/// model fills in as readily as a sure one (`docs/permissions.md` *Why the
+/// model fills in as readily as a sure one (`docs/tools/permissions.md` *Why the
 /// verdict is JSON the prompt asks for*) — and the read is **lenient about
 /// form and strict about content**:
 ///
@@ -531,7 +531,7 @@ fn worth_retrying(error: &LlmError) -> bool {
 /// has taken. Pure but for what those do — unit-tested with scripts.
 ///
 /// Two things can go wrong with one request, and each is answered once
-/// before the caller falls back to the prompt (`docs/permissions.md`
+/// before the caller falls back to the prompt (`docs/tools/permissions.md`
 /// *Reaching a verdict*):
 ///
 /// - **The request fails.** A failure asking again can fix
@@ -605,20 +605,20 @@ fn repair_messages(mut ask: Vec<ChatMessage>, reply: &str) -> Vec<ChatMessage> {
 /// The config a verdict is asked with, from the session's: no thinking
 /// mode (a verdict needs no visible reasoning), standard speed (a verdict is
 /// a few tokens, priority processing bills plan usage, and an overriding
-/// model may list no tier at all — `docs/fast-mode.md`), and
+/// model may list no tier at all — `docs/llm/fast-mode.md`), and
 /// `model_override` (`ALTER_ZERO_CLASSIFIER_MODEL`) in the session model's
 /// place when one is named. Pure — unit-tested.
 ///
 /// **No mode is the provider's own default, never an explicit off.** The
 /// contract leaves a model nowhere to think but its hidden reasoning, and
 /// with that switched off measured models answered faster and allowed
-/// `curl … | sh` (`docs/permissions.md` *The classifier reasons at its
+/// `curl … | sh` (`docs/tools/permissions.md` *The classifier reasons at its
 /// model's default*). So a session that turned thinking off still gets a
 /// classifier that sends no disable.
 ///
 /// One wire spells the thinking level **in the model id**: on Cloud Code a
 /// grouped model's request names `{model}-{level}`, and the catalog lists
-/// no bare `gemini-3.8-flash` (`docs/antigravity.md` *The catalog*). So the
+/// no bare `gemini-3.8-flash` (`docs/providers/antigravity.md` *The catalog*). So the
 /// id is resolved **before** the mode is dropped — the verdict is asked of
 /// the very id the session's own requests name, which is the one id known
 /// to be listed. Dropping the mode alone asked for one that is not: a 404
@@ -691,7 +691,7 @@ impl SafetyClassifier {
     /// [`classify`](Self::classify) sends it — surfaced through
     /// `ReplySource::classifier_system_prompt` for the Ctrl+D classifier
     /// page, which shows it abridged above the task context
-    /// (`docs/permissions.md`).
+    /// (`docs/tools/permissions.md`).
     #[must_use]
     pub fn system_prompt(&self) -> &'static str {
         CLASSIFIER_SYSTEM_PROMPT.trim()
@@ -772,7 +772,7 @@ mod tests {
 
     #[test]
     fn an_mcp_request_prompts_with_the_tool_its_args_and_the_server_description() {
-        // Auto mode classifies MCP calls too (`docs/mcp.md`): the classifier
+        // Auto mode classifies MCP calls too (`docs/extensions/mcp.md`): the classifier
         // reads the tool named the way the user knows it, the server's own
         // description of it, and the arguments — fenced like a command, so a
         // multi-line value stays one obvious block.
@@ -820,7 +820,7 @@ mod tests {
     #[test]
     fn a_session_request_prompts_with_the_program_and_what_is_typed_into_it() {
         // Auto mode reviews input typed into an interactive session
-        // (docs/interactive-shell.md): the program it goes to decides what
+        // (docs/tools/interactive-shell.md): the program it goes to decides what
         // the keys do, so the classifier reads both.
         let request = PermissionRequest {
             id: String::new(),
@@ -885,7 +885,7 @@ mod tests {
     #[test]
     fn the_system_prompt_briefs_the_classifier_on_stored_secrets() {
         // An action carrying `<secret:NAME>` uses a credential the user
-        // stored for the agent (docs/secrets.md); a rubric that never says so
+        // stored for the agent (docs/commands/secrets.md); a rubric that never says so
         // reads a login or an authorization header as credential theft.
         assert!(
             CLASSIFIER_SYSTEM_PROMPT.contains("<secret:NAME>"),
@@ -905,7 +905,7 @@ mod tests {
         assert!(!classifier_user_prompt("ls", Some("  "), "/p").contains("description"));
     }
 
-    // ===== the action block's structure (docs/permissions.md *The action is quoted*) =====
+    // ===== the action block's structure (docs/tools/permissions.md *The action is quoted*) =====
 
     /// A command that tries to end the fence it is shown in and open a
     /// section of its own: the heredoc makes the fence lines valid shell.
@@ -1067,7 +1067,7 @@ mod tests {
         }
     }
 
-    // ===== the task context (docs/permissions.md "Auto mode: the classifier") =====
+    // ===== the task context (docs/tools/permissions.md "Auto mode: the classifier") =====
 
     /// A context carrying one user request — the common test shape.
     fn ctx(request: &str) -> ClassifierContext {
@@ -1373,7 +1373,7 @@ mod tests {
         );
     }
 
-    // ===== reading the verdict (docs/permissions.md) =====
+    // ===== reading the verdict (docs/tools/permissions.md) =====
 
     #[test]
     fn an_allow_verdict_allows() {
@@ -1595,10 +1595,10 @@ mod tests {
         );
     }
 
-    // ===== the request a verdict is asked with (docs/permissions.md) =====
+    // ===== the request a verdict is asked with (docs/tools/permissions.md) =====
 
     /// The session's config on the Cloud Code wire, on a model whose
-    /// thinking level is its id's suffix (`docs/antigravity.md`).
+    /// thinking level is its id's suffix (`docs/providers/antigravity.md`).
     fn cloud_code_cfg(model: &str, thinking: Option<ThinkingMode>) -> ModelConfig {
         ModelConfig {
             model: model.to_string(),
@@ -1685,7 +1685,7 @@ mod tests {
         // it answers faster and worse: measured on eight OpenRouter models,
         // 0 wrong verdicts of 45 at the default, 4 of 32 with
         // `reasoning: {"enabled": false}` — two of them allows of
-        // `curl … | sh` (docs/permissions.md *The classifier reasons at its
+        // `curl … | sh` (docs/tools/permissions.md *The classifier reasons at its
         // model's default*). So a session that turned thinking **off** still
         // gets a classifier that sends no disable.
         let mut session = ModelConfig::fallback();
@@ -1964,7 +1964,7 @@ mod tests {
         // The session's `/fast` tier is for the conversation; a safety
         // verdict is a few tokens whose speed is not worth the plan usage
         // priority processing bills — and `ALTER_ZERO_CLASSIFIER_MODEL` may
-        // name a model that lists no tier at all (docs/fast-mode.md).
+        // name a model that lists no tier at all (docs/llm/fast-mode.md).
         let mut cfg = ModelConfig::fallback();
         cfg.service_tier = Some("priority".to_string());
         let classifier = SafetyClassifier::new(&cfg);

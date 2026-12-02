@@ -1,4 +1,4 @@
-//! Plugins (`docs/plugins.md`): directories somebody else maintains that add
+//! Plugins (`docs/extensions/plugins.md`): directories somebody else maintains that add
 //! skills, subagent types, lifecycle hooks and MCP servers to a session, in
 //! three formats — Agent Plugins 1.0.0, Codex and Claude Code — fetched from
 //! marketplaces.
@@ -20,7 +20,7 @@
 //!   read-modify-write.
 //! - `found`    — the marketplaces found without being added: the home
 //!   folder's and the project's `.agents/plugins/marketplace.json`
-//!   (`docs/agents-dir.md`).
+//!   (`docs/config/agents-dir.md`).
 //! - `catalog`  — what `/plugins` shows, and what a session loads from the
 //!   plugins it has on.
 

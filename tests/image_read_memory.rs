@@ -1,5 +1,5 @@
 //! An image `read` must not read a file whole that it can send none of
-//! (`docs/tools.md`, `docs/memory.md`).
+//! (`docs/tools/tools.md`, `docs/performance/memory.md`).
 //!
 //! The image branch of `read` read the whole file before looking at it. Past
 //! the downscale's source cap (64 MiB) the picture can be neither shrunk nor

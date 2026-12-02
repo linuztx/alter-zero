@@ -1,5 +1,5 @@
 //! Cross-session input-history file — the pure core (see
-//! `docs/history-persistence.md`).
+//! `docs/input/history-persistence.md`).
 //!
 //! The composer's ↑/↓ recall and Ctrl+R reverse search read
 //! [`InputHistory::entries`]; to make them span sessions we persist every
@@ -64,7 +64,7 @@ struct HistoryRecordRef<'a> {
 
 /// [`history_line`] serialized straight into `out`, its newline included —
 /// the compaction's writer, so rewriting the file never builds it in memory
-/// first (`docs/memory.md`). The same bytes as [`history_line`] and a `\n`.
+/// first (`docs/performance/memory.md`). The same bytes as [`history_line`] and a `\n`.
 pub fn write_history_line(
     out: &mut impl Write,
     session_id: &str,
@@ -97,7 +97,7 @@ pub struct HistoryTail {
 /// Read a history file a line at a time, keeping only its newest `keep`
 /// texts — the startup load, which so holds one line of the file and the
 /// entries it keeps, never the whole file and never every entry in it
-/// (`docs/history-persistence.md`, `docs/memory.md`). Blank lines, lines that
+/// (`docs/input/history-persistence.md`, `docs/performance/memory.md`). Blank lines, lines that
 /// don't parse as a `HistoryRecord`, and records whose `text` is empty are
 /// skipped — a torn last line, a future-version line, or a hand-edited empty
 /// entry never breaks the load or seeds a blank recall entry (codex's
@@ -240,7 +240,7 @@ mod tests {
         assert_eq!(parse_history(&file), ["good"]);
     }
 
-    // ===== the startup load, line by line (docs/history-persistence.md) =====
+    // ===== the startup load, line by line (docs/input/history-persistence.md) =====
 
     /// The load as it was before [`read_history_tail`]: the whole file read
     /// and lossy-decoded at once, every entry parsed, then all but the newest

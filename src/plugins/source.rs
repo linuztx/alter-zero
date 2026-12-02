@@ -1,4 +1,4 @@
-//! What a user types for a marketplace (`docs/plugins.md` *Adding one*):
+//! What a user types for a marketplace (`docs/extensions/plugins.md` *Adding one*):
 //! GitHub's `owner/repo` shorthand, a git URL, or a path to a directory —
 //! codex's grammar, with Claude Code's `@ref` on the shorthand.
 

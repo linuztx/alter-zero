@@ -1,4 +1,4 @@
-//! Background compaction at the boundary (`docs/background-compaction.md`):
+//! Background compaction at the boundary (`docs/context/background-compaction.md`):
 //! the summary started where the running turn asks for it, written on a
 //! worker of its own, held until the turn's ceiling, swapped in at the round
 //! top that waits for it — and, between turns, started and landed by the loop
@@ -41,7 +41,7 @@ impl Session<'_> {
     /// recorded so far — the channel is FIFO, so every item the turn produced
     /// before asking is in history and nothing of the round about to start is
     /// — and it is written by a tools-free one-off backend on a worker of its
-    /// own while the turn goes on (`docs/background-compaction.md` *The
+    /// own while the turn goes on (`docs/context/background-compaction.md` *The
     /// lifecycle*).
     pub(crate) fn start_background_compaction(&mut self, id: u64) {
         // One job at a time, and the slot has just handed this one out: an
@@ -103,7 +103,7 @@ impl Session<'_> {
     /// held — for the running turn's ceiling, or the idle loop bottom's
     /// landing; failed, the slot is freed and counts it, and the next round
     /// top past the start line starts another, until the cycle's second
-    /// failure (`docs/background-compaction.md` *Failures and edges*). An
+    /// failure (`docs/context/background-compaction.md` *Failures and edges*). An
     /// answer for a job no longer wanted changes nothing.
     pub(crate) fn on_compaction_done(&mut self, done: CompactionDone) {
         if self
@@ -125,7 +125,7 @@ impl Session<'_> {
             return;
         }
         // …and the conversation's rollout, a `compact` request's line where
-        // it finished — part of no turn's summary (docs/rollout-records.md).
+        // it finished — part of no turn's summary (docs/sessions/rollout-records.md).
         for usage in &done.usage {
             self.recorder.record_usage(RequestUsage {
                 after: self.app.history.len(),
@@ -163,7 +163,7 @@ impl Session<'_> {
     /// `● Context compacted · … · background` cell committed in place — and
     /// hand the turn the context re-derived from history exactly as the next
     /// turn's start would, so the list it goes on with is the list that turn
-    /// derives (`docs/background-compaction.md` *The lifecycle*). A job that
+    /// derives (`docs/context/background-compaction.md` *The lifecycle*). A job that
     /// cannot land is let go, and the turn sends its request as it is.
     pub(crate) fn on_compaction_swap(&mut self, id: u64, committing: bool, width: u16) {
         let Some(after) = self.land_background_compaction(id, committing, width) else {
@@ -186,7 +186,7 @@ impl Session<'_> {
     }
 
     /// Background compaction's loop-bottom work
-    /// (`docs/background-compaction.md` *Between turns*): keep the slot on
+    /// (`docs/context/background-compaction.md` *Between turns*): keep the slot on
     /// the gauge's window, let go of a summary whose history moved or that
     /// auto compaction no longer wants, and — between turns — land a held
     /// summary, or start one once the conversation is past the start line.
@@ -205,7 +205,7 @@ impl Session<'_> {
         self.compaction.configure(self.app.compaction_window());
         // A subagent pinned to another model compacts against the only
         // window this session knows for it, the override's — and only while
-        // the lead would compact (docs/background-compaction.md *Subagents*).
+        // the lead would compact (docs/context/background-compaction.md *Subagents*).
         self.compaction.configure_pinned(
             self.app
                 .compaction_window()
@@ -284,7 +284,7 @@ impl Session<'_> {
 
     /// Stop the background summary's worker, if one is writing: its
     /// summarizer cancelled, its thread parked in `reaping` for the sweep —
-    /// never joined on the loop (`docs/interrupt.md`).
+    /// never joined on the loop (`docs/input/interrupt.md`).
     fn stop_compaction_worker(&mut self) {
         if let Some(mut worker) = self.compaction_worker.take() {
             worker.cancel.cancel();
@@ -317,7 +317,7 @@ impl Session<'_> {
         }
         // Flush before you interleave (invariant 4): a round top has nothing
         // streaming, but whatever is goes ahead of the cell, as does the
-        // collapsed group the turn has open (docs/tool-groups.md).
+        // collapsed group the turn has open (docs/tools/tool-groups.md).
         self.flush_segment(committing, width);
         self.render.reset();
         self.close_tool_group(committing, width);

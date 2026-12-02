@@ -1,6 +1,6 @@
 //! A generated picture too large to attach is sent as a smaller copy, and
 //! making that copy must cost about **the copy**, not the picture
-//! (`docs/imagegen.md`, `docs/memory.md`).
+//! (`docs/tools/imagegen.md`, `docs/performance/memory.md`).
 //!
 //! The copy is decoded straight from the file into its fitted size and the
 //! picture's own encoding is never made when it would only be thrown away —

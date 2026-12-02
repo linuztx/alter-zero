@@ -1,4 +1,4 @@
-//! The idle text layout (`docs/text-layout.md`): the linker script the build
+//! The idle text layout (`docs/performance/text-layout.md`): the linker script the build
 //! script writes from `layout/idle-functions.txt`, and — on Linux, where it
 //! is used — that the binary this suite runs was really linked with it.
 //!

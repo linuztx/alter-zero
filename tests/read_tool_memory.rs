@@ -1,6 +1,6 @@
 //! The `read` tool must cost memory in proportion to what it **returns** — at
 //! most 2,000 numbered lines, cut to 64 KiB — not to the file it reads
-//! (`docs/tools.md`, `docs/memory.md`).
+//! (`docs/tools/tools.md`, `docs/performance/memory.md`).
 //!
 //! It read the whole file into memory first, decoded it whole again when it
 //! was not valid UTF-8, and numbered the whole window before cutting it to the

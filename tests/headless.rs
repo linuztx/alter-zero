@@ -1,5 +1,5 @@
 //! `alter-zero -p` against the **real built binary** with no terminal
-//! anywhere (`docs/headless.md`): every stream a pipe, the way a cron job, a
+//! anywhere (`docs/cli/headless.md`): every stream a pipe, the way a cron job, a
 //! CI step or an n8n node runs it — the reported failure was the binary
 //! dying on exactly that (`Device not configured`) before it read a prompt.
 //!
@@ -128,7 +128,7 @@ fn events(out: &Output) -> Vec<serde_json::Value> {
         .collect()
 }
 
-/// The closing sentence every demo reply ends on (`docs/dummy-backend.md`).
+/// The closing sentence every demo reply ends on (`docs/testing/dummy-backend.md`).
 const DEMO_HANDOFF: &str = "`/login` signs you in";
 
 // ===== the offline demo: formats, prompts, sessions =====
@@ -569,7 +569,7 @@ fn continues_a_cut_summary(body: &str) -> bool {
 /// of the turn calls `bash` for [`GROW_WORDS`] words of output, until its
 /// request carries the summary ([`STAND_IN_SUMMARY`]) — or [`GROW_ROUNDS`]
 /// rounds have run, the bound on a conversation never compacted — and then
-/// answers `Done.` (docs/background-compaction.md).
+/// answers `Done.` (docs/context/background-compaction.md).
 const GROW: &str = "HEADLESS_GROW";
 const GROW_ROUNDS: usize = 30;
 const GROW_WORDS: usize = 5_000;
@@ -647,12 +647,12 @@ const OUTLIVE: &str = "HEADLESS_OUTLIVE";
 const STALL: &str = "HEADLESS_STALL";
 /// What a prompt says to make the stand-in run a command that fails, and
 /// report usage on every reply of that conversation — what the rollout's
-/// `tool` and `usage` lines record (docs/rollout-records.md).
+/// `tool` and `usage` lines record (docs/sessions/rollout-records.md).
 const RECORD: &str = "HEADLESS_RECORD";
 /// What a prompt says to make the stand-in's first reply die under it:
 /// [`dropped_attempt`] is streamed, then the connection closes mid-body
 /// ([`drop_mid_reply`]). The request sent again is answered whole with
-/// [`RETRIED_REPLY`] (docs/offline.md *A connection lost mid-reply*).
+/// [`RETRIED_REPLY`] (docs/llm/offline.md *A connection lost mid-reply*).
 const DROP: &str = "HEADLESS_DROP";
 
 /// What the stand-in's first reply to a [`DROP`] prompt streams before its
@@ -680,7 +680,7 @@ fn has_dropped_text(text: &str) -> bool {
 const RETRIED_REPLY: &str = "Second attempt: the whole reply streams once.";
 /// What a conversation says to make its summary stop at the output cap:
 /// the summarization answers [`SUMMARY_HEAD`] with a `length` finish, and
-/// the continuation request that follows (docs/unfinished-replies.md) is
+/// the continuation request that follows (docs/llm/unfinished-replies.md) is
 /// dropped once, after [`SUMMARY_DRAFT`], then answered with
 /// [`SUMMARY_TAIL`].
 const CUT_SUMMARY: &str = "HEADLESS_CUT_SUMMARY";
@@ -742,7 +742,7 @@ fn chat_reply(body: &str) -> String {
         && body.matches(GENERATED_NOTE).count() == 1
     {
         // The picture just made, edited by count: the newest image the
-        // conversation holds (docs/imagegen.md).
+        // conversation holds (docs/tools/imagegen.md).
         vec![
             serde_json::json!({"choices": [{"delta": {"tool_calls": [{
                 "index": 0, "id": "call_2", "type": "function",
@@ -754,7 +754,7 @@ fn chat_reply(body: &str) -> String {
         ]
     } else if last["role"] == "tool" || said.contains(GENERATED_NOTE) {
         // A round that ends on a generated picture's attachment ends on a
-        // user message, the picture itself (docs/imagegen.md).
+        // user message, the picture itself (docs/tools/imagegen.md).
         vec![
             serde_json::json!({"choices": [{"delta": {"content": "Done."}}]}),
             serde_json::json!({"choices": [{"delta": {}, "finish_reason": "stop"}]}),
@@ -993,12 +993,12 @@ fn the_system_prompt_tells_the_model_it_runs_headless() {
     assert!(chats[0].contains("## Headless"), "{}", chats[0]);
 }
 
-// ===== a connection lost mid-reply (docs/offline.md) =====
+// ===== a connection lost mid-reply (docs/llm/offline.md) =====
 
 /// A reply whose connection dies under it is sent again, and the run
 /// reports the reply the retry streamed — never the dropped attempt's draft
 /// glued to it — in every format, quiet or logged, and in the rollout a
-/// `--continue` reads back (docs/headless.md *Output*: nothing is printed
+/// `--continue` reads back (docs/cli/headless.md *Output*: nothing is printed
 /// that the session later takes back). The attempt has recorded a reply and
 /// two thoughts by the time it fails ([`dropped_attempt`]), so the
 /// `stream-json` runs also prove that its items wait for the settled history.
@@ -1072,11 +1072,11 @@ fn a_reply_whose_connection_drops_reports_only_what_the_retry_streamed() {
 }
 
 /// A summary the output cap cut off goes on in another round
-/// (docs/unfinished-replies.md). A connection lost in that round takes back
+/// (docs/llm/unfinished-replies.md). A connection lost in that round takes back
 /// what its own attempt streamed and nothing the round before it wrote, so
 /// every compaction keeps the whole summary — the one a turn makes as it runs
 /// and the one a `-c` run starts before its prompt
-/// (docs/background-compaction.md).
+/// (docs/context/background-compaction.md).
 #[test]
 fn a_retry_in_a_summarys_second_round_keeps_its_first() {
     let world = World::new("cut-summary");
@@ -1163,7 +1163,7 @@ fn wire_messages(body: &str) -> Vec<serde_json::Value> {
 /// beside it and swapped in at a round top, the rounds since the summary
 /// started kept as they were and no round waiting on it — and the next turn
 /// opens on the very request the swap built, the marker's derivation
-/// rebuilding it message for message (docs/background-compaction.md).
+/// rebuilding it message for message (docs/context/background-compaction.md).
 #[test]
 fn a_long_turn_is_compacted_in_the_background_as_it_runs() {
     let world = World::new("background-compaction");
@@ -1272,7 +1272,7 @@ fn a_long_turn_is_compacted_in_the_background_as_it_runs() {
 /// A subagent that reads its way past its start line gets a summary of its
 /// own list written beside it and spliced in at its ceiling, the rounds
 /// since the summary started kept as they were — and finishes, its answer
-/// reaching the lead (docs/background-compaction.md *Subagents*).
+/// reaching the lead (docs/context/background-compaction.md *Subagents*).
 #[test]
 fn a_subagent_that_outgrows_its_window_compacts_and_finishes() {
     let world = World::new("agent-compaction");
@@ -1357,7 +1357,7 @@ fn a_subagent_that_outgrows_its_window_compacts_and_finishes() {
     assert_eq!(result["subtype"], "success", "{events:?}");
 }
 
-// ===== the system prompt flags (docs/system-prompt.md) =====
+// ===== the system prompt flags (docs/context/system-prompt.md) =====
 
 /// The system message's text of a logged chat request — its `content` a
 /// string, or an array of text parts.
@@ -1681,7 +1681,7 @@ fn a_signal_stops_the_run_and_still_reports() {
     assert_eq!(result["error"], "interrupted by SIGTERM");
 }
 
-// ===== what the rollout records (docs/rollout-records.md) =====
+// ===== what the rollout records (docs/sessions/rollout-records.md) =====
 
 /// Every line of the one rollout file a world's runs wrote, parsed.
 fn rollout(world: &World) -> Vec<serde_json::Value> {
@@ -1807,7 +1807,7 @@ fn the_rollout_records_each_request_and_how_each_call_ran() {
 fn a_subagents_requests_are_recorded_under_its_id() {
     // A subagent's requests are paid for by the conversation that launched
     // it: their lines land in its rollout, tagged with the id its
-    // `agent_group` entry carries (docs/rollout-records.md).
+    // `agent_group` entry carries (docs/sessions/rollout-records.md).
     let world = World::new("agent-usage");
     let stand_in = StandIn::start();
     let out = real_run(
@@ -1848,7 +1848,7 @@ fn a_compactions_request_is_recorded_as_one() {
     // leaves one usage line that says so, where it finished: ahead of the
     // compaction it made and after the one before, though not always right
     // ahead of it, the turn going on while it is written
-    // (docs/rollout-records.md, docs/background-compaction.md).
+    // (docs/sessions/rollout-records.md, docs/context/background-compaction.md).
     let world = World::new("compact-usage");
     let stand_in = StandIn::start();
     let run = |args: &[&str]| {
@@ -1914,7 +1914,7 @@ fn a_compactions_request_is_recorded_as_one() {
 fn the_rollout_says_why_a_call_never_ran() {
     // A headless run refuses what needs an approval nobody can give: the
     // call's line says so, with no exit status and no time — it never ran
-    // (docs/rollout-records.md).
+    // (docs/sessions/rollout-records.md).
     let world = World::new("refusal-kind");
     let stand_in = StandIn::start();
     let out = real_run(
@@ -1934,7 +1934,7 @@ fn the_rollout_says_why_a_call_never_ran() {
     assert!(call.get("duration_ms").is_none(), "{call}");
 }
 
-// ===== image generation through a ChatGPT sign-in (docs/imagegen.md) =====
+// ===== image generation through a ChatGPT sign-in (docs/tools/imagegen.md) =====
 
 /// What a prompt says to make the stand-in model draw.
 const DRAW: &str = "HEADLESS_DRAW";
@@ -2218,7 +2218,7 @@ fn without_a_chatgpt_sign_in_no_model_is_offered_imagegen() {
 fn the_newest_picture_in_the_conversation_is_edited_by_count() {
     // `num_last_images_to_include` takes the newest images the request the
     // model wrote its call against carried, as the conversation's own
-    // copies: here the picture it had just drawn (docs/imagegen.md).
+    // copies: here the picture it had just drawn (docs/tools/imagegen.md).
     let world = World::new("edit-newest");
     let chat = StandIn::start();
     let chatgpt = ChatGpt::start();
@@ -2272,7 +2272,7 @@ fn the_newest_picture_in_the_conversation_is_edited_by_count() {
 fn a_subagent_edits_the_newest_picture_of_its_own_conversation_by_count() {
     // A subagent counts the images of its own conversation, the request it
     // wrote its call against, never the lead's, which holds none here
-    // (docs/imagegen.md).
+    // (docs/tools/imagegen.md).
     let world = World::new("agent-edit-newest");
     let chat = StandIn::start();
     let chatgpt = ChatGpt::start();
@@ -2327,7 +2327,7 @@ fn a_subagent_edits_the_newest_picture_of_its_own_conversation_by_count() {
 fn a_backend_without_images_2_6_still_draws_with_the_older_model() {
     // A refusal of the model by name is answered at once, nothing made or
     // billed, so the same request goes once more with gpt-image-2 and the
-    // model is told which model made the picture (docs/imagegen.md).
+    // model is told which model made the picture (docs/tools/imagegen.md).
     let world = World::new("fallback");
     let chat = StandIn::start();
     let chatgpt = ChatGpt::without_images_2_6();
@@ -2407,7 +2407,7 @@ fn the_run_can_name_another_image_model() {
 #[test]
 fn the_image_generation_row_off_withdraws_the_tool_for_the_run() {
     // `ALTER_ZERO_IMAGEGEN=0` seeds the /settings row off: signed in, yet
-    // nothing offered and nothing asked of ChatGPT (docs/imagegen.md).
+    // nothing offered and nothing asked of ChatGPT (docs/tools/imagegen.md).
     let world = World::new("rowoff");
     let chat = StandIn::start();
     let chatgpt = ChatGpt::start();

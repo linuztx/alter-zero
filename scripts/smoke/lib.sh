@@ -33,16 +33,16 @@ USER_MSG="hello there"
 # "hello there" is 11 chars → responses[2], which opens with this phrase.
 EXPECT_REPLY="Happy to help"
 # Every canned demo reply CLOSES on the same hand-off paragraph — the two
-# commands that swap the dummy for a real model (docs/dummy-backend.md). It is
+# commands that swap the dummy for a real model (docs/testing/dummy-backend.md). It is
 # one shared sentence, pinned by
 # `stream::tests::script::the_handoff_paragraph_closes_every_demo_reply`, so
 # this one marker means "the turn finished streaming" whatever prompt was sent.
 SETTLED_REPLY="Two commands away"
-# The startup banner's tier-independent title word (docs/header.md).
+# The startup banner's tier-independent title word (docs/chrome/header.md).
 HEADER_MARK="Alter Zero"
 # A committed turn summary (an ERE; anchor it with ^ where it must start a
 # row): the past tense of the status verb the turn ended on, then " for {n}"
-# (`app::STATUS_VERBS`, docs/status-indicator.md). Wait on this wherever any
+# (`app::STATUS_VERBS`, docs/chrome/status-indicator.md). Wait on this wherever any
 # settle will do. A turn that runs past 30s ends on a later verb than it
 # opened on, so no single verb is safe there. A phase that tells turns apart
 # names that turn's verb instead (SUMMARY_TURN1…3, below). The same line lives
@@ -63,7 +63,7 @@ SUMMARY_TURN3="Tinkered for"
 VERB_TURN1="Hatching"
 # The opening of a slash-palette row (an ERE, anchored): the selection's `→ `
 # marker or the two-space inset every other row wears (`MENU_MARKER` /
-# `MENU_INDENT`, docs/design.md), then the command's slash — so
+# `MENU_INDENT`, docs/architecture/design.md), then the command's slash — so
 # "${PALETTE_ROW}fast" is the `/fast` row wherever the highlight sits.
 PALETTE_ROW='^(→ |  )/'
 # A whole palette row, for counting the commands on screen: that opening, a
@@ -84,7 +84,7 @@ SMOKE_POLL_INTERVAL="${SMOKE_POLL_INTERVAL:-0.1}"
 SMOKE_TYPE_SETTLE="${SMOKE_TYPE_SETTLE:-0.2}"
 
 # ---------------------------------------------------------------------------
-# The environment the suite states rather than inherits (docs/design.md, "The
+# The environment the suite states rather than inherits (docs/architecture/design.md, "The
 # smoke suite defines its own environment"). Every assertion is written
 # against the DUMMY backend's canned turns, so a resolvable provider key, a
 # stale `ALTER_ZERO_*` knob, `NO_COLOR`, a reachable display or a developer's
@@ -100,24 +100,24 @@ smoke_sanitize_env() {
 		unset "$v"
 	done
 	# The local servers are configured by being *pointed at*
-	# (docs/local-models.md): a developer's own Ollama or LM Studio host — or
+	# (docs/providers/local-models.md): a developer's own Ollama or LM Studio host — or
 	# LM Studio's token, whose name does not end in API_KEY — would make the
 	# /model phases fetch from a server the suite doesn't run.
 	unset OLLAMA_HOST LMSTUDIO_HOST LM_API_TOKEN
-	# A developer's own Google Antigravity sign-in (docs/antigravity.md) —
+	# A developer's own Google Antigravity sign-in (docs/providers/antigravity.md) —
 	# a refresh token whose name ends in no API_KEY, and the project it
 	# bills — would mark that subscription configured and send /model and
 	# /usage to Google; Phase 148 signs in against its own stub instead.
 	unset ANTIGRAVITY_REFRESH_TOKEN ANTIGRAVITY_PROJECT_ID
-	# …and a developer's ChatGPT Codex sign-in (docs/chatgpt.md), whose
+	# …and a developer's ChatGPT Codex sign-in (docs/providers/chatgpt.md), whose
 	# refresh token turns on the `imagegen` tool and its built-in skill for
-	# every phase (docs/imagegen.md); Phase 168 signs in against its own stub.
+	# every phase (docs/tools/imagegen.md); Phase 168 signs in against its own stub.
 	unset CHATGPT_CODEX_REFRESH_TOKEN OPENAI_CHATGPT_REFRESH_TOKEN
-	# …and a developer's xAI Grok sign-in (docs/xai.md), whose refresh token
+	# …and a developer's xAI Grok sign-in (docs/providers/xai.md), whose refresh token
 	# would mark that subscription configured and send every /model open to
 	# xAI; Phase 174 signs in against its own stub.
 	unset XAI_GROK_REFRESH_TOKEN
-	# Run from inside a herdr pane (docs/herdr.md), every phase's app would
+	# Run from inside a herdr pane (docs/integrations/herdr.md), every phase's app would
 	# report its turns to the developer's real herdr — the pane the suite was
 	# started from flickering through a hundred agents' states. The herdr
 	# phase (132) points its own launches at a stub socket.
@@ -129,50 +129,50 @@ smoke_sanitize_env() {
 	# native arboard path takes the copy too, and the suite overwrites the
 	# developer's real clipboard on its way past.
 	unset DISPLAY WAYLAND_DISPLAY XAUTHORITY
-	# A copy is also routed on these (docs/copy.md): an SSH login sends it to
+	# A copy is also routed on these (docs/commands/copy.md): an SSH login sends it to
 	# the terminal beside the native clipboard, and GNU screen frames the
 	# escape for itself. The phases that play either set them on their own
 	# launches (28, 169), so a suite run from an SSH login or inside screen
 	# copies the way a run from a desktop does.
 	unset SSH_CONNECTION SSH_CLIENT SSH_TTY STY
-	# Telemetry (docs/telemetry.md) is opt-out and pings a real collector once
+	# Telemetry (docs/distribution/telemetry.md) is opt-out and pings a real collector once
 	# a day per config home — off for the suite, both exported (the tmux
 	# server inherits it) and spelled out in every launch string.
 	export ALTER_ZERO_TELEMETRY=0
-	# …nor may one ask github.com for a newer release (docs/update.md).
+	# …nor may one ask github.com for a newer release (docs/distribution/update.md).
 	export ALTER_ZERO_UPDATE_CHECK=0
-	# The spinner tip (docs/tips.md) hangs a row under the status line once a
+	# The spinner tip (docs/chrome/tips.md) hangs a row under the status line once a
 	# turn has run three seconds — a row every phase that holds a turn that
 	# long would find in the strip it asserts on. Off for the suite; the
 	# tips phase (125) turns them back on for its own launches.
 	export ALTER_ZERO_TIPS=0
-	# The project's AGENTS.md (docs/project-doc.md) leads every context the
+	# The project's AGENTS.md (docs/context/project-doc.md) leads every context the
 	# app builds, and the suite runs from a real checkout that has one: its
 	# text fills the top of every Ctrl+D view and pushes off the page the rows
 	# a phase reads there. Off for the suite; the /init phase (52) turns it
 	# back on for its own temp project.
 	export ALTER_ZERO_PROJECT_DOC_MAX_BYTES=0
-	# A session starts in auto mode (docs/permissions.md), where the dummy's
+	# A session starts in auto mode (docs/tools/permissions.md), where the dummy's
 	# writes run unasked and a real backend's commands meet the classifier —
 	# and the permission phases are about the prompt. Manual for the suite,
 	# exported (a phase's own launch string inherits it) and spelled out in
 	# every launch string; Phase 64 unsets it to cover the default.
 	export ALTER_ZERO_PERMISSION_MODE=manual
 	# Reads, searches, listings, shell commands and MCP calls fold into one
-	# collapsed line unless Verbose output is on (docs/tool-groups.md) — and
+	# collapsed line unless Verbose output is on (docs/tools/tool-groups.md) — and
 	# the suite's phases assert on the per-call cells (`● Read(about.py)`, a
 	# numbered peek, a `● Bash(ls …)` tail). On for the suite, exported and
 	# spelled out in every launch string; Phases 146, 147, 177 and 178 turn it
 	# off for their own launches.
 	export ALTER_ZERO_VERBOSE=1
-	# A session opens on a random status verb (docs/status-indicator.md *The
+	# A session opens on a random status verb (docs/chrome/status-indicator.md *The
 	# verb catalog*), and the phases tell a launch's turns apart by theirs
 	# (SUMMARY_TURN1…3, VERB_TURN1). Pinned to the table's first verb for the
 	# suite, exported (a phase's own launch string inherits it) and spelled
 	# out in every launch string.
 	export ALTER_ZERO_FIRST_VERB="$VERB_TURN1"
 	# The banner mascot blinks and moves while the conversation is empty
-	# (docs/mascot-animation.md), on a rhythm drawn by lot — so a capture of
+	# (docs/chrome/mascot-animation.md), on a rhythm drawn by lot — so a capture of
 	# a fresh screen would hold whatever pose the lot fell on, and a byte
 	# count of an idle one whatever frame it wrote. Still for the suite,
 	# exported and spelled out in every launch string; the animation phase
@@ -256,7 +256,7 @@ smoke_begin() {
 	# Agent definitions are discovered the same way; the two built-ins are seeded
 	# into the temp dir at startup, so it is not empty — it is *known*.
 	SMOKE_AGENTS="$SMOKE_TMP/agents"
-	# Every conversation records a rollout (docs/resume.md). The app keeps them
+	# Every conversation records a rollout (docs/sessions/resume.md). The app keeps them
 	# under the config home now, but the suite says so explicitly: for a long
 	# time they fell back to `$HOME/.alter-zero/sessions` whatever the config
 	# dir was, and each run left ~100 dummy-backend sessions in the developer's
@@ -353,7 +353,7 @@ smoke_finish() {
 # Every `tmux …` call in a phase routes to the phase's private socket, and the
 # server it starts reads NO configuration file: a developer's `default-terminal`
 # or status-line settings would change what the app paints, and the suite
-# states its environment rather than borrowing it (docs/design.md).
+# states its environment rather than borrowing it (docs/architecture/design.md).
 tmux() { command tmux -S "$SMOKE_TMUX_SOCKET" -f /dev/null "$@"; }
 
 # ---------------------------------------------------------------------------
@@ -408,7 +408,7 @@ launch() {
 	return 0
 }
 # trust_hooks SESSION — answer the startup review's hooks page
-# (docs/config-review.md). A phase that loads a hooks.json meets it on the
+# (docs/config/config-review.md). A phase that loads a hooks.json meets it on the
 # first frame, in place of the composer, until its hooks are trusted: wait
 # for it, trust every hook it lists, and wait for the composer. Launch such a
 # phase with `launch -n` (or `-w` on the review) and call this next; a phase
@@ -554,7 +554,7 @@ wait_pane() {
 # reads exactly TEXT, trailing blanks trimmed, printing the last capture
 # taken. The wait for a key that moves the screen: a pattern found anywhere
 # can be on screen before the key lands — the move before it left it there
-# — and the read after it then races the key (docs/smoke.md). Returns 1 on
+# — and the read after it then races the key (docs/testing/smoke.md). Returns 1 on
 # timeout.
 wait_row() {
 	local secs="$1" sess="$2" row="$3" want="$4" last="" n i

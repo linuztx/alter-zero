@@ -1,4 +1,4 @@
-//! The inline `/plugins` page (`docs/plugins.md` *The `/plugins` page*) —
+//! The inline `/plugins` page (`docs/extensions/plugins.md` *The `/plugins` page*) —
 //! codex's `/plugins` in this app's frame.
 //!
 //! The **list** is a search-line picker under the ask modal's chip strip of
@@ -7,7 +7,7 @@
 //! whose field is the search line and whose rows are the official catalogs
 //! over the row that opens a field for any other source — shedding rows
 //! down the picker ladder on a short terminal so the search line and the
-//! highlighted row stay on screen (`docs/view-flow.md` *A page that sheds
+//! highlighted row stay on screen (`docs/architecture/view-flow.md` *A page that sheds
 //! rows before it flows*). A **plugin's** page is the `/mcp` server page's
 //! twin — fact rows over numbered actions, bottom-anchored when taller than
 //! the terminal — the **add** page is one field, and the **confirmation**
@@ -15,7 +15,7 @@
 //!
 //! **A job is said in the hint's own row** once it has run
 //! `PLUGINS_JOB_DELAY`, and what went right is never said: the rows and
-//! pages show it — so acting on the page never moves it (`docs/plugins.md`
+//! pages show it — so acting on the page never moves it (`docs/extensions/plugins.md`
 //! *No flicker*).
 //!
 //! One builder, [`plugins_build`], makes every page *with its caret*, so the
@@ -174,7 +174,7 @@ fn list_hint(menu: &PluginsMenu, width: u16) -> Line<'static> {
                 clauses.push(PLUGINS_HINT_UPDATE);
             }
             // One found and never added has nothing to remove
-            // (`docs/agents-dir.md`).
+            // (`docs/config/agents-dir.md`).
             if market.is_none_or(|market| market.found.is_none()) {
                 clauses.push(PLUGINS_HINT_REMOVE);
             }
@@ -324,7 +324,7 @@ fn market_counts(market: &CatalogMarketplace, now: i64) -> String {
 
 /// Where a marketplace comes from in one line: its source, and the commit
 /// its checkout is at — or, for one found and never added, where it was
-/// found before its directory (`docs/agents-dir.md`).
+/// found before its directory (`docs/config/agents-dir.md`).
 fn market_source(market: &CatalogMarketplace) -> String {
     if let Some(found_in) = market.found {
         return format!(
@@ -890,7 +890,7 @@ fn list_page(menu: &PluginsMenu, width: u16, height: u16) -> Vec<Line<'static>> 
 // ===== the detail pages =====
 
 /// `blocks` framed: the top rule, the non-empty blocks one blank row apart,
-/// the bottom rule — no blank row hugging either rule (`docs/view-flow.md`
+/// the bottom rule — no blank row hugging either rule (`docs/architecture/view-flow.md`
 /// *The frame hugs its content*) — with the caret of the block that has it.
 fn framed(blocks: Vec<Block>, width: u16) -> PluginsBuild {
     let mut lines = vec![model_rule(width)];
@@ -1352,7 +1352,7 @@ pub(super) fn plugins_build(app: &App, width: u16, height: u16) -> PluginsBuild 
 
 /// The page as lines (`plugins_build`'s) — what [`render_plugins_menu`]
 /// paints, what `plugins_menu_rows` counts and what flows
-/// (`docs/view-flow.md`). Empty when the page is closed.
+/// (`docs/architecture/view-flow.md`). Empty when the page is closed.
 #[must_use]
 pub fn plugins_view_lines(app: &App, width: u16, height: u16) -> Vec<Line<'static>> {
     plugins_build(app, width, height).lines
@@ -1381,7 +1381,7 @@ pub fn plugins_menu_height(app: &App, width: u16, term_height: u16) -> Option<u1
 /// Render the inline `/plugins` page into the live region, in place of the
 /// composer — bottom-anchored, so a detail page taller than the area keeps
 /// its actions and hint on screen while its top flows. Pure: `render_live`
-/// paints this. See `docs/plugins.md`.
+/// paints this. See `docs/extensions/plugins.md`.
 pub fn render_plugins_menu(area: Rect, buf: &mut Buffer, app: &App) {
     super::view_flow::render_framed_tail(
         area,

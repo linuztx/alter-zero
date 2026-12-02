@@ -1,4 +1,4 @@
-//! The inline `/plugins` page (`docs/plugins.md` *The `/plugins` page*):
+//! The inline `/plugins` page (`docs/extensions/plugins.md` *The `/plugins` page*):
 //! codex's `/plugins` in this app's picker frame — a tab for every plugin,
 //! one for the installed ones, one per added marketplace and one that adds a
 //! marketplace, over a search line; a page per plugin; the field that adds
@@ -14,7 +14,7 @@
 //! what is happening; its answer is taken only while it is still the job
 //! the page is waiting on (`/usage`'s rounds).
 //!
-//! **The page never moves under the user** (`docs/plugins.md` *No
+//! **The page never moves under the user** (`docs/extensions/plugins.md` *No
 //! flicker*): a job is said in the hint's own row, and only once it has run
 //! [`PLUGINS_JOB_DELAY`] — a quick one says nothing — and what went right
 //! is never said at all: the rows and pages show it. A failure is said
@@ -669,7 +669,7 @@ impl App {
 
     /// Ctrl+R on a marketplace's tab: ask before removing it, naming what
     /// it uninstalls — or, for one found and never added
-    /// (`docs/agents-dir.md`), say there is nothing to remove.
+    /// (`docs/config/agents-dir.md`), say there is nothing to remove.
     fn ask_to_remove_current_marketplace(&mut self) -> Action {
         let Some(menu) = self.plugins_menu.as_mut() else {
             return Action::None;

@@ -1,4 +1,4 @@
-//! The plugin store (`docs/plugins.md` *On disk*, *Installing*): adding,
+//! The plugin store (`docs/extensions/plugins.md` *On disk*, *Installing*): adding,
 //! updating and removing marketplaces, installing and uninstalling plugins,
 //! and turning one on or off for a directory — every operation the page and
 //! the CLI run, with its file I/O and its git.
@@ -220,7 +220,7 @@ pub fn read_catalog(root: &Path) -> Result<Marketplace, String> {
 /// location, then Claude Code's — and what it reads as; `None` when `root`
 /// has neither. Unlike [`read_catalog`] a directory that is itself a plugin is
 /// no marketplace here: this is what a marketplace nobody added is found by
-/// (`docs/agents-dir.md`).
+/// (`docs/config/agents-dir.md`).
 pub(crate) fn read_marketplace_manifest(
     root: &Path,
 ) -> Option<(PathBuf, Result<Marketplace, String>)> {
@@ -308,7 +308,7 @@ pub type CatalogRead = Result<(PathBuf, Marketplace), String>;
 #[derive(Debug, Clone)]
 pub struct PluginStore {
     pub layout: PluginLayout,
-    /// This binary, for git's detach tier (`docs/tty-detach.md`).
+    /// This binary, for git's detach tier (`docs/tools/tty-detach.md`).
     pub detach_helper: Option<PathBuf>,
 }
 
@@ -680,7 +680,7 @@ impl PluginStore {
 
     /// Install the plugin `id` as [`Self::install`] does — first adding its
     /// marketplace when no marketplace of that name is added yet and one of
-    /// `found` is called that (`docs/agents-dir.md`). A plugin of a
+    /// `found` is called that (`docs/config/agents-dir.md`). A plugin of a
     /// marketplace kept in a directory loads in place, so the marketplace has
     /// to stay known for it to keep loading: from here on it is an added
     /// marketplace like any other. Returns the install, and the marketplace

@@ -4,10 +4,10 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# Auto mode's classifier (docs/permissions.md) is a second request to the
+# Auto mode's classifier (docs/tools/permissions.md) is a second request to the
 # session's own provider, and on Google Antigravity that request used to fail
 # every time: a grouped model's thinking level is the suffix of the id a
-# request names (docs/antigravity.md), the classifier drops the thinking mode,
+# request names (docs/providers/antigravity.md), the classifier drops the thinking mode,
 # and so it asked for `gemini-9-flash` where the catalog lists only
 # `gemini-9-flash-high` — a 404, swallowed, and a prompt in its place. This
 # phase drives the real backend against a Cloud Code stub that plays both

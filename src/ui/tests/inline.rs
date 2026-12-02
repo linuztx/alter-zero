@@ -1,4 +1,4 @@
-//! Inline-span link marking (`docs/links.md`): bare URLs and markdown links
+//! Inline-span link marking (`docs/rendering/links.md`): bare URLs and markdown links
 //! carry their full target through the wrap, so a hard-broken URL's every
 //! fragment still opens whole.
 
@@ -188,7 +188,7 @@ fn wrap_keeps_the_target_on_every_fragment_of_a_hard_broken_url() {
 
 #[test]
 fn a_markdown_targets_decoration_parens_stay_prose() {
-    // The reported bug (`docs/links.md` *The decoration parens*): the ` (`
+    // The reported bug (`docs/rendering/links.md` *The decoration parens*): the ` (`
     // and `)` framing the shown target wore the link's own colour and
     // underline, so the eye read the brackets as part of the link — while a
     // click, which only the *marked* run carries, opened the URL without
@@ -312,7 +312,7 @@ fn literal_url_marking_crosses_syntax_styles_and_preserves_unicode_and_spacing()
     assert_eq!(characters(actual), characters(segments));
 }
 
-// --- Labelled links: the label alone, its target behind it (docs/links.md) ---
+// --- Labelled links: the label alone, its target behind it (docs/rendering/links.md) ---
 
 /// `source`'s segments as a terminal known to open hyperlinks is shown them.
 fn label_only(source: &str, base: Style) -> Vec<(String, Style)> {

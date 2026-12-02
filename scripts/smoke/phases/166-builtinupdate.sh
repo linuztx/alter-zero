@@ -4,7 +4,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# docs/builtin-updates.md: an install an older build made holds built-in files
+# docs/extensions/builtin-updates.md: an install an older build made holds built-in files
 # this release changed. The config home is planted the way that build left
 # it, three times, for the three ways a release can first be launched.
 #

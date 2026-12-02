@@ -1,5 +1,5 @@
 //! A command in a terminal of its own that prints faster than its session's
-//! monitor folds the output must be held back, not queued (`docs/memory.md`,
+//! monitor folds the output must be held back, not queued (`docs/performance/memory.md`,
 //! *A flood of output queued without bound*) — the session twin of
 //! `shell_output_memory.rs`, which holds the pipe runner to the same.
 //!

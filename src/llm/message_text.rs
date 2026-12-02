@@ -11,7 +11,7 @@ use std::sync::Arc;
 /// turn's cache (`wire_history`), and the list each attempt hands the thread
 /// that serializes the body. As owned strings each was the conversation's
 /// text over again, three and four times at a round's peak
-/// (`docs/memory.md`, *A turn copied the conversation every round*); cloning
+/// (`docs/performance/memory.md`, *A turn copied the conversation every round*); cloning
 /// this handle keeps one allocation alive instead — the
 /// [`ToolArguments`](super::ToolArguments) rule for the rest of the text.
 #[derive(Clone, Default, PartialEq, Eq)]

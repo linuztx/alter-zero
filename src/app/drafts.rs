@@ -1,6 +1,6 @@
 //! The calls a model is still **generating**, previewed live: the incremental
 //! decoder that reads a call's arguments as they stream, and the round's
-//! drafts. See `docs/write-streaming.md`.
+//! drafts. See `docs/tools/write-streaming.md`.
 //!
 //! A `write` call's `content` is the largest thing a model generates in a
 //! turn, and it used to reach the screen only once the round had finished.
@@ -187,7 +187,7 @@ impl StringDecoder {
 /// where parsing the arguments so far on every piece would cost quadratic
 /// time — and `serde_json` cannot read an unfinished object anyway. Nested
 /// objects, arrays and scalars are skipped; only string fields are kept,
-/// which is all a preview needs (`docs/write-streaming.md`).
+/// which is all a preview needs (`docs/tools/write-streaming.md`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ArgsScanner {
     state: Scan,
@@ -325,7 +325,7 @@ fn nested_step(c: char, depth: u32, in_string: bool, escaped: bool) -> Scan {
 }
 
 /// The wire tools whose generation previews live, each with the display name
-/// its queued cell wears (`docs/write-streaming.md`). One entry today: a
+/// its queued cell wears (`docs/tools/write-streaming.md`). One entry today: a
 /// `write`'s content is the long stream worth watching; every other call is
 /// tracked so its pieces land in the right slot, and nothing of it is shown.
 const PREVIEWED_TOOLS: &[(&str, &str)] = &[("write", "Write")];
@@ -370,7 +370,7 @@ pub struct ToolDraft {
 /// **peek** — its first and newest lines — and its cache keeps only those
 /// ([`LineCache::windowed`]): a line's segments run ~50 times its text, so a
 /// 2,000-line file coloured whole was ~1.9 MB held for the call's life, and
-/// glibc keeps what a process has once used (`docs/memory.md`). The Ctrl+O
+/// glibc keeps what a process has once used (`docs/performance/memory.md`). The Ctrl+O
 /// transcript and `/export` show **every** line; their cache starts empty and
 /// is filled only when one of them asks.
 #[derive(Default, Clone)]
@@ -424,7 +424,7 @@ impl ToolDraft {
     /// closed yet and the round may still send one — it is not sealed. A
     /// model may write the `content` first, so a whole file can stream
     /// while nothing names it, and the header says so instead of reading
-    /// like a call that takes no arguments (`docs/write-streaming.md`
+    /// like a call that takes no arguments (`docs/tools/write-streaming.md`
     /// *Waiting for the path*).
     #[must_use]
     pub fn path_pending(&self) -> bool {
@@ -493,7 +493,7 @@ impl ToolDraft {
 }
 
 /// The calls of the round now being generated, and the previewed ones the
-/// announced batch took over (`docs/write-streaming.md`).
+/// announced batch took over (`docs/tools/write-streaming.md`).
 ///
 /// One per conversation: `App` keeps the main session's and every
 /// [`crate::agents::AgentRun`] its own. The lifecycle is the round's — pieces
@@ -553,7 +553,7 @@ impl ToolDrafts {
 
     /// Whether [`push`](Self::push)ing `fragment` would open a previewed call
     /// — asked without folding it, for the agent session view, whose segment
-    /// flush runs before its fold (`docs/write-streaming.md`).
+    /// flush runs before its fold (`docs/tools/write-streaming.md`).
     #[must_use]
     pub fn opens_preview(&self, fragment: &ToolCallFragment) -> bool {
         if !previewed_wire(&fragment.name) {
@@ -626,7 +626,7 @@ impl ToolDrafts {
     /// a new round. It happens when a provider cut the reply off at its
     /// output cap mid-call and the wire dropped the unfinished call — the
     /// Responses API delivers a call only whole — and the turn goes on with
-    /// a continuation (`docs/write-streaming.md`). Left up, the preview froze
+    /// a continuation (`docs/tools/write-streaming.md`). Left up, the preview froze
     /// on screen, and the next round's call in the same wire slot folded into
     /// it. The queue's adopted drafts stay: their calls were announced.
     pub fn drop_unannounced(&mut self) {

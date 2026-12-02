@@ -1,5 +1,5 @@
 //! A command that prints faster than its output can be folded must be held
-//! back, not queued (`docs/memory.md`, *A flood of output queued without
+//! back, not queued (`docs/performance/memory.md`, *A flood of output queued without
 //! bound*).
 //!
 //! A command's output reaches the monitor that folds it — the pipe runner's

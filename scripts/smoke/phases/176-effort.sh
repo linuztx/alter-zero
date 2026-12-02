@@ -5,7 +5,7 @@
 smoke_begin
 
 # `/effort` lays the active model's thinking levels out as a slider
-# (docs/effort.md): ←/→ move the knob, `d` takes it back to the default,
+# (docs/commands/effort.md): ←/→ move the knob, `d` takes it back to the default,
 # Enter confirms, Esc cancels, and under
 # the track sits what the knob's level is for — the provider's own words
 # where its record gives them. Two halves. The offline dummy has no thinking,
@@ -52,7 +52,7 @@ def b64url(raw):
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
 # An access token whose claims name the seat; the app never verifies the
-# signature (docs/chatgpt.md), only reads the payload.
+# signature (docs/providers/chatgpt.md), only reads the payload.
 claims = {
     "https://api.openai.com/auth": {"chatgpt_account_id": "acct-176", "chatgpt_plan_type": "pro"},
     "exp": 4102444800,
@@ -61,7 +61,7 @@ jwt = ".".join([b64url(b'{"alg":"none"}'), b64url(json.dumps(claims).encode()), 
 
 # The catalog: one model, in the record's own shape — every level an
 # `{effort, description}` entry, and the model's default named beside them
-# (docs/effort.md). The sentences are this stub's own, so a page that shows
+# (docs/commands/effort.md). The sentences are this stub's own, so a page that shows
 # them can only have read them here.
 catalog = {"models": [{
     "slug": "gpt-5.6-sol",

@@ -1,4 +1,4 @@
-//! Subagent definitions' boundary half (`docs/subagents.md`): find the
+//! Subagent definitions' boundary half (`docs/agents/subagents.md`): find the
 //! `agents/*.md` files on disk, and seed the built-in ones the first time.
 //!
 //! [`crate::llm::skill`]'s sibling — every rule lives in the pure
@@ -52,9 +52,9 @@ const BUILTIN_FILES: [(&str, &str); 2] = [
 /// Deliberately **no `.claude/agents`**, unlike [`super::skill::skill_roots`]:
 /// a `SKILL.md` is inert markdown, while an agent file names a model and a
 /// tool allowlist — silently inheriting another tool's agents would change
-/// which model a task runs on and what it may touch (`docs/subagents.md`).
+/// which model a task runs on and what it may touch (`docs/agents/subagents.md`).
 /// No `.agents/agents` either: no agent reads definitions from there, Codex
-/// included (`docs/agents-dir.md`).
+/// included (`docs/config/agents-dir.md`).
 #[must_use]
 pub fn agent_roots(
     cwd: &Path,
@@ -112,7 +112,7 @@ fn override_dir() -> Option<PathBuf> {
         .filter(|dir| !dir.as_os_str().is_empty())
 }
 
-/// How far the sync may go in [`user_agents_dir`] (`docs/builtin-updates.md`):
+/// How far the sync may go in [`user_agents_dir`] (`docs/extensions/builtin-updates.md`):
 /// the config home's directory is the app's own, but an
 /// `ALTER_ZERO_AGENTS_DIR` override is somebody else's — a directory a team
 /// may keep in a repository, which whoever runs the newest build must not
@@ -134,11 +134,11 @@ fn reach_for(override_dir: Option<&Path>, offer: bool) -> crate::builtins::Reach
 /// `reach` allows ([`agents_reach`]) — writing what is missing, replacing an
 /// unedited copy an older release wrote, and keeping one the user edited,
 /// with this release's version beside it as `<name>.md.new` when the release
-/// changed it (`docs/builtin-updates.md`).
+/// changed it (`docs/extensions/builtin-updates.md`).
 ///
 /// So a fresh install finds them on disk and can edit them, an **edited**
 /// default is never clobbered, a release that adds or improves a default
-/// reaches every install on its next launch (`docs/subagents.md`), and a
+/// reaches every install on its next launch (`docs/agents/subagents.md`), and a
 /// `.new` is never read as a type (its extension is not `md`).
 ///
 /// Best-effort: a directory that cannot be created or a file that cannot be
@@ -308,7 +308,7 @@ mod tests {
 
     #[test]
     fn every_directory_up_to_the_project_root_is_searched_nearest_first() {
-        // The skill roots' walk (docs/agents-dir.md), and the one Codex gives
+        // The skill roots' walk (docs/config/agents-dir.md), and the one Codex gives
         // its own `.codex/agents`: a monorepo package's agents are found from
         // anywhere inside the package, the nearer directory first.
         let roots = agent_roots(
@@ -470,7 +470,7 @@ mod tests {
 
     #[test]
     fn every_built_in_file_is_in_the_shipped_history() {
-        // The skills' rule (docs/builtin-updates.md): a seeded definition
+        // The skills' rule (docs/extensions/builtin-updates.md): a seeded definition
         // an older release wrote is recognised only by its version being
         // listed, so a change records its new version before it can ship.
         let history = crate::builtins::ShippedHistory::embedded();

@@ -8,7 +8,7 @@
 # `/copy` and `/export`'s clipboard row toasted "Copied" while the user's
 # clipboard stayed as it was. Inside tmux the copy now hands the text to tmux
 # itself (`tmux load-buffer -w -`), which keeps it in its own buffer and
-# sends it on to its client's terminal (docs/copy.md).
+# sends it on to its client's terminal (docs/commands/copy.md).
 #
 # Two tmux servers play it. The phase's own server is the user's terminal,
 # with `set-clipboard on`, so whatever OSC 52 reaches it lands in its buffer,

@@ -1,5 +1,5 @@
 //! A JPEG's size in pixels, read off its frame header without the rest of
-//! the file (`docs/memory.md`, *An image too large to shrink*).
+//! the file (`docs/performance/memory.md`, *An image too large to shrink*).
 //!
 //! `image`'s JPEG decoder reads its whole input before it parses a header,
 //! so asking it the size of a picture past the downscale's reach read the

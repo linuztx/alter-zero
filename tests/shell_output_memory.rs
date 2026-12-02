@@ -1,6 +1,6 @@
 //! A command that prints faster than its output is folded must cost the
 //! process the output it **keeps** — both ends of it, 64 KiB — not the
-//! output it prints (`docs/bash-tools.md`, `docs/memory.md`).
+//! output it prints (`docs/tools/bash-tools.md`, `docs/performance/memory.md`).
 //!
 //! A command's pipes are read on threads of their own, which hand what they
 //! read to the thread that folds it the way a terminal shows it. That hand-off
@@ -38,7 +38,7 @@ fn reset_peak() -> bool {
 }
 
 /// `command` through the model's `bash` tool, on a pipe: an executor with no
-/// background registry has no terminal to give it (`docs/bash-tools.md`).
+/// background registry has no terminal to give it (`docs/tools/bash-tools.md`).
 fn bash(command: &str) -> alter_zero::llm::tools::ToolOutcome {
     let call = ToolCallRequest {
         id: "gate".to_string(),

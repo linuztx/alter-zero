@@ -1,5 +1,5 @@
 //! Writing rows into scrollback must hold memory in proportion to the
-//! **screen**, never to how many rows are written (`docs/memory.md`).
+//! **screen**, never to how many rows are written (`docs/performance/memory.md`).
 //!
 //! `InlineViewport::write_above_chunk` used to render a whole commit — up to
 //! 65,535 rows — into one `Buffer` before writing it out a screenful at a

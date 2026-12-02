@@ -5,7 +5,7 @@
 smoke_begin
 
 # The `/model` picker keeps each provider's listing on disk
-# (`{config_home}/model-cache/{provider}.json`, docs/model-cache.md) and
+# (`{config_home}/model-cache/{provider}.json`, docs/llm/model-cache.md) and
 # opens on it at once instead of on `Loading models…`. A stub provider whose
 # list, answer delays and status are files this phase rewrites stands in for
 # a real one, and its log records every listing request as it arrives and

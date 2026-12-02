@@ -1,4 +1,4 @@
-//! Performance probe for link rendering (NOT part of the app) — `docs/links.md`.
+//! Performance probe for link rendering (NOT part of the app) — `docs/rendering/links.md`.
 //!
 //! Renders a link-heavy reply (labelled links, bare URLs, a table of links)
 //! the two ways the app does — whole, as a resize or the Ctrl+O transcript

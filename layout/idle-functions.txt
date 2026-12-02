@@ -1,4 +1,4 @@
-# The functions an idle session runs (docs/text-layout.md): build.rs has
+# The functions an idle session runs (docs/performance/text-layout.md): build.rs has
 # the linker put them side by side, so the code a session keeps in memory is
 # what it runs and not whatever the default order left beside it.
 #

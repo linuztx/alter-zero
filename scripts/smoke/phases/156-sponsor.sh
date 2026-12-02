@@ -4,13 +4,13 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# the `/sponsor` page (docs/sponsor.md). The `/donate` page's twin over the
+# the `/sponsor` page (docs/commands/sponsor.md). The `/donate` page's twin over the
 # developer's sponsor page and contact address: a gradient `♥ Sponsor Alter
 # Zero` title over a dim blurb, each row a numbered `❯ 1. GitHub Sponsors`
 # label over its value in a rounded box, and a key hint; ↓ moves the `❯`
 # and wraps; Enter copies the highlighted value — the toast says which, and
 # tmux, handed it by the app inside its pane (`tmux load-buffer`), keeps it
-# VERBATIM in its paste buffer (Phase 169, docs/copy.md) while the page stays
+# VERBATIM in its paste buffer (Phase 169, docs/commands/copy.md) while the page stays
 # open; Esc brings the composer and its footer back.
 S156="${S}_sponsor"
 tmux new-session -d -s "$S156" -x 90 -y 40 "$APP"

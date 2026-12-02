@@ -4,7 +4,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# A subagent compacts its own context (docs/background-compaction.md
+# A subagent compacts its own context (docs/context/background-compaction.md
 # *Subagents*), driven through the REAL backend against a stub provider whose
 # usage frames set the measure: a 100k window puts the agent's ceiling at 84k
 # and a cold cycle's start at 42k.

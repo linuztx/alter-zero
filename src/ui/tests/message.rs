@@ -117,7 +117,7 @@ fn inline_conversation_never_shows_the_timestamp() {
 
 #[test]
 fn a_hook_note_is_invisible_inline_and_expanded_in_the_transcript() {
-    // Claude Code hides these from the normal view too (docs/hooks.md): the
+    // Claude Code hides these from the normal view too (docs/extensions/hooks.md): the
     // inline repaint skips the item entirely, the Ctrl+O transcript shows
     // the label over the wire text.
     let note = HistoryItem::HookNote(crate::app::HookNote {
@@ -151,7 +151,7 @@ fn a_hook_note_is_invisible_inline_and_expanded_in_the_transcript() {
 
 #[test]
 fn a_hook_note_with_a_report_is_its_cell_inline_and_expanded_in_the_transcript() {
-    // docs/hooks.md *The hook-run cell*: the note that carries the hooks'
+    // docs/extensions/hooks.md *The hook-run cell*: the note that carries the hooks'
     // report is the `● Ran 1 Stop hook` cell between the reply and the
     // continuation it bought, with its spacer like every cell; Ctrl+O shows
     // the hook that ran in place of the old label-over-wire-text note.
@@ -346,7 +346,7 @@ fn segmented_history() -> Vec<HistoryItem> {
 fn repaint_lines_is_the_last_rows_of_the_whole_conversation() {
     // A purge rebuild keeps the conversation's newest `max_rows` rows, and
     // the walk that finds them may render only the items those rows come
-    // from (docs/memory.md) — so whatever the cap cuts through, a group, an
+    // from (docs/performance/memory.md) — so whatever the cap cuts through, a group, an
     // exec cell or a parallel run, the rows must be the whole render's tail.
     let history = segmented_history();
     for verbose in [true, false] {
@@ -366,7 +366,7 @@ fn repaint_lines_is_the_last_rows_of_the_whole_conversation() {
 fn repaint_lines_renders_only_the_items_its_rows_come_from() {
     // A long conversation's rebuild costs what its kept tail does: the
     // walk renders from the newest item back until it has `max_rows`, never
-    // the whole history to throw most of it away (docs/memory.md).
+    // the whole history to throw most of it away (docs/performance/memory.md).
     let history: Vec<HistoryItem> = (0..200)
         .map(|i| msg(Role::Assistant, &format!("reply {i}\nits second line")))
         .collect();
@@ -542,7 +542,7 @@ fn compaction_lines_render_the_cyan_marker_cell() {
 #[test]
 fn the_compaction_cell_appends_the_token_shrink_and_auto_tag() {
     // The gauge info rides the cell: `· {before} → {after} tokens`, plus
-    // `· auto` when the compaction was auto-triggered (docs/compact.md).
+    // `· auto` when the compaction was auto-triggered (docs/context/compact.md).
     let compaction = crate::app::Compaction {
         summary: "s".into(),
         timestamp: String::new(),
@@ -580,7 +580,7 @@ fn a_manual_compaction_cell_shows_the_shrink_without_the_auto_tag() {
 fn the_compaction_cell_appends_its_duration_between_the_shrink_and_the_auto_tag() {
     // `● Context compacted · 2.1k → 507 tokens · 36s · auto` — the
     // summarization turn's elapsed rides the cell (humanized past a minute),
-    // 0 (an old rollout) hiding the clause (docs/compact.md).
+    // 0 (an old rollout) hiding the clause (docs/context/compact.md).
     let compaction = crate::app::Compaction {
         summary: "s".into(),
         timestamp: String::new(),
@@ -603,7 +603,7 @@ fn the_compaction_cell_appends_its_duration_between_the_shrink_and_the_auto_tag(
 #[test]
 fn a_background_compaction_cell_says_so_in_place_of_auto() {
     // `● Context compacted · 170k → 82k tokens · 47s · background` — a
-    // summary written while the agent kept working (docs/background-compaction.md).
+    // summary written while the agent kept working (docs/context/background-compaction.md).
     let compaction = crate::app::Compaction {
         summary: "s".into(),
         timestamp: String::new(),
@@ -654,7 +654,7 @@ fn conversation_lines_keep_the_shell_cell_flush() {
     assert_eq!(texts, vec!["! pwd", "  ⎿  /home", ""]);
 }
 
-// --- literal roles echo their text's own spacing (docs/textarea.md) ---
+// --- literal roles echo their text's own spacing (docs/input/textarea.md) ---
 
 #[test]
 fn user_messages_keep_their_spacing() {

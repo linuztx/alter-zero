@@ -1,6 +1,6 @@
 //! Clickable links: bare-URL detection, the URL interner, the per-cell link
 //! carrier, the OSC 8 escape framing, and how a labelled link shows its
-//! target (see `docs/links.md`).
+//! target (see `docs/rendering/links.md`).
 //!
 //! A URL wider than its row hard-breaks across display rows, and the
 //! terminal's own URL detection works on visible row text — so clicking a
@@ -63,7 +63,7 @@ pub fn find_urls(text: &str) -> Vec<Range<usize>> {
 /// around a URL owns it, and a text that *is* the URL has no prose to give it
 /// back to. The `/mcp` sign-in page shows exactly that text, its authorize
 /// URL, where a trimmed target would open something other than what `c`
-/// copies and the browser was handed (`docs/links.md`).
+/// copies and the browser was handed (`docs/rendering/links.md`).
 #[must_use]
 pub fn is_whole_url(text: &str) -> bool {
     matches!(next_scheme(text, 0), Some((0, body)) if body < text.len())
@@ -121,7 +121,7 @@ fn url_end(text: &str, body: usize, quote: Option<char>) -> usize {
 /// still-growing streamed line whose next characters could restyle text
 /// already present, so the streaming committer must withhold it whole (the
 /// [`crate::markdown::has_open_inline`] situation, for autolinks —
-/// `docs/links.md`). Two shapes are unsettled:
+/// `docs/rendering/links.md`). Two shapes are unsettled:
 ///
 /// - a detected scheme whose **body run reaches the end of the line** — more
 ///   URL characters would grow the link (`http://e` → `http://ex`), re-join
@@ -393,7 +393,7 @@ thread_local! {
 /// good, for a URL that is only ever shown once whole. A URL is taken as
 /// forming when a URL runs to the end of `line` and its own run reaches the
 /// end of the text it was found in; one interned already keeps its target
-/// (`docs/links.md` *A URL still forming*).
+/// (`docs/rendering/links.md` *A URL still forming*).
 pub fn rendering_growing_line<T>(line: &str, render: impl FnOnce() -> T) -> T {
     struct Restore(bool);
     impl Drop for Restore {
@@ -427,7 +427,7 @@ pub(crate) fn linked_detected(style: Style, text: &str, range: Range<usize>) -> 
 /// image flag** decodes; every other colour kind (and `Rgb(0, 0, 0)`, the
 /// reserved id) is an ordinary colour, not ours — as is anything with
 /// [`IMAGE_CARRIER_FLAG`] set, which is an image block's marker
-/// (`docs/images.md`).
+/// (`docs/rendering/images.md`).
 ///
 /// [`IMAGE_CARRIER_FLAG`]: crate::images::geometry::IMAGE_CARRIER_FLAG
 #[must_use]
@@ -484,7 +484,7 @@ pub fn osc8_open(id: u32, url: &str) -> String {
 /// ([`osc8_uri_len`]): VTE and iTerm2 drop an OSC 8 whose URI is longer,
 /// and print its text unlinked. A longer target is still marked — a
 /// terminal with no such cap opens it — but it must not be the only place
-/// the address is (`docs/links.md` *What is never hidden*).
+/// the address is (`docs/rendering/links.md` *What is never hidden*).
 pub const HYPERLINK_URI_MAX_BYTES: usize = 2083;
 
 /// The bytes `url` takes in the escape [`osc8_open`] writes: one for each
@@ -499,7 +499,7 @@ pub fn osc8_uri_len(url: &str) -> usize {
 // --- `file://` targets ---
 
 /// The `file://` URI of `path` — the target a `● Read/Write/Edit({path})`
-/// header's path carries (`docs/links.md` *The file tool header*), so a
+/// header's path carries (`docs/rendering/links.md` *The file tool header*), so a
 /// click opens the file however the row showed it. A relative `path`
 /// resolves against `cwd` first (the session's — `app::PathDisplay`); `None`
 /// when it cannot be placed: a relative path with no absolute `cwd`, or an
@@ -589,7 +589,7 @@ pub fn hyperlinks_disabled(value: Option<&str>) -> bool {
 // --- How a labelled link shows its target ---
 
 /// How a markdown link — `[label](https://…)` — shows where it goes
-/// (`docs/links.md` *Labelled links*).
+/// (`docs/rendering/links.md` *Labelled links*).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TargetDisplay {
     /// The target printed after the label: `label (https://…)`. The default,
@@ -831,7 +831,7 @@ fn names_a_linking_terminal(program: &str) -> bool {
             | "gnometerminal"
             | "vte"
             | "windowsterminal"
-            // A herdr pane (`docs/herdr.md` *Links in a pane*).
+            // A herdr pane (`docs/integrations/herdr.md` *Links in a pane*).
             | "herdr"
     )
 }
@@ -848,7 +848,7 @@ mod tests {
     fn a_text_that_is_one_url_is_whole_whatever_it_ends_on() {
         // Prose detection gives a closing `.`/`!`/`)` back to the sentence
         // around a URL; a text that IS the URL has no sentence, so what it
-        // ends on stays part of it (`docs/links.md`).
+        // ends on stays part of it (`docs/rendering/links.md`).
         for text in [
             "https://as.test/authorize?client_id=c1&state=xyz",
             "https://as.test/authorize?resource=https%3A%2F%2Fmcp.test.",
@@ -1143,7 +1143,7 @@ mod tests {
         assert_eq!(carrier_id(Color::Cyan), None);
         assert_eq!(carrier_id(Color::Rgb(0, 0, 3)), Some(3));
         assert_eq!(carrier_id(Color::Rgb(1, 2, 3)), Some(0x01_02_03));
-        // The top bit belongs to the inline-image blocks (`docs/images.md`),
+        // The top bit belongs to the inline-image blocks (`docs/rendering/images.md`),
         // so a picture's marker must never decode as a URL here.
         assert_eq!(carrier_id(Color::Rgb(0x80, 0x01, 0x00)), None);
         assert_eq!(carrier_id(Color::Rgb(0xFF, 0xFF, 0xFF)), None);
@@ -1223,7 +1223,7 @@ mod tests {
         assert!(hyperlinks_disabled(Some(" OFF ")));
     }
 
-    // --- How a labelled link shows its target (docs/links.md) ---
+    // --- How a labelled link shows its target (docs/rendering/links.md) ---
 
     /// [`detect_target_display`] in an environment of exactly `vars`, on a
     /// terminal the startup read heard nothing from.
@@ -1277,7 +1277,7 @@ mod tests {
             ],
             &[("TERM", "xterm-256color"), ("WT_SESSION", "f1e2")],
             // A herdr pane: its emulator keeps a hyperlink clickable
-            // (docs/herdr.md *Links in a pane*).
+            // (docs/integrations/herdr.md *Links in a pane*).
             &[("TERM", "xterm-256color"), ("TERM_PROGRAM", "herdr")],
         ] {
             assert_eq!(display_in(vars), TargetDisplay::Hidden, "{vars:?}");
@@ -1686,7 +1686,7 @@ mod tests {
         );
     }
 
-    // --- `file://` targets for the file tool headers (docs/links.md) ---
+    // --- `file://` targets for the file tool headers (docs/rendering/links.md) ---
 
     #[test]
     fn an_absolute_path_becomes_a_file_url() {

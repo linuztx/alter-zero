@@ -1,7 +1,7 @@
 //! The banner mascot's idle animation: what each mascot does while it has
 //! nothing to do, and when — how it watches the first message being typed,
 //! naps when it is left alone, and starts awake when the user is back. See
-//! `docs/mascot-animation.md`.
+//! `docs/chrome/mascot-animation.md`.
 //!
 //! A mascot is three rows of block glyphs ([`Mascot::art`]). Its animation is
 //! a set of **frames** — the same three rows with one part moved (the eyes
@@ -199,7 +199,7 @@ const GLITTER_MS: u64 = 80 * MASCOT_GLITTER_STEPS as u64;
 
 /// The **lids** of a sleeper's closed eyes: the thin line each eye is drawn
 /// as while it sleeps, where a face with its eyes filled in solid had none
-/// (`docs/mascot-animation.md` *Eyes*). A lid runs along the bottom of its
+/// (`docs/chrome/mascot-animation.md` *Eyes*). A lid runs along the bottom of its
 /// socket — along the bottom of its cell (`▁`) where the socket is the
 /// cell's lower half, through its middle (`━`) where it is the upper — and
 /// it is **cut out of the ink**: the banner draws a lid's cell in reverse,
@@ -637,7 +637,7 @@ struct Motions {
     nap: Nap,
 }
 
-/// How a mascot **naps** (`docs/mascot-animation.md` *The nap*): the three
+/// How a mascot **naps** (`docs/chrome/mascot-animation.md` *The nap*): the three
 /// clips a nap is made of, and the two a key ends it with.
 struct Nap {
     /// Falling asleep: it grows drowsy and its eyes close. Its last step is
@@ -1810,7 +1810,7 @@ mod gem {
 
 /// How long the mascot keeps its eyes on the composer after a keystroke —
 /// long enough to wait out a pause to think, short enough that a draft left
-/// alone gives the mascot back to itself (`docs/mascot-animation.md`).
+/// alone gives the mascot back to itself (`docs/chrome/mascot-animation.md`).
 pub const MASCOT_WATCH_LINGER: Duration = Duration::from_millis(WATCH_LINGER_MS);
 const WATCH_LINGER_MS: u64 = 4_000;
 
@@ -1885,7 +1885,7 @@ enum Idle {
 }
 
 /// Which way the banner mascot looks to see what the user is typing — where
-/// the caret is **from where the mascot stands** (`docs/mascot-animation.md`
+/// the caret is **from where the mascot stands** (`docs/chrome/mascot-animation.md`
 /// *Watching the user type*).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Gaze {
@@ -1948,7 +1948,7 @@ struct Woke {
 /// What the banner mascot has seen of the user, on its clock — the little
 /// it needs to be **company**: to watch what is typed, to stay up while
 /// someone is there, to nap once left alone, and to start awake when they
-/// are back (`docs/mascot-animation.md` *The nap*). Kept by
+/// are back (`docs/chrome/mascot-animation.md` *The nap*). Kept by
 /// [`App::set_mascot_clock`] from what each frame finds; everything the
 /// mascot does with it is still a pure function of the clock.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -2070,7 +2070,7 @@ const fn lot(seed: u64, beat: u64) -> u64 {
 }
 
 impl Mascot {
-    /// Everything this mascot does (`docs/mascot-animation.md`), as the
+    /// Everything this mascot does (`docs/chrome/mascot-animation.md`), as the
     /// timeline reads it: the integer tables its moves were folded into
     /// ([`packed`]).
     fn table(self) -> Table {
@@ -2195,7 +2195,7 @@ impl Mascot {
     }
 
     /// The `n`th nap of this mascot left alone since `since`
-    /// (`docs/mascot-animation.md` *The nap*): begun [`NAP_AFTER_MS`] to a
+    /// (`docs/chrome/mascot-animation.md` *The nap*): begun [`NAP_AFTER_MS`] to a
     /// minute into its stretch of idleness and a drawn number of breaths
     /// long — both drawn from the session, the mascot, and the moment it
     /// was left, so it never nods off on the dot. The first [`CAT_NAPS`]
@@ -2498,7 +2498,7 @@ impl App {
     }
 
     /// Keep the banner mascot **company**, from what this frame finds
-    /// (`docs/mascot-animation.md` *Watching the user type*, *The nap*).
+    /// (`docs/chrome/mascot-animation.md` *Watching the user type*, *The nap*).
     /// Derived, never tracked through the keys' meanings: the draft, its
     /// caret and the count of keys and pastes taken
     /// ([`keys_taken`](Self::keys_taken)) are compared with the last
@@ -2594,7 +2594,7 @@ impl App {
     /// no cell recorded under it and no turn in flight to record one — which
     /// is the only time it may be repainted. The first cell ends that for
     /// good: from then on the banner is scrollback, and scrollback does not
-    /// move (`docs/mascot-animation.md`). An agent's session view shows
+    /// move (`docs/chrome/mascot-animation.md`). An agent's session view shows
     /// another conversation under the same banner, so it never qualifies.
     #[must_use]
     pub fn banner_is_live(&self) -> bool {
@@ -2613,7 +2613,7 @@ impl App {
 
     /// The banner mascot's pose now, its eyes — while the user types —
     /// toward the caret (`gaze`, read from where the mascot stands, which
-    /// is `ui`'s to measure). See `docs/mascot-animation.md` *Watching the
+    /// is `ui`'s to measure). See `docs/chrome/mascot-animation.md` *Watching the
     /// user type*.
     #[must_use]
     pub fn banner_pose_watching(&self, gaze: Gaze) -> MascotPose {
@@ -2682,7 +2682,7 @@ impl App {
 
 /// The dealer's own promises, checked on the cards rather than on the
 /// timeline they make — what the pose tests (`app/tests/mascot_motion.rs`)
-/// can only sample. See `docs/mascot-animation.md`.
+/// can only sample. See `docs/chrome/mascot-animation.md`.
 #[cfg(test)]
 mod tests {
     use super::*;

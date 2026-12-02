@@ -1,4 +1,4 @@
-//! `plugins.json` (`docs/plugins.md` *On disk*): which marketplaces the user
+//! `plugins.json` (`docs/extensions/plugins.md` *On disk*): which marketplaces the user
 //! has added, which plugins are installed, and which of them each directory
 //! has turned off.
 //!
@@ -9,7 +9,7 @@
 //! ```
 //!
 //! A plugin is on in every directory until one turns it off — `skills.json`'s
-//! shape, for the same reason (`docs/per-directory-state.md`).
+//! shape, for the same reason (`docs/config/per-directory-state.md`).
 //!
 //! Unlike that file's best-effort parse, a registry that will not parse is an
 //! **error**, and it is never written over ([`update_registry`]): reading it

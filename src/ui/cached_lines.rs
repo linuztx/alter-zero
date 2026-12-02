@@ -30,7 +30,7 @@ pub(super) struct CachedLines {
 
 /// One row's place in the store, in sixteen bytes: a session's store holds
 /// hundreds of thousands of rows, most of them a few bytes of command output,
-/// and three `usize`s and an alignment took thirty-two (`docs/memory.md`).
+/// and three `usize`s and an alignment took thirty-two (`docs/performance/memory.md`).
 ///
 /// The exclusive span-stream and text offsets where the row ends — its starts
 /// are the previous row's ends, including for rows with no spans — keep 48
@@ -170,7 +170,7 @@ impl CachedLines {
     /// them: the text is copied whole and each span's style is mapped onto
     /// this store's own ids. What lets a transcript item be rendered **and**
     /// compacted off the loop thread, the loop left only this splice
-    /// (`docs/input-latency.md`).
+    /// (`docs/performance/input-latency.md`).
     pub(super) fn append(&mut self, other: Self) {
         // `other`'s style ids, as this store's: interned on first use, then
         // only counted — a row of highlighted code is a dozen spans in three
@@ -270,7 +270,7 @@ impl CachedLines {
     /// from the slab: a row's spans are written to it back to back, so the
     /// row is the one slice between the previous row's end and its own. What
     /// `/export` reads, a row at a time, instead of expanding every row into
-    /// owned spans first (`docs/export.md`).
+    /// owned spans first (`docs/commands/export.md`).
     pub(super) fn row_text(&self, i: usize) -> &str {
         let start = i
             .checked_sub(1)
@@ -687,7 +687,7 @@ mod tests {
     #[test]
     fn a_row_is_sixteen_bytes() {
         // A session's store holds hundreds of thousands of rows, most of
-        // them a few bytes of command output (docs/memory.md).
+        // them a few bytes of command output (docs/performance/memory.md).
         assert_eq!(size_of::<CachedLine>(), 16);
     }
 

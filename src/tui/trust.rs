@@ -1,4 +1,4 @@
-//! The startup review's boundary half (`docs/config-review.md`): reading what
+//! The startup review's boundary half (`docs/config/config-review.md`): reading what
 //! it decides on — the user's hooks, the project's hooks and MCP servers —
 //! and `trust.json`; building its pages; applying each answer live; and the
 //! `/hooks` and `/mcp` toggles that change a decision later. Every decision
@@ -53,7 +53,7 @@ impl<T: Clone> ProjectFile<T> {
 }
 
 /// The project's `.alter-zero` layer, read once at bootstrap
-/// (`docs/project-config.md`).
+/// (`docs/config/project-config.md`).
 #[derive(Debug, Clone)]
 pub(crate) struct ProjectLayer {
     /// The project root — the `/trust` era's key for its approvals.
@@ -83,7 +83,7 @@ impl ProjectLayer {
 }
 
 /// The enabled plugins' share of what the review decides over
-/// (`docs/plugins.md` *Trust*): each plugin's hooks file and MCP file, by
+/// (`docs/extensions/plugins.md` *Trust*): each plugin's hooks file and MCP file, by
 /// absolute path — the key every decision about them is recorded under, as a
 /// project file's is.
 #[derive(Debug, Clone, Default)]
@@ -168,7 +168,7 @@ impl TrustState {
         })
     }
 
-    /// Adopt the plugins the session has on (`docs/plugins.md` *Trust*):
+    /// Adopt the plugins the session has on (`docs/extensions/plugins.md` *Trust*):
     /// their hooks files join the layers the review, `/hooks` and the runner
     /// read, and their MCP files the ones server decisions are made over —
     /// each under its own absolute path, so trusting one plugin's hook says
@@ -383,7 +383,7 @@ impl TrustState {
             };
             let path = alter_zero::ui::display_cwd(Path::new(&review.source), home);
             // A plugin's server is shown as its plugin's; a project's as the
-            // project's (`docs/plugins.md` *Trust*).
+            // project's (`docs/extensions/plugins.md` *Trust*).
             let source = Path::new(&review.source);
             let scope = if self.plugins.owners.contains_key(source) {
                 self.plugin_scope(source)
@@ -622,7 +622,7 @@ impl Session<'_> {
     }
 
     /// Open the startup review over whatever waits for a decision, holding
-    /// `SessionStart` until it closes (`docs/config-review.md`). Whether it
+    /// `SessionStart` until it closes (`docs/config/config-review.md`). Whether it
     /// opened — the caller holds a `[PROMPT]` the same way.
     pub(crate) fn open_startup_review(&mut self) -> bool {
         let pages = self.review_pages(true, true);
@@ -648,7 +648,7 @@ impl Session<'_> {
         self.app.open_requested_review(pages);
     }
 
-    /// Apply one page's answer (`docs/config-review.md`), then — once the
+    /// Apply one page's answer (`docs/config/config-review.md`), then — once the
     /// review has closed — let what it held go.
     pub(crate) fn apply_review_answer(&mut self, answer: ReviewAnswer) {
         let result = match answer.kind {

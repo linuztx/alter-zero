@@ -3,14 +3,14 @@
 //! One floor, [`MIN_FRAME_INTERVAL`], paces the frames a stream, an animation
 //! or a worker's result asks for. The frame that shows a key press is not
 //! held to it, nor to any floor of its own: it is drawn when it is asked for
-//! (`docs/input-latency.md`).
+//! (`docs/performance/input-latency.md`).
 //!
 //! Ported from openai/codex's `FrameRequester`/`FrameScheduler`. The pure parts
 //! ([`FrameRateLimiter`], [`soonest`]) are unit-tested with injected `Instant`s;
 //! the async [`run_scheduler`] task that glues them to real time is covered by
 //! `scripts/smoke.sh`, like the rest of the I/O boundary, and by tests that
 //! run it on a runtime with no timer — which is how "a due frame never waits
-//! on one" is held (`docs/input-latency.md`).
+//! on one" is held (`docs/performance/input-latency.md`).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -62,7 +62,7 @@ impl FrameRateLimiter {
     /// it is shown at once. Nor does it keep a shorter floor of its own: any
     /// wait at all goes through the runtime's timer, which counts in whole
     /// milliseconds, so a key that owed a fraction of one paid one to two
-    /// (`docs/input-latency.md`). What bounds the paints is the loop, which
+    /// (`docs/performance/input-latency.md`). What bounds the paints is the loop, which
     /// takes every key already waiting before it draws; and since the frame
     /// a key draws counts as the last one ([`mark_emitted`](Self::mark_emitted)),
     /// the stream's next waits a whole slot past it.
@@ -160,7 +160,7 @@ impl FrameRequester {
 
     /// Request a redraw no sooner than `after` from now **on the banner's
     /// account alone**: the frame its mascot's next pose is due at
-    /// (`docs/mascot-animation.md` *A frame of its own*). A deadline like
+    /// (`docs/chrome/mascot-animation.md` *A frame of its own*). A deadline like
     /// any other to the scheduler, but not counted in [`asked`](Self::asked)
     /// — which is how the loop knows a frame nothing else asked for, and
     /// repaints the banner's cells without rendering the rest of the
@@ -182,7 +182,7 @@ impl FrameRequester {
 }
 
 /// Tells the frames **only the banner asked for** from every other
-/// (`docs/mascot-animation.md` *A frame of its own*).
+/// (`docs/chrome/mascot-animation.md` *A frame of its own*).
 ///
 /// The scheduler folds every pending request into one draw tick, so a tick
 /// does not say who wanted it. The count of requests does
@@ -224,7 +224,7 @@ pub fn channel() -> (FrameRequester, UnboundedReceiver<FrameRequest>) {
 /// runtime's timer wheel counts in whole milliseconds, so a frame sent through
 /// it lands one to two milliseconds after it was asked for — which every
 /// keystroke on an idle composer paid before its paint
-/// (`docs/input-latency.md`). Only a frame still inside the floor, or one
+/// (`docs/performance/input-latency.md`). Only a frame still inside the floor, or one
 /// asked for a beat out, waits on the timer.
 ///
 /// Everything asked for before the task ran folds into the one pending frame
@@ -360,7 +360,7 @@ mod tests {
         // An idle keystroke's frame is due the moment it is asked for. Sent
         // through `sleep_until` it waited on the runtime's timer wheel, whose
         // millisecond granularity put one to two milliseconds between every
-        // key press and the paint that shows it (`docs/input-latency.md`).
+        // key press and the paint that shows it (`docs/performance/input-latency.md`).
         timerless().block_on(async {
             let (requester, req_rx) = channel();
             let (draw_tx, mut draw_rx) = unbounded_channel();
@@ -410,7 +410,7 @@ mod tests {
         // A key typed right behind a stream's frame is due when it is typed:
         // a floor of its own, however short, is a wait on the runtime's
         // millisecond timer — one to two milliseconds for a key that asked
-        // for a tenth of one (`docs/input-latency.md`).
+        // for a tenth of one (`docs/performance/input-latency.md`).
         let typed = base + Duration::from_micros(100);
         let key = FrameRequest {
             at: typed,
@@ -510,7 +510,7 @@ mod tests {
     #[test]
     fn a_frame_asked_for_on_the_banners_account_is_not_counted() {
         // What tells a frame nothing but the banner's mascot asked for from
-        // every other (`docs/mascot-animation.md` *A frame of its own*):
+        // every other (`docs/chrome/mascot-animation.md` *A frame of its own*):
         // each request is counted but the banner's own — which is a
         // deadline for the scheduler all the same.
         let (frame, mut rx) = channel();
@@ -536,8 +536,8 @@ mod tests {
         // asked for: the loop draws a frame nothing counted asked for as the
         // banner's alone — the mascot's cells and nothing else — so an
         // uncounted key would be taken and never shown
-        // (`docs/mascot-animation.md` *A frame of its own*,
-        // `docs/input-latency.md`).
+        // (`docs/chrome/mascot-animation.md` *A frame of its own*,
+        // `docs/performance/input-latency.md`).
         let (frame, mut rx) = channel();
         let mut ledger = FrameLedger::default();
         assert!(!ledger.banner_alone(frame.asked()), "the first frame");

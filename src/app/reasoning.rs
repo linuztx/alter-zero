@@ -1,6 +1,6 @@
 //! The thinking stream: the live reasoning buffer, the [`Reasoning`] cell it
 //! settles into, and the provider's reasoning-token snap.
-//! See `docs/thinking-stream.md`.
+//! See `docs/rendering/thinking-stream.md`.
 //!
 //! The chain-of-thought a reasoning model streams used to be counted and
 //! thrown away. It is now kept while the phase runs — previewed in the strip,
@@ -50,7 +50,7 @@ pub struct Reasoning {
 /// several times a frame. Wrapping the newest paragraph whole each time made
 /// a frame cost all of it — a model that thinks in one long paragraph, which
 /// many do, slowed every frame and every typed key's echo the longer it
-/// thought (`docs/thinking-stream.md` *A long thought costs what it adds*).
+/// thought (`docs/rendering/thinking-stream.md` *A long thought costs what it adds*).
 /// So the rows a later delta cannot change are kept, and a frame wraps only
 /// what arrived since, from the first row it may still rewrite.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -240,7 +240,7 @@ impl App {
     /// into a cell at its end.
     ///
     /// A no-op during a `/compact` turn: that turn is invisible by design
-    /// (`docs/compact.md`), and its summarizer's thinking is not conversation.
+    /// (`docs/context/compact.md`), and its summarizer's thinking is not conversation.
     pub fn begin_reasoning(&mut self) {
         if self.compact_buffer.is_some() {
             return;
@@ -321,7 +321,7 @@ impl App {
 /// The pure core of [`App::snap_round_reasoning`], shared with
 /// [`crate::agents::AgentRun`]'s own usage arm — a subagent's thinking cells
 /// live on *its* transcript and need the identical snap
-/// (`docs/agent-view-streaming.md`), and one round's accounting rule copied
+/// (`docs/agents/agent-view-streaming.md`), and one round's accounting rule copied
 /// into two places is one that drifts.
 ///
 /// Defensive about its indices: a history mutation between the recording and

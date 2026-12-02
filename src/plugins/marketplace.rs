@@ -1,4 +1,4 @@
-//! Marketplace catalogs (`docs/plugins.md` *Marketplaces*): the
+//! Marketplace catalogs (`docs/extensions/plugins.md` *Marketplaces*): the
 //! `marketplace.json` both references write, each entry's `source`, and the
 //! git URL spellings a source may use.
 //!
@@ -6,7 +6,7 @@
 //! hundred), and `/plugins` reads every catalog each time it opens, so the
 //! body is never built as one tree: the `plugins` array is borrowed as raw
 //! slices and each entry is decoded, validated and dropped on its own
-//! (`docs/memory.md`). An entry keeps a copy of its own text only when it
+//! (`docs/performance/memory.md`). An entry keeps a copy of its own text only when it
 //! carries component keys — the few that are a manifest for a directory
 //! that has none.
 

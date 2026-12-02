@@ -1,5 +1,5 @@
 //! A `read` of a few lines of a huge file must cost those lines, not the
-//! file (`docs/memory.md`, *A read held the whole file*).
+//! file (`docs/performance/memory.md`, *A read held the whole file*).
 //!
 //! The tool read the whole file into memory before it took the window the
 //! model asked for — and copied it once more when it was not valid UTF-8 —

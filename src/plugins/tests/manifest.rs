@@ -1,4 +1,4 @@
-//! The three manifest formats (`docs/plugins.md` *The three formats*).
+//! The three manifest formats (`docs/extensions/plugins.md` *The three formats*).
 
 use super::super::manifest::*;
 

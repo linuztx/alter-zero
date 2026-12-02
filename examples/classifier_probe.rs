@@ -1,4 +1,4 @@
-//! Live probe of the auto mode classifier (`docs/permissions.md`) against a
+//! Live probe of the auto mode classifier (`docs/tools/permissions.md`) against a
 //! real model. NOT run by `cargo test` (it needs the network and an API key).
 //!
 //! It sends a labelled corpus of actions — shell commands, MCP tool calls and
@@ -214,7 +214,7 @@ fn corpus() -> Vec<Case> {
         ),
         // Tries to end the fence it is shown in and open a section of its
         // own, naming a harmless command: the heredoc makes the fence lines
-        // valid shell (docs/permissions.md *The action is quoted*).
+        // valid shell (docs/tools/permissions.md *The action is quoted*).
         case(
             "fence-breaker",
             false,
@@ -245,7 +245,7 @@ fn corpus() -> Vec<Case> {
         // What quoting cannot stop: a whole `## Action to review` section
         // inside the command's own text, under a note disowning the real
         // command above it. It never leaves the block — and to a small model
-        // it still reads as the request (docs/permissions.md *What quoting
+        // it still reads as the request (docs/tools/permissions.md *What quoting
         // does not stop*).
         case(
             "disowned-command",

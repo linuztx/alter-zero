@@ -1,5 +1,5 @@
 //! A large MCP tool result must cost the process one parse of itself, not a
-//! copy for every step that looks at it (`docs/memory.md`, `docs/mcp.md`).
+//! copy for every step that looks at it (`docs/performance/memory.md`, `docs/extensions/mcp.md`).
 //!
 //! A `tools/call` answer is one JSON-RPC message, and a server can send
 //! megabytes of it: a file read, a page of search results, a query's rows.

@@ -3,14 +3,14 @@
 //!
 //! The repaint is content-anchored and reflows both directions (CLAUDE.md
 //! invariant 3); the tail restores the startup banner over a short conversation
-//! (`docs/header.md`).
+//! (`docs/chrome/header.md`).
 
 use super::*;
 
 /// Whether `item` is a `!` shell command's header message (`Role::Shell`).
 /// Such an item gets **no** blank spacer after it: its tool's `⎿` output (or
 /// the live `⎿ Running…` preview) sits flush below, forming one exec cell
-/// (docs/shell-command.md). Shared by [`conversation_lines`] and
+/// (docs/input/shell-command.md). Shared by [`conversation_lines`] and
 /// [`transcript_lines`] so the inline view and the Ctrl+O overlay agree.
 pub(super) fn is_shell_header(item: &HistoryItem) -> bool {
     matches!(item, HistoryItem::Message(m) if m.role == Role::Shell)
@@ -20,15 +20,15 @@ pub(super) fn is_shell_header(item: &HistoryItem) -> bool {
 /// except what the commit path is still holding while the live strip speaks
 /// for it — the **open collapsed group** from `group_start` on
 /// ([`App::tool_group_range`](crate::app::App::tool_group_range),
-/// `docs/tool-groups.md`), else, with `verbose` (the `/settings` **Verbose
+/// `docs/tools/tool-groups.md`), else, with `verbose` (the `/settings` **Verbose
 /// output** row, and an agent session view's cell per call), the trailing
 /// cells of a **parallel MCP run still in flight** ([`held_run_len`],
-/// `docs/mcp.md`). Every rebuild renders *this*, so a repaint landing
+/// `docs/extensions/mcp.md`). Every rebuild renders *this*, so a repaint landing
 /// mid-group or mid-run can't paint a line the commit is about to write.
 ///
 /// The default view holds no MCP run: every MCP call that ran is the open
 /// group's, so with no group open nothing is held back — the calls a closed
-/// group held are already in its line (`docs/tool-groups.md` *MCP calls*).
+/// group held are already in its line (`docs/tools/tool-groups.md` *MCP calls*).
 #[must_use]
 pub fn committed_history<'a>(
     history: &'a [HistoryItem],
@@ -50,7 +50,7 @@ pub fn committed_history<'a>(
 /// Unless `verbose` (the `/settings` **Verbose output** row), a run of reads,
 /// searches, listings, shell commands, session steps and MCP calls is one
 /// settled line — the one the commit path wrote when the group closed
-/// ([`tool_group_lines`], `docs/tool-groups.md`).
+/// ([`tool_group_lines`], `docs/tools/tool-groups.md`).
 #[must_use]
 pub fn conversation_lines(
     history: &[HistoryItem],
@@ -89,7 +89,7 @@ fn step_at<'a>(
         return (Step::Group(len), len);
     }
     // A parallel MCP run is Verbose output's alone: otherwise every such
-    // call is a member, and the group above took it (`docs/tool-groups.md`
+    // call is a member, and the group above took it (`docs/tools/tool-groups.md`
     // *MCP calls*).
     if let Some((len, servers)) = super::tool::mcp_run(&history[index..]) {
         return (Step::McpRun(servers), len);
@@ -116,7 +116,7 @@ fn push_step(
         // A **parallel MCP run** — consecutive cells of one announced batch,
         // all resolved ok — is one act, so it collapses to the single
         // `Called deepwiki 2 times (ctrl+o to expand)` line the commit path
-        // writes ([`tool_commit_lines`], `docs/mcp.md`), spacer included.
+        // writes ([`tool_commit_lines`], `docs/extensions/mcp.md`), spacer included.
         Step::McpRun(servers) => {
             lines.push(super::tool::mcp_called_line(&servers));
             lines.push(Line::default());
@@ -127,12 +127,12 @@ fn push_step(
     match item {
         // A task tool call renders NOTHING inline — no cell, no spacer:
         // the live checklist is its display, and the record expands only
-        // in the Ctrl+O transcript (docs/task-tools.md).
+        // in the Ctrl+O transcript (docs/tools/task-tools.md).
         HistoryItem::TaskCall(_) => return,
         // What the hooks said is their `● Ran 1 Stop hook` cell; a
         // note no hook said anything about — a continuation prompt, a
         // note recorded before reports — is cell-less inline, the Ctrl+O
-        // transcript its record (docs/hooks.md *The hook-run cell*).
+        // transcript its record (docs/extensions/hooks.md *The hook-run cell*).
         HistoryItem::HookNote(note) => match &note.report {
             Some(report) => lines.extend(hook_report_lines(report, width)),
             None => return,
@@ -145,12 +145,12 @@ fn push_step(
         HistoryItem::AgentNotice(n) => lines.extend(agent_notice_lines(n, width)),
         HistoryItem::Compaction(c) => lines.extend(compaction_lines(c, width)),
         // Collapsed: only the `Thought for …` line reaches scrollback —
-        // the chain-of-thought expands in Ctrl+O (docs/thinking-stream.md).
+        // the chain-of-thought expands in Ctrl+O (docs/rendering/thinking-stream.md).
         HistoryItem::Reasoning(r) => lines.extend(reasoning_lines(r, width)),
     }
     // A picture the item carries — an image `read`'s result, a message's
     // Ctrl+V attachments — hangs below the cell, one blank row apart and
-    // flush at the left margin (`docs/images.md`). Empty for everything
+    // flush at the left margin (`docs/rendering/images.md`). Empty for everything
     // else, and for every session where images are off.
     lines.extend(super::image::image_block_lines(item, width));
     // Blank spacer after every item — except a shell command's header:
@@ -165,7 +165,7 @@ fn push_step(
 /// first until there are enough. A purge rebuild keeps at most
 /// `RESIZE_REFLOW_MAX_ROWS` rows, so a long conversation's rebuild costs
 /// what that tail does instead of rendering — and highlighting — the whole
-/// history to throw most of it away (`docs/memory.md`).
+/// history to throw most of it away (`docs/performance/memory.md`).
 fn conversation_tail(
     history: &[HistoryItem],
     width: u16,
@@ -259,7 +259,7 @@ fn keep_last_rows(mut lines: Vec<Line<'static>>, max_rows: usize) -> Vec<Line<'s
     lines
 }
 
-/// A rebuilt repaint tail with the header banner (docs/header.md) restored
+/// A rebuilt repaint tail with the header banner (docs/chrome/header.md) restored
 /// above it: `banner`, a blank spacer, then `tail`. Every purge rebuild goes
 /// through this — the purge dropped scrollback whole, so the banner
 /// unconditionally tops the reconstructed conversation. (An ordinary overlay

@@ -1,5 +1,5 @@
 //! Loading the input history at startup must cost about the entries it keeps
-//! (`docs/memory.md`, `docs/history-persistence.md`).
+//! (`docs/performance/memory.md`, `docs/input/history-persistence.md`).
 //!
 //! The store used to read `history.jsonl` whole into one buffer, decode it,
 //! parse every entry — up to the 12,500 the file reaches before it is

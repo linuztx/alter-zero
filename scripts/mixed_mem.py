@@ -13,7 +13,7 @@ key is used and nothing the fixture writes is executed.
 
 --wrap runs the binary under a prefix command, e.g. valgrind's massif, and
 --massif-snapshots DIR takes a detailed massif snapshot at every stage
-through vgdb (`docs/memory.md`, *A stress replay*). --turns-only stops after
+through vgdb (`docs/performance/memory.md`, *A stress replay*). --turns-only stops after
 the turns, for a short profile of what a turn allocates.
 """
 import argparse

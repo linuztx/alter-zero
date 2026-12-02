@@ -1,5 +1,5 @@
 //! The `/sponsor` page at the boundary: copying a row's value
-//! (`docs/sponsor.md`).
+//! (`docs/commands/sponsor.md`).
 //!
 //! The pure side already decided *what* to copy — the highlighted
 //! [`SponsorLink`] rides [`Action::CopySponsorLink`] — and what has to

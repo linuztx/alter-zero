@@ -1,4 +1,4 @@
-//! The inline `/mascot` picker view (`docs/mascot.md`).
+//! The inline `/mascot` picker view (`docs/chrome/mascot.md`).
 
 use super::*;
 use crate::app::{Mascot, Theme};
@@ -616,7 +616,7 @@ fn height_is_the_line_count_clamped_to_the_terminal() {
 fn the_picker_never_flows_its_page() {
     // A terminal shorter than the compact page gets a smaller rung, down to
     // the search line alone, so nothing flows into scrollback — least of all
-    // the search line (docs/view-flow.md).
+    // the search line (docs/architecture/view-flow.md).
     let app = open_app();
     for width in [WIDE, NARROW] {
         for height in (1..=20).chain([TALL]) {
@@ -774,7 +774,7 @@ fn a_tiny_terminal_keeps_the_mascot_search_line() {
     );
 }
 
-// --- the preview in motion (docs/mascot-animation.md) ---
+// --- the preview in motion (docs/chrome/mascot-animation.md) ---
 
 /// The picker open over mascots that animate, with the highlight on
 /// `selected` and that mascot's preview `at` milliseconds into its
