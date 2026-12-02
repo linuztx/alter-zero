@@ -11,6 +11,15 @@ start their terminal sessions through its helper, and without it every such
 test fails, which is not a regression) and what else differs between the two
 platforms CI tests on.
 
+**[`docs/README.md`](docs/README.md) is the map of the design docs.** `docs/`
+has one folder per area of the code (`architecture/`, `rendering/`, `input/`,
+`tools/`, `providers/`, …), each with a `README.md` listing its pages and the
+source files they explain. Every source file's header comment names its page
+by repo-root path (`docs/tools/permissions.md`), so from a file you are
+editing, its rationale is one path away. A page's old flat path
+(`docs/<page>.md`, in an older changelog entry or commit) is found by its file
+name in that map's A–Z table.
+
 ## Commands
 
 ```bash
@@ -4467,7 +4476,7 @@ live in the pure `file_search` module, and the `/resume` primitives
 Typing a bare `/token` opens a **slash-command palette** below the input box (a
 third live-region band): `App::command_menu` holds the highlight, the registry
 `app::COMMANDS` (`SlashCommand { name, description, effect }` — currently
-`/clear`, `/copy`, `/export`, `/init`, `/compact`, `/context`, `/usage`, `/resume`, `/model`, `/effort`, `/login`, `/settings`, `/theme`, `/mascot`, `/spinner`, `/hooks`, `/skills`, `/mcp`, `/plugins`, `/donate`, `/sponsor`, `/discord`, `/secrets`, and `/quit` — plus, right after `/model`, one row per speed tier the active model lists, `/fast`, `/ultrafast`, built from the listing by `App::commands` rather than registered, `docs/llm/fast-mode.md`) is filtered by `matching_commands`, and ↑/↓ scroll / Tab+Enter run
+`/clear`, `/copy`, `/export`, `/init`, `/compact`, `/context`, `/usage`, `/resume`, `/model`, `/effort`, `/diff`, `/login`, `/settings`, `/theme`, `/mascot`, `/spinner`, `/hooks`, `/skills`, `/mcp`, `/plugins`, `/donate`, `/sponsor`, `/discord`, `/secrets`, and `/quit` — plus, right after `/model`, one row per speed tier the active model lists, `/fast`, `/ultrafast`, built from the listing by `App::commands` rather than registered, `docs/llm/fast-mode.md`) is filtered by `matching_commands`, and ↑/↓ scroll / Tab+Enter run
 the highlighted command. It lists five commands at a time (`MENU_MAX_COMMANDS`,
 the window centered on the highlight) over a dim `(n/total)` counter in the
 names' column — the pickers' counter, saying which match the highlight is on of
@@ -4633,7 +4642,9 @@ gate (`fmt`, `clippy -D warnings`, `test`) must be clean before you call work do
 "Add X" / "build X" states *what*, not "skip the design." Before non-trivial work:
 explore the existing code, ask clarifying questions one at a time, propose 2–3
 approaches with a recommendation, and get agreement on a design first. Capture the
-agreed design in `docs/` and keep `docs/architecture/design.md` updated when behavior changes
+agreed design in `docs/` — in the folder whose code it covers, listed in that
+folder's `README.md` and `docs/README.md` — and keep `docs/architecture/design.md`
+updated when behavior changes
 (it already documents the architecture and known limitations). Trivial,
 self-evident edits and bug fixes with an obvious cause don't need this ceremony —
 but bug fixes still get a failing test first (TDD applies to fixes too).

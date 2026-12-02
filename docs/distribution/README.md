@@ -1,0 +1,18 @@
+# Distribution
+
+How a release is cut and reaches users, and what an install reports back: the
+release pipeline and `install.sh`, the npm, AUR and Docker packages, the daily
+update check, and telemetry. These are the user's calls to run — see
+[AGENTS.md](../../AGENTS.md) *Don't*.
+
+| Page | What it covers | Code |
+| --- | --- | --- |
+| [release.md](release.md) | Cutting a release: the tag, the workflow, the archives and their checksums, the notes, `install.sh` | `scripts/release.sh`, `scripts/release/`, `install.sh`, `.github/workflows/release.yml` |
+| [npm.md](npm.md) | The npm launcher package and its four platform packages | `npm/`, `scripts/release/npm.sh` |
+| [aur.md](aur.md) | The Arch User Repository recipes, source and binary | `aur/` |
+| [docker.md](docker.md) | The headless Kali container image and its launcher scripts | `docker/` |
+| [update.md](update.md) | The once-a-day release check and `alter-zero update` | `src/update.rs`, `src/tui/update.rs`, `src/tui/update_cli.rs` |
+| [telemetry.md](telemetry.md) | The anonymous daily usage ping and its collector | `src/telemetry.rs`, `src/tui/telemetry.rs`, `telemetry/` |
+
+The user-facing statement of what telemetry sends is
+[`TELEMETRY.md`](../../TELEMETRY.md); this folder is the design.

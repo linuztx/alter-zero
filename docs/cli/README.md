@@ -1,0 +1,17 @@
+# CLI
+
+The command line: flags, `--help`, the `[PROMPT]` shortcut, `--continue` and
+`--resume`, headless `-p` runs, and the `mcp` subcommand. Everything here is
+resolved before the terminal boots (`tui::startup`), so it is testable over
+pipes.
+
+| Page | What it covers | Code |
+| --- | --- | --- |
+| [cli.md](cli.md) | `--help`, `[PROMPT]`, `--continue`, `--resume [id]`, and the exit hint | `src/cli.rs`, `src/tui/startup.rs`, `tests/cli_help.rs` |
+| [headless.md](headless.md) | `alter-zero -p`: one prompt, no screen, the answer on stdout | `src/headless.rs`, `src/tui/headless.rs`, `tests/headless.rs` |
+| [mcp-cli.md](mcp-cli.md) | `alter-zero mcp add/remove/list/get/add-json` | `src/cli.rs`, `src/tui/mcp_cli.rs`, `tests/mcp_cli.rs` |
+
+Related: `--system-prompt` and `--append-system-prompt` are
+[context/system-prompt.md](../context/system-prompt.md); `alter-zero update` is
+[distribution/update.md](../distribution/update.md); `alter-zero plugin …` is
+[extensions/plugins.md](../extensions/plugins.md).

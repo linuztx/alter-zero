@@ -1,0 +1,19 @@
+# Chrome
+
+The furniture around the conversation: the startup banner and its mascot, the
+status line and its spinner, the tip under it, the toast above the box, and the
+footer under it. None of it enters the conversation's history.
+
+| Page | What it covers | Code |
+| --- | --- | --- |
+| [header.md](header.md) | The startup banner: mascot, `Alter Zero (v…)` title, the cwd, the key hint | `src/ui/header.rs`, `src/ui/conversation.rs` |
+| [mascot.md](mascot.md) | The banner mascot catalog and the `/mascot` picker | `src/app/mascot.rs`, `src/ui/mascot_view.rs`, `src/tui/mascot.rs`, `src/app/look.rs` |
+| [mascot-animation.md](mascot-animation.md) | The mascot's idle animation: the dealt repertoire, watching the user type, naps and starts, and the anchored block that repaints committed rows | `src/app/mascot_motion.rs`, `src/app/mascot_motion/packed.rs`, `src/term/anchor.rs`, `src/frame.rs` |
+| [status-indicator.md](status-indicator.md) | The status line while a turn runs (spinner, shimmering verb, elapsed, tokens) and the `Done for Ns` summary | `src/app/status.rs`, `src/app/turn.rs`, `src/ui/status.rs` |
+| [spinner.md](spinner.md) | The spinner style catalog and the `/spinner` picker | `src/app/spinner.rs`, `src/ui/spinner_view.rs`, `src/ui/status.rs`, `src/tui/spinner.rs` |
+| [tips.md](tips.md) | The `⎿ Tip:` row under the status line on longer turns, and the per-user tips cursor | `src/tips.rs`, `src/app/tips.rs`, `src/ui/tips.rs` |
+| [toast.md](toast.md) | One-row, self-clearing confirmations and soft errors above the box | `src/ui/footer.rs`, `src/tui/commit.rs` |
+| [footer.md](footer.md) | The `{model} · {cwd}` row under the box, its context gauge and the permission mode | `src/ui/footer.rs` |
+
+Related: colours come from [rendering/theme.md](../rendering/theme.md); the
+running-bullet blink is [rendering/tool-pulse.md](../rendering/tool-pulse.md).

@@ -7,7 +7,11 @@ wins on **how the code works**.
 
 Read [`CLAUDE.md`](CLAUDE.md) (the architecture map) and the `docs/` page for the
 area you are touching before changing it. `docs/` holds the design rationale —
-what looks arbitrary in this code is usually a bug someone already paid for.
+what looks arbitrary in this code is usually a bug someone already paid for. To
+find the page, read the header comment of the file you are changing (it names
+its page by repo-root path), or look the area up in
+[`docs/README.md`](docs/README.md), which maps every source directory, slash
+command and key to its pages.
 
 ## The most important rule: run the smallest check that can fail
 
@@ -237,7 +241,10 @@ From [`CONTRIBUTING.md`](CONTRIBUTING.md), unchanged:
   version or edit a released changelog section.
 - Intent lives in [`docs/`](docs/), user-visible changes in `CHANGELOG.md`, and
   the README stays a front door. A `docs/` page that no longer matches the code
-  is a bug.
+  is a bug. A new page goes in the folder whose code it covers, with a row in
+  that folder's `README.md` and in [`docs/README.md`](docs/README.md)'s A–Z
+  table; moving or renaming one means updating every reference to it
+  (`grep -rn 'docs/<folder>/<page>.md' .`).
 
 ## Conventions
 

@@ -42,6 +42,7 @@ widened for the split.
 | `composer.rs` | Paste placeholders, Ctrl+V image attachments, the `!` shell mode. |
 | `commands.rs` | The `COMMANDS` registry, the `/token` filter, and running the highlighted command. |
 | `file_picker.rs` | The `@` picker's query round-trip and path insertion. |
+| `skill_picker.rs` | The `$` skill picker's query and the Tab/Enter accept that completes a mention in place (`docs/input/skill-mentions.md`). |
 | `input_history.rs` | `InputHistory` (↑/↓ recall) and `HistorySearch` (Ctrl+R). |
 | `queue.rs` | `QueuedTurn`, the mid-turn queue, and the messages handed to the running turn (`docs/input/queue.md`). |
 | `tools.rs` | The tool-call batch queue, how a call resolves, and `PathDisplay` — the cwd-relative / `~`-relative / absolute rule a file tool's path is *shown* by (`docs/tools/tools.md` *Path display*), injected at the boundary. |
@@ -50,9 +51,15 @@ widened for the split.
 | `compact.rs` | `/compact`, auto-compaction, and the context gauge. |
 | `backtrack.rs` | The Esc-Esc backtrack. |
 | `views.rs` | The Ctrl+O and Ctrl+D overlays' state. |
+| `diff.rs` | The `/diff` Git review's state and keyboard navigation (`docs/commands/diff.md`). |
 | `resume.rs` | The `/resume` picker. |
 | `model_picker.rs` | The inline `/model` picker. |
 | `login.rs` | The inline `/login` onboarding. |
+| `settings.rs` | The inline `/settings` menu: its search and selection, the rows derived from the live session, and the cycle Enter/Space performs (`docs/config/settings.md`). |
+| `hooks_menu.rs` | The `/hooks` browser's level stack and key map (`docs/extensions/hooks-menu.md`). |
+| `skills_menu.rs` | The `/skills` menu — `/settings`' twin over the discovered skills, each turned on or off (`docs/extensions/skills.md`). |
+| `mcp_menu.rs` | The `/mcp` manager's page walk (servers → server → tools → tool), its auth page and client form (`docs/extensions/mcp.md`). |
+| `config_review.rs` | The startup review that asks about hooks and project MCP servers before they run (`docs/config/config-review.md`). |
 | `look.rs` | The per-directory persistence the two looks share: the `Look` trait and `LookFile<T>` — the `mascot.json`/`spinner.json` format, `config.json`'s last-and-pinned rule (`docs/config/per-directory-state.md`). |
 | `mascot.rs` | The banner-mascot catalog (with its `Look` impl, the `mascot` key), the `/mascot` picker's state (`docs/chrome/mascot.md`). |
 | `mascot_motion.rs` | The mascots' idle animation: each one's frames and clips, the timeline as a pure function of a seed and a clock (`Mascot::pose`, `pose_holds`), and the session's side — whether the banner is still an empty conversation's, its pose now, when the next frame is due (`docs/chrome/mascot-animation.md`). Its one child, `mascot_motion/packed.rs`, is the frame tables as the binary keeps them: each mascot's moves, written as tables of references, folded at compile time into integers with no address in them (`build`, `Packed`), read through a `Table` and played as a `Reel`. |
@@ -69,6 +76,7 @@ widened for the split.
 | `usage.rs` | The `/usage` page's state — a section per signed-in subscription, the rounds of reads every result is matched to, the reports kept across opens, the minute refresh's due check, the injected clock and local offset, its keys (`docs/commands/usage.md`). The reports themselves are `crate::llm::usage`. |
 | `permission.rs` | The inline tool-permission prompt: the stashed draft, the option/amend key map (`docs/tools/permissions.md`). |
 | `ask.rs` | The inline `AskUserQuestion` modal: the tab/row state, answers under construction, the Other/notes entries, the queue against the permission prompt (`docs/tools/ask.md`). |
+| `tasks.rs` | The task tools' hidden `HistoryItem::TaskCall` record, the live checklist snapshot, and the restores that keep both in step with every rewind (`docs/tools/task-tools.md`). |
 | `background.rs` | Background shells and the ↓ manager band. |
 | `agent.rs` | The `Agent` tool's roster, groups, and notices. |
 | `reasoning.rs` | The thinking stream: the live reasoning buffer, the `Reasoning` cell it settles into, and the provider's reasoning-token snap (`docs/rendering/thinking-stream.md`). |
@@ -89,6 +97,7 @@ widened for the split.
 | `message.rs` | Rendering one committed message, plus the `/compact` marker cell. |
 | `conversation.rs` | The whole-history walk and the tail a purge rebuild (resize, `/clear`, a rewind) repaints. |
 | `tool.rs` | Tool cells: the `● name(args)` header, the `⎿` output block, a running command's live tail. |
+| `hook_cell.rs` | The hook-run cell: `● Ran 1 Stop hook` collapsed inline, each hook that ran expanded in Ctrl+O (`docs/extensions/hooks.md`). |
 | `file_cell.rs` | The `read`/`write`/`edit` numbered-diff cell. |
 | `tool_group.rs` | The collapsed group's two looks — the live `● Reading 2 files…` cell (or a described command's own description) with its `⎿` hint (a path, a command, a session step, an MCP call as its prompt names it) and its tail, and the settled dim `Ran 1 shell command, called Deepwiki, read 2 files` line a closed group commits (`docs/tools/tool-groups.md`). |
 | `inline_diff.rs` | Character-level refinement of a diff cell's `-`/`+` pairs — which bytes of a line actually changed (`docs/rendering/inline-diff.md`). |
@@ -96,6 +105,8 @@ widened for the split.
 | `status.rs` | The status line (spinner, shimmer, tally) and the `Done for Ns` summary — the amber `Waiting for internet…` verb and `offline for` clause included (`docs/llm/offline.md`). |
 | `offline.rs` | The lost-connection row under the status line — the ripple, the host, the attempt count (`docs/llm/offline.md`); `layout.rs`'s `hang_rows` sums it with the checklist's and the tip's. |
 | `tips.rs` | The spinner tip's `⎿  Tip: …` row under the status line (`docs/chrome/tips.md`); `layout.rs`'s `hang_rows` sums it with the checklist's. |
+| `tasks.rs` | The task tools' live checklist — hanging off the status line in a turn, above the composer at rest (`docs/tools/task-tools.md`). |
+| `compaction_row.rs` | The row that hangs off the status line while a summary is written in the background (`docs/context/background-compaction.md`). |
 | `agent.rs` | Subagent trees, cells, and the footer roster. |
 | `menu.rs` | The palette / `@` picker / `?` shortcuts bands. |
 | `footer.rs` | The footer row, the toast, the queued rows, and what displaces the footer. |
@@ -113,10 +124,18 @@ widened for the split.
 | `secrets_view.rs` | The `/secrets` page — the list by placeholder with a fixed mask, the form with the value masked in the builder — and the form's caret seat (`docs/commands/secrets.md`). |
 | `plugins_view.rs` | The `/plugins` page — the list a search-line picker under the ask modal's chip strip of tabs, with its shedding ladder; a plugin's page the `/mcp` server page's twin (its field rows, borrowed); the add page's field with its caret; the confirmation; the job line (`docs/extensions/plugins.md`). |
 | `usage_view.rs` | The read-only `/usage` page — a section per subscription, one bar length for the page's meters, `limit reached`, the reset countdowns and local times and what a narrow row gives up, the highlighted subscription's link, the freshness, and its shedding ladder (`docs/commands/usage.md`). |
+| `settings_view.rs` | The inline `/settings` menu (`docs/config/settings.md`). |
+| `skills_view.rs` | The inline `/skills` menu (`docs/extensions/skills.md`). |
+| `hooks_view.rs` | The `/hooks` browser's framed page, built line by line (`docs/extensions/hooks-menu.md`). |
+| `mcp_view.rs` | The `/mcp` manager's framed pages (`docs/extensions/mcp.md`). |
+| `config_review_view.rs` | The startup review's checkbox pages (`docs/config/config-review.md`). |
+| `view_flow.rs` | The bottom anchor and the scrollback flow for a framed page taller than its region (`docs/architecture/view-flow.md`). |
 | `live.rs` | `render_live` — the streaming strip, the box, the band. |
 | `transcript.rs` | The Ctrl+O overlay and `TranscriptCache`: the transcript's entries, the header pinned over a window inside a cell, and the chrome both overlays share (`overlay_header`, `view_title`; `docs/rendering/transcript-navigation.md`). |
+| `cached_lines.rs` | Compact storage for the transcript's already-rendered rows — one text slab, interned styles (`docs/rendering/tool-view-performance.md`). |
 | `classifier_view.rs` | The Ctrl+D view's classifier page body (`docs/tools/permissions.md`). |
 | `context_view.rs` | The Ctrl+D context-debug overlay. |
+| `diff_view.rs` | The `/diff` workbench: a file navigator beside a numbered unified patch (`docs/commands/diff.md`). |
 | `resume_view.rs`, `model_view.rs`, `login_view.rs`, `background_view.rs` | The pickers and the manager band. |
 | `permission_view.rs` | The tool-permission modal (`docs/tools/permissions.md`). |
 | `ask_view.rs` | The `AskUserQuestion` modal: the chip strip, option pages, preview panel, review page (`docs/tools/ask.md`). |
@@ -142,18 +161,24 @@ opening the viewport, running the loop — and everything else lives here:
 | `event_loop.rs` | `run`: the `select!` over every source that wakes the loop — input first, then a due frame, then one event off any data channel (`next_wake`) — one handler call per branch (`docs/performance/input-latency.md`). |
 | `actions.rs` | The `Action` dispatch — one arm per key-press outcome — plus `Flow`, `/clear`, `/copy`, the resize and paste routing. |
 | `turn.rs` | Turn lifecycle: `start_turn`, `run_shell`, the background follow-up, `/compact`, `dispatch_after_turn`, `abandon_inflight`. |
+| `compaction.rs` | Background compaction at the boundary: the summary's own worker, the hold until the turn's ceiling, the swap at a round top, and the same between turns (`docs/context/background-compaction.md`). |
 | `stream.rs` | `on_stream_event`: folding one reply event into `App` + scrollback. |
 | `agent.rs` | Subagent events, the roster's clocks, the linger sweep, the session view's arms (`docs/agents/agent-tool.md`). |
 | `background.rs` | Background-shell events and `settle_bg_completions` (`docs/tools/background.md`). |
 | `permission.rs` | `PermissionStore` — the gate, its file, this project's key — and the prompt's answers (`docs/tools/permissions.md`). |
 | `ask.rs` | The `AskUserQuestion` idle clock's boundary half: `Instant::now()` into the pure `ask::AskTimer` on every key, paste and draw, and the expiry that resolves the waiting questions unanswered (`docs/tools/ask.md`). |
 | `view.rs` | Drawing: the draw tick, the overlays, the repaints, `live_region_height`, the injected clocks. |
+| `diff.rs` | The `/diff` review's off-thread Git reads and its alternate-screen lifecycle (`docs/commands/diff.md`). |
+| `git_diff_loader.rs` | The read-only Git and file I/O behind that worker (`docs/commands/diff.md`). |
 | `commit.rs` | Scrollback commits — the one place invariant 4 is enforced — and the toast. |
 | `models.rs` | `ModelSession`: the backend and every knob that selects it, plus the `/model`, Ctrl+T and probe arms (`docs/llm/llm.md`) — and the `/model` fetches still out (its `FetchLedger`), each answer kept as it settles, a `/login` save retiring the fetch its key replaced (`docs/llm/model-cache.md`). |
 | `login.rs` | The `/login` flow's boundary half: opening it, running a subscription's sign-in — a device code or a browser PKCE flow, per provider — and persisting what it mints (`docs/providers/copilot.md`, `docs/providers/chatgpt.md`). |
 | `config.rs` | Reading the environment: providers, keys, the per-directory `/model` selections and `/settings` knobs (`docs/config/per-directory-state.md`), permission rules, the per-user `telemetry.json` (`docs/distribution/telemetry.md`), `update.json` (`docs/distribution/update.md`) and `tips.json` (`docs/chrome/tips.md`), the `/model` picker's kept listings and which providers a saved variable configures (`docs/llm/model-cache.md`), paths. |
+| `settings.rs` | Opening `/settings` and applying each knob the pure core moved: the backend rebuild, the checkpoint store's flip, the project-doc reload, the file write, the toast (`docs/config/settings.md`). |
+| `trust.rs` | The startup review's boundary: reading the hooks, project servers and `trust.json` it decides on, building its pages, applying each answer live (`docs/config/config-review.md`). |
 | `bootstrap.rs` | `Session::bootstrap` / `shutdown` / `after_iteration` — assembly, teardown, loop-bottom work. |
 | `startup.rs` | The `--continue`/`--resume`/`[PROMPT]` argument resolution, `-C`'s `chdir`, the styled `--help` / usage-error printing, and the `mcp` / `plugin` / `update` subcommand dispatch (`docs/cli/cli.md`). |
+| `mcp_cli.rs` | The `alter-zero mcp` subcommands' file I/O and printing (`docs/cli/mcp-cli.md`). |
 | `headless.rs` | `alter-zero -p`: the prompt read from the argument and stdin before the runtime, the loop that runs the same `Session` with no screen, the signals, the streams, the exit status (`docs/cli/headless.md`). |
 | `recorder.rs` | `SessionRecorder`: mirroring history to a rollout file (`docs/sessions/resume.md`). |
 | `resume.rs` | Finding recorded sessions on disk, and the `/resume` + backtrack arms. |
@@ -314,8 +339,11 @@ cores carry no process and are unit-tested alone; `spawn` is the I/O.
 | `mod.rs` | The module list. |
 | `keys.rs` | The `input` notation — `<Enter>`, `<C-c>`, `<Up>` — parsed, encoded to terminal bytes, shown on one line; the double-escape undo. |
 | `transcript.rs` | The output as lines of text (`vte::Perform`): what an ordinary program reports. |
+| `fold.rs` | Piped output folded the way a terminal would show it — `\r` and backspace overwrite, escapes vanish — and the head-and-tail cut of a long output (`docs/tools/interactive-shell.md`). |
+| `charset.rs` | DEC Special Graphics, the character set a box is drawn in when a program is not told its terminal is UTF-8 (`docs/tools/interactive-shell.md`). |
 | `screen.rs` | The output as a screen (`vt100`): what a full-screen program reports, and the terminal-query replies. |
 | `settle.rs` | When a waiting call returns — exit, prompt, line quiet, timeout. |
+| `probe.rs` | Linux's `/proc` answer to *is the program waiting for input*: the system call each of the session's threads is blocked in (`docs/tools/interactive-shell.md`). |
 | `pace.rs` | When the running cell is sent its next update — every interval, in a pause between two frames of the output. |
 | `report.rs` | What the model reads: the `Running`/`Stopped` frames over the output or the screen, and the model-only notes. |
 | `session.rs` | `SessionIo` — the two views, the wait, the look, and the exit handshake the monitor and the calls share. |
@@ -336,6 +364,7 @@ repositories in temp directories.
 | `marketplace.rs` | A catalog's entries and where each plugin comes from (`PluginSource`), a plugin read as a marketplace of one, the git URL forms. |
 | `source.rs` | What the user types for a marketplace — `owner/repo`, a git URL, a path — onto a `MarketplaceSource`. |
 | `registry.rs` | `plugins.json`: the marketplaces added, the plugins installed, each directory's turned-off set — never written over when it will not parse. |
+| `found.rs` | Marketplaces found where Codex looks for one — the home directory's and the project's — listed without being added (`docs/config/agents-dir.md`). |
 | `layout.rs` | Every path the store keeps things at. |
 | `components.rs` | What a plugin directory adds — skills, commands as skills, agents, hooks, MCP servers — named as the session knows them, and what it carries that this app does not use. |
 | `mcp.rs` | The two MCP file formats onto `mcp::McpServerConfig`: the Agent Plugins `mcp.json` (closed, `${PLUGIN_ROOT}` expanded once) and Claude Code's `.mcp.json`. |

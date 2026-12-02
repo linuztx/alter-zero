@@ -6,10 +6,13 @@ the gate every change passes, the two practices the codebase was built with,
 and where the rest is written down.
 
 The design rationale is deliberately not here. [`docs/`](docs/) holds a page per
-feature saying what it does *and why it is built that way*, and `CLAUDE.md` is
-the architecture map. Read the page for the area you are touching before you
-change it — most of what looks arbitrary in this code is a bug someone already
-paid for.
+feature saying what it does *and why it is built that way*, grouped in one
+folder per area of the code, and `CLAUDE.md` is the architecture map.
+[`docs/README.md`](docs/README.md) is where to look a page up — by folder, by
+source directory, by slash command or by key — and every source file's header
+comment names its own page. Read the page for the area you are touching before
+you change it — most of what looks arbitrary in this code is a bug someone
+already paid for.
 
 ## Ways to help
 
@@ -117,8 +120,10 @@ suite instead.
 "Add X" states *what*, not "skip the design". For a feature or any non-trivial
 change: explore the existing code, ask your clarifying questions one at a time,
 propose two or three approaches with a recommendation, and get agreement on a
-design first. Then capture it — a new `docs/` page for a new feature, and
-`docs/architecture/design.md` updated whenever behaviour changes.
+design first. Then capture it — a new `docs/` page for a new feature, in the
+folder whose code it covers and listed in that folder's `README.md` and in
+`docs/README.md`, and `docs/architecture/design.md` updated whenever behaviour
+changes.
 
 Trivial, self-evident edits and bug fixes with an obvious cause do not need the
 ceremony. The failing test still does.
