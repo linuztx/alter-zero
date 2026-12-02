@@ -21,7 +21,7 @@ already paid for.
 | **Report a bug** | Open an issue with your terminal, OS, `alter-zero --version`, and the steps that reproduce it. A screenshot or a `tmux capture-pane` dump is worth a paragraph for anything visual. |
 | **Fix a bug** | Start with the failing test that reproduces it, then the fix. Small, obvious fixes need no discussion first. |
 | **Add a feature** | Open an issue and agree a design before you write it — see [Design before implementing](#design-before-implementing). |
-| **Improve the docs** | A `docs/` page that no longer matches the code is a bug. So is a `CHANGELOG.md` entry that does not say what a user will notice. |
+| **Improve the docs** | A `docs/` page that no longer matches the code is a bug. So is a user guide in [`docs/guides/`](docs/guides/README.md) that tells people to do something the app no longer does, and a `CHANGELOG.md` entry that does not say what a user will notice. |
 | **Add a model provider** | Usually a `[providers.<id>]` block in [`providers.toml`](providers.toml) — the file's own header documents every key. For your own use alone, the same block in `~/.alter-zero/providers.toml` needs no change here ([`docs/providers/user-providers.md`](docs/providers/user-providers.md)). A provider with a new authentication shape or wire format is a feature: agree it first ([`docs/llm/llm.md`](docs/llm/llm.md)). |
 
 ## AI-assisted contributions
@@ -272,7 +272,8 @@ The ones that come up in review:
   drop the padding.
 - **The README is the front door, not the manual.** A feature landing does not
   earn a README section: the mechanism goes in `docs/`, what a user will notice
-  goes in `CHANGELOG.md`.
+  goes in `CHANGELOG.md`, and how to use it goes in the user guide in
+  `docs/guides/` that covers it.
 
 ## Commits
 

@@ -32,7 +32,8 @@ suite drive.
   recommendation, agree on one, then write it into `docs/`. Trivial fixes skip
   the ceremony, never the failing test.
 - **Docs move with the code.** A `docs/` page that no longer matches the code is
-  a bug; update `docs/architecture/design.md` when behaviour changes. A new page
+  a bug; update `docs/architecture/design.md` when behaviour changes, and the
+  user guide in `docs/guides/` when a user will notice the change. A new page
   goes in the folder whose code it covers, with a row in that folder's
   `README.md` and in `docs/README.md`'s A–Z table, and is named in the header
   comment of each file it explains. Cite pages by repo-root path; moving one
@@ -325,7 +326,8 @@ row leaves the screen or on a resize or `reflow`, and released once
 | --- | --- |
 | a file under `prompts/skills/` or `prompts/agents/` | append its new hash to `prompts/shipped.sha256`, never removing a line; a new built-in skill file joins `BUILTIN_SKILL_FILES` (`docs/extensions/builtin-updates.md`) |
 | `STATUS_VERBS` (`src/app/turn.rs`) | paste the `SUMMARY_RE`, `SUMMARY_TURN1…3` and `VERB_TURN1` lines the turn test prints into the smoke scripts (`docs/screen/status-indicator.md`) |
-| a slash command | a `COMMANDS` entry, an effect arm in `App::run_selected_command`, a row in `docs/README.md` |
+| a slash command | a `COMMANDS` entry, an effect arm in `App::run_selected_command`, a row in `docs/README.md`, and its row in `docs/guides/commands-and-keys.md` |
+| anything a user types or sees: a key, flag, setting, file location, `ALTER_ZERO_*` variable, sign-in, install or update step | the user guide in `docs/guides/` that describes it (`docs/guides/README.md` lists them) |
 | code that newly runs at startup | regenerate `layout/idle-functions.txt` with `scripts/text_layout.sh profile`, never by hand; also at each release and toolchain bump |
 | a C library newly linked from `Cargo.toml` | a `depends` entry in `aur/alter-zero/PKGBUILD` (`docs/distribution/aur.md`) |
 | a new wall-clock (frame-budget) test | add it to that `PKGBUILD`'s `check()` skip list |

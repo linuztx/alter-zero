@@ -22,6 +22,7 @@ Use the same tools for cybersecurity research, technical investigation, and ever
 </p>
 
 [Quick start](#quick-start) ·
+[Guides](#guides) ·
 [Features](#features) ·
 [Model providers](#model-providers) ·
 [Commands & shortcuts](#commands--shortcuts) ·
@@ -75,6 +76,8 @@ Or install the same build with npm:
 ```bash
 npm install -g @linuztx/alter-zero
 ```
+
+The [installation guide](docs/guides/installation.md) covers every method, including the AUR packages, a manual download and uninstalling, and [Update Alter Zero](docs/guides/updating.md) covers `alter-zero update` and pinning a version.
 
 <details>
 <summary><strong>Install options</strong></summary>
@@ -132,6 +135,8 @@ Without a configured provider, Alter Zero opens an offline demo with scripted tu
 
 Sign-ins added through `/login` are saved to `~/.alter-zero/.env`, outside your repository. Use `/` to browse commands or `?` in an empty composer to see shortcuts.
 
+The [quickstart guide](docs/guides/quickstart.md) walks through a first session step by step, and [Connect a model](docs/guides/connecting-models.md) covers each provider's sign-in.
+
 <details>
 <summary><strong>Connect with environment variables</strong></summary>
 
@@ -158,9 +163,23 @@ Start with a concrete task and let the agent work through it with you.
 | **Technical investigation** | "Trace how authentication works in this project and explain where access checks happen." |
 | **Automation** | "Write a script that summarises these logs and flags recurring errors." |
 
+## Guides
+
+Step-by-step guides for using Alter Zero, from the first install to extending the agent, live in [`docs/guides/`](docs/guides/README.md).
+
+| Get started | Work with the agent | Extend it |
+| --- | --- | --- |
+| [Install](docs/guides/installation.md) | [Everyday use](docs/guides/everyday-use.md) | [Skills](docs/guides/using-skills.md) |
+| [Quickstart](docs/guides/quickstart.md) | [Permissions and safety](docs/guides/permissions-and-safety.md) | [Subagents](docs/guides/using-subagents.md) |
+| [Connect a model](docs/guides/connecting-models.md) | [Sessions: save, resume, rewind](docs/guides/saving-and-resuming.md) | [Hooks](docs/guides/using-hooks.md) |
+| [Configure](docs/guides/configuration.md) | [Scripting and CI](docs/guides/scripting-and-ci.md) | [MCP servers](docs/guides/using-mcp-servers.md) |
+| [Update](docs/guides/updating.md) | [Commands and keys](docs/guides/commands-and-keys.md) | [Plugins](docs/guides/using-plugins.md) |
+
+Something not working? Start with [Troubleshooting](docs/guides/troubleshooting.md).
+
 ## Model providers
 
-Connect to a supported subscription service, API provider, or local model server. Use `/login` to connect and `/model` to choose your model.
+Connect to a supported subscription service, API provider, or local model server. Use `/login` to connect and `/model` to choose your model. [Connect a model](docs/guides/connecting-models.md) walks through each one.
 
 | Provider | How you connect | Good to know |
 | --- | --- | --- |
@@ -211,7 +230,7 @@ Save its key with `/login` (this one is read from `GROQ_API_KEY`), then choose a
 
 - **Review at the approval prompt.** Inspect proposed file content, diffs, and commands before approving them. Approve once, allow a session rule, or reject with instructions using **Tab**. **Ctrl+E** asks for a command explanation.
 - **Four permission modes.** `manual` asks before file changes and commands; `edit` allows file changes; `auto`, the default, adds a reviewer for routine commands; `master` runs unattended. Cycle modes with **Shift+Tab** and keep rules per project.
-- **Run it without a screen.** `alter-zero -p "…"` answers one prompt for a script, a cron job or a CI step: the answer on stdout, or JSON with `--output-format`, and an exit status to branch on. Nothing waits for a reply; `--permission-mode` decides what runs unasked. See [headless mode](docs/cli/headless.md).
+- **Run it without a screen.** `alter-zero -p "…"` answers one prompt for a script, a cron job or a CI step: the answer on stdout, or JSON with `--output-format`, and an exit status to branch on. Nothing waits for a reply; `--permission-mode` decides what runs unasked. See [Scripting and CI](docs/guides/scripting-and-ci.md).
 - **Checkpoints and rewind.** Enable checkpoints per directory to snapshot your working files in a separate store. **Esc Esc** returns to an earlier message and, when a checkpoint is available, restores the files with it.
 - **Nothing runs on its own unseen.** When the app starts, it lists any new or changed hook, yours or a project's, and any new project MCP server, showing exactly what each runs. A hook runs only once you trust it, a server only once you enable it, and `/hooks` and `/mcp` change either later.
 - **Credentials by placeholder.** Store a credential with `/secrets` and the agent can use its placeholder without seeing the value. See [how secrets are stored and used](docs/slash-commands/secrets.md).
@@ -223,8 +242,10 @@ Save its key with `/login` (this one is read from `GROQ_API_KEY`), then choose a
 - **Public tunnels.** The built-in `flaredantic` skill guides you through exposing a local service via Cloudflare, Microsoft Dev Tunnels, or Serveo using the separately installed `flare` CLI. A tunnel makes the service publicly reachable; review what you expose.
 - **Image generation.** Signed in with ChatGPT, any model can make and edit images through the built-in `imagegen` tool and skill, ported from Codex, on your ChatGPT plan. See [image generation](docs/tools/imagegen.md).
 - **MCP servers.** Connect tools over stdio, HTTP, or SSE, including remote servers with OAuth. Manage connections with `/mcp` or `alter-zero mcp`.
-- **Plugins.** Install Agent Plugins, Claude Code plugins and Codex plugins from any marketplace — a GitHub repository, a git URL or a directory — with `/plugins` or `alter-zero plugin`. A plugin's skills, agents, hooks and MCP servers join yours, and nothing of it runs until you have trusted it. See [plugins](docs/extensions/plugins.md).
+- **Plugins.** Install Agent Plugins, Claude Code plugins and Codex plugins from any marketplace — a GitHub repository, a git URL or a directory — with `/plugins` or `alter-zero plugin`. A plugin's skills, agents, hooks and MCP servers join yours, and nothing of it runs until you have trusted it. See [plugins](docs/guides/using-plugins.md).
 - **Hooks and project instructions.** Use `hooks.json` to approve, reject, or adjust tool calls and supply context. `AGENTS.md` files carry your project's conventions; `/init` helps create one.
+
+The guides cover each in turn: [skills](docs/guides/using-skills.md), [subagents](docs/guides/using-subagents.md), [hooks](docs/guides/using-hooks.md), [MCP servers](docs/guides/using-mcp-servers.md) and [plugins](docs/guides/using-plugins.md).
 
 ### Pick up where you left off
 
@@ -242,7 +263,7 @@ Save its key with `/login` (this one is read from `GROQ_API_KEY`), then choose a
 
 ## Commands & shortcuts
 
-The essentials are always one keystroke away: `/` opens commands, and `?` in an empty composer shows shortcuts.
+The essentials are always one keystroke away: `/` opens commands, and `?` in an empty composer shows shortcuts. [Commands and keys](docs/guides/commands-and-keys.md) lists every command, key and option by context.
 
 <details>
 <summary><strong>Slash commands</strong></summary>
@@ -356,7 +377,7 @@ alter-zero -p "Run the test suite and summarize the failures" > report.md
 git diff origin/main | alter-zero -p --output-format json "Review this diff"
 ```
 
-[Headless mode](docs/cli/headless.md) covers the output formats, exit codes and permission modes.
+[Scripting and CI](docs/guides/scripting-and-ci.md) covers the output formats, exit codes and permission modes.
 
 Run `alter-zero mcp --help` for MCP server management commands, and `alter-zero update` to install the newest release over the binary you are running (an npm install updates with `npm install -g @linuztx/alter-zero@latest`).
 
@@ -364,7 +385,7 @@ Run `alter-zero mcp --help` for MCP server management commands, and `alter-zero 
 
 ## Where things live
 
-Your sign-ins, saved sessions, input history, and per-directory settings live under `~/.alter-zero/`. Keep shared extensions there, or add project-specific ones alongside your code.
+Your sign-ins, saved sessions, input history, and per-directory settings live under `~/.alter-zero/`. Keep shared extensions there, or add project-specific ones alongside your code. [Configure Alter Zero](docs/guides/configuration.md) covers settings, files and environment variables.
 
 <details>
 <summary><strong>Configuration and extension paths</strong></summary>

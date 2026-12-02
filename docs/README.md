@@ -11,6 +11,10 @@ Which command to run after a change, the rules every change follows and how
 the code fits together at a glance are not here — they are
 [`AGENTS.md`](../AGENTS.md), which `CLAUDE.md` imports.
 
+**Using Alter Zero rather than changing it?** The [user guides](guides/README.md)
+cover installing and updating, a first session, connecting a model, everyday
+use and extending the agent. Every other folder here is design notes.
+
 ## Start here
 
 1. [architecture/design.md](architecture/design.md) — the runtime model, its
@@ -27,6 +31,7 @@ the code fits together at a glance are not here — they are
 
 | Folder | What it covers |
 | --- | --- |
+| [guides/](guides/) | Task-oriented guides for people using the app: install, update, quickstart, providers, everyday use, permissions, sessions, configuration, skills, subagents, hooks, MCP servers, plugins, headless runs, every command and key, troubleshooting |
 | [architecture/](architecture/) | The design and its invariants, the module map, the event loop, and the inline viewport's frame pipeline (commits, flicker, flows into scrollback, overlay repaints) |
 | [rendering/](rendering/) | How content is drawn: markdown, streaming tables, links, inline images, diff marking, long output, themes, the thinking stream, the Ctrl+O transcript |
 | [input/](input/) | The composer and the keys around it: textarea, pastes, history and Ctrl+R, the `@`/`$`/`?` bands, `!` shell mode, the mid-turn queue, Esc and Esc-Esc |
@@ -173,8 +178,11 @@ message — is the page of that name below.
 | [claude](providers/claude.md) | providers |
 | [cli](cli/cli.md) | cli |
 | [cline](providers/cline.md) | providers |
+| [commands-and-keys](guides/commands-and-keys.md) | guides |
 | [compact](context/compact.md) | context |
 | [config-review](config/config-review.md) | config |
+| [configuration](guides/configuration.md) | guides |
+| [connecting-models](guides/connecting-models.md) | guides |
 | [context](context/context.md) | context |
 | [context-usage](context/context-usage.md) | context |
 | [copilot](providers/copilot.md) | providers |
@@ -188,6 +196,7 @@ message — is the page of that name below.
 | [dummy-backend](testing/dummy-backend.md) | testing |
 | [effort](slash-commands/effort.md) | slash-commands |
 | [environment](context/environment.md) | context |
+| [everyday-use](guides/everyday-use.md) | guides |
 | [export](slash-commands/export.md) | slash-commands |
 | [fast-mode](llm/fast-mode.md) | llm |
 | [file-search](input/file-search.md) | input |
@@ -207,6 +216,7 @@ message — is the page of that name below.
 | [inline-diff](rendering/inline-diff.md) | rendering |
 | [input-history](input/input-history.md) | input |
 | [input-latency](performance/input-latency.md) | performance |
+| [installation](guides/installation.md) | guides |
 | [interactive-shell](tools/interactive-shell.md) | tools |
 | [interrupt](input/interrupt.md) | input |
 | [links](rendering/links.md) | rendering |
@@ -229,16 +239,20 @@ message — is the page of that name below.
 | [paste](input/paste.md) | input |
 | [per-directory-state](config/per-directory-state.md) | config |
 | [permissions](tools/permissions.md) | tools |
+| [permissions-and-safety](guides/permissions-and-safety.md) | guides |
 | [plugins](extensions/plugins.md) | extensions |
 | [project-config](config/project-config.md) | config |
 | [project-doc](context/project-doc.md) | context |
 | [prompt-caching](llm/prompt-caching.md) | llm |
 | [queue](input/queue.md) | input |
+| [quickstart](guides/quickstart.md) | guides |
 | [reasoning](llm/reasoning.md) | llm |
 | [release](distribution/release.md) | distribution |
 | [resume](sessions/resume.md) | sessions |
 | [rollout-records](sessions/rollout-records.md) | sessions |
+| [saving-and-resuming](guides/saving-and-resuming.md) | guides |
 | [scratchpad](tools/scratchpad.md) | tools |
+| [scripting-and-ci](guides/scripting-and-ci.md) | guides |
 | [secrets](slash-commands/secrets.md) | slash-commands |
 | [session-model](sessions/session-model.md) | sessions |
 | [settings](config/settings.md) | config |
@@ -272,11 +286,18 @@ message — is the page of that name below.
 | [tool-view-performance](rendering/tool-view-performance.md) | rendering |
 | [tools](tools/tools.md) | tools |
 | [transcript-navigation](rendering/transcript-navigation.md) | rendering |
+| [troubleshooting](guides/troubleshooting.md) | guides |
 | [tty-detach](tools/tty-detach.md) | tools |
 | [unfinished-replies](llm/unfinished-replies.md) | llm |
 | [update](distribution/update.md) | distribution |
+| [updating](guides/updating.md) | guides |
 | [usage](slash-commands/usage.md) | slash-commands |
 | [user-providers](providers/user-providers.md) | providers |
+| [using-hooks](guides/using-hooks.md) | guides |
+| [using-mcp-servers](guides/using-mcp-servers.md) | guides |
+| [using-plugins](guides/using-plugins.md) | guides |
+| [using-skills](guides/using-skills.md) | guides |
+| [using-subagents](guides/using-subagents.md) | guides |
 | [venice](providers/venice.md) | providers |
 | [view-flow](architecture/view-flow.md) | architecture |
 | [write-streaming](tools/write-streaming.md) | tools |
@@ -292,3 +313,8 @@ message — is the page of that name below.
 - A page that no longer matches the code is a bug. When behaviour changes,
   update its page — and [architecture/design.md](architecture/design.md) when
   the change is architectural.
+- A change a user will notice — a command, key, flag, setting, file location,
+  sign-in or install step — also updates the guide in [guides/](guides/) that
+  tells users about it. Guides are written for people using the app: what to
+  type and what they will see, never how the code works, and no page name
+  shared with a design note, so a flat `docs/<page>.md` stays unambiguous.

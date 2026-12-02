@@ -12,6 +12,15 @@ release heading when a version is cut.
 
 ## [Unreleased]
 
+### Added
+
+- **Guides for using Alter Zero.** `docs/guides/` walks through installing
+  and updating, a first session, connecting each provider, everyday use,
+  permissions, sessions, configuration, skills, subagents, hooks, MCP
+  servers, plugins and headless runs, with a reference of every slash
+  command, key and command-line option and a troubleshooting page. The
+  README links each one from where it is relevant (`docs/guides/README.md`).
+
 ## [0.21.0] - 2026-11-30
 
 ### Added
