@@ -1,4 +1,4 @@
-//! The inline `/spinner` picker. See `docs/chrome/spinner.md`.
+//! The inline `/spinner` picker. See `docs/screen/spinner.md`.
 //!
 //! The `/theme` picker's layout over the spinner-style catalog: the family's
 //! header — the `Select spinner` title over a dim line saying what a spinner
@@ -310,7 +310,7 @@ pub fn spinner_picker_height(app: &App, width: u16, term_height: u16) -> Option<
 /// rows down to the search line in an area shorter still. The page is built
 /// for the area's height, so it always fits and nothing flows
 /// (`docs/architecture/view-flow.md`). Pure — `render_live` paints this. See
-/// `docs/chrome/spinner.md`.
+/// `docs/screen/spinner.md`.
 pub fn render_spinner_picker(area: Rect, buf: &mut Buffer, app: &App) {
     super::view_flow::render_framed_tail(
         area,

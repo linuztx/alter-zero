@@ -272,7 +272,7 @@ impl CachedLines {
     /// from the slab: a row's spans are written to it back to back, so the
     /// row is the one slice between the previous row's end and its own. What
     /// `/export` reads, a row at a time, instead of expanding every row into
-    /// owned spans first (`docs/commands/export.md`).
+    /// owned spans first (`docs/slash-commands/export.md`).
     pub(super) fn row_text(&self, i: usize) -> &str {
         let start = i
             .checked_sub(1)

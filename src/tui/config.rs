@@ -991,7 +991,7 @@ fn env_flag(name: &str) -> bool {
 }
 
 /// The variable that seeds the `/settings` **Animate mascot** row for a run
-/// (`docs/chrome/mascot-animation.md`).
+/// (`docs/screen/mascot-animation.md`).
 const MASCOT_ANIMATION_ENV: &str = "ALTER_ZERO_MASCOT_ANIMATION";
 
 /// An **explicitly set** `ALTER_ZERO_*` on/off flag, or `None` when the
@@ -1028,14 +1028,14 @@ pub(crate) fn skills_json_path() -> Option<PathBuf> {
 
 /// The secrets file — `{config_home}/secrets.json`, per **user** like the
 /// `.env` key store (a credential belongs to the person, not the directory)
-/// and written owner-only (`docs/commands/secrets.md`). `None` (no config home)
+/// and written owner-only (`docs/slash-commands/secrets.md`). `None` (no config home)
 /// disables persistence: the page still works for the session.
 pub(crate) fn secrets_json_path() -> Option<PathBuf> {
     config_home().map(|dir| dir.join(alter_zero::secrets::SECRETS_FILE_NAME))
 }
 
 /// The banner-mascot file — `{config_home}/mascot.json`, its own file beside
-/// the rest (one file per feature that owns it, `docs/chrome/mascot.md`), keyed by
+/// the rest (one file per feature that owns it, `docs/screen/mascot.md`), keyed by
 /// working directory inside (`docs/config/per-directory-state.md`). `None` (no
 /// config home) disables persistence: the `/mascot` switch still works, it
 /// just doesn't survive a restart.
@@ -1044,7 +1044,7 @@ pub(crate) fn mascot_json_path() -> Option<PathBuf> {
 }
 
 /// The spinner-style file — `{config_home}/spinner.json`, its own file like
-/// `mascot.json` (one file per feature that owns it, `docs/chrome/spinner.md`) and
+/// `mascot.json` (one file per feature that owns it, `docs/screen/spinner.md`) and
 /// keyed by working directory the same way. `None` (no config home) disables
 /// persistence: the `/spinner` switch still works, it just doesn't survive a
 /// restart.
@@ -1211,7 +1211,7 @@ pub(crate) fn antigravity_project() -> Option<String> {
 /// Where GitHub's REST API calls go — the Copilot token exchange and the
 /// `/usage` quota read: `ALTER_ZERO_GITHUB_API_BASE` when set and non-empty
 /// (Phase 145's stub, or a fork's own), else `None` —
-/// `https://api.github.com` stands (`docs/commands/usage.md`).
+/// `https://api.github.com` stands (`docs/slash-commands/usage.md`).
 pub(crate) fn github_api_base() -> Option<String> {
     nonempty_env(alter_zero::llm::copilot::GITHUB_API_ENV)
 }
@@ -1320,7 +1320,7 @@ pub(crate) fn update_check_forbidden_by_env() -> bool {
 
 /// The spinner-tips file — `{config_home}/tips.json`, its own per-user file
 /// like `update.json`: the **Show tips** switch and where the walk through
-/// the catalog left off (`docs/chrome/tips.md`).
+/// the catalog left off (`docs/screen/tips.md`).
 pub(crate) fn tips_json_path() -> Option<PathBuf> {
     config_home().map(|dir| dir.join(alter_zero::tips::TIPS_FILE_NAME))
 }
@@ -1494,13 +1494,13 @@ pub(crate) fn apply_setting_overrides(mut settings: SessionSettings) -> SessionS
     }
     // The Show tips row: `ALTER_ZERO_TIPS` seeds it for the run over the
     // value `tips.json` supplied, the `ALTER_ZERO_TOOLS` grammar — not a
-    // privacy switch, so it never withdraws the row (`docs/chrome/tips.md`).
+    // privacy switch, so it never withdraws the row (`docs/screen/tips.md`).
     if let Some(on) = env_flag_set(alter_zero::tips::TIPS_ENV) {
         settings.tips = on;
     }
     // The Animate mascot row: `ALTER_ZERO_MASCOT_ANIMATION` seeds it for the
     // run, never saved — the smoke suite exports it falsy so the banner its
-    // phases read holds still (docs/chrome/mascot-animation.md).
+    // phases read holds still (docs/screen/mascot-animation.md).
     if let Some(on) = env_flag_set(MASCOT_ANIMATION_ENV) {
         settings.animate_mascot = on;
     }

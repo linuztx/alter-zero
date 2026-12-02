@@ -453,7 +453,7 @@ a scripted `sh` stdio server, `std::net::TcpListener` HTTP servers):
     command that isn't there is refused by name before the launch (the
     shell would otherwise turn it into an exit after the fact). Env merged
     over the session's, minus the herdr pane id — a server can be an agent
-    whose herdr hook would take the TUI's pane over (`docs/integrations/herdr.md`).
+    whose herdr hook would take the TUI's pane over (`docs/cli/herdr.md`).
     Writes go through a **writer thread** — a server that stops reading
     its stdin (busy in a synchronous tool) costs a call its deadline, where
     a request bigger than the pipe used to block the turn's thread in

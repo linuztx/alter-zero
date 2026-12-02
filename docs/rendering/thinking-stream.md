@@ -145,7 +145,7 @@ indistinguishable from the dim body under it. So `shimmer_spans_from` takes the
 resting colour, and `Thinking…` passes the near-white `reasoning_shimmer_base()`
 (`#C8C8C8`). At rest it is bold near-white; the wave brightens it to `#FFFFFF`
 rather than being the only thing making it visible. (The status verb has since
-left codex's grey too, for the page titles' gradient — `docs/chrome/status-indicator.md`
+left codex's grey too, for the page titles' gradient — `docs/screen/status-indicator.md`
 — so neither header nor verb rests on the dim.) This is the one place in the
 feature that draws the eye — deliberately, because it is the one place
 something is still happening.

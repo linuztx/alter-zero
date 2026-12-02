@@ -1,4 +1,4 @@
-//! The `/export` page and the export file name (`docs/commands/export.md`).
+//! The `/export` page and the export file name (`docs/slash-commands/export.md`).
 
 use super::*;
 
@@ -90,7 +90,7 @@ fn slash_export_works_mid_turn() {
 fn inside_an_agent_view_the_viewed_transcript_is_what_counts() {
     // The main history can be empty while a subagent's session view is up —
     // the export is of the conversation on screen, so the page opens on the
-    // agent's own transcript (the `/copy` rule, `docs/commands/copy.md`).
+    // agent's own transcript (the `/copy` rule, `docs/slash-commands/copy.md`).
     let mut app = App::new();
     app.begin_stream();
     app.start_agent_group(

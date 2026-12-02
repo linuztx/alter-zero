@@ -147,7 +147,7 @@ run_agent(tx, cancel, max_iterations, round, execute, pending_notices):
   `ToolCallDelta(fragment)` for each streamed `tool_calls` piece, under the
   slot of the call it belongs to, so the status token tally ticks while the
   model *generates* the call (counted like reasoning,
-  `docs/chrome/status-indicator.md`) and a `write` previews as its content arrives
+  `docs/screen/status-indicator.md`) and a `write` previews as its content arrives
   (`docs/tools/write-streaming.md`) — accumulates tool
   calls, and applies the **existing per-request retry** (`llm::retry`) internally,
   returning a `RoundOutcome`. Retry is unchanged and still per-request. What

@@ -101,7 +101,7 @@ one thing the terminal says for itself:
 | foot | `TERM=foot`, `foot-extra` |
 | GNOME Terminal and the VTE family | `GNOME_TERMINAL_SCREEN`, `VTE_VERSION` ≥ 5000 (0.50, the first that read the escape) |
 | Windows Terminal | `WT_SESSION` |
-| a herdr pane | `TERM_PROGRAM=herdr` (`docs/integrations/herdr.md` *Links in a pane*) |
+| a herdr pane | `TERM_PROGRAM=herdr` (`docs/cli/herdr.md` *Links in a pane*) |
 
 Left off on purpose: Apple's Terminal, which does not read the escape;
 Konsole, which reads it only once its profile allows it (*Allow escape

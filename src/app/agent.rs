@@ -706,7 +706,7 @@ impl App {
     /// its exact elapsed. The runtime **alone**: only a drawn frame moves the
     /// status verb ([`set_agent_runtime`](App::set_agent_runtime)), so a turn
     /// that ends a few milliseconds past a rotation no frame drew still names
-    /// the verb its view showed (`docs/chrome/status-indicator.md`).
+    /// the verb its view showed (`docs/screen/status-indicator.md`).
     pub fn freeze_agent_runtime(&mut self, id: &str, runtime: Duration) {
         if let Some(agent) = self.agents.iter_mut().find(|agent| agent.id == id)
             && !agent.status.is_final()

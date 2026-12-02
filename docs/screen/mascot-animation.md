@@ -26,7 +26,7 @@ move.
  at rest                             a blink      frill flared   a bounce   a peek left
 ```
 
-See `docs/chrome/header.md` for the banner and `docs/chrome/mascot.md` for the catalog and
+See `docs/screen/header.md` for the banner and `docs/screen/mascot.md` for the catalog and
 the `/mascot` picker, whose preview moves the same way — each mascot
 greeting as the highlight lands on it.
 
@@ -637,7 +637,7 @@ with numbers and a handful of key presses.
 ## Where it can be drawn
 
 This is the part that needed design. The banner is **committed to
-scrollback** at launch (`docs/chrome/header.md`) — and everything committed above
+scrollback** at launch (`docs/screen/header.md`) — and everything committed above
 the live region is written once and left alone, because rows up there
 scroll into the terminal's own scrollback, which no program can rewrite.
 

@@ -1,4 +1,4 @@
-//! The read-only `/discord` page (`docs/commands/discord.md`).
+//! The read-only `/discord` page (`docs/slash-commands/discord.md`).
 
 use super::*;
 use crate::app::DISCORD_INVITE;

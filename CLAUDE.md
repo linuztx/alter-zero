@@ -429,10 +429,10 @@ startup, so ↑/↓ recall *and* Ctrl+R span sessions) in
 `docs/input/shift-enter.md`; the mid-turn message queue — and its **delivery into the
 running turn** at the next round boundary, main session and subagent session
 alike — in `docs/input/queue.md`; the
-session-context footer in `docs/chrome/footer.md`; the **startup banner** (the
+session-context footer in `docs/screen/footer.md`; the **startup banner** (the
 gradient mascot beside the bold `Alter Zero (v…)` title, the cwd in the
 footer's path green, and the `/ commands  @ files  ? shortcuts` key hint — each key in the accent beside a dim label, the `?` band's dress — chrome outside `history`, re-emitted atop
-every purge rebuild) in `docs/chrome/header.md`, and the **`/mascot` picker** that
+every purge rebuild) in `docs/screen/header.md`, and the **`/mascot` picker** that
 switches it (the `/theme` picker's layout over the six-mascot catalog — a
 `Select mascot` title over a dim subtitle, the rows in the picker family's
 shape over a `(n/total)` counter, a bold-name-over-dim-description caption,
@@ -442,8 +442,8 @@ three pickers sharing `ui::model_view::PreviewLayout` — on a terminal too
 short for that page, the family's compact one, the preview yielding
 (`docs/architecture/view-flow.md`) — the
 choice persisted **per working directory** in `mascot.json` (`docs/config/per-directory-state.md`) and the switch's purge rebuild redrawing
-the banner at once) in `docs/chrome/mascot.md`, and the **mascot's idle animation**
-(`docs/chrome/mascot-animation.md`: while the conversation is empty — a fresh
+the banner at once) in `docs/screen/mascot.md`, and the **mascot's idle animation**
+(`docs/screen/mascot-animation.md`: while the conversation is empty — a fresh
 launch, the moment after `/clear` — the banner's mascot moves: a light
 sweeps it as the screen opens, it shows its own move (the crest flares its
 frill, the bloom flutters, the sprout sways or unfurls a leaf, the twin
@@ -486,7 +486,7 @@ last woke it and where in its nap, and since when its timeline is its own
 from what each frame finds: the draft, its caret, and `App::keys_taken`, a
 count bumped at the top of `App::on_key`/`on_paste`, never what the key
 was). While the first message is
-typed it **watches** (`docs/chrome/mascot-animation.md` *Watching the user type*):
+typed it **watches** (`docs/screen/mascot-animation.md` *Watching the user type*):
 its eyes turn to the text, read **from where it stands**
 (`ui::layout::caret_gaze` → `Gaze::toward` → `App::banner_pose_watching`):
 the banner is at the screen's left edge, over the composer's first columns,
@@ -499,7 +499,7 @@ gem's facet turning the same way, and a
 watch ends `MASCOT_WATCH_LINGER` (4 s) after the last keystroke — at once on
 an emptied composer — the timeline resuming without joining a move begun
 meanwhile (`Mascot::pose_between`). Left alone it **naps**
-(`docs/chrome/mascot-animation.md` *The nap*; `Nap`, `Mascot::nap`/`idle`/`sleeping`):
+(`docs/screen/mascot-animation.md` *The nap*; `Nap`, `Mascot::nap`/`idle`/`sleeping`):
 three quarters of a minute to a minute after the last sign of anyone
 (`Mascot::alone`) every one of the six nods off — eyes heavy, open, shut,
 all of it on its feet (the skiter settles onto its belly first, the gem
@@ -664,7 +664,7 @@ rules in `ui/theme.rs` — `sparkle`/`blocks` wearing the banner gradient,
 `pulse` a raised-cosine breath at the tool bullet's cadence, the two tracks drawn procedurally on a
 braille canvas from whole-millisecond ping-pong/hop curves rather than
 tabled — and the switch needing no rebuild, the status line being
-live-only) in `docs/chrome/spinner.md`; the **spinner tip** (Claude Code's dim
+live-only) in `docs/screen/spinner.md`; the **spinner tip** (Claude Code's dim
 `  ⎿  Tip: …` row hanging off the status line — not at once but once the
 turn has run `tips::TIP_DELAY` (3 s), so a quick answer never flashes one;
 the next entry of the `tips::TIPS` catalog each turn and a fresh one every
@@ -679,7 +679,7 @@ the boundary seeds it from the per-user `tips.json` (`App::seed_tips`, the
 unit-test default being no tips), written back at the loop bottom whenever
 it moved, beside the `/settings` **Show tips** switch; `ALTER_ZERO_TIPS`
 seeding the row for a run, and the smoke suite exporting it `0`) in
-`docs/chrome/tips.md`; the **lost-connection wait** (`docs/llm/offline.md`: a failed
+`docs/screen/tips.md`; the **lost-connection wait** (`docs/llm/offline.md`: a failed
 send is classified at the `reqwest` seam — `LlmError::transport`,
 `is_connect()` → `LlmError::Unreachable { host, message }`, the cause chain
 kept — and, since a **streamed** body's refused connect surfaces as a body
@@ -771,7 +771,7 @@ row caches (`TranscriptCache`, `ContextCache`, the queued-rows memo) key on
 it; `highlight::Highlighter::new(lang, code)` takes its `CodeTheme`
 explicitly and keeps it for the block; `wrap::lerp_color`/`blend_color`
 mix RGB ends and *step* between named ones, which is what lets the ANSI
-theme exist) in `docs/rendering/theme.md`; the **`/donate` page** (`docs/commands/donate.md`: the
+theme exist) in `docs/rendering/theme.md`; the **`/donate` page** (`docs/slash-commands/donate.md`: the
 project's crypto donation addresses, one command away — the `/hooks`
 browser's sibling, a read-only composer-replacing page with no text entry
 and the hidden cursor seated on its `❯`: a red heart over the
@@ -797,8 +797,8 @@ rows — an accordion, the highlighted one keeping its box and its networks
 under its own label — before the title and the blurb go, and then the
 highlighted address stands alone between the ↑/↓ overflow slots, the
 caution and the hint staying on every page, `docs/architecture/view-flow.md` *A page
-that sheds rows before it flows*) in `docs/commands/donate.md`; the
-**`/sponsor` page** (`docs/commands/sponsor.md`: `/donate`'s twin over the const
+that sheds rows before it flows*) in `docs/slash-commands/donate.md`; the
+**`/sponsor` page** (`docs/slash-commands/sponsor.md`: `/donate`'s twin over the const
 `app::SPONSOR_LINKS` — the developer's GitHub Sponsors URL and contact
 address, each a `❯ 1. GitHub Sponsors  monthly or one-time` row over its
 value in the rounded box, the value an OSC 8 link (the URL, `mailto:` for
@@ -807,8 +807,8 @@ the address) stamped before the wrap; Enter/`c`/a digit copies it with a
 caution row, nothing there being unrecoverable; built from the parts
 `donate_view` now shares — `title_line`, `label_line`, `value_box` and the
 `boxed_list_page` ladder — so the two pages shed rows identically;
-`smoke.sh` Phase 156) in `docs/commands/sponsor.md`; the
-**`/discord` page** (`docs/commands/discord.md`: `/sponsor`'s twin over one const
+`smoke.sh` Phase 156) in `docs/slash-commands/sponsor.md`; the
+**`/discord` page** (`docs/slash-commands/discord.md`: `/sponsor`'s twin over one const
 invite, `app::DISCORD_INVITE` — never a file, since a fake Discord invite
 is a phishing lure — under a `♥ Join the Alter Zero Discord` title, whose
 words around the name `title_line` now takes on both sides so the name
@@ -818,8 +818,8 @@ itself; no catalog and no highlight to move (`app::DiscordPage` is empty),
 so the hint names no arrows and Enter/`c`/`1` copy it with a `Copied the
 Discord invite link to clipboard` toast, the page staying open; the ladder
 over one entry is the whole page, then the row without the title and blurb;
-`smoke.sh` Phase 167) in `docs/commands/discord.md`; the
-**`/export` page** (`docs/commands/export.md`: `/copy`'s sibling over the **whole**
+`smoke.sh` Phase 167) in `docs/slash-commands/discord.md`; the
+**`/export` page** (`docs/slash-commands/export.md`: `/copy`'s sibling over the **whole**
 conversation — the `/donate` page's shape, a read-only composer-replacing
 two-row page, `❯ 1. Copy to clipboard` over `2. Save to file`, the
 highlighted row's dim description under the list (the `/settings` shape:
@@ -838,7 +838,7 @@ dropped and every row `trim_end`ed, one closing newline — written through
 `-2`, `-3` rather than ever overwriting (`app::export_file_name`, the
 toast naming the file written); an empty conversation is a `Nothing to
 export` toast, never an empty file; `smoke.sh` Phase 122) in
-`docs/commands/export.md`; the **`/context` page** (`docs/context/context-usage.md`: what
+`docs/slash-commands/export.md`; the **`/context` page** (`docs/context/context-usage.md`: what
 fills the context window — the `/export` page's family, read-only and
 composer-replacing, working mid-turn under the strip — counted by the pure
 `context_usage` core from **the very sources the request is built from**:
@@ -875,7 +875,7 @@ short terminal, ending on the compact pages' legend window under the title
 row and then that row alone, so it never flows; an overlay opened from the
 page never arming the Esc-Esc rewind (`App::overlay_esc_backtracks`);
 `smoke.sh` Phase 144) in `docs/context/context-usage.md`; the
-**`/usage` page** (`docs/commands/usage.md`: what is left of every **subscription**
+**`/usage` page** (`docs/slash-commands/usage.md`: what is left of every **subscription**
 the app is signed in to — `/context`'s family, read-only, composer-replacing,
 working mid-turn under the strip — a section per subscription, the one in use
 first and tagged, its rows indented under its name, each limit a bar of the
@@ -913,7 +913,7 @@ report under an amber reason; nothing signed in a toast, never an empty
 page; Ctrl+O/Ctrl+D passing through over it, `/context`'s rule; the family's
 ladder on a short terminal, folding every section but the highlighted one to
 its fullest limit, then the header into one title row, ending on one folded
-row per subscription; `smoke.sh` Phase 145) in `docs/commands/usage.md`; the
+row per subscription; `smoke.sh` Phase 145) in `docs/slash-commands/usage.md`; the
 **`/login` sign-in fork** (the
 flow's root now asks *how* you sign in — under a `Select login method` title
 and no filter, three rows being a question — **Sign in with an account**,
@@ -1332,7 +1332,7 @@ cycle** (a reasoning-capable model's effort — detected per model from the
 provider's `/v1/models`, shown beside the model name in the footer, cycled
 with a `Thinking: {mode}` toast, riding the request as the unified `reasoning`
 parameter, persisted beside the `/model` selection) in `docs/llm/reasoning.md`;
-the **`/effort` slider** over that same state (`docs/commands/effort.md`: a
+the **`/effort` slider** over that same state (`docs/slash-commands/effort.md`: a
 composer-replacing page with no text entry, the active model's thinking
 modes as one track — `●━━━●━━━◉───○`, everything up to the knob filled in a
 gradient from the accent to the reasoning purple that is keyed on the
@@ -3385,7 +3385,7 @@ so a run of reads, searches, listings and shell commands folds into one
 collapsed line, `docs/tools/tool-groups.md` —, **Show images**, **Image width**,
 **Auto-resize images** — the three from `docs/rendering/images.md` — **Animate
 mascot** — the banner mascot's idle animation, read by the frame that poses
-the banner, `docs/chrome/mascot-animation.md` — **Error retry**,
+the banner, `docs/screen/mascot-animation.md` — **Error retry**,
 **Tools**, **Permission
 mode**, **Checkpoints**, **Auto compact**, **Project docs**, **Hooks**,
 **Skills**, **MCP** — the session-wide switch over the `/mcp` servers, on
@@ -3406,7 +3406,7 @@ clamped rather than refused whole; **Ask timeout** — how long an
 `AskUserQuestion` question waits on an idle user before the agent goes on
 without an answer, `5m`/**`10m`**/`20m`/`30m`/`1h`/`never`, `docs/tools/ask.md`;
 **Show tips** — the spinner tip,
-`docs/chrome/tips.md`, persisted **per user** in `tips.json` beside the walk's
+`docs/screen/tips.md`, persisted **per user** in `tips.json` beside the walk's
 position rather than in `settings.json`; **Update check** — the once-a-day
 newer-release check, `docs/distribution/update.md`: one `HEAD` of the repository's
 `/releases/latest` per UTC day, the tag read off the redirect it lands on (no
@@ -3621,7 +3621,7 @@ turns both on at once; `tests/headless.rs` draws from a stand-in Chat
 Completions provider with the sign-in beside it, and `smoke.sh` Phase 168
 drives it against a stub ChatGPT backend.
 
-**herdr support** (`docs/integrations/herdr.md`): inside a [herdr](https://herdr.dev)
+**herdr support** (`docs/cli/herdr.md`): inside a [herdr](https://herdr.dev)
 pane (`HERDR_ENV` exactly `1` + `HERDR_PANE_ID` + `HERDR_SOCKET_PATH`, read by
 the pure `herdr::pane`) the app is its own status authority — herdr has no
 screen rules for it and a third-party agent cannot ship any, so it
@@ -3669,11 +3669,11 @@ pane's life; `HERDR_ENV` stays, since herdr's agent skill stops without it
 (herdr's popups get the same environment). A pane's **pictures** owe nothing
 to the reports: herdr's environment names no graphics protocol, so the
 startup read asks the terminal (`term::query`, `docs/rendering/images.md` *Asking the
-terminal*) and herdr's libghostty answers `OK` (`docs/integrations/herdr.md` *Pictures in
+terminal*) and herdr's libghostty answers `OK` (`docs/cli/herdr.md` *Pictures in
 a pane*), which `ALTER_ZERO_HERDR` does not touch. A pane's **links** owe
 nothing to them either: its own `TERM_PROGRAM=herdr` is on the list of
 terminals that open a hyperlink, so a labelled link is its label alone
-there (`docs/integrations/herdr.md` *Links in a pane*). `ALTER_ZERO_HERDR=0`
+there (`docs/cli/herdr.md` *Links in a pane*). `ALTER_ZERO_HERDR=0`
 turns the reporting off; `smoke.sh` Phase 132 drives it against a stub
 socket (a failed turn through the real backend and a refusing stub provider)
 and the fixture unsets every `HERDR_*` variable.
@@ -3851,7 +3851,7 @@ and the flow is the composer path's alone, a composer-replacing view's own
 page being what flows there. `docs/architecture/strip-flow.md`, `smoke.sh` Phase 106), a blank gap row,
 a codex-style **status line** (`⣤⣀⣀⣀⣀⣀⣀⣀ {verb}… ({elapsed}s · {↓|↑} {n} tokens ·
 Thinking for {m}s · esc to interrupt)` — opened by the session's spinner
-style (`docs/chrome/spinner.md`; by default `gravity`, a ball hopping along a
+style (`docs/screen/spinner.md`; by default `gravity`, a ball hopping along a
 braille track, and before the catalog always the comet: a
 Larson-scanner sweep, a white head dragging a fading grey tail back and forth
 between dim walls), the verb text
@@ -3877,9 +3877,9 @@ Esc previews previous user messages in the transcript overlay and Enter rewinds
 the conversation to the highlighted one, its text back in the composer
 (`App::backtrack`, codex's `BacktrackState`; see `docs/input/backtrack.md`) — Esc
 quits only with an empty composer and no user message to backtrack to, a
-typed draft making it a codex-style no-op) — see `docs/chrome/status-indicator.md`),
+typed draft making it a codex-style no-op) — see `docs/screen/status-indicator.md`),
 the rows hanging off it (the task checklist, else — once the turn has run
-three seconds — the dim `⎿  Tip: …` spinner tip, `docs/chrome/tips.md`; one
+three seconds — the dim `⎿  Tip: …` spinner tip, `docs/screen/tips.md`; one
 `ui::hang_rows` count), then another blank gap row so the
 status clears the box's top rule — plus a
 scrollable **slash-command palette** band *below* the box when the input is a bare
@@ -4018,14 +4018,14 @@ confirmations and soft rejections the user should see but never keep — `/copy`
 rejection — instead of committing a scrollback bullet; it never enters `history`,
 and its expiry is timed at the boundary (`Session::toast_deadline` +
 `Session::toast`, the timestamp pattern, cleared in the draw tick). See
-`docs/chrome/toast.md`; plus a one-row
+`docs/screen/toast.md`; plus a one-row
 **session footer** on the region's last row —
 codex's footer status line with its theme colours on, `{model} · {cwd}`
 two-space inset — the model in the accent, the Ctrl+T mode and a speed tier
 in the thinking purple, the cwd green, the gauge dim until it turns amber
 then red as the window fills, the permission mode warming with its autonomy
 (`manual` dim, `edit` blue, `auto` amber, `master` red), the separators dim
-(`docs/chrome/footer.md` *Colour*)
+(`docs/screen/footer.md` *Colour*)
 (`dummy_model_name · ~/repo      auto` — the Shift+Tab **permission mode**
 pinned flush at the row's right edge, `docs/tools/permissions.md`, hidden when
 permissions are off; a reasoning-capable model carries its Ctrl+T
@@ -4034,7 +4034,7 @@ thinking mode beside the name — `{model} {mode} · {cwd}`, `docs/llm/reasoning
 band displaces it, and the Ctrl+R search line / `!` shell-mode hint take its
 slot; `App::set_session_info` injects the strings at the boundary
 like the clock, the model name coming from `ReplySource::model_name`; see
-`docs/chrome/footer.md`) stays pinned at the bottom. The alternate screen hosts the
+`docs/screen/footer.md`) stays pinned at the bottom. The alternate screen hosts the
 full-screen overlays: the **Ctrl+O tool-output view**, a full-screen overlay listing every tool
 call's complete output while the conversation keeps streaming underneath (see
 invariant 4), the **`/resume` picker**, and the **Ctrl+D context-debug view**
@@ -4289,7 +4289,7 @@ of bug:
 
 **One block of committed rows is repainted after it is written** — the
 startup banner, while the conversation under it is empty, so its mascot can
-blink (`docs/chrome/mascot-animation.md`). It bends none of the four: a row above
+blink (`docs/screen/mascot-animation.md`). It bends none of the four: a row above
 the live region is an ordinary screen row until a scroll carries it off the
 top, and `InlineViewport`'s **anchored block** (`term::anchor`) is repainted
 only while every one of its rows is still on screen — inside the frame the
@@ -4352,8 +4352,8 @@ frames on its own account (`schedule_banner_frame_in`, the one request
 `FrameRequester::asked` does not count — a key's input frame counts like
 any other), and a tick before which nothing else asked
 (`frame::FrameLedger`) repaints the banner's cells alone —
-`docs/chrome/mascot-animation.md` *A frame of its own*.
-(See `docs/architecture/async-rewrite.md`, `docs/chrome/status-indicator.md`, `docs/performance/input-latency.md`.)
+`docs/screen/mascot-animation.md` *A frame of its own*.
+(See `docs/architecture/async-rewrite.md`, `docs/screen/status-indicator.md`, `docs/performance/input-latency.md`.)
 
 ```
 keyboard / resize ──► EventStream ─┐  first
@@ -4497,9 +4497,9 @@ over SSH, and is the fallback on a desktop. Then it shows a transient `Copied la
 (or a red `Copy failed` toast; with no response yet the pure core returns
 `Toast(COPY_EMPTY_NOTICE)` instead — the `/export`/`/compact` empty rule — so
 `No agent response to copy` is an info toast) — **a self-clearing
-line above the box, not a scrollback bullet** (`docs/chrome/toast.md`); the clipboard write is
+line above the box, not a scrollback bullet** (`docs/screen/toast.md`); the clipboard write is
 the I/O boundary, the copy's routing and the `base64`/OSC 52 framing a tested pure core in `clipboard`;
-see `docs/commands/copy.md`, **and `/resume`→`OpenResumePicker`** — codex's `/resume`:
+see `docs/slash-commands/copy.md`, **and `/resume`→`OpenResumePicker`** — codex's `/resume`:
 every conversation records to a rollout JSONL file (the recorder + dir scan at
 the boundary, the format/parse in the pure `session` module) and the command
 opens a full-screen alt-screen picker (`View::ResumePicker`,
@@ -4510,7 +4510,7 @@ Created` — Tab moves the focus, ←/→ toggle, `Cwd`/`Updated` default),
 Enter → `ResumeSession(path)` loading the file's history via
 `App::load_session` and appending later turns to the same file; Esc clears the
 query first then closes, Ctrl+C closes, mid-turn `/resume` is rejected with a
-transient `Toast` (was a red `ErrorNotice`; `docs/chrome/toast.md`) like codex; see
+transient `Toast` (was a red `ErrorNotice`; `docs/screen/toast.md`) like codex; see
 `docs/sessions/resume.md`, `smoke.sh` Phase 31. **`/model` and `/login` (the inline
 pickers, `docs/llm/llm.md`) now open *mid-turn* too** — they only replace the
 composer, never the running turn, so their old busy rejections are gone; their
@@ -4525,7 +4525,7 @@ squeezes the strip and not the view, `ui::live`'s `render_strip_above`
 paints it, and the cursor seat comes from that same split); taking the whole
 region hid exactly the turn the picker was opened beside — the reported bug,
 which the band had first (`docs/llm/llm.md`, `docs/tools/background.md`,
-`docs/chrome/status-indicator.md`; the running cell's Ctrl+B hint is suppressed
+`docs/screen/status-indicator.md`; the running cell's Ctrl+B hint is suppressed
 while a picker is open, the permission-prompt rule, since the picker owns
 every key). **`/model` opens on the lists it kept** (`docs/llm/model-cache.md`):
 each provider's listing is written to `{config_home}/model-cache/{id}.json`
@@ -4562,7 +4562,7 @@ change something, and an open picker redraws every ten seconds with no key
 pressed (`tui::view`'s `MODEL_PICKER_TICK_INTERVAL`) so a list that passes
 a minute while it is read says so; `smoke.sh` Phase 155.
 **`/init`→`Submit(INIT_PROMPT.trim_end())`** — codex's `/init`
-(`docs/commands/init.md`): the canned `prompts/init.md` prompt (generate
+(`docs/slash-commands/init.md`): the canned `prompts/init.md` prompt (generate
 an `AGENTS.md` contributor guide, never overwriting an existing one) submitted as
 a regular user turn — echoed as the `❯` message, recorded, checkpointed — that
 the model's agentic tool loop answers by exploring the repo and writing the file;
@@ -4697,10 +4697,10 @@ but bug fixes still get a failing test first (TDD applies to fixes too).
   opens on the table's first entry, `Hatching`), every agent's first turn
   (`AgentRun::with_first_verb`) and the `/spinner` preview opening on that
   same `App::first_status_verb`, and `ALTER_ZERO_FIRST_VERB` pinning it by
-  name for a run (`docs/chrome/status-indicator.md` *The verb catalog*); a table
+  name for a run (`docs/screen/status-indicator.md` *The verb catalog*); a table
   edit means pasting the new `SUMMARY_RE`, `SUMMARY_TURN1…3` and `VERB_TURN1`
   lines the turn test names into the smoke scripts, whose `lib.sh` pins the
-  suite's first verb to `VERB_TURN1`; `docs/chrome/status-indicator.md`), the
+  suite's first verb to `VERB_TURN1`; `docs/screen/status-indicator.md`), the
   slash-command palette (`MENU_*` — the `MENU_MARKER` `→ ` and its
   `MENU_INDENT` two-space inset, which every band below the box that lists
   something to pick opens its rows on (its placeholder rows on the inset), the
@@ -4767,7 +4767,7 @@ but bug fixes still get a failing test first (TDD applies to fixes too).
   (failure — the theme's red mixed `TOAST_ERROR_DIM_MIX` of the way toward the
   dim, a softened red that still reads as red); `toast_rows`/`toast_line`,
   ellipsis-truncated like the footer — see
-  `docs/chrome/toast.md`), the Ctrl+R search line that takes the footer's slot while
+  `docs/screen/toast.md`), the Ctrl+R search line that takes the footer's slot while
   a search is open (`SEARCH_*` — the dim `SEARCH_PROMPT`, the cyan
   `search_query_color()` shared by the bold accept/cancel hint keys, the red
   `SEARCH_NO_MATCH` notice, and `SEARCH_HIGHLIGHT` — the reversed+bold styling

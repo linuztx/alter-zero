@@ -6,7 +6,7 @@ Date: 2026-10-25
 
 A **`/usage`** slash command that answers the question a subscription keeps
 raising: *how much of my plan have I used, and when does it come back?* The
-footer's gauge says how full the context window is (`docs/chrome/footer.md`) and
+footer's gauge says how full the context window is (`docs/screen/footer.md`) and
 `/context` what fills it (`docs/context/context-usage.md`); neither says anything about
 the account. A ChatGPT seat has a weekly window (and on some plans a 5-hour
 one), a GitHub Copilot seat a monthly allowance, ClinePass three rolling

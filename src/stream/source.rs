@@ -44,7 +44,7 @@ pub trait ReplySource {
     ) -> JoinHandle<()>;
 
     /// The model id this backend answers as, shown in the session-context
-    /// footer under the input box (see `docs/chrome/footer.md`). A real backend
+    /// footer under the input box (see `docs/screen/footer.md`). A real backend
     /// returns its real model name.
     fn model_name(&self) -> String;
 

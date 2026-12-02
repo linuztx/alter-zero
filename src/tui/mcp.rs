@@ -255,7 +255,7 @@ impl Session<'_> {
     }
 
     /// Copy `text` for an `/mcp` page, saying `done` — the `/copy` seam
-    /// (`Session::copy_text`, `docs/commands/copy.md`), so the copy reaches a
+    /// (`Session::copy_text`, `docs/slash-commands/copy.md`), so the copy reaches a
     /// terminal at the far end of SSH or tmux too.
     fn copy_for_mcp(&mut self, text: &str, done: &str) {
         match self.copy_text(text) {

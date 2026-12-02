@@ -23,5 +23,5 @@ backtrack. The key handling is pure (`src/app/keys.rs` dispatches by `View`).
 | [backtrack.md](backtrack.md) | Esc Esc: preview earlier messages in the transcript and rewind the conversation to one | `src/app/backtrack.rs` |
 
 Related: the slash-command palette is in `src/app/commands.rs`; each command's
-page is under [commands/](../commands/) or with the subsystem it belongs to
+page is under [slash-commands/](../slash-commands/) or with the subsystem it belongs to
 (see [the map](../README.md#find-the-page-for-a-slash-command)).

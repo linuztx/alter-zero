@@ -122,7 +122,7 @@ impl Session<'_> {
     }
 
     /// `c` on the device page: copy the one-time code, and say so. The
-    /// clipboard I/O is `/copy`'s (`docs/commands/copy.md`); only the confirmation
+    /// clipboard I/O is `/copy`'s (`docs/slash-commands/copy.md`); only the confirmation
     /// differs, because "Copied last message" would be a lie here.
     pub(crate) fn copy_device_code(&mut self, code: &str) {
         match self.copy_text(code) {

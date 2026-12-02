@@ -153,7 +153,7 @@ about half of one.
 An input frame is counted among the requests like any other
 (`FrameRequester::asked`): the loop draws a frame that nothing counted asked
 for as the banner mascot's alone, repainting only its cells
-(`docs/chrome/mascot-animation.md` *A frame of its own*), so a key left out of the
+(`docs/screen/mascot-animation.md` *A frame of its own*), so a key left out of the
 count would be taken and not shown. `a_keys_frame_is_never_the_banners_alone`
 holds it.
 

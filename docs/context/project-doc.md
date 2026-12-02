@@ -6,7 +6,7 @@ leads with (see *Ours* below).
 
 ## Goal
 
-`/init` generates an `AGENTS.md` contributor guide (`docs/commands/init.md`) — but
+`/init` generates an `AGENTS.md` contributor guide (`docs/slash-commands/init.md`) — but
 until now nothing ever read it back, so the guide the model wrote never
 reached the model again. Codex closes that loop: every conversation carries
 the project's `AGENTS.md` instructions in the context window, as **user

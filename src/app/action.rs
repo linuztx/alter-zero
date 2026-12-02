@@ -3,7 +3,7 @@
 //! [`App::on_key`](super::App::on_key) is pure: it mutates state and returns one
 //! of these for `main.rs` to carry out (spawn a turn, quit, copy, …). The
 //! boundary each variant crosses is documented with the feature that owns it —
-//! `docs/input/interrupt.md`, `docs/input/queue.md`, `docs/commands/copy.md`, `docs/sessions/resume.md`; the
+//! `docs/input/interrupt.md`, `docs/input/queue.md`, `docs/slash-commands/copy.md`, `docs/sessions/resume.md`; the
 //! seam itself is `docs/architecture/design.md`.
 
 use super::*;
@@ -54,7 +54,7 @@ pub enum Action {
     /// to the system clipboard. The decision is pure — with no response to copy
     /// the command returns [`Action::Toast`] instead — and the loop does the
     /// clipboard I/O ([`crate::clipboard::copy_to_clipboard`]) and raises the
-    /// success/failure toast — codex's `/copy`. See `docs/commands/copy.md`.
+    /// success/failure toast — codex's `/copy`. See `docs/slash-commands/copy.md`.
     Copy(String),
     /// The user pressed Enter on a `!`-prefixed line from an idle composer: run
     /// the carried command (the text after the `!`, trimmed) locally. The loop
@@ -117,7 +117,7 @@ pub enum Action {
     /// [`App::show_toast`] and arms the boundary's expiry timer; nothing is
     /// committed to scrollback. Error toasts (a `/copy` failure, a bad model
     /// switch) are raised by the boundary directly, so this carries only the
-    /// info text. See `docs/chrome/toast.md`.
+    /// info text. See `docs/screen/toast.md`.
     Toast(String),
     /// `/model` from an idle composer: open the inline model picker. The *loop*
     /// spawns a worker to fetch the provider's model list (the HTTP stays at the
@@ -166,7 +166,7 @@ pub enum Action {
     /// mid-turn — it only replaces the composer, and a confirmed level
     /// rides the *next* request. The pure open already happened (the stops
     /// are derived from [`App::thinking`], nothing to fetch); the loop just
-    /// repaints. See `docs/commands/effort.md`.
+    /// repaints. See `docs/slash-commands/effort.md`.
     OpenEffortPicker,
     /// The `/effort` page was dismissed with nothing changed (Esc, Ctrl+C,
     /// or Enter on the level the session already runs):
@@ -245,7 +245,7 @@ pub enum Action {
     /// `/mascot`: open the inline mascot picker. Like `/settings` it works
     /// mid-turn — it only replaces the composer; a switch repaints the banner
     /// at the next purge rebuild. The loop has nothing to fetch (the catalog
-    /// is a const); it just repaints. See `docs/chrome/mascot.md`.
+    /// is a const); it just repaints. See `docs/screen/mascot.md`.
     OpenMascotPicker,
     /// The mascot picker was dismissed (Esc on an empty query, or Ctrl+C):
     /// [`App::mascot_picker`] is already cleared; the loop repaints the
@@ -254,13 +254,13 @@ pub enum Action {
     /// Enter/Space in the mascot picker: [`App::mascot`] already moved. The
     /// loop persists `mascot.json`, purge-rebuilds so the banner at the top
     /// of scrollback redraws with the new mascot at once, and confirms with
-    /// a toast. See `docs/chrome/mascot.md`.
+    /// a toast. See `docs/screen/mascot.md`.
     SelectMascot(Mascot),
     /// `/spinner`: open the inline spinner-style picker. Like `/mascot` it
     /// works mid-turn — it only replaces the composer, and the running turn's
     /// status line is exactly what a switch changes, on the next frame. The
     /// loop has nothing to fetch (the catalog is a const); it just repaints.
-    /// See `docs/chrome/spinner.md`.
+    /// See `docs/screen/spinner.md`.
     OpenSpinnerPicker,
     /// The spinner picker was dismissed (Esc on an empty query, or Ctrl+C):
     /// [`App::spinner_picker`] is already cleared; the loop repaints the
@@ -268,7 +268,7 @@ pub enum Action {
     CloseSpinnerPicker,
     /// Enter/Space in the spinner picker: [`App::spinner`] already moved. The
     /// loop persists `spinner.json` and confirms with a toast — no rebuild,
-    /// the status line being live-region-only. See `docs/chrome/spinner.md`.
+    /// the status line being live-region-only. See `docs/screen/spinner.md`.
     SelectSpinner(Spinner),
     /// `/theme`: open the inline colour-theme picker. Like `/spinner` it
     /// works mid-turn — it only replaces the composer. The loop has nothing
@@ -287,7 +287,7 @@ pub enum Action {
     /// `/donate`: open the read-only donation-address page. Like `/hooks` it
     /// works mid-turn — it only replaces the composer. The loop has nothing
     /// to fetch (the catalog is a const); it just repaints. See
-    /// `docs/commands/donate.md`.
+    /// `docs/slash-commands/donate.md`.
     OpenDonatePicker,
     /// The donation page was dismissed (Esc, or Ctrl+C):
     /// [`App::donate_picker`] is already cleared; the loop repaints the
@@ -295,10 +295,10 @@ pub enum Action {
     CloseDonatePicker,
     /// Enter, `c`, or a digit on the donation page: copy this address to the
     /// system clipboard. The loop does the I/O and raises the toast, like
-    /// [`Action::CopyDeviceCode`]; the page stays open. See `docs/commands/donate.md`.
+    /// [`Action::CopyDeviceCode`]; the page stays open. See `docs/slash-commands/donate.md`.
     CopyDonationAddress(DonationAddress),
     /// `/sponsor`: open the read-only sponsor page. Like `/donate` it works
-    /// mid-turn and the loop has nothing to fetch. See `docs/commands/sponsor.md`.
+    /// mid-turn and the loop has nothing to fetch. See `docs/slash-commands/sponsor.md`.
     OpenSponsorPage,
     /// The sponsor page was dismissed (Esc, or Ctrl+C):
     /// [`App::sponsor_page`] is already cleared; the loop repaints the
@@ -306,11 +306,11 @@ pub enum Action {
     CloseSponsorPage,
     /// Enter, `c`, or a digit on the sponsor page: copy this row's value to
     /// the system clipboard. The loop does the I/O and raises the toast;
-    /// the page stays open. See `docs/commands/sponsor.md`.
+    /// the page stays open. See `docs/slash-commands/sponsor.md`.
     CopySponsorLink(SponsorLink),
     /// `/discord`: open the read-only Discord page. Like `/sponsor` it
     /// works mid-turn and the loop has nothing to fetch. See
-    /// `docs/commands/discord.md`.
+    /// `docs/slash-commands/discord.md`.
     OpenDiscordPage,
     /// The Discord page was dismissed (Esc, or Ctrl+C):
     /// [`App::discord_page`] is already cleared; the loop repaints the
@@ -318,12 +318,12 @@ pub enum Action {
     CloseDiscordPage,
     /// Enter, `c`, or `1` on the Discord page: copy [`DISCORD_INVITE`] to
     /// the system clipboard. The loop does the I/O and raises the toast;
-    /// the page stays open. See `docs/commands/discord.md`.
+    /// the page stays open. See `docs/slash-commands/discord.md`.
     CopyDiscordInvite,
     /// `/secrets`: the page is already open ([`App::secrets_page`]). Like
     /// `/skills` it works mid-turn — it only replaces the composer. The loop
     /// reloads `secrets.json`, so a secret another session added is listed,
-    /// and injects what the page may know. See `docs/commands/secrets.md`.
+    /// and injects what the page may know. See `docs/slash-commands/secrets.md`.
     OpenSecretsPage,
     /// The page was dismissed (Esc from the list, or Ctrl+C):
     /// [`App::secrets_page`] is already cleared; the loop repaints the
@@ -333,7 +333,7 @@ pub enum Action {
     /// it to `secrets.json` as one read-modify-write, then answers with
     /// [`App::secret_saved`] (the list, the reminder and the toast follow)
     /// or [`App::secret_save_failed`]. The draft's value `Debug`-prints as
-    /// `<redacted>`. See `docs/commands/secrets.md`.
+    /// `<redacted>`. See `docs/slash-commands/secrets.md`.
     SaveSecret(crate::secrets::SecretDraft),
     /// A confirmed `d` on the list: remove this secret from `secrets.json`.
     DeleteSecret(String),
@@ -355,7 +355,7 @@ pub enum Action {
     /// ([`App::open_usage_page`]) and reads each one off its provider — or,
     /// with none signed in, toasts
     /// [`USAGE_EMPTY_NOTICE`](crate::app::USAGE_EMPTY_NOTICE) and opens nothing
-    /// (`docs/commands/usage.md`).
+    /// (`docs/slash-commands/usage.md`).
     OpenUsagePage,
     /// `r` on the usage page: read every subscription again.
     RefreshUsagePage,
@@ -368,7 +368,7 @@ pub enum Action {
     /// `/export`: open the read-only export page — the conversation as
     /// plain text, to the clipboard or a file. Like `/donate` it works
     /// mid-turn — it only replaces the composer. The loop has nothing to
-    /// fetch (the rows are a const); it just repaints. See `docs/commands/export.md`.
+    /// fetch (the rows are a const); it just repaints. See `docs/slash-commands/export.md`.
     OpenExportPicker,
     /// The export page was dismissed (Esc, or Ctrl+C):
     /// [`App::export_picker`] is already cleared; the loop repaints the
@@ -379,7 +379,7 @@ pub enum Action {
     /// plain text at the terminal's width and writes it where the target
     /// says — the clipboard through `/copy`'s path, or a
     /// `conversation-YYYY-MM-DD-HHMMSS.txt` in the cwd — then raises the
-    /// toast. See `docs/commands/export.md`.
+    /// toast. See `docs/slash-commands/export.md`.
     Export(ExportTarget),
     /// `/mcp`: open the inline MCP manager. Like `/hooks` it works mid-turn —
     /// it only replaces the composer. The *loop* snapshots the live

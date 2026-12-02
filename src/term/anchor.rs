@@ -1,6 +1,6 @@
 //! An **anchored block**: committed rows the viewport may still repaint in
 //! place — the startup banner, while the conversation under it is empty
-//! (`docs/chrome/mascot-animation.md`).
+//! (`docs/screen/mascot-animation.md`).
 //!
 //! Everything [`InlineViewport::insert_before`] commits is written once and
 //! left alone: rows above the live region scroll into the terminal's real

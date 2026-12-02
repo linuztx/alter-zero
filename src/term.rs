@@ -34,7 +34,7 @@
 //! One block of committed rows is the exception to "written once": the
 //! startup banner, which the loop may [`anchor_above`] the live region and
 //! then repaint **in place** — its mascot blinks while the conversation under
-//! it is empty (`docs/chrome/mascot-animation.md`). A row above the region is an
+//! it is empty (`docs/screen/mascot-animation.md`). A row above the region is an
 //! ordinary screen row until a scroll carries it off the top, so the repaint
 //! is a handful of cells inside the same synchronized frame; what the block
 //! may show, and when it must be put back, is the pure `anchor` module's.
@@ -236,7 +236,7 @@ pub struct InlineViewport {
     headless: bool,
     /// The block of committed rows that may still be repainted in place —
     /// the startup banner while the conversation under it is empty
-    /// ([`anchor_above`], `docs/chrome/mascot-animation.md`). `None` nearly always:
+    /// ([`anchor_above`], `docs/screen/mascot-animation.md`). `None` nearly always:
     /// once a conversation starts, once any of the block has scrolled off
     /// the top, and after every resize or purge rebuild until the loop
     /// declares the rebuilt banner again.
@@ -553,7 +553,7 @@ impl InlineViewport {
     /// Declare the last `rest.len()` rows committed above the live region —
     /// the banner and its spacer, queued a moment ago or just written by a
     /// rebuild — as the block this viewport may repaint in place
-    /// (`docs/chrome/mascot-animation.md`). From here [`pose_anchor`] says what the
+    /// (`docs/screen/mascot-animation.md`). From here [`pose_anchor`] says what the
     /// block should show and every [`draw`] writes the cells that differ,
     /// until the loop [`release_anchor`]s it, any of it scrolls off the top,
     /// or a resize or [`reflow`] moves the screen (each of which drops the
@@ -728,7 +728,7 @@ impl InlineViewport {
         // The region is about to push the screen up: the anchored block goes
         // back to its rest rows first, at the row it still sits on — only
         // the banner standing still may scroll away
-        // (`docs/chrome/mascot-animation.md`). The frame's closing paint re-poses
+        // (`docs/screen/mascot-animation.md`). The frame's closing paint re-poses
         // it where it lands, if it is still on screen.
         if repin.scroll_up > 0 {
             self.settle_anchor()?;
@@ -844,7 +844,7 @@ impl InlineViewport {
     }
 
     /// A frame of the anchored block **alone**: repaint it in the pose the
-    /// loop asked for and touch nothing else (`docs/chrome/mascot-animation.md`
+    /// loop asked for and touch nothing else (`docs/screen/mascot-animation.md`
     /// *A frame of its own*). For the frames only the banner's mascot asked
     /// for, where nothing else on screen can have changed: a [`draw`] would
     /// render the whole live region into a buffer of its own to find that
@@ -911,7 +911,7 @@ impl InlineViewport {
         }
         // The flush scrolls whatever does not fit: the anchored block goes
         // back to its rest rows before any of it can leave the screen
-        // (`docs/chrome/mascot-animation.md`).
+        // (`docs/screen/mascot-animation.md`).
         self.settle_anchor()?;
         let lines = std::mem::take(&mut self.pending);
         let rows = lines.len();
@@ -1142,7 +1142,7 @@ impl InlineViewport {
         // The emulator moved the rows above the region too — the anchored
         // block is no longer where the note says, so the note goes; the
         // purge rebuild every resize gets writes the banner again and the
-        // loop declares it again (`docs/chrome/mascot-animation.md`).
+        // loop declares it again (`docs/screen/mascot-animation.md`).
         self.anchor = None;
         // …and the alt screen the emulator just reflowed under us. The area
         // check in `overlay_paint` is NOT enough on its own: a resize burst can
@@ -1194,7 +1194,7 @@ impl InlineViewport {
         drop(std::mem::take(&mut self.pending));
         // The purge takes the anchored block's rows with everything else;
         // the caller declares the banner this rebuild writes, when it still
-        // stands over an empty conversation (`docs/chrome/mascot-animation.md`).
+        // stands over an empty conversation (`docs/screen/mascot-animation.md`).
         self.anchor = None;
         // A modal open right now takes its seat by this rebuild's real write —
         // note it (`modal_scrolled`): the close must purge-rebuild or its
@@ -1450,7 +1450,7 @@ impl InlineViewport {
         // one path before commits repainted in place (`docs/architecture/slow-stream.md`).
         // A quit mid-blink must not leave the banner's eyes shut on the dead
         // screen: back to its rest rows, then let it go
-        // (`docs/chrome/mascot-animation.md`).
+        // (`docs/screen/mascot-animation.md`).
         self.settle_anchor()?;
         let flushed = !self.pending.is_empty();
         self.flush_pending()?;

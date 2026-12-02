@@ -774,7 +774,7 @@ fn run_session(
     // expanded here, inside the text runs the key notation left — never
     // before it, where a value holding `\n`, `<Up>` or `&lt;` would be read
     // as keys — and a placeholder naming nothing stored refuses the call
-    // before a key is typed (docs/commands/secrets.md).
+    // before a key is typed (docs/slash-commands/secrets.md).
     if let Some(secrets) = registry.secrets() {
         let refused = secrets.with(|store| {
             let refusal = store.refusal_for(parts.iter().filter_map(|part| match part {
@@ -3157,7 +3157,7 @@ os.write(1, b"\n")'"#;
     #[test]
     fn a_secret_typed_into_a_session_is_text_whatever_its_characters() {
         // The value is expanded inside the text the key notation leaves, never
-        // before it (docs/commands/secrets.md): expanded first, this password's `\n`
+        // before it (docs/slash-commands/secrets.md): expanded first, this password's `\n`
         // would be undone into a line break by the double-escape repair the
         // slipped `\\n` below triggers, its `<Up>` read as an arrow key and
         // its `&lt;` as HTML. The program reverses the line it reads, so the
@@ -3196,7 +3196,7 @@ os.write(1, b"\n")'"#;
         // Typed as written, a misspelled placeholder is a wrong password at
         // the prompt — an attempt counted against the account. The check
         // reads the text the key notation leaves, so a placeholder escaped
-        // as HTML is caught too (docs/commands/secrets.md).
+        // as HTML is caught too (docs/slash-commands/secrets.md).
         let mut store = crate::secrets::SecretStore::new();
         store
             .apply(&crate::secrets::SecretDraft {

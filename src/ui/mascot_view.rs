@@ -1,4 +1,4 @@
-//! The inline `/mascot` picker. See `docs/chrome/mascot.md`.
+//! The inline `/mascot` picker. See `docs/screen/mascot.md`.
 //!
 //! The `/theme` picker's layout over the mascot catalog: the family's header
 //! — the `Select mascot` title over a dim line saying what a mascot is — and
@@ -116,7 +116,7 @@ fn list_lines(
 /// gap, and the live banner — the startup banner's own builder at `width`,
 /// so the preview *is* the banner, **in the pose its animation is in now**
 /// ([`App::mascot_pose_for`]): the picker shows how each mascot moves, not
-/// only how it stands (`docs/chrome/mascot-animation.md`) — padded with blank rows
+/// only how it stands (`docs/screen/mascot-animation.md`) — padded with blank rows
 /// to the tallest banner any mascot draws there ([`banner_slot`]).
 fn preview_lines(app: &App, mascot: Mascot, width: u16) -> Vec<Line<'static>> {
     let mut lines = Vec::from(caption_lines(
@@ -250,7 +250,7 @@ pub fn mascot_picker_height(app: &App, width: u16, term_height: u16) -> Option<u
 /// page, which sheds its own rows down to the search line in an area shorter
 /// still. The page is built for the area's height, so it always fits and
 /// nothing flows (`docs/architecture/view-flow.md`). Pure — `render_live` paints this.
-/// See `docs/chrome/mascot.md`.
+/// See `docs/screen/mascot.md`.
 pub fn render_mascot_picker(area: Rect, buf: &mut Buffer, app: &App) {
     super::view_flow::render_framed_tail(
         area,

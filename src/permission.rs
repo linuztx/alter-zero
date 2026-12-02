@@ -186,7 +186,7 @@ pub struct UnattendedRefusal {
     /// The call's id on the wire.
     pub tool_use_id: String,
     /// The model's arguments as it sent them: placeholders, never a secret's
-    /// value (`docs/commands/secrets.md`).
+    /// value (`docs/slash-commands/secrets.md`).
     pub tool_input: String,
 }
 

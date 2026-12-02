@@ -26,7 +26,7 @@ account's catalog today lists one tier, `Fast`, so the palette shows
 `/fast`; a record listing `Ultrafast` too shows `/ultrafast` beside it, and
 a tier the backend adds tomorrow is a command the day it is listed. Running
 a tier's command selects it — a transient `Speed: fast — 1.5x speed,
-increased usage` toast (`docs/chrome/toast.md`) repeating the record's own cost
+increased usage` toast (`docs/screen/toast.md`) repeating the record's own cost
 statement, and the next request carries the tier; running the same command
 again answers `Speed: standard` and the footer word goes away; another
 tier's command switches straight over, with no standard step between. A
@@ -167,7 +167,7 @@ The loop's `Session::set_speed` does the three things Ctrl+T's `set_thinking`
 does: `ModelSession::rebind_speed` rebuilds the backend with the tier in its
 `ModelConfig`, `persist` writes the choice beside the model selection, and
 the toast is presented from the loop (so the boundary's expiry timer arms —
-`docs/chrome/toast.md`). The toast repeats the backend's own description of the
+`docs/screen/toast.md`). The toast repeats the backend's own description of the
 tier — `Speed: fast — 1.5x speed, increased usage` — because the price of
 the speed is worth saying where it is bought; a tier the record described
 with nothing reads `Speed: fast`, and standard reads `Speed: standard`.

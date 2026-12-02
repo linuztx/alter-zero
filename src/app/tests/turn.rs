@@ -1,5 +1,5 @@
 //! The turn lifecycle: streaming, the status tally, interrupts, and the
-//! committed summary (`docs/chrome/status-indicator.md`, `docs/input/interrupt.md`).
+//! committed summary (`docs/screen/status-indicator.md`, `docs/input/interrupt.md`).
 
 use super::*;
 use crate::stream::{StreamEvent, TokenUsage, ToolCallFragment, ToolCallSummary};
@@ -1047,7 +1047,7 @@ fn enter_runs_copy_returning_the_last_assistant_text() {
 fn copy_with_no_assistant_message_is_a_toast() {
     // Nothing to copy is the `/export` and `/compact` empty case — a soft
     // rejection the user needn't keep, so the same plain info toast rather
-    // than a red failure (docs/chrome/toast.md).
+    // than a red failure (docs/screen/toast.md).
     let mut app = App::new();
     app.record_user_message("just me");
     type_str(&mut app, "/copy");
@@ -1078,7 +1078,7 @@ fn copy_dispatches_mid_turn_instead_of_queuing() {
     assert!(app.queued.is_empty(), "nothing was queued");
 }
 
-// --- live status indicator (see docs/chrome/status-indicator.md) ---
+// --- live status indicator (see docs/screen/status-indicator.md) ---
 
 #[test]
 fn idle_has_no_status_and_begin_stream_starts_one() {
@@ -1104,7 +1104,7 @@ fn every_status_verb_pairs_with_its_own_past_tense() {
     // must be one verb — a table edit can never leave `Brewing…` settling
     // as `Cooked for 12s` — and no verb repeats in either form, or a
     // rotation could show the same word twice running
-    // (docs/chrome/status-indicator.md). The table opens on `Hatching` — the
+    // (docs/screen/status-indicator.md). The table opens on `Hatching` — the
     // default mascot is a crested hatchling — where an unseeded walk (every
     // unit test) and the smoke suite's pinned one start; a real session
     // starts wherever the boundary's random pick puts it.
@@ -1133,7 +1133,7 @@ fn every_status_verb_pairs_with_its_own_past_tense() {
 #[test]
 fn a_seeded_session_opens_its_first_turn_on_the_seeded_verb() {
     // The boundary picks the session's first verb at random
-    // (docs/chrome/status-indicator.md *The verb catalog*), so no two launches need
+    // (docs/screen/status-indicator.md *The verb catalog*), so no two launches need
     // open on the same word; the walk goes on from it exactly as before,
     // the next turn one verb further.
     let mut app = App::new();
@@ -1183,7 +1183,7 @@ fn no_status_verb_is_a_generic_process_word() {
     // The line's word is there to give the wait some character, so it is
     // never a word any program's progress line could print — the table once
     // opened `Working…`, `Generating…`, and read `Computing…` and
-    // `Synthesizing…` further down (docs/chrome/status-indicator.md *The verb
+    // `Synthesizing…` further down (docs/screen/status-indicator.md *The verb
     // catalog*). What the turn is actually doing is said elsewhere on the
     // strip: a tool cell, the `● Thinking…` block, a task's activeForm.
     const GENERIC: &[&str] = &[
@@ -1278,7 +1278,7 @@ fn the_smoke_scripts_summary_patterns_follow_the_verb_table() {
 fn the_summary_is_the_past_tense_of_the_verb_the_line_wore() {
     // Consistency, not a second roll of the dice: a line that said
     // `Working…` settles as `Worked for …`, and so on down the table, one
-    // short turn per verb (docs/chrome/status-indicator.md).
+    // short turn per verb (docs/screen/status-indicator.md).
     let mut app = App::new();
     for verb in STATUS_VERBS {
         app.begin_stream();
@@ -1317,7 +1317,7 @@ fn verbs_at(app: &mut App, elapsed: Duration) -> (&'static str, &'static str) {
 #[test]
 fn the_status_verb_moves_on_every_thirty_seconds() {
     // The turn's own clock rotates the line: a quick turn keeps one verb, a
-    // long one gets a fresh word each half minute (docs/chrome/status-indicator.md).
+    // long one gets a fresh word each half minute (docs/screen/status-indicator.md).
     let mut app = App::new();
     app.begin_stream();
     let pair = |i: usize| (STATUS_VERBS[i].working, STATUS_VERBS[i].done);
@@ -2712,7 +2712,7 @@ fn ctrl_t_mid_turn_cycles_for_the_next_turn() {
 #[test]
 fn slash_model_opens_the_picker_mid_turn() {
     // /model only swaps the composer, never the running turn, so it opens
-    // regardless of turn state (docs/chrome/toast.md). The *loop* does the fetch.
+    // regardless of turn state (docs/screen/toast.md). The *loop* does the fetch.
     let mut app = App::new();
     app.begin_stream();
     type_chars(&mut app, "/model");

@@ -275,7 +275,7 @@ backend's own curated list. `/model` lists:
   the reconstruction exact: the id sent is always one the catalog listed.
   Where the answer's `defaultAgentModelId` — the model the backend starts
   its own agent on — names one of a group's levels, that level is the
-  group's default, where a fresh pick of it starts (`docs/commands/effort.md` *The
+  group's default, where a fresh pick of it starts (`docs/slash-commands/effort.md` *The
   default*); every other group starts on the usual fallback.
 - A row's window is the smallest of its variants', its image input `false`
   when any variant says so, and it reasons when the record says

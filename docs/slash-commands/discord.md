@@ -2,7 +2,7 @@
 
 The **`/discord`** command opens a read-only page with the invite to the
 Alter Zero Discord server. It is the `/sponsor` page's twin
-(`docs/commands/sponsor.md`): the same frame, the same title row, a labelled row
+(`docs/slash-commands/sponsor.md`): the same frame, the same title row, a labelled row
 over its value in the rounded box, and the same short-terminal ladder,
 built from the parts `donate_view` shares. Where `/donate` and `/sponsor`
 ask for support, this page asks the reader in.
@@ -69,7 +69,7 @@ Every key is owned while the page is open:
 | anything else   | nothing (↑/↓ have no other row to reach) |
 
 A copy goes through `/copy`'s clipboard path (arboard, then the user's
-terminal, `docs/commands/copy.md`) and confirms with a toast: `Copied the Discord invite link to
+terminal, `docs/slash-commands/copy.md`) and confirms with a toast: `Copied the Discord invite link to
 clipboard` (`app::DISCORD_COPIED_NOTICE`). The app opens no browser itself.
 
 It works mid-turn like every composer-replacing page: the streaming strip

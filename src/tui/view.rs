@@ -104,7 +104,7 @@ impl Session<'_> {
         // (docs/tools/tool-groups.md *The hint row*).
         self.app.advance_group_hint(now);
         // The `/usage` page's countdowns run on the wall clock
-        // (docs/commands/usage.md).
+        // (docs/slash-commands/usage.md).
         if self.app.usage_page.is_some() {
             self.app.set_usage_now(super::host::unix_secs_signed());
         }
@@ -279,7 +279,7 @@ impl Session<'_> {
     }
 
     /// Hand the viewport the banner's pose for the frame about to be drawn —
-    /// or let the banner go (`docs/chrome/mascot-animation.md`).
+    /// or let the banner go (`docs/screen/mascot-animation.md`).
     ///
     /// While the conversation is empty the banner is still **anchored**
     /// above the live region, repaintable in place: this frame shows it as
@@ -309,7 +309,7 @@ impl Session<'_> {
     }
 
     /// Write the mascot's animation clock onto `App`: time since the banner
-    /// first reached the screen (`docs/chrome/mascot-animation.md`).
+    /// first reached the screen (`docs/screen/mascot-animation.md`).
     fn update_mascot_clock(&mut self) {
         self.app.set_mascot_clock(
             self.clocks
@@ -319,7 +319,7 @@ impl Session<'_> {
     }
 
     /// A frame **only the banner's mascot asked for**
-    /// (`docs/chrome/mascot-animation.md` *A frame of its own*): its clock, its
+    /// (`docs/screen/mascot-animation.md` *A frame of its own*): its clock, its
     /// pose, the cells of the banner that differ — and nothing else. No
     /// other clock is read and the live region is not rendered, since
     /// nothing in it can have changed: whatever else moves by itself asks
@@ -336,7 +336,7 @@ impl Session<'_> {
     /// moving on screen. The banner keeps no chain at all: it stands still
     /// for seconds at a time, so each frame asks when its pose next changes
     /// and one frame is scheduled for exactly then — a blink costs four,
-    /// and an idle session sleeps between them (`docs/chrome/mascot-animation.md`).
+    /// and an idle session sleeps between them (`docs/screen/mascot-animation.md`).
     ///
     /// That frame is asked for **on the banner's account**
     /// ([`draw_banner_frame`](Self::draw_banner_frame)) unless the `/mascot`
@@ -355,7 +355,7 @@ impl Session<'_> {
 
     /// How long until the mascot's next animation frame is due, or `None`
     /// when no mascot is moving on screen — asked after every draw
-    /// (`docs/chrome/mascot-animation.md`). The banner counts only while the
+    /// (`docs/screen/mascot-animation.md`). The banner counts only while the
     /// viewport still holds it anchored (so: on screen, over an empty
     /// conversation) and the terminal is wide enough to draw its art.
     fn mascot_frame_due(&self) -> Option<std::time::Duration> {
@@ -366,7 +366,7 @@ impl Session<'_> {
 
     /// Start the mascot's animation over, so the banner about to be shown
     /// **greets** — the sweep of light, the mascot's own move, a blink
-    /// (`docs/chrome/mascot-animation.md`). The three things that open a fresh
+    /// (`docs/screen/mascot-animation.md`). The three things that open a fresh
     /// banner call it: the first frame, `/clear`, and a `/mascot` choice. A
     /// rebuild that only redraws the banner already there — a resize, a
     /// rewind to an empty conversation — never does, so a dragged window
@@ -664,10 +664,10 @@ impl Session<'_> {
                 self.app.settings().verbose,
             );
             // Re-emit the header banner atop the rebuilt tail — it lives
-            // outside `history` and would otherwise be lost (docs/chrome/header.md).
+            // outside `history` and would otherwise be lost (docs/screen/header.md).
             // A rebuild of an empty conversation writes the banner and
             // nothing under it: it stays repaintable where it lands, exactly
-            // as at launch (docs/chrome/mascot-animation.md).
+            // as at launch (docs/screen/mascot-animation.md).
             let bare = tail.is_empty() && self.app.banner_is_live();
             let mut tail = ui::banner_tail(ui::header_lines(&self.app, screen.width), tail);
             // A screen-tall framed view flows its page top into scrollback:
@@ -852,11 +852,11 @@ fn live_region_height(app: &App, screen: ratatui::layout::Rect) -> u16 {
     if let Some(height) = ui::settings_height(app, screen.width, screen.height) {
         return height;
     }
-    // The inline `/mascot` picker, likewise (docs/chrome/mascot.md).
+    // The inline `/mascot` picker, likewise (docs/screen/mascot.md).
     if let Some(height) = ui::mascot_picker_height(app, screen.width, screen.height) {
         return height;
     }
-    // The inline `/spinner` picker, likewise (docs/chrome/spinner.md).
+    // The inline `/spinner` picker, likewise (docs/screen/spinner.md).
     if let Some(height) = ui::spinner_picker_height(app, screen.width, screen.height) {
         return height;
     }
@@ -872,27 +872,27 @@ fn live_region_height(app: &App, screen: ratatui::layout::Rect) -> u16 {
     if let Some(height) = ui::hooks_menu_height(app, screen.width, screen.height) {
         return height;
     }
-    // The `/secrets` page, likewise (docs/commands/secrets.md).
+    // The `/secrets` page, likewise (docs/slash-commands/secrets.md).
     if let Some(height) = ui::secrets_picker_height(app, screen.width, screen.height) {
         return height;
     }
-    // The read-only `/donate` page, likewise (docs/commands/donate.md).
+    // The read-only `/donate` page, likewise (docs/slash-commands/donate.md).
     if let Some(height) = ui::donate_picker_height(app, screen.width, screen.height) {
         return height;
     }
-    // The read-only `/sponsor` page, likewise (docs/commands/sponsor.md).
+    // The read-only `/sponsor` page, likewise (docs/slash-commands/sponsor.md).
     if let Some(height) = ui::sponsor_page_height(app, screen.width, screen.height) {
         return height;
     }
-    // The read-only `/discord` page, likewise (docs/commands/discord.md).
+    // The read-only `/discord` page, likewise (docs/slash-commands/discord.md).
     if let Some(height) = ui::discord_page_height(app, screen.width, screen.height) {
         return height;
     }
-    // The read-only `/export` page, likewise (docs/commands/export.md).
+    // The read-only `/export` page, likewise (docs/slash-commands/export.md).
     if let Some(height) = ui::export_picker_height(app, screen.width, screen.height) {
         return height;
     }
-    // The `/effort` slider, likewise (docs/commands/effort.md).
+    // The `/effort` slider, likewise (docs/slash-commands/effort.md).
     if let Some(height) = ui::effort_picker_height(app, screen.width, screen.height) {
         return height;
     }
@@ -900,7 +900,7 @@ fn live_region_height(app: &App, screen: ratatui::layout::Rect) -> u16 {
     if let Some(height) = ui::context_usage_height(app, screen.width, screen.height) {
         return height;
     }
-    // The read-only `/usage` page, likewise (docs/commands/usage.md).
+    // The read-only `/usage` page, likewise (docs/slash-commands/usage.md).
     if let Some(height) = ui::usage_page_height(app, screen.width, screen.height) {
         return height;
     }
@@ -988,7 +988,7 @@ impl Session<'_> {
     pub(crate) fn on_draw_tick(&mut self) -> io::Result<()> {
         // A frame nothing has asked for since the last one began but the
         // banner's mascot is the banner's alone: its cells, and none of the
-        // work below (`docs/chrome/mascot-animation.md` *A frame of its own*).
+        // work below (`docs/screen/mascot-animation.md` *A frame of its own*).
         let banner_alone = self.frames.banner_alone(self.frame.asked());
         if banner_alone && self.app.view == View::Conversation {
             return self.draw_banner_frame();
@@ -1006,7 +1006,7 @@ impl Session<'_> {
         // this very frame (docs/tools/ask.md).
         self.tick_ask_clock();
         // …and an open `/usage` page due its minute refresh starts it, the
-        // page keeping its own slow frame (docs/commands/usage.md).
+        // page keeping its own slow frame (docs/slash-commands/usage.md).
         self.tick_usage_page();
         self.tick_plugins_page();
         self.draw_active_view()?;
@@ -1043,7 +1043,7 @@ impl Session<'_> {
     /// paints without it); while it still lingers, keep a frame pending for the
     /// eventual clear — a coalesced keystroke frame can consume the one
     /// [`Session::toast`] scheduled, so re-arming here guarantees the clear fires.
-    /// See `docs/chrome/toast.md`.
+    /// See `docs/screen/toast.md`.
     fn expire_toast(&mut self) {
         if let Some(deadline) = self.toast_deadline {
             let now = std::time::Instant::now();

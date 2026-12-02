@@ -138,7 +138,7 @@ re-attach.
   the highlight's top, or down just enough to show its bottom, else stay put.
   `tui::view::Session::draw_tool_view` applies it before the settle/clamp.
 - **Footer hint** — while primed, the footer slot (the search-line / shell-hint
-  slot, `docs/chrome/footer.md`) shows `esc again to edit previous message` — the
+  slot, `docs/screen/footer.md`) shows `esc again to edit previous message` — the
   `esc` key cyan-bold like the search hints, the label dim (codex's
   `esc_backtrack_hint` footer). It takes the slot over the session footer and
   shows even with no session info injected, like the search line.

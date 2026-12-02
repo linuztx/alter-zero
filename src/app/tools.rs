@@ -457,7 +457,7 @@ impl App {
     /// The shared tail of [`end_tool`]/[`reject_tool`]/[`background_tool`]: pop
     /// the front call, stamp + record it with `status`, and fold its output into
     /// the token tally (arrow up — uploaded back; the count is *added to*, never
-    /// reset — see `docs/chrome/status-indicator.md`). The tally charges the
+    /// reset — see `docs/screen/status-indicator.md`). The tally charges the
     /// **model-facing** text ([`ToolCall::context_text`]), which is what the
     /// next request actually uploads — for a rejection that is the longer
     /// `context_output`, not the short cell line.

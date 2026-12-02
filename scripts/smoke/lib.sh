@@ -38,11 +38,11 @@ EXPECT_REPLY="Happy to help"
 # `stream::tests::script::the_handoff_paragraph_closes_every_demo_reply`, so
 # this one marker means "the turn finished streaming" whatever prompt was sent.
 SETTLED_REPLY="Two commands away"
-# The startup banner's tier-independent title word (docs/chrome/header.md).
+# The startup banner's tier-independent title word (docs/screen/header.md).
 HEADER_MARK="Alter Zero"
 # A committed turn summary (an ERE; anchor it with ^ where it must start a
 # row): the past tense of the status verb the turn ended on, then " for {n}"
-# (`app::STATUS_VERBS`, docs/chrome/status-indicator.md). Wait on this wherever any
+# (`app::STATUS_VERBS`, docs/screen/status-indicator.md). Wait on this wherever any
 # settle will do. A turn that runs past 30s ends on a later verb than it
 # opened on, so no single verb is safe there. A phase that tells turns apart
 # names that turn's verb instead (SUMMARY_TURN1…3, below). The same line lives
@@ -117,7 +117,7 @@ smoke_sanitize_env() {
 	# would mark that subscription configured and send every /model open to
 	# xAI; Phase 174 signs in against its own stub.
 	unset XAI_GROK_REFRESH_TOKEN
-	# Run from inside a herdr pane (docs/integrations/herdr.md), every phase's app would
+	# Run from inside a herdr pane (docs/cli/herdr.md), every phase's app would
 	# report its turns to the developer's real herdr — the pane the suite was
 	# started from flickering through a hundred agents' states. The herdr
 	# phase (132) points its own launches at a stub socket.
@@ -129,7 +129,7 @@ smoke_sanitize_env() {
 	# native arboard path takes the copy too, and the suite overwrites the
 	# developer's real clipboard on its way past.
 	unset DISPLAY WAYLAND_DISPLAY XAUTHORITY
-	# A copy is also routed on these (docs/commands/copy.md): an SSH login sends it to
+	# A copy is also routed on these (docs/slash-commands/copy.md): an SSH login sends it to
 	# the terminal beside the native clipboard, and GNU screen frames the
 	# escape for itself. The phases that play either set them on their own
 	# launches (28, 169), so a suite run from an SSH login or inside screen
@@ -141,7 +141,7 @@ smoke_sanitize_env() {
 	export ALTER_ZERO_TELEMETRY=0
 	# …nor may one ask github.com for a newer release (docs/distribution/update.md).
 	export ALTER_ZERO_UPDATE_CHECK=0
-	# The spinner tip (docs/chrome/tips.md) hangs a row under the status line once a
+	# The spinner tip (docs/screen/tips.md) hangs a row under the status line once a
 	# turn has run three seconds — a row every phase that holds a turn that
 	# long would find in the strip it asserts on. Off for the suite; the
 	# tips phase (125) turns them back on for its own launches.
@@ -165,14 +165,14 @@ smoke_sanitize_env() {
 	# spelled out in every launch string; Phases 146, 147, 177 and 178 turn it
 	# off for their own launches.
 	export ALTER_ZERO_VERBOSE=1
-	# A session opens on a random status verb (docs/chrome/status-indicator.md *The
+	# A session opens on a random status verb (docs/screen/status-indicator.md *The
 	# verb catalog*), and the phases tell a launch's turns apart by theirs
 	# (SUMMARY_TURN1…3, VERB_TURN1). Pinned to the table's first verb for the
 	# suite, exported (a phase's own launch string inherits it) and spelled
 	# out in every launch string.
 	export ALTER_ZERO_FIRST_VERB="$VERB_TURN1"
 	# The banner mascot blinks and moves while the conversation is empty
-	# (docs/chrome/mascot-animation.md), on a rhythm drawn by lot — so a capture of
+	# (docs/screen/mascot-animation.md), on a rhythm drawn by lot — so a capture of
 	# a fresh screen would hold whatever pose the lot fell on, and a byte
 	# count of an idle one whatever frame it wrote. Still for the suite,
 	# exported and spelled out in every launch string; the animation phase

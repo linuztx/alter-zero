@@ -1,5 +1,5 @@
 //! The mascots' idle animation: the frames, the clips, and the timeline that
-//! plays them (`docs/chrome/mascot-animation.md`).
+//! plays them (`docs/screen/mascot-animation.md`).
 
 use std::collections::BTreeSet;
 

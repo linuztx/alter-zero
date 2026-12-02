@@ -1,4 +1,4 @@
-//! The `/secrets` page (`docs/commands/secrets.md`): the list and the form, values
+//! The `/secrets` page (`docs/slash-commands/secrets.md`): the list and the form, values
 //! masked in the builder.
 
 use super::*;

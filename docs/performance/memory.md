@@ -1016,7 +1016,7 @@ change is held to the old code's output by a test.
 ## An idle animation, on the emptiest screen
 
 The banner mascot moves while the conversation is empty
-(`docs/chrome/mascot-animation.md`) — on the one screen where the process is at
+(`docs/screen/mascot-animation.md`) — on the one screen where the process is at
 its smallest, about 1.1 MB of memory of its own. As first written it added
 0.06 MB to that with the animation switched off and 0.18 MB with the
 mascot moving, and none of it was the animation's state, which is a clock

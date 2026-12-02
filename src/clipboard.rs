@@ -30,7 +30,7 @@
 //! `/copy`'s path. It sets the native clipboard via arboard and reaches the
 //! user's terminal: through tmux's own buffer inside tmux, and with an OSC
 //! 52 escape elsewhere. The terminal half always runs inside a multiplexer
-//! and over SSH, and is the fallback on a desktop. See `docs/commands/copy.md`.
+//! and over SSH, and is the fallback on a desktop. See `docs/slash-commands/copy.md`.
 //!
 //! The clipboard/terminal **I/O** here carries no unit tests (like `term.rs`);
 //! the happy paths need a real clipboard server, so they're exercised under

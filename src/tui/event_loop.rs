@@ -151,7 +151,7 @@ enum Wake {
     /// The `/login` device flow's worker: the code to show, then the
     /// sign-in's verdict (`docs/providers/copilot.md`).
     Device(DeviceEvent),
-    /// One subscription's `/usage` read (`docs/commands/usage.md`).
+    /// One subscription's `/usage` read (`docs/slash-commands/usage.md`).
     Usage(UsageResult),
     /// The `/plugins` page's one job — a read, an install, a clone —
     /// answered (`docs/extensions/plugins.md`).

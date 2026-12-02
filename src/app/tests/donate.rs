@@ -1,4 +1,4 @@
-//! The donation-address catalog and the `/donate` page (`docs/commands/donate.md`).
+//! The donation-address catalog and the `/donate` page (`docs/slash-commands/donate.md`).
 
 use super::*;
 

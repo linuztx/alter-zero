@@ -28,7 +28,7 @@ watching the screen with nothing to do. This is that row.
   inside the first slot, so what the user mostly sees is *the next tip at
   the next turn*; a long agentic turn gets a fresh one every few minutes,
   slow enough never to pull the eye off the reply streaming above it (the
-  verb already moves every 30 s, `docs/chrome/status-indicator.md`).
+  verb already moves every 30 s, `docs/screen/status-indicator.md`).
 - **It hangs off the status line** — directly under it, in the `⎿` gutter
   a tool's output hangs from, inside the status slot and above its trailing
   gap. Dim throughout, word-wrapped under the gutter on a terminal too
@@ -88,7 +88,7 @@ Two consequences follow, both deliberate:
   returns the same tip, not the next.
 
 All of it runs in `App::set_status_times` — the one place the boundary's
-clock reaches the status (`docs/chrome/status-indicator.md` *Where the impurity
+clock reaches the status (`docs/screen/status-indicator.md` *Where the impurity
 lives*) — so the pure core stays deterministic and the tests drive it with
 plain `Duration`s.
 

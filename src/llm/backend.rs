@@ -190,7 +190,7 @@ pub struct LlmBackend {
     /// session without one pays a vtable dispatch and nothing else. Subagents
     /// carry it too — re-tagged with their own id, so a hook can tell.
     hooks: Arc<dyn HookSink>,
-    /// The user's secrets (`docs/commands/secrets.md`), when the boundary attached
+    /// The user's secrets (`docs/slash-commands/secrets.md`), when the boundary attached
     /// them: every tool call this backend and its subagents run goes through
     /// `secret_exec::run_with_secrets` — the placeholders in an acting
     /// tool's arguments expanded for the executor alone, every output
@@ -335,7 +335,7 @@ impl LlmBackend {
         self
     }
 
-    /// Attach the user's secrets (`docs/commands/secrets.md`): the tool calls run
+    /// Attach the user's secrets (`docs/slash-commands/secrets.md`): the tool calls run
     /// with their placeholders expanded and their output redacted. The
     /// boundary attaches the shared registry to every backend it builds;
     /// without it a placeholder is ordinary text.
@@ -1140,7 +1140,7 @@ impl ReplySource for LlmBackend {
                     if let Ok(mut log) = turn_context.lock() {
                         log.record_call(&call.name, &call.arguments);
                     }
-                    // The one seam every call runs through (docs/commands/secrets.md):
+                    // The one seam every call runs through (docs/slash-commands/secrets.md):
                     // an acting tool gets its placeholders expanded, and
                     // whatever any tool reports comes back redacted.
                     super::secret_exec::run_with_secrets(
@@ -1519,7 +1519,7 @@ struct SubagentConfig {
     hooks: Arc<dyn HookSink>,
     /// The user's secrets, so a subagent's tool calls expand and redact
     /// them exactly as the lead's do — and its briefing names them
-    /// (`docs/commands/secrets.md`).
+    /// (`docs/slash-commands/secrets.md`).
     secrets: Option<crate::secrets::SecretRegistry>,
     /// Background compaction's slot, for the window a subagent compacts
     /// against (`docs/context/background-compaction.md` *Subagents*) — read, never
@@ -1567,7 +1567,7 @@ impl SubagentConfig {
 
     /// The **briefing** a subagent of `agent_type` opens on: the
     /// `<system-reminder>` naming the skills it can load (`docs/extensions/skills.md`)
-    /// and the secrets its tools can use (`docs/commands/secrets.md`) — `None` when
+    /// and the secrets its tools can use (`docs/slash-commands/secrets.md`) — `None` when
     /// neither section has anything to say, because this session has none
     /// or the type's `tools:` withholds every tool that would use them.
     ///
@@ -1678,7 +1678,7 @@ fn subagent_tool_specs(
 
 /// A subagent's whole briefing — the skills it may load and, behind them,
 /// the secrets its tools can use (the lead's reminder order,
-/// `docs/commands/secrets.md`) — wrapped as one `<system-reminder>`, `None` when
+/// `docs/slash-commands/secrets.md`) — wrapped as one `<system-reminder>`, `None` when
 /// neither has anything to say (no registry, every skill turned off, no
 /// secrets).
 ///
@@ -2230,7 +2230,7 @@ fn spawn_subagent_run(
                 if let Ok(mut log) = turn_context.lock() {
                     log.record_call(&call.name, &call.arguments);
                 }
-                // The lead's secrets seam, one level down (docs/commands/secrets.md).
+                // The lead's secrets seam, one level down (docs/slash-commands/secrets.md).
                 super::secret_exec::run_with_secrets(
                     secrets.as_ref(),
                     call,
@@ -2503,7 +2503,7 @@ fn stream_round_measured(
             if !delta.tool_calls.is_empty() {
                 // The model is generating a tool call: each piece goes out
                 // under its call's slot, so the status keeps ticking
-                // (docs/chrome/status-indicator.md) and a `write` previews as its
+                // (docs/screen/status-indicator.md) and a `write` previews as its
                 // content arrives (docs/tools/write-streaming.md). Close the
                 // thinking phase first if a reasoning burst preceded the call.
                 emitted = true;
@@ -3300,7 +3300,7 @@ mod tests {
         // A subagent starts on a fresh context, so the lead's reminder never
         // reaches it: a type that can run a command or write a file is told
         // the placeholders itself — beside the skills, never the values — and
-        // a type whose tools cannot use one is told nothing (docs/commands/secrets.md).
+        // a type whose tools cannot use one is told nothing (docs/slash-commands/secrets.md).
         let mut store = crate::secrets::SecretStore::new();
         store
             .apply(&crate::secrets::SecretDraft {

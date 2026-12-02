@@ -1,5 +1,5 @@
 //! The spinner-style catalog, the `/spinner` picker, and its persistence
-//! format (`docs/chrome/spinner.md`).
+//! format (`docs/screen/spinner.md`).
 
 use std::collections::BTreeMap;
 
@@ -36,7 +36,7 @@ fn the_catalog_holds_the_nine_styles_in_picker_order() {
 #[test]
 fn gravity_is_the_default_style() {
     // What a session with no `spinner.json` entry opens with — and so what
-    // `ui::status_line` renders (docs/chrome/spinner.md). The catalog still *lists*
+    // `ui::status_line` renders (docs/screen/spinner.md). The catalog still *lists*
     // the comet first; the list's order and the default are separate things,
     // and the picker seats its highlight on the active style either way.
     assert_eq!(
@@ -79,7 +79,7 @@ fn from_name_round_trips_case_insensitively() {
     assert_eq!(Spinner::from_name(""), None);
 }
 
-// ===== the persistence format — per working directory (docs/chrome/spinner.md,
+// ===== the persistence format — per working directory (docs/screen/spinner.md,
 // docs/config/per-directory-state.md) =====
 
 #[test]

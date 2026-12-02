@@ -792,7 +792,7 @@ fn command_exists(
 /// What every tier's `Command` gets before a stdio server's launch: stdin
 /// piped (the shared detach default is `/dev/null`), the config's `env`
 /// over the session's — the herdr pane id already dropped by the tier
-/// (`docs/integrations/herdr.md`; a server can be an agent whose herdr hook would take
+/// (`docs/cli/herdr.md`; a server can be an agent whose herdr hook would take
 /// the TUI's pane over), so only a config that sets it on purpose passes
 /// one — and `cwd`.
 fn stdio_configure(
@@ -2047,7 +2047,7 @@ mod tests {
     #[test]
     fn a_stdio_server_never_inherits_the_herdr_pane() {
         // A server can be an agent of its own (`codex mcp-server`), whose
-        // herdr hook would take the TUI's pane over (`docs/integrations/herdr.md`).
+        // herdr hook would take the TUI's pane over (`docs/cli/herdr.md`).
         let pane = std::ffi::OsStr::new(crate::herdr::PANE_ID_ENV);
         let command = configured(&BTreeMap::new());
         assert!(

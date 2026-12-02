@@ -1,5 +1,5 @@
 //! `/export` must cost memory in proportion to the text it writes, not to
-//! the styled rows the transcript is built of (`docs/commands/export.md`,
+//! the styled rows the transcript is built of (`docs/slash-commands/export.md`,
 //! `docs/performance/memory.md`).
 //!
 //! The export renders the Ctrl+O transcript — compact rows, one text slab

@@ -201,12 +201,12 @@ pub struct ThinkingSettings {
     pub can_disable: Option<bool>,
     /// The level the provider's record names as the model's default, when
     /// it names one — an effort's label, or `off` for a model that does not
-    /// think unless asked (`docs/commands/effort.md` *The default*). An older build
+    /// think unless asked (`docs/slash-commands/effort.md` *The default*). An older build
     /// reads `off` as no default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_effort: Option<String>,
     /// What the model's record says each level is for, mode label → line
-    /// (`docs/commands/effort.md`). The key is **absent** until a record has been
+    /// (`docs/slash-commands/effort.md`). The key is **absent** until a record has been
     /// read for it — a blob written before descriptions were kept, which
     /// the startup probe then asks about once — and an empty object once one
     /// was read and described nothing.
@@ -612,7 +612,7 @@ mod tests {
 
     #[test]
     fn a_default_of_off_round_trips_and_an_older_effort_default_still_reads() {
-        // A provider default of Off (docs/commands/effort.md *The default*) keeps the
+        // A provider default of Off (docs/slash-commands/effort.md *The default*) keeps the
         // key and is written as the mode's own label — which an older build
         // reads as no default at all, since `off` is no effort.
         let support = ReasoningSupport {
@@ -656,7 +656,7 @@ mod tests {
     #[test]
     fn level_descriptions_round_trip_and_an_older_blob_leaves_them_unknown() {
         // What a provider's record says each level is for rides the blob
-        // (docs/commands/effort.md) — as an object, label → text — and its three
+        // (docs/slash-commands/effort.md) — as an object, label → text — and its three
         // states each survive the file: described, read-and-undescribed (the
         // key written empty, so the next launch does not ask), and not known
         // yet (no key at all, which is also what an older file reads as).

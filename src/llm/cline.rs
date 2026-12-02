@@ -99,7 +99,7 @@ const CATALOG_PATH: &str = "/api/v1/ai/cline/models";
 
 /// The signed-in account's ClinePass plan, and what of its rolling windows
 /// is used — the two reads behind the Cline dashboard's subscription page,
-/// and the `/usage` page's (`docs/commands/usage.md`).
+/// and the `/usage` page's (`docs/slash-commands/usage.md`).
 const PLAN_PATH: &str = "/api/v1/users/me/plan";
 const USAGE_LIMITS_PATH: &str = "/api/v1/users/me/plan/usage-limits";
 

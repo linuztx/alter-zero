@@ -1,4 +1,4 @@
-# Chrome
+# Screen
 
 The furniture around the conversation: the startup banner and its mascot, the
 status line and its spinner, the tip under it, the toast above the box, and the

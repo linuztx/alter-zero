@@ -2,7 +2,7 @@
 
 use super::*;
 
-// --- session info (the footer under the box; see docs/chrome/footer.md) ---
+// --- session info (the footer under the box; see docs/screen/footer.md) ---
 
 #[test]
 fn session_info_is_unset_by_default() {

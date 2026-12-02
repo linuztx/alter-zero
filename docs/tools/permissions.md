@@ -394,7 +394,7 @@ scope is the exact command.
 The session has a **permission posture**, `permission::PermissionMode`, pinned
 flush at the footer's **right edge** (`{model} · {cwd}      auto` — its own
 zone, reserved off the left chain's truncation budget so a long cwd's `…` cut
-can never eat it; `docs/chrome/footer.md`) and **cycled** with **Shift+Tab** from the
+can never eat it; `docs/screen/footer.md`) and **cycled** with **Shift+Tab** from the
 composer, one step per press in increasing autonomy. The label's colour
 warms the same way (`footer_mode_color`): `manual` dim with the rest of the
 row, `edit` blue, `auto` amber, and `master` red — Claude Code's

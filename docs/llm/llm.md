@@ -320,7 +320,7 @@ Enter does to the session and to the directory (`docs/sessions/session-model.md`
   switch rebinds only the *next* turn's backend, so there's nothing to race. The
   switch confirmation is a transient toast (`Switched model to {id}` /
   `Can't switch to {id}: …`), not a committed message — a mid-turn switch must
-  not split the streaming reply. See `docs/chrome/toast.md`.
+  not split the streaming reply. See `docs/screen/toast.md`.
 - **The streaming strip stays above it** (updated 2026-08-08). "Replaces the
   composer" is meant literally: the picker's framed body takes the composer's
   rows plus the band's and the footer's, and *nothing else*. The running tool's
@@ -545,7 +545,7 @@ local half — a server's address, **tested before it is saved** — is
   resolution (`provider_choices`) and injects the `~`-relative `.env` path the
   provider-step hint names. The save confirmation is a transient toast
   (`Saved {ENV} — run /model to use {provider}`), not a committed message. See
-  `docs/chrome/toast.md`.
+  `docs/screen/toast.md`.
 - **The four list steps** (method, subscription, provider, local) share one grammar:
   type-to-filter (id/name substring), `↑/↓` move wrapping at the ends,
   PgUp/PgDn/Home/End jump, `Enter` activates the highlighted row (on the

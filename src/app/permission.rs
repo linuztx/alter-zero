@@ -364,7 +364,7 @@ impl App {
                 // Read, don't `take_input`: the stashed draft's paste
                 // placeholders are still live and must not be spliced here.
                 // The feedback goes to the model, so a stored secret's value
-                // in it is redacted all the same (docs/commands/secrets.md).
+                // in it is redacted all the same (docs/slash-commands/secrets.md).
                 let feedback = self.redact_typed(self.input.text().trim().to_string());
                 self.input.clear();
                 let feedback = (!feedback.is_empty()).then_some(feedback);

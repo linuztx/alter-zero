@@ -56,7 +56,7 @@ differences are these:
 The tool exists for one reason: a session on another provider has no other
 way to reach a ChatGPT plan's image quota. The conversation's provider and
 the image provider are separate, much as `/usage` reads every subscription
-that is signed in, not just the one in use (`docs/commands/usage.md`). That is why
+that is signed in, not just the one in use (`docs/slash-commands/usage.md`). That is why
 the gate is the stored sign-in, not the active model.
 
 ## The tool

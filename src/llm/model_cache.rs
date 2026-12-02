@@ -388,7 +388,7 @@ impl<'a> RowOut<'a> {
 /// blob's spelling, its `descriptions` object included: the key is written
 /// (empty, where the record described nothing) for every ladder a record
 /// was read for, and left out only for one whose descriptions are not known
-/// (`docs/commands/effort.md`).
+/// (`docs/slash-commands/effort.md`).
 #[derive(Serialize)]
 struct ReasoningOut<'a> {
     efforts: Vec<&'static str>,
@@ -580,7 +580,7 @@ mod tests {
     #[test]
     fn a_rows_default_of_off_reads_back_as_off() {
         // A record whose model does not think unless asked
-        // (docs/commands/effort.md *The default*): kept as the mode's own label.
+        // (docs/slash-commands/effort.md *The default*): kept as the mode's own label.
         use crate::llm::reasoning::ThinkingMode;
         let kept = listing(vec![ModelEntry {
             reasoning: Some(ReasoningSupport {
@@ -600,7 +600,7 @@ mod tests {
     #[test]
     fn a_rows_level_descriptions_read_back_and_an_older_file_leaves_them_unknown() {
         // A row keeps what its record said each level is for
-        // (docs/commands/effort.md), and whether it was read at all: a described
+        // (docs/slash-commands/effort.md), and whether it was read at all: a described
         // ladder, one read and left undescribed, and — a file written before
         // descriptions were kept — one not known yet, which a pick made from
         // it carries on to the startup probe.

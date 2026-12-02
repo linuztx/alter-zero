@@ -804,7 +804,7 @@ reaches its own scripts the same way from any subdirectory:
 It used to be the cwd, so launched in `repo/src` that command named a script
 that does not exist, the hook failed open, and a guard it was meant to run
 never did. Like every shell child, a hook runs without the herdr pane id
-(`docs/integrations/herdr.md`).
+(`docs/cli/herdr.md`).
 
 The `/settings` menu carries a **Hooks** row. It is a plain on/off toggle,
 which is all a cycling menu with no free-text field can ever offer, and it

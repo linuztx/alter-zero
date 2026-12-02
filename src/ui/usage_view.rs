@@ -1,4 +1,4 @@
-//! The read-only `/usage` page. See `docs/commands/usage.md`.
+//! The read-only `/usage` page. See `docs/slash-commands/usage.md`.
 //!
 //! The `/context` page's frame — the family's rules and two-column inset,
 //! the `❯` on the highlighted section, the pages' title dress, the dim hint
@@ -901,7 +901,7 @@ pub fn usage_page_height(app: &App, width: u16, term_height: u16) -> Option<u16>
 /// Render the **inline** `/usage` page into the live region, in place of the
 /// composer — the page built for the area's own height, bottom-anchored like
 /// every framed page (`docs/architecture/view-flow.md`). Pure — `render_live` paints this.
-/// See `docs/commands/usage.md`.
+/// See `docs/slash-commands/usage.md`.
 pub fn render_usage_page(area: Rect, buf: &mut Buffer, app: &App) {
     super::view_flow::render_framed_tail(area, buf, usage_view_lines(app, area.width, area.height));
 }

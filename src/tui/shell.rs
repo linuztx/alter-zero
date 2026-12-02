@@ -59,7 +59,7 @@ pub(crate) fn spawn_shell_command(
         // terminal, so a password prompt (`! sudo …`) fails fast instead of
         // writing over the TUI (the `llm::exec` pattern; see
         // `subprocess`, docs/input/shell-command.md).
-        // The user's secrets (docs/commands/secrets.md): a placeholder in the command
+        // The user's secrets (docs/slash-commands/secrets.md): a placeholder in the command
         // runs as its value — the one copy that ever holds it — while the
         // cell, the history and a Ctrl+B hand-off keep the command as typed.
         // A placeholder naming nothing stored runs nothing: the cell says
@@ -215,7 +215,7 @@ pub(crate) fn spawn_shell_command(
         let mut output = fold.finish();
         // …and what the command printed is redacted before anything reads
         // it — as a cut tail when the cap bit, since a cut through a value
-        // leaves its first half behind (docs/commands/secrets.md).
+        // leaves its first half behind (docs/slash-commands/secrets.md).
         if let Some(secrets) = &secrets {
             output = if truncated {
                 secrets.redact_cut_tail(&output)

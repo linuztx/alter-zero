@@ -1,4 +1,4 @@
-//! The spinner tip's walk (`docs/chrome/tips.md`): which catalog tip a turn's status
+//! The spinner tip's walk (`docs/screen/tips.md`): which catalog tip a turn's status
 //! line shows, when it draws one, and what keeps the row — and the walk —
 //! still.
 //!
@@ -10,7 +10,7 @@
 use super::*;
 use crate::tips::{tip, tip_slot};
 
-/// The tip a turn's status line is showing (`docs/chrome/tips.md`): which catalog
+/// The tip a turn's status line is showing (`docs/screen/tips.md`): which catalog
 /// entry, and the rotation slot it was drawn for. A later slot draws the next
 /// tip; every frame of the same slot keeps this one — hidden or not — so a
 /// checklist that comes and goes, or **Show tips** toggled off and on, brings

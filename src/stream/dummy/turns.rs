@@ -34,7 +34,7 @@ const DUMMY_THINKING: &str = "Let me read the file first.\nThen edit it and run 
 /// model emits while producing a `tool_calls` request: the name, then the
 /// arguments. These calls preview nothing, so they only feed the token tally
 /// and the status ticks while the model *generates* them (like
-/// [`DUMMY_THINKING`] does for reasoning, `docs/chrome/status-indicator.md`). The
+/// [`DUMMY_THINKING`] does for reasoning, `docs/screen/status-indicator.md`). The
 /// file-change demo's `write` is generated from its real arguments instead,
 /// so the file streams into its cell (`files_turn`, `docs/tools/write-streaming.md`).
 const DUMMY_READ_CALL: &[&str] = &["read", "{\"file_path\":", "\"about.py\"}"];
@@ -756,7 +756,7 @@ pub(in crate::stream) fn tasks_turn(cue: &Cue) -> Vec<StreamEvent> {
         events.extend(say(segment));
         for (wire, args) in *calls {
             // The model "generating" the call ticks the tally, like every
-            // other scripted round (docs/chrome/status-indicator.md).
+            // other scripted round (docs/screen/status-indicator.md).
             events.push(generating(0, wire, "(…)"));
             events.push(task_call(&mut store, wire, args));
         }

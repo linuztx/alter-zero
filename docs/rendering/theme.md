@@ -77,11 +77,11 @@ every page title and the status verb's resting colour
 `footer_model_color()` is `accent` and `footer_cwd_color()` `success`,
 `shimmer_highlight()` is `text`, `tool_pulse_bright()` is `dim`,
 `toast_error_color()` is `error` mixed a third of the way to `dim`
-(`docs/chrome/toast.md`), and so
+(`docs/screen/toast.md`), and so
 on): the roles are what `theme.rs` has always named, the palette is what
 each theme paints them with, so a new theme is one table of twenty
 values and nothing else. (There were twenty-one until the status verb left
-codex's grey for the page titles' gradient, `docs/chrome/status-indicator.md`: its
+codex's grey for the page titles' gradient, `docs/screen/status-indicator.md`: its
 `shimmer_base` role had nothing left to paint.) The Catppuccin flavours take
 the flavour's own roles (`text`/`subtext1` inks, `overlay1`/`overlay2` for the dim and the
 rules, `surface0`/`surface1` grounds, `sky` for the accent, `blue` for the
@@ -94,7 +94,7 @@ blocks wore under it — so whoever liked the old look keeps it
 (`one_dark_is_the_original_look_value_for_value`). That is the palette's
 promise, not every later use of it: the status verb's gradient and the
 footer's colours read those same values in places the original chrome left
-grey (`docs/chrome/footer.md`).
+grey (`docs/screen/footer.md`).
 
 Two entries behave differently, and their descriptions say so, since the
 picker's description row is where a user learns why a theme looks wrong on
@@ -127,7 +127,7 @@ triples and mix when both ends are `Rgb`, else pick the nearer end
 mascot gradient, the sparkle/blocks/gravity/wave spinners, the tool pulse,
 the status shimmer — is unchanged in shape. The error toast's softened red
 rides the same rule, so under `ansi` it keeps the terminal's own `Red`
-(`docs/chrome/toast.md`).
+(`docs/screen/toast.md`).
 
 ## The ambient active theme
 
@@ -334,8 +334,8 @@ Then the things a theme picker exists for:
   folded onto its own spans before it is placed (`fold_line_style`), and the
   composed row carries no line style of its own
   (`the_bubble_ground_stays_in_the_preview_column`).
-- **One layout, three pickers.** The `/mascot` (`docs/chrome/mascot.md`) and
-  `/spinner` (`docs/chrome/spinner.md`) pickers lay their previews out the same
+- **One layout, three pickers.** The `/mascot` (`docs/screen/mascot.md`) and
+  `/spinner` (`docs/screen/spinner.md`) pickers lay their previews out the same
   way, through the same pieces in `ui::model_view`: `picker_header` (the
   title over its subtitle), `marked_row_head` (the family row's indent,
   marker and name), `list_counter_line` (the counter under the window),

@@ -1,4 +1,4 @@
-//! The read-only `/donate` page (`docs/commands/donate.md`).
+//! The read-only `/donate` page (`docs/slash-commands/donate.md`).
 
 use super::*;
 use crate::app::DONATION_ADDRESSES;

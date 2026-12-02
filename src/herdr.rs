@@ -1,5 +1,5 @@
 //! herdr support — telling the multiplexer pane this session runs in what
-//! the agent is doing (`docs/integrations/herdr.md`).
+//! the agent is doing (`docs/cli/herdr.md`).
 //!
 //! [herdr](https://herdr.dev) is a terminal multiplexer for coding agents:
 //! its sidebar shows every pane's agent as **working**, **blocked** on the

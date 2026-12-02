@@ -389,7 +389,7 @@ fn listed_efforts(labels: &[&str]) -> (Vec<ReasoningEffort>, bool) {
     (efforts, offers_none)
 }
 
-/// The level a record names as the model's default (`docs/commands/effort.md` *The
+/// The level a record names as the model's default (`docs/slash-commands/effort.md` *The
 /// default*) — OpenRouter's `default_effort`, the ChatGPT backend's
 /// `default_reasoning_level`, xAI's `default_reasoning_effort`, Venice's
 /// `defaultReasoningEffort` — as a mode: an effort, or the APIs' `none` as
@@ -515,7 +515,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
         // reason unless the request asks, so the API's default is Off, and
         // `default_effort` only the level it reasons at once asked. Where Off
         // is not a mode the model has, that named level stays the default
-        // (docs/commands/effort.md *The default*).
+        // (docs/slash-commands/effort.md *The default*).
         let thinks_by_default = reasoning
             .get("default_enabled")
             .and_then(serde_json::Value::as_bool)
@@ -620,7 +620,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
         }
         // The one listing that says what a level is **for**: each object
         // entry's `description`, kept per mode for the `/effort` page
-        // (`docs/commands/effort.md`). A listed `none` is the off switch, so its line
+        // (`docs/slash-commands/effort.md`). A listed `none` is the off switch, so its line
         // describes `Off`; an entry without one describes nothing.
         let described = levels.iter().filter_map(|level| {
             let label = level.get("effort")?.as_str()?;
@@ -1980,7 +1980,7 @@ mod tests {
 
     #[test]
     fn a_chatgpt_records_level_descriptions_are_kept_per_mode() {
-        // The one listing that says what a level is for (docs/commands/effort.md):
+        // The one listing that says what a level is for (docs/slash-commands/effort.md):
         // every entry is `{effort, description}`, and the `/effort` page
         // shows those words rather than its own. A listed `none` is the off
         // switch, so its line describes `Off`.
@@ -2046,7 +2046,7 @@ mod tests {
     fn every_parsed_ladder_says_whether_its_record_described_the_levels() {
         // A parsed record always answers the question (`Some`), whichever
         // provider's shape it is — an unanswered one would have the startup
-        // probe ask again at every launch (docs/commands/effort.md *An older file
+        // probe ask again at every launch (docs/slash-commands/effort.md *An older file
         // learns them once*). Only the ChatGPT backend's has anything to say.
         use crate::llm::reasoning::LevelDescriptions;
         let bodies = [
@@ -2586,7 +2586,7 @@ mod tests {
         );
         assert!(support.can_disable);
         // `default_enabled: false`: the model does not think unless asked,
-        // which is where it starts (docs/commands/effort.md *The default*).
+        // which is where it starts (docs/slash-commands/effort.md *The default*).
         assert_eq!(support.default_effort, Some(ThinkingMode::Off));
     }
 
@@ -2984,7 +2984,7 @@ mod tests {
         assert_eq!(qwen.vision, Some(false));
         // …a ladder that is assumed, and so describes nothing — which is
         // still an answer, not the "not known yet" the startup probe would
-        // keep asking about (docs/commands/effort.md).
+        // keep asking about (docs/slash-commands/effort.md).
         assert_eq!(
             qwen.reasoning.as_ref().and_then(|r| r.descriptions.clone()),
             Some(LevelDescriptions::NONE)

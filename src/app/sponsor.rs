@@ -1,6 +1,6 @@
 //! The `/sponsor` page: where to sponsor the developer and how to reach
 //! them, and the read-only inline page that shows both. See
-//! `docs/commands/sponsor.md`.
+//! `docs/slash-commands/sponsor.md`.
 //!
 //! The `/donate` page's twin ([`super::donate`]): **no text entry** —
 //! navigation and copy are the whole grammar — so the hardware cursor hides

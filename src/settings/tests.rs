@@ -795,7 +795,7 @@ fn the_update_check_never_reaches_settings_json() {
     assert_eq!(file, SessionSettings::default());
 }
 
-// ===== the Show tips row (docs/chrome/tips.md) =====
+// ===== the Show tips row (docs/screen/tips.md) =====
 
 #[test]
 fn the_show_tips_row_is_on_by_default_and_cycles_anywhere() {
@@ -929,7 +929,7 @@ fn the_ask_timeout_row_follows_max_tool_calls() {
     assert_eq!(all[at + 1], SettingKey::Tips);
 }
 
-// ===== the Animate mascot row (docs/chrome/mascot-animation.md) =====
+// ===== the Animate mascot row (docs/screen/mascot-animation.md) =====
 
 #[test]
 fn the_mascot_animates_until_a_directory_turns_it_off() {

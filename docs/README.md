@@ -30,8 +30,8 @@ Which command to run after a change is not here — it is
 | [architecture/](architecture/) | The design and its invariants, the module map, the event loop, and the inline viewport's frame pipeline (commits, flicker, flows into scrollback, overlay repaints) |
 | [rendering/](rendering/) | How content is drawn: markdown, streaming tables, links, inline images, diff marking, long output, themes, the thinking stream, the Ctrl+O transcript |
 | [input/](input/) | The composer and the keys around it: textarea, pastes, history and Ctrl+R, the `@`/`$`/`?` bands, `!` shell mode, the mid-turn queue, Esc and Esc-Esc |
-| [chrome/](chrome/) | The startup banner and mascot, the status line and spinner, tips, toasts, the footer |
-| [commands/](commands/) | Slash commands that are a page of their own: `/copy`, `/export`, `/diff`, `/init`, `/usage`, `/effort`, `/secrets`, `/donate`, `/sponsor`, `/discord` |
+| [screen/](screen/) | The startup banner and mascot, the status line and spinner, tips, toasts, the footer |
+| [slash-commands/](slash-commands/) | Slash commands that are a page of their own: `/copy`, `/export`, `/diff`, `/init`, `/usage`, `/effort`, `/secrets`, `/donate`, `/sponsor`, `/discord` |
 | [llm/](llm/) | The model backend: `/model`, the model-list cache, thinking modes, fast mode, prompt caching, the lost-connection wait, replies that answer nothing |
 | [providers/](providers/) | Each provider and its sign-in: the `/login` fork and Copilot, ChatGPT, Anthropic, Cline, Antigravity, xAI, Venice, Ollama, local servers, your own `providers.toml` |
 | [context/](context/) | What the model sees: the derived context and Ctrl+D, compaction, `/context`, `AGENTS.md`, the system prompt's blocks, token estimates |
@@ -40,8 +40,7 @@ Which command to run after a change is not here — it is
 | [extensions/](extensions/) | Hooks, MCP servers, skills, plugins, and built-ins kept current |
 | [config/](config/) | `/settings`, per-directory state, the project `.alter-zero/` layer, the trust review, `.agents/` |
 | [sessions/](sessions/) | Rollout files and `/resume`, rollout records, filesystem checkpoints, the per-session model |
-| [cli/](cli/) | Flags, `--help`, `--continue`/`--resume`, `[PROMPT]`, headless `-p`, the `mcp` subcommand |
-| [integrations/](integrations/) | Running inside herdr |
+| [cli/](cli/) | Flags, `--help`, `--continue`/`--resume`, `[PROMPT]`, headless `-p`, the `mcp` subcommand, running inside herdr |
 | [distribution/](distribution/) | Releases and `install.sh`, npm, AUR, Docker, the update check, telemetry |
 | [performance/](performance/) | Measured budgets: memory, the idle text layout, input latency, binary size, build time |
 | [testing/](testing/) | The smoke suite and the dummy backend |
@@ -57,7 +56,7 @@ For a whole area:
 | Code | Pages |
 | --- | --- |
 | `src/main.rs`, `src/tui/event_loop.rs`, `src/frame.rs` | [architecture/async-rewrite](architecture/async-rewrite.md), [performance/input-latency](performance/input-latency.md) |
-| `src/term.rs`, `src/term/` | [architecture/design](architecture/design.md) (invariants 1 and 3), [architecture/flicker](architecture/flicker.md), [architecture/overlay-repaint](architecture/overlay-repaint.md), [chrome/mascot-animation](chrome/mascot-animation.md) (`anchor`), [rendering/images](rendering/images.md) (`query`) |
+| `src/term.rs`, `src/term/` | [architecture/design](architecture/design.md) (invariants 1 and 3), [architecture/flicker](architecture/flicker.md), [architecture/overlay-repaint](architecture/overlay-repaint.md), [screen/mascot-animation](screen/mascot-animation.md) (`anchor`), [rendering/images](rendering/images.md) (`query`) |
 | `src/app/`, `src/ui/`, `src/tui/`, `src/stream/` as a whole | [architecture/module-layout](architecture/module-layout.md) — one row per file |
 | `src/ui/layout.rs`, `src/ui/live.rs` | [architecture/design](architecture/design.md), [architecture/strip-flow](architecture/strip-flow.md) |
 | `src/ui/view_flow.rs`, any composer-replacing page | [architecture/view-flow](architecture/view-flow.md) |
@@ -66,7 +65,7 @@ For a whole area:
 | `src/links.rs` | [rendering/links](rendering/links.md) |
 | `src/images/` | [rendering/images](rendering/images.md), [performance/memory](performance/memory.md) |
 | `src/textarea.rs`, `src/paste.rs`, `src/history.rs`, `src/file_search.rs`, `src/steer.rs` | [input/](input/) |
-| `src/clipboard.rs`, `src/clipboard/` | [input/image-paste](input/image-paste.md), [commands/copy](commands/copy.md) |
+| `src/clipboard.rs`, `src/clipboard/` | [input/image-paste](input/image-paste.md), [slash-commands/copy](slash-commands/copy.md) |
 | `src/stream/` | [testing/dummy-backend](testing/dummy-backend.md), [architecture/module-layout](architecture/module-layout.md) |
 | `src/llm/` backend, wires, models | [llm/](llm/), [providers/](providers/) |
 | `src/llm/agent.rs`, `src/llm/tools.rs`, `src/llm/exec.rs` | [tools/tools](tools/tools.md) |
@@ -84,9 +83,9 @@ For a whole area:
 | `src/session.rs`, `src/checkpoint.rs` | [sessions/](sessions/) |
 | `src/settings.rs`, `src/trust.rs` | [config/](config/) |
 | `src/cli.rs`, `src/headless.rs` | [cli/](cli/) |
-| `src/secrets.rs`, `src/git_diff.rs` | [commands/secrets](commands/secrets.md), [commands/diff](commands/diff.md) |
-| `src/tips.rs` | [chrome/tips](chrome/tips.md) |
-| `src/herdr.rs` | [integrations/herdr](integrations/herdr.md) |
+| `src/secrets.rs`, `src/git_diff.rs` | [slash-commands/secrets](slash-commands/secrets.md), [slash-commands/diff](slash-commands/diff.md) |
+| `src/tips.rs` | [screen/tips](screen/tips.md) |
+| `src/herdr.rs` | [cli/herdr](cli/herdr.md) |
 | `src/update.rs`, `src/telemetry.rs` | [distribution/update](distribution/update.md), [distribution/telemetry](distribution/telemetry.md) |
 | `build.rs`, `layout/` | [performance/text-layout](performance/text-layout.md) |
 | `providers.toml` | [llm/llm](llm/llm.md), [providers/user-providers](providers/user-providers.md) |
@@ -102,28 +101,28 @@ For a whole area:
 | Command | Page |
 | --- | --- |
 | `/clear` | [architecture/design](architecture/design.md), [input/interrupt](input/interrupt.md) |
-| `/copy` | [commands/copy](commands/copy.md) |
-| `/export` | [commands/export](commands/export.md) |
-| `/init` | [commands/init](commands/init.md) |
+| `/copy` | [slash-commands/copy](slash-commands/copy.md) |
+| `/export` | [slash-commands/export](slash-commands/export.md) |
+| `/init` | [slash-commands/init](slash-commands/init.md) |
 | `/compact` | [context/compact](context/compact.md), [context/background-compaction](context/background-compaction.md) |
 | `/context` | [context/context-usage](context/context-usage.md) |
-| `/usage` | [commands/usage](commands/usage.md) |
+| `/usage` | [slash-commands/usage](slash-commands/usage.md) |
 | `/resume` | [sessions/resume](sessions/resume.md) |
 | `/model` | [llm/llm](llm/llm.md), [llm/model-cache](llm/model-cache.md) |
-| `/effort` | [commands/effort](commands/effort.md), [llm/reasoning](llm/reasoning.md) |
+| `/effort` | [slash-commands/effort](slash-commands/effort.md), [llm/reasoning](llm/reasoning.md) |
 | `/fast` and other speed tiers | [llm/fast-mode](llm/fast-mode.md) |
-| `/diff` | [commands/diff](commands/diff.md) |
+| `/diff` | [slash-commands/diff](slash-commands/diff.md) |
 | `/login` | [providers/copilot](providers/copilot.md) (the fork), then the provider's own page |
 | `/settings` | [config/settings](config/settings.md) |
 | `/theme` | [rendering/theme](rendering/theme.md) |
-| `/mascot` | [chrome/mascot](chrome/mascot.md) |
-| `/spinner` | [chrome/spinner](chrome/spinner.md) |
+| `/mascot` | [screen/mascot](screen/mascot.md) |
+| `/spinner` | [screen/spinner](screen/spinner.md) |
 | `/hooks` | [extensions/hooks-menu](extensions/hooks-menu.md) |
 | `/skills` | [extensions/skills](extensions/skills.md) |
 | `/mcp` | [extensions/mcp](extensions/mcp.md) |
 | `/plugins` | [extensions/plugins](extensions/plugins.md) |
-| `/donate`, `/sponsor`, `/discord` | [commands/donate](commands/donate.md), [commands/sponsor](commands/sponsor.md), [commands/discord](commands/discord.md) |
-| `/secrets` | [commands/secrets](commands/secrets.md) |
+| `/donate`, `/sponsor`, `/discord` | [slash-commands/donate](slash-commands/donate.md), [slash-commands/sponsor](slash-commands/sponsor.md), [slash-commands/discord](slash-commands/discord.md) |
+| `/secrets` | [slash-commands/secrets](slash-commands/secrets.md) |
 
 ## Find the page for a key
 
@@ -179,24 +178,24 @@ message — is the page of that name below.
 | [context](context/context.md) | context |
 | [context-usage](context/context-usage.md) | context |
 | [copilot](providers/copilot.md) | providers |
-| [copy](commands/copy.md) | commands |
+| [copy](slash-commands/copy.md) | slash-commands |
 | [credits](credits.md) | (root) |
 | [design](architecture/design.md) | architecture |
-| [diff](commands/diff.md) | commands |
-| [discord](commands/discord.md) | commands |
+| [diff](slash-commands/diff.md) | slash-commands |
+| [discord](slash-commands/discord.md) | slash-commands |
 | [docker](distribution/docker.md) | distribution |
-| [donate](commands/donate.md) | commands |
+| [donate](slash-commands/donate.md) | slash-commands |
 | [dummy-backend](testing/dummy-backend.md) | testing |
-| [effort](commands/effort.md) | commands |
+| [effort](slash-commands/effort.md) | slash-commands |
 | [environment](context/environment.md) | context |
-| [export](commands/export.md) | commands |
+| [export](slash-commands/export.md) | slash-commands |
 | [fast-mode](llm/fast-mode.md) | llm |
 | [file-search](input/file-search.md) | input |
 | [flicker](architecture/flicker.md) | architecture |
-| [footer](chrome/footer.md) | chrome |
-| [header](chrome/header.md) | chrome |
+| [footer](screen/footer.md) | screen |
+| [header](screen/header.md) | screen |
 | [headless](cli/headless.md) | cli |
-| [herdr](integrations/herdr.md) | integrations |
+| [herdr](cli/herdr.md) | cli |
 | [history-persistence](input/history-persistence.md) | input |
 | [history-search](input/history-search.md) | input |
 | [hooks](extensions/hooks.md) | extensions |
@@ -204,7 +203,7 @@ message — is the page of that name below.
 | [image-paste](input/image-paste.md) | input |
 | [imagegen](tools/imagegen.md) | tools |
 | [images](rendering/images.md) | rendering |
-| [init](commands/init.md) | commands |
+| [init](slash-commands/init.md) | slash-commands |
 | [inline-diff](rendering/inline-diff.md) | rendering |
 | [input-history](input/input-history.md) | input |
 | [input-latency](performance/input-latency.md) | performance |
@@ -215,8 +214,8 @@ message — is the page of that name below.
 | [local-models](providers/local-models.md) | providers |
 | [long-lines](rendering/long-lines.md) | rendering |
 | [markdown](rendering/markdown.md) | rendering |
-| [mascot](chrome/mascot.md) | chrome |
-| [mascot-animation](chrome/mascot-animation.md) | chrome |
+| [mascot](screen/mascot.md) | screen |
+| [mascot-animation](screen/mascot-animation.md) | screen |
 | [mcp](extensions/mcp.md) | extensions |
 | [mcp-cli](cli/mcp-cli.md) | cli |
 | [memory](performance/memory.md) | performance |
@@ -240,7 +239,7 @@ message — is the page of that name below.
 | [resume](sessions/resume.md) | sessions |
 | [rollout-records](sessions/rollout-records.md) | sessions |
 | [scratchpad](tools/scratchpad.md) | tools |
-| [secrets](commands/secrets.md) | commands |
+| [secrets](slash-commands/secrets.md) | slash-commands |
 | [session-model](sessions/session-model.md) | sessions |
 | [settings](config/settings.md) | config |
 | [shell-command](input/shell-command.md) | input |
@@ -250,9 +249,9 @@ message — is the page of that name below.
 | [skills](extensions/skills.md) | extensions |
 | [slow-stream](architecture/slow-stream.md) | architecture |
 | [smoke](testing/smoke.md) | testing |
-| [spinner](chrome/spinner.md) | chrome |
-| [sponsor](commands/sponsor.md) | commands |
-| [status-indicator](chrome/status-indicator.md) | chrome |
+| [spinner](screen/spinner.md) | screen |
+| [sponsor](slash-commands/sponsor.md) | slash-commands |
+| [status-indicator](screen/status-indicator.md) | screen |
 | [strip-flow](architecture/strip-flow.md) | architecture |
 | [subagents](agents/subagents.md) | agents |
 | [system-prompt](context/system-prompt.md) | context |
@@ -264,8 +263,8 @@ message — is the page of that name below.
 | [theme](rendering/theme.md) | rendering |
 | [thinking-stream](rendering/thinking-stream.md) | rendering |
 | [timestamps](rendering/timestamps.md) | rendering |
-| [tips](chrome/tips.md) | chrome |
-| [toast](chrome/toast.md) | chrome |
+| [tips](screen/tips.md) | screen |
+| [toast](screen/toast.md) | screen |
 | [token-estimate](context/token-estimate.md) | context |
 | [tool-groups](tools/tool-groups.md) | tools |
 | [tool-pulse](rendering/tool-pulse.md) | rendering |
@@ -276,7 +275,7 @@ message — is the page of that name below.
 | [tty-detach](tools/tty-detach.md) | tools |
 | [unfinished-replies](llm/unfinished-replies.md) | llm |
 | [update](distribution/update.md) | distribution |
-| [usage](commands/usage.md) | commands |
+| [usage](slash-commands/usage.md) | slash-commands |
 | [user-providers](providers/user-providers.md) | providers |
 | [venice](providers/venice.md) | providers |
 | [view-flow](architecture/view-flow.md) | architecture |

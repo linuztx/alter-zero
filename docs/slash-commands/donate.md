@@ -193,11 +193,11 @@ pure core decides *what* is copied, the loop does the I/O
 (`tui::donate::Session::copy_donation_address`): the `/copy` clipboard path
 (`Session::copy_text` over `clipboard::copy_to_clipboard`: arboard, then the
 user's terminal, through tmux's own buffer inside tmux and an OSC 52 escape
-elsewhere; the native lease held for the app's lifetime, `docs/commands/copy.md`),
+elsewhere; the native lease held for the app's lifetime, `docs/slash-commands/copy.md`),
 then a transient toast — `Copied the BTC address to
 clipboard`, worded for what was actually copied, the `/login` device page's
 `Copied the code to clipboard` sibling — or a red `Copy failed: {reason}`.
-Never a scrollback bullet (`docs/chrome/toast.md`).
+Never a scrollback bullet (`docs/screen/toast.md`).
 
 ## API
 
@@ -244,8 +244,8 @@ Never a scrollback bullet (`docs/chrome/toast.md`).
 
 ## Shared with `/sponsor` and `/discord`
 
-The `/sponsor` page (`docs/commands/sponsor.md`) is this page over another catalog,
-and the `/discord` page (`docs/commands/discord.md`) is that page over one invite,
+The `/sponsor` page (`docs/slash-commands/sponsor.md`) is this page over another catalog,
+and the `/discord` page (`docs/slash-commands/discord.md`) is that page over one invite,
 so the parts are shared from `donate_view`: `title_line` takes the words on
 either side of the app's name (here the verb alone), `label_line` a row's
 two words, `value_box` the boxed text and an optional link target (none

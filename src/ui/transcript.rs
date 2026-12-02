@@ -28,7 +28,7 @@ use super::wrap::{cols, truncate_cols};
 use super::*;
 
 /// Build the full conversation transcript shown in the tool-output view: the
-/// startup header banner (docs/chrome/header.md — the overlay mirrors the inline
+/// startup header banner (docs/screen/header.md — the overlay mirrors the inline
 /// scrollback, which opens with it), then every user/assistant/error message
 /// **and** every tool call's complete output, interleaved in the exact order
 /// they happened (straight from `App::history`), followed by the live tail —
@@ -49,7 +49,7 @@ pub fn transcript_lines(app: &App, width: u16) -> Vec<Line<'static>> {
 
 /// [`transcript_lines`]' rows as the walk leaves them — compact, not one
 /// expanded: what `/export` reads a row's text at a time
-/// ([`CachedLines::row_text`], `docs/commands/export.md`).
+/// ([`CachedLines::row_text`], `docs/slash-commands/export.md`).
 pub(super) fn transcript_rows(app: &App, width: u16) -> CachedLines {
     transcript_build(app, width).rows
 }
@@ -665,7 +665,7 @@ fn agent_transcript_into<R: RowSink>(
 }
 
 /// [`agent_transcript`]'s rows alone, as owned lines. (`/export` reads the
-/// page's compact rows instead, a row's text at a time — `docs/commands/export.md`.)
+/// page's compact rows instead, a row's text at a time — `docs/slash-commands/export.md`.)
 #[must_use]
 pub fn agent_transcript_lines(app: &App, width: u16) -> Option<Vec<Line<'static>>> {
     agent_transcript(app, width).map(|page| page.lines)
@@ -1170,7 +1170,7 @@ impl TranscriptCache {
             theme: super::palette::active_theme(),
         });
         // The header banner tops the transcript exactly as it tops the
-        // inline conversation (docs/chrome/header.md) — the overlay mirrors the
+        // inline conversation (docs/screen/header.md) — the overlay mirrors the
         // real scrollback, so Ctrl+O never hides it.
         self.rows.clear();
         self.rows.extend(header_lines(app, width));

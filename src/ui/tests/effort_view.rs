@@ -1,4 +1,4 @@
-//! The `/effort` slider page (`docs/commands/effort.md`).
+//! The `/effort` slider page (`docs/slash-commands/effort.md`).
 
 use super::*;
 use crate::app::Theme;
@@ -641,7 +641,7 @@ fn an_on_off_reasoner_is_a_two_stop_toggle() {
 
 #[test]
 fn the_hint_names_d_for_the_default_where_it_fits_and_never_cuts_esc() {
-    // `d` takes the knob to the default (docs/commands/effort.md). On a
+    // `d` takes the knob to the default (docs/slash-commands/effort.md). On a
     // terminal too narrow for the whole hint that clause goes first, so the
     // three the page cannot be used without — adjust, confirm, cancel — stay
     // whole rather than losing their end to a `…`.

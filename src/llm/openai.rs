@@ -52,7 +52,7 @@ const CANCEL_POLL_INTERVAL: Duration = Duration::from_millis(50);
 /// [`ThinkingSplitter`], plus the tool-call pieces streamed this frame — each
 /// under the slot of the call it belongs to, so the caller can count the
 /// tokens the model spends *generating* a call the way reasoning is counted
-/// (`docs/chrome/status-indicator.md`) and preview a `write` while its content is
+/// (`docs/screen/status-indicator.md`) and preview a `write` while its content is
 /// still arriving (`docs/tools/write-streaming.md`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Delta {
@@ -1423,7 +1423,7 @@ fn process_payload(
     // text delta — fold them in before the content early-return so a
     // tool-call-only frame (no content) is never skipped. Each name/argument
     // piece is also surfaced, under the slot it folded into, so the caller
-    // can count the model *generating* the call (docs/chrome/status-indicator.md)
+    // can count the model *generating* the call (docs/screen/status-indicator.md)
     // and preview it (docs/tools/write-streaming.md).
     let (tool_deltas, reason) = parse_sse_tool_calls(data);
     let mut pieces: Vec<ToolCallFragment> = Vec::new();
@@ -2722,7 +2722,7 @@ mod tests {
     fn process_sse_line_surfaces_tool_call_fragments_for_counting() {
         // A tool-call-only frame (no content/reasoning) must still emit a Delta
         // carrying the streamed name/arguments fragment, so the live token tally
-        // ticks while the model *generates* the call (see docs/chrome/status-indicator.md).
+        // ticks while the model *generates* the call (see docs/screen/status-indicator.md).
         let (step, deltas) = drive_line(
             r#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","function":{"name":"bash","arguments":"{\"command\":"}}]}}]}"#,
         );

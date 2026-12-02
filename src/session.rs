@@ -721,14 +721,14 @@ fn role_from(name: &str) -> Option<Role> {
 
 /// The summary verbs older builds recorded, when the summary drew its verb
 /// from a list of its own rather than the past tense of the verb the line
-/// wore (`docs/chrome/status-indicator.md`) — still mapped back by value, so a
+/// wore (`docs/screen/status-indicator.md`) — still mapped back by value, so a
 /// resumed old conversation's `Finished for 12s` reads exactly as it was
 /// recorded. `Done`, the first, doubles as the fallback for a verb this build
 /// doesn't know at all.
 const LEGACY_DONE_VERBS: &[&str] = &["Done", "Finished", "Completed", "Wrapped up", "Ready"];
 
 /// The past tenses of status verbs the table has since retired as too
-/// generic (`docs/chrome/status-indicator.md` *The verb catalog*) — still mapped
+/// generic (`docs/screen/status-indicator.md` *The verb catalog*) — still mapped
 /// back by value, so a conversation recorded while the line said
 /// `Generating…` resumes reading `Generated for 12s`, as it was recorded.
 const RETIRED_STATUS_VERBS: &[&str] = &["Worked", "Generated", "Computed", "Synthesized"];
@@ -2812,7 +2812,7 @@ mod tests {
     #[test]
     fn a_summary_verb_the_table_has_retired_still_loads_as_recorded() {
         // The past tenses of the verbs the table dropped as too generic
-        // (docs/chrome/status-indicator.md *The verb catalog*): a conversation
+        // (docs/screen/status-indicator.md *The verb catalog*): a conversation
         // recorded while the line still said `Generating…` resumes reading
         // `Generated for 3s`, not `Done for 3s`.
         for verb in ["Worked", "Generated", "Computed", "Synthesized"] {

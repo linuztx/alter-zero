@@ -154,7 +154,7 @@ pub(crate) fn unix_secs_signed() -> i64 {
 /// The local clock's offset from UTC, in seconds, at the instant `at` (Unix
 /// seconds) — read per instant, so a time across a daylight-saving change
 /// reads the right hour. Handed to `App` once (`App::set_local_offset`): the
-/// `/usage` page's reset times (`docs/commands/usage.md`).
+/// `/usage` page's reset times (`docs/slash-commands/usage.md`).
 pub(crate) fn local_offset(at: i64) -> i32 {
     use chrono::{Offset, TimeZone};
     chrono::Local

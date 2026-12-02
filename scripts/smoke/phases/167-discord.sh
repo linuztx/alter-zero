@@ -4,13 +4,13 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# the `/discord` page (docs/commands/discord.md). The `/sponsor` page's twin over the
+# the `/discord` page (docs/slash-commands/discord.md). The `/sponsor` page's twin over the
 # one const invite: a gradient `♥ Join the Alter Zero Discord` title over a
 # dim blurb, the numbered `❯ 1. Discord` label over the invite in a rounded
 # box, and a key hint with no arrows (there is no other row). Enter copies the
 # invite — the toast says so, and tmux, handed it by the app inside its pane
 # (`tmux load-buffer`), keeps it VERBATIM in its paste buffer (Phase 169,
-# docs/commands/copy.md) while the page stays open; `c` and `1` copy it too, ↓ moves
+# docs/slash-commands/copy.md) while the page stays open; `c` and `1` copy it too, ↓ moves
 # nothing, and Esc brings the composer and its footer back.
 S167="${S}_discord"
 DISCORD_URL="https://discord.gg/EDBSpmq2fV"

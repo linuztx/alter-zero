@@ -444,7 +444,7 @@ and a miss on one does not indict the request.
 - The **status line** shows the snapped total but not the cached share; the
   cache halves surface in the committed `Done …` summary (and the Ctrl+O
   transcript, where summaries re-render). Keeping the live line's clause set
-  stable avoids re-teaching `docs/chrome/status-indicator.md`'s geometry for a
+  stable avoids re-teaching `docs/screen/status-indicator.md`'s geometry for a
   number that only settles at round boundaries anyway.
 - OpenRouter's per-request `cost` field is parsed past, not surfaced — the
   tally stays in tokens (Venice bills in a different unit entirely).

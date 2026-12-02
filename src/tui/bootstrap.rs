@@ -19,7 +19,7 @@
 //! the backend without joining it (the interrupt-lag freeze), give a `!` shell
 //! runner a short window to reap its child so a reparented process can't outlive
 //! the TUI, kill every background shell and subagent, hand the herdr pane back
-//! (`docs/integrations/herdr.md`), and hand back the session id for the exit hint.
+//! (`docs/cli/herdr.md`), and hand back the session id for the exit hint.
 
 use std::collections::HashMap;
 use std::io;
@@ -89,7 +89,7 @@ impl<'t> Session<'t> {
         // is shown only in the Ctrl+O transcript (see docs/rendering/timestamps.md).
         app.set_clock(host::local_timestamp);
         // How the local clock reads an instant — the /usage page's reset
-        // times (docs/commands/usage.md), the set_clock pattern.
+        // times (docs/slash-commands/usage.md), the set_clock pattern.
         app.set_local_offset(host::local_offset);
         // The persistent input history (docs/input/history-persistence.md): load the
         // JSONL file and seed `App::input_history` before the first paint, so ↑/↓
@@ -106,7 +106,7 @@ impl<'t> Session<'t> {
         // selection and `/settings` knobs further down, the permission rules.
         let cwd = std::env::current_dir().unwrap_or_default();
         let project = cwd.display().to_string();
-        // The banner mascot (docs/chrome/mascot.md): this directory's saved `/mascot`
+        // The banner mascot (docs/screen/mascot.md): this directory's saved `/mascot`
         // choice — or, launched in for the first time, the last choice made
         // anywhere, pinned as this directory's own right here — seeded before
         // the first frame commits the header so the banner draws it from
@@ -119,7 +119,7 @@ impl<'t> Session<'t> {
         {
             app.set_mascot(mascot);
         }
-        // The status spinner style (docs/chrome/spinner.md): the directory's saved
+        // The status spinner style (docs/screen/spinner.md): the directory's saved
         // `/spinner` choice, seeded the same way so the first turn's status
         // line wears it.
         if !headless
@@ -210,7 +210,7 @@ impl<'t> Session<'t> {
         // valid even if a `cargo build` replaces the file mid-session (and the
         // setsid tier doesn't need it at all); a failed `current_exe` (None) just
         // shortens the chain. The registry carries it to all three spawn sites.
-        // The user's secrets (docs/commands/secrets.md), loaded before anything that
+        // The user's secrets (docs/slash-commands/secrets.md), loaded before anything that
         // runs a tool: the shell registry carries the handle to the executor,
         // the `!` runner and every backend build, so a command's output is
         // redacted from the first call. A file that won't parse is a red
@@ -413,13 +413,13 @@ impl<'t> Session<'t> {
         settings.update_check =
             config::load_update_file(config::update_json_path().as_deref()).enabled;
         // …and the Show tips row's, with the walk's position beside it
-        // (docs/chrome/tips.md): tips.json's, per user. The cursor seeds `App` here,
+        // (docs/screen/tips.md): tips.json's, per user. The cursor seeds `App` here,
         // so the session's first tip is the one after the last shown anywhere.
         let tips_file = config::load_tips_file(config::tips_json_path().as_deref());
         settings.tips = tips_file.enabled;
         app.seed_tips(tips_file.next);
         // The status line's first verb is random per session
-        // (docs/chrome/status-indicator.md *The verb catalog*) — every agent's first
+        // (docs/screen/status-indicator.md *The verb catalog*) — every agent's first
         // turn and the /spinner preview open on it too — unless
         // `ALTER_ZERO_FIRST_VERB` names one, which the smoke suite does so
         // its phases know each turn's word.
@@ -430,7 +430,7 @@ impl<'t> Session<'t> {
             entropy,
         ));
         // The banner mascot's idle animation keeps its own rhythm per session
-        // (docs/chrome/mascot-animation.md): seeded here whether or not the row is
+        // (docs/screen/mascot-animation.md): seeded here whether or not the row is
         // on, so `/settings` can turn it on mid-session.
         app.seed_mascot_motion(u64::from_le_bytes(super::host::random_bytes::<8>()));
         let settings = config::apply_setting_overrides(settings);
@@ -573,7 +573,7 @@ impl<'t> Session<'t> {
         let (device_tx, device_rx) = tokio::sync::mpsc::unbounded_channel();
         let (model_tx, model_rx) = tokio::sync::mpsc::unbounded_channel::<ModelFetch>();
         // The `/usage` page's reads, one worker per subscription
-        // (docs/commands/usage.md).
+        // (docs/slash-commands/usage.md).
         let (usage_tx, usage_rx) = tokio::sync::mpsc::unbounded_channel();
         let (plugin_tx, plugin_rx) = tokio::sync::mpsc::unbounded_channel();
         // The background summary's worker reports its summary here
@@ -834,7 +834,7 @@ impl<'t> Session<'t> {
                 session.submit_startup_prompt(prompt);
             }
         }
-        // The herdr pane this runs in, if any (docs/integrations/herdr.md): its worker
+        // The herdr pane this runs in, if any (docs/cli/herdr.md): its worker
         // starts after the first frame too, and the first report claims the
         // pane for this agent at once — idle, or working when a [PROMPT]
         // just started the first turn, with a resumed session's resume
@@ -856,12 +856,12 @@ impl<'t> Session<'t> {
         self.sync_setting_availability();
         // What the `/secrets` page may know of the secrets loaded above —
         // names and context — before the reminder below names them
-        // (docs/commands/secrets.md).
+        // (docs/slash-commands/secrets.md).
         self.app.set_secret_metas(self.secrets.metas());
         // …and their redacting half, before anything the user types can be
         // sent — a [PROMPT] included: a stored value the user types reaches
         // the conversation as its placeholder. It shares the store, so a
-        // save or delete on the page needs nothing more (docs/commands/secrets.md
+        // save or delete on the page needs nothing more (docs/slash-commands/secrets.md
         // *What the user types*).
         self.app.set_secret_redactor(self.secrets.redactor());
         // Publish the image policy before the first line is built: the row
@@ -871,7 +871,7 @@ impl<'t> Session<'t> {
         self.sync_image_policy();
         // The footer's model name + cwd, formatted here at the boundary (the
         // set_clock pattern: the pure core never reads the environment) —
-        // docs/chrome/footer.md — together with the system prompts and the gauge.
+        // docs/screen/footer.md — together with the system prompts and the gauge.
         self.sync_backend_info();
         // The thinking state `config.json` recorded for this exact selection, so
         // the Ctrl+T cycle starts where it left off (docs/llm/reasoning.md).
@@ -1163,7 +1163,7 @@ impl<'t> Session<'t> {
     /// transcript) and schedule the first paint — then, for a bare `--resume`,
     /// open the session picker over it.
     fn paint_first_frame(&mut self, picker: bool) -> io::Result<()> {
-        // The startup header banner (docs/chrome/header.md): the gradient mascot +
+        // The startup header banner (docs/screen/header.md): the gradient mascot +
         // version + cwd, committed to scrollback once here and re-emitted atop
         // every full repaint (resize, `/clear`) by the repaint. Pure chrome — it
         // never enters `history`, so it reaches neither the model nor the
@@ -1174,7 +1174,7 @@ impl<'t> Session<'t> {
         self.term.insert_before(banner.clone());
         // Over an empty conversation the banner stays repaintable where it
         // lands, so its mascot can move until the first cell is committed
-        // under it (docs/chrome/mascot-animation.md) — and its animation's clock
+        // under it (docs/screen/mascot-animation.md) — and its animation's clock
         // starts with the frame that shows it.
         if self.app.banner_is_live() {
             self.term.anchor_above(banner);
@@ -1219,7 +1219,7 @@ impl<'t> Session<'t> {
         let inputs = self.app.take_unpersisted_inputs();
         self.hist_store.append(&inputs);
         // …and the tip walk's position, for a quit that drew a tip on its way
-        // out (docs/chrome/tips.md).
+        // out (docs/screen/tips.md).
         self.sync_tip_cursor();
         // Stop any in-flight reply on the way out, but don't `join()` it: joining
         // would couple the terminal restore to the backend's worst case (the
@@ -1275,7 +1275,7 @@ impl<'t> Session<'t> {
         // — killing the stdio children synchronously — and cancels a running
         // auth flow, so quitting can't orphan a server process.
         self.mcp.shutdown();
-        // Hand the herdr pane back (docs/integrations/herdr.md) — last, once nothing of
+        // Hand the herdr pane back (docs/cli/herdr.md) — last, once nothing of
         // the session is left running: the release replaces any report not
         // yet written, and the wait for it is bounded, so a wedged socket
         // costs the quit a fraction of a second at most.
@@ -1345,7 +1345,7 @@ impl<'t> Session<'t> {
         // cost no I/O.
         self.recorder
             .sync(&self.app.history, self.app.history_generation());
-        // Tell the herdr pane what the session is doing now (docs/integrations/herdr.md) —
+        // Tell the herdr pane what the session is doing now (docs/cli/herdr.md) —
         // after the recorder sync, so a conversation's first message reports
         // the session id its file was just created under. A compare when
         // nothing changed; the socket write is the worker's.
@@ -1355,7 +1355,7 @@ impl<'t> Session<'t> {
         // recorded nothing, so streaming ticks cost no I/O.
         let inputs = self.app.take_unpersisted_inputs();
         self.hist_store.append(&inputs);
-        // The spinner tip walk's position (docs/chrome/tips.md) — likewise nothing
+        // The spinner tip walk's position (docs/screen/tips.md) — likewise nothing
         // on the iterations that drew no tip.
         self.sync_tip_cursor();
         // An open `/context` page re-counts whatever this iteration changed
@@ -1404,7 +1404,7 @@ impl<'t> Session<'t> {
     }
 
     /// Write the spinner tip walk's position back to the per-user
-    /// `tips.json` when a turn's tip has moved it (`docs/chrome/tips.md`), so the
+    /// `tips.json` when a turn's tip has moved it (`docs/screen/tips.md`), so the
     /// next session — in any directory — opens on the tip after the last one
     /// shown. An integer compare and no I/O whenever it hasn't; the write is
     /// a read-modify-write, so a switch another session flipped survives.

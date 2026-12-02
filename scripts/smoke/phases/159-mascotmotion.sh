@@ -5,7 +5,7 @@
 smoke_begin
 
 # the banner mascot animates over an empty conversation, and only there
-# (docs/chrome/mascot-animation.md). While no cell has been committed under it the
+# (docs/screen/mascot-animation.md). While no cell has been committed under it the
 # banner stays repaintable where it sits above the composer: a light sweeps
 # the mascot as the app opens, it shows its own move, it blinks, and from
 # there it blinks and glances on a rhythm drawn by lot. The repaint is IN

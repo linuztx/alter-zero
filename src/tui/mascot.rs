@@ -1,5 +1,5 @@
 //! The `/mascot` picker at the boundary: applying a selection
-//! (`docs/chrome/mascot.md`).
+//! (`docs/screen/mascot.md`).
 //!
 //! The pure side ([`alter_zero::app::App::mascot`]) already holds the new
 //! mascot when the picker's Enter lands here; what has to *happen* — the
@@ -20,7 +20,7 @@ impl Session<'_> {
     /// the file (`config::save_look`) — and redraw the banner with it.
     ///
     /// The banner lives at the **top of scrollback** (chrome, outside
-    /// `history` — `docs/chrome/header.md`), so the one way to redraw it is the
+    /// `history` — `docs/screen/header.md`), so the one way to redraw it is the
     /// standard purge rebuild, which re-emits it via `ui::banner_tail` with
     /// the mascot `App` now holds — the switch is visible at once, exactly
     /// like a resize's repaint. The toast is raised first so the rebuilt
@@ -29,7 +29,7 @@ impl Session<'_> {
     /// And the mascot just chosen **greets**: its animation's clock starts
     /// over, so on an empty conversation the new banner opens on the sweep
     /// of light, the mascot's own move and a blink — as a banner does at
-    /// launch and after `/clear` (`docs/chrome/mascot-animation.md`). Under a
+    /// launch and after `/clear` (`docs/screen/mascot-animation.md`). Under a
     /// conversation the banner is history and nothing moves.
     pub(crate) fn select_mascot(&mut self, mascot: Mascot) -> io::Result<()> {
         config::save_look(

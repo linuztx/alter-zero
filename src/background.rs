@@ -543,7 +543,7 @@ pub struct BackgroundRegistry {
     /// (`docs/tools/bash-tools.md`); off, every command runs on a pipe
     /// ([`without_terminals`](BackgroundRegistry::without_terminals)).
     terminals: bool,
-    /// The user's secrets (`docs/commands/secrets.md`), when attached: what a task
+    /// The user's secrets (`docs/slash-commands/secrets.md`), when attached: what a task
     /// reports is redacted before it leaves the registry
     /// ([`with_secrets`](BackgroundRegistry::with_secrets)).
     secrets: Option<crate::secrets::SecretRegistry>,
@@ -585,7 +585,7 @@ impl BackgroundRegistry {
         }
     }
 
-    /// Attach the user's secrets (`docs/commands/secrets.md`): a task's command is
+    /// Attach the user's secrets (`docs/slash-commands/secrets.md`): a task's command is
     /// kept redacted — the list, the manager and the notices read the
     /// placeholder the model wrote — and its output and screen are redacted
     /// on their way to the event loop.
@@ -608,7 +608,7 @@ impl BackgroundRegistry {
     /// The attached secrets — the shell-infrastructure handle every runner
     /// already shares carries them the way it carries the detach helper, so
     /// the executor, the `!` runner and every backend build reach the one
-    /// store (`docs/commands/secrets.md`).
+    /// store (`docs/slash-commands/secrets.md`).
     #[must_use]
     pub fn secrets(&self) -> Option<&crate::secrets::SecretRegistry> {
         self.secrets.as_ref()
@@ -864,7 +864,7 @@ impl BackgroundRegistry {
         // expands every string of the call); everything that names them from
         // here on — the list, the manager, a prompt's detail, the completion
         // notice and the model's note — reads the placeholder the model wrote
-        // (docs/commands/secrets.md).
+        // (docs/slash-commands/secrets.md).
         launch.command = self.redact(launch.command);
         launch.description = launch.description.map(|text| self.redact(text));
         let kill = CancelToken::new();
@@ -924,7 +924,7 @@ impl BackgroundRegistry {
             let _ = std::fs::create_dir_all(parent);
         }
         // Owner-only: the log is the output raw, and a command may print a
-        // secret's value into it (docs/commands/secrets.md) — under a temp dir, where
+        // secret's value into it (docs/slash-commands/secrets.md) — under a temp dir, where
         // the default mode would let every user read it.
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create(true).truncate(true);
@@ -1953,7 +1953,7 @@ impl MonitorHandle {
             return;
         }
         // Folded output arrives as whole lines, so a value inside one never
-        // straddles two sends (docs/commands/secrets.md).
+        // straddles two sends (docs/slash-commands/secrets.md).
         let _ = self.registry.events.send(BgEvent::Output {
             id: self.id.clone(),
             chunk: self.registry.redact(chunk),
@@ -2446,7 +2446,7 @@ mod tests {
         // expanded — the executor expands every string of the call — and its
         // output prints the value: the ↓ manager, the shell list, the
         // completion notice and the model's completion note all read the
-        // placeholder (docs/commands/secrets.md).
+        // placeholder (docs/slash-commands/secrets.md).
         let (reg, mut rx) = registry();
         let reg = reg.with_secrets(test_secrets());
         let task = reg
@@ -2481,7 +2481,7 @@ mod tests {
     #[test]
     fn a_tasks_output_file_is_owner_only() {
         // The log holds a command's output raw — a secret's value included,
-        // when a command prints one (docs/commands/secrets.md) — under a temp dir, so
+        // when a command prints one (docs/slash-commands/secrets.md) — under a temp dir, so
         // no other user may read it.
         use std::os::unix::fs::PermissionsExt;
         let (reg, mut rx) = registry();

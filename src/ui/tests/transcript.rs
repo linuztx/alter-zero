@@ -99,7 +99,7 @@ fn transcript_lines_list_the_queued_backlog_after_the_live_tail() {
 #[test]
 fn transcript_lines_when_empty_is_a_placeholder() {
     // Even an empty transcript opens with the header banner (the overlay
-    // mirrors the inline conversation — docs/chrome/header.md); the placeholder
+    // mirrors the inline conversation — docs/screen/header.md); the placeholder
     // sits under it, not lost.
     let app = App::new();
     let lines = transcript_lines(&app, 80);
@@ -855,7 +855,7 @@ fn the_agent_view_overlays_show_the_agents_transcript_and_context() {
     // A settled turn shows the agent's own `{verb} for Ns · tokens` receipt —
     // the summary the settle records renders here and in the session view's
     // rebuild alike (docs/agents/agent-tool.md), its verb the past tense of the one
-    // the view's line wore: 59 s in, the second (docs/chrome/status-indicator.md).
+    // the view's line wore: 59 s in, the second (docs/screen/status-indicator.md).
     app.set_agent_runtime("a1", Duration::from_secs(59));
     for event in [
         crate::stream::StreamEvent::Usage(crate::stream::TokenUsage {

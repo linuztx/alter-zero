@@ -1,5 +1,5 @@
 //! The `/effort` page: the active model's thinking levels as a slider, and
-//! the keys that move its knob. See `docs/commands/effort.md`.
+//! the keys that move its knob. See `docs/slash-commands/effort.md`.
 //!
 //! Ctrl+T cycles the thinking mode one blind step at a time
 //! (`docs/llm/reasoning.md`); this page lays the whole ladder out, says what the

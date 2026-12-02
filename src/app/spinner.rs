@@ -1,6 +1,6 @@
 //! The status spinner style: the catalog of animations the live status line
 //! can open with, the session's selected one, and the inline `/spinner`
-//! picker that switches it. See `docs/chrome/spinner.md`.
+//! picker that switches it. See `docs/screen/spinner.md`.
 //!
 //! The picker is the `/mascot` picker's shape — same inline frame, same
 //! own-every-key search grammar — over one row per style, and the page is

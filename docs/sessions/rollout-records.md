@@ -91,7 +91,7 @@ a line without them reads exactly as before:
 
 | `error_kind` | The call… | Set by |
 | --- | --- | --- |
-| `tool_error` | failed in the tool itself: it ran and failed (a nonzero exit, which `exit_code` names, a missing file, an edit that matched nothing, an MCP error), or it could not run as written (arguments the tool could not read, a secret placeholder naming nothing stored) | the default for any failed outcome (`run_agent`, the `!` runner); the approval seam for the placeholder (`docs/commands/secrets.md`) |
+| `tool_error` | failed in the tool itself: it ran and failed (a nonzero exit, which `exit_code` names, a missing file, an edit that matched nothing, an MCP error), or it could not run as written (arguments the tool could not read, a secret placeholder naming nothing stored) | the default for any failed outcome (`run_agent`, the `!` runner); the approval seam for the placeholder (`docs/slash-commands/secrets.md`) |
 | `timed_out` | was stopped at its time limit: a command with nowhere to keep running past its `wait`, or a question nobody answered | the executor, `llm::ask` |
 | `interrupted` | was cut short by Esc, running or still waiting its turn | `App::interrupt_turn` |
 | `rejected` | was refused by the user: No at the permission prompt (or Tab's amended no, or Ctrl+E), or a declined question | the approval seam, `llm::ask` |

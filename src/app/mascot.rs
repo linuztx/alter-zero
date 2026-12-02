@@ -1,6 +1,6 @@
 //! The banner mascot: the catalog of block-character creatures the startup
 //! header draws beside its metadata, the session's selected one, and the
-//! inline `/mascot` picker that switches it. See `docs/chrome/mascot.md`.
+//! inline `/mascot` picker that switches it. See `docs/screen/mascot.md`.
 //!
 //! The picker is the `/settings` family's shape — same inline frame, same
 //! own-every-key search grammar — over one row per mascot, with the page

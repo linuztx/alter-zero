@@ -6,7 +6,7 @@ Date: 2026-10-22
 
 A **`/context`** slash command that answers the two questions a long session
 keeps raising: *how full is the context window*, and *what is filling it*. The
-footer's gauge (`docs/chrome/footer.md`) already says how full; nothing said what. A
+footer's gauge (`docs/screen/footer.md`) already says how full; nothing said what. A
 system prompt, two dozen tool schemas, a stack of MCP tools, the project's
 `AGENTS.md`, the skills listing and the conversation itself all ride every
 request, and they are invisible until a provider refuses one.
@@ -44,7 +44,7 @@ cache (`docs/llm/prompt-caching.md`).
 ```
 
 It is a composer-replacing inline page — the `/donate` and `/export` pages'
-family (`docs/commands/donate.md`, `docs/commands/export.md`): the same rules, the same
+family (`docs/slash-commands/donate.md`, `docs/slash-commands/export.md`): the same rules, the same
 two-column inset, the `❯` on the highlighted row, the banner-gradient title,
 no text entry and so no hardware cursor (its seat tracks the `❯`), every key
 owned while it is open, the composer back on Esc. It works **mid-turn**: the
@@ -67,7 +67,7 @@ is deliberate (*Estimated and reported*, below). The share turns amber past
 75% and red past the auto-compact threshold, the one colour on the line, so
 a window about to compact says so before anything is read. The rule is one
 function, `ui::theme::context_fill_color`, which the footer's gauge calls
-too (`docs/chrome/footer.md`), so the two can never disagree about how full the
+too (`docs/screen/footer.md`), so the two can never disagree about how full the
 window is. With no window
 known the line reads `{model} · ≈{total} tokens · window unknown` and every
 percentage on the page is a share of the total instead.
@@ -148,7 +148,7 @@ sends it back to the largest.
 | Project docs | the reminder's `AGENTS.md` section (`docs/context/project-doc.md`) | one per file, by path |
 | Skills | the reminder's skills section (`docs/extensions/skills.md`) | one per listed skill |
 | Agent types | the reminder's subagent-type section (`docs/agents/subagents.md`) | one per type |
-| Secrets | the reminder's secrets section (`docs/commands/secrets.md`) — names and context only, never a value | one per secret |
+| Secrets | the reminder's secrets section (`docs/slash-commands/secrets.md`) — names and context only, never a value | one per secret |
 | MCP instructions | the reminder's last section: the connected MCP servers' own instructions (`docs/extensions/mcp.md`) | one per server, by its `## {server}` heading |
 | Messages | the derived conversation (`context::context_messages`, `docs/context/context.md`) | your messages, shell commands, app notices, the compaction summary, replies, tool calls, tool results, images |
 

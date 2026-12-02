@@ -50,7 +50,7 @@ pub struct ToolCallFragment {
 impl ToolCallFragment {
     /// The text the live token tally counts for this piece — its name and
     /// its argument text, exactly what the opaque fragment string carried
-    /// before the piece had a structure (`docs/chrome/status-indicator.md`).
+    /// before the piece had a structure (`docs/screen/status-indicator.md`).
     #[must_use]
     pub fn tally_text(&self) -> String {
         format!("{}{}", self.name, self.arguments)
@@ -547,7 +547,7 @@ pub enum StreamEvent {
     /// each under the slot of the call it belongs to. Counted into the live
     /// token tally (like [`StreamEvent::ThinkingChunk`]) so the status keeps
     /// ticking while the model generates the call
-    /// (`docs/chrome/status-indicator.md`), and — for a `write` — previewed: the
+    /// (`docs/screen/status-indicator.md`), and — for a `write` — previewed: the
     /// loop decodes the pieces as they arrive and the strip shows the file
     /// being written (`docs/tools/write-streaming.md`). Emitted by a real backend
     /// during a tool-calling round, ahead of the round's

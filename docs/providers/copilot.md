@@ -141,7 +141,7 @@ open for content that does not exist yet:
   applied to the page whose content genuinely comes and goes, and
   `docs/architecture/view-flow.md` *The frame hugs its content*).
 - `c` copies the code through `/copy`'s own clipboard path (arboard, then the
-  user's terminal, `docs/commands/copy.md`); only the confirmation differs, because
+  user's terminal, `docs/slash-commands/copy.md`); only the confirmation differs, because
   "Copied last message" would be a lie here.
 - The countdown is a **boundary clock read**, injected per draw
   (`App::set_device_remaining`) exactly like the status line's elapsed — the
@@ -442,6 +442,6 @@ entirely.
 
 `ALTER_ZERO_GITHUB_API_BASE` points the two calls this sign-in makes to
 GitHub's REST API — the token exchange, and the `/usage` page's quota read
-(`copilot_internal/user`, `docs/commands/usage.md`) — at another host:
+(`copilot_internal/user`, `docs/slash-commands/usage.md`) — at another host:
 `https://api.github.com` by default, `smoke.sh` Phase 145's local stub in the
 suite. The device flow itself stays on `github.com`.

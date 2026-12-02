@@ -121,7 +121,7 @@ pub struct AskPrompt {
     saved_shell_mode: bool,
     /// The secrets whose values the entry fields masked so far — announced
     /// when a submission carries them, never while an answer is only kept
-    /// (`docs/commands/secrets.md` *What the user types*).
+    /// (`docs/slash-commands/secrets.md` *What the user types*).
     masked: Vec<String>,
 }
 
@@ -570,7 +570,7 @@ impl App {
     /// every stored secret's value replaced by its placeholder, since the
     /// answer goes to the model, so the field and the review page already
     /// show what the agent will read. The secrets it masked wait on the
-    /// prompt until a submission sends them (`docs/commands/secrets.md` *What the user
+    /// prompt until a submission sends them (`docs/slash-commands/secrets.md` *What the user
     /// types*).
     fn take_entry_text(&mut self) -> String {
         let text = self.input.take();

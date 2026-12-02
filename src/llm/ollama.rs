@@ -538,7 +538,7 @@ impl ChatAccumulator {
                     .id
                     .filter(|id| !id.is_empty())
                     .unwrap_or_else(|| format!("call_{}", self.calls.len()));
-                // Counted as it lands (`docs/chrome/status-indicator.md`) — the
+                // Counted as it lands (`docs/screen/status-indicator.md`) — the
                 // whole call in one piece, under its position in the round,
                 // so a `write` previews whole (`docs/tools/write-streaming.md`).
                 delta.tool_calls.push(ToolCallFragment {
@@ -1546,7 +1546,7 @@ mod tests {
         let support = qwen.reasoning.clone().expect("thinking");
         assert!(support.efforts.is_empty(), "on/off only");
         assert!(support.can_disable);
-        // A record that was read, and described no level (docs/commands/effort.md).
+        // A record that was read, and described no level (docs/slash-commands/effort.md).
         assert_eq!(support.descriptions, Some(LevelDescriptions::NONE));
         assert_eq!(
             qwen.context,

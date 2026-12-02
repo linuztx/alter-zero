@@ -49,10 +49,10 @@
 //! | [`telemetry`] | The once-a-day anonymous usage ping (once more on the day of an update): the install id, the notice, the send, the recorded day and version (`docs/distribution/telemetry.md`). |
 //! | [`update`] | The once-a-day update check: the request, the card under the banner, the recorded day (`docs/distribution/update.md`). |
 //! | [`update_cli`] | The `alter-zero update` subcommand: the check, then the one-line installer over this binary (`docs/distribution/update.md`). |
-//! | [`herdr`] | Telling the herdr pane this session runs in what it is doing: the loop-bottom sync into the library's tracker and worker, and the failed-turn hold (`docs/integrations/herdr.md`). |
+//! | [`herdr`] | Telling the herdr pane this session runs in what it is doing: the loop-bottom sync into the library's tracker and worker, and the failed-turn hold (`docs/cli/herdr.md`). |
 //! | [`history_store`] | The cross-session input history (`docs/input/history-persistence.md`). |
 //! | [`shell`] | The `!` command runner (`docs/input/shell-command.md`). |
-//! | [`usage`] | The `/usage` page's reads, one worker per subscription, its clock and its minute refresh (`docs/commands/usage.md`). |
+//! | [`usage`] | The `/usage` page's reads, one worker per subscription, its clock and its minute refresh (`docs/slash-commands/usage.md`). |
 //! | [`plugin_cli`] | The `alter-zero plugin` subcommands: resolving a plugin's name, the store operation, the printout (`docs/extensions/plugins.md`). |
 //! | [`plugins`] | The plugins on in this directory, the `/plugins` page's worker, and the reload after a change (`docs/extensions/plugins.md`). |
 //! | [`workers`] | The off-thread file-search / clipboard / model-list / usage / transcript-render jobs. |
@@ -172,7 +172,7 @@ pub(crate) struct Session<'t> {
     // ----- the boundary's clocks and deadlines (the set_status_times pattern) -----
     /// The live status indicator's clocks.
     clocks: StatusClocks,
-    /// When the transient toast above the box should self-clear (`docs/chrome/toast.md`).
+    /// When the transient toast above the box should self-clear (`docs/screen/toast.md`).
     toast_deadline: Option<Instant>,
     /// The `AskUserQuestion` idle clock (`docs/tools/ask.md`): read by the draw
     /// tick, started over by every key or paste, resolving the waiting
@@ -233,7 +233,7 @@ pub(crate) struct Session<'t> {
     draw_rx: tokio::sync::mpsc::UnboundedReceiver<()>,
     /// Which of those ticks only the banner's mascot asked for — the frames
     /// that repaint its cells and nothing else
-    /// (`docs/chrome/mascot-animation.md` *A frame of its own*).
+    /// (`docs/screen/mascot-animation.md` *A frame of its own*).
     frames: alter_zero::frame::FrameLedger,
     /// The reply channel a turn streams on. Both ends are swapped wholesale by
     /// [`Session::abandon_inflight`] so a detached backend can't reach the next
@@ -271,7 +271,7 @@ pub(crate) struct Session<'t> {
     /// can't confuse the results (`docs/llm/reasoning.md`).
     model_tx: tokio::sync::mpsc::UnboundedSender<ModelFetch>,
     model_rx: tokio::sync::mpsc::UnboundedReceiver<ModelFetch>,
-    /// The `/usage` page's reads (`docs/commands/usage.md`): one worker per signed-in
+    /// The `/usage` page's reads (`docs/slash-commands/usage.md`): one worker per signed-in
     /// subscription reports here, and the token a closed page or a newer
     /// round cancels them with.
     usage_tx: tokio::sync::mpsc::UnboundedSender<usage::UsageResult>,
@@ -326,7 +326,7 @@ pub(crate) struct Session<'t> {
     /// the first frame, at a loop bottom with no overlay up and nothing
     /// streaming (`Session::flush_builtin_offers`).
     builtin_offers: Vec<std::path::PathBuf>,
-    /// The line to the herdr pane this session runs in (`docs/integrations/herdr.md`):
+    /// The line to the herdr pane this session runs in (`docs/cli/herdr.md`):
     /// what it is telling herdr and the worker that writes to herdr's
     /// socket. `None` outside herdr — and until bootstrap starts it after
     /// the first frame, so a slow socket can never delay that frame.
@@ -400,7 +400,7 @@ pub(crate) struct Session<'t> {
     /// ([`Session::reload_plugins`]); the skills and agent rescans append
     /// theirs to what the roots hold.
     plugins: alter_zero::plugins::LoadedPlugins,
-    /// The user's secrets (`docs/commands/secrets.md`) — the one store the `/secrets`
+    /// The user's secrets (`docs/slash-commands/secrets.md`) — the one store the `/secrets`
     /// page edits, the reminder lists and every tool call expands and
     /// redacts with. The same handle the shell registry carries to the
     /// executor, the `!` runner and every backend build.
@@ -445,7 +445,7 @@ pub(crate) struct Session<'t> {
     /// never becomes the saved default.
     settings_path: Option<PathBuf>,
     /// The spinner tip walk's position as `tips.json` last recorded it
-    /// (`docs/chrome/tips.md`): the loop bottom writes the file back only when
+    /// (`docs/screen/tips.md`): the loop bottom writes the file back only when
     /// `App::tip_cursor` has moved off it, so an ordinary iteration costs an
     /// integer compare and no I/O.
     tips_saved: Option<usize>,
@@ -463,7 +463,7 @@ pub(crate) struct Session<'t> {
     /// (Linux/arboard serves it from a thread tied to the `Clipboard`'s
     /// lifetime). `Session::copy_text` replaces it only with a new one, so a
     /// copy only the terminal took leaves it held. Held only for its `Drop` —
-    /// never read (`docs/commands/copy.md`).
+    /// never read (`docs/slash-commands/copy.md`).
     clipboard_lease: Option<ClipboardLease>,
     /// Whether the terminal was resized while an overlay covered the inline
     /// view, which upgrades that return's repaint to a purge rebuild
@@ -488,7 +488,7 @@ pub(crate) struct Session<'t> {
 
 /// The live status indicator's clocks, bundled (the impurity kept at the
 /// boundary): the pure `App` only ever sees the *computed* durations, via
-/// `set_status_times`. See `docs/chrome/status-indicator.md`.
+/// `set_status_times`. See `docs/screen/status-indicator.md`.
 pub(crate) struct StatusClocks {
     /// When the turn was submitted — the elapsed timer and the verb's shimmer
     /// phase. `None` when no turn is in flight.
@@ -509,7 +509,7 @@ pub(crate) struct StatusClocks {
     loop_start: Instant,
     /// When a fresh banner last reached the screen — the epoch of the
     /// mascot's animation clock (`App::set_mascot_clock`,
-    /// `docs/chrome/mascot-animation.md`). Its own reading rather than
+    /// `docs/screen/mascot-animation.md`). Its own reading rather than
     /// `loop_start`, which is taken before the session-start checkpoint and
     /// can be seconds older: the mascot's greeting is scripted from the
     /// moment the user can see it. Taken by `Session::greet_from_banner` —

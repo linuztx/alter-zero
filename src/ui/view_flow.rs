@@ -177,7 +177,7 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
     if let Some(picker) = &app.mascot_picker {
         // The `/mascot` picker's preview moves between keystrokes — the
         // highlighted mascot blinks and plays its move in it
-        // (`docs/chrome/mascot-animation.md`) — so, like the `/spinner` picker
+        // (`docs/screen/mascot-animation.md`) — so, like the `/spinner` picker
         // below, it signs the **selection and the query** rather than its
         // rows: were its page ever to flow, a blink would never churn a
         // purge rebuild.
@@ -207,7 +207,7 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
         // page, it signs the **selection and the query** rather than its
         // rows: were its page ever to flow, a frame would never churn a
         // purge rebuild, while a keystroke that moves the highlight or edits
-        // the search would re-flow it (`docs/chrome/spinner.md`).
+        // the search would re-flow it (`docs/screen/spinner.md`).
         let mut hasher = DefaultHasher::new();
         picker.selected.hash(&mut hasher);
         picker.query.hash(&mut hasher);
@@ -231,7 +231,7 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
     }
     if app.donate_picker.is_some() {
         // The `/donate` page is still — nothing on it ticks — so it signs
-        // its rows like the `/hooks` menu (`docs/commands/donate.md`).
+        // its rows like the `/hooks` menu (`docs/slash-commands/donate.md`).
         return Some(FlowPage::framed(
             super::donate_view::donate_view_lines(app, width, term_height),
             term_height,
@@ -239,14 +239,14 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
     }
     if app.sponsor_page.is_some() {
         // The `/sponsor` page is still too — `/donate`'s rule
-        // (`docs/commands/sponsor.md`).
+        // (`docs/slash-commands/sponsor.md`).
         return Some(FlowPage::framed(
             super::sponsor_view::sponsor_view_lines(app, width, term_height),
             term_height,
         ));
     }
     if app.discord_page.is_some() {
-        // …and the `/discord` page, its twin (`docs/commands/discord.md`).
+        // …and the `/discord` page, its twin (`docs/slash-commands/discord.md`).
         return Some(FlowPage::framed(
             super::discord_view::discord_view_lines(app, width, term_height),
             term_height,
@@ -255,7 +255,7 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
     if app.secrets_page.is_some() {
         // The `/secrets` page changes only on a keystroke, so it signs its
         // rows like `/donate` — and its values are masked in those rows
-        // before they can flow (`docs/commands/secrets.md`).
+        // before they can flow (`docs/slash-commands/secrets.md`).
         return Some(FlowPage::framed(
             super::secrets_view::secrets_view_lines(app, width, term_height),
             term_height,
@@ -263,7 +263,7 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
     }
     if app.export_picker.is_some() {
         // The `/export` page is still too — its sibling's rule
-        // (`docs/commands/export.md`).
+        // (`docs/slash-commands/export.md`).
         return Some(FlowPage::framed(
             super::export_view::export_view_lines(app, width),
             term_height,
@@ -273,7 +273,7 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
         // The `/effort` slider is still — it changes on a keystroke, or
         // when the capability probe's answer replaces its ladder — and
         // every rung of its ladder fits, so it signs its rows and never has
-        // any to flow (`docs/commands/effort.md`).
+        // any to flow (`docs/slash-commands/effort.md`).
         return Some(FlowPage::framed(
             super::effort_view::effort_view_lines(app, width, term_height),
             term_height,
@@ -292,7 +292,7 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
     if app.usage_page.is_some() {
         // The `/usage` page's rows move with its countdowns and its reads,
         // never per frame, and its ladder always fits — signed on its rows
-        // like its siblings (`docs/commands/usage.md`).
+        // like its siblings (`docs/slash-commands/usage.md`).
         return Some(FlowPage::framed(
             super::usage_view::usage_view_lines(app, width, term_height),
             term_height,

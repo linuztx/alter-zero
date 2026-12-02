@@ -9,7 +9,7 @@ directory started with, and turning checkpoints off for a huge tree turned
 them off everywhere. `config.json` and `settings.json` are keyed by working
 directory now, the way `permissions.json` and `skills.json` already were —
 and so are `mascot.json` and `spinner.json`, the two **looks**
-(`docs/chrome/mascot.md`, `docs/chrome/spinner.md`): the banner a project wears is as much
+(`docs/screen/mascot.md`, `docs/screen/spinner.md`): the banner a project wears is as much
 its own as the model it runs, and a `/mascot` picked in one terminal used to
 redraw every other project's banner at its next launch.
 
@@ -251,7 +251,7 @@ Two consequences at the boundary:
   (`docs/distribution/update.md`): the same per-*user* rule for the same reason, with
   `SessionSettings::update_check` `#[serde(skip)]` beside `telemetry`.
 - **`tips.json`** — the spinner tip's **Show tips** switch and where the walk
-  through the catalog left off (`docs/chrome/tips.md`): per *user* too — a switch
+  through the catalog left off (`docs/screen/tips.md`): per *user* too — a switch
   turned off in one directory and back on in the next would read as the
   setting not working, and the walk should carry on wherever the next
   session starts — with `SessionSettings::tips` `#[serde(skip)]` beside the

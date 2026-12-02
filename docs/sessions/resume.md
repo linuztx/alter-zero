@@ -230,7 +230,7 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   `Action::Toast(RESUME_BUSY_NOTICE)` — a transient toast above the box (codex
   rejects mid-task; it swaps the whole conversation, racing the stream), *not* a
   committed message (updated 2026-07-08; was `Action::ErrorNotice`, see
-  `docs/chrome/toast.md`). Idle it returns `Action::OpenResumePicker` — the *loop* scans
+  `docs/screen/toast.md`). Idle it returns `Action::OpenResumePicker` — the *loop* scans
   the disk and calls `App::open_resume_picker(sessions)` (sets the view, resets
   the backtrack prime, like `toggle_tool_view`).
 - `on_key_resume_picker`: ↑/↓ wrapping moves (`wrap_step`); PageUp/PageDown by
@@ -279,7 +279,7 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   conversation continues unharmed (codex).
 - `Action::Toast(text)` → `present_toast` (a transient info toast; the
   `Action::ErrorNotice` red-committed twin of `Action::Notice` it replaced was
-  removed on 2026-07-08 — see `docs/chrome/toast.md`). A failed session *load* still
+  removed on 2026-07-08 — see `docs/screen/toast.md`). A failed session *load* still
   commits a red `commit_error_notice` (it's a real error worth keeping, not an
   ephemeral rejection).
 - The Quit arm's overlay unwind generalizes from `view == ToolOutput` to

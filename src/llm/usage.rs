@@ -1,5 +1,5 @@
 //! A subscription's usage against its plan — what the `/usage` page shows
-//! (`docs/commands/usage.md`): the pure parse of each provider's own answer into one
+//! (`docs/slash-commands/usage.md`): the pure parse of each provider's own answer into one
 //! provider-neutral [`UsageReport`], and the boundary [`fetch_usage`] that
 //! asks for it.
 //!

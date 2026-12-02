@@ -1,4 +1,4 @@
-//! The `/effort` slider page. See `docs/commands/effort.md`.
+//! The `/effort` slider page. See `docs/slash-commands/effort.md`.
 //!
 //! The picker family's frame — its rules, its two-column inset, its title
 //! over a dim line, its dim key hint — around a **slider** rather than a
@@ -495,7 +495,7 @@ pub fn effort_picker_height(app: &App, width: u16, term_height: u16) -> Option<u
 /// Render the **inline** `/effort` page into the live region, in place of
 /// the composer. The page is built for the area's height, so it always fits
 /// and nothing flows (`docs/architecture/view-flow.md`). Pure — `render_live` paints
-/// this. See `docs/commands/effort.md`.
+/// this. See `docs/slash-commands/effort.md`.
 pub fn render_effort_picker(area: Rect, buf: &mut Buffer, app: &App) {
     super::view_flow::render_framed_tail(
         area,

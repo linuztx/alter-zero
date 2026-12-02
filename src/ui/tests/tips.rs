@@ -1,4 +1,4 @@
-//! The spinner tip's row (`docs/chrome/tips.md`): its text and dress, the wrap, and
+//! The spinner tip's row (`docs/screen/tips.md`): its text and dress, the wrap, and
 //! the strip geometry it occupies under the status line.
 
 use super::*;
@@ -90,7 +90,7 @@ fn a_tip_too_wide_for_the_terminal_wraps_under_the_gutter() {
 
 #[test]
 fn every_tip_fits_one_row_at_eighty_columns() {
-    // The catalog's discipline (docs/chrome/tips.md): a tip that wraps on the most
+    // The catalog's discipline (docs/screen/tips.md): a tip that wraps on the most
     // common terminal width costs the strip a row for nothing.
     for tip in TIPS {
         assert_eq!(tip_lines(tip, 80).len(), 1, "{tip:?} wraps at 80 columns");

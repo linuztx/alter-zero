@@ -44,7 +44,7 @@ const ACCESS_TOKEN_URL: &str = "https://github.com/login/oauth/access_token";
 const EXCHANGE_PATH: &str = "/copilot_internal/v2/token";
 
 /// Where the seat's allowance and what is left of it are read — the endpoint
-/// VS Code's own Copilot dashboard reads (`docs/commands/usage.md`).
+/// VS Code's own Copilot dashboard reads (`docs/slash-commands/usage.md`).
 const USER_PATH: &str = "/copilot_internal/user";
 
 /// GitHub's REST API, where the exchange and the quota read both live, unless

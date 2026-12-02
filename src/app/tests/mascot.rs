@@ -1,5 +1,5 @@
 //! The mascot catalog, the `/mascot` picker, and its persistence format
-//! (`docs/chrome/mascot.md`).
+//! (`docs/screen/mascot.md`).
 
 use std::collections::BTreeMap;
 
@@ -92,7 +92,7 @@ fn from_name_round_trips_case_insensitively() {
     assert_eq!(Mascot::from_name(""), None);
 }
 
-// ===== the persistence format — per working directory (docs/chrome/mascot.md,
+// ===== the persistence format — per working directory (docs/screen/mascot.md,
 // docs/config/per-directory-state.md) =====
 
 #[test]

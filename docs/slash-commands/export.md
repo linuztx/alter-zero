@@ -130,7 +130,7 @@ pager's `Nothing here yet.` placeholder is never reached: the command
 refuses an empty conversation before the page opens.)
 
 **Inside a subagent's session view it is that agent's transcript**, not the
-lead's — the `/copy` rule (`docs/commands/copy.md`, `docs/agents/agent-view-streaming.md`):
+lead's — the `/copy` rule (`docs/slash-commands/copy.md`, `docs/agents/agent-view-streaming.md`):
 the export is of the conversation the screen is showing.
 
 **At the terminal's width.** The rows are rendered at the width the
@@ -195,7 +195,7 @@ guessing which second the clock read.
 ## The clipboard
 
 The clipboard row goes through `/copy`'s own path (`Session::copy_text` over
-`clipboard::copy_to_clipboard`, `docs/commands/copy.md`), with the native lease held
+`clipboard::copy_to_clipboard`, `docs/slash-commands/copy.md`), with the native lease held
 for the app's lifetime. That path is arboard, then the user's terminal. Inside
 tmux the terminal is reached through tmux's own buffer, and elsewhere through
 an OSC 52 escape. A conversation too long for an escape (100 000 bytes)
@@ -203,7 +203,7 @@ still goes through tmux whole. Only the confirmation differs — `Copied the con
 clipboard`, worded for what was actually copied, the `/donate` page's
 `Copied the BTC address to clipboard` sibling — or a red `Copy failed:
 {reason}`. A file write that fails is a red `Export failed: {reason}`.
-Never a scrollback bullet (`docs/chrome/toast.md`).
+Never a scrollback bullet (`docs/screen/toast.md`).
 
 ## API
 

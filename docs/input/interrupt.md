@@ -275,7 +275,7 @@ Hatched for 8s · ≈24.3k tokens (8k cached)
 ```
 
 - **Verb and time** follow the finished turn's rule
-  (`docs/chrome/status-indicator.md`): the past tense of the verb the line last wore,
+  (`docs/screen/status-indicator.md`): the past tense of the verb the line last wore,
   and the boundary's own clock, read before `abandon_inflight` stops it. Both
   turn ends build their summary with the one `App::turn_summary`, so the two
   differ only in the estimated share each hands it, and the loop commits both

@@ -538,7 +538,7 @@ already share, so no other provider's list is touched:
 | name | `display_name` | the picker's label |
 | context | `context_window` × `effective_context_window_percent` (the field is absent live, so the 95% default is what applies) | the footer gauge, auto-compact |
 | vision | `input_modalities` contains `image` | `docs/tools/tools.md`'s image degradation |
-| reasoning | `supported_reasoning_levels` (`[{effort, description}]`) + `default_reasoning_level` | the Ctrl+T cycle and the `/effort` slider, which shows each level's `description` and starts a fresh pick at the default (`docs/commands/effort.md`) |
+| reasoning | `supported_reasoning_levels` (`[{effort, description}]`) + `default_reasoning_level` | the Ctrl+T cycle and the `/effort` slider, which shows each level's `description` and starts a fresh pick at the default (`docs/slash-commands/effort.md`) |
 | speed tiers | `service_tiers` (`[{id, name, description}]`, the `priority` one being codex's fast mode) | a command per tier — `/fast`, `/ultrafast` (`docs/llm/fast-mode.md`) |
 
 The envelope is `{"models": […]}`, not `{"data": […]}` — one extra field on
@@ -554,7 +554,7 @@ Ctrl+T offers what the API will accept — including `ultra`, a rung above
 `max` that no other provider names and that `ReasoningEffort` gained for this.
 It is also the one listing that says what a level is **for**: each entry's
 `description` is kept beside the ladder, shown under the `/effort` slider
-and repeated by the toast that confirms a level (`docs/commands/effort.md`).
+and repeated by the toast that confirms a level (`docs/slash-commands/effort.md`).
 A record marked `visibility: "none"` is withheld; `"hide"` only means "not a
 headline model" and stays selectable.
 
@@ -613,7 +613,7 @@ rather than left to a default.
 The seat's rate limits and credits — what `/usage` shows — are read from the
 backend's root rather than the chat base: `GET …/backend-api/wham/usage`,
 Codex's own read, with the same minted bearer and account header
-(`docs/commands/usage.md`).
+(`docs/slash-commands/usage.md`).
 
 ## Files
 

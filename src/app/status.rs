@@ -1,6 +1,6 @@
 //! The turn's live accounting: the [`TurnStatus`] the spinner line renders, the
 //! token tally it counts into, and the [`TurnSummary`] committed when the turn
-//! ends. See `docs/chrome/status-indicator.md`.
+//! ends. See `docs/screen/status-indicator.md`.
 
 use super::*;
 
@@ -22,7 +22,7 @@ pub enum TokenArrow {
 /// The live status of the turn in flight, shown as a codex-style status line in
 /// the strip above the input box (`● {verb}… ({elapsed}s · {arrow} {n} tokens ·
 /// Thinking for {m}s)`). `Some` on [`App`] from [`App::begin_stream`] until the
-/// turn ends; see `docs/chrome/status-indicator.md`.
+/// turn ends; see `docs/screen/status-indicator.md`.
 ///
 /// `verb`/`done_verb`, `tokens`, and `arrow` are pure turn state. `elapsed` and
 /// `thinking` are **written by the I/O boundary each frame**
@@ -82,7 +82,7 @@ pub struct TurnStatus {
     pub offline: Option<OfflineInfo>,
     /// The tip this turn's line is showing — or last drew, while something
     /// hides it — once the turn has run [`crate::tips::TIP_DELAY`]; drawn by
-    /// [`App::set_status_times`] (`docs/chrome/tips.md`). `None` until then, and
+    /// [`App::set_status_times`] (`docs/screen/tips.md`). `None` until then, and
     /// for every status built with no turn behind it (a preview, a copy).
     pub tip: Option<ShownTip>,
 }
@@ -205,7 +205,7 @@ impl App {
     /// [`begin_stream`] with the turn's prompt, so the status shows
     /// `↑ N tokens` while the model spins up before its first chunk (the first
     /// [`push_chunk`] flips the arrow back to `↓`). The tally is **added to**,
-    /// never reset (see `docs/chrome/status-indicator.md`). No-op when no turn is in
+    /// never reset (see `docs/screen/status-indicator.md`). No-op when no turn is in
     /// flight.
     ///
     /// [`begin_stream`]: App::begin_stream
@@ -245,7 +245,7 @@ impl App {
     /// buffer: the fragment is opaque JSON, never rendered. This keeps the
     /// status count ticking while the model *generates* a tool call, exactly
     /// like reasoning ticks it while the model thinks (see
-    /// `docs/chrome/status-indicator.md`). No-op when no turn is in flight.
+    /// `docs/screen/status-indicator.md`). No-op when no turn is in flight.
     pub fn push_tool_call_progress(&mut self, chunk: &str) {
         if let Some(status) = self.status.as_mut() {
             status.tokens += count_tokens(chunk);
@@ -393,8 +393,8 @@ impl App {
     /// calls this once per draw and nowhere else, so the verb it sets *is* the
     /// verb on screen — a turn that ends a few milliseconds past a rotation no
     /// frame drew still settles on the verb the user saw
-    /// (`docs/chrome/status-indicator.md`). The spinner tip draws here too, for the
-    /// same reason (`docs/chrome/tips.md`).
+    /// (`docs/screen/status-indicator.md`). The spinner tip draws here too, for the
+    /// same reason (`docs/screen/tips.md`).
     pub fn set_status_times(&mut self, elapsed: Duration, thinking: Option<Duration>) {
         if let Some(status) = self.status.as_mut() {
             status.elapsed = elapsed;
@@ -409,7 +409,7 @@ impl App {
         }
         // The tip under the line moves on the same clock — drawn the first
         // frame its slot is on screen, so the cursor moves only when a tip
-        // is actually seen (docs/chrome/tips.md).
+        // is actually seen (docs/screen/tips.md).
         self.draw_tip(elapsed);
     }
     /// Inject the current running command's elapsed each frame (the
@@ -464,9 +464,9 @@ impl App {
     /// `/discord`, `/secrets`, `/export`, `/effort`, `/context`, `/usage`) own every key
     /// the same way, so the running cell they keep visible above themselves
     /// stays hintless while one is open (`docs/tools/background.md`, `docs/llm/llm.md`,
-    /// `docs/extensions/skills.md`, `docs/chrome/mascot.md`, `docs/chrome/spinner.md`, `docs/rendering/theme.md`,
-    /// `docs/commands/donate.md`, `docs/commands/discord.md`, `docs/commands/secrets.md`,
-    /// `docs/commands/export.md`, `docs/commands/effort.md`, `docs/commands/usage.md`).
+    /// `docs/extensions/skills.md`, `docs/screen/mascot.md`, `docs/screen/spinner.md`, `docs/rendering/theme.md`,
+    /// `docs/slash-commands/donate.md`, `docs/slash-commands/discord.md`, `docs/slash-commands/secrets.md`,
+    /// `docs/slash-commands/export.md`, `docs/slash-commands/effort.md`, `docs/slash-commands/usage.md`).
     #[must_use]
     pub fn background_hint_elapsed(&self) -> Option<Duration> {
         if self.permission.is_some()

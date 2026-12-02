@@ -256,7 +256,7 @@ fn quote(value: &str) -> String {
     format!("\"{escaped}\"")
 }
 
-/// Read the secrets file (`docs/commands/secrets.md`): the store, a missing file
+/// Read the secrets file (`docs/slash-commands/secrets.md`): the store, a missing file
 /// being an empty one.
 ///
 /// # Errors
@@ -272,7 +272,7 @@ pub fn load_secrets_file(path: &std::path::Path) -> Result<crate::secrets::Secre
         .map_err(|error| format!("{} won't parse: {error}", path.display()))
 }
 
-/// Change the secrets file (`docs/commands/secrets.md`) as one read-modify-write
+/// Change the secrets file (`docs/slash-commands/secrets.md`) as one read-modify-write
 /// under a process-wide lock — two sessions never drop each other's
 /// secrets — written owner-only through a synced temporary file and a
 /// rename, the `.env` store's write. A file that will not parse is
@@ -416,7 +416,7 @@ fn persist_private(path: &std::path::Path, text: &str) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
-    // ===== the secrets file (docs/commands/secrets.md) =====
+    // ===== the secrets file (docs/slash-commands/secrets.md) =====
 
     fn add(name: &str, value: &str) -> crate::secrets::SecretDraft {
         crate::secrets::SecretDraft {

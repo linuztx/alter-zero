@@ -63,7 +63,7 @@
 //!   herdr multiplexer pane it runs in — derived from the app, never tracked
 //!   — the failed-turn hold, the socket requests, their sequence and the
 //!   resume command (pure), plus the worker that writes them over herdr's
-//!   socket (see `docs/integrations/herdr.md`).
+//!   socket (see `docs/cli/herdr.md`).
 //! - [`hooks`]       — lifecycle hooks: the `hooks.json` format, which
 //!   handlers an event selects, the JSON payload each writes to a handler's
 //!   stdin and the verdict its stdout is parsed back into (pure; the spawn is
@@ -133,7 +133,7 @@
 //! - [`textarea`]    — the grapheme-aware editable composer.
 //! - [`tips`]        — the spinner tips: the catalog, when a turn's tip
 //!   appears and moves on, and the per-user `tips.json` holding the **Show
-//!   tips** switch and where the walk left off (pure; see `docs/chrome/tips.md`).
+//!   tips** switch and where the walk left off (pure; see `docs/screen/tips.md`).
 //! - [`tokens`]      — token estimates without a tokenizer, and the correction
 //!   the provider's usage reports teach them: the vocabulary-free `estimate`
 //!   behind `app::count_tokens`, and the `ContextMeter` the context gauge

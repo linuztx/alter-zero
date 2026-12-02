@@ -1,4 +1,4 @@
-//! The read-only `/sponsor` page. See `docs/commands/sponsor.md`.
+//! The read-only `/sponsor` page. See `docs/slash-commands/sponsor.md`.
 //!
 //! The `/donate` page's frame and parts ([`super::donate_view`]) over the
 //! const sponsor catalog: the heart and the gradient title, a dim blurb,

@@ -3,9 +3,9 @@
 //! running the highlighted command.
 //!
 //! Each command's behaviour is documented where the feature lives —
-//! `docs/commands/copy.md`, `docs/commands/init.md`, `docs/context/compact.md`, `docs/sessions/resume.md` — and a
+//! `docs/slash-commands/copy.md`, `docs/slash-commands/init.md`, `docs/context/compact.md`, `docs/sessions/resume.md` — and a
 //! mid-turn rejection surfaces as a toast rather than a scrollback bullet
-//! (`docs/chrome/toast.md`).
+//! (`docs/screen/toast.md`).
 //!
 //! The registry is static, but the palette is not quite: the active model's
 //! **speed tiers** each get a row of their own — `/fast`, `/ultrafast`,
@@ -20,38 +20,38 @@ use std::borrow::Cow;
 use super::*;
 
 /// The toast shown when `/copy` writes the last response to the clipboard —
-/// codex's info event, verbatim. See `docs/commands/copy.md`.
+/// codex's info event, verbatim. See `docs/slash-commands/copy.md`.
 pub const COPY_OK_NOTICE: &str = "Copied last message to clipboard";
 
 /// The toast shown when `/copy` finds no assistant response to copy — codex's
 /// wording, but not its error kind: nothing failed, so it is the
 /// [`Action::Toast`] `/export` and `/compact` raise when they have nothing to
-/// act on. See `docs/commands/copy.md`, `docs/chrome/toast.md`.
+/// act on. See `docs/slash-commands/copy.md`, `docs/screen/toast.md`.
 pub const COPY_EMPTY_NOTICE: &str = "No agent response to copy";
 
 /// The transient toast shown when `/resume` is run while a turn is active —
 /// codex blocks the command mid-task (`slash_command_blocked_by_active_task`)
 /// instead of racing the stream (it would swap the whole conversation). Shown as
 /// an [`Action::Toast`] rather than a committed message — a soft rejection the
-/// user needn't keep. See `docs/sessions/resume.md` / `docs/chrome/toast.md`.
+/// user needn't keep. See `docs/sessions/resume.md` / `docs/screen/toast.md`.
 pub const RESUME_BUSY_NOTICE: &str = "/resume is disabled while a task is in progress";
 
 /// Codex's `/init` prompt (`prompts/init.md`, its `prompt_for_init_command.md`
 /// verbatim): generate an `AGENTS.md` contributor guide — never overwriting an
 /// existing one. Submitted as a **regular user turn** ([`Action::Submit`]), so
 /// the model's agentic tool loop does the exploring and writing; the prompt is
-/// the whole feature. See `docs/commands/init.md`.
+/// the whole feature. See `docs/slash-commands/init.md`.
 pub const INIT_PROMPT: &str = include_str!("../../prompts/init.md");
 
 /// The transient toast shown when `/init` is run while a turn is active —
 /// codex disables it during a task (`available_during_task`); submitting would
 /// race the running stream with a second turn. The `/compact` toast pattern.
-/// See `docs/commands/init.md` / `docs/chrome/toast.md`.
+/// See `docs/slash-commands/init.md` / `docs/screen/toast.md`.
 pub const INIT_BUSY_NOTICE: &str = "/init is disabled while a task is in progress";
 
 /// The transient toast shown when `/compact` is run while a turn is active —
 /// codex disables it during a task (`available_during_task`); ours rejects with
-/// the `/resume` toast pattern. See `docs/context/compact.md` / `docs/chrome/toast.md`.
+/// the `/resume` toast pattern. See `docs/context/compact.md` / `docs/screen/toast.md`.
 pub const COMPACT_BUSY_NOTICE: &str = "/compact is disabled while a task is in progress";
 
 /// The transient toast shown when `/compact` finds nothing to summarize — an
@@ -68,18 +68,18 @@ pub enum CommandEffect {
     Clear,
     /// Copy the last assistant response to the clipboard (`/copy`) — the
     /// confirmation surfaces as a toast, not a scrollback message. See
-    /// `docs/commands/copy.md` / `docs/chrome/toast.md`.
+    /// `docs/slash-commands/copy.md` / `docs/screen/toast.md`.
     Copy,
     /// Open the read-only `/export` page: the whole conversation as plain
     /// text, copied to the clipboard or saved to a file in the cwd —
     /// `/copy`'s sibling. Works **mid-turn** like `/donate` (it only
     /// replaces the composer; the export carries the live tail exactly as
     /// Ctrl+O shows it) — or, with nothing recorded, rejects with an
-    /// [`EXPORT_EMPTY_NOTICE`] toast. See `docs/commands/export.md`.
+    /// [`EXPORT_EMPTY_NOTICE`] toast. See `docs/slash-commands/export.md`.
     Export,
     /// Run codex's `/init`: submit the canned [`INIT_PROMPT`] as a regular
     /// user turn asking the model to generate an `AGENTS.md` contributor
-    /// guide (`docs/commands/init.md`) — or reject with an [`INIT_BUSY_NOTICE`] toast
+    /// guide (`docs/slash-commands/init.md`) — or reject with an [`INIT_BUSY_NOTICE`] toast
     /// while a turn is active (codex's `available_during_task` is `false`).
     Init,
     /// Run codex's `/compact`: a summarization turn whose reply becomes the
@@ -96,7 +96,7 @@ pub enum CommandEffect {
     /// Open the read-only `/usage` page: every signed-in subscription's
     /// usage against its plan, read off the providers. Works **mid-turn**
     /// like `/context` — it only replaces the composer, and it is live. See
-    /// `docs/commands/usage.md`.
+    /// `docs/slash-commands/usage.md`.
     Usage,
     /// Open the `/resume` session picker — or reject with a
     /// [`RESUME_BUSY_NOTICE`] toast while a turn is active (codex blocks it
@@ -107,7 +107,7 @@ pub enum CommandEffect {
     /// Open the inline `/model` picker. Works **mid-turn** — it only replaces the
     /// composer, never the running turn (which streams on its own thread); a
     /// switch only rebinds the *next* turn's backend. See `docs/llm/llm.md` /
-    /// `docs/chrome/toast.md`.
+    /// `docs/screen/toast.md`.
     Model,
     /// Toggle one of the active model's **speed tiers** — codex's per-tier
     /// commands, `/fast`, `/ultrafast`, … (`docs/llm/fast-mode.md`). The row
@@ -122,11 +122,11 @@ pub enum CommandEffect {
     /// slider — Ctrl+T's cycle laid out, with what each level is for and
     /// the model's default marked. Works **mid-turn** like `/model`; on a
     /// model with no thinking it answers with Ctrl+T's toast instead. See
-    /// `docs/commands/effort.md`.
+    /// `docs/slash-commands/effort.md`.
     Effort,
     /// Open the inline `/login` API-key onboarding flow. Works **mid-turn** like
     /// `/model` — saving a key never touches the running turn. See `docs/llm/llm.md`
-    /// / `docs/chrome/toast.md`.
+    /// / `docs/screen/toast.md`.
     Login,
     /// Open the inline `/settings` menu — the session's togglable knobs.
     /// Works **mid-turn** like `/model`: it only replaces the composer, and a
@@ -148,11 +148,11 @@ pub enum CommandEffect {
     Theme,
     /// Open the inline `/mascot` picker: the banner mascots, previewed live.
     /// Works **mid-turn** like `/settings` — it only replaces the composer.
-    /// See `docs/chrome/mascot.md`.
+    /// See `docs/screen/mascot.md`.
     Mascot,
     /// Open the inline `/spinner` picker: the status line's spinner styles,
     /// previewed live. Works **mid-turn** like `/mascot` — it only replaces
-    /// the composer. See `docs/chrome/spinner.md`.
+    /// the composer. See `docs/screen/spinner.md`.
     Spinner,
     /// Open the inline `/mcp` manager: every declared MCP server, its live
     /// status, tools, and the authenticate/reconnect/disable operations.
@@ -166,21 +166,21 @@ pub enum CommandEffect {
     Plugins,
     /// Open the read-only `/donate` page: the project's crypto donation
     /// addresses, each one copyable. Works **mid-turn** like `/hooks` — it
-    /// only replaces the composer. See `docs/commands/donate.md`.
+    /// only replaces the composer. See `docs/slash-commands/donate.md`.
     Donate,
     /// Open the read-only `/sponsor` page: the developer's sponsor page and
     /// contact address, each copyable. Works **mid-turn** like `/donate`.
-    /// See `docs/commands/sponsor.md`.
+    /// See `docs/slash-commands/sponsor.md`.
     Sponsor,
     /// Open the read-only `/discord` page: the invite to the Alter Zero
     /// Discord server, copyable. Works **mid-turn** like `/sponsor`. See
-    /// `docs/commands/discord.md`.
+    /// `docs/slash-commands/discord.md`.
     Discord,
     /// Open the `/secrets` page: the user's secrets — credentials the agent
     /// uses by placeholder without ever seeing the value — to add, edit and
     /// delete. Works **mid-turn** like `/skills`: it only replaces the
     /// composer, and a change reaches the very next tool call. See
-    /// `docs/commands/secrets.md`.
+    /// `docs/slash-commands/secrets.md`.
     Secrets,
     /// Exit the app (`/quit` — codex's `/quit`/`/exit`, "exit Codex").
     Quit,
@@ -497,7 +497,7 @@ impl App {
             CommandEffect::Copy => match self.last_assistant_text() {
                 Some(text) => Action::Copy(text),
                 // Nothing to copy yet is /export's and /compact's empty case —
-                // a soft rejection, never a red failure. docs/chrome/toast.md.
+                // a soft rejection, never a red failure. docs/screen/toast.md.
                 None => Action::Toast(COPY_EMPTY_NOTICE.to_string()),
             },
             CommandEffect::Export => {
@@ -505,7 +505,7 @@ impl App {
                 // only replaces the composer, over two const rows — nothing
                 // to fetch, so the pure open happens right here. An empty
                 // conversation has nothing to export (the /compact rule):
-                // a toast, never an empty file. docs/commands/export.md.
+                // a toast, never an empty file. docs/slash-commands/export.md.
                 if self.export_available() {
                     self.open_export_picker();
                     Action::OpenExportPicker
@@ -526,7 +526,7 @@ impl App {
                 // only replaces the composer. Which subscriptions are signed
                 // in is the boundary's to know, so the loop opens the page
                 // over them and reads each one — or toasts that none is
-                // (docs/commands/usage.md).
+                // (docs/slash-commands/usage.md).
                 Action::OpenUsagePage
             }
             CommandEffect::Init => {
@@ -539,7 +539,7 @@ impl App {
                 // the ❯ cell (codex trims the same way at render time). Mid-turn
                 // it is disabled like /compact (codex's available_during_task =
                 // false); the ↑ recall history is untouched (the user typed
-                // "/init", not the prompt). See docs/commands/init.md.
+                // "/init", not the prompt). See docs/slash-commands/init.md.
                 if self.turn_active() {
                     Action::Toast(INIT_BUSY_NOTICE.to_string())
                 } else {
@@ -551,7 +551,7 @@ impl App {
                 // request would race the stream over the same history); the
                 // rejection is a transient toast like /resume's. An empty
                 // derived context has nothing to summarize. See
-                // docs/context/compact.md / docs/chrome/toast.md.
+                // docs/context/compact.md / docs/screen/toast.md.
                 if self.turn_active() {
                     Action::Toast(COMPACT_BUSY_NOTICE.to_string())
                 } else if !crate::context::derives_conversation(&self.history) {
@@ -564,7 +564,7 @@ impl App {
                 // Codex blocks /resume while a task runs (it swaps the whole
                 // conversation, racing the stream); the rejection is a transient
                 // toast. Idle, the *loop* scans the sessions dir and opens the
-                // picker. See docs/sessions/resume.md / docs/chrome/toast.md.
+                // picker. See docs/sessions/resume.md / docs/screen/toast.md.
                 if self.turn_active() {
                     Action::Toast(RESUME_BUSY_NOTICE.to_string())
                 } else {
@@ -575,7 +575,7 @@ impl App {
                 // /model works mid-turn: it only replaces the composer with the
                 // inline picker, never the running turn (which streams on its own
                 // thread). Selecting rebinds only the *next* turn's backend. The
-                // *loop* fetches the model list. See docs/llm/llm.md / docs/chrome/toast.md.
+                // *loop* fetches the model list. See docs/llm/llm.md / docs/screen/toast.md.
                 Action::OpenModelPicker
             }
             CommandEffect::Effort => {
@@ -584,7 +584,7 @@ impl App {
                 // The stops are derived from the thinking state App already
                 // holds, so the pure open happens right here — and a model
                 // with no thinking has no ladder to show, which is Ctrl+T's
-                // toast rather than an empty page (docs/commands/effort.md).
+                // toast rather than an empty page (docs/slash-commands/effort.md).
                 if self.open_effort_picker() {
                     Action::OpenEffortPicker
                 } else {
@@ -602,7 +602,7 @@ impl App {
             CommandEffect::Login => {
                 // /login works mid-turn like /model — saving a key never touches
                 // the running turn. The *loop* builds the provider choices and
-                // opens the onboarding inline. See docs/llm/llm.md / docs/chrome/toast.md.
+                // opens the onboarding inline. See docs/llm/llm.md / docs/screen/toast.md.
                 Action::OpenKeyOnboarding
             }
             CommandEffect::Settings => {
@@ -641,7 +641,7 @@ impl App {
                 // /mascot works mid-turn like /settings: it only replaces the
                 // composer, and a switch repaints the banner without touching
                 // the running turn. The catalog is a const — nothing to
-                // fetch, so the pure open happens right here. docs/chrome/mascot.md.
+                // fetch, so the pure open happens right here. docs/screen/mascot.md.
                 self.open_mascot_picker();
                 Action::OpenMascotPicker
             }
@@ -650,7 +650,7 @@ impl App {
                 // composer, and the switch reaches the running turn's status
                 // line on the very next frame. The catalog is a const —
                 // nothing to fetch, so the pure open happens right here.
-                // docs/chrome/spinner.md.
+                // docs/screen/spinner.md.
                 self.open_spinner_picker();
                 Action::OpenSpinnerPicker
             }
@@ -673,19 +673,19 @@ impl App {
                 // /donate works mid-turn like /hooks: a read-only page that
                 // only replaces the composer. The catalog is a const —
                 // nothing to fetch, so the pure open happens right here.
-                // docs/commands/donate.md.
+                // docs/slash-commands/donate.md.
                 self.open_donate_picker();
                 Action::OpenDonatePicker
             }
             CommandEffect::Sponsor => {
                 // /sponsor works mid-turn like /donate: a read-only page
-                // over a const catalog, opened right here. docs/commands/sponsor.md.
+                // over a const catalog, opened right here. docs/slash-commands/sponsor.md.
                 self.open_sponsor_page();
                 Action::OpenSponsorPage
             }
             CommandEffect::Discord => {
                 // /discord works mid-turn like /sponsor: a read-only page
-                // over a const invite, opened right here. docs/commands/discord.md.
+                // over a const invite, opened right here. docs/slash-commands/discord.md.
                 self.open_discord_page();
                 Action::OpenDiscordPage
             }
@@ -694,7 +694,7 @@ impl App {
                 // replaces the composer, and a save reaches the next tool
                 // call through the shared store. The pure open happens here;
                 // the *loop* reloads the file and injects what the page may
-                // know. docs/commands/secrets.md.
+                // know. docs/slash-commands/secrets.md.
                 self.open_secrets_page();
                 Action::OpenSecretsPage
             }

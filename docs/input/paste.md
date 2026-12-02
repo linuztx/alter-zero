@@ -84,7 +84,7 @@ fn take_input(&mut self) -> String {
 
 The redaction runs after the splice, so a secret's value inside a large paste
 reaches the conversation as its placeholder like a typed one
-(`docs/commands/secrets.md` *What the user types*).
+(`docs/slash-commands/secrets.md` *What the user types*).
 
 `expand_pastes(text, pastes)` (pure) finds each placeholder's position in the
 *original* text, then rebuilds the string once, substituting each placeholder

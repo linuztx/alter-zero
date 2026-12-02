@@ -83,7 +83,7 @@ impl App {
     ///
     /// [`pasted`]: App::pasted
     pub fn on_paste(&mut self, pasted: &str) {
-        // A paste is a sign of the user like a key (docs/chrome/mascot-animation.md
+        // A paste is a sign of the user like a key (docs/screen/mascot-animation.md
         // *The nap*).
         self.keys_taken = self.keys_taken.wrapping_add(1);
         // An open Ctrl+R search owns *every* key ([`on_key`] routes them all to
@@ -101,7 +101,7 @@ impl App {
         }
         // The `/secrets` page owns a paste the way it owns every key: into
         // its focused field, never the draft underneath — a pasted value
-        // must not land in a message (`docs/commands/secrets.md`).
+        // must not land in a message (`docs/slash-commands/secrets.md`).
         if self.view == View::Conversation && self.secrets_page.is_some() {
             self.paste_into_secrets_page(pasted);
             return;
@@ -161,7 +161,7 @@ impl App {
     /// every value replaced by its placeholder ([`redact_typed`]), so what the
     /// user types is what the conversation keeps — the bubble, ↑ recall, the
     /// rollout and every request read the placeholder — and the secrets it
-    /// masked are noted for the toast that says so (`docs/commands/secrets.md` *What
+    /// masked are noted for the toast that says so (`docs/slash-commands/secrets.md` *What
     /// the user types*).
     ///
     /// [`pasted`]: App::pasted

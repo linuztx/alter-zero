@@ -369,7 +369,7 @@ pub struct CatalogRow {
     pub levels: Vec<ReasoningEffort>,
     /// The level of a group the backend starts its own agent on — the
     /// group's default, where the catalog's `defaultAgentModelId` names one
-    /// of its levels (`docs/commands/effort.md` *The default*). `None` for every
+    /// of its levels (`docs/slash-commands/effort.md` *The default*). `None` for every
     /// other row.
     pub default_level: Option<ReasoningEffort>,
     /// Whether a model listed verbatim thinks.
@@ -1722,7 +1722,7 @@ mod tests {
         // `defaultAgentModelId` names the model the backend starts its own
         // agent on — a level of a group on the live catalog, as the
         // feat/effort-slider branch read it (`gemini-4-hydrogen-high`) — so
-        // that level is the group's default (docs/commands/effort.md *The default*).
+        // that level is the group's default (docs/slash-commands/effort.md *The default*).
         let mut body: serde_json::Value = serde_json::from_str(&catalog_body()).unwrap();
         body["defaultAgentModelId"] = serde_json::json!("gemini-3.8-flash-high");
         let rows = catalog_rows(&body.to_string()).unwrap();
@@ -1786,7 +1786,7 @@ mod tests {
             ladder.default_mode(),
             ThinkingMode::Effort(ReasoningEffort::Medium)
         );
-        // A catalog that was read, and described no level (docs/commands/effort.md).
+        // A catalog that was read, and described no level (docs/slash-commands/effort.md).
         assert_eq!(ladder.descriptions, Some(LevelDescriptions::NONE));
         assert_eq!(
             entries[1].reasoning,

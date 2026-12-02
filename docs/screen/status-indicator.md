@@ -61,7 +61,7 @@ arrow to `↓`. The pause is `DummyAi`'s (`stream::STARTUP_DELAY`, overridable v
 real backend's own latency plays the same role.
 
 - **spinner** — the line opens with the session's **spinner style**
-  (`docs/chrome/spinner.md`); the default is `gravity`, a ball hopping along a
+  (`docs/screen/spinner.md`); the default is `gravity`, a ball hopping along a
   braille track. This section describes the **comet**, the style the line
   wore before there was a catalog and the shape the `SPINNER_*` frames and
   every `(●•·   )` sketch below still refer to — a Larson-scanner sweep: a
@@ -134,7 +134,7 @@ real backend's own latency plays the same role.
   humanized by `format_elapsed` like the elapsed); dropped once thinking ends.
   It wears the palette's **purple** (`status_thinking_color()`), the hue that
   means *reasoning* on this screen: the footer's thinking mode wears it too
-  (`docs/chrome/footer.md`), so the effort and the thinking it buys read as one fact.
+  (`docs/screen/footer.md`), so the effort and the thinking it buys read as one fact.
   Every theme keeps it apart from the dim metrics and the amber retry clause
   (`the_thinking_clause_wears_the_thinking_colour`).
 - **esc to interrupt** — the closing clause, always present while the line
@@ -150,7 +150,7 @@ dim **spinner tip** — `  ⎿  Tip: Press ctrl+o to see the whole transcript an
 every tool's output` — a key or command worth knowing, the next one in the
 catalog each turn and a fresh one every three minutes of a long one; it goes
 with the turn, never commits, gives way to the task checklist, and turns off
-in `/settings` → **Show tips** (`docs/chrome/tips.md`).
+in `/settings` → **Show tips** (`docs/screen/tips.md`).
 
 ## Width: the live line clamps, the summary wraps
 
@@ -183,7 +183,7 @@ Time is impure, so — exactly like `docs/rendering/timestamps.md` — it stays 
 The pure `App` owns only what *isn't* time: the verb walk (which verb the line
 wears is a pure function of the cursor and the injected `elapsed`), the tip
 walk under it (which tip shows is drawn from the tip cursor on the same
-injected clock — `docs/chrome/tips.md`), the token tally, and the `↓`/`↑` arrow. `ui::status_line(&TurnStatus)` is a pure formatter that reads the
+injected clock — `docs/screen/tips.md`), the token tally, and the `↓`/`↑` arrow. `ui::status_line(&TurnStatus)` is a pure formatter that reads the
 struct (with the boundary-supplied durations) — unit-tested with explicit values.
 
 ## State (App)
@@ -282,7 +282,7 @@ strip = (preview_rows > 0 ? preview (N) + gap (1) : 0) + (has_status ? status (1
 
 `H` is the rows **hanging off the status line** (`ui::hang_rows`): the task
 checklist (`docs/tools/task-tools.md`), else — once the turn has run three seconds —
-the spinner tip (`docs/chrome/tips.md`), else none. The two share the one slot and
+the spinner tip (`docs/screen/tips.md`), else none. The two share the one slot and
 never show together, so `live_height`/`live_layout`/`input_box` take their
 sum as one `hang_rows` argument.
 
@@ -380,7 +380,7 @@ Percolated for 52s                                                   (the verb i
   one verb past the last, like a new main turn.
 - **The `/spinner` picker's sample line** is a first turn's line, so it opens
   on the session's first verb and walks the table the same way while the
-  user browses (`docs/chrome/spinner.md`).
+  user browses (`docs/screen/spinner.md`).
 - **Old rollouts read as they were recorded.** Summaries written before the
   pairing (`Done`, `Finished`, `Completed`, `Wrapped up`, `Ready`) still load
   as their own statics (`session::LEGACY_DONE_VERBS`), and so do the past
@@ -446,7 +446,7 @@ mascots (`Hatching`, `Sprouting`, `Skittering`, `Blooming`, `Glimmering`,
 
 **A session opens on a random verb.** The table's first entry is
 `Hatching`, after the default mascot, a crested hatchling
-(`docs/chrome/mascot.md`), but a session does not start there. Starting there made
+(`docs/screen/mascot.md`), but a session does not start there. Starting there made
 `Hatching…` the one word every session's first turn, every agent's first
 turn and the `/spinner` preview showed, launch after launch, which is the
 monotony the catalog exists to end. So the boundary picks the session's
@@ -544,7 +544,7 @@ shimmer, derives the frame index purely from `TurnStatus::elapsed`; the same
 spinner never shifts as the comet moves.
 
 **The comet is one of nine styles, and no longer the default.** `/spinner`
-(`docs/chrome/spinner.md`) picks among them — the braille-track `gravity` ball
+(`docs/screen/spinner.md`) picks among them — the braille-track `gravity` ball
 (**the default**) and `wave`, then `sparkle`,
 `dots`, `blocks`, `pulse`, `bars`, `line` — from a picker whose rows and
 preview animate live, and persists it in `spinner.json`. The strip builds its status row through

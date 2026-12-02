@@ -1,4 +1,4 @@
-//! The read-only `/discord` page. See `docs/commands/discord.md`.
+//! The read-only `/discord` page. See `docs/slash-commands/discord.md`.
 //!
 //! The `/sponsor` page's frame and parts ([`super::donate_view`]) over the
 //! one const invite: the heart and the gradient `Join the Alter Zero

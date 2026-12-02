@@ -43,7 +43,7 @@ pub const TERMINAL_ENV: [(&str, &str); 5] = [
 /// the session's size with a stale one, or point it at the TUI's own pane:
 /// a nested agent's herdr integration reporting under `HERDR_PANE_ID` would
 /// make itself the owner of the pane alter-zero reports for, and `herdr …
-/// --current` would type into the TUI (`docs/integrations/herdr.md`; `HERDR_ENV` and
+/// --current` would type into the TUI (`docs/cli/herdr.md`; `HERDR_ENV` and
 /// herdr's socket stay, so herdr's CLI and agent skill still work — the
 /// pipe path drops the pane id too, in `subprocess::command_in`).
 pub const FOREIGN_TERMINAL_VARS: [&str; 15] = [
@@ -720,7 +720,7 @@ mod tests {
         assert_eq!(value("COLUMNS"), Some(None), "a stale size is removed");
         // The herdr pane is the TUI's, not the session's: a nested agent
         // must not claim it, nor `herdr … --current` type into the TUI
-        // (docs/integrations/herdr.md). herdr itself stays reachable.
+        // (docs/cli/herdr.md). herdr itself stays reachable.
         assert_eq!(value("HERDR_PANE_ID"), Some(None), "the pane is the TUI's");
         assert_eq!(
             value("HERDR_SOCKET_PATH"),

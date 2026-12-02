@@ -265,7 +265,7 @@ fn the_gradient_and_the_blends_follow_the_palette() {
 fn an_error_toast_is_its_themes_red_softened_toward_the_dim() {
     // A toast is quiet chrome — its info line wears the dim — so its failure
     // line is the theme's red pulled toward that dim: still a red at a
-    // glance, never as loud as the error bullet (docs/chrome/toast.md).
+    // glance, never as loud as the error bullet (docs/screen/toast.md).
     let spread = |color: Color| {
         let (r, g, b) = rgb_of(color);
         r.max(g).max(b) - r.min(g).min(b)

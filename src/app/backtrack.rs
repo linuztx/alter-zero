@@ -80,7 +80,7 @@ impl App {
     /// The read-only `/context` and `/usage` pages let the same two overlays
     /// through, and a rewind begun from one would land back on a page still
     /// open over the draft it recalled (`docs/context/context-usage.md`,
-    /// `docs/commands/usage.md`): the overlay opened from it is a look, so its Esc
+    /// `docs/slash-commands/usage.md`): the overlay opened from it is a look, so its Esc
     /// goes back to the page.
     #[must_use]
     pub fn overlay_esc_backtracks(&self) -> bool {

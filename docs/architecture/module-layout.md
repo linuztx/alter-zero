@@ -51,7 +51,7 @@ widened for the split.
 | `compact.rs` | `/compact`, auto-compaction, and the context gauge. |
 | `backtrack.rs` | The Esc-Esc backtrack. |
 | `views.rs` | The Ctrl+O and Ctrl+D overlays' state. |
-| `diff.rs` | The `/diff` Git review's state and keyboard navigation (`docs/commands/diff.md`). |
+| `diff.rs` | The `/diff` Git review's state and keyboard navigation (`docs/slash-commands/diff.md`). |
 | `resume.rs` | The `/resume` picker. |
 | `model_picker.rs` | The inline `/model` picker. |
 | `login.rs` | The inline `/login` onboarding. |
@@ -61,19 +61,19 @@ widened for the split.
 | `mcp_menu.rs` | The `/mcp` manager's page walk (servers → server → tools → tool), its auth page and client form (`docs/extensions/mcp.md`). |
 | `config_review.rs` | The startup review that asks about hooks and project MCP servers before they run (`docs/config/config-review.md`). |
 | `look.rs` | The per-directory persistence the two looks share: the `Look` trait and `LookFile<T>` — the `mascot.json`/`spinner.json` format, `config.json`'s last-and-pinned rule (`docs/config/per-directory-state.md`). |
-| `mascot.rs` | The banner-mascot catalog (with its `Look` impl, the `mascot` key), the `/mascot` picker's state (`docs/chrome/mascot.md`). |
-| `mascot_motion.rs` | The mascots' idle animation: each one's frames and clips, the timeline as a pure function of a seed and a clock (`Mascot::pose`, `pose_holds`), and the session's side — whether the banner is still an empty conversation's, its pose now, when the next frame is due (`docs/chrome/mascot-animation.md`). Its one child, `mascot_motion/packed.rs`, is the frame tables as the binary keeps them: each mascot's moves, written as tables of references, folded at compile time into integers with no address in them (`build`, `Packed`), read through a `Table` and played as a `Reel`. |
-| `spinner.rs` | The status spinner-style catalog (with its `Look` impl, the `spinner` key), the `/spinner` picker's state (`docs/chrome/spinner.md`). |
+| `mascot.rs` | The banner-mascot catalog (with its `Look` impl, the `mascot` key), the `/mascot` picker's state (`docs/screen/mascot.md`). |
+| `mascot_motion.rs` | The mascots' idle animation: each one's frames and clips, the timeline as a pure function of a seed and a clock (`Mascot::pose`, `pose_holds`), and the session's side — whether the banner is still an empty conversation's, its pose now, when the next frame is due (`docs/screen/mascot-animation.md`). Its one child, `mascot_motion/packed.rs`, is the frame tables as the binary keeps them: each mascot's moves, written as tables of references, folded at compile time into integers with no address in them (`build`, `Packed`), read through a `Table` and played as a `Reel`. |
+| `spinner.rs` | The status spinner-style catalog (with its `Look` impl, the `spinner` key), the `/spinner` picker's state (`docs/screen/spinner.md`). |
 | `theme.rs` | The colour-theme catalog, the `/theme` picker's state, the `theme.json` format (`docs/rendering/theme.md`). |
-| `donate.rs` | The donation-address catalog and the read-only `/donate` page's state (`docs/commands/donate.md`). |
-| `sponsor.rs` | The sponsor catalog and the read-only `/sponsor` page's state (`docs/commands/sponsor.md`). |
-| `discord.rs` | The Discord invite, the read-only `/discord` page's state, and its keys (`docs/commands/discord.md`). |
-| `export.rs` | The `/export` page's state, its two targets, and the `conversation-YYYY-MM-DD-HHMMSS.txt` file name (`docs/commands/export.md`). |
-| `effort.rs` | The `/effort` slider's state — the mode its knob is on, the stops derived from the model's thinking ladder — its key grammar, and the toast a thinking mode change confirms with (`docs/commands/effort.md`). |
+| `donate.rs` | The donation-address catalog and the read-only `/donate` page's state (`docs/slash-commands/donate.md`). |
+| `sponsor.rs` | The sponsor catalog and the read-only `/sponsor` page's state (`docs/slash-commands/sponsor.md`). |
+| `discord.rs` | The Discord invite, the read-only `/discord` page's state, and its keys (`docs/slash-commands/discord.md`). |
+| `export.rs` | The `/export` page's state, its two targets, and the `conversation-YYYY-MM-DD-HHMMSS.txt` file name (`docs/slash-commands/export.md`). |
+| `effort.rs` | The `/effort` slider's state — the mode its knob is on, the stops derived from the model's thinking ladder — its key grammar, and the toast a thinking mode change confirms with (`docs/slash-commands/effort.md`). |
 | `context_usage.rs` | The `/context` page's state — the counted breakdown, its signature, the highlight that follows the largest category until moved — the injected tool sets, the provider's last frame and the since-launch ledger (`docs/context/context-usage.md`). The counting itself is the top-level `crate::context_usage`. |
-| `secrets.rs` | The `/secrets` page's state — the list, the three-field form with its masked value — and its key grammar, plus the redaction of what the user types (`set_secret_redactor`, `redact_typed`) (`docs/commands/secrets.md`). |
+| `secrets.rs` | The `/secrets` page's state — the list, the three-field form with its masked value — and its key grammar, plus the redaction of what the user types (`set_secret_redactor`, `redact_typed`) (`docs/slash-commands/secrets.md`). |
 | `plugins_menu.rs` | The `/plugins` page's state — the boundary-injected catalog, the tabs (every plugin, the installed ones, one per marketplace, and the add tab), the list's search, a page per plugin, the add page's field, the confirmation — every operation a typed `PluginOp` the boundary runs under a round, and its keys (`docs/extensions/plugins.md`). The store and the catalog themselves are the top-level `crate::plugins`. |
-| `usage.rs` | The `/usage` page's state — a section per signed-in subscription, the rounds of reads every result is matched to, the reports kept across opens, the minute refresh's due check, the injected clock and local offset, its keys (`docs/commands/usage.md`). The reports themselves are `crate::llm::usage`. |
+| `usage.rs` | The `/usage` page's state — a section per signed-in subscription, the rounds of reads every result is matched to, the reports kept across opens, the minute refresh's due check, the injected clock and local offset, its keys (`docs/slash-commands/usage.md`). The reports themselves are `crate::llm::usage`. |
 | `permission.rs` | The inline tool-permission prompt: the stashed draft, the option/amend key map (`docs/tools/permissions.md`). |
 | `ask.rs` | The inline `AskUserQuestion` modal: the tab/row state, answers under construction, the Other/notes entries, the queue against the permission prompt (`docs/tools/ask.md`). |
 | `tasks.rs` | The task tools' hidden `HistoryItem::TaskCall` record, the live checklist snapshot, and the restores that keep both in step with every rewind (`docs/tools/task-tools.md`). |
@@ -81,7 +81,7 @@ widened for the split.
 | `agent.rs` | The `Agent` tool's roster, groups, and notices. |
 | `reasoning.rs` | The thinking stream: the live reasoning buffer, the `Reasoning` cell it settles into, and the provider's reasoning-token snap (`docs/rendering/thinking-stream.md`). |
 | `tool_group.rs` | Collapsed tool groups: which calls join one — reads, shell commands, session steps, scratchpad edits, MCP calls (`group_kind`, `is_group_member`) — how far one runs through the history (`group_run`), what it counts (`group_counts`, a failed command once, the MCP servers each once), the headline a described command lends it (`group_description`, `App::group_headline`), and the open group the commit path holds (`place_resolved_tool`, `close_tool_group`) (`docs/tools/tool-groups.md`). |
-| `tips.rs` | The spinner tip's walk: the cursor the boundary seeds from `tips.json`, the draw `set_status_times` runs, and what hides the row (`docs/chrome/tips.md`). The catalog and the file format are the top-level `crate::tips`. |
+| `tips.rs` | The spinner tip's walk: the cursor the boundary seeds from `tips.json`, the draw `set_status_times` runs, and what hides the row (`docs/screen/tips.md`). The catalog and the file format are the top-level `crate::tips`. |
 
 ### `src/ui/` — pure rendering
 
@@ -104,26 +104,26 @@ widened for the split.
 | `image.rs` | The rows a picture reserves under a cell — the pure half of the inline images (`docs/rendering/images.md`). |
 | `status.rs` | The status line (spinner, shimmer, tally) and the `Done for Ns` summary — the amber `Waiting for internet…` verb and `offline for` clause included (`docs/llm/offline.md`). |
 | `offline.rs` | The lost-connection row under the status line — the ripple, the host, the attempt count (`docs/llm/offline.md`); `layout.rs`'s `hang_rows` sums it with the checklist's and the tip's. |
-| `tips.rs` | The spinner tip's `⎿  Tip: …` row under the status line (`docs/chrome/tips.md`); `layout.rs`'s `hang_rows` sums it with the checklist's. |
+| `tips.rs` | The spinner tip's `⎿  Tip: …` row under the status line (`docs/screen/tips.md`); `layout.rs`'s `hang_rows` sums it with the checklist's. |
 | `tasks.rs` | The task tools' live checklist — hanging off the status line in a turn, above the composer at rest (`docs/tools/task-tools.md`). |
 | `compaction_row.rs` | The row that hangs off the status line while a summary is written in the background (`docs/context/background-compaction.md`). |
 | `agent.rs` | Subagent trees, cells, and the footer roster. |
 | `menu.rs` | The palette / `@` picker / `?` shortcuts bands. |
 | `footer.rs` | The footer row, the toast, the queued rows, and what displaces the footer. |
-| `header.rs` | The startup banner — the gradient mascot beside the metadata column (`docs/chrome/mascot.md`) — at rest for everything committed, and in the mascot's current pose, sweep of light included, for the live block the boundary repaints (`docs/chrome/mascot-animation.md`). |
-| `mascot_view.rs` | The inline `/mascot` picker with its live, moving banner preview (`docs/chrome/mascot.md`). |
-| `spinner_view.rs` | The inline `/spinner` picker — live spinner rows over a sample status-line preview (`docs/chrome/spinner.md`). |
+| `header.rs` | The startup banner — the gradient mascot beside the metadata column (`docs/screen/mascot.md`) — at rest for everything committed, and in the mascot's current pose, sweep of light included, for the live block the boundary repaints (`docs/screen/mascot-animation.md`). |
+| `mascot_view.rs` | The inline `/mascot` picker with its live, moving banner preview (`docs/screen/mascot.md`). |
+| `spinner_view.rs` | The inline `/spinner` picker — live spinner rows over a sample status-line preview (`docs/screen/spinner.md`). |
 | `palette.rs` | The per-theme colour tables and the ambient active theme every renderer reads (`docs/rendering/theme.md`). |
 | `theme_view.rs` | The inline `/theme` picker — swatch rows in the picker family's shape with a real-cell preview in the highlighted theme beside them (under them on a narrow terminal) (`docs/rendering/theme.md`). |
-| `donate_view.rs` | The read-only `/donate` page — a gradient title over each address's labelled rounded box (`docs/commands/donate.md`). |
-| `sponsor_view.rs` | The read-only `/sponsor` page — `/donate`'s frame over the sponsor link and the contact address (`docs/commands/sponsor.md`). |
-| `discord_view.rs` | The read-only `/discord` page — `/sponsor`'s frame over the one invite (`docs/commands/discord.md`). |
-| `export_view.rs` | The read-only `/export` page — two target rows over the highlighted one's description — and `export_text`, the transcript as plain text (`docs/commands/export.md`). |
-| `effort_view.rs` | The `/effort` slider — the gradient track filled up to the knob, each level named under its stop, the default tagged, the knob's level described — and its shedding ladder (`docs/commands/effort.md`). |
+| `donate_view.rs` | The read-only `/donate` page — a gradient title over each address's labelled rounded box (`docs/slash-commands/donate.md`). |
+| `sponsor_view.rs` | The read-only `/sponsor` page — `/donate`'s frame over the sponsor link and the contact address (`docs/slash-commands/sponsor.md`). |
+| `discord_view.rs` | The read-only `/discord` page — `/sponsor`'s frame over the one invite (`docs/slash-commands/discord.md`). |
+| `export_view.rs` | The read-only `/export` page — two target rows over the highlighted one's description — and `export_text`, the transcript as plain text (`docs/slash-commands/export.md`). |
+| `effort_view.rs` | The `/effort` slider — the gradient track filled up to the knob, each level named under its stop, the default tagged, the knob's level described — and its shedding ladder (`docs/slash-commands/effort.md`). |
 | `context_usage_view.rs` | The read-only `/context` page — the window bar, the legend with the highlighted category's parts beside or under it, the provider's usage rows and cache meter, and its shedding ladder (`docs/context/context-usage.md`). |
-| `secrets_view.rs` | The `/secrets` page — the list by placeholder with a fixed mask, the form with the value masked in the builder — and the form's caret seat (`docs/commands/secrets.md`). |
+| `secrets_view.rs` | The `/secrets` page — the list by placeholder with a fixed mask, the form with the value masked in the builder — and the form's caret seat (`docs/slash-commands/secrets.md`). |
 | `plugins_view.rs` | The `/plugins` page — the list a search-line picker under the ask modal's chip strip of tabs, with its shedding ladder; a plugin's page the `/mcp` server page's twin (its field rows, borrowed); the add page's field with its caret; the confirmation; the job line (`docs/extensions/plugins.md`). |
-| `usage_view.rs` | The read-only `/usage` page — a section per subscription, one bar length for the page's meters, `limit reached`, the reset countdowns and local times and what a narrow row gives up, the highlighted subscription's link, the freshness, and its shedding ladder (`docs/commands/usage.md`). |
+| `usage_view.rs` | The read-only `/usage` page — a section per subscription, one bar length for the page's meters, `limit reached`, the reset countdowns and local times and what a narrow row gives up, the highlighted subscription's link, the freshness, and its shedding ladder (`docs/slash-commands/usage.md`). |
 | `settings_view.rs` | The inline `/settings` menu (`docs/config/settings.md`). |
 | `skills_view.rs` | The inline `/skills` menu (`docs/extensions/skills.md`). |
 | `hooks_view.rs` | The `/hooks` browser's framed page, built line by line (`docs/extensions/hooks-menu.md`). |
@@ -135,7 +135,7 @@ widened for the split.
 | `cached_lines.rs` | Compact storage for the transcript's already-rendered rows — one text slab, interned styles (`docs/rendering/tool-view-performance.md`). |
 | `classifier_view.rs` | The Ctrl+D view's classifier page body (`docs/tools/permissions.md`). |
 | `context_view.rs` | The Ctrl+D context-debug overlay. |
-| `diff_view.rs` | The `/diff` workbench: a file navigator beside a numbered unified patch (`docs/commands/diff.md`). |
+| `diff_view.rs` | The `/diff` workbench: a file navigator beside a numbered unified patch (`docs/slash-commands/diff.md`). |
 | `resume_view.rs`, `model_view.rs`, `login_view.rs`, `background_view.rs` | The pickers and the manager band. |
 | `permission_view.rs` | The tool-permission modal (`docs/tools/permissions.md`). |
 | `ask_view.rs` | The `AskUserQuestion` modal: the chip strip, option pages, preview panel, review page (`docs/tools/ask.md`). |
@@ -168,12 +168,12 @@ opening the viewport, running the loop — and everything else lives here:
 | `permission.rs` | `PermissionStore` — the gate, its file, this project's key — and the prompt's answers (`docs/tools/permissions.md`). |
 | `ask.rs` | The `AskUserQuestion` idle clock's boundary half: `Instant::now()` into the pure `ask::AskTimer` on every key, paste and draw, and the expiry that resolves the waiting questions unanswered (`docs/tools/ask.md`). |
 | `view.rs` | Drawing: the draw tick, the overlays, the repaints, `live_region_height`, the injected clocks. |
-| `diff.rs` | The `/diff` review's off-thread Git reads and its alternate-screen lifecycle (`docs/commands/diff.md`). |
-| `git_diff_loader.rs` | The read-only Git and file I/O behind that worker (`docs/commands/diff.md`). |
+| `diff.rs` | The `/diff` review's off-thread Git reads and its alternate-screen lifecycle (`docs/slash-commands/diff.md`). |
+| `git_diff_loader.rs` | The read-only Git and file I/O behind that worker (`docs/slash-commands/diff.md`). |
 | `commit.rs` | Scrollback commits — the one place invariant 4 is enforced — and the toast. |
 | `models.rs` | `ModelSession`: the backend and every knob that selects it, plus the `/model`, Ctrl+T and probe arms (`docs/llm/llm.md`) — and the `/model` fetches still out (its `FetchLedger`), each answer kept as it settles, a `/login` save retiring the fetch its key replaced (`docs/llm/model-cache.md`). |
 | `login.rs` | The `/login` flow's boundary half: opening it, running a subscription's sign-in — a device code or a browser PKCE flow, per provider — and persisting what it mints (`docs/providers/copilot.md`, `docs/providers/chatgpt.md`). |
-| `config.rs` | Reading the environment: providers, keys, the per-directory `/model` selections and `/settings` knobs (`docs/config/per-directory-state.md`), permission rules, the per-user `telemetry.json` (`docs/distribution/telemetry.md`), `update.json` (`docs/distribution/update.md`) and `tips.json` (`docs/chrome/tips.md`), the `/model` picker's kept listings and which providers a saved variable configures (`docs/llm/model-cache.md`), paths. |
+| `config.rs` | Reading the environment: providers, keys, the per-directory `/model` selections and `/settings` knobs (`docs/config/per-directory-state.md`), permission rules, the per-user `telemetry.json` (`docs/distribution/telemetry.md`), `update.json` (`docs/distribution/update.md`) and `tips.json` (`docs/screen/tips.md`), the `/model` picker's kept listings and which providers a saved variable configures (`docs/llm/model-cache.md`), paths. |
 | `settings.rs` | Opening `/settings` and applying each knob the pure core moved: the backend rebuild, the checkpoint store's flip, the project-doc reload, the file write, the toast (`docs/config/settings.md`). |
 | `trust.rs` | The startup review's boundary: reading the hooks, project servers and `trust.json` it decides on, building its pages, applying each answer live (`docs/config/config-review.md`). |
 | `bootstrap.rs` | `Session::bootstrap` / `shutdown` / `after_iteration` — assembly, teardown, loop-bottom work. |
@@ -183,22 +183,22 @@ opening the viewport, running the loop — and everything else lives here:
 | `recorder.rs` | `SessionRecorder`: mirroring history to a rollout file (`docs/sessions/resume.md`). |
 | `resume.rs` | Finding recorded sessions on disk, and the `/resume` + backtrack arms. |
 | `history_store.rs` | `InputHistoryStore` (`docs/input/history-persistence.md`). |
-| `mascot.rs` | Applying a `/mascot` selection: the per-directory `mascot.json` write + banner repaint (`docs/chrome/mascot.md`). |
-| `spinner.rs` | Applying a `/spinner` selection: the per-directory `spinner.json` write + toast (`docs/chrome/spinner.md`). |
+| `mascot.rs` | Applying a `/mascot` selection: the per-directory `mascot.json` write + banner repaint (`docs/screen/mascot.md`). |
+| `spinner.rs` | Applying a `/spinner` selection: the per-directory `spinner.json` write + toast (`docs/screen/spinner.md`). |
 | `theme.rs` | Applying a `/theme` selection: the `theme.json` write, the palette switch, the recolouring rebuild (`docs/rendering/theme.md`). |
-| `donate.rs` | Applying a `/donate` copy: the clipboard write + the toast (`docs/commands/donate.md`). |
-| `sponsor.rs` | Applying a `/sponsor` copy: the clipboard write + the toast (`docs/commands/sponsor.md`). |
-| `discord.rs` | Applying a `/discord` copy: the clipboard write + the toast (`docs/commands/discord.md`). |
-| `export.rs` | Applying an `/export` pick: the clipboard write, or the `conversation-….txt` file write off the local clock, + the toast (`docs/commands/export.md`). |
+| `donate.rs` | Applying a `/donate` copy: the clipboard write + the toast (`docs/slash-commands/donate.md`). |
+| `sponsor.rs` | Applying a `/sponsor` copy: the clipboard write + the toast (`docs/slash-commands/sponsor.md`). |
+| `discord.rs` | Applying a `/discord` copy: the clipboard write + the toast (`docs/slash-commands/discord.md`). |
+| `export.rs` | Applying an `/export` pick: the clipboard write, or the `conversation-….txt` file write off the local clock, + the toast (`docs/slash-commands/export.md`). |
 | `context_usage.rs` | Keeping an open `/context` page live: the backend's tool set (or the viewed agent type's) handed over on the open and at every loop bottom, then the re-count (`docs/context/context-usage.md`). |
-| `secrets.rs` | The `/secrets` page's saves, deletes and copies: the `secrets.json` read-modify-write, the shared store, the reminder sync (`docs/commands/secrets.md`). |
+| `secrets.rs` | The `/secrets` page's saves, deletes and copies: the `secrets.json` read-modify-write, the shared store, the reminder sync (`docs/slash-commands/secrets.md`). |
 | `plugins.rs` | The plugins on in this directory, read at bootstrap; the `/plugins` page's one worker, its cancel and its clock; the reload after a change — hooks and servers through the trust layer, skills and agents re-listed, the review asked (`docs/extensions/plugins.md`). |
 | `plugin_cli.rs` | The `alter-zero plugin` subcommands: resolving a plugin's name against what is listed or installed, the store operation, the printout and the exit code (`docs/extensions/plugins.md` *From a shell*). |
-| `usage.rs` | The `/usage` page's reads: one worker per signed-in subscription, the round they answer, the wall clock its countdowns run on, the minute refresh, the empty toast, `c`'s clipboard write (`docs/commands/usage.md`). |
+| `usage.rs` | The `/usage` page's reads: one worker per signed-in subscription, the round they answer, the wall clock its countdowns run on, the minute refresh, the empty toast, `c`'s clipboard write (`docs/slash-commands/usage.md`). |
 | `telemetry.rs` | The once-a-day anonymous usage ping (once more on the day of an update): the install id's mint, the one-time notice under the banner, the detached send, the record of the delivered day and version (`docs/distribution/telemetry.md`). |
 | `update.rs` | The once-a-day update check: the detached `HEAD` of the repository's latest release, the `Update available` card under the banner (held back while a turn streams), the attempt's and the notice's day in `update.json` (`docs/distribution/update.md`). |
 | `update_cli.rs` | The `alter-zero update` subcommand: the same check, then the one-line installer fetched to a temp file and run over this binary's own directory (`docs/distribution/update.md`). |
-| `herdr.rs` | Reporting the session's state to the herdr pane it runs in: the loop-bottom sync into the library's `herdr::Tracker` and `herdr::Reporter` worker, the failed-turn hold, the resume command's `PATH`-checked first word, the release on quit (`docs/integrations/herdr.md`). |
+| `herdr.rs` | Reporting the session's state to the herdr pane it runs in: the loop-bottom sync into the library's `herdr::Tracker` and `herdr::Reporter` worker, the failed-turn hold, the resume command's `PATH`-checked first word, the release on quit (`docs/cli/herdr.md`). |
 | `shell.rs` | The `!` command runner and its drain/cap unit tests (`docs/input/shell-command.md`). |
 | `workers.rs` | The off-thread file-search / clipboard / model-list / device-sign-in / usage / telemetry-ping / update-check jobs, and the Ctrl+O transcript's render worker. |
 | `host.rs` | Clocks, dates, the OS string, the uid, ids — the raw impurities. |

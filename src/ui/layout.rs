@@ -3,8 +3,8 @@
 //!
 //! Pure policy — `term.rs` calls these and does the terminal I/O itself
 //! (`docs/architecture/design.md`). The rows it sizes are the streaming strip
-//! (`docs/chrome/status-indicator.md`), the bands (`docs/input/shortcuts.md`,
-//! `docs/input/file-search.md`) and the footer (`docs/chrome/footer.md`).
+//! (`docs/screen/status-indicator.md`), the bands (`docs/input/shortcuts.md`,
+//! `docs/input/file-search.md`) and the footer (`docs/screen/footer.md`).
 
 use super::theme::*;
 use super::wrap::cols;
@@ -28,7 +28,7 @@ use super::*;
 /// pause is status + gap only (no empty preview line, codex parity); a shell run
 /// is one preview row + gap only (no status); and idle it collapses to nothing.
 /// The **hanging rows** (`hang_rows` — [`hang_rows`]: the task checklist,
-/// `docs/tools/task-tools.md`, else the spinner tip, `docs/chrome/tips.md`) sit inside the
+/// `docs/tools/task-tools.md`, else the spinner tip, `docs/screen/tips.md`) sit inside the
 /// status slot, directly under the status line and above its trailing gap, so
 /// their `⎿` rows visually hang off the spinner the way tool output hangs off
 /// its header (0 when no turn is active and no list is left — the checklist
@@ -234,7 +234,7 @@ pub fn strip_has_status(app: &App) -> bool {
 /// The rows **hanging off the status line**, inside its slot and above its
 /// trailing gap: the lost-connection row while the backend waits for the
 /// network (`docs/llm/offline.md`), the task checklist (`docs/tools/task-tools.md`),
-/// and — with neither to show — the spinner tip (`docs/chrome/tips.md`). They share
+/// and — with neither to show — the spinner tip (`docs/screen/tips.md`). They share
 /// one slot, so they share this one count, and every caller hands it to
 /// `strip_rows` / [`live_height`] / `live_layout` / `input_box` where the
 /// checklist's alone used to go — the sum spelled once, so the rows the
@@ -262,7 +262,7 @@ fn field_width(width: u16) -> u16 {
 
 /// Which way the banner mascot looks to see the caret at `width` — what its
 /// eyes do while the user types the first message
-/// (`docs/chrome/mascot-animation.md` *Watching the user type*). The caret's
+/// (`docs/screen/mascot-animation.md` *Watching the user type*). The caret's
 /// screen column on its own wrapped row — the composer's inset plus its
 /// column in the field — read from where the mascot stands: the banner's
 /// art sits at the screen's left edge, over the composer's first columns,
@@ -741,7 +741,7 @@ pub(super) fn live_layout(
     // normally spends it before we get here) — and every row nobody claimed
     // grows the box, so a region that fits lands exactly where the solver put
     // it. (The band and the footer never actually compete: `footer_rows`
-    // reports 0 while a band is open, `docs/chrome/footer.md`.)
+    // reports 0 while a band is open, `docs/screen/footer.md`.)
     let mut spare = area.height;
     let floor = LIVE_MIN_HEIGHT.min(spare);
     spare -= floor;
@@ -935,7 +935,7 @@ pub fn cursor_visible(app: &App) -> bool {
         );
     }
     // The `/secrets` list is a menu; its form is typed into
-    // (`docs/commands/secrets.md`).
+    // (`docs/slash-commands/secrets.md`).
     if let Some(page) = &app.secrets_page {
         return page.form.is_some();
     }
@@ -1206,28 +1206,28 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
         return menu_marker_seat(&lines, area);
     }
     // The read-only `/donate` page seats on its highlighted `❯` the same way
-    // (docs/commands/donate.md).
+    // (docs/slash-commands/donate.md).
     if app.donate_picker.is_some() {
         let lines = super::donate_view::donate_view_lines(app, area.width, area.height);
         return menu_marker_seat(&lines, area);
     }
-    // …and the read-only `/sponsor` page, its twin (docs/commands/sponsor.md).
+    // …and the read-only `/sponsor` page, its twin (docs/slash-commands/sponsor.md).
     if app.sponsor_page.is_some() {
         let lines = super::sponsor_view::sponsor_view_lines(app, area.width, area.height);
         return menu_marker_seat(&lines, area);
     }
-    // …and the read-only `/discord` page, on its one row (docs/commands/discord.md).
+    // …and the read-only `/discord` page, on its one row (docs/slash-commands/discord.md).
     if app.discord_page.is_some() {
         let lines = super::discord_view::discord_view_lines(app, area.width, area.height);
         return menu_marker_seat(&lines, area);
     }
-    // …and the read-only `/export` page, its sibling (docs/commands/export.md).
+    // …and the read-only `/export` page, its sibling (docs/slash-commands/export.md).
     if app.export_picker.is_some() {
         let lines = super::export_view::export_view_lines(app, area.width);
         return menu_marker_seat(&lines, area);
     }
     // The `/effort` slider has no `❯` row: what its keys move is the knob,
-    // so that is where the hidden cursor sits (docs/commands/effort.md).
+    // so that is where the hidden cursor sits (docs/slash-commands/effort.md).
     if app.effort_picker.is_some() {
         let lines = super::effort_view::effort_view_lines(app, area.width, area.height);
         return glyph_seat(&lines, area, EFFORT_KNOB);
@@ -1239,7 +1239,7 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
         return menu_marker_seat(&lines, area);
     }
     // …and the read-only `/usage` page, on its highlighted section's head
-    // (docs/commands/usage.md).
+    // (docs/slash-commands/usage.md).
     if app.usage_page.is_some() {
         let lines = super::usage_view::usage_view_lines(app, area.width, area.height);
         return menu_marker_seat(&lines, area);
@@ -1247,7 +1247,7 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
     // The `/secrets` page: its list seats on the highlighted `❯` like
     // `/donate`; its form puts the caret in the focused field, at the seat
     // the builder reports — three fields make "the row with the `❯`" a
-    // question the lines alone cannot answer (docs/commands/secrets.md).
+    // question the lines alone cannot answer (docs/slash-commands/secrets.md).
     if app.secrets_page.is_some() {
         let build = super::secrets_view::secrets_build(app, area.width, area.height);
         let Some((col, row)) = build.cursor else {

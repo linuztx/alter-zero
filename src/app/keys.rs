@@ -12,7 +12,7 @@ use super::*;
 impl App {
     pub fn on_key(&mut self, key: KeyEvent) -> Action {
         // Someone is at the keyboard — all the banner mascot asks of a key
-        // (docs/chrome/mascot-animation.md *The nap*).
+        // (docs/screen/mascot-animation.md *The nap*).
         self.keys_taken = self.keys_taken.wrapping_add(1);
         if self.view == View::DiffReview {
             return self.on_key_diff_review(key);
@@ -62,12 +62,12 @@ impl App {
         if self.view == View::Conversation && self.settings_picker.is_some() {
             return self.on_key_settings(key);
         }
-        // …and the inline `/mascot` picker, its twin. See `docs/chrome/mascot.md`.
+        // …and the inline `/mascot` picker, its twin. See `docs/screen/mascot.md`.
         if self.view == View::Conversation && self.mascot_picker.is_some() {
             return self.on_key_mascot_picker(key);
         }
         // …and the inline `/spinner` picker, the `/mascot` picker's twin. See
-        // `docs/chrome/spinner.md`.
+        // `docs/screen/spinner.md`.
         if self.view == View::Conversation && self.spinner_picker.is_some() {
             return self.on_key_spinner_picker(key);
         }
@@ -77,27 +77,27 @@ impl App {
             return self.on_key_theme_picker(key);
         }
         // …and the read-only `/donate` page, the `/hooks` menu's sibling.
-        // See `docs/commands/donate.md`.
+        // See `docs/slash-commands/donate.md`.
         if self.view == View::Conversation && self.donate_picker.is_some() {
             return self.on_key_donate_picker(key);
         }
         // …and the read-only `/sponsor` page, its twin. See
-        // `docs/commands/sponsor.md`.
+        // `docs/slash-commands/sponsor.md`.
         if self.view == View::Conversation && self.sponsor_page.is_some() {
             return self.on_key_sponsor_page(key);
         }
         // …and the read-only `/discord` page, the `/sponsor` page's twin.
-        // See `docs/commands/discord.md`.
+        // See `docs/slash-commands/discord.md`.
         if self.view == View::Conversation && self.discord_page.is_some() {
             return self.on_key_discord_page(key);
         }
         // …and the read-only `/export` page, the `/donate` page's sibling.
-        // See `docs/commands/export.md`.
+        // See `docs/slash-commands/export.md`.
         if self.view == View::Conversation && self.export_picker.is_some() {
             return self.on_key_export_picker(key);
         }
         // …and the `/effort` slider, which has no text entry either. See
-        // `docs/commands/effort.md`.
+        // `docs/slash-commands/effort.md`.
         if self.view == View::Conversation && self.effort_picker.is_some() {
             return self.on_key_effort_picker(key);
         }
@@ -106,12 +106,12 @@ impl App {
         if self.view == View::Conversation && self.context_usage.is_some() {
             return self.on_key_context_usage(key);
         }
-        // …and the read-only `/usage` page, its sibling. See `docs/commands/usage.md`.
+        // …and the read-only `/usage` page, its sibling. See `docs/slash-commands/usage.md`.
         if self.view == View::Conversation && self.usage_page.is_some() {
             return self.on_key_usage_page(key);
         }
         // …and the `/secrets` page, whose form takes text of its own — never
-        // the composer's. See `docs/commands/secrets.md`.
+        // the composer's. See `docs/slash-commands/secrets.md`.
         if self.view == View::Conversation && self.secrets_page.is_some() {
             return self.on_key_secrets_page(key);
         }
@@ -176,7 +176,7 @@ impl App {
                 // local_history only — docs/input/history-persistence.md). A stored
                 // secret's value in it is masked like a sent draft's, but the
                 // draft is never sent, so no toast says it was hidden
-                // (docs/commands/secrets.md).
+                // (docs/slash-commands/secrets.md).
                 let (mut text, _never_sent) = self.take_draft();
                 if self.shell_mode {
                     self.shell_mode = false;

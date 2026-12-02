@@ -304,7 +304,7 @@ use alter_zero::subagents::{
     withheld_tool_message,
 };
 
-// --- `secrets` — credentials the agent uses by placeholder (docs/commands/secrets.md) ---
+// --- `secrets` — credentials the agent uses by placeholder (docs/slash-commands/secrets.md) ---
 #[rustfmt::skip]
 #[allow(unused_imports)]
 use alter_zero::secrets::{

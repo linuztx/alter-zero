@@ -199,7 +199,7 @@ xAI splits a model's facts across two listings (`docs.x.ai`, *Models*), and
   `capabilities.reasoning_effort` — the exact levels the model accepts, which
   **is the Ctrl+T ladder** — beside `capabilities.default_reasoning_effort`,
   the level a freshly picked model starts at and the `/effort` slider tags
-  `default` (`docs/commands/effort.md`).
+  `default` (`docs/slash-commands/effort.md`).
 - **`GET /v1/models`** — each model's `context_length`, the window the footer
   gauges and compaction plans against, borrowed onto the row of the same id.
 

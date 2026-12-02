@@ -1,4 +1,4 @@
-//! The inline `/spinner` picker view (`docs/chrome/spinner.md`).
+//! The inline `/spinner` picker view (`docs/screen/spinner.md`).
 
 use super::*;
 use crate::app::{STATUS_VERBS, Spinner, Theme, VERB_ROTATION};
@@ -468,7 +468,7 @@ fn a_standard_terminal_shows_every_caption_whole() {
 #[test]
 fn the_preview_walks_the_verbs_like_a_first_turn() {
     // The sample is a first turn's line, so it moves on to the next verb on
-    // the clock a real turn does (docs/chrome/status-indicator.md) — browse for
+    // the clock a real turn does (docs/screen/status-indicator.md) — browse for
     // half a minute and it shows what a long turn would.
     let mut app = open_app();
     app.set_pulse(VERB_ROTATION + Duration::from_millis(120));
@@ -482,7 +482,7 @@ fn the_preview_walks_the_verbs_like_a_first_turn() {
 #[test]
 fn the_preview_opens_on_the_sessions_first_verb() {
     // The sample is a first turn's line, and a session's first turn opens on
-    // its random first verb (docs/chrome/status-indicator.md *The verb catalog*).
+    // its random first verb (docs/screen/status-indicator.md *The verb catalog*).
     let mut app = with_session();
     app.seed_status_verbs(9);
     app.open_spinner_picker();
@@ -496,7 +496,7 @@ fn every_verb_reads_whole_in_the_preview_on_a_standard_terminal() {
     // Browsing long enough walks the sample through the whole table, so
     // every word in it is one an 80-column terminal's preview column shows —
     // and shows whole, the clock past its minutes and the `esc to interrupt`
-    // hint included (docs/chrome/status-indicator.md *The verb catalog*). A word
+    // hint included (docs/screen/status-indicator.md *The verb catalog*). A word
     // cut here is cut on a narrow terminal's real line as well.
     let mut app = open_app();
     for (i, verb) in STATUS_VERBS.iter().enumerate() {

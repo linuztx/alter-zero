@@ -4,7 +4,7 @@
 //! indicator's spinner/shimmer, the band and footer metrics — retheme or
 //! re-size here, never inline at a call site. That rule is a project convention
 //! (CLAUDE.md); the consts each feature owns are described in its own doc, e.g.
-//! `docs/chrome/status-indicator.md`, `docs/chrome/footer.md`, `docs/chrome/toast.md`,
+//! `docs/screen/status-indicator.md`, `docs/screen/footer.md`, `docs/screen/toast.md`,
 //! `docs/input/shortcuts.md`.
 //!
 //! The **colours** are accessor functions rather than consts: each names a
@@ -565,7 +565,7 @@ pub(super) fn tool_running_color() -> Color {
 }
 
 // The running bullet's **cadence**, and the breath the `pulse` spinner style
-// still borrows (`docs/chrome/spinner.md`). The bullet itself no longer blends
+// still borrows (`docs/screen/spinner.md`). The bullet itself no longer blends
 // colours — it blinks (`tool::tool_pulse_visible`) — but the `pulse` spinner
 // keeps the raised-cosine dim→bright→dim breath these two ends describe, its
 // ends blended through `wrap::blend_color` (which steps rather than mixes when
@@ -680,7 +680,7 @@ pub(super) const TASK_IDLE_INDENT: &str = "  ";
 /// what is actionable — see `ui::tasks`).
 pub(super) const TASK_MAX_ROWS: usize = 10;
 
-// ===== The spinner tip (docs/chrome/tips.md) =====
+// ===== The spinner tip (docs/screen/tips.md) =====
 
 /// The label opening the tip row, after the `⎿` gutter
 /// ([`TOOL_RESULT_PREFIX`]) — Claude Code's `Tip: `.
@@ -1588,7 +1588,7 @@ pub(super) const SKILLS_NONE_FOUND: &str = "No skills found. Add one at:";
 pub(super) const SKILLS_SESSION_OFF: &str =
     "Skills are off for this session — turn them on in /settings";
 
-// --- the inline /mascot picker (docs/chrome/mascot.md). The /theme picker's
+// --- the inline /mascot picker (docs/screen/mascot.md). The /theme picker's
 // layout over the mascot catalog: the family's header, frame and `❯` search
 // line, the rows with the family's `→`, and the live banner preview, drawn by
 // the header's own builder so it can never disagree with the real thing,
@@ -1627,7 +1627,7 @@ pub(super) const MASCOT_PREVIEW_GAP: usize = THEME_PREVIEW_GAP;
 /// under the list.
 pub(super) const MASCOT_PREVIEW_MIN_COLS: usize = 43;
 
-// --- the inline /spinner picker (docs/chrome/spinner.md). The /theme picker's
+// --- the inline /spinner picker (docs/screen/spinner.md). The /theme picker's
 // layout over the spinner-style catalog: the family's header, frame and `❯`
 // search line, the rows with the family's `→` and a name column that leaves
 // room for each row's live spinner, and the live status-line preview laid
@@ -1668,7 +1668,7 @@ pub(super) const SPINNER_PREVIEW_GAP: usize = THEME_PREVIEW_GAP;
 /// preview under the list.
 pub(super) const SPINNER_PREVIEW_MIN_COLS: usize = THEME_PREVIEW_MIN_COLS;
 
-// --- The `/effort` slider (docs/commands/effort.md): the active model's thinking
+// --- The `/effort` slider (docs/slash-commands/effort.md): the active model's thinking
 // levels on one track, the family's frame, header and dim chrome around
 // it. No list and no search line — a slider is adjusted, not searched. ---
 
@@ -1829,7 +1829,7 @@ pub(super) const THEME_PREVIEW_OLD: &str = "def greet(name):\n    print(\"Hello,
 pub(super) const THEME_PREVIEW_NEW: &str = "def greet(name):\n    print(f\"Hello, {name}\")\n";
 pub(super) const THEME_PREVIEW_REPLY: &str = "Done — `greet.py` greets by name now:\n```python\ngreet(\"Alter Zero\")  # Hello, Alter Zero\n```";
 
-// --- the read-only /donate page (docs/commands/donate.md). The /hooks menu's frame —
+// --- the read-only /donate page (docs/slash-commands/donate.md). The /hooks menu's frame —
 // the family's indent, its `❯` marker, the dim meta ink — over the const
 // donation-address catalog, each address inside the /login device page's
 // rounded box (the `DEVICE_BOX_*` glyphs). Only its own words and the three
@@ -1893,7 +1893,7 @@ pub(super) fn donate_caution_color() -> Color {
     ask_warning_color()
 }
 
-// --- the read-only /sponsor page (docs/commands/sponsor.md). The /donate page's
+// --- the read-only /sponsor page (docs/slash-commands/sponsor.md). The /donate page's
 // twin: its heart, gradient title, label rows and rounded boxes over the
 // const sponsor catalog. Only its own words live here. ---
 
@@ -1907,7 +1907,7 @@ A sponsorship pays for the time that goes into it — thank you.";
 /// The dim key hint — the page's whole grammar.
 pub(super) const SPONSOR_HINT: &str = "↑↓ navigate  enter/c copy  esc close";
 
-// --- the read-only /discord page (docs/commands/discord.md). The /sponsor page's
+// --- the read-only /discord page (docs/slash-commands/discord.md). The /sponsor page's
 // twin: its heart, gradient title, label row and rounded box over the const
 // invite. Only its own words live here. ---
 
@@ -1929,7 +1929,7 @@ pub(super) const DISCORD_NOTE: &str = "invite to the community server";
 /// navigate, so it names no arrows.
 pub(super) const DISCORD_HINT: &str = "enter/c copy invite link  esc close";
 
-// --- the /secrets page (docs/commands/secrets.md). The /donate page's frame — the
+// --- the /secrets page (docs/slash-commands/secrets.md). The /donate page's frame — the
 // family's indent, its `❯` marker, the dim meta ink, the banner-gradient
 // title — over the user's secrets, and a three-field form under the same
 // frame. Every value is masked **in the builder**: a flowed row is committed
@@ -2009,7 +2009,7 @@ pub(super) fn secrets_delete_question(name: &str) -> String {
     )
 }
 
-// --- the read-only /export page (docs/commands/export.md). The /donate page's frame
+// --- the read-only /export page (docs/slash-commands/export.md). The /donate page's frame
 // — the family's indent, its `❯` marker, the dim meta ink — over the two
 // export targets, the highlighted row's description under the list (the
 // /settings shape).
@@ -2240,7 +2240,7 @@ pub(super) fn context_fill_color(used: u64, window: u64, threshold: Option<u64>)
     }
 }
 
-// --- the read-only /usage page (docs/commands/usage.md). The /context page's frame
+// --- the read-only /usage page (docs/slash-commands/usage.md). The /context page's frame
 // and meter language over every signed-in subscription: a section each, its
 // head naming the provider and plan, a bar per limit filling as it is spent
 // — green, amber, red at the /context thresholds — and when it resets. ---
@@ -2720,7 +2720,7 @@ pub(super) fn timestamp_color() -> Color {
 // `⣤⣀⣀⣀⣀⣀⣀⣀ {verb}… ({elapsed} · {↓|↑} {n} tokens · Thinking for {m})`. The
 // line opens with the session's **spinner style** — by default `gravity`, a
 // ball hopping along a braille track (see [`spinner_spans`] and
-// docs/chrome/spinner.md); before there was a catalog it was always the **comet**
+// docs/screen/spinner.md); before there was a catalog it was always the **comet**
 // (a Larson-scanner sweep: a white head dragging a fading grey tail back and
 // forth between dim walls, one frame per `SPINNER_INTERVAL`), which is still
 // what the `SPINNER_*` consts just below describe. The working verb is picked
@@ -2730,7 +2730,7 @@ pub(super) fn timestamp_color() -> Color {
 // `tui/src/shimmer.rs`). The elapsed / thinking / done
 // times are humanized by [`format_elapsed`] (`45s`, `1m 30s`, `1h 1m`). On
 // finish a dim, bullet-less `{done verb} for {n}` summary commits to scrollback (a
-// `HistoryItem::Summary`). See docs/chrome/status-indicator.md. ---
+// `HistoryItem::Summary`). See docs/screen/status-indicator.md. ---
 
 /// White — the comet's head (matches the codex/Claude-Code white status text).
 pub(super) fn status_color() -> Color {
@@ -2786,7 +2786,7 @@ pub(super) fn status_detail_color() -> Color {
 /// line that means *reasoning*: the footer's thinking mode wears it too
 /// ([`footer_qualifier_color`]), so the effort and the thinking it buys read
 /// as one fact. Apart from the dim metrics and the amber retry clause in
-/// every theme (`docs/chrome/status-indicator.md`).
+/// every theme (`docs/screen/status-indicator.md`).
 pub(super) fn status_thinking_color() -> Color {
     palette().purple
 }
@@ -2896,7 +2896,7 @@ pub(super) const STATUS_GAP_ROWS: u16 = 1;
 /// dress (`/mcp`, `/skills` — [`header_gradient_at`]), so the one word in
 /// motion on the line follows `/theme` the way the headlines do. Codex rests
 /// its verb on grey; the crest's sweep toward [`shimmer_highlight`] is
-/// unchanged over the gradient (`docs/chrome/status-indicator.md`).
+/// unchanged over the gradient (`docs/screen/status-indicator.md`).
 pub(super) fn status_verb_color(col: usize, total: usize) -> Color {
     header_gradient_at(col, total)
 }
@@ -2919,7 +2919,7 @@ pub(super) const SHIMMER_BAND_HALF_WIDTH: f32 = 5.0;
 /// The crest's blend toward the highlight (codex blends `t * 0.9`).
 pub(super) const SHIMMER_MAX_BLEND: f32 = 0.9;
 
-// --- The spinner **styles** (docs/chrome/spinner.md). The comet above is one of
+// --- The spinner **styles** (docs/screen/spinner.md). The comet above is one of
 // them; `/spinner` swaps the frames the status line opens with, and the
 // default is `gravity`, a track style drawn from the geometry below. The
 // catalog's *identity* — names, order, descriptions — is `app::Spinner`; its
@@ -2975,7 +2975,7 @@ pub(super) const SPINNER_DOTS_FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "�
 /// How long each `dots` frame shows (the cli-spinners cadence).
 pub(super) const SPINNER_DOTS_INTERVAL: Duration = Duration::from_millis(80);
 
-/// `blocks` — the mascots' own three-quarter block glyphs (docs/chrome/mascot.md),
+/// `blocks` — the mascots' own three-quarter block glyphs (docs/screen/mascot.md),
 /// the missing quadrant walking clockwise, coloured along the banner's
 /// gradient as it turns: cyan on the first frame, blue on the last.
 pub(super) const SPINNER_BLOCKS_FRAMES: &[&str] = &["▙", "▛", "▜", "▟"];
@@ -3273,7 +3273,7 @@ pub(super) const SHORTCUTS_BACKTRACK: (&str, &str) = ("esc esc", " to edit previ
 pub(super) const QUEUED_INDENT: &str = "  ";
 
 // --- The session-context footer: the dim `{model} · {cwd}` row pinned under
-// the input box (codex's footer status line). See docs/chrome/footer.md. ---
+// the input box (codex's footer status line). See docs/screen/footer.md. ---
 
 /// Indent prefixed to the footer row (codex's `FOOTER_INDENT_COLS`).
 pub(super) const FOOTER_INDENT: &str = "  ";
@@ -3290,7 +3290,7 @@ pub(super) fn footer_color() -> Color {
 /// The model's name — the accent, codex's cyan model (its status line with
 /// theme colours on): what the session talks to is the row's first fact.
 /// The separators stay [`footer_color`], so the named things stand out from
-/// the punctuation between them (`docs/chrome/footer.md`).
+/// the punctuation between them (`docs/screen/footer.md`).
 pub(super) fn footer_model_color() -> Color {
     menu_selected_color()
 }
@@ -3356,7 +3356,7 @@ pub(super) fn footer_focus_fg() -> Color {
 // above the box (`Copied last message to clipboard`, `/resume is disabled …`).
 // It occupies the bottom of the strip, directly above the box's top rule, and
 // fades after a few seconds (the expiry timed at the I/O boundary). See
-// docs/chrome/toast.md. ---
+// docs/screen/toast.md. ---
 
 /// Indent prefixed to the toast row — the two-space inset shared with the
 /// footer and the queued messages.
@@ -3370,7 +3370,7 @@ pub(super) fn toast_color() -> Color {
 /// How far an error toast's red is mixed toward the info toast's dim — 0 the
 /// full error red, 1 the dim. A third of the way keeps a failure red at a
 /// glance without the four-second line outshouting the error bullet. See
-/// docs/chrome/toast.md.
+/// docs/screen/toast.md.
 pub(super) const TOAST_ERROR_DIM_MIX: f32 = 0.35;
 
 /// An error toast's colour (a failure — a `Copy failed`, a refused model
@@ -3422,7 +3422,7 @@ pub(super) fn shell_mode_color() -> Color {
 /// absorbed bang rendered back; same two columns as [`PROMPT`]).
 pub(super) const SHELL_BULLET: &str = "! ";
 
-// --- The startup header banner (docs/chrome/header.md, docs/chrome/mascot.md): the
+// --- The startup header banner (docs/screen/header.md, docs/screen/mascot.md): the
 // gradient mascot beside the title + cwd + hint, committed to scrollback at
 // launch and re-emitted atop every full repaint (resize, `/clear`, a /mascot
 // switch) so it survives the scrollback purge. Pure chrome, like the footer —
@@ -3475,7 +3475,7 @@ pub(super) fn header_gradient_end() -> Color {
 /// The banner gradient at display column `col` of a `total`-column run:
 /// [`header_gradient_start`] at the first column, [`header_gradient_end`] at
 /// the last — the one wash the mascot, every page title and the status verb
-/// wear (`docs/chrome/header.md`).
+/// wear (`docs/screen/header.md`).
 pub(super) fn header_gradient_at(col: usize, total: usize) -> Color {
     let t = if total <= 1 {
         0.0
@@ -3485,7 +3485,7 @@ pub(super) fn header_gradient_at(col: usize, total: usize) -> Color {
     lerp_color(header_gradient_start(), header_gradient_end(), t)
 }
 
-// --- The mascot's sweep of light (docs/chrome/mascot-animation.md): the status
+// --- The mascot's sweep of light (docs/screen/mascot-animation.md): the status
 // verb's shimmer, sized for an art block nine columns wide. ---
 
 /// The sweep's half-width in columns: the band lights about five of the

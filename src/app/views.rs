@@ -342,7 +342,7 @@ impl App {
     /// spinner, the elapsed counter, the pulsing tool bullet, a background
     /// shell's ticking runtime, the agent roster's counters and linger sweep
     /// — and the `/spinner` picker's live page, whose every row and preview
-    /// turn at this cadence with no turn running (`docs/chrome/spinner.md`).
+    /// turn at this cadence with no turn running (`docs/screen/spinner.md`).
     /// Under an alternate-screen overlay none of that is on screen, and the
     /// overlay's own content changes only when an event lands — every event
     /// source schedules its own frame, so nothing goes stale. Re-arming there

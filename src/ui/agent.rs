@@ -818,7 +818,7 @@ pub fn agent_hint_line(app: &App) -> Line<'static> {
 /// walked to on its own clock
 /// ([`AgentRun::status_verb`](crate::agents::AgentRun::status_verb)) — the
 /// main line's rotation, whose past tense the agent's turn summary records
-/// (`docs/chrome/status-indicator.md`).
+/// (`docs/screen/status-indicator.md`).
 #[must_use]
 pub fn agent_view_status(run: &crate::agents::AgentRun) -> crate::app::TurnStatus {
     // The verb the run walked to on its own clock (`AgentRun::rotate_verb`);
@@ -835,7 +835,7 @@ pub fn agent_view_status(run: &crate::agents::AgentRun) -> crate::app::TurnStatu
         shell: false,
         retry: run.retry,
         offline: run.offline.clone(),
-        // A subagent's line hangs no tip (docs/chrome/tips.md).
+        // A subagent's line hangs no tip (docs/screen/tips.md).
         tip: None,
     }
 }

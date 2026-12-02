@@ -241,7 +241,7 @@ pub(super) fn stamped_history() -> Vec<HistoryItem> {
     ]
 }
 
-// --- live status line + committed "Done" summary (docs/chrome/status-indicator.md) ---
+// --- live status line + committed "Done" summary (docs/screen/status-indicator.md) ---
 
 /// A live status with the given metrics (verb fixed to "Working").
 pub(super) fn status(
@@ -338,7 +338,7 @@ pub(super) fn bare_compaction(summary: &str) -> crate::app::Compaction {
     }
 }
 
-// --- the session-context footer under the box (docs/chrome/footer.md) ---
+// --- the session-context footer under the box (docs/screen/footer.md) ---
 
 /// An app with session info injected, as `main.rs` does at startup.
 pub(super) fn with_session() -> App {

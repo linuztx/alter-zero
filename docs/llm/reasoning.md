@@ -17,7 +17,7 @@ how it rides the request, and how it persists.
 ```
 
 Pressing Ctrl+T cycles `off → low → medium → high → off …` (whatever the
-model offers), raises a transient `Thinking: high` toast (`docs/chrome/toast.md`),
+model offers), raises a transient `Thinking: high` toast (`docs/screen/toast.md`),
 and the next request carries the new effort. On a model with no reasoning at
 all, Ctrl+T raises `{model} does not support thinking` instead — the key is
 never silently dead. (The cycle sat on Shift+Tab until the terminal-shortcut
@@ -26,7 +26,7 @@ work, `docs/input/textarea.md` — Shift+Tab cycles the *permission* mode now,
 default** where the listing names one, and at **medium** (where offered)
 where it does not.
 
-**`/effort`** is the same state on a page (`docs/commands/effort.md`): the whole
+**`/effort`** is the same state on a page (`docs/slash-commands/effort.md`): the whole
 ladder as a slider, ←/→ to adjust, what each level is for, and the default
 marked. Everything below — detection, the wire, persistence — is what both
 the key and the page move.
@@ -81,7 +81,7 @@ One of those listings also says what each level is **for**: the ChatGPT
 backend's `supported_reasoning_levels` entries are `{effort, description}`.
 Those lines are kept beside the ladder (`ReasoningSupport::descriptions`)
 for the `/effort` page and the confirmation toast; every other provider's
-record describes nothing, and a built-in line stands in (`docs/commands/effort.md`
+record describes nothing, and a built-in line stands in (`docs/slash-commands/effort.md`
 *What the providers say about a level*).
 
 ## The mode, the cycle, and the wire
@@ -102,7 +102,7 @@ where the model offers it — a `none`
 default being `off` — else medium, else the ladder's middle, else `On`. It
 is also where a freshly picked model starts — at what the same request would
 run with nothing sent — and it put medium first, and was never `off`, until
-the `/effort` page (`docs/commands/effort.md` *The default*).
+the `/effort` page (`docs/slash-commands/effort.md` *The default*).
 
 On the wire (`openai::build_payload`, applied **after** the provider
 `extra_body` merge so the user's choice wins over a file-configured static):
@@ -146,7 +146,7 @@ The pure `App::cycle_thinking` advances `App::thinking`
 (`ThinkingState { support, mode }`) and returns `Action::SetThinking(mode)`;
 the loop rebuilds the backend with the mode in its `ModelConfig`, persists,
 and presents the `Thinking: {mode}` toast (presented by the loop so the
-boundary's expiry timer arms — `docs/chrome/toast.md`). Where the model's record
+boundary's expiry timer arms — `docs/screen/toast.md`). Where the model's record
 describes the level, the toast repeats the provider's line after it —
 `Thinking: high — Greater reasoning depth for complex problems`
 (`App::thinking_notice`). The `/effort` page's Enter returns the same action,
@@ -185,7 +185,7 @@ so a mode confirmed there goes through the same arm.
   and **keeps the mode the user chose** wherever the fresh ladder still
   offers it; a listing that does not name the model at all leaves what the
   session knew of it standing (`llm::reasoning::after_probe`,
-  `docs/commands/effort.md` *An older file learns them once*).
+  `docs/slash-commands/effort.md` *An older file learns them once*).
 
 `/clear` and `/resume` never touch the state (the model didn't change); a
 switch to a non-reasoning model clears it (`App::set_thinking(None)`), which
@@ -200,7 +200,7 @@ the ChatGPT backend's level descriptions among them), the payload mapping
 a probe's answer makes of a known state, the Ctrl+T grammar (mid-turn,
 picker-inert, unsupported-toast), and the footer rendering are all
 unit-tested in their modules; the `/effort` page's tests and its smoke
-phase are `docs/commands/effort.md`'s. The boundary
+phase are `docs/slash-commands/effort.md`'s. The boundary
 wiring (probe, persistence, backend rebinds) is exercised against the real
 providers — `tests/live_openrouter.rs`'s ignored live tests plus manual tmux
 runs (`docs/llm/llm.md`'s testing notes).

@@ -4,7 +4,7 @@ A `write` call's `content` is usually the largest thing a model generates in a
 turn: a three-hundred-line file streams for tens of seconds. Until this
 change none of it reached the screen while it streamed. The backend counted
 the tool-call fragments for the status line's token tally
-(`docs/chrome/status-indicator.md`), and nothing else. The `● Write(…)` cell
+(`docs/screen/status-indicator.md`), and nothing else. The `● Write(…)` cell
 appeared only once the whole round had finished, so for half a minute the
 user watched `↓ 4.1k tokens` climb with no sign of what was being written.
 

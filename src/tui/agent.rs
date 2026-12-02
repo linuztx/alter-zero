@@ -150,7 +150,7 @@ impl Session<'_> {
         // (the per-frame injection stops once the status is final) — the
         // runtime alone: the status verb moves only with a drawn frame, so a
         // settling turn's summary names the verb its view last showed
-        // (docs/chrome/status-indicator.md).
+        // (docs/screen/status-indicator.md).
         if let Some(elapsed) = self.agent_clocks.get(id).map(Instant::elapsed) {
             self.app.freeze_agent_runtime(id, elapsed);
         }

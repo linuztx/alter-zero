@@ -83,7 +83,7 @@ slow enough to read as a pulse rather than a flicker.
 
 The `pulse_dim` palette role and the `tool_pulse_dim()` / `tool_pulse_bright()`
 accessors the breath blended between are still there, but for the **`pulse`
-spinner style** alone (`docs/chrome/spinner.md`): the status line's `●` keeps the
+spinner style** alone (`docs/screen/spinner.md`): the status line's `●` keeps the
 raised-cosine swell, from that dim up to white, at the bullet's period, so a
 pulsing status line and a blinking cell still move in step.
 

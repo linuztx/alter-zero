@@ -831,7 +831,7 @@ fn names_a_linking_terminal(program: &str) -> bool {
             | "gnometerminal"
             | "vte"
             | "windowsterminal"
-            // A herdr pane (`docs/integrations/herdr.md` *Links in a pane*).
+            // A herdr pane (`docs/cli/herdr.md` *Links in a pane*).
             | "herdr"
     )
 }
@@ -1277,7 +1277,7 @@ mod tests {
             ],
             &[("TERM", "xterm-256color"), ("WT_SESSION", "f1e2")],
             // A herdr pane: its emulator keeps a hyperlink clickable
-            // (docs/integrations/herdr.md *Links in a pane*).
+            // (docs/cli/herdr.md *Links in a pane*).
             &[("TERM", "xterm-256color"), ("TERM_PROGRAM", "herdr")],
         ] {
             assert_eq!(display_in(vars), TargetDisplay::Hidden, "{vars:?}");

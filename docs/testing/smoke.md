@@ -123,7 +123,7 @@ and `SMOKE_BIN` are the environment spellings of the knobs.
   animation (whose moves, dealt afresh every session, would put a different
   pose in every capture of a fresh screen and a frame in every byte count of
   an idle one —
-  Phases 159 and 160 turn it back on, `docs/chrome/mascot-animation.md`) and the project's
+  Phases 159 and 160 turn it back on, `docs/screen/mascot-animation.md`) and the project's
   `AGENTS.md` exported off; the permission mode exported `manual`, since a session starts
   in auto, where the dummy's writes never ask, and the prompt phases are
   about the prompt — Phase 64 unsets it to cover the default; and
@@ -163,7 +163,7 @@ was not a safe transformation until each carried its own.
 | `count_bare_prompts` / `count_rules` / `count_footers` / `count_msg_lines` | the "exactly one input box on screen" counters the resize phases share |
 
 A turn's summary wears the past tense of the status verb it ended on
-(`Hatched for 3s`, `Percolated for 1m 5s` — `docs/chrome/status-indicator.md`), and a
+(`Hatched for 3s`, `Percolated for 1m 5s` — `docs/screen/status-indicator.md`), and a
 turn that runs past 30s ends on a later verb than it opened on. So a phase
 that waits for *a* turn to settle matches `SUMMARY_RE`, the lib's pattern
 naming every past tense (`-E "^$SUMMARY_RE"`, or `wait_summaries` to count

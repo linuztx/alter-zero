@@ -33,7 +33,7 @@ expect_has "$pane" -F "$EXPECT_REPLY" "streamed reply '$EXPECT_REPLY' not found"
 # While the reply streams, the live status line shows a running token count (the
 # pane was captured mid-stream above, so text — and so tokens — is flowing).
 expect_has "$pane" -F "tokens" "the live status line (token count) was not shown while streaming"
-# The session-context footer ("{model} · {cwd}", docs/chrome/footer.md) sits under the
+# The session-context footer ("{model} · {cwd}", docs/screen/footer.md) sits under the
 # box from startup — including mid-stream, when this pane was captured. The cwd
 # half varies by environment, so assert on the model name + separator.
 expect_has "$pane" -E "dummy_model_name · .*manual$" "the session footer ('dummy_model_name · … manual' — the mode flush at the right edge) is not shown under the input box"
@@ -125,7 +125,7 @@ echo "==== captured pane (returned to conversation) ===="
 printf '%s\n' "$returned"
 # The return must NOT duplicate the header banner: the screen + scrollback
 # keep the one committed at launch (the return flushes the overlay-queued
-# commits beneath it and never rebuilds — docs/chrome/header.md; Phase 81 pins the
+# commits beneath it and never rebuilds — docs/screen/header.md; Phase 81 pins the
 # stronger property, that nothing an overlay-covered turn produced is lost).
 returned_full="$(tmux capture-pane -t "$S" -p -S -80)"
 returned_banner_count=$(printf '%s\n' "$returned_full" | grep -cF "Alter Zero")

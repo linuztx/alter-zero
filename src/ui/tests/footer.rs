@@ -1,5 +1,5 @@
 //! The footer row, the toast, and the queued-message rows
-//! (`docs/chrome/footer.md`, `docs/chrome/toast.md`, `docs/input/queue.md`).
+//! (`docs/screen/footer.md`, `docs/screen/toast.md`, `docs/input/queue.md`).
 
 use super::*;
 use crate::app::Theme;
@@ -664,7 +664,7 @@ fn footer_line_names_the_model_in_the_accent_and_the_cwd_in_green() {
     assert_eq!(plain(&line), "  dummy_model_name · ~/alter-zero");
     // spans = [indent, model, separator, cwd] — codex's status line with
     // theme colours on: the model in the accent, the path in green, the
-    // separator dim, the indent unstyled (docs/chrome/footer.md).
+    // separator dim, the indent unstyled (docs/screen/footer.md).
     assert_eq!(line.spans[0].style.fg, None);
     assert_eq!(line.spans[1].style.fg, Some(footer_model_color()));
     assert_eq!(line.spans[2].style.fg, Some(footer_color()));
@@ -778,7 +778,7 @@ fn the_footer_stays_while_a_turn_streams() {
     );
 }
 
-// --- the transient toast (docs/chrome/toast.md) ---
+// --- the transient toast (docs/screen/toast.md) ---
 
 #[test]
 fn toast_rows_is_zero_without_a_toast_and_one_with_it() {

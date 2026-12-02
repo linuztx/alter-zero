@@ -1,4 +1,4 @@
-//! The `/effort` page's state and keys (`docs/commands/effort.md`).
+//! The `/effort` page's state and keys (`docs/slash-commands/effort.md`).
 
 use super::*;
 use crate::llm::reasoning::LevelDescriptions;
@@ -125,7 +125,7 @@ fn the_stops_are_the_models_modes_with_the_knob_the_current_and_the_default_mark
 
 #[test]
 fn the_default_stop_is_the_providers_own_default() {
-    // The record's default, where it names one (docs/commands/effort.md *The
+    // The record's default, where it names one (docs/slash-commands/effort.md *The
     // default*) — not `medium` because it is in the middle.
     let mut app = App::new();
     app.set_thinking(Some((
@@ -221,7 +221,7 @@ fn home_end_and_a_digit_jump_to_a_stop() {
 #[test]
 fn d_takes_the_knob_back_to_the_models_default() {
     // The stop tagged `default` — the provider's own where its record names
-    // one (docs/commands/effort.md *The default*) — one key away from wherever the
+    // one (docs/slash-commands/effort.md *The default*) — one key away from wherever the
     // knob was moved to. It moves the knob; nothing changes until Enter.
     let mut app = App::new();
     app.set_thinking(Some((
@@ -329,7 +329,7 @@ fn the_ctrl_b_hint_stays_down_while_the_page_owns_the_keys() {
 #[test]
 fn a_new_ladder_keeps_the_knob_on_its_level_where_it_still_exists() {
     // The startup probe's answer can land while the page is open
-    // (docs/commands/effort.md): the knob holds a mode, not a position, so a ladder
+    // (docs/slash-commands/effort.md): the knob holds a mode, not a position, so a ladder
     // that grows around it leaves it on the same level.
     let mut app = effort_app(MEDIUM);
     app.on_key(key(KeyCode::Right));

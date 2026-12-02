@@ -351,7 +351,7 @@ impl Session<'_> {
             // is read by the draw tick on every reading of the idle clock, so
             // `never` stops a running wait at once (docs/tools/ask.md); the mascot
             // row is read by the frame that poses the banner, so off puts it
-            // back to rest on the very next draw (docs/chrome/mascot-animation.md).
+            // back to rest on the very next draw (docs/screen/mascot-animation.md).
             SettingKey::HideThinking
             | SettingKey::AutoCompact
             | SettingKey::AskTimeout
@@ -365,7 +365,7 @@ impl Session<'_> {
             // none has (docs/distribution/update.md).
             SettingKey::UpdateCheck => self.apply_update_setting(),
             // Per user too: tips.json, beside the walk's position. Nothing to
-            // redraw by hand — the next frame reads the row (docs/chrome/tips.md).
+            // redraw by hand — the next frame reads the row (docs/screen/tips.md).
             SettingKey::Tips => {
                 config::update_tips_file(config::tips_json_path().as_deref(), |file| {
                     file.enabled = settings.tips;

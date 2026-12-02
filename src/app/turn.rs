@@ -1,6 +1,6 @@
 //! The turn lifecycle: begin/stream/interrupt/finish, the status-line tally,
 //! and the committed `Done for Ns` summary.
-//! See `docs/chrome/status-indicator.md` and `docs/input/interrupt.md`.
+//! See `docs/screen/status-indicator.md` and `docs/input/interrupt.md`.
 
 use super::*;
 
@@ -8,7 +8,7 @@ use super::*;
 /// shimmers while a turn runs (`Hatching…`) and its past tense, which the
 /// committed summary opens with (`Hatched for 12s`). One entry is one verb, so
 /// a summary can never name a different verb than the line wore. See
-/// `docs/chrome/status-indicator.md`.
+/// `docs/screen/status-indicator.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StatusVerb {
     /// The live form, drawn with a trailing `…` (`Hatching`).
@@ -35,7 +35,7 @@ impl StatusVerb {
     /// that must know each turn's word) — else the one `entropy` picks, so a
     /// session's first verb is random rather than always the table's first.
     /// A name the table does not hold is no pin. The entropy is the
-    /// boundary's; this stays pure (`docs/chrome/status-indicator.md` *The verb
+    /// boundary's; this stays pure (`docs/screen/status-indicator.md` *The verb
     /// catalog*).
     #[must_use]
     pub fn opening_index(pin: Option<&str>, entropy: u64) -> usize {
@@ -67,7 +67,7 @@ impl StatusVerb {
 /// going without pulling the eye off the reply streaming above it. It is a
 /// whole number of the verb's shimmer sweeps (two seconds each), so a swap
 /// always lands at the start of a sweep, while the band is still off the
-/// text. See `docs/chrome/status-indicator.md`.
+/// text. See `docs/screen/status-indicator.md`.
 pub const VERB_ROTATION: Duration = Duration::from_secs(30);
 
 /// The whimsical status verbs, walked in order: a turn's line opens on the
@@ -77,7 +77,7 @@ pub const VERB_ROTATION: Duration = Duration::from_secs(30);
 /// — no RNG (mirrors how [`dummy_response`](crate::stream::dummy_response)
 /// picks a reply).
 ///
-/// The catalog's rules (`docs/chrome/status-indicator.md` *The verb catalog*): a
+/// The catalog's rules (`docs/screen/status-indicator.md` *The verb catalog*): a
 /// word with some character, never one any program's progress line could
 /// print (`Generating`, `Processing`), nor one the strip already means
 /// something by (`Running`, `Waiting`, `Thinking`); a regular verb, so the
@@ -185,7 +185,7 @@ pub const CONNECTION_LOST_NOTICE: &str = "Connection lost mid-reply — starting
 /// line, its `Thinking for …` clause, the committed `… for …` summary, and
 /// every other runtime display — tool footers, the shell manager's Runtime
 /// field, an agent's counters and completion notice — so they all read the
-/// same (`docs/chrome/status-indicator.md`). Lives in the pure core (beside the
+/// same (`docs/screen/status-indicator.md`). Lives in the pure core (beside the
 /// state whose display strings use it); `ui` re-exports it.
 #[must_use]
 pub fn format_elapsed(secs: u64) -> String {
@@ -283,7 +283,7 @@ impl App {
     /// `/spinner` preview with it. The boundary calls this once at startup
     /// with [`StatusVerb::opening_index`]'s pick, the [`seed_tips`] pattern —
     /// randomness stays out of the core, and an unseeded walk opens on the
-    /// table's first entry (`docs/chrome/status-indicator.md` *The verb catalog*).
+    /// table's first entry (`docs/screen/status-indicator.md` *The verb catalog*).
     ///
     /// [`seed_tips`]: App::seed_tips
     pub fn seed_status_verbs(&mut self, start: usize) {
@@ -327,7 +327,7 @@ impl App {
         self.drop_reasoning();
         self.tool_drafts.clear();
         // The walk picks up one past the last verb a line wore, and
-        // `set_status_times` moves it on from here (docs/chrome/status-indicator.md).
+        // `set_status_times` moves it on from here (docs/screen/status-indicator.md).
         let start = self.verb_cursor;
         let verb = StatusVerb::at(start);
         self.verb_cursor = start.wrapping_add(1);
@@ -757,7 +757,7 @@ impl App {
             // An /init turn's recorded message is the canned prompt, but the
             // user typed "/init" — restoring 1.8KB of text the composer never
             // held would flood it (and a follow-up Ctrl+C would record the
-            // prompt into ↑ recall, breaking docs/commands/init.md's no-recall
+            // prompt into ↑ recall, breaking docs/slash-commands/init.md's no-recall
             // guarantee). Recall the command instead; refresh_command_menu
             // reopens the palette on it — the exact pre-submit state. (A
             // hand-typed submission of the identical text lands here too;
@@ -915,7 +915,7 @@ impl App {
         self.history.append(&mut kept);
         if let Some((text, pairs)) = restored {
             // The /init special case, the interrupt-undo's rule: the user
-            // typed "/init", not the canned prompt (docs/commands/init.md).
+            // typed "/init", not the canned prompt (docs/slash-commands/init.md).
             let text = if text == INIT_PROMPT.trim_end() {
                 "/init".to_string()
             } else {

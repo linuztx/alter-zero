@@ -257,7 +257,7 @@ pub fn command_in(tier: &DetachTier<'_>, shell: &Path, command: &str) -> Command
         .stderr(Stdio::piped());
     // The herdr pane is the TUI's own: a nested agent's herdr hook would take
     // it over, after which herdr drops every report the TUI sends
-    // (`docs/integrations/herdr.md`) — the terminal path drops it the same way
+    // (`docs/cli/herdr.md`) — the terminal path drops it the same way
     // (`pty::spawn::FOREIGN_TERMINAL_VARS`).
     cmd.env_remove(crate::herdr::PANE_ID_ENV);
     cmd
@@ -737,7 +737,7 @@ mod tests {
     fn a_shell_child_never_inherits_the_herdr_pane() {
         // The pane is the TUI's: a nested agent reporting into it would take
         // it over, and herdr then drops every report alter-zero sends
-        // (`docs/integrations/herdr.md`). herdr's own marker and socket stay — the
+        // (`docs/cli/herdr.md`). herdr's own marker and socket stay — the
         // environment herdr gives its popups — so its CLI and agent skill
         // still work.
         for tier in tiers(Some(Path::new("/opt/bin/alter-zero"))) {

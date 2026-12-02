@@ -27,7 +27,7 @@ project's identity.
 
 - **The icon is the mascot.** The page reads the default mascot's block art
   (`Mascot::default().art()`, the crested hatchling the startup banner and
-  the README's banner draw, `docs/chrome/mascot.md`) and draws it as an inline SVG,
+  the README's banner draw, `docs/screen/mascot.md`) and draws it as an inline SVG,
   one pixel per quadrant. A quadrant glyph splits a terminal cell into four,
   and a cell is about twice as tall as it is wide, so each pixel is drawn
   10 CSS pixels wide and 20 tall: the creature the terminal shows, not a

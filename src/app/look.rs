@@ -1,6 +1,6 @@
 //! The per-directory persistence the two **looks** share — the banner mascot
-//! (`mascot.json`, `docs/chrome/mascot.md`) and the status spinner (`spinner.json`,
-//! `docs/chrome/spinner.md`). A look is a fact about a *project* as much as a
+//! (`mascot.json`, `docs/screen/mascot.md`) and the status spinner (`spinner.json`,
+//! `docs/screen/spinner.md`). A look is a fact about a *project* as much as a
 //! `/model` choice is: the repo that wears the gem beside the scratch
 //! directory that wears the hatchling. Both files follow `config.json`'s
 //! per-directory rule (`docs/config/per-directory-state.md`):
@@ -65,10 +65,10 @@ pub struct LookFile<T: Look> {
     pub projects: BTreeMap<String, T>,
 }
 
-/// The `mascot.json` file (`docs/chrome/mascot.md`).
+/// The `mascot.json` file (`docs/screen/mascot.md`).
 pub type MascotFile = LookFile<crate::app::Mascot>;
 
-/// The `spinner.json` file (`docs/chrome/spinner.md`).
+/// The `spinner.json` file (`docs/screen/spinner.md`).
 pub type SpinnerFile = LookFile<crate::app::Spinner>;
 
 /// The map key the directories' entries live under.

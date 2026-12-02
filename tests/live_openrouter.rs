@@ -1035,7 +1035,7 @@ fn live_agents_md_instructions_reach_the_model() {
 fn live_tool_call_generation_emits_delta_events() {
     // While the model *generates* a tool call, the backend surfaces
     // ToolCallDelta events (the streamed name/argument fragments) so the live
-    // status token tally ticks — like reasoning does (docs/chrome/status-indicator.md).
+    // status token tally ticks — like reasoning does (docs/screen/status-indicator.md).
     // Assert at least one arrives, ahead of the ToolStart that runs the call.
     let context = vec![ContextMessage::new(
         ContextRole::User,

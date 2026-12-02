@@ -263,13 +263,13 @@ blank `↓` slot that would hug its bottom rule.
 
 The compact pages so far: `/theme` (`docs/rendering/theme.md`), `/skills`
 (`docs/extensions/skills.md`), `/settings` (`docs/config/settings.md`), `/mascot`
-(`docs/chrome/mascot.md`), `/spinner` (`docs/chrome/spinner.md`), `/model` and `/login`'s
-lists (`docs/llm/llm.md`), the `/secrets` list (`docs/commands/secrets.md`), and
+(`docs/screen/mascot.md`), `/spinner` (`docs/screen/spinner.md`), `/model` and `/login`'s
+lists (`docs/llm/llm.md`), the `/secrets` list (`docs/slash-commands/secrets.md`), and
 `/donate`, whose list is of boxes rather than rows, so it collapses before
 it windows — an accordion first, the addresses the highlight is not on
 folded to their label rows while the highlighted one keeps its box, then
 the highlighted address alone, its numbered label saying where it stands
-(`docs/commands/donate.md`), and `/context`, which sheds its detail's tail, its
+(`docs/slash-commands/donate.md`), and `/context`, which sheds its detail's tail, its
 usage rows down to the last request, then its bar and subtitle — the title
 folding into one row with the window's fill — and the usage row before its
 legend, which then windows around the highlight on the compact pages'
@@ -278,11 +278,11 @@ ladder with that title row as its anchor (`docs/context/context-usage.md`), and
 highlighted one to its fullest limit — `/donate`'s accordion — then folds
 its title and subtitle into one row with how fresh the numbers are, and
 ends on the compact pages' ladder, one folded row per subscription windowed
-around the highlight under that title row (`docs/commands/usage.md`), and `/effort`,
+around the highlight under that title row (`docs/slash-commands/usage.md`), and `/effort`,
 a slider rather than a list: its axis words, its `default` tag row and its
 subtitle go first, then its title and the gaps, then its rules, its labels
 and its hint, down to the track alone — the one thing its keys move, kept on
-every page (`docs/commands/effort.md`). The `AskUserQuestion` modal walks the same kind of
+every page (`docs/slash-commands/effort.md`). The `AskUserQuestion` modal walks the same kind of
 ladder (`docs/tools/ask.md`): its options' descriptions yield, then its rows
 window around the selection, and its chip strip of question tabs goes last,
 codex's tabs-stay-longest order. `smoke.sh` Phase 139 opens them on a
@@ -305,7 +305,7 @@ codex's tabs-stay-longest order. `smoke.sh` Phase 139 opens them on a
   the search-line pickers it never actually flows (`docs/context/context-usage.md`).
   `/usage` is the same: its rows move with its reads and its countdowns, on
   an event or a slow clock frame, and its ladder ends on its title row alone
-  (`docs/commands/usage.md`). `/plugins` is both kinds at once: its list is a
+  (`docs/slash-commands/usage.md`). `/plugins` is both kinds at once: its list is a
   search-line picker whose ladder ends on the search line (its tab strip
   outlasting its title), so the list never flows, while a plugin's or a
   marketplace's page bottom-anchors and flows like `/mcp`'s; its job line
@@ -322,7 +322,7 @@ codex's tabs-stay-longest order. `smoke.sh` Phase 139 opens them on a
   as it still does for the `/login` key step, whose field sits at the foot
   of its page where the anchor keeps it. Two of them tick between
   keystrokes — the `/spinner` picker's rows and sample, and the `/mascot`
-  picker's preview, whose mascot blinks (`docs/chrome/mascot-animation.md`) — so
+  picker's preview, whose mascot blinks (`docs/screen/mascot-animation.md`) — so
   those two sign the selection and the query (`FlowSign::Frozen`) rather
   than their rows: were either ever to flow, a frame would not churn a
   purge rebuild.

@@ -442,7 +442,7 @@ pub(super) fn draft_preview_lines(
 
 /// Every row of the streaming strip for `app` at `width`, in paint order:
 /// the preview slot and its trailing gap, the status line with its hanging
-/// rows — the task checklist, else the spinner tip (`docs/chrome/tips.md`) — and its
+/// rows — the task checklist, else the spinner tip (`docs/screen/tips.md`) — and its
 /// trailing gap, the queued messages, and the toast on the last row. Exactly
 /// `strip_rows(has_status, preview_n, hang_rows) + queued_rows + toast_rows`
 /// lines, so the rows `live_height` / `live_layout` reserve and the rows this
@@ -477,7 +477,7 @@ pub(super) fn strip_lines(
         // rides the preview above. An agent session view shows the *viewed
         // agent's* synthesized status instead of the main turn's
         // (docs/agents/agent-tool.md). Either opens with the session's chosen
-        // spinner style (`/spinner`, docs/chrome/spinner.md). A blank row stands
+        // spinner style (`/spinner`, docs/screen/spinner.md). A blank row stands
         // in if the status somehow went while `has_status` said otherwise,
         // so the count still matches `strip_rows`' STATUS_ROWS.
         let line = if let Some(run) = app.viewed_agent() {
@@ -501,7 +501,7 @@ pub(super) fn strip_lines(
         // explains (docs/llm/offline.md); then the checklist's `⎿` rows — Claude
         // Code's live task list (docs/tools/task-tools.md) — or, with no list and
         // no wait, the tip, once the turn has run a few seconds
-        // (docs/chrome/tips.md).
+        // (docs/screen/tips.md).
         lines.extend(super::offline::status_offline_lines(app, width));
         // …then the background compaction's row, while a summary of the
         // conversation is written or held (docs/context/background-compaction.md).
@@ -525,7 +525,7 @@ pub(super) fn strip_lines(
     // The transient toast, on the strip's very last row — directly above the
     // box's top rule, below the status/queue when a turn streams and directly
     // above the box when idle. Self-clears after a few seconds (the expiry is
-    // timed at the boundary). See docs/chrome/toast.md.
+    // timed at the boundary). See docs/screen/toast.md.
     if toast_rows(app) > 0 {
         lines.push(toast_line(app, width));
     }
@@ -781,7 +781,7 @@ pub fn render_live_with_preview(
         return;
     }
     // …and the inline `/mascot` picker, the `/settings` menu's twin. See
-    // `docs/chrome/mascot.md`.
+    // `docs/screen/mascot.md`.
     if app.mascot_picker.is_some() {
         let [strip, body] = view_split(
             area,
@@ -793,7 +793,7 @@ pub fn render_live_with_preview(
     }
     // …and the inline `/spinner` picker, the `/mascot` picker's twin — the
     // one picker whose subject is the strip it keeps above itself. See
-    // `docs/chrome/spinner.md`.
+    // `docs/screen/spinner.md`.
     if app.spinner_picker.is_some() {
         let [strip, body] = view_split(
             area,
@@ -837,7 +837,7 @@ pub fn render_live_with_preview(
         return;
     }
     // …and the read-only `/donate` page, its sibling — the same built-line
-    // body. See `docs/commands/donate.md`.
+    // body. See `docs/slash-commands/donate.md`.
     if app.donate_picker.is_some() {
         let [strip, body] = view_split(
             area,
@@ -847,7 +847,7 @@ pub fn render_live_with_preview(
         render_donate_picker(body, buf, app);
         return;
     }
-    // …and the read-only `/sponsor` page, its twin. See `docs/commands/sponsor.md`.
+    // …and the read-only `/sponsor` page, its twin. See `docs/slash-commands/sponsor.md`.
     if app.sponsor_page.is_some() {
         let [strip, body] = view_split(
             area,
@@ -858,7 +858,7 @@ pub fn render_live_with_preview(
         return;
     }
     // …and the read-only `/discord` page, the `/sponsor` page's twin. See
-    // `docs/commands/discord.md`.
+    // `docs/slash-commands/discord.md`.
     if app.discord_page.is_some() {
         let [strip, body] = view_split(
             area,
@@ -869,7 +869,7 @@ pub fn render_live_with_preview(
         return;
     }
     // …and the `/secrets` page, the same built-line body — its values
-    // masked in the builder. See `docs/commands/secrets.md`.
+    // masked in the builder. See `docs/slash-commands/secrets.md`.
     if app.secrets_page.is_some() {
         let [strip, body] = view_split(
             area,
@@ -880,7 +880,7 @@ pub fn render_live_with_preview(
         return;
     }
     // …and the read-only `/export` page, the `/donate` page's sibling. See
-    // `docs/commands/export.md`.
+    // `docs/slash-commands/export.md`.
     if app.export_picker.is_some() {
         let [strip, body] = view_split(area, super::export_view::export_menu_rows(app, area.width));
         render_strip_above(strip, buf, app, stream_preview);
@@ -888,7 +888,7 @@ pub fn render_live_with_preview(
         return;
     }
     // …and the `/effort` slider, whose page is built for the rows it is
-    // given. See `docs/commands/effort.md`.
+    // given. See `docs/slash-commands/effort.md`.
     if app.effort_picker.is_some() {
         let [strip, body] = view_split(
             area,
@@ -909,7 +909,7 @@ pub fn render_live_with_preview(
         super::context_usage_view::render_context_usage(body, buf, app);
         return;
     }
-    // …and the read-only `/usage` page, its sibling. See `docs/commands/usage.md`.
+    // …and the read-only `/usage` page, its sibling. See `docs/slash-commands/usage.md`.
     if app.usage_page.is_some() {
         let [strip, body] = view_split(
             area,
@@ -1092,7 +1092,7 @@ pub fn render_live_with_preview(
     }
 
     // The session-context footer on the region's last row — only when no band
-    // is open (the band takes its place; see docs/chrome/footer.md). An open Ctrl+R
+    // is open (the band takes its place; see docs/screen/footer.md). An open Ctrl+R
     // search (docs/input/history-search.md), a `!command` shell mode
     // (docs/input/shell-command.md), a primed backtrack (docs/input/backtrack.md), or the
     // roster selection's hints (docs/agents/agent-tool.md) take the same slot with

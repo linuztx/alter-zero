@@ -1,4 +1,4 @@
-//! The spinner tip's walk (`docs/chrome/tips.md`): when a turn draws a tip, which
+//! The spinner tip's walk (`docs/screen/tips.md`): when a turn draws a tip, which
 //! one, and everything that keeps the row — and the cursor — still.
 
 use super::*;

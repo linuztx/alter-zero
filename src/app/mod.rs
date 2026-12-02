@@ -612,16 +612,16 @@ pub struct App {
     /// The open inline `/mascot` picker; `None` when closed. The eighth
     /// composer-replacing picker, the [`settings_picker`](Self::settings_picker)'s
     /// twin — same frame, same grammar — over the mascot catalog, previewing
-    /// the highlighted mascot's banner live. See `docs/chrome/mascot.md`.
+    /// the highlighted mascot's banner live. See `docs/screen/mascot.md`.
     pub mascot_picker: Option<MascotPicker>,
     /// The banner mascot the startup header draws ([`Mascot::Crest`] by
     /// default) — chosen in the `/mascot` picker, seeded at the boundary from
-    /// `mascot.json` before the first frame. See `docs/chrome/mascot.md`.
+    /// `mascot.json` before the first frame. See `docs/screen/mascot.md`.
     mascot: Mascot,
     /// The seed of the mascot's idle animation — the boundary's entropy,
     /// handed over once at bootstrap ([`seed_mascot_motion`]). `None` until
     /// then, which is every unit test's `App` and a headless run's: a mascot
-    /// nobody seeded never moves. See `docs/chrome/mascot-animation.md`.
+    /// nobody seeded never moves. See `docs/screen/mascot-animation.md`.
     ///
     /// [`seed_mascot_motion`]: App::seed_mascot_motion
     mascot_motion: Option<u64>,
@@ -636,13 +636,13 @@ pub struct App {
     /// greets as the highlight lands on it. Kept by
     /// [`set_mascot_clock`](App::set_mascot_clock) from whichever mascot is
     /// highlighted; `None` with no picker open. See
-    /// `docs/chrome/mascot-animation.md`.
+    /// `docs/screen/mascot-animation.md`.
     mascot_preview: Option<(Mascot, Duration)>,
     /// What the banner mascot has seen of the user — the run of typing it
     /// is watching, when someone was last at the keyboard, and when they
     /// last woke it — kept by
     /// [`set_mascot_clock`](App::set_mascot_clock) from what each frame
-    /// finds. See `docs/chrome/mascot-animation.md`.
+    /// finds. See `docs/screen/mascot-animation.md`.
     mascot_company: mascot_motion::Company,
     /// The composer's draft, its caret and [`keys_taken`](Self::keys_taken)
     /// as the last frame saw them, hashed: what tells
@@ -653,16 +653,16 @@ pub struct App {
     /// ([`on_key`](App::on_key), [`on_paste`](App::on_paste)), wrapping —
     /// a count, never what they were. It is how the banner mascot knows
     /// someone is at the keyboard when a key changes nothing it could see
-    /// (`docs/chrome/mascot-animation.md` *The nap*).
+    /// (`docs/screen/mascot-animation.md` *The nap*).
     keys_taken: u64,
     /// The open inline `/spinner` picker; `None` when closed. The ninth
     /// composer-replacing picker, the [`mascot_picker`](Self::mascot_picker)'s
     /// twin over the spinner-style catalog — a **live** page whose every row
-    /// and preview animate off the frame clock. See `docs/chrome/spinner.md`.
+    /// and preview animate off the frame clock. See `docs/screen/spinner.md`.
     pub spinner_picker: Option<SpinnerPicker>,
     /// The status line's spinner style ([`Spinner::Gravity`] by default) —
     /// chosen in the `/spinner` picker, seeded at the boundary from
-    /// `spinner.json` before the first frame. See `docs/chrome/spinner.md`.
+    /// `spinner.json` before the first frame. See `docs/screen/spinner.md`.
     spinner: Spinner,
     /// The open inline `/theme` picker; `None` when closed. The tenth
     /// composer-replacing picker, the [`spinner_picker`](Self::spinner_picker)'s
@@ -677,23 +677,23 @@ pub struct App {
     /// The open `/donate` page; `None` when closed. The eleventh
     /// composer-replacing picker, the [`hooks_menu`](Self::hooks_menu)'s
     /// sibling (no text entry) over the const donation-address catalog.
-    /// See `docs/commands/donate.md`.
+    /// See `docs/slash-commands/donate.md`.
     pub donate_picker: Option<DonatePicker>,
     /// The open `/sponsor` page; `None` when closed. The `/donate` page's
     /// twin (no text entry) over the const sponsor catalog — the
-    /// developer's sponsor page and contact address. See `docs/commands/sponsor.md`.
+    /// developer's sponsor page and contact address. See `docs/slash-commands/sponsor.md`.
     pub sponsor_page: Option<SponsorPage>,
     /// The open `/discord` page; `None` when closed. The `/sponsor` page's
     /// twin (no text entry) over one const row — the invite to the Alter
-    /// Zero Discord server. See `docs/commands/discord.md`.
+    /// Zero Discord server. See `docs/slash-commands/discord.md`.
     pub discord_page: Option<DiscordPage>,
     /// The open `/export` page; `None` when closed. The `/donate` page's
     /// sibling (no text entry) over the two export targets — the clipboard
-    /// or a `conversation-….txt` file in the cwd. See `docs/commands/export.md`.
+    /// or a `conversation-….txt` file in the cwd. See `docs/slash-commands/export.md`.
     pub export_picker: Option<ExportPicker>,
     /// The open `/effort` page; `None` when closed. A composer-replacing
     /// page with no text entry: the active model's thinking levels as a
-    /// slider, its knob a preview until confirmed. See `docs/commands/effort.md`.
+    /// slider, its knob a preview until confirmed. See `docs/slash-commands/effort.md`.
     pub effort_picker: Option<EffortPicker>,
     /// The open `/context` page; `None` when closed. The `/donate` page's
     /// sibling (no text entry) over the context window's breakdown, counted
@@ -702,7 +702,7 @@ pub struct App {
     pub context_usage: Option<ContextUsagePage>,
     /// The open `/usage` page; `None` when closed. The `/context` page's
     /// sibling (no text entry) over every signed-in subscription's usage,
-    /// read off the providers by the boundary. See `docs/commands/usage.md`.
+    /// read off the providers by the boundary. See `docs/slash-commands/usage.md`.
     pub usage_page: Option<UsagePage>,
     /// What the last `/usage` page read, kept from its close for the next
     /// open — which shows those numbers at once while it reads them again
@@ -734,18 +734,18 @@ pub struct App {
     usage_since_launch: crate::context_usage::UsageLedger,
     /// The open `/secrets` page; `None` when closed — the list of the user's
     /// secrets and the form that adds or edits one, values masked
-    /// throughout. See `docs/commands/secrets.md`.
+    /// throughout. See `docs/slash-commands/secrets.md`.
     pub secrets_page: Option<SecretsPage>,
     /// The user's secrets as the page may know them — names and context,
     /// never a value — injected by the boundary at startup and after every
-    /// change ([`App::set_secret_metas`]). See `docs/commands/secrets.md`.
+    /// change ([`App::set_secret_metas`]). See `docs/slash-commands/secrets.md`.
     secret_metas: Vec<crate::secrets::SecretMeta>,
     /// The redacting half of the session's secrets, handed over by the
     /// boundary at startup ([`App::set_secret_redactor`]): a stored value the
     /// user types is replaced by its placeholder before anything keeps the
     /// text ([`App::redact_typed`]). It can take a value out and do nothing
     /// else, so the pure core still holds none. The default redacts nothing.
-    /// See `docs/commands/secrets.md` *What the user types*.
+    /// See `docs/slash-commands/secrets.md` *What the user types*.
     secret_redactor: crate::secrets::SecretRedactor,
     /// The secrets whose values the user's sends masked since the boundary
     /// last looked — what its toast names ([`App::take_masked_secrets`]).
@@ -759,7 +759,7 @@ pub struct App {
     /// The live status of the turn in flight (verb, token tally, arrow, and the
     /// boundary-supplied seconds), shown in the strip above the box. `Some` from
     /// [`begin_stream`] until the turn ends; `None` when idle. See
-    /// `docs/chrome/status-indicator.md`.
+    /// `docs/screen/status-indicator.md`.
     ///
     /// [`begin_stream`]: App::begin_stream
     /// Private: read through [`status`](App::status).
@@ -780,7 +780,7 @@ pub struct App {
     /// boundary's random pick ([`seed_status_verbs`]), `0` until it is made
     /// (every unit test). A session's first turn, every agent's first turn
     /// and the `/spinner` preview all open on it, so none of them always
-    /// reads the table's first word (`docs/chrome/status-indicator.md` *The verb
+    /// reads the table's first word (`docs/screen/status-indicator.md` *The verb
     /// catalog*).
     ///
     /// [`seed_status_verbs`]: App::seed_status_verbs
@@ -790,7 +790,7 @@ pub struct App {
     /// one ([`seed_tips`](App::seed_tips), from `tips.json`), which is the
     /// unit-test default and shows no tip at all. Moved on by each tip a turn
     /// draws in [`set_status_times`](App::set_status_times) and read back by
-    /// the boundary to persist. See `docs/chrome/tips.md`.
+    /// the boundary to persist. See `docs/screen/tips.md`.
     tip_cursor: Option<usize>,
     /// The turn's accumulated **real** usage — billed tokens summed over the
     /// provider's per-round usage frames ([`App::apply_usage`]), which the
@@ -814,7 +814,7 @@ pub struct App {
     /// The session context shown in the footer under the input box (codex's
     /// footer status line), injected at the I/O boundary
     /// ([`App::set_session_info`]). `None` — the unit-test default — means no
-    /// footer row. See `docs/chrome/footer.md`.
+    /// footer row. See `docs/screen/footer.md`.
     pub session: Option<SessionInfo>,
     /// How a file tool's path reads on screen — the cwd-relative /
     /// `~`-relative / absolute rule of [`PathDisplay`], injected once at the
@@ -891,7 +891,7 @@ pub struct App {
     /// ([`show_toast`]/[`clear_toast`]). Never recorded in [`history`]: a toast
     /// is UI, not conversation. Its expiry is timed at the I/O boundary
     /// (`main.rs`'s `toast_deadline`), the timestamp pattern. See
-    /// `docs/chrome/toast.md`.
+    /// `docs/screen/toast.md`.
     ///
     /// [`show_toast`]: App::show_toast
     /// [`clear_toast`]: App::clear_toast
@@ -1150,7 +1150,7 @@ impl App {
     /// makes Ctrl+T explain instead of cycle, and closes an open `/effort`
     /// page, which has no ladder left to show. A new ladder under that page
     /// needs nothing here: its stops are derived per draw and its knob holds
-    /// a mode, not a position (`docs/commands/effort.md`). See `docs/llm/reasoning.md`.
+    /// a mode, not a position (`docs/slash-commands/effort.md`). See `docs/llm/reasoning.md`.
     pub fn set_thinking(&mut self, thinking: Option<(ReasoningSupport, ThinkingMode)>) {
         self.thinking = thinking.map(|(support, mode)| ThinkingState { support, mode });
         if self.thinking.is_none() {
@@ -1197,7 +1197,7 @@ impl App {
     /// message self-clears after a few seconds — the *when* is timed at the I/O
     /// boundary (`main.rs`'s `toast_deadline`), so this only records *what* to
     /// show. Deliberately **not** pushed to [`history`](Self::history): a toast is
-    /// UI, never conversation. See `docs/chrome/toast.md`.
+    /// UI, never conversation. See `docs/screen/toast.md`.
     pub fn show_toast(&mut self, text: impl Into<String>, kind: ToastKind) {
         self.toast = Some(Toast {
             text: text.into(),
@@ -1256,7 +1256,7 @@ impl App {
     /// `last_agent_markdown` (likewise the latest agent message). The
     /// in-progress streaming buffer is not considered — only finished history.
     /// `None` (the nothing-to-copy path) when there's no assistant message, or
-    /// the latest one is empty. See `docs/commands/copy.md`.
+    /// the latest one is empty. See `docs/slash-commands/copy.md`.
     ///
     /// Inside an **agent session view** that conversation is the viewed
     /// agent's own transcript, not [`history`](Self::history) — the

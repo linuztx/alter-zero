@@ -9,7 +9,7 @@ system clipboard — a port of openai/codex's `/copy` ("copy last response as
 markdown"). The outcome surfaces as a **transient toast** above the box (an info
 `Copied last message to clipboard` or `No agent response to copy`; an error
 `Copy failed: {e}`), which self-clears after a few seconds instead of committing
-a scrollback bullet. See `docs/chrome/toast.md`.
+a scrollback bullet. See `docs/screen/toast.md`.
 
 > **Update (2026-11-24):** inside tmux on a remote host, `/copy` toasted
 > "Copied" and the user's clipboard never changed. `/export`'s clipboard

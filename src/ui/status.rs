@@ -1,7 +1,7 @@
 //! The live status line — the session's spinner, shimmering verb, token
-//! tally (`docs/chrome/spinner.md` for the styles; `gravity` is the default) — and
+//! tally (`docs/screen/spinner.md` for the styles; `gravity` is the default) — and
 //! the dim `Done for Ns` summary it commits.
-//! See `docs/chrome/status-indicator.md`.
+//! See `docs/screen/status-indicator.md`.
 
 use super::theme::*;
 use super::wrap::{blend_color, breath, clamp_spans, cols, hop, lerp_color, ping_pong};
@@ -39,7 +39,7 @@ pub(super) fn shimmer_spans_from(text: &str, elapsed: Duration, base: Color) -> 
 /// The status verb's shimmer: `text` resting in the page titles' dress —
 /// [`status_verb_color`], the banner gradient across the verb's own width,
 /// keyed by display column as a title's is — under the same sweep toward
-/// [`shimmer_highlight`] (`docs/chrome/status-indicator.md`).
+/// [`shimmer_highlight`] (`docs/screen/status-indicator.md`).
 fn status_verb_shimmer_spans(text: &str, elapsed: Duration) -> Vec<Span<'static>> {
     let total = cols(text);
     shimmer_spans_over(text, elapsed, |col| status_verb_color(col, total))
@@ -84,7 +84,7 @@ fn shimmer_spans_over(
 
 /// A style's frame table and how long each frame shows — the catalog's
 /// *look*, kept in `theme` beside every other styling decision
-/// (`docs/chrome/spinner.md`). `None` for the two **track** styles, which draw
+/// (`docs/screen/spinner.md`). `None` for the two **track** styles, which draw
 /// themselves ([`track_spans`]): their motion runs on two independent
 /// periods, so a table of their frames would run to hundreds of entries. The
 /// one-frame `pulse` never steps; it moves by colour alone ([`glyph_color`]).
@@ -108,7 +108,7 @@ fn spinner_frames(spinner: Spinner) -> Option<(&'static [&'static str], Duration
 const BRAILLE_DOTS: [[u8; 4]; 2] = [[0x01, 0x02, 0x04, 0x40], [0x08, 0x10, 0x20, 0x80]];
 
 /// A braille **track**: [`SPINNER_TRACK_CELLS`] cells of 2 × 4 dots — the
-/// canvas the `gravity` ball and the `wave` draw on (`docs/chrome/spinner.md`), a
+/// canvas the `gravity` ball and the `wave` draw on (`docs/screen/spinner.md`), a
 /// port of the braille canvas in the bouncing-indicator lab this pair of
 /// styles comes from. Each cell carries one colour (a cell is one glyph):
 /// the dim [`status_detail_color`] until something coloured lands on it.
@@ -244,10 +244,10 @@ fn draw_wave(track: &mut Track, elapsed: Duration) {
 /// glyph sets, and where the theme's accent reaches the status line:
 ///
 /// - `sparkle` and `blocks` walk the banner's cyan → blue gradient
-///   (`docs/chrome/header.md`) — the spark by its bloom level (`·` cyan, `✽` blue,
+///   (`docs/screen/header.md`) — the spark by its bloom level (`·` cyan, `✽` blue,
 ///   back down the fade), the block by its turn;
 /// - `pulse` breathes a raised cosine at the running tool bullet's cadence
-///   ([`breath`], `docs/chrome/spinner.md`) from [`spinner_pulse_dim`] to white;
+///   ([`breath`], `docs/screen/spinner.md`) from [`spinner_pulse_dim`] to white;
 /// - `bars` brightens with height, [`spinner_bars_low`] at `▁` to white at `█`;
 /// - everything else wears the comet head's white.
 ///
@@ -281,7 +281,7 @@ fn glyph_color(spinner: Spinner, index: usize, len: usize, elapsed: Duration) ->
 }
 
 /// The spinner opening the status line, in the session's chosen `spinner`
-/// style (`docs/chrome/spinner.md`): the style's frame for `elapsed` (one frame per
+/// style (`docs/screen/spinner.md`): the style's frame for `elapsed` (one frame per
 /// its interval, looping), as spans that end in the separator space before
 /// the verb. The comet is its own shape ([`comet_spans`], one span per cell),
 /// the two track styles draw themselves ([`track_spans`], one span per cell
@@ -391,7 +391,7 @@ pub fn format_token_count(tokens: usize) -> String {
 ///
 /// This is [`styled_status_line`] in the catalog's default style
 /// ([`Spinner::Gravity`], the ball on its braille track); the strip itself
-/// passes the session's own chosen style (`docs/chrome/spinner.md`).
+/// passes the session's own chosen style (`docs/screen/spinner.md`).
 #[must_use]
 pub fn status_line(status: &TurnStatus, width: u16) -> Line<'static> {
     status_line_with_verb(status, None, width)
@@ -411,7 +411,7 @@ pub fn status_line_with_verb(status: &TurnStatus, verb: Option<&str>, width: u16
 }
 
 /// [`status_line_with_verb`] opening with the `spinner` **style** the session
-/// chose in `/spinner` (`docs/chrome/spinner.md`) — the one renderer behind the
+/// chose in `/spinner` (`docs/screen/spinner.md`) — the one renderer behind the
 /// strip's status row (main turn and agent session view alike, passing
 /// [`crate::app::App::spinner`]) and behind the picker's live preview, so the
 /// two can never disagree. Every style ends its spans in the separator space,

@@ -66,7 +66,7 @@ again:
 - **What an idle session runs.** `scripts/text_layout.sh profile` runs the
   same launches under valgrind's callgrind — the configured one for 150
   seconds, long enough for the banner mascot's nap
-  (`docs/chrome/mascot-animation.md`) — and lists every function that executed.
+  (`docs/screen/mascot-animation.md`) — and lists every function that executed.
 - **Whose pages are resident.** The present bit of every page of the
   executable mapping (`/proc/{pid}/pagemap`), joined to the symbol table.
 

@@ -1,4 +1,4 @@
-# Commands
+# Slash commands
 
 Slash commands that are a page of their own. A command that belongs to a
 larger subsystem is documented with it instead — `/model` in [llm/](../llm/),
@@ -6,7 +6,7 @@ larger subsystem is documented with it instead — `/model` in [llm/](../llm/),
 `/compact` and `/context` in [context/](../context/), `/settings` in
 [config/](../config/), `/hooks`, `/mcp`, `/skills` and `/plugins` in
 [extensions/](../extensions/), `/theme` in [rendering/](../rendering/), and
-`/mascot` and `/spinner` in [chrome/](../chrome/). The registry every command
+`/mascot` and `/spinner` in [screen/](../screen/). The registry every command
 is listed in is `app::COMMANDS` (`src/app/commands.rs`).
 
 | Page | What it covers | Code |

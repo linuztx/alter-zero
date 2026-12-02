@@ -14,7 +14,7 @@ fn slash_login_opens_the_onboarding_when_idle() {
 #[test]
 fn slash_login_opens_the_onboarding_mid_turn() {
     // /login works mid-turn like /model — saving a key never touches the
-    // running turn (docs/chrome/toast.md). The *loop* builds the provider choices.
+    // running turn (docs/screen/toast.md). The *loop* builds the provider choices.
     let mut app = App::new();
     app.begin_stream();
     type_chars(&mut app, "/login");

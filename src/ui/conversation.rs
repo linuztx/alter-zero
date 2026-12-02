@@ -3,7 +3,7 @@
 //!
 //! The repaint is content-anchored and reflows both directions (CLAUDE.md
 //! invariant 3); the tail restores the startup banner over a short conversation
-//! (`docs/chrome/header.md`).
+//! (`docs/screen/header.md`).
 
 use super::*;
 
@@ -259,7 +259,7 @@ fn keep_last_rows(mut lines: Vec<Line<'static>>, max_rows: usize) -> Vec<Line<'s
     lines
 }
 
-/// A rebuilt repaint tail with the header banner (docs/chrome/header.md) restored
+/// A rebuilt repaint tail with the header banner (docs/screen/header.md) restored
 /// above it: `banner`, a blank spacer, then `tail`. Every purge rebuild goes
 /// through this — the purge dropped scrollback whole, so the banner
 /// unconditionally tops the reconstructed conversation. (An ordinary overlay

@@ -246,7 +246,7 @@ expect_has "$xa_env" -F "XAI_GROK_REFRESH_TOKEN=xai-refresh-174-r1" "the rotated
 # Pick grok-4.7: its thinking level and window are the listings' — the footer
 # shows the level beside the model and gauges against the window. The level
 # is the one the listing names as the model's default, `high`, not `medium`
-# because the ladder has one (docs/commands/effort.md *The default*).
+# because the ladder has one (docs/slash-commands/effort.md *The default*).
 type_text "$S174" "grok-4.7"
 sleep 0.3
 keys "$S174" Enter

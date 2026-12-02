@@ -1,4 +1,4 @@
-//! The startup banner (`docs/chrome/header.md`, `docs/chrome/mascot.md`).
+//! The startup banner (`docs/screen/header.md`, `docs/screen/mascot.md`).
 
 use super::*;
 use crate::app::Mascot;
@@ -9,7 +9,7 @@ use crate::ui::wrap::cols;
 fn transcript_opens_with_the_header_banner() {
     // The Ctrl+O overlay shows the same conversation the inline view
     // holds, and that conversation opens with the startup banner
-    // (docs/chrome/header.md): the transcript's first rows are the banner plus a
+    // (docs/screen/header.md): the transcript's first rows are the banner plus a
     // blank spacer, then the history walk.
     let app = transcript_fixture();
     let lines = transcript_lines(&app, 80);
@@ -169,7 +169,7 @@ fn header_title_is_bold_name_over_dim_version() {
 #[test]
 fn header_cwd_wears_the_footers_path_colour() {
     // The path is one colour wherever the app names it — the banner's cwd
-    // row and the footer's cwd segment (docs/chrome/header.md, docs/chrome/footer.md).
+    // row and the footer's cwd segment (docs/screen/header.md, docs/screen/footer.md).
     let lines = header_lines(&with_session(), 90);
     let cwd = lines[1]
         .spans
@@ -224,7 +224,7 @@ fn header_hint_spaces_its_pairs_like_the_shortcuts_band() {
     // One space joins a key to its label, and the pairs sit the `?` band's
     // narrowest gutter apart (two columns), so spacing alone groups each key
     // with its label and the keys stay the only symbols on the row — no
-    // separator glyph between them (docs/chrome/header.md).
+    // separator glyph between them (docs/screen/header.md).
     use crate::ui::theme::{HEADER_HINT, SHORTCUTS_MIN_GUTTER};
     const {
         assert!(
@@ -351,7 +351,7 @@ fn header_without_a_session_still_shows_mascot_and_version() {
 #[test]
 fn header_avoids_the_smoke_reserved_strings() {
     // The banner shares the screen with the smoke suite's structural
-    // counters (docs/chrome/header.md, smoke Phases 11/16/17): it must never carry
+    // counters (docs/screen/header.md, smoke Phases 11/16/17): it must never carry
     // these markers, nor a full `─` rule / bare `❯` row.
     for width in [16u16, 24, 50, 90] {
         for mascot in Mascot::ALL {
@@ -384,7 +384,7 @@ fn header_avoids_the_smoke_reserved_strings() {
     }
 }
 
-// --- the banner-topped repaint tail (docs/chrome/header.md) ---
+// --- the banner-topped repaint tail (docs/screen/header.md) ---
 
 #[test]
 fn banner_tail_restores_the_banner_over_the_rebuilt_tail() {
@@ -408,7 +408,7 @@ fn banner_tail_never_clips() {
     assert_eq!(plain(&out[0]), "LOGO");
 }
 
-// --- the startup header banner (docs/chrome/header.md) ---
+// --- the startup header banner (docs/screen/header.md) ---
 
 /// The whole banner as one plain string (rows joined by newlines).
 fn header_text(app: &App, width: u16) -> String {
@@ -616,7 +616,7 @@ fn update_card_uses_the_active_theme_for_title_border_and_commands() {
     }
 }
 
-// --- the live banner: the mascot in motion (docs/chrome/mascot-animation.md) ---
+// --- the live banner: the mascot in motion (docs/screen/mascot-animation.md) ---
 
 use crate::app::{MASCOT_GREETING_MS, MascotPose, MascotShine, ShineBand};
 use crate::ui::header::header_lines_posed;

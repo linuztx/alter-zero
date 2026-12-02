@@ -25,7 +25,7 @@
 //!
 //! The alternative to committing is [`Session::toast`]: a one-row,
 //! self-clearing line above the box for confirmations and soft rejections the
-//! user should see but never keep (`docs/chrome/toast.md`). It never enters history.
+//! user should see but never keep (`docs/screen/toast.md`). It never enters history.
 //!
 //! [`App::flush_streaming_segment`]: alter_zero::app::App::flush_streaming_segment
 
@@ -40,7 +40,7 @@ use alter_zero::ui;
 use super::Session;
 
 /// How long a transient toast stays above the box before it self-clears. See
-/// `docs/chrome/toast.md`.
+/// `docs/screen/toast.md`.
 const TOAST_TTL: Duration = Duration::from_secs(4);
 
 impl Session<'_> {
@@ -61,7 +61,7 @@ impl Session<'_> {
     /// deadline `TOAST_TTL` out, and ask the frame scheduler for a draw then —
     /// so it shows now (the caller schedules that frame) and self-clears later
     /// even with no turn active. The draw tick clears it when due and re-arms
-    /// while it lingers. See `docs/chrome/toast.md`.
+    /// while it lingers. See `docs/screen/toast.md`.
     pub(crate) fn toast(&mut self, text: impl Into<String>, kind: ToastKind) {
         // A headless run shows nothing: what an error toast would have said
         // is a warning on stderr instead, and an info toast is the step

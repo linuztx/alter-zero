@@ -2,7 +2,7 @@
 
 The live status line opens with a **spinner** — the animated glyph(s) before
 the shimmering verb (`⣤⣀⣀⣀⣀⣀⣀⣀ Hatching… (3s · ↓ 1.2k tokens · esc to
-interrupt)`, `docs/chrome/status-indicator.md`). It used to be one animation, the
+interrupt)`, `docs/screen/status-indicator.md`). It used to be one animation, the
 comet. The **`/spinner`** command — the ninth composer-replacing inline
 picker, the `/mascot` picker's twin — chooses among nine, previews them
 **live**, and persists the choice across sessions — **per working
@@ -38,7 +38,7 @@ pulse and bars colour endpoints), and `ui::status::spinner_spans(spinner,
 elapsed)` maps one to the other. Two rules every style keeps, pinned by
 `ui/tests/status.rs`: every frame of a style is the **same width** (so the
 verb after it never jitters — the comet's own rule,
-`docs/chrome/status-indicator.md`) and every glyph is **single-width** (a wide glyph
+`docs/screen/status-indicator.md`) and every glyph is **single-width** (a wide glyph
 would shear the verb and the metrics after it — `docs/rendering/table-streaming.md`
 *Wide glyphs*).
 
@@ -95,7 +95,7 @@ dense already, and a synthesized bold blurs them), and every other style is
 
 - `sparkle`, `blocks`, `gravity` and `wave` walk the **banner's gradient**
   (`header_gradient_start()` → `header_gradient_end()`, the theme's accent →
-  link, `docs/chrome/header.md`, `docs/rendering/theme.md`) — the spark by its bloom level
+  link, `docs/screen/header.md`, `docs/rendering/theme.md`) — the spark by its bloom level
   (the accent at `·`, the link at `✽`, back down the fade), the
   block by its turn, the ball by its position, the wave by each cell's place
   on the track — so the theme's accent rides the status line;
@@ -183,7 +183,7 @@ navigation — plus the thing a spinner picker exists for: the page is
 - **The highlighted style previews as a whole status line** — a sample
   `TurnStatus` (a first turn's: the session's first status verb — its
   random pick, `App::first_status_verb` — no tokens yet, the verb walking on
-  every 30 s like a real turn's — `docs/chrome/status-indicator.md`)
+  every 30 s like a real turn's — `docs/screen/status-indicator.md`)
   through `ui::styled_status_line`, the *same* renderer the strip's status
   row uses, so what the picker shows and what a turn shows can never
   disagree. Its elapsed is the frame clock **measured from the open**
@@ -283,13 +283,13 @@ and closed the picker; the boundary (`tui::spinner::Session::select_spinner`):
    over the file (`tui::config::save_look`, best-effort like every write
    there): the pure format is `app::SpinnerFile`, the `spinner.json` instance
    of the `app::LookFile` the two looks share — `config.json`'s
-   per-directory rule, the same file shape `docs/chrome/mascot.md` *Per directory*
+   per-directory rule, the same file shape `docs/screen/mascot.md` *Per directory*
    shows under the `spinner` key — and
 2. raises the confirming `Spinner: {name}` toast.
 
 Unlike a `/mascot` switch this needs **no purge rebuild**: the status line is
 live-region-only — its per-frame spinner and shimmer colours never reach
-scrollback (`docs/chrome/status-indicator.md`) — so nothing committed has to be
+scrollback (`docs/screen/status-indicator.md`) — so nothing committed has to be
 redrawn. The strip's status row is built per frame for `App::spinner()`
 (`ui::live` passes it to `styled_status_line`, for the main turn and for a
 subagent session view's synthesized status alike), so a running turn wears
@@ -347,7 +347,7 @@ wears it.
   `spinner_preview_elapsed`, `on_key_spinner_picker`.
 - `app::SpinnerFile` — the `spinner.json` format: `app::LookFile` over
   `app::Spinner` (`Look::KEY = "spinner"`), the `MascotFile` API under the
-  other key (`docs/chrome/mascot.md`).
+  other key (`docs/screen/mascot.md`).
 - `ui::styled_status_line(status, verb, spinner, width)` — the status line in
   a given style; `status_line` / `status_line_with_verb` are its default
   (`gravity`) case.
@@ -412,6 +412,6 @@ wears it.
   next turn's status line opening with the new style mid pre-stream pause, and
   a **second process against the same config home launching with it**.
 - `scripts/smoke.sh` Phase 114 — the per-directory rule end to end, beside
-  `/mascot` (`docs/chrome/mascot.md` *Tests*): a style chosen in one directory is
+  `/mascot` (`docs/screen/mascot.md` *Tests*): a style chosen in one directory is
   its own and the last, a new directory pins that last, a choice there never
   moves the first's, and a third directory takes the new last.

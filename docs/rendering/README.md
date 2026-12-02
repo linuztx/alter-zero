@@ -20,5 +20,5 @@ in `src/ui/`, tested against a plain `Buffer`.
 | [transcript-navigation.md](transcript-navigation.md) | Ctrl+O's pinned headers and ←/→ steps between entries | `src/ui/transcript.rs`, `src/app/views.rs` |
 | [tool-view-performance.md](tool-view-performance.md) | The incremental transcript cache and the atomic overlay switch that make Ctrl+O open instantly on a big session | `src/ui/transcript.rs`, `src/app/views.rs` |
 
-Related: the status line, banner and footer are in [chrome/](../chrome/);
+Related: the status line, banner and footer are in [screen/](../screen/);
 how tool cells stream is in [tools/](../tools/).

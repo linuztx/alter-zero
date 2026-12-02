@@ -1,5 +1,5 @@
 //! The slash-command palette and its effects (`/clear`, `/copy`, `/init` —
-//! `docs/commands/init.md`).
+//! `docs/slash-commands/init.md`).
 
 use super::*;
 
@@ -192,7 +192,7 @@ fn leaving_and_re_entering_command_mode_reopens_the_palette() {
     );
 }
 
-// --- /init (docs/commands/init.md) ---
+// --- /init (docs/slash-commands/init.md) ---
 
 #[test]
 fn the_palette_lists_init_with_a_concise_description() {

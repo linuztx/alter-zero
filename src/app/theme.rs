@@ -153,7 +153,7 @@ impl Theme {
 
 /// The `theme.json` blob recording the theme — `{"theme": "mocha"}`. Names
 /// are static lowercase ASCII, so the literal formatting needs no escaping
-/// (the `spinner.json` shape, `docs/chrome/spinner.md`).
+/// (the `spinner.json` shape, `docs/screen/spinner.md`).
 #[must_use]
 pub fn theme_file_json(theme: Theme) -> String {
     format!("{{\n  \"theme\": \"{}\"\n}}\n", theme.name())

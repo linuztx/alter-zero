@@ -252,7 +252,7 @@ fn an_ordinary_call_reads_its_own_output_as_the_model_facing_text() {
 #[test]
 fn a_rejections_token_tally_charges_the_text_the_model_reads() {
     // The tally counts what the next request uploads. For a rejection that is
-    // the long instruction, not the one-line cell (docs/chrome/status-indicator.md).
+    // the long instruction, not the one-line cell (docs/screen/status-indicator.md).
     let long = "The user doesn't want to proceed with this tool use. The tool use was rejected. \
                 STOP what you are doing and wait for the user to tell you how to proceed.";
     let mut app = App::new();

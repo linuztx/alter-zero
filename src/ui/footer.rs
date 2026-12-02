@@ -1,7 +1,7 @@
 //! The live region's last row: the session footer and everything that takes
 //! its slot (the Ctrl+R search line, the `!` shell hint, the backtrack hint),
 //! plus the toast above the box and the queued-message rows.
-//! See `docs/chrome/footer.md`, `docs/chrome/toast.md`, `docs/input/queue.md`.
+//! See `docs/screen/footer.md`, `docs/screen/toast.md`, `docs/input/queue.md`.
 
 use super::theme::*;
 use super::wrap::{cols, truncate_cols};
@@ -267,7 +267,7 @@ pub fn backtrack_hint_line() -> Line<'static> {
 
 /// The footer's single line: the `FOOTER_INDENT`, then `{model} · {cwd}` —
 /// codex's status line with theme colours on: the model in the accent, the
-/// path in green, the ` · ` separators dim (`docs/chrome/footer.md`) — cut with a
+/// path in green, the ` · ` separators dim (`docs/screen/footer.md`) — cut with a
 /// trailing `…` when it overflows `width` (codex's
 /// `truncate_line_with_ellipsis_if_overflow`). A reasoning-capable model
 /// carries its thinking mode right beside the name (`{model} {mode}`, Ctrl+T
@@ -407,7 +407,7 @@ pub fn footer_line(app: &App, width: u16) -> Line<'static> {
 /// How many rows the transient toast reserves above the box: 0 when none is
 /// live, else 1 (a single row, truncated to the width). Added to the strip by
 /// [`live_height`]/`live_layout`, between the queued messages and the box's
-/// top rule. See `docs/chrome/toast.md`.
+/// top rule. See `docs/screen/toast.md`.
 #[must_use]
 pub fn toast_rows(app: &App) -> u16 {
     u16::from(app.toast().is_some())
@@ -416,7 +416,7 @@ pub fn toast_rows(app: &App) -> u16 {
 /// The transient toast's single line: the `TOAST_INDENT` then the message,
 /// dim for an info toast (`toast_color()`) or a softened red for a failure
 /// (`toast_error_color()`), cut with a trailing `…` when it overflows `width`
-/// (like the footer). Empty when no toast is live. See `docs/chrome/toast.md`.
+/// (like the footer). Empty when no toast is live. See `docs/screen/toast.md`.
 #[must_use]
 pub fn toast_line(app: &App, width: u16) -> Line<'static> {
     let Some(toast) = app.toast() else {

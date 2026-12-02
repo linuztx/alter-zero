@@ -259,7 +259,7 @@ pub struct AgentRun {
     /// [`crate::app::VERB_ROTATION`] of runtime by the per-frame injection
     /// ([`rotate_verb`](Self::rotate_verb)), never by an event's runtime
     /// freeze, so the turn's summary names the verb the view last drew
-    /// (`docs/chrome/status-indicator.md`).
+    /// (`docs/screen/status-indicator.md`).
     verb_index: usize,
     /// Its own conversation: the prompt as a user message, its replies, its
     /// finished tool calls — everything the agent session view renders and
@@ -427,7 +427,7 @@ impl AgentRun {
     /// Open the session view's verb walk on `verb` — the session's own first
     /// verb ([`crate::app::App::first_status_verb`]), so an agent's line
     /// starts where a new session's does rather than always on the table's
-    /// first word (`docs/chrome/status-indicator.md` *The verb catalog*).
+    /// first word (`docs/screen/status-indicator.md` *The verb catalog*).
     #[must_use]
     pub const fn with_first_verb(mut self, verb: usize) -> Self {
         self.verb_start = verb;

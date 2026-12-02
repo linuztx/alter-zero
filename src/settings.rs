@@ -68,7 +68,7 @@ pub enum SettingKey {
     /// (`docs/rendering/images.md`) — nothing to do with the display.
     AutoResizeImages,
     /// Let the banner mascot blink, move and nap while the conversation is
-    /// empty (`docs/chrome/mascot-animation.md`).
+    /// empty (`docs/screen/mascot-animation.md`).
     AnimateMascot,
     /// How many times a failed request is retried (`llm::retry`); a lost
     /// connection is waited for instead, and `0` turns both off
@@ -102,7 +102,7 @@ pub enum SettingKey {
     /// How long a question waits on an idle user before the agent goes on
     /// without an answer (`docs/tools/ask.md`); `never` stops the clock.
     AskTimeout,
-    /// Hang a tip off the status line while a turn runs (`docs/chrome/tips.md`).
+    /// Hang a tip off the status line while a turn runs (`docs/screen/tips.md`).
     /// Persists **per user** (`tips.json`), beside the walk's position.
     Tips,
     /// Ask the repository once a day whether a newer release is out and say
@@ -347,7 +347,7 @@ pub struct SessionSettings {
     pub auto_resize_images: bool,
     /// Animate the banner mascot while the conversation is empty (default
     /// `true` — a directory turning it off is what its entry records,
-    /// `docs/chrome/mascot-animation.md`).
+    /// `docs/screen/mascot-animation.md`).
     #[serde(skip_serializing_if = "is_true")]
     pub animate_mascot: bool,
     /// Retries per failed request (default 3).
@@ -417,7 +417,7 @@ pub struct SessionSettings {
     #[serde(skip, default = "on")]
     pub update_check: bool,
     /// Hang a tip off the status line while a turn runs (default `true` —
-    /// Claude Code's `spinnerTipsEnabled`, `docs/chrome/tips.md`). **Never in
+    /// Claude Code's `spinnerTipsEnabled`, `docs/screen/tips.md`). **Never in
     /// `settings.json`**: whether you want tips is yours, not a project's,
     /// so the switch lives in `tips.json` beside the walk's position and the
     /// boundary seeds it from there (the `telemetry` pattern).
@@ -705,7 +705,7 @@ impl SessionSettings {
             SettingKey::Telemetry => {}
             // Nor this one — update.json (`docs/distribution/update.md`).
             SettingKey::UpdateCheck => {}
-            // …nor this one — tips.json (`docs/chrome/tips.md`).
+            // …nor this one — tips.json (`docs/screen/tips.md`).
             SettingKey::Tips => {}
         }
     }

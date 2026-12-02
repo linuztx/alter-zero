@@ -259,7 +259,7 @@ pub enum PagerMove {
 /// model name and the (display-ready, home-relativized) working directory.
 /// Plain strings — `main.rs` formats them at the I/O boundary
 /// ([`App::set_session_info`]) so the pure core never reads the environment.
-/// See `docs/chrome/footer.md`.
+/// See `docs/screen/footer.md`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionInfo {
     /// The model id the active [`crate::stream::ReplySource`] answers as.
@@ -269,7 +269,7 @@ pub struct SessionInfo {
 }
 
 /// How a [`Toast`] is styled — a neutral confirmation or a failure. Drives the
-/// row's colour in `ui::footer` (dim vs. a softened red). See `docs/chrome/toast.md`.
+/// row's colour in `ui::footer` (dim vs. a softened red). See `docs/screen/toast.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToastKind {
     /// A neutral confirmation or soft rejection (dim) — `Copied last message to
@@ -287,7 +287,7 @@ pub enum ToastKind {
 /// user should see but never wants to keep (`/copy`, a model switch, a mid-turn
 /// `/resume`), so nothing lands in [`App::history`]. The expiry is driven at the
 /// I/O boundary via the timestamp pattern (`main.rs`'s `toast_deadline`); the
-/// pure core only holds *what* it says. See `docs/chrome/toast.md`.
+/// pure core only holds *what* it says. See `docs/screen/toast.md`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Toast {
     /// The message shown (truncated to the width by the renderer).

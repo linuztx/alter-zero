@@ -669,7 +669,7 @@ impl MessageAccumulator {
                     open.arguments.push_str(&fragment);
                 }
                 // Counted, so the tally ticks while the call is produced
-                // (`docs/chrome/status-indicator.md`), and under its block's slot,
+                // (`docs/screen/status-indicator.md`), and under its block's slot,
                 // so a `write` previews as it streams
                 // (`docs/tools/write-streaming.md`).
                 Step::Delta(Delta {

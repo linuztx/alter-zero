@@ -214,7 +214,7 @@ remembered; the next launch asks again, and the way to stop being asked is to
 trust it, remove it, or turn **Hooks** off for the directory in `/settings`.
 
 While the review is open nothing waits on it unannounced. In a
-[herdr](../integrations/herdr.md) pane the session reports `blocked`, naming what the page
+[herdr](../cli/herdr.md) pane the session reports `blocked`, naming what the page
 asks (`Trust hooks: Stop, PreToolUse · bash`, `Enable MCP servers: github`).
 The `SessionStart` hooks are held (`ModelSession::hold_session_start`) and
 fire when the review

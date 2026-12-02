@@ -5,7 +5,7 @@
 smoke_begin
 
 # /copy copies the last assistant response to the clipboard
-# (docs/commands/copy.md). Played as an SSH login straight into a terminal, with no
+# (docs/slash-commands/copy.md). Played as an SSH login straight into a terminal, with no
 # multiplexer in between: the app runs with an SSH_CONNECTION and without
 # tmux's variables, and the phase's tmux, with `set-clipboard on`, is the
 # terminal that takes an OSC 52 escape into its paste buffer, where
@@ -24,7 +24,7 @@ tmux new-session -d -s "$S25" -x 80 -y 24 \
 tmux set-option -g set-clipboard on
 sleep 0.4
 # Empty conversation: nothing to copy → "No agent response to copy", an info
-# toast like /export's "Nothing to export" (nothing failed — docs/chrome/toast.md).
+# toast like /export's "Nothing to export" (nothing failed — docs/screen/toast.md).
 tmux send-keys -t "$S25" -l "/copy"
 sleep 0.3
 tmux send-keys -t "$S25" Enter
@@ -59,7 +59,7 @@ tmux kill-session -t "$S25" 2>/dev/null
 
 # Phase 28: /copy reports the empty case, confirms the copy, and the OSC 52
 # escape actually reached the clipboard — tmux's buffer holds the reply tail
-# (docs/commands/copy.md).
+# (docs/slash-commands/copy.md).
 expect_has "$copy_empty" -F "No agent response to copy" "/copy with no assistant message did not show 'No agent response to copy'"
 # Mocha is the fixture's default theme: an info toast wears its dim (#7f849c),
 # the footer's colour — Phase 120's check for /diff's info toast.

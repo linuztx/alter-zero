@@ -140,9 +140,9 @@ punctuation between the names stays dim:
   line's thinking purple (`status_thinking_color()`), one colour for what
   Ctrl+T and a tier's command turn; the `Thinking for Ns` clause above the
   box wears the same hue, so the effort and the thinking it buys read as one
-  fact (`docs/chrome/status-indicator.md`).
+  fact (`docs/screen/status-indicator.md`).
 - **cwd** — `footer_cwd_color()`, the success green, codex's path colour; the
-  banner's cwd row wears it too (`header_cwd_color()`, `docs/chrome/header.md`), so
+  banner's cwd row wears it too (`header_cwd_color()`, `docs/screen/header.md`), so
   the path is one colour wherever the app names it.
 - **context gauge** — `footer_gauge_color(used, window, threshold)`: the
   `/context` page's share rule, shared rather than copied

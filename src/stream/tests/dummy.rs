@@ -11,7 +11,7 @@ use super::*;
 #[test]
 fn dummy_ai_reports_its_model_name() {
     // The footer under the input box names the active backend's model
-    // (see docs/chrome/footer.md); the dummy reports its placeholder id.
+    // (see docs/screen/footer.md); the dummy reports its placeholder id.
     assert_eq!(DummyAi::default().model_name(), "dummy_model_name");
 }
 

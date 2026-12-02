@@ -1,5 +1,5 @@
 //! Read-only Git/file I/O for the full-screen diff review's worker
-//! (`docs/commands/diff.md`).
+//! (`docs/slash-commands/diff.md`).
 
 use std::fs::File;
 use std::io::Read;

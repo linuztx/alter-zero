@@ -1,4 +1,4 @@
-//! The inline `/mascot` picker view (`docs/chrome/mascot.md`).
+//! The inline `/mascot` picker view (`docs/screen/mascot.md`).
 
 use super::*;
 use crate::app::{Mascot, Theme};
@@ -774,7 +774,7 @@ fn a_tiny_terminal_keeps_the_mascot_search_line() {
     );
 }
 
-// --- the preview in motion (docs/chrome/mascot-animation.md) ---
+// --- the preview in motion (docs/screen/mascot-animation.md) ---
 
 /// The picker open over mascots that animate, with the highlight on
 /// `selected` and that mascot's preview `at` milliseconds into its

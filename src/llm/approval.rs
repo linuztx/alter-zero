@@ -234,7 +234,7 @@ pub fn approve_call(
     // that could not be previewed would never ask. What the prompt, the
     // allowlist and the classifier then read is redacted back to the
     // placeholders — a file the call touches may already hold a value
-    // (docs/commands/secrets.md).
+    // (docs/slash-commands/secrets.md).
     let expanded = match secrets.map(|secrets| super::secret_exec::expand_call(secrets, call)) {
         // A placeholder naming nothing stored: nothing of the call may run,
         // so there is nothing to ask — and a refusal decided here cannot be
@@ -2201,7 +2201,7 @@ mod tests {
         assert!(permission_request(&call("mystery", "{}"), None, None).is_none());
     }
 
-    // ===== secrets (docs/commands/secrets.md) =====
+    // ===== secrets (docs/slash-commands/secrets.md) =====
 
     fn secrets() -> crate::secrets::SecretRegistry {
         let mut store = crate::secrets::SecretStore::new();

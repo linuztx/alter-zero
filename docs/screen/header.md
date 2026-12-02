@@ -1,14 +1,14 @@
 # The startup header banner
 
 A Claude-Code-style **header** committed to scrollback at launch: the
-session's block-character **mascot** (see `docs/chrome/mascot.md`) beside the
+session's block-character **mascot** (see `docs/screen/mascot.md`) beside the
 product name + version, the working directory, and a one-line hint naming
 the composer's keys. It is the first thing the user sees, and it scrolls up
 into history naturally as the conversation grows — exactly like Claude
 Code's welcome banner. Until then — while no cell has been committed under
 it — its mascot **moves**: it blinks, glances and plays its own move,
 watches what is typed, naps when it is left alone and starts awake at a
-key, the committed rows repainted in place (`docs/chrome/mascot-animation.md`).
+key, the committed rows repainted in place (`docs/screen/mascot-animation.md`).
 
 ## What it shows
 
@@ -29,7 +29,7 @@ key, the committed rows repainted in place (`docs/chrome/mascot-animation.md`).
 - **cwd** — the same `~`-relative display string the footer uses
   (`App::session.cwd`, produced by `ui::display_cwd` at the boundary), in the
   footer's path colour too — the theme's success green
-  (`header_cwd_color()` is `footer_cwd_color()`, `docs/chrome/footer.md`), so the
+  (`header_cwd_color()` is `footer_cwd_color()`, `docs/screen/footer.md`), so the
   path is one colour at both ends of the screen. Skipped when no session info
   is injected.
 - **Hint** — the composer's three keys, `/ commands  @ files  ? shortcuts`:
@@ -124,13 +124,13 @@ header is not part of. So it is re-emitted at the I/O boundary:
    `ui::banner_tail(banner, tail)` (banner + spacer + tail): it reappears
    after a resize **and** after `/clear` (a fresh-start banner, matching
    Claude Code's `/clear`), and a `/mascot` switch redraws it with the new
-   mascot at once (`docs/chrome/mascot.md`).
+   mascot at once (`docs/screen/mascot.md`).
 
 Both commit the banner **standing still** — `header_lines` is the rest pose
 whatever the mascot's animation is doing — and, when the banner is all they
 wrote (an empty conversation), both leave it **anchored**: the viewport may
 repaint those rows in place until the first cell lands under them, so the
-mascot can move (`InlineViewport::anchor_above`, `docs/chrome/mascot-animation.md`).
+mascot can move (`InlineViewport::anchor_above`, `docs/screen/mascot-animation.md`).
 The first cell, a scroll that would carry the banner off the screen and the
 quit each put it back to the rows written here first, so what scrollback
 holds is always this banner.
@@ -174,11 +174,11 @@ kept clear of the strings other phases key on (`for commands`,
   `MascotPose` (its art's rows and how far a sweep of light has crossed
   them). `header_lines_for(app, mascot, width)` is it at rest; the `/mascot`
   picker's preview is it in the highlighted mascot's current pose
-  (`docs/chrome/mascot.md`).
+  (`docs/screen/mascot.md`).
 - `banner_block_lines(app, width)` / `banner_frame_lines(app, width)` — the
   banner over its spacer as committed, and as it should look *now*: what the
   boundary anchors and what it repaints the anchor with
-  (`docs/chrome/mascot-animation.md`). Equal whenever nothing is moving.
+  (`docs/screen/mascot-animation.md`). Equal whenever nothing is moving.
 - `banner_shows_art(app, width)` — whether this width draws the mascot at
   all (the text badge has nothing to animate).
 - `banner_tail(banner, tail) -> Vec<Line<'static>>` — the banner + a blank
@@ -188,7 +188,7 @@ kept clear of the strings other phases key on (`for commands`,
 - `header_gradient_start()` / `header_gradient_end()` — the mascot gradient's
   endpoints; `gradient_spans` lerps per display column and coalesces
   equal-colour runs into spans.
-- The art itself lives on `app::Mascot` (`docs/chrome/mascot.md`).
+- The art itself lives on `app::Mascot` (`docs/screen/mascot.md`).
 
 ## Tests
 
@@ -214,7 +214,7 @@ kept clear of the strings other phases key on (`for commands`,
   resize width, and no width in a broad sweep overflows.
 - `ui/tests/header.rs` unit tests for the live banner — the committed one
   always at rest, a pose never moving the metadata, the sweep's light
-  (`docs/chrome/mascot-animation.md` lists them).
+  (`docs/screen/mascot-animation.md` lists them).
 - `scripts/smoke.sh` Phase 45: the header shows at startup (the `Alter Zero`
   marker), survives a resize (still present after 80×24 → 50×24 → 80×24),
   re-shows after `/clear`, tops the Ctrl+O transcript (empty and with a real
@@ -222,4 +222,4 @@ kept clear of the strings other phases key on (`for commands`,
   no-duplication half (never more than one banner in screen+scrollback after
   a mid-stream return over a long conversation); Phases 16/17 confirm it
   doesn't disturb the `/clear`-blank or resize structural counts; Phase 86
-  drives the `/mascot` switch (`docs/chrome/mascot.md`).
+  drives the `/mascot` switch (`docs/screen/mascot.md`).

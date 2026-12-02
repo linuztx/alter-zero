@@ -105,7 +105,7 @@ impl App {
         }
         self.record_user_message(text);
         // The uploaded text counts into this turn's `↑` tally, exactly as a
-        // turn-start message does (`docs/chrome/status-indicator.md`).
+        // turn-start message does (`docs/screen/status-indicator.md`).
         self.count_user_input(text);
         // This turn has read something now, so the Esc-interrupt undo must
         // stop treating the new history tail as an untouched submission.

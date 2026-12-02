@@ -1,4 +1,4 @@
-//! The spinner tip's row (`docs/chrome/tips.md`): Claude Code's dim `⎿  Tip: …`,
+//! The spinner tip's row (`docs/screen/tips.md`): Claude Code's dim `⎿  Tip: …`,
 //! hanging off the status line in the gutter a tool's output hangs from.
 //!
 //! ```text

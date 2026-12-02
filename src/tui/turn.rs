@@ -163,7 +163,7 @@ impl Session<'_> {
     /// The `[PROMPT]` CLI shortcut (`docs/cli/cli.md`): the message given on the
     /// command line, submitted as the session's first turn the way the
     /// `Submit` key arm submits a draft — a stored secret's value redacted to
-    /// its placeholder as a draft's is (`docs/commands/secrets.md`), recorded into the
+    /// its placeholder as a draft's is (`docs/slash-commands/secrets.md`), recorded into the
     /// ↑ input history (it *was* submitted), then [`Session::start_turn`] on a
     /// batch of one with no attachments. Called once by `bootstrap`, after the
     /// session directive is applied and the first frame is scheduled, so a

@@ -820,7 +820,7 @@ fn agent_summary(app: &App, id: &str) -> crate::app::TurnSummary {
 #[test]
 fn an_agent_views_status_verb_rotates_with_its_runtime() {
     // The session view's line walks the status verbs on the agent's own
-    // clock — the main line's rule (docs/chrome/status-indicator.md).
+    // clock — the main line's rule (docs/screen/status-indicator.md).
     let mut app = App::new();
     app.begin_stream();
     app.start_agent_group(false, &[spec("a1", "Rotate", false)]);
@@ -840,7 +840,7 @@ fn an_agent_views_status_verb_rotates_with_its_runtime() {
 fn an_agent_opens_on_the_sessions_first_verb() {
     // The session's random first verb is every agent's opener too, so a
     // subagent's view no longer always reads the table's first word
-    // (docs/chrome/status-indicator.md *The verb catalog*) — even launched after
+    // (docs/screen/status-indicator.md *The verb catalog*) — even launched after
     // the main walk has moved on.
     let mut app = App::new();
     app.seed_status_verbs(9);

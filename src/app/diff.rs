@@ -1,5 +1,5 @@
 //! Pure state and keyboard navigation for the full-screen Git review
-//! (`docs/commands/diff.md`).
+//! (`docs/slash-commands/diff.md`).
 
 use super::*;
 use crate::git_diff::{DiffFile, DiffLineKind, DiffSection, DiffSnapshot};

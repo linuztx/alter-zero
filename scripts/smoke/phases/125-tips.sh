@@ -4,7 +4,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# the spinner tip (docs/chrome/tips.md). A turn's first seconds show the status line
+# the spinner tip (docs/screen/tips.md). A turn's first seconds show the status line
 # alone; once it has run three, a dim `⎿  Tip: …` row hangs directly under it
 # with the status slot's gap below, and it goes with the turn — never a row
 # of scrollback. Each turn opens on the next tip in the catalog, and the

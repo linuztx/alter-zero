@@ -2,10 +2,10 @@
 
 The **`/sponsor`** command opens a read-only page with the two ways to back
 the developer or reach them: the GitHub Sponsors page and a contact address.
-It is the `/donate` page's twin (`docs/commands/donate.md`) — the same frame, the same
+It is the `/donate` page's twin (`docs/slash-commands/donate.md`) — the same frame, the same
 key grammar, the same short-terminal ladder — over a different catalog, for
 the reader who would rather sponsor through GitHub than send a coin. The
-`/discord` page (`docs/commands/discord.md`) is this page's twin in turn, over the
+`/discord` page (`docs/slash-commands/discord.md`) is this page's twin in turn, over the
 one invite to the community server.
 
 ## The rows
@@ -75,7 +75,7 @@ The `/donate` grammar, every key owned while the page is open:
 | Esc, Ctrl+C         | close; the composer returns                           |
 
 A copy goes through `/copy`'s clipboard path (arboard, then the user's
-terminal, `docs/commands/copy.md`) and confirms with a toast: `Copied the sponsor link to clipboard`
+terminal, `docs/slash-commands/copy.md`) and confirms with a toast: `Copied the sponsor link to clipboard`
 or `Copied the email address to clipboard`. The app opens no browser itself;
 the link is the terminal's to follow and the copy is for everywhere else.
 

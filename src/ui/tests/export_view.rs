@@ -1,5 +1,5 @@
 //! The `/export` page and the plain-text export it produces
-//! (`docs/commands/export.md`).
+//! (`docs/slash-commands/export.md`).
 
 use super::*;
 use crate::app::ExportTarget;

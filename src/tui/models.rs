@@ -341,7 +341,7 @@ impl ModelSession {
             llm::antigravity::set_project(project);
         }
         // GitHub's REST API — Copilot's token exchange and the `/usage`
-        // quota read — overridable the same way (docs/commands/usage.md).
+        // quota read — overridable the same way (docs/slash-commands/usage.md).
         if let Some(base) = config::github_api_base() {
             llm::copilot::set_github_api(base);
         }
@@ -568,7 +568,7 @@ impl ModelSession {
         // since the upgrade that added the blob), fetch the provider's
         // `/models` once in the background and read the record out of it. A
         // ladder saved before its levels' descriptions were kept is asked
-        // about the same way, once (docs/commands/effort.md).
+        // about the same way, once (docs/slash-commands/effort.md).
         let probe = (real_backend
             && (llm::reasoning::probe_due(saved_thinking.as_ref())
                 || saved_vision.is_none()
@@ -666,7 +666,7 @@ impl ModelSession {
         self.real_backend
     }
 
-    /// The model id the footer shows (`docs/chrome/footer.md`).
+    /// The model id the footer shows (`docs/screen/footer.md`).
     pub(crate) fn model_name(&self) -> String {
         self.backend.model_name()
     }
@@ -1548,7 +1548,7 @@ impl ModelSession {
     /// resolves, a model since delisted — says nothing about it, so what the
     /// session already knows of its ladder, its sight, its window and its
     /// tiers stands. The probe now also runs for a state that was known
-    /// (`docs/commands/effort.md` *An older file learns them once*), and reading
+    /// (`docs/slash-commands/effort.md` *An older file learns them once*), and reading
     /// "not listed" as "has none of these" would cost such a model its
     /// Ctrl+T ladder and its context gauge.
     pub(crate) fn apply_probe(
@@ -1736,7 +1736,7 @@ impl ModelSession {
         round
     }
 
-    /// The signed-in subscriptions the `/usage` page reads (`docs/commands/usage.md`):
+    /// The signed-in subscriptions the `/usage` page reads (`docs/slash-commands/usage.md`):
     /// every provider `/login` lists under *Sign in with an account* whose stored
     /// credential resolves, by name, each with the config its read resolves
     /// its credential through, its own usage page — and whether it is the
@@ -2066,7 +2066,7 @@ fn session_backend(
     if let Some(sink) = hooks.and_then(|setup| setup.sink(&model)) {
         backend = backend.with_hooks(sink);
     }
-    // The user's secrets (docs/commands/secrets.md) ride the shell registry every
+    // The user's secrets (docs/slash-commands/secrets.md) ride the shell registry every
     // runner already shares, so every rebuild re-attaches the one store and
     // a `/secrets` save reaches the next tool call without a rebuild.
     if let Some(secrets) = registry.secrets() {
@@ -2184,7 +2184,7 @@ impl Session<'_> {
         } else {
             String::new()
         };
-        // The user's secrets (docs/commands/secrets.md), last: they change least
+        // The user's secrets (docs/slash-commands/secrets.md), last: they change least
         // often, and every section behind a changed one re-renders into the
         // prompt cache. Gated on Tools — a placeholder only ever becomes a
         // value inside a tool call.
@@ -2293,7 +2293,7 @@ impl Session<'_> {
     /// (`docs/llm/llm.md`). The picker is already closed (`on_key` did it) and its
     /// fetches run on; switch if the config is usable (has a key), else keep
     /// the current backend. The outcome is a transient toast — a mid-turn switch
-    /// must not split the streaming reply in scrollback (`docs/chrome/toast.md`).
+    /// must not split the streaming reply in scrollback (`docs/screen/toast.md`).
     pub(crate) fn select_model(
         &mut self,
         provider: &str,
@@ -2422,7 +2422,7 @@ impl Session<'_> {
     }
 
     /// Ctrl+T advanced the thinking mode, or the `/effort` page confirmed one
-    /// (the pure state already moved — `docs/llm/reasoning.md`, `docs/commands/effort.md`).
+    /// (the pure state already moved — `docs/llm/reasoning.md`, `docs/slash-commands/effort.md`).
     /// Rebind the *next* turn's backend so the mode rides its request (the
     /// running turn streams on its own thread, untouched — the `/model`
     /// pattern), persist the choice beside the model selection, and confirm
@@ -2494,7 +2494,7 @@ impl Session<'_> {
     ) {
         self.models.settle_probe();
         // What the session holds of the model's thinking: the mode chosen in
-        // it survives the fresh ladder (docs/commands/effort.md).
+        // it survives the fresh ladder (docs/slash-commands/effort.md).
         let known = self
             .app
             .thinking

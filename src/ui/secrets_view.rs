@@ -1,4 +1,4 @@
-//! The `/secrets` page (`docs/commands/secrets.md`): the user's secrets listed by
+//! The `/secrets` page (`docs/slash-commands/secrets.md`): the user's secrets listed by
 //! placeholder, and the form that adds or edits one.
 //!
 //! The `/donate` page's frame — the family's rules and indent, the `❯`

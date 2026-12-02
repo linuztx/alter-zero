@@ -1,7 +1,7 @@
 # The banner mascot and the `/mascot` picker
 
 The startup banner draws a small block-character **mascot** beside the session
-metadata (see `docs/chrome/header.md` for the banner itself). The mascot is chosen
+metadata (see `docs/screen/header.md` for the banner itself). The mascot is chosen
 with the **`/mascot`** command — the eighth composer-replacing inline picker —
 and the choice persists across sessions, **per working directory**
 (`docs/config/per-directory-state.md`): the repo that wears the gem beside the
@@ -39,7 +39,7 @@ each the rest art with one part moved, or the whole of it moved half a
 cell, held to the same rules: the art's three rows, never wider than it,
 single-width glyphs. A new mascot's art should leave a half-row free under
 it or a half-column at its sides, or it will have nothing to bounce or lean
-into. The whole design is `docs/chrome/mascot-animation.md`.
+into. The whole design is `docs/screen/mascot-animation.md`.
 
 ## The `/mascot` picker
 
@@ -111,7 +111,7 @@ a mascot can be chosen for how it behaves, not only how it stands. It runs
 on a clock of its own, started by the frame that first shows a mascot
 under the highlight, so each one **greets** as the highlight lands on it —
 a light, the move its description names, a blink — and never moves in step
-with the banner above it (`docs/chrome/mascot-animation.md`). A frame changes cells inside the art block and
+with the banner above it (`docs/screen/mascot-animation.md`). A frame changes cells inside the art block and
 nothing else, so the page holds still around it. Over it
 sits `/theme`'s caption: the mascot's name as a bold title (`Crest`) over
 its description in the frame's dim.
@@ -215,14 +215,14 @@ and closed the picker; the boundary (`tui::mascot::Session::select_mascot`):
    of the `app::LookFile` the two looks share (*Per directory* below),
 2. raises the confirming `Mascot: {name}` toast, and
 3. **purge-rebuilds** (`repaint_active_view`): the banner is chrome at the
-   *top of scrollback*, outside `history` (`docs/chrome/header.md`), so the rebuild
+   *top of scrollback*, outside `history` (`docs/screen/header.md`), so the rebuild
    — which re-emits it via `ui::banner_tail` → `header_lines` — is the one
    way to redraw it. The switch is visible immediately, exactly like a
    resize's repaint; a mid-turn switch keeps the in-flight partial through
    the standard rebuild path (invariant 3).
 4. **restarts the animation's clock**, so over an empty conversation the
    mascot just chosen greets — the sweep of light, its own move, a blink
-   (`docs/chrome/mascot-animation.md`).
+   (`docs/screen/mascot-animation.md`).
 
 At startup `tui::bootstrap` seeds `App::mascot` from `mascot.json` before the
 first frame commits the header — the directory's own entry, or, launched in
@@ -272,7 +272,7 @@ a project.
   `app::Mascot` (`Look::KEY = "mascot"`) — `parse`/`to_json`, `project`,
   `choice_for`, `adopt`, `record`, over the `last` + `projects` fields.
 - `app::MascotPose`, `Mascot::pose` / `pose_holds`, `App::mascot_pose_for` —
-  the animation (`docs/chrome/mascot-animation.md`).
+  the animation (`docs/screen/mascot-animation.md`).
 - `ui::mascot_view` — `mascot_view_lines` (the page builder; its length is
   the reserved height, `docs/architecture/view-flow.md`), `mascot_picker_height`,
   `render_mascot_picker`; `ui::header::header_lines_posed` renders the
@@ -308,9 +308,9 @@ a project.
   riding the selection, the whole page back once it fits, the cursor on its
   search line) and the rungs under it down to the search line, nothing
   flowing at any height.
-- `ui/tests/header.rs` — the banner side (`docs/chrome/header.md`).
+- `ui/tests/header.rs` — the banner side (`docs/screen/header.md`).
 - `app/tests/mascot_motion.rs` and the motion tests in the two files above —
-  the animation (`docs/chrome/mascot-animation.md`).
+  the animation (`docs/screen/mascot-animation.md`).
 - `scripts/smoke.sh` Phase 139 — the side-by-side page fitting a 12-row
   terminal whole, and the search line on 7.
 - `scripts/smoke.sh` Phase 86 — the picker end to end in a real terminal:

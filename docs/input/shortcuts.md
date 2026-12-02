@@ -237,7 +237,7 @@ backtrack to.
   minimum (one box, nothing else), so discoverability costs a row we don't
   want to spend. The startup banner names the key instead, once, at launch:
   its hint row is three of this band's entries in its terse wording and
-  dress, `/ commands  @ files  ? shortcuts` (`docs/chrome/header.md`). The band
+  dress, `/ commands  @ files  ? shortcuts` (`docs/screen/header.md`). The band
   itself is the documentation once found.
 - **No paste-burst guard**: our `paste::PasteBurst` lives at the I/O boundary
   and only times redraws — the pure `App` can't see it. A non-bracketed paste

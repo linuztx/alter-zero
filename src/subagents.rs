@@ -160,7 +160,7 @@ impl AgentTools {
     /// Whether this set reaches a tool that expands secret placeholders
     /// (`crate::secrets::expands_placeholders`) — what decides whether a
     /// subagent of the type is briefed on the user's secrets
-    /// (`docs/commands/secrets.md`).
+    /// (`docs/slash-commands/secrets.md`).
     #[must_use]
     pub fn reaches_secrets(&self) -> bool {
         let Self::Only(entries) = self else {
@@ -614,7 +614,7 @@ mod tests {
     #[test]
     fn a_type_reaches_secrets_through_any_tool_that_expands_them() {
         // A subagent is briefed on the user's secrets when its tools can use
-        // a placeholder (docs/commands/secrets.md): the shell family, the file tools,
+        // a placeholder (docs/slash-commands/secrets.md): the shell family, the file tools,
         // an MCP tool. A type that can only plan or load skills cannot.
         assert!(AgentTools::All.reaches_secrets());
         for tools in [

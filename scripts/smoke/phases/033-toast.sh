@@ -4,7 +4,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# transient TOASTS above the box (docs/chrome/toast.md). A one-line status
+# transient TOASTS above the box (docs/screen/toast.md). A one-line status
 # message that self-clears after a few seconds instead of committing a scrollback
 # bullet. /copy's confirmation is a toast — it APPEARS then VANISHES (a committed
 # message would persist). /resume run mid-turn surfaces a toast rejection

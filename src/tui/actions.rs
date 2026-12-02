@@ -48,7 +48,7 @@ impl Session<'_> {
                 let action = self.app.on_key(key);
                 // A send that masked a typed secret's value says so — first,
                 // so the action's own toast (a refusal) is the one left
-                // showing (docs/commands/secrets.md).
+                // showing (docs/slash-commands/secrets.md).
                 self.toast_masked_secrets();
                 let flow = self.on_action(action)?;
                 if flow == Flow::Quit {
@@ -206,7 +206,7 @@ impl Session<'_> {
                 // The pure open or close already happened — the slider's
                 // stops are derived from the thinking state App holds,
                 // nothing to fetch — and after_key schedules the frame. A
-                // confirmed level arrives as SetThinking (docs/commands/effort.md).
+                // confirmed level arrives as SetThinking (docs/slash-commands/effort.md).
             }
             Action::OpenKeyOnboarding => self.open_key_onboarding(),
             Action::CloseKeyOnboarding => {
@@ -247,7 +247,7 @@ impl Session<'_> {
             Action::OpenSpinnerPicker => {
                 // The pure open already happened (the catalog is a const);
                 // after_key schedules the frame, and the open picker's own
-                // animation re-arm keeps its preview turning (docs/chrome/spinner.md).
+                // animation re-arm keeps its preview turning (docs/screen/spinner.md).
             }
             Action::CloseSpinnerPicker => {
                 // Esc/Ctrl+C dismissed the picker: nothing to reap; the
@@ -266,7 +266,7 @@ impl Session<'_> {
             Action::OpenDonatePicker => {
                 // The pure open already happened (the catalog is a const —
                 // nothing to fetch or inject); after_key schedules the frame
-                // (docs/commands/donate.md).
+                // (docs/slash-commands/donate.md).
             }
             Action::CloseDonatePicker => {
                 // Esc/Ctrl+C dismissed the page: nothing to reap; the region
@@ -276,17 +276,17 @@ impl Session<'_> {
             Action::OpenSponsorPage | Action::CloseSponsorPage => {
                 // The `/donate` page's rule: the pure open or close already
                 // happened and after_key schedules the frame
-                // (docs/commands/sponsor.md).
+                // (docs/slash-commands/sponsor.md).
             }
             Action::CopySponsorLink(link) => self.copy_sponsor_link(link),
             Action::OpenDiscordPage | Action::CloseDiscordPage => {
                 // The `/sponsor` page's rule: the pure open or close already
                 // happened and after_key schedules the frame
-                // (docs/commands/discord.md).
+                // (docs/slash-commands/discord.md).
             }
             Action::CopyDiscordInvite => self.copy_discord_invite(),
             // The pure open already happened; the boundary reloads the file
-            // so a secret another session saved is listed (docs/commands/secrets.md).
+            // so a secret another session saved is listed (docs/slash-commands/secrets.md).
             Action::OpenSecretsPage => self.open_secrets_page(),
             Action::CloseSecretsPage => {
                 // Esc/Ctrl+C dismissed the page — and its draft with it; the
@@ -302,7 +302,7 @@ impl Session<'_> {
             // Only the boundary knows which subscriptions are signed in, so
             // it opens the usage page over them and reads each one — or
             // toasts that none is — and reads them again on `r`
-            // (docs/commands/usage.md).
+            // (docs/slash-commands/usage.md).
             Action::OpenUsagePage => self.open_usage_page(),
             Action::RefreshUsagePage => self.refresh_usage_page(),
             Action::CloseUsagePage => self.cancel_usage_fetch(),
@@ -314,7 +314,7 @@ impl Session<'_> {
             Action::OpenExportPicker => {
                 // The pure open already happened (the rows are a const —
                 // nothing to fetch or inject); after_key schedules the frame
-                // (docs/commands/export.md).
+                // (docs/slash-commands/export.md).
             }
             Action::CloseExportPicker => {
                 // Esc/Ctrl+C dismissed the page: nothing to reap; the region
@@ -360,7 +360,7 @@ impl Session<'_> {
             Action::Toast(text) => {
                 // A slash command's transient info toast — a soft rejection
                 // (/resume, /compact run mid-turn) that self-clears above the box
-                // instead of landing in scrollback. See docs/chrome/toast.md.
+                // instead of landing in scrollback. See docs/screen/toast.md.
                 self.toast(text, ToastKind::Info);
             }
             Action::Copy(text) => self.copy_to_clipboard(&text),
@@ -385,7 +385,7 @@ impl Session<'_> {
     /// stayed pure). The pure core already decided *what* to copy — and, with
     /// nothing to copy, answered with its own info toast instead of reaching
     /// here. The result surfaces as a transient toast, not a scrollback bullet.
-    /// See `docs/commands/copy.md` / `docs/chrome/toast.md`.
+    /// See `docs/slash-commands/copy.md` / `docs/screen/toast.md`.
     fn copy_to_clipboard(&mut self, text: &str) {
         match self.copy_text(text) {
             Ok(()) => self.toast(COPY_OK_NOTICE, ToastKind::Info),
@@ -394,7 +394,7 @@ impl Session<'_> {
     }
 
     /// Put `text` on the user's clipboard by every route this session can
-    /// reach it by (`clipboard::copy_to_clipboard`, `docs/commands/copy.md`). Every
+    /// reach it by (`clipboard::copy_to_clipboard`, `docs/slash-commands/copy.md`). Every
     /// page that copies something comes through here and says its own
     /// confirmation.
     ///
@@ -580,7 +580,7 @@ impl Session<'_> {
         // Purge scrollback + clear the screen (codex's /clear), not just blank
         // the visible screen — the old conversation must be gone from scrollback
         // too, so scrolling up shows nothing. The screen it leaves is a fresh
-        // one, so the mascot on its banner greets it (docs/chrome/mascot-animation.md).
+        // one, so the mascot on its banner greets it (docs/screen/mascot-animation.md).
         self.greet_from_banner();
         self.repaint_conversation()
     }
@@ -640,31 +640,31 @@ impl Session<'_> {
             // pastes is a setting name — swallow it rather than letting it
             // reach the composer draft underneath (docs/config/settings.md).
             View::Conversation if self.app.settings_picker.is_some() => {}
-            // …and neither is a mascot name (docs/chrome/mascot.md)…
+            // …and neither is a mascot name (docs/screen/mascot.md)…
             View::Conversation if self.app.mascot_picker.is_some() => {}
-            // …nor a spinner style (docs/chrome/spinner.md).
+            // …nor a spinner style (docs/screen/spinner.md).
             View::Conversation if self.app.spinner_picker.is_some() => {}
             // …nor a theme name (docs/rendering/theme.md)…
             View::Conversation if self.app.theme_picker.is_some() => {}
             // …and the read-only `/donate` page has no field at all
-            // (docs/commands/donate.md)…
+            // (docs/slash-commands/donate.md)…
             View::Conversation if self.app.donate_picker.is_some() => {}
-            // …nor the `/sponsor` page, its twin (docs/commands/sponsor.md)…
+            // …nor the `/sponsor` page, its twin (docs/slash-commands/sponsor.md)…
             View::Conversation if self.app.sponsor_page.is_some() => {}
             // …nor the `/discord` page, the `/sponsor` page's twin
-            // (docs/commands/discord.md)…
+            // (docs/slash-commands/discord.md)…
             View::Conversation if self.app.discord_page.is_some() => {}
-            // …nor does the `/export` page, its sibling (docs/commands/export.md)…
+            // …nor does the `/export` page, its sibling (docs/slash-commands/export.md)…
             View::Conversation if self.app.export_picker.is_some() => {}
-            // …nor the `/effort` slider (docs/commands/effort.md)…
+            // …nor the `/effort` slider (docs/slash-commands/effort.md)…
             View::Conversation if self.app.effort_picker.is_some() => {}
             // …nor the `/context` page (docs/context/context-usage.md).
             View::Conversation if self.app.context_usage.is_some() => {}
-            // …nor the `/usage` page (docs/commands/usage.md).
+            // …nor the `/usage` page (docs/slash-commands/usage.md).
             View::Conversation if self.app.usage_page.is_some() => {}
             // The `/secrets` form takes pastes — a credential is pasted far
             // more often than typed — into its focused field, never the
-            // composer draft underneath (docs/commands/secrets.md).
+            // composer draft underneath (docs/slash-commands/secrets.md).
             View::Conversation if self.app.secrets_page.is_some() => {
                 self.app.on_paste(pasted);
             }

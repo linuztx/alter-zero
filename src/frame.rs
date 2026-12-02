@@ -160,7 +160,7 @@ impl FrameRequester {
 
     /// Request a redraw no sooner than `after` from now **on the banner's
     /// account alone**: the frame its mascot's next pose is due at
-    /// (`docs/chrome/mascot-animation.md` *A frame of its own*). A deadline like
+    /// (`docs/screen/mascot-animation.md` *A frame of its own*). A deadline like
     /// any other to the scheduler, but not counted in [`asked`](Self::asked)
     /// — which is how the loop knows a frame nothing else asked for, and
     /// repaints the banner's cells without rendering the rest of the
@@ -182,7 +182,7 @@ impl FrameRequester {
 }
 
 /// Tells the frames **only the banner asked for** from every other
-/// (`docs/chrome/mascot-animation.md` *A frame of its own*).
+/// (`docs/screen/mascot-animation.md` *A frame of its own*).
 ///
 /// The scheduler folds every pending request into one draw tick, so a tick
 /// does not say who wanted it. The count of requests does
@@ -510,7 +510,7 @@ mod tests {
     #[test]
     fn a_frame_asked_for_on_the_banners_account_is_not_counted() {
         // What tells a frame nothing but the banner's mascot asked for from
-        // every other (`docs/chrome/mascot-animation.md` *A frame of its own*):
+        // every other (`docs/screen/mascot-animation.md` *A frame of its own*):
         // each request is counted but the banner's own — which is a
         // deadline for the scheduler all the same.
         let (frame, mut rx) = channel();
@@ -536,7 +536,7 @@ mod tests {
         // asked for: the loop draws a frame nothing counted asked for as the
         // banner's alone — the mascot's cells and nothing else — so an
         // uncounted key would be taken and never shown
-        // (`docs/chrome/mascot-animation.md` *A frame of its own*,
+        // (`docs/screen/mascot-animation.md` *A frame of its own*,
         // `docs/performance/input-latency.md`).
         let (frame, mut rx) = channel();
         let mut ledger = FrameLedger::default();

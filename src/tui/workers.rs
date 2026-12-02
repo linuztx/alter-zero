@@ -21,7 +21,7 @@
 //!   milliseconds: it waits on the provider until the user approves, or
 //!   `cancel` trips.
 //! - [`spawn_usage_fetch`] — one subscription's usage, for the `/usage` page
-//!   (`docs/commands/usage.md`).
+//!   (`docs/slash-commands/usage.md`).
 //! - [`spawn_telemetry_ping`] — the once-a-day anonymous usage ping
 //!   (`docs/distribution/telemetry.md`), fire-and-forget: it reports only success, so the
 //!   loop can record the day, and a dead collector costs the user nothing.
@@ -914,7 +914,7 @@ pub(crate) fn spawn_probe_fetch(
 /// pattern), sending the result — tagged with the page's `round` and the
 /// provider it read — to the loop. One of these runs per signed-in
 /// subscription, so they read in parallel; a cancelled read (the page closed,
-/// a newer round began) sends nothing. See `docs/commands/usage.md`.
+/// a newer round began) sends nothing. See `docs/slash-commands/usage.md`.
 pub(crate) fn spawn_usage_fetch(
     round: u64,
     provider: String,

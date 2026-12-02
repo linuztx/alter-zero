@@ -1,4 +1,4 @@
-//! The read-only `/sponsor` page (`docs/commands/sponsor.md`).
+//! The read-only `/sponsor` page (`docs/slash-commands/sponsor.md`).
 
 use super::*;
 use crate::app::SPONSOR_LINKS;

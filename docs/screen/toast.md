@@ -67,7 +67,7 @@ rejections are gone). Two consequences:
   early for them), which blanked the indicator for exactly as long as the
   picker was open: the reported bug, fixed the way the ↓ manager band's same
   bug was (`docs/llm/llm.md`, `docs/tools/background.md`,
-  `docs/chrome/status-indicator.md`).
+  `docs/screen/status-indicator.md`).
 
 Because a mid-turn model switch or key save must not split the streaming reply
 in scrollback, their confirmations are **toasts**, not committed notices — the

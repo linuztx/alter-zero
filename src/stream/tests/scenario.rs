@@ -838,7 +838,7 @@ fn a_dollar_mention_of_the_demo_skill_selects_the_skills_demo() {
 #[test]
 fn the_init_prompt_never_selects_the_file_change_demo() {
     // `/init` submits a canned prompt about authoring AGENTS.md as an
-    // ordinary user turn (`docs/commands/init.md`). The file-change demo's cue is the
+    // ordinary user turn (`docs/slash-commands/init.md`). The file-change demo's cue is the
     // vocabulary that prompt lives in, so — like the `agents.md` guard above
     // it — this pins that the prompt still falls through to the default turn
     // instead of being answered with a scripted `Write` of fizzbuzz.

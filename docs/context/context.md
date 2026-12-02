@@ -34,7 +34,7 @@ holds: the project's AGENTS.md instructions (`App::user_instructions`,
 `project_doc::instructions_section`), then the skills it can load, the
 subagent types it can launch and the secrets its tools can use by placeholder
 (`App::listings`, `subagents::listing_sections` + `secrets::secret_section`,
-`docs/extensions/skills.md`, `docs/agents/subagents.md`, `docs/commands/secrets.md`);
+`docs/extensions/skills.md`, `docs/agents/subagents.md`, `docs/slash-commands/secrets.md`);
 `context_messages_with(instructions,
 &app.history)` is the instructions-only case the tools-free `/compact` turn
 sends, and `context_messages_behind(fragment, &app.history)` takes an

@@ -38,7 +38,7 @@ already in this codebase; this change ports the rest.
   loop's `FrameLedger` reads the count as each frame begins: unmoved since
   the frame before began, the frame is the banner's alone and repaints the
   banner's cells without rendering the live region
-  (`docs/chrome/mascot-animation.md` *A frame of its own*). Everything else that
+  (`docs/screen/mascot-animation.md` *A frame of its own*). Everything else that
   re-arms itself asks while a frame is drawn, which moves the count, so a
   frame anything else wanted stays a whole one.
 

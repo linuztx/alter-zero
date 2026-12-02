@@ -1,5 +1,5 @@
 //! The read-only `/export` page, and the plain-text export it produces.
-//! See `docs/commands/export.md`.
+//! See `docs/slash-commands/export.md`.
 //!
 //! The `/donate` page's frame — the family's rules and two-column inset,
 //! the `❯` marker on the highlighted row, the dim hint — over the two
@@ -156,7 +156,7 @@ pub fn export_picker_height(app: &App, width: u16, term_height: u16) -> Option<u
 /// hint, between the family's rules — bottom-anchored, so a squeezed area
 /// keeps the rows, the hint and the closing rule on screen while the
 /// skipped top flows into scrollback (`docs/architecture/view-flow.md`). Pure —
-/// `render_live` paints this. See `docs/commands/export.md`.
+/// `render_live` paints this. See `docs/slash-commands/export.md`.
 pub fn render_export_picker(area: Rect, buf: &mut Buffer, app: &App) {
     super::view_flow::render_framed_tail(area, buf, export_view_lines(app, area.width));
 }
