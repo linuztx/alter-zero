@@ -295,7 +295,8 @@ changelog agree.
 
 ## Pull requests
 
-Branch off `main` (the history names topic branches `update/<topic>`). Before you
+Branch off `main` (topic branches are named `<type>/<short-description>`:
+`feat/`, `fix/`, `perf/`, `docs/`). Before you
 open the pull request:
 
 - the gate is clean — all four commands;
