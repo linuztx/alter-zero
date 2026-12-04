@@ -140,8 +140,9 @@ impl App {
     }
 
     /// Estimate the whole context the next request carries, and the
-    /// pictures in it: the system prompt and the tool schemas, plus every
-    /// derived context message (the `<system-reminder>` among them — the
+    /// pictures in it: the system prompt and the tool schemas — the deferred
+    /// ones the conversation has loaded among them (`docs/tools/tool-search.md`)
+    /// — plus every derived context message (the `<system-reminder>` among them — the
     /// AGENTS.md instructions ride every request) — its text, a flat
     /// [`IMAGE_INPUT_TOKENS`] per attachment, its tool calls. Each text's
     /// count is remembered, so the re-estimate every usage report asks for
@@ -168,10 +169,18 @@ impl App {
             self.listings.as_deref(),
             &self.history,
         );
+        let loaded = self.loaded_deferred_tools(&messages);
         let memo = &mut self.context_memo;
         let mut count = |text: &str| memo.count(text, &count_tokens);
         let prompt = self.system_prompt.as_deref().map_or(0, &mut count);
+        let schemas: usize = self
+            .deferred_tool_definitions
+            .iter()
+            .filter(|tool| loaded.contains(&tool.name))
+            .map(|tool| count(&tool.schema))
+            .sum();
         let total: usize = prompt
+            + schemas
             + messages
                 .iter()
                 .map(|message| message_tokens(message, &mut count))

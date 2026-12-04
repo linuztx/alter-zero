@@ -107,6 +107,15 @@ near the start line as tens of thousands of tokens short of it. After a swap
 the rebuilt list has no count until its request answers, so it is estimated
 whole with the tool schemas' estimate beside it.
 
+The deferred tools a conversation has loaded ride its requests too
+(`docs/tools/tool-search.md`), and a search's short `Loaded:` result widens
+the next request by schemas no message's text shows. So each count
+remembers the loaded schemas its request carried, and a round top adds what
+its own request carries beyond them (`backend::loaded_schemas`); a list
+estimated whole counts them all beside the eager tools'. Without that, a
+search near the ceiling read as fitting and the widened request overflowed
+the window instead of compacting first.
+
 ## The lifecycle
 
 ```
@@ -305,8 +314,9 @@ selected model alone. The boundary configures both on the shared slot at
 every loop bottom (`CompactionSlot::configure_pinned`, `agent_window`), off
 with **Auto compact** like the lead's, and the agent reads its own at every
 round top. Its measure is the lead's `PromptMeter`: the provider's count of
-its last request plus the estimate of what joined since, its tool schemas
-beside a list it estimates whole.
+its last request plus the estimate of what joined since and of the schemas
+its searches loaded since, its tool schemas beside a list it estimates
+whole.
 
 **What the summarizer reads** is the lead's rule over the agent's list
 (`summarizer_input`): its own system prompt, the conversation, the compact

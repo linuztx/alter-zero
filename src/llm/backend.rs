@@ -1137,6 +1137,10 @@ impl ReplySource for LlmBackend {
                 max_tool_calls,
                 &mut messages,
                 |msgs| {
+                    // The schemas of the tools its conversation has loaded,
+                    // which the round's request carries beside the messages
+                    // (docs/tools/tool-search.md).
+                    let schemas = loaded_schemas(&deferred, msgs);
                     // Background compaction (docs/context/background-compaction.md),
                     // before anything is spent on the request: past the start
                     // line a summary starts and the request goes out; past
@@ -1144,7 +1148,7 @@ impl ReplySource for LlmBackend {
                     // replaced by the one the boundary re-derived — and the
                     // round is asked again, on it.
                     if let Some(slot) = &compaction {
-                        let used = meter.used(msgs);
+                        let used = meter.used(msgs, schemas);
                         let mut pause = || thread::sleep(crate::compaction::POLL_INTERVAL);
                         if let Some(context) =
                             crate::compaction::round_top(slot, used, &tx, &cancel, &mut pause)
@@ -1195,7 +1199,7 @@ impl ReplySource for LlmBackend {
                         max_retries,
                     );
                     if let Some(usage) = usage {
-                        meter.measured(usage.input, sent);
+                        meter.measured(usage.input, sent, schemas);
                     }
                     outcome
                 },
@@ -2176,10 +2180,7 @@ fn spawn_subagent_run(
     // What its tool schemas add to every request beside the messages — the
     // compaction measure counts it beside a list it estimates whole
     // (docs/context/background-compaction.md *The lines on the gauge*).
-    let tools_overhead = specs
-        .iter()
-        .map(|spec| u64::try_from(crate::tokens::estimate(&spec.to_string())).unwrap_or(u64::MAX))
-        .fold(0, u64::saturating_add);
+    let tools_overhead = specs_estimate(&specs);
     // A definition may pin its own model (`model: kimi-k3`): same provider,
     // base and key, and the session's thinking mode / vision verdict dropped
     // — both describe the model being replaced, not this one.
@@ -2350,6 +2351,9 @@ fn spawn_subagent_run(
             max_tool_calls,
             &mut messages,
             |msgs| {
+                // The schemas its loaded tools add beside the messages
+                // (docs/tools/tool-search.md).
+                let schemas = loaded_schemas(&deferred, msgs);
                 // Past its start line a summary of the agent's own list is
                 // written beside it; at its ceiling the held one takes the
                 // head's place and the round is asked again, on the list it
@@ -2358,7 +2362,7 @@ fn spawn_subagent_run(
                     .as_ref()
                     .and_then(|slot| slot.agent_window(inherits))
                 {
-                    let used = meter.used(msgs);
+                    let used = meter.used(msgs, schemas);
                     if let Some(rebuilt) = agent_compaction.round_top(
                         msgs,
                         super::compaction::Measure { used, window },
@@ -2395,7 +2399,7 @@ fn spawn_subagent_run(
                     max_retries,
                 );
                 if let Some(usage) = usage {
-                    meter.measured(usage.input, sent);
+                    meter.measured(usage.input, sent, schemas);
                 }
                 outcome
             },
@@ -2769,6 +2773,12 @@ fn stream_round_measured(
 /// counts what the first request carries, calibrated and with the tool
 /// schemas, where the bare estimate of the list counts neither. After a swap
 /// the list is estimated whole, the tool schemas' estimate beside it.
+///
+/// The deferred tools a conversation has loaded ride its request too
+/// (`docs/tools/tool-search.md`), and a search that loads more widens the next
+/// request by schemas no message's text shows — so each count remembers the
+/// loaded schemas its request carried, and a round adds what it carries
+/// beyond them.
 #[derive(Debug, Default, Clone, Copy)]
 struct PromptMeter {
     /// The latest request's prompt tokens, and how many messages it carried.
@@ -2779,6 +2789,9 @@ struct PromptMeter {
     /// The tool schemas' estimate: what rides every request beside the
     /// messages.
     overhead: u64,
+    /// The loaded deferred tool schemas' estimate the counted request
+    /// carried.
+    schemas: u64,
 }
 
 impl PromptMeter {
@@ -2789,13 +2802,15 @@ impl PromptMeter {
             measured: None,
             gauge: if gauge > 0 { Some(gauge) } else { None },
             overhead,
+            schemas: 0,
         }
     }
 
     /// The provider counted `input` prompt tokens for a request of `sent`
-    /// messages.
-    const fn measured(&mut self, input: u64, sent: usize) {
+    /// messages that carried `schemas` of loaded deferred tool schemas.
+    const fn measured(&mut self, input: u64, sent: usize, schemas: u64) {
         self.measured = Some((input, sent));
+        self.schemas = schemas;
         self.gauge = None;
     }
 
@@ -2806,18 +2821,25 @@ impl PromptMeter {
         self.gauge = None;
     }
 
-    /// The context `messages` stands at.
-    fn used(&mut self, messages: &[ChatMessage]) -> u64 {
+    /// The context `messages` stands at, sent with `schemas` of loaded
+    /// deferred tool schemas.
+    fn used(&mut self, messages: &[ChatMessage], schemas: u64) -> u64 {
         if self.measured.is_none()
             && let Some(gauge) = self.gauge.take()
         {
+            // The gauge counts the tools the first request carries, the
+            // loaded ones among them.
             self.measured = Some((gauge, messages.len()));
+            self.schemas = schemas;
         }
         match self.measured {
-            Some((input, sent)) => {
-                input.saturating_add(estimate_wire(messages.get(sent..).unwrap_or_default()))
-            }
-            None => self.overhead.saturating_add(estimate_wire(messages)),
+            Some((input, sent)) => input
+                .saturating_add(estimate_wire(messages.get(sent..).unwrap_or_default()))
+                .saturating_add(schemas.saturating_sub(self.schemas)),
+            None => self
+                .overhead
+                .saturating_add(schemas)
+                .saturating_add(estimate_wire(messages)),
         }
     }
 }
@@ -2956,6 +2978,26 @@ fn round_client(
     (Some(client.clone().with_tools(specs)), loaded)
 }
 
+/// What the deferred tools `messages` has loaded add to the round's request
+/// beside its own tools — schemas no message's text shows, which the
+/// compaction measure counts before the request goes out
+/// (`docs/tools/tool-search.md`).
+fn loaded_schemas(deferred: &DeferredTools, messages: &[ChatMessage]) -> u64 {
+    if deferred.is_empty() {
+        return 0;
+    }
+    specs_estimate(&deferred.loaded_specs(&deferred.loaded(messages)))
+}
+
+/// The token estimate of tool specs: what they add to every request that
+/// carries them.
+fn specs_estimate(specs: &[serde_json::Value]) -> u64 {
+    specs
+        .iter()
+        .map(|spec| u64::try_from(crate::tokens::estimate(&spec.to_string())).unwrap_or(u64::MAX))
+        .fold(0, u64::saturating_add)
+}
+
 /// Whether a round failed because the provider refused tool search's native
 /// shape — a `400` naming `defer_loading` or a tool reference
 /// (`docs/tools/tool-search.md` *What each round sends*). The round is then asked
@@ -3086,7 +3128,7 @@ mod tests {
             ChatMessage::new("system", "be terse"),
             ChatMessage::user("port the payments module to the ledger api"),
         ];
-        assert_eq!(PromptMeter::default().used(&msgs), wire_estimate(&msgs));
+        assert_eq!(PromptMeter::default().used(&msgs, 0), wire_estimate(&msgs));
     }
 
     #[test]
@@ -3100,8 +3142,8 @@ mod tests {
             ChatMessage::user("fn charge() {}\nfn refund() {}"),
         ];
         let mut meter = PromptMeter::default();
-        meter.measured(40_000, 2);
-        assert_eq!(meter.used(&msgs), 40_000 + wire_estimate(&msgs[2..]));
+        meter.measured(40_000, 2, 0);
+        assert_eq!(meter.used(&msgs, 0), 40_000 + wire_estimate(&msgs[2..]));
     }
 
     #[test]
@@ -3112,7 +3154,7 @@ mod tests {
             "write",
             r#"{"path":"src/ledger.rs","content":"pub struct Ledger { entries: Vec<Entry> }"}"#,
         )];
-        assert!(PromptMeter::default().used(&[call]) > 10);
+        assert!(PromptMeter::default().used(&[call], 0) > 10);
     }
 
     #[test]
@@ -3125,10 +3167,10 @@ mod tests {
             ChatMessage::user("port the payments module"),
         ];
         let mut meter = PromptMeter::from_gauge(150_000, 8_000);
-        assert_eq!(meter.used(&msgs), 150_000);
+        assert_eq!(meter.used(&msgs, 0), 150_000);
         let mut grown = msgs.clone();
         grown.push(ChatMessage::new("assistant", "reading the module"));
-        assert_eq!(meter.used(&grown), 150_000 + wire_estimate(&grown[2..]));
+        assert_eq!(meter.used(&grown, 0), 150_000 + wire_estimate(&grown[2..]));
     }
 
     #[test]
@@ -3139,8 +3181,8 @@ mod tests {
             ChatMessage::new("assistant", "reading the module"),
         ];
         let mut meter = PromptMeter::from_gauge(150_000, 8_000);
-        meter.measured(152_000, 2);
-        assert_eq!(meter.used(&msgs), 152_000 + wire_estimate(&msgs[2..]));
+        meter.measured(152_000, 2, 0);
+        assert_eq!(meter.used(&msgs, 0), 152_000 + wire_estimate(&msgs[2..]));
     }
 
     #[test]
@@ -3148,20 +3190,53 @@ mod tests {
         // The gauge described the list a swap replaced, so it is never read
         // again; what rides every request beside the messages still counts.
         let mut meter = PromptMeter::from_gauge(150_000, 8_000);
-        meter.used(&[ChatMessage::user("the long conversation")]);
+        meter.used(&[ChatMessage::user("the long conversation")], 0);
         meter.reset();
         let msgs = vec![ChatMessage::user("the compacted window")];
-        assert_eq!(meter.used(&msgs), 8_000 + wire_estimate(&msgs));
+        assert_eq!(meter.used(&msgs, 0), 8_000 + wire_estimate(&msgs));
+    }
+
+    #[test]
+    fn the_schemas_a_search_loaded_count_before_the_request_widens() {
+        // A search's short `Loaded:` result widens the next request by the
+        // schemas it loaded, which no message's text shows: the measure adds
+        // what the round carries beyond the request the provider counted.
+        let msgs = vec![
+            ChatMessage::new("system", "be terse"),
+            ChatMessage::user("file the bug"),
+            ChatMessage::new("assistant", ""),
+            ChatMessage::tool_result("c1", "Loaded: mcp__github__create_issue"),
+        ];
+        let mut meter = PromptMeter::default();
+        meter.measured(40_000, 2, 1_000);
+        assert_eq!(
+            meter.used(&msgs, 6_000),
+            40_000 + wire_estimate(&msgs[2..]) + 5_000
+        );
+        // The gauge counts what the first request carries, loaded schemas
+        // among them; only a load after it adds.
+        let mut meter = PromptMeter::from_gauge(150_000, 8_000);
+        assert_eq!(meter.used(&msgs[..2], 1_000), 150_000);
+        assert_eq!(
+            meter.used(&msgs, 6_000),
+            150_000 + wire_estimate(&msgs[2..]) + 5_000
+        );
+        // A list estimated whole counts them all, beside the eager schemas.
+        meter.reset();
+        assert_eq!(
+            meter.used(&msgs, 6_000),
+            8_000 + 6_000 + wire_estimate(&msgs)
+        );
     }
 
     #[test]
     fn a_compacted_list_is_estimated_whole_again() {
         // After a swap the old frame describes a list that is gone.
         let mut meter = PromptMeter::default();
-        meter.measured(160_000, 40);
+        meter.measured(160_000, 40, 0);
         meter.reset();
         let msgs = vec![ChatMessage::user("the compacted window")];
-        assert_eq!(meter.used(&msgs), wire_estimate(&msgs));
+        assert_eq!(meter.used(&msgs, 0), wire_estimate(&msgs));
     }
 
     #[test]
@@ -4581,6 +4656,24 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             let marked = spec.get("defer_loading") == Some(&serde_json::Value::Bool(true));
             assert_eq!(marked, deferred.contains(name), "{name}");
         }
+    }
+
+    #[test]
+    fn the_loaded_schemas_are_what_the_round_adds_beside_its_own_tools() {
+        let (eager, deferred) =
+            super::super::tool_search::DeferredTools::split(tools::tool_specs());
+        let client = OpenAiClient::new(ModelConfig::fallback()).with_tools(eager);
+        assert_eq!(loaded_schemas(&deferred, &[ChatMessage::user("hi")]), 0);
+        let messages = searched(&deferred, "select:bashsend");
+        let (round, _) = round_client(&client, &deferred, &messages, false);
+        let round = round.expect("a loaded tool widens the round");
+        let added = &round.tools()[client.tools().len()..];
+        assert_eq!(added.len(), 4);
+        assert_eq!(loaded_schemas(&deferred, &messages), specs_estimate(added));
+        assert!(specs_estimate(added) > 0);
+        // Nothing deferred: nothing loaded, whatever the messages say.
+        let none = super::super::tool_search::DeferredTools::default();
+        assert_eq!(loaded_schemas(&none, &messages), 0);
     }
 
     #[test]

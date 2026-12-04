@@ -221,6 +221,22 @@ impl App {
         }
     }
 
+    /// The deferred tools the derived `messages` have loaded — the backend's
+    /// own per-round rule over the same messages (`docs/tools/tool-search.md`),
+    /// so the page and the gauge count what the next request carries.
+    pub(super) fn loaded_deferred_tools(
+        &self,
+        messages: &[crate::context::ContextMessage],
+    ) -> std::collections::BTreeSet<String> {
+        let deferred = &self.deferred_tool_definitions;
+        if deferred.is_empty() {
+            return std::collections::BTreeSet::new();
+        }
+        crate::llm::tool_search::loaded_from_context(messages, &|name| {
+            deferred.iter().any(|tool| tool.name == name)
+        })
+    }
+
     /// Inject the tools the **viewed** subagent's type is offered (from
     /// `ReplySource::agent_tool_definitions`) — its session view's page.
     pub fn set_agent_tool_definitions(&mut self, tools: Arc<[ToolDefinition]>) {
@@ -290,13 +306,9 @@ impl App {
                 let (messages, origins) =
                     crate::context::context_messages_with_origins(&self.history);
                 // What the next request carries: the tools every request
-                // does, then the deferred ones this conversation has loaded —
-                // the backend's own per-round rule over the same messages
-                // (docs/tools/tool-search.md).
+                // does, then the deferred ones this conversation has loaded.
                 let deferred = &self.deferred_tool_definitions;
-                let loaded = crate::llm::tool_search::loaded_from_context(&messages, &|name| {
-                    deferred.iter().any(|tool| tool.name == name)
-                });
+                let loaded = self.loaded_deferred_tools(&messages);
                 let tools: Vec<ToolDefinition> = self
                     .tool_definitions
                     .iter()

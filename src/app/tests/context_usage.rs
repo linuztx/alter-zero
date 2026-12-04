@@ -684,3 +684,36 @@ fn a_deferred_tool_the_conversation_loaded_is_counted_with_the_tools_the_request
     assert_eq!(held.tools, 1);
     assert_eq!(held.tokens, count_tokens(&"x".repeat(1_500)));
 }
+
+#[test]
+fn the_gauge_estimated_whole_counts_the_deferred_tools_the_conversation_loaded() {
+    // The gauge stands in for a turn's first request in the compaction
+    // measure (docs/context/background-compaction.md), so a whole estimate
+    // counts the loaded tools that request carries, as the page does.
+    let estimate = |deferred: Vec<ToolDefinition>| {
+        let mut app = session();
+        app.set_deferred_tool_definitions(Arc::from(deferred));
+        app.begin_stream();
+        app.start_tool(
+            "ToolSearch",
+            "select:taskcreate",
+            Some(r#"{"query":"select:taskcreate"}"#),
+        );
+        app.answer_tool(
+            "Loaded 1 tool: taskcreate",
+            "Loaded: taskcreate\nThey are in your tool list now — call them directly.",
+        );
+        app.end_turn(1);
+        app.estimate_context().0
+    };
+    let loaded = estimate(vec![
+        tool("taskcreate", 900),
+        tool("mcp__github__create_issue", 1_500),
+    ]);
+    // The same conversation with nothing deferred loads nothing.
+    let inline = estimate(Vec::new());
+    assert_eq!(
+        loaded - inline,
+        u64::try_from(count_tokens(&"x".repeat(900))).unwrap()
+    );
+}

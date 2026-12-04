@@ -337,6 +337,14 @@ translation reads it:
   search page and Claude Code's production code but could not be tried
   against the live API here, and an unexpected refusal must cost nothing.
 
+**The compaction measure counts the loaded schemas** on every wire, since
+the API bills a schema rendered at a reference like one in the tools block:
+before a round goes out it adds what that round's loaded tools carry beyond
+the request the provider last counted (`backend::loaded_schemas`,
+`docs/context/background-compaction.md` *The lines on the gauge*), so a
+search that loads a large server near the ceiling compacts first instead of
+overflowing the window.
+
 ### A call to a tool that was never loaded
 
 It runs. All three references dispatch it (only Claude Code even checks), and
@@ -365,7 +373,8 @@ behind a search the agent was never given.
 
 The page counts what the next request carries: the always-loaded tools plus
 the ones the conversation has loaded (`App::set_deferred_tool_definitions`,
-`tool_search::loaded_from_context` over the same derived messages), and the
+`App::loaded_deferred_tools` over the same derived messages — the footer
+gauge's whole estimate counts them the same way), and the
 listing as its own **Deferred tools** category, counted in tools rather than
 rows, whose detail opens on what is held back —
 `8 tool schemas (≈964 tokens) stay out of every request until the model loads

@@ -180,6 +180,10 @@ tokens:
   every request carries. A tool set that changes (an MCP server connecting,
   the Tools knob) re-reads the whole context with the new set's estimate in
   it, and a frame's base already holds the provider's count of the old one.
+  Under tool search the deferred tools the conversation has loaded count
+  with them (`App::loaded_deferred_tools`, the `/context` page's own rule),
+  since every request carries those schemas too
+  (`docs/tools/tool-search.md`).
 - **A history the frame no longer describes moves the base.** A
   compaction, a rewind, `/clear` followed by a new message, or `/resume`
   re-estimates the whole context once and moves the reading by the
