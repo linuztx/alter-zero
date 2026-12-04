@@ -16,17 +16,27 @@
 //! program and type into it without knowing the id in advance.
 //! `{"sleep": ms}` pauses between steps (the model thinking).
 
+#[cfg(unix)]
 use std::io::BufRead;
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
 use alter_zero::background::{BackgroundRegistry, BgEvent};
+#[cfg(unix)]
 use alter_zero::llm::exec::{RealToolExecutor, ToolExecutor, ToolProgress};
+#[cfg(unix)]
 use alter_zero::llm::tools::ToolCallRequest;
+#[cfg(unix)]
 use alter_zero::pty::report::{Frame, parse_frame};
+#[cfg(unix)]
 use alter_zero::stream::CancelToken;
+#[cfg(unix)]
 use serde_json::Value;
+#[cfg(unix)]
 use tokio::sync::mpsc::unbounded_channel;
 
+#[cfg(unix)]
 fn main() {
     let path = std::env::args()
         .nth(1)
@@ -111,4 +121,10 @@ fn main() {
         }
     }
     registry.kill_all();
+}
+
+#[cfg(not(unix))]
+fn main() {
+    eprintln!("pty_drive exercises the Unix Bash tools");
+    std::process::exit(1);
 }

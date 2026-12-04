@@ -75,7 +75,7 @@ For a whole area:
 | `src/llm/` backend, wires, models | [llm/](llm/), [providers/](providers/) |
 | `src/llm/agent.rs`, `src/llm/tools.rs`, `src/llm/exec.rs` | [tools/tools](tools/tools.md) |
 | `src/permission.rs`, `src/llm/approval.rs`, `src/llm/classifier.rs`, `src/read_only/` | [tools/permissions](tools/permissions.md) |
-| `src/pty/`, `src/subprocess.rs` | [tools/interactive-shell](tools/interactive-shell.md), [tools/bash-tools](tools/bash-tools.md), [tools/tty-detach](tools/tty-detach.md) |
+| `src/pty/`, `src/subprocess.rs`, `src/subprocess/` | [tools/interactive-shell](tools/interactive-shell.md), [tools/bash-tools](tools/bash-tools.md), [tools/tty-detach](tools/tty-detach.md), [architecture/windows](architecture/windows.md) |
 | `src/background.rs` | [tools/background](tools/background.md) |
 | `src/ask.rs`, `src/tasks.rs`, `src/scratchpad.rs` | [tools/ask](tools/ask.md), [tools/task-tools](tools/task-tools.md), [tools/scratchpad](tools/scratchpad.md) |
 | `src/agents.rs`, `src/subagents.rs`, `src/llm/subagent.rs`, `src/llm/agent_tools.rs` | [agents/](agents/) |
@@ -300,6 +300,7 @@ message — is the page of that name below.
 | [using-subagents](guides/using-subagents.md) | guides |
 | [venice](providers/venice.md) | providers |
 | [view-flow](architecture/view-flow.md) | architecture |
+| [windows](architecture/windows.md) | architecture |
 | [write-streaming](tools/write-streaming.md) | tools |
 | [xai](providers/xai.md) | providers |
 

@@ -147,7 +147,7 @@ pub(crate) fn spawn_shell_command(
                 // the pipe open), send nothing, and return at once so the
                 // quit path's bounded wait unblocks promptly. The detached
                 // readers finish at EOF on their own.
-                kill_shell_group(&mut child);
+                alter_zero::subprocess::kill_process_group(&mut child);
                 return;
             }
             // Ctrl+B: hand the run to the background registry mid-flight —
@@ -178,7 +178,7 @@ pub(crate) fn spawn_shell_command(
                     }
                 },
                 Err(err) => {
-                    kill_shell_group(&mut child);
+                    alter_zero::subprocess::kill_process_group(&mut child);
                     let _ = tx.send(StreamEvent::ToolEnd {
                         output: format!("error waiting on command: {err}"),
                         ok: false,
@@ -199,7 +199,7 @@ pub(crate) fn spawn_shell_command(
         // it holds the pipes open, which used to delay the cell until the
         // straggler died; then absorb whatever the readers still buffered
         // (they hit EOF once the group is gone).
-        kill_shell_group(&mut child);
+        alter_zero::subprocess::kill_process_group(&mut child);
         while let Ok(chunk) = chunk_rx.recv_timeout(SHELL_POLL_INTERVAL) {
             append_capped(&mut combined, &chunk, cap, &mut truncated);
         }
@@ -278,22 +278,6 @@ fn append_capped(buf: &mut Vec<u8>, chunk: &[u8], cap: usize, truncated: &mut bo
     } else if !chunk.is_empty() {
         *truncated = true;
     }
-}
-
-/// Kill a `!` command's whole process group and reap the direct child — the
-/// `llm::exec::kill_process_group` pattern (the crate forbids `unsafe`, so the
-/// shell's POSIX `kill` handles the negative-pgid form). Best-effort.
-fn kill_shell_group(child: &mut std::process::Child) {
-    #[cfg(unix)]
-    {
-        let pgid = child.id();
-        let _ = std::process::Command::new("sh")
-            .arg("-c")
-            .arg(format!("kill -KILL -{pgid} 2>/dev/null"))
-            .status();
-    }
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 /// How often [`spawn_shell_command`] polls a running child for completion while

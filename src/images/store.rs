@@ -320,9 +320,10 @@ impl Detection {
         let env = |name: &str| std::env::var(name).ok();
         let font = env(IMAGE_CELL_SIZE_ENV)
             .as_deref()
-            .and_then(parse_cell_size)
-            .or_else(cell_size_from_tty)
-            .unwrap_or(super::geometry::DEFAULT_FONT_SIZE);
+            .and_then(parse_cell_size);
+        #[cfg(unix)]
+        let font = font.or_else(cell_size_from_tty);
+        let font = font.unwrap_or(super::geometry::DEFAULT_FONT_SIZE);
         // `from_fontsize` is deprecated in favour of the stdin query this
         // crate cannot call (above). It is also the only constructor that
         // takes a cell size, and it still runs the env-based tmux + iTerm2
@@ -825,6 +826,7 @@ fn clear_carriers(buf: &mut Buffer) {
 /// The terminal's cell size from the tty itself: the window's pixel size
 /// divided by its cell grid. Zeroes — what a terminal that doesn't report
 /// pixels sends — mean "unknown", not a zero-sized cell.
+#[cfg(unix)]
 fn cell_size_from_tty() -> Option<FontSize> {
     let size = rustix::termios::tcgetwinsize(std::io::stdout()).ok()?;
     let (px_w, px_h) = (size.ws_xpixel, size.ws_ypixel);

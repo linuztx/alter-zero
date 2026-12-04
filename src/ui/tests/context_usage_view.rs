@@ -1143,19 +1143,17 @@ fn a_docs_path_reads_by_the_sessions_path_rule() {
     // display*): relative under the cwd.
     let mut app = with_session();
     app.set_path_display(crate::app::PathDisplay::new(
-        "/repo",
-        Some(std::path::PathBuf::from("/home/me")),
+        native_path("/repo"),
+        Some(native_path("/home/me").into()),
     ));
+    let path = native_path("/repo/AGENTS.md");
     app.set_user_instructions(Some(format!(
-        "{}\n\nContents of /repo/AGENTS.md (project instructions, checked into the codebase):\n\nUse TDD.",
+        "{}\n\nContents of {path} (project instructions, checked into the codebase):\n\nUse TDD.",
         crate::project_doc::INSTRUCTIONS_PREAMBLE
     )));
     app.open_context_usage();
     select(&mut app, ContextUsageRow::Slice(Category::ProjectDocs));
     let texts = page_texts(&app, 100);
     assert!(has(&texts, "Project docs · 1 file"), "{texts:?}");
-    assert!(
-        texts.iter().any(|t| t.contains("AGENTS.md")) && !has(&texts, "/repo/AGENTS.md"),
-        "{texts:?}"
-    );
+    assert!(has(&texts, "AGENTS.md") && !has(&texts, &path), "{texts:?}");
 }

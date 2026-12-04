@@ -2,7 +2,7 @@
 # every pull request (docs/distribution/release.md). Each job is one thing a contributor
 # already runs before a commit, unchanged: the pre-commit gate (`cargo fmt
 # --check` + `clippy -D warnings` + `test` + `doc`, all but `fmt` on macOS
-# too), the smoke suite over the real binary in tmux, the release tooling's
+# and Windows too), the smoke suite over the real binary in tmux, the release tooling's
 # own fixture tests plus the version/changelog agreement, the shipped history
 # of built-in files against every version git has, and the npm launcher's
 # tests, the telemetry collector's pure-half tests, and the scripts the
@@ -83,6 +83,20 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
       - run: cargo doc --no-deps --lib
+
+  test-windows:
+    name: clippy · test · doc (native Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: debug
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo doc --locked --no-deps --lib
 
   smoke:
     name: smoke suite (tmux)

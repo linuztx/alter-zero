@@ -1881,6 +1881,157 @@ mod tests {
     use super::*;
     use crate::mcp::McpServerConfig;
 
+    #[cfg(windows)]
+    use crate::llm::mcp::client::stdio_fixture;
+
+    #[cfg(windows)]
+    fn windows_stdio_entry(name: &str, case: &str, args: &[&str]) -> McpServerEntry {
+        McpServerEntry {
+            name: name.to_string(),
+            config: stdio_fixture::config(
+                "llm::mcp::manager::tests::windows_stdio_fixture",
+                case,
+                args,
+            ),
+            scope: McpScope::User,
+            config_path: "~/.alter-zero/mcp.json".to_string(),
+            literal: false,
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_stdio_fixture() {
+        use serde_json::json;
+        use std::io::Write;
+        use stdio_fixture::{answer, discover, method_not_found, serve, tools};
+
+        let Some(mut args) = stdio_fixture::args() else {
+            return;
+        };
+        match args.next().unwrap().as_str() {
+            "changing" => {
+                let modern = args.next().unwrap() == "modern";
+                let mut listed = false;
+                // Before a legacy client installs its change sink it is
+                // still finishing connect. Announce again if it missed the
+                // first event, but only until the relist actually arrives.
+                let relisted = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let announce = || {
+                    let relisted = Arc::clone(&relisted);
+                    std::thread::spawn(move || {
+                        use std::sync::atomic::Ordering::Relaxed;
+                        for _ in 0..20 {
+                            std::thread::sleep(Duration::from_millis(100));
+                            if relisted.load(Relaxed) {
+                                break;
+                            }
+                            println!(
+                                "{}",
+                                json!({"jsonrpc":"2.0", "method":"notifications/tools/list_changed", "params":{}})
+                            );
+                        }
+                    });
+                };
+                serve(|method, request| match method {
+                    "server/discover" if modern => {
+                        answer(request, discover(json!({"tools":{"listChanged":true}})))
+                    }
+                    "server/discover" => method_not_found(request),
+                    "initialize" => answer(
+                        request,
+                        json!({"protocolVersion":"2025-06-18",
+                        "capabilities":{"tools":{"listChanged":true}}, "serverInfo":{"name":"dyn","version":"0"}}),
+                    ),
+                    "subscriptions/listen" if modern => announce(),
+                    "tools/list" => {
+                        if listed {
+                            relisted.store(true, std::sync::atomic::Ordering::Relaxed);
+                            answer(request, tools(&["one", "two"]));
+                        } else {
+                            listed = true;
+                            answer(request, tools(&["one"]));
+                            if !modern {
+                                announce();
+                            }
+                        }
+                    }
+                    _ => {}
+                });
+            }
+            case @ ("recording" | "crashy") => {
+                let calls = args.next().unwrap();
+                serve(|method, request| match method {
+                    "server/discover" => answer(request, discover(json!({"tools":{}}))),
+                    "tools/list" => answer(request, tools(&["slow", "fast"])),
+                    "tools/call" => {
+                        let tool = request["params"]["name"].as_str().unwrap();
+                        let mut file = std::fs::OpenOptions::new()
+                            .create(true)
+                            .append(true)
+                            .open(&calls)
+                            .unwrap();
+                        writeln!(file, "{tool}").unwrap();
+                        if case == "crashy" {
+                            std::process::exit(3);
+                        }
+                        if tool == "slow" {
+                            std::thread::sleep(Duration::from_millis(1500));
+                        }
+                        answer(request, json!({"content":[{"type":"text","text":"ok"}]}));
+                    }
+                    _ => {}
+                });
+            }
+            "shutdown" => {
+                let marker = args.next().unwrap();
+                serve(|method, request| match method {
+                    "server/discover" => answer(request, discover(json!({"tools":{}}))),
+                    "tools/list" => answer(request, tools(&[])),
+                    _ => {}
+                });
+                std::thread::sleep(Duration::from_millis(100));
+                std::fs::write(marker, "closed").unwrap();
+            }
+            "retried" => {
+                serve(|method, request| match method {
+                    "server/discover" => answer(request, discover(json!({"tools":{}}))),
+                    "tools/list" => answer(request, tools(&["echo"])),
+                    "tools/call" if request["params"]["requestState"] == "busy-1" => {
+                        answer(
+                            request,
+                            json!({"resultType":"complete", "content":[{"type":"text","text":"done after retry"}]}),
+                        );
+                    }
+                    "tools/call" => answer(
+                        request,
+                        json!({"resultType":"input_required", "requestState":"busy-1"}),
+                    ),
+                    _ => {}
+                });
+            }
+            "one-launch" => {
+                let marker = args.next().unwrap();
+                if std::path::Path::new(&marker).is_file() {
+                    eprintln!("the server is gone");
+                    std::process::exit(3);
+                }
+                std::fs::write(marker, "launched").unwrap();
+                serve(|method, request| match method {
+                    "server/discover" => method_not_found(request),
+                    "initialize" => answer(
+                        request,
+                        json!({"protocolVersion":"2025-06-18",
+                        "capabilities":{"tools":{}}, "serverInfo":{"name":"once","version":"1"}}),
+                    ),
+                    "tools/list" => answer(request, tools(&["echo"])),
+                    _ => {}
+                });
+            }
+            case => panic!("unknown MCP manager fixture: {case}"),
+        }
+    }
+
     fn stdio_entry(name: &str) -> McpServerEntry {
         // The deterministic-ids `sh` fixture, a LEGACY server: the modern
         // server/discover probe = 1 (answered -32601), initialize = 2,
@@ -1892,17 +2043,22 @@ mod tests {
         let tools = r#"{"jsonrpc":"2.0","id":3,"result":{"tools":[{"name":"echo","description":"Echo.","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}}]}}"#;
         let call =
             r#"{"jsonrpc":"2.0","id":4,"result":{"content":[{"type":"text","text":"echoed"}]}}"#;
+        #[cfg(unix)]
         let script = format!(
             "cat > /dev/null & printf '%s\\n' '{probe}'; printf '%s\\n' '{init}'; printf '%s\\n' '{tools}'; printf '%s\\n' '{call}'; sleep 10"
         );
+        #[cfg(unix)]
+        let config = McpServerConfig::Stdio {
+            command: "sh".to_string(),
+            args: vec!["-c".to_string(), script],
+            env: Default::default(),
+            cwd: None,
+        };
+        #[cfg(windows)]
+        let config = stdio_fixture::canned(&[probe, init, tools, call], None);
         McpServerEntry {
             name: name.to_string(),
-            config: McpServerConfig::Stdio {
-                command: "sh".to_string(),
-                args: vec!["-c".to_string(), script],
-                env: Default::default(),
-                cwd: None,
-            },
+            config,
             scope: McpScope::User,
             config_path: "~/.alter-zero/mcp.json".to_string(),
             literal: false,
@@ -1983,17 +2139,21 @@ mod tests {
     /// a 2026-07-28 server, which announces only on the `subscriptions/listen`
     /// it was sent; a legacy one announces unasked.
     fn changing_stdio_entry(name: &str, modern: bool) -> McpServerEntry {
+        #[cfg(unix)]
         let discover = if modern {
             r#"{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"resultType\":\"complete\",\"supportedVersions\":[\"2026-07-28\"],\"capabilities\":{\"tools\":{\"listChanged\":true}},\"_meta\":{\"io.modelcontextprotocol/serverInfo\":{\"name\":\"dyn\",\"version\":\"0\"}}}}"#
         } else {
             r#"{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32601,\"message\":\"nope\"}}"#
         };
+        #[cfg(unix)]
         let announce = r#"( sleep 0.2; printf '%s\n' '{"jsonrpc":"2.0","method":"notifications/tools/list_changed","params":{}}' ) &"#;
+        #[cfg(unix)]
         let (on_listen, on_first_list) = if modern {
             (announce, "")
         } else {
             ("", announce)
         };
+        #[cfg(unix)]
         let script = format!(
             r#"n=0
 while IFS= read -r line; do
@@ -2014,14 +2174,23 @@ while IFS= read -r line; do
   esac
 done"#
         );
+        #[cfg(unix)]
+        let config = McpServerConfig::Stdio {
+            command: "sh".to_string(),
+            args: vec!["-c".to_string(), script],
+            env: Default::default(),
+            cwd: None,
+        };
+        #[cfg(windows)]
+        let config = windows_stdio_entry(
+            name,
+            "changing",
+            &[if modern { "modern" } else { "legacy" }],
+        )
+        .config;
         McpServerEntry {
             name: name.to_string(),
-            config: McpServerConfig::Stdio {
-                command: "sh".to_string(),
-                args: vec!["-c".to_string(), script],
-                env: Default::default(),
-                cwd: None,
-            },
+            config,
             scope: McpScope::User,
             config_path: "~/.alter-zero/mcp.json".to_string(),
             literal: false,
@@ -2466,6 +2635,7 @@ done"#
     /// A stdio server scripted per method: `slow` answers after `delay`,
     /// anything else at once, and every call's tool name is appended to
     /// `calls` — so a test can see which calls the server ever received.
+    #[cfg(unix)]
     fn recording_entry(name: &str, calls: &std::path::Path, on_call: &str) -> McpServerEntry {
         let script = format!(
             r#"while IFS= read -r line; do
@@ -2513,8 +2683,13 @@ done"#,
     fn a_call_cancelled_while_waiting_for_the_server_is_never_sent() {
         let dir = tempfile::tempdir().expect("tempdir");
         let calls = dir.path().join("calls");
+        #[cfg(unix)]
         let answer = r#"if [ "$tool" = slow ]; then sleep 1.5; fi; printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"ok"}]}}\n' "$id""#;
-        let (manager, _rx) = manager_with(vec![recording_entry("rec", &calls, answer)]);
+        #[cfg(unix)]
+        let entry = recording_entry("rec", &calls, answer);
+        #[cfg(windows)]
+        let entry = windows_stdio_entry("rec", "recording", &[calls.to_str().unwrap()]);
+        let (manager, _rx) = manager_with(vec![entry]);
         manager.start_connections();
         wait_connected(&manager, "rec");
         let slow = {
@@ -2523,7 +2698,21 @@ done"#,
                 manager.call_tool(&call("mcp__rec__slow"), &CancelToken::new())
             })
         };
+        #[cfg(unix)]
         std::thread::sleep(Duration::from_millis(300));
+        #[cfg(windows)]
+        {
+            let until = std::time::Instant::now() + Duration::from_secs(5);
+            while !std::fs::read_to_string(&calls)
+                .is_ok_and(|calls| calls.lines().any(|line| line == "slow"))
+            {
+                assert!(
+                    std::time::Instant::now() < until,
+                    "the slow call never arrived"
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
         let cancel = CancelToken::new();
         let canceller = cancel.clone();
         std::thread::spawn(move || {
@@ -2553,7 +2742,11 @@ done"#,
     fn a_server_that_dies_is_restarted() {
         let dir = tempfile::tempdir().expect("tempdir");
         let calls = dir.path().join("calls");
-        let (manager, mut rx) = manager_with(vec![recording_entry("crashy", &calls, "exit 3")]);
+        #[cfg(unix)]
+        let entry = recording_entry("crashy", &calls, "exit 3");
+        #[cfg(windows)]
+        let entry = windows_stdio_entry("crashy", "crashy", &[calls.to_str().unwrap()]);
+        let (manager, mut rx) = manager_with(vec![entry]);
         manager.start_connections();
         wait_connected(&manager, "crashy");
         while rx.try_recv().is_ok() {}
@@ -2787,7 +2980,9 @@ done"#,
     #[test]
     fn shutdown_lets_a_server_exit_on_its_own_before_returning() {
         let dir = tempfile::tempdir().expect("tempdir");
+        #[cfg(unix)]
         let marks = dir.path().join("marks");
+        #[cfg(unix)]
         let entry = |name: &str| {
             let script = format!(
                 r#"while IFS= read -r line; do
@@ -2816,6 +3011,11 @@ echo {name} >> '{marks}'"#,
                 literal: false,
             }
         };
+        #[cfg(windows)]
+        let entry = |name: &str| {
+            let marker = dir.path().join(name);
+            windows_stdio_entry(name, "shutdown", &[marker.to_str().unwrap()])
+        };
         let (manager, _rx) = manager_with(vec![entry("one"), entry("two")]);
         manager.start_connections();
         wait_connected(&manager, "one");
@@ -2827,8 +3027,18 @@ echo {name} >> '{marks}'"#,
             "{:?}",
             started.elapsed()
         );
-        let marks = std::fs::read_to_string(&marks).unwrap_or_default();
-        assert!(marks.contains("one") && marks.contains("two"), "{marks:?}");
+        #[cfg(unix)]
+        {
+            let marks = std::fs::read_to_string(&marks).unwrap_or_default();
+            assert!(marks.contains("one") && marks.contains("two"), "{marks:?}");
+        }
+        #[cfg(windows)]
+        for name in ["one", "two"] {
+            assert!(
+                dir.path().join(name).is_file(),
+                "{name} never saw stdin close"
+            );
+        }
     }
 
     /// A server that started requiring an `x-mcp-header` after we listed its
@@ -2950,6 +3160,7 @@ echo {name} >> '{marks}'"#,
     /// answer — a client declaring no capabilities can give it.
     #[test]
     fn a_request_state_only_answer_is_retried_with_the_state_echoed() {
+        #[cfg(unix)]
         let script = r#"
 while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
@@ -2965,6 +3176,7 @@ while IFS= read -r line; do
   esac
 done
 "#;
+        #[cfg(unix)]
         let entry = McpServerEntry {
             name: "mrtr".to_string(),
             config: McpServerConfig::Stdio {
@@ -2977,6 +3189,8 @@ done
             config_path: "~/.alter-zero/mcp.json".to_string(),
             literal: false,
         };
+        #[cfg(windows)]
+        let entry = windows_stdio_entry("mrtr", "retried", &[]);
         let (manager, _rx) = manager_with(vec![entry]);
         manager.start_connections();
         wait_connected(&manager, "mrtr");
@@ -3270,21 +3484,32 @@ done
     /// A fixture that serves one good launch and then refuses to start —
     /// the reconnect that fails.
     fn one_launch_entry(name: &str, dir: &std::path::Path) -> McpServerEntry {
+        #[cfg(unix)]
         let script = SERVER_THAT_DIES.replace("MARK", &dir.join("launched").display().to_string());
+        #[cfg(unix)]
+        let config = McpServerConfig::Stdio {
+            command: "sh".to_string(),
+            args: vec!["-c".to_string(), script],
+            env: Default::default(),
+            cwd: None,
+        };
+        #[cfg(windows)]
+        let config = windows_stdio_entry(
+            name,
+            "one-launch",
+            &[dir.join("launched").to_str().unwrap()],
+        )
+        .config;
         McpServerEntry {
             name: name.to_string(),
-            config: McpServerConfig::Stdio {
-                command: "sh".to_string(),
-                args: vec!["-c".to_string(), script],
-                env: Default::default(),
-                cwd: None,
-            },
+            config,
             scope: McpScope::User,
             config_path: "~/.alter-zero/mcp.json".to_string(),
             literal: false,
         }
     }
 
+    #[cfg(unix)]
     const SERVER_THAT_DIES: &str = r#"
 if [ -f 'MARK' ]; then echo 'the server is gone' >&2; exit 3; fi
 : > 'MARK'
@@ -3471,18 +3696,23 @@ done
     fn closing_stdio_entry(name: &str, marker: &std::path::Path) -> McpServerEntry {
         let discover = r#"{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{"tools":{}},"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"fixture","version":"1.0"}},"instructions":"Echo only."}}"#;
         let tools = r#"{"jsonrpc":"2.0","id":2,"result":{"resultType":"complete","tools":[{"name":"echo","description":"Echo.","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}}]}}"#;
+        #[cfg(unix)]
         let script = format!(
             "printf '%s\\n' '{discover}'; printf '%s\\n' '{tools}'; while IFS= read -r line; do :; done; : > '{}'",
             marker.display()
         );
+        #[cfg(unix)]
+        let config = McpServerConfig::Stdio {
+            command: "sh".to_string(),
+            args: vec!["-c".to_string(), script],
+            env: Default::default(),
+            cwd: None,
+        };
+        #[cfg(windows)]
+        let config = stdio_fixture::canned(&[discover, tools], Some(marker));
         McpServerEntry {
             name: name.to_string(),
-            config: McpServerConfig::Stdio {
-                command: "sh".to_string(),
-                args: vec!["-c".to_string(), script],
-                env: Default::default(),
-                cwd: None,
-            },
+            config,
             scope: McpScope::User,
             config_path: "~/.alter-zero/mcp.json".to_string(),
             literal: false,
@@ -4188,7 +4418,7 @@ done
     fn variables_expand_before_a_launch() {
         let mut entry = stdio_entry("fix");
         if let McpServerConfig::Stdio { command, .. } = &mut entry.config {
-            *command = "${ALTER_ZERO_TEST_NEVER_SET_SHELL:-sh}".to_string();
+            *command = format!("${{ALTER_ZERO_TEST_NEVER_SET_SHELL:-{command}}}");
         }
         let unset = McpServerEntry {
             name: "remote".to_string(),
@@ -4524,8 +4754,34 @@ done
             None
         );
         manager.shutdown();
-        // Nothing answers at that address: the lookup fails, with a reason.
-        let (manager, mut rx) = signin_manager("http://127.0.0.1:1", &store);
+        // No metadata is available: the lookup fails, with a reason.
+        #[cfg(unix)]
+        let base = "http://127.0.0.1:1";
+        // A closed port on Windows may take longer to fail than the test's
+        // event budget. Answer every discovery candidate with a local 404.
+        #[cfg(windows)]
+        let unavailable = {
+            use std::io::{BufRead, BufReader, Write};
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let base = format!("http://{}", listener.local_addr().unwrap());
+            std::thread::spawn(move || {
+                for candidate in listener.incoming() {
+                    let Ok(mut stream) = candidate else { break };
+                    for line in BufReader::new(&stream).lines() {
+                        if line.unwrap_or_default().is_empty() {
+                            break;
+                        }
+                    }
+                    let _ = stream.write_all(
+                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    );
+                }
+            });
+            base
+        };
+        #[cfg(windows)]
+        let base = unavailable.as_str();
+        let (manager, mut rx) = signin_manager(base, &store);
         manager.look_up_client("srv");
         let (ok, detail) =
             next_event(&mut rx, Duration::from_secs(5), auth_done).expect("reports the failure");

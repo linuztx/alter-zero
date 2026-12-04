@@ -69,6 +69,12 @@ mod usage_view;
 mod view_flow;
 mod wrap;
 
+/// Turn a synthetic rooted path into an absolute path on the test host.
+fn native_path(path: &str) -> String {
+    let drive = if cfg!(windows) { "C:" } else { "" };
+    format!("{drive}{path}")
+}
+
 /// The `(r, g, b)` of an RGB colour — the blends' test arithmetic.
 pub(super) fn rgb_of(color: Color) -> (u8, u8, u8) {
     match color {

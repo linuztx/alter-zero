@@ -33,6 +33,51 @@ fn tool_lines_header_shows_name_and_args() {
 }
 
 #[test]
+fn powershell_cells_show_captured_output_and_the_native_wait_clock() {
+    let paths = &PathDisplay::VERBATIM;
+    // The Bash-looking text is literal in this PowerShell block comment.
+    let script = "<# git commit -m \"$(cat <<'EOF'\nsubject\nEOF\n)\" #>";
+    let launch = tool(
+        "PowerShell",
+        script,
+        ToolStatus::Ok,
+        "Exit code: 0\nfirst\nsecond",
+    );
+    let cell = tool_full_lines(&launch, 100, paths)
+        .iter()
+        .map(plain)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(cell.contains("● PowerShell(<# git commit -m "), "{cell}");
+    assert!(cell.contains("$(cat <<'EOF'"), "{cell}");
+    assert!(!cell.contains("Exit code: 0"), "{cell}");
+    assert!(cell.contains("first") && cell.contains("second"), "{cell}");
+
+    let mut wait = tool("PowerShellWait", "b1", ToolStatus::Running, "");
+    wait.arguments = Some(r#"{"session_id":"b1","wait":47}"#.into());
+    let lines = running_command_lines(
+        &wait,
+        &crate::app::LiveTail::default(),
+        Duration::from_secs(2),
+        Duration::ZERO,
+        100,
+        paths,
+    );
+    assert!(
+        lines.iter().map(plain).any(|row| row.contains("wait 47s")),
+        "{lines:?}"
+    );
+    assert_eq!(
+        crate::ui::tool::ctrl_b_hint(&wait),
+        Some(crate::ui::theme::TOOL_STOP_WAITING_HINT)
+    );
+    assert_eq!(
+        crate::ui::tool::ctrl_b_hint(&launch),
+        Some(crate::ui::theme::TOOL_BACKGROUND_HINT)
+    );
+}
+
+#[test]
 fn tool_lines_header_omits_the_parens_when_args_are_empty() {
     // A `!` shell command is a tool with no args (name = the command), so
     // its header reads `● {command}`, not `● {command}()`.
@@ -3745,8 +3790,8 @@ fn tool_header_expands_tabs_in_a_command_for_display() {
 /// under the cwd, a `../../hello.py` climb outside it) and is never rewritten.
 fn session_paths() -> PathDisplay {
     PathDisplay::new(
-        "/home/linuztx/Codes/tests",
-        Some(std::path::PathBuf::from("/home/linuztx")),
+        native_path("/home/linuztx/Codes/tests"),
+        Some(native_path("/home/linuztx").into()),
     )
 }
 
@@ -3757,7 +3802,7 @@ fn a_file_tool_header_shows_the_path_relative_to_the_cwd() {
     let output = "Wrote 1 line to hello.py\n1 print(\"Hello, world!\")";
     let cell = tool(
         "Write",
-        "/home/linuztx/Codes/tests/hello.py",
+        &native_path("/home/linuztx/Codes/tests/hello.py"),
         ToolStatus::Ok,
         output,
     );
@@ -3768,7 +3813,7 @@ fn a_file_tool_header_shows_the_path_relative_to_the_cwd() {
     let output = "Wrote 1 line to hello/hello.py\n1 print()";
     let nested = tool(
         "Write",
-        "/home/linuztx/Codes/tests/hello/hello.py",
+        &native_path("/home/linuztx/Codes/tests/hello/hello.py"),
         ToolStatus::Ok,
         output,
     );
@@ -3783,7 +3828,12 @@ fn a_file_under_home_but_outside_the_cwd_shows_tilde_relative() {
     // `../../hello.py` climb exactly as recorded — the reference look.
     let paths = session_paths();
     let output = "Wrote 1 line to ../../hello.py\n1 print(\"Hello, World!\")";
-    let cell = tool("Write", "/home/linuztx/hello.py", ToolStatus::Ok, output);
+    let cell = tool(
+        "Write",
+        &native_path("/home/linuztx/hello.py"),
+        ToolStatus::Ok,
+        output,
+    );
     let lines = tool_lines(&cell, 80, &paths);
     assert_eq!(plain(&lines[0]), "● Write(~/hello.py)");
     assert_eq!(plain(&lines[1]), "  ⎿  Wrote 1 line to ../../hello.py");
@@ -3794,9 +3844,17 @@ fn a_file_under_home_but_outside_the_cwd_shows_tilde_relative() {
 fn a_file_outside_home_keeps_its_absolute_path() {
     let paths = session_paths();
     let output = "Updated ../../../../tmp/notes.txt (+1 -1)\n1 -a\n1 +b";
-    let cell = tool("Edit", "/tmp/notes.txt", ToolStatus::Ok, output);
+    let cell = tool(
+        "Edit",
+        &native_path("/tmp/notes.txt"),
+        ToolStatus::Ok,
+        output,
+    );
     let lines = tool_lines(&cell, 80, &paths);
-    assert_eq!(plain(&lines[0]), "● Edit(/tmp/notes.txt)");
+    assert_eq!(
+        plain(&lines[0]),
+        format!("● Edit({})", native_path("/tmp/notes.txt"))
+    );
     assert_eq!(
         plain(&lines[1]),
         "  ⎿  Updated ../../../../tmp/notes.txt (+1 -1)"
@@ -3808,7 +3866,7 @@ fn the_read_header_shortens_and_its_synthesized_head_is_unchanged() {
     let paths = session_paths();
     let cell = tool(
         "Read",
-        "/home/linuztx/Codes/tests/src/app.rs",
+        &native_path("/home/linuztx/Codes/tests/src/app.rs"),
         ToolStatus::Ok,
         "1 fn main() {}\n2 // end",
     );
@@ -3823,7 +3881,7 @@ fn the_edit_head_keeps_its_counts_coloured_beside_a_shortened_header() {
     let output = "Updated a.rs (+1 -1)\n1 -old\n1 +new";
     let cell = tool(
         "Edit",
-        "/home/linuztx/Codes/tests/a.rs",
+        &native_path("/home/linuztx/Codes/tests/a.rs"),
         ToolStatus::Ok,
         output,
     );
@@ -3854,7 +3912,12 @@ fn the_corner_head_is_the_record_and_is_never_rewritten() {
     // Only the header derives from the policy.
     let paths = session_paths();
     let output = "Wrote 1 line to /home/linuztx/hello.py\n1 print()";
-    let cell = tool("Write", "/home/linuztx/hello.py", ToolStatus::Ok, output);
+    let cell = tool(
+        "Write",
+        &native_path("/home/linuztx/hello.py"),
+        ToolStatus::Ok,
+        output,
+    );
     let lines = tool_lines(&cell, 80, &paths);
     assert_eq!(plain(&lines[0]), "● Write(~/hello.py)");
     assert_eq!(
@@ -3862,7 +3925,12 @@ fn the_corner_head_is_the_record_and_is_never_rewritten() {
         "  ⎿  Wrote 1 line to /home/linuztx/hello.py"
     );
     let output = "Created /home/linuztx/x.py (1 lines)\n1 print()";
-    let cell = tool("Write", "/home/linuztx/x.py", ToolStatus::Ok, output);
+    let cell = tool(
+        "Write",
+        &native_path("/home/linuztx/x.py"),
+        ToolStatus::Ok,
+        output,
+    );
     let lines = tool_lines(&cell, 80, &paths);
     assert_eq!(plain(&lines[0]), "● Write(~/x.py)");
     assert_eq!(
@@ -3870,7 +3938,12 @@ fn the_corner_head_is_the_record_and_is_never_rewritten() {
         "  ⎿  Created /home/linuztx/x.py (1 lines)"
     );
     let output = "could not write /home/linuztx/x.py: permission denied";
-    let cell = tool("Write", "/home/linuztx/x.py", ToolStatus::Failed, output);
+    let cell = tool(
+        "Write",
+        &native_path("/home/linuztx/x.py"),
+        ToolStatus::Failed,
+        output,
+    );
     let lines = tool_lines(&cell, 80, &paths);
     assert_eq!(plain(&lines[0]), "● Write(~/x.py)");
     assert!(
@@ -3884,7 +3957,12 @@ fn the_corner_head_is_the_record_and_is_never_rewritten() {
 fn the_transcript_expansion_shortens_the_header_alike() {
     let paths = session_paths();
     let output = "Wrote 1 line to ../../hello.py\n1 print()";
-    let cell = tool("Write", "/home/linuztx/hello.py", ToolStatus::Ok, output);
+    let cell = tool(
+        "Write",
+        &native_path("/home/linuztx/hello.py"),
+        ToolStatus::Ok,
+        output,
+    );
     let lines = tool_full_lines(&cell, 80, &paths);
     assert_eq!(plain(&lines[0]), "● Write(~/hello.py)");
     assert_eq!(plain(&lines[1]), "  ⎿  Wrote 1 line to ../../hello.py");
@@ -3930,7 +4008,12 @@ fn the_live_cell_shortens_the_header_too() {
     // The strip's live cell — a `Write` waiting on the permission gate wears
     // the header it will commit with (`docs/tools/permissions.md`).
     let paths = session_paths();
-    let cell = tool("Write", "/home/linuztx/hello.py", ToolStatus::Running, "");
+    let cell = tool(
+        "Write",
+        &native_path("/home/linuztx/hello.py"),
+        ToolStatus::Running,
+        "",
+    );
     let lines = live_tool_lines(&cell, 80, Duration::ZERO, &paths);
     assert_eq!(plain(&lines[0]), "● Write(~/hello.py)");
 }
@@ -3943,7 +4026,7 @@ fn the_commit_and_the_rebuild_shorten_alike() {
     let output = "Wrote 1 line to ../../hello.py\n1 print()";
     let history = vec![HistoryItem::Tool(tool(
         "Write",
-        "/home/linuztx/hello.py",
+        &native_path("/home/linuztx/hello.py"),
         ToolStatus::Ok,
         output,
     ))];
@@ -3964,7 +4047,7 @@ fn the_transcript_reads_the_apps_policy() {
     app.set_path_display(session_paths());
     app.history.push(HistoryItem::Tool(tool(
         "Read",
-        "/home/linuztx/hello.py",
+        &native_path("/home/linuztx/hello.py"),
         ToolStatus::Ok,
         "1 x",
     )));
@@ -4458,15 +4541,15 @@ fn generated_cell(path: &str, status: ToolStatus) -> ToolCall {
 
 fn home_paths() -> PathDisplay {
     PathDisplay::new(
-        "/home/me/project",
-        Some(std::path::PathBuf::from("/home/me")),
+        native_path("/home/me/project"),
+        Some(native_path("/home/me").into()),
     )
 }
 
 #[test]
 fn a_generated_image_cell_shows_its_facts_and_where_the_file_is() {
-    let path = "/home/me/.alter-zero/generated_images/s1/1.png";
-    let lines = tool_lines(&generated_cell(path, ToolStatus::Ok), 80, &home_paths());
+    let path = native_path("/home/me/.alter-zero/generated_images/s1/1.png");
+    let lines = tool_lines(&generated_cell(&path, ToolStatus::Ok), 80, &home_paths());
     let rows: Vec<String> = lines.iter().map(plain).collect();
     assert_eq!(
         rows,
@@ -4481,15 +4564,17 @@ fn a_generated_image_cell_shows_its_facts_and_where_the_file_is() {
         linked_spans(&lines[2]),
         [(
             "~/.alter-zero/generated_images/s1/1.png".to_string(),
-            "file:///home/me/.alter-zero/generated_images/s1/1.png".to_string()
+            file_fixture_url(&native_path(
+                "/home/me/.alter-zero/generated_images/s1/1.png"
+            ))
         )]
     );
 }
 
 #[test]
 fn a_saved_path_too_long_for_its_row_wraps_onto_rows_of_its_own() {
-    let path = "/home/me/.alter-zero/generated_images/1763812345-1234567/12.png";
-    let lines = tool_lines(&generated_cell(path, ToolStatus::Ok), 40, &home_paths());
+    let path = native_path("/home/me/.alter-zero/generated_images/1763812345-1234567/12.png");
+    let lines = tool_lines(&generated_cell(&path, ToolStatus::Ok), 40, &home_paths());
     let rows: Vec<String> = lines.iter().map(plain).collect();
     assert!(rows.iter().all(|row| cols(row) <= 40), "{rows:?}");
     let saved = rows
@@ -4504,7 +4589,7 @@ fn a_saved_path_too_long_for_its_row_wraps_onto_rows_of_its_own() {
     // Every fragment opens the same file.
     for line in &lines[saved + 1..] {
         for (_, target) in linked_spans(line) {
-            assert_eq!(target, format!("file://{path}"));
+            assert_eq!(target, file_fixture_url(&path));
         }
     }
 }
@@ -4525,6 +4610,12 @@ fn a_failed_generation_keeps_the_generic_cell() {
 }
 
 // --- the header's path is a `file://` link (docs/rendering/links.md) ---
+
+/// Expected URL for the unescaped absolute paths used in these fixtures.
+fn file_fixture_url(path: &str) -> String {
+    let lead = if cfg!(windows) { "file:///" } else { "file://" };
+    format!("{lead}{path}")
+}
 
 /// The `(text, target)` pairs of a line's link-carrying spans.
 fn linked_spans(line: &Line) -> Vec<(String, String)> {
@@ -4553,7 +4644,7 @@ fn a_file_tool_header_links_its_path_to_the_file() {
     let output = "Wrote 2 lines to cat_poem.txt\n1 The Cat in the Box\n2 ";
     let cell = tool(
         "Write",
-        "/home/linuztx/Codes/tests/cat_poem.txt",
+        &native_path("/home/linuztx/Codes/tests/cat_poem.txt"),
         ToolStatus::Ok,
         output,
     );
@@ -4567,7 +4658,7 @@ fn a_file_tool_header_links_its_path_to_the_file() {
         linked_spans(&lines[0]),
         vec![(
             "cat_poem.txt".to_string(),
-            "file:///home/linuztx/Codes/tests/cat_poem.txt".to_string()
+            file_fixture_url(&native_path("/home/linuztx/Codes/tests/cat_poem.txt"))
         )]
     );
     let close = lines[0].spans.last().expect("the closing paren");
@@ -4591,29 +4682,37 @@ fn a_file_tool_header_links_its_path_to_the_file() {
 fn read_and_edit_headers_link_alike_whatever_form_the_row_shows() {
     let paths = session_paths();
     // `~/hello.py` and an absolute path outside home both link the file.
-    let read = tool("Read", "/home/linuztx/hello.py", ToolStatus::Ok, "1 x");
+    let read = tool(
+        "Read",
+        &native_path("/home/linuztx/hello.py"),
+        ToolStatus::Ok,
+        "1 x",
+    );
     let lines = tool_lines(&read, 80, &paths);
     assert_eq!(plain(&lines[0]), "● Read(~/hello.py)");
     assert_eq!(
         linked_spans(&lines[0]),
         vec![(
             "~/hello.py".to_string(),
-            "file:///home/linuztx/hello.py".to_string()
+            file_fixture_url(&native_path("/home/linuztx/hello.py"))
         )]
     );
     let edit = tool(
         "Edit",
-        "/tmp/notes.txt",
+        &native_path("/tmp/notes.txt"),
         ToolStatus::Ok,
         "Updated ../../../../tmp/notes.txt (+1 -1)\n1 -a\n1 +b",
     );
     let lines = tool_lines(&edit, 80, &paths);
-    assert_eq!(plain(&lines[0]), "● Edit(/tmp/notes.txt)");
+    assert_eq!(
+        plain(&lines[0]),
+        format!("● Edit({})", native_path("/tmp/notes.txt"))
+    );
     assert_eq!(
         linked_spans(&lines[0]),
         vec![(
-            "/tmp/notes.txt".to_string(),
-            "file:///tmp/notes.txt".to_string()
+            native_path("/tmp/notes.txt"),
+            file_fixture_url(&native_path("/tmp/notes.txt"))
         )]
     );
     assert!(
@@ -4623,7 +4722,7 @@ fn read_and_edit_headers_link_alike_whatever_form_the_row_shows() {
     // An image read links the same way — the header is the header.
     let image = tool(
         "Read",
-        "/tmp/alter-zero-1000/18d27aab55500771-4c329/scratchpad/cute_cat.jpg",
+        &native_path("/tmp/alter-zero-1000/18d27aab55500771-4c329/scratchpad/cute_cat.jpg"),
         ToolStatus::Ok,
         "Read image (PNG, 784x562, 1.1 MB)",
     );
@@ -4631,9 +4730,10 @@ fn read_and_edit_headers_link_alike_whatever_form_the_row_shows() {
     assert_eq!(
         linked_spans(&lines[0]),
         vec![(
-            "/tmp/alter-zero-1000/18d27aab55500771-4c329/scratchpad/cute_cat.jpg".to_string(),
-            "file:///tmp/alter-zero-1000/18d27aab55500771-4c329/scratchpad/cute_cat.jpg"
-                .to_string()
+            native_path("/tmp/alter-zero-1000/18d27aab55500771-4c329/scratchpad/cute_cat.jpg"),
+            file_fixture_url(&native_path(
+                "/tmp/alter-zero-1000/18d27aab55500771-4c329/scratchpad/cute_cat.jpg"
+            ))
         )]
     );
     assert_eq!(plain(&lines[1]), "  ⎿  Read image (PNG, 784x562, 1.1 MB)");
@@ -4646,10 +4746,10 @@ fn a_wrapped_or_cut_header_path_links_every_fragment_to_the_whole_file() {
     // rows — or cut to the header's column budget — opens the whole file
     // from any fragment, where a terminal's own detection sees row text.
     let paths = session_paths();
-    let file = "/home/linuztx/Codes/tests/some/deeply/nested/directory/tree/file.txt";
+    let file = native_path("/home/linuztx/Codes/tests/some/deeply/nested/directory/tree/file.txt");
     let cell = tool(
         "Write",
-        file,
+        &file,
         ToolStatus::Ok,
         "Wrote 1 line to some/deeply/nested/directory/tree/file.txt\n1 x",
     );
@@ -4668,14 +4768,14 @@ fn a_wrapped_or_cut_header_path_links_every_fragment_to_the_whole_file() {
         "the fragments are the shown path and nothing else: {rows:?}"
     );
     for (_, url) in &linked {
-        assert_eq!(
-            url,
-            "file:///home/linuztx/Codes/tests/some/deeply/nested/directory/tree/file.txt"
-        );
+        assert_eq!(url, &file_fixture_url(&file));
     }
     // A path past the header's column budget is cut with `…` in the
     // collapsed cell; the fragment still carries the whole file.
-    let long = format!("/tmp/{}/file.txt", "d".repeat(TOOL_HEADER_MAX_COLS));
+    let long = native_path(&format!(
+        "/tmp/{}/file.txt",
+        "d".repeat(TOOL_HEADER_MAX_COLS)
+    ));
     let cell = tool("Read", &long, ToolStatus::Ok, "1 x");
     let lines = tool_lines(&cell, 400, &paths);
     let row = plain(&lines[0]);
@@ -4685,7 +4785,7 @@ fn a_wrapped_or_cut_header_path_links_every_fragment_to_the_whole_file() {
     );
     let linked = linked_spans(&lines[0]);
     assert_eq!(linked.len(), 1, "{linked:?}");
-    assert_eq!(linked[0].1, format!("file://{long}"));
+    assert_eq!(linked[0].1, file_fixture_url(&long));
     // Where the cut path would wrap onto a third row, the header stops at
     // the end of its second: both fragments, the `…` with them, still open
     // the whole file, and the closing `)` stays plain.
@@ -4704,7 +4804,7 @@ fn a_wrapped_or_cut_header_path_links_every_fragment_to_the_whole_file() {
         "the marker rides the linked fragment: {linked:?}"
     );
     for (_, url) in &linked {
-        assert_eq!(*url, format!("file://{long}"));
+        assert_eq!(*url, file_fixture_url(&long));
     }
 }
 
@@ -4724,7 +4824,7 @@ fn only_a_file_tools_header_is_a_link() {
     }
     let cell = tool(
         "Agent",
-        "/home/linuztx/Codes/tests/x",
+        &native_path("/home/linuztx/Codes/tests/x"),
         ToolStatus::Ok,
         "done",
     );
@@ -4732,7 +4832,7 @@ fn only_a_file_tools_header_is_a_link() {
     // The `(`/`)` framing a linked path is not part of it.
     let cell = tool(
         "Write",
-        "/home/linuztx/Codes/tests/hello.py",
+        &native_path("/home/linuztx/Codes/tests/hello.py"),
         ToolStatus::Ok,
         "Wrote 1 line to hello.py\n1 x",
     );
@@ -4757,17 +4857,20 @@ fn the_verbatim_policy_links_an_absolute_path_and_leaves_a_relative_one() {
     // — the schema asks for absolute paths — while a relative one is not.
     let cell = tool(
         "Write",
-        "/home/linuztx/hello.py",
+        &native_path("/home/linuztx/hello.py"),
         ToolStatus::Ok,
         "Wrote 1 line to hello.py\n1 x",
     );
     let lines = tool_lines(&cell, 80, &PathDisplay::VERBATIM);
-    assert_eq!(plain(&lines[0]), "● Write(/home/linuztx/hello.py)");
+    assert_eq!(
+        plain(&lines[0]),
+        format!("● Write({})", native_path("/home/linuztx/hello.py"))
+    );
     assert_eq!(
         linked_spans(&lines[0]),
         vec![(
-            "/home/linuztx/hello.py".to_string(),
-            "file:///home/linuztx/hello.py".to_string()
+            native_path("/home/linuztx/hello.py"),
+            file_fixture_url(&native_path("/home/linuztx/hello.py"))
         )]
     );
     let cell = tool(
@@ -4789,19 +4892,24 @@ fn the_live_cell_and_the_transcript_link_the_header_alike() {
     // The strip's running cell (a `Write` waiting on the permission gate) and
     // the Ctrl+O expansion share the header builder, so the link rides both.
     let paths = session_paths();
-    let cell = tool("Write", "/home/linuztx/hello.py", ToolStatus::Running, "");
+    let cell = tool(
+        "Write",
+        &native_path("/home/linuztx/hello.py"),
+        ToolStatus::Running,
+        "",
+    );
     let live = live_tool_lines(&cell, 80, Duration::ZERO, &paths);
     assert_eq!(plain(&live[0]), "● Write(~/hello.py)");
     assert_eq!(
         linked_spans(&live[0]),
         vec![(
             "~/hello.py".to_string(),
-            "file:///home/linuztx/hello.py".to_string()
+            file_fixture_url(&native_path("/home/linuztx/hello.py"))
         )]
     );
     let done = tool(
         "Write",
-        "/home/linuztx/hello.py",
+        &native_path("/home/linuztx/hello.py"),
         ToolStatus::Ok,
         "Wrote 1 line to ../../hello.py\n1 x",
     );
@@ -4811,7 +4919,7 @@ fn the_live_cell_and_the_transcript_link_the_header_alike() {
         linked_spans(&full[0]),
         vec![(
             "~/hello.py".to_string(),
-            "file:///home/linuztx/hello.py".to_string()
+            file_fixture_url(&native_path("/home/linuztx/hello.py"))
         )]
     );
     assert!(linked_spans(&full[1]).is_empty());

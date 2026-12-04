@@ -11,11 +11,14 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::process::{Child, Command, Stdio};
+#[cfg(unix)]
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+#[cfg(windows)]
+use windows_spawn::Command;
 
 use serde_json::{Value, json};
 
@@ -25,6 +28,7 @@ use crate::mcp::{
     server_request_answer, with_meta,
 };
 use crate::stream::CancelToken;
+use crate::subprocess::{self, ShellChild, ShellStdio};
 
 /// The cancel-poll cadence every blocking wait uses.
 const POLL: Duration = Duration::from_millis(20);
@@ -362,7 +366,7 @@ impl Changes {
 /// takes everything it started.
 pub struct StdioTransport {
     /// The server process; `None` once it has been shut down.
-    child: Option<Child>,
+    child: Option<ShellChild>,
     /// The write side: each message one line, written in order by a thread
     /// of its own, so a server that stops reading (a full pipe) costs a call
     /// its deadline rather than the turn's thread for good. Dropping it
@@ -404,21 +408,29 @@ impl StdioTransport {
         cwd: Option<&std::path::Path>,
         detach_helper: Option<&std::path::Path>,
     ) -> Result<Self, TransportError> {
-        // The launch goes through a shell (`exec …`, so the shell *becomes*
-        // the server), which turns a missing program into an exit after the
-        // fact; say so up front, by name, instead.
-        if !command_exists(command, env, cwd) {
-            return Err(TransportError::Failed(format!(
-                "could not start `{command}`: not found (is it installed and on PATH?)"
-            )));
-        }
         let configure = stdio_configure(env, cwd);
-        let mut child = crate::subprocess::spawn_shell_with(
-            detach_helper,
-            &exec_line(command, args),
-            configure,
-        )
-        .map_err(|e| TransportError::Failed(format!("could not start `{command}`: {e}")))?;
+        #[cfg(unix)]
+        let spawned = {
+            // `sh -c` turns a missing program into an exit after the fact;
+            // report it up front, by name, instead.
+            if !command_exists(command, env, cwd) {
+                return Err(TransportError::Failed(format!(
+                    "could not start `{command}`: not found (is it installed and on PATH?)"
+                )));
+            }
+            subprocess::spawn_shell_with(detach_helper, &exec_line(command, args), configure)
+        };
+        #[cfg(windows)]
+        let spawned = {
+            let _ = detach_helper;
+            let path = windows_path_override(env)
+                .map(std::ffi::OsString::from)
+                .or_else(|| std::env::var_os("PATH"));
+            windows_server_program(command, cwd, path.as_deref())
+                .and_then(|program| subprocess::spawn_program_with(program, args, configure))
+        };
+        let mut child = spawned
+            .map_err(|e| TransportError::Failed(format!("could not start `{command}`: {e}")))?;
         let stdin = child
             .stdin
             .take()
@@ -692,31 +704,32 @@ impl Drop for StdioTransport {
 /// `grace` to exit on its own, `SIGTERM` to its process group and `grace`
 /// again, then `SIGKILL`. A server that exits cleanly still has its group
 /// cleared — an `npx` wrapper's real server, a `sleep &` it forgot.
-fn stop_server(mut child: Child, grace: Duration) {
+#[cfg(unix)]
+fn stop_server(mut child: ShellChild, grace: Duration) {
     if wait_exit(&mut child, grace) {
-        #[cfg(unix)]
-        if crate::subprocess::group_outlives(&child) {
+        if subprocess::group_outlives(&child) {
             signal_group(&child, rustix::process::Signal::TERM);
             std::thread::sleep(POLL * 5);
-            crate::subprocess::kill_process_group(&mut child);
+            subprocess::kill_process_group(&mut child);
         }
         return;
     }
-    #[cfg(unix)]
-    {
-        signal_group(&child, rustix::process::Signal::TERM);
-        if wait_exit(&mut child, grace) {
-            if crate::subprocess::group_outlives(&child) {
-                crate::subprocess::kill_process_group(&mut child);
-            }
-            return;
-        }
+    signal_group(&child, rustix::process::Signal::TERM);
+    if !wait_exit(&mut child, grace) || subprocess::group_outlives(&child) {
+        subprocess::kill_process_group(&mut child);
     }
-    crate::subprocess::kill_process_group(&mut child);
+}
+
+#[cfg(windows)]
+fn stop_server(mut child: ShellChild, grace: Duration) {
+    // Closing stdin is still the graceful step. Terminate the job after it
+    // even when the leader exited on its own: a descendant may still live.
+    wait_exit(&mut child, grace);
+    subprocess::kill_process_group(&mut child);
 }
 
 /// Wait up to `grace` for `child` to exit (reaping it) — `true` if it did.
-fn wait_exit(child: &mut Child, grace: Duration) -> bool {
+fn wait_exit(child: &mut ShellChild, grace: Duration) -> bool {
     let started = Instant::now();
     loop {
         match child.try_wait() {
@@ -731,7 +744,7 @@ fn wait_exit(child: &mut Child, grace: Duration) -> bool {
 /// (`setsid`, or `process_group(0)` on the attached tier), so its pid is the
 /// group's. Best-effort, like every other kill here.
 #[cfg(unix)]
-fn signal_group(child: &Child, signal: rustix::process::Signal) {
+fn signal_group(child: &ShellChild, signal: rustix::process::Signal) {
     if let Some(pgid) = i32::try_from(child.id())
         .ok()
         .and_then(rustix::process::Pid::from_raw)
@@ -743,6 +756,7 @@ fn signal_group(child: &Child, signal: rustix::process::Signal) {
 /// The shell line a stdio server is launched with: `exec` and the command
 /// line, each word quoted for a POSIX shell — the shell *becomes* the
 /// server, so the pid the tier walk returns is the server's own.
+#[cfg(unix)]
 fn exec_line(command: &str, args: &[String]) -> String {
     let mut line = String::from("exec");
     for word in std::iter::once(command).chain(args.iter().map(String::as_str)) {
@@ -754,6 +768,7 @@ fn exec_line(command: &str, args: &[String]) -> String {
 
 /// One word quoted for a POSIX shell: bare when it holds only characters no
 /// shell treats specially, else single-quoted with `'` written `'\''`.
+#[cfg(unix)]
 fn shell_word(word: &str) -> String {
     let plain = !word.is_empty()
         && word
@@ -769,6 +784,7 @@ fn shell_word(word: &str) -> String {
 /// Is `command` something the launch can run — a path to an executable
 /// file (relative ones against `cwd`), or a program on the `PATH` the
 /// server will get (the config's own, else the session's)?
+#[cfg(unix)]
 fn command_exists(
     command: &str,
     env: &BTreeMap<String, String>,
@@ -789,6 +805,74 @@ fn command_exists(
     find_on_path(command, path.as_deref(), is_executable_file).is_some()
 }
 
+/// Windows environment keys are case-insensitive. Use the last matching key
+/// in the same order as `stdio_configure` applies the overlays.
+#[cfg(any(windows, test))]
+fn windows_path_override(env: &BTreeMap<String, String>) -> Option<&str> {
+    env.iter()
+        .rev()
+        .find_map(|(key, value)| key.eq_ignore_ascii_case("PATH").then_some(value.as_str()))
+}
+
+/// Resolve to an explicit executable path. Passing a bare name to
+/// windows-spawn would search the parent's PATH even after the configured
+/// PATH was exhausted, and would not resolve a relative path against `cwd`.
+#[cfg(windows)]
+fn windows_server_program(
+    command: &str,
+    cwd: Option<&std::path::Path>,
+    path: Option<&std::ffi::OsStr>,
+) -> std::io::Result<std::path::PathBuf> {
+    use std::io::{Error, ErrorKind};
+    use std::path::{Component, Path};
+
+    let program = Path::new(command);
+    let name = program
+        .file_name()
+        .ok_or_else(|| Error::new(ErrorKind::InvalidInput, "expected a Windows .exe program"))?;
+    let bare = program.as_os_str() == name;
+    let mut name = name.to_os_string();
+    match program.extension() {
+        None => name.push(".exe"),
+        Some(ext) if ext.eq_ignore_ascii_case("exe") => {}
+        Some(_) => {
+            return Err(Error::new(
+                ErrorKind::InvalidInput,
+                "Windows stdio requires an .exe; .cmd and .bat launchers are not supported (use the native executable, such as node.exe with the server script as an argument)",
+            ));
+        }
+    }
+    let found = if bare {
+        path.into_iter()
+            .flat_map(std::env::split_paths)
+            .filter(|dir| dir.is_absolute())
+            .map(|dir| dir.join(&name))
+            .find(|candidate| candidate.is_file())
+    } else {
+        let program = program.with_file_name(name);
+        let absolute = if program.is_absolute() {
+            program
+        } else if matches!(
+            program.components().next(),
+            Some(Component::Prefix(_) | Component::RootDir)
+        ) {
+            return Err(Error::new(
+                ErrorKind::InvalidInput,
+                "use an absolute or cwd-relative .exe path",
+            ));
+        } else {
+            std::path::absolute(cwd.unwrap_or_else(|| Path::new(".")))?.join(program)
+        };
+        absolute.is_file().then_some(absolute)
+    };
+    found.ok_or_else(|| {
+        Error::new(
+            ErrorKind::NotFound,
+            "no .exe found at that path or on PATH; .cmd and .bat launchers are not supported",
+        )
+    })
+}
+
 /// What every tier's `Command` gets before a stdio server's launch: stdin
 /// piped (the shared detach default is `/dev/null`), the config's `env`
 /// over the session's — the herdr pane id already dropped by the tier
@@ -802,9 +886,9 @@ fn stdio_configure(
     let env = env.clone();
     let cwd = cwd.map(std::path::Path::to_path_buf);
     move |cmd: &mut Command| {
-        cmd.stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+        cmd.stdin(ShellStdio::piped())
+            .stdout(ShellStdio::piped())
+            .stderr(ShellStdio::piped());
         for (key, value) in &env {
             cmd.env(key, value);
         }
@@ -2035,6 +2119,7 @@ mod tests {
     use serde_json::json;
 
     /// The command a tier launches, configured the way a stdio server's is.
+    #[cfg(unix)]
     fn configured(env: &BTreeMap<String, String>) -> Command {
         let mut cmd = crate::subprocess::command_for(
             &crate::subprocess::DetachTier::SetsidBinary,
@@ -2044,6 +2129,7 @@ mod tests {
         cmd
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_stdio_server_never_inherits_the_herdr_pane() {
         // A server can be an agent of its own (`codex mcp-server`), whose
@@ -2067,6 +2153,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_launch_line_execs_the_command_quoted_for_the_shell() {
         assert_eq!(
@@ -2081,6 +2168,7 @@ mod tests {
 
     /// A scripted stdio server: a `sh` process that ignores its stdin and
     /// prints canned responses for ids 1 and 2 (our ids are deterministic).
+    #[cfg(unix)]
     fn scripted_stdio(lines: &[&str]) -> StdioTransport {
         let prints = lines
             .iter()
@@ -2099,6 +2187,7 @@ mod tests {
         .expect("spawn sh")
     }
 
+    #[cfg(unix)]
     #[test]
     fn stdio_requests_match_responses_by_id_even_out_of_order() {
         let mut t = scripted_stdio(&[
@@ -2118,6 +2207,7 @@ mod tests {
         assert_eq!(second, json!({"second": true}));
     }
 
+    #[cfg(unix)]
     #[test]
     fn stdio_rpc_errors_and_exits_surface() {
         let mut t = scripted_stdio(&[
@@ -2155,6 +2245,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn stdio_cancel_and_timeout_stop_the_wait() {
         let mut t = scripted_stdio(&[]);
@@ -2175,6 +2266,7 @@ mod tests {
 
     /// A `sh` server running `script`, its stdin piped to it — for the
     /// fixtures that read what the client wrote.
+    #[cfg(unix)]
     fn stdio_script(script: &str) -> StdioTransport {
         StdioTransport::spawn(
             "sh",
@@ -2187,12 +2279,14 @@ mod tests {
     }
 
     /// A file in a fresh temp dir, for a fixture to write what it saw.
+    #[cfg(unix)]
     fn fixture_file(name: &str) -> (tempfile::TempDir, std::path::PathBuf) {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join(name);
         (dir, path)
     }
 
+    #[cfg(unix)]
     fn wait_for_file(path: &std::path::Path, needle: &str) -> String {
         for _ in 0..200 {
             if let Ok(text) = std::fs::read_to_string(path)
@@ -2208,6 +2302,7 @@ mod tests {
     /// On stdio there is no stream to close: a request given up on — Esc or
     /// its deadline — "MUST" be cancelled with `notifications/cancelled`
     /// naming it, or the server keeps working on a call nobody awaits.
+    #[cfg(unix)]
     #[test]
     fn a_request_given_up_on_is_cancelled_on_the_server() {
         let (_dir, seen) = fixture_file("seen");
@@ -2241,6 +2336,7 @@ mod tests {
     /// A server that stops reading its stdin (busy in a synchronous tool)
     /// fills the pipe; a request bigger than the pipe used to block the
     /// turn's thread in `write_all` for good, Esc and deadline alike.
+    #[cfg(unix)]
     #[test]
     fn a_server_that_stops_reading_cannot_wedge_a_call() {
         let mut t = stdio_script("sleep 30");
@@ -2262,6 +2358,7 @@ mod tests {
 
     /// One line of bytes that aren't UTF-8 (a log line in Latin-1) used to
     /// end the reader thread, and with it the session.
+    #[cfg(unix)]
     #[test]
     fn invalid_utf8_on_stdout_does_not_end_the_session() {
         let mut t = stdio_script(
@@ -2281,6 +2378,7 @@ mod tests {
     /// A legacy server may `ping` before it answers, waiting for the reply
     /// — JSON-RPC's "MUST reply". Unanswered, the request sat out its whole
     /// deadline.
+    #[cfg(unix)]
     #[test]
     fn a_legacy_ping_on_stdio_is_answered() {
         let mut t = stdio_script(
@@ -2330,6 +2428,7 @@ sleep 5"#,
     /// Shutdown is the spec's order — close stdin, let the server exit on
     /// its own, then SIGTERM, then SIGKILL — and takes the whole process
     /// group: `npx`/`uvx` wrappers run the real server as a grandchild.
+    #[cfg(unix)]
     #[test]
     fn shutdown_closes_input_first_and_takes_the_whole_group() {
         let (_dir, seen) = fixture_file("events");
@@ -2369,6 +2468,141 @@ echo clean >> '{seen}'"#,
             }
             assert!(gone, "the server's background child outlived it");
         }
+    }
+
+    #[test]
+    fn windows_mcp_search_respects_the_entrys_path_regardless_of_case() {
+        let env = BTreeMap::from([("pAtH".to_string(), "server-only-search-path".to_string())]);
+        assert_eq!(windows_path_override(&env), Some("server-only-search-path"));
+        let env = BTreeMap::from([
+            ("PATH".to_string(), "ignored".to_string()),
+            ("Path".to_string(), String::new()),
+        ]);
+        assert_eq!(
+            windows_path_override(&env),
+            Some(""),
+            "an empty override does not fall back"
+        );
+        assert_eq!(windows_path_override(&BTreeMap::new()), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_mcp_fixture() {
+        // Re-exec this test binary as an argv-aware server, not a shell. It
+        // also runs in the ordinary suite, where it has nothing to serve.
+        let Some(tag) = std::env::var_os("AZ_TEST_MCP_STDIO") else {
+            return;
+        };
+        let args: Vec<_> = std::env::args()
+            .skip_while(|arg| arg != "--")
+            .skip(1)
+            .collect();
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line).unwrap();
+        let request: Value = serde_json::from_str(&line).unwrap();
+        let answer = json!({"jsonrpc":"2.0", "id":request["id"], "result": {
+            "args": args,
+            "tag": tag.to_str(),
+            "cwd": std::env::current_dir().unwrap(),
+            "method": request["method"],
+            "params": request["params"],
+        }});
+        // libtest may already have printed a "test …" prefix.
+        println!("\n{answer}");
+        // EOF is the graceful shutdown signal; acknowledge it in the cwd.
+        std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink()).unwrap();
+        std::fs::write("stdio closed", "done").unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_mcp_round_trips_argv_env_cwd_and_graceful_shutdown() {
+        let exe = std::env::current_exe().unwrap();
+        let cwd = tempfile::Builder::new()
+            .prefix("MCP work ")
+            .tempdir()
+            .unwrap();
+        let env = BTreeMap::from([
+            (
+                "pAtH".into(),
+                exe.parent().unwrap().to_str().unwrap().into(),
+            ),
+            ("AZ_TEST_MCP_STDIO".into(), "東京".into()),
+        ]);
+        let fixture = concat!("llm::mcp::transport::tests::", "windows_mcp_fixture");
+        let words = [
+            "",
+            "it's $HOME & %PATH%",
+            r#"a "quote""#,
+            "path with spaces\\",
+            "café",
+        ];
+        let args: Vec<_> = ["--exact", fixture, "--nocapture", "--"]
+            .into_iter()
+            .chain(words)
+            .map(str::to_owned)
+            .collect();
+        let mut transport = StdioTransport::spawn(
+            exe.file_name().unwrap().to_str().unwrap(),
+            &args,
+            &env,
+            Some(cwd.path()),
+            None,
+        )
+        .unwrap_or_else(|err| panic!("fixture launch: {err}"));
+        let answer = transport
+            .request(
+                "probe",
+                json!({"value":"café"}),
+                Duration::from_secs(10),
+                &CancelToken::new(),
+            )
+            .unwrap();
+        assert_eq!(answer["args"], json!(words));
+        assert_eq!(answer["tag"], "東京");
+        let child_cwd: std::path::PathBuf = serde_json::from_value(answer["cwd"].clone()).unwrap();
+        assert_eq!(
+            child_cwd.canonicalize().unwrap(),
+            cwd.path().canonicalize().unwrap()
+        );
+        assert_eq!(answer["method"], "probe");
+        assert_eq!(answer["params"], json!({"value":"café"}));
+        transport.shutdown(Duration::from_secs(5));
+        assert!(cwd.path().join("stdio closed").is_file());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_mcp_only_resolves_exe_files_in_the_selected_location() {
+        let cwd = tempfile::tempdir().unwrap();
+        let on_path = tempfile::tempdir().unwrap();
+        let paths = std::env::join_paths([std::path::Path::new("."), on_path.path()]).unwrap();
+        for file in ["probe.cmd", "probe.EXE"] {
+            std::fs::write(on_path.path().join(file), "fixture").unwrap();
+        }
+        std::fs::write(cwd.path().join("relative.exe"), "fixture").unwrap();
+        let resolve = |name| windows_server_program(name, Some(cwd.path()), Some(&paths));
+        assert_eq!(resolve("probe").unwrap(), on_path.path().join("probe.exe"));
+        assert_eq!(
+            resolve(r".\relative.exe").unwrap(),
+            cwd.path().join("relative.exe")
+        );
+        assert!(resolve("relative").is_err(), "no implicit cwd fallback");
+        assert!(
+            resolve("probe.cmd")
+                .unwrap_err()
+                .to_string()
+                .contains(".cmd and .bat")
+        );
+        assert!(
+            windows_server_program(
+                "probe.exe",
+                Some(cwd.path()),
+                Some(std::ffi::OsStr::new(""))
+            )
+            .is_err()
+        );
     }
 
     #[test]

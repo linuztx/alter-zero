@@ -49,7 +49,12 @@ pub(crate) struct PluginResult {
 }
 
 /// What the page says with no config home to keep plugins in.
-const NO_STORE: &str = "No config home — set HOME or ALTER_ZERO_CONFIG_DIR to keep plugins";
+fn no_store() -> String {
+    format!(
+        "No config home — set {} or ALTER_ZERO_CONFIG_DIR to keep plugins",
+        host::HOME_ENV
+    )
+}
 
 /// How often the page is redrawn while a job runs, so its clock moves with
 /// no other event.
@@ -71,7 +76,7 @@ pub(crate) fn load_plugins(store: Option<&PluginStore>, project: &Path) -> Loade
 /// (`docs/config/agents-dir.md`). Read only while the page is open or a job runs,
 /// never at startup: the catalogs are the page's to read.
 pub(crate) fn found_marketplaces(project: &Path) -> Vec<FoundMarketplace> {
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    let home = host::home_dir();
     find_marketplaces(project, home.as_deref())
 }
 
@@ -85,7 +90,7 @@ pub(crate) fn plugin_mcp_entries(
     project: &Path,
 ) -> (Vec<McpServerEntry>, BTreeMap<String, McpHold>) {
     let reviews = trust.server_reviews();
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    let home = host::home_dir();
     let mut entries = Vec::new();
     let mut held = BTreeMap::new();
     for server in loaded.servers() {
@@ -192,7 +197,7 @@ fn run_op(
             (result, ok)
         }
         PluginOp::AddMarketplace(text) => {
-            let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+            let home = host::home_dir();
             let result = parse_marketplace_source(text, project, home.as_deref())
                 .and_then(|source| store.add_marketplace(&source, cancel, now))
                 .map(|added| PluginDone {
@@ -264,7 +269,7 @@ impl Session<'_> {
                 &found_marketplaces(&self.cwd),
             ),
             None => PluginCatalog {
-                error: Some(NO_STORE.to_string()),
+                error: Some(no_store()),
                 ..PluginCatalog::default()
             },
         }
@@ -296,7 +301,7 @@ impl Session<'_> {
         let Some(store) = self.plugin_store.clone() else {
             let _ = tx.send(PluginResult {
                 round,
-                outcome: Err(NO_STORE.to_string()),
+                outcome: Err(no_store()),
                 reload: false,
             });
             return;

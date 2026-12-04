@@ -1,6 +1,6 @@
 //! The tool-permission gate as the loop sees it (`docs/tools/permissions.md`).
 //!
-//! A `write`/`edit`/`bash` call raises the inline prompt and its own thread
+//! A tool call that needs approval raises the inline prompt and its thread
 //! **blocks** on [`PermissionGate`] until the user answers. Three things had to
 //! travel together for that to work — the gate, the file its rules persist to,
 //! and this project's key inside that file — so [`PermissionStore`] holds all
@@ -81,6 +81,7 @@ impl PermissionStore {
             if let Some(entry) = saved.project(&store.project) {
                 let (prefixes, exact) = entry.command_sets();
                 gate.seed_commands(prefixes, exact);
+                gate.seed_powershell_scripts(entry.allow_powershell_scripts.iter().cloned());
             }
             let seed = seed.or_else(config::permission_mode_seed);
             gate.set_mode(saved.starting_mode(&store.project, seed));
@@ -117,6 +118,11 @@ impl PermissionStore {
                     self.path.as_deref(),
                     &self.project,
                     &gate.rules(),
+                ),
+                PermissionKind::PowerShell => config::save_permission_powershell_script(
+                    self.path.as_deref(),
+                    &self.project,
+                    &request.target,
                 ),
                 // A session's approval is not a rule — nothing new to save.
                 PermissionKind::Session => {}
@@ -213,7 +219,7 @@ impl Session<'_> {
             // footer segment, and confirms with a toast.
             self.permissions.remember(request);
             let toast = match request.kind {
-                PermissionKind::Bash | PermissionKind::Mcp => format!(
+                PermissionKind::Bash | PermissionKind::PowerShell | PermissionKind::Mcp => format!(
                     "Won't ask again for {} in this project",
                     ui::permission_remember_label(request)
                 ),

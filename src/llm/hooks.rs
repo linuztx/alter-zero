@@ -801,6 +801,69 @@ impl CommandHooks {
         )
     }
 
+    /// Spawn a selected handler without reinterpreting its review text.
+    fn spawn_handler(&self, handler: &CommandHook) -> std::io::Result<subprocess::ShellChild> {
+        #[cfg(unix)]
+        type Command = std::process::Command;
+        #[cfg(windows)]
+        type Command = windows_spawn::Command;
+        let configure = |cmd: &mut Command| {
+            cmd.stdin(subprocess::ShellStdio::piped())
+                .current_dir(&self.cwd);
+            for var in PROJECT_DIR_VARS {
+                cmd.env(var, &self.project_dir);
+            }
+            for (name, value) in &handler.env {
+                cmd.env(name, value);
+            }
+        };
+        #[cfg(unix)]
+        return subprocess::spawn_shell_with(
+            self.detach_helper.as_deref(),
+            &handler.command,
+            configure,
+        );
+        #[cfg(windows)]
+        match &handler.launch {
+            crate::hooks::WindowsHookLaunch::PowerShell(script) => {
+                subprocess::spawn_shell_with(self.detach_helper.as_deref(), script, configure)
+            }
+            crate::hooks::WindowsHookLaunch::Exec { program, args } => {
+                use std::ffi::OsStr;
+                let expand = |word: &str| {
+                    crate::hooks::expand_exec_word(word, |name| {
+                        handler
+                            .env
+                            .iter()
+                            .rev()
+                            .find_map(|(var, value)| {
+                                var.eq_ignore_ascii_case(name).then(|| OsStr::new(value))
+                            })
+                            .or_else(|| {
+                                PROJECT_DIR_VARS
+                                    .contains(&name)
+                                    .then(|| self.project_dir.as_os_str())
+                            })
+                    })
+                };
+                let program = PathBuf::from(expand(program));
+                let program =
+                    if program.file_name() == Some(program.as_os_str()) || program.is_absolute() {
+                        program
+                    } else {
+                        // The initial program resolves in the parent process,
+                        // so resolve an explicit relative path in the hook cwd.
+                        std::path::absolute(&self.cwd)?.join(program)
+                    };
+                let args: Vec<_> = args.iter().map(|arg| expand(arg)).collect();
+                subprocess::spawn_program_with(program, &args, configure)
+            }
+            crate::hooks::WindowsHookLaunch::Unsupported { reason, .. } => Err(
+                std::io::Error::new(std::io::ErrorKind::Unsupported, reason.clone()),
+            ),
+        }
+    }
+
     /// Spawn one handler, feed it `payload` on stdin, and wait for it.
     fn run_handler(
         &self,
@@ -813,25 +876,7 @@ impl CommandHooks {
             file: handler.source.clone(),
             ..HookRun::default()
         };
-        let cwd = self.cwd.clone();
-        let project_dir = self.project_dir.clone();
-        let own_env = handler.env.clone();
-        let spawned = subprocess::spawn_shell_with(
-            self.detach_helper.as_deref(),
-            &handler.command,
-            move |cmd| {
-                cmd.stdin(std::process::Stdio::piped()).current_dir(&cwd);
-                for var in PROJECT_DIR_VARS {
-                    cmd.env(var, &project_dir);
-                }
-                // A plugin's hook is told where its plugin lives
-                // (`docs/extensions/plugins.md`): the shell expands the names its
-                // command was written with.
-                for (name, value) in &own_env {
-                    cmd.env(name, value);
-                }
-            },
-        );
+        let spawned = self.spawn_handler(handler);
         let mut child = match spawned {
             Ok(child) => child,
             Err(err) => {
@@ -901,6 +946,13 @@ impl CommandHooks {
             }
             std::thread::sleep(POLL_INTERVAL);
         };
+
+        // The job owns any Windows descendants left behind by the hook.
+        // Stop them now, before draining their inherited pipe handles.
+        #[cfg(windows)]
+        if status.is_some() {
+            subprocess::kill_process_group(&mut child);
+        }
 
         // The hook is over when its own process is. The pipes normally close
         // with it — or with the group kill above — but a process it left
@@ -1950,11 +2002,85 @@ mod tests {
         )
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn windows_hooks_read_utf8_payload_and_return_json_or_exit_two() {
+        let script = r#"
+            $payload = [Console]::In.ReadToEnd() | ConvertFrom-Json
+            if ($payload.tool_input.command -ne 'café 東京') { throw 'incorrect stdin' }
+            if ($payload.tool_input.block) {
+                [Console]::Error.WriteLine('refusé 東京')
+                exit 2
+            }
+            @{ hookSpecificOutput = @{ hookEventName = 'PreToolUse'; additionalContext = 'café 東京' } } | ConvertTo-Json -Compress
+        "#;
+        let file = serde_json::json!({"hooks":{"PreToolUse":[{
+            "matcher":"Bash", "hooks":[{"type":"command", "shell":"powershell", "command":script, "timeout":15}]
+        }]}});
+        let hooks = hooks_for(&file.to_string());
+        let cancel = CancelToken::new();
+        let output = hooks.pre_tool_use(&call("powershell", r#"{"command":"café 東京"}"#), &cancel);
+        assert!(output.blocked.is_none(), "{output:?}");
+        assert!(
+            output
+                .context
+                .as_deref()
+                .is_some_and(|context| context.ends_with("café 東京")),
+            "{output:?}"
+        );
+        let output = hooks.pre_tool_use(
+            &call("powershell", r#"{"command":"café 東京","block":true}"#),
+            &cancel,
+        );
+        assert_eq!(
+            output.blocked.map(|block| block.reason).as_deref(),
+            Some("refusé 東京")
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_hooks_report_a_trusted_legacy_guard_without_running_it() {
+        // This would block if reinterpreted as PowerShell. The older
+        // approval string is still matched so the failure is visible.
+        let script = "exit 2";
+        for shell in [Some("bash"), None] {
+            let file = serde_json::json!({"hooks":{"PreToolUse":[{
+                "matcher":"Bash", "hooks":[{"type":"command", "shell":shell, "command":script}]
+            }]}});
+            let file = HooksFile::parse(&file.to_string()).unwrap();
+            let trusted = crate::trust::trusted_only(&file, &|identity| identity.command == script);
+            let hooks = hooks_for(
+                &serde_json::json!({"hooks":{"PreToolUse":[{
+                    "matcher":"Bash", "hooks":[{"type":"command", "shell":shell, "command":script}]
+                }]}})
+                .to_string(),
+            );
+            let hooks = CommandHooks {
+                file: Arc::new(trusted),
+                ..hooks
+            };
+            let output = hooks.pre_tool_use(&call("powershell", "{}"), &CancelToken::new());
+            assert!(
+                output.blocked.is_none(),
+                "must not run legacy shell text: {output:?}"
+            );
+            assert!(
+                output
+                    .note
+                    .as_deref()
+                    .is_some_and(|note| note.contains("not") && note.contains("Windows")),
+                "{output:?}"
+            );
+        }
+    }
+
     /// A payload is built only for an event with a hook to read it: a tool
     /// event's carries the call's arguments and output, and one `Stop` hook
     /// used to have every call build its payloads for nobody. What the
     /// configuration says is wrong still reaches the call — the warnings
     /// come from choosing the handlers, not from running them.
+    #[cfg(unix)]
     #[test]
     fn a_payload_is_built_only_when_a_hook_will_read_it() {
         let hooks = hooks_for(
@@ -1997,46 +2123,65 @@ mod tests {
         );
     }
 
+    const TEST_HOME: &str = if cfg!(windows) {
+        r"C:\home\u"
+    } else {
+        "/home/u"
+    };
+    const TEST_CONFIG: &str = if cfg!(windows) {
+        r"C:\home\u\.alter-zero\hooks.json"
+    } else {
+        "/home/u/.alter-zero/hooks.json"
+    };
+    const SHORT_TEST_CONFIG: &str = if cfg!(windows) {
+        r"~\.alter-zero\hooks.json"
+    } else {
+        "~/.alter-zero/hooks.json"
+    };
+
     #[test]
     fn a_block_names_its_event_and_hook_to_both_and_says_what_to_do_to_the_model() {
         let block = HookBlock {
             reason: "no destructive deletes".into(),
             hook: Some(HookOrigin {
                 command: "~/.alter-zero/hooks/guard.sh".into(),
-                file: Some("/home/u/.alter-zero/hooks.json".into()),
+                file: Some(TEST_CONFIG.into()),
             }),
         };
-        let (display, result) = block_texts("PreToolUse", &block, Some(Path::new("/home/u")));
+        let (display, result) = block_texts("PreToolUse", &block, Some(Path::new(TEST_HOME)));
         // The cell says which event's hook refused, which hook, and the file
         // it is configured in — named the way the startup review and the
         // `/hooks` menu name it.
         assert_eq!(
             display,
-            "Blocked by PreToolUse hook: no destructive deletes\n\
+            format!(
+                "Blocked by PreToolUse hook: no destructive deletes\n\
              Hook: ~/.alter-zero/hooks/guard.sh\n\
-             Config: ~/.alter-zero/hooks.json"
+             Config: {SHORT_TEST_CONFIG}"
+            )
         );
         // The model reads the same with the file's absolute path, which it
         // can open, and one line on what to do.
-        assert_eq!(
-            result,
-            "Blocked by PreToolUse hook: no destructive deletes\n\
-             Hook: ~/.alter-zero/hooks/guard.sh\n\
-             Config: /home/u/.alter-zero/hooks.json\n\
-             Do not retry the same call; address the reason or ask the user."
-        );
         // No home to name it from: the cell names the file as recorded.
         let (display, _) = block_texts("PreToolUse", &block, None);
-        assert!(
-            display.ends_with("\nConfig: /home/u/.alter-zero/hooks.json"),
-            "{display}"
+        assert_eq!(
+            display,
+            format!(
+                "Blocked by PreToolUse hook: no destructive deletes\n\
+             Hook: ~/.alter-zero/hooks/guard.sh\n\
+             Config: {TEST_CONFIG}"
+            )
+        );
+        assert_eq!(
+            result,
+            format!("{display}\nDo not retry the same call; address the reason or ask the user.")
         );
         // No handler known (a fake sink): the event alone, no `Hook:` line to
         // guess.
         let (display, unnamed) = block_texts(
             "PermissionRequest",
             &HookBlock::from("never in prod"),
-            Some(Path::new("/home/u")),
+            Some(Path::new(TEST_HOME)),
         );
         assert_eq!(display, "Blocked by PermissionRequest hook: never in prod");
         assert_eq!(
@@ -2053,15 +2198,16 @@ mod tests {
         // and the `/hooks` detail page; held to it rather than imported, since
         // the backend reaches into no renderer. Never cwd-relative: the cell's
         // text is recorded, and a `/resume` from another directory replays it.
-        let home = Path::new("/home/u");
+        let home = Path::new(TEST_HOME);
+        let repo = home.join("repo").join(".alter-zero").join("hooks.json");
         for file in [
-            "/home/u/.alter-zero/hooks.json",
-            "/home/u/repo/.alter-zero/hooks.json",
+            PathBuf::from(TEST_CONFIG),
+            repo.clone(),
             // Containment is component-wise: another user's home is not `~`.
-            "/home/user2/.alter-zero/hooks.json",
-            "/etc/alter-zero/hooks.json",
+            home.with_file_name("user2").join("hooks.json"),
+            std::env::temp_dir().join("hooks.json"),
         ] {
-            let file = Path::new(file);
+            let file = file.as_path();
             // A known home, none, and the homes that name no directory —
             // `$HOME` set but empty, or relative.
             for home in [
@@ -2079,8 +2225,12 @@ mod tests {
             }
         }
         assert_eq!(
-            shown_file(Path::new("/home/u/repo/.alter-zero/hooks.json"), Some(home)),
-            "~/repo/.alter-zero/hooks.json"
+            shown_file(&repo, Some(home)),
+            if cfg!(windows) {
+                r"~\repo\.alter-zero\hooks.json"
+            } else {
+                "~/repo/.alter-zero/hooks.json"
+            }
         );
     }
 
@@ -2164,11 +2314,11 @@ mod tests {
         (run, parsed)
     }
 
-    /// A handler of `hooks.json` under `/home/u` that ran for 412 ms.
+    /// A handler of `hooks.json` under the test home that ran for 412 ms.
     fn run_of(command: &str, exit_code: Option<i32>) -> HookRun {
         HookRun {
             command: command.into(),
-            file: Some("/home/u/.alter-zero/hooks.json".into()),
+            file: Some(TEST_CONFIG.into()),
             exit_code,
             elapsed: Duration::from_millis(412),
             ..HookRun::default()
@@ -2196,7 +2346,7 @@ mod tests {
             HookEvent::Stop,
             std::slice::from_ref(&blocked),
             &[],
-            Some(Path::new("/home/u")),
+            Some(Path::new(TEST_HOME)),
         )
         .expect("a block is something said");
         assert_eq!(
@@ -2205,7 +2355,7 @@ mod tests {
                 event: "Stop".into(),
                 hooks: vec![RanHook {
                     command: command.into(),
-                    config: Some("~/.alter-zero/hooks.json".into()),
+                    config: Some(SHORT_TEST_CONFIG.into()),
                     millis: 412,
                     said: vec![HookSaid::Feedback(
                         "Stop hook feedback: There are uncommitted Git changes.".into()
@@ -2526,6 +2676,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_hook_reads_the_payload_on_stdin_and_can_block_on_what_it_finds() {
         // The end-to-end contract in one command: read stdin, inspect
@@ -2549,6 +2700,7 @@ mod tests {
         assert_eq!(allowed, PreToolVerdict::default(), "a silent hook allows");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_verdict_names_the_hooks_json_its_hook_was_read_from() {
         let path = PathBuf::from("/home/u/.alter-zero/hooks.json");
@@ -2584,6 +2736,7 @@ mod tests {
         assert_eq!(verdict, PreToolVerdict::default());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_json_verdict_can_deny_rewrite_and_add_context_at_once() {
         let hooks = hooks_for(&pre_hook(
@@ -2607,6 +2760,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_rewrite_alone_is_named_on_the_cell() {
         // Silently, the cell would show the hook's command as if the model
@@ -2625,6 +2779,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_hook_that_exceeds_its_timeout_is_killed_and_fails_open() {
         let json = r#"{"hooks":{"PreToolUse":[{"hooks":[
@@ -2645,6 +2800,7 @@ mod tests {
         assert!(note.contains("timed out"), "{note}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_payload_bigger_than_the_pipe_buffer_never_wedges_the_cancel() {
         // The regression: the payload write used to run on the calling thread
@@ -2673,6 +2829,7 @@ mod tests {
         assert!(verdict.is_quiet() || verdict.note.is_some());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_payload_bigger_than_the_pipe_buffer_never_defeats_the_timeout() {
         // The Esc twin above proves the cancel path; this one proves the
@@ -2695,6 +2852,7 @@ mod tests {
         assert!(note.contains("timed out"), "{note}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_cancelled_turn_reaps_a_running_hook_promptly() {
         let json = r#"{"hooks":{"PreToolUse":[{"hooks":[
@@ -2716,6 +2874,7 @@ mod tests {
         assert_eq!(verdict.blocked, None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_process_a_hook_leaves_holding_its_output_never_holds_the_event_up() {
         // `server &` with no redirect: the hook is done when its own process
@@ -2747,6 +2906,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_tool_call_never_waits_on_a_process_its_hook_left_running() {
         let hooks = hooks_for(&pre_hook("sleep 6 &"));
@@ -2768,6 +2928,7 @@ mod tests {
         assert!(verdict.note.is_some(), "the user hears about it");
     }
 
+    #[cfg(unix)]
     #[test]
     fn two_matching_hooks_both_run_and_the_first_block_wins() {
         let json = r#"{"hooks":{"PreToolUse":[
@@ -2784,6 +2945,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn post_tool_use_sees_the_output_and_turns_a_block_into_model_feedback() {
         let json = r#"{"hooks":{"PostToolUse":[{"matcher":"bash","hooks":[
@@ -2808,6 +2970,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_failed_call_fires_post_tool_use_failure_not_post_tool_use() {
         // Claude Code's split (`docs/extensions/hooks.md`): PostToolUse is a success's,
@@ -2854,6 +3017,7 @@ mod tests {
         assert!(quiet.context.is_none() && quiet.note.is_none(), "{quiet:?}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn stop_failure_matches_the_error_type_and_a_subagents_round_fires_none() {
         // Claude Code's StopFailure: the matcher is the error type, and the
@@ -2891,6 +3055,7 @@ mod tests {
         let _ = std::fs::remove_file(&probe);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_permission_prompt_notifies_without_holding_the_prompt_up() {
         // Claude Code's Notification(permission_prompt): fired as the prompt
@@ -2938,6 +3103,7 @@ mod tests {
         let _ = std::fs::remove_file(&probe);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_cancelled_turn_reaps_a_running_notifier() {
         // Fired off the gate's thread, the notifier still belongs to the
@@ -2963,6 +3129,7 @@ mod tests {
     /// A `hooks.json` recording each listed event's payload, one JSON line
     /// apiece, to `log` — `Notification` after `notify_delay` (a shell
     /// fragment run first, so a slow notifier can be told apart).
+    #[cfg(unix)]
     fn recording_hooks(log: &Path, notify_delay: &str, events: &[&str]) -> CommandHooks {
         let record = format!(
             "p=$(cat); {notify_delay}printf '%s\\n' \"$p\" >> {}",
@@ -2988,6 +3155,7 @@ mod tests {
 
     /// The log's payloads once it holds `count` of them (or the deadline
     /// passed), as `(event, message-or-reason)` pairs.
+    #[cfg(unix)]
     fn recorded(log: &Path, count: usize) -> Vec<(String, String)> {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
@@ -3014,6 +3182,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn notifications_run_one_at_a_time_in_the_order_their_prompts_showed() {
         // A slow notifier for the first prompt, a quick one for the second:
@@ -3068,6 +3237,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_later_hook_event_waits_for_a_notification_already_shown() {
         // The prompt is answered at once and the call runs — the prompt is
@@ -3087,6 +3257,7 @@ mod tests {
         let _ = std::fs::remove_file(&log);
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_event_with_no_hook_of_its_own_never_waits_on_a_notifier() {
         // Ordering is about what hooks see; a call whose event runs nothing
@@ -3108,6 +3279,7 @@ mod tests {
         let _ = std::fs::remove_file(&log);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_notification_whose_turn_ended_while_it_queued_never_runs() {
         // Behind a slow notifier, a second prompt's notification waits its
@@ -3138,6 +3310,7 @@ mod tests {
         let _ = std::fs::remove_file(&log);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_quit_ends_after_a_notification_already_shown_and_within_its_budget() {
         // SessionEnd is last — after a notification shown before the quit —
@@ -3194,6 +3367,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn permission_request_can_answer_in_the_users_stead_both_ways() {
         let deny = hooks_for(
@@ -3241,6 +3415,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_sink_that_knows_the_users_home_names_the_hooks_file_from_it_on_the_cell() {
         // The boundary hands the sink the user's home, so the red cell names
@@ -3286,6 +3461,7 @@ mod tests {
         assert_eq!(NoHooks.home(), None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_permission_request_hook_that_exits_two_denies_the_call() {
         let hooks = hooks_for(
@@ -3310,6 +3486,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_broken_permission_request_sibling_rides_the_allow_note() {
         // Two handlers: one that cannot spawn (a warning) and one that
@@ -3336,6 +3513,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_subagent_start_hooks_plain_output_becomes_that_agents_context() {
         // SubagentStart is one of the events whose plain stdout *is* the
@@ -3377,6 +3555,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_lead_sinks_stop_fires_the_stop_event_and_a_block_is_the_feedback() {
         let probe = std::env::temp_dir().join("alter-zero-hook-stop-probe.json");
@@ -3415,6 +3594,7 @@ mod tests {
         let _ = std::fs::remove_file(&probe);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_tagged_sinks_stop_fires_subagent_stop_and_matches_the_agent_type() {
         let probe = std::env::temp_dir().join("alter-zero-hook-substop-probe.json");
@@ -3456,6 +3636,7 @@ mod tests {
         assert!(!probe.exists(), "the matcher gates on agent_type");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_stop_hooks_continue_false_outranks_its_own_block() {
         // codex's aggregate rule: a hook that says *stop everything* is not
@@ -3473,6 +3654,7 @@ mod tests {
         assert_eq!(rows, vec!["Stopped by Stop hook: no reason given"]);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_subagents_calls_carry_its_identity_into_the_payload() {
         // The hook writes what it was told to a file; we read it back.
@@ -3490,6 +3672,7 @@ mod tests {
         let _ = std::fs::remove_file(&probe);
     }
 
+    #[cfg(unix)]
     #[test]
     fn payloads_report_the_live_permission_mode_and_conversation() {
         // The regression: the sink used to freeze `permission_mode: None`
@@ -3571,6 +3754,7 @@ mod tests {
         let _ = std::fs::remove_file(&probe);
     }
 
+    #[cfg(unix)]
     #[test]
     fn session_start_drains_the_queued_sources_once_and_matches_on_them() {
         // codex's pending-source model: bootstrap/`/clear`/`/resume` queue a
@@ -3613,6 +3797,7 @@ mod tests {
 
     /// A sink over one `SessionStart` handler running `command`, `startup`
     /// queued — what bootstrap leaves for the boundary to fire.
+    #[cfg(unix)]
     fn session_start_hooks(command: &str) -> CommandHooks {
         let hooks = hooks_for(&format!(
             r#"{{"hooks":{{"SessionStart":[{{"matcher":"startup","hooks":[
@@ -3628,6 +3813,7 @@ mod tests {
         hooks
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_session_start_fired_as_the_session_opens_runs_in_the_background() {
         // Claude Code's timing (`docs/extensions/hooks.md`): SessionStart runs in the
@@ -3658,6 +3844,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_cancelled_turn_leaves_the_session_start_for_the_next_one() {
         // An Esc while the first turn waits stops the wait, not the hook:
@@ -3670,6 +3857,7 @@ mod tests {
         assert_eq!(hooks.session_start(&CancelToken::new()).contexts, ["ctx"]);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_discarded_session_start_applies_to_nothing_and_is_reaped() {
         // A `/clear` or a switch while the hooks still run: nothing they
@@ -3689,6 +3877,7 @@ mod tests {
         assert!(!probe.exists(), "the discarded hook ran on");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_later_session_start_replaces_one_no_turn_read() {
         // `/clear` fires its own SessionStart: whatever the startup one
@@ -3717,6 +3906,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn user_prompt_submit_blocks_adds_context_and_skips_synthetic_turns() {
         let file = HooksFile::parse(
@@ -3765,6 +3955,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_prompt_stopped_without_a_reason_reads_as_no_reason_given() {
         let hooks = hooks_for(
@@ -3938,6 +4129,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn session_end_runs_under_a_hard_budget_and_matches_on_the_reason() {
         // Quitting must never hang on a hook: the whole event is capped at
@@ -3968,6 +4160,7 @@ mod tests {
         let _ = std::fs::remove_file(&probe);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_compact_wrapper_maps_the_turn_onto_the_compact_events() {
         // PreCompact rides the wrapper's prompt hook (context = extra
@@ -4026,6 +4219,7 @@ mod tests {
         let _ = std::fs::remove_file(&probe);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_hook_found_through_the_project_dir_runs_from_a_subdirectory() {
         // The documented way to reach a project's own hook scripts:
@@ -4071,6 +4265,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&project);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_project_dir_is_exported_under_both_names() {
         let probe = std::env::temp_dir().join("alter-zero-hook-env-probe.txt");
@@ -4087,6 +4282,7 @@ mod tests {
         let _ = std::fs::remove_file(&probe);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_plugins_hook_is_told_where_its_plugin_lives() {
         // The command is the author's, unexpanded: the shell it runs under

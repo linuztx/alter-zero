@@ -8,12 +8,14 @@
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use alter_zero::app::{Action, App};
 use alter_zero::background::{BackgroundRegistry, BgEvent};
 use alter_zero::context::context_messages_full;
+use alter_zero::llm::tools::SHELL_TOOL;
 use alter_zero::llm::{LlmBackend, ModelConfig, WireApi};
 use alter_zero::permission::PermissionGate;
 use alter_zero::secrets::{SecretDraft, SecretRegistry, SecretStore, SecretValue, secret_section};
@@ -183,14 +185,27 @@ fn backend(base: &str, secrets: &SecretRegistry) -> LlmBackend {
 /// (`tui::models::session_backend`) — and its event stream.
 fn registry(
     secrets: &SecretRegistry,
-    dir: &std::path::Path,
+    dir: &Path,
 ) -> (
     BackgroundRegistry,
     tokio::sync::mpsc::UnboundedReceiver<BgEvent>,
 ) {
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-    let registry = BackgroundRegistry::new(tx, dir.join("tasks")).with_secrets(secrets.clone());
+    let registry = BackgroundRegistry::new(tx, dir.join("tasks"))
+        .with_detach_helper(Some(env!("CARGO_BIN_EXE_alter-zero").into()))
+        .with_secrets(secrets.clone());
     (registry, rx)
+}
+
+/// A temp path as one string literal in the command's own dialect.
+fn shell_path(path: &Path) -> String {
+    let path = path.to_str().expect("a Unicode fixture path");
+    let escaped = if cfg!(windows) {
+        path.replace('\'', "''")
+    } else {
+        path.replace('\'', r"'\''")
+    };
+    format!("'{escaped}'")
 }
 
 /// Every request the stand-in was sent, each checked free of the value.
@@ -218,15 +233,21 @@ fn first_tool_end(events: &[StreamEvent]) -> (String, bool) {
 fn a_command_gets_the_value_while_the_screen_and_the_model_get_the_placeholder() {
     let secrets = secrets();
     let dir = tempfile::tempdir().expect("a temp dir");
-    let file = dir.path().join("token.txt");
-    let command = format!(
-        "printf 'token=%s\\n' '<secret:DEMO_TOKEN>' > '{0}' && cat '{0}'",
-        file.display()
-    );
+    let file = dir.path().join("demo's token.txt");
+    let path = shell_path(&file);
+    let command = if cfg!(windows) {
+        // Match printf's exact UTF-8/LF bytes; PowerShell 5 redirects as UTF-16.
+        format!(
+            "[IO.File]::WriteAllText({path}, ('token=<secret:DEMO_TOKEN>' + [char]10)); \
+             Get-Content -LiteralPath {path}"
+        )
+    } else {
+        format!("printf 'token=%s\\n' '<secret:DEMO_TOKEN>' > {path} && cat {path}")
+    };
     let (base, requests) = stand_in(vec![
         fixed(tool_round(
             "call_1",
-            "bash",
+            SHELL_TOOL,
             &serde_json::json!({"command": command, "description": "Use the token"}),
         )),
         fixed(text_round("done")),
@@ -325,6 +346,8 @@ fn a_file_written_through_a_placeholder_reads_back_masked_and_edits_through_it()
     );
 }
 
+// Captured PowerShell has no interactive input tool or terminal echo mode.
+#[cfg(unix)]
 #[test]
 fn a_password_typed_through_a_placeholder_reaches_the_program_alone() {
     // The login the feature exists for: a program reads a password with
@@ -386,12 +409,17 @@ fn a_background_command_is_named_by_its_placeholder() {
     let secrets = secrets();
     let dir = tempfile::tempdir().expect("a temp dir");
     let (registry, mut bg) = registry(&secrets, dir.path());
+    let command = if cfg!(windows) {
+        "Write-Output 'bg=<secret:DEMO_TOKEN>'"
+    } else {
+        "printf 'bg=%s\\n' '<secret:DEMO_TOKEN>'"
+    };
     let (base, requests) = stand_in(vec![
         fixed(tool_round(
             "call_bg",
-            "bash",
+            SHELL_TOOL,
             &serde_json::json!({
-                "command": "printf 'bg=%s\\n' '<secret:DEMO_TOKEN>'",
+                "command": command,
                 "description": "Print <secret:DEMO_TOKEN>",
                 "wait": 0,
             }),
@@ -417,7 +445,7 @@ fn a_background_command_is_named_by_its_placeholder() {
             _ => None,
         })
         .expect("the shell was announced");
-    assert_eq!(started.0, "printf 'bg=%s\\n' '<secret:DEMO_TOKEN>'");
+    assert_eq!(started.0, command);
     assert_eq!(started.1.as_deref(), Some("Print <secret:DEMO_TOKEN>"));
     // What it printed — a terminal's screen, or a pipe's lines — shows the
     // placeholder where the value was.
@@ -436,16 +464,26 @@ fn a_background_command_is_named_by_its_placeholder() {
     assert_no_request_carries_the_value(&requests);
 }
 
+/// A valid command that would leave a file if executed at all.
+fn command_with_missing_placeholder(marker: &Path) -> String {
+    let path = shell_path(marker);
+    if cfg!(windows) {
+        format!("[IO.File]::WriteAllText({path}, 'ran'); Write-Output '<secret:DEMO_TOKN>'")
+    } else {
+        format!("touch {path} && echo '<secret:DEMO_TOKN>'")
+    }
+}
+
 #[test]
 fn a_placeholder_naming_nothing_stored_is_refused_before_anything_runs() {
     let secrets = secrets();
     let dir = tempfile::tempdir().expect("a temp dir");
     let marker = dir.path().join("ran");
-    let command = format!("touch '{}' && echo <secret:DEMO_TOKN>", marker.display());
+    let command = command_with_missing_placeholder(&marker);
     let (base, requests) = stand_in(vec![
         fixed(tool_round(
             "call_1",
-            "bash",
+            SHELL_TOOL,
             &serde_json::json!({"command": command}),
         )),
         fixed(text_round("done")),
@@ -472,11 +510,11 @@ fn a_refused_placeholder_never_asks_for_permission() {
     let secrets = secrets();
     let dir = tempfile::tempdir().expect("a temp dir");
     let marker = dir.path().join("ran");
-    let command = format!("touch '{}' && echo <secret:DEMO_TOKN>", marker.display());
+    let command = command_with_missing_placeholder(&marker);
     let (base, _requests) = stand_in(vec![
         fixed(tool_round(
             "call_1",
-            "bash",
+            SHELL_TOOL,
             &serde_json::json!({"command": command}),
         )),
         fixed(text_round("done")),
@@ -534,6 +572,7 @@ fn a_value_the_user_types_reaches_the_model_as_its_placeholder() {
 
 /// The first 16 hex digits of `text`'s SHA-256 — `sha256sum | cut -c1-16`,
 /// computed by the tool itself so the test adds no dependency.
+#[cfg(unix)]
 fn sha256_prefix(text: &str) -> String {
     let output = std::process::Command::new("sh")
         .arg("-c")
@@ -550,6 +589,7 @@ fn sha256_prefix(text: &str) -> String {
 
 /// The session id the last tool result in `request` names — the `Running
 /// (session …` frame a waiting command reports.
+#[cfg(unix)]
 fn session_named_in(request: &str) -> String {
     let value: serde_json::Value = serde_json::from_str(request).expect("a JSON request");
     let result = value["messages"]
@@ -569,6 +609,7 @@ fn session_named_in(request: &str) -> String {
 }
 
 /// Every shell report that arrives within `window`.
+#[cfg(unix)]
 fn events_within(
     rx: &mut tokio::sync::mpsc::UnboundedReceiver<BgEvent>,
     window: Duration,

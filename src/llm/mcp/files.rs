@@ -3,6 +3,7 @@
 //! file wasn't already readable by, and through a symlink to the file it
 //! names — and the cross-process lock the token store is renewed under.
 
+use std::fs::{File, OpenOptions, TryLockError};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -10,14 +11,20 @@ use std::time::{Duration, Instant};
 /// The file-lock retry cadence.
 const LOCK_POLL: Duration = Duration::from_millis(20);
 
-/// An exclusive advisory lock (`flock`) on a file. The in-process mutexes
+/// An exclusive file lock. The in-process mutexes
 /// serialize this process's threads; this serializes **processes** — two
 /// sessions in different terminals share one token store, and the
 /// refresh-token replay the per-server lock exists to prevent is just as
 /// fatal when the second presenter is another process. Released on drop,
 /// and by the kernel when the process dies, so a crash never strands it.
 pub(super) struct FileLock {
-    _file: std::fs::File,
+    file: File,
+}
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        let _ = self.file.unlock();
+    }
 }
 
 /// Why no file lock was taken.
@@ -32,37 +39,29 @@ pub(super) enum LockMiss {
 
 impl FileLock {
     pub(super) fn acquire(path: &Path, deadline: Instant) -> Result<FileLock, LockMiss> {
+        if let Some(parent) = path.parent() {
+            create_private_dir(parent).map_err(|_| LockMiss::Unavailable)?;
+        }
+        let mut options = OpenOptions::new();
+        options.create(true).truncate(false).write(true);
         #[cfg(unix)]
         {
-            use rustix::fs::{FlockOperation, flock};
             use std::os::unix::fs::OpenOptionsExt;
-            if let Some(parent) = path.parent() {
-                create_private_dir(parent).map_err(|_| LockMiss::Unavailable)?;
-            }
-            let file = std::fs::OpenOptions::new()
-                .create(true)
-                .truncate(false)
-                .write(true)
-                .mode(0o600)
-                .open(path)
-                .map_err(|_| LockMiss::Unavailable)?;
-            loop {
-                match flock(&file, FlockOperation::NonBlockingLockExclusive) {
-                    Ok(()) => return Ok(FileLock { _file: file }),
-                    Err(rustix::io::Errno::WOULDBLOCK | rustix::io::Errno::INTR) => {
-                        if Instant::now() >= deadline {
-                            return Err(LockMiss::TimedOut);
-                        }
-                        std::thread::sleep(LOCK_POLL);
-                    }
-                    Err(_) => return Err(LockMiss::Unavailable),
-                }
-            }
+            options.mode(0o600);
         }
-        #[cfg(not(unix))]
-        {
-            let _ = (path, deadline);
-            Err(LockMiss::Unavailable)
+        let file = options.open(path).map_err(|_| LockMiss::Unavailable)?;
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(FileLock { file }),
+                Err(TryLockError::WouldBlock) => {
+                    let left = deadline.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        return Err(LockMiss::TimedOut);
+                    }
+                    std::thread::sleep(LOCK_POLL.min(left));
+                }
+                Err(_) => return Err(LockMiss::Unavailable),
+            }
         }
     }
 }
@@ -175,7 +174,6 @@ mod tests {
     /// The lock excludes another *open* of the file — the shape another
     /// process takes — not only another thread: two sessions in different
     /// terminals share one store.
-    #[cfg(unix)]
     #[test]
     fn the_file_lock_excludes_another_open_of_the_file() {
         let dir = tempfile::tempdir().unwrap();

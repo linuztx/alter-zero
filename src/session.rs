@@ -2075,13 +2075,27 @@ mod tests {
         assert!(message.images.is_empty());
     }
 
+    #[cfg(any(unix, windows))]
     #[test]
-    fn a_non_utf8_image_path_records_lossily_instead_of_panicking() {
-        // Serializing a non-UTF8 PathBuf is a serde_json error — it must not
-        // break `line`'s infallibility and panic the recorder mid-session.
-        // The lossy path merely fails to open later ([image unavailable]).
-        use std::os::unix::ffi::OsStrExt;
-        let bad = PathBuf::from(std::ffi::OsStr::from_bytes(b"/tmp/bad-\xff.png"));
+    fn a_non_unicode_image_path_records_lossily_instead_of_panicking() {
+        // Serializing a PathBuf that isn't Unicode is a serde_json error —
+        // it must not break `line`'s infallibility and panic mid-session.
+        // Use an invalid UTF-8 byte on Unix and a lone UTF-16 surrogate on Windows.
+        #[cfg(unix)]
+        let bad = {
+            use std::os::unix::ffi::OsStrExt;
+            PathBuf::from(std::ffi::OsStr::from_bytes(b"bad-\xff.png"))
+        };
+        #[cfg(windows)]
+        let bad = {
+            use std::os::windows::ffi::OsStringExt;
+            let wide: Vec<_> = "bad-"
+                .encode_utf16()
+                .chain([0xD800])
+                .chain(".png".encode_utf16())
+                .collect();
+            PathBuf::from(std::ffi::OsString::from_wide(&wide))
+        };
         let item = HistoryItem::Message(Message {
             role: Role::User,
             text: "[Image #1]".into(),
@@ -2090,8 +2104,10 @@ mod tests {
         });
         let line = item_line(&item, "t"); // must not panic
         let value: serde_json::Value = serde_json::from_str(&line).expect("valid JSON");
-        let recorded = value["payload"]["images"][0].as_str().expect("a string");
-        assert!(recorded.starts_with("/tmp/bad-"), "{recorded:?}");
+        assert_eq!(
+            value["payload"]["images"][0].as_str(),
+            Some("bad-\u{FFFD}.png")
+        );
     }
 
     #[test]

@@ -484,7 +484,10 @@ pub(crate) fn keep_numbered(
             .create_new(true)
             .open(&target)
         {
-            Ok(_reserved) => {
+            Ok(reserved) => {
+                // Windows cannot replace the destination while it is open.
+                // The file itself still reserves the number after close.
+                drop(reserved);
                 return match tmp.persist(&target) {
                     Ok(_file) => Ok(target),
                     Err(error) => {

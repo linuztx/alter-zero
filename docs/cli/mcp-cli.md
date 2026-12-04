@@ -113,8 +113,8 @@ alter-zero mcp list
   usage error). The boundary reads the secret **before** anything is
   written, so a missing one never leaves the server half-added: from
   `MCP_CLIENT_SECRET` when set, else a prompt on stderr with echo off when
-  stdin is a terminal (rustix's `termios`, restored after), else one line
-  of stdin — and keeps it in the owner-only token store's `clients`
+  stdin is a terminal (Unix termios or the Windows console mode, restored
+  after), else one line of stdin — and keeps it in the token store's `clients`
   section under the server's URL (`llm::mcp::save_client_secret`), never
   in `mcp.json`, where it outranks a `clientSecret` the file spells.
   A client entered on the `/mcp` auth page lives in that same `clients`

@@ -108,11 +108,15 @@ pub fn permission_request(
                 check_failure: None,
             })
         }
-        "bash" => {
+        "bash" | tools::POWERSHELL_TOOL => {
             let args: BashArgs = tools::parse_args(&call.arguments).ok()?;
             Some(PermissionRequest {
                 id: String::new(),
-                kind: PermissionKind::Bash,
+                kind: if call.name == tools::POWERSHELL_TOOL {
+                    PermissionKind::PowerShell
+                } else {
+                    PermissionKind::Bash
+                },
                 target: args.command,
                 body: String::new(),
                 detail: args
@@ -126,9 +130,9 @@ pub fn permission_request(
         }
         // Typing into a running session asks like a command does
         // (`docs/tools/bash-tools.md`) — what is typed there runs just the same.
-        // `bashwait`, `bashkill` and `bashlist` never ask: a wait only reads,
-        // a kill ends a command the model started (the ↓ manager's stop asks
-        // nothing either), a list only names them — so they fall through to
+        // Wait, kill and list companions never ask: a wait only reads, a kill
+        // ends a command the model started (the ↓ manager's stop asks nothing
+        // either), a list only names them — so they fall through to
         // the no-prompt arm below by name.
         tools::BASH_SEND_TOOL => {
             let args: tools::SendArgs = tools::parse_args(&call.arguments).ok()?;
@@ -201,7 +205,7 @@ fn session_request(
 /// rules, and when they don't already cover the call, raise the prompt and
 /// **block this thread** until the user answers (or the turn is cancelled).
 ///
-/// In [`PermissionMode::Auto`] a `bash` command — or an MCP tool call
+/// In [`PermissionMode::Auto`] a shell command — or an MCP tool call
 /// (`docs/extensions/mcp.md`) — the rules don't cover goes to the **classifier** instead
 /// of the user (`docs/tools/permissions.md`): an allowed verdict runs the call with
 /// the [`CLASSIFIER_ALLOWED_NOTE`] on its cell, a denial rejects it with the
@@ -313,7 +317,10 @@ pub fn approve_call(
         && gate.mode() == PermissionMode::Auto
         && matches!(
             request.kind,
-            PermissionKind::Bash | PermissionKind::Mcp | PermissionKind::Session
+            PermissionKind::Bash
+                | PermissionKind::PowerShell
+                | PermissionKind::Mcp
+                | PermissionKind::Session
         )
         && let Some(classify) = classify
     {
@@ -494,6 +501,88 @@ mod tests {
         .unwrap();
         assert_eq!(bare.detail, None);
         assert_eq!(bare.agent.as_deref(), Some("general-purpose"));
+    }
+
+    #[test]
+    fn a_powershell_script_gets_reviewed_even_if_it_looks_like_a_posix_read() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let gate = gate_in(PermissionMode::Auto);
+        gate.set_unattended();
+        gate.seed_commands(["ls".to_string()], std::iter::empty());
+        let classify = |request: &PermissionRequest| {
+            assert_eq!(crate::permission::title(request.kind), "PowerShell command");
+            assert_eq!(request.target, "ls -la");
+            assert_eq!(request.detail.as_deref(), Some("List files"));
+            Ok(ClassifierVerdict {
+                allow: true,
+                reason: String::new(),
+            })
+        };
+        let approval = approve_call(
+            Some(&gate),
+            Some(&classify),
+            None,
+            &NoHooks,
+            false,
+            &tx,
+            &CancelToken::new(),
+            None,
+            &call(
+                "powershell",
+                r#"{"command":"ls -la","description":" List files "}"#,
+            ),
+            None,
+        );
+        assert_eq!(
+            approval,
+            Approval::AllowNoted {
+                note: CLASSIFIER_ALLOWED_NOTE.to_string()
+            }
+        );
+        assert!(rx.try_recv().is_err(), "the user was never asked");
+    }
+
+    #[test]
+    fn powershell_is_refused_unattended_without_approval_but_its_companions_do_not_ask() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let gate = gate_in(PermissionMode::Manual);
+        gate.set_unattended();
+        let approve = |call: &ToolCallRequest| {
+            approve_call(
+                Some(&gate),
+                None,
+                None,
+                &NoHooks,
+                false,
+                &tx,
+                &CancelToken::new(),
+                None,
+                call,
+                None,
+            )
+        };
+        assert!(matches!(
+            approve(&call("powershell", r#"{"command":"  & .\\test.ps1\n"}"#)),
+            Approval::Reject {
+                kind: crate::stream::ToolErrorKind::ApprovalRequired,
+                ..
+            }
+        ));
+        let refusals = gate.take_unattended_refusals();
+        assert_eq!(refusals.len(), 1);
+        assert_eq!(refusals[0].tool_name, "powershell");
+        assert_eq!(refusals[0].request.target, "  & .\\test.ps1\n");
+        for name in ["powershellwait", "powershellkill", "powershelllist"] {
+            assert_eq!(
+                approve(&call(name, r#"{"session_id":"b1"}"#)),
+                Approval::Allow,
+                "{name}"
+            );
+        }
+        assert!(
+            rx.try_recv().is_err(),
+            "the headless run does not raise a prompt"
+        );
     }
 
     #[test]

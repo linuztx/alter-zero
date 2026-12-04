@@ -57,9 +57,14 @@ prompt turns red and the footer shows `Shell mode`:
 ! git log --oneline -5
 ```
 
-The command runs in the working directory with `sh -c`, and its output appears
-in the conversation. The agent sees the command and its output along with your
-next message, so `!npm test` followed by "fix what failed" works.
+The command runs in the working directory with `sh -c` on Linux and macOS,
+or with Windows PowerShell on a native Windows build. Its output appears in the
+conversation. The agent sees it along with your next message, so `!npm test`
+followed by "fix what failed" works.
+
+On Windows, try `!Get-ChildItem`. The agent also uses PowerShell instead of
+Bash. It can wait on or stop background jobs, but it can't type into a Windows
+child process; use a separate terminal for prompts, REPLs and full-screen tools.
 
 The command has no terminal input, so programs that prompt, such as `sudo` or
 an `ssh` password, fail at once. Run those in another terminal. **Backspace**

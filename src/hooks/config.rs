@@ -96,9 +96,9 @@ pub struct HookHandler {
     /// with a warning instead.
     #[serde(rename = "if", default)]
     pub if_condition: Option<String>,
-    /// Claude Code's shell choice (`"bash"` / `"powershell"`). Everything
-    /// here runs under `sh`; a `bash` handler is close enough to run, a
-    /// `powershell` one cannot be and is skipped with a warning.
+    /// Claude Code's shell choice (`"bash"` / `"powershell"`). Windows runs
+    /// only explicitly PowerShell-authored shell commands. Unix keeps `sh`
+    /// for its existing handlers. `args` selects the exec form instead.
     #[serde(default)]
     pub shell: Option<String>,
 }
@@ -130,10 +130,11 @@ impl<'de> Deserialize<'de> for HandlerKind {
     }
 }
 
-/// A handler that will actually run: the `command` kind with its command
-/// present, resolved against its defaults.
+/// A selected command handler, resolved against its defaults.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandHook {
+    /// The command as shown in review and reports. On Windows, the shell
+    /// script or executable arguments travel separately to the launcher.
     pub command: String,
     /// The resolved timeout in seconds — never `None`, so the runner has no
     /// default of its own to drift from this one.
@@ -143,6 +144,33 @@ pub struct CommandHook {
     pub source: Option<PathBuf>,
     /// Variables it runs with ([`MatcherGroup::env`]).
     pub env: Vec<(String, String)>,
+    #[cfg(windows)]
+    pub(crate) launch: WindowsHookLaunch,
+}
+
+#[cfg(any(windows, test))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum WindowsHookLaunch {
+    PowerShell(String),
+    Exec { program: String, args: Vec<String> },
+    Unsupported { command: String, reason: String },
+}
+
+#[cfg(any(windows, test))]
+impl WindowsHookLaunch {
+    fn review_command(&self) -> String {
+        // The leading space reserves these labels: older shell identities
+        // were trimmed (and exec identities began with a quoted word).
+        // Approval of legacy text can never approve a new launch form.
+        match self {
+            Self::PowerShell(script) => format!(" PowerShell: {script}"),
+            Self::Exec { program, args } => format!(
+                " Exec: {}",
+                serde_json::to_string(&(program, args)).expect("strings serialize as JSON")
+            ),
+            Self::Unsupported { command, .. } => command.clone(),
+        }
+    }
 }
 
 impl CommandHook {
@@ -283,15 +311,13 @@ impl HooksFile {
             }
             // An event with nothing to match on (Stop, SessionEnd's reason
             // aside) runs every group, matcher or not — Claude Code's rule.
-            // A tool event's query also answers to its Claude Code spelling
-            // (`Bash` for `bash` — [`matcher::claude_code_alias`]), so a
-            // config written for the reference selects the same tool here.
-            let alias = (event.matches_tool_names())
-                .then(|| query.and_then(matcher::claude_code_alias))
-                .flatten();
+            let matches = if event.matches_tool_names() {
+                matcher::matches_tool
+            } else {
+                matcher::matches
+            };
             if let Some(query) = query
-                && !matcher::matches(pattern, query)
-                && !alias.is_some_and(|alias| matcher::matches(pattern, alias))
+                && !matches(pattern, query)
             {
                 continue;
             }
@@ -328,11 +354,10 @@ impl HooksFile {
 }
 
 impl HookHandler {
-    /// The command this handler would run, as it would run it (trimmed), or
-    /// `None` for one the runner skips — another handler type, no command, an
-    /// `if` condition, a `powershell` shell. What the trust review asks about
-    /// (`docs/config/config-review.md`): a skipped handler never runs, so trusting
-    /// it would mean nothing.
+    /// The command or launch description for the trust review
+    /// (`docs/config/config-review.md`), or `None` for a handler skipped at
+    /// selection. Legacy shell commands retain their identity on Windows so
+    /// an already trusted guard still reports its failed launch.
     #[must_use]
     pub fn runnable_command(&self) -> Option<String> {
         self.resolve().ok().map(|hook| hook.command)
@@ -352,6 +377,7 @@ impl HookHandler {
             ));
         }
         // `shell` is ignored in the exec form, which runs no shell of its own.
+        #[cfg(not(windows))]
         if self.args.is_none() && self.shell.as_deref() == Some("powershell") {
             return Err("handler asks for powershell — skipped (hooks run under sh)".to_string());
         }
@@ -361,6 +387,7 @@ impl HookHandler {
             .map(str::trim)
             .filter(|c| !c.is_empty())
             .ok_or_else(|| "command handler has no command — skipped".to_string())?;
+        #[cfg(not(windows))]
         let command = match &self.args {
             Some(args) => std::iter::once(command)
                 .chain(args.iter().map(String::as_str))
@@ -369,8 +396,14 @@ impl HookHandler {
                 .join(" "),
             None => command.to_string(),
         };
+        #[cfg(windows)]
+        let launch = self.windows_launch(command);
+        #[cfg(windows)]
+        let command = launch.review_command();
         Ok(CommandHook {
             command,
+            #[cfg(windows)]
+            launch,
             timeout_secs: self
                 .timeout
                 .filter(|t| *t > 0)
@@ -379,6 +412,29 @@ impl HookHandler {
             source: None,
             env: Vec::new(),
         })
+    }
+
+    #[cfg(any(windows, test))]
+    fn windows_launch(&self, command: &str) -> WindowsHookLaunch {
+        if let Some(args) = &self.args {
+            WindowsHookLaunch::Exec {
+                program: command.to_string(),
+                args: args.clone(),
+            }
+        } else if self.shell.as_deref() == Some("powershell") {
+            WindowsHookLaunch::PowerShell(command.to_string())
+        } else {
+            let reason = match self.shell.as_deref() {
+                None => "an unmarked shell hook is not run on Windows".to_string(),
+                Some(shell) => format!("shell {shell:?} is not supported on Windows"),
+            };
+            WindowsHookLaunch::Unsupported {
+                command: command.to_string(),
+                reason: format!(
+                    "{reason}; use an explicitly PowerShell-authored script or executable args"
+                ),
+            }
+        }
     }
 }
 
@@ -394,10 +450,41 @@ const PATH_PLACEHOLDERS: &[&str] = &[
     "PLUGIN_DATA",
 ];
 
+/// Resolve just the documented exec placeholders, in one word, without
+/// evaluating variable references or re-parsing the replacement text.
+#[cfg(any(windows, test))]
+pub(crate) fn expand_exec_word<'a>(
+    text: &str,
+    lookup: impl Fn(&str) -> Option<&'a std::ffi::OsStr>,
+) -> std::ffi::OsString {
+    let mut expanded = std::ffi::OsString::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("${") {
+        let after = &rest[start + 2..];
+        if let Some(name) = after
+            .find('}')
+            .map(|end| &after[..end])
+            .filter(|name| PATH_PLACEHOLDERS.contains(name))
+        {
+            expanded.push(&rest[..start]);
+            if let Some(value) = lookup(name) {
+                expanded.push(value);
+            }
+            rest = &after[name.len() + 1..];
+        } else {
+            expanded.push(&rest[..start + 2]);
+            rest = after;
+        }
+    }
+    expanded.push(rest);
+    expanded
+}
+
 /// One exec-form word as `sh -c` must be handed it to read it back exactly:
 /// the text single-quoted, a path placeholder spliced in as the variable
 /// it names, double-quoted — `${CLAUDE_PROJECT_DIR}/x` is
 /// `"$CLAUDE_PROJECT_DIR"'/x'` — and an empty word `''`.
+#[cfg(not(windows))]
 fn exec_word(text: &str) -> String {
     fn literal(out: &mut String, text: &str) {
         if !text.is_empty() {
@@ -468,6 +555,8 @@ mod tests {
             selection.handlers,
             vec![CommandHook {
                 command: "./guard.sh".to_string(),
+                #[cfg(windows)]
+                launch: parse(SAMPLE).hooks["PreToolUse"][0].hooks[0].windows_launch("./guard.sh"),
                 timeout_secs: 10,
                 status_message: Some("checking…".to_string()),
                 source: None,
@@ -705,6 +794,48 @@ mod tests {
     }
 
     #[test]
+    fn powershell_tool_matching_includes_launcher_guards_but_not_for_companions() {
+        let select = |pattern: &str, event: HookEvent, name: &str| {
+            let file = parse(
+                &serde_json::json!({ "hooks": { (event.name()): [{
+                "matcher": pattern,
+                "hooks": [{"type": "command", "command": "guard", "args": []}]
+            }] } })
+                .to_string(),
+            );
+            file.select(event, Some(name)).handlers.len()
+        };
+        for guard in [
+            "powershell",
+            "PowerShell",
+            "Bash",
+            "bash",
+            "^Bash$",
+            "^bash$",
+        ] {
+            assert_eq!(
+                select(guard, HookEvent::PreToolUse, "powershell"),
+                1,
+                "{guard}"
+            );
+            assert_eq!(
+                select(guard, HookEvent::PreToolUse, "powershellwait"),
+                0,
+                "{guard}"
+            );
+        }
+        for (label, wire) in [
+            ("PowerShellWait", "powershellwait"),
+            ("PowerShellKill", "powershellkill"),
+            ("PowerShellList", "powershelllist"),
+        ] {
+            assert_eq!(select(label, HookEvent::PreToolUse, wire), 1);
+        }
+        assert_eq!(select("PowerShell", HookEvent::PreToolUse, "bash"), 0);
+        assert_eq!(select("Bash", HookEvent::SubagentStart, "powershell"), 0);
+    }
+
+    #[test]
     fn agent_types_are_never_aliased() {
         // The alias table maps *tool names*; a SubagentStart matcher gates on
         // the agent type, which has no Claude Code spelling to borrow.
@@ -743,6 +874,69 @@ mod tests {
     }
 
     #[test]
+    fn windows_powershell_is_an_opt_in_to_a_distinct_launch() {
+        let file = parse(
+            r#"{"hooks":{"Stop":[{"hooks":[
+                {"type":"command","command":"Write-Output 'café'","shell":"powershell"},
+                {"type":"command","command":"Write-Output 'café'","shell":"bash"},
+                {"type":"command","command":"Write-Output 'café'"}
+            ]}]}}"#,
+        );
+        let [powershell, bash, unmarked] = file.hooks["Stop"][0].hooks.as_slice() else {
+            panic!("three versions of the same script");
+        };
+        let script = "Write-Output 'café'";
+        let launch = powershell.windows_launch(script);
+        assert_eq!(launch, WindowsHookLaunch::PowerShell(script.into()));
+        let approved = launch.review_command();
+        for handler in [bash, unmarked] {
+            let launch = handler.windows_launch(script);
+            assert!(matches!(launch, WindowsHookLaunch::Unsupported { .. }));
+            assert_eq!(
+                launch.review_command(),
+                script,
+                "preserve the legacy identity"
+            );
+            assert_ne!(launch.review_command(), approved);
+        }
+    }
+
+    #[test]
+    fn windows_exec_launch_keeps_words_and_only_expands_path_placeholders() {
+        use std::ffi::OsStr;
+        let file = parse(
+            r#"{"hooks":{"Stop":[{"hooks":[{"command":"./check.exe","shell":"bash",
+                "args":["","it's $HOME & echo","${ALTER_ZERO_PROJECT_DIR}/a b","${UNCHANGED}"]}]}]}}"#,
+        );
+        let handler = &file.hooks["Stop"][0].hooks[0];
+        let launch = handler.windows_launch("./check.exe");
+        assert!(launch.review_command().starts_with(" Exec: "));
+        let WindowsHookLaunch::Exec { program, args } = launch else {
+            panic!("args select direct exec, regardless of shell");
+        };
+        assert_eq!(program, "./check.exe");
+        let root = OsStr::new(r"C:\a ${PLUGIN_ROOT}");
+        let words: Vec<_> = args
+            .iter()
+            .map(|word| {
+                expand_exec_word(word, |name| {
+                    (name == "ALTER_ZERO_PROJECT_DIR").then_some(root)
+                })
+            })
+            .collect();
+        assert_eq!(
+            words,
+            [
+                "",
+                "it's $HOME & echo",
+                r"C:\a ${PLUGIN_ROOT}/a b",
+                "${UNCHANGED}"
+            ]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn a_powershell_handler_is_skipped_and_a_bash_one_runs() {
         let file = parse(
             r#"{"hooks":{"PreToolUse":[{"hooks":[
@@ -760,6 +954,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_exec_form_handler_runs_each_argument_exactly_as_written() {
         // Claude Code's exec form (`command` + `args`): no shell reads the
@@ -784,6 +979,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn runnable_command_is_the_command_a_handler_would_run() {
         // What the trust review asks about (`docs/config/config-review.md`): exactly
@@ -888,6 +1084,8 @@ mod tests {
             merged.select(HookEvent::PreToolUse, Some("bash")).handlers,
             vec![CommandHook {
                 command: "./guard.sh".to_string(),
+                #[cfg(windows)]
+                launch: parse(SAMPLE).hooks["PreToolUse"][0].hooks[0].windows_launch("./guard.sh"),
                 timeout_secs: 10,
                 status_message: Some("checking…".to_string()),
                 source: None,

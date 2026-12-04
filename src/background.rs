@@ -22,7 +22,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::process::{Child, Command};
+#[cfg(unix)]
+use std::process::Command;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -32,6 +33,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::pty::keys::InputChunk;
 use crate::pty::session::{Finish, SessionIo};
 use crate::stream::CancelToken;
+use crate::subprocess::ShellChild;
 
 /// Where a background shell was launched from, when not the main
 /// conversation: the launching **subagent**'s registry id (so the boundary
@@ -123,9 +125,11 @@ pub enum TtyLaunchError {
     Refused(String),
 }
 
-/// [`BackgroundRegistry::register`]'s result — the task and its session state.
+/// [`BackgroundRegistry::register`]'s result — the task and, for a TTY
+/// launch, the session state its launching call can wait on directly.
 struct Registered {
     task: LaunchedTask,
+    #[cfg(unix)]
     io: Arc<SessionIo>,
 }
 
@@ -336,7 +340,11 @@ pub const WAITING_NOTICE_QUIET: Duration = crate::pty::settle::WAIT_PROMPT_QUIET
 struct Task {
     /// The child's process-group id (== its pid — it leads its own group), so
     /// a kill reaps the whole tree, exactly like `llm::exec`'s group kill.
+    #[cfg(unix)]
     pgid: u32,
+    /// The Windows tree's live stop handle, not a reusable process ID.
+    #[cfg(windows)]
+    job: Arc<windows_spawn::Job>,
     /// Tripped by [`BackgroundRegistry::kill`]; the monitor polls it and
     /// kills the group — the portable path beside the direct unix group kill.
     kill: CancelToken,
@@ -355,6 +363,7 @@ struct Task {
     /// A TTY session's terminal (a handle on its master), kept to read the
     /// program's [`LineMode`](crate::pty::spawn::LineMode) — whether what the
     /// model typed has reached it yet.
+    #[cfg(unix)]
     terminal: Option<File>,
     /// The launch facts, kept for an announcement made later (a `tty` call
     /// announces its session only once it outlives the call).
@@ -367,29 +376,38 @@ impl Task {
     /// Where a stop request for this task goes — taken under the registry
     /// lock and carried out after it is let go.
     fn stop_target(&self) -> StopTarget {
-        match &self.terminal {
-            Some(terminal) => StopTarget::Session {
-                sid: self.pgid,
-                terminal: terminal.try_clone().ok(),
-            },
-            None => StopTarget::Group(self.pgid),
+        #[cfg(unix)]
+        {
+            match &self.terminal {
+                Some(terminal) => StopTarget::Session {
+                    sid: self.pgid,
+                    terminal: terminal.try_clone().ok(),
+                },
+                None => StopTarget::Group(self.pgid),
+            }
+        }
+        #[cfg(windows)]
+        {
+            StopTarget::Job(Arc::clone(&self.job))
         }
     }
 }
 
-/// Where a stop goes ([`BackgroundRegistry::signal`],
-/// [`BackgroundRegistry::kill`]).
+/// Where a stop goes ([`BackgroundRegistry::kill`]).
 enum StopTarget {
     /// A pipe task: its process group.
+    #[cfg(unix)]
     Group(u32),
-    /// A TTY session: every process in it. Its terminal (a handle on the
-    /// master) is held for as long as the stop runs, so the name the
-    /// session's processes are found by cannot pass to another terminal
-    /// meanwhile ([`signal_session`]).
+    /// A TTY session and a reference to its terminal while the stop runs.
+    #[cfg(unix)]
     Session { sid: u32, terminal: Option<File> },
+    /// A captured Windows process tree.
+    #[cfg(windows)]
+    Job(Arc<windows_spawn::Job>),
 }
 
 impl StopTarget {
+    #[cfg(unix)]
     fn signal(&self, signal: &str) {
         match self {
             Self::Group(pgid) => signal_group(*pgid, signal),
@@ -399,8 +417,14 @@ impl StopTarget {
 
     fn kill(&self) {
         match self {
+            #[cfg(unix)]
             Self::Group(pgid) => kill_group(*pgid),
+            #[cfg(unix)]
             Self::Session { sid, terminal } => kill_session(*sid, terminal.as_ref()),
+            #[cfg(windows)]
+            Self::Job(job) => {
+                let _ = job.terminate(1);
+            }
         }
     }
 }
@@ -420,7 +444,9 @@ struct Launch {
 /// ([`SessionIo::typed`]).
 #[derive(Debug)]
 enum WriteOp {
+    #[cfg(unix)]
     Bytes(Vec<u8>),
+    #[cfg(unix)]
     Keys {
         chunks: Vec<InputChunk>,
         io: Arc<SessionIo>,
@@ -429,6 +455,7 @@ enum WriteOp {
 
 /// How often the writer asks whether the program has read the key it typed
 /// ([`type_keys`]).
+#[cfg(unix)]
 const KEY_READ_POLL: Duration = Duration::from_micros(250);
 
 /// The most TTY sessions that may run at once. One more is refused with the
@@ -824,7 +851,27 @@ impl BackgroundRegistry {
         command: &str,
         description: Option<String>,
         from_model: bool,
-        child: Child,
+        child: ShellChild,
+        chunk_rx: mpsc::Receiver<Vec<u8>>,
+        prior: Vec<u8>,
+    ) -> LaunchedTask {
+        self.adopt_from(
+            command,
+            description,
+            (from_model, None),
+            child,
+            chunk_rx,
+            prior,
+        )
+    }
+
+    /// Adopt a command whose wait expired, keeping its launch ownership.
+    pub(crate) fn adopt_from(
+        &self,
+        command: &str,
+        description: Option<String>,
+        owner: (bool, Option<BgOrigin>),
+        child: ShellChild,
         chunk_rx: mpsc::Receiver<Vec<u8>>,
         prior: Vec<u8>,
     ) -> LaunchedTask {
@@ -832,8 +879,8 @@ impl BackgroundRegistry {
             Launch {
                 command: command.to_string(),
                 description,
-                from_model,
-                origin: None,
+                from_model: owner.0,
+                origin: owner.1,
             },
             child,
             chunk_rx,
@@ -854,7 +901,7 @@ impl BackgroundRegistry {
     fn register(
         &self,
         mut launch: Launch,
-        child: Child,
+        child: ShellChild,
         chunk_rx: mpsc::Receiver<Vec<u8>>,
         prior: Vec<u8>,
         terminal: Terminal,
@@ -868,12 +915,17 @@ impl BackgroundRegistry {
         launch.command = self.redact(launch.command);
         launch.description = launch.description.map(|text| self.redact(text));
         let kill = CancelToken::new();
+        #[cfg(unix)]
         let (input, terminal, tty) = match terminal {
             Terminal::Pipe => (None, None, false),
+            #[cfg(unix)]
             Terminal::Tty { input, terminal } => (Some(input), Some(terminal), true),
         };
+        #[cfg(windows)]
+        let (Terminal::Pipe, input, tty) = (terminal, None::<mpsc::Sender<WriteOp>>, false);
         // The monitor reads the terminal's line mode as output arrives; a
         // handle of its own, so it never takes the registry lock to do it.
+        #[cfg(unix)]
         let monitor_terminal = terminal.as_ref().and_then(|t| t.try_clone().ok());
         // A TTY session its launching call waits on is a waiter from birth,
         // so an exit before the call reaches its wait is still the call's to
@@ -906,12 +958,16 @@ impl BackgroundRegistry {
             inner.tasks.insert(
                 id.clone(),
                 Task {
+                    #[cfg(unix)]
                     pgid: child.id(),
+                    #[cfg(windows)]
+                    job: child.job(),
                     kill: kill.clone(),
                     killed: false,
                     exited: false,
                     io: Arc::clone(&io),
                     input: input.clone(),
+                    #[cfg(unix)]
                     terminal,
                     launch: launch.clone(),
                     started: std::time::Instant::now(),
@@ -947,11 +1003,13 @@ impl BackgroundRegistry {
             id: id.clone(),
             io: Arc::clone(&io),
             input,
+            #[cfg(unix)]
             terminal: monitor_terminal,
         };
         std::thread::spawn(move || monitor.run(child, prior, chunk_rx, kill, file));
         Registered {
             task: LaunchedTask { id, output_path },
+            #[cfg(unix)]
             io,
         }
     }
@@ -1100,8 +1158,9 @@ impl BackgroundRegistry {
 
     /// Ask every process of a running task to stop with `signal` (a name
     /// `kill -s` takes: `INT`, `TERM`) — a TTY session's whole session, a
-    /// pipe task's process group — and mark it stopped by request, so its
-    /// exit reads as a stop, not a failure (`docs/tools/bash-tools.md`).
+    /// pipe task's Unix process group — and mark it stopped by request, so
+    /// its exit reads as a stop, not a failure (`docs/tools/bash-tools.md`).
+    #[cfg(unix)]
     pub fn signal(&self, id: &str, signal: &str) {
         let target = {
             let mut inner = self.inner.lock().expect("registry lock");
@@ -1122,6 +1181,7 @@ impl BackgroundRegistry {
     ///
     /// # Errors
     /// The model-facing reason when the session is gone or has no terminal.
+    #[cfg(unix)]
     pub fn send_input(&self, id: &str, chunks: Vec<InputChunk>) -> Result<(), String> {
         let (input, io, node_repl) = {
             let inner = self.inner.lock().expect("registry lock");
@@ -1169,6 +1229,15 @@ impl BackgroundRegistry {
         Ok(())
     }
 
+    /// Captured Windows jobs have no terminal or input channel.
+    ///
+    /// # Errors
+    /// Always returns an unsupported-session error.
+    #[cfg(windows)]
+    pub fn send_input(&self, id: &str, _chunks: Vec<InputChunk>) -> Result<(), String> {
+        Err(format!("session {id} runs without interactive input"))
+    }
+
     /// Who reads what is typed into session `id`: its terminal's foreground
     /// program (`pty::spawn::foreground_program`) — [`Reader::Unknown`]
     /// for a pipe task, a session gone, or a system that will not say.
@@ -1197,6 +1266,7 @@ impl BackgroundRegistry {
 
     /// Interrupt a task as Ctrl+C would — `SIGINT` to its process group. How
     /// `<C-c>` reaches a pipe task, which has no terminal to type it into.
+    #[cfg(unix)]
     pub fn interrupt(&self, id: &str) {
         let pgid = {
             let inner = self.inner.lock().expect("registry lock");
@@ -1675,6 +1745,7 @@ impl BackgroundRegistry {
 /// `/dev/null`), or a terminal of its own with a writer for its input.
 enum Terminal {
     Pipe,
+    #[cfg(unix)]
     Tty {
         input: mpsc::Sender<WriteOp>,
         terminal: File,
@@ -1690,6 +1761,7 @@ struct MonitorHandle {
     input: Option<mpsc::Sender<WriteOp>>,
     /// A TTY session's terminal, to read how the program is reading it
     /// ([`MonitorHandle::refresh_line_mode`]).
+    #[cfg(unix)]
     terminal: Option<File>,
 }
 
@@ -1700,7 +1772,7 @@ impl MonitorHandle {
     /// fold as the rest. See the module docs.
     fn run(
         self,
-        mut child: Child,
+        mut child: ShellChild,
         prior: Vec<u8>,
         chunk_rx: mpsc::Receiver<Vec<u8>>,
         kill: CancelToken,
@@ -1720,7 +1792,10 @@ impl MonitorHandle {
                 self.absorb(&chunk, &mut fold, file.as_mut(), &mut screen);
             }
             if kill.is_cancelled() {
+                #[cfg(unix)]
                 kill_group(child.id());
+                #[cfg(windows)]
+                crate::subprocess::kill_process_group(&mut child);
             }
             match child.try_wait() {
                 Ok(Some(status)) => {
@@ -1761,9 +1836,7 @@ impl MonitorHandle {
         // unfinished. A terminal's last output can trail the exit by a
         // moment — its reader drains the master after the program closed it —
         // so a TTY session gives it that moment before the exit is recorded.
-        kill_group(child.id());
-        let _ = child.kill();
-        let _ = child.wait();
+        crate::subprocess::kill_process_group(&mut child);
         let settle_until = std::time::Instant::now() + TTY_DRAIN_GRACE;
         loop {
             match chunk_rx.recv_timeout(MONITOR_POLL_INTERVAL) {
@@ -1872,9 +1945,12 @@ impl MonitorHandle {
         // A TTY session: the terminal owes the program its query replies,
         // the file gets the transcript's finished lines (readable text, not
         // escape soup), and the event loop the screen.
+        #[cfg(unix)]
         if !replies.is_empty() {
             let _ = input.send(WriteOp::Bytes(replies));
         }
+        #[cfg(windows)]
+        let _ = (input, replies);
         if let Some(f) = file {
             let _ = f.write_all(committed.as_bytes());
         }
@@ -2012,6 +2088,7 @@ const TTY_DRAIN_GRACE: Duration = Duration::from_millis(150);
 /// A TTY session's writer thread: every [`WriteOp`] in order, until the
 /// session's task is dropped (the channel closes) or the terminal refuses a
 /// write (the session is gone).
+#[cfg(unix)]
 fn write_terminal(mut terminal: File, ops: &mpsc::Receiver<WriteOp>) {
     while let Ok(op) = ops.recv() {
         let written = match op {
@@ -2049,6 +2126,7 @@ fn write_terminal(mut terminal: File, ops: &mpsc::Receiver<WriteOp>) {
 /// [`KEY_PAUSE`]: crate::pty::keys::KEY_PAUSE
 /// [`KEY_READ_WAIT`]: crate::pty::keys::KEY_READ_WAIT
 /// [`ESC_PAUSE`]: crate::pty::keys::ESC_PAUSE
+#[cfg(unix)]
 fn type_keys(terminal: &mut File, chunks: &[InputChunk]) -> bool {
     use crate::pty::keys::{ESC_PAUSE, KEY_PAUSE, Pace};
     #[cfg(unix)]
@@ -2279,26 +2357,10 @@ fn pkill_answered(code: Option<i32>) -> bool {
     matches!(code, Some(0 | 1))
 }
 
-/// Non-unix fallback: no process groups — the monitor's own `child.kill()`
-/// (via the kill token) reaps the direct child.
-#[cfg(not(unix))]
-fn kill_group(_pgid: u32) {}
-
-/// Non-unix fallback: no process groups to signal.
-#[cfg(not(unix))]
-fn signal_group(_pgid: u32, _signal: &str) {}
-
-/// Non-unix fallback: no sessions to sweep.
-#[cfg(not(unix))]
-fn kill_session(_sid: u32, _terminal: Option<&File>) {}
-
-/// Non-unix fallback: no sessions to signal.
-#[cfg(not(unix))]
-fn signal_session(_sid: u32, _terminal: Option<&File>, _signal: &str) {}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::process::Stdio;
 
     fn registry() -> (
@@ -2323,6 +2385,7 @@ mod tests {
     }
 
     /// Wait (bounded) for the next event.
+    #[cfg(unix)]
     fn next(rx: &mut tokio::sync::mpsc::UnboundedReceiver<BgEvent>) -> BgEvent {
         for _ in 0..500 {
             if let Ok(ev) = rx.try_recv() {
@@ -2353,6 +2416,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn launched_ids_are_claude_code_style_and_unique() {
         // A launch mints a `bvyo7tkbe`-style id (never a counter like the old
@@ -2379,6 +2443,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn launch_streams_started_output_and_a_clean_exit() {
         let (reg, mut rx) = registry();
@@ -2427,6 +2492,7 @@ mod tests {
         std::fs::remove_file(&task.output_path).ok();
     }
 
+    #[cfg(unix)]
     fn test_secrets() -> crate::secrets::SecretRegistry {
         let mut store = crate::secrets::SecretStore::new();
         store
@@ -2440,6 +2506,7 @@ mod tests {
         crate::secrets::SecretRegistry::new(store)
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_registry_with_secrets_never_reports_a_value() {
         // The command and its description reached the registry already
@@ -2495,6 +2562,7 @@ mod tests {
         std::fs::remove_file(&task.output_path).ok();
     }
 
+    #[cfg(unix)]
     #[test]
     fn launch_from_carries_the_subagent_origin_on_started() {
         // A subagent's `run_in_background` launch attributes itself: the
@@ -2521,6 +2589,7 @@ mod tests {
         std::fs::remove_file(&task.output_path).ok();
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_nonzero_exit_reports_its_code() {
         let (reg, mut rx) = registry();
@@ -2534,6 +2603,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn kill_stops_the_task_and_reports_killed() {
         let (reg, mut rx) = registry();
@@ -2555,6 +2625,7 @@ mod tests {
         std::fs::remove_file(&task.output_path).ok();
     }
 
+    #[cfg(unix)]
     #[test]
     fn kill_reaps_a_backgrounded_grandchild_via_the_process_group() {
         // `sleep 30 &` puts a grandchild in the group; killing the group must
@@ -2576,6 +2647,7 @@ mod tests {
         std::fs::remove_file(&task.output_path).ok();
     }
 
+    #[cfg(unix)]
     #[test]
     fn kill_all_sweeps_every_running_task() {
         let (reg, mut rx) = registry();
@@ -2663,7 +2735,7 @@ mod tests {
 
     /// Wait up to `limit` for `child` to exit; one that does not is killed.
     #[cfg(unix)]
-    fn exits_within(child: &mut Child, limit: Duration) -> bool {
+    fn exits_within(child: &mut ShellChild, limit: Duration) -> bool {
         let deadline = std::time::Instant::now() + limit;
         while std::time::Instant::now() < deadline {
             if let Ok(Some(_)) = child.try_wait() {
@@ -2963,6 +3035,7 @@ mod tests {
         assert_eq!(left, [other, shell]);
     }
 
+    #[cfg(unix)]
     #[test]
     fn launch_survives_a_stale_detach_helper() {
         // The helper is a fallback tier (`subprocess::tiers`): a path that no
@@ -3012,6 +3085,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn adopt_replays_prior_output_then_keeps_streaming() {
         // Model a Ctrl+B transfer: a child mid-run, some output already read
@@ -3062,6 +3136,7 @@ mod tests {
     }
 
     /// Every `Output` chunk until the task exits, joined.
+    #[cfg(unix)]
     fn output_until_exit(rx: &mut tokio::sync::mpsc::UnboundedReceiver<BgEvent>) -> String {
         let mut output = String::new();
         loop {
@@ -3073,6 +3148,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_pipe_tasks_output_streams_folded_the_way_a_terminal_shows_it() {
         // curl or pip in the background: a `\r` progress bar reaches the
@@ -3097,6 +3173,7 @@ mod tests {
         std::fs::remove_file(&task.output_path).ok();
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_pipe_tasks_unfinished_last_line_arrives_at_the_exit() {
         let (reg, mut rx) = registry();
@@ -3107,6 +3184,7 @@ mod tests {
         std::fs::remove_file(&task.output_path).ok();
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_adopted_commands_replay_and_the_rest_fold_as_one_stream() {
         // Ctrl+B mid-bar: the foreground runner read the line up to its
@@ -3145,18 +3223,25 @@ mod tests {
 
     // --- TTY sessions (docs/tools/interactive-shell.md) ---
 
+    #[cfg(unix)]
     use crate::pty::keys::{encode, parse_input};
+    #[cfg(unix)]
     use crate::pty::report::{Status, Waiting};
+    #[cfg(unix)]
     use crate::pty::session::WaitEnd;
+    #[cfg(unix)]
     use crate::pty::settle::{Settle, WaitKind};
 
+    #[cfg(unix)]
     const LONG: Duration = Duration::from_secs(10);
 
+    #[cfg(unix)]
     fn never() -> bool {
         false
     }
 
     /// Type `input` (the `bash_session` notation) into session `id`.
+    #[cfg(unix)]
     fn type_into(reg: &BackgroundRegistry, id: &str, input: &str) {
         let io = reg.session(id).expect("a running session").io;
         let chunks = encode(&parse_input(input), io.modes());
@@ -3164,6 +3249,7 @@ mod tests {
     }
 
     /// Drain every event that arrives within `window`.
+    #[cfg(unix)]
     fn drain(
         rx: &mut tokio::sync::mpsc::UnboundedReceiver<BgEvent>,
         window: Duration,
@@ -3272,6 +3358,7 @@ mod tests {
 
     /// The same screen over a menu: a program waiting on the terminal itself
     /// for a key, the terminal held key by key.
+    #[cfg(unix)]
     const MENU_LOOP: &str = "stty -icanon -echo; printf '\\033[?1049h'; while :; do \
         printf '\\033[H\\033[JRefreshing run status every 30 seconds. Press Ctrl+C to quit.\\n\\n\
         * v0.7.0 Release\\n'; read -s -n 1 -t 30 _; done";

@@ -6,7 +6,7 @@
 //! Two backends. The offline demo (`ALTER_ZERO_DUMMY=1`) drives the output
 //! formats, the prompt's sources and `--continue`. A stand-in provider on the
 //! loopback — a few lines of `std::net` answering Chat Completions — drives
-//! what only a real backend has: a `bash` call the permission mode decides,
+//! what only a real backend has: a shell call the permission mode decides,
 //! and the `--max-turns` budget. Hermetic: every run gets its own config
 //! home, sessions dir, `HOME` and working directory, and nothing reaches the
 //! network beyond the loopback.
@@ -17,6 +17,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+use alter_zero::llm::tools::{SHELL_TOOL, display_name};
 
 /// The binary this test run built.
 fn bin() -> PathBuf {
@@ -87,19 +89,25 @@ impl World {
             .env_clear()
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", self.dir("home"))
+            .env("USERPROFILE", self.dir("home"))
             .env("ALTER_ZERO_CONFIG_DIR", self.dir("cfg"))
             .env("ALTER_ZERO_SESSIONS_DIR", self.dir("sessions"))
             .env("ALTER_ZERO_SKILLS_DIR", self.dir("skills"))
             .env("ALTER_ZERO_AGENTS_DIR", self.dir("agents"))
-            .env("ALTER_ZERO_HISTORY_FILE", "/dev/null")
+            .env("ALTER_ZERO_HISTORY_FILE", self.dir("history.jsonl"))
             .env("ALTER_ZERO_PROJECT_CONFIG", "0")
             .env("ALTER_ZERO_CHECKPOINTS", "0")
             .env("ALTER_ZERO_TELEMETRY", "0")
             .env("ALTER_ZERO_UPDATE_CHECK", "0")
             .env("ALTER_ZERO_STARTUP_DELAY_MS", "0")
             .env("ALTER_ZERO_CHUNK_DELAY_MS", "0")
-            .env("NO_PROXY", "127.0.0.1,localhost")
-            .env("no_proxy", "127.0.0.1,localhost");
+            .env("NO_PROXY", "127.0.0.1,localhost");
+        #[cfg(unix)]
+        command.env("no_proxy", "127.0.0.1,localhost");
+        #[cfg(windows)]
+        if let Some(root) = std::env::var_os("SystemRoot") {
+            command.env("SystemRoot", root);
+        }
         command
     }
 
@@ -158,7 +166,12 @@ fn verbose_logs_the_run_to_stderr_and_leaves_stdout_alone() {
     let log = stderr(&out);
     assert!(log.starts_with("alter-zero "), "{log}");
     assert!(log.contains("● Read(about.py)"), "{log}");
-    assert!(log.contains("● Bash(python3 about.py)"), "{log}");
+    let shell = if cfg!(windows) {
+        "● PowerShell(python about.py)"
+    } else {
+        "● Bash(python3 about.py)"
+    };
+    assert!(log.contains(shell), "{log}");
     assert!(log.contains("\nDone in "), "{log}");
     assert!(!log.contains('\x1b'), "nor stderr: {log:?}");
 }
@@ -249,6 +262,7 @@ fn a_file_on_stdin_rides_beside_the_argument_in_a_tagged_block() {
 }
 
 #[test]
+#[cfg(unix)]
 fn an_open_socket_that_says_nothing_is_left_alone() {
     // n8n's command node: Node starts a command with a socket on its stdin,
     // and a parent that never writes to it or closes it.
@@ -348,8 +362,9 @@ fn cwd_runs_the_session_in_that_directory() {
         "hello there",
     ]);
     assert!(out.status.success(), "{}", stderr(&out));
+    let actual = events(&out)[0]["cwd"].as_str().unwrap().to_string();
     let real = std::fs::canonicalize(&elsewhere).expect("the dir resolves");
-    assert_eq!(events(&out)[0]["cwd"], real.display().to_string());
+    assert_eq!(std::fs::canonicalize(actual).expect("cwd resolves"), real);
 }
 
 #[test]
@@ -423,8 +438,23 @@ fn a_run_that_cannot_start_still_hands_a_json_reader_its_result() {
 /// the proof it ran.
 const MARKER: &str = "headless-marker";
 
+#[cfg(unix)]
+const MAKE_MARKER: &str = "touch headless-marker && echo made";
+#[cfg(windows)]
+const MAKE_MARKER: &str = "Set-Content headless-marker made; echo made";
+
+#[cfg(unix)]
+const SLEEP: &str = "sleep 300";
+#[cfg(windows)]
+const SLEEP: &str = "Start-Sleep -Seconds 300";
+
+#[cfg(unix)]
+const FAIL_AFTER_WORK: &str = "sleep 0.2; echo recorded; exit 3";
+#[cfg(windows)]
+const FAIL_AFTER_WORK: &str = "Start-Sleep -Milliseconds 200; echo recorded; exit 3";
+
 /// A stand-in Chat Completions provider: its "model" answers a user message
-/// with one `bash` call making the marker, and anything after a tool result
+/// with one shell call making the marker, and anything after a tool result
 /// with `Done.` It keeps every chat request's body.
 struct StandIn {
     base: String,
@@ -566,7 +596,7 @@ fn continues_a_cut_summary(body: &str) -> bool {
 }
 
 /// What a prompt says to make the stand-in's model keep reading: each round
-/// of the turn calls `bash` for [`GROW_WORDS`] words of output, until its
+/// of the turn calls the shell for [`GROW_WORDS`] words of output, until its
 /// request carries the summary ([`STAND_IN_SUMMARY`]) — or [`GROW_ROUNDS`]
 /// rounds have run, the bound on a conversation never compacted — and then
 /// answers `Done.` (docs/context/background-compaction.md).
@@ -610,12 +640,15 @@ fn grow_reply(body: &str, log: &[String]) -> Option<String> {
         .filter(|chat| user_says(chat, GROW) && offers_tools(chat))
         .count();
     let frames = if round <= GROW_ROUNDS && !body.contains(STAND_IN_SUMMARY) {
+        #[cfg(unix)]
         let command = format!("echo round {round}; printf 'grow %.0s' $(seq 1 {GROW_WORDS})");
+        #[cfg(windows)]
+        let command = format!("echo 'round {round}'; [Console]::Write('grow ' * {GROW_WORDS})");
         vec![
             serde_json::json!({"choices": [{"delta": {"tool_calls": [{
                 "index": 0, "id": format!("call_{round}"), "type": "function",
                 "function": {
-                    "name": "bash",
+                    "name": SHELL_TOOL,
                     "arguments": serde_json::json!({"command": command}).to_string(),
                 },
             }]}}]}),
@@ -800,20 +833,14 @@ fn chat_reply(body: &str) -> String {
             }),
         )
     } else if said.contains(OUTLIVE) {
-        call(
-            "bash",
-            serde_json::json!({"command": "sleep 300", "wait": 0}),
-        )
+        call(SHELL_TOOL, serde_json::json!({"command": SLEEP, "wait": 0}))
     } else if said.contains(RECORD) {
-        call(
-            "bash",
-            serde_json::json!({"command": "sleep 0.2; echo recorded; exit 3"}),
-        )
+        call(SHELL_TOOL, serde_json::json!({"command": FAIL_AFTER_WORK}))
     } else {
         call(
-            "bash",
+            SHELL_TOOL,
             serde_json::json!({
-                "command": format!("touch {MARKER} && echo made"),
+                "command": MAKE_MARKER,
                 "description": "Make the marker",
             }),
         )
@@ -887,6 +914,54 @@ fn marker_made(world: &World) -> bool {
 }
 
 #[test]
+fn no_home_does_not_read_credentials_from_the_working_directory() {
+    let world = World::new("nohome");
+    let stand_in = StandIn::start();
+    let mut command = world.command(&["-p", "hello there"]);
+    stand_in.configure(&world, &mut command);
+    std::fs::write(world.work().join(".env"), "STUB_API_KEY=project-value\n").unwrap();
+    let out = command
+        .env_remove("STUB_API_KEY")
+        .env_remove("ALTER_ZERO_CONFIG_DIR")
+        .env_remove("HOME")
+        .env_remove("USERPROFILE")
+        .env("ALTER_ZERO_TOOLS", "0")
+        .stdin(Stdio::null())
+        .output()
+        .expect("the binary runs");
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    assert!(
+        stderr(&out).contains("no model is configured"),
+        "{}",
+        stderr(&out)
+    );
+    assert!(stand_in.chat_requests().is_empty());
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_uses_userprofile_not_home_for_credentials() {
+    let world = World::new("userprofile");
+    let stand_in = StandIn::start();
+    let mut command = world.command(&["-p", "hello there"]);
+    stand_in.configure(&world, &mut command);
+    let profile = world.dir("profile");
+    let config = profile.join(".alter-zero");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(config.join(".env"), "STUB_API_KEY=profile-value\n").unwrap();
+    let out = command
+        .env_remove("STUB_API_KEY")
+        .env_remove("ALTER_ZERO_CONFIG_DIR")
+        .env("USERPROFILE", &profile)
+        .env("ALTER_ZERO_TOOLS", "0")
+        .stdin(Stdio::null())
+        .output()
+        .expect("the binary runs");
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(stand_in.chat_requests().len(), 1);
+}
+
+#[test]
 fn a_call_that_needs_approval_is_refused_and_the_model_is_told() {
     let world = World::new("manual");
     let stand_in = StandIn::start();
@@ -909,12 +984,9 @@ fn a_call_that_needs_approval_is_refused_and_the_model_is_told() {
     assert_eq!(result["num_turns"], 2);
     // Claude Code's entry: the tool as the model called it, and its input.
     let denial = &result["permission_denials"][0];
-    assert_eq!(denial["tool_name"], "bash");
+    assert_eq!(denial["tool_name"], SHELL_TOOL);
     assert_eq!(denial["tool_use_id"], "call_1");
-    assert_eq!(
-        denial["tool_input"]["command"],
-        format!("touch {MARKER} && echo made")
-    );
+    assert_eq!(denial["tool_input"]["command"], MAKE_MARKER);
     // The model read why, in the tool result of its second request.
     let chats = stand_in.chat_requests();
     assert_eq!(chats.len(), 2, "{chats:?}");
@@ -938,7 +1010,7 @@ fn master_mode_runs_the_call_and_reports_success() {
     assert!(marker_made(&world), "the command ran");
     assert_eq!(stdout(&out), "Done.\n");
     assert!(
-        stderr(&out).contains("● Bash(touch headless-marker && echo made)"),
+        stderr(&out).contains(&format!("● {}({MAKE_MARKER})", display_name(SHELL_TOOL))),
         "{}",
         stderr(&out)
     );
@@ -1646,12 +1718,15 @@ fn a_command_still_running_at_the_end_is_stopped_and_named() {
         "the run never waits on a command that does not end"
     );
     assert!(
-        stderr(&out).contains("stopped 1 background command still running: sleep 300"),
+        stderr(&out).contains(&format!(
+            "stopped 1 background command still running: {SLEEP}"
+        )),
         "{}",
         stderr(&out)
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_signal_stops_the_run_and_still_reports() {
     let world = World::new("signal");

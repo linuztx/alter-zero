@@ -352,8 +352,9 @@ the reviewer who reads the commit.
 ## CI
 
 `.github/workflows/ci.yml` runs on every push to `main` and every pull
-request: **gate** (the four commands), **smoke** (the tmux suite over the
-real binary), **release tooling** (`shellcheck` over the scripts and
+request: **gate** (the four commands, with native macOS and Windows
+Clippy, tests and rustdoc), **smoke** (the tmux suite over the real Unix
+binary), **release tooling** (`shellcheck` over the scripts and
 `install.sh`, `selftest`, `check`, and the npm launcher's `node --test`),
 **telemetry** (the collector's `node --test`), and **built-in skill scripts**
 (the offline `unittest`s of the scripts the `web-search` skill seeds). The
@@ -387,10 +388,10 @@ follow-ups.
 so there is no YAML-only logic to get wrong without a way to run it, and
 the fixture selftest covers the logic rather than a workflow run.
 
-**Four targets, glibc, no musl, no Windows.** The crate is unix-shaped —
-`rustix` termios and `setsid`, the tty detach, `/proc` reads — and has
-never been built for Windows; a target the tests cannot cover is not a
-target to ship. A static musl Linux build would run on any distribution,
+**Four published targets, glibc, no musl.** A native Windows build is
+available [from source](../architecture/windows.md); the release workflow,
+installer, npm packages and self-update still ship Linux and macOS only.
+A static musl Linux build would run on any distribution,
 but musl's allocator is markedly slower on the allocation-heavy render
 path, and every resident-memory figure in `docs/performance/memory.md` was measured
 against glibc's allocator; shipping musl means measuring again first. The

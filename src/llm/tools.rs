@@ -1,7 +1,8 @@
 //! The tool-calling primitives — **pure and unit-tested** (see `docs/tools/tools.md`).
 //!
 //! This module holds everything the real backend needs to offer the model the
-//! `bash` / `read` / `write` / `edit` tools *except* the I/O itself:
+//! native shell (`docs/architecture/windows.md`) and `read` / `write` / `edit`
+//! tools *except* the I/O itself:
 //!
 //! - the tool **definitions** ([`tool_specs`]) — the Chat Completions
 //!   `{"type":"function", …}` entries sent in the request's `tools` array;
@@ -263,23 +264,26 @@ impl ToolOutcome {
     }
 }
 
-/// The four tool definitions sent to the model, as Chat Completions
-/// `{"type":"function","function":{name,description,parameters}}` entries. The
-/// descriptions are prompt-engineering (ported/adapted from codex + Claude
-/// Code) and the parameter schemas are the Structured-Outputs JSON-Schema
-/// subset every OpenAI-compatible provider accepts.
+/// The native core tools, as Chat Completions function definitions. The
+/// shell family follows the host (`docs/architecture/windows.md`); file tools
+/// keep their places and schemas. Recorded tool names do not depend on this catalog.
 #[must_use]
 pub fn tool_specs() -> Vec<Value> {
-    vec![
-        bash_spec(),
-        read_spec(),
-        write_spec(),
-        edit_spec(),
-        bash_send_spec(),
-        bash_wait_spec(),
-        bash_kill_spec(),
-        bash_list_spec(),
-    ]
+    tool_specs_for(cfg!(windows))
+}
+
+fn tool_specs_for(windows: bool) -> Vec<Value> {
+    let shell = if windows { POWERSHELL_TOOL } else { "bash" };
+    let mut specs = vec![shell_spec(shell), read_spec(), write_spec(), edit_spec()];
+    if !windows {
+        specs.push(bash_send_spec());
+    }
+    specs.extend([
+        shell_wait_spec(shell),
+        shell_kill_spec(shell),
+        shell_list_spec(shell),
+    ]);
+    specs
 }
 
 /// [`tool_specs`] plus the `agent` tool and its four companions — the
@@ -336,10 +340,10 @@ pub fn allowed_specs(specs: Vec<Value>, tools: &crate::subagents::AgentTools) ->
         .collect()
 }
 
-/// The tool names offered, in definition order — handy for the system prompt
-/// and tests.
+/// The native core tool names offered, in definition order.
+#[cfg(not(windows))]
 pub const TOOL_NAMES: [&str; 8] = [
-    "bash",
+    SHELL_TOOL,
     "read",
     "write",
     "edit",
@@ -348,6 +352,67 @@ pub const TOOL_NAMES: [&str; 8] = [
     BASH_KILL_TOOL,
     BASH_LIST_TOOL,
 ];
+
+/// The native core tool names offered, in definition order.
+#[cfg(windows)]
+pub const TOOL_NAMES: [&str; 7] = [
+    SHELL_TOOL,
+    "read",
+    "write",
+    "edit",
+    POWERSHELL_WAIT_TOOL,
+    POWERSHELL_KILL_TOOL,
+    POWERSHELL_LIST_TOOL,
+];
+
+/// The Windows launcher wire name (`docs/architecture/windows.md`).
+pub const POWERSHELL_TOOL: &str = "powershell";
+/// The Windows wait companion's wire name.
+pub const POWERSHELL_WAIT_TOOL: &str = "powershellwait";
+/// The Windows kill companion's wire name.
+pub const POWERSHELL_KILL_TOOL: &str = "powershellkill";
+/// The Windows list companion's wire name.
+pub const POWERSHELL_LIST_TOOL: &str = "powershelllist";
+
+/// The launch tool offered on this host. Never use this to translate a recorded call.
+pub const SHELL_TOOL: &str = if cfg!(windows) {
+    POWERSHELL_TOOL
+} else {
+    "bash"
+};
+
+/// The display name of a Windows PowerShell launch.
+pub const POWERSHELL_DISPLAY: &str = "PowerShell";
+/// The display name of a wait on a captured session.
+pub const POWERSHELL_WAIT_DISPLAY: &str = "PowerShellWait";
+/// The display name of a captured session stop.
+pub const POWERSHELL_KILL_DISPLAY: &str = "PowerShellKill";
+/// The display name of a listing of captured sessions.
+pub const POWERSHELL_LIST_DISPLAY: &str = "PowerShellList";
+
+/// Is `name` a shell launcher (not a session companion), by literal wire name?
+#[must_use]
+pub fn is_shell_tool(name: &str) -> bool {
+    matches!(name, "bash" | POWERSHELL_TOOL)
+}
+
+/// Resolve a recorded launcher's display name without depending on the host.
+pub(crate) fn shell_launch_wire_name(display: &str) -> Option<&'static str> {
+    match display {
+        "Bash" => Some("bash"),
+        POWERSHELL_DISPLAY => Some(POWERSHELL_TOOL),
+        _ => None,
+    }
+}
+
+/// Is `name` a Windows PowerShell launcher or companion, by literal wire name?
+#[must_use]
+pub fn is_powershell_family(name: &str) -> bool {
+    matches!(
+        name,
+        POWERSHELL_TOOL | POWERSHELL_WAIT_TOOL | POWERSHELL_KILL_TOOL | POWERSHELL_LIST_TOOL
+    )
+}
 
 /// The wire name of the tool that types into a running command
 /// (`docs/tools/bash-tools.md`). `bash`'s companions are one lowercase word each —
@@ -374,8 +439,7 @@ pub const BASH_KILL_DISPLAY: &str = "BashKill";
 pub const BASH_LIST_DISPLAY: &str = "BashList";
 
 /// Is `name` one of the bash tools — `bash`, a companion, or the legacy
-/// `bash_session` — by wire name? What a `tools: Bash` grant covers
-/// (`docs/tools/bash-tools.md`).
+/// `bash_session` — by wire name (`docs/tools/bash-tools.md`)?
 #[must_use]
 pub fn is_bash_family(name: &str) -> bool {
     matches!(
@@ -880,9 +944,18 @@ pub(crate) fn function_spec(name: &str, description: &str, parameters: Value) ->
     })
 }
 
-fn bash_spec() -> Value {
-    function_spec(
-        "bash",
+fn shell_spec(name: &str) -> Value {
+    let description = if name == POWERSHELL_TOOL {
+        "Run a script in Windows PowerShell in the working directory, without profiles. \
+         Captures stdout and stderr and returns on exit (`Exit code: N` over the output) \
+         or after `wait` seconds. A script still running goes on as a session: wait on it \
+         with powershellwait, stop it with powershellkill, or find it with powershelllist.\n\
+         - This tool is non-interactive and cannot accept input. Use a separate terminal \
+         for prompts or full-screen programs.\n\
+         - `wait: 0` starts the script in the background; you are notified when it exits. \
+         A trailing `&` is not a background shortcut.\n\
+         - Prefer the `read` tool to inspect files. Long captured output may be truncated."
+    } else {
         "Run a command with bash in a terminal of its own, in the working \
          directory. Returns when the command exits (`Exit code: N` over its \
          output), stops to wait for input, or `wait` seconds pass; a command \
@@ -894,7 +967,11 @@ fn bash_spec() -> Value {
          - `wait: 0` starts a long-running command — a dev server, a watch \
          build — in the background; you are notified when it exits.\n\
          - Long output keeps its start and end, and names a file holding all \
-         of it.",
+         of it."
+    };
+    function_spec(
+        name,
+        description,
         json!({
             "type": "object",
             "properties": {
@@ -920,12 +997,11 @@ fn bash_spec() -> Value {
     )
 }
 
-/// The session id parameter every companion takes — one wording, so the
-/// four specs cannot drift apart.
-fn session_id_param() -> Value {
+/// The session id parameter every companion takes, by launcher wire name.
+fn session_id_param(shell: &str) -> Value {
     json!({
         "type": "string",
-        "description": "The session id a bash result named."
+        "description": format!("The session id a {shell} result named.")
     })
 }
 
@@ -948,7 +1024,7 @@ fn bash_send_spec() -> Value {
         json!({
             "type": "object",
             "properties": {
-                "session_id": session_id_param(),
+                "session_id": session_id_param("bash"),
                 "input": {
                     "type": "string",
                     "description": "What to type, e.g. \"y<Enter>\", \
@@ -961,18 +1037,30 @@ fn bash_send_spec() -> Value {
     )
 }
 
-/// `bashwait` (`docs/tools/bash-tools.md`): wait on a running command.
-fn bash_wait_spec() -> Value {
-    function_spec(
-        BASH_WAIT_TOOL,
+/// Wait on a running command. Captured sessions never stop to ask for input.
+fn shell_wait_spec(shell: &str) -> Value {
+    let windows = shell == POWERSHELL_TOOL;
+    let description = if windows {
+        "Wait on a running PowerShell session and return what it printed since your last look. \
+         The wait ends when the session exits or `wait` seconds pass. Silence does not end \
+         the wait; `wait: 0` just checks."
+    } else {
         "Wait on a running session and return what it printed since your \
          last look — once it exits, stops to wait for input, or `wait` \
          seconds pass. Silence does not end the wait, so one call waits out a \
-         long build; `wait: 0` just checks.",
+         long build; `wait: 0` just checks."
+    };
+    function_spec(
+        if windows {
+            POWERSHELL_WAIT_TOOL
+        } else {
+            BASH_WAIT_TOOL
+        },
+        description,
         json!({
             "type": "object",
             "properties": {
-                "session_id": session_id_param(),
+                "session_id": session_id_param(shell),
                 "wait": {
                     "type": "number",
                     "description": "Seconds to wait at most: default 120, \
@@ -985,16 +1073,20 @@ fn bash_wait_spec() -> Value {
     )
 }
 
-/// `bashkill` (`docs/tools/bash-tools.md`): stop a running command.
-fn bash_kill_spec() -> Value {
+/// Stop a running command and its descendants.
+fn shell_kill_spec(shell: &str) -> Value {
     function_spec(
-        BASH_KILL_TOOL,
+        if shell == POWERSHELL_TOOL {
+            POWERSHELL_KILL_TOOL
+        } else {
+            BASH_KILL_TOOL
+        },
         "Stop a running session and everything it started. Only to abandon a \
          command — one that finishes exits by itself.",
         json!({
             "type": "object",
             "properties": {
-                "session_id": session_id_param()
+                "session_id": session_id_param(shell)
             },
             "required": ["session_id"],
             "additionalProperties": false
@@ -1002,12 +1094,22 @@ fn bash_kill_spec() -> Value {
     )
 }
 
-/// `bashlist` (`docs/tools/bash-tools.md`): the running commands.
-fn bash_list_spec() -> Value {
-    function_spec(
-        BASH_LIST_TOOL,
+/// List the running commands; only Unix sessions have an input state.
+fn shell_list_spec(shell: &str) -> Value {
+    let windows = shell == POWERSHELL_TOOL;
+    let description = if windows {
+        "List running PowerShell sessions with each session's id, command and running time."
+    } else {
         "List the running sessions: each one's id, command, running time, \
-         and whether it waits for input.",
+         and whether it waits for input."
+    };
+    function_spec(
+        if windows {
+            POWERSHELL_LIST_TOOL
+        } else {
+            BASH_LIST_TOOL
+        },
+        description,
         json!({
             "type": "object",
             "properties": {},
@@ -1215,7 +1317,9 @@ pub fn agent_output_wait_ms(arguments: Option<&str>) -> u64 {
         .map_or(0, |args| args.wait_ms())
 }
 
-/// Parsed `bash` arguments (`docs/tools/bash-tools.md`).
+/// Parsed shell launch arguments (`docs/tools/bash-tools.md`,
+/// `docs/architecture/windows.md`). PowerShell uses the raw `command` field
+/// and [`Self::explicit_background`], never the Bash `&` shortcut.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct BashArgs {
     pub command: String,
@@ -1346,7 +1450,7 @@ pub fn bash_wait_ms(arguments: Option<&str>) -> u64 {
 }
 
 /// [`bash_wait_ms`]'s twin for a call to a running session, by wire `name`:
-/// `bashsend`'s fixed [`SEND_WAIT_MS`], `bashwait`'s own `wait` (default
+/// `bashsend`'s fixed [`SEND_WAIT_MS`], the wait companion's `wait` (default
 /// [`BASH_DEFAULT_TIMEOUT_MS`]), the legacy `bash_session`'s `timeout`
 /// (default [`SESSION_DEFAULT_TIMEOUT_MS`]) — so the running cell's clock
 /// names what the executor waits.
@@ -1354,8 +1458,10 @@ pub fn bash_wait_ms(arguments: Option<&str>) -> u64 {
 pub fn session_wait_ms(name: &str, arguments: Option<&str>) -> u64 {
     let fields = WaitFields::of(arguments);
     match name {
-        BASH_SEND_TOOL | BASH_KILL_TOOL => SEND_WAIT_MS,
-        BASH_WAIT_TOOL => effective_session_wait_ms(fields.wait, fields.timeout),
+        BASH_SEND_TOOL | BASH_KILL_TOOL | POWERSHELL_KILL_TOOL => SEND_WAIT_MS,
+        BASH_WAIT_TOOL | POWERSHELL_WAIT_TOOL => {
+            effective_session_wait_ms(fields.wait, fields.timeout)
+        }
         _ => effective_session_timeout_ms(fields.timeout),
     }
 }
@@ -1628,6 +1734,10 @@ pub fn display_name(name: &str) -> String {
         BASH_KILL_TOOL => BASH_KILL_DISPLAY.to_string(),
         BASH_LIST_TOOL => BASH_LIST_DISPLAY.to_string(),
         BASH_SESSION_TOOL_NAME => BASH_SESSION_TOOL_DISPLAY.to_string(),
+        POWERSHELL_TOOL => POWERSHELL_DISPLAY.to_string(),
+        POWERSHELL_WAIT_TOOL => POWERSHELL_WAIT_DISPLAY.to_string(),
+        POWERSHELL_KILL_TOOL => POWERSHELL_KILL_DISPLAY.to_string(),
+        POWERSHELL_LIST_TOOL => POWERSHELL_LIST_DISPLAY.to_string(),
         AGENT_SEND_TOOL => AGENT_SEND_DISPLAY.to_string(),
         AGENT_OUTPUT_TOOL => AGENT_OUTPUT_DISPLAY.to_string(),
         AGENT_KILL_TOOL => AGENT_KILL_DISPLAY.to_string(),
@@ -1637,7 +1747,7 @@ pub fn display_name(name: &str) -> String {
 }
 
 /// The call's model-supplied human description, when its arguments carry one
-/// — a `bash` call's optional `description` argument (an `agent` call's
+/// — a shell launch's optional `description` argument (an `agent` call's
 /// `description` already *is* its summary). `None` for everything else. The
 /// agent roster's tree rows prefer it for their `{Name}: {detail}` activity
 /// line (`docs/agents/agent-tool.md`).
@@ -1651,7 +1761,7 @@ pub fn call_description(name: &str, arguments: &str) -> Option<String> {
         #[serde(default)]
         description: Option<String>,
     }
-    if name != "bash" {
+    if !is_shell_tool(name) {
         return None;
     }
     let described: Described = serde_json::from_str(arguments.trim()).ok()?;
@@ -1662,7 +1772,7 @@ pub fn call_description(name: &str, arguments: &str) -> Option<String> {
 }
 
 /// A short one-line summary of a tool call for the cell header's `(args)` —
-/// the command for `bash`, the path for the file tools. Falls back to a
+/// the command for a shell launch, the path for the file tools. Falls back to a
 /// flattened slice of the raw arguments when they don't parse.
 #[must_use]
 pub fn summarize_call(name: &str, arguments: &str) -> String {
@@ -1688,16 +1798,20 @@ pub fn summarize_call(name: &str, arguments: &str) -> String {
             .and_then(Value::as_str)
             .map(str::to_string)
     };
-    // A `bash` command keeps its whitespace: a newline separates statements
+    // A shell command keeps its whitespace: a newline separates statements
     // and a run of spaces inside quotes is data, so the flattened `cd foo ls`
     // that `cd foo\nls` used to summarize as showed a *different* command.
     // The cell header renders it line by line (`ui::tool_header_lines`); the
     // one-line surfaces — the agent roster's activity row, the classifier's
     // action list — flatten it themselves with [`flatten_one_line`].
-    if name == "bash"
+    if is_shell_tool(name)
         && let Some(command) = field("command")
     {
-        return command.trim().to_string();
+        return if name == "bash" {
+            command.trim().to_string()
+        } else {
+            command
+        };
     }
     // `● BashSend(b7x2k9m1q ← print(1)⏎)`, `● BashWait(b7x2k9m1q)` — which
     // session, and what was typed into it (on one line, `pty::keys`' display
@@ -1713,12 +1827,13 @@ pub fn summarize_call(name: &str, arguments: &str) -> String {
     if let Some((id, message)) = agent_call_parts(name, arguments) {
         return agent_summary(&id, message.as_deref());
     }
-    if name == BASH_LIST_TOOL || name == AGENT_LIST_TOOL {
+    if matches!(
+        name,
+        BASH_LIST_TOOL | POWERSHELL_LIST_TOOL | AGENT_LIST_TOOL
+    ) {
         return String::new();
     }
     let summary = match name {
-        // Handled above; an unparseable call falls back to the flatten below.
-        "bash" => None,
         "read" | "write" | "edit" => match value.as_ref() {
             Some(value) => file_path_arg(value).map(str::to_string),
             None => Some(partial_file_path(arguments).unwrap_or_default()),
@@ -1842,11 +1957,11 @@ fn session_call_parts(name: &str, arguments: &str) -> Option<(String, Option<Str
             let args = parse_args::<SendArgs>(arguments).ok()?;
             Some((args.session_id.trim().to_string(), Some(args.input), false))
         }
-        BASH_WAIT_TOOL => {
+        BASH_WAIT_TOOL | POWERSHELL_WAIT_TOOL => {
             let args = parse_args::<WaitArgs>(arguments).ok()?;
             Some((args.session_id.trim().to_string(), None, false))
         }
-        BASH_KILL_TOOL => {
+        BASH_KILL_TOOL | POWERSHELL_KILL_TOOL => {
             let args = parse_args::<KillArgs>(arguments).ok()?;
             Some((args.session_id.trim().to_string(), None, false))
         }
@@ -2945,6 +3060,16 @@ mod tests {
             .map(|s| s["function"]["name"].as_str().unwrap())
             .collect();
         assert_eq!(names, TOOL_NAMES);
+        assert_eq!(names[0], SHELL_TOOL);
+    }
+
+    #[test]
+    fn the_unix_catalog_keeps_its_names_and_order() {
+        let specs = tool_specs_for(false);
+        let names: Vec<&str> = specs
+            .iter()
+            .map(|s| s["function"]["name"].as_str().unwrap())
+            .collect();
         assert_eq!(
             names,
             [
@@ -2958,6 +3083,85 @@ mod tests {
         );
     }
 
+    #[test]
+    fn powershell_catalog_has_only_the_captured_shell_tools() {
+        let specs = tool_specs_for(true);
+        let names: Vec<&str> = specs
+            .iter()
+            .map(|s| s["function"]["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "powershell",
+                "read",
+                "write",
+                "edit",
+                "powershellwait",
+                "powershellkill",
+                "powershelllist"
+            ]
+        );
+        let launch = &specs[0]["function"];
+        let description = launch["description"].as_str().unwrap();
+        for phrase in [
+            "PowerShell",
+            "non-interactive",
+            "separate terminal",
+            "powershellwait",
+            "powershellkill",
+            "`wait: 0`",
+        ] {
+            assert!(
+                description.contains(phrase),
+                "missing {phrase}: {description}"
+            );
+        }
+        let params = &launch["parameters"];
+        assert_eq!(params["required"], json!(["command"]));
+        assert_eq!(params["properties"]["wait"]["type"], "number");
+        assert_eq!(
+            specs[4]["function"]["parameters"]["required"],
+            json!(["session_id"])
+        );
+        assert_eq!(
+            specs[5]["function"]["parameters"]["required"],
+            json!(["session_id"])
+        );
+        assert_eq!(specs[6]["function"]["parameters"]["properties"], json!({}));
+    }
+
+    #[test]
+    fn powershell_summaries_and_labels_work_on_every_host() {
+        let script = "  & .\\test.ps1\nWrite-Output 'a  b'\n";
+        let arguments =
+            json!({ "command": script, "description": " Test the project " }).to_string();
+        assert_eq!(summarize_call("powershell", &arguments), script);
+        assert_eq!(
+            call_description("powershell", &arguments).as_deref(),
+            Some("Test the project")
+        );
+        assert_eq!(display_name("powershell"), "PowerShell");
+        let args = r#"{"session_id":"b1"}"#;
+        for (wire, display) in [
+            ("powershellwait", "PowerShellWait"),
+            ("powershellkill", "PowerShellKill"),
+        ] {
+            assert_eq!(display_name(wire), display);
+            assert_eq!(summarize_call(wire, args), "b1");
+            assert_eq!(
+                summarize_call_naming(wire, args, &|_| Some("& .\\test.ps1".into())),
+                "& .\\test.ps1"
+            );
+        }
+        assert_eq!(display_name("powershelllist"), "PowerShellList");
+        assert_eq!(summarize_call("powershelllist", "{}"), "");
+        assert_eq!(
+            session_wait_ms("powershellwait", Some(r#"{"wait":47}"#)),
+            47_000
+        );
+    }
+
     // --- interactive shells (docs/tools/interactive-shell.md) ---
 
     #[test]
@@ -2965,7 +3169,7 @@ mod tests {
         // One action, three parameters, no switch that changes what the call
         // means (docs/tools/bash-tools.md): every command has a terminal, and
         // `wait: 0` is the background.
-        let spec = bash_spec();
+        let spec = shell_spec("bash");
         let params = &spec["function"]["parameters"];
         assert_eq!(params["required"], json!(["command"]));
         let props = params["properties"].as_object().unwrap();
@@ -3018,13 +3222,13 @@ mod tests {
         let send = params(bash_send_spec());
         assert_eq!(names(&send), ["input", "session_id"]);
         assert_eq!(send["required"], json!(["session_id", "input"]));
-        let wait = params(bash_wait_spec());
+        let wait = params(shell_wait_spec("bash"));
         assert_eq!(names(&wait), ["session_id", "wait"]);
         assert_eq!(wait["required"], json!(["session_id"]));
-        let kill = params(bash_kill_spec());
+        let kill = params(shell_kill_spec("bash"));
         assert_eq!(names(&kill), ["session_id"]);
         assert_eq!(kill["required"], json!(["session_id"]));
-        let list = params(bash_list_spec());
+        let list = params(shell_list_spec("bash"));
         assert!(names(&list).is_empty());
     }
 
@@ -3156,7 +3360,7 @@ mod tests {
 
     #[test]
     fn bashwait_and_bashkill_say_what_they_are_for() {
-        let wait = bash_wait_spec()["function"]["description"]
+        let wait = shell_wait_spec("bash")["function"]["description"]
             .as_str()
             .unwrap()
             .to_string();
@@ -3166,7 +3370,7 @@ mod tests {
         );
         assert!(wait.contains("`wait: 0` just checks"), "got {wait}");
         assert!(wait.contains("long build"), "what it is for: {wait}");
-        let kill = bash_kill_spec()["function"]["description"]
+        let kill = shell_kill_spec("bash")["function"]["description"]
             .as_str()
             .unwrap()
             .to_string();
@@ -3442,8 +3646,8 @@ mod tests {
         // Launch instructions (the log path, the completion promise) arrive
         // in the tool result when a background run actually happens —
         // repeating them here would spend tokens on every request.
-        let specs = tool_specs();
-        let desc = specs[0]["function"]["description"].as_str().unwrap();
+        let spec = shell_spec("bash");
+        let desc = spec["function"]["description"].as_str().unwrap();
         for needed in [
             "bash",
             "terminal",
@@ -4712,15 +4916,29 @@ mod tests {
 
     // ===== path display (docs/tools/tools.md) =====
 
+    // Use an actual absolute path on both hosts: a bare `/path` on Windows
+    // is rooted on the current drive, not absolute.
+    fn absolute_fixture(path: &str) -> String {
+        let drive = if cfg!(windows) { "C:" } else { "" };
+        format!("{drive}{path}")
+    }
+
     #[test]
     fn display_path_shows_a_file_under_the_cwd_by_its_relative_path() {
-        let cwd = std::path::Path::new("/home/linuztx/Codes/tests");
+        let cwd = absolute_fixture("/home/linuztx/Codes/tests");
+        let cwd = std::path::Path::new(&cwd);
         assert_eq!(
-            display_path("/home/linuztx/Codes/tests/readme.md", cwd),
+            display_path(
+                &absolute_fixture("/home/linuztx/Codes/tests/readme.md"),
+                cwd
+            ),
             "readme.md"
         );
         assert_eq!(
-            display_path("/home/linuztx/Codes/tests/src/app.rs", cwd),
+            display_path(
+                &absolute_fixture("/home/linuztx/Codes/tests/src/app.rs"),
+                cwd
+            ),
             "src/app.rs"
         );
     }
@@ -4729,20 +4947,28 @@ mod tests {
     fn display_path_climbs_out_of_the_cwd_with_parent_segments() {
         // The user-visible contract: a target outside the cwd reads as a
         // `../` climb, never the whole absolute path.
-        let cwd = std::path::Path::new("/home/linuztx/Codes/tests/a/b");
+        let cwd = absolute_fixture("/home/linuztx/Codes/tests/a/b");
+        let cwd = std::path::Path::new(&cwd);
         assert_eq!(
-            display_path("/home/linuztx/Codes/tests/readme.md", cwd),
+            display_path(
+                &absolute_fixture("/home/linuztx/Codes/tests/readme.md"),
+                cwd
+            ),
             "../../readme.md"
         );
         assert_eq!(
-            display_path("/etc/hosts", std::path::Path::new("/home/user")),
+            display_path(
+                &absolute_fixture("/etc/hosts"),
+                std::path::Path::new(&absolute_fixture("/home/user"))
+            ),
             "../../etc/hosts"
         );
     }
 
     #[test]
     fn display_path_keeps_a_relative_input_and_normalizes_lexically() {
-        let cwd = std::path::Path::new("/repo");
+        let cwd = absolute_fixture("/repo");
+        let cwd = std::path::Path::new(&cwd);
         assert_eq!(display_path("README.md", cwd), "README.md");
         assert_eq!(display_path("./src/../README.md", cwd), "README.md");
         assert_eq!(display_path("../other/file.txt", cwd), "../other/file.txt");
@@ -4750,12 +4976,16 @@ mod tests {
 
     #[test]
     fn display_path_resolves_dot_segments_in_an_absolute_path() {
-        let cwd = std::path::Path::new("/repo/sub");
+        let cwd = absolute_fixture("/repo/sub");
+        let cwd = std::path::Path::new(&cwd);
         assert_eq!(
-            display_path("/repo/./sub/../README.md", cwd),
+            display_path(&absolute_fixture("/repo/./sub/../README.md"), cwd),
             "../README.md"
         );
-        assert_eq!(display_path("/repo/sub/dir/", cwd), "dir");
+        assert_eq!(
+            display_path(&absolute_fixture("/repo/sub/dir/"), cwd),
+            "dir"
+        );
     }
 
     #[test]
@@ -4763,48 +4993,81 @@ mod tests {
         // The header's rule (docs/tools/tools.md "Path display") beside the corner
         // row's `display_path`: the two answer different questions — the
         // header says which file, the corner row where it is from here.
-        let cwd = std::path::Path::new("/home/linuztx/Codes/tests");
-        let home = Some(std::path::Path::new("/home/linuztx"));
+        let cwd = absolute_fixture("/home/linuztx/Codes/tests");
+        let cwd = std::path::Path::new(&cwd);
+        let home = absolute_fixture("/home/linuztx");
+        let home = Some(std::path::Path::new(&home));
         assert_eq!(
-            header_path("/home/linuztx/Codes/tests/hello.py", cwd, home),
+            header_path(
+                &absolute_fixture("/home/linuztx/Codes/tests/hello.py"),
+                cwd,
+                home
+            ),
             "hello.py"
         );
         assert_eq!(
-            header_path("/home/linuztx/Codes/tests/hello/hello.py", cwd, home),
+            header_path(
+                &absolute_fixture("/home/linuztx/Codes/tests/hello/hello.py"),
+                cwd,
+                home
+            ),
             "hello/hello.py"
         );
         assert_eq!(
-            header_path("/home/linuztx/hello.py", cwd, home),
+            header_path(&absolute_fixture("/home/linuztx/hello.py"), cwd, home),
             "~/hello.py"
         );
         assert_eq!(
-            display_path("/home/linuztx/hello.py", cwd),
+            display_path(&absolute_fixture("/home/linuztx/hello.py"), cwd),
             "../../hello.py",
             "the corner row's form is unchanged"
         );
         assert_eq!(
-            header_path("/home/linuztx/Codes/other/x.py", cwd, home),
+            header_path(
+                &absolute_fixture("/home/linuztx/Codes/other/x.py"),
+                cwd,
+                home
+            ),
             "~/Codes/other/x.py"
         );
-        assert_eq!(header_path("/tmp/hello.py", cwd, home), "/tmp/hello.py");
-        assert_eq!(header_path("/tmp/./a/../x.py", cwd, home), "/tmp/x.py");
-        assert_eq!(header_path("/home/linuztx/Codes/tests", cwd, home), ".");
-        assert_eq!(header_path("/home/linuztx/Codes/tests/", cwd, home), ".");
-        assert_eq!(header_path("/home/linuztx", cwd, home), "~");
+        assert_eq!(
+            header_path(&absolute_fixture("/tmp/hello.py"), cwd, home),
+            absolute_fixture("/tmp/hello.py")
+        );
+        assert_eq!(
+            header_path(&absolute_fixture("/tmp/./a/../x.py"), cwd, home),
+            absolute_fixture("/tmp/x.py")
+        );
+        assert_eq!(
+            header_path(&absolute_fixture("/home/linuztx/Codes/tests"), cwd, home),
+            "."
+        );
+        assert_eq!(
+            header_path(&absolute_fixture("/home/linuztx/Codes/tests/"), cwd, home),
+            "."
+        );
+        assert_eq!(
+            header_path(&absolute_fixture("/home/linuztx"), cwd, home),
+            "~"
+        );
         // Component-wise: a neighbour whose name merely starts the same is
         // not inside.
         assert_eq!(
-            header_path("/home/linuztx-old/x.py", cwd, home),
-            "/home/linuztx-old/x.py"
+            header_path(&absolute_fixture("/home/linuztx-old/x.py"), cwd, home),
+            absolute_fixture("/home/linuztx-old/x.py")
         );
         assert_eq!(
-            header_path("/home/linuztx/Codes/tests-old/x.py", cwd, home),
+            header_path(
+                &absolute_fixture("/home/linuztx/Codes/tests-old/x.py"),
+                cwd,
+                home
+            ),
             "~/Codes/tests-old/x.py"
         );
         // No known home: absolute outside the cwd.
         assert_eq!(
-            header_path("/home/linuztx/hello.py", cwd, None),
-            "/home/linuztx/hello.py"
+            header_path(&absolute_fixture("/home/linuztx/hello.py"), cwd, None),
+            absolute_fixture("/home/linuztx/hello.py")
         );
     }
 
@@ -4813,21 +5076,27 @@ mod tests {
         // Unlike the corner row, which keeps a relative input's own `..`
         // climb, the header names where the file *is* — one rule whichever
         // way the model spelled the path.
-        let cwd = std::path::Path::new("/home/linuztx/Codes/tests");
-        let home = Some(std::path::Path::new("/home/linuztx"));
+        let cwd = absolute_fixture("/home/linuztx/Codes/tests");
+        let cwd = std::path::Path::new(&cwd);
+        let home = absolute_fixture("/home/linuztx");
+        let home = Some(std::path::Path::new(&home));
         assert_eq!(header_path("hello.py", cwd, home), "hello.py");
         assert_eq!(header_path("./src/../README.md", cwd, home), "README.md");
         assert_eq!(header_path("../sib/f.txt", cwd, home), "~/Codes/sib/f.txt");
         assert_eq!(
             header_path("../../../../etc/hosts", cwd, home),
-            "/etc/hosts"
+            absolute_fixture("/etc/hosts")
         );
         assert_eq!(header_path(".", cwd, home), ".");
         assert_eq!(header_path("", cwd, home), "");
         // A relative cwd has nothing to relate to: the path as given.
         assert_eq!(
-            header_path("/tmp/x.py", std::path::Path::new("rel"), home),
-            "/tmp/x.py"
+            header_path(
+                &absolute_fixture("/tmp/x.py"),
+                std::path::Path::new("rel"),
+                home
+            ),
+            absolute_fixture("/tmp/x.py")
         );
         assert_eq!(
             header_path("../x.py", std::path::Path::new("rel"), home),
@@ -5118,41 +5387,20 @@ mod tests {
 
     #[test]
     fn the_agent_tool_joins_the_main_set_but_never_a_subagents() {
-        let names: Vec<String> = tool_specs_with_agents()
-            .iter()
-            .map(|spec| spec["function"]["name"].as_str().unwrap().to_string())
-            .collect();
-        assert_eq!(
-            names,
-            [
-                "bash",
-                "read",
-                "write",
-                "edit",
-                "bashsend",
-                "bashwait",
-                "bashkill",
-                "bashlist",
-                "agent",
-                "agentsend",
-                "agentoutput",
-                "agentkill",
-                "agentlist",
-            ]
-        );
-        let base: Vec<String> = tool_specs()
-            .iter()
-            .map(|spec| spec["function"]["name"].as_str().unwrap().to_string())
-            .collect();
         // Agents don't nest, and an agent never steers its siblings: the
         // whole family is the lead's alone (docs/agents/agent-tools.md).
-        for lead_only in [
+        let lead_only = [
             "agent",
             "agentsend",
             "agentoutput",
             "agentkill",
             "agentlist",
-        ] {
+        ];
+        let mut expected = TOOL_NAMES.to_vec();
+        expected.extend(lead_only);
+        assert_eq!(spec_names(&tool_specs_with_agents()), expected);
+        let base = spec_names(&tool_specs());
+        for lead_only in lead_only {
             assert!(!base.contains(&lead_only.to_string()), "{lead_only}");
         }
         // The agent schema: description+prompt required, the optional pair.
@@ -5202,17 +5450,35 @@ mod tests {
         // definitions existed.
         assert_eq!(
             spec_names(&subagent_tool_specs(&AgentTools::All)),
-            [
-                "bash", "read", "write", "edit", "bashsend", "bashwait", "bashkill", "bashlist"
-            ]
+            TOOL_NAMES
         );
-        // An allowlist filters, in the definition order rather than the
-        // file's, so two types with the same set send the same bytes — and
-        // `Bash` brings its companions with it (docs/tools/bash-tools.md).
+        // An allowlist filters in definition order. A Bash grant brings the
+        // native shell companions, including PowerShell's on Windows.
+        let grant = AgentTools::parse("Read, Bash");
         assert_eq!(
-            spec_names(&subagent_tool_specs(&AgentTools::parse("Read, Bash"))),
+            spec_names(&subagent_tool_specs(&grant)),
+            if cfg!(windows) {
+                &[
+                    "powershell",
+                    "read",
+                    "powershellwait",
+                    "powershellkill",
+                    "powershelllist",
+                ][..]
+            } else {
+                &[
+                    "bash", "read", "bashsend", "bashwait", "bashkill", "bashlist",
+                ]
+            }
+        );
+        assert_eq!(
+            spec_names(&allowed_specs(tool_specs_for(true), &grant)),
             [
-                "bash", "read", "bashsend", "bashwait", "bashkill", "bashlist"
+                "powershell",
+                "read",
+                "powershellwait",
+                "powershellkill",
+                "powershelllist"
             ]
         );
         assert_eq!(

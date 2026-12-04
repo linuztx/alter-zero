@@ -30,7 +30,7 @@ red deletes) are ported.
 
 ## The core tools
 
-All eight are declared to the model as
+On Unix, the eight tools below are declared to the model as
 `{"type":"function","function":{"name","description","parameters":<schema>}}`
 entries in the request's `tools` array, with `tool_choice:"auto"`. The pure
 definitions + JSON schemas live in [`llm::tools`](../../src/llm/tools.rs)
@@ -46,6 +46,13 @@ definitions + JSON schemas live in [`llm::tools`](../../src/llm/tools.rs)
 | `read` | `file_path` (req — absolute, like the other two), `offset` (opt 1-based line), `limit` (opt, default 2000 lines) | read the file: text returns numbered lines (a dynamic-width gutter); an **image** (png/jpg/jpeg/gif/webp) is attached visually so the model can see it (`offset`/`limit` ignored — see "Image reads" below) |
 | `write` | `file_path` (req — the schema asks for an **absolute** path), `content` (req) | create parent dirs, write the file; **show** `Wrote {N} lines to {path}` over the numbered contents for a new file, or the numbered diff hunks vs the previous content — the head's path shown cwd-relative (`tools::display_path`, `../` climbs outside the cwd), the `● Write({path})` header by the TUI's own rule ("Path display" below) — while the *model* reads a one-line ack |
 | `edit` | `file_path` (req — absolute, like `write`'s), `old_string` (req), `new_string` (req), `replace_all` (opt) | exact string replacement; error if `old_string` is absent, or non-unique without `replace_all`; **show** `Updated {path} (+A -D)` over the numbered diff hunks, the path shown cwd-relative like `write`'s — the model again reads the ack |
+
+Native Windows builds replace the Bash family with `powershell`,
+`powershellwait`, `powershellkill` and `powershelllist`. `powershell` captures
+output instead of creating a terminal, and there is no tool for typing into
+its children. The file tools are the same on both platforms. See
+[`docs/architecture/windows.md`](../architecture/windows.md) for the Windows
+process lifetime and permission rules.
 
 `read`/`write`/`edit` are separate JSON tools rather than one `apply_patch`
 grammar: they work on any function-calling model, and `edit`'s exact

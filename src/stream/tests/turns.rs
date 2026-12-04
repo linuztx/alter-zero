@@ -173,9 +173,10 @@ fn the_default_turn_is_one_errand_in_three_steps() {
         unreachable!()
     };
     let names: Vec<&str> = items.iter().map(|s| s.name.as_str()).collect();
+    let shell = crate::llm::tools::display_name(crate::llm::tools::SHELL_TOOL);
     assert_eq!(
         names,
-        ["Read", "Edit", "Bash"],
+        ["Read", "Edit", shell.as_str()],
         "read, edit, run: {items:?}"
     );
     let path = &items[0].args;

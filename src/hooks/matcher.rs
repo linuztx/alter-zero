@@ -38,6 +38,17 @@ pub fn invalid_regex(matcher: Option<&str>) -> bool {
         .is_some_and(|pattern| !is_fast_path(pattern) && regex::Regex::new(pattern).is_err())
 }
 
+/// Match a tool event by wire name, display alias, or the equivalent Bash
+/// launcher spelling. The compatibility alias applies only to `powershell`,
+/// not to its companions, and does not change the handler's shell dialect.
+#[must_use]
+pub(super) fn matches_tool(matcher: Option<&str>, tool: &str) -> bool {
+    use crate::llm::tools::POWERSHELL_TOOL;
+    matches(matcher, tool)
+        || claude_code_alias(tool).is_some_and(|alias| matches(matcher, alias))
+        || (tool == POWERSHELL_TOOL && (matches(matcher, "Bash") || matches(matcher, "bash")))
+}
+
 /// The Claude Code spelling of one of this app's tool names, so a config
 /// written against the reference (`"matcher": "Bash"`, far and away the most
 /// common hook config in the wild) selects the same tool here. Claude Code
@@ -64,6 +75,10 @@ pub fn claude_code_alias(tool: &str) -> Option<&'static str> {
         crate::llm::tools::BASH_SESSION_TOOL_NAME => {
             Some(crate::llm::tools::BASH_SESSION_TOOL_DISPLAY)
         }
+        crate::llm::tools::POWERSHELL_TOOL => Some(crate::llm::tools::POWERSHELL_DISPLAY),
+        crate::llm::tools::POWERSHELL_WAIT_TOOL => Some(crate::llm::tools::POWERSHELL_WAIT_DISPLAY),
+        crate::llm::tools::POWERSHELL_KILL_TOOL => Some(crate::llm::tools::POWERSHELL_KILL_DISPLAY),
+        crate::llm::tools::POWERSHELL_LIST_TOOL => Some(crate::llm::tools::POWERSHELL_LIST_DISPLAY),
         // The agent companions the same way (docs/agents/agent-tools.md).
         crate::llm::tools::AGENT_SEND_TOOL => Some(crate::llm::tools::AGENT_SEND_DISPLAY),
         crate::llm::tools::AGENT_OUTPUT_TOOL => Some(crate::llm::tools::AGENT_OUTPUT_DISPLAY),

@@ -10,6 +10,9 @@
 //! (`docs/extensions/mcp.md`), every failure here is loud: a CLI that could not
 //! persist must say so and exit non-zero.
 
+#[cfg(unix)]
+use std::io::IsTerminal;
+use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 
 use alter_zero::cli::{self, HelpPage, McpCli};
@@ -174,7 +177,10 @@ fn say_forgotten(change: alter_zero::llm::mcp::ClientChange) {
 /// subcommand's body; an `Err(message)` prints to stderr and exits 1.
 fn with_user_file(body: impl FnOnce(&Path, String) -> Result<(), String>) -> i32 {
     let Some(path) = config::mcp_user_file_path() else {
-        eprintln!("No MCP config path (set HOME or ALTER_ZERO_CONFIG_DIR)");
+        eprintln!(
+            "No MCP config path (set {} or ALTER_ZERO_CONFIG_DIR)",
+            super::host::HOME_ENV
+        );
         return 1;
     };
     let contents = match read_user_file(&path) {
@@ -308,37 +314,15 @@ fn resolved_url(config: &McpServerConfig) -> String {
 /// of stdin — never a command-line value, which would land in the shell
 /// history and the process list (`docs/cli/mcp-cli.md`).
 fn read_client_secret() -> Result<String, String> {
-    use std::io::{BufRead, IsTerminal, Write};
     if let Ok(secret) = std::env::var("MCP_CLIENT_SECRET")
         && !secret.trim().is_empty()
     {
         return Ok(secret.trim().to_string());
     }
-    let stdin = std::io::stdin();
+    let stdin = io::stdin();
     let mut line = String::new();
-    if stdin.is_terminal() {
-        eprint!("Client secret: ");
-        let _ = std::io::stderr().flush();
-        let original = rustix::termios::tcgetattr(&stdin).ok();
-        if let Some(original) = &original {
-            let mut quiet = original.clone();
-            quiet.local_modes.remove(rustix::termios::LocalModes::ECHO);
-            let _ =
-                rustix::termios::tcsetattr(&stdin, rustix::termios::OptionalActions::Now, &quiet);
-        }
-        let read = stdin.lock().read_line(&mut line);
-        if let Some(original) = &original {
-            let _ =
-                rustix::termios::tcsetattr(&stdin, rustix::termios::OptionalActions::Now, original);
-        }
-        eprintln!();
-        read.map_err(|e| format!("couldn't read the client secret: {e}"))?;
-    } else {
-        stdin
-            .lock()
-            .read_line(&mut line)
-            .map_err(|e| format!("couldn't read the client secret: {e}"))?;
-    }
+    read_secret_line(&stdin, &mut line)
+        .map_err(|e| format!("couldn't read the client secret: {e}"))?;
     let secret = line.trim().to_string();
     if secret.is_empty() {
         return Err(
@@ -346,6 +330,51 @@ fn read_client_secret() -> Result<String, String> {
         );
     }
     Ok(secret)
+}
+
+/// Disable echo before offering a prompt. If we cannot do that, don't read
+/// a secret into a terminal that would display it. Restore the exact mode
+/// after the read, including when the read itself failed.
+fn read_secret_line(stdin: &io::Stdin, line: &mut String) -> io::Result<usize> {
+    let Some(restore_echo) = hide_echo(stdin)? else {
+        return stdin.lock().read_line(line);
+    };
+    eprint!("Client secret: ");
+    let _ = io::stderr().flush();
+    let read = stdin.lock().read_line(line);
+    let restored = restore_echo();
+    eprintln!();
+    read.and_then(|count| restored.map(|()| count))
+}
+
+#[cfg(unix)]
+fn hide_echo(stdin: &io::Stdin) -> io::Result<Option<impl FnOnce() -> io::Result<()> + '_>> {
+    use rustix::termios::{LocalModes, OptionalActions, tcgetattr, tcsetattr};
+    if !stdin.is_terminal() {
+        return Ok(None);
+    }
+    let original = tcgetattr(stdin)?;
+    let mut quiet = original.clone();
+    quiet.local_modes.remove(LocalModes::ECHO);
+    tcsetattr(stdin, OptionalActions::Now, &quiet)?;
+    Ok(Some(move || {
+        tcsetattr(stdin, OptionalActions::Now, &original).map_err(Into::into)
+    }))
+}
+
+#[cfg(windows)]
+fn hide_echo(stdin: &io::Stdin) -> io::Result<Option<impl FnOnce() -> io::Result<()> + '_>> {
+    use std::io::IsTerminal;
+    use winapi_util::console::{mode, set_mode};
+    // IsTerminal also recognizes some MSYS pipes. They have no console mode
+    // to change; refuse rather than read a secret with the pipe's echo on.
+    if !stdin.is_terminal() {
+        return Ok(None);
+    }
+    const ENABLE_ECHO_INPUT: u32 = 0x0004;
+    let original = mode(stdin)?;
+    set_mode(stdin, original & !ENABLE_ECHO_INPUT)?;
+    Ok(Some(move || set_mode(stdin, original)))
 }
 
 /// `KEY=*****, Other=*****` — names visible, values masked.

@@ -6215,38 +6215,40 @@ mod tests {
         (registry, id, board)
     }
 
-    /// A board whose shell `echo done` exited with nobody waiting — its exit
-    /// unread — reaching `agents` for the notes routed to an agent's queue.
-    #[cfg(unix)]
-    /// A shell `agent` launched, exited with nobody watching — its note not
-    /// yet routed.
+    /// A captured shell `agent` launched and nobody observed exiting — its
+    /// notice still unread. No terminal or interactive input is involved.
     fn exited_shell(
         agents: &AgentRegistry,
         agent: &str,
-    ) -> (crate::background::BackgroundRegistry, String) {
+    ) -> (
+        tempfile::TempDir,
+        crate::background::BackgroundRegistry,
+        String,
+    ) {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "alter-zero-agents-route-test-{}-{seq}",
-            std::process::id()
-        ));
-        let board = crate::background::BackgroundRegistry::new(tx, dir).with_agents(agents.clone());
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let board = crate::background::BackgroundRegistry::new(tx, dir.path().to_path_buf())
+            .with_agents(agents.clone());
         let origin = crate::background::BgOrigin {
             agent_id: agent.to_string(),
             agent_type: GENERAL_PURPOSE.to_string(),
         };
+        let command = if cfg!(windows) {
+            "Write-Output 'done'"
+        } else {
+            "echo done"
+        };
         let task = board
-            .launch_from("echo done", None, true, Some(origin))
+            .launch_from(command, None, true, Some(origin))
             .expect("launches");
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             match rx.try_recv() {
                 Ok(crate::background::BgEvent::Exited {
                     id,
                     observed: false,
                     ..
-                }) if id == task.id => return (board, id),
+                }) if id == task.id => return (dir, board, id),
                 Ok(_) => {}
                 Err(_) => {
                     assert!(std::time::Instant::now() < deadline, "never exited");
@@ -6256,7 +6258,6 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_routed_exit_is_claimed_by_its_launcher_from_its_own_queue() {
         // One level down, the reported race: a subagent's shell ended while
@@ -6265,7 +6266,7 @@ mod tests {
         // takes the note back (docs/tools/bash-tools.md *One notice per exit*).
         let registry = test_registry();
         let (agent, _cancel) = registry.register(GENERAL_PURPOSE);
-        let (board, shell) = exited_shell(&registry, &agent);
+        let (_dir, board, shell) = exited_shell(&registry, &agent);
         assert!(matches!(
             registry.route_shell_note(&agent, &shell, "[background] note", false, &board),
             Route::Routed(_)
@@ -6284,23 +6285,21 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_routed_exit_the_agent_already_read_is_not_claimed() {
         let registry = test_registry();
         let (agent, _cancel) = registry.register(GENERAL_PURPOSE);
-        let (board, shell) = exited_shell(&registry, &agent);
+        let (_dir, board, shell) = exited_shell(&registry, &agent);
         registry.route_shell_note(&agent, &shell, "[background] note", false, &board);
         assert_eq!(registry.take_pending_inputs(&agent), ["[background] note"]);
         assert!(board.claim_exit(&shell, Some(&agent)).is_none());
     }
 
-    #[cfg(unix)]
     #[test]
     fn an_exit_a_call_already_reported_routes_nothing() {
         let registry = test_registry();
         let (agent, _cancel) = registry.register(GENERAL_PURPOSE);
-        let (board, shell) = exited_shell(&registry, &agent);
+        let (_dir, board, shell) = exited_shell(&registry, &agent);
         assert!(board.claim_exit(&shell, Some(&agent)).is_some());
         assert_eq!(
             registry.route_shell_note(&agent, &shell, "[background] note", false, &board),
@@ -6309,13 +6308,12 @@ mod tests {
         assert!(registry.take_pending_inputs(&agent).is_empty());
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_settled_launcher_leaves_its_note_to_the_board() {
         let registry = test_registry();
         let (agent, _cancel) = registry.register(GENERAL_PURPOSE);
         registry.settle(&agent, Ok("done".into()), Vec::new(), None);
-        let (board, shell) = exited_shell(&registry, &agent);
+        let (_dir, board, shell) = exited_shell(&registry, &agent);
         assert_eq!(
             registry.route_shell_note(&agent, &shell, "[background] note", false, &board),
             Route::Unheard

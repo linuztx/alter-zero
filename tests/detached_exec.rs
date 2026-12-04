@@ -10,6 +10,8 @@
 //! used to write its prompt over the TUI and block forever; detached, the
 //! open fails at once and the call resolves as a prompt error.
 
+#![cfg(unix)]
+
 use std::path::PathBuf;
 
 use alter_zero::llm::exec::{RealToolExecutor, ToolExecutor};
@@ -33,7 +35,6 @@ fn bash(command: &str) -> alter_zero::llm::tools::ToolOutcome {
         .execute(&call, &CancelToken::new(), &mut |_| {})
 }
 
-#[cfg(unix)]
 #[test]
 fn detached_bash_child_has_no_controlling_terminal() {
     // Opening /dev/tty is exactly what a password prompt does first. In the
@@ -55,7 +56,6 @@ fn detached_bash_child_has_no_controlling_terminal() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn helper_reexec_preserves_output_and_exit_status() {
     // The re-exec is transparent plumbing: stdout and stderr ride the same
@@ -75,7 +75,6 @@ fn helper_reexec_preserves_output_and_exit_status() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn the_helper_reexec_tier_detaches_on_its_own() {
     // macOS-representative: there is no `setsid` binary there, so the chain's
@@ -100,7 +99,6 @@ fn the_helper_reexec_tier_detaches_on_its_own() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn the_helper_becomes_the_shell_it_is_named() {
     // The helper's optional third argument (docs/tools/bash-tools.md): a model
@@ -122,7 +120,6 @@ fn the_helper_becomes_the_shell_it_is_named() {
     assert_eq!(String::from_utf8_lossy(&out.stdout), "1 2 3\n");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_password_prompt_fails_fast_instead_of_hanging() {
     // The user-visible regression, mechanism-for-mechanism: `read x < /dev/tty`
@@ -150,7 +147,6 @@ fn a_password_prompt_fails_fast_instead_of_hanging() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn the_tty_helper_tier_gives_the_session_its_own_controlling_terminal() {
     // The interactive-session twin of the test above (docs/tools/interactive-shell.md):

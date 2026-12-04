@@ -8,12 +8,18 @@ environment variables for one-off changes.
 
 ## Where everything lives
 
-Everything Alter Zero keeps is in one folder, `~/.alter-zero/`. Set
-`ALTER_ZERO_CONFIG_DIR` to use another folder instead.
+Alter Zero keeps its configuration in `~/.alter-zero/`: under `$HOME` on
+Linux and macOS, and `%USERPROFILE%` on native Windows. Set
+`ALTER_ZERO_CONFIG_DIR` to use another folder instead. On Windows, keep it
+in a directory only you can access; files inherit its access permissions.
+
+If no home or config directory is available, Alter Zero does not use the
+working directory for credentials. Set the key in the process environment
+or point `ALTER_ZERO_ENV_FILE` at an explicit credential file.
 
 | Path | What it holds |
 | --- | --- |
-| `.env` | Keys and sign-in tokens saved by `/login`, readable only by you |
+| `.env` | Keys and sign-in tokens saved by `/login` |
 | `providers.toml` | Providers you've added yourself |
 | `config.json` | The model chosen with `/model`, with its thinking level and speed tier, per directory |
 | `settings.json` | `/settings` choices, per directory |
@@ -88,8 +94,9 @@ under `"projects"` in the files above.
 A value marked `(unavailable)` can't be changed in this session, usually
 because something it needs is missing: checkpoints need `git` and a project
 directory, image generation needs a ChatGPT sign-in, and **Hooks**, **Skills**
-and **MCP** need something configured. An environment variable that sets a
-row for one run also makes it unavailable to change.
+and **MCP** need something configured. Checkpoints are not available on
+native Windows; saving and resuming conversations still works. An environment
+variable that sets a row for one run can also make it unavailable to change.
 
 Settings are stored in `~/.alter-zero/settings.json`. Its top-level keys are
 the defaults a new directory starts from, and `projects` holds each

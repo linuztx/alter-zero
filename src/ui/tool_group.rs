@@ -38,7 +38,7 @@ use std::ops::Range;
 
 use super::theme::*;
 use super::tool::{
-    bullet_span, collapse_heredoc, cut_rows, header_cut, is_command_tool, result_row,
+    bullet_span, cut_rows, display_command, header_cut, is_command_tool, result_row,
     running_line_count,
 };
 use super::wrap::{cols, truncate_cols, wrap_output};
@@ -308,7 +308,11 @@ enum HintText {
 
 fn hint_text(item: GroupHintItem<'_>, paths: &PathDisplay) -> HintText {
     let tool = match item {
-        GroupHintItem::Call(tool) if tool.name == "Bash" => tool,
+        GroupHintItem::Call(tool)
+            if crate::llm::tools::shell_launch_wire_name(&tool.name).is_some() =>
+        {
+            tool
+        }
         GroupHintItem::Call(tool) => match group_kind(tool, paths) {
             Some(kind) if kind.is_session_step() => return session_hint(tool),
             Some(GroupKind::SessionList) => return listing_hint(tool),
@@ -319,7 +323,7 @@ fn hint_text(item: GroupHintItem<'_>, paths: &PathDisplay) -> HintText {
     };
     // A commit's `"$(cat <<'EOF' … EOF)"` gives way to the message it carries,
     // as on the cell header; then every line with any text.
-    let command = collapse_heredoc(&tool.args).unwrap_or_else(|| tool.args.clone());
+    let command = display_command(tool);
     let lines: Vec<&str> = command
         .lines()
         .filter(|line| !line.trim().is_empty())
@@ -579,7 +583,7 @@ fn hint_tail(app: &App, shown: GroupHintItem<'_>, with_queue: bool) -> Option<St
     })
 }
 
-/// How a resolved `bash`-family call ended, for its row's tail
+/// How a resolved shell call ended, for its row's tail
 /// (`docs/tools/tool-groups.md` *What the row says*): a program it left running
 /// says where it stands — the session frame its verbose cell's state row
 /// reads, ` (waiting for input)`, ` (still running)`, ` (stopped)` — and a
@@ -598,7 +602,7 @@ fn outcome_tail(tool: &ToolCall, history: &[HistoryItem], paths: &PathDisplay) -
         return (tool.status == ToolStatus::Failed).then(|| format!(" ({TOOL_GROUP_ERRORED})"));
     }
     let step = kind.is_session_step();
-    if !step && tool.name != "Bash" {
+    if !step && crate::llm::tools::shell_launch_wire_name(&tool.name).is_none() {
         return None;
     }
     let first = tool.output.lines().next().unwrap_or_default();

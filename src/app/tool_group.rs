@@ -84,7 +84,7 @@ impl From<ReadKind> for GroupKind {
 /// What a call adds to a group, however it resolved — `None` for a call that
 /// never joins one: anything but a `Read`, a `Bash` command (one that only
 /// reads by [`crate::read_only::read_kind`] is that read, any other a
-/// [`GroupKind::Command`]), a session step (`bashsend`, `bashwait`,
+/// [`GroupKind::Command`]), a PowerShell launch (always a command), a session step (`bashsend`, `bashwait`,
 /// `bashkill`, `bashlist`, and the legacy `bash_session` as the step its call
 /// does now), a `Write`/`Edit` of a file in a session's scratchpad
 /// ([`PathDisplay::in_scratchpad`]) or an MCP call (its display name's
@@ -97,7 +97,8 @@ impl From<ReadKind> for GroupKind {
 pub fn group_kind(tool: &ToolCall, paths: &PathDisplay) -> Option<GroupKind> {
     use crate::llm::tools::{
         BASH_KILL_DISPLAY, BASH_LIST_DISPLAY, BASH_SEND_DISPLAY, BASH_SESSION_TOOL_DISPLAY,
-        BASH_WAIT_DISPLAY,
+        BASH_WAIT_DISPLAY, POWERSHELL_DISPLAY, POWERSHELL_KILL_DISPLAY, POWERSHELL_LIST_DISPLAY,
+        POWERSHELL_WAIT_DISPLAY,
     };
     if tool.shell {
         return None;
@@ -105,14 +106,15 @@ pub fn group_kind(tool: &ToolCall, paths: &PathDisplay) -> Option<GroupKind> {
     match tool.name.as_str() {
         "Read" if crate::llm::tools::is_image_path(&tool.args) => None,
         "Read" => Some(GroupKind::Read),
-        "Bash" if backgrounds(tool) => None,
+        "Bash" | POWERSHELL_DISPLAY if backgrounds(tool) => None,
         "Bash" => Some(
             crate::read_only::read_kind(&tool.args).map_or(GroupKind::Command, GroupKind::from),
         ),
+        POWERSHELL_DISPLAY => Some(GroupKind::Command),
         BASH_SEND_DISPLAY => Some(GroupKind::SessionSend),
-        BASH_WAIT_DISPLAY => Some(GroupKind::SessionWait),
-        BASH_KILL_DISPLAY => Some(GroupKind::SessionKill),
-        BASH_LIST_DISPLAY => Some(GroupKind::SessionList),
+        BASH_WAIT_DISPLAY | POWERSHELL_WAIT_DISPLAY => Some(GroupKind::SessionWait),
+        BASH_KILL_DISPLAY | POWERSHELL_KILL_DISPLAY => Some(GroupKind::SessionKill),
+        BASH_LIST_DISPLAY | POWERSHELL_LIST_DISPLAY => Some(GroupKind::SessionList),
         BASH_SESSION_TOOL_DISPLAY => Some(legacy_step(tool)),
         "Write" | "Edit" if paths.in_scratchpad(&tool.args) => Some(GroupKind::ScratchpadEdit),
         name if crate::mcp::is_mcp_display_name(name) => Some(GroupKind::Mcp),
@@ -182,7 +184,7 @@ pub fn read_session(history: &[HistoryItem], session: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// A `bash` call's own description of its command — the `description`
+/// A shell launch's own description of its command — the `description`
 /// argument the schema asks for, "what the command does in 5-10 words" —
 /// cleaned for a one-row headline (`docs/tools/tool-groups.md` *Shell commands*):
 /// control characters dropped, whitespace runs (newlines included) one space,
@@ -191,10 +193,11 @@ pub fn read_session(history: &[HistoryItem], session: &str) -> bool {
 /// description with nothing left to say.
 #[must_use]
 pub fn group_description(tool: &ToolCall) -> Option<String> {
-    if tool.shell || tool.name != "Bash" {
+    if tool.shell {
         return None;
     }
-    let raw = crate::llm::tools::call_description("bash", tool.arguments.as_deref()?)?;
+    let wire = crate::llm::tools::shell_launch_wire_name(&tool.name)?;
+    let raw = crate::llm::tools::call_description(wire, tool.arguments.as_deref()?)?;
     let printable: String = raw
         .chars()
         .filter(|c| c.is_whitespace() || !c.is_control())
@@ -275,17 +278,19 @@ pub fn pending_edit_lines(tool: &ToolCall, draft: Option<&str>) -> EditLines {
     EditLines { added, removed: 0 }
 }
 
-/// Whether a `bash` call starts its command in the background — `wait: 0`,
-/// the old `run_in_background: true`, or a command ending in a lone `&`
-/// ([`crate::llm::tools::BashArgs::background`]), read off the command it
-/// shows when the record lacks its verbatim arguments.
+/// Whether the launch explicitly backgrounds (`wait: 0` or its legacy
+/// flag). Only Bash also treats a trailing `&` as a background shortcut.
 fn backgrounds(tool: &ToolCall) -> bool {
-    match tool.arguments.as_deref().and_then(|arguments| {
+    let args = tool.arguments.as_deref().and_then(|arguments| {
         crate::llm::tools::parse_args::<crate::llm::tools::BashArgs>(arguments).ok()
-    }) {
-        Some(args) => args.background(),
-        None => crate::llm::tools::without_trailing_ampersand(&tool.args) != tool.args,
+    });
+    if tool.name == crate::llm::tools::POWERSHELL_DISPLAY {
+        return args.is_some_and(|args| args.explicit_background());
     }
+    args.map_or_else(
+        || crate::llm::tools::without_trailing_ampersand(&tool.args) != tool.args,
+        |args| args.background(),
+    )
 }
 
 /// Whether a **resolved** record belongs in a group: a call of a group kind

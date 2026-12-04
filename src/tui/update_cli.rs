@@ -1,7 +1,9 @@
 //! The `update` subcommand boundary (`docs/distribution/update.md`): `alter-zero update`
 //! asks the repository for its newest release and, when it is newer than
 //! this binary, fetches the one-line installer and runs it over this
-//! binary's own directory. Run by [`super::startup::resolve_cli`] in cooked
+//! binary's own directory on Unix. Native Windows builds are source-only;
+//! the subcommand tells the user how to rebuild, without fetching anything.
+//! Run by [`super::startup::resolve_cli`] in cooked
 //! mode — before the tokio runtime and the terminal, like every other CLI
 //! resolution (`docs/cli/cli.md`).
 //!
@@ -18,12 +20,30 @@
 //! `ALTER_ZERO_UPDATE_CHECK=0` silences the *automatic* check; an explicit
 //! `alter-zero update` is the user's own request and runs regardless.
 
+#[cfg(unix)]
 use std::io::Write;
+#[cfg(unix)]
 use std::process::Command;
 
+#[cfg(unix)]
 use alter_zero::update;
 
+#[cfg(unix)]
 use super::config;
+
+#[cfg(windows)]
+pub(super) const SOURCE_UPDATE_COMMAND: &str = "cargo install --locked --path .";
+
+/// Native Windows has no release installer. Do not look for one or try
+/// to run a Unix installer under an incidental `sh` on PATH.
+#[cfg(windows)]
+pub(crate) fn run() -> i32 {
+    eprintln!(
+        "{} update: self-update is not available on native Windows. Update the source checkout:\n  git pull\n  {SOURCE_UPDATE_COMMAND}",
+        env!("CARGO_PKG_NAME"),
+    );
+    1
+}
 
 /// Run the subcommand and return the process exit code: `0` when this binary
 /// is already the newest release or the installer finished, `1` when the
@@ -32,6 +52,7 @@ use super::config;
 /// install to overwrite, or a package manager's under `node_modules`, which
 /// that manager updates (`docs/distribution/npm.md`). The installer's own output is the
 /// progress report.
+#[cfg(unix)]
 pub(crate) fn run() -> i32 {
     let bin = env!("CARGO_PKG_NAME");
     let current = env!("CARGO_PKG_VERSION");

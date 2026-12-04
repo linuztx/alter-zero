@@ -31,7 +31,10 @@ pub(crate) fn run(cmd: &PluginCli) -> i32 {
         return 0;
     }
     let Some(store) = config::plugin_store() else {
-        eprintln!("No config home to keep plugins in — set HOME or ALTER_ZERO_CONFIG_DIR");
+        eprintln!(
+            "No config home to keep plugins in — set {} or ALTER_ZERO_CONFIG_DIR",
+            host::HOME_ENV
+        );
         return 1;
     };
     let cwd = match std::env::current_dir() {
@@ -304,7 +307,7 @@ fn execute(store: &PluginStore, cmd: &PluginCli, cwd: &Path) -> Result<(), Strin
             Ok(())
         }
         PluginCli::MarketplaceAdd { source } => {
-            let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+            let home = host::home_dir();
             let source = parse_marketplace_source(source, cwd, home.as_deref())?;
             let added = store.add_marketplace(&source, &CancelToken::new(), now)?;
             if added.already {

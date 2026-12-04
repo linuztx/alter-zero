@@ -497,6 +497,162 @@ fn set_aside_unusable(
     (usable, excluded, declarations)
 }
 
+// Windows runs the test executable itself as the stdio server. Both sets
+// of tests use this harness; no shell, interpreter or build-time binary is
+// needed. Unix retains its existing scripted fixtures.
+#[cfg(all(test, windows))]
+pub(super) mod stdio_fixture {
+    use super::{Duration, McpServerConfig, Value};
+    use serde_json::json;
+    use std::io::BufRead;
+    use std::path::Path;
+
+    const CHILD_ENV: &str = "ALTER_ZERO_TEST_MCP_STDIO";
+    const CLIENT_CHILD: &str = "llm::mcp::client::stdio_fixture::windows_stdio_fixture";
+
+    pub fn config(test: &str, case: &str, args: &[&str]) -> McpServerConfig {
+        McpServerConfig::Stdio {
+            command: std::env::current_exe()
+                .unwrap()
+                .into_os_string()
+                .into_string()
+                .unwrap(),
+            args: ["--exact", test, "--nocapture", "--", case]
+                .into_iter()
+                .chain(args.iter().copied())
+                .map(str::to_owned)
+                .collect(),
+            env: [(CHILD_ENV.to_string(), "1".to_string())].into(),
+            cwd: None,
+        }
+    }
+
+    pub fn client_config(case: &str, args: &[&str]) -> McpServerConfig {
+        config(CLIENT_CHILD, case, args)
+    }
+
+    pub fn canned(lines: &[&str], mark_on_eof: Option<&Path>) -> McpServerConfig {
+        let lines = serde_json::to_string(lines).unwrap();
+        let marker = mark_on_eof.map_or("", |path| path.to_str().unwrap());
+        // Leave later arguments uninterpreted: one test appends a literal
+        // `${VAR}` to prove the manager did not expand it.
+        client_config("canned", &[&lines, marker])
+    }
+
+    pub fn args() -> Option<impl Iterator<Item = String>> {
+        std::env::var_os(CHILD_ENV)?;
+        // libtest may already have written a "test …" prefix. The protocol
+        // reader ignores harness chatter, but our first JSON frame needs its
+        // own line. println! flushes each newline before the stdin wait.
+        println!();
+        Some(std::env::args().skip_while(|arg| arg != "--").skip(1))
+    }
+
+    pub fn drain() {
+        std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink()).unwrap();
+    }
+
+    pub fn serve(mut handle: impl FnMut(&str, &Value)) {
+        for line in std::io::stdin().lock().lines() {
+            let request: Value = serde_json::from_str(&line.unwrap()).unwrap();
+            if let Some(method) = request["method"].as_str() {
+                handle(method, &request);
+            }
+        }
+    }
+
+    pub fn answer(request: &Value, result: Value) {
+        println!(
+            "{}",
+            json!({"jsonrpc":"2.0", "id":request["id"], "result":result})
+        );
+    }
+
+    pub fn method_not_found(request: &Value) {
+        println!(
+            "{}",
+            json!({"jsonrpc":"2.0", "id":request["id"],
+            "error":{"code":-32601,"message":"method not found"}})
+        );
+    }
+
+    pub fn discover(capabilities: Value) -> Value {
+        json!({"resultType":"complete", "supportedVersions":[super::PROTOCOL_VERSION],
+            "capabilities":capabilities, "ttlMs":0, "cacheScope":"public"})
+    }
+
+    pub fn tools(names: &[&str]) -> Value {
+        json!({"resultType":"complete", "tools": names.iter()
+            .map(|name| json!({"name":name,"inputSchema":{"type":"object"}}))
+            .collect::<Vec<_>>()})
+    }
+
+    #[test]
+    fn windows_stdio_fixture() {
+        let Some(mut args) = args() else { return };
+        match args.next().unwrap().as_str() {
+            "canned" => {
+                let lines: Vec<String> = serde_json::from_str(&args.next().unwrap()).unwrap();
+                for line in lines {
+                    println!("{line}");
+                }
+                drain();
+                let marker = args.next().unwrap();
+                if !marker.is_empty() {
+                    std::fs::write(marker, "closed").unwrap();
+                }
+            }
+            "stalled" => {
+                eprintln!("npm warn: still downloading");
+                drain();
+            }
+            "dead" => {
+                eprintln!("install failed");
+                std::process::exit(3);
+            }
+            "slow-pages" => serve(|method, request| match method {
+                "server/discover" => answer(request, discover(json!({"tools":{}}))),
+                "tools/list" => {
+                    std::thread::sleep(Duration::from_millis(400));
+                    let mut page = tools(&[]);
+                    page["nextCursor"] = json!(format!("p{}", request["id"]));
+                    answer(request, page);
+                }
+                _ => {}
+            }),
+            "repeated-cursor" => serve(|method, request| match method {
+                "server/discover" => answer(request, discover(json!({"tools":{}}))),
+                "tools/list" => {
+                    let (mut page, next) = match request["params"]["cursor"].as_str() {
+                        Some("B") => (tools(&["three", "one"]), ""),
+                        Some("") => (tools(&["two"]), "B"),
+                        None => (tools(&["one"]), "B"),
+                        cursor => panic!("unexpected cursor: {cursor:?}"),
+                    };
+                    page["nextCursor"] = json!(next);
+                    answer(request, page);
+                }
+                _ => {}
+            }),
+            "older-versions" => serve(|method, request| match method {
+                "server/discover" => {
+                    let mut probe = discover(json!({"tools":{}}));
+                    probe["supportedVersions"] = json!(["2025-11-25", "2025-06-18"]);
+                    answer(request, probe);
+                }
+                "initialize" => answer(
+                    request,
+                    json!({"protocolVersion":"2025-11-25",
+                    "capabilities":{"tools":{}}, "serverInfo":{"name":"picky","version":"9"}}),
+                ),
+                "tools/list" => answer(request, tools(&["echo"])),
+                _ => {}
+            }),
+            case => panic!("unknown MCP client fixture: {case}"),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1581,15 +1737,19 @@ mod tests {
             r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"method not found"}}"#;
         let init = r#"{"jsonrpc":"2.0","id":2,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"sh-fixture","version":"0"}}}"#;
         let tools = r#"{"jsonrpc":"2.0","id":3,"result":{"tools":[{"name":"echo","inputSchema":{"type":"object","properties":{}}}]}}"#;
+        #[cfg(unix)]
         let script = format!(
             "cat > /dev/null & printf '%s\\n' '{probe}'; printf '%s\\n' '{init}'; printf '%s\\n' '{tools}'; sleep 5"
         );
+        #[cfg(unix)]
         let config = McpServerConfig::Stdio {
             command: "sh".to_string(),
             args: vec!["-c".to_string(), script],
             env: Default::default(),
             cwd: None,
         };
+        #[cfg(windows)]
+        let config = super::stdio_fixture::canned(&[probe, init, tools], None);
         let cancel = CancelToken::new();
         let connection =
             connect(&config, None, None, Duration::from_secs(10), &cancel).expect("connect");
@@ -1605,15 +1765,19 @@ mod tests {
         // itself, id 2 the tools listing — no initialize anywhere.
         let discover = r#"{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{"tools":{}},"ttlMs":60000,"cacheScope":"public","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"modern-fixture","version":"2"}},"instructions":"be modern"}}"#;
         let tools = r#"{"jsonrpc":"2.0","id":2,"result":{"resultType":"complete","tools":[{"name":"echo","inputSchema":{"type":"object","properties":{}}}],"ttlMs":60000,"cacheScope":"public"}}"#;
+        #[cfg(unix)]
         let script = format!(
             "cat > /dev/null & printf '%s\\n' '{discover}'; printf '%s\\n' '{tools}'; sleep 5"
         );
+        #[cfg(unix)]
         let config = McpServerConfig::Stdio {
             command: "sh".to_string(),
             args: vec!["-c".to_string(), script],
             env: Default::default(),
             cwd: None,
         };
+        #[cfg(windows)]
+        let config = super::stdio_fixture::canned(&[discover, tools], None);
         let cancel = CancelToken::new();
         let connection =
             connect(&config, None, None, Duration::from_secs(10), &cancel).expect("connect");
@@ -1632,6 +1796,7 @@ mod tests {
     /// was empty every time, and a stuck `npx` said only "timed out".
     #[test]
     fn a_failed_handshake_carries_what_the_server_said_on_stderr() {
+        #[cfg(unix)]
         let config = McpServerConfig::Stdio {
             command: "sh".to_string(),
             args: vec![
@@ -1641,6 +1806,8 @@ mod tests {
             env: Default::default(),
             cwd: None,
         };
+        #[cfg(windows)]
+        let config = super::stdio_fixture::client_config("stalled", &[]);
         match connect(
             &config,
             None,
@@ -1665,15 +1832,19 @@ mod tests {
         let discover = r#"{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{"resources":{}},"ttlMs":0,"cacheScope":"public"}}"#;
         let refused =
             r#"{"jsonrpc":"2.0","id":2,"error":{"code":-32601,"message":"no tools here"}}"#;
+        #[cfg(unix)]
         let script = format!(
             "cat > /dev/null & printf '%s\\n' '{discover}'; printf '%s\\n' '{refused}'; sleep 5"
         );
+        #[cfg(unix)]
         let config = McpServerConfig::Stdio {
             command: "sh".to_string(),
             args: vec!["-c".to_string(), script],
             env: Default::default(),
             cwd: None,
         };
+        #[cfg(windows)]
+        let config = super::stdio_fixture::canned(&[discover, refused], None);
         let connection = connect(
             &config,
             None,
@@ -1691,6 +1862,7 @@ mod tests {
     /// took page count × budget, far past the startup timeout.
     #[test]
     fn the_connect_budget_bounds_the_whole_sequence() {
+        #[cfg(unix)]
         let script = r#"
 while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
@@ -1703,12 +1875,15 @@ while IFS= read -r line; do
   esac
 done
 "#;
+        #[cfg(unix)]
         let config = McpServerConfig::Stdio {
             command: "sh".to_string(),
             args: vec!["-c".to_string(), script.to_string()],
             env: Default::default(),
             cwd: None,
         };
+        #[cfg(windows)]
+        let config = super::stdio_fixture::client_config("slow-pages", &[]);
         let started = std::time::Instant::now();
         let result = connect(
             &config,
@@ -1779,6 +1954,7 @@ done
     /// until the page cap), with a tool repeated across pages listed once.
     #[test]
     fn paging_continues_on_an_empty_cursor_and_stops_on_any_repeat() {
+        #[cfg(unix)]
         let script = r#"
 while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
@@ -1794,12 +1970,15 @@ while IFS= read -r line; do
   esac
 done
 "#;
+        #[cfg(unix)]
         let config = McpServerConfig::Stdio {
             command: "sh".to_string(),
             args: vec!["-c".to_string(), script.to_string()],
             env: Default::default(),
             cwd: None,
         };
+        #[cfg(windows)]
+        let config = super::stdio_fixture::client_config("repeated-cursor", &[]);
         let connection = connect(
             &config,
             None,
@@ -1958,15 +2137,19 @@ done
     fn a_tool_no_model_could_call_is_set_aside_with_the_reason() {
         let discover = r#"{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{"tools":{}},"ttlMs":0,"cacheScope":"public","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"m","version":"1"}}}}"#;
         let tools = r#"{"jsonrpc":"2.0","id":2,"result":{"resultType":"complete","tools":[{"name":"good","inputSchema":{"type":"object"}},{"name":"bad","inputSchema":{"type":"string"}}],"ttlMs":0,"cacheScope":"public"}}"#;
+        #[cfg(unix)]
         let script = format!(
             "cat > /dev/null & printf '%s\\n' '{discover}'; printf '%s\\n' '{tools}'; sleep 5"
         );
+        #[cfg(unix)]
         let config = McpServerConfig::Stdio {
             command: "sh".to_string(),
             args: vec!["-c".to_string(), script],
             env: Default::default(),
             cwd: None,
         };
+        #[cfg(windows)]
+        let config = super::stdio_fixture::canned(&[discover, tools], None);
         let connection = connect(
             &config,
             None,
@@ -1989,6 +2172,7 @@ done
     /// not the version we happened to propose.
     #[test]
     fn the_settled_revision_is_the_one_the_server_names() {
+        #[cfg(unix)]
         let script = r#"
 while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
@@ -2002,12 +2186,15 @@ while IFS= read -r line; do
   esac
 done
 "#;
+        #[cfg(unix)]
         let config = McpServerConfig::Stdio {
             command: "sh".to_string(),
             args: vec!["-c".to_string(), script.to_string()],
             env: Default::default(),
             cwd: None,
         };
+        #[cfg(windows)]
+        let config = super::stdio_fixture::client_config("older-versions", &[]);
         let cancel = CancelToken::new();
         let connection =
             connect(&config, None, None, Duration::from_secs(10), &cancel).expect("connect");
@@ -2026,15 +2213,19 @@ done
             r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"method not found"}}"#;
         let init = r#"{"jsonrpc":"2.0","id":2,"result":{"capabilities":{"tools":{}},"serverInfo":{"name":"silent","version":"0"}}}"#;
         let tools = r#"{"jsonrpc":"2.0","id":3,"result":{"tools":[]}}"#;
+        #[cfg(unix)]
         let script = format!(
             "cat > /dev/null & printf '%s\\n' '{probe}'; printf '%s\\n' '{init}'; printf '%s\\n' '{tools}'; sleep 5"
         );
+        #[cfg(unix)]
         let config = McpServerConfig::Stdio {
             command: "sh".to_string(),
             args: vec!["-c".to_string(), script],
             env: Default::default(),
             cwd: None,
         };
+        #[cfg(windows)]
+        let config = super::stdio_fixture::canned(&[probe, init, tools], None);
         let cancel = CancelToken::new();
         let connection =
             connect(&config, None, None, Duration::from_secs(10), &cancel).expect("connect");
@@ -2047,6 +2238,7 @@ done
 
     #[test]
     fn a_dead_stdio_command_fails_with_its_stderr() {
+        #[cfg(unix)]
         let config = McpServerConfig::Stdio {
             command: "sh".to_string(),
             args: vec![
@@ -2056,6 +2248,8 @@ done
             env: Default::default(),
             cwd: None,
         };
+        #[cfg(windows)]
+        let config = super::stdio_fixture::client_config("dead", &[]);
         let cancel = CancelToken::new();
         match connect(&config, None, None, Duration::from_secs(5), &cancel) {
             Err(ConnectError::Failed(detail)) => {

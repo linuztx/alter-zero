@@ -1314,8 +1314,8 @@ fn the_composer_label_is_a_lit_chip_in_the_themes_accent() {
 /// The worked example's session policy: launched in `~/Codes/tests`.
 fn session_paths() -> PathDisplay {
     PathDisplay::new(
-        "/home/linuztx/Codes/tests",
-        Some(std::path::PathBuf::from("/home/linuztx")),
+        native_path("/home/linuztx/Codes/tests"),
+        Some(native_path("/home/linuztx").into()),
     )
 }
 
@@ -1333,7 +1333,7 @@ fn a_live_agents_file_activity_row_shortens_its_path() {
         "a1",
         &crate::stream::StreamEvent::ToolStart {
             name: "Write".into(),
-            args: "/home/linuztx/hello.py".into(),
+            args: native_path("/home/linuztx/hello.py"),
             detail: None,
             arguments: None,
         },
@@ -1342,7 +1342,7 @@ fn a_live_agents_file_activity_row_shortens_its_path() {
     assert_eq!(texts[1], "  ⎿  Write: ~/hello.py", "{texts:?}");
     assert_eq!(
         app.agent("a1").unwrap().activity(),
-        "Write: /home/linuztx/hello.py",
+        format!("Write: {}", native_path("/home/linuztx/hello.py")),
         "the record keeps the absolute path"
     );
 
@@ -1360,7 +1360,7 @@ fn a_live_agents_file_activity_row_shortens_its_path() {
         "a1",
         &crate::stream::StreamEvent::ToolStart {
             name: "Read".into(),
-            args: "/home/linuztx/Codes/tests/src/app.rs".into(),
+            args: native_path("/home/linuztx/Codes/tests/src/app.rs"),
             detail: None,
             arguments: None,
         },
@@ -1397,6 +1397,8 @@ fn the_transcripts_nested_agent_headers_shorten_their_paths() {
     // The Ctrl+O expansion lists the nested calls an agent ran as
     // `Name(args)` headers: a file tool's shortens like the main
     // transcript's cell header, every other tool's stays as recorded.
+    let project_file = native_path("/home/linuztx/Codes/tests/notes.md");
+    let home_file = native_path("/home/linuztx/notes.md");
     let entry = crate::app::AgentGroupEntry {
         id: "a1".to_string(),
         description: "Write the notes".to_string(),
@@ -1408,8 +1410,8 @@ fn the_transcripts_nested_agent_headers_shorten_their_paths() {
         secs: 9,
         result: "Done.".to_string(),
         tool_headers: vec![
-            "Write(/home/linuztx/Codes/tests/notes.md)".to_string(),
-            "Edit(/home/linuztx/notes.md)".to_string(),
+            format!("Write({project_file})"),
+            format!("Edit({home_file})"),
             "Bash(cat /home/linuztx/Codes/tests/notes.md)".to_string(),
         ],
         output: "Done.".to_string(),
@@ -1448,12 +1450,8 @@ fn the_transcripts_nested_agent_headers_shorten_their_paths() {
     .iter()
     .map(plain)
     .collect();
-    assert!(
-        texts
-            .iter()
-            .any(|t| t.trim() == "Write(/home/linuztx/Codes/tests/notes.md)"),
-        "{texts:?}"
-    );
+    let original = format!("Write({project_file})");
+    assert!(texts.iter().any(|t| t.trim() == original), "{texts:?}");
 }
 
 #[test]
@@ -1469,7 +1467,7 @@ fn a_live_agent_cells_nested_headers_shorten_from_the_record() {
         "a1",
         &crate::stream::StreamEvent::ToolStart {
             name: "Write".into(),
-            args: "/home/linuztx/notes.md".into(),
+            args: native_path("/home/linuztx/notes.md"),
             detail: None,
             arguments: None,
         },
@@ -1487,7 +1485,7 @@ fn a_live_agent_cells_nested_headers_shorten_from_the_record() {
         "a1",
         &crate::stream::StreamEvent::ToolStart {
             name: "Read".into(),
-            args: "/home/linuztx/Codes/tests/a.rs".into(),
+            args: native_path("/home/linuztx/Codes/tests/a.rs"),
             detail: None,
             arguments: None,
         },

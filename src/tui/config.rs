@@ -425,30 +425,30 @@ fn signin_kinds(auth: AuthScheme) -> Vec<SigninKind> {
 }
 
 /// The app's config home — where the `.env` key store and `config.json` live:
-/// `ALTER_ZERO_CONFIG_DIR`, else `~/.alter-zero`, else `None` (no HOME and no
+/// `ALTER_ZERO_CONFIG_DIR`, else `~/.alter-zero`, else `None` (no home or
 /// override, so file persistence is disabled). Every per-user file resolves
 /// under it — `providers.toml`, the `.env` key store, the checkpoints root and
 /// the sessions root (`resume::sessions_root`) alike — so moving it moves the
 /// whole state dir. See `docs/llm/llm.md`.
 pub(crate) fn config_home() -> Option<PathBuf> {
-    if let Some(dir) = std::env::var_os("ALTER_ZERO_CONFIG_DIR") {
-        return Some(PathBuf::from(dir));
-    }
-    std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".alter-zero"))
+    std::env::var_os("ALTER_ZERO_CONFIG_DIR")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| host::home_dir().map(|home| home.join(".alter-zero")))
 }
 
-/// The `.env` key store path: `ALTER_ZERO_ENV_FILE`, else `{config_home}/.env`,
-/// else `./.env` when there's no config home. Written by the `/login` flow.
-pub(crate) fn env_file_path() -> PathBuf {
-    if let Some(path) = std::env::var_os("ALTER_ZERO_ENV_FILE") {
-        return PathBuf::from(path);
-    }
-    config_home().map_or_else(|| PathBuf::from(".env"), |dir| dir.join(".env"))
+/// The `/login` store path: `ALTER_ZERO_ENV_FILE`, else `{config_home}/.env`.
+/// Without either, use the process environment only, never the project's `.env`.
+pub(crate) fn env_file_path() -> Option<PathBuf> {
+    std::env::var_os("ALTER_ZERO_ENV_FILE")
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| config_home().map(|dir| dir.join(".env")))
 }
 
 /// Load the `.env` key store; an absent or unreadable file yields an empty one.
-pub(crate) fn load_env_file(path: &Path) -> EnvFile {
-    std::fs::read_to_string(path)
+pub(crate) fn load_env_file(path: Option<&Path>) -> EnvFile {
+    path.and_then(|path| std::fs::read_to_string(path).ok())
         .map(|text| EnvFile::parse(&text))
         .unwrap_or_default()
 }
@@ -555,6 +555,12 @@ pub(crate) fn save_permission_commands(
     rules: &PermissionRules,
 ) {
     save_permissions(path, |file| file.record_commands(project, rules));
+}
+
+/// Remember one exact PowerShell script, without rewriting Bash rules or the
+/// mode the project saved (`PermissionsFile::record_powershell_script`).
+pub(crate) fn save_permission_powershell_script(path: Option<&Path>, project: &str, script: &str) {
+    save_permissions(path, |file| file.record_powershell_script(project, script));
 }
 
 /// Persist `mode` — one the user picked — as this project's saved mode,
@@ -672,10 +678,14 @@ pub(crate) fn load_trust_file(
 
 /// The checkpoints root — `ALTER_ZERO_CHECKPOINTS_DIR` (the smoke test points
 /// it at a temp dir, the `ALTER_ZERO_SESSIONS_DIR` pattern), else
-/// `~/.alter-zero/checkpoints`. `None` (no HOME and no override) disables
-/// checkpoints. Each working directory gets one isolated store under this root
-/// ([`checkpoint::store_git_dir`]). See `docs/sessions/checkpoint.md`.
+/// `~/.alter-zero/checkpoints`. `None` disables checkpoints: no home and
+/// no override, or a platform whose checkpoint path guards are not supported.
+/// Each working directory gets an isolated store ([`checkpoint::store_git_dir`]).
+/// See `docs/sessions/checkpoint.md`.
 pub(crate) fn checkpoints_root() -> Option<PathBuf> {
+    if cfg!(windows) {
+        return None;
+    }
     if let Some(dir) = std::env::var_os("ALTER_ZERO_CHECKPOINTS_DIR") {
         return Some(PathBuf::from(dir));
     }

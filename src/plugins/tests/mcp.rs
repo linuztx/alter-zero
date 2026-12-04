@@ -451,6 +451,25 @@ fn the_claude_variables_expand_in_a_legacy_entry() {
     }
 }
 
+#[cfg(windows)]
+#[test]
+fn a_legacy_server_resolves_an_expanded_windows_program_and_directory() {
+    let mcp = parse_legacy_mcp(
+        r#"{"demo":{"command":"${CLAUDE_PLUGIN_ROOT}/bin/demo.exe",
+            "cwd":"${CLAUDE_PLUGIN_DATA}/work"}}"#,
+        &PluginVars {
+            root: r"\\?\C:\installed\demo",
+            data: r"\\?\C:\data\demo",
+        },
+    );
+    assert!(mcp.notes.is_empty(), "{:?}", mcp.notes);
+    let McpServerConfig::Stdio { command, cwd, .. } = &mcp.servers[0].config else {
+        panic!("not a stdio server");
+    };
+    assert_eq!(command, r"\\?\C:\installed\demo\bin\demo.exe");
+    assert_eq!(cwd.as_deref(), Some(r"\\?\C:\data\demo\work"));
+}
+
 #[test]
 fn a_relative_working_directory_is_the_plugins() {
     // codex's rule: `"cwd": "scripts"` is under the plugin, not the session.

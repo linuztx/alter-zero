@@ -562,6 +562,27 @@ fn ctrl_b_moves_only_a_running_command_to_the_background() {
 }
 
 #[test]
+fn ctrl_b_hands_off_a_powershell_launch_or_wait_but_not_kill_or_list() {
+    for (name, hands_off) in [
+        ("PowerShell", true),
+        ("PowerShellWait", true),
+        ("PowerShellKill", false),
+        ("PowerShellList", false),
+    ] {
+        let mut app = App::new();
+        app.begin_stream();
+        app.start_tool(name, "Get-Date", None);
+        assert_eq!(app.can_move_to_background(), hands_off, "{name}");
+        let expected = if hands_off {
+            Action::MoveToBackground
+        } else {
+            Action::None
+        };
+        assert_eq!(app.on_key(ctrl('b')), expected, "{name}");
+    }
+}
+
+#[test]
 fn ctrl_b_ends_a_session_calls_wait_too() {
     // A `bash_session` call waiting on its session polls the same latch: the
     // wait ends and the session keeps running (docs/tools/interactive-shell.md).

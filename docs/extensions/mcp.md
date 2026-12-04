@@ -62,6 +62,15 @@ so a bare `{"url": …}` works against any generation of server.
 to read as an unsupported transport); and an empty, `touch`ed file is an
 empty config rather than a red "not valid JSON" at every launch.
 
+On **native Windows**, stdio runs an `.exe` with each configured argument
+passed separately. A bare command is looked up on the server's `PATH`
+(only absolute entries); if it has no extension, only `.exe` is tried.
+An explicit relative executable path is resolved against the server's `cwd`.
+Batch launchers (`.cmd` and `.bat`, including npm's `npx.cmd`) are not run
+through a shell. Use the underlying executable, for example `node.exe` with
+an installed server's JavaScript entry point in `args`. HTTP and SSE are
+unchanged.
+
 **`${VAR}` references are expanded** (`mcp::expand_config`) the way Claude
 Code defined them for `.mcp.json`, so a project's file means the same to
 both: `${NAME}` and `${NAME:-default}` in every value a launch reads — a
@@ -444,14 +453,13 @@ a scripted `sh` stdio server, `std::net::TcpListener` HTTP servers):
 
 - `transport` — the three transports behind one `request`/`notify` surface:
   - **stdio**: the configured command launched **detached from the TUI's
-    terminal** — `exec {command line}`, each word quoted for the shell,
-    through `subprocess`'s tier walk (`setsid`, then this binary's helper
-    re-exec, `docs/tools/tty-detach.md`), so the server leads a session and
-    process group of its own with no controlling terminal: one that runs
-    `sudo`, an SSH passphrase prompt or git's credential prompt fails fast
-    on `/dev/tty` instead of reading the keystrokes meant for the TUI. A
-    command that isn't there is refused by name before the launch (the
-    shell would otherwise turn it into an exit after the fact). Env merged
+    terminal**. On Unix this is `exec {command line}`, each word quoted
+    for `sh`, through `subprocess`'s tier walk (`docs/tools/tty-detach.md`).
+    The server has no controlling terminal: a program prompting on
+    `/dev/tty` cannot read the keystrokes meant for the TUI. On Windows the
+    server is a native executable with separate arguments, no console and a
+    Job Object (`docs/architecture/windows.md`). A missing command is
+    refused by name. Env merged
     over the session's, minus the herdr pane id — a server can be an agent
     whose herdr hook would take the TUI's pane over (`docs/cli/herdr.md`).
     Writes go through a **writer thread** — a server that stops reading
@@ -472,11 +480,12 @@ a scripted `sh` stdio server, `std::net::TcpListener` HTTP servers):
     `initialize`), and a turn already cancelled sends nothing at all. A
     legacy server's own request (`ping`) is answered on stdin; a modern
     client MUST NOT write responses, and doesn't. Stopping a server follows
-    the spec: stdin closed, time to exit on its own, `SIGTERM` to its
-    process group, then `SIGKILL` — anything it left running in its group
-    (`npx`'s real server, a `sleep &`) going with it. A transport dropped
-    mid-session (a reconnect, a disable) is stopped off the dropping thread
-    with 2 s per step; a quit stops every server at once, 300 ms per step
+    the spec: close stdin and allow time to exit on its own. Unix then
+    signals the process group with `SIGTERM`, waits again, and uses `SIGKILL`
+    if needed; Windows terminates the Job. Descendants are stopped even if
+    the original process has already exited. A transport dropped mid-session
+    (a reconnect, a disable) is stopped off the dropping thread with 2 s per
+    step; a quit stops every server at once, 300 ms per step
     and one bound for all (`McpManager::shutdown`), so a quit waits for a
     well-behaved server's exit and never for a stuck one.
   - **streamable HTTP**: POST per message (`Accept: application/json,

@@ -39,7 +39,10 @@ every directory, or start a run with `ALTER_ZERO_UPDATE_CHECK=0`.
 
 ## Update with `alter-zero update`
 
-If you installed with the script or by hand, run:
+On native Windows, update a source build with `git pull` and
+`cargo install --locked --path .`; there is no native self-updater.
+
+If you installed a Linux or macOS release with the script or by hand, run:
 
 ```bash
 alter-zero update

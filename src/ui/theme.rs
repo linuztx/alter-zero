@@ -815,15 +815,20 @@ pub(super) const DIFF_TOOL_NAMES: [&str; 2] = ["Edit", "Write"];
 /// companions that are the same command's later steps — `bashsend`,
 /// `bashwait`, `bashkill` (`docs/tools/bash-tools.md`) — and the legacy
 /// `bash_session`. `bashlist`'s list is no command output: a generic tool
-/// keeps the single collapsed peek line. `agentoutput` joins them for the
+/// keeps the single collapsed peek line. The captured PowerShell launcher,
+/// wait and kill share this rendering (`docs/architecture/windows.md`).
+/// `agentoutput` joins them for the
 /// same reason the companions do: a wait on it streams the agent's calls as
 /// they start, and the cell tails them (`docs/agents/agent-tools.md`).
-pub(super) const COMMAND_TOOL_NAMES: [&str; 6] = [
+pub(super) const COMMAND_TOOL_NAMES: [&str; 9] = [
     "Bash",
     "BashSend",
     "BashWait",
     "BashKill",
     "BashSession",
+    crate::llm::tools::POWERSHELL_DISPLAY,
+    crate::llm::tools::POWERSHELL_WAIT_DISPLAY,
+    crate::llm::tools::POWERSHELL_KILL_DISPLAY,
     "AgentOutput",
 ];
 

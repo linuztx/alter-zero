@@ -115,6 +115,9 @@ pub enum PermissionKind {
     /// A `bash` command: no framed body — the command and its description sit
     /// indented under the title.
     Bash,
+    /// A captured Windows PowerShell script. The prompt shows the script,
+    /// and a standing approval covers only that exact script.
+    PowerShell,
     /// An `mcp__server__tool` call (`docs/extensions/mcp.md`): the target is the wire
     /// name (the rule key), the body its arguments as the one-line
     /// `key: "value"` form the cell header shows, and the detail the server's
@@ -130,14 +133,22 @@ pub enum PermissionKind {
     Session,
 }
 
+impl PermissionKind {
+    /// Is this a shell launch, with the command itself as the prompt's body?
+    #[must_use]
+    pub const fn is_shell(self) -> bool {
+        matches!(self, Self::Bash | Self::PowerShell)
+    }
+}
+
 /// One tool call waiting on the user's approval.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PermissionRequest {
     /// The gate id this request is resolved by ([`PermissionGate::next_id`]).
     pub id: String,
     pub kind: PermissionKind,
-    /// The file path (`Write`/`Edit`), the whole command (`Bash`), the
-    /// `mcp__server__tool` wire name (`Mcp` — the rule key), or the session
+    /// The file path (`Write`/`Edit`), the whole command (`Bash`/`PowerShell`),
+    /// the `mcp__server__tool` wire name (`Mcp` — the rule key), or the session
     /// id (`Session`).
     pub target: String,
     /// The framed body: the numbered contents / diff for a file change, the
@@ -145,7 +156,7 @@ pub struct PermissionRequest {
     /// session, empty for a command (whose `target` *is* the body).
     pub body: String,
     /// The one-line description shown dim under the target: the model's own
-    /// `description` argument for a `bash` call, the server's own description
+    /// `description` argument for a shell call, the server's own description
     /// of the tool for an MCP one, the command a session runs. `None` for a
     /// file change (and for any of those when none is known).
     pub detail: Option<String>,
@@ -239,6 +250,7 @@ pub const fn title(kind: PermissionKind) -> &'static str {
         PermissionKind::Write => "Create file",
         PermissionKind::Edit => "Edit file",
         PermissionKind::Bash => "Bash command",
+        PermissionKind::PowerShell => "PowerShell command",
         // Claude Code's own title for a server tool: the user is approving a
         // *use*, and the body names the tool and server (`docs/extensions/mcp.md`).
         PermissionKind::Mcp => "Tool use",
@@ -267,7 +279,9 @@ pub fn question(request: &PermissionRequest) -> String {
         // The body above already names the tool, the server and the arguments,
         // so the question asks the one thing left (`docs/extensions/mcp.md`) — the `bash`
         // prompt's wording, for the same reason.
-        PermissionKind::Bash | PermissionKind::Mcp => "Do you want to proceed?".to_string(),
+        PermissionKind::Bash | PermissionKind::PowerShell | PermissionKind::Mcp => {
+            "Do you want to proceed?".to_string()
+        }
         PermissionKind::Session => "Do you want to send this input?".to_string(),
     }
 }
@@ -325,6 +339,7 @@ pub fn options(request: &PermissionRequest, project: Option<&str>) -> [String; O
             "Yes, and don't ask again for: {}",
             command_scope(&request.target).display()
         ),
+        PermissionKind::PowerShell => format!("Yes, and don't ask again for: {}", request.target),
         // An MCP rule remembers the exact wire name (`docs/extensions/mcp.md`); the row
         // shows the display label, which is the same tool said out loud.
         PermissionKind::Mcp => {
@@ -348,7 +363,7 @@ pub fn options(request: &PermissionRequest, project: Option<&str>) -> [String; O
 #[must_use]
 pub fn hints(request: &PermissionRequest) -> Vec<(&'static str, &'static str)> {
     let mut out = vec![("Esc", " to cancel"), ("Tab", " to amend")];
-    if request.kind == PermissionKind::Bash {
+    if request.kind.is_shell() {
         out.push(("ctrl+e", " to explain"));
     }
     out
@@ -368,7 +383,7 @@ pub fn denied_display(request: &PermissionRequest, feedback: Option<&str>) -> St
     let headline = match request.kind {
         PermissionKind::Write => format!("User rejected write to {}", file_name(&request.target)),
         PermissionKind::Edit => format!("User rejected edit to {}", file_name(&request.target)),
-        PermissionKind::Bash => "User rejected command".to_string(),
+        PermissionKind::Bash | PermissionKind::PowerShell => "User rejected command".to_string(),
         PermissionKind::Mcp => format!("User rejected {}", mcp_display(&request.target)),
         PermissionKind::Session => "User rejected input".to_string(),
     };
@@ -957,6 +972,9 @@ pub struct PermissionRules {
     /// Allow-listed exact commands ([`CommandScope::Exact`]): matched only
     /// byte-for-byte.
     pub exact: BTreeSet<String>,
+    /// Allow-listed PowerShell scripts, matched byte-for-byte. Neither Bash's
+    /// scope syntax nor an exact rule for another dialect applies here.
+    pub powershell_scripts: BTreeSet<String>,
 }
 
 impl PermissionRules {
@@ -976,6 +994,7 @@ impl PermissionRules {
                 PermissionMode::Edit | PermissionMode::Auto | PermissionMode::Master
             ),
             PermissionKind::Bash => self.allows_command(&request.target),
+            PermissionKind::PowerShell => self.powershell_scripts.contains(&request.target),
             // An MCP call is covered only by its exact wire-name rule (or
             // master, above): `edit` mode is about file changes, and `auto`'s
             // classifier is the approve seam's per-call consult — never a
@@ -1017,6 +1036,9 @@ impl PermissionRules {
                     self.exact.insert(command);
                 }
             },
+            PermissionKind::PowerShell => {
+                self.powershell_scripts.insert(request.target.clone());
+            }
             // The exact wire name — it persists in `permissions.json` like
             // any exact rule, and can never collide with a real command
             // (nothing the scope parser produces starts with `mcp__` and
@@ -1058,7 +1080,8 @@ const PREFIX_RULE_SUFFIX: &str = " *";
 /// read/write lives at the boundary (`tui::config`), which loads it at
 /// startup to seed the gate ([`starting_mode`](Self::starting_mode)) and, on
 /// every change, re-reads it and rewrites only what changed in this
-/// project's entry ([`record_commands`](Self::record_commands) or
+/// project's entry ([`record_commands`](Self::record_commands),
+/// [`record_powershell_script`](Self::record_powershell_script), or
 /// [`record_mode`](Self::record_mode)).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PermissionsFile {
@@ -1074,6 +1097,9 @@ pub struct ProjectPermissions {
     /// else is an exact command (the `PREFIX_RULE_SUFFIX` encoding).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allow_commands: Vec<String>,
+    /// Allow-listed PowerShell scripts; a ` *` suffix, if present, is literal.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub allow_powershell_scripts: BTreeSet<String>,
     /// The project's saved [`PermissionMode`] label; absent = the default,
     /// `auto` ([`saved_mode`](Self::saved_mode)). Only a mode moved off the
     /// default is written — `manual` included.
@@ -1179,6 +1205,16 @@ impl PermissionsFile {
             .entry(dir.to_string())
             .or_default()
             .allow_commands = ProjectPermissions::command_rows(rules);
+    }
+
+    /// Add an exact PowerShell script to `dir` without changing its other
+    /// approvals or saved mode, or any other project.
+    pub fn record_powershell_script(&mut self, dir: &str, script: &str) {
+        self.projects
+            .entry(dir.to_string())
+            .or_default()
+            .allow_powershell_scripts
+            .insert(script.to_string());
     }
 
     /// Record `mode` as `dir`'s saved mode, **keeping its allowlist** — a mode
@@ -1329,6 +1365,11 @@ impl PermissionGate {
         let mut inner = self.lock();
         inner.rules.prefixes.extend(prefixes);
         inner.rules.exact.extend(exact);
+    }
+
+    /// Seed only the exact PowerShell approvals of the current project.
+    pub fn seed_powershell_scripts(&self, scripts: impl IntoIterator<Item = String>) {
+        self.lock().rules.powershell_scripts.extend(scripts);
     }
 
     /// Post the user's decision for `id`, waking the thread waiting on it.
@@ -1585,45 +1626,38 @@ mod tests {
     #[test]
     fn the_scratchpad_covers_file_changes_inside_it_and_nothing_else() {
         let gate = PermissionGate::new();
-        let inside = request(
-            PermissionKind::Write,
-            "/tmp/alter-zero-0/s1/scratchpad/notes.md",
-        );
+        let drive = if cfg!(windows) { "C:" } else { "" };
+        let session = format!("{drive}/tmp/alter-zero-0/s1");
+        let root = format!("{session}/scratchpad");
+        let inside = request(PermissionKind::Write, &format!("{root}/notes.md"));
         assert!(
             !gate.scratchpad_covers(&inside),
             "no scratchpad attached, no exemption"
         );
-        gate.set_scratchpad(Some(std::path::PathBuf::from(
-            "/tmp/alter-zero-0/s1/scratchpad",
-        )));
+        gate.set_scratchpad(Some(root.clone().into()));
         assert!(gate.scratchpad_covers(&inside), "a write inside is covered");
         assert!(
             gate.scratchpad_covers(&request(
                 PermissionKind::Edit,
-                "/tmp/alter-zero-0/s1/scratchpad/deep/b.txt"
+                &format!("{root}/deep/b.txt"),
             )),
             "an edit inside is covered"
         );
-        // A command is never covered: it can touch anything, whatever path it
-        // happens to name — only the two file tools have a target we can trust.
-        assert!(!gate.scratchpad_covers(&request(
-            PermissionKind::Bash,
-            "rm -rf /tmp/alter-zero-0/s1/scratchpad"
-        )));
+        // A command is never covered, even if it names the scratchpad.
+        assert!(!gate.scratchpad_covers(&request(PermissionKind::Bash, &format!("rm -rf {root}"))));
         assert!(!gate.scratchpad_covers(&request(PermissionKind::Mcp, "mcp__fs__write")));
         // Outside it, relative to the project, or escaping through `..`: ask.
-        assert!(
-            !gate.scratchpad_covers(&request(PermissionKind::Write, "/home/user/proj/main.rs"))
-        );
-        assert!(!gate.scratchpad_covers(&request(PermissionKind::Write, "notes.md")));
-        assert!(!gate.scratchpad_covers(&request(
-            PermissionKind::Write,
-            "/tmp/alter-zero-0/s1/scratchpad/../../../etc/passwd"
-        )));
-        assert!(!gate.scratchpad_covers(&request(
-            PermissionKind::Write,
-            "/tmp/alter-zero-0/s1/tasks/bvyo7tkbe.output"
-        )));
+        for target in [
+            format!("{drive}/home/user/proj/main.rs"),
+            "notes.md".into(),
+            format!("{root}/../../../etc/passwd"),
+            format!("{session}/tasks/bvyo7tkbe.output"),
+        ] {
+            assert!(
+                !gate.scratchpad_covers(&request(PermissionKind::Write, &target)),
+                "{target}"
+            );
+        }
     }
 
     // --- the prompt's text ---
@@ -2404,6 +2438,27 @@ mod tests {
         assert!(prefixes.contains("git status"));
         assert!(exact.contains("cat a > b"), "no star = exact command");
         assert!(file.project("/elsewhere").is_none());
+    }
+
+    #[test]
+    fn powershell_approvals_survive_other_project_permission_writes() {
+        let mut file = PermissionsFile::parse(
+            r#"{"projects":{
+            "C:\\mine":{"allow_commands":["ls *"],"allow_powershell_scripts":["Get-ChildItem *","  & .\\test.ps1\n"],"mode":"edit"},
+            "C:\\other":{"allow_powershell_scripts":["Get-Date"]}
+        }}"#,
+        );
+        file.record_mode(r"C:\mine", PermissionMode::Manual);
+        file.record_commands(r"C:\mine", &PermissionRules::default());
+        let saved: serde_json::Value = serde_json::from_str(&file.to_json()).unwrap();
+        assert_eq!(
+            saved["projects"][r"C:\mine"]["allow_powershell_scripts"],
+            serde_json::json!(["  & .\\test.ps1\n", "Get-ChildItem *"])
+        );
+        assert_eq!(
+            saved["projects"][r"C:\other"]["allow_powershell_scripts"],
+            serde_json::json!(["Get-Date"])
+        );
     }
 
     #[test]

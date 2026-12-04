@@ -10,7 +10,7 @@ source. This page also covers checking the install and removing it.
 | --- | --- |
 | **Linux** | x86_64 or arm64, with glibc 2.35 or newer (Ubuntu 22.04 and later, for example). `ldd --version` shows yours |
 | **macOS** | Intel or Apple silicon |
-| **Windows** | Inside WSL, as Linux |
+| **Windows** | Windows 10 (1809 or later) or Windows 11, built from source with MSVC; WSL can still use the Linux release |
 | **Alpine and other musl systems** | Build from source; the release builds need glibc |
 | **Terminal** | Any modern terminal. Pictures show as real images in kitty, Ghostty, iTerm2 and WezTerm, and as coloured blocks elsewhere |
 
@@ -141,7 +141,26 @@ alter-zero
 
 `cargo install` puts the binary in `~/.cargo/bin`. A first build takes a few
 minutes. `cargo install --path . --profile dist` builds exactly what the
-releases ship, which is smaller but takes longer to build.
+releases ship on Linux and macOS. It is smaller but takes longer to build.
+
+### Build on native Windows
+
+Install [Rust with rustup](https://rustup.rs), Git for Windows, and Visual
+Studio Build Tools with **Desktop development with C++** (MSVC and a Windows
+SDK). Use a Windows console that supports VT escape sequences, such as
+Windows Terminal. Windows PowerShell is included with Windows; Bash and
+PowerShell 7 are not required.
+
+```powershell
+git clone https://github.com/linuztx/alter-zero.git
+Set-Location alter-zero
+cargo install --locked --path .
+alter-zero.exe --version
+```
+
+Cargo installs the executable to `$HOME\.cargo\bin` by default. There is no
+native Windows release archive, npm package, or built-in updater yet. To
+update, pull the source and run `cargo install --locked --path .` again.
 
 ## Download a release by hand
 

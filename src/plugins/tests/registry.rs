@@ -201,8 +201,12 @@ fn a_source_says_what_it_is() {
 
 // ===== what the user types for a marketplace =====
 
+const DRIVE: &str = if cfg!(windows) { "C:" } else { "" };
+
 fn typed(text: &str) -> Result<MarketplaceSource, String> {
-    parse_marketplace_source(text, Path::new("/work/repo"), Some(Path::new("/home/me")))
+    let cwd = format!("{DRIVE}/work/repo");
+    let home = format!("{DRIVE}/home/me");
+    parse_marketplace_source(text, Path::new(&cwd), Some(Path::new(&home)))
 }
 
 fn git(url: &str, ref_name: Option<&str>) -> MarketplaceSource {
@@ -259,7 +263,10 @@ fn a_git_url_may_pin_a_ref_after_a_hash() {
 #[test]
 fn a_path_is_a_local_marketplace_read_in_place() {
     let local = |path: &str| MarketplaceSource::Local {
-        path: path.to_string(),
+        path: format!(
+            "{DRIVE}{}",
+            path.replace('/', std::path::MAIN_SEPARATOR_STR)
+        ),
     };
     assert_eq!(typed("./plugins").unwrap(), local("/work/repo/plugins"));
     assert_eq!(
@@ -276,6 +283,27 @@ fn a_path_is_a_local_marketplace_read_in_place() {
     assert!(typed("./plugins#main").unwrap_err().contains("ref"));
     // No home to expand `~` against.
     assert!(parse_marketplace_source("~/x", Path::new("/w"), None).is_err());
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_marketplaces_accept_native_paths() {
+    for (input, expected) in [
+        (r"D:\team\..\plugins", r"D:\plugins"),
+        (r"D:/team/plugins", r"D:\team\plugins"),
+        (r"\\server\share\plugins", r"\\server\share\plugins"),
+        (r".\plugins", r"C:\work\repo\plugins"),
+        (r"..\shared\plugins", r"C:\work\shared\plugins"),
+        (r"~\plugins", r"C:\home\me\plugins"),
+    ] {
+        assert_eq!(
+            typed(input),
+            Ok(MarketplaceSource::Local {
+                path: expected.to_string()
+            }),
+            "{input}"
+        );
+    }
 }
 
 #[test]

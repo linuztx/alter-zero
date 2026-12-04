@@ -38,15 +38,21 @@ don't cover.
 
 ## The shape
 
-Five kinds, one layout, per `permission::PermissionKind`:
+Six kinds, one layout, per `permission::PermissionKind`:
 
 | kind      | title           | body                              | question                              |
 | --------- | --------------- | --------------------------------- | ------------------------------------- |
 | `Write`   | `Create file`   | the numbered new contents         | `Do you want to create {file}?`       |
 | `Edit`    | `Edit file`     | the numbered diff hunks           | `Do you want to make this edit to {file}?` |
 | `Bash`    | `Bash command`  | the indented command + description | `Do you want to proceed?`             |
+| `PowerShell` | `PowerShell command` | the indented script + description | `Do you want to proceed?` |
 | `Mcp`     | `Tool use`      | the indented `{server} - {tool}({args}) (MCP)` + the server's description | `Do you want to proceed?` |
 | `Session` | `Session input` | the input on one line (`print(2 + 2)⏎`) + a dim `into {command} · session {id}` | `Do you want to send this input?` |
+
+On Windows, PowerShell scripts go through the same approval flow, but do
+not inherit Bash allowlists or its read-only shortcut. Remembering a
+PowerShell approval saves the exact script in `allow_powershell_scripts`.
+The PowerShell wait, list and stop tools do not require approval.
 
 The `Mcp` row is the `Bash` row with a different target: it names a call
 rather than a command, so it wears the same shape (`docs/extensions/mcp.md`). So is the

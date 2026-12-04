@@ -263,6 +263,7 @@ that has none — Claude Code's rule, and codex's fallback.
 | `owner/repo`, `owner/repo@ref`, `owner/repo#ref` | `https://github.com/owner/repo.git` |
 | `https://…`, `http://…`, `ssh://…`, `git@host:path`, each with an optional `#ref` | a git URL |
 | `./path`, `../path`, `/path`, `~/path` | a local directory, **read in place** |
+| `C:\path`, `\\server\share\path`, `.\path`, `~\path` (Windows) | a local directory, **read in place** |
 
 The name is the catalog's own `name`, never the user's — which is also what
 keeps two sources from being added under one name.
@@ -401,7 +402,10 @@ posture: a registry silently reset is a set of plugins silently gone).
 never asked for a password over the TUI), `GIT_ALLOW_PROTOCOL` holding the
 `ext::` transport out, the repository-redirecting variables removed, stdin
 closed, and a cancel token polled every 20 ms — Esc on the page stops a
-clone. Each git command has two minutes.
+clone. Each git command has two minutes. On native Windows the runner looks for
+`git.exe` in the absolute entries on `PATH` and passes its arguments directly,
+without a shell. Its Job also owns Git's helpers, including one that outlives
+Git and still holds an output pipe (`docs/architecture/windows.md`).
 
 An **update** is the same four steps; the plugin's data directory is never
 touched. Updating a git marketplace re-clones it beside the old checkout and

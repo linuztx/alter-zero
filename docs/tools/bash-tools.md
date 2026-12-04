@@ -1,5 +1,9 @@
 # The bash tools — a real terminal for every command, one tool per action
 
+This is the Unix contract. Native Windows builds instead offer captured
+[PowerShell](../architecture/windows.md), with wait/list/stop but no terminal
+input companion. WSL uses the Unix tools below.
+
 The model runs commands through five tools. Every command runs in a **real
 terminal** under **bash**, and each tool does one thing:
 

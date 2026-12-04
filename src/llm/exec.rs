@@ -1,7 +1,6 @@
-//! The real tool executor — the I/O boundary that actually runs a `bash`
-//! command and reads/writes the filesystem for the model's tool calls (see
-//! `docs/tools/tools.md`). The pure cores it wraps (arg parse, the edit engine, the
-//! read formatter, the diff) live in [`crate::llm::tools`].
+//! The real tool executor — the I/O boundary for shell and filesystem tools
+//! (`docs/tools/tools.md`, `docs/architecture/windows.md`). Argument parsing,
+//! editing, and result formatting live in [`crate::llm::tools`].
 //!
 //! Boundary code like `main.rs`/`term.rs`: the process/file I/O is verified by
 //! hand and `scripts/smoke.sh`, but the deterministic file operations
@@ -181,7 +180,7 @@ impl ToolExecutor for RealToolExecutor {
             }
         };
         match call.name.as_str() {
-            "bash" => run_bash(
+            tools::SHELL_TOOL => run_shell(
                 &call.arguments,
                 cancel,
                 background,
@@ -189,19 +188,24 @@ impl ToolExecutor for RealToolExecutor {
                 self.detach_helper.as_deref(),
                 on_output,
             ),
+            #[cfg(unix)]
             tools::BASH_SEND_TOOL => session(
                 tools::parse_args::<tools::SendArgs>(&call.arguments).map(SessionCall::send),
                 on_output,
             ),
-            tools::BASH_WAIT_TOOL => session(
+            name if name == session_wait_tool() => session(
                 tools::parse_args::<tools::WaitArgs>(&call.arguments).map(SessionCall::wait),
                 on_output,
             ),
-            tools::BASH_KILL_TOOL => session(
+            name if name == session_kill_tool() => session(
                 tools::parse_args::<tools::KillArgs>(&call.arguments).map(SessionCall::kill),
                 on_output,
             ),
+            #[cfg(unix)]
             tools::BASH_LIST_TOOL => run_list(background),
+            #[cfg(windows)]
+            tools::POWERSHELL_LIST_TOOL => run_list(background),
+            #[cfg(unix)]
             tools::BASH_SESSION_TOOL_NAME => session(
                 tools::parse_args::<tools::SessionArgs>(&call.arguments).map(SessionCall::legacy),
                 on_output,
@@ -231,9 +235,11 @@ impl ToolExecutor for RealToolExecutor {
 /// and the promise of the final output. See `docs/tools/background.md`.
 #[must_use]
 pub fn background_launch_text(task: &crate::background::LaunchedTask) -> String {
+    let wait = session_wait_tool();
+    let kill = session_kill_tool();
     format!(
         "Command running in the background as session {}. Its output streams to {} — \
-         bashwait checks on it, bashkill stops it.\n\
+         {wait} checks on it, {kill} stops it.\n\
          You will be notified with the final output when it finishes.",
         task.id,
         task.output_path.display(),
@@ -291,6 +297,22 @@ pub fn background_handoff_text(task: &crate::background::LaunchedTask) -> String
     )
 }
 
+const fn session_wait_tool() -> &'static str {
+    if cfg!(windows) {
+        tools::POWERSHELL_WAIT_TOOL
+    } else {
+        tools::BASH_WAIT_TOOL
+    }
+}
+
+const fn session_kill_tool() -> &'static str {
+    if cfg!(windows) {
+        tools::POWERSHELL_KILL_TOOL
+    } else {
+        tools::BASH_KILL_TOOL
+    }
+}
+
 /// A one-tool argument-parse error → a model-facing failure outcome.
 fn arg_error(err: String) -> ToolOutcome {
     ToolOutcome::error(err)
@@ -303,7 +325,7 @@ fn arg_error(err: String) -> ToolOutcome {
 /// the background. Where no terminal can be had — off Unix, no `setsid` and
 /// no helper, no registry to hold a session — the command runs on a pipe
 /// instead ([`run_piped`]), reporting the same frames.
-fn run_bash(
+fn run_shell(
     arguments: &str,
     cancel: &CancelToken,
     background: Option<&BackgroundRegistry>,
@@ -351,12 +373,22 @@ fn run_piped(
     // Nowhere to keep a background command: a `wait: 0` is refused, while a
     // trailing `&` runs as written — the shell backgrounds it, and the reap
     // below stops it (and says so) when the command exits.
+    let explicit_background = args.explicit_background();
+    let background_launch = if cfg!(windows) {
+        explicit_background
+    } else {
+        args.background()
+    };
     let command = match background {
-        Some(registry) if args.background() => {
+        Some(registry) if background_launch => {
             // A trailing `&` would background it twice: the task's shell
             // would exit at once and its reap stop what it started.
             return match registry.launch_from(
-                args.command(),
+                if cfg!(windows) {
+                    &args.command
+                } else {
+                    args.command()
+                },
                 args.description.clone(),
                 true,
                 origin.cloned(),
@@ -367,7 +399,7 @@ fn run_piped(
                 Err(err) => ToolOutcome::error(err),
             };
         }
-        None if args.explicit_background() => {
+        None if explicit_background => {
             return ToolOutcome::error(
                 "a background launch is not available here — give the command a wait instead",
             );
@@ -448,10 +480,10 @@ fn run_piped(
         if let Some(registry) = background
             && (handoff || waited_out)
         {
-            let task = registry.adopt(
+            let task = registry.adopt_from(
                 command,
                 args.description.clone(),
-                true,
+                (true, origin.cloned()),
                 child,
                 chunk_rx,
                 output.into_raw(),
@@ -478,7 +510,14 @@ fn run_piped(
             );
             return ToolOutcome::ok(report.clone()).with_context(format!(
                 "{report}\n{}",
-                crate::pty::report::continued_note(&task.id)
+                if cfg!(windows) {
+                    format!(
+                        "[Use powershellwait to check session {}, or powershellkill to stop it.]",
+                        task.id
+                    )
+                } else {
+                    crate::pty::report::continued_note(&task.id)
+                }
             ));
         }
         if waited_out {
@@ -677,6 +716,7 @@ struct SessionCall {
 }
 
 impl SessionCall {
+    #[cfg(unix)]
     fn send(args: tools::SendArgs) -> Self {
         Self {
             id: args.session_id,
@@ -705,6 +745,7 @@ impl SessionCall {
         }
     }
 
+    #[cfg(unix)]
     fn legacy(args: tools::SessionArgs) -> Self {
         let wait = Duration::from_millis(args.timeout_ms());
         Self {
@@ -740,7 +781,10 @@ fn run_session(
     use crate::pty::session::WaitEnd;
     use crate::pty::settle::{Settle, WaitKind};
     let Some(registry) = background else {
-        return ToolOutcome::error("there are no sessions here — run the command with bash");
+        return ToolOutcome::error(format!(
+            "there are no sessions here — run the command with {}",
+            tools::SHELL_TOOL
+        ));
     };
     let id = call.id.trim();
     let Some(session) = registry.session(id) else {
@@ -851,6 +895,7 @@ fn run_session(
                 return ToolOutcome::error(err);
             }
         } else {
+            #[cfg(unix)]
             registry.interrupt(id);
         }
         // Input then `kill` (the legacy tool) means "type this, then end
@@ -1000,9 +1045,11 @@ fn stop_session(
     cancelled: &dyn Fn() -> bool,
     on_output: &mut dyn FnMut(&str, &str),
 ) {
-    use crate::pty::session::WaitEnd;
-    use crate::pty::settle::{Settle, WaitKind};
+    use crate::pty::settle::WaitKind;
+    #[cfg(unix)]
+    use crate::pty::{session::WaitEnd, settle::Settle};
     let never = || false;
+    #[cfg(unix)]
     for signal in ["INT", "TERM"] {
         registry.signal(id, signal);
         let end = io.wait(
@@ -1740,6 +1787,7 @@ mod tests {
     /// appended and its live rows replacing the last ones
     /// (`App::push_tool_screen`), every state it passed through kept as a
     /// frame.
+    #[cfg(unix)]
     #[derive(Default)]
     struct LiveCell {
         view: String,
@@ -1747,6 +1795,7 @@ mod tests {
         frames: Vec<String>,
     }
 
+    #[cfg(unix)]
     impl LiveCell {
         fn take(&mut self, progress: ToolProgress<'_>) {
             match progress {
@@ -1760,6 +1809,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_plain_commands_progress_bar_reaches_the_model_once() {
         // curl's meter, tqdm, ffmpeg: `\r` frames on a pipe. The model reads
@@ -1790,6 +1840,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_plain_commands_redraw_written_in_pieces_never_reaches_the_cell_half_drawn() {
         // A spinner on a pipe, npm's way: each frame a column move and an
@@ -1852,6 +1903,7 @@ os.write(1, b"\n")'"#;
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_plain_commands_escapes_never_reach_the_model_but_its_tabs_do() {
         let command = r"printf '\033[1;31merror\033[0m: bad\n\tindented  \n'";
@@ -1862,6 +1914,7 @@ os.write(1, b"\n")'"#;
         assert_eq!(out.output, "Exit code: 0\nerror: bad\n\tindented  \n");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_plain_commands_long_output_keeps_both_ends_and_says_so() {
         // The head alone lost a build's summary, and it stopped mid-line
@@ -1881,6 +1934,7 @@ os.write(1, b"\n")'"#;
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn bash_streams_its_output_to_the_sink() {
         // The live-output sink receives the command's output as it runs; by the
@@ -1904,6 +1958,7 @@ os.write(1, b"\n")'"#;
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn bash_streams_a_trailing_line_without_a_newline() {
         // A final line with no trailing '\n' is still flushed to the sink once,
@@ -1921,6 +1976,7 @@ os.write(1, b"\n")'"#;
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn bash_survives_a_stale_detach_helper() {
         // The helper is a fallback TIER (`subprocess::tiers`), not the only
@@ -1941,6 +1997,7 @@ os.write(1, b"\n")'"#;
         assert!(out.output.contains("hi"), "got {}", out.output);
     }
 
+    #[cfg(unix)]
     #[test]
     fn bash_runs_a_command_and_frames_the_exit_code() {
         let out = exec("bash", r#"{"command":"echo hello"}"#);
@@ -1951,6 +2008,7 @@ os.write(1, b"\n")'"#;
         assert_eq!(out.exit_code, Some(0));
     }
 
+    #[cfg(unix)]
     #[test]
     fn bash_reports_a_nonzero_exit_as_a_failure() {
         let out = exec("bash", r#"{"command":"exit 3"}"#);
@@ -1961,12 +2019,14 @@ os.write(1, b"\n")'"#;
         assert_eq!(out.error_kind, None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn bash_merges_stderr_into_the_output() {
         let out = exec("bash", r#"{"command":"echo oops 1>&2"}"#);
         assert!(out.output.contains("oops"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn bash_times_out_a_slow_command() {
         // The live schema spelling — the sibling tests below keep the
@@ -1979,6 +2039,7 @@ os.write(1, b"\n")'"#;
         assert_eq!(out.exit_code, None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn bash_does_not_hang_on_a_backgrounded_grandchild() {
         // `sleep 10 &` makes `sh` fork `sleep` into the background and exit 0 at
@@ -1996,6 +2057,7 @@ os.write(1, b"\n")'"#;
         assert!(out.ok, "the command itself exits 0");
     }
 
+    #[cfg(unix)]
     #[test]
     fn bash_timeout_is_honoured_even_when_a_child_survives() {
         // A foreground long child that `sh` forked (not exec'd): on timeout,
@@ -2019,7 +2081,7 @@ os.write(1, b"\n")'"#;
     fn read_returns_numbered_lines() {
         let path = temp_path("read.txt");
         std::fs::write(&path, "alpha\nbeta\n").unwrap();
-        let out = exec("read", &format!(r#"{{"file_path":"{}"}}"#, path.display()));
+        let out = exec("read", &serde_json::json!({"file_path": path}).to_string());
         std::fs::remove_file(&path).ok();
         assert!(out.ok);
         assert!(out.output.contains("1 alpha"), "got {}", out.output);
@@ -2034,7 +2096,7 @@ os.write(1, b"\n")'"#;
         image::RgbaImage::from_pixel(3, 2, image::Rgba([220, 20, 20, 255]))
             .save_with_format(&path, image::ImageFormat::Png)
             .unwrap();
-        let out = exec("read", &format!(r#"{{"file_path":"{}"}}"#, path.display()));
+        let out = exec("read", &serde_json::json!({"file_path": path}).to_string());
         std::fs::remove_file(&path).ok();
         assert!(out.ok, "got {}", out.output);
         assert!(
@@ -2078,7 +2140,7 @@ os.write(1, b"\n")'"#;
         image::RgbaImage::from_pixel(3, 2, image::Rgba([220, 20, 20, 255]))
             .save_with_format(&path, image::ImageFormat::Png)
             .unwrap();
-        let out = exec("read", &format!(r#"{{"file_path":"{name}"}}"#));
+        let out = exec("read", &serde_json::json!({"file_path": name}).to_string());
         std::fs::remove_file(&path).ok();
         assert!(out.ok, "got {}", out.output);
         assert!(
@@ -2096,7 +2158,7 @@ os.write(1, b"\n")'"#;
         image::RgbImage::from_pixel(2, 2, image::Rgb([1, 2, 3]))
             .save_with_format(&path, image::ImageFormat::Jpeg)
             .unwrap();
-        let out = exec("read", &format!(r#"{{"file_path":"{}"}}"#, path.display()));
+        let out = exec("read", &serde_json::json!({"file_path": path}).to_string());
         std::fs::remove_file(&path).ok();
         assert!(out.ok, "got {}", out.output);
         assert!(out.output.contains("JPEG"), "got {}", out.output);
@@ -2108,7 +2170,7 @@ os.write(1, b"\n")'"#;
     fn read_of_a_misnamed_non_image_is_a_recoverable_error() {
         let path = temp_path("read-not-an-image.png");
         std::fs::write(&path, "just text pretending to be pixels").unwrap();
-        let out = exec("read", &format!(r#"{{"file_path":"{}"}}"#, path.display()));
+        let out = exec("read", &serde_json::json!({"file_path": path}).to_string());
         std::fs::remove_file(&path).ok();
         assert!(!out.ok, "got {}", out.output);
         assert!(out.image.is_none());
@@ -2127,7 +2189,7 @@ os.write(1, b"\n")'"#;
         // actually is is not a picture at all.
         let path = temp_path("read-image-huge.png");
         std::fs::write(&path, vec![0u8; tools::READ_IMAGE_MAX_BYTES + 1]).unwrap();
-        let out = exec("read", &format!(r#"{{"file_path":"{}"}}"#, path.display()));
+        let out = exec("read", &serde_json::json!({"file_path": path}).to_string());
         std::fs::remove_file(&path).ok();
         assert!(!out.ok, "got {}", out.output);
         assert!(out.image.is_none());
@@ -2174,7 +2236,7 @@ os.write(1, b"\n")'"#;
         image::RgbImage::from_pixel(3000, 2000, image::Rgb([10, 120, 220]))
             .save_with_format(&path, image::ImageFormat::Png)
             .unwrap();
-        let out = exec("read", &format!(r#"{{"file_path":"{}"}}"#, path.display()));
+        let out = exec("read", &serde_json::json!({"file_path": path}).to_string());
         std::fs::remove_file(&path).ok();
         assert!(out.ok, "got {}", out.output);
         assert!(
@@ -2206,7 +2268,7 @@ os.write(1, b"\n")'"#;
             .save_with_format(&path, image::ImageFormat::Png)
             .unwrap();
         let out = RealToolExecutor::new().with_vision(Some(false)).execute(
-            &call("read", &format!(r#"{{"file_path":"{}"}}"#, path.display())),
+            &call("read", &serde_json::json!({"file_path": path}).to_string()),
             &CancelToken::new(),
             &mut |_| {},
         );
@@ -2233,7 +2295,7 @@ os.write(1, b"\n")'"#;
             .unwrap();
         for vision in [Some(true), None] {
             let out = RealToolExecutor::new().with_vision(vision).execute(
-                &call("read", &format!(r#"{{"file_path":"{}"}}"#, path.display())),
+                &call("read", &serde_json::json!({"file_path": path}).to_string()),
                 &CancelToken::new(),
                 &mut |_| {},
             );
@@ -2245,7 +2307,7 @@ os.write(1, b"\n")'"#;
         let text = temp_path("read-text-no-vision.txt");
         std::fs::write(&text, "alpha\n").unwrap();
         let out = RealToolExecutor::new().with_vision(Some(false)).execute(
-            &call("read", &format!(r#"{{"file_path":"{}"}}"#, text.display())),
+            &call("read", &serde_json::json!({"file_path": text}).to_string()),
             &CancelToken::new(),
             &mut |_| {},
         );
@@ -2258,7 +2320,7 @@ os.write(1, b"\n")'"#;
     fn a_text_read_carries_no_image() {
         let path = temp_path("read-plain.txt");
         std::fs::write(&path, "alpha\n").unwrap();
-        let out = exec("read", &format!(r#"{{"file_path":"{}"}}"#, path.display()));
+        let out = exec("read", &serde_json::json!({"file_path": path}).to_string());
         std::fs::remove_file(&path).ok();
         assert!(out.ok);
         assert!(out.image.is_none(), "text reads stay text-only");
@@ -2287,10 +2349,7 @@ os.write(1, b"\n")'"#;
         std::fs::remove_file(&path).ok();
         let out = exec(
             "write",
-            &format!(
-                r#"{{"file_path":"{}","content":"one\ntwo\n"}}"#,
-                path.display()
-            ),
+            &serde_json::json!({"file_path": path, "content": "one\ntwo\n"}).to_string(),
         );
         let written = std::fs::read_to_string(&path).unwrap();
         std::fs::remove_file(&path).ok();
@@ -2322,10 +2381,7 @@ os.write(1, b"\n")'"#;
         std::fs::write(&path, "keep\nold\n").unwrap();
         let out = exec(
             "write",
-            &format!(
-                r#"{{"file_path":"{}","content":"keep\nnew\n"}}"#,
-                path.display()
-            ),
+            &serde_json::json!({"file_path": path, "content": "keep\nnew\n"}).to_string(),
         );
         std::fs::remove_file(&path).ok();
         assert!(out.ok);
@@ -2346,10 +2402,7 @@ os.write(1, b"\n")'"#;
         std::fs::write(&path, "let x = 1;\nlet y = 2;\n").unwrap();
         let out = exec(
             "edit",
-            &format!(
-                r#"{{"file_path":"{}","old_string":"let x = 1;","new_string":"let x = 42;"}}"#,
-                path.display()
-            ),
+            &serde_json::json!({"file_path": path, "old_string": "let x = 1;", "new_string": "let x = 42;"}).to_string(),
         );
         let after = std::fs::read_to_string(&path).unwrap();
         std::fs::remove_file(&path).ok();
@@ -2367,10 +2420,7 @@ os.write(1, b"\n")'"#;
         std::fs::remove_file(&path).ok();
         let out = exec(
             "write",
-            &format!(
-                r#"{{"file_path":"{}","content":"one\ntwo\n"}}"#,
-                path.display()
-            ),
+            &serde_json::json!({"file_path": path, "content": "one\ntwo\n"}).to_string(),
         );
         std::fs::remove_file(&path).ok();
         assert!(out.output.contains("1 one"), "the cell keeps the body");
@@ -2387,10 +2437,7 @@ os.write(1, b"\n")'"#;
         std::fs::write(&path, "keep\nold\n").unwrap();
         let out = exec(
             "write",
-            &format!(
-                r#"{{"file_path":"{}","content":"keep\nnew\n"}}"#,
-                path.display()
-            ),
+            &serde_json::json!({"file_path": path, "content": "keep\nnew\n"}).to_string(),
         );
         std::fs::remove_file(&path).ok();
         assert!(out.output.contains("2 +new"), "the cell keeps the diff");
@@ -2408,7 +2455,7 @@ os.write(1, b"\n")'"#;
         std::fs::write(&path, "same\n").unwrap();
         let out = exec(
             "write",
-            &format!(r#"{{"file_path":"{}","content":"same\n"}}"#, path.display()),
+            &serde_json::json!({"file_path": path, "content": "same\n"}).to_string(),
         );
         std::fs::remove_file(&path).ok();
         assert!(
@@ -2428,10 +2475,8 @@ os.write(1, b"\n")'"#;
         std::fs::remove_file(&missing).ok();
         let no_file = exec(
             "edit",
-            &format!(
-                r#"{{"file_path":"{}","old_string":"a","new_string":"b"}}"#,
-                missing.display()
-            ),
+            &serde_json::json!({"file_path": missing, "old_string": "a", "new_string": "b"})
+                .to_string(),
         );
         assert!(!no_file.ok && no_file.context.is_none(), "{no_file:?}");
 
@@ -2439,10 +2484,8 @@ os.write(1, b"\n")'"#;
         std::fs::write(&seeded, "abc\n").unwrap();
         let no_match = exec(
             "edit",
-            &format!(
-                r#"{{"file_path":"{}","old_string":"zzz","new_string":"y"}}"#,
-                seeded.display()
-            ),
+            &serde_json::json!({"file_path": seeded, "old_string": "zzz", "new_string": "y"})
+                .to_string(),
         );
         std::fs::remove_file(&seeded).ok();
         assert!(!no_match.ok && no_match.context.is_none(), "{no_match:?}");
@@ -2453,10 +2496,8 @@ os.write(1, b"\n")'"#;
         std::fs::write(&blocker, "not a dir\n").unwrap();
         let blocked = exec(
             "write",
-            &format!(
-                r#"{{"file_path":"{}/inside.txt","content":"x"}}"#,
-                blocker.display()
-            ),
+            &serde_json::json!({"file_path": blocker.join("inside.txt"), "content": "x"})
+                .to_string(),
         );
         std::fs::remove_file(&blocker).ok();
         assert!(!blocked.ok && blocked.context.is_none(), "{blocked:?}");
@@ -2468,10 +2509,7 @@ os.write(1, b"\n")'"#;
         std::fs::write(&path, "a\na\n").unwrap();
         let out = exec(
             "edit",
-            &format!(
-                r#"{{"file_path":"{}","old_string":"a","new_string":"b","replace_all":true}}"#,
-                path.display()
-            ),
+            &serde_json::json!({"file_path": path, "old_string": "a", "new_string": "b", "replace_all": true}).to_string(),
         );
         std::fs::remove_file(&path).ok();
         assert!(out.output.contains("1 +b"), "the cell keeps the diff");
@@ -2488,10 +2526,8 @@ os.write(1, b"\n")'"#;
         std::fs::write(&path, "abc\n").unwrap();
         let out = exec(
             "edit",
-            &format!(
-                r#"{{"file_path":"{}","old_string":"zzz","new_string":"y"}}"#,
-                path.display()
-            ),
+            &serde_json::json!({"file_path": path, "old_string": "zzz", "new_string": "y"})
+                .to_string(),
         );
         let after = std::fs::read_to_string(&path).unwrap();
         std::fs::remove_file(&path).ok();
@@ -2509,7 +2545,7 @@ os.write(1, b"\n")'"#;
 
     #[test]
     fn bad_arguments_are_a_recoverable_error() {
-        let out = exec("bash", "not json");
+        let out = exec(tools::SHELL_TOOL, "not json");
         assert!(!out.ok);
         assert!(out.output.contains("invalid tool arguments"));
     }
@@ -2525,13 +2561,13 @@ os.write(1, b"\n")'"#;
             id: "bvyo7tkbe".to_string(),
             output_path: std::path::PathBuf::from("/tmp/alter-zero-0/s1/bvyo7tkbe.output"),
         };
+        assert!(background_launch_text(&task).contains(session_wait_tool()));
+        assert!(background_launch_text(&task).contains(session_kill_tool()));
         for text in [
             background_launch_text(&task),
             tty_background_launch_text(&task),
         ] {
             assert!(text.contains("as session bvyo7tkbe"), "{text}");
-            assert!(text.contains("bashwait"), "{text}");
-            assert!(text.contains("bashkill"), "{text}");
             assert!(!text.contains("bash_session"), "{text}");
             assert_eq!(
                 text.matches("bvyo7tkbe").count(),
@@ -2539,7 +2575,7 @@ os.write(1, b"\n")'"#;
                 "the session id, and the log's basename: {text}"
             );
             assert!(
-                text.contains("/tmp/alter-zero-0/s1/bvyo7tkbe.output"),
+                text.contains(&task.output_path.display().to_string()),
                 "the log is the model's progress channel: {text}"
             );
             assert!(text.lines().count() <= 2, "short: {text}");
@@ -2595,6 +2631,7 @@ os.write(1, b"\n")'"#;
         );
     }
 
+    #[cfg(unix)]
     fn test_registry() -> (
         crate::background::BackgroundRegistry,
         tokio::sync::mpsc::UnboundedReceiver<crate::background::BgEvent>,
@@ -2615,6 +2652,7 @@ os.write(1, b"\n")'"#;
         )
     }
 
+    #[cfg(unix)]
     #[test]
     fn run_in_background_returns_a_backgrounded_launch_at_once() {
         let (registry, mut rx) = test_registry();
@@ -2685,6 +2723,7 @@ os.write(1, b"\n")'"#;
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn run_in_background_without_a_registry_is_a_recoverable_error() {
         let out = exec("bash", r#"{"command":"echo hi","run_in_background":true}"#);
@@ -2697,6 +2736,7 @@ os.write(1, b"\n")'"#;
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_background_request_hands_a_running_command_off_mid_run() {
         // The Ctrl+B path: raise the latch mid-run; the launch's wait takes
@@ -2780,6 +2820,7 @@ os.write(1, b"\n")'"#;
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_background_request_hands_a_piped_command_off_mid_run() {
         // The same Ctrl+B where no terminal can be had (docs/tools/bash-tools.md):
@@ -2841,6 +2882,7 @@ os.write(1, b"\n")'"#;
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_piped_command_that_outlives_its_wait_goes_on_as_a_session() {
         // No terminal here, but a registry to hold the command: its `wait`
@@ -2875,6 +2917,33 @@ os.write(1, b"\n")'"#;
         registry.kill_all();
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_subagent_pipe_that_outlives_its_wait_stays_with_its_launcher() {
+        let (registry, mut events) = test_registry();
+        let registry = registry.without_terminals();
+        let origin = crate::background::BgOrigin {
+            agent_id: "a7k2m9x4q".into(),
+            agent_type: "general-purpose".into(),
+        };
+        let executor = RealToolExecutor::new()
+            .with_background(registry.clone())
+            .with_background_origin(origin.clone());
+        let result = exec_with(&executor, "bash", r#"{"command":"sleep 30","timeout":50}"#);
+        let id = session_of(&result.output);
+        let started = events.try_recv().expect("pipe session announced");
+        registry.kill_all();
+        assert!(
+            matches!(
+                &started,
+                crate::background::BgEvent::Started { id: started, origin: Some(owner), .. }
+                    if started == &id && owner == &origin
+            ),
+            "{started:?}"
+        );
+    }
+
+    #[cfg(unix)]
     #[test]
     fn a_stale_background_request_is_cleared_when_a_command_starts() {
         // A Ctrl+B that missed its command must not background the next one.
@@ -2893,6 +2962,7 @@ os.write(1, b"\n")'"#;
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_subagent_executor_launches_in_background_with_its_origin() {
         // A subagent's run_in_background works like the main turn's — the
@@ -2932,6 +3002,7 @@ os.write(1, b"\n")'"#;
         assert!(saw_origin, "the Started event carried the origin");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_subagent_executor_never_consumes_the_ctrl_b_latch() {
         // Ctrl+B belongs to the MAIN turn's foreground command: a subagent's
@@ -2964,11 +3035,13 @@ os.write(1, b"\n")'"#;
     // --- interactive shells: `bash` with `tty`, and `bash_session`
     // (docs/tools/interactive-shell.md) ---
 
+    #[cfg(unix)]
     fn exec_with(executor: &RealToolExecutor, name: &str, args: &str) -> ToolOutcome {
         executor.execute(&call(name, args), &CancelToken::new(), &mut |_| {})
     }
 
     /// The session id a running report names on its frame line.
+    #[cfg(unix)]
     fn session_of(output: &str) -> String {
         let first = output.lines().next().unwrap_or_default();
         match crate::pty::report::parse_frame(first) {
@@ -2978,6 +3051,7 @@ os.write(1, b"\n")'"#;
     }
 
     /// Every registry event that arrives within `window`.
+    #[cfg(unix)]
     fn events_within(
         rx: &mut tokio::sync::mpsc::UnboundedReceiver<crate::background::BgEvent>,
         window: std::time::Duration,
@@ -4295,6 +4369,7 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
     }
 
     /// The refined headers a call sent, in order.
+    #[cfg(unix)]
     fn titles_of(
         executor: &RealToolExecutor,
         name: &str,
@@ -5374,6 +5449,7 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
         registry.kill_all();
     }
 
+    #[cfg(unix)]
     #[test]
     fn sessions_need_the_registry_and_bash_runs_on_a_pipe_without_one() {
         // No registry, no sessions to hold (an embedder, a test): `bash` runs
@@ -5403,14 +5479,20 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
         );
     }
 
+    #[cfg(unix)]
     const BASH_SESSION: &str = crate::llm::tools::BASH_SESSION_TOOL_NAME;
+    #[cfg(unix)]
     const BASH_SEND: &str = crate::llm::tools::BASH_SEND_TOOL;
+    #[cfg(unix)]
     const BASH_WAIT: &str = crate::llm::tools::BASH_WAIT_TOOL;
+    #[cfg(unix)]
     const BASH_KILL: &str = crate::llm::tools::BASH_KILL_TOOL;
+    #[cfg(unix)]
     const BASH_LIST: &str = crate::llm::tools::BASH_LIST_TOOL;
 
     /// `command` through the pipe runner on a thread of its own — its
     /// outcome, or `None` when the call has not returned within `limit`.
+    #[cfg(unix)]
     fn exec_within(command: &str, cancel: &CancelToken, limit: Duration) -> Option<ToolOutcome> {
         let (tx, rx) = std::sync::mpsc::channel();
         let args = serde_json::json!({ "command": command }).to_string();

@@ -401,8 +401,8 @@ pub struct Denial {
     pub tool_input: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
-    /// What the closing warning calls it: `write`, `edit`, `bash`, `mcp` or
-    /// `session`.
+    /// What the closing warning calls it: `write`, `edit`, `bash`,
+    /// `powershell`, `mcp` or `session`.
     #[serde(skip)]
     pub kind: &'static str,
     /// The file, the command, the MCP tool, the session.
@@ -425,6 +425,7 @@ impl From<&crate::permission::UnattendedRefusal> for Denial {
                 PermissionKind::Write => "write",
                 PermissionKind::Edit => "edit",
                 PermissionKind::Bash => "bash",
+                PermissionKind::PowerShell => crate::llm::tools::POWERSHELL_TOOL,
                 PermissionKind::Mcp => "mcp",
                 PermissionKind::Session => "session",
             },
@@ -2131,6 +2132,28 @@ mod tests {
             tool_use_id: "call_7".into(),
             tool_input: format!("{{\n  \"command\": \"{target}\"\n}}"),
         }
+    }
+
+    #[test]
+    fn a_headless_powershell_denial_names_the_wire_tool_and_script() {
+        let script = "Get-Date";
+        let mut refusal = refusal(PermissionKind::Bash, script, None);
+        let call = crate::llm::tools::ToolCallRequest {
+            id: refusal.tool_use_id.clone(),
+            name: "powershell".into(),
+            arguments: refusal.tool_input.clone(),
+        };
+        refusal.request =
+            crate::llm::approval::permission_request(&call, None, None).expect("a review prompt");
+        refusal.tool_name = call.name;
+        let denial = Denial::from(&refusal);
+        assert_eq!(
+            (denial.kind, denial.target.as_str()),
+            ("powershell", script)
+        );
+        let json = serde_json::to_value(denial).unwrap();
+        assert_eq!(json["tool_name"], "powershell");
+        assert_eq!(json["tool_input"]["command"], script);
     }
 
     #[test]

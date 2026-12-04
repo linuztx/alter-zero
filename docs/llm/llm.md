@@ -211,10 +211,11 @@ scripted tool calls its assertions depend on are untouched.
 
 The app keeps its per-user state under a **config home** — `ALTER_ZERO_CONFIG_DIR`,
 else `~/.alter-zero` (the same base `providers.toml` and the sessions dir already
-use), else `None` when there's no `HOME` (persistence then disabled, falling back
-to `./.env`). It holds two files, both written best-effort (a failure is swallowed
-so it can never kill the TUI) and created on first write — and, since the
-picker kept its lists, a `model-cache/` directory beside them (below):
+use), with an absolute `$HOME` on Unix or `%USERPROFILE%` on native Windows.
+Without either, there's no implicit credential store: keys come from the
+process environment or an explicit `ALTER_ZERO_ENV_FILE`, never `./.env`.
+The config home's files are created on first write; write failures do not
+kill the TUI.
 
 - **`.env`** — the API-key store the `/login` flow writes (`tui::config::env_file_path`,
   overridable with `ALTER_ZERO_ENV_FILE`). Git-ignored so keys are never committed.

@@ -25,10 +25,14 @@ asks the user to trust each new or changed hook).
 | every hook and MCP server of an enabled plugin | the installed copy's hooks files and its `mcp.json`/`.mcp.json` (`docs/extensions/plugins.md` *Trust*) | as for a project's | as for a project's, under the installed copy's path |
 
 A hook "can run" when the runner would run it: a `command` handler with a
-command, under an event this app models, with no `if` condition and no
-`powershell` shell (`hooks::HookHandler::runnable_command`). The others are
-skipped with a warning whatever the trust says, so asking about them would ask
-about nothing.
+command under a modeled event, with no `if` condition
+(`hooks::HookHandler::runnable_command`). Unix skips PowerShell shell handlers;
+Windows runs them only when explicitly marked `"shell": "powershell"`, and
+also supports the executable `command` + `args` form. On Windows those forms
+have distinct review identities, so an old shell approval doesn't approve a
+PowerShell script or a new executable launch. Legacy shell text retains its
+identity: a trusted matching pre-tool guard reports its launch failure rather
+than being silently dropped or interpreted as PowerShell.
 
 Not reviewed: the user's own MCP servers (`~/.alter-zero/mcp.json`, written by
 the user or `alter-zero mcp add` — Claude Code does not ask about them

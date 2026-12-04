@@ -240,7 +240,7 @@ pub fn agent_busy(run: &AgentRun) -> bool {
 fn permission_message(request: &PermissionRequest, paths: &PathDisplay) -> String {
     let subject = match request.kind {
         PermissionKind::Write | PermissionKind::Edit => paths.display(&request.target),
-        PermissionKind::Bash => request.target.clone(),
+        PermissionKind::Bash | PermissionKind::PowerShell => request.target.clone(),
         PermissionKind::Mcp => permission::mcp_display_label(&request.target),
         PermissionKind::Session => request
             .detail
@@ -617,6 +617,7 @@ pub fn reply_outcome(reply: &[u8]) -> Result<(), String> {
 }
 
 /// The most of herdr's reply read back — its replies are one short line.
+#[cfg(unix)]
 const REPLY_MAX_BYTES: u64 = 64 * 1024;
 
 /// May a request be written to this socket? Only to a socket, and only to
@@ -1110,21 +1111,34 @@ mod tests {
     fn a_file_prompt_names_the_file_as_the_screen_shows_it() {
         // The prompt's own target row: relative under the cwd, `~`-relative
         // under home — the path display rule (`docs/tools/tools.md`).
-        let paths = PathDisplay::new("/home/u/repo", Some(PathBuf::from("/home/u")));
+        let home = Path::new(if cfg!(windows) {
+            r"C:\Users\u"
+        } else {
+            "/home/u"
+        });
+        let repo = home.join("repo");
+        let paths = PathDisplay::new(&repo, Some(home.to_path_buf()));
         let mut app = App::new();
         app.set_path_display(paths.clone());
-        app.open_permission(permission(PermissionKind::Write, "/home/u/repo/src/new.rs"));
+        app.open_permission(permission(
+            PermissionKind::Write,
+            &repo.join("src/new.rs").to_string_lossy(),
+        ));
         assert_eq!(waiting(&app).as_deref(), Some("Create file: src/new.rs"));
         let mut app = App::new();
         app.set_path_display(paths);
-        app.open_permission(permission(PermissionKind::Edit, "/home/u/notes.md"));
+        app.open_permission(permission(
+            PermissionKind::Edit,
+            &home.join("notes.md").to_string_lossy(),
+        ));
         assert_eq!(waiting(&app).as_deref(), Some("Edit file: ~/notes.md"));
         // With no rule injected, the path the model sent.
         let mut app = App::new();
-        app.open_permission(permission(PermissionKind::Edit, "/repo/src/main.rs"));
+        let given = repo.join("src/main.rs");
+        app.open_permission(permission(PermissionKind::Edit, &given.to_string_lossy()));
         assert_eq!(
-            waiting(&app).as_deref(),
-            Some("Edit file: /repo/src/main.rs")
+            waiting(&app),
+            Some(format!("Edit file: {}", given.display()))
         );
     }
 
@@ -1873,6 +1887,7 @@ mod tests {
     /// or, given `None`, holding the connection open without a word. Every
     /// wait in it is bounded, so a client that never connects fails the test
     /// instead of hanging the suite.
+    #[cfg(unix)]
     fn stub(
         reply: Option<&'static str>,
     ) -> (
@@ -1913,8 +1928,10 @@ mod tests {
         (dir, path, server)
     }
 
+    #[cfg(unix)]
     const OK: &str = "{\"id\":\"alter-zero:1\",\"result\":{\"type\":\"ok\"}}\n";
 
+    #[cfg(unix)]
     #[test]
     fn send_writes_one_line_and_reads_the_reply() {
         let (_dir, path, server) = stub(Some(OK));
@@ -1926,6 +1943,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn send_reports_herdrs_refusal() {
         let (_dir, path, _server) = stub(Some(
@@ -1935,6 +1953,7 @@ mod tests {
         assert!(error.to_string().contains("pane_not_found"), "{error}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn send_gives_up_on_a_silent_herdr() {
         // A wedged server must cost the worker its timeout, never a hang.
@@ -1956,6 +1975,7 @@ mod tests {
         assert!(began.elapsed() < Duration::from_secs(1));
     }
 
+    #[cfg(unix)]
     #[test]
     fn send_never_follows_a_symlink_to_a_socket() {
         // What is checked is what is connected to: the path's own entry. A
@@ -1979,6 +1999,7 @@ mod tests {
     // ===== the worker, against a real socket =====
 
     /// How the stand-in answers one request.
+    #[cfg(unix)]
     enum Answer {
         /// `ok` — a healthy herdr.
         Ok,
@@ -1993,6 +2014,7 @@ mod tests {
     /// channel, then answered as `answer` decides for it by its index.
     /// `answer` may block — waiting on a token from the test — to hold the
     /// worker in a send while more work queues behind it.
+    #[cfg(unix)]
     fn server(
         mut answer: impl FnMut(usize) -> Answer + Send + 'static,
     ) -> (
@@ -2058,26 +2080,31 @@ mod tests {
         Reporter::spawn_with(pane_at(socket), timing).expect("a reporter")
     }
 
+    #[cfg(unix)]
     fn next(requests: &std::sync::mpsc::Receiver<serde_json::Value>) -> serde_json::Value {
         requests
             .recv_timeout(Duration::from_secs(5))
             .expect("a request")
     }
 
+    #[cfg(unix)]
     fn nothing_more(requests: &std::sync::mpsc::Receiver<serde_json::Value>, within: Duration) {
         if let Ok(request) = requests.recv_timeout(within) {
             panic!("nothing more was due, got {request}");
         }
     }
 
+    #[cfg(unix)]
     fn state_of(request: &serde_json::Value) -> &str {
         request["params"]["state"].as_str().unwrap_or("")
     }
 
+    #[cfg(unix)]
     fn seq_of(request: &serde_json::Value) -> u64 {
         request["params"]["seq"].as_u64().expect("a seq")
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_reporter_sends_each_report_then_releases_last() {
         let (_dir, socket, requests) = server(|_| Answer::Ok);
@@ -2106,6 +2133,7 @@ mod tests {
         nothing_more(&requests, Duration::from_millis(200));
     }
 
+    #[cfg(unix)]
     #[test]
     fn reports_queued_behind_a_slow_send_collapse_to_the_newest() {
         // herdr's own advice: send only the latest state, and drop the older
@@ -2130,6 +2158,7 @@ mod tests {
         assert_eq!(next(&requests)["method"], "pane.release_agent");
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_release_supersedes_a_report_still_waiting_to_go_out() {
         // Quitting mid-turn: the release clears the pane's state anyway, so a
@@ -2154,6 +2183,7 @@ mod tests {
         nothing_more(&requests, Duration::from_millis(200));
     }
 
+    #[cfg(unix)]
     #[test]
     fn dropping_the_reporter_releases_the_pane() {
         // A loop that bails out on an error never reaches the shutdown's
@@ -2166,6 +2196,7 @@ mod tests {
         assert_eq!(next(&requests)["method"], "pane.release_agent");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_release_waits_no_longer_than_it_is_told_to() {
         // herdr gone silent: the quit must not hang on it.
@@ -2204,6 +2235,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_refused_report_is_sent_again_soon() {
         // A report herdr did not take leaves the pane showing the state
@@ -2227,6 +2259,7 @@ mod tests {
         reporter.release(Duration::from_secs(5));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_delivered_report_is_sent_again_on_the_keepalive() {
         // herdr keeps no expiry on a self-reported state but loses it on a
@@ -2245,6 +2278,7 @@ mod tests {
         reporter.release(Duration::from_secs(5));
     }
 
+    #[cfg(unix)]
     #[test]
     fn nothing_is_sent_before_the_first_report() {
         let (_dir, socket, requests) = server(|_| Answer::Ok);

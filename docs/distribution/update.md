@@ -19,8 +19,8 @@ telemetry card's frame:
   ╰──────────────────────────────────────────────────────────────────────────╯
 ```
 
-`alter-zero update` then does the install: the same check, and — when a
-newer release exists — the one-line `install.sh` fetched to a temp file and
+On Linux and macOS, `alter-zero update` does the install: the same check,
+and — when a newer release exists — `install.sh` fetched to a temp file and
 run over the directory the running binary lives in, pinned to the version the
 check just resolved. The pure half is `src/update.rs`; the boundary is
 `src/tui/update.rs` (the check, the card, the file) and `src/tui/update_cli.rs`
@@ -104,7 +104,9 @@ command is `alter-zero update` unless a JavaScript package manager installed
 the binary: then it is the manager's own — `npm install -g
 @linuztx/alter-zero@latest` and kin, `update::update_command` over
 `update::package_manager(current_exe)` (`docs/distribution/npm.md` *Updating*) — because
-`alter-zero update` refuses such an install.
+`alter-zero update` refuses such an install. On native Windows the notice
+instead gives the source checkout update: `git pull` and
+`cargo install --locked --path .`.
 
 Three rules decide *when* it shows:
 
@@ -193,7 +195,8 @@ The subcommand is routed at the same pre-TUI boundary as `mcp`
 nothing — `alter-zero update now` is a usage error, not a guess. It runs in
 cooked mode before the runtime and the terminal exist, prints as it goes, and
 exits `0` when the binary is already the newest release or the installer
-finished, `1` when it could not check, fetch or install.
+finished, `1` when it could not check, fetch or install. On native Windows
+it exits `1` with source-build instructions and fetches nothing.
 
 ```
 $ alter-zero update

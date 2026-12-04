@@ -85,6 +85,7 @@ fn plugin(scratch: &Scratch, args: &[&str]) -> Output {
         .args(args)
         .current_dir(&scratch.work)
         .env("HOME", &scratch.home)
+        .env("USERPROFILE", &scratch.home)
         .env("ALTER_ZERO_CONFIG_DIR", &scratch.config)
         .env_remove("ALTER_ZERO_PLUGINS_DIR")
         .env_remove("NO_COLOR")
@@ -146,8 +147,8 @@ fn a_marketplace_is_added_and_its_plugins_installed_toggled_and_removed() {
     assert_eq!(out.status.code(), Some(1));
     assert!(stderr(&out).contains("marketplace add"), "{}", stderr(&out));
 
-    let market = scratch.market.display().to_string();
-    let text = ok(&scratch, &["marketplace", "add", &market]);
+    // A relative source follows the directory form on both platforms.
+    let text = ok(&scratch, &["marketplace", "add", "../market"]);
     assert!(
         text.contains("Added marketplace demo (2 plugins)"),
         "{text}"
@@ -227,8 +228,8 @@ fn update_reinstalls_a_plugin_its_marketplace_changed() {
     // update to fetch (a directory's load in place and are always current).
     let scratch = scratch("update");
     commit(&scratch.market, "init");
-    let url = format!("file://{}", scratch.market.display());
-    ok(&scratch, &["marketplace", "add", &url]);
+    let url = url::Url::from_file_path(&scratch.market).expect("an absolute file URL");
+    ok(&scratch, &["marketplace", "add", url.as_str()]);
     ok(&scratch, &["install", "hello"]);
     let text = ok(&scratch, &["update"]);
     assert!(

@@ -359,6 +359,8 @@ directory.
 
 A disabled store makes every operation an inert no-op, so `/resume` and
 backtrack behave exactly as they did before this feature — transcript only.
+On native Windows the store is always unavailable in the first port, even
+with `ALTER_ZERO_CHECKPOINTS=1` or a store path override.
 
 > **Running the test suite:** `scripts/smoke.sh` drives the real binary *inside
 > this repo's working directory*, and a restore's `git clean` would delete files

@@ -792,12 +792,15 @@ fn an_exec_form_hook_has_its_placeholders_substituted_into_each_argument() {
     let selection = package.components.hooks[0]
         .file
         .select(HookEvent::Stop, None);
-    assert_eq!(
-        selection.handlers[0].command,
-        format!(
-            "'node' '{}/hooks/stop.js' '{}'",
-            fixture.root.display(),
-            fixture.data.display()
-        )
-    );
+    let command = &selection.handlers[0].command;
+    let script = format!("{}/hooks/stop.js", fixture.root.display());
+    let data = fixture.data.display().to_string();
+    if cfg!(windows) {
+        let argv = command.strip_prefix(" Exec: ").expect("a direct exec hook");
+        let (program, args): (String, Vec<String>) = serde_json::from_str(argv).unwrap();
+        assert_eq!(program, "node");
+        assert_eq!(args, [script, data]);
+    } else {
+        assert_eq!(command, &format!("'node' '{script}' '{data}'"));
+    }
 }

@@ -24,7 +24,7 @@ where it is).
 
 | Message | What to do |
 | --- | --- |
-| `Windows is not supported` | Install inside WSL |
+| `Windows is not supported` | The release installer does not ship a Windows binary. [Build natively from source](installation.md#build-on-native-windows), or use the installer inside WSL |
 | `this Linux uses musl, and the release build needs glibc` | [Build from source](installation.md#build-from-source) |
 | `glibc 2.NN is older than the 2.35 the release build needs` | Build from source, or use a newer distribution |
 | `no SHA-256 tool found` | Install `sha256sum`, `shasum` or `openssl` |
