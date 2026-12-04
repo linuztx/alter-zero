@@ -698,11 +698,13 @@ impl DeferredTools {
         if single && self.resolve(query).is_some() {
             return (self.select(std::iter::once(query)), true);
         }
-        let lower = query.to_ascii_lowercase();
-        if single && lower.starts_with(crate::mcp::MCP_TOOL_PREFIX) {
+        // A wire name keeps its server's and tool's case
+        // (`mcp::normalize_name`), so the prefix matches without it, as a
+        // name does in `resolve`.
+        if single && strip_prefix_ignore_case(query, crate::mcp::MCP_TOOL_PREFIX).is_some() {
             let names: Vec<&str> = self
                 .names()
-                .filter(|name| name.starts_with(lower.as_str()))
+                .filter(|name| strip_prefix_ignore_case(name, query).is_some())
                 .take(max)
                 .collect();
             return (self.load_all(names), false);
@@ -1626,6 +1628,33 @@ mod tests {
                 "mcp__github__list_pull_requests"
             ]
         );
+    }
+
+    #[test]
+    fn an_mcp_prefix_matches_the_wire_names_whatever_their_case() {
+        // `mcp::normalize_name` keeps ASCII case, so a server or a tool may
+        // be named in capitals: the prefix the listing shows must find it,
+        // and so must the same prefix typed in lower case.
+        let mut specs = tools::tool_specs_with_agents();
+        specs.push(mcp(
+            "mcp__GitHub__createIssue",
+            "Open an issue.",
+            &["title"],
+        ));
+        specs.push(mcp("mcp__GitHub__listIssues", "List issues.", &["state"]));
+        let deferred = DeferredTools::split(specs).1;
+        let loaded = |query: &str| -> Vec<String> {
+            let args = json!({ "query": query }).to_string();
+            let outcome = deferred.run(&call("c1", TOOL_SEARCH_TOOL, &args), &[]);
+            loaded_names(outcome.context_text())
+                .into_iter()
+                .map(str::to_string)
+                .collect()
+        };
+        let both = ["mcp__GitHub__createIssue", "mcp__GitHub__listIssues"];
+        assert_eq!(loaded("mcp__GitHub__"), both);
+        assert_eq!(loaded("mcp__github__"), both);
+        assert_eq!(loaded("mcp__GitHub__createI"), ["mcp__GitHub__createIssue"]);
     }
 
     #[test]

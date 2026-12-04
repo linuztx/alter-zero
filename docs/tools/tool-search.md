@@ -198,7 +198,8 @@ reason).
 - **A bare tool name** is a select of one (Claude Code saw models drop the
   `select:` prefix after a compaction).
 - **`mcp__server__…`** — a prefix: the server's tools whose names start with
-  it, up to `max_results`.
+  it, case-insensitively (a wire name keeps its server's and tool's capitals,
+  so `mcp__github__` finds `mcp__GitHub__createIssue`), up to `max_results`.
 - **Keywords** — ranked. Each tool is a document of its name's parts
   (`mcp__`, `__`, `_`, `-` and camelCase split; the server part kept apart),
   its description, its top-level parameter names and, for a built-in family,
