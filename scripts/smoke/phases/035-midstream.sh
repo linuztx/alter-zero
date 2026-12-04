@@ -12,6 +12,7 @@ smoke_begin
 # rows vanished until the next chunk re-inserted the whole partial from scratch —
 # the disappear-then-flicker bug (and, on long replies, duplicated rows already
 # scrolled into the terminal's kept scrollback).
+# See docs/rendering/markdown.md.
 S35="${S}_midstream"
 launch "$S35" 80 24
 submit "$S35" "hello there"

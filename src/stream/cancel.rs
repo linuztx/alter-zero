@@ -1,4 +1,5 @@
-//! The cancellation flag shared between the event loop and a running backend.
+//! The cancellation flag shared between the event loop and a running backend
+//! (`docs/input/interrupt.md`).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

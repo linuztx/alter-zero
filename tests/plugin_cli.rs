@@ -1,4 +1,4 @@
-//! Integration proof of the `plugin` CLI subcommand family (`docs/plugins.md`
+//! Integration proof of the `plugin` CLI subcommand family (`docs/extensions/plugins.md`
 //! *From a shell*) against the **real built binary** (the `mcp_cli.rs`
 //! pattern — cargo hands the path as `CARGO_BIN_EXE_alter-zero`), with the
 //! config home and a local marketplace in a per-test temp dir. Offline and
@@ -29,7 +29,7 @@ struct Scratch {
     work: PathBuf,
     market: PathBuf,
     /// `HOME` for the run: a marketplace in `~/.agents/plugins` is found
-    /// unasked (`docs/agents-dir.md`), so the developer's own home must
+    /// unasked (`docs/config/agents-dir.md`), so the developer's own home must
     /// never be the one read.
     home: PathBuf,
 }
@@ -274,7 +274,7 @@ fn local_catalog(dir: &Path, name: &str) {
 
 #[test]
 fn a_marketplace_found_in_the_working_directory_is_listed_and_installing_adds_it() {
-    // Codex's repo marketplace (docs/agents-dir.md): listed unasked, never
+    // Codex's repo marketplace (docs/config/agents-dir.md): listed unasked, never
     // installed — until a plugin it offers is, which adds it.
     let scratch = scratch("found-project");
     local_catalog(&scratch.work, "local");

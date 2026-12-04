@@ -1,4 +1,4 @@
-//! Running `git` for the plugin store (`docs/plugins.md` *Installing*):
+//! Running `git` for the plugin store (`docs/extensions/plugins.md` *Installing*):
 //! fetching a marketplace or a plugin from a repository, one commit deep.
 //!
 //! `git` is the user's own, so their credential helper and ssh agent answer
@@ -7,7 +7,7 @@
 //! - **no prompt can reach the TUI.** `GIT_TERMINAL_PROMPT=0` stops git's
 //!   own, and the process is started **detached from the terminal** through
 //!   the same tiers every shell child uses (`subprocess::spawn_shell_with`,
-//!   `docs/tty-detach.md`) — ssh asks for a passphrase on `/dev/tty`, which a
+//!   `docs/tools/tty-detach.md`) — ssh asks for a passphrase on `/dev/tty`, which a
 //!   process without one cannot open, so it fails in a captured error
 //!   instead of printing over the screen and reading the user's keys;
 //! - **no transport but the ordinary ones** (`GIT_ALLOW_PROTOCOL`): the
@@ -90,7 +90,7 @@ fn drain(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<Ve
 #[derive(Debug, Clone, Copy)]
 pub struct Git<'a> {
     /// This binary, for the detach tier that re-execs it where no `setsid`
-    /// binary exists (`docs/tty-detach.md`).
+    /// binary exists (`docs/tools/tty-detach.md`).
     pub detach_helper: Option<&'a Path>,
     pub cancel: &'a CancelToken,
     pub timeout: Duration,

@@ -1,5 +1,5 @@
 //! Command-line arguments — the pure core of `--help`, the `[PROMPT]`
-//! shortcut, `--continue` and `--resume` (see `docs/cli.md`).
+//! shortcut, `--continue` and `--resume` (see `docs/cli/cli.md`).
 //!
 //! Claude-Code-style session flags: `--continue` reopens the newest
 //! conversation recorded in the current directory, `--resume {id}` a
@@ -7,7 +7,7 @@
 //! `[PROMPT]` is sent as the first turn of whichever session those open —
 //! and a quit that recorded anything prints [`resume_hint`]'s copy-paste
 //! command. The system prompt flags (`--system-prompt`,
-//! `--append-system-prompt` and their `-file` forms, `docs/system-prompt.md`)
+//! `--append-system-prompt` and their `-file` forms, `docs/context/system-prompt.md`)
 //! parse here to a [`SystemText`]; the files are read at the boundary, and
 //! what their bytes come to is [`system_prompt_file_text`]'s verdict.
 //!
@@ -23,8 +23,8 @@
 //! flags).
 //!
 //! A first argument of `mcp` routes to the subcommand family instead
-//! (`docs/mcp-cli.md`): `mcp add`/`add-json`/`remove`/`get`/`list` manage
-//! the **user** MCP config file (`docs/mcp.md`) from a script, answered at
+//! (`docs/cli/mcp-cli.md`): `mcp add`/`add-json`/`remove`/`get`/`list` manage
+//! the **user** MCP config file (`docs/extensions/mcp.md`) from a script, answered at
 //! the same pre-TUI boundary as the session flags. The grammar and its
 //! mapping onto [`McpServerConfig`] live here; the file I/O is the
 //! boundary's (`tui::mcp_cli`).
@@ -52,20 +52,20 @@ pub enum Cli {
     /// `--version` / `-V`: print the version line and exit.
     Version,
     /// `mcp …` as the first argument: manage the user MCP config file
-    /// (`docs/mcp-cli.md`).
+    /// (`docs/cli/mcp-cli.md`).
     Mcp(McpCli),
     /// `plugin …` as the first argument: install and manage plugins and the
-    /// marketplaces they come from (`docs/plugins.md` *From a shell*).
+    /// marketplaces they come from (`docs/extensions/plugins.md` *From a shell*).
     Plugin(PluginCli),
     /// `update` as the first argument: install the newest release over this
-    /// binary when one is out (`docs/update.md`). Takes nothing.
+    /// binary when one is out (`docs/distribution/update.md`). Takes nothing.
     Update,
 }
 
-/// A session run's arguments (`docs/cli.md`): which conversation to open,
+/// A session run's arguments (`docs/cli/cli.md`): which conversation to open,
 /// the message to send into it first — `None` opens on an empty composer —
 /// where to run, and whether to run with a screen at all (`-p`,
-/// `docs/headless.md`).
+/// `docs/cli/headless.md`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SessionArgs {
     /// How the session starts.
@@ -81,23 +81,23 @@ pub struct SessionArgs {
     pub cwd: Option<PathBuf>,
     /// `--permission-mode`: the run's permission posture — the flag form of
     /// `ALTER_ZERO_PERMISSION_MODE`, outranking it and the project's saved
-    /// mode, and never saved (`docs/permissions.md`).
+    /// mode, and never saved (`docs/tools/permissions.md`).
     pub permission_mode: Option<PermissionMode>,
     /// `-p` / `--print`: run headless with these options — no screen, the
-    /// answer on stdout (`docs/headless.md`). `None` is the TUI.
+    /// answer on stdout (`docs/cli/headless.md`). `None` is the TUI.
     pub print: Option<PrintOptions>,
     /// `--system-prompt` / `--system-prompt-file`: the persona for this run,
     /// in place of the built-in one — the flag form of
-    /// `ALTER_ZERO_SYSTEM_PROMPT`, outranking it (`docs/system-prompt.md`).
+    /// `ALTER_ZERO_SYSTEM_PROMPT`, outranking it (`docs/context/system-prompt.md`).
     pub system_prompt: Option<SystemText>,
     /// `--append-system-prompt` / `--append-system-prompt-file`: text added
     /// after whichever persona the run has, before its `## Environment`
-    /// block (`docs/system-prompt.md`).
+    /// block (`docs/context/system-prompt.md`).
     pub append_system_prompt: Option<SystemText>,
 }
 
 /// Where one of the system prompt flags' text comes from
-/// (`docs/system-prompt.md`): given inline, or a file the boundary reads —
+/// (`docs/context/system-prompt.md`): given inline, or a file the boundary reads —
 /// after `-C`, bounded by [`SYSTEM_PROMPT_FILE_MAX_BYTES`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SystemText {
@@ -111,10 +111,10 @@ pub enum SystemText {
 /// The most a system prompt file may hold. A prompt rides every request, so
 /// a megabyte of it is already past most context windows — and the bound is
 /// what keeps a path like `/dev/zero` from filling memory: the boundary
-/// reads one byte past it and no further (`docs/system-prompt.md`).
+/// reads one byte past it and no further (`docs/context/system-prompt.md`).
 pub const SYSTEM_PROMPT_FILE_MAX_BYTES: usize = 1024 * 1024;
 
-/// What a system prompt file's bytes come to (`docs/system-prompt.md`): the
+/// What a system prompt file's bytes come to (`docs/context/system-prompt.md`): the
 /// text, unchanged, or the run's failure in the words it is reported in —
 /// over the cap, not UTF-8, or blank. The size is judged first, since a read
 /// cut at the cap can end mid-character. A byte order mark at the start is
@@ -143,7 +143,7 @@ pub fn system_prompt_file_unreadable(flag: &str, path: &Path, cause: &str) -> St
     format!("Cannot read {flag} {}: {cause}", path.display())
 }
 
-/// A headless run's own options (`docs/headless.md`) — the flags that mean
+/// A headless run's own options (`docs/cli/headless.md`) — the flags that mean
 /// nothing with a screen, so the parse refuses them without `-p`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PrintOptions {
@@ -170,7 +170,7 @@ pub enum SessionStart {
     Resume(Option<String>),
 }
 
-/// One parsed `mcp` subcommand (`docs/mcp-cli.md`). `add` and `add-json`
+/// One parsed `mcp` subcommand (`docs/cli/mcp-cli.md`). `add` and `add-json`
 /// both resolve to [`McpCli::Add`] here — the JSON path routes through the
 /// config module's own entry parser, so there is no second schema to drift.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -197,7 +197,7 @@ pub enum McpCli {
     Help,
 }
 
-/// One parsed `plugin` subcommand (`docs/plugins.md` *From a shell*). A
+/// One parsed `plugin` subcommand (`docs/extensions/plugins.md` *From a shell*). A
 /// `<plugin>` is kept as typed — `name` or `name@marketplace` — and resolved
 /// against what the marketplaces list at the boundary, which is the only
 /// place that knows.
@@ -229,7 +229,7 @@ pub enum PluginCli {
     Help,
 }
 
-// ===== the --help pages (docs/cli.md) =====
+// ===== the --help pages (docs/cli/cli.md) =====
 
 /// The `--help` page's description: what running the command *does*, in
 /// one line — both references' shape (codex's "If no subcommand is
@@ -244,7 +244,7 @@ pub const DESCRIPTION: &str = "\
 Starts an interactive session by default; with -p, answers once and exits.";
 
 /// Which `--help` page: the binary's own, or the `mcp` subcommand's
-/// (`docs/mcp-cli.md`). Both render through the one [`help`] renderer, so
+/// (`docs/cli/mcp-cli.md`). Both render through the one [`help`] renderer, so
 /// they share a look.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HelpPage {
@@ -305,7 +305,7 @@ const HELP_GAP: usize = 3;
 /// flag with its placeholder — is printed alone on its line and its
 /// description starts on the next, clap's rule: widening the column to fit
 /// it would squeeze every description on the page. 28 leaves the 47-column
-/// descriptions the pages are written to inside 80 (`docs/system-prompt.md`).
+/// descriptions the pages are written to inside 80 (`docs/context/system-prompt.md`).
 const HELP_CELL_MAX: usize = 28;
 /// The continuation indent under `Usage: ` — the label's own width, so
 /// every further form aligns with the first.
@@ -412,7 +412,7 @@ const MAIN_DOC: HelpDoc = HelpDoc {
                     placeholder: " <MODE>",
                     description: "manual, edit, auto or master, for this run only",
                 },
-                // The system prompt flags (docs/system-prompt.md). Three of
+                // The system prompt flags (docs/context/system-prompt.md). Three of
                 // their cells are wider than HELP_CELL_MAX, so their
                 // descriptions start on the line under them.
                 Row {
@@ -448,7 +448,7 @@ const MAIN_DOC: HelpDoc = HelpDoc {
                 },
             ],
         },
-        // The headless run's own flags (docs/headless.md) — a section of
+        // The headless run's own flags (docs/cli/headless.md) — a section of
         // their own, since they mean nothing without -p.
         Section {
             heading: "Print mode:",
@@ -610,7 +610,7 @@ impl HelpPage {
     }
 }
 
-/// Render a `--help` page (`docs/cli.md`): the title, the description, the
+/// Render a `--help` page (`docs/cli/cli.md`): the title, the description, the
 /// `Usage:` forms (each further one indented to the first), then each
 /// section's heading over its rows — two columns of indent, the literal
 /// cell padded to the page's widest, three more columns, the description,
@@ -709,7 +709,7 @@ pub fn colour_enabled(no_color: Option<&str>, term: Option<&str>) -> bool {
     no_color.is_none_or(str::is_empty) && term != Some("dumb")
 }
 
-// ===== the argument grammar (docs/cli.md) =====
+// ===== the argument grammar (docs/cli/cli.md) =====
 
 /// Parse the process arguments (without `argv[0]`). Usage errors — unknown
 /// flags, a second positional, a blank prompt, a value on `--continue`,
@@ -723,7 +723,7 @@ pub fn colour_enabled(no_color: Option<&str>, term: Option<&str>) -> bool {
 /// value-taking flag (`--output-format`, `--max-turns`,
 /// `--permission-mode`, `-C`/`--cwd`, and the four system prompt flags —
 /// `--system-prompt`, `--append-system-prompt` and their `-file` forms,
-/// `docs/system-prompt.md`) reads its value the same way. The
+/// `docs/context/system-prompt.md`) reads its value the same way. The
 /// one positional is the `[PROMPT]`, anywhere among the flags; `--` ends
 /// the flags so a dash-leading prompt is reachable.
 pub fn parse<I>(args: I) -> Result<Cli, String>
@@ -732,7 +732,7 @@ where
 {
     let mut start: Option<SessionStart> = None;
     let mut prompt: Option<String> = None;
-    // The headless switch and its companions (docs/headless.md), each
+    // The headless switch and its companions (docs/cli/headless.md), each
     // allowed once.
     let mut print: Option<()> = None;
     let mut output_format: Option<OutputFormat> = None;
@@ -740,26 +740,26 @@ where
     let mut verbose: Option<()> = None;
     let mut permission_mode: Option<PermissionMode> = None;
     let mut cwd: Option<PathBuf> = None;
-    // The system prompt flags (docs/system-prompt.md): each slot per flag,
+    // The system prompt flags (docs/context/system-prompt.md): each slot per flag,
     // so a pair given together is reported as such after the loop.
     let mut system_prompt: Option<SystemText> = None;
     let mut system_prompt_file: Option<SystemText> = None;
     let mut append_system_prompt: Option<SystemText> = None;
     let mut append_system_prompt_file: Option<SystemText> = None;
     let mut args = args.into_iter().peekable();
-    // `mcp` routes as the FIRST argument only (docs/mcp-cli.md) — anywhere
+    // `mcp` routes as the FIRST argument only (docs/cli/mcp-cli.md) — anywhere
     // else it is a prompt like any other word, so the session grammar is
     // untouched.
     if args.peek().is_some_and(|first| first == "mcp") {
         args.next();
         return parse_mcp(args).map(Cli::Mcp);
     }
-    // `plugin` routes the same way (docs/plugins.md *From a shell*).
+    // `plugin` routes the same way (docs/extensions/plugins.md *From a shell*).
     if args.peek().is_some_and(|first| first == "plugin") {
         args.next();
         return parse_plugin(args).map(Cli::Plugin);
     }
-    // `update` routes the same way (docs/update.md), and takes nothing: a
+    // `update` routes the same way (docs/distribution/update.md), and takes nothing: a
     // flag or a word after it is a mistake to report, not a prompt to run.
     if args.peek().is_some_and(|first| first == "update") {
         args.next();
@@ -898,7 +898,7 @@ where
         "pass at most one of --append-system-prompt / --append-system-prompt-file",
     )?;
     // The headless run's own flags mean nothing with a screen
-    // (docs/headless.md): refused rather than silently ignored.
+    // (docs/cli/headless.md): refused rather than silently ignored.
     let print = match print {
         Some(()) => Some(PrintOptions {
             output_format: output_format.unwrap_or_default(),
@@ -919,7 +919,7 @@ where
         }
     };
     // The picker is a screen: a headless run has to name the session it
-    // continues (docs/headless.md).
+    // continues (docs/cli/headless.md).
     if print.is_some() && start == SessionStart::Resume(None) {
         return Err(
             "--print can't open the session picker: name the session with --resume <ID>, \
@@ -929,7 +929,7 @@ where
     }
     // The picker is interactive and dismissable: a prompt parked behind it
     // would either start a fresh conversation on Esc or have to be dropped,
-    // so the grammar says no up front (docs/cli.md).
+    // so the grammar says no up front (docs/cli/cli.md).
     if prompt.is_some() && start == SessionStart::Resume(None) {
         return Err(
             "--resume needs a session id to send a prompt into (or use --continue)".to_string(),
@@ -954,7 +954,7 @@ fn one_of<T>(a: Option<T>, b: Option<T>, both: &str) -> Result<Option<T>, String
     }
 }
 
-/// A system prompt text flag's value (`docs/system-prompt.md`): read like
+/// A system prompt text flag's value (`docs/context/system-prompt.md`): read like
 /// [`flag_value`]'s, but a blank one is missing too — an empty string is what
 /// a shell passes for an unset variable — and a dash-leading next argument
 /// is refused with the way to pass one, since a Markdown list starts with a
@@ -1015,7 +1015,7 @@ fn take_prompt(slot: &mut Option<String>, arg: String) -> Result<(), String> {
     Ok(())
 }
 
-/// Parse the arguments after a leading `mcp` (`docs/mcp-cli.md`). Usage
+/// Parse the arguments after a leading `mcp` (`docs/cli/mcp-cli.md`). Usage
 /// errors come back as `Err(message)` exactly like [`parse`]'s; the boundary
 /// prints [`usage_error`]'s trailer for the [`HelpPage::Mcp`] page to stderr
 /// and exits 2.
@@ -1099,7 +1099,7 @@ where
     }
 }
 
-/// Parse the arguments after a leading `plugin` (`docs/plugins.md` *From a
+/// Parse the arguments after a leading `plugin` (`docs/extensions/plugins.md` *From a
 /// shell*): Claude Code's verbs, with codex's `rm` and an `upgrade` beside
 /// them. Usage errors come back as `Err(message)` like [`parse`]'s; the
 /// boundary prints them over the [`HelpPage::Plugin`] usage and exits 2.
@@ -1209,7 +1209,7 @@ where
     Ok(Some(positionals.into_iter().next()))
 }
 
-/// `mcp add`'s own grammar (`docs/mcp-cli.md`): flags parse until the first
+/// `mcp add`'s own grammar (`docs/cli/mcp-cli.md`): flags parse until the first
 /// non-flag argument after the name — or a `--` — and from there everything
 /// belongs to the command **verbatim** (codex's trailing capture), so a
 /// child's own `-y`/`--port` flags survive with no separator needed.
@@ -1374,7 +1374,7 @@ fn parse_header_pair(raw: &str) -> Result<(String, String), String> {
 /// Map the collected `mcp add` pieces onto the config entry — the transport
 /// comes from the **form** (`--url` vs a command), `--transport` only
 /// refines it, and a bare `--url` arms the http→sse fallback (the type-less
-/// `{"url": …}` entry, `docs/mcp.md`).
+/// `{"url": …}` entry, `docs/extensions/mcp.md`).
 fn build_add_config(
     url: Option<String>,
     transport: Option<&str>,
@@ -1454,7 +1454,7 @@ where
 }
 
 /// The exit hint printed below the restored terminal after a quit that
-/// recorded a conversation (`docs/cli.md`) — exactly two lines, no indent:
+/// recorded a conversation (`docs/cli/cli.md`) — exactly two lines, no indent:
 ///
 /// ```text
 /// Resume this session with:
@@ -1467,7 +1467,7 @@ pub fn resume_hint(bin: &str, session_id: &str) -> String {
 
 /// What a launch of the interface prints when it cannot start: no terminal
 /// to open (cron, CI, a pipe), or one that never answered the cursor query
-/// (`docs/headless.md`). The cause verbatim, then print mode, which needs no
+/// (`docs/cli/headless.md`). The cause verbatim, then print mode, which needs no
 /// terminal — named, never switched to: a run in which nobody can approve
 /// anything is the caller's choice to make.
 ///
@@ -1507,7 +1507,7 @@ mod tests {
         parse(args.iter().map(ToString::to_string))
     }
 
-    // ===== parse (docs/cli.md) =====
+    // ===== parse (docs/cli/cli.md) =====
 
     /// A TUI run: how it starts, plus its optional `[PROMPT]`.
     fn session(start: SessionStart, prompt: Option<&str>) -> Result<Cli, String> {
@@ -1588,7 +1588,7 @@ mod tests {
         assert!(parsed(&["-c", "-c"]).is_err());
     }
 
-    // ===== the [PROMPT] shortcut (docs/cli.md) =====
+    // ===== the [PROMPT] shortcut (docs/cli/cli.md) =====
 
     #[test]
     fn a_positional_is_the_prompt_of_a_fresh_session() {
@@ -1691,7 +1691,7 @@ mod tests {
         );
     }
 
-    // ===== headless mode (docs/headless.md) =====
+    // ===== headless mode (docs/cli/headless.md) =====
 
     /// A run with these arguments.
     fn run(args: SessionArgs) -> Result<Cli, String> {
@@ -1910,7 +1910,7 @@ mod tests {
         );
     }
 
-    // ===== the system prompt flags (docs/system-prompt.md) =====
+    // ===== the system prompt flags (docs/context/system-prompt.md) =====
 
     fn inline(text: &str) -> Option<SystemText> {
         Some(SystemText::Inline(text.to_string()))
@@ -2252,7 +2252,7 @@ mod tests {
         );
     }
 
-    // ===== the exit hint (docs/cli.md) =====
+    // ===== the exit hint (docs/cli/cli.md) =====
 
     #[test]
     fn resume_hint_is_the_two_line_command() {
@@ -2285,7 +2285,7 @@ mod tests {
         assert_eq!(bin_name(None), "alter-zero");
     }
 
-    // ===== the --help page (docs/cli.md) =====
+    // ===== the --help page (docs/cli/cli.md) =====
 
     /// The plain main page — exactly what a pipe receives, and what the
     /// design doc shows.
@@ -2382,7 +2382,7 @@ Print mode:
 
     #[test]
     fn a_cell_wider_than_the_column_stands_alone_over_its_description() {
-        // clap's rule for a long flag (docs/system-prompt.md): the cell on
+        // clap's rule for a long flag (docs/context/system-prompt.md): the cell on
         // its own line, the description under it at the page's column (33).
         let page = help(HelpPage::Main, HelpStyle::Plain);
         let column = " ".repeat(33);
@@ -2560,7 +2560,7 @@ Print mode:
         assert!(!colour_enabled(None, Some("dumb")));
     }
 
-    // ===== the update subcommand (docs/update.md) =====
+    // ===== the update subcommand (docs/distribution/update.md) =====
 
     #[test]
     fn update_routes_as_the_first_argument_only_and_takes_nothing() {
@@ -2576,7 +2576,7 @@ Print mode:
         ));
     }
 
-    // ===== the plugin subcommand (docs/plugins.md *From a shell*) =====
+    // ===== the plugin subcommand (docs/extensions/plugins.md *From a shell*) =====
 
     /// `parse` expecting the `plugin` route.
     fn parsed_plugin(args: &[&str]) -> Result<PluginCli, String> {
@@ -2745,7 +2745,7 @@ Print mode:
         assert_eq!(strip_ansi(&styled), page);
     }
 
-    // ===== the mcp subcommand (docs/mcp-cli.md) =====
+    // ===== the mcp subcommand (docs/cli/mcp-cli.md) =====
 
     use crate::mcp::McpServerConfig;
     use std::collections::BTreeMap;
@@ -2762,7 +2762,7 @@ Print mode:
     /// `mcp add` takes a pre-registered OAuth client the way other MCP
     /// clients' CLIs do — `--client-id`, `--callback-port`, and
     /// `--client-secret` as a switch, since a secret on the command line
-    /// lands in the shell history and the process list (`docs/mcp-cli.md`).
+    /// lands in the shell history and the process list (`docs/cli/mcp-cli.md`).
     #[test]
     fn mcp_add_takes_a_preregistered_oauth_client() {
         let Ok(McpCli::Add {
@@ -2868,7 +2868,7 @@ Print mode:
     #[test]
     fn mcp_add_with_a_bare_url_is_http_with_the_sse_fallback() {
         // The default remote add writes the type-less `{"url": …}` shape —
-        // try streamable HTTP, retry as legacy SSE (docs/mcp.md).
+        // try streamable HTTP, retry as legacy SSE (docs/extensions/mcp.md).
         let want = Ok(McpCli::Add {
             name: "vercel".to_string(),
             config: McpServerConfig::Http {

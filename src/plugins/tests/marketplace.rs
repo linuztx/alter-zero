@@ -1,4 +1,4 @@
-//! Marketplace catalogs and their entries' sources (`docs/plugins.md`
+//! Marketplace catalogs and their entries' sources (`docs/extensions/plugins.md`
 //! *Marketplaces*).
 
 use super::super::manifest::PluginFormat;

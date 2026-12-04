@@ -4,7 +4,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# The /mcp CLIENT FORM (docs/mcp.md *Pre-registered clients*). A server whose
+# The /mcp CLIENT FORM (docs/extensions/mcp.md *Pre-registered clients*). A server whose
 # authorization server registers no clients itself — Google's, for its MCP
 # servers — used to end Authenticate on a toast telling the user to edit a
 # file. The auth page now turns into a form: the issuer, the redirect URI to register, a

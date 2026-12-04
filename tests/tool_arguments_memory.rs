@@ -1,4 +1,5 @@
-//! Coding-task request snapshots must share the generated source arguments.
+//! Coding-task request snapshots must share the generated source arguments
+//! (`docs/performance/memory.md`).
 //! Isolated because the resident-memory reading describes the whole process.
 
 use alter_zero::llm::{ChatMessage, ToolCallSpec};

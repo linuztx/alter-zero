@@ -1,4 +1,4 @@
-//! The rows a picture reserves in the conversation (`docs/images.md`).
+//! The rows a picture reserves in the conversation (`docs/rendering/images.md`).
 //!
 //! The policy is process-global — the module's own doc says why — so every
 //! test here holds [`policy_lock`] and puts the default back on the way out.
@@ -55,7 +55,7 @@ fn image_read(path: &str, px: (u32, u32)) -> HistoryItem {
 
 /// A resolved `imagegen` call that saved `path`, exactly as the executor
 /// records one: the prompt as its header, the fact line as its cell
-/// (`docs/imagegen.md`).
+/// (`docs/tools/imagegen.md`).
 fn generated(path: &str, px: (u32, u32)) -> HistoryItem {
     let fact = crate::llm::imagegen::format_generated("PNG", px, 4096, path);
     HistoryItem::Tool(ToolCall {
@@ -93,7 +93,7 @@ fn a_generated_image_draws_the_file_its_fact_line_names() {
 
 #[test]
 fn an_image_the_older_model_made_says_so_on_its_cell() {
-    // The fallback's dim row (docs/imagegen.md *The model*): the cell's last
+    // The fallback's dim row (docs/tools/imagegen.md *The model*): the cell's last
     // row, inline and in Ctrl+O, the picture still drawn under it.
     let _guard = drawing(120);
     let mut tool = match generated("/g/s/1.png", (1536, 1024)) {
@@ -259,7 +259,7 @@ fn the_path_comes_from_the_models_verbatim_arguments() {
         vec![("/tmp/real.png".to_string(), (64, 64))]
     );
     // A call recorded under the parameter's old name, `path`, still finds
-    // its file (docs/tools.md).
+    // its file (docs/tools/tools.md).
     tool.arguments = Some(r#"{"path":"/tmp/old.png"}"#.to_string());
     assert_eq!(
         item_images(&HistoryItem::Tool(tool)),

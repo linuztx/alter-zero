@@ -4,7 +4,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# Finding your way in the Ctrl+O transcript (docs/transcript-navigation.md).
+# Finding your way in the Ctrl+O transcript (docs/rendering/transcript-navigation.md).
 # Two `!` commands print more than a screen each. Ctrl+O opens tail-following
 # inside the second one's output, its `! seq 100 160` header long scrolled
 # off — so the pager pins that header over the body's top row. ← opens the

@@ -1,5 +1,6 @@
 // Abuse-prevention identities are never telemetry fields. Only a keyed digest
 // reaches Cloudflare's rate limiter; neither the peer nor its digest reaches D1.
+// See docs/distribution/telemetry.md *Ping abuse prevention*.
 import { utcDay } from './lib.js';
 
 export const RATE_LIMIT_RETRY_SECONDS = 60;

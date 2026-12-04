@@ -1,5 +1,5 @@
 //! Tool search — deferred tool schemas, loaded on demand
-//! (`docs/tool-search.md`).
+//! (`docs/tools/tool-search.md`).
 //!
 //! A request carries the schema of every tool it offers, and most of them
 //! are for tools a conversation never calls. This module holds the
@@ -102,7 +102,7 @@ pub const AUTO_THRESHOLD_MAX_TOKENS: u64 = 10_000;
 /// The window [`auto_threshold`] assumes when the model's is unknown.
 pub const ASSUMED_WINDOW: u64 = 128_000;
 
-/// The `/settings` **Tool search** row's three values (`docs/tool-search.md`
+/// The `/settings` **Tool search** row's three values (`docs/tools/tool-search.md`
 /// *When anything waits*).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -224,7 +224,7 @@ struct Family {
     keywords: &'static str,
 }
 
-/// The three built-in families tool search defers (`docs/tool-search.md`
+/// The three built-in families tool search defers (`docs/tools/tool-search.md`
 /// *What is deferred*). The task tools are not one of them: the live
 /// checklist is the session's planning surface, and a model that is not
 /// shown the tools does not think to plan.
@@ -284,7 +284,7 @@ fn family(name: &str) -> Option<&'static Family> {
 }
 
 /// The `toolsearch` tool definition — short, since it rides every request
-/// (`docs/tool-search.md` *What the model is told*).
+/// (`docs/tools/tool-search.md` *What the model is told*).
 #[must_use]
 pub fn tool_search_spec() -> Value {
     tools::function_spec(
@@ -342,7 +342,7 @@ pub fn loaded_names(result: &str) -> Vec<&str> {
 /// What a failed call of a deferred tool the round had not loaded adds to
 /// the model-facing text — Claude Code's schema-not-sent hint, with the
 /// difference that the tool is loaded by the call itself
-/// (`docs/tool-search.md` *A call to a tool that was never loaded*).
+/// (`docs/tools/tool-search.md` *A call to a tool that was never loaded*).
 #[must_use]
 pub fn not_loaded_hint(name: &str) -> String {
     format!(
@@ -402,7 +402,7 @@ enum Awaited {
     Bash,
 }
 
-/// The deferred tools a conversation has loaded (`docs/tool-search.md` *What
+/// The deferred tools a conversation has loaded (`docs/tools/tool-search.md` *What
 /// is loaded*): what its `toolsearch` results loaded, every deferred tool it
 /// called, and the families that load by themselves — each pulling in its
 /// family, and all of it limited to what `is_deferred` holds now.
@@ -658,7 +658,7 @@ impl DeferredTools {
             .collect()
     }
 
-    /// Run one `toolsearch` call (`docs/tool-search.md` *The query*, *The
+    /// Run one `toolsearch` call (`docs/tools/tool-search.md` *The query*, *The
     /// answer*). `pending` names the MCP servers still connecting, which a
     /// search that found nothing mentions.
     #[must_use]
@@ -783,7 +783,7 @@ impl DeferredTools {
     }
 
     /// The best `max` deferred tools for a keyword `query`, best first
-    /// (`docs/tool-search.md` *The query*): BM25 over each tool's weighted
+    /// (`docs/tools/tool-search.md` *The query*): BM25 over each tool's weighted
     /// fields, behind the gates that keep a search to precise matches.
     fn rank(&self, query: &str, max: usize) -> Vec<&str> {
         let mut required: Vec<String> = Vec::new();
@@ -919,7 +919,7 @@ impl DeferredTools {
         ToolOutcome::error(display).with_context(lines.join("\n"))
     }
 
-    /// The listing rows within `budget` characters (`docs/tool-search.md`
+    /// The listing rows within `budget` characters (`docs/tools/tool-search.md`
     /// *What the model is told*): one row per built-in family, then one per
     /// MCP tool with its description's first sentence — over budget the MCP
     /// rows lose their descriptions, then collapse to one row per server.
@@ -2039,7 +2039,7 @@ mod tests {
     #[test]
     fn the_task_tools_ride_every_request() {
         // The live checklist is the session's planning surface: a model that
-        // is not shown the tools does not think to plan (docs/tool-search.md
+        // is not shown the tools does not think to plan (docs/tools/tool-search.md
         // *What is deferred*).
         for name in [
             crate::tasks::TASK_CREATE_TOOL,

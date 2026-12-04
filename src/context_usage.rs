@@ -1,6 +1,6 @@
 //! The `/context` page's pure core: what fills the context window, by
 //! category, and what the provider said about the requests that carried it.
-//! See `docs/context-usage.md`.
+//! See `docs/context/context-usage.md`.
 //!
 //! [`breakdown`] takes the window **as the request carries it** — the system
 //! prompt, the tool schemas exactly as the client serializes them, the
@@ -135,7 +135,7 @@ pub enum Category {
     /// The reminder's MCP server instructions, one subsection per server.
     McpInstructions,
     /// The reminder's listing of the tools tool search holds back
-    /// (`docs/tool-search.md`).
+    /// (`docs/tools/tool-search.md`).
     DeferredTools,
     /// The derived conversation.
     Messages,
@@ -222,7 +222,7 @@ pub struct Breakdown {
     pub slices: Vec<Slice>,
     /// What tool search keeps **out of** the window: the deferred tools the
     /// conversation has not loaded, and their schemas' tokens
-    /// (`docs/tool-search.md` *`/context`*). `None` when nothing waits.
+    /// (`docs/tools/tool-search.md` *`/context`*). `None` when nothing waits.
     pub held_back: Option<HeldBack>,
 }
 
@@ -307,7 +307,7 @@ pub struct Sources<'a> {
     /// The tools the request offers.
     pub tools: &'a [ToolDefinition],
     /// The tools tool search defers, loaded or not — what is not among
-    /// [`tools`](Self::tools) is held back (`docs/tool-search.md`).
+    /// [`tools`](Self::tools) is held back (`docs/tools/tool-search.md`).
     pub deferred: &'a [ToolDefinition],
     /// The `<system-reminder>` the derived context leads with, whole — the
     /// main session's composed block (`reminder::reminder_message`), or a
@@ -458,7 +458,7 @@ impl Slice {
 
 /// The system prompt's blocks, one per markdown heading — the persona's
 /// `# System prompt`, the `## Environment` and `## Scratchpad` blocks the
-/// boundary appends (`docs/environment.md`) — each labelled by its heading
+/// boundary appends (`docs/context/environment.md`) — each labelled by its heading
 /// and running to the next one; a `#` line inside a fenced example is that
 /// block's text. Text ahead of the first heading (an override prompt with no
 /// headings at all) is a block of its own.
@@ -1015,7 +1015,7 @@ mod tests {
     #[test]
     fn the_deferred_listing_is_its_own_section_counting_the_tools_it_names() {
         // Last in the reminder, after the MCP servers' instructions
-        // (docs/tool-search.md *What the model is told*).
+        // (docs/tools/tool-search.md *What the model is told*).
         let (skills, deferred) = (skills_section(), deferred_section());
         let text = reminder(&[&skills, &deferred]);
         let breakdown = of(Sources {
@@ -1122,7 +1122,7 @@ mod tests {
 
     /// The MCP servers' instructions, the reminder's last section, are a
     /// slice of their own — one part per server — and a server's text can't
-    /// pose as another section's header (`docs/mcp.md`).
+    /// pose as another section's header (`docs/extensions/mcp.md`).
     #[test]
     fn mcp_instructions_are_their_own_slice_one_part_per_server() {
         let secrets = secrets_section();

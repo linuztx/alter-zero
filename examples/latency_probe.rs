@@ -1,5 +1,6 @@
 //! Keystroke-to-paint latency of the real binary while a reply streams (NOT
-//! part of the app, NOT run by `cargo test`).
+//! part of the app, NOT run by `cargo test`). The numbers it is read against
+//! are in `docs/performance/input-latency.md`.
 //!
 //! The probe is the terminal: it starts `alter-zero` in a pseudo-terminal of
 //! its own, answers its startup questions through the session emulator

@@ -1,4 +1,4 @@
-//! The `/effort` slider page. See `docs/effort.md`.
+//! The `/effort` slider page. See `docs/slash-commands/effort.md`.
 //!
 //! The picker family's frame — its rules, its two-column inset, its title
 //! over a dim line, its dim key hint — around a **slider** rather than a
@@ -7,7 +7,7 @@
 //! under it what the knob's level is for, in the provider's own words where
 //! its record gave them. [`effort_view_lines`] builds the page line by line,
 //! so its height is its line count, and on a terminal too short for the
-//! whole page it builds a shorter one (`docs/view-flow.md` *A page that
+//! whole page it builds a shorter one (`docs/architecture/view-flow.md` *A page that
 //! sheds rows before it flows*) — the track on every one of them, since it
 //! is what the keys move.
 
@@ -326,7 +326,7 @@ fn description_block(text: &str, rows: usize, width: u16) -> Vec<Line<'static>> 
 }
 
 /// A framed page: the top rule, `blocks` one blank row apart, the bottom
-/// rule — no blank row against either rule (`docs/view-flow.md` *The frame
+/// rule — no blank row against either rule (`docs/architecture/view-flow.md` *The frame
 /// hugs its content*).
 fn framed(blocks: Vec<Vec<Line<'static>>>, width: u16) -> Vec<Line<'static>> {
     let mut lines = vec![model_rule(width)];
@@ -494,8 +494,8 @@ pub fn effort_picker_height(app: &App, width: u16, term_height: u16) -> Option<u
 
 /// Render the **inline** `/effort` page into the live region, in place of
 /// the composer. The page is built for the area's height, so it always fits
-/// and nothing flows (`docs/view-flow.md`). Pure — `render_live` paints
-/// this. See `docs/effort.md`.
+/// and nothing flows (`docs/architecture/view-flow.md`). Pure — `render_live` paints
+/// this. See `docs/slash-commands/effort.md`.
 pub fn render_effort_picker(area: Rect, buf: &mut Buffer, app: &App) {
     super::view_flow::render_framed_tail(
         area,

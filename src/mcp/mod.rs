@@ -1,4 +1,4 @@
-//! MCP (Model Context Protocol) — the **pure** half (`docs/mcp.md`).
+//! MCP (Model Context Protocol) — the **pure** half (`docs/extensions/mcp.md`).
 //!
 //! Everything the boundary client ([`crate::llm::mcp`]) and the `/mcp`
 //! manager need *except* the I/O: the config-file format, the
@@ -44,8 +44,8 @@ pub use self::names::{
     MAX_WIRE_NAME_LEN, MCP_DISPLAY_SUFFIX, MCP_TOOL_PREFIX, batch_label, capitalize_display,
     capitalize_server, display_from_wire, display_server, display_tool, is_mcp_display_name,
     is_mcp_tool, label_from_wire, normalize_name, parse_wire_name, server_name_problems,
-    tool_display_name, tool_label, tool_wire_name, validate_server_name, wire_from_display,
-    wire_names,
+    servers_label, tool_display_name, tool_label, tool_wire_name, validate_server_name,
+    wire_from_display, wire_names,
 };
 pub use self::protocol::{
     CallOutcome, ExcludedTool, FOLDED_SCHEMA_NOTE, Incoming, InputRequired,
@@ -55,9 +55,10 @@ pub use self::protocol::{
     initialize_params_for, input_required, input_schema_problem, is_modern_error, listen_params,
     model_input_schema, notification, notification_method, parse_call_result, parse_discover,
     parse_incoming, parse_initialize, parse_tools_page, request, request_meta, result_type_problem,
-    server_request_answer, tools_list_params, unsupported_versions, user_agent, with_meta,
+    server_request, server_request_answer, tools_list_params, unsupported_versions, user_agent,
+    with_meta,
 };
-pub use self::sse::{SseEvent, SseParser};
+pub use self::sse::{EventTooLarge, SseEvent, SseParser};
 pub use self::status::{
     McpAuthState, McpClientRequest, McpClientSource, McpEntryClient, McpServerSnapshot,
     McpServerStatus, ToolParameter, auth_state, issuer_display, issuer_host, oauth_redirect_uri,

@@ -21,7 +21,7 @@
 //!
 //! A repaint must not lose the in-flight partial reply — it lives in the
 //! streaming buffer, not `history` — so the rebuild re-commits it through the
-//! normal `insert_before` pipeline right after the reflow (`docs/flicker.md`).
+//! normal `insert_before` pipeline right after the reflow (`docs/architecture/flicker.md`).
 //! Nor may it reserve rows for a picture it can no longer draw: the purge
 //! drops every encoded picture with the scrollback, so each rebuild first
 //! looks again for the pictures' files ([`recheck_pictures`]).
@@ -48,13 +48,13 @@ use super::Session;
 pub(crate) const STATUS_FRAME_INTERVAL: std::time::Duration = std::time::Duration::from_millis(32);
 
 /// How often an open `/login` device page redraws — the granularity of the
-/// `mm:ss` countdown that is its only moving part. See `docs/copilot.md`.
+/// `mm:ss` countdown that is its only moving part. See `docs/providers/copilot.md`.
 const DEVICE_TICK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// How often an open `/model` picker redraws with no other event. Its
 /// minute-granular `updated 2h ago`, and the `ctrl+r to refresh` offer that
 /// appears once its lists are a minute old, move with the clock alone — so a
-/// picker left open shows them within this long (`docs/model-cache.md`).
+/// picker left open shows them within this long (`docs/llm/model-cache.md`).
 const MODEL_PICKER_TICK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Upper bound on the rows a purge rebuild (`/clear`, resize, a history
@@ -87,35 +87,35 @@ impl Session<'_> {
         let thinking = self.clocks.thinking_start.map(|start| start.elapsed());
         self.app.set_status_times(elapsed, thinking);
         // The current running command's own elapsed (None when none is
-        // running): the `(Ns)` its cell displays (docs/tool-streaming.md) and,
-        // masked, the delayed Ctrl+B hint's gate (docs/background.md).
+        // running): the `(Ns)` its cell displays (docs/tools/tool-streaming.md) and,
+        // masked, the delayed Ctrl+B hint's gate (docs/tools/background.md).
         self.app
             .set_command_elapsed(self.clocks.command_start.map(|start| start.elapsed()));
         // How long the background summary has been written for — the row
-        // under the status line (docs/background-compaction.md).
+        // under the status line (docs/context/background-compaction.md).
         self.app.set_compaction_elapsed(self.compaction_elapsed());
         // The animation phase for the live region's pulsing bullets — a phase,
-        // not a measurement: nothing displays it (docs/tool-pulse.md).
+        // not a measurement: nothing displays it (docs/rendering/tool-pulse.md).
         let now = self.clocks.loop_start.elapsed();
         self.app.set_pulse(now);
         self.update_mascot_clock();
         // The open collapsed group's `⎿` row steps through its calls on
         // the same clock, each value held long enough to read
-        // (docs/tool-groups.md *The hint row*).
+        // (docs/tools/tool-groups.md *The hint row*).
         self.app.advance_group_hint(now);
         // The `/usage` page's countdowns run on the wall clock
-        // (docs/usage.md).
+        // (docs/slash-commands/usage.md).
         if self.app.usage_page.is_some() {
             self.app.set_usage_now(super::host::unix_secs_signed());
         }
         // …and so does the `/model` page's `updated 2h ago`
-        // (docs/model-cache.md).
+        // (docs/llm/model-cache.md).
         if self.app.model_picker.is_some() {
             self.app
                 .set_model_picker_now(super::host::unix_secs_signed());
         }
         // How long a `/login` device code has left, when one is on screen
-        // (docs/copilot.md).
+        // (docs/providers/copilot.md).
         if self.app.device_login_active() {
             let now = Instant::now();
             self.app.set_device_remaining(
@@ -130,7 +130,7 @@ impl Session<'_> {
     /// an immediate one; every other key (and the first characters of a run)
     /// paints at once — an **input frame**, which is not held to the 120 fps
     /// floor a streaming reply's frames keep, nor to one of its own
-    /// (`docs/input-latency.md`). The scheduler keeps the soonest pending
+    /// (`docs/performance/input-latency.md`). The scheduler keeps the soonest pending
     /// deadline, and that 120 fps floor, not the burst branch, is what
     /// coalesces a paste run's relaxed frames into a few paints (see
     /// `alter_zero::paste`).
@@ -149,7 +149,7 @@ impl Session<'_> {
 
     /// The framed-view rows that must be **flowed** into scrollback for the
     /// current state — a screen-tall `/mcp`/`/hooks` page's top —
-    /// or `None` when nothing flows (`ui::view_flow`, `docs/view-flow.md`).
+    /// or `None` when nothing flows (`ui::view_flow`, `docs/architecture/view-flow.md`).
     /// Capped like every purge-rebuild write.
     pub(crate) fn current_view_flow(&self) -> Option<ui::ViewFlow> {
         let screen = self.term.screen();
@@ -165,7 +165,7 @@ impl Session<'_> {
     /// state — the page navigated, the search narrowed, the menu closed, a
     /// modal covered it — so this draw tick must purge-rebuild instead of
     /// painting in place: the rebuild re-establishes the current flow, or
-    /// clears it and returns the composer (`docs/view-flow.md`). Cheap when
+    /// clears it and returns the composer (`docs/architecture/view-flow.md`). Cheap when
     /// no framed view is open and nothing is flowed (both sides `None`).
     pub(crate) fn view_flow_stale(&self) -> bool {
         let screen = self.term.screen();
@@ -182,7 +182,7 @@ impl Session<'_> {
     /// `ui::modal_needs_rebuild`: the just-closed prompt's noted one-way move,
     /// or the still-open prompt about to seat short of the screen bottom it was
     /// painted flush against (a batch's back-to-back prompts of different
-    /// heights — see the draw tick's rebuild arm and `docs/permissions.md`).
+    /// heights — see the draw tick's rebuild arm and `docs/tools/permissions.md`).
     pub(crate) fn modal_rebuild_due(&self) -> bool {
         ui::modal_needs_rebuild(
             ui::region_is_modal(&self.app),
@@ -200,7 +200,7 @@ impl Session<'_> {
     /// row for settled prose, every wrapped row of a withheld source line, the
     /// whole forming table — never fewer rows than a token ago less what
     /// committed since, padded with blanks so the box holds still,
-    /// `docs/slow-stream.md` (capped to `ui::stream_preview_max_rows` so a tall tail
+    /// `docs/architecture/slow-stream.md` (capped to `ui::stream_preview_max_rows` so a tall tail
     /// tail-follows on a small screen) — computed cheaply by
     /// `ui::StreamRender::preview`; `None` when idle or while a tool runs (the
     /// tool's own header previews instead).
@@ -208,8 +208,8 @@ impl Session<'_> {
     /// pays to re-render the whole reply, and **injects the row count into
     /// `App`** (`App::set_stream_preview_rows`) so `ui::preview_rows` — and with
     /// it [`Session::live_region_height`], the strip layout, and the cursor seat
-    /// — reserve exactly the rows the strip draws. See `docs/markdown.md`,
-    /// `docs/table-streaming.md`.
+    /// — reserve exactly the rows the strip draws. See `docs/rendering/markdown.md`,
+    /// `docs/rendering/table-streaming.md`.
     ///
     /// **Whose reply** is the view's question, not the loop's: with an agent
     /// session view open the screen shows that agent's conversation, so the
@@ -218,16 +218,16 @@ impl Session<'_> {
     /// makes `committed ++ preview` the reply there too. Previewing the main
     /// buffer instead (or, as before, not at all) left a subagent's forming
     /// table on screen nowhere: withheld by the commit, one row of it in the
-    /// strip (`docs/agent-view-streaming.md`).
+    /// strip (`docs/agents/agent-view-streaming.md`).
     fn stream_preview_lines(&mut self) -> Option<Vec<Line<'static>>> {
         let screen = self.term.screen();
         let max_rows = ui::stream_preview_max_rows(&self.app, screen.width, screen.height);
         let preview = match self.app.viewed_agent() {
             Some(run) => run
                 .streaming
-                .clone()
+                .as_deref()
                 .filter(|text| !text.is_empty() && run.tool_queue.is_empty())
-                .map(|text| self.agent_render.preview(&text, screen.width, max_rows)),
+                .map(|text| self.agent_render.preview(text, screen.width, max_rows)),
             None => match self.app.streaming_text() {
                 Some(text) if !text.is_empty() && self.app.current_tool().is_none() => {
                     Some(self.render.preview(text, screen.width, max_rows))
@@ -252,17 +252,17 @@ impl Session<'_> {
     /// `ui::permission_height` and `render_live` paints it in the composer's
     /// place, so the region simply grows to the prompt like any other view — the
     /// chat above it scrolling into real scrollback (`InlineViewport` notes that
-    /// one-way move for the close's purge rebuild; `docs/permissions.md`).
+    /// one-way move for the close's purge rebuild; `docs/tools/permissions.md`).
     pub(crate) fn draw_conversation(&mut self) -> io::Result<()> {
         // One frame: the height, the paint and the cursor seat each ask what
         // the strip's live cells are, and share one build of them
-        // (`ui::frame`, `docs/input-latency.md`).
+        // (`ui::frame`, `docs/performance/input-latency.md`).
         ui::frame(|| {
             // Compute the strip preview cheaply once per frame (O(one line); a
             // forming table re-renders just its own block), so the status
             // animation never re-renders the whole reply — and inject its row
-            // count so the layout reserves it. See `docs/markdown.md`,
-            // `docs/table-streaming.md`.
+            // count so the layout reserves it. See `docs/rendering/markdown.md`,
+            // `docs/rendering/table-streaming.md`.
             let preview = self.stream_preview_lines();
             let height = self.live_region_height();
             self.pose_banner();
@@ -279,7 +279,7 @@ impl Session<'_> {
     }
 
     /// Hand the viewport the banner's pose for the frame about to be drawn —
-    /// or let the banner go (`docs/mascot-animation.md`).
+    /// or let the banner go (`docs/screen/mascot-animation.md`).
     ///
     /// While the conversation is empty the banner is still **anchored**
     /// above the live region, repaintable in place: this frame shows it as
@@ -309,7 +309,7 @@ impl Session<'_> {
     }
 
     /// Write the mascot's animation clock onto `App`: time since the banner
-    /// first reached the screen (`docs/mascot-animation.md`).
+    /// first reached the screen (`docs/screen/mascot-animation.md`).
     fn update_mascot_clock(&mut self) {
         self.app.set_mascot_clock(
             self.clocks
@@ -319,7 +319,7 @@ impl Session<'_> {
     }
 
     /// A frame **only the banner's mascot asked for**
-    /// (`docs/mascot-animation.md` *A frame of its own*): its clock, its
+    /// (`docs/screen/mascot-animation.md` *A frame of its own*): its clock, its
     /// pose, the cells of the banner that differ — and nothing else. No
     /// other clock is read and the live region is not rendered, since
     /// nothing in it can have changed: whatever else moves by itself asks
@@ -336,7 +336,7 @@ impl Session<'_> {
     /// moving on screen. The banner keeps no chain at all: it stands still
     /// for seconds at a time, so each frame asks when its pose next changes
     /// and one frame is scheduled for exactly then — a blink costs four,
-    /// and an idle session sleeps between them (`docs/mascot-animation.md`).
+    /// and an idle session sleeps between them (`docs/screen/mascot-animation.md`).
     ///
     /// That frame is asked for **on the banner's account**
     /// ([`draw_banner_frame`](Self::draw_banner_frame)) unless the `/mascot`
@@ -355,7 +355,7 @@ impl Session<'_> {
 
     /// How long until the mascot's next animation frame is due, or `None`
     /// when no mascot is moving on screen — asked after every draw
-    /// (`docs/mascot-animation.md`). The banner counts only while the
+    /// (`docs/screen/mascot-animation.md`). The banner counts only while the
     /// viewport still holds it anchored (so: on screen, over an empty
     /// conversation) and the terminal is wide enough to draw its art.
     fn mascot_frame_due(&self) -> Option<std::time::Duration> {
@@ -366,7 +366,7 @@ impl Session<'_> {
 
     /// Start the mascot's animation over, so the banner about to be shown
     /// **greets** — the sweep of light, the mascot's own move, a blink
-    /// (`docs/mascot-animation.md`). The three things that open a fresh
+    /// (`docs/screen/mascot-animation.md`). The three things that open a fresh
     /// banner call it: the first frame, `/clear`, and a `/mascot` choice. A
     /// rebuild that only redraws the banner already there — a resize, a
     /// rewind to an empty conversation — never does, so a dragged window
@@ -380,11 +380,11 @@ impl Session<'_> {
     /// current screen (so the last line can reach the bottom but not scroll
     /// past it), then paints the view onto the alternate screen — the header
     /// of the cell the window opens inside pinned over its top
-    /// (`docs/transcript-navigation.md`).
+    /// (`docs/rendering/transcript-navigation.md`).
     pub(crate) fn draw_tool_view(&mut self) -> io::Result<()> {
         let screen = self.term.screen();
         // An agent session view's Ctrl+O shows the *viewed agent's* transcript —
-        // a fresh, bounded build (docs/agent-tool.md); the main cache below is
+        // a fresh, bounded build (docs/agents/agent-tool.md); the main cache below is
         // untouched, so the ordinary open stays warm.
         if let Some(page) = ui::agent_transcript(&self.app, screen.width) {
             let max = ui::tool_view_max_scroll_for(page.lines.len(), screen.height);
@@ -399,7 +399,7 @@ impl Session<'_> {
                 .draw_overlay(|area, buf| ui::render_tool_view(area, buf, app, &page));
         }
         // A backtrack preview open/step requested a scroll to its highlighted
-        // message (docs/backtrack.md): apply the pure decision once — consumed,
+        // message (docs/input/backtrack.md): apply the pure decision once — consumed,
         // so it never fights the user's own scrolling — before the normal clamp.
         if self.app.take_backtrack_scroll() {
             let selection = self.transcript.selection(&self.app, screen.width);
@@ -437,7 +437,7 @@ impl Session<'_> {
     }
 
     /// Render the full-screen `/resume` session picker onto the alternate screen
-    /// (the transcript overlay's twin). See `docs/resume.md`.
+    /// (the transcript overlay's twin). See `docs/sessions/resume.md`.
     pub(crate) fn draw_resume_picker(&mut self) -> io::Result<()> {
         let app = &self.app;
         self.term
@@ -451,17 +451,17 @@ impl Session<'_> {
     /// animation frame while a turn runs, and rebuilding the O(conversation)
     /// derivation per frame starved the scroll keys on a big context (the
     /// "Ctrl+D freezes" bug) — so the clamp, the step and the render share
-    /// one build. See `docs/context.md`.
+    /// one build. See `docs/context/context.md`.
     pub(crate) fn draw_context_view(&mut self) -> io::Result<()> {
         // Tab's other page is a different body under the same chrome, and it
         // is built fresh from the backend rather than served from the cache
-        // (`docs/permissions.md`).
+        // (`docs/tools/permissions.md`).
         if self.app.debug_page == DebugPage::Classifier {
             return self.draw_classifier_page();
         }
         let screen = self.term.screen();
         let body = self.context.body(&self.app, screen.width);
-        let max = ui::tool_view_max_scroll_for(body.lines.len(), screen.height);
+        let max = ui::tool_view_max_scroll_for(body.len(), screen.height);
         // A ←/→ press lands against the page as built — its width, its
         // wrapping — before the settle clamps it.
         self.app.resolve_debug_moves(&body.headers, max);
@@ -472,7 +472,7 @@ impl Session<'_> {
     }
 
     /// Render the Ctrl+D view's **classifier page** (Tab) onto the alternate
-    /// screen — the same chrome, a different body (`docs/permissions.md`).
+    /// screen — the same chrome, a different body (`docs/tools/permissions.md`).
     ///
     /// The block is pulled from the **backend** per draw rather than cached:
     /// it grows as the turn runs (every tool call appends a line) and rolls
@@ -490,7 +490,7 @@ impl Session<'_> {
         // `viewed_agent` — this one simply never did.) An agent the registry
         // no longer holds yields `None`, which renders as the page's empty
         // placeholder rather than silently falling back to the lead.
-        // See `docs/permissions.md` / `docs/agent-tool.md`.
+        // See `docs/tools/permissions.md` / `docs/agents/agent-tool.md`.
         let context = match self.app.agent_view.as_deref() {
             Some(id) => self.agent_registry.classifier_context(id),
             None => self.models.backend().classifier_context(),
@@ -498,7 +498,7 @@ impl Session<'_> {
         self.app.set_classifier_context(context);
         let screen = self.term.screen();
         let body = ui::classifier_body(&self.app, screen.width);
-        let max = ui::tool_view_max_scroll_for(body.lines.len(), screen.height);
+        let max = ui::tool_view_max_scroll_for(body.len(), screen.height);
         self.app.resolve_debug_moves(&body.headers, max);
         self.app.settle_classifier_scroll(max);
         let app = &self.app;
@@ -511,7 +511,7 @@ impl Session<'_> {
         match self.app.view {
             // The modal (permission-prompt) region needs a purge rebuild
             // instead of an in-place paint — two cases, one pure decision
-            // (`ui::modal_needs_rebuild`, `docs/permissions.md`). The prompt
+            // (`ui::modal_needs_rebuild`, `docs/tools/permissions.md`). The prompt
             // just CLOSED after the screen moved one-way under it — its own
             // growth scrolled chat into scrollback (the ordinary case), a commit
             // beneath it scrolled, or a rebuild reseated it (a mid-prompt
@@ -528,18 +528,18 @@ impl Session<'_> {
             // (`InlineViewport::reflow`), so its eventual close still purges.
             // (An open agent session view rebuilds itself —
             // `repaint_active_view` routes there.) See
-            // `InlineViewport::take_modal_scrolled` and `docs/permissions.md`.
+            // `InlineViewport::take_modal_scrolled` and `docs/tools/permissions.md`.
             // …or a framed view's FLOW went stale — its page navigated, its
             // menu closed, a modal covered it, or a page that must flow has
             // no flow committed yet: the same purge rebuild re-establishes
             // the current flow, or clears it and returns the composer
-            // (`docs/view-flow.md`; the flow check runs first so a prompt
+            // (`docs/architecture/view-flow.md`; the flow check runs first so a prompt
             // opening over a flowed menu cleans the flow in the very rebuild
             // that seats the prompt).
             View::Conversation => {
                 // The two checks and the paint are one frame: each reads the
                 // strip's live cells, and they share one build of them
-                // (`ui::frame`, `docs/input-latency.md`). The rebuild is a
+                // (`ui::frame`, `docs/performance/input-latency.md`). The rebuild is a
                 // frame of its own — it looks for the pictures' files again
                 // first, which can change what a cell reserves.
                 let painted = ui::frame(|| {
@@ -564,7 +564,7 @@ impl Session<'_> {
     /// Rebuild whatever the inline screen is showing — the **agent session
     /// view** when one is open (a purge rebuild of the agent's transcript),
     /// else the main conversation. The shared resize / rewind repaint
-    /// (`docs/agent-tool.md`).
+    /// (`docs/agents/agent-tool.md`).
     pub(crate) fn repaint_active_view(&mut self) -> io::Result<()> {
         if self.app.agent_view.is_some() {
             self.repaint_agent_view()
@@ -590,7 +590,7 @@ impl Session<'_> {
     /// the overlay** (the emulator reflowed the main screen and the queued
     /// lines were rendered at the stale width — `overlay_resized`, consumed
     /// here so only this return purges), and an open **agent session view**,
-    /// which always rebuilds from its own transcript (`docs/agent-tool.md`;
+    /// which always rebuilds from its own transcript (`docs/agents/agent-tool.md`;
     /// its purge drops the queue, whose lines its history regenerates).
     pub(crate) fn overlay_return_repaint(&mut self) -> io::Result<()> {
         if std::mem::take(&mut self.overlay_resized) || self.app.agent_view.is_some() {
@@ -623,12 +623,13 @@ impl Session<'_> {
         let screen = self.term.screen();
         // The purge takes the encoded pictures with it, so a picture whose
         // file has gone since it was drawn — or since the conversation was
-        // recorded — must not reserve its rows again (`docs/images.md`).
+        // recorded — must not reserve its rows again (`docs/rendering/images.md`).
         let held = self.app.tool_group_range().map(|range| range.start);
         recheck_pictures(ui::committed_history(
             &self.app.history,
             self.app.tool_queue(),
             held,
+            self.app.settings().verbose,
         ));
         // The purge drops every committed row (screen and scrollback alike),
         // so nothing is "already committed" any more: reset, and let the
@@ -636,20 +637,25 @@ impl Session<'_> {
         self.render.reset();
         // The rebuild's own frame, opened once the pictures have been looked
         // for: the height, the flow and the paint share one build of the
-        // strip's live cells (`ui::frame`, `docs/input-latency.md`).
+        // strip's live cells (`ui::frame`, `docs/performance/input-latency.md`).
         ui::frame(|| -> io::Result<()> {
             // The preview comes FIRST: it injects the strip's preview row
             // count (`set_stream_preview_rows` — a forming table previews
             // multi-row) that `live_region_height` below must reserve
-            // (docs/table-streaming.md).
+            // (docs/rendering/table-streaming.md).
             let preview = self.stream_preview_lines();
             let height = self.live_region_height();
             let tail = ui::repaint_tail(
                 // Only what has actually reached scrollback: the open
                 // collapsed group, or a parallel MCP run still in flight,
                 // has cells recorded but held, and the strip is showing them
-                // (`docs/tool-groups.md`, `docs/mcp.md`).
-                ui::committed_history(&self.app.history, self.app.tool_queue(), held),
+                // (`docs/tools/tool-groups.md`, `docs/extensions/mcp.md`).
+                ui::committed_history(
+                    &self.app.history,
+                    self.app.tool_queue(),
+                    held,
+                    self.app.settings().verbose,
+                ),
                 self.app.streaming_text(),
                 &mut self.render,
                 screen.width,
@@ -658,10 +664,10 @@ impl Session<'_> {
                 self.app.settings().verbose,
             );
             // Re-emit the header banner atop the rebuilt tail — it lives
-            // outside `history` and would otherwise be lost (docs/header.md).
+            // outside `history` and would otherwise be lost (docs/screen/header.md).
             // A rebuild of an empty conversation writes the banner and
             // nothing under it: it stays repaintable where it lands, exactly
-            // as at launch (docs/mascot-animation.md).
+            // as at launch (docs/screen/mascot-animation.md).
             let bare = tail.is_empty() && self.app.banner_is_live();
             let mut tail = ui::banner_tail(ui::header_lines(&self.app, screen.width), tail);
             // A screen-tall framed view flows its page top into scrollback:
@@ -670,7 +676,7 @@ impl Session<'_> {
             // Recomputed here, at the one place every purge rebuild goes
             // through, so a resize or a rewind under an open menu re-flows at
             // the new state for free; the stored signature is what the draw
-            // tick compares (`docs/view-flow.md`).
+            // tick compares (`docs/architecture/view-flow.md`).
             let flow = self.current_view_flow();
             self.flowed_view = flow.as_ref().map(|flow| flow.signature);
             // …unless a flowed page sits between it and the region.
@@ -706,7 +712,7 @@ impl Session<'_> {
         Ok(())
     }
 
-    /// Rebuild the screen as an **agent session view** (`docs/agent-tool.md`):
+    /// Rebuild the screen as an **agent session view** (`docs/agents/agent-tool.md`):
     /// purge scrollback + screen (the `/clear` shape — the main conversation
     /// returns the same way), then the banner over the agent's own transcript,
     /// with the live region (the agent's strip + the labelled composer + footer +
@@ -719,30 +725,45 @@ impl Session<'_> {
             return Ok(());
         };
         // Only the agent's committed cells, the main view's rule
-        // (`ui::committed_history`, `docs/mcp.md`) — and its pictures looked
-        // for again, the main rebuild's rule.
-        let history = ui::committed_history(&run.history, &run.tool_queue, None).to_vec();
-        recheck_pictures(&history);
-        let streaming = run.streaming.clone().filter(|text| !text.is_empty());
+        // (`ui::committed_history`, `docs/extensions/mcp.md`) over a cell per call, as
+        // Verbose output draws them (docs/tools/tool-groups.md) — and its pictures
+        // looked for again, the main rebuild's rule.
+        recheck_pictures(ui::committed_history(
+            &run.history,
+            &run.tool_queue,
+            None,
+            true,
+        ));
         // The rebuild's own frame, as in `repaint_conversation`.
         ui::frame(|| {
             // The preview comes FIRST, as in `repaint_conversation`: it
             // injects the strip's row count (`set_stream_preview_rows`) that
             // `live_region_height` below must reserve — a rebuild that
             // skipped it squeezed a multi-row frontier back to one row for
-            // that frame (`docs/agent-view-streaming.md`).
+            // that frame (`docs/agents/agent-view-streaming.md`).
             let preview = self.stream_preview_lines();
             let height = self.live_region_height();
+            // The agent's run is read where it is — borrowed beside
+            // `agent_render`, never copied — and its tail is the main view's:
+            // the newest `RESIZE_REFLOW_MAX_ROWS` rows, rendered from the end
+            // (`ui::repaint_tail`, `docs/performance/memory.md`).
+            let Some(run) = self.app.viewed_agent() else {
+                return Ok(());
+            };
             // An agent's session view keeps a cell per call: its commits are
-            // keyed on the records its own run makes (docs/tool-groups.md).
-            let mut tail =
-                ui::conversation_lines(&history, screen.width, self.app.path_display(), true);
-            if let Some(text) = &streaming {
-                tail.extend(self.agent_render.committed_rows(text, screen.width));
-            }
+            // keyed on the records its own run makes (docs/tools/tool-groups.md).
+            let tail = ui::repaint_tail(
+                ui::committed_history(&run.history, &run.tool_queue, None, true),
+                run.streaming.as_deref(),
+                &mut self.agent_render,
+                screen.width,
+                RESIZE_REFLOW_MAX_ROWS,
+                self.app.path_display(),
+                true,
+            );
             let mut tail = ui::banner_tail(ui::header_lines(&self.app, screen.width), tail);
             // A framed view opened from the agent view's own palette renders
-            // over it and flows the same way (`docs/view-flow.md`) — the
+            // over it and flows the same way (`docs/architecture/view-flow.md`) — the
             // rebuild is this view's, so the flow rides this tail.
             let flow = self.current_view_flow();
             self.flowed_view = flow.as_ref().map(|flow| flow.signature);
@@ -762,7 +783,11 @@ impl Session<'_> {
         // a rebuild mid-reply leaves the same rows behind here as it does in
         // the main view (suppressed under a flow, for the same reason).
         if self.flowed_view.is_none()
-            && let Some(text) = streaming.as_deref()
+            && let Some(text) = self
+                .app
+                .viewed_agent()
+                .and_then(|run| run.streaming.as_deref())
+                .filter(|text| !text.is_empty())
         {
             let lines = self.agent_render.commit(text, screen.width);
             self.term.insert_before(lines);
@@ -773,7 +798,7 @@ impl Session<'_> {
 
 /// Look again for the file behind every picture `history` shows, before it is
 /// laid out — so a picture whose file is gone reserves no rows
-/// (`docs/images.md`, *A picture whose file is gone*).
+/// (`docs/rendering/images.md`, *A picture whose file is gone*).
 ///
 /// A `read` names its picture's size in its own fact line and a resumed
 /// conversation keeps that line, while the file can be long gone — a
@@ -796,18 +821,18 @@ pub(crate) fn recheck_pictures(history: &[HistoryItem]) {
 fn live_region_height(app: &App, screen: ratatui::layout::Rect) -> u16 {
     // The `AskUserQuestion` modal replaces the whole region — checked first,
     // like its render branch (the two modals queue, so at most one is open;
-    // docs/ask.md).
+    // docs/tools/ask.md).
     if let Some(height) = ui::ask_height(app, screen.width, screen.height) {
         return height;
     }
     // A pending tool-permission request replaces the whole region — the
     // streaming strip included, since the turn is blocked on the answer. It is
-    // modal, so it is checked first (docs/permissions.md).
+    // modal, so it is checked first (docs/tools/permissions.md).
     if let Some(height) = ui::permission_height(app, screen.width, screen.height) {
         return height;
     }
     // The startup review replaces the composer next — only a modal outranks
-    // it, its render branch's order (docs/config-review.md).
+    // it, its render branch's order (docs/config/config-review.md).
     if let Some(height) = ui::config_review_height(app, screen.width, screen.height) {
         return height;
     }
@@ -815,7 +840,7 @@ fn live_region_height(app: &App, screen: ratatui::layout::Rect) -> u16 {
     // background manager each replace the **composer** with their own framed
     // body — never the streaming strip, whose rows they reserve above
     // themselves so opening one mid-turn can't hide the running turn (see
-    // docs/llm.md / docs/settings.md / docs/background.md); the open one's
+    // docs/llm/llm.md / docs/config/settings.md / docs/tools/background.md); the open one's
     // height stands in for the composer's.
     if let Some(height) = ui::model_picker_height(app, screen.width, screen.height) {
         return height;
@@ -823,67 +848,67 @@ fn live_region_height(app: &App, screen: ratatui::layout::Rect) -> u16 {
     if let Some(height) = ui::key_onboarding_height(app, screen.width, screen.height) {
         return height;
     }
-    // The inline `/settings` menu, likewise (docs/settings.md).
+    // The inline `/settings` menu, likewise (docs/config/settings.md).
     if let Some(height) = ui::settings_height(app, screen.width, screen.height) {
         return height;
     }
-    // The inline `/mascot` picker, likewise (docs/mascot.md).
+    // The inline `/mascot` picker, likewise (docs/screen/mascot.md).
     if let Some(height) = ui::mascot_picker_height(app, screen.width, screen.height) {
         return height;
     }
-    // The inline `/spinner` picker, likewise (docs/spinner.md).
+    // The inline `/spinner` picker, likewise (docs/screen/spinner.md).
     if let Some(height) = ui::spinner_picker_height(app, screen.width, screen.height) {
         return height;
     }
-    // The inline `/theme` picker, likewise (docs/theme.md).
+    // The inline `/theme` picker, likewise (docs/rendering/theme.md).
     if let Some(height) = ui::theme_picker_height(app, screen.width, screen.height) {
         return height;
     }
-    // The inline `/skills` menu, likewise (docs/skills.md).
+    // The inline `/skills` menu, likewise (docs/extensions/skills.md).
     if let Some(height) = ui::skills_menu_height(app, screen.width, screen.height) {
         return height;
     }
-    // The read-only `/hooks` menu, likewise (docs/hooks-menu.md).
+    // The read-only `/hooks` menu, likewise (docs/extensions/hooks-menu.md).
     if let Some(height) = ui::hooks_menu_height(app, screen.width, screen.height) {
         return height;
     }
-    // The `/secrets` page, likewise (docs/secrets.md).
+    // The `/secrets` page, likewise (docs/slash-commands/secrets.md).
     if let Some(height) = ui::secrets_picker_height(app, screen.width, screen.height) {
         return height;
     }
-    // The read-only `/donate` page, likewise (docs/donate.md).
+    // The read-only `/donate` page, likewise (docs/slash-commands/donate.md).
     if let Some(height) = ui::donate_picker_height(app, screen.width, screen.height) {
         return height;
     }
-    // The read-only `/sponsor` page, likewise (docs/sponsor.md).
+    // The read-only `/sponsor` page, likewise (docs/slash-commands/sponsor.md).
     if let Some(height) = ui::sponsor_page_height(app, screen.width, screen.height) {
         return height;
     }
-    // The read-only `/discord` page, likewise (docs/discord.md).
+    // The read-only `/discord` page, likewise (docs/slash-commands/discord.md).
     if let Some(height) = ui::discord_page_height(app, screen.width, screen.height) {
         return height;
     }
-    // The read-only `/export` page, likewise (docs/export.md).
+    // The read-only `/export` page, likewise (docs/slash-commands/export.md).
     if let Some(height) = ui::export_picker_height(app, screen.width, screen.height) {
         return height;
     }
-    // The `/effort` slider, likewise (docs/effort.md).
+    // The `/effort` slider, likewise (docs/slash-commands/effort.md).
     if let Some(height) = ui::effort_picker_height(app, screen.width, screen.height) {
         return height;
     }
-    // The read-only `/context` page, likewise (docs/context-usage.md).
+    // The read-only `/context` page, likewise (docs/context/context-usage.md).
     if let Some(height) = ui::context_usage_height(app, screen.width, screen.height) {
         return height;
     }
-    // The read-only `/usage` page, likewise (docs/usage.md).
+    // The read-only `/usage` page, likewise (docs/slash-commands/usage.md).
     if let Some(height) = ui::usage_page_height(app, screen.width, screen.height) {
         return height;
     }
-    // The `/mcp` manager, likewise (docs/mcp.md).
+    // The `/mcp` manager, likewise (docs/extensions/mcp.md).
     if let Some(height) = ui::mcp_menu_height(app, screen.width, screen.height) {
         return height;
     }
-    // The `/plugins` page, likewise (docs/plugins.md).
+    // The `/plugins` page, likewise (docs/extensions/plugins.md).
     if let Some(height) = ui::plugins_menu_height(app, screen.width, screen.height) {
         return height;
     }
@@ -909,7 +934,7 @@ fn live_region_height(app: &App, screen: ratatui::layout::Rect) -> u16 {
 impl Session<'_> {
     /// Ctrl+O: `App::on_key` already flipped the view — sync the overlay. The
     /// transcript cache is deliberately RETAINED across the close
-    /// (`docs/tool-view-performance.md`): its frozen prefix is what makes the
+    /// (`docs/rendering/tool-view-performance.md`): its frozen prefix is what makes the
     /// next Ctrl+O instant, and the loop-bottom `transcript.warm` keeps appending
     /// to it as items commit.
     pub(crate) fn toggle_tool_view(&mut self) -> io::Result<()> {
@@ -927,13 +952,13 @@ impl Session<'_> {
             // live region, keeping the terminal's own scrollback (invariant 4
             // / Phase 7). A resize under the overlay forces the purge-rebuild
             // every resize gets, and an open agent session view rebuilds
-            // itself (docs/agent-tool.md).
+            // itself (docs/agents/agent-tool.md).
             self.overlay_return_repaint()
         }
     }
 
     /// Ctrl+D: the raw-context view — the same overlay dance as Ctrl+O
-    /// (`docs/context.md`).
+    /// (`docs/context/context.md`).
     pub(crate) fn toggle_context_debug(&mut self) -> io::Result<()> {
         if self.app.view == View::ContextDebug {
             self.term.enter_overlay()?;
@@ -963,25 +988,25 @@ impl Session<'_> {
     pub(crate) fn on_draw_tick(&mut self) -> io::Result<()> {
         // A frame nothing has asked for since the last one began but the
         // banner's mascot is the banner's alone: its cells, and none of the
-        // work below (`docs/mascot-animation.md` *A frame of its own*).
+        // work below (`docs/screen/mascot-animation.md` *A frame of its own*).
         let banner_alone = self.frames.banner_alone(self.frame.asked());
         if banner_alone && self.app.view == View::Conversation {
             return self.draw_banner_frame();
         }
         self.update_status_times();
         // Inject each background shell's runtime (the boundary owns the started
-        // clocks — docs/background.md), so the manager's details view ticks.
+        // clocks — docs/tools/background.md), so the manager's details view ticks.
         for (id, started) in &self.bg_clocks {
             self.app.set_background_runtime(id, started.elapsed());
         }
-        // …and each running agent's, plus the linger sweep (docs/agent-tool.md).
+        // …and each running agent's, plus the linger sweep (docs/agents/agent-tool.md).
         self.tick_agent_roster();
         self.expire_toast();
         // Before the paint: a question whose idle clock ran out closes in
-        // this very frame (docs/ask.md).
+        // this very frame (docs/tools/ask.md).
         self.tick_ask_clock();
         // …and an open `/usage` page due its minute refresh starts it, the
-        // page keeping its own slow frame (docs/usage.md).
+        // page keeping its own slow frame (docs/slash-commands/usage.md).
         self.tick_usage_page();
         self.tick_plugins_page();
         self.draw_active_view()?;
@@ -991,7 +1016,7 @@ impl Session<'_> {
         // frames to fire). None of that re-arms under an alternate-screen
         // overlay, where none of it is on screen and a repaint for no reason
         // costs the user their text selection ([`App::wants_animation_frames`],
-        // `docs/overlay-repaint.md`); the chain re-seeds on the first draw after
+        // `docs/architecture/overlay-repaint.md`); the chain re-seeds on the first draw after
         // the return.
         if self.app.wants_animation_frames() {
             self.frame.schedule_frame_in(STATUS_FRAME_INTERVAL);
@@ -1002,7 +1027,7 @@ impl Session<'_> {
         // the rate its content changes at — and every frame costs a cursor
         // Hide plus a re-seat, which at the status chain's thirty a second is
         // what a terminal with a cursor-trail animation renders as a permanent
-        // shimmer over the page (`docs/copilot.md`).
+        // shimmer over the page (`docs/providers/copilot.md`).
         if self.app.device_login_active() {
             self.frame.schedule_frame_in(DEVICE_TICK_INTERVAL);
         }
@@ -1018,7 +1043,7 @@ impl Session<'_> {
     /// paints without it); while it still lingers, keep a frame pending for the
     /// eventual clear — a coalesced keystroke frame can consume the one
     /// [`Session::toast`] scheduled, so re-arming here guarantees the clear fires.
-    /// See `docs/toast.md`.
+    /// See `docs/screen/toast.md`.
     fn expire_toast(&mut self) {
         if let Some(deadline) = self.toast_deadline {
             let now = std::time::Instant::now();

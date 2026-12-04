@@ -1,4 +1,4 @@
-//! The `/context` page (`docs/context-usage.md`).
+//! The `/context` page (`docs/context/context-usage.md`).
 
 use super::*;
 
@@ -18,7 +18,7 @@ fn tool(name: &str, size: usize) -> ToolDefinition {
 #[test]
 fn the_tool_schemas_estimate_is_what_rides_every_request_beside_the_messages() {
     // Handed to a turn with the gauge, so the compaction measure counts the
-    // schemas beside a list it estimates whole (docs/background-compaction.md).
+    // schemas beside a list it estimates whole (docs/context/background-compaction.md).
     let mut app = App::new();
     assert_eq!(app.tools_estimate(), 0);
     app.set_tool_definitions(Arc::from(vec![tool("bash", 4_000)]));
@@ -198,7 +198,7 @@ fn the_rows_are_the_slices_then_the_room_left() {
     assert_eq!(app.context_usage_rows(), with_room);
     assert_eq!(app.context_usage_window(), Some(200_000));
     // The line a running turn swaps a summary in at — background
-    // compaction's ceiling, the window less 15% (docs/background-compaction.md).
+    // compaction's ceiling, the window less 15% (docs/context/background-compaction.md).
     assert_eq!(app.context_usage_threshold(), Some(170_000));
     // Auto compact off: no headroom is kept, so there is no row for it.
     app.settings.auto_compact = false;
@@ -445,7 +445,7 @@ fn inside_an_agent_view_the_page_is_the_agents_window() {
         count_tokens("What is the weather in Warsaw?")
     );
     // Its own window, and the headroom it compacts at: a subagent compacts
-    // against its own window too (docs/background-compaction.md *Subagents*).
+    // against its own window too (docs/context/background-compaction.md *Subagents*).
     assert_eq!(app.context_usage_window(), Some(100_000));
     assert_eq!(
         app.context_usage_threshold(),
@@ -577,7 +577,7 @@ fn a_subagents_frames_feed_its_own_ledger_and_the_sessions() {
 
 #[test]
 fn a_subagents_summary_is_spend_since_launch_and_nothing_else() {
-    // Its background summary was billed (docs/background-compaction.md
+    // Its background summary was billed (docs/context/background-compaction.md
     // *Subagents*): the session's ledger and the agent's own have it, and
     // neither the agent's last request nor the lead's moves.
     let mut app = App::new();
@@ -596,7 +596,7 @@ fn a_subagents_summary_is_spend_since_launch_and_nothing_else() {
     assert_eq!(app.last_usage(), None);
 }
 
-// ===== counted in the provider's tokens (docs/token-estimate.md) =====
+// ===== counted in the provider's tokens (docs/context/token-estimate.md) =====
 
 /// Teach `app` that its provider counts the conversation's growth at three
 /// halves of the estimate: two usage frames around `added`.
@@ -641,7 +641,7 @@ fn a_lesson_from_the_provider_recounts_the_open_page() {
     assert!(tokens(&app, Category::SystemTools) > before);
 }
 
-// ===== tool search (docs/tool-search.md) =====
+// ===== tool search (docs/tools/tool-search.md) =====
 
 #[test]
 fn a_deferred_tool_the_conversation_loaded_is_counted_with_the_tools_the_request_carries() {

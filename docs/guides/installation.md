@@ -1,0 +1,218 @@
+# Install Alter Zero
+
+Alter Zero is a single binary. Install it with the one-line script, with npm,
+from the AUR on Arch Linux, in a Kali Linux container, or by building it from
+source. This page also covers checking the install and removing it.
+
+## What you need
+
+| | Supported |
+| --- | --- |
+| **Linux** | x86_64 or arm64, with glibc 2.35 or newer (Ubuntu 22.04 and later, for example). `ldd --version` shows yours |
+| **macOS** | Intel or Apple silicon |
+| **Windows** | Inside WSL, as Linux |
+| **Alpine and other musl systems** | Build from source; the release builds need glibc |
+| **Terminal** | Any modern terminal. Pictures show as real images in kitty, Ghostty, iTerm2 and WezTerm, and as coloured blocks elsewhere |
+
+Optional extras: `git` for checkpoints and the `/diff` view, and `python3` for
+the built-in `web-search` skill.
+
+## Install with the script
+
+On Linux or macOS:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/linuztx/alter-zero/main/install.sh | sh
+```
+
+The script picks the build for your machine, downloads the latest release,
+checks its SHA-256 against the checksum file published with the release, and
+installs `alter-zero` into `~/.local/bin`:
+
+```text
+  Alter Zero  the one-line installer
+
+  →  Platform  Linux x86_64 · glibc 2.39 (x86_64-unknown-linux-gnu)
+  →  Release   v0.21.0 · latest
+  →  Download  alter-zero-v0.21.0-x86_64-unknown-linux-gnu.tar.gz
+  ✔  Checksum  sha256 4138a7d0bec3…416df5fc matches the published value (9.2 MB)
+  ✔  Installed ~/.local/bin/alter-zero · alter-zero 0.21.0
+
+  Alter Zero v0.21.0 is ready. Start it with
+
+      alter-zero
+
+  then /login to connect a provider and /model to choose a model.
+```
+
+It needs `curl` or `wget`, `tar`, and one of `sha256sum`, `shasum` or
+`openssl`, which most systems already have. It never uses `sudo`, never edits
+your shell's startup files, and writes nothing but the one binary. If the
+checksum doesn't match, nothing is installed.
+
+If `~/.local/bin` isn't on your `PATH`, the script says so and prints the line
+to add for your shell, for example:
+
+```text
+  !  ~/.local/bin is not on your PATH. Add it to your shell's startup file:
+     echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
+```
+
+Run that line, then open a new terminal.
+
+### Choose the directory or the version
+
+```bash
+# Install somewhere else
+ALTER_ZERO_INSTALL_DIR="$HOME/bin" sh -c "$(curl -fsSL https://raw.githubusercontent.com/linuztx/alter-zero/main/install.sh)"
+
+# Install a particular release
+ALTER_ZERO_VERSION=v0.20.0 sh -c "$(curl -fsSL https://raw.githubusercontent.com/linuztx/alter-zero/main/install.sh)"
+```
+
+The same choices can be passed as flags,
+`… | sh -s -- --version v0.20.0 --dir ~/bin`. The directory has to be one you
+can write to. For a system-wide install, run the script as root:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/linuztx/alter-zero/main/install.sh | sudo ALTER_ZERO_INSTALL_DIR=/usr/local/bin sh
+```
+
+Running the script again reinstalls, or upgrades to the newest release.
+
+## Install with npm
+
+```bash
+npm install -g @linuztx/alter-zero
+```
+
+This installs the same release build, for Node.js 18 or newer. npm downloads
+only the package for your platform, and nothing runs at install time, so it
+also works with `--ignore-scripts`, mirrors and offline caches. pnpm, Yarn and
+Bun work too: `pnpm add -g @linuztx/alter-zero`,
+`yarn global add @linuztx/alter-zero` or `bun add -g @linuztx/alter-zero`.
+
+If optional dependencies are turned off (`--omit=optional`), the platform
+package is skipped and `alter-zero` explains how to reinstall it.
+
+## Install on Arch Linux
+
+The `alter-zero-bin` package on the AUR packages the release build. Install it
+with your AUR helper:
+
+```bash
+yay -S alter-zero-bin
+```
+
+It installs `/usr/bin/alter-zero`, and your AUR helper keeps it up to date.
+
+## Run it in a Kali Linux container
+
+The repository's `docker/` folder builds a small headless Kali Linux image
+around the latest release, with a working set of command-line tools, for
+Docker or Podman. There's no published image; you build it from a clone:
+
+```bash
+git clone https://github.com/linuztx/alter-zero.git
+cd alter-zero
+docker/build.sh ~/projects/site              # add --engine podman for Podman
+docker exec -it -e TERM -e COLORTERM -e TERM_PROGRAM -e KITTY_WINDOW_ID -e TMUX \
+  alter-zero-kali alter-zero
+```
+
+`~/projects/site` is mounted as the container's `/workspace`, and your
+sign-ins and sessions are kept in a volume, so both survive recreating the
+container. When signing in to ChatGPT there, choose
+**Device code login (headless)**. The
+[container guide](../../docker/README.md) covers workspaces, ports, pictures
+inside tmux, pasting images, and adding tools.
+
+## Build from source
+
+You need [rustup](https://rustup.rs), a C compiler and `git`. The repository
+pins its Rust version, and rustup installs it for you on the first build.
+
+```bash
+git clone https://github.com/linuztx/alter-zero.git
+cd alter-zero
+cargo install --path .
+alter-zero
+```
+
+`cargo install` puts the binary in `~/.cargo/bin`. A first build takes a few
+minutes. `cargo install --path . --profile dist` builds exactly what the
+releases ship, which is smaller but takes longer to build.
+
+## Download a release by hand
+
+Each [release](https://github.com/linuztx/alter-zero/releases) has an archive
+for each platform and a `SHA256SUMS` file with their checksums:
+
+| Platform | Archive |
+| --- | --- |
+| Linux x86_64 | `alter-zero-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz` |
+| Linux arm64 | `alter-zero-vX.Y.Z-aarch64-unknown-linux-gnu.tar.gz` |
+| macOS Intel | `alter-zero-vX.Y.Z-x86_64-apple-darwin.tar.gz` |
+| macOS Apple silicon | `alter-zero-vX.Y.Z-aarch64-apple-darwin.tar.gz` |
+
+```bash
+VERSION=v0.21.0
+TARGET=x86_64-unknown-linux-gnu
+BASE=https://github.com/linuztx/alter-zero/releases/download/$VERSION
+
+curl -fLO "$BASE/alter-zero-$VERSION-$TARGET.tar.gz"
+curl -fLO "$BASE/SHA256SUMS"
+grep " alter-zero-$VERSION-$TARGET.tar.gz\$" SHA256SUMS > CHECKSUM
+sha256sum -c CHECKSUM            # on macOS: shasum -a 256 -c CHECKSUM
+tar -xzf "alter-zero-$VERSION-$TARGET.tar.gz"
+install -m 755 "alter-zero-$VERSION-$TARGET/alter-zero" ~/.local/bin/
+```
+
+The check prints `OK` for a good download. Each archive holds the
+`alter-zero` binary with the `LICENSE`, `README.md` and `CHANGELOG.md` of that
+release.
+
+## Check that it works
+
+```bash
+alter-zero --version
+```
+
+```text
+alter-zero 0.21.0
+```
+
+Then start it in a project folder with `alter-zero`. With no model connected
+yet, it opens an offline demo; the [Quickstart](quickstart.md) takes it from
+there.
+
+If your shell says `command not found`, the install directory isn't on your
+`PATH` yet: see [Troubleshooting](troubleshooting.md#command-not-found-after-installing).
+
+## Uninstall
+
+Remove the binary the way you installed it:
+
+| Installed with | Remove with |
+| --- | --- |
+| The script, or by hand | `rm ~/.local/bin/alter-zero` (or the directory you chose), and the `PATH` line if you added one |
+| npm | `npm uninstall -g @linuztx/alter-zero` |
+| The AUR | `sudo pacman -R alter-zero-bin` |
+| The container | `docker rm -f alter-zero-kali`, then `docker volume rm alter-zero-home alter-zero-workspace` to drop its data |
+| `cargo install` | `cargo uninstall alter-zero` |
+
+Your settings and history are kept separately, in `~/.alter-zero/`: sign-ins
+and API keys, saved conversations, input history, settings, skills, agents,
+plugins, and MCP and hook configuration. Delete that folder to remove them
+too. Session scratch folders under `$TMPDIR/alter-zero-<uid>/` (or
+`/tmp/alter-zero-<uid>/`) are left for your system's temporary-file cleanup.
+
+Alter Zero never writes to `~/.agents/` or `~/.claude/`, which it only reads.
+The `.alter-zero/` folders and `AGENTS.md` files in your projects are yours to
+keep or delete.
+
+## Next steps
+
+- [Quickstart](quickstart.md): your first session.
+- [Update Alter Zero](updating.md): moving to new releases.
+- [Connect a model](connecting-models.md): every sign-in in detail.

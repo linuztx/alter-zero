@@ -1,5 +1,5 @@
 //! What `/plugins` shows, and what a session takes from the plugins it has
-//! on (`docs/plugins.md`): two reads of the store, both made at the boundary
+//! on (`docs/extensions/plugins.md`): two reads of the store, both made at the boundary
 //! on the loop — the catalog while the page is open, kept to what its rows
 //! need so it takes milliseconds, a plugin's contents when the page shows
 //! them; the loaded plugins at startup and after every change.
@@ -118,7 +118,7 @@ pub struct CatalogMarketplace {
     pub error: Option<String>,
     /// The entries it lists that were skipped, and why.
     pub notes: Vec<String>,
-    /// Where it was found, for one nobody added (`docs/agents-dir.md`):
+    /// Where it was found, for one nobody added (`docs/config/agents-dir.md`):
     /// listed, never installed, until a plugin it offers is installed —
     /// which adds it.
     pub found: Option<FoundIn>,
@@ -147,7 +147,7 @@ impl PluginCatalog {
 
 /// Read the catalog `/plugins` shows: every added marketplace's plugins,
 /// then those of the marketplaces `found` without being added
-/// (`docs/agents-dir.md`), what is installed, and what is on in the
+/// (`docs/config/agents-dir.md`), what is installed, and what is on in the
 /// directory `project`.
 #[must_use]
 pub fn build_catalog(
@@ -365,7 +365,7 @@ impl Lister<'_> {
 /// have or is reserved, or a marketplace `listed` already has it (one the
 /// user added, or the home folder's). Plugin ids are `plugin@marketplace`,
 /// so a second marketplace of one name would offer its own copy of a plugin
-/// installed from the first (`docs/agents-dir.md`).
+/// installed from the first (`docs/config/agents-dir.md`).
 fn usable<'a>(
     found: &'a FoundMarketplace,
     listed: &[CatalogMarketplace],

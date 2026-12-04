@@ -106,7 +106,7 @@ loop thread, where the stream polls with a zero timeout.
 
 `scripts/smoke.sh` Phase 161 types 3,200 bytes in one write and reads the
 composer's last words; `examples/latency_probe.rs`'s `burst` scenario times
-the same thing (`docs/input-latency.md`).
+the same thing (`docs/performance/input-latency.md`).
 
 ### Why vendored
 

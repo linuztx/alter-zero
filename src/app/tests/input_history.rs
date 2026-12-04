@@ -1,5 +1,5 @@
 //! ↑/↓ input recall and the Ctrl+R reverse search over it
-//! (`docs/input-history.md`, `docs/history-search.md`).
+//! (`docs/input/input-history.md`, `docs/input/history-search.md`).
 
 use super::*;
 
@@ -99,6 +99,46 @@ fn seed_collapses_adjacent_duplicates_like_record() {
         ["a", "b"],
         "seed collapses adjacent duplicates like record"
     );
+}
+
+#[test]
+fn seed_keeps_the_texts_it_is_handed_rather_than_copying_them() {
+    // A long-time user's history is ten thousand entries read at every
+    // launch: copying each one and freeing the original left the startup
+    // heap holding both (docs/input/history-persistence.md).
+    let texts: Vec<String> = ["old-a", "old-b", "old-b", "", "old-c"]
+        .iter()
+        .map(|text| (*text).to_string())
+        .collect();
+    let handed: Vec<*const u8> = texts.iter().map(|text| text.as_ptr()).collect();
+    let mut history = InputHistory::default();
+    history.seed(texts);
+    assert_eq!(history.entries, ["old-a", "old-b", "old-c"]);
+    let kept: Vec<*const u8> = history.entries.iter().map(|text| text.as_ptr()).collect();
+    assert_eq!(kept, [handed[0], handed[1], handed[4]], "moved, not copied");
+}
+
+#[test]
+fn seeding_after_a_record_collapses_against_the_newest_entry() {
+    // Seeding is a replay of `record`: an entry recorded before it is the
+    // newest the first seeded text is compared with, and browsing ends.
+    let mut history = InputHistory::default();
+    history.record_ephemeral("draft");
+    assert_eq!(history.up().as_deref(), Some("draft"));
+    history.seed(vec!["draft".to_string(), String::new(), "next".to_string()]);
+    assert_eq!(history.entries, ["draft", "next"]);
+    assert_eq!(history.up().as_deref(), Some("next"), "browsing restarts");
+    assert!(history.take_unpersisted().is_empty());
+}
+
+#[test]
+fn seeding_nothing_changes_nothing() {
+    let mut history = InputHistory::default();
+    history.record_ephemeral("draft");
+    assert_eq!(history.up().as_deref(), Some("draft"));
+    history.seed(Vec::new());
+    assert_eq!(history.entries, ["draft"]);
+    assert_eq!(history.up(), None, "still browsing, at the oldest");
 }
 
 #[test]
@@ -315,7 +355,7 @@ fn history_browsing_steps_past_a_recalled_shell_entry() {
     // Recalling "!ls" absorbs the bang into shell_mode (composer "ls"),
     // but the recorded entry is "!ls" — the unedited-recall comparison
     // must account for the absorbed bang or browsing strands on the
-    // shell entry (docs/input-history.md: unedited recalls keep browsing).
+    // shell entry (docs/input/input-history.md: unedited recalls keep browsing).
     let mut app = App::new();
     submit(&mut app, "hello");
     type_query(&mut app, "!ls");

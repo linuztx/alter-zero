@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# scripts/smoke/selftest.sh — the smoke suite's own tests over its pure readers.
+# scripts/smoke/selftest.sh — the smoke suite's own tests over its pure readers
+# (docs/testing/smoke.md).
 #
 #   bash scripts/smoke/selftest.sh
 #

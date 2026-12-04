@@ -1,4 +1,4 @@
-//! What the `/mcp` manager and the MCP tool cells consume (`docs/mcp.md`):
+//! What the `/mcp` manager and the MCP tool cells consume (`docs/extensions/mcp.md`):
 //! the per-server snapshot the boundary injects into `App`, the status
 //! glyph/label vocabulary, the tool-detail parameter listing, and the
 //! pretty-printed argument forms the cell headers derive at render time.
@@ -23,10 +23,10 @@ pub enum McpServerStatus {
     /// Disabled here (per project) — never connected.
     Disabled,
     /// Declared by the project and waiting for the startup review's answer
-    /// (`docs/config-review.md`) — never launched until enabled there.
+    /// (`docs/config/config-review.md`) — never launched until enabled there.
     AwaitingReview,
     /// MCP is off for the whole session — the `/settings` **MCP** row
-    /// (`docs/mcp.md`): not connected, and connected again once the row is
+    /// (`docs/extensions/mcp.md`): not connected, and connected again once the row is
     /// back on. The server's own `/mcp` switch is a separate thing and
     /// keeps its state.
     Off,
@@ -110,7 +110,7 @@ impl McpAuthState {
             // `not needed` shrug beside `✔ connected` read as a caveat where
             // there is none. The *state* stays distinct: it is what
             // withholds the re-authenticate and clear actions
-            // (`docs/mcp.md`).
+            // (`docs/extensions/mcp.md`).
             Self::NotRequired => "authenticated",
             Self::Expired => "expired",
             Self::NotAuthenticated => "not authenticated",
@@ -183,7 +183,7 @@ pub struct McpServerSnapshot {
     /// The tools it listed that the model is not offered, and why.
     pub excluded: Vec<ExcludedTool>,
     /// The id of the OAuth client entered for this server on the `/mcp`
-    /// auth page and kept with its tokens (`docs/mcp.md` *Pre-registered
+    /// auth page and kept with its tokens (`docs/extensions/mcp.md` *Pre-registered
     /// clients*) — it outranks the entry's own `oauth.clientId`, which is in
     /// `config`. `None` when none was entered.
     pub kept_client: Option<String>,
@@ -235,7 +235,7 @@ impl McpServerSnapshot {
 
 /// What a sign-in asks the user for when it has no OAuth client to present,
 /// or the one it presented was turned away — the spec's last registration
-/// step, "prompt the user to enter the client information" (`docs/mcp.md`
+/// step, "prompt the user to enter the client information" (`docs/extensions/mcp.md`
 /// *Pre-registered clients*). The `/mcp` auth page turns into the client
 /// form over it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -277,7 +277,7 @@ pub struct McpClientRequest {
 }
 
 /// A server entry's own OAuth client as the client form needs it
-/// (`docs/mcp.md` *The client form*): typed back as its id on its exact
+/// (`docs/extensions/mcp.md` *The client form*): typed back as its id on its exact
 /// port — both empty counting as one — the form describes that client, and
 /// the sign-in after it sends that client's own redirect URI.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -485,7 +485,7 @@ mod tests {
             snapshot(McpServerStatus::Pending, 0).status_line(),
             "◯ connecting…"
         );
-        // The startup review's holding state (`docs/config-review.md`):
+        // The startup review's holding state (`docs/config/config-review.md`):
         // declared by the project, never launched, waiting for an answer.
         assert_eq!(
             snapshot(McpServerStatus::AwaitingReview, 0).status_line(),
@@ -592,7 +592,7 @@ mod tests {
     fn pretty_args_render_key_value_pairs_in_the_models_own_order() {
         // The model chose the order it emitted the arguments in — a schema's
         // `repoName` before the long `question` it qualifies — so the header
-        // keeps it instead of re-sorting alphabetically (`docs/mcp.md`).
+        // keeps it instead of re-sorting alphabetically (`docs/extensions/mcp.md`).
         assert_eq!(
             pretty_args(r#"{"repoName":"a/b","question":"What?"}"#),
             r#"repoName: "a/b", question: "What?""#

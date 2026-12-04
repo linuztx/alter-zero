@@ -1,5 +1,5 @@
 //! The startup banner: the gradient mascot beside the name, cwd, and hint.
-//! See `docs/header.md` and `docs/mascot.md`.
+//! See `docs/screen/header.md` and `docs/screen/mascot.md`.
 
 use super::inline::{inline_spans, wrap_inline};
 use super::theme::*;
@@ -45,7 +45,7 @@ fn colored_spans(text: &str, color_at: impl Fn(&str, usize) -> Color) -> Vec<Spa
 /// Colour `text` with a left-to-right [`header_gradient_start`] →
 /// [`header_gradient_end`] gradient keyed by absolute display column across
 /// `total` columns, coalescing equal-colour runs into spans. The mascot's
-/// cyan → blue wash (docs/header.md) — `total` is the art block's width, so
+/// cyan → blue wash (docs/screen/header.md) — `total` is the art block's width, so
 /// the wash is uniform down the block and a short row simply stops earlier.
 pub(super) fn gradient_spans(text: &str, total: usize) -> Vec<Span<'static>> {
     colored_spans(text, |_, col| header_gradient_at(col, total))
@@ -53,7 +53,7 @@ pub(super) fn gradient_spans(text: &str, total: usize) -> Vec<Span<'static>> {
 
 /// How far a band of light lifts the art cell at (`col`, `row`) toward its
 /// highlight, `0.0..=`[`MASCOT_SHINE_MAX_BLEND`], as `shine` crosses art
-/// `total` columns wide and `rows` tall (`docs/mascot-animation.md`).
+/// `total` columns wide and `rows` tall (`docs/screen/mascot-animation.md`).
 ///
 /// The light is a raised-cosine band — the status verb's shimmer, sized for
 /// nine columns — and each row sits a little further along the band's way
@@ -87,7 +87,7 @@ fn shine_at(col: usize, row: usize, rows: usize, total: usize, shine: MascotShin
 }
 
 /// How far a **glitter** lifts the art cell at (`col`, `row`), `progress`
-/// of the way through it (`docs/mascot-animation.md`).
+/// of the way through it (`docs/screen/mascot-animation.md`).
 ///
 /// No band crosses the mascot: at each of [`MASCOT_GLITTER_STEPS`] steps a
 /// different scatter of its cells twinkles at full strength, and the cells
@@ -198,7 +198,7 @@ fn art_spans(
 /// shares (`/hooks`, `/mcp`, `/skills`, the startup review, `/export`, the ↓ manager,
 /// `/login`'s pages, `/donate`, `/secrets`): bold and washed in the active theme's
 /// banner gradient across the title's own width, so a headline follows
-/// `/theme` the way the banner does (`docs/theme.md`).
+/// `/theme` the way the banner does (`docs/rendering/theme.md`).
 pub(super) fn page_title_spans(text: &str) -> Vec<Span<'static>> {
     gradient_spans(text, cols(text))
         .into_iter()
@@ -247,7 +247,7 @@ fn meta_rows(app: &App) -> Vec<Vec<Span<'static>>> {
 }
 
 /// A one-row startup notice as scrollback chrome — the checkpoint
-/// pre-flight's `Snapshotting …` line (`docs/checkpoint.md`), committed
+/// pre-flight's `Snapshotting …` line (`docs/sessions/checkpoint.md`), committed
 /// above the banner by the boundary. The banner's own indent and dim meta
 /// colour, so the two read as one block; clamped with a trailing `…` at a
 /// narrow width (a status row, not prose), like every banner metadata row.
@@ -286,14 +286,14 @@ pub fn startup_paragraph_lines(text: &str, width: u16) -> Vec<Line<'static>> {
 }
 
 /// The one-time telemetry disclosure as a compact, themed card under the
-/// banner (`docs/telemetry.md`): [`notice_card_lines`] over
+/// banner (`docs/distribution/telemetry.md`): [`notice_card_lines`] over
 /// `telemetry::notice()`.
 #[must_use]
 pub fn telemetry_notice_lines(width: u16) -> Vec<Line<'static>> {
     notice_card_lines(TELEMETRY_CARD_TITLE, &crate::telemetry::notice(), width)
 }
 
-/// The update notice as the same card (`docs/update.md`): [`notice_card_lines`]
+/// The update notice as the same card (`docs/distribution/update.md`): [`notice_card_lines`]
 /// over `update::notice()` — a newer release `latest` is out, this is
 /// `current`, `repo` is where the release page and the installer live, and
 /// `command` updates this install (`update::update_command`).
@@ -402,7 +402,7 @@ pub fn notice_card_lines(heading: &str, body: &str, width: u16) -> Vec<Line<'sta
     lines
 }
 
-/// The startup header banner as scrollback rows (docs/header.md): the
+/// The startup header banner as scrollback rows (docs/screen/header.md): the
 /// session's mascot in the banner gradient, the metadata column beside it.
 /// Pure chrome — the boundary commits it once at launch and restores it atop
 /// every purge rebuild via [`banner_tail`]; it never enters `history`, and
@@ -431,7 +431,7 @@ fn seats_art(mascot: Mascot, width: u16) -> bool {
 }
 
 /// The banner as it would render with `mascot` in `pose` — the one builder
-/// behind every banner (docs/mascot.md), so the startup banner, the live one
+/// behind every banner (docs/screen/mascot.md), so the startup banner, the live one
 /// and the `/mascot` picker's preview can never disagree.
 ///
 /// Two tiers: the mascot banner (the pose's art rows flush-left wearing the
@@ -442,7 +442,7 @@ fn seats_art(mascot: Mascot, width: u16) -> bool {
 ///
 /// A pose changes what the art's cells hold and nothing else: its rows are
 /// the rest art's count and never wider than [`Mascot::art_width`], which is
-/// where the metadata column is measured from (docs/mascot-animation.md).
+/// where the metadata column is measured from (docs/screen/mascot-animation.md).
 #[must_use]
 pub(super) fn header_lines_posed(
     app: &App,
@@ -507,7 +507,7 @@ pub(super) fn header_lines_posed(
 /// The banner over its blank spacer, standing still — the block the boundary
 /// commits above an empty conversation (`banner_tail` of no tail), and the
 /// rest state the live banner is restored to before it can scroll away
-/// (docs/mascot-animation.md).
+/// (docs/screen/mascot-animation.md).
 #[must_use]
 pub fn banner_block_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     let mut lines = header_lines(app, width);
@@ -521,7 +521,7 @@ pub fn banner_block_lines(app: &App, width: u16) -> Vec<Line<'static>> {
 /// ([`App::banner_pose_watching`]) — and [`banner_block_lines`]
 /// exactly whenever nothing is moving, so a frame at rest has nothing to
 /// repaint. What the boundary repaints the committed block with, in place
-/// (docs/mascot-animation.md).
+/// (docs/screen/mascot-animation.md).
 #[must_use]
 pub fn banner_frame_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     let gaze = super::layout::caret_gaze(app, width);

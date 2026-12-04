@@ -1,4 +1,4 @@
-//! A subagent's background compaction (`docs/background-compaction.md`
+//! A subagent's background compaction (`docs/context/background-compaction.md`
 //! *Subagents*): the main session's lines and lifecycle, one level down, run
 //! on the agent's own thread.
 //!
@@ -80,7 +80,7 @@ fn lead_len(messages: &[ChatMessage]) -> usize {
 }
 
 /// What the summarizer is sent for the head `messages[..cut]` of a
-/// subagent's list (`docs/background-compaction.md` *What the summarizer
+/// subagent's list (`docs/context/background-compaction.md` *What the summarizer
 /// reads*): its own system prompt, the conversation — never the agent's
 /// system prompt nor any `<system-reminder>` — and the compact prompt last.
 #[must_use]
@@ -214,7 +214,7 @@ impl AgentCompaction {
 
     /// The agent's round top, before its request goes out, with
     /// `measure.used` tokens in a `measure.window`-token window
-    /// (`docs/background-compaction.md` *The lifecycle*): past the start
+    /// (`docs/context/background-compaction.md` *The lifecycle*): past the start
     /// line a summary of `messages` is
     /// started with `start` and the round goes on; past the ceiling a held
     /// summary is spliced in, one still being written waited for — `pause`

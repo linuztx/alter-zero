@@ -1,5 +1,5 @@
 //! Finding recorded sessions on disk: the `/resume` picker's listing and the
-//! `--resume {id}` / `--continue` lookups (`docs/resume.md`, `docs/cli.md`).
+//! `--resume {id}` / `--continue` lookups (`docs/sessions/resume.md`, `docs/cli/cli.md`).
 //!
 //! The sessions root is a dated tree of rollout files
 //! (`{root}/YYYY/MM/DD/rollout-*.jsonl`), and the only hard problem here is
@@ -78,15 +78,19 @@ pub(crate) fn list_sessions(root: Option<&Path>, exclude: Option<&Path>) -> Vec<
     let now = std::time::SystemTime::now();
     let mut sessions = Vec::new();
     for (modified, path) in stamped {
-        let Some(head) = read_head(&path, RESUME_HEAD_LINES, RESUME_HEAD_BYTES) else {
+        let Ok(file) = std::fs::File::open(&path) else {
             continue;
         };
         // Eligibility (codex's): a parseable meta line AND a user message to
-        // preview, both within the head window.
-        let Some((meta, items)) = session::parse_session(&head) else {
-            continue;
-        };
-        let Some(preview) = session::preview_of(&items) else {
+        // preview, both within the head window — scanned a line at a time,
+        // parsing only the records that can answer and stopping once both
+        // have (docs/sessions/resume.md), where the whole head used to be read and
+        // parsed into history for each of the files.
+        let Some((meta, preview)) = session::scan_head(
+            std::io::BufReader::new(file),
+            RESUME_HEAD_LINES,
+            RESUME_HEAD_BYTES,
+        ) else {
             continue;
         };
         let updated_secs = now.duration_since(modified).map_or(0, |age| age.as_secs());
@@ -114,7 +118,7 @@ pub(crate) fn list_sessions(root: Option<&Path>, exclude: Option<&Path>) -> Vec<
 /// (year desc / month desc / day desc / filename desc — the name embeds the
 /// stamp), so the [`RESUME_WALK_CAP`] runaway bound keeps the newest files if
 /// it ever bites. Readdir only — no file contents are touched. Shared by the
-/// `/resume` listing and the CLI id finder (`docs/cli.md`).
+/// `/resume` listing and the CLI id finder (`docs/cli/cli.md`).
 fn rollout_candidates(root: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
     'walk: for year in numeric_dirs_desc(root) {
@@ -146,7 +150,7 @@ fn rollout_candidates(root: &Path) -> Vec<PathBuf> {
     files
 }
 
-/// Resolve `--resume {id}` to a rollout path (`docs/cli.md`), or say why
+/// Resolve `--resume {id}` to a rollout path (`docs/cli/cli.md`), or say why
 /// not — [`resolve_cli`] prints it and exits 1. Accepts, in
 /// order: an existing **path** (the sessions dir is plain files), an exact
 /// rollout **filename**, an exact **id** (the filename segment
@@ -196,7 +200,7 @@ pub(crate) fn find_session_by_id(root: Option<&Path>, id: &str) -> Result<PathBu
 /// `ALTER_ZERO_CONFIG_DIR`, the way the checkpoints root resolves
 /// (`config::checkpoints_root`); `None` disables recording (no HOME and no
 /// override). Shared by the [`SessionRecorder`] and the CLI resolution in
-/// `main` (`docs/cli.md`). It used to fall back to `$HOME` regardless of the
+/// `main` (`docs/cli/cli.md`). It used to fall back to `$HOME` regardless of the
 /// config home, so every session the smoke suite recorded behind its throwaway
 /// config dir landed in the developer's own `/resume` picker.
 pub(crate) fn sessions_root() -> Option<PathBuf> {
@@ -237,34 +241,10 @@ fn numeric_dirs_desc(dir: &Path) -> Vec<PathBuf> {
     dirs.into_iter().map(|(_, path)| path).collect()
 }
 
-/// Read up to `max_lines` lines of `path`'s head, stopping past the `cap`
-/// byte ceiling (so a pathological no-newline file stays bounded). Line-based
-/// like codex's head scan, so a long line — a large pasted first message —
-/// is read whole; a line cut by the ceiling fails to parse and is skipped by
-/// the caller. `None` when the file can't be opened or isn't UTF-8.
-fn read_head(path: &Path, max_lines: usize, cap: u64) -> Option<String> {
-    use std::io::{BufRead, Read};
-    let file = std::fs::File::open(path).ok()?;
-    let mut reader = std::io::BufReader::new(file).take(cap);
-    let mut head = String::new();
-    for _ in 0..max_lines {
-        match reader.read_line(&mut head) {
-            Ok(0) => break, // EOF (or the ceiling exhausted)
-            Ok(_) => {}
-            // A ceiling cut inside a multi-byte character makes read_line
-            // report InvalidData — keep the (valid) lines already read
-            // instead of discarding the whole head, so a session whose
-            // preview was already in the buffer still lists.
-            Err(_) => break,
-        }
-    }
-    Some(head)
-}
-
 // ===== the loop's `/resume` + backtrack arms =====
 
 impl Session<'_> {
-    /// `/resume` from an idle composer (`docs/resume.md`): scan the sessions dir
+    /// `/resume` from an idle composer (`docs/sessions/resume.md`): scan the sessions dir
     /// here at the boundary — excluding the file being written — then swap to the
     /// picker on the alternate screen, painted at once (the Ctrl+O
     /// no-black-flash pattern).
@@ -284,7 +264,7 @@ impl Session<'_> {
         // A bare `--resume` boot held its `SessionStart` for the pick; with
         // none made, the fresh conversation it lands in is the one that
         // begins, so its `startup` fires now, in the background
-        // (docs/hooks.md). A no-op when nothing is queued — a picker opened
+        // (docs/extensions/hooks.md). A no-op when nothing is queued — a picker opened
         // mid-session closes on a conversation that already began.
         self.models.fire_session_start();
         self.term.exit_overlay()?;
@@ -296,10 +276,23 @@ impl Session<'_> {
     /// leaves the current conversation unharmed under a red notice (codex).
     /// Either way the overlay closes and the inline view catches up.
     pub(crate) fn resume_session(&mut self, path: std::path::PathBuf) -> std::io::Result<()> {
-        let loaded = std::fs::read_to_string(&path).ok().and_then(|text| {
-            session::parse_session(&text).map(|(meta, items)| (text, meta, items))
-        });
-        let Some((text, meta, items)) = loaded else {
+        // One pass over the file, a line at a time: the transcript and every
+        // sidecar come out of it together, and the file is never held whole
+        // (docs/performance/memory.md). An unreadable file — or one that isn't UTF-8 —
+        // fails the load as reading it into a string did.
+        let loaded = std::fs::File::open(&path)
+            .ok()
+            .and_then(|file| session::parse_rollout(std::io::BufReader::new(file)).ok())
+            .flatten();
+        let Some(session::Rollout {
+            meta,
+            items,
+            checkpoints: session_checkpoints,
+            usage,
+            model: recorded_model,
+            torn,
+        }) = loaded
+        else {
             self.app.close_resume_picker();
             self.term.exit_overlay()?;
             self.overlay_return_repaint()?;
@@ -307,27 +300,25 @@ impl Session<'_> {
             return Ok(());
         };
         let count = items.len();
-        // The code-reset side of resume (docs/checkpoint.md): restore the cwd to
+        // The code-reset side of resume (docs/sessions/checkpoint.md): restore the cwd to
         // the session's *final* checkpoint so the files match the transcript
         // being loaded. Back up the current tree first (recoverable via the
         // store's reflog); an unknown commit (a session from a different cwd) or
         // no checkpoints leave the code untouched.
-        let session_checkpoints = session::parse_checkpoints(&text);
-        let recorded_model = session::parse_model(&text);
         // The conversation being replaced ends for the hooks — SessionEnd
         // (resume), Claude Code's reason for a switch — before anything of it
-        // is swapped out, so the event names it (docs/hooks.md).
+        // is swapped out, so the event names it (docs/extensions/hooks.md).
         self.models.end_conversation("resume");
         let restored = self.restore_final_checkpoint(&session_checkpoints);
         // The loaded pictures — a paste's size, a file gone since the session
         // was recorded — are looked for by the purge rebuild below, which is
-        // what lays the history out (`docs/images.md`).
+        // what lays the history out (`docs/rendering/images.md`).
         self.app.load_session(items);
         // The checklist came back with the conversation (the last task
         // record's snapshot) — the shared registry follows, so the model's
-        // next `tasklist` sees the resumed tasks (docs/task-tools.md).
+        // next `tasklist` sees the resumed tasks (docs/tools/task-tools.md).
         self.sync_task_registry();
-        // The model side of the resume (docs/session-model.md): the
+        // The model side of the resume (docs/sessions/session-model.md): the
         // conversation comes back on the model its file records — before the
         // recorder adopts the file, which is told whether that record is
         // what the session now runs.
@@ -336,7 +327,6 @@ impl Session<'_> {
         // the next append glued onto it — the recorder prefixes the repair. The
         // parsed checkpoints are adopted too so later turns extend the same chain
         // and a backtrack restores against them.
-        let torn = !text.is_empty() && !text.ends_with('\n');
         self.recorder.adopt(
             path,
             meta,
@@ -344,15 +334,15 @@ impl Session<'_> {
             torn,
             session_checkpoints,
             // Each request's usage line stays where it sat
-            // (docs/rollout-records.md).
-            session::parse_usage(&text),
+            // (docs/sessions/rollout-records.md).
+            usage,
             self.app.history_generation(),
             recorded_model,
             model.honoured,
         );
         self.record_session_model(false);
         // …and the resumed one begins: SessionStart(resume), in the background
-        // now that the recorder names its id (docs/hooks.md).
+        // now that the recorder names its id (docs/extensions/hooks.md).
         self.models.begin_conversation("resume");
         self.term.exit_overlay()?;
         // A resumed session REPLACES the whole conversation: purge-rebuild
@@ -377,7 +367,7 @@ impl Session<'_> {
 
     /// Restore the working directory to the latest checkpoint at or before
     /// `history_len` — the Esc-Esc backtrack's code reset, against the chain this
-    /// session recorded (`docs/checkpoint.md`). The current tree is snapshotted
+    /// session recorded (`docs/sessions/checkpoint.md`). The current tree is snapshotted
     /// first, so the rewind is recoverable through the store's reflog. `false`
     /// when there is nothing to restore to.
     pub(crate) fn restore_checkpoint_at(&self, history_len: usize) -> bool {

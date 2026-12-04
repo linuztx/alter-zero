@@ -1,6 +1,6 @@
 //! An **anchored block**: committed rows the viewport may still repaint in
 //! place — the startup banner, while the conversation under it is empty
-//! (`docs/mascot-animation.md`).
+//! (`docs/screen/mascot-animation.md`).
 //!
 //! Everything [`InlineViewport::insert_before`] commits is written once and
 //! left alone: rows above the live region scroll into the terminal's real
@@ -191,7 +191,7 @@ impl Anchor {
 /// the whole block twice at the terminal's width and diffing the two gives
 /// the same cells — a test holds this to it — but those two buffers were
 /// the largest thing a frame of the animation allocated, 0.4 kB a column,
-/// and the allocator keeps what a process once used (`docs/memory.md`).
+/// and the allocator keeps what a process once used (`docs/performance/memory.md`).
 pub(super) fn changed_cells(
     was: &[Line<'static>],
     now: &[Line<'static>],
@@ -772,7 +772,7 @@ mod tests {
     #[test]
     fn a_repaint_renders_only_the_rows_that_changed_and_only_where_they_can_differ() {
         // What a repaint builds to find its cells is what it leaves behind
-        // in the heap's high-water mark (`docs/memory.md`): a blink renders
+        // in the heap's high-water mark (`docs/performance/memory.md`): a blink renders
         // the one row the eyes are on, as far as the mascot's art and the
         // gap beside it — not the directory after them, however long, and
         // never the block at the terminal's width.

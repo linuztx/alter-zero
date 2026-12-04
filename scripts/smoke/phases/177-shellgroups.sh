@@ -4,7 +4,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# docs/tool-groups.md *Shell commands* and *Session steps*. Every other phase
+# docs/tools/tool-groups.md *Shell commands* and *Session steps*. Every other phase
 # but 146 and 147 runs with ALTER_ZERO_VERBOSE=1 exported, so its per-call
 # cells stay; this launch drops it, so the session comes up in the DEFAULT,
 # where a `bash` command and the steps that work the program it left running

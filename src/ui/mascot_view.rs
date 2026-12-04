@@ -1,4 +1,4 @@
-//! The inline `/mascot` picker. See `docs/mascot.md`.
+//! The inline `/mascot` picker. See `docs/screen/mascot.md`.
 //!
 //! The `/theme` picker's layout over the mascot catalog: the family's header
 //! — the `Select mascot` title over a dim line saying what a mascot is — and
@@ -116,7 +116,7 @@ fn list_lines(
 /// gap, and the live banner — the startup banner's own builder at `width`,
 /// so the preview *is* the banner, **in the pose its animation is in now**
 /// ([`App::mascot_pose_for`]): the picker shows how each mascot moves, not
-/// only how it stands (`docs/mascot-animation.md`) — padded with blank rows
+/// only how it stands (`docs/screen/mascot-animation.md`) — padded with blank rows
 /// to the tallest banner any mascot draws there ([`banner_slot`]).
 fn preview_lines(app: &App, mascot: Mascot, width: u16) -> Vec<Line<'static>> {
     let mut lines = Vec::from(caption_lines(
@@ -147,7 +147,7 @@ fn banner_slot(app: &App, width: u16) -> usize {
 /// The framed page as lines — a top rule, the `Select mascot` title over its
 /// dim subtitle, the `❯` search line, a body, the key hint, and a bottom rule
 /// straight under that, no blank row hugging either rule
-/// (`docs/view-flow.md` *The frame hugs its content*) — the first of three
+/// (`docs/architecture/view-flow.md` *The frame hugs its content*) — the first of three
 /// pages that fits `height` rows ([`first_page_that_fits`]). The **whole**
 /// page's body is the list column and the captioned **live banner
 /// preview**, beside the list when the terminal has the room and under it
@@ -157,7 +157,7 @@ fn banner_slot(app: &App, width: u16) -> usize {
 /// preview yielding, then the same page without the header
 /// ([`compact_page`]), and on a terminal shorter still the slots, the rules
 /// and the rows one by one, so the search line, the highlighted mascot and
-/// the hint stay on screen (`docs/view-flow.md` *A page that sheds rows
+/// the hint stay on screen (`docs/architecture/view-flow.md` *A page that sheds rows
 /// before it flows*). What [`render_mascot_picker`]
 /// paints and [`mascot_menu_rows`] counts, so the reserved height and the
 /// painted rows can never disagree. `height` is the terminal's, or the
@@ -249,8 +249,8 @@ pub fn mascot_picker_height(app: &App, width: u16, term_height: u16) -> Option<u
 /// them on a narrow one — the key hint, and a bottom rule; or, in an area too short for that, the compact
 /// page, which sheds its own rows down to the search line in an area shorter
 /// still. The page is built for the area's height, so it always fits and
-/// nothing flows (`docs/view-flow.md`). Pure — `render_live` paints this.
-/// See `docs/mascot.md`.
+/// nothing flows (`docs/architecture/view-flow.md`). Pure — `render_live` paints this.
+/// See `docs/screen/mascot.md`.
 pub fn render_mascot_picker(area: Rect, buf: &mut Buffer, app: &App) {
     super::view_flow::render_framed_tail(
         area,

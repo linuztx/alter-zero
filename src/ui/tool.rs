@@ -1,6 +1,6 @@
 //! Tool cells: the `● name(args)` header, the `⎿` output block, the numbered
 //! file-change rendering, and a running command's live tail.
-//! See `docs/tools.md` and `docs/tool-streaming.md`.
+//! See `docs/tools/tools.md` and `docs/tools/tool-streaming.md`.
 
 use super::assistant::expand_code_tabs;
 use super::file_cell::{
@@ -12,11 +12,11 @@ use super::*;
 
 /// The bullet colour for a tool's lifecycle: dim waiting, grey running, green
 /// ok, red fail — and green for a call that resolved by moving to the
-/// background (the launch succeeded; see `docs/background.md`).
+/// background (the launch succeeded; see `docs/tools/background.md`).
 ///
 /// One colour per state, on every frame: a running bullet's animation is the
 /// **blink** ([`bullet_span`]), never a second colour, so this is all the
-/// colour a cell ever wears. See `docs/tool-pulse.md`.
+/// colour a cell ever wears. See `docs/rendering/tool-pulse.md`.
 fn tool_status_color(status: ToolStatus) -> Color {
     match status {
         ToolStatus::Waiting => tool_waiting_color(),
@@ -36,7 +36,7 @@ fn tool_status_color(status: ToolStatus) -> Color {
 /// derives entirely from the boundary-supplied `elapsed`
 /// ([`App::set_pulse`](crate::app::App::set_pulse)), and the loop's 32 ms
 /// animation re-arm is what makes it move. Whole milliseconds, so the edge
-/// lands on the same frame however the clock is read. See `docs/tool-pulse.md`.
+/// lands on the same frame however the clock is read. See `docs/rendering/tool-pulse.md`.
 pub(super) fn tool_pulse_visible(elapsed: Duration) -> bool {
     let period = TOOL_PULSE_PERIOD.as_millis().max(1);
     (elapsed.as_millis() % period) * 2 < period
@@ -45,7 +45,7 @@ pub(super) fn tool_pulse_visible(elapsed: Duration) -> bool {
 /// The `●` a cell header opens with, in `color` — or, on a frame the blink
 /// hides it, **blanks of the same width** in the same style, so the header
 /// text beside it keeps its column and the row's width never changes
-/// (`docs/tool-pulse.md`). `blink` is the live region's frame clock
+/// (`docs/rendering/tool-pulse.md`). `blink` is the live region's frame clock
 /// (`App::pulse`) for a bullet that is animating — a **running** call's, and
 /// only in the strip; `None` renders it at rest, which is what every
 /// scrollback commit and the Ctrl+O transcript do, so a hidden frame can never
@@ -106,7 +106,7 @@ pub(super) fn tool_header_lines(
     let display = header_display_name(tool);
     let lead = || header_lead(tool, &display, pulse);
     // An MCP call stores its **raw arguments JSON** (what makes the record
-    // replayable — `docs/mcp.md`); the header derives the pretty
+    // replayable — `docs/extensions/mcp.md`); the header derives the pretty
     // `key: "value"` form at render time instead.
     let args = if crate::mcp::is_mcp_display_name(&tool.name) {
         crate::mcp::pretty_args(&tool.args)
@@ -118,7 +118,7 @@ pub(super) fn tool_header_lines(
     } else {
         // A file tool's summary **is** its path, and the header shows it the
         // way the session reads paths — relative under the cwd, `~`-relative
-        // under home, absolute elsewhere (`docs/tools.md` *Path display*).
+        // under home, absolute elsewhere (`docs/tools/tools.md` *Path display*).
         // The record keeps the model's absolute argument: this, like the MCP
         // capitalization above, lives only at the render seam.
         shown_args(&tool.name, &tool.args, paths)
@@ -129,7 +129,7 @@ pub(super) fn tool_header_lines(
     let args_style = Style::new()
         .fg(tool_args_color())
         .add_modifier(Modifier::BOLD);
-    // A file tool's path is also a **link to the file** (`docs/links.md`
+    // A file tool's path is also a **link to the file** (`docs/rendering/links.md`
     // *The file tool header*): the shown text carries the file's absolute
     // `file://` target in the link carrier, so clicking any fragment of it —
     // however the rows below wrap or cut it — opens the whole file. Only the
@@ -153,7 +153,7 @@ pub(super) fn tool_header_lines(
     // terminal on indent and squeeze the arguments into a ragged column, so a
     // header wider than [`TOOL_HEADER_ALIGN_SHARE`] of the width falls back to
     // the bullet's own two columns and the args get the whole row
-    // (`docs/mcp.md`). The two rows then have **different** budgets — the first
+    // (`docs/extensions/mcp.md`). The two rows then have **different** budgets — the first
     // is what is left beside `● {name}(`, the rest what is left beside the
     // indent — which is exactly [`wrap_output_hanging`].
     let aligned = cols(TOOL_BULLET) + cols(&display);
@@ -241,7 +241,7 @@ pub(super) fn tool_header_lines(
 /// The name a call's header shows. An MCP header wears its server
 /// capitalized (`Deepwiki - ask_question (MCP)`) while the record keeps the
 /// configured spelling — the context replay inverts `tool.name`, so the
-/// capitalization lives only at this render seam (`docs/mcp.md`).
+/// capitalization lives only at this render seam (`docs/extensions/mcp.md`).
 fn header_display_name(tool: &ToolCall) -> String {
     if crate::mcp::is_mcp_display_name(&tool.name) {
         crate::mcp::capitalize_display(&tool.name)
@@ -268,7 +268,7 @@ fn header_lead(tool: &ToolCall, display: &str, pulse: Option<Duration>) -> Vec<S
 
 /// The header of a call whose arguments have not yet said what the header
 /// names — a `write` still **waiting for its path**, since a model may write
-/// the `content` first (`docs/write-streaming.md` *Waiting for the path*):
+/// the `content` first (`docs/tools/write-streaming.md` *Waiting for the path*):
 /// the lead of [`tool_header_lines`] and its own `(`/`)` around the dim
 /// `note`, which stands where the path will. One row, never wrapped: the
 /// note is a placeholder, and wrapping it would grow the header by a row
@@ -356,7 +356,7 @@ fn cap_header_rows(rows: Vec<String>, first: usize, rest: usize) -> Vec<String> 
 /// [`TOOL_HEADER_ELLIPSIS`] and `close`, and trimmed so the marker sits on
 /// its last word. Rows within `keep` come back untouched. The collapsed
 /// header's ceiling ([`cap_header_rows`], `close` its `)`) and the collapsed
-/// group's `⎿ $` row (`close` nothing, `docs/tool-groups.md` *What the row
+/// group's `⎿ $` row (`close` nothing, `docs/tools/tool-groups.md` *What the row
 /// says*) both end this way.
 pub(super) fn cut_rows(
     mut rows: Vec<String>,
@@ -440,7 +440,7 @@ fn output_row(index: usize, text: String) -> Line<'static> {
 /// Is this a model **command tool** (`bash`) — rendered like the `!` shell cell
 /// (a multi-line `⎿` peek, its `Exit code: N` frame stripped for display) and
 /// **tailed** live while running? Other generic backend tools keep the single
-/// collapsed peek line. See [`COMMAND_TOOL_NAMES`] and `docs/tool-streaming.md`.
+/// collapsed peek line. See [`COMMAND_TOOL_NAMES`] and `docs/tools/tool-streaming.md`.
 pub(super) fn is_command_tool(tool: &ToolCall) -> bool {
     !tool.shell && COMMAND_TOOL_NAMES.contains(&tool.name.as_str())
 }
@@ -448,9 +448,9 @@ pub(super) fn is_command_tool(tool: &ToolCall) -> bool {
 /// The live hint that says what Ctrl+B does to this running call: a `bash`
 /// launch or a `!` command moves to the background, a call waiting on a
 /// session that already runs there — `bashwait`, `bashsend`, the legacy
-/// tool — or on an agent — `agentoutput` (`docs/agent-tools.md`) — stops
+/// tool — or on an agent — `agentoutput` (`docs/agents/agent-tools.md`) — stops
 /// waiting, and `bashkill`, which never answers the key, hints nothing
-/// (`docs/background.md`).
+/// (`docs/tools/background.md`).
 pub(super) fn ctrl_b_hint(tool: &ToolCall) -> Option<&'static str> {
     if tool.shell {
         return Some(TOOL_BACKGROUND_HINT);
@@ -466,7 +466,7 @@ pub(super) fn ctrl_b_hint(tool: &ToolCall) -> Option<&'static str> {
 }
 
 /// A call's `args` summary as the screen shows it: a file tool's path
-/// through the session's [`PathDisplay`] rule (`docs/tools.md` *Path
+/// through the session's [`PathDisplay`] rule (`docs/tools/tools.md` *Path
 /// display*), every other tool's — a `bash` command, an agent's prose, an
 /// MCP call's JSON — verbatim. The one place that says "a file tool's
 /// summary is a path", shared by the cell header, the agent tree's sticky
@@ -490,7 +490,7 @@ pub(super) fn more_hint_line(hidden: usize) -> Line<'static> {
     ])
 }
 
-/// A finished `imagegen` cell's body (`docs/imagegen.md`): the fact line's
+/// A finished `imagegen` cell's body (`docs/tools/imagegen.md`): the fact line's
 /// facts, then where the file is — the path by the session's path display
 /// rule, linked to the file, and on rows of its own when it does not fit
 /// beside `Saved to`, so an absolute path never wraps across the screen.
@@ -548,7 +548,7 @@ fn generated_image_body(
 }
 
 /// A running `imagegen` call: its header over `⎿ Generating image… (42s)`,
-/// the call's own clock (`docs/imagegen.md`).
+/// the call's own clock (`docs/tools/imagegen.md`).
 pub(super) fn imagegen_running_lines(
     tool: &ToolCall,
     elapsed: Duration,
@@ -570,7 +570,7 @@ pub(super) fn imagegen_running_lines(
 /// boundary-supplied `elapsed`, [`format_elapsed`]-humanized like the status
 /// line's timer (`1m 5s`, never a bare `65s`). Only shown live in
 /// [`render_live`]; the committed cell renders its output, not `Running…`.
-/// See `docs/shell-command.md`.
+/// See `docs/input/shell-command.md`.
 pub(super) fn shell_running_line(elapsed: Duration) -> Line<'static> {
     result_row(
         0,
@@ -625,13 +625,13 @@ pub(crate) fn display_lines_split() -> u64 {
 /// `output` as the cell **displays** it: the `Exit code: N` frame line is
 /// dropped whatever its code — `0`, a failure, `killed by signal` — so the
 /// cell reads like the real command output (the mock,
-/// `docs/tool-streaming.md`). The exit code is the model's: the raw frame
+/// `docs/tools/tool-streaming.md`). The exit code is the model's: the raw frame
 /// stays in `tool.output` for the context replay (`context::context_messages`,
 /// what Ctrl+D shows), and the bullet is what says a call failed. Only fires
 /// when the frame is present, so non-`bash` tools and old rollouts are
 /// untouched.
 fn command_display_output(output: &str) -> &str {
-    // A session still alive (`docs/interactive-shell.md`): its frame line is
+    // A session still alive (`docs/tools/interactive-shell.md`): its frame line is
     // the model's; the cell shows the body, and says where the session stands
     // on its own dim row ([`session_state_row`]).
     if let Some((_, body)) = session_frame(output) {
@@ -656,7 +656,7 @@ fn session_frame(output: &str) -> Option<(crate::pty::report::Frame<'_>, &str)> 
 /// The dim `⎿ Waiting for input · session {id}` corner closing a resolved
 /// command cell whose session is still alive — `Waiting for a password` at a
 /// prompt that hides what it reads, or `Stopped · session {id}` for one the
-/// call ended (`docs/interactive-shell.md`). A fresh corner, like
+/// call ended (`docs/tools/interactive-shell.md`). A fresh corner, like
 /// the classifier's provenance row: it is about the call, not output.
 fn session_state_row(tool: &ToolCall) -> Option<Line<'static>> {
     use crate::pty::report::{Frame, Waiting};
@@ -690,7 +690,7 @@ pub(super) fn running_line_count(tool: &ToolCall, live: &LiveTail) -> usize {
 }
 
 /// The lines a **settled** exec cell shows of its output — the `bash` tool
-/// and the `!` shell command, one cell shape (`docs/shell-command.md`) — on
+/// and the `!` shell command, one cell shape (`docs/input/shell-command.md`) — on
 /// the inline peek and in the Ctrl+O expansion alike, so the peek's `+N
 /// lines` hint counts exactly the rows the expansion adds. Display only, the
 /// record byte-exact: the `Exit code: N` frame dropped
@@ -699,7 +699,7 @@ pub(super) fn running_line_count(tool: &ToolCall, live: &LiveTail) -> usize {
 /// ([`prettify_json_lines`] — Claude Code's tool result does the same, which
 /// is why its `curl` of an API reads `{` / `"batchcomplete": "",` where a
 /// compact line read as a wall of braces), tabs expanded, and trailing blank
-/// lines dropped (`docs/long-lines.md`) — a formatter's closing newlines are
+/// lines dropped (`docs/rendering/long-lines.md`) — a formatter's closing newlines are
 /// nothing to show and nothing to hide. A generic backend cell whose output
 /// is not the numbered file format shares it (the same result surface in
 /// Claude Code). The running tail ([`running_command_lines`]) deliberately
@@ -752,7 +752,7 @@ fn prettify_json_lines(text: &str) -> std::borrow::Cow<'_, str> {
 /// parse), a number the serializer would spell differently, an escape it
 /// would resolve, all stay verbatim. Prose, scalars and partial JSON are
 /// `None`. The parse is bounded by the caller's size cap and transient — a
-/// render's `Value`, dropped with the rows (`docs/memory.md`'s rule is about
+/// render's `Value`, dropped with the rows (`docs/performance/memory.md`'s rule is about
 /// trees built to read a few fields of a body that is kept).
 fn pretty_json_line(line: &str) -> Option<String> {
     let trimmed = line.trim();
@@ -773,7 +773,7 @@ fn pretty_json_line(line: &str) -> Option<String> {
 /// ([`format_elapsed`]-humanized, ticking) beside how long its call waits for
 /// it (`wait_ms`, [`format_timeout`]-humanized as a whole limit) — a wait, not
 /// a deadline: the command goes on as a session when it passes
-/// (`docs/bash-tools.md`, `docs/tool-streaming.md` *The clock row is always
+/// (`docs/tools/bash-tools.md`, `docs/tools/tool-streaming.md` *The clock row is always
 /// there*).
 fn command_clock_clause(elapsed: Duration, wait_ms: u64) -> String {
     format!(
@@ -790,7 +790,7 @@ fn command_clock_clause(elapsed: Duration, wait_ms: u64) -> String {
 /// [`LiveTail::anchor`]): the output's last row for every command whose
 /// newest output is at its end, and the bar still redrawing for a program
 /// that leaves finished rows below it, pacman's parallel downloads
-/// (`docs/tool-streaming.md` *The window follows what is still moving*) —
+/// (`docs/tools/tool-streaming.md` *The window follows what is still moving*) —
 /// then the **clock row** — `+{hidden} lines ({elapsed} · wait
 /// {limit})` when any display rows are fully hidden, above or below the
 /// window, the bare `({elapsed} · wait {limit})` when none are, and for a
@@ -802,7 +802,7 @@ fn command_clock_clause(elapsed: Duration, wait_ms: u64) -> String {
 /// ([`bash_wait_ms`](crate::llm::tools::bash_wait_ms) — the executor's
 /// default-and-clamp rule, so the cell names exactly what the call waits).
 /// This is Claude-Code's running-command look (the mock;
-/// `docs/tool-streaming.md`) with the wait beside the clock — the asymmetric twin of the finished
+/// `docs/tools/tool-streaming.md`) with the wait beside the clock — the asymmetric twin of the finished
 /// head peek in [`tool_lines`]. The `elapsed` is boundary-supplied (like the
 /// shell running row and the status timer), so this is drawn from
 /// [`preview_tool_lines`] where `App` is in hand.
@@ -818,7 +818,7 @@ fn command_clock_clause(elapsed: Duration, wait_ms: u64) -> String {
 /// Two clocks ride in: `elapsed` is how long the command has run (the clock
 /// row's first number), `pulse` is the frame phase its bullet blinks at.
 /// Live-only by construction — only the strip calls this — so the blink is
-/// unconditional here (`docs/tool-pulse.md`).
+/// unconditional here (`docs/rendering/tool-pulse.md`).
 pub(super) fn running_command_lines(
     tool: &ToolCall,
     live: &LiveTail,
@@ -829,12 +829,12 @@ pub(super) fn running_command_lines(
 ) -> Vec<Line<'static>> {
     let mut lines = tool_header_lines(tool, width, /*collapsed=*/ true, Some(pulse), paths);
     // The wait the call runs under — a session call's own, not `bash`'s
-    // (`docs/bash-tools.md`). A companion's display name lowercases to its
+    // (`docs/tools/bash-tools.md`). A companion's display name lowercases to its
     // wire name; the legacy tool's has an underscore to put back.
     let arguments = tool.arguments.as_deref();
     let wait_ms = match tool.name.as_str() {
         "Bash" => crate::llm::tools::bash_wait_ms(arguments),
-        // A wait on an agent, not a session (docs/agent-tools.md).
+        // A wait on an agent, not a session (docs/agents/agent-tools.md).
         crate::llm::tools::AGENT_OUTPUT_DISPLAY => {
             crate::llm::tools::agent_output_wait_ms(arguments)
         }
@@ -852,7 +852,7 @@ pub(super) fn running_command_lines(
     // The settled lines are measured once each, the frame they settle — the
     // counts live on the tail (`LiveTail::settled_lines`) — so a frame costs
     // what printed since the last one plus the window, never the whole
-    // retained output (`docs/tool-streaming.md` *A flood costs what it
+    // retained output (`docs/tools/tool-streaming.md` *A flood costs what it
     // adds*). Only a line still arriving and the live rows are measured
     // here, with the last settled lines a window can reach back into.
     let output = tool.output.as_str();
@@ -872,10 +872,10 @@ pub(super) fn running_command_lines(
     // one. A program redrawing rows above finished ones (pacman's parallel
     // downloads, every bar within the terminal's reach and so live) used to
     // fill the window with the rows that had stopped while the motion sat
-    // in the hidden count (docs/tool-streaming.md).
+    // in the hidden count (docs/tools/tool-streaming.md).
     let anchor = live.anchor(line_count);
     // Display **rows**, not source lines: counting source lines called a
-    // 2 KB line that scrolled past "1 line" (`docs/long-lines.md`).
+    // 2 KB line that scrolled past "1 line" (`docs/rendering/long-lines.md`).
     let recent_rows: usize = settled.recent.iter().map(|(_, rows)| rows).sum();
     let mut reach: Vec<(String, usize)> = settled
         .recent
@@ -978,7 +978,7 @@ fn running_window(
     Some(window)
 }
 
-/// The auto mode classifier's provenance row (`docs/permissions.md`): a
+/// The auto mode classifier's provenance row (`docs/tools/permissions.md`): a
 /// fresh dim `⎿ Allowed by auto mode classifier` corner appended under a
 /// **resolved** cell that carries the note — the reference transcript's last
 /// line. A waiting/running cell keeps its live look (the note is recorded
@@ -995,7 +995,7 @@ fn approval_note_row(tool: &ToolCall) -> Option<Line<'static>> {
 /// Build the styled lines for one tool call as shown **inline**.
 ///
 /// A `!` shell command is **headerless** — its `Role::Shell` header (`! pwd`)
-/// sits flush above (docs/shell-command.md) — and shows its **whole** output
+/// sits flush above (docs/input/shell-command.md) — and shows its **whole** output
 /// as a `⎿` block (each line aligned under the corner, word-wrapped), never
 /// folded: the user ran it to read the output, so nothing waits behind a
 /// hint, and the dim `…` marker closes a cell the in-memory cap cut. A
@@ -1007,7 +1007,7 @@ fn approval_note_row(tool: &ToolCall) -> Option<Line<'static>> {
 /// A **running** bullet renders at rest (the flat grey) — this is the renderer
 /// that feeds scrollback commits and the frozen transcript, where a colour
 /// lasts forever, so it must never capture a frame of the pulse.
-/// `live_tool_lines` is the animated one. See `docs/tool-pulse.md`.
+/// `live_tool_lines` is the animated one. See `docs/rendering/tool-pulse.md`.
 #[must_use]
 pub fn tool_lines(tool: &ToolCall, width: u16, paths: &PathDisplay) -> Vec<Line<'static>> {
     tool_cell_lines(tool, width, None, paths)
@@ -1017,7 +1017,7 @@ pub fn tool_lines(tool: &ToolCall, width: u16, paths: &PathDisplay) -> Vec<Line<
 /// blinks at the frame `pulse` ([`bullet_span`]). Only the live strip
 /// calls this — its rows are redrawn every animation frame and never committed,
 /// so a hidden frame can't be frozen into scrollback. See
-/// `docs/tool-pulse.md`.
+/// `docs/rendering/tool-pulse.md`.
 #[must_use]
 pub(super) fn live_tool_lines(
     tool: &ToolCall,
@@ -1032,7 +1032,7 @@ pub(super) fn live_tool_lines(
 /// only on a live frame.
 ///
 /// The **quiet resolved MCP cell** skips the classifier's provenance note: its
-/// whole inline presence is the one dim `Called {server}` line (`docs/mcp.md`
+/// whole inline presence is the one dim `Called {server}` line (`docs/extensions/mcp.md`
 /// — a parallel run's aggregated line never carried the note either, and in
 /// auto mode every server call resolves noted, so the row doubled each cell
 /// into pure noise). The record survives where the full story lives — the
@@ -1055,7 +1055,7 @@ fn tool_cell_lines(
     lines
 }
 
-/// A resolved `AskUserQuestion` cell (`docs/ask.md`): the output's first line
+/// A resolved `AskUserQuestion` cell (`docs/tools/ask.md`): the output's first line
 /// **is** the headline (`User answered Alter Zero's questions:` /
 /// `User declined…` / `User wants to chat…` / `User did not answer within
 /// 10m`), promoted to the `●` header — green or red by outcome — with the
@@ -1116,7 +1116,7 @@ fn ask_cell_lines(
     Some(lines)
 }
 
-/// The **collapsed** MCP cell (`docs/mcp.md`) — inline it is deliberately
+/// The **collapsed** MCP cell (`docs/extensions/mcp.md`) — inline it is deliberately
 /// quiet, the full `{server} - {tool} (MCP)({args})` story living in Ctrl+O:
 ///
 /// - **Running**: `● Calling {server}… (ctrl+o to expand)` — the bullet
@@ -1161,7 +1161,7 @@ fn mcp_cell_lines(
 /// The bullet-less dim `Called deepwiki 2 times (ctrl+o to expand)` line a
 /// resolved MCP call — or a whole **parallel run** of them ([`mcp_run`]) —
 /// leaves in scrollback: the settled thinking line's shape, because what is
-/// left is a fact about the turn (`docs/mcp.md`).
+/// left is a fact about the turn (`docs/extensions/mcp.md`).
 pub(super) fn mcp_called_line(servers: &[&str]) -> Line<'static> {
     Line::from(Span::styled(
         format!(
@@ -1192,7 +1192,7 @@ fn mcp_run_member(item: &HistoryItem) -> Option<(u64, &str)> {
 /// `None` unless at least two line up — one call's cell is already the same
 /// `Called {server}` line, and requiring the shared batch id is what keeps two
 /// *sequential* calls that merely landed next to each other in history from
-/// claiming they ran in parallel. See `docs/mcp.md`.
+/// claiming they ran in parallel. See `docs/extensions/mcp.md`.
 pub(super) fn mcp_run(items: &[HistoryItem]) -> Option<(usize, Vec<&str>)> {
     let (batch, first) = mcp_run_member(items.first()?)?;
     let mut servers = vec![first];
@@ -1217,7 +1217,7 @@ fn trailing_run_len(history: &[HistoryItem], batch: Option<u64>) -> usize {
 
 /// The trailing `history` cells of a **parallel MCP run that is still in
 /// flight** — the ones [`tool_commit_lines`] is holding because the next call
-/// of their batch is about to start (`docs/mcp.md`).
+/// of their batch is about to start (`docs/extensions/mcp.md`).
 ///
 /// They are *recorded* but not yet in scrollback, and until the run ends the
 /// live strip's aggregated `● Calling deepwiki 2 times…` cell speaks for the
@@ -1225,8 +1225,16 @@ fn trailing_run_len(history: &[HistoryItem], batch: Option<u64>) -> usize {
 /// closing between two calls of the batch, a resize — must skip exactly these
 /// (`conversation_lines_live`), or it paints a `Called deepwiki` line the
 /// commit path is about to replace with the run's own.
+///
+/// Only with `verbose` (the `/settings` **Verbose output** row, and an agent
+/// session view's cell per call): in the default view every MCP call that ran
+/// is a member of the open collapsed group, which holds it instead, so no run
+/// is ever held here (`docs/tools/tool-groups.md` *MCP calls*).
 #[must_use]
-pub fn held_run_len(history: &[HistoryItem], queue: &VecDeque<ToolCall>) -> usize {
+pub fn held_run_len(history: &[HistoryItem], queue: &VecDeque<ToolCall>, verbose: bool) -> usize {
+    if !verbose {
+        return 0;
+    }
     let Some(HistoryItem::Tool(last)) = history.last() else {
         return 0;
     };
@@ -1244,27 +1252,35 @@ pub fn held_run_len(history: &[HistoryItem], queue: &VecDeque<ToolCall>) -> usiz
 /// The scrollback lines a **just-resolved** tool call commits — the last item
 /// of `history`, with `queue` holding what is left of its batch.
 ///
-/// Normally that is simply its own collapsed cell. But an MCP call inside a
-/// parallel batch **holds** its line (`None`) while the next call of the same
-/// batch is about to run, so the run commits *once*, as the aggregated
-/// `Called deepwiki 2 times (ctrl+o to expand)` line — the very line the
-/// repaint builds from the same history ([`conversation_lines`]), so
-/// scrollback and a resize can never disagree. Whatever ends the run — its
-/// last call, or a failure/rejection in the middle of it — flushes the held
-/// cells with it. See `docs/mcp.md`.
+/// Normally that is simply its own collapsed cell. But with `verbose` (the
+/// `/settings` **Verbose output** row, and an agent session view's cell per
+/// call) an MCP call inside a parallel batch **holds** its line (`None`)
+/// while the next call of the same batch is about to run, so the run commits
+/// *once*, as the aggregated `Called deepwiki 2 times (ctrl+o to expand)`
+/// line — the very line the repaint builds from the same history
+/// ([`conversation_lines`]), so scrollback and a resize can never disagree.
+/// Whatever ends the run — its last call, or a failure/rejection in the
+/// middle of it — flushes the held cells with it. See `docs/extensions/mcp.md`.
+///
+/// The default view has no such run: every MCP call that ran is the open
+/// collapsed group's, held by it and committed in its line, so a call that
+/// reaches here — one that is no member, refused or cut by Esc — commits its
+/// own cell alone, never flushing again the calls the group's line holds
+/// (`docs/tools/tool-groups.md` *MCP calls*).
 #[must_use]
 pub fn tool_commit_lines(
     history: &[HistoryItem],
     queue: &VecDeque<ToolCall>,
     width: u16,
     paths: &PathDisplay,
+    verbose: bool,
 ) -> Option<Vec<Line<'static>>> {
     let HistoryItem::Tool(last) = history.last()? else {
         return None;
     };
     // Still mid-run: the next call of this batch is about to start, and it
     // will render with this one.
-    if held_run_len(history, queue) > 0 {
+    if held_run_len(history, queue, verbose) > 0 {
         return None;
     }
     // The run this call ends: the cells **held** before it plus this call
@@ -1277,7 +1293,7 @@ pub fn tool_commit_lines(
     // (a mixed batch keeps per-cell rendering): it committed its own
     // `Called {server}` line at its own ToolEnd, and counting it into this
     // flush printed it twice — the reported duplicate.
-    let before = if crate::mcp::display_server(&last.name).is_some() {
+    let before = if verbose && crate::mcp::display_server(&last.name).is_some() {
         trailing_run_len(&history[..history.len() - 1], last.batch)
     } else {
         0
@@ -1300,7 +1316,7 @@ pub fn tool_commit_lines(
             }
             // An image `read` commits its picture with its cell, so the live
             // commit and the rebuild ([`conversation_lines`]) write the same
-            // rows (`docs/images.md`).
+            // rows (`docs/rendering/images.md`).
             lines.extend(super::image::image_block_lines(&items[i], width));
             i += 1;
         }
@@ -1311,22 +1327,25 @@ pub fn tool_commit_lines(
 /// The scrollback lines for the calls a **settle resolved all at once** — the
 /// last `count` tool records of `history`. An Esc or a backend error resolves
 /// the running call and every `⎿ Waiting…` sibling behind it together
-/// (`docs/interrupt.md`), then records its red notice behind them, so the
+/// (`docs/input/interrupt.md`), then records its red notice behind them, so the
 /// history no longer *ends* at a cell and [`tool_commit_lines`] — built for
 /// the one call that just resolved — would find nothing to commit.
 ///
 /// Each record commits exactly as its own resolution would have, through
-/// [`tool_commit_lines`] on the history up to it: the first flushes a
-/// parallel MCP run it was holding (`docs/mcp.md`), and a blank row
-/// separates the cells — the rows a rebuild paints from the same history
-/// ([`conversation_lines`]). Nothing is left in the queue to hold for, so
-/// nothing is held back. Empty when `count` is zero.
+/// [`tool_commit_lines`] on the history up to it with the same `verbose`:
+/// the first flushes a parallel MCP run it was holding under **Verbose
+/// output** (`docs/extensions/mcp.md`) — the default view holds none, the calls that
+/// ran being the closed group's — and a blank row separates the cells — the
+/// rows a rebuild paints from the same history ([`conversation_lines`]).
+/// Nothing is left in the queue to hold for, so nothing is held back. Empty
+/// when `count` is zero.
 #[must_use]
 pub fn resolved_tools_commit_lines(
     history: &[HistoryItem],
     count: usize,
     width: u16,
     paths: &PathDisplay,
+    verbose: bool,
 ) -> Vec<Line<'static>> {
     let mut ends: Vec<usize> = history
         .iter()
@@ -1339,7 +1358,9 @@ pub fn resolved_tools_commit_lines(
     ends.reverse();
     let mut lines = Vec::new();
     for end in ends {
-        let Some(cell) = tool_commit_lines(&history[..end], &VecDeque::new(), width, paths) else {
+        let Some(cell) =
+            tool_commit_lines(&history[..end], &VecDeque::new(), width, paths, verbose)
+        else {
             continue;
         };
         if cell.is_empty() {
@@ -1385,7 +1406,7 @@ fn mcp_calling_header(
 }
 
 /// The one aggregated live cell for an in-flight batch whose calls are
-/// **all** MCP (`docs/mcp.md`): `● Calling deepwiki, context7 3 times…
+/// **all** MCP (`docs/extensions/mcp.md`): `● Calling deepwiki, context7 3 times…
 /// (ctrl+o to expand)` — the servers in call order, and nothing else. A
 /// parallel batch is one act, so it reads as one line whether it is drawn in
 /// the streaming strip ([`preview_tool_lines`](super::live::preview_tool_lines),
@@ -1396,19 +1417,20 @@ fn mcp_calling_header(
 /// resolved are read back off the history, so a running batch's label doesn't
 /// count itself down. `None` when the queue is empty or holds anything that
 /// isn't an MCP call — a mixed batch keeps the ordinary per-cell rendering.
+///
+/// This is the **Verbose output** view's cell, `None` in the default view:
+/// there the batch's calls are members of the open collapsed group, whose
+/// cell speaks for them (`docs/tools/tool-groups.md` *MCP calls*).
 pub(super) fn mcp_batch_lines(
     app: &App,
     pulse: Option<Duration>,
     width: u16,
 ) -> Option<Vec<Line<'static>>> {
     let queue = app.tool_queue();
-    if queue.is_empty() {
+    if !app.settings().verbose || queue.is_empty() {
         return None;
     }
-    let mut servers: Vec<&str> = queue
-        .iter()
-        .map(|tool| crate::mcp::display_server(&tool.name))
-        .collect::<Option<_>>()?;
+    let mut servers = queued_servers(queue)?;
     // The batch's already-resolved calls, in call order, ahead of the queued
     // ones: the trailing history cells stamped with this batch's id.
     if let Some(batch) = queue.front().and_then(|tool| tool.batch) {
@@ -1435,6 +1457,35 @@ pub(super) fn mcp_batch_lines(
     )])
 }
 
+/// The servers of the queued calls, in call order — `None` when any of them
+/// is no MCP call.
+fn queued_servers(queue: &VecDeque<ToolCall>) -> Option<Vec<&str>> {
+    queue
+        .iter()
+        .map(|tool| crate::mcp::display_server(&tool.name))
+        .collect()
+}
+
+/// The calls still queued, when every one is an MCP call, as one cell at rest
+/// — `● Calling Deepwiki 2 times… (ctrl+o to expand)` — which the default
+/// view's permission prompt shows under the open collapsed group: the batch is
+/// one act, as [`mcp_batch_lines`] has it, but the group already counts the
+/// batch's calls that ran, so this counts only the queue
+/// (`docs/tools/tool-groups.md` *MCP calls*). `None` when the queue is empty or
+/// holds anything that isn't an MCP call.
+pub(super) fn mcp_queue_lines(
+    queue: &VecDeque<ToolCall>,
+    width: u16,
+) -> Option<Vec<Line<'static>>> {
+    let servers = queued_servers(queue).filter(|servers| !servers.is_empty())?;
+    Some(vec![mcp_calling_header(
+        &crate::mcp::batch_label(&servers),
+        ToolStatus::Running,
+        None,
+        width,
+    )])
+}
+
 /// [`tool_cell_lines`] minus the trailing provenance note, so every branch's
 /// early return stays as it was and the note lands exactly once.
 fn tool_cell_body(
@@ -1444,16 +1495,16 @@ fn tool_cell_body(
     paths: &PathDisplay,
 ) -> Vec<Line<'static>> {
     // The resolved ask cell replaces the whole header with its outcome
-    // headline (`docs/ask.md`).
+    // headline (`docs/tools/ask.md`).
     if let Some(lines) = ask_cell_lines(tool, width, pulse, /*cap=*/ true) {
         return lines;
     }
-    // The collapsed MCP cell (`docs/mcp.md`) — its failed state falls
+    // The collapsed MCP cell (`docs/extensions/mcp.md`) — its failed state falls
     // through to the loud generic path below.
     if let Some(lines) = mcp_cell_lines(tool, width, pulse) {
         return lines;
     }
-    // A generated image's facts over where its file is (docs/imagegen.md).
+    // A generated image's facts over where its file is (docs/tools/imagegen.md).
     if let Some(body) = generated_image_body(tool, width, paths) {
         let mut lines = tool_header_lines(tool, width, /*collapsed=*/ true, pulse, paths);
         lines.extend(body);
@@ -1466,7 +1517,7 @@ fn tool_cell_body(
 
     // A call resolved by moving to the background shows the fixed
     // `⎿ Running in the background (↓ to manage)` row — its stored output is
-    // the model-facing launch text, never displayed (docs/background.md). A
+    // the model-facing launch text, never displayed (docs/tools/background.md). A
     // `!` shell cell stays headerless like its other states.
     if tool.status == ToolStatus::Backgrounded {
         let row = result_row(0, TOOL_BACKGROUNDED.to_string());
@@ -1479,7 +1530,7 @@ fn tool_cell_body(
     }
 
     if tool.shell {
-        // The `!` shell cell never folds (docs/shell-command.md): the user
+        // The `!` shell cell never folds (docs/input/shell-command.md): the user
         // ran the command to read its output, so every display line shows
         // inline — the rows the Ctrl+O view paints, blanks kept — and the
         // dim `…` marker closes a cell the in-memory cap cut, since the
@@ -1518,7 +1569,7 @@ fn tool_cell_body(
         // Wrap verbatim (a diff body is code, never reflowed at spaces) and
         // colour every wrapped row by the SOURCE line's `+`/`-` marker, so a
         // continuation row keeps its tint — the Ctrl+O view colours the same
-        // way (docs/tools.md).
+        // way (docs/tools/tools.md).
         lines.extend(result_peek_block(
             &out_lines,
             peek_width,
@@ -1534,7 +1585,7 @@ fn tool_cell_body(
     // rows behind `… +N lines (ctrl+o to expand)`, like the `!` shell cell
     // (the mock's finished state). The `Exit code: N` frame is stripped and a
     // JSON line reshaped for display (`exec_display_lines`,
-    // docs/tool-streaming.md); no output yet → the `⎿ Running…`/`Waiting…` row.
+    // docs/tools/tool-streaming.md); no output yet → the `⎿ Running…`/`Waiting…` row.
     // The running *tail* (last lines + elapsed) is a separate live-only render
     // (`running_command_lines`), used by the preview.
     if is_command_tool(tool) {
@@ -1568,7 +1619,7 @@ fn tool_cell_body(
     // (wrapped when long) + the same folded peek the exec cells show — white
     // output content, dim placeholder — the rest behind the `… +N lines`
     // hint, so it word-wraps to the width and hides its remainder behind an
-    // honest row count (`docs/long-lines.md`).
+    // honest row count (`docs/rendering/long-lines.md`).
     let mut lines = tool_header_lines(tool, width, /*collapsed=*/ true, pulse, paths);
     let display = exec_display_lines(tool);
     match tool.status {
@@ -1587,7 +1638,7 @@ fn tool_cell_body(
 }
 
 /// How a peek block treats a **blank** source line — a row with nothing on it
-/// but spaces (`docs/long-lines.md`).
+/// but spaces (`docs/rendering/long-lines.md`).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum BlankPolicy {
     /// Every line as it comes. A diff body's spacing is content, and an ask
@@ -1631,7 +1682,7 @@ fn is_blank_row(line: &str) -> bool {
 /// `peek_width` ([`WrapMode::Output`] — word boundaries, spaces preserved,
 /// the Ctrl+O view's wrapper), the first row under the `⎿` corner and every
 /// later one aligned beneath it ([`output_row`]). The `!` shell cell's block
-/// (`docs/shell-command.md`): the same rows [`tool_full_body`] paints for the
+/// (`docs/input/shell-command.md`): the same rows [`tool_full_body`] paints for the
 /// transcript, so the inline cell and Ctrl+O agree row for row.
 fn result_full_block(out_lines: &[String], peek_width: usize) -> Vec<Line<'static>> {
     let wrap_width = u16::try_from(peek_width).unwrap_or(u16::MAX);
@@ -1653,7 +1704,7 @@ fn result_full_block(out_lines: &[String], peek_width: usize) -> Vec<Line<'stati
 /// continuation by the source's `+`/`-` marker). An output of exactly
 /// `TOOL_FOLD_ROWS + 1` rows is shown **whole**: a hint hiding one row would
 /// cost the very row it hides, so the block is at most [`TOOL_PEEK_ROWS`]
-/// rows either way, hint included (`docs/long-lines.md`).
+/// rows either way, hint included (`docs/rendering/long-lines.md`).
 ///
 /// `blanks` picks the window the fold is then spent inside
 /// ([`BlankPolicy`]): command output shows its **first block**, so a leading
@@ -1738,7 +1789,7 @@ fn result_peek_block(
 /// `● name(args)` rows (an answered question's one headline row), none for a
 /// `!` command, whose header is the message above it. The transcript pins
 /// those rows over a window that opens inside the output
-/// (`docs/transcript-navigation.md`).
+/// (`docs/rendering/transcript-navigation.md`).
 pub(super) fn tool_full_cell(
     tool: &ToolCall,
     width: u16,
@@ -1747,7 +1798,7 @@ pub(super) fn tool_full_cell(
     let (mut lines, header) = tool_full_body(tool, width, paths);
     lines.extend(session_state_row(tool));
     // The classifier's provenance row closes the expanded cell too
-    // (docs/permissions.md).
+    // (docs/tools/permissions.md).
     lines.extend(approval_note_row(tool));
     (lines, header)
 }
@@ -1767,19 +1818,19 @@ pub(super) fn tool_full_lines(
 /// [`tool_cell_body`] split).
 fn tool_full_body(tool: &ToolCall, width: u16, paths: &PathDisplay) -> (Vec<Line<'static>>, usize) {
     // At rest: the transcript is a pager over a cached, incrementally-built
-    // row list (`docs/tool-view-performance.md`) whose refresh short-circuits
+    // row list (`docs/rendering/tool-view-performance.md`) whose refresh short-circuits
     // on a signature that has no clock in it. Animating here would either not
     // move or cost a full-tail re-render every 32 ms, for a bullet nobody is
-    // watching blink. See `docs/tool-pulse.md`.
+    // watching blink. See `docs/rendering/tool-pulse.md`.
     let pulse: Option<Duration> = None;
     // The resolved ask cell keeps its headline header in the transcript too,
-    // with the answer rows uncapped (`docs/ask.md`).
+    // with the answer rows uncapped (`docs/tools/ask.md`).
     if let Some(lines) = ask_cell_lines(tool, width, pulse, /*cap=*/ false) {
         return (lines, 1);
     }
     // A backgrounded call shows its fixed row in the transcript too — the
     // live output belongs to the ↓ manager, and the final output arrives as
-    // the completion notice (docs/background.md).
+    // the completion notice (docs/tools/background.md).
     if tool.status == ToolStatus::Backgrounded {
         let row = result_row(0, TOOL_BACKGROUNDED.to_string());
         if tool.shell {
@@ -1790,7 +1841,7 @@ fn tool_full_body(tool: &ToolCall, width: u16, paths: &PathDisplay) -> (Vec<Line
         lines.push(row);
         return (lines, header);
     }
-    // A generated image reads the same in the transcript (docs/imagegen.md).
+    // A generated image reads the same in the transcript (docs/tools/imagegen.md).
     if let Some(body) = generated_image_body(tool, width, paths) {
         let mut lines = tool_header_lines(tool, width, /*collapsed=*/ false, pulse, paths);
         let header = lines.len();

@@ -1,5 +1,5 @@
 //! Persisting the composer's input history across sessions — codex's
-//! `history.jsonl`, sized down to this loop (`docs/history-persistence.md`).
+//! `history.jsonl`, sized down to this loop (`docs/input/history-persistence.md`).
 //!
 //! The ↑/↓ recall and the Ctrl+R search read `App::input_history`, which this
 //! store seeds at startup ([`InputHistoryStore::load`]) and grows once per
@@ -17,7 +17,7 @@
 //! purpose: a torn append must cost one line, not the whole history. Writes
 //! are owner-only (`0o600`) and best-effort — persistence never kills the TUI.
 
-use std::io;
+use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use alter_zero::history;
@@ -27,7 +27,7 @@ use super::host::{session_id, unix_secs};
 
 /// Entries kept in memory (and the file's target after compaction). Recall and
 /// Ctrl+R search are O(entries), so this bounds their cost no matter how big
-/// the file grew — a shell-style HISTSIZE. See `docs/history-persistence.md`.
+/// the file grew — a shell-style HISTSIZE. See `docs/input/history-persistence.md`.
 const HISTORY_MAX_ENTRIES: usize = 10_000;
 
 /// Compact the file only once it exceeds this many entries (hard cap), trimming
@@ -41,11 +41,16 @@ const HISTORY_COMPACT_AT: usize = HISTORY_MAX_ENTRIES + HISTORY_MAX_ENTRIES / 4;
 /// wouldn't bound the file's byte size. A giant blob isn't a useful
 /// reverse-search target anyway; it still recalls **this** session (it lives in
 /// `InputHistory::entries`), it just isn't written to disk. codex bounds its
-/// file by `max_bytes` for the same reason. See `docs/history-persistence.md`.
+/// file by `max_bytes` for the same reason. See `docs/input/history-persistence.md`.
 const HISTORY_MAX_ENTRY_BYTES: usize = 100 * 1024;
 
+/// The compaction rewrite's buffer: a few writes for a whole file at the cap
+/// (~1.5 MB), and below the allocator's mmap threshold, so it comes from the
+/// heap and goes back to it.
+const HISTORY_WRITE_BUFFER: usize = 64 * 1024;
+
 /// Persists the composer's input history across sessions (codex's
-/// `history.jsonl`, sized down to this loop — see `docs/history-persistence.md`).
+/// `history.jsonl`, sized down to this loop — see `docs/input/history-persistence.md`).
 ///
 /// The pure format lives in [`history`]; this owns the impurities: the path
 /// from the environment, the clock for `ts`, and the file reads/appends/
@@ -81,25 +86,28 @@ impl InputHistoryStore {
         let Some(path) = &self.path else {
             return Vec::new();
         };
-        // Read bytes + lossy-decode (not `read_to_string`): a torn/interleaved
-        // append can leave invalid UTF-8 in the file, and `read_to_string`
-        // would error on it and discard the WHOLE history. Lossy decoding turns
-        // only the bad bytes into U+FFFD, so `parse_history` skips just that one
-        // line (and the compaction below can then repair the file). This mirrors
-        // the shell reader's lossy decode. See `docs/history-persistence.md`.
-        let Ok(bytes) = std::fs::read(path) else {
+        // A line at a time, keeping only the newest entries: reading the file
+        // whole and parsing every entry before dropping all but the newest
+        // put a file-sized buffer and a copy of every entry on the heap
+        // before the first frame (docs/performance/memory.md). Each line is lossy-decoded
+        // (not `read_to_string`): a torn/interleaved append can leave invalid
+        // UTF-8 in the file, and `read_to_string` would error on it and
+        // discard the WHOLE history. Lossy decoding turns only the bad bytes
+        // into U+FFFD, so the parse skips just that one line (and the
+        // compaction below can then repair the file). This mirrors the shell
+        // reader's lossy decode. See `docs/input/history-persistence.md`.
+        let Ok(file) = std::fs::File::open(path) else {
             return Vec::new();
         };
-        let contents = String::from_utf8_lossy(&bytes);
-        let mut texts = history::parse_history(&contents);
-        let over_hard_cap = texts.len() > HISTORY_COMPACT_AT;
-        if texts.len() > HISTORY_MAX_ENTRIES {
-            texts.drain(..texts.len() - HISTORY_MAX_ENTRIES);
+        let Ok(tail) =
+            history::read_history_tail(std::io::BufReader::new(file), HISTORY_MAX_ENTRIES)
+        else {
+            return Vec::new();
+        };
+        if tail.total > HISTORY_COMPACT_AT {
+            self.compact(path, &tail.texts);
         }
-        if over_hard_cap {
-            self.compact(path, &texts);
-        }
-        texts
+        tail.texts
     }
 
     /// Append newly-recorded inputs as JSONL lines in a **single** `O_APPEND`
@@ -136,16 +144,17 @@ impl InputHistoryStore {
 
     /// Rewrite the file to just `texts` (the compaction tail), re-stamped with
     /// this session (the `ts`/`session_id` fields are unused by the app — only
-    /// `text` is read back). Best-effort: a failure leaves the oversized file
-    /// in place, to be retried next startup.
+    /// `text` is read back) — a line at a time through a buffer, never built
+    /// whole first. Best-effort: a failure leaves the oversized file in place,
+    /// to be retried next startup.
     fn compact(&self, path: &Path, texts: &[String]) {
         let ts = unix_secs();
-        let mut buf = String::new();
-        for text in texts {
-            buf.push_str(&history::history_line(&self.session_id, ts, text));
-            buf.push('\n');
-        }
-        let _ = write_history_bytes(path, buf.as_bytes());
+        let _ = write_history_file(path, |out| {
+            for text in texts {
+                history::write_history_line(out, &self.session_id, ts, text)?;
+            }
+            Ok(())
+        });
     }
 }
 
@@ -153,7 +162,6 @@ impl InputHistoryStore {
 /// `0o600` file (the input may hold whatever the user typed — codex writes
 /// `history.jsonl` owner-only too).
 fn append_history_bytes(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    use std::io::Write;
     let mut options = std::fs::OpenOptions::new();
     options.append(true).create(true);
     #[cfg(unix)]
@@ -165,11 +173,20 @@ fn append_history_bytes(path: &Path, bytes: &[u8]) -> io::Result<()> {
     file.write_all(bytes)
 }
 
-/// Truncate-and-write the history file owner-only (`0o600` on unix) — the
-/// compaction rewrite. Tightens the mode on a pre-existing file, since
-/// `mode()` only applies at creation (like `write_key_store`).
-fn write_history_bytes(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    use std::io::Write;
+/// Replace the history file, owner-only (`0o600` on unix) — the compaction
+/// rewrite — with `write` filling it through a [`HISTORY_WRITE_BUFFER`]-byte
+/// buffer, so the new contents are never built in memory first. They go to
+/// a file beside it, created owner-only, and are renamed over it once whole:
+/// emptying the history first and streaming into it would leave it cut off
+/// for as long as the write takes, and for good if the process were killed
+/// meanwhile. A failed write leaves the history as it was and nothing
+/// beside it.
+fn write_history_file(
+    path: &Path,
+    write: impl FnOnce(&mut BufWriter<std::fs::File>) -> io::Result<()>,
+) -> io::Result<()> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let beside = path.with_file_name(format!(".{name}.rewrite"));
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
@@ -177,11 +194,54 @@ fn write_history_bytes(path: &Path, bytes: &[u8]) -> io::Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    let mut file = options.open(path)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = file.set_permissions(std::fs::Permissions::from_mode(0o600));
+    let written = options.open(&beside).and_then(|file| {
+        // A file left beside by an earlier run keeps the mode it was made
+        // with, which `mode()` sets only at creation.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        }
+        let mut out = BufWriter::with_capacity(HISTORY_WRITE_BUFFER, file);
+        write(&mut out)?;
+        out.flush()?;
+        std::fs::rename(&beside, path)
+    });
+    if written.is_err() {
+        let _ = std::fs::remove_file(&beside);
     }
-    file.write_all(bytes)
+    written
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A compaction that fails part way leaves the history as it was: the
+    /// new file is written beside it and takes its place only once whole,
+    /// owner-only like the file it replaces, with nothing left beside it.
+    #[test]
+    fn a_compaction_that_fails_part_way_leaves_the_history_as_it_was() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("history.jsonl");
+        std::fs::write(&path, "old\n").expect("write");
+        let failed = write_history_file(&path, |out| {
+            out.write_all(b"new\n")?;
+            out.flush()?;
+            Err(io::Error::other("the disk filled up"))
+        });
+        assert!(failed.is_err());
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), "old\n");
+        assert_eq!(std::fs::read_dir(dir.path()).expect("list").count(), 1);
+
+        write_history_file(&path, |out| out.write_all(b"new\n")).expect("rewrites");
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), "new\n");
+        assert_eq!(std::fs::read_dir(dir.path()).expect("list").count(), 1);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).expect("stat").permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+    }
 }

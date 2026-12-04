@@ -4,7 +4,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# THE .agents/ DIRECTORY (docs/agents-dir.md), read where Codex reads it, on
+# THE .agents/ DIRECTORY (docs/config/agents-dir.md), read where Codex reads it, on
 # the real binary in a project this phase plants and launched two levels
 # below its root:
 #
@@ -45,7 +45,7 @@ plant_skill "$AD_HOME/.agents/skills" zz-shared "The personal copy"
 # The built-ins are seeded into the config home on the first launch, so the
 # header counts them beside the four planted skills the walk must find — all
 # but `imagegen`, which the walk reads only while a ChatGPT sign-in offers its
-# tool, and the suite stores none (docs/imagegen.md).
+# tool, and the suite stores none (docs/tools/imagegen.md).
 AD_BUILTINS="$(find "$SMOKE_ROOT/prompts/skills" -mindepth 2 -maxdepth 2 -name SKILL.md \
 	-not -path '*/imagegen/*' | wc -l | tr -d ' ')"
 AD_TOTAL=$((AD_BUILTINS + 4))

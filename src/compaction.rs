@@ -1,5 +1,5 @@
 //! Background compaction's policy, and the slot a running turn and the
-//! boundary share (`docs/background-compaction.md`).
+//! boundary share (`docs/context/background-compaction.md`).
 //!
 //! A turn checks, at the top of every round, where its context stands against
 //! two lines: past the **start line** a summary is started in the background
@@ -63,7 +63,7 @@ pub const SWAP_ANSWER_POLLS: u32 = 250;
 /// The **ceiling** for a `window`-token context window: the window less the
 /// larger of 15% of it and 16k (the 16k floor only from a 32k window up) —
 /// 170k on a 200k window, 850k on a million. A request is not sent past it
-/// until a summary has been swapped in (`docs/background-compaction.md`
+/// until a summary has been swapped in (`docs/context/background-compaction.md`
 /// *The lines on the gauge*).
 #[must_use]
 pub const fn ceiling(window: u64) -> u64 {
@@ -94,7 +94,7 @@ pub const fn start_line(ceiling: u64, cycle_start: u64) -> u64 {
 /// What the boundary hands a turn as it starts: the footer gauge — the
 /// context the turn's first request carries, calibrated, the tool schemas
 /// counted — and the tool schemas' own estimate, what rides every request
-/// beside the messages (`docs/background-compaction.md` *The lines on the
+/// beside the messages (`docs/context/background-compaction.md` *The lines on the
 /// gauge*).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Baseline {
@@ -132,7 +132,7 @@ pub enum Decision {
 }
 
 /// The decision at a round top for a context of `used` tokens in a
-/// `window`-token window (`docs/background-compaction.md` *The lifecycle*):
+/// `window`-token window (`docs/context/background-compaction.md` *The lifecycle*):
 /// below the start line nothing; past it a summary starts unless one is
 /// running or held; past the ceiling a held summary is swapped in, a running
 /// one waited for, and with none one is started and waited for. After
@@ -222,7 +222,7 @@ impl CompactionSlot {
     /// The boundary, at every loop bottom: the window a subagent pinned to
     /// another model compacts against — the override's, the only window
     /// this session knows for a model it never listed — or `None` with
-    /// compaction off (`docs/background-compaction.md` *Subagents*).
+    /// compaction off (`docs/context/background-compaction.md` *Subagents*).
     pub fn configure_pinned(&self, window: Option<u64>) {
         if let Some(mut state) = self.state() {
             state.pinned_window = window.filter(|&window| window > 0);
@@ -231,7 +231,7 @@ impl CompactionSlot {
 
     /// The window a subagent compacts against, read at its every round top:
     /// the session's for a type that `inherits` the model, else the pinned
-    /// one's — the gauge's rule (`docs/agent-context-gauge.md`). `None`
+    /// one's — the gauge's rule (`docs/agents/agent-context-gauge.md`). `None`
     /// compacts nothing.
     #[must_use]
     pub fn agent_window(&self, inherits: bool) -> Option<u64> {
@@ -426,7 +426,7 @@ impl CompactionSlot {
 }
 
 /// The turn's side of background compaction, at the top of a round before its
-/// request goes out (`docs/background-compaction.md` *The lifecycle*): with
+/// request goes out (`docs/context/background-compaction.md` *The lifecycle*): with
 /// `used` tokens in the context it starts a summary, swaps a held one in,
 /// waits for a running one, or does nothing, announcing each on `tx`. Returns
 /// the context to rebuild the turn's message list from when a swap landed,
@@ -452,7 +452,7 @@ pub fn round_top(
         let window = slot.window()?;
         // Compactions this turn that could not bring the context under its
         // ceiling, a refold included, start nothing more until the next turn,
-        // as a cycle's failures do (`docs/background-compaction.md`
+        // as a cycle's failures do (`docs/context/background-compaction.md`
         // *Failures and edges*): what rides every request alone fills the
         // window, and summarizing again would loop.
         let failures = if slot.futile() {
@@ -516,7 +516,7 @@ fn request_swap(
 pub const EMPTY_SUMMARY: &str = "the summary came back empty";
 
 /// A background summarizer's stream, folded event by event on the worker
-/// that drains it (`docs/background-compaction.md` *The lifecycle*): the
+/// that drains it (`docs/context/background-compaction.md` *The lifecycle*): the
 /// summary's text, the compact hooks' reports for the cells above the
 /// `Context compacted` line, and the provider's usage frames for the
 /// since-launch ledger.
@@ -544,7 +544,7 @@ impl SummaryStream {
             // A connection lost mid-reply restarts the round: what its own
             // attempt streamed is void, and what the rounds before it wrote
             // stays — a summary the output cap cut off goes on in another
-            // round (`docs/offline.md`, `docs/unfinished-replies.md`).
+            // round (`docs/llm/offline.md`, `docs/llm/unfinished-replies.md`).
             StreamEvent::Retrying { .. } => {
                 if let Some(floor) = self.attempt_floor.take() {
                     self.text.truncate(floor);
@@ -587,7 +587,7 @@ mod tests {
     use crate::stream::{CancelToken, StreamEvent};
     use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-    // ── The lines (docs/background-compaction.md *The lines on the gauge*) ─
+    // ── The lines (docs/context/background-compaction.md *The lines on the gauge*) ─
 
     #[test]
     fn the_ceiling_keeps_fifteen_percent_of_the_window_free() {
@@ -1003,7 +1003,7 @@ mod tests {
         assert_eq!(polls, SWAP_ANSWER_POLLS);
     }
 
-    // ── A compaction that could not help (docs/background-compaction.md
+    // ── A compaction that could not help (docs/context/background-compaction.md
     //    *Failures and edges*) ──────────────────────────────────────────────
 
     /// A held summary of job `id` swapped in, leaving the context at `after`
@@ -1150,8 +1150,8 @@ mod tests {
     fn a_subagent_compacts_against_the_window_of_the_model_it_runs_on() {
         // An inheriting type runs on the session's model, so on the session's
         // window; a pinned one on a model whose window this session never
-        // learned — only the override names one (docs/agent-context-gauge.md,
-        // docs/background-compaction.md *Subagents*).
+        // learned — only the override names one (docs/agents/agent-context-gauge.md,
+        // docs/context/background-compaction.md *Subagents*).
         let slot = CompactionSlot::new();
         assert_eq!(slot.agent_window(true), None, "off until configured");
         assert_eq!(slot.agent_window(false), None);
@@ -1176,7 +1176,7 @@ mod tests {
         assert!(!slot.futile() && !slot.holds_idle_starts());
     }
 
-    // ── The summarizer's stream (docs/background-compaction.md *The lifecycle*)
+    // ── The summarizer's stream (docs/context/background-compaction.md *The lifecycle*)
 
     fn fold(events: Vec<StreamEvent>) -> (Option<Result<String, String>>, SummaryStream) {
         let mut stream = SummaryStream::default();
@@ -1243,7 +1243,7 @@ mod tests {
     #[test]
     fn a_retried_attempt_voids_what_it_streamed() {
         // A connection lost mid-reply restarts the round, and the restart
-        // writes the summary from its beginning (docs/offline.md).
+        // writes the summary from its beginning (docs/llm/offline.md).
         let (end, _) = fold(vec![
             StreamEvent::Chunk("The user is por".into()),
             StreamEvent::Retrying { attempt: 1, max: 3 },
@@ -1256,7 +1256,7 @@ mod tests {
     #[test]
     fn a_retry_takes_back_only_its_own_attempt() {
         // A summary the output cap cut off goes on in another round
-        // (docs/unfinished-replies.md); a connection lost in that round takes
+        // (docs/llm/unfinished-replies.md); a connection lost in that round takes
         // back what its own attempt streamed and nothing the first round
         // wrote.
         let (end, _) = fold(vec![

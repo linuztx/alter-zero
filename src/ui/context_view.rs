@@ -1,9 +1,11 @@
 //! The Ctrl+D context-debug overlay: the raw LLM context window a real
-//! backend sends each turn. See `docs/context.md`.
+//! backend sends each turn. See `docs/context/context.md`.
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use super::assistant::expand_code_tabs;
+use super::cached_lines::CachedLines;
 use super::file_cell::gutter_row_spans;
 use super::theme::*;
 use super::transcript::{labeled_separator, overlay_header, view_title};
@@ -16,10 +18,17 @@ use crate::reminder::{REMINDER_CLOSE, REMINDER_OPEN};
 /// One built page of the Ctrl+D view — [`context_body`]'s context window or
 /// [`classifier_body`](super::classifier_body)'s task context: its rows, the
 /// row each entry opens on, and the summary its bottom rule carries.
-#[derive(Debug, Clone, Default, PartialEq)]
+///
+/// The rows are kept **compact** — the Ctrl+O transcript's own store: one
+/// text slab, interned styles and a few bytes a span — and a draw borrows only
+/// the window it paints ([`DebugBody::window`]). Held as owned `Line`s, a row
+/// cost some 230 bytes for a `seq` output's six bytes of text, and Ctrl+D over
+/// a session that had sent the model 4.2 MB grew the process by 40 MB
+/// (`docs/performance/memory.md`, *The Ctrl+D window*).
+#[derive(Debug, Clone, Default)]
 pub struct DebugBody {
     /// The page's rows, top to bottom.
-    pub lines: Vec<Line<'static>>,
+    rows: CachedLines,
     /// The row each entry's header — its role chip — sits on, in order:
     /// what ←/→ step between (`App::set_debug_headers`) and where the
     /// header pinned over an entry the window opens inside is read from.
@@ -27,6 +36,49 @@ pub struct DebugBody {
     /// The lead of the bottom rule, `5 messages · ≈1.2k tokens`, when the
     /// page has one.
     pub summary: Option<String>,
+}
+
+impl PartialEq for DebugBody {
+    /// Two pages are equal when they show the same rows — whatever order
+    /// their stores interned the styles in.
+    fn eq(&self, other: &Self) -> bool {
+        self.headers == other.headers
+            && self.summary == other.summary
+            && self.window(0..self.len()) == other.window(0..other.len())
+    }
+}
+
+impl DebugBody {
+    /// How many rows the page has.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.rows.len()
+    }
+
+    /// Whether the page has no rows at all.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.rows.len() == 0
+    }
+
+    /// The rows in `range`, clamped to the page, their text borrowed from it:
+    /// what a draw paints, one window at a time.
+    #[must_use]
+    pub fn window(&self, range: Range<usize>) -> Vec<Line<'_>> {
+        let end = range.end.min(self.len());
+        self.rows.range(range.start.min(end)..end)
+    }
+
+    /// Every row as an owned line — what a test reads.
+    #[must_use]
+    pub fn lines(&self) -> Vec<Line<'static>> {
+        self.rows.owned_range(0..self.len())
+    }
+
+    /// Append one row.
+    pub(super) fn push(&mut self, line: Line<'static>) {
+        self.rows.extend([line]);
+    }
 }
 
 /// An entry's role chip label.
@@ -90,10 +142,108 @@ pub(super) fn body_width(width: u16) -> u16 {
     }
 }
 
-/// Append one entry to `body`: its header row (recorded in
-/// [`DebugBody::headers`]), its body `rows` hung on the tool cell's `⎿`
-/// gutter — the corner on the first row, the rest aligned under it — or
-/// [`CONTEXT_EMPTY_BODY`] when it has none, and a blank spacer.
+/// Where an entry's body rows go as they are built: a list, for a page that
+/// builds an entry's rows first ([`push_entry`]), or straight into the page
+/// ([`EntryRows`]), so that a message of ten thousand rows is never held as
+/// ten thousand owned rows on its way in.
+pub(super) trait BodyRows {
+    /// Add the next row.
+    fn push_row(&mut self, row: Vec<Span<'static>>);
+    /// How many rows have gone in.
+    fn row_count(&self) -> usize;
+    /// The newest row, still open to a span beside it.
+    fn last_row(&mut self) -> Option<&mut Vec<Span<'static>>>;
+}
+
+impl BodyRows for Vec<Vec<Span<'static>>> {
+    fn push_row(&mut self, row: Vec<Span<'static>>) {
+        self.push(row);
+    }
+
+    fn row_count(&self) -> usize {
+        self.len()
+    }
+
+    fn last_row(&mut self) -> Option<&mut Vec<Span<'static>>> {
+        self.last_mut()
+    }
+}
+
+/// One entry being written into its page: its header row (recorded in
+/// [`DebugBody::headers`]), then each body row hung on the tool cell's `⎿`
+/// gutter as it arrives — the corner on the first row, the rest aligned under
+/// it — or [`CONTEXT_EMPTY_BODY`] when none came, and a blank spacer. The
+/// newest row is held back one step, so a call's id can still join it
+/// ([`call_rows_into`]).
+pub(super) struct EntryRows<'a> {
+    body: &'a mut DebugBody,
+    gutter: bool,
+    written: usize,
+    held: Option<Vec<Span<'static>>>,
+}
+
+impl<'a> EntryRows<'a> {
+    /// Open an entry on `body` under its header row.
+    pub(super) fn open(
+        body: &'a mut DebugBody,
+        role: ContextRole,
+        facts: &[String],
+        width: u16,
+    ) -> Self {
+        body.headers.push(body.len());
+        body.push(entry_header(role, facts, width));
+        Self {
+            body,
+            gutter: gutter_fits(width),
+            written: 0,
+            held: None,
+        }
+    }
+
+    fn write(&mut self, spans: Vec<Span<'static>>) {
+        let line = if self.gutter {
+            gutter_row_spans(self.written, spans)
+        } else {
+            Line::from(spans)
+        };
+        self.body.push(line);
+        self.written += 1;
+    }
+
+    /// Close the entry: the held row, the placeholder for an entry with no
+    /// rows, then the spacer.
+    pub(super) fn close(mut self) {
+        if let Some(row) = self.held.take() {
+            self.write(row);
+        }
+        if self.written == 0 {
+            self.write(vec![Span::styled(
+                CONTEXT_EMPTY_BODY,
+                Style::new().fg(tool_dim_color()),
+            )]);
+        }
+        self.body.push(Line::default());
+    }
+}
+
+impl BodyRows for EntryRows<'_> {
+    fn push_row(&mut self, row: Vec<Span<'static>>) {
+        if let Some(previous) = self.held.replace(row) {
+            self.write(previous);
+        }
+    }
+
+    fn row_count(&self) -> usize {
+        self.written + usize::from(self.held.is_some())
+    }
+
+    fn last_row(&mut self) -> Option<&mut Vec<Span<'static>>> {
+        self.held.as_mut()
+    }
+}
+
+/// Append one entry to `body` whose rows were built first ([`EntryRows`]
+/// for the layout).
 pub(super) fn push_entry(
     body: &mut DebugBody,
     role: ContextRole,
@@ -101,25 +251,11 @@ pub(super) fn push_entry(
     rows: Vec<Vec<Span<'static>>>,
     width: u16,
 ) {
-    body.headers.push(body.lines.len());
-    body.lines.push(entry_header(role, facts, width));
-    let rows = if rows.is_empty() {
-        vec![vec![Span::styled(
-            CONTEXT_EMPTY_BODY,
-            Style::new().fg(tool_dim_color()),
-        )]]
-    } else {
-        rows
-    };
-    let gutter = gutter_fits(width);
-    for (index, spans) in rows.into_iter().enumerate() {
-        body.lines.push(if gutter {
-            gutter_row_spans(index, spans)
-        } else {
-            Line::from(spans)
-        });
+    let mut entry = EntryRows::open(body, role, facts, width);
+    for row in rows {
+        entry.push_row(row);
     }
-    body.lines.push(Line::default());
+    entry.close();
 }
 
 /// Whether `line` is one of the `<system-reminder>` block's own markers.
@@ -138,41 +274,53 @@ fn is_reminder_marker(line: &str) -> bool {
 /// wraps. Never the markdown renderer: the whole point is the unformatted
 /// wire content. No rows for a text with nothing in it.
 pub(super) fn text_rows(text: &str, width: u16) -> Vec<Vec<Span<'static>>> {
+    let mut rows = Vec::new();
+    text_rows_into(text, width, &mut rows);
+    rows
+}
+
+/// [`text_rows`] into `out`, a line at a time — a tab expands within its own
+/// line, so the text is never copied whole.
+fn text_rows_into(text: &str, width: u16, out: &mut impl BodyRows) {
     let text = text.trim_end();
     if text.is_empty() {
-        return Vec::new();
+        return;
     }
     let ink = Style::new().fg(context_text_color());
     let dim = Style::new().fg(tool_dim_color());
-    let mut rows = Vec::new();
-    for line in expand_code_tabs(text).split('\n') {
-        let style = if is_reminder_marker(line) { dim } else { ink };
-        for row in wrap_output(line, width) {
-            rows.push(vec![Span::styled(row, style)]);
+    for line in text.split('\n') {
+        let line = expand_code_tabs(line);
+        let style = if is_reminder_marker(&line) { dim } else { ink };
+        for row in wrap_output(&line, width) {
+            out.push_row(vec![Span::styled(row, style)]);
         }
     }
-    rows
 }
 
 /// Dim prose rows: `text` word-wrapped at `width` — a placeholder, a fold
 /// count, a note: sentences, which a mid-word break made a puzzle.
 pub(super) fn dim_rows(text: &str, width: u16) -> Vec<Vec<Span<'static>>> {
+    let mut rows = Vec::new();
+    dim_rows_into(text, width, &mut rows);
+    rows
+}
+
+/// [`dim_rows`] into `out`.
+fn dim_rows_into(text: &str, width: u16, out: &mut impl BodyRows) {
     let dim = Style::new().fg(tool_dim_color());
-    wrap_output(text, width)
-        .into_iter()
-        .map(|row| vec![Span::styled(row, dim)])
-        .collect()
+    for row in wrap_output(text, width) {
+        out.push_row(vec![Span::styled(row, dim)]);
+    }
 }
 
 /// An attachment's dim row(s): `image: {path}`, wrapped **verbatim** like
 /// the text above it rather than by word — a path has no spaces worth
 /// breaking at, and a long temp path must never clip off-screen.
-fn image_rows(path: &std::path::Path, width: u16) -> Vec<Vec<Span<'static>>> {
+fn image_rows_into(path: &std::path::Path, width: u16, out: &mut impl BodyRows) {
     let dim = Style::new().fg(tool_dim_color());
-    wrap_verbatim(&format!("{CONTEXT_IMAGE_LABEL}{}", path.display()), width)
-        .into_iter()
-        .map(|row| vec![Span::styled(row, dim)])
-        .collect()
+    for row in wrap_verbatim(&format!("{CONTEXT_IMAGE_LABEL}{}", path.display()), width) {
+        out.push_row(vec![Span::styled(row, dim)]);
+    }
 }
 
 /// A native tool call's rows: the raw `→ name(arguments)` wire form, the
@@ -184,35 +332,34 @@ fn image_rows(path: &std::path::Path, width: u16) -> Vec<Vec<Span<'static>>> {
 /// for the lead's row but not for a whole one opens the next row, the lead
 /// standing alone). A terminal too narrow for the lead itself wraps the
 /// whole call verbatim instead.
-fn call_rows(call: &ContextToolCall, width: u16) -> Vec<Vec<Span<'static>>> {
-    with_call_id(request_rows(call, width), &call.id, width)
-}
-
-/// `rows` closed by the call's `id`, dim — the id its `TOOL` entry names
-/// too, so a parallel batch's results pair with their calls by eye: beside
-/// the last row where the two fit, else on a row (or rows) of its own.
-fn with_call_id(
-    mut rows: Vec<Vec<Span<'static>>>,
-    id: &str,
-    width: u16,
-) -> Vec<Vec<Span<'static>>> {
-    if id.is_empty() {
-        return rows;
+///
+/// The rows are closed by the call's `id`, dim — the id its `TOOL` entry
+/// names too, so a parallel batch's results pair with their calls by eye:
+/// beside the request's last row where the two fit, else on a row (or rows)
+/// of its own.
+fn call_rows_into(call: &ContextToolCall, width: u16, out: &mut impl BodyRows) {
+    let before = out.row_count();
+    request_rows_into(call, width, out);
+    if call.id.is_empty() {
+        return;
     }
     let dim = Style::new().fg(tool_dim_color());
-    let beside = format!("{CONTEXT_CALL_ID_GAP}{id}");
+    let beside = format!("{CONTEXT_CALL_ID_GAP}{}", call.id);
     let fits = |row: &Vec<Span<'static>>| {
         width == 0 || spans_cols(row) + cols(&beside) <= usize::from(width)
     };
-    match rows.last_mut() {
-        Some(last) if fits(last) => last.push(Span::styled(beside, dim)),
-        _ => rows.extend(dim_rows(id, width)),
+    if out.row_count() > before
+        && let Some(last) = out.last_row()
+        && fits(last)
+    {
+        last.push(Span::styled(beside, dim));
+        return;
     }
-    rows
+    dim_rows_into(&call.id, width, out);
 }
 
 /// The `→ name(arguments)` request's own rows, before the id closes them.
-fn request_rows(call: &ContextToolCall, width: u16) -> Vec<Vec<Span<'static>>> {
+fn request_rows_into(call: &ContextToolCall, width: u16, out: &mut impl BodyRows) {
     let head = format!("{CONTEXT_TOOL_CALL_PREFIX}{}", call.name);
     let name = Style::new()
         .fg(context_tool_color())
@@ -222,23 +369,22 @@ fn request_rows(call: &ContextToolCall, width: u16) -> Vec<Vec<Span<'static>>> {
     let lead = cols(&head);
     if width == 0 || lead < usize::from(width) {
         let first = width.saturating_sub(lead as u16);
-        return wrap_output_hanging(&tail, first, width)
+        for (index, row) in wrap_output_hanging(&tail, first, width)
             .into_iter()
             .enumerate()
-            .map(|(index, row)| {
-                let mut spans = Vec::new();
-                if index == 0 {
-                    spans.push(Span::styled(head.clone(), name));
-                }
-                if !row.is_empty() {
-                    spans.push(Span::styled(row, arguments));
-                }
-                spans
-            })
-            .collect();
+        {
+            let mut spans = Vec::new();
+            if index == 0 {
+                spans.push(Span::styled(head.clone(), name));
+            }
+            if !row.is_empty() {
+                spans.push(Span::styled(row, arguments));
+            }
+            out.push_row(spans);
+        }
+        return;
     }
     let whole = format!("{head}{tail}");
-    let mut rows = Vec::new();
     let mut start = 0;
     for row in wrap_verbatim(&whole, width) {
         // A verbatim row is the next slice of its line, and the head lies
@@ -252,9 +398,8 @@ fn request_rows(call: &ContextToolCall, width: u16) -> Vec<Vec<Span<'static>>> {
         if split < row.len() {
             spans.push(Span::styled(row[split..].to_string(), arguments));
         }
-        rows.push(spans);
+        out.push_row(spans);
     }
-    rows
 }
 
 /// `n` of `noun`, its plural a trailing `s` — every noun the view counts
@@ -289,7 +434,7 @@ fn token_estimate(tokens: usize) -> String {
 /// hung on the `⎿` gutter, any native tool calls as `→ name(arguments)` rows
 /// and attachment paths dim beneath. The bottom rule's summary counts the
 /// messages and their estimate. A dim placeholder when there is nothing yet.
-/// See `docs/context.md`.
+/// See `docs/context/context.md`.
 #[must_use]
 pub fn context_body(app: &App, width: u16) -> DebugBody {
     let calibration = app.context_calibration();
@@ -301,7 +446,7 @@ pub fn context_body(app: &App, width: u16) -> DebugBody {
 /// [`context_body`]'s rows alone.
 #[must_use]
 pub fn context_lines(app: &App, width: u16) -> Vec<Line<'static>> {
-    context_body(app, width).lines
+    context_body(app, width).lines()
 }
 
 /// [`context_body`] with each text's token count from `count` — the cache
@@ -312,12 +457,12 @@ fn build_context_body(app: &App, width: u16, count: &mut dyn FnMut(&str) -> usiz
     // subagent is actually sent — its type's definition, else the main
     // prompt, plus the subagent note (`App::agent_system_prompt`, from
     // `ReplySource::agent_system_prompt`) — with no AGENTS.md section
-    // (subagents get none). See `docs/agent-tool.md`.
+    // (subagents get none). See `docs/agents/agent-tool.md`.
     // A viewed subagent's window has no AGENTS.md section (subagents get
     // none — its instructions ride the system prompt shown above), but it
     // does lead with a `<system-reminder>` of its own: the skills roster its
     // fresh context was briefed with, ahead of the task, which is the order
-    // the agent read them in (`docs/subagents.md`) — taken whole, as the
+    // the agent read them in (`docs/agents/subagents.md`) — taken whole, as the
     // launch wrapped it, where the main window composes its block from the
     // two sections `App` holds (`context::context_messages_full`). No agent
     // types in it — subagents cannot launch agents.
@@ -355,13 +500,9 @@ fn build_context_body(app: &App, width: u16, count: &mut dyn FnMut(&str) -> usiz
         if tokens > 0 {
             facts.push(token_estimate(tokens));
         }
-        push_entry(
-            &mut body,
-            ContextRole::System,
-            &facts,
-            text_rows(prompt, text_width),
-            width,
-        );
+        let mut entry = EntryRows::open(&mut body, ContextRole::System, &facts, width);
+        text_rows_into(prompt, text_width, &mut entry);
+        entry.close();
     }
     for message in &messages {
         index += 1;
@@ -369,13 +510,8 @@ fn build_context_body(app: &App, width: u16, count: &mut dyn FnMut(&str) -> usiz
         // charge per picture, each call's name and arguments — so the
         // entries add up to what the gauge reads.
         let tokens = crate::app::message_tokens(message, &mut tokens_of);
-        let mut rows = text_rows(&message.text, text_width);
         for call in &message.tool_calls {
             call_names.insert(call.id.as_str(), call.name.as_str());
-            rows.extend(call_rows(call, text_width));
-        }
-        for path in &message.images {
-            rows.extend(image_rows(path, text_width));
         }
         total += tokens;
         let mut facts = vec![format!("{CONTEXT_INDEX_MARK}{index}")];
@@ -395,14 +531,21 @@ fn build_context_body(app: &App, width: u16, count: &mut dyn FnMut(&str) -> usiz
         if !message.images.is_empty() {
             facts.push(counted(message.images.len(), "image"));
         }
-        push_entry(&mut body, message.role, &facts, rows, width);
+        // Each row goes straight into the page as it is wrapped.
+        let mut entry = EntryRows::open(&mut body, message.role, &facts, width);
+        text_rows_into(&message.text, text_width, &mut entry);
+        for call in &message.tool_calls {
+            call_rows_into(call, text_width, &mut entry);
+        }
+        for path in &message.images {
+            image_rows_into(path, text_width, &mut entry);
+        }
+        entry.close();
     }
     if index == 0 {
-        body.lines.extend(
-            dim_rows(CONTEXT_VIEW_EMPTY, width)
-                .into_iter()
-                .map(Line::from),
-        );
+        for row in dim_rows(CONTEXT_VIEW_EMPTY, width) {
+            body.push(Line::from(row));
+        }
         return body;
     }
     body.summary = Some(format!(
@@ -426,7 +569,7 @@ fn build_context_body(app: &App, width: u16, count: &mut dyn FnMut(&str) -> usiz
 /// boundaries (an item lands, a rewind, a turn start's fragment refresh),
 /// never per streamed chunk. The headers' token estimates come through a
 /// [`CountMemo`] kept across rebuilds, so a rebuild tokenizes only the
-/// entries that are new. See `docs/context.md`.
+/// entries that are new. See `docs/context/context.md`.
 ///
 /// [`TranscriptCache`]: super::TranscriptCache
 #[derive(Default)]
@@ -459,7 +602,7 @@ pub struct ContextCache {
 struct ContextSig {
     generation: u64,
     /// The active theme — the role chips' colours depend on it
-    /// (`docs/theme.md`).
+    /// (`docs/rendering/theme.md`).
     theme: crate::app::Theme,
     history_len: usize,
     width: u16,
@@ -470,7 +613,7 @@ struct ContextSig {
     listings_len: Option<usize>,
     agent_reminder_len: Option<usize>,
     /// The ratio the estimates are corrected by — a new usage report's
-    /// lesson recounts the window (`docs/token-estimate.md`).
+    /// lesson recounts the window (`docs/context/token-estimate.md`).
     calibration: u64,
 }
 
@@ -507,7 +650,7 @@ impl ContextCache {
     /// [`tool_view_max_scroll_for`]: super::tool_view_max_scroll_for
     pub fn line_count(&mut self, app: &App, width: u16) -> usize {
         self.refresh(app, width);
-        self.body.lines.len()
+        self.body.len()
     }
 
     /// The built window, rebuilt only when the signature changed.
@@ -529,8 +672,11 @@ impl ContextCache {
             crate::app::count_tokens(text)
         };
         // In the provider's tokens, outside the memo of the estimate's own
-        // counts (docs/token-estimate.md).
+        // counts (docs/context/token-estimate.md).
         let calibration = app.context_calibration();
+        // The stale window goes before the new one is built, so a rebuild
+        // under an open view never holds two.
+        self.body = DebugBody::default();
         let memo = &mut self.memo;
         self.body = build_context_body(app, width, &mut |text| {
             calibration.correct_count(memo.count(text, &tokenize))
@@ -560,7 +706,7 @@ impl ContextCache {
     #[cfg(test)]
     #[must_use]
     pub(super) fn retained_rows(&self) -> usize {
-        self.body.lines.len()
+        self.body.len()
     }
 }
 
@@ -595,7 +741,7 @@ fn pinned_header(headers: &[usize], total: usize, scroll: usize, rows: usize) ->
 /// the scroll offset, and which way the Tab hint points. Sharing the chrome
 /// is the point — two windows onto "what is this turn actually sending",
 /// one key apart. Pure — `term.rs` paints this onto the overlay. See
-/// `docs/context.md` and `docs/permissions.md`.
+/// `docs/context/context.md` and `docs/tools/permissions.md`.
 ///
 /// [`classifier_body`]: super::classifier_body
 pub fn render_context_view(area: Rect, buf: &mut Buffer, app: &App, body: &DebugBody) {
@@ -618,20 +764,22 @@ pub fn render_context_view(area: Rect, buf: &mut Buffer, app: &App, body: &Debug
     );
     Paragraph::new(overlay_header(&title, area.width)).render(title_area, buf);
 
-    let lines = &body.lines;
+    let total = body.len();
     let rows = body_area.height as usize;
-    let max = lines.len().saturating_sub(rows);
+    let max = total.saturating_sub(rows);
     let scroll = if classifier {
         app.classifier_scroll.min(max)
     } else {
         app.debug_scroll.min(max)
     };
-    let mut visible: Vec<Line> = lines.iter().skip(scroll).take(rows).cloned().collect();
+    // Only the window is expanded, its text borrowed from the page.
+    let mut visible = body.window(scroll..scroll + rows);
     if let (Some(at), Some(top)) = (
-        pinned_header(&body.headers, lines.len(), scroll, rows),
+        pinned_header(&body.headers, total, scroll, rows),
         visible.first_mut(),
-    ) {
-        *top = lines[at].clone();
+    ) && let Some(header) = body.window(at..at + 1).pop()
+    {
+        *top = header;
     }
     while visible.len() < rows {
         visible.push(Line::from(TOOL_VIEW_FILL));

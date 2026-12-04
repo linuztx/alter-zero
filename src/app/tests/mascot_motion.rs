@@ -1,5 +1,5 @@
 //! The mascots' idle animation: the frames, the clips, and the timeline that
-//! plays them (`docs/mascot-animation.md`).
+//! plays them (`docs/screen/mascot-animation.md`).
 
 use std::collections::BTreeSet;
 
@@ -131,7 +131,7 @@ fn every_frame_keeps_the_rest_arts_rows_and_never_outgrows_its_width() {
 
 #[test]
 fn every_frame_is_drawn_in_single_width_glyphs_the_art_already_uses() {
-    // The rest art's rule (docs/table-streaming.md "Wide glyphs"), and its
+    // The rest art's rule (docs/rendering/table-streaming.md "Wide glyphs"), and its
     // alphabet: the Block Elements the catalog is drawn in, plus the three
     // sparks the `sparkle` spinner already puts on screen, the marks that
     // ride beside a sleeper — the `z` of a snore, the `!` of a start — and

@@ -1,5 +1,5 @@
 //! The store: marketplaces added from a directory and from git, plugins
-//! installed, updated, toggled and removed (`docs/plugins.md` *Installing*).
+//! installed, updated, toggled and removed (`docs/extensions/plugins.md` *Installing*).
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -969,7 +969,7 @@ fn a_repository_sourced_plugin_is_an_update_when_its_entry_moves_on() {
     assert!(update_available(record, &offered(&market), &market));
 }
 
-// ===== a found marketplace (docs/agents-dir.md) =====
+// ===== a found marketplace (docs/config/agents-dir.md) =====
 
 fn found_at(dir: &Path) -> Vec<super::super::found::FoundMarketplace> {
     super::super::found::find_marketplaces(dir, None)

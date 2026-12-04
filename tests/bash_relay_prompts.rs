@@ -1,6 +1,7 @@
-//! Real executor checks for prompts behind a terminal relay. The fixtures
-//! reproduce the cursor hiding, menu collapse and erased rows emitted by
-//! Inquirer, Enquirer and prompts, without installing Node packages in CI.
+//! Real executor checks for prompts behind a terminal relay
+//! (`docs/tools/interactive-shell.md`). The fixtures reproduce the cursor
+//! hiding, menu collapse and erased rows emitted by Inquirer, Enquirer and
+//! prompts, without installing Node packages in CI.
 
 #![cfg(target_os = "linux")]
 

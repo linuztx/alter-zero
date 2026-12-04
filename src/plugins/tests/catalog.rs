@@ -1,5 +1,5 @@
 //! The catalog `/plugins` shows, and what a session loads from the plugins
-//! it has on (`docs/plugins.md`).
+//! it has on (`docs/extensions/plugins.md`).
 
 use std::path::{Path, PathBuf};
 
@@ -421,7 +421,7 @@ fn a_second_enabled_plugin_of_one_name_is_not_loaded() {
     );
 }
 
-// ===== found marketplaces (docs/agents-dir.md) =====
+// ===== found marketplaces (docs/config/agents-dir.md) =====
 
 use super::super::found::{FoundIn, find_marketplaces};
 

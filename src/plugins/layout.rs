@@ -1,4 +1,4 @@
-//! Where plugins are kept (`docs/plugins.md` *On disk*): the registry file
+//! Where plugins are kept (`docs/extensions/plugins.md` *On disk*): the registry file
 //! and the tree of checkouts, installed copies and data directories beside
 //! it. Pure paths — nothing here touches the disk.
 

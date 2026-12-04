@@ -12,7 +12,7 @@ Use the same tools for cybersecurity research, technical investigation, and ever
 <p>
   <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/Built_with-Rust-F5A97F?style=for-the-badge&amp;logo=rust&amp;logoColor=white&amp;labelColor=181825" alt="Built with Rust" height="32"></a>
   <a href="#quick-start"><img src="https://img.shields.io/badge/Platforms-Linux_%7C_macOS-89B4FA?style=for-the-badge&amp;logo=linux&amp;logoColor=white&amp;labelColor=181825" alt="Platforms: Linux and macOS" height="32"></a>
-  <a href="https://github.com/linuztx/alter-zero/releases"><img src="https://img.shields.io/badge/Version-0.20.0-89DCEB?style=for-the-badge&amp;logo=github&amp;logoColor=white&amp;labelColor=181825" alt="Version: 0.20.0" height="32"></a>
+  <a href="https://github.com/linuztx/alter-zero/releases"><img src="https://img.shields.io/badge/Version-0.21.0-89DCEB?style=for-the-badge&amp;logo=github&amp;logoColor=white&amp;labelColor=181825" alt="Version: 0.21.0" height="32"></a>
   <br>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-A6E3A1?style=for-the-badge&amp;logo=apache&amp;logoColor=white&amp;labelColor=181825" alt="License: Apache 2.0" height="32"></a>
   <a href="#support-the-project"><img src="https://img.shields.io/badge/Support-Donate-CBA6F7?style=for-the-badge&amp;logo=githubsponsors&amp;logoColor=white&amp;labelColor=181825" alt="Support Alter Zero" height="32"></a>
@@ -22,6 +22,7 @@ Use the same tools for cybersecurity research, technical investigation, and ever
 </p>
 
 [Quick start](#quick-start) ·
+[Guides](#guides) ·
 [Features](#features) ·
 [Model providers](#model-providers) ·
 [Commands & shortcuts](#commands--shortcuts) ·
@@ -76,6 +77,8 @@ Or install the same build with npm:
 npm install -g @linuztx/alter-zero
 ```
 
+The [installation guide](docs/guides/installation.md) covers every method, including the AUR package, a manual download and uninstalling, and [Update Alter Zero](docs/guides/updating.md) covers `alter-zero update` and pinning a version.
+
 <details>
 <summary><strong>Install options</strong></summary>
 
@@ -86,7 +89,7 @@ ALTER_ZERO_INSTALL_DIR="$HOME/bin" ALTER_ZERO_VERSION=v0.1.0 \
   sh -c "$(curl -fsSL https://raw.githubusercontent.com/linuztx/alter-zero/main/install.sh)"
 ```
 
-For a manual install, each release's notes list every archive with its SHA-256, so you can download, verify, and extract one by hand.
+For a manual install, each release publishes a `SHA256SUMS` file beside its archives, so you can [download, verify, and extract one by hand](docs/guides/installation.md#download-a-release-by-hand).
 
 </details>
 
@@ -132,6 +135,8 @@ Without a configured provider, Alter Zero opens an offline demo with scripted tu
 
 Sign-ins added through `/login` are saved to `~/.alter-zero/.env`, outside your repository. Use `/` to browse commands or `?` in an empty composer to see shortcuts.
 
+The [quickstart guide](docs/guides/quickstart.md) walks through a first session step by step, and [Connect a model](docs/guides/connecting-models.md) covers each provider's sign-in.
+
 <details>
 <summary><strong>Connect with environment variables</strong></summary>
 
@@ -158,9 +163,23 @@ Start with a concrete task and let the agent work through it with you.
 | **Technical investigation** | "Trace how authentication works in this project and explain where access checks happen." |
 | **Automation** | "Write a script that summarises these logs and flags recurring errors." |
 
+## Guides
+
+Step-by-step guides for using Alter Zero, from the first install to extending the agent, live in [`docs/guides/`](docs/guides/README.md).
+
+| Get started | Work with the agent | Extend it |
+| --- | --- | --- |
+| [Install](docs/guides/installation.md) | [Everyday use](docs/guides/everyday-use.md) | [Skills](docs/guides/using-skills.md) |
+| [Quickstart](docs/guides/quickstart.md) | [Permissions and safety](docs/guides/permissions-and-safety.md) | [Subagents](docs/guides/using-subagents.md) |
+| [Connect a model](docs/guides/connecting-models.md) | [Sessions: save, resume, rewind](docs/guides/saving-and-resuming.md) | [Hooks](docs/guides/using-hooks.md) |
+| [Configure](docs/guides/configuration.md) | [Scripting and CI](docs/guides/scripting-and-ci.md) | [MCP servers](docs/guides/using-mcp-servers.md) |
+| [Update](docs/guides/updating.md) | [Commands and keys](docs/guides/commands-and-keys.md) | [Plugins](docs/guides/using-plugins.md) |
+
+Something not working? Start with [Troubleshooting](docs/guides/troubleshooting.md).
+
 ## Model providers
 
-Connect to a supported subscription service, API provider, or local model server. Use `/login` to connect and `/model` to choose your model.
+Connect to a supported subscription service, API provider, or local model server. Use `/login` to connect and `/model` to choose your model. [Connect a model](docs/guides/connecting-models.md) walks through each one.
 
 | Provider | How you connect | Good to know |
 | --- | --- | --- |
@@ -171,8 +190,8 @@ Connect to a supported subscription service, API provider, or local model server
 | **Anthropic** | API key or account sign-in through the Anthropic Console. | Usage is billed to your API organisation with either method. |
 | **Cline** | API key. | The models behind the Cline extension and CLI, through [Cline's OpenAI-compatible API](https://app.cline.bot) — Anthropic, OpenAI, Google and more, billed to your account's credits. |
 | **ClinePass** | Subscription ($9.99/month), with a Cline account sign-in. | 2-5x usage on Cline's curated open coding models — the plan's `cline-pass/…` models appear in `/model`. |
-| **Google Antigravity** | Google account sign-in in the browser. | Gemini, Claude and GPT-OSS on your Antigravity quota. Unofficial: Google may restrict accounts used outside Antigravity ([details](docs/antigravity.md)). |
-| **xAI Grok** | Subscription (SuperGrok), with an xAI account sign-in using a one-time device code. | Grok models with their context windows and reasoning levels from xAI's own API. Unofficial: xAI doesn't document this sign-in for other apps ([details](docs/xai.md)). |
+| **Google Antigravity** | Google account sign-in in the browser. | Gemini, Claude and GPT-OSS on your Antigravity quota. Unofficial: Google may restrict accounts used outside Antigravity ([details](docs/providers/antigravity.md)). |
+| **xAI Grok** | Subscription (SuperGrok), with an xAI account sign-in using a one-time device code. | Grok models with their context windows and reasoning levels from xAI's own API. Unofficial: xAI doesn't document this sign-in for other apps ([details](docs/providers/xai.md)). |
 | **OpenRouter** | API key. | Access models from multiple providers through one account. |
 | **Ollama** | Local model: enter your server's address, which is tested before it's saved; no key required. | Run inference on your own machine with locally hosted models. |
 | **LM Studio** | Local model: enter your server's address, tested the same way; a token only if the server requires one. | Run the models you downloaded in [LM Studio](https://lmstudio.ai/download); start its server first. |
@@ -194,7 +213,7 @@ api_key_url = "https://console.groq.com/keys"
 api_base = "https://api.groq.com/openai/v1"
 ```
 
-Save its key with `/login` (this one is read from `GROQ_API_KEY`), then choose a model with `/model`. Both re-read the file, so there's no need to restart. A block that names a built-in provider changes only the keys it sets. [`docs/user-providers.md`](docs/user-providers.md) covers every key, local servers that need no key, and what each error message means.
+Save its key with `/login` (this one is read from `GROQ_API_KEY`), then choose a model with `/model`. Both re-read the file, so there's no need to restart. A block that names a built-in provider changes only the keys it sets. [`docs/providers/user-providers.md`](docs/providers/user-providers.md) covers every key, local servers that need no key, and what each error message means.
 
 </details>
 
@@ -209,40 +228,42 @@ Save its key with `/login` (this one is read from `GROQ_API_KEY`), then choose a
 
 ### Choose how much control to keep
 
-- **Review at the approval prompt.** Inspect proposed file content, diffs, and commands before approving them. Approve once, allow a session rule, or reject with instructions using **Tab**. **Ctrl+E** asks for a command explanation.
+- **Review at the approval prompt.** Inspect proposed file content, diffs, and commands before approving them. Approve once, allow a rule for the project, or reject with instructions using **Tab**. **Ctrl+E** asks for a command explanation.
 - **Four permission modes.** `manual` asks before file changes and commands; `edit` allows file changes; `auto`, the default, adds a reviewer for routine commands; `master` runs unattended. Cycle modes with **Shift+Tab** and keep rules per project.
-- **Run it without a screen.** `alter-zero -p "…"` answers one prompt for a script, a cron job or a CI step: the answer on stdout, or JSON with `--output-format`, and an exit status to branch on. Nothing waits for a reply; `--permission-mode` decides what runs unasked. See [headless mode](docs/headless.md).
+- **Run it without a screen.** `alter-zero -p "…"` answers one prompt for a script, a cron job or a CI step: the answer on stdout, or JSON with `--output-format`, and an exit status to branch on. Nothing waits for a reply; `--permission-mode` decides what runs unasked. See [Scripting and CI](docs/guides/scripting-and-ci.md).
 - **Checkpoints and rewind.** Enable checkpoints per directory to snapshot your working files in a separate store. **Esc Esc** returns to an earlier message and, when a checkpoint is available, restores the files with it.
 - **Nothing runs on its own unseen.** When the app starts, it lists any new or changed hook, yours or a project's, and any new project MCP server, showing exactly what each runs. A hook runs only once you trust it, a server only once you enable it, and `/hooks` and `/mcp` change either later.
-- **Credentials by placeholder.** Store a credential with `/secrets` and the agent can use its placeholder without seeing the value. See [how secrets are stored and used](docs/secrets.md).
+- **Credentials by placeholder.** Store a credential with `/secrets` and the agent can use its placeholder without seeing the value. See [how secrets are stored and used](docs/slash-commands/secrets.md).
 
 ### Give the agent the right tools
 
 - **Subagents.** Delegate focused work to agents with their own context, model, and tool access. Built-in `general-purpose` and `explore` agents are editable, and you can open a running agent's session to chat, send follow-up work, or stop it — while the main agent does the same by each agent's id: checks its progress, sends a finished agent a follow-up with its context intact, or stops it.
 - **Skills.** Add reusable `SKILL.md` folders, mention one with `$`, or browse them with `/skills`. Built-in `skill-creator` helps you write your own; `web-search` searches the web through Exa, Parallel, Tavily and Jina Reader with no key; `jina-reader` reads public webpages and PDFs through Jina Reader; `yt-dlp` guides media downloads with the separately installed CLI.
 - **Public tunnels.** The built-in `flaredantic` skill guides you through exposing a local service via Cloudflare, Microsoft Dev Tunnels, or Serveo using the separately installed `flare` CLI. A tunnel makes the service publicly reachable; review what you expose.
-- **Image generation.** Signed in with ChatGPT, any model can make and edit images through the built-in `imagegen` tool and skill, ported from Codex, on your ChatGPT plan. See [image generation](docs/imagegen.md).
+- **Image generation.** Signed in with ChatGPT, any model can make and edit images through the built-in `imagegen` tool and skill, ported from Codex, on your ChatGPT plan. See [image generation](docs/tools/imagegen.md).
 - **MCP servers.** Connect tools over stdio, HTTP, or SSE, including remote servers with OAuth. Manage connections with `/mcp` or `alter-zero mcp`.
-- **Plugins.** Install Agent Plugins, Claude Code plugins and Codex plugins from any marketplace — a GitHub repository, a git URL or a directory — with `/plugins` or `alter-zero plugin`. A plugin's skills, agents, hooks and MCP servers join yours, and nothing of it runs until you have trusted it. See [plugins](docs/plugins.md).
+- **Plugins.** Install Agent Plugins, Claude Code plugins and Codex plugins from any marketplace — a GitHub repository, a git URL or a directory — with `/plugins` or `alter-zero plugin`. A plugin's skills, agents, hooks and MCP servers join yours, and nothing of it runs until you have trusted it. See [plugins](docs/guides/using-plugins.md).
 - **Hooks and project instructions.** Use `hooks.json` to approve, reject, or adjust tool calls and supply context. `AGENTS.md` files carry your project's conventions; `/init` helps create one.
+
+The guides cover each in turn: [skills](docs/guides/using-skills.md), [subagents](docs/guides/using-subagents.md), [hooks](docs/guides/using-hooks.md), [MCP servers](docs/guides/using-mcp-servers.md) and [plugins](docs/guides/using-plugins.md).
 
 ### Pick up where you left off
 
 - **Saved conversations.** `/resume` opens a searchable session picker. Use `--continue` for the latest session in this directory or `--resume <id>` for a specific one.
-- **Settings that stay with the project.** Model choices, permissions, skills, and appearance are remembered per directory, and every saved conversation resumes on the model it was using. Input history carries across sessions and is searchable with **Ctrl+R**.
-- **Managed context.** `/context` shows what fills the context window and how much of it the prompt cache served, and `/usage` how much of each subscription's plan is left. `/compact` summarises long conversations, with automatic compaction as the window fills. A session scratchpad holds temporary scripts and notes outside your project.
+- **Settings that stay with the project.** Model choices, permissions, skills, the mascot and the spinner are remembered per directory, and every saved conversation resumes on the model it was using. Input history carries across sessions and is searchable with **Ctrl+R**.
+- **Managed context.** `/context` shows what fills the context window and how much of it the prompt cache served, and `/usage` how much of each subscription's plan you've used. `/compact` summarises long conversations, with automatic compaction as the window fills. A session scratchpad holds temporary scripts and notes outside your project.
 
 ### Make the terminal yours
 
 - **Rich output.** Stream Markdown, tables, highlighted code, and collapsible reasoning blocks, with clickable URLs and file paths in supported terminals.
-- **Inline images.** Paste screenshots with **Ctrl+V**. Images render natively in kitty, iTerm2, and sixel terminals, with a character-based fallback elsewhere.
+- **Inline images.** Paste screenshots with **Ctrl+V**. Images render natively in kitty, Ghostty, iTerm2 and WezTerm, with a character-based fallback elsewhere.
 - **Inspect the session.** **Ctrl+O** opens the expanded transcript; **Ctrl+D** shows the context sent to the model. Start a line with `!` for a shell command or use `@` to pick a file.
 - **Live customisation.** Preview eleven themes with `/theme`, six animated mascots with `/mascot`, and nine spinner styles with `/spinner`. `/settings` brings the remaining controls together in a searchable menu.
 - **Works with herdr.** In a [herdr](https://herdr.dev) pane, the sidebar shows when the agent is working, waiting on your approval, or done, and a restarted herdr resumes the conversation. There is nothing to set up.
 
 ## Commands & shortcuts
 
-The essentials are always one keystroke away: `/` opens commands, and `?` in an empty composer shows shortcuts.
+The essentials are always one keystroke away: `/` opens commands, and `?` in an empty composer shows shortcuts. [Commands and keys](docs/guides/commands-and-keys.md) lists every command, key and option by context.
 
 <details>
 <summary><strong>Slash commands</strong></summary>
@@ -356,7 +377,7 @@ alter-zero -p "Run the test suite and summarize the failures" > report.md
 git diff origin/main | alter-zero -p --output-format json "Review this diff"
 ```
 
-[Headless mode](docs/headless.md) covers the output formats, exit codes and permission modes.
+[Scripting and CI](docs/guides/scripting-and-ci.md) covers the output formats, exit codes and permission modes.
 
 Run `alter-zero mcp --help` for MCP server management commands, and `alter-zero update` to install the newest release over the binary you are running (an npm install updates with `npm install -g @linuztx/alter-zero@latest`).
 
@@ -364,7 +385,7 @@ Run `alter-zero mcp --help` for MCP server management commands, and `alter-zero 
 
 ## Where things live
 
-Your sign-ins, saved sessions, input history, and per-directory settings live under `~/.alter-zero/`. Keep shared extensions there, or add project-specific ones alongside your code.
+Your sign-ins, saved sessions, input history, and per-directory settings live under `~/.alter-zero/`. Keep shared extensions there, or add project-specific ones alongside your code. [Configure Alter Zero](docs/guides/configuration.md) covers settings, files and environment variables.
 
 <details>
 <summary><strong>Configuration and extension paths</strong></summary>

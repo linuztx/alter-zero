@@ -1,7 +1,7 @@
 //! A plugin's agent files, read as this app's subagent types
-//! (`docs/plugins.md` *Agents*).
+//! (`docs/extensions/plugins.md` *Agents*).
 //!
-//! The format is the one `docs/subagents.md` already reads — it came from
+//! The format is the one `docs/agents/subagents.md` already reads — it came from
 //! Claude Code — so what differs is only what a plugin's file *names*: a
 //! `model:` of a provider this session may not be on, and a `tools:` list in
 //! Claude Code's tool vocabulary. The model is dropped (the reader runs every

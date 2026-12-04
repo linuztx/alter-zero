@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# scripts/release/selftest.sh — the release tooling's own tests.
+# scripts/release/selftest.sh — the release tooling's own tests
+# (docs/distribution/release.md).
 #
 #   scripts/release.sh selftest
 #

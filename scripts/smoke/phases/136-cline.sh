@@ -8,6 +8,7 @@ smoke_begin
 # API-key list — not the subscription half — and its key step must introduce
 # the provider and link the page its keys are made on (`api_key_url`), like
 # every other keyed provider.
+# See docs/providers/cline.md.
 S136="${S}_cline"
 launch "$S136" 90 30
 submit "$S136" "/login"

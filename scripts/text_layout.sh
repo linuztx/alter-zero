@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/text_layout.sh — the idle text layout's tooling (docs/text-layout.md).
+# scripts/text_layout.sh — the idle text layout's tooling (docs/performance/text-layout.md).
 #
 #   scripts/text_layout.sh profile [--idle SECS] [--no-build] [--names DIR]
 #       Rewrite layout/idle-functions.txt from what an idle session runs:
@@ -450,7 +450,7 @@ import subprocess
 import sys
 
 HEADER = """\
-# The functions an idle session runs (docs/text-layout.md): build.rs has
+# The functions an idle session runs (docs/performance/text-layout.md): build.rs has
 # the linker put them side by side, so the code a session keeps in memory is
 # what it runs and not whatever the default order left beside it.
 #

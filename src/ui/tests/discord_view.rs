@@ -1,4 +1,4 @@
-//! The read-only `/discord` page (`docs/discord.md`).
+//! The read-only `/discord` page (`docs/slash-commands/discord.md`).
 
 use super::*;
 use crate::app::DISCORD_INVITE;
@@ -84,7 +84,7 @@ fn the_title_wears_the_red_heart_and_the_one_row_is_lit() {
 #[test]
 fn the_boxed_invite_is_a_link_to_itself() {
     // A click opens the invite — and on a pane too narrow for the URL every
-    // wrapped fragment opens the whole of it (docs/links.md).
+    // wrapped fragment opens the whole of it (docs/rendering/links.md).
     for width in [80u16, 30] {
         let lines = discord_view_lines(&open(), width, TALL);
         let fragments: Vec<_> = lines
@@ -117,7 +117,7 @@ fn the_boxed_invite_is_a_link_to_itself() {
 fn every_page_fits_the_width_and_hugs_its_frame() {
     // Whichever page a height builds — the whole one, or the row alone —
     // nothing overflows and no blank row meets a rule or another blank
-    // (docs/view-flow.md).
+    // (docs/architecture/view-flow.md).
     let app = open();
     for width in [20u16, 30, 60, 90] {
         for height in 1..=24u16 {

@@ -1,9 +1,9 @@
 //! xAI as a **subscription**: Grok's device-code sign-in for an xAI account on
 //! a SuperGrok plan, the refresh token it fills the `.env` store with, and the
-//! short-lived access token every request is minted with. See `docs/xai.md`.
+//! short-lived access token every request is minted with. See `docs/providers/xai.md`.
 //!
 //! The sixth sign-in, and it keeps the two-layer split every other one keeps
-//! (`docs/chatgpt.md`): a long-lived token in the `.env` key store, exchanged
+//! (`docs/providers/chatgpt.md`): a long-lived token in the `.env` key store, exchanged
 //! (and cached in memory, never written) for the short-lived credential the
 //! API actually takes.
 //!
@@ -28,7 +28,7 @@
 //!
 //! And the API the bearer reaches has three differences from the Responses
 //! wire the ChatGPT backend speaks, which [`serves`] tells the request builder
-//! to make (`docs/xai.md` *The wire*). The first of them, the schema strip,
+//! to make (`docs/providers/xai.md` *The wire*). The first of them, the schema strip,
 //! applies on Chat Completions too, for a pasted-key block on that wire.
 //!
 //! The pure halves (the request bodies, the response parses, the poll's
@@ -324,7 +324,7 @@ pub fn is_trusted_link(link: &str) -> bool {
 }
 
 /// The wire shape of the code response. `expires_in` and `interval` are read
-/// as a number or a string holding one — the tolerance `docs/chatgpt.md`'s
+/// as a number or a string holding one — the tolerance `docs/providers/chatgpt.md`'s
 /// device code extends.
 #[derive(Debug, Deserialize)]
 struct RawDeviceCode {
@@ -530,7 +530,7 @@ pub fn cache_lifetime(expires_in: Option<u64>, jwt_exp: Option<u64>, now: u64) -
 
 /// Whose account the sign-in's tokens name, for the confirmation: the
 /// `id_token`'s `email` claim. Its access token names no account, and xAI's
-/// identity provider issues no `preferred_username` (`docs/xai.md`). Read and
+/// identity provider issues no `preferred_username` (`docs/providers/xai.md`). Read and
 /// never verified: nothing here checks a JWT signature.
 #[must_use]
 pub fn account_name(tokens: &TokenSet) -> Option<String> {
@@ -619,7 +619,7 @@ pub fn is_api_base(base: &str) -> bool {
 /// Does `cfg` send its requests to xAI's API — the sign-in, or any provider
 /// whose base is an xAI host (a user's own pasted-key block)? What decides
 /// the three request differences, and the two-listing catalog, which are the
-/// *API's* and not the credential's (`docs/xai.md`).
+/// *API's* and not the credential's (`docs/providers/xai.md`).
 #[must_use]
 pub fn serves(cfg: &ModelConfig) -> bool {
     cfg.auth == AuthScheme::XaiGrok || is_api_base(&cfg.api_base)
@@ -629,7 +629,7 @@ pub fn serves(cfg: &ModelConfig) -> bool {
 /// `schema`, in place: the `pattern` and `format` keywords. A pattern its
 /// compiler can't build is a 400 for the whole request, and some formats a
 /// 500, a hang or garbage arguments — measured on Chat Completions and
-/// `/responses` alike, so both wires strip them (`docs/xai.md` *The wire*).
+/// `/responses` alike, so both wires strip them (`docs/providers/xai.md` *The wire*).
 /// An MCP server's schemas often carry one. An `enum` stays, whatever its
 /// values: xAI honours it.
 ///

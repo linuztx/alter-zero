@@ -5,7 +5,7 @@
 //! `ToolEnd`/`StreamDone` pair. Riding the same channel a model reply uses is
 //! what makes the status strip, the Esc interrupt, the resize repaint and the
 //! Ctrl+B hand-off work on a `!` command with no special cases anywhere else
-//! (`docs/shell-command.md`).
+//! (`docs/input/shell-command.md`).
 //!
 //! Three rules the runner obeys, each learned from a bug:
 //!
@@ -39,11 +39,11 @@ use alter_zero::stream::{CancelToken, StreamEvent};
 /// the loop polls `cancel` so an Esc interrupt kills the child and reaps it,
 /// and the registry's Ctrl+B latch so a running command can be **adopted into
 /// the background** mid-run — resolving as `ToolBackgrounded` instead
-/// (docs/background.md). The child leads its own process group (like the
+/// (docs/tools/background.md). The child leads its own process group (like the
 /// model-bash executor), so kills reap backgrounded grandchildren too. A
 /// non-zero exit appends `[exit status: N]` and resolves the cell red. The
 /// I/O boundary — verified by `scripts/smoke.sh` (Phase 19), not unit tests.
-/// See `docs/shell-command.md`.
+/// See `docs/input/shell-command.md`.
 pub(crate) fn spawn_shell_command(
     command: String,
     tx: tokio::sync::mpsc::UnboundedSender<StreamEvent>,
@@ -58,8 +58,8 @@ pub(crate) fn spawn_shell_command(
         // (Esc, quit, the registry) reaps the whole tree, and no controlling
         // terminal, so a password prompt (`! sudo …`) fails fast instead of
         // writing over the TUI (the `llm::exec` pattern; see
-        // `subprocess`, docs/shell-command.md).
-        // The user's secrets (docs/secrets.md): a placeholder in the command
+        // `subprocess`, docs/input/shell-command.md).
+        // The user's secrets (docs/slash-commands/secrets.md): a placeholder in the command
         // runs as its value — the one copy that ever holds it — while the
         // cell, the history and a Ctrl+B hand-off keep the command as typed.
         // A placeholder naming nothing stored runs nothing: the cell says
@@ -75,7 +75,7 @@ pub(crate) fn spawn_shell_command(
                     ok: false,
                     truncated: false,
                     // Nothing ran: the command named a secret that is not
-                    // stored (docs/rollout-records.md).
+                    // stored (docs/sessions/rollout-records.md).
                     run: alter_zero::stream::ToolRun::refused(
                         alter_zero::stream::ToolErrorKind::ToolError,
                     ),
@@ -110,7 +110,11 @@ pub(crate) fn spawn_shell_command(
         // wait; the loop below *caps* what it retains so a command with huge
         // output (e.g. `tree ~/`) can't spike memory.
         let cap = SHELL_OUTPUT_MAX_BYTES;
-        let (chunk_tx, chunk_rx) = std::sync::mpsc::channel::<Vec<u8>>();
+        // A few chunks deep, like the model's own commands: a Ctrl+B hands
+        // this channel to the background monitor, whose fold a flood of
+        // output can out-run (`docs/performance/memory.md`).
+        let (chunk_tx, chunk_rx) =
+            std::sync::mpsc::sync_channel::<Vec<u8>>(alter_zero::background::OUTPUT_QUEUE_CHUNKS);
         if let Some(pipe) = child.stdout.take() {
             let tx = chunk_tx.clone();
             std::thread::spawn(move || drain_shell_pipe(pipe, &tx));
@@ -122,7 +126,7 @@ pub(crate) fn spawn_shell_command(
         drop(chunk_tx);
 
         // The command's runtime, from its spawn to its exit — what the
-        // rollout's `tool` line records (docs/rollout-records.md).
+        // rollout's `tool` line records (docs/sessions/rollout-records.md).
         let started = std::time::Instant::now();
         let ran_for = || Some(alter_zero::stream::ToolRun::millis(started.elapsed()));
         let mut combined: Vec<u8> = Vec::new();
@@ -130,7 +134,10 @@ pub(crate) fn spawn_shell_command(
         // Wait for the child, polling so an Esc interrupt (cancel) or a Ctrl+B
         // background request acts promptly.
         let status = loop {
-            while let Ok(chunk) = chunk_rx.try_recv() {
+            for chunk in chunk_rx
+                .try_iter()
+                .take(alter_zero::background::OUTPUT_QUEUE_CHUNKS)
+            {
                 append_capped(&mut combined, &chunk, cap, &mut truncated);
             }
             if cancel.is_cancelled() {
@@ -146,7 +153,7 @@ pub(crate) fn spawn_shell_command(
             // Ctrl+B: hand the run to the background registry mid-flight —
             // it replays what we read so far and keeps streaming from our
             // pipe channel. The cell resolves as backgrounded; the shell turn
-            // ends with no summary as usual (docs/background.md).
+            // ends with no summary as usual (docs/tools/background.md).
             if registry.take_background_request() {
                 let task = registry.adopt(&command, None, false, child, chunk_rx, combined);
                 let _ = tx.send(StreamEvent::ToolBackgrounded {
@@ -200,7 +207,7 @@ pub(crate) fn spawn_shell_command(
         // What a terminal would have shown (`pty::fold`): a `\r` progress bar
         // once, finished, and no colour escapes — the cell and the model's
         // context read the text, not the frames that drew it
-        // (docs/shell-command.md). Lossy UTF-8: a command may emit non-UTF-8
+        // (docs/input/shell-command.md). Lossy UTF-8: a command may emit non-UTF-8
         // bytes; the cap may also cut a multi-byte char (→ one U+FFFD).
         let mut fold = alter_zero::pty::fold::Fold::with_line_cap(cap);
         fold.feed(&combined);
@@ -208,7 +215,7 @@ pub(crate) fn spawn_shell_command(
         let mut output = fold.finish();
         // …and what the command printed is redacted before anything reads
         // it — as a cut tail when the cap bit, since a cut through a value
-        // leaves its first half behind (docs/secrets.md).
+        // leaves its first half behind (docs/slash-commands/secrets.md).
         if let Some(secrets) = &secrets {
             output = if truncated {
                 secrets.redact_cut_tail(&output)
@@ -242,7 +249,7 @@ pub(crate) fn spawn_shell_command(
 
 /// Read `pipe` to EOF, forwarding raw chunks for the wait loop to merge (the
 /// `llm::exec` drain shape). Stops early if the receiver hung up.
-fn drain_shell_pipe(mut pipe: impl io::Read, tx: &std::sync::mpsc::Sender<Vec<u8>>) {
+fn drain_shell_pipe(mut pipe: impl io::Read, tx: &std::sync::mpsc::SyncSender<Vec<u8>>) {
     let mut chunk = vec![0u8; 64 * 1024];
     loop {
         match pipe.read(&mut chunk) {
@@ -260,7 +267,7 @@ fn drain_shell_pipe(mut pipe: impl io::Read, tx: &std::sync::mpsc::Sender<Vec<u8
 
 /// Append `chunk` to the capped `buf`, marking `truncated` when the cap bites —
 /// bounds peak memory regardless of how much a command emits (codex's
-/// `append_capped` pattern; see `docs/shell-command.md`).
+/// `append_capped` pattern; see `docs/input/shell-command.md`).
 fn append_capped(buf: &mut Vec<u8>, chunk: &[u8], cap: usize, truncated: &mut bool) {
     if buf.len() < cap {
         let take = (cap - buf.len()).min(chunk.len());
@@ -304,7 +311,7 @@ pub(crate) const SHELL_QUIT_KILL_WINDOW: Duration = Duration::from_millis(250);
 /// memory so a command with huge output (`tree ~/`) can't spike RSS — the
 /// previous "save the full output to a file" approach still read everything into
 /// memory first, which is what we're avoiding (codex caps in memory too). See
-/// `docs/shell-command.md`.
+/// `docs/input/shell-command.md`.
 const SHELL_OUTPUT_MAX_BYTES: usize = 100_000;
 
 #[cfg(test)]
@@ -364,16 +371,19 @@ mod tests {
         }
     }
 
-    /// Run `reader` through the drain + cap pair the runner's wait loop uses.
-    fn drain_capped(reader: impl io::Read, cap: usize) -> (Vec<u8>, bool) {
-        let (tx, rx) = std::sync::mpsc::channel();
-        drain_shell_pipe(reader, &tx);
-        drop(tx);
+    /// Run `reader` through the drain + cap pair the runner's wait loop uses:
+    /// the drain on a thread of its own, as in the runner, since the channel
+    /// holds only a few chunks for the loop to take.
+    fn drain_capped(reader: impl io::Read + Send, cap: usize) -> (Vec<u8>, bool) {
+        let (tx, rx) = std::sync::mpsc::sync_channel(alter_zero::background::OUTPUT_QUEUE_CHUNKS);
         let mut buf = Vec::new();
         let mut truncated = false;
-        while let Ok(chunk) = rx.try_recv() {
-            append_capped(&mut buf, &chunk, cap, &mut truncated);
-        }
+        std::thread::scope(|scope| {
+            scope.spawn(move || drain_shell_pipe(reader, &tx));
+            for chunk in rx {
+                append_capped(&mut buf, &chunk, cap, &mut truncated);
+            }
+        });
         (buf, truncated)
     }
 

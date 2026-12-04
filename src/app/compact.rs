@@ -1,6 +1,6 @@
 //! `/compact` and auto-compaction: the summarization turn's buffer, the
 //! [`Compaction`](super::Compaction) marker it appends, and the context gauge
-//! that decides when to run it. See `docs/compact.md`.
+//! that decides when to run it. See `docs/context/compact.md`.
 
 use super::types::IMAGE_INPUT_TOKENS;
 use super::*;
@@ -8,11 +8,11 @@ use super::*;
 /// The fixed live-status verb for a `/compact` turn (the [`SHELL_VERB`]
 /// pattern — not cycled): the status line reads `Compacting…`. It doubles as
 /// the never-rendered done verb — a compact turn ends without a summary, the
-/// `● Context compacted` cell being its record. See `docs/compact.md`.
+/// `● Context compacted` cell being its record. See `docs/context/compact.md`.
 pub const COMPACT_VERB: &str = "Compacting";
 
 impl App {
-    /// Begin a `/compact` turn (`docs/compact.md`), reusing the AI turn
+    /// Begin a `/compact` turn (`docs/context/compact.md`), reusing the AI turn
     /// machinery like [`begin_shell`](App::begin_shell) so the summarization
     /// request gets the live status strip, `esc to interrupt`, and the
     /// mid-turn queueing for free:
@@ -36,7 +36,7 @@ impl App {
         self.streaming = Some(String::new());
         self.compact_buffer = Some(String::new());
         // A reply attempt an Esc cut short marks no floor in this turn
-        // (`begin_stream`'s rule, docs/offline.md).
+        // (`begin_stream`'s rule, docs/llm/offline.md).
         self.attempt_floor = None;
         self.compact_auto = auto;
         self.compact_before = self.context_used;
@@ -83,7 +83,7 @@ impl App {
     /// [`take_turn_summary`](App::take_turn_summary) shape) — recorded on the
     /// marker so the cell shows how long the compaction worked. The context
     /// derivation ([`crate::context::context_messages`]) applies the
-    /// compacted shape from the marker on. See `docs/compact.md`.
+    /// compacted shape from the marker on. See `docs/context/compact.md`.
     pub fn finish_compact(&mut self, elapsed_secs: u64) -> Option<Compaction> {
         let summary = self.compact_buffer.take()?;
         self.streaming = None;
@@ -109,7 +109,7 @@ impl App {
         // schemas, stays — and the marker records the shrink.
         self.refresh_context_used();
         // The newest frame is the summarizer's request, which described the
-        // conversation the marker just replaced (`docs/context-usage.md`).
+        // conversation the marker just replaced (`docs/context/context-usage.md`).
         self.last_usage = None;
         compaction.after = self.context_used;
         if let Some(HistoryItem::Compaction(recorded)) = self.history.last_mut() {
@@ -121,7 +121,7 @@ impl App {
     /// Inject the active model's context window in tokens (the boundary's
     /// `/v1/models` `context_length`, the saved settings, or the
     /// `ALTER_ZERO_CONTEXT_WINDOW` override) — `None` (or a meaningless 0)
-    /// hides the footer gauge and disables auto-compact. See `docs/compact.md`.
+    /// hides the footer gauge and disables auto-compact. See `docs/context/compact.md`.
     pub fn set_context_window(&mut self, window: Option<u64>) {
         self.context_window = window.filter(|&w| w > 0);
     }
@@ -147,7 +147,7 @@ impl App {
     /// count is remembered, so the re-estimate every usage report asks for
     /// counts only what is new. A usage report's count is set beside it, and
     /// a history the report no longer describes (compaction, `/clear`,
-    /// backtrack, `/resume`) is re-read from it (`docs/token-estimate.md`).
+    /// backtrack, `/resume`) is re-read from it (`docs/context/token-estimate.md`).
     ///
     /// **An empty conversation estimates zero.** The system prompt and the
     /// standing instructions do ride the next request, but a *booted* session
@@ -196,7 +196,7 @@ impl App {
     /// calibrated estimate of what joined since, when the history only grew
     /// past it; otherwise — the history moved under the base — the whole
     /// context re-estimated, the base moved by the change, and the result
-    /// taken as the new base (`docs/token-estimate.md`).
+    /// taken as the new base (`docs/context/token-estimate.md`).
     pub(super) fn refresh_context_used(&mut self) {
         let now = self.history_signature();
         self.context_synced = Some(now);
@@ -246,7 +246,7 @@ impl App {
     /// against the estimate, for the conversation **on screen** — the viewed
     /// agent's inside its session view, the main session's otherwise. The
     /// `/context` page and the Ctrl+D view count in it
-    /// (`docs/token-estimate.md`).
+    /// (`docs/context/token-estimate.md`).
     #[must_use]
     pub fn context_calibration(&self) -> crate::tokens::Calibration {
         match self.viewed_agent() {
@@ -256,7 +256,7 @@ impl App {
     }
 
     /// The window the running turn compacts against
-    /// (`docs/background-compaction.md` *The lines on the gauge*) — the
+    /// (`docs/context/background-compaction.md` *The lines on the gauge*) — the
     /// gauge's, while the `/settings` **Auto compact** knob is on; `None`
     /// otherwise, and then nothing compacts on its own (`/compact` by hand
     /// still works). The boundary configures the turn's slot with it.
@@ -270,7 +270,7 @@ impl App {
     }
 
     /// The context's size right after the last compaction in the history —
-    /// background compaction's cycle start (`docs/background-compaction.md`
+    /// background compaction's cycle start (`docs/context/background-compaction.md`
     /// *The lines on the gauge*) — or 0 for a conversation with none.
     #[must_use]
     pub fn compaction_cycle_start(&self) -> u64 {
@@ -302,7 +302,7 @@ impl App {
     }
 
     /// A background summary started as job `id`: its coverage ends here, at
-    /// everything recorded so far (`docs/background-compaction.md` *The
+    /// everything recorded so far (`docs/context/background-compaction.md` *The
     /// lifecycle*). The boundary calls it where the turn's
     /// [`StreamEvent::CompactionStart`] lands, so no item of the round about
     /// to start is in it.
@@ -358,7 +358,7 @@ impl App {
         }
     }
 
-    /// Land job `id`: append its marker (`docs/background-compaction.md`
+    /// Land job `id`: append its marker (`docs/context/background-compaction.md`
     /// *The marker*) — everything before the job's start summarized, the
     /// items recorded since kept verbatim — re-read the gauge, and return the
     /// marker for the boundary's `● Context compacted
@@ -388,7 +388,7 @@ impl App {
             .push(HistoryItem::Compaction(compaction.clone()));
         // The gauge re-reads the compacted derivation, and the newest frame
         // described the conversation the marker just replaced
-        // (`docs/context-usage.md`) — `finish_compact`'s rule.
+        // (`docs/context/context-usage.md`) — `finish_compact`'s rule.
         self.refresh_context_used();
         self.last_usage = None;
         compaction.after = self.context_used;
@@ -417,7 +417,7 @@ impl App {
     }
 
     /// A background summary's usage frame: billed, so it joins the
-    /// since-launch ledger (`docs/context-usage.md`) — and only that, its
+    /// since-launch ledger (`docs/context/context-usage.md`) — and only that, its
     /// request being the summarizer's rather than the conversation's.
     pub fn record_compaction_usage(&mut self, usage: &crate::stream::TokenUsage) {
         self.usage_since_launch.record(usage);
@@ -434,7 +434,7 @@ impl App {
 
     /// The verb the live status line wears in place of the turn's own:
     /// `Compacting…` while the turn waits for a background summary at its
-    /// ceiling, else the running task's activeForm (`docs/task-tools.md`),
+    /// ceiling, else the running task's activeForm (`docs/tools/task-tools.md`),
     /// else none.
     #[must_use]
     pub fn live_verb(&self) -> Option<&str> {
@@ -456,7 +456,7 @@ impl App {
     }
 
     /// What the strip's row under the status line says about the background
-    /// summary (`docs/background-compaction.md` *What the user sees*): being
+    /// summary (`docs/context/background-compaction.md` *What the user sees*): being
     /// written and for how long, or written and held until the context
     /// reaches the ceiling's share of the window.
     #[must_use]
@@ -476,7 +476,7 @@ impl App {
 
 /// Where a running turn swaps a summary in for a `window`-token context
 /// window: background compaction's ceiling (`compaction::ceiling`). The
-/// `/context` page's reserve (`docs/context-usage.md`) reads it, so the page
+/// `/context` page's reserve (`docs/context/context-usage.md`) reads it, so the page
 /// can never show a line the turn does not act on.
 #[must_use]
 pub(crate) const fn auto_compact_threshold(window: u64) -> u64 {
@@ -489,7 +489,7 @@ pub(crate) const fn auto_compact_threshold(window: u64) -> u64 {
 /// session's (`App::estimate_context`, which adds the system prompt
 /// and hands in the fragments-led derivation) and a subagent's
 /// ([`crate::agents::AgentRun`], over its own transcript) — so the two can
-/// never disagree about what a message costs (`docs/agent-context-gauge.md`).
+/// never disagree about what a message costs (`docs/agents/agent-context-gauge.md`).
 #[must_use]
 pub(crate) fn estimate_messages_tokens(messages: &[crate::context::ContextMessage]) -> usize {
     let mut count = count_tokens;
@@ -502,7 +502,7 @@ pub(crate) fn estimate_messages_tokens(messages: &[crate::context::ContextMessag
 /// [`estimate_messages_tokens`]' rule for **one** message, counting with
 /// `count`: its text, a flat `IMAGE_INPUT_TOKENS` per attachment, and each
 /// tool call's name and arguments. The Ctrl+D view labels every entry with
-/// it (`docs/context.md`), handing in a memoized counter so a rebuild
+/// it (`docs/context/context.md`), handing in a memoized counter so a rebuild
 /// tokenizes only what is new — and since the gauge sums the very same rule,
 /// the entries add up to what the footer reads.
 pub(crate) fn message_tokens(
@@ -519,7 +519,7 @@ pub(crate) fn message_tokens(
 
 /// A `/compact` marker's payload: the model-written handoff summary the
 /// context derivation bridges into every later request, codex's local
-/// compaction (`docs/compact.md`). Renders as the `● Context compacted` cell
+/// compaction (`docs/context/compact.md`). Renders as the `● Context compacted` cell
 /// (the summary body expands in the Ctrl+O transcript only).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Compaction {
@@ -537,7 +537,7 @@ pub struct Compaction {
     pub after: u64,
     /// Whether this compaction was **auto-triggered** by the context gauge
     /// crossing the threshold (the cell appends `· auto`), vs the manual
-    /// `/compact` command. See `docs/compact.md`.
+    /// `/compact` command. See `docs/context/compact.md`.
     pub auto: bool,
     /// How long the summarization turn ran, in whole seconds — the cell's
     /// ` · {elapsed}` clause ([`format_elapsed`]-humanized). 0 = unknown (an
@@ -548,7 +548,7 @@ pub struct Compaction {
     /// stay verbatim; 0 (a manual or pre-background compaction) covers
     /// everything before the marker. A count back from the marker rather
     /// than an index, so a resume that skips a record ahead of the tail
-    /// still keeps the tail (`docs/background-compaction.md` *The marker*).
+    /// still keeps the tail (`docs/context/background-compaction.md` *The marker*).
     pub kept: usize,
     /// Whether the summary was written in the background while the agent
     /// kept working — the cell's `· background` in place of `· auto`.
@@ -556,7 +556,7 @@ pub struct Compaction {
 }
 
 /// A summary being written in the background, or written and held until a
-/// turn swaps it in (`docs/background-compaction.md` *The lifecycle*).
+/// turn swaps it in (`docs/context/background-compaction.md` *The lifecycle*).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackgroundCompaction {
     /// The job's id in the turn's `compaction::CompactionSlot`.
@@ -576,7 +576,7 @@ pub struct BackgroundCompaction {
 }
 
 /// What the strip's row under the status line says about a background
-/// summary (`docs/background-compaction.md` *What the user sees*).
+/// summary (`docs/context/background-compaction.md` *What the user sees*).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompactionRow {
     /// Being written, for this long.

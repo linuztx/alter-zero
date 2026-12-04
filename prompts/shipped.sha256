@@ -1,5 +1,5 @@
 # Every version of every built-in file the binary has carried, one
-# `sha256sum` line each (docs/builtin-updates.md).
+# `sha256sum` line each (docs/extensions/builtin-updates.md).
 #
 # A seeded copy whose hash is listed here for its path was written by this
 # program and edited by nobody, so a newer release may replace it; any other

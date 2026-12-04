@@ -3,9 +3,10 @@
 //!
 //! It caches the rendered rows of already-complete source lines and re-renders
 //! only the newly-arrived tail, so streaming a reply is O(reply), not O(reply²).
-//! See `docs/markdown.md` and `docs/flicker.md`.
+//! See `docs/rendering/markdown.md` and `docs/architecture/flicker.md`.
 
 use super::assistant::{AssistantRenderer, empty_assistant_row, row_is_blank};
+use super::cached_lines::CachedLines;
 use super::theme::*;
 use super::*;
 
@@ -13,14 +14,14 @@ use super::*;
 /// scrollback as it streams — the boundary's replacement for the old
 /// re-render-the-whole-reply `stable_commit`/`final_commit` pair (which cost
 /// O(reply) *per chunk*, so a long code reply was O(reply²) and starved the
-/// status animation — see `docs/markdown.md`).
+/// status animation — see `docs/rendering/markdown.md`).
 ///
 /// It drives one `AssistantRenderer`, caching the rendered rows of every
 /// **complete** source line (`frozen`) and advancing over only the newly-arrived
 /// lines on each call — so [`commit`](Self::commit)/[`preview`](Self::preview)
 /// cost O(new text), and streaming a whole reply is O(reply).
 ///
-/// Prefix-stability (CLAUDE.md invariant 2) holds by construction: a completed
+/// Prefix-stability (AGENTS.md invariant 2) holds by construction: a completed
 /// source line's rows are frozen (markdown fence + highlight carry are threaded
 /// left-to-right, wrapping is prefix-stable), so a row committed to scrollback
 /// never changes. The still-growing trailing line is withheld from
@@ -35,8 +36,12 @@ pub struct StreamRender {
     pub(super) width: u16,
     /// Renderer state (fence + highlight) entering the trailing partial line.
     renderer: AssistantRenderer,
-    /// Rendered rows of every complete (newline-terminated) source line so far.
-    frozen: Vec<Line<'static>>,
+    /// Rendered rows of every complete (newline-terminated) source line so
+    /// far, kept **compact** (the Ctrl+O transcript's store: one text slab,
+    /// interned styles): they stay until the reply ends, and as owned `Line`s
+    /// a long code reply's rows were twelve times its text (`docs/performance/memory.md`,
+    /// *A streaming reply kept every row it had drawn*).
+    frozen: CachedLines,
     /// Byte offset of the start of the trailing partial line (end of the last
     /// complete line consumed into `frozen`).
     consumed: usize,
@@ -63,7 +68,7 @@ pub struct StreamRender {
     /// content and the region is content-anchored, so a preview that shrinks
     /// by more than what committed lifts the box — and drops it again a
     /// token later, once the next line lands. A slow model makes that a
-    /// visible bounce (`docs/slow-stream.md`): a fence marker renders no row
+    /// visible bounce (`docs/architecture/slow-stream.md`): a fence marker renders no row
     /// where its first two backticks did, a wrapped table header collapses
     /// into a shorter grid or record when its delimiter confirms. So the
     /// preview
@@ -99,7 +104,7 @@ impl StreamRender {
         Self {
             width: 0,
             renderer: AssistantRenderer::new(0, AI_BULLET, ai_color()),
-            frozen: Vec::new(),
+            frozen: CachedLines::default(),
             consumed: 0,
             committed: 0,
             nl_scanned: 0,
@@ -115,10 +120,35 @@ impl StreamRender {
         *self = Self::new();
     }
 
+    /// Test-only: what the cached rows hold.
+    #[cfg(test)]
+    #[must_use]
+    pub(super) fn retained_bytes(&self) -> usize {
+        self.frozen.retained_bytes()
+    }
+
+    /// Whether frozen row `i` is blank.
+    fn frozen_is_blank(&self, i: usize) -> bool {
+        self.frozen
+            .range(i..i + 1)
+            .first()
+            .is_some_and(row_is_blank)
+    }
+
+    /// Row `i` of the virtual `frozen ++ tail` is blank.
+    fn is_blank_at(&self, tail: &[Line<'static>], i: usize) -> bool {
+        let frozen_len = self.frozen.len();
+        if i < frozen_len {
+            self.frozen_is_blank(i)
+        } else {
+            row_is_blank(&tail[i - frozen_len])
+        }
+    }
+
     /// Has any row of this reply reached scrollback since the last
     /// [`reset`](Self::reset)? A reply still on its first line lives only in
     /// the strip's preview; one that has committed rows needs a rebuild to be
-    /// taken back — what a withdrawn reply attempt asks (`docs/offline.md` *A
+    /// taken back — what a withdrawn reply attempt asks (`docs/llm/offline.md` *A
     /// connection lost mid-reply*).
     #[must_use]
     pub const fn has_committed(&self) -> bool {
@@ -164,7 +194,7 @@ impl StreamRender {
     /// **empty** trailing line inside an open table is NOT fed: doing so would
     /// close the table on the clone and pull its rendered block into `commit`'s
     /// stable range mid-stream. The block only becomes real when a non-table
-    /// line completes, or at `finish` (docs/table-streaming.md).
+    /// line completes, or at `finish` (docs/rendering/table-streaming.md).
     fn tail_rows(&self, text: &str) -> Vec<Line<'static>> {
         let tail_src = &text[self.consumed..];
         let mut clone = self.renderer.clone();
@@ -179,15 +209,10 @@ impl StreamRender {
     fn take_rows(&mut self, tail: &[Line<'static>], stable: usize) -> Vec<Line<'static>> {
         let start = self.committed.min(stable);
         let frozen_len = self.frozen.len();
-        let out = (start..stable)
-            .map(|i| {
-                if i < frozen_len {
-                    self.frozen[i].clone()
-                } else {
-                    tail[i - frozen_len].clone()
-                }
-            })
-            .collect();
+        let mut out = self
+            .frozen
+            .owned_range(start.min(frozen_len)..stable.min(frozen_len));
+        out.extend((start.max(frozen_len)..stable).map(|i| tail[i - frozen_len].clone()));
         self.committed = stable.max(self.committed);
         out
     }
@@ -249,7 +274,7 @@ impl StreamRender {
         //    rows, and the strip previews the forming block. A trailing
         //    **header candidate** (`is_table_header_candidate` — a leading
         //    `|`) is withheld the same way before the renderer has consumed
-        //    it (docs/table-streaming.md); and
+        //    it (docs/rendering/table-streaming.md); and
         //  - a trailing line with an **open inline marker** (`has_open_inline` —
         //    an unclosed `**`/`*`/`~~`/`` ` ``/`[`): its closer could still restyle
         //    an already-wrapped row, so the whole line is withheld until it settles
@@ -266,7 +291,7 @@ impl StreamRender {
             // A URL still forming at the line's end (`…see ht`, `http://e.`):
             // autolink detection flips on retroactively — the next chars
             // restyle the whole word blue+underlined — so its wrapped rows
-            // must not reach scrollback as plain prose (docs/links.md).
+            // must not reach scrollback as plain prose (docs/rendering/links.md).
             || crate::links::has_forming_url(tail_src)
         {
             let stable = self.frozen.len();
@@ -304,15 +329,9 @@ impl StreamRender {
     /// withheld. This is [`without_trailing_blanks`] backed off one further row, so
     /// a completed line is never both in scrollback and the preview at once.
     fn stable_keeping_preview_row(&self, tail: &[Line<'static>], total: usize) -> usize {
-        let frozen_len = self.frozen.len();
         let mut s = total;
         while s > self.committed {
-            let row = if s - 1 < frozen_len {
-                &self.frozen[s - 1]
-            } else {
-                &tail[s - 1 - frozen_len]
-            };
-            if row_is_blank(row) {
+            if self.is_blank_at(tail, s - 1) {
                 s -= 1; // withhold trailing blanks
             } else {
                 return s - 1; // withhold this last non-blank row too (it previews)
@@ -327,15 +346,9 @@ impl StreamRender {
     /// 3-newline bug). A blank followed by real content is no longer trailing on
     /// the next call, so it commits then. Gated by the caller to skip code.
     fn without_trailing_blanks(&self, tail: &[Line<'static>], stable: usize) -> usize {
-        let frozen_len = self.frozen.len();
         let mut s = stable;
         while s > self.committed {
-            let row = if s - 1 < frozen_len {
-                &self.frozen[s - 1]
-            } else {
-                &tail[s - 1 - frozen_len]
-            };
-            if row_is_blank(row) {
+            if self.is_blank_at(tail, s - 1) {
                 s -= 1;
             } else {
                 break;
@@ -356,13 +369,13 @@ impl StreamRender {
         tail.extend(self.renderer.flush());
         self.consumed = text.len();
         self.frozen.extend(tail);
-        if self.frozen.is_empty() {
+        if self.frozen.len() == 0 {
             // The whole reply rendered to zero rows (only a code fence) — commit
             // the bullet home once, matching `assistant_lines`.
-            self.frozen.push(empty_assistant_row(
+            self.frozen.extend([empty_assistant_row(
                 &self.renderer.bullet,
                 self.renderer.color,
-            ));
+            )]);
         }
         // Trim trailing blank rows (a model's `…\n\n` before a tool call, or at
         // the reply's end) — the caller adds exactly one spacer — unless the
@@ -371,7 +384,7 @@ impl StreamRender {
         // commits its bullet. Matches `assistant_lines` so the two agree.
         let mut total = self.frozen.len();
         if !self.renderer.in_code() {
-            while total > self.committed && row_is_blank(&self.frozen[total - 1]) {
+            while total > self.committed && self.frozen_is_blank(total - 1) {
                 total -= 1;
             }
         }
@@ -384,7 +397,7 @@ impl StreamRender {
     /// completed since the last call are rendered; the rest are the rows this
     /// render already holds. What the Ctrl+O pager shows of a reply still
     /// streaming, where rendering the whole reply on every frame made each
-    /// scroll key wait behind it (`docs/input-latency.md`).
+    /// scroll key wait behind it (`docs/performance/input-latency.md`).
     #[must_use]
     pub fn whole(&mut self, text: &str, width: u16) -> Vec<Line<'static>> {
         self.whole_after(text, width, 0).0
@@ -414,19 +427,12 @@ impl StreamRender {
         let mut tail = clone.feed_line(&text[self.consumed..]);
         tail.extend(clone.flush());
         let frozen = self.frozen.len();
-        let row = |i: usize| {
-            if i < frozen {
-                &self.frozen[i]
-            } else {
-                &tail[i - frozen]
-            }
-        };
         // The batch render's two closing rules (`assistant_lines`), in its
         // order: trailing blank rows go unless the reply ends inside an open
         // fence, and a reply that renders to nothing keeps its bullet.
         let mut total = frozen + tail.len();
         if !clone.in_code() {
-            while total > 0 && row_is_blank(row(total - 1)) {
+            while total > 0 && self.is_blank_at(&tail, total - 1) {
                 total -= 1;
             }
         }
@@ -435,10 +441,14 @@ impl StreamRender {
             return (vec![home], 0);
         }
         let mut settled = frozen;
-        while settled > 0 && row_is_blank(&self.frozen[settled - 1]) {
+        while settled > 0 && self.frozen_is_blank(settled - 1) {
             settled -= 1;
         }
-        let rows = (from.min(total)..total).map(|i| row(i).clone()).collect();
+        let start = from.min(total);
+        let mut rows = self
+            .frozen
+            .owned_range(start.min(frozen)..total.min(frozen));
+        rows.extend((start.max(frozen)..total).map(|i| tail[i - frozen].clone()));
         (rows, settled.min(total))
     }
 
@@ -455,8 +465,9 @@ impl StreamRender {
     #[must_use]
     pub fn committed_rows(&mut self, text: &str, width: u16) -> Vec<Line<'static>> {
         self.advance(text, width);
-        let mut rows: Vec<Line<'static>> =
-            self.frozen.iter().take(self.committed).cloned().collect();
+        let mut rows = self
+            .frozen
+            .owned_range(0..self.committed.min(self.frozen.len()));
         if self.committed > self.frozen.len() {
             let tail = self.tail_rows(text);
             rows.extend(tail.into_iter().take(self.committed - self.frozen.len()));
@@ -485,14 +496,14 @@ impl StreamRender {
     /// rows are buffered on the clone rather than in `frozen`, and none of them
     /// has committed, so they are uncommitted tail like everything else — the
     /// grid still streams row-by-row with its columns re-fitting as wider cells
-    /// arrive (docs/table-streaming.md).
+    /// arrive (docs/rendering/table-streaming.md).
     ///
     /// Never fewer rows than the strip held a token ago, less what committed
     /// since (`preview_floor`): a trailing line that rendered no row of its
     /// own (a fence marker), a frontier that just committed clean (a closing
     /// fence), or a table re-laid out shorter is padded with blank rows, so
     /// the strip keeps its rows and the box never hops up between tokens
-    /// (`docs/slow-stream.md`).
+    /// (`docs/architecture/slow-stream.md`).
     ///
     /// Capped to the **newest** `max_rows` rows so a tail taller than the strip
     /// (a big table, a very long withheld code line) tail-follows its frontier.
@@ -551,21 +562,26 @@ impl StreamRender {
         // (`tail_rows` carries the same guard, so commit and preview agree on
         // the frontier).
         let tail_src = &text[self.consumed..];
-        let mut tail = if tail_src.is_empty() && clone.in_table() {
-            Vec::new()
-        } else {
-            clone.feed_line(tail_src)
-        };
-        // A table is open — entering the trailing line (`self.renderer`), or
-        // opened/kept open by it (`clone`): flush the buffered block off the
-        // clone so the forming grid renders whole. Nothing of it has committed,
-        // so it all falls inside the uncommitted range below.
-        if self.renderer.in_table() || clone.in_table() {
-            tail.extend(clone.flush());
-        }
+        // The line is still growing, on every chunk: a URL running to its end
+        // is looked up, never interned (`docs/rendering/links.md` *A URL still forming*).
+        let tail = crate::links::rendering_growing_line(tail_src, || {
+            let mut tail = if tail_src.is_empty() && clone.in_table() {
+                Vec::new()
+            } else {
+                clone.feed_line(tail_src)
+            };
+            // A table is open — entering the trailing line (`self.renderer`),
+            // or opened/kept open by it (`clone`): flush the buffered block off
+            // the clone so the forming grid renders whole. Nothing of it has
+            // committed, so it all falls inside the uncommitted range below.
+            if self.renderer.in_table() || clone.in_table() {
+                tail.extend(clone.flush());
+            }
+            tail
+        });
         // The uncommitted rows of the virtual `frozen ++ tail`.
         let skip = self.committed.min(self.frozen.len());
-        let mut rows: Vec<Line<'static>> = self.frozen[skip..].to_vec();
+        let mut rows = self.frozen.owned_range(skip..self.frozen.len());
         rows.extend(
             tail.into_iter()
                 .skip(self.committed.saturating_sub(self.frozen.len())),
@@ -582,7 +598,7 @@ impl StreamRender {
         // a code fence, or only whitespace): batch `assistant_lines` still
         // emits the bullet home, so the preview must match it or the strip
         // would diverge from a repaint.
-        if rows.is_empty() && self.committed == 0 && self.frozen.is_empty() {
+        if rows.is_empty() && self.committed == 0 && self.frozen.len() == 0 {
             rows.push(empty_assistant_row(
                 &self.renderer.bullet,
                 self.renderer.color,
@@ -601,7 +617,7 @@ impl StreamRender {
         // next content will land on. Three shapes used to shrink here and
         // each lifted the box, then dropped it a token later — one frame at
         // a fast stream, a visible bounce at a slow model's pace
-        // (`docs/slow-stream.md`): a closing ``` left nothing to preview, so
+        // (`docs/architecture/slow-stream.md`): a closing ``` left nothing to preview, so
         // the strip dropped its slot *and* its gap (two rows); an opener
         // streamed a backtick at a time rendered no row where its `` `` ``
         // prose had (one row); and a table header wrapped as prose collapsed

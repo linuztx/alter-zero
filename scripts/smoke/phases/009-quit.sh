@@ -9,6 +9,7 @@ smoke_begin
 # only empty it — the app keeps running — and typing "/quit" + Enter (the
 # palette runs the highlighted command) must terminate the process, which ends
 # the tmux session.
+# See docs/architecture/design.md *Quit*.
 S6="${S}_quit"
 launch "$S6" 80 24
 tmux send-keys -t "$S6" -l "a draft the user wants gone"

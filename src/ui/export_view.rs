@@ -1,5 +1,5 @@
 //! The read-only `/export` page, and the plain-text export it produces.
-//! See `docs/export.md`.
+//! See `docs/slash-commands/export.md`.
 //!
 //! The `/donate` page's frame — the family's rules and two-column inset,
 //! the `❯` marker on the highlighted row, the dim hint — over the two
@@ -14,9 +14,10 @@
 //! width it is asked for. The styles are dropped and nothing else is
 //! touched, so a file reads exactly as the terminal did.
 
+use super::cached_lines::CachedLines;
 use super::model_view::{model_placeholder_row, model_rule, model_wrapped_rows};
 use super::theme::*;
-use super::transcript::{agent_transcript_lines, transcript_lines};
+use super::transcript::{agent_transcript_rows, transcript_rows};
 use super::wrap::{clamp_spans, cols, ellipsize};
 use super::*;
 
@@ -85,10 +86,10 @@ fn description(app: &App, target: ExportTarget) -> String {
 /// the two target rows, the highlighted row's description, the key hint,
 /// and a bottom rule — built as **blocks** joined by exactly one blank row
 /// (the `/login` page rule), so no two blank rows ever stack and none hugs
-/// either rule (`docs/view-flow.md` *The frame hugs its content*). What
+/// either rule (`docs/architecture/view-flow.md` *The frame hugs its content*). What
 /// [`render_export_picker`] paints (bottom-anchored) and `export_menu_rows`
 /// counts, so the reserved height and the painted rows can never disagree
-/// (`docs/view-flow.md`). Empty when the page is closed.
+/// (`docs/architecture/view-flow.md`). Empty when the page is closed.
 #[must_use]
 pub fn export_view_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     let Some(picker) = app.export_picker.as_ref() else {
@@ -154,8 +155,8 @@ pub fn export_picker_height(app: &App, width: u16, term_height: u16) -> Option<u
 /// the composer: the title, the blurb, the two rows, the description, the
 /// hint, between the family's rules — bottom-anchored, so a squeezed area
 /// keeps the rows, the hint and the closing rule on screen while the
-/// skipped top flows into scrollback (`docs/view-flow.md`). Pure —
-/// `render_live` paints this. See `docs/export.md`.
+/// skipped top flows into scrollback (`docs/architecture/view-flow.md`). Pure —
+/// `render_live` paints this. See `docs/slash-commands/export.md`.
 pub fn render_export_picker(area: Rect, buf: &mut Buffer, app: &App) {
     super::view_flow::render_framed_tail(area, buf, export_view_lines(app, area.width));
 }
@@ -175,26 +176,34 @@ pub fn render_export_picker(area: Rect, buf: &mut Buffer, app: &App) {
 ///
 /// One thing is rendered differently from the screen on purpose: a link
 /// keeps its address — `label (url)` — whatever the terminal shows
-/// (`docs/links.md` *Labelled links*). On screen the address may sit behind
+/// (`docs/rendering/links.md` *Labelled links*). On screen the address may sit behind
 /// the label as a hyperlink; text has nothing behind it, and a style is
 /// exactly what this drops.
+///
+/// The rows are read as the walk leaves them, compact — a row's text is one
+/// slice of the page's text — and written into a `String` sized to fit, so
+/// the export holds the page and its text and no expanded copy of either: a
+/// `String` and a `Style` per highlighted token peaked near thirty times
+/// the text, and glibc kept most of it (`tests/export_memory.rs`).
 #[must_use]
 pub fn export_text(app: &App, width: u16) -> String {
-    let lines = crate::links::with_target_display(crate::links::TargetDisplay::Shown, || {
-        agent_transcript_lines(app, width).unwrap_or_else(|| transcript_lines(app, width))
+    let rows = crate::links::with_target_display(crate::links::TargetDisplay::Shown, || {
+        agent_transcript_rows(app, width).unwrap_or_else(|| transcript_rows(app, width))
     });
-    let mut rows: Vec<String> = lines
-        .iter()
-        .map(|line| {
-            let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
-            text.trim_end().to_string()
-        })
-        .collect();
-    while rows.last().is_some_and(String::is_empty) {
-        rows.pop();
-    }
-    let mut text = rows.join("\n");
-    if !text.is_empty() {
+    plain_text(&rows)
+}
+
+/// `rows` as plain text: each row's text without the padding a cell
+/// carries on screen, a line each, the trailing blank rows dropped and the
+/// text closed on one newline — or nothing at all when every row is blank.
+fn plain_text(rows: &CachedLines) -> String {
+    let row = |i: usize| rows.row_text(i).trim_end();
+    let Some(last) = (0..rows.len()).rev().find(|&i| !row(i).is_empty()) else {
+        return String::new();
+    };
+    let mut text = String::with_capacity((0..=last).map(|i| row(i).len() + 1).sum());
+    for i in 0..=last {
+        text.push_str(row(i));
         text.push('\n');
     }
     text

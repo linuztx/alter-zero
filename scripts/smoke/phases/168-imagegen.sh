@@ -4,7 +4,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# The `imagegen` tool and skill, ported from OpenAI Codex (docs/imagegen.md).
+# The `imagegen` tool and skill, ported from OpenAI Codex (docs/tools/imagegen.md).
 # Two halves. Signed out, the built-in `imagegen` skill is SEEDED like every
 # built-in but WITHHELD from the walk: `/skills` must not list it, since its
 # whole default path is a tool the session does not offer. Signed in to
@@ -74,7 +74,7 @@ def b64url(raw):
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
 # The access token: claims naming a paid seat and its account. The app reads
-# the payload and never verifies the signature (docs/chatgpt.md).
+# the payload and never verifies the signature (docs/providers/chatgpt.md).
 claims = {
     "https://api.openai.com/auth": {"chatgpt_account_id": "acct-168", "chatgpt_plan_type": "plus"},
     "exp": 4102444800,
@@ -194,7 +194,7 @@ I_CFG2="$SMOKE_TMP/cfg-signed-in"
 mkdir -p "$I_CFG2"
 I_DIR="$(work_dir)"
 # Half-blocks at a fixed cell, so the picture is drawn in the pane's own text
-# (docs/images.md); NO_PROXY keeps a developer's proxy off the loopback.
+# (docs/rendering/images.md); NO_PROXY keeps a developer's proxy off the loopback.
 launch -c "$I_DIR" "$S168B" 100 40 "env $CFG_ENV_NOHIST ALTER_ZERO_CONFIG_DIR=$I_CFG2 ALTER_ZERO_SKILLS_DIR= NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 ALTER_ZERO_OPENAI_ISSUER=$I_BASE ALTER_ZERO_PROVIDERS_FILE=$I_PROVIDERS ALTER_ZERO_PROVIDER=chatgpt_codex ALTER_ZERO_MODEL=gpt-stub CHATGPT_CODEX_REFRESH_TOKEN=rt-168 ALTER_ZERO_IMAGE_PROTOCOL=halfblocks ALTER_ZERO_IMAGE_CELL_SIZE=5x10 $BIN_ABS"
 
 # Signed in, the skill is listed — the same session that withheld nothing.

@@ -1,4 +1,4 @@
-//! The `/mcp` manager's state machine (`docs/mcp.md`).
+//! The `/mcp` manager's state machine (`docs/extensions/mcp.md`).
 
 use super::*;
 use crate::app::{McpClientField, McpClientForm, McpOp, McpPage, McpServerAction, server_actions};
@@ -421,7 +421,7 @@ fn a_rejected_paste_gives_the_field_back_with_its_reason() {
     assert_eq!(app.mcp_menu.as_ref().unwrap().auth.error, None);
 }
 
-// --- a failed sign-in (`docs/mcp.md` *The `/mcp` manager*) ---
+// --- a failed sign-in (`docs/extensions/mcp.md` *The `/mcp` manager*) ---
 
 /// linear's auth page, its sign-in running.
 fn auth_page_app() -> App {
@@ -486,7 +486,7 @@ fn a_failure_no_open_page_takes_is_left_to_the_toast() {
     assert!(!closed.finish_mcp_auth("linear", false, "nope"));
 }
 
-// --- the client form (`docs/mcp.md` *Pre-registered clients*) ---
+// --- the client form (`docs/extensions/mcp.md` *Pre-registered clients*) ---
 
 /// What a sign-in with no client to present asks for.
 fn client_request() -> McpClientRequest {

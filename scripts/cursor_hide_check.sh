@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Focused Red→Green probe for the cursor-hide fix (docs: the term.rs frame hides
-# the hardware cursor for the whole redraw so kitty's cursor-trail can't streak
-# from the top on a resize / reflow). Drive the real binary in tmux, finish a
+# Focused Red→Green probe for the cursor-hide fix (docs/architecture/flicker.md
+# *Cursor visibility*: the term.rs frame hides the hardware cursor for the whole
+# redraw so kitty's cursor-trail can't streak from the top on a resize /
+# reflow). Drive the real binary in tmux, finish a
 # turn, then RECORD THE RAW OUTPUT STREAM (pipe-pane, like smoke.sh Phase 15)
 # across a terminal resize — which runs the Purge reflow that homes the cursor to
 # the top (ESC[H) and clears the screen (ESC[2J/ESC[3J). Assert the reflow HIDES

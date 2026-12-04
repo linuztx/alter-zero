@@ -1,4 +1,4 @@
-//! The read-only `/donate` page. See `docs/donate.md`.
+//! The read-only `/donate` page. See `docs/slash-commands/donate.md`.
 //!
 //! The `/hooks` menu's frame — the family's rules and two-column inset, the
 //! `❯` marker on the highlighted row, the dim hint — over the const
@@ -25,13 +25,13 @@ use crate::app::{DONATION_ADDRESSES, DonationAddress};
 
 /// The title row: `♥ Support Alter Zero` — the heart in its own red, the
 /// words and the name bold and washed left-to-right in the banner's accent →
-/// link gradient (the mascot's own wash, `docs/header.md`). Clamped with a
+/// link gradient (the mascot's own wash, `docs/screen/header.md`). Clamped with a
 /// trailing `…` at a width that can't seat it, like every banner row.
 ///
 /// `before` and `after` are the words on either side of the name, so the
 /// name itself still comes from [`HEADER_NAME`] alone: `Support ` and
-/// nothing here, `Sponsor ` on the `/sponsor` page (`docs/sponsor.md`), and
-/// `Join the ` … ` Discord` on the `/discord` page (`docs/discord.md`) —
+/// nothing here, `Sponsor ` on the `/sponsor` page (`docs/slash-commands/sponsor.md`), and
+/// `Join the ` … ` Discord` on the `/discord` page (`docs/slash-commands/discord.md`) —
 /// both of which open on this row.
 pub(super) fn title_line(before: &str, after: &str, width: u16) -> Line<'static> {
     let title = format!("{before}{HEADER_NAME}{after}");
@@ -53,8 +53,8 @@ pub(super) fn title_line(before: &str, after: &str, width: u16) -> Line<'static>
 /// row one glance wide however many chains an address answers on.
 ///
 /// The `/sponsor` page's rows are the same row over its own catalog
-/// (`docs/sponsor.md`), and the `/discord` page's one row too
-/// (`docs/discord.md`), so the two words arrive as `lead` and `tail`.
+/// (`docs/slash-commands/sponsor.md`), and the `/discord` page's one row too
+/// (`docs/slash-commands/discord.md`), so the two words arrive as `lead` and `tail`.
 pub(super) fn label_line(
     index: usize,
     lead: &str,
@@ -108,7 +108,7 @@ pub(super) fn label_line(
 ///
 /// `link`, when given, is the target the value opens — stamped on every row
 /// of a wrapped value, so any fragment opens the whole target, and
-/// underlined to say so (`docs/links.md`). The donation addresses name none;
+/// underlined to say so (`docs/rendering/links.md`). The donation addresses name none;
 /// the `/sponsor` page's rows and the `/discord` page's invite do.
 pub(super) fn value_box(
     value: &str,
@@ -235,7 +235,7 @@ fn address_block(index: usize, selected: usize, open: bool, width: u16) -> Vec<L
 
 /// Join `blocks` into the framed page: a top rule, the blocks with exactly
 /// one blank row between them (the `/login` page rule, so no two blank rows
-/// ever stack and none hugs either rule — `docs/view-flow.md` *The frame
+/// ever stack and none hugs either rule — `docs/architecture/view-flow.md` *The frame
 /// hugs its content*), and a bottom rule.
 fn donate_page(blocks: Vec<Vec<Line<'static>>>, width: u16) -> Vec<Line<'static>> {
     let mut lines = vec![model_rule(width)];
@@ -263,12 +263,12 @@ fn donate_page(blocks: Vec<Vec<Line<'static>>>, width: u16) -> Vec<Line<'static>
 /// 4. the highlighted address **alone** — its label, box and networks —
 ///    its numbered label saying where it stands among the others. The
 ///    compact pages' `↑`/`↓` slots would sit straight under the top rule
-///    here and hug it blank at the first address (`docs/view-flow.md` *The
+///    here and hug it blank at the first address (`docs/architecture/view-flow.md` *The
 ///    frame hugs its content*), so this page has none.
 ///
 /// The caution and the hint stay on every page: the one says which networks
 /// a coin may go over and the other how to copy it. Only a terminal shorter
-/// than the last page bottom-anchors it (`docs/view-flow.md` *A page that
+/// than the last page bottom-anchors it (`docs/architecture/view-flow.md` *A page that
 /// sheds rows before it flows*). What [`render_donate_picker`] paints and
 /// `donate_menu_rows` counts, so the reserved height and the painted rows can
 /// never disagree. `height` is the terminal's, or the region already reserved
@@ -310,8 +310,8 @@ pub(super) type Blocks = Vec<Vec<Line<'static>>>;
 /// boxes: `header` and `tail` build the blocks above and below the list, and
 /// `block(index, selected, open)` builds entry `index` — its label row, plus
 /// its box and whatever sits under it when `open`. The `/sponsor` page is the
-/// same ladder over its own catalog (`docs/sponsor.md`), and the `/discord`
-/// page over its one invite (`docs/discord.md`).
+/// same ladder over its own catalog (`docs/slash-commands/sponsor.md`), and the `/discord`
+/// page over its one invite (`docs/slash-commands/discord.md`).
 pub(super) fn boxed_list_page(
     height: u16,
     width: u16,
@@ -380,8 +380,8 @@ pub fn donate_picker_height(app: &App, width: u16, term_height: u16) -> Option<u
 /// rounded box, the caution, the hint, between the family's rules —
 /// bottom-anchored, so a squeezed area keeps the boxes, the hint and the
 /// closing rule on screen while the skipped top flows into scrollback
-/// (`docs/view-flow.md`). Pure — `render_live` paints this. See
-/// `docs/donate.md`.
+/// (`docs/architecture/view-flow.md`). Pure — `render_live` paints this. See
+/// `docs/slash-commands/donate.md`.
 pub fn render_donate_picker(area: Rect, buf: &mut Buffer, app: &App) {
     super::view_flow::render_framed_tail(
         area,

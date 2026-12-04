@@ -1,4 +1,4 @@
-//! The Ctrl+D context-debug overlay (`docs/context.md`).
+//! The Ctrl+D context-debug overlay (`docs/context/context.md`).
 
 use super::*;
 use crate::ui::theme::{
@@ -362,7 +362,7 @@ fn the_system_reminder_markers_recede_from_what_they_wrap() {
 
 #[test]
 fn context_lines_show_the_user_instructions_first() {
-    // The AGENTS.md section (docs/project-doc.md) opens the window's first
+    // The AGENTS.md section (docs/context/project-doc.md) opens the window's first
     // user entry inside the one `<system-reminder>` — right after the system
     // prompt, in front of the conversation, exactly what the request carries.
     let mut app = context_fixture();
@@ -438,7 +438,7 @@ fn context_lines_list_image_attachments_under_their_message() {
             .iter()
             .any(|t| t == "  ⎿  [Image #1: /tmp/shot.png] what is this?"),
         "the placeholder names the saved file, exactly as the wire carries \
-         it — this view is what was sent (`docs/image-paste.md`): {texts:?}"
+         it — this view is what was sent (`docs/input/image-paste.md`): {texts:?}"
     );
     assert!(
         texts.iter().any(|t| t == "     image: /tmp/shot.png"),
@@ -508,7 +508,7 @@ fn the_body_marks_the_row_every_entry_header_sits_on() {
     let body = context_body(&context_fixture(), 80);
     assert_eq!(body.headers, vec![0, 3, 6, 10, 15]);
     for &at in &body.headers {
-        let chip = body.lines[at].spans[0].content.trim().to_string();
+        let chip = body.lines()[at].spans[0].content.trim().to_string();
         assert!(
             ["SYSTEM", "USER", "ASSISTANT", "TOOL"].contains(&chip.as_str()),
             "row {at} opens an entry: {chip:?}"
@@ -705,7 +705,7 @@ fn a_body_too_short_to_spare_a_row_pins_nothing() {
 fn an_agent_session_view_shows_the_subagents_own_system_prompt() {
     // The wire hands a subagent the MAIN prompt with the subagent note
     // appended (`prompts/subagent.md`, via `LlmBackend::subagent_config` —
-    // docs/agent-tool.md); the agent session view's Ctrl+D must show that
+    // docs/agents/agent-tool.md); the agent session view's Ctrl+D must show that
     // prompt, or the note can never be verified. The body derives from the
     // agent's own transcript, and the AGENTS.md section stays main-only
     // (subagents get none).
@@ -796,7 +796,7 @@ fn the_tiling_never_glues_a_slash_onto_a_title() {
 #[test]
 fn an_agents_context_view_leads_with_the_briefing_it_opened_on() {
     // A launched subagent opens on the skills `<system-reminder>` and reads
-    // its task behind it (`docs/subagents.md`), so its Ctrl+D has to lead
+    // its task behind it (`docs/agents/subagents.md`), so its Ctrl+D has to lead
     // with the reminder: a view that showed the task alone claimed the agent
     // was sent less than it was, and one that showed the reminder *after* the
     // task would misreport the order the agent read them in.
@@ -851,7 +851,7 @@ fn the_main_view_keeps_the_main_prompt_beside_a_stored_agent_prompt() {
     );
 }
 
-// ===== the ContextCache (docs/context.md) =====
+// ===== the ContextCache (docs/context/context.md) =====
 //
 // The Ctrl+D view redraws every animation frame while a turn runs, and the
 // derived-context walk + wrap is O(conversation) — rebuilt per frame it froze
@@ -867,7 +867,7 @@ fn context_cache_matches_a_fresh_build_and_reuses_it_unchanged() {
     let cached = cache.body(&app, 60).clone();
     assert_eq!(cached, fresh, "the cache serves exactly a fresh build");
     assert_eq!(cache.builds, 1, "first access builds");
-    assert_eq!(cache.line_count(&app, 60), fresh.lines.len());
+    assert_eq!(cache.line_count(&app, 60), fresh.len());
     let _ = cache.body(&app, 60);
     assert_eq!(cache.builds, 1, "an unchanged conversation is a cache hit");
 }
@@ -879,7 +879,7 @@ fn context_cache_rebuilds_on_new_history_a_width_change_and_a_rewind() {
     let _ = cache.body(&app, 60);
     assert_eq!(cache.builds, 1);
     app.record_user_message("fresh turn");
-    let grown: Vec<String> = cache.body(&app, 60).lines.iter().map(plain).collect();
+    let grown: Vec<String> = cache.body(&app, 60).lines().iter().map(plain).collect();
     assert_eq!(cache.builds, 2, "a history append rebuilds");
     assert!(
         grown.iter().any(|t| t.trim_end() == "  ⎿  fresh turn"),
@@ -888,7 +888,7 @@ fn context_cache_rebuilds_on_new_history_a_width_change_and_a_rewind() {
     let _ = cache.body(&app, 50);
     assert_eq!(cache.builds, 3, "a width change rebuilds");
     app.load_session(Vec::new()); // a rewind: same-or-shorter history, new generation
-    let cleared: Vec<String> = cache.body(&app, 50).lines.iter().map(plain).collect();
+    let cleared: Vec<String> = cache.body(&app, 50).lines().iter().map(plain).collect();
     assert_eq!(cache.builds, 4, "a generation bump rebuilds");
     assert!(
         !cleared.iter().any(|t| t.contains("fresh turn")),
@@ -948,7 +948,7 @@ fn context_cache_rebuilds_when_the_leading_fragments_change() {
         "Contents of /r/AGENTS.md (project instructions, checked into the codebase):\n\nguide"
             .to_string(),
     ));
-    let cached: Vec<String> = cache.body(&app, 60).lines.iter().map(plain).collect();
+    let cached: Vec<String> = cache.body(&app, 60).lines().iter().map(plain).collect();
     assert_eq!(cache.builds, 2, "an instructions change rebuilds");
     assert!(cached.iter().any(|t| t.contains("AGENTS.md")), "{cached:?}");
 }
@@ -968,7 +968,7 @@ fn context_cache_tracks_the_viewed_agents_window() {
     let rows = |cache: &mut ContextCache, app: &App| -> Vec<String> {
         cache
             .body(app, 80)
-            .lines
+            .lines()
             .iter()
             .map(|l| plain(l).trim_end().to_string())
             .collect()
@@ -988,7 +988,7 @@ fn context_cache_tracks_the_viewed_agents_window() {
     assert!(back.iter().any(|t| t == "  ⎿  hello"), "{back:?}");
 }
 
-// ===== Ctrl+D context-debug view (docs/context.md) =====
+// ===== Ctrl+D context-debug view (docs/context/context.md) =====
 
 /// A conversation with a system prompt, a user turn, a raw tool record,
 /// and a summary — everything the context window derives from.
@@ -1003,7 +1003,7 @@ fn context_fixture() -> App {
 fn the_context_cache_rebuilds_when_the_theme_changes() {
     // The role chips are coloured, so the cached window is pinned on the
     // active theme: a `/theme` switch rebuilds it in the new palette
-    // (`docs/theme.md`).
+    // (`docs/rendering/theme.md`).
     use crate::app::Theme;
     use crate::ui::palette::{palette_of, with_theme};
     let mut app = App::new();
@@ -1018,12 +1018,12 @@ fn the_context_cache_rebuilds_when_the_theme_changes() {
     let mocha = palette_of(Theme::Mocha).link;
     let dracula = palette_of(Theme::Dracula).link;
     assert!(
-        wears(&cache.body(&app, 60).lines, mocha),
+        wears(&cache.body(&app, 60).lines(), mocha),
         "the user chip in Mocha's link blue"
     );
     assert_eq!(cache.builds, 1);
     let switched = with_theme(Theme::Dracula, || {
-        let lines = cache.body(&app, 60).lines.clone();
+        let lines = cache.body(&app, 60).lines();
         (wears(&lines, dracula), wears(&lines, mocha))
     });
     assert_eq!(
@@ -1057,7 +1057,7 @@ fn frame(input: u64) -> crate::stream::TokenUsage {
 fn the_estimates_count_in_what_the_providers_reports_taught() {
     // Two usage reports that counted the conversation's growth at three
     // halves of the estimate: the view's figures follow, so they and the
-    // footer's gauge speak the provider's tokens (docs/token-estimate.md).
+    // footer's gauge speak the provider's tokens (docs/context/token-estimate.md).
     let mut app = context_fixture();
     app.begin_stream();
     let first = whole_estimate(&app);

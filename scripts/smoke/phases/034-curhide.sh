@@ -15,6 +15,7 @@ smoke_begin
 # (ESC[?25h) after. Pre-fix the reflow only ever Showed the cursor at the end, so
 # no ESC[?25l ever rode the resize frame → the visible cursor got dragged to the
 # top → the trail.
+# See docs/architecture/flicker.md *Cursor visibility*.
 S34="${S}_curhide"
 RAW34="$(mktemp)"
 launch "$S34" 80 24

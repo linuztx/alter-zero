@@ -1,5 +1,5 @@
 //! A plugin's MCP servers: Agent Plugins' closed `mcp.json`, and the
-//! `.mcp.json` Claude Code and Codex plugins carry (`docs/plugins.md`).
+//! `.mcp.json` Claude Code and Codex plugins carry (`docs/extensions/plugins.md`).
 
 use std::collections::BTreeMap;
 

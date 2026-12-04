@@ -1,4 +1,5 @@
 // A local design preview, never a collector: no database, requests or writes.
+// See docs/distribution/telemetry.md *The dashboard*.
 import { createServer } from 'node:http';
 import { renderDashboard, shapeStats, daysBefore, utcDay, windowDays } from '../src/lib.js';
 

@@ -1,3 +1,6 @@
+// The collector's bounded body read: a ping is refused past its size while it
+// streams, before D1 is touched (docs/distribution/telemetry.md *Routes*).
+
 /** Read at most maxBytes of a UTF-8 body, including requests without a length. */
 export async function readBoundedText(request, maxBytes) {
   let reader;

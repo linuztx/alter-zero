@@ -1,4 +1,4 @@
-//! The `/mcp` manager's boundary half (`docs/mcp.md`): building the
+//! The `/mcp` manager's boundary half (`docs/extensions/mcp.md`): building the
 //! [`McpManager`] from the config files at bootstrap, opening the menu over
 //! its snapshot, applying the menu's typed operations, and folding the MCP
 //! event channel's reports back into the app.
@@ -15,7 +15,7 @@ use super::config;
 
 /// Gather everything the manager is built from: the user file parsed here,
 /// the project files taken from the bootstrap-read project layer, scopes
-/// merged approval-aware (`docs/config-review.md`) — an enabled project
+/// merged approval-aware (`docs/config/config-review.md`) — an enabled project
 /// server shadows the user's, one waiting for the review or declined is
 /// listed but held — plus this project's disabled set, the token-store path,
 /// and the timeout knobs. Pure parse/merge over boundary reads. Without a
@@ -110,7 +110,7 @@ pub(crate) fn load_mcp_sources(
             (name, hold)
         })
         .collect();
-    // The enabled plugins' servers (`docs/plugins.md`), after every
+    // The enabled plugins' servers (`docs/extensions/plugins.md`), after every
     // configured one — a name the user or the project already uses stays
     // theirs — each held until the review has passed it.
     let (plugin_entries, plugin_held) = super::plugins::plugin_mcp_entries(trust, plugins, cwd);
@@ -128,7 +128,7 @@ pub(crate) fn load_mcp_sources(
         entries.push(entry);
     }
     // The era cache is retired — a connect re-derives the verdict every
-    // time now, so the file only ever misleads (`docs/mcp.md`).
+    // time now, so the file only ever misleads (`docs/extensions/mcp.md`).
     config::remove_retired_mcp_era_cache();
     // Every provider's key variable — what a project's remote server may not
     // have expanded into its URL or headers.
@@ -148,7 +148,7 @@ pub(crate) fn load_mcp_sources(
         auth_path: config::mcp_auth_path(),
         cwd: Some(cwd.to_path_buf()),
         // This binary, for the tier that detaches a stdio server where no
-        // `setsid` binary exists (`docs/tty-detach.md`) — the shells' helper.
+        // `setsid` binary exists (`docs/tools/tty-detach.md`) — the shells' helper.
         detach_helper: std::env::current_exe().ok(),
         startup_timeout: config::mcp_startup_timeout(),
         tool_timeout: config::mcp_tool_timeout(),
@@ -166,13 +166,13 @@ impl Session<'_> {
         self.app.open_mcp_menu(snapshot);
     }
 
-    /// The `/settings` **MCP** row (`docs/mcp.md`): connect every enabled
+    /// The `/settings` **MCP** row (`docs/extensions/mcp.md`): connect every enabled
     /// server, or stop them all — each keeps its own `/mcp` switch either
     /// way. The offered tools and the servers' instructions follow at once
     /// (`refresh_mcp` rebuilds the next turn's backend when the set moved;
     /// servers that connect later rebuild it as their events land), and
     /// turned on over project servers that wait for the startup review, the
-    /// review asks now — the **Hooks** row's rule (`docs/config-review.md`).
+    /// review asks now — the **Hooks** row's rule (`docs/config/config-review.md`).
     pub(crate) fn apply_mcp_setting(&mut self, on: bool) {
         self.mcp.set_active(on);
         self.models.refresh_mcp();
@@ -191,7 +191,7 @@ impl Session<'_> {
             McpOp::SetDisabled { server, disabled } => {
                 let state = if disabled { "disabled" } else { "enabled" };
                 // A project server's on/off is the review's decision, kept in
-                // trust.json (`docs/config-review.md`); a user server's is the
+                // trust.json (`docs/config/config-review.md`); a user server's is the
                 // user file's per-directory set.
                 if !self.set_project_server(&server, !disabled)
                     && let Err(error) = manager.set_disabled(&server, disabled)
@@ -220,7 +220,7 @@ impl Session<'_> {
             McpOp::SubmitAuthUrl { text } => manager.submit_auth_paste(&text),
             // The client form, submitted: kept with the tokens, then the
             // sign-in again — a client that can't be kept comes back as a
-            // failed sign-in on the page (`docs/mcp.md`).
+            // failed sign-in on the page (`docs/extensions/mcp.md`).
             McpOp::SaveAuthClient {
                 server,
                 issuer,
@@ -239,7 +239,7 @@ impl Session<'_> {
                 },
             ),
             // The form over the client on hand, once a worker has found the
-            // server's authorization server (`docs/mcp.md`).
+            // server's authorization server (`docs/extensions/mcp.md`).
             McpOp::LookUpAuthClient { server } => manager.look_up_client(&server),
             McpOp::ForgetAuthClient { server } => match manager.forget_client(&server) {
                 Ok(()) => self.toast(
@@ -255,7 +255,7 @@ impl Session<'_> {
     }
 
     /// Copy `text` for an `/mcp` page, saying `done` — the `/copy` seam
-    /// (`Session::copy_text`, `docs/copy.md`), so the copy reaches a
+    /// (`Session::copy_text`, `docs/slash-commands/copy.md`), so the copy reaches a
     /// terminal at the far end of SSH or tmux too.
     fn copy_for_mcp(&mut self, text: &str, done: &str) {
         match self.copy_text(text) {
@@ -319,7 +319,7 @@ impl Session<'_> {
     /// Say that an `mcp.json` entry could not be parsed — at startup, and
     /// again when the `/settings` **MCP** row turns MCP on — the hooks-file
     /// rule: a server that vanishes must never do it quietly
-    /// (`docs/mcp.md`). Nothing while MCP is off, when no server is meant to
+    /// (`docs/extensions/mcp.md`). Nothing while MCP is off, when no server is meant to
     /// run.
     pub(crate) fn report_mcp_errors(&mut self) {
         if !self.mcp.is_active() {

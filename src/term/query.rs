@@ -1,13 +1,13 @@
 //! The startup read: what [`InlineViewport::init`] asks the terminal before
 //! the first frame, and the pure scanner that sorts out its answer
-//! (`docs/images.md`, *Asking the terminal*).
+//! (`docs/rendering/images.md`, *Asking the terminal*).
 //!
 //! Invariant 1 allows one stdin reader, and before the loop's `EventStream`
 //! exists the cursor query's read is it — so that one synchronous read is
 //! where any other question for the terminal has to go. The kitty graphics
 //! query and `XTVERSION` ride in the same write, *ahead of* the cursor query
 //! — `XTVERSION` alone where only a link's presentation turns on the answer
-//! (`docs/links.md` *The terminal's own answer*) — and a terminal answers in
+//! (`docs/rendering/links.md` *The terminal's own answer*) — and a terminal answers in
 //! order: the cursor report is always the last
 //! answer, so the read stops the moment it completes. A terminal that does
 //! not know a question says nothing, which is its answer — and costs no
@@ -457,7 +457,7 @@ mod tests {
     #[test]
     fn the_terminals_name_can_be_asked_on_its_own() {
         // How a link shows its target can turn on the name alone
-        // (`docs/links.md` *The terminal's own answer*): no graphics
+        // (`docs/rendering/links.md` *The terminal's own answer*): no graphics
         // question, so no title bracket either — that is for the APC string
         // a hidden tmux would keep as a title.
         assert_eq!(

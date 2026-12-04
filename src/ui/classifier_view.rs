@@ -5,7 +5,7 @@
 //! same role chips over the same verbatim text hung on the same `⎿` gutter
 //! (the sibling page's own builders) — only the entries differ, so this
 //! module is just the body builder and [`super::render_context_view`]
-//! paints either page. See `docs/permissions.md`.
+//! paints either page. See `docs/tools/permissions.md`.
 
 use super::context_view::{DebugBody, body_width, dim_rows, push_entry, text_rows};
 use super::theme::*;
@@ -139,12 +139,10 @@ pub fn classifier_body(app: &App, width: u16) -> DebugBody {
     if width == 0 {
         return body;
     }
-    body.lines.extend(
-        dim_rows(mode_note(app.permission_mode()), width)
-            .into_iter()
-            .map(Line::from),
-    );
-    body.lines.push(Line::default());
+    for row in dim_rows(mode_note(app.permission_mode()), width) {
+        body.push(Line::from(row));
+    }
+    body.push(Line::default());
     let text_width = body_width(width);
     let mut index = 0;
     if let Some(prompt) = app
@@ -173,11 +171,9 @@ pub fn classifier_body(app: &App, width: u16) -> DebugBody {
     }
     let block = app.classifier_context().map(str::trim).unwrap_or_default();
     if block.is_empty() {
-        body.lines.extend(
-            dim_rows(CLASSIFIER_VIEW_EMPTY, width)
-                .into_iter()
-                .map(Line::from),
-        );
+        for row in dim_rows(CLASSIFIER_VIEW_EMPTY, width) {
+            body.push(Line::from(row));
+        }
         return body;
     }
     index += 1;
@@ -196,5 +192,5 @@ pub fn classifier_body(app: &App, width: u16) -> DebugBody {
 /// [`classifier_body`]'s rows alone.
 #[must_use]
 pub fn classifier_lines(app: &App, width: u16) -> Vec<Line<'static>> {
-    classifier_body(app, width).lines
+    classifier_body(app, width).lines()
 }

@@ -15,6 +15,7 @@ smoke_begin
 # return, and assert every part reached the terminal's screen+scrollback —
 # the user bubble included (it sat on the visible screen when the overlay
 # opened, and the old return's window rewrite used to overwrite it).
+# See docs/architecture/design.md *The Ctrl+O tool-output view*.
 S81="${S}_holefree"
 launch "$S81" 80 24
 submit "$S81" "$USER_MSG"

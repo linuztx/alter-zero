@@ -4,7 +4,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# the `/donate` page (docs/donate.md). The `/hooks` browser's
+# the `/donate` page (docs/slash-commands/donate.md). The `/hooks` browser's
 # sibling over the project's crypto donation addresses: a gradient
 # `♥ Support Alter Zero` title over a dim blurb, each address as a numbered
 # `❯ 1. BTC  Bitcoin` row (the ticker and the coin — no network clause)
@@ -15,7 +15,7 @@ smoke_begin
 # moves the `❯`, on to the third (SOL) row and back; `c` copies the
 # highlighted address — the toast names the coin, and the app, inside the
 # phase's tmux, hands it to tmux (`tmux load-buffer`), which keeps it
-# VERBATIM in its paste buffer (Phase 169, docs/copy.md) while the page stays
+# VERBATIM in its paste buffer (Phase 169, docs/slash-commands/copy.md) while the page stays
 # open; Esc brings the composer and its footer back.
 S112="${S}_donate"
 tmux new-session -d -s "$S112" -x 90 -y 40 "$APP"

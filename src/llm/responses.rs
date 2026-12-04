@@ -1,7 +1,7 @@
 //! OpenAI's **Responses** API as a wire format — the one the ChatGPT backend
 //! speaks, and the only one it speaks, and the one xAI's API serves the Grok
 //! sign-in on, with three differences [`super::xai::serves`] decides. See
-//! `docs/chatgpt.md` and `docs/xai.md`.
+//! `docs/providers/chatgpt.md` and `docs/providers/xai.md`.
 //!
 //! Everything here is a **translation**, in both directions, between that
 //! format and the Chat Completions currency the rest of the crate already
@@ -46,7 +46,7 @@ pub fn build_payload(cfg: &ModelConfig, tools: &[Value], messages: &[ChatMessage
 
 /// The Responses request as it is serialized: the `input` items **borrowed
 /// from the conversation** — a picture's `data:` URL is the session's one
-/// shared encoding, never a copy into a tree (`docs/memory.md`) — beside
+/// shared encoding, never a copy into a tree (`docs/performance/memory.md`) — beside
 /// every other field in one small map.
 #[derive(serde::Serialize)]
 struct Request<'a> {
@@ -65,7 +65,7 @@ fn request<'a>(cfg: &ModelConfig, tools: &[Value], messages: &'a [ChatMessage]) 
     if !tools.is_empty() {
         let mut specs = responses_tools(tools);
         // xAI's `/responses` refuses a few schema keywords outright, and an
-        // MCP server's tools often carry one (`docs/xai.md` *The wire*).
+        // MCP server's tools often carry one (`docs/providers/xai.md` *The wire*).
         if super::xai::serves(cfg) {
             for spec in &mut specs {
                 if let Some(parameters) = spec.get_mut("parameters") {
@@ -85,7 +85,7 @@ fn request<'a>(cfg: &ModelConfig, tools: &[Value], messages: &'a [ChatMessage]) 
     // here, so `Off` sends *no* reasoning field rather than a disable the
     // server would reject. Except on xAI's API, whose off switch is the
     // effort `none` — offered only where a model's ladder lists it, so only
-    // ever sent where it is accepted (`docs/xai.md` *The wire*).
+    // ever sent where it is accepted (`docs/providers/xai.md` *The wire*).
     match cfg.thinking {
         Some(super::reasoning::ThinkingMode::Off) if super::xai::serves(cfg) => {
             fields.insert("reasoning".to_string(), json!({"effort": "none"}));
@@ -100,7 +100,7 @@ fn request<'a>(cfg: &ModelConfig, tools: &[Value], messages: &'a [ChatMessage]) 
         }
         None => {}
     }
-    // Codex's fast mode (`docs/fast-mode.md`): the selected speed tier's id,
+    // Codex's fast mode (`docs/llm/fast-mode.md`): the selected speed tier's id,
     // top-level — `priority` — and nothing for standard, which is the
     // backend's own default rather than a value it needs told.
     if let Some(tier) = cfg.service_tier.as_deref() {
@@ -320,7 +320,7 @@ pub enum ResponseEvent {
     Reasoning(String),
     /// A `function_call` item **opened** — the first moment its name is
     /// known, so a call being generated can be named and previewed while its
-    /// arguments stream (`docs/write-streaming.md`). `slot` is the item's
+    /// arguments stream (`docs/tools/write-streaming.md`). `slot` is the item's
     /// `output_index`, which every later frame of the call repeats — `None`
     /// when the frame left it out, for [`ToolStreams`] to key by order.
     ToolOpened { slot: Option<usize>, name: String },
@@ -340,7 +340,7 @@ pub enum ResponseEvent {
         /// Why an **incomplete** response stopped short —
         /// `incomplete_details.reason`, `max_output_tokens` or
         /// `content_filter` — which the bare `incomplete` status does not
-        /// say (`docs/unfinished-replies.md`). `None` for a finished one.
+        /// say (`docs/llm/unfinished-replies.md`). `None` for a finished one.
         reason: Option<String>,
     },
     /// The server failed the response in-band.
@@ -425,7 +425,7 @@ pub fn parse_event(data: &str) -> ResponseEvent {
 /// so every [`ToolCallFragment`] names its call by one key, and a finished
 /// item streams only what no earlier frame did: its name when the item never
 /// announced its opening, its arguments when none of them streamed as deltas
-/// (`docs/write-streaming.md`). The preview gets the whole call either way,
+/// (`docs/tools/write-streaming.md`). The preview gets the whole call either way,
 /// and the tally counts each part of it exactly once.
 ///
 /// A call's frames are keyed by their `output_index`. The field is the
@@ -519,7 +519,7 @@ impl ToolStreams {
     /// its tool's name, empty when no frame named it. The output cap stopping
     /// a response mid-call is what leaves one: the round then has no call to
     /// run, and the continuation says one was cut off
-    /// (`docs/unfinished-replies.md`).
+    /// (`docs/llm/unfinished-replies.md`).
     #[must_use]
     pub fn unfinished(&self) -> Option<String> {
         self.calls
@@ -597,7 +597,7 @@ fn failure_message(value: &Value, data: &str) -> String {
                 .or_else(|| e.as_str())
         })
         // OpenAI's own `error` event names its message at the top level, as
-        // does the frame xAI can open a stream with (`docs/xai.md`).
+        // does the frame xAI can open a stream with (`docs/providers/xai.md`).
         .or_else(|| value.get("message").and_then(Value::as_str))
         .filter(|m| !m.trim().is_empty())
         .map_or_else(|| data.to_string(), str::to_string)
@@ -707,7 +707,7 @@ mod tests {
     fn a_tool_round_becomes_a_function_call_item_and_its_output_item() {
         let assistant = ChatMessage {
             role: "assistant".to_string(),
-            content: MessageContent::Text("running it".to_string()),
+            content: MessageContent::Text("running it".into()),
             tool_calls: vec![ToolCallSpec::function(
                 "call_1",
                 "bash",
@@ -717,7 +717,7 @@ mod tests {
         };
         let result = ChatMessage {
             role: "tool".to_string(),
-            content: MessageContent::Text("a.txt".to_string()),
+            content: MessageContent::Text("a.txt".into()),
             tool_calls: Vec::new(),
             tool_call_id: Some("call_1".to_string()),
         };
@@ -740,7 +740,7 @@ mod tests {
         // tolerates `""`.
         let assistant = ChatMessage {
             role: "assistant".to_string(),
-            content: MessageContent::Text(String::new()),
+            content: MessageContent::Text(String::new().into()),
             tool_calls: vec![ToolCallSpec::function("c", "bash", "{}")],
             tool_call_id: None,
         };
@@ -764,7 +764,7 @@ mod tests {
     #[test]
     fn a_provider_drops_the_fields_its_server_refuses_here_too() {
         // `drop_params` is the provider's, whatever its wire
-        // (docs/user-providers.md).
+        // (docs/providers/user-providers.md).
         let mut cfg = ModelConfig::fallback();
         cfg.cache_key = Some("k".to_string());
         cfg.drop_params = vec!["prompt_cache_key".to_string(), "model".to_string()];
@@ -802,7 +802,7 @@ mod tests {
         );
     }
 
-    /// A config whose requests go to xAI's API (`docs/xai.md`).
+    /// A config whose requests go to xAI's API (`docs/providers/xai.md`).
     fn xai() -> ModelConfig {
         let mut cfg = ModelConfig::fallback();
         cfg.auth = crate::llm::AuthScheme::XaiGrok;
@@ -936,7 +936,7 @@ mod tests {
     #[test]
     fn an_opening_function_call_item_names_its_call() {
         // The name used to arrive only with the finished item, too late to
-        // preview a call being generated (docs/write-streaming.md).
+        // preview a call being generated (docs/tools/write-streaming.md).
         assert_eq!(
             parse_event(
                 r#"{"type":"response.output_item.added","output_index":2,"item":{"type":"function_call","id":"fc_1","call_id":"call_a","name":"write","arguments":""}}"#
@@ -977,7 +977,7 @@ mod tests {
         // A response the output cap stopped mid-call never sends the call's
         // `output_item.done`, so the round has no call to run — but the
         // model was writing one, and the continuation says so
-        // (docs/unfinished-replies.md).
+        // (docs/llm/unfinished-replies.md).
         let mut streams = ToolStreams::default();
         assert_eq!(streams.unfinished(), None, "no call at all");
         streams.opened(Some(0), "read");
@@ -1107,7 +1107,7 @@ mod tests {
 
     #[test]
     fn the_request_borrows_a_pictures_bytes_rather_than_copying_them() {
-        // The whole point of the typed request (`docs/memory.md`): an
+        // The whole point of the typed request (`docs/performance/memory.md`): an
         // `input_image` part's URL is the session's one shared encoding.
         let url = crate::llm::AttachmentUrl::from("data:image/png;base64,AAAA");
         let messages_in = [ChatMessage::with_parts(
@@ -1129,7 +1129,7 @@ mod tests {
 
     #[test]
     fn the_selected_speed_tier_rides_as_the_top_level_service_tier() {
-        // Codex's fast mode on the wire (docs/fast-mode.md): the tier's id,
+        // Codex's fast mode on the wire (docs/llm/fast-mode.md): the tier's id,
         // top-level, beside `reasoning` — and nothing at all for standard,
         // the backend's own default, rather than a `"default"` it would
         // have to know.

@@ -1,4 +1,4 @@
-//! What a plugin directory holds (`docs/plugins.md` *What a plugin adds,
+//! What a plugin directory holds (`docs/extensions/plugins.md` *What a plugin adds,
 //! and under what name*): its manifest by the three formats' precedence, and
 //! its skills, commands, agents, hooks and MCP servers, read onto the types
 //! the session's own registries already hold — a plugin's skill is a
@@ -258,7 +258,7 @@ fn markdown_files(dir: &Path) -> Vec<(PathBuf, PathBuf)> {
 
 /// Which manifest `root` is read by, and where it is: the root `plugin.json`
 /// when it is an Agent Plugins manifest, then Codex's, then Claude Code's;
-/// `None` for a directory with none of them (`docs/plugins.md` *Which
+/// `None` for a directory with none of them (`docs/extensions/plugins.md` *Which
 /// manifest a directory is read by*).
 ///
 /// # Errors

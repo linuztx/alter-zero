@@ -4,7 +4,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# The system prompt flags (docs/system-prompt.md): launched with a persona
+# The system prompt flags (docs/context/system-prompt.md): launched with a persona
 # read from a file and a line appended to it, the request on the wire opens
 # on the file's text, then the appended line, then `## Environment` — the
 # built-in persona nowhere — and Ctrl+D shows the appended line too. The

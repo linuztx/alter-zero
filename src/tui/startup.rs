@@ -1,4 +1,4 @@
-//! Resolving the process arguments before the TUI exists (`docs/cli.md`).
+//! Resolving the process arguments before the TUI exists (`docs/cli/cli.md`).
 //!
 //! `--continue` and `--resume {id}` name a conversation to reopen, so they are
 //! resolved **here, in cooked mode**: [`resolve_cli`] reads and parses the
@@ -9,7 +9,7 @@
 //! untouched; the session it goes into is decided here, the turn it starts
 //! belongs to `bootstrap` (`Session::submit_startup_prompt`). The system
 //! prompt flags' files are read here too, after `-C`, so a bad path is one
-//! line and exit 1 before anything starts (`docs/system-prompt.md`).
+//! line and exit 1 before anything starts (`docs/context/system-prompt.md`).
 //!
 //! The argument grammar, the help pages and the colour rule are the pure
 //! `cli` module's; this is the resolution (which file, does it parse), the
@@ -20,14 +20,13 @@ use std::io::{IsTerminal, Read};
 use std::path::PathBuf;
 use std::time::Instant;
 
-use alter_zero::app::HistoryItem;
 use alter_zero::cli::{self, Cli, HelpPage, HelpStyle, SessionArgs, SessionStart, SystemText};
 use alter_zero::headless;
-use alter_zero::session::{self, SessionMeta};
+use alter_zero::session::{self, Rollout};
 
 use super::resume::{find_session_by_id, list_sessions, sessions_root};
 
-/// What [`resolve_cli`] hands `run` (`docs/cli.md`): the session to open —
+/// What [`resolve_cli`] hands `run` (`docs/cli/cli.md`): the session to open —
 /// or `None` for a fresh one — and the `[PROMPT]` to send into it as its
 /// first turn, if one was given.
 pub(crate) struct Startup {
@@ -35,15 +34,15 @@ pub(crate) struct Startup {
     pub(crate) prompt: Option<String>,
     /// `--permission-mode`: the run's permission seed, in either kind of run.
     pub(crate) permission_mode: Option<alter_zero::permission::PermissionMode>,
-    /// `-p`: run headless, reporting this way (`docs/headless.md`) — the
+    /// `-p`: run headless, reporting this way (`docs/cli/headless.md`) — the
     /// prompt above then already holds what stdin added. `None` is the TUI.
     pub(crate) print: Option<alter_zero::cli::PrintOptions>,
     /// The system prompt flags' texts, files already read
-    /// (`docs/system-prompt.md`).
+    /// (`docs/context/system-prompt.md`).
     pub(crate) system_prompt: SystemPromptFlags,
 }
 
-/// What the run says about its system prompt (`docs/system-prompt.md`):
+/// What the run says about its system prompt (`docs/context/system-prompt.md`):
 /// the persona to use in place of the built-in one, and the text to add
 /// after it — each the flag's text, or its file's, read by [`prepare`].
 #[derive(Debug, Clone, Default)]
@@ -63,18 +62,17 @@ pub(crate) enum StartupSession {
     Picker,
 }
 
-/// A rollout file read + parsed ahead of the TUI. `text` rides along for the
-/// pieces the picker's `ResumeSession` arm also derives from it (the recorded
-/// checkpoints, the torn-tail repair).
+/// A rollout file read + parsed ahead of the TUI, in the one pass the
+/// picker's `ResumeSession` arm reads it in too: the transcript, the recorded
+/// checkpoints, usage and model, and the torn-tail flag — never the file's
+/// text, which nothing after the read needs (`docs/performance/memory.md`).
 pub(crate) struct LoadedSession {
     pub(crate) path: PathBuf,
-    pub(crate) text: String,
-    pub(crate) meta: SessionMeta,
-    pub(crate) items: Vec<HistoryItem>,
+    pub(crate) rollout: Rollout,
 }
 
 /// Parse the process arguments and resolve them to a [`Startup`] directive
-/// (`docs/cli.md`). `Err(code)` means "exit now with this status": usage
+/// (`docs/cli/cli.md`). `Err(code)` means "exit now with this status": usage
 /// errors are 2 (the clap-shaped `error:` trailer on stderr), resolution
 /// failures — nothing to continue, an unknown id, an unreadable file — are
 /// 1, and `--help` / `--version` exit 0 after printing. All printing happens
@@ -85,7 +83,7 @@ pub(crate) fn resolve_cli() -> Result<Startup, i32> {
         // (`mcp` only ever routes as the first argument).
         let page = match std::env::args().nth(1).as_deref() {
             Some("mcp") => HelpPage::Mcp,
-            // …and a `plugin` one the plugin page's (docs/plugins.md).
+            // …and a `plugin` one the plugin page's (docs/extensions/plugins.md).
             Some("plugin") => HelpPage::Plugin,
             _ => HelpPage::Main,
         };
@@ -98,13 +96,13 @@ pub(crate) fn resolve_cli() -> Result<Startup, i32> {
             println!("{}", cli::help(HelpPage::Main, stdout_style()));
             Err(0)
         }
-        // The mcp subcommand family (docs/mcp-cli.md): does its file work
+        // The mcp subcommand family (docs/cli/mcp-cli.md): does its file work
         // and exits — success rides the same Err(0) channel --help uses.
         Cli::Mcp(cmd) => Err(super::mcp_cli::run(&cmd)),
-        // The plugin subcommand family (docs/plugins.md *From a shell*),
+        // The plugin subcommand family (docs/extensions/plugins.md *From a shell*),
         // the same print-and-exit path.
         Cli::Plugin(cmd) => Err(super::plugin_cli::run(&cmd)),
-        // `alter-zero update` (docs/update.md): the same print-and-exit path.
+        // `alter-zero update` (docs/distribution/update.md): the same print-and-exit path.
         Cli::Update => Err(super::update_cli::run()),
         Cli::Version => {
             println!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
@@ -196,7 +194,7 @@ fn prepare(
     };
     let session = resolve_session(start).map_err(Halt::Failed)?;
     // A headless run reads its prompt now, before anything else starts: an
-    // argument, stdin, or both (docs/headless.md).
+    // argument, stdin, or both (docs/cli/headless.md).
     let prompt = if headless {
         Some(super::headless::read_prompt(prompt.as_deref())?)
     } else {
@@ -211,7 +209,7 @@ fn prepare(
 
 /// One system prompt flag's text: given inline, or its file read — at most
 /// one byte past the cap, which is enough to know it is over and is what
-/// keeps `/dev/zero` from filling memory (`docs/system-prompt.md`). `flag`
+/// keeps `/dev/zero` from filling memory (`docs/context/system-prompt.md`). `flag`
 /// names the file flag of this slot in the failure.
 fn system_text(text: Option<SystemText>, flag: &str) -> Result<Option<String>, String> {
     let path = match text {
@@ -232,7 +230,7 @@ fn system_text(text: Option<SystemText>, flag: &str) -> Result<Option<String>, S
 
 /// The style for a page written to a stream: the app's colour when the
 /// stream is a terminal and the environment allows it, plain text otherwise
-/// — a pipe, a log file, `NO_COLOR`, `TERM=dumb` (`docs/cli.md`).
+/// — a pipe, a log file, `NO_COLOR`, `TERM=dumb` (`docs/cli/cli.md`).
 pub(crate) fn help_style(is_terminal: bool) -> HelpStyle {
     let no_color = std::env::var("NO_COLOR").ok();
     let term = std::env::var("TERM").ok();
@@ -282,17 +280,17 @@ fn resolve_session(start: SessionStart) -> Result<Option<StartupSession>, String
 
 /// Read + parse one rollout file for [`StartupSession::Load`], failing fast
 /// with what went wrong — the CLI twin of the picker arm's read, run before
-/// the terminal boots so an error never flashes a TUI.
+/// the terminal boots so an error never flashes a TUI. One pass a line at a
+/// time ([`session::parse_rollout`]): an unreadable file, or one that isn't
+/// UTF-8, fails with the error reading it whole into a string gave.
 fn load_rollout(path: PathBuf) -> Result<LoadedSession, String> {
-    let text = std::fs::read_to_string(&path)
-        .map_err(|err| format!("Failed to read session file {}: {err}", path.display()))?;
-    let Some((meta, items)) = session::parse_session(&text) else {
+    let unreadable =
+        |err: std::io::Error| format!("Failed to read session file {}: {err}", path.display());
+    let file = std::fs::File::open(&path).map_err(unreadable)?;
+    let Some(rollout) =
+        session::parse_rollout(std::io::BufReader::new(file)).map_err(unreadable)?
+    else {
         return Err(format!("Not a session file: {}", path.display()));
     };
-    Ok(LoadedSession {
-        path,
-        text,
-        meta,
-        items,
-    })
+    Ok(LoadedSession { path, rollout })
 }

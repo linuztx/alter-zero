@@ -1,4 +1,4 @@
-//! The inline `/settings` menu's state and key map (`docs/settings.md`).
+//! The inline `/settings` menu's state and key map (`docs/config/settings.md`).
 
 use super::*;
 
@@ -203,10 +203,32 @@ fn typing_filters_on_the_label_and_the_description() {
     assert_eq!(labels(&app), vec!["Project docs"]);
 
     // The row that folds scratchpad edits into the collapsed line says so
-    // (docs/tool-groups.md *Scratchpad edits*).
+    // (docs/tools/tool-groups.md *Scratchpad edits*).
     app.on_key(key(KeyCode::Esc));
     type_query(&mut app, "scratchpad");
     assert_eq!(labels(&app), vec!["Verbose output"]);
+}
+
+#[test]
+fn typing_a_one_word_setting_name_highlights_that_setting() {
+    // The search matches descriptions too, so a description that names
+    // another row puts itself first for a user typing that row's name — the
+    // Verbose output row listing MCP calls took `mcp` from the MCP switch
+    // (smoke Phase 152).
+    for &key in SettingKey::ALL.iter() {
+        let label = key.label();
+        if label.contains(' ') {
+            continue;
+        }
+        let mut app = settings_app();
+        type_query(&mut app, &label.to_lowercase());
+        assert_eq!(
+            app.highlighted_setting().map(|r| r.key),
+            Some(key),
+            "typing {label:?} lists {:?}",
+            labels(&app)
+        );
+    }
 }
 
 #[test]
@@ -333,7 +355,7 @@ fn auto_compaction_obeys_the_setting() {
 #[test]
 fn an_unavailable_image_generation_row_says_how_to_make_it_available() {
     // The one unavailable row whose reason the user can act on: sign in
-    // with ChatGPT (docs/imagegen.md). The others keep the plain toast.
+    // with ChatGPT (docs/tools/imagegen.md). The others keep the plain toast.
     let mut app = settings_app();
     app.set_setting_availability(SettingAvailability {
         imagegen: false,

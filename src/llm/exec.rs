@@ -1,6 +1,6 @@
 //! The real tool executor — the I/O boundary that actually runs a `bash`
 //! command and reads/writes the filesystem for the model's tool calls (see
-//! `docs/tools.md`). The pure cores it wraps (arg parse, the edit engine, the
+//! `docs/tools/tools.md`). The pure cores it wraps (arg parse, the edit engine, the
 //! read formatter, the diff) live in [`crate::llm::tools`].
 //!
 //! Boundary code like `main.rs`/`term.rs`: the process/file I/O is verified by
@@ -16,7 +16,7 @@ use super::tools::{
     self, BashArgs, EditArgs, ReadArgs, TOOL_OUTPUT_MAX_BYTES, ToolCallRequest, ToolOutcome,
     WriteArgs,
 };
-use crate::background::{BackgroundRegistry, BgOrigin};
+use crate::background::{BackgroundRegistry, BgOrigin, OUTPUT_QUEUE_CHUNKS};
 use crate::stream::CancelToken;
 
 /// Runs the model's tool calls. Implemented by [`RealToolExecutor`] in
@@ -30,7 +30,7 @@ pub trait ToolExecutor {
     /// a streaming tool (`bash`, `bash_session`) calls it as the command runs,
     /// so the TUI can tail the running cell (surfaced as
     /// [`ToolScreen`](crate::stream::StreamEvent::ToolScreen); see
-    /// `docs/tool-streaming.md`). A tool that produces its result all at once
+    /// `docs/tools/tool-streaming.md`). A tool that produces its result all at once
     /// (`read`/`write`/`edit`) simply never calls it — the full result still
     /// comes back in the returned [`ToolOutcome`].
     fn execute(
@@ -50,7 +50,7 @@ pub enum ToolProgress<'a> {
     /// good, `live` rows that replace the previous `live` — the line a plain
     /// command is still drawing, the rows a terminal can still redraw
     /// ([`crate::stream::StreamEvent::ToolScreen`],
-    /// `docs/interactive-shell.md`).
+    /// `docs/tools/interactive-shell.md`).
     Screen { settled: &'a str, live: &'a str },
     /// The call's header, refined
     /// ([`crate::stream::StreamEvent::ToolTitle`]).
@@ -63,15 +63,15 @@ const BASH_POLL_INTERVAL: Duration = Duration::from_millis(20);
 
 /// The real executor: runs commands under `sh -c` and touches the filesystem in
 /// the app's working directory. Stateless — paths resolve against the process
-/// cwd, the same trust model as the `!` shell (`docs/shell-command.md`).
+/// cwd, the same trust model as the `!` shell (`docs/input/shell-command.md`).
 /// An attached [`BackgroundRegistry`] enables `run_in_background` and the
-/// Ctrl+B handoff for `bash` (see `docs/background.md`); without one those
+/// Ctrl+B handoff for `bash` (see `docs/tools/background.md`); without one those
 /// resolve as recoverable errors / are unavailable.
 #[derive(Debug, Clone, Default)]
 pub struct RealToolExecutor {
     background: Option<BackgroundRegistry>,
     /// The launching **subagent**, when this executor runs one's tool calls
-    /// (`docs/agent-tool.md`): its `run_in_background` launches carry this
+    /// (`docs/agents/agent-tool.md`): its `run_in_background` launches carry this
     /// origin into the shared shell list, and the Ctrl+B latch is left alone
     /// (the handoff belongs to the main turn's foreground command — a
     /// subagent's concurrent `bash` must never steal it).
@@ -86,14 +86,14 @@ pub struct RealToolExecutor {
     /// The active model's image-input support (`ModelConfig::vision`):
     /// `Some(false)` makes an image `read` fail as a recoverable error
     /// instead of attaching pixels the provider would reject with the whole
-    /// turn (`docs/tools.md`). `None`/`Some(true)` attach as normal.
+    /// turn (`docs/tools/tools.md`). `None`/`Some(true)` attach as normal.
     vision: Option<bool>,
     /// The `imagegen` tool's sign-in and output folder, when the backend
-    /// offers it (`docs/imagegen.md`). `None` declines a call recoverably —
+    /// offers it (`docs/tools/imagegen.md`). `None` declines a call recoverably —
     /// a model can name a tool it was never offered.
     imagegen: Option<crate::llm::imagegen::ImagegenSetup>,
     /// The images the conversation holds as of the round being answered,
-    /// which the backend records each round (`docs/imagegen.md`): what an
+    /// which the backend records each round (`docs/tools/imagegen.md`): what an
     /// `imagegen` call's `num_last_images_to_include` takes the newest of.
     /// Empty when nothing records them.
     conversation_images: crate::llm::imagegen::ConversationImages,
@@ -106,7 +106,7 @@ impl RealToolExecutor {
     }
 
     /// Attach the shared background registry (the production path — `main.rs`
-    /// threads it through the backend). See `docs/background.md`.
+    /// threads it through the backend). See `docs/tools/background.md`.
     #[must_use]
     pub fn with_background(mut self, registry: BackgroundRegistry) -> Self {
         self.background = Some(registry);
@@ -114,7 +114,7 @@ impl RealToolExecutor {
     }
 
     /// Attribute this executor's background launches to a **subagent**
-    /// (`docs/agent-tool.md`): its `run_in_background` shells join the same
+    /// (`docs/agents/agent-tool.md`): its `run_in_background` shells join the same
     /// shared list — stacking into the footer count — tagged with the
     /// launcher, while the Ctrl+B handoff latch stays untouched (it belongs
     /// to the main turn's foreground command).
@@ -134,7 +134,7 @@ impl RealToolExecutor {
     }
 
     /// Tell the executor the active model's image-input support (the backend
-    /// copies it off its `ModelConfig`). See `docs/tools.md`.
+    /// copies it off its `ModelConfig`). See `docs/tools/tools.md`.
     #[must_use]
     pub fn with_vision(mut self, vision: Option<bool>) -> Self {
         self.vision = vision;
@@ -143,7 +143,7 @@ impl RealToolExecutor {
 
     /// Run `imagegen` calls with this sign-in and output folder — the
     /// backend copies its own on, when it offers the tool
-    /// (`docs/imagegen.md`).
+    /// (`docs/tools/imagegen.md`).
     #[must_use]
     pub fn with_imagegen(mut self, setup: Option<crate::llm::imagegen::ImagegenSetup>) -> Self {
         self.imagegen = setup;
@@ -151,7 +151,7 @@ impl RealToolExecutor {
     }
 
     /// Read the conversation's images from `images`, the handle the backend
-    /// records each round's request into (`docs/imagegen.md`).
+    /// records each round's request into (`docs/tools/imagegen.md`).
     #[must_use]
     pub fn with_conversation_images(
         mut self,
@@ -172,7 +172,7 @@ impl ToolExecutor for RealToolExecutor {
         let background = self.background.as_ref();
         let origin = self.bg_origin.as_ref();
         // The calls to a running session, one tool per action
-        // (docs/bash-tools.md), all through the one runner.
+        // (docs/tools/bash-tools.md), all through the one runner.
         let session = |parsed: Result<SessionCall, String>,
                        on_output: &mut dyn FnMut(ToolProgress<'_>)| {
             match parsed {
@@ -206,7 +206,7 @@ impl ToolExecutor for RealToolExecutor {
                 tools::parse_args::<tools::SessionArgs>(&call.arguments).map(SessionCall::legacy),
                 on_output,
             ),
-            "read" => run_read(&call.arguments, self.vision),
+            "read" => run_read(&call.arguments, self.vision, cancel),
             "write" => run_write(&call.arguments),
             "edit" => run_edit(&call.arguments),
             crate::llm::imagegen::IMAGEGEN_TOOL_NAME => match &self.imagegen {
@@ -225,10 +225,10 @@ impl ToolExecutor for RealToolExecutor {
 }
 
 /// The model-facing result of a `bash` call started in the background on a
-/// **pipe** — where no terminal could be had (docs/bash-tools.md) — what the
+/// **pipe** — where no terminal could be had (docs/tools/bash-tools.md) — what the
 /// tool result says (the cell shows the fixed backgrounded row instead): the
 /// session id `bashwait`/`bashkill` take back, the log to `read` mid-run,
-/// and the promise of the final output. See `docs/background.md`.
+/// and the promise of the final output. See `docs/tools/background.md`.
 #[must_use]
 pub fn background_launch_text(task: &crate::background::LaunchedTask) -> String {
     format!(
@@ -242,7 +242,7 @@ pub fn background_launch_text(task: &crate::background::LaunchedTask) -> String 
 
 /// The model-facing result of a `bash` call started in the background — in
 /// a terminal of its own, so a question it asks can be answered
-/// (docs/bash-tools.md).
+/// (docs/tools/bash-tools.md).
 #[must_use]
 pub fn tty_background_launch_text(task: &crate::background::LaunchedTask) -> String {
     format!(
@@ -256,7 +256,7 @@ pub fn tty_background_launch_text(task: &crate::background::LaunchedTask) -> Str
 
 /// The model-facing result of a **Ctrl+B handoff** of a command that had
 /// not yet settled: the user moved it on, the session keeps running, and the
-/// model can come back to it (docs/bash-tools.md).
+/// model can come back to it (docs/tools/bash-tools.md).
 #[must_use]
 pub fn tty_handoff_text(task: &crate::background::LaunchedTask) -> String {
     format!(
@@ -277,7 +277,7 @@ pub fn tty_handoff_text(task: &crate::background::LaunchedTask) -> String {
 /// waiting, or it treats the acknowledgement as an anomaly and re-reads the
 /// log round after round. The launch facts (the log, the completion promise)
 /// are embedded verbatim so the two variants can never drift. See
-/// `docs/background.md`.
+/// `docs/tools/background.md`.
 #[must_use]
 pub fn background_handoff_text(task: &crate::background::LaunchedTask) -> String {
     format!(
@@ -296,7 +296,7 @@ fn arg_error(err: String) -> ToolOutcome {
     ToolOutcome::error(err)
 }
 
-/// `bash` (`docs/bash-tools.md`): run the command in a **terminal of its
+/// `bash` (`docs/tools/bash-tools.md`): run the command in a **terminal of its
 /// own** ([`run_tty`]) and return once it exits, stops to wait for input, or
 /// its `wait` passes — the command still running then goes on as a session.
 /// `wait: 0` (or the old `run_in_background`, or a trailing `&`) starts it in
@@ -316,7 +316,7 @@ fn run_bash(
         Err(e) => return arg_error(e),
     };
     // A Ctrl+B pressed before this command started belongs to nothing — drop
-    // it so it can't instantly background us (docs/background.md). The latch
+    // it so it can't instantly background us (docs/tools/background.md). The latch
     // is the MAIN turn's alone: a subagent's executor (origin set) leaves it
     // for the foreground command it actually belongs to.
     if let Some(registry) = background
@@ -333,10 +333,10 @@ fn run_bash(
 }
 
 /// `bash` on a **pipe** — the fallback where no terminal can be had
-/// (docs/bash-tools.md): stdin `/dev/null`, combined stdout+stderr folded
+/// (docs/tools/bash-tools.md): stdin `/dev/null`, combined stdout+stderr folded
 /// the way a terminal would show it and kept with both ends ([`PipeOutput`]),
 /// streamed as it arrives so the TUI tails the running cell
-/// (`docs/tool-streaming.md`), framed as codex does (`Exit code: N` +
+/// (`docs/tools/tool-streaming.md`), framed as codex does (`Exit code: N` +
 /// output). A `wait` that passes hands the command to the background
 /// registry, still running, as a session; with no registry to hold it, it is
 /// stopped there.
@@ -383,7 +383,7 @@ fn run_piped(
     // **group** kill reaps the whole tree, so the reader-thread joins can't
     // hang) and has **no controlling terminal** — a `/dev/tty` password
     // prompt (`sudo`) errors at once instead of hijacking the TUI (see
-    // `crate::subprocess`, docs/tools.md).
+    // `crate::subprocess`, docs/tools/tools.md).
     let mut child = match crate::subprocess::spawn_detached_in(
         detach_helper,
         crate::subprocess::tool_shell(),
@@ -398,7 +398,9 @@ fn run_piped(
     // folds them in arrival order ([`PipeOutput`]) and streams the running
     // cell through `on_output`.
     let cap = TOOL_OUTPUT_MAX_BYTES;
-    let (chunk_tx, chunk_rx) = mpsc::channel::<Vec<u8>>();
+    // A few chunks deep: a command printing faster than the fold waits for
+    // room rather than queueing the difference (`docs/performance/memory.md`).
+    let (chunk_tx, chunk_rx) = mpsc::sync_channel::<Vec<u8>>(OUTPUT_QUEUE_CHUNKS);
     let out_pipe = child.stdout.take();
     let out_tx = chunk_tx.clone();
     let out_reader = std::thread::spawn(move || {
@@ -419,8 +421,10 @@ fn run_piped(
     let start = Instant::now();
     let mut timed_out = false;
     let status = loop {
-        // Absorb whatever output is available right now.
-        while let Ok(chunk) = chunk_rx.try_recv() {
+        // Absorb what output is available right now — a few chunks at a
+        // time, so a printer faster than the fold cannot keep the loop from
+        // looking at Esc and the call's wait below.
+        for chunk in chunk_rx.try_iter().take(OUTPUT_QUEUE_CHUNKS) {
             output.absorb(&chunk, on_output);
         }
         if cancel.is_cancelled() {
@@ -506,17 +510,18 @@ fn run_piped(
     // Even on a clean exit, reap any process the command backgrounded — it holds
     // the pipe open, so joining the readers below would otherwise block on it.
     // The model is told when there was one (`server &`): it would otherwise go
-    // looking for what it started (docs/bash-tools.md).
+    // looking for what it started (docs/tools/bash-tools.md).
     let stranded = !timed_out && crate::subprocess::group_outlives(&child);
     crate::subprocess::kill_process_group(&mut child);
-    let _ = out_reader.join();
-    let _ = err_reader.join();
-    // Drain any output buffered after the last poll, then settle the line
-    // still being drawn (never newline-terminated) so `on_output` has seen it
-    // all.
-    while let Ok(chunk) = chunk_rx.try_recv() {
+    // Drain what the readers still hold until they end at EOF — before the
+    // joins, since a reader can be waiting for room in the channel — then
+    // settle the line still being drawn (never newline-terminated) so
+    // `on_output` has seen it all.
+    while let Ok(chunk) = chunk_rx.recv() {
         output.absorb(&chunk, on_output);
     }
+    let _ = out_reader.join();
+    let _ = err_reader.join();
     let combined = output.finish(on_output);
 
     if timed_out {
@@ -546,14 +551,14 @@ fn run_piped(
         image_withheld: false,
         tasks: None,
         context,
-        // The status the frame above names, as data (docs/rollout-records.md).
+        // The status the frame above names, as data (docs/sessions/rollout-records.md).
         exit_code,
         error_kind: None,
         note: None,
     }
 }
 
-/// `bash` in a terminal of its own (`docs/bash-tools.md`): start the command
+/// `bash` in a terminal of its own (`docs/tools/bash-tools.md`): start the command
 /// and wait for it to **settle** — exit, stop at a prompt, or pass its `wait`
 /// (`pty::settle`: a quiet command is not a waiting one). A command that
 /// finished reports its whole output as data, exactly what a pipe returned
@@ -659,7 +664,7 @@ fn run_tty(
 }
 
 /// One call to a running session, whichever tool made it
-/// (`docs/bash-tools.md`): `bashsend` types and waits briefly for the
+/// (`docs/tools/bash-tools.md`): `bashsend` types and waits briefly for the
 /// answer, `bashwait` only waits, `bashkill` stops — and the legacy
 /// `bash_session` any mix of the three.
 struct SessionCall {
@@ -711,7 +716,7 @@ impl SessionCall {
     }
 }
 
-/// A call to a running session (`docs/bash-tools.md`): type into it, wait on
+/// A call to a running session (`docs/tools/bash-tools.md`): type into it, wait on
 /// it, or stop it — then report what it printed since the model's last look,
 /// under the frame saying where it stands. Works on every shell the registry
 /// holds: a terminal session takes typed input, a pipe task only a `<C-c>`
@@ -756,20 +761,20 @@ fn run_session(
     let mut parts = parse_input(call.input.as_deref().unwrap_or_default());
     // A key named alone with its brackets forgotten (`F3`, `Esc`) is that
     // key to a full-screen program, which reads every keystroke as a command
-    // — at a line prompt the name may be the answer (docs/interactive-shell.md).
+    // — at a line prompt the name may be the answer (docs/tools/interactive-shell.md).
     if io.modes().full_screen
         && let Some(key) = call.input.as_deref().and_then(bare_key)
     {
         parts = vec![crate::pty::keys::InputPart::Key(key)];
     }
     // Codes a terminal writes to programs are no keys: a program would take
-    // them as typing (docs/interactive-shell.md).
+    // them as typing (docs/tools/interactive-shell.md).
     let dropped = strip_output_codes(&mut parts);
     // A secret is typed as text, whatever its characters: its placeholder is
     // expanded here, inside the text runs the key notation left — never
     // before it, where a value holding `\n`, `<Up>` or `&lt;` would be read
     // as keys — and a placeholder naming nothing stored refuses the call
-    // before a key is typed (docs/secrets.md).
+    // before a key is typed (docs/slash-commands/secrets.md).
     if let Some(secrets) = registry.secrets() {
         let refused = secrets.with(|store| {
             let refusal = store.refusal_for(parts.iter().filter_map(|part| match part {
@@ -793,7 +798,7 @@ fn run_session(
         }
     }
     // The header names the command the keys go to
-    // (docs/interactive-shell.md).
+    // (docs/tools/interactive-shell.md).
     on_output(ToolProgress::Title(&tools::session_title(
         &session.command,
         call.input.as_deref(),
@@ -895,7 +900,7 @@ fn run_session(
     // waiting for input` note still on the board would only reach it after
     // this answer. After the look, not before it — a note the loop posts
     // later finds the prompt seen and is not posted at all
-    // (docs/bash-tools.md *One notice per exit*).
+    // (docs/tools/bash-tools.md *One notice per exit*).
     registry.retract_shell_notices(id, origin.map(|origin| origin.agent_id.as_str()));
     // What the model is told beyond the report — never the cell, which shows
     // what happened (its state row says where the session stands).
@@ -929,7 +934,7 @@ fn run_session(
     ToolOutcome {
         ok: !matches!(status, Status::Exited(code) if code != Some(0)),
         context: (!notes.is_empty()).then(|| format!("{report}\n{}", notes.join("\n"))),
-        // The call that saw the session exit records how (docs/rollout-records.md).
+        // The call that saw the session exit records how (docs/sessions/rollout-records.md).
         exit_code: match status {
             Status::Exited(code) => code,
             _ => None,
@@ -940,7 +945,7 @@ fn run_session(
 
 /// A call to a session that exited before it could act — the session ended
 /// while the model was writing the call, so no note had told the model yet
-/// (`docs/bash-tools.md` *One notice per exit*). The look covers the exit, as
+/// (`docs/tools/bash-tools.md` *One notice per exit*). The look covers the exit, as
 /// a call that saw it happen reports it: what the command printed since the
 /// model's last look under its exit code — and, for the model alone, what
 /// became of the call's own keys or kill, and who stopped the session when
@@ -977,14 +982,14 @@ fn claimed_exit_report(
     }
 }
 
-/// How long a stop gives the command to end by itself (`docs/bash-tools.md`):
+/// How long a stop gives the command to end by itself (`docs/tools/bash-tools.md`):
 /// half after the `SIGINT` a person's Ctrl+C sends, half after the `SIGTERM`
 /// every daemon handles, before whatever is left is killed. A `docker compose
 /// up` stopped with `SIGKILL` alone leaves its containers running.
 pub const KILL_GRACE: Duration = Duration::from_secs(2);
 
 /// Stop a session the way a person would, then make sure
-/// (`docs/bash-tools.md`): `SIGINT` to everything in it, then `SIGTERM`, each
+/// (`docs/tools/bash-tools.md`): `SIGINT` to everything in it, then `SIGTERM`, each
 /// given half of [`KILL_GRACE`] to end it — a program still waiting at a
 /// prompt after one gets the next at once — and `SIGKILL` for whatever is
 /// left, the session's whole process tree included.
@@ -1026,7 +1031,7 @@ fn stop_session(
 /// How long a kill waits for the killed command's last output and exit.
 const SESSION_STOP_WAIT: Duration = Duration::from_secs(3);
 
-/// `bashlist` (`docs/bash-tools.md`): every running session — its id, its
+/// `bashlist` (`docs/tools/bash-tools.md`): every running session — its id, its
 /// command, how long it has run, and whether it waits for input — so a model
 /// that lost an id to a `/compact` or a `/resume` finds it without guessing.
 fn run_list(background: Option<&BackgroundRegistry>) -> ToolOutcome {
@@ -1046,7 +1051,7 @@ fn run_list(background: Option<&BackgroundRegistry>) -> ToolOutcome {
 /// report covered the exit; otherwise the session is another conversation's,
 /// which its exit is reported to. "Already reported or never existed" sent a
 /// model looking for an output it had never been shown
-/// (`docs/bash-tools.md` *One notice per exit*).
+/// (`docs/tools/bash-tools.md` *One notice per exit*).
 fn unknown_session_text(
     id: &str,
     running: &[(String, String)],
@@ -1110,7 +1115,7 @@ fn unknown_session_text(
 /// caller can merge and stream it. Draining to EOF (rather than stopping at a
 /// cap) keeps a chatty command from blocking on a full pipe; the caller bounds
 /// what it *retains*. Stops early if the receiver has hung up.
-fn drain_pipe(mut pipe: impl Read, tx: &mpsc::Sender<Vec<u8>>) {
+fn drain_pipe(mut pipe: impl Read, tx: &mpsc::SyncSender<Vec<u8>>) {
     let mut chunk = vec![0u8; 64 * 1024];
     loop {
         match pipe.read(&mut chunk) {
@@ -1132,11 +1137,11 @@ fn drain_pipe(mut pipe: impl Read, tx: &mpsc::Sender<Vec<u8>>) {
 /// two frames ([`crate::pty::pace`]).
 const PIPE_STREAM_INTERVAL: Duration = Duration::from_millis(50);
 
-/// A plain command's output as it arrives (`docs/interactive-shell.md`):
+/// A plain command's output as it arrives (`docs/tools/interactive-shell.md`):
 /// folded the way a terminal would show it ([`Fold`] — a `\r`-redrawn
 /// progress bar is one line in its final state, colour escapes gone), each
 /// line kept once it ends — both ends of the output past the cap, the cut
-/// marked ([`HeadTail`], `docs/bash-tools.md`) — and streamed to the running
+/// marked ([`HeadTail`], `docs/tools/bash-tools.md`) — and streamed to the running
 /// cell as [`ToolProgress::Screen`]: the ended lines appended, the line still
 /// being drawn redrawn in place.
 ///
@@ -1248,11 +1253,13 @@ impl PipeOutput {
 
 /// `read`: an image file (`tools::is_image_path`) is returned visually — see
 /// [`read_image`]; a text file returns `cat -n`-style numbered lines,
-/// byte-capped. On a model whose `/v1/models` record said "no image input"
-/// (`vision == Some(false)`), an image read fails as a recoverable error
-/// before touching the file — attaching would make the provider fail the
-/// whole turn instead (`docs/tools.md`).
-fn run_read(arguments: &str, vision: Option<bool>) -> ToolOutcome {
+/// byte-capped, read as a stream so that a window of a huge log costs the
+/// window ([`tools::read_window`], `docs/performance/memory.md`). On a model whose
+/// `/v1/models` record said "no image input" (`vision == Some(false)`), an
+/// image read fails as a recoverable error before touching the file —
+/// attaching would make the provider fail the whole turn instead
+/// (`docs/tools/tools.md`).
+fn run_read(arguments: &str, vision: Option<bool>, cancel: &CancelToken) -> ToolOutcome {
     let args: ReadArgs = match tools::parse_args(arguments) {
         Ok(a) => a,
         Err(e) => return arg_error(e),
@@ -1266,96 +1273,246 @@ fn run_read(arguments: &str, vision: Option<bool>) -> ToolOutcome {
         ));
     }
     let path = Path::new(&args.file_path);
-    let bytes = match std::fs::read(path) {
-        Ok(b) => b,
-        Err(err) => return ToolOutcome::error(format!("could not read {}: {err}", args.file_path)),
+    let failed = |err: std::io::Error| {
+        ToolOutcome::error(format!("could not read {}: {err}", args.file_path))
     };
     if tools::is_image_path(&args.file_path) {
-        return read_image(&args.file_path, &bytes);
+        // A file too large to shrink is answered from its header, never read
+        // whole: a disk image named `.png` is gigabytes.
+        if let Ok(meta) = std::fs::metadata(path)
+            && meta.is_file()
+            && meta.len() > READ_IMAGE_WHOLE_MAX_BYTES
+        {
+            return read_large_image(&args.file_path, meta.len());
+        }
+        return match std::fs::read(path) {
+            Ok(bytes) => read_image(&args.file_path, &bytes),
+            Err(err) => failed(err),
+        };
     }
-    let content = String::from_utf8_lossy(&bytes);
-    if content.is_empty() {
-        return ToolOutcome::ok(format!("(file {} is empty)", args.file_path));
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(err) => return failed(err),
+    };
+    let reader = std::io::BufReader::new(Cancellable {
+        inner: file,
+        cancel,
+    });
+    match tools::read_window(reader, args.offset, args.limit, TOOL_OUTPUT_MAX_BYTES) {
+        Ok(tools::ReadWindow::Empty) => {
+            ToolOutcome::ok(format!("(file {} is empty)", args.file_path))
+        }
+        Ok(tools::ReadWindow::Text(output, truncated)) => {
+            ToolOutcome::ok(output).with_truncated(truncated)
+        }
+        Err(err) => failed(err),
     }
-    let numbered = tools::format_read(&content, args.offset, args.limit);
-    let (output, truncated) = tools::truncate_output(numbered, TOOL_OUTPUT_MAX_BYTES);
-    ToolOutcome::ok(output).with_truncated(truncated)
 }
 
-/// The image branch of `read` (`docs/tools.md`): bound the size, sniff the
+/// A reader that gives way when the turn is cancelled: a `read` streams its
+/// file, so a file with no end (`/dev/zero`) or a very slow one stops at
+/// Esc instead of holding the turn's thread for good.
+struct Cancellable<'a, R> {
+    inner: R,
+    cancel: &'a CancelToken,
+}
+
+impl<R: Read> Read for Cancellable<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.cancel.is_cancelled() {
+            return Err(std::io::Error::other("the read was interrupted"));
+        }
+        self.inner.read(buf)
+    }
+}
+
+/// The image branch of `read` (`docs/tools/tools.md`): bound the size, sniff the
 /// real format from the bytes (the MIME must match the content, not the
 /// extension, or a provider decodes garbage), read the header dimensions, and
 /// return the facts as the text output with the base64 `data:` URL riding
 /// [`ToolOutcome::image`] — the agent loop attaches it as a follow-up user
 /// message. Every failure is a recoverable error the model reads.
 fn read_image(path: &str, bytes: &[u8]) -> ToolOutcome {
-    const MB: f64 = 1024.0 * 1024.0;
     // Sniff the content (magic bytes), the clipboard module's pattern — an
     // io::Error is impossible over an in-memory cursor but handled anyway.
-    let reader = match image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format() {
-        Ok(reader) => reader,
-        Err(err) => return ToolOutcome::error(format!("could not inspect {path}: {err}")),
-    };
-    // The sniffed format is kept, not just its MIME: the auto-resize below
-    // needs a decoder for it.
-    let Some((format, (mime, label))) = reader
-        .format()
-        .and_then(|format| Some((format, vision_format(format)?)))
-    else {
-        return ToolOutcome::error(format!(
-            "{path} is not a supported image (its content is not png/jpeg/gif/webp) — \
-             read it as text or convert it first"
-        ));
-    };
-    let (width, height) = match reader.into_dimensions() {
-        Ok(dimensions) => dimensions,
-        Err(err) => {
-            return ToolOutcome::error(format!("could not decode {path} as an image: {err}"));
-        }
+    let header = match image_header(path, std::io::Cursor::new(bytes)) {
+        Ok(header) => header,
+        Err(refusal) => return ToolOutcome::error(refusal),
     };
     // `/settings` **Auto-resize images**: a 12-megapixel photo is megabytes of
     // base64 the model reads no better than the same picture at 2000 pixels,
     // and past the byte cap it could not be sent at all. The *file* is
     // untouched — only what rides the request shrinks — so the fact line
     // leads with the file's own size and names the sent one after
-    // (`docs/images.md`). Through the session's payload cache: a picture the
+    // (`docs/rendering/images.md`). Through the session's payload cache: a picture the
     // model reads twice is shrunk once.
-    let sent = crate::images::downscale_for_model_at(std::path::Path::new(path), bytes, format);
+    let sent =
+        crate::images::downscale_for_model_at(std::path::Path::new(path), bytes, header.format);
+    attach_image(path, &header, sent, bytes, bytes.len())
+}
+
+/// The most of an image file `read` reads whole. Past it the downscale
+/// declines the bytes ([`crate::images::downscale_to`] — this is its source
+/// cap, pinned by a test), so all the answer can hold is read off the file's
+/// header and the session's payload cache ([`read_large_image`]).
+const READ_IMAGE_WHOLE_MAX_BYTES: u64 = 64 * 1024 * 1024;
+
+/// [`read_image`] for a file past [`READ_IMAGE_WHOLE_MAX_BYTES`], answered
+/// without reading it whole: its header says what it is and how big, and
+/// what can be sent of it is a copy an earlier turn shrank, or nothing —
+/// the answer [`read_image`] gives over the whole file's bytes.
+fn read_large_image(path: &str, len: u64) -> ToolOutcome {
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(err) => return ToolOutcome::error(format!("could not read {path}: {err}")),
+    };
+    let header = match large_image_header(path, std::io::BufReader::new(file)) {
+        Ok(header) => header,
+        Err(refusal) => return ToolOutcome::error(refusal),
+    };
+    let len = usize::try_from(len).unwrap_or(usize::MAX);
+    match crate::images::cached_downscale(std::path::Path::new(path), header.format) {
+        Some(small) => attach_image(path, &header, Some(small), &[], len),
+        None => image_too_large(path, len),
+    }
+}
+
+/// What a picture's header says: what it is, and its size in pixels.
+struct ImageHeader {
+    /// The sniffed format, kept for a decoder: the auto-resize needs one.
+    format: image::ImageFormat,
+    mime: &'static str,
+    label: &'static str,
+    width: u32,
+    height: u32,
+}
+
+/// Sniff and size the picture `source` holds — the MIME must match the
+/// content, not the extension, or a provider decodes garbage — or the
+/// recoverable error the model reads.
+fn image_header(
+    path: &str,
+    source: impl std::io::BufRead + std::io::Seek,
+) -> Result<ImageHeader, String> {
+    let (reader, kind) = sniff_image(path, source)?;
+    let size = reader.into_dimensions();
+    sized_header(path, kind, size.map_err(|err| err.to_string()))
+}
+
+/// [`image_header`] for a file past [`READ_IMAGE_WHOLE_MAX_BYTES`]. A JPEG
+/// is sized off its frame header ([`crate::images::jpeg::frame_size`]):
+/// the image decoder reads the whole file before it parses one, and this
+/// file is too large for that to buy anything.
+fn large_image_header(
+    path: &str,
+    source: impl std::io::BufRead + std::io::Seek,
+) -> Result<ImageHeader, String> {
+    let (reader, kind) = sniff_image(path, source)?;
+    let size = if kind.0 == image::ImageFormat::Jpeg {
+        match crate::images::jpeg::frame_size(reader.into_inner()) {
+            Ok(Some(size)) => Ok(size),
+            Ok(None) => Err("it has no frame header the decoder reads".to_string()),
+            Err(err) => Err(err.to_string()),
+        }
+    } else {
+        reader.into_dimensions().map_err(|err| err.to_string())
+    };
+    sized_header(path, kind, size)
+}
+
+/// A sniffed picture's format, MIME type and label ([`vision_format`]).
+type ImageKind = (image::ImageFormat, &'static str, &'static str);
+
+/// The picture `source` holds, sniffed — the MIME must match the content,
+/// not the extension — with its reader back at the start.
+fn sniff_image<R: std::io::BufRead + std::io::Seek>(
+    path: &str,
+    source: R,
+) -> Result<(image::ImageReader<R>, ImageKind), String> {
+    let reader = image::ImageReader::new(source)
+        .with_guessed_format()
+        .map_err(|err| format!("could not inspect {path}: {err}"))?;
+    let kind = reader
+        .format()
+        .and_then(|format| vision_format(format).map(|(mime, label)| (format, mime, label)));
+    match kind {
+        Some(kind) => Ok((reader, kind)),
+        None => Err(format!(
+            "{path} is not a supported image (its content is not png/jpeg/gif/webp) — \
+             read it as text or convert it first"
+        )),
+    }
+}
+
+/// The header of a `kind` picture whose size reading gave `size`.
+fn sized_header(
+    path: &str,
+    (format, mime, label): ImageKind,
+    size: Result<(u32, u32), String>,
+) -> Result<ImageHeader, String> {
+    let (width, height) =
+        size.map_err(|err| format!("could not decode {path} as an image: {err}"))?;
+    Ok(ImageHeader {
+        format,
+        mime,
+        label,
+        width,
+        height,
+    })
+}
+
+/// The refusal of a picture past the attachment cap, `size` bytes to send.
+fn image_too_large(path: &str, size: usize) -> ToolOutcome {
+    const MB: f64 = 1024.0 * 1024.0;
+    ToolOutcome::error(format!(
+        "image {path} is too large to attach ({:.1} MB; the limit is {:.2} MB) — \
+         turn on Auto-resize images in /settings, or downscale it with a bash command first",
+        size as f64 / MB,
+        tools::READ_IMAGE_MAX_BYTES as f64 / MB,
+    ))
+}
+
+/// Attach the picture at `path`: `sent`, the copy shrunk for the model, or
+/// when there is none the file's own `bytes` — `file_len` of them — and
+/// answer with the facts line.
+fn attach_image(
+    path: &str,
+    header: &ImageHeader,
+    sent: Option<crate::images::Downscaled>,
+    bytes: &[u8],
+    file_len: usize,
+) -> ToolOutcome {
+    let (width, height) = (header.width, header.height);
     let (payload, mime, label) = match &sent {
         Some(small) => {
-            let (mime, label) = vision_format(small.format).unwrap_or((mime, label));
+            let (mime, label) = vision_format(small.format).unwrap_or((header.mime, header.label));
             (small.bytes.as_slice(), mime, label)
         }
-        None => (bytes, mime, label),
+        None => (bytes, header.mime, header.label),
     };
     if payload.len() > tools::READ_IMAGE_MAX_BYTES {
-        return ToolOutcome::error(format!(
-            "image {path} is too large to attach ({:.1} MB; the limit is {:.2} MB) — \
-             turn on Auto-resize images in /settings, or downscale it with a bash command first",
-            payload.len() as f64 / MB,
-            tools::READ_IMAGE_MAX_BYTES as f64 / MB,
-        ));
+        return image_too_large(path, payload.len());
     }
     // The session keeps this one encoding: every later turn re-sends the
     // picture, and reads it back from the cache rather than from the file
-    // (`docs/memory.md`).
+    // (`docs/performance/memory.md`).
     let url = crate::images::remember_attachment(std::path::Path::new(path), payload, mime);
     // The cell this read resolves draws the picture from the file, so the
     // renderer hears that it is there — over a verdict that it was gone: a
     // resumed conversation that found this path missing, its `/tmp`
     // screenshot wiped by a reboot, before the agent took it again
-    // (`docs/images.md`, *A picture whose file is gone*).
+    // (`docs/rendering/images.md`, *A picture whose file is gone*).
     crate::images::remember_size(path, (width, height));
     let text = match &sent {
         Some(small) => tools::format_read_image_resized(
             label,
             width,
             height,
-            bytes.len(),
+            file_len,
             small.size,
             small.bytes.len(),
         ),
-        None => tools::format_read_image(label, width, height, bytes.len()),
+        None => tools::format_read_image(label, width, height, file_len),
     };
     ToolOutcome::ok(text).with_image(url)
 }
@@ -1395,7 +1552,7 @@ fn run_write(arguments: &str) -> ToolOutcome {
     let display = describe_change(&args.file_path, &old, &args.content, !existed);
     // The cell keeps the numbered body; the model reads one line, because the
     // content it just sent replays verbatim on the call itself
-    // (`docs/tools.md`, `docs/context.md`). A write that changed nothing has
+    // (`docs/tools/tools.md`, `docs/context/context.md`). A write that changed nothing has
     // no body to spare it, so it stays single-text.
     if old == args.content {
         return ToolOutcome::ok(display);
@@ -1435,7 +1592,7 @@ fn run_edit(arguments: &str) -> ToolOutcome {
 }
 
 /// The model-facing result of a `write`/`edit` — also exactly what the cell
-/// shows (the TUI restyles the rows; see `docs/tools.md`). A brand-new file is
+/// shows (the TUI restyles the rows; see `docs/tools/tools.md`). A brand-new file is
 /// a `Wrote {N} lines to {path}` head over the numbered contents
 /// ([`tools::write_report`]); a change to existing content is an
 /// `Updated {path} (+A -D)` head over the numbered diff hunks
@@ -1481,6 +1638,25 @@ fn temp_path(name: &str) -> std::path::PathBuf {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_read_with_no_end_gives_way_to_a_cancel() {
+        // A streamed read of a file that never ends holds bounded memory, so
+        // it is the cancel that must end it (`docs/performance/memory.md`).
+        let cancel = CancelToken::new();
+        let reading = cancel.clone();
+        let reader =
+            std::thread::spawn(move || run_read(r#"{"file_path":"/dev/zero"}"#, None, &reading));
+        std::thread::sleep(Duration::from_millis(100));
+        cancel.cancel();
+        let outcome = reader.join().expect("the read returns");
+        assert!(!outcome.ok);
+        assert_eq!(
+            outcome.output,
+            "could not read /dev/zero: the read was interrupted"
+        );
+    }
+
     fn call(name: &str, args: &str) -> ToolCallRequest {
         ToolCallRequest {
             id: "c".to_string(),
@@ -1495,7 +1671,7 @@ mod tests {
 
     #[test]
     fn an_imagegen_call_with_no_setup_is_declined_recoverably() {
-        // A model can name a tool it was never offered (docs/imagegen.md).
+        // A model can name a tool it was never offered (docs/tools/imagegen.md).
         let outcome = exec(
             crate::llm::imagegen::IMAGEGEN_TOOL_NAME,
             r#"{"prompt": "a fox"}"#,
@@ -1588,7 +1764,7 @@ mod tests {
     fn a_plain_commands_progress_bar_reaches_the_model_once() {
         // curl's meter, tqdm, ffmpeg: `\r` frames on a pipe. The model reads
         // the line as a terminal would show it — its final frame — and the
-        // running cell redraws it in place (docs/interactive-shell.md).
+        // running cell redraws it in place (docs/tools/interactive-shell.md).
         let command = r"printf 'fetching\n'; for p in 10 40 70 100; do printf '\r%3d%%' $p; sleep 0.15; done; printf '\n'";
         let mut cell = LiveCell::default();
         let out = RealToolExecutor::new().execute(
@@ -1689,7 +1865,7 @@ os.write(1, b"\n")'"#;
     #[test]
     fn a_plain_commands_long_output_keeps_both_ends_and_says_so() {
         // The head alone lost a build's summary, and it stopped mid-line
-        // without a word to the model (docs/bash-tools.md).
+        // without a word to the model (docs/tools/bash-tools.md).
         let out = exec("bash", r#"{"command":"seq 1 30000"}"#);
         assert!(out.ok, "{}", &out.output[..200]);
         assert!(out.output.starts_with("Exit code: 0\n1\n2\n3\n"));
@@ -1709,7 +1885,7 @@ os.write(1, b"\n")'"#;
     fn bash_streams_its_output_to_the_sink() {
         // The live-output sink receives the command's output as it runs; by the
         // time execute returns it has seen all of it, and the framed final still
-        // carries the same body (docs/tool-streaming.md).
+        // carries the same body (docs/tools/tool-streaming.md).
         let mut cell = LiveCell::default();
         let out = RealToolExecutor::new().execute(
             &call("bash", r#"{"command":"printf 'a\nb\nc\n'"}"#),
@@ -1771,7 +1947,7 @@ os.write(1, b"\n")'"#;
         assert!(out.ok);
         assert!(out.output.starts_with("Exit code: 0"), "got {}", out.output);
         assert!(out.output.contains("hello"));
-        // …and as data, for the rollout (docs/rollout-records.md).
+        // …and as data, for the rollout (docs/sessions/rollout-records.md).
         assert_eq!(out.exit_code, Some(0));
     }
 
@@ -1850,7 +2026,7 @@ os.write(1, b"\n")'"#;
         assert!(out.output.contains("2 beta"));
     }
 
-    // ===== image reads (docs/tools.md) =====
+    // ===== image reads (docs/tools/tools.md) =====
 
     #[test]
     fn read_of_a_png_attaches_the_image() {
@@ -1895,7 +2071,7 @@ os.write(1, b"\n")'"#;
         // A resumed conversation can have found this very path missing — a
         // screenshot under `/tmp`, wiped by a reboot — and the agent taking
         // it again and reading it must draw again rather than inherit the
-        // old verdict (`docs/images.md`, *A picture whose file is gone*).
+        // old verdict (`docs/rendering/images.md`, *A picture whose file is gone*).
         let path = temp_path("read-image-seen-again.png");
         let name = path.to_str().unwrap().to_string();
         crate::images::remember_missing(&name);
@@ -1963,10 +2139,37 @@ os.write(1, b"\n")'"#;
     }
 
     #[test]
+    fn the_downscale_declines_an_image_past_what_read_reads_whole() {
+        // An image past `READ_IMAGE_WHOLE_MAX_BYTES` is answered from its
+        // header, which is what a read of the whole file answered only while
+        // the downscale declines a source that large. A picture that needs
+        // shrinking, and that bytes after it do not keep from decoding, is
+        // shrunk short of the size and declined past it.
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_fn(2400, 2400, |x, y| {
+            image::Rgb([(x % 256) as u8, (y % 256) as u8, 90])
+        })
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+        let mut bytes = png.into_inner();
+        let cap = crate::images::AUTO_RESIZE_MAX_PIXELS;
+        bytes.resize(bytes.len() + (1 << 20), 0);
+        assert!(
+            crate::images::downscale_to(&bytes, image::ImageFormat::Png, cap).is_some(),
+            "shrunk short of the size"
+        );
+        bytes.resize(usize::try_from(READ_IMAGE_WHOLE_MAX_BYTES).unwrap() + 1, 0);
+        assert!(
+            crate::images::downscale_to(&bytes, image::ImageFormat::Png, cap).is_none(),
+            "declined past it"
+        );
+    }
+
+    #[test]
     fn an_image_past_the_resize_cap_is_downscaled_not_refused() {
         // `/settings` **Auto-resize images**, on by default: the file keeps
         // its own size (which is what the cell draws), and the fact line names
-        // the original first and what was uploaded after (`docs/images.md`).
+        // the original first and what was uploaded after (`docs/rendering/images.md`).
         let path = temp_path("read-image-big.png");
         image::RgbImage::from_pixel(3000, 2000, image::Rgb([10, 120, 220]))
             .save_with_format(&path, image::ImageFormat::Png)
@@ -2157,7 +2360,7 @@ os.write(1, b"\n")'"#;
 
     #[test]
     fn write_hands_the_model_one_line_and_the_cell_the_numbered_body() {
-        // The two-text split (`ToolOutcome::context`, docs/tools.md): the
+        // The two-text split (`ToolOutcome::context`, docs/tools/tools.md): the
         // numbered content is the *cell*, and what rides the conversation is
         // one line — the arguments already carry the content verbatim.
         let path = temp_path("write-ack-new.txt");
@@ -2311,12 +2514,12 @@ os.write(1, b"\n")'"#;
         assert!(out.output.contains("invalid tool arguments"));
     }
 
-    // ===== background (docs/background.md) =====
+    // ===== background (docs/tools/background.md) =====
 
     #[test]
     fn background_launch_text_names_the_session_the_companions_take_back() {
         // The id is model-facing: `bashwait` checks on the command and
-        // `bashkill` stops it (docs/bash-tools.md). It appears as the session
+        // `bashkill` stops it (docs/tools/bash-tools.md). It appears as the session
         // id and as the log's basename — twice, never as a separate label.
         let task = crate::background::LaunchedTask {
             id: "bvyo7tkbe".to_string(),
@@ -2354,7 +2557,7 @@ os.write(1, b"\n")'"#;
         // command finishes. "You will be re-invoked" named the harness's
         // own mechanism instead — a word a model can do nothing with, and
         // one that reads as a threat of interruption rather than a promise
-        // of delivery (docs/background.md).
+        // of delivery (docs/tools/background.md).
         let task = crate::background::LaunchedTask {
             id: "bash_3".to_string(),
             output_path: std::path::PathBuf::from("/tmp/tasks/bash_3.output"),
@@ -2372,7 +2575,7 @@ os.write(1, b"\n")'"#;
         // Ctrl+B: the model expected a foreground run's full output, so the
         // handoff must say the USER moved the command, carry the launch facts
         // (interim path + completion promise) verbatim, and steer
-        // the model off re-running/polling (docs/background.md).
+        // the model off re-running/polling (docs/tools/background.md).
         let task = crate::background::LaunchedTask {
             id: "bash_7".to_string(),
             output_path: std::path::PathBuf::from("/tmp/tasks/bash_7.output"),
@@ -2499,7 +2702,7 @@ os.write(1, b"\n")'"#;
         // The Ctrl+B path: raise the latch mid-run; the launch's wait takes
         // it and hands the session over as it stands — the outcome flips to
         // backgrounded, the model is told the user moved it, and the command
-        // finishes on its own, its log holding every line (docs/bash-tools.md).
+        // finishes on its own, its log holding every line (docs/tools/bash-tools.md).
         // The latch goes up once the cell shows the first line, where a user
         // presses it, never on a clock: a loaded runner can take longer than
         // any fixed delay to start the session and stream that line, and a
@@ -2534,7 +2737,7 @@ os.write(1, b"\n")'"#;
         );
         // The model asked for a FOREGROUND run — the result must say the
         // *user* moved it, or the model keeps waiting for the full output
-        // and polls the log round after round (docs/background.md).
+        // and polls the log round after round (docs/tools/background.md).
         assert!(
             out.output
                 .starts_with("The user moved this command to the background"),
@@ -2579,7 +2782,7 @@ os.write(1, b"\n")'"#;
 
     #[test]
     fn a_background_request_hands_a_piped_command_off_mid_run() {
-        // The same Ctrl+B where no terminal can be had (docs/bash-tools.md):
+        // The same Ctrl+B where no terminal can be had (docs/tools/bash-tools.md):
         // the poll loop adopts the child — the already-produced output
         // replays into the background stream. Pressed once the cell shows
         // the first line, the running-command test's rule.
@@ -2642,7 +2845,7 @@ os.write(1, b"\n")'"#;
     fn a_piped_command_that_outlives_its_wait_goes_on_as_a_session() {
         // No terminal here, but a registry to hold the command: its `wait`
         // passing hands it over, still running, never stops it
-        // (docs/bash-tools.md).
+        // (docs/tools/bash-tools.md).
         let (registry, _rx) = test_registry();
         let registry = registry.without_terminals();
         let executor = RealToolExecutor::new().with_background(registry.clone());
@@ -2694,7 +2897,7 @@ os.write(1, b"\n")'"#;
     fn a_subagent_executor_launches_in_background_with_its_origin() {
         // A subagent's run_in_background works like the main turn's — the
         // shell joins the shared registry — with the launcher attributed on
-        // the Started event (docs/agent-tool.md).
+        // the Started event (docs/agents/agent-tool.md).
         let (registry, mut rx) = test_registry();
         let executor = RealToolExecutor::new()
             .with_background(registry)
@@ -2733,7 +2936,7 @@ os.write(1, b"\n")'"#;
     fn a_subagent_executor_never_consumes_the_ctrl_b_latch() {
         // Ctrl+B belongs to the MAIN turn's foreground command: a subagent's
         // concurrently-running bash must neither clear a pending request as
-        // it starts nor take it mid-run (docs/agent-tool.md).
+        // it starts nor take it mid-run (docs/agents/agent-tool.md).
         let (registry, _rx) = test_registry();
         registry.request_background();
         let executor = RealToolExecutor::new()
@@ -2759,7 +2962,7 @@ os.write(1, b"\n")'"#;
     }
 
     // --- interactive shells: `bash` with `tty`, and `bash_session`
-    // (docs/interactive-shell.md) ---
+    // (docs/tools/interactive-shell.md) ---
 
     fn exec_with(executor: &RealToolExecutor, name: &str, args: &str) -> ToolOutcome {
         executor.execute(&call(name, args), &CancelToken::new(), &mut |_| {})
@@ -2793,7 +2996,7 @@ os.write(1, b"\n")'"#;
     #[cfg(unix)]
     #[test]
     fn a_command_that_finishes_in_its_call_reports_its_output_as_data() {
-        // Every command runs in a terminal (docs/bash-tools.md), and one that
+        // Every command runs in a terminal (docs/tools/bash-tools.md), and one that
         // finishes inside its call reads exactly as a pipe's output did —
         // tabs and trailing spaces included — and is never listed.
         let (registry, mut rx) = test_registry();
@@ -2817,7 +3020,7 @@ os.write(1, b"\n")'"#;
     #[test]
     fn a_quiet_command_runs_to_its_exit_in_one_call() {
         // `sleep 3; echo done` came back `Running` after two seconds of
-        // silence, then exited with nobody watching (docs/bash-tools.md).
+        // silence, then exited with nobody watching (docs/tools/bash-tools.md).
         let (registry, mut rx) = test_registry();
         let executor = RealToolExecutor::new().with_background(registry);
         let out = exec_with(&executor, "bash", r#"{"command":"sleep 3; echo done"}"#);
@@ -2832,7 +3035,7 @@ os.write(1, b"\n")'"#;
     #[test]
     fn a_command_that_outlives_its_wait_keeps_running_as_a_session() {
         // A wait, not a timeout: the command is not stopped when it passes
-        // (docs/bash-tools.md).
+        // (docs/tools/bash-tools.md).
         let (registry, _rx) = test_registry();
         let executor = RealToolExecutor::new().with_background(registry.clone());
         let out = exec_with(
@@ -2954,7 +3157,7 @@ os.write(1, b"\n")'"#;
     #[test]
     fn a_secret_typed_into_a_session_is_text_whatever_its_characters() {
         // The value is expanded inside the text the key notation leaves, never
-        // before it (docs/secrets.md): expanded first, this password's `\n`
+        // before it (docs/slash-commands/secrets.md): expanded first, this password's `\n`
         // would be undone into a line break by the double-escape repair the
         // slipped `\\n` below triggers, its `<Up>` read as an arrow key and
         // its `&lt;` as HTML. The program reverses the line it reads, so the
@@ -2993,7 +3196,7 @@ os.write(1, b"\n")'"#;
         // Typed as written, a misspelled placeholder is a wrong password at
         // the prompt — an attempt counted against the account. The check
         // reads the text the key notation leaves, so a placeholder escaped
-        // as HTML is caught too (docs/secrets.md).
+        // as HTML is caught too (docs/slash-commands/secrets.md).
         let mut store = crate::secrets::SecretStore::new();
         store
             .apply(&crate::secrets::SecretDraft {
@@ -3040,7 +3243,7 @@ os.write(1, b"\n")'"#;
     #[test]
     fn codes_a_terminal_sends_programs_are_not_typed_and_the_model_hears_why() {
         // A model appended `\u001b[?25h` ("show the cursor") to its keys and
-        // the program took it as typing (docs/interactive-shell.md).
+        // the program took it as typing (docs/tools/interactive-shell.md).
         let (registry, _rx) = test_registry();
         let executor = RealToolExecutor::new().with_background(registry);
         let out = exec_with(
@@ -3097,11 +3300,11 @@ os.write(1, b"\n")'"#;
     fn indented_lines_reach_a_program_that_takes_pastes_as_one_paste() {
         // vim, bash, Python 3.13: a program in bracketed-paste mode is sent
         // typed code the way a person pastes it, so its auto-indent leaves
-        // the indentation alone (docs/interactive-shell.md). This one turns
+        // the indentation alone (docs/tools/interactive-shell.md). This one turns
         // the mode on and shows exactly what reached it. Linux only: the
         // paste goes to the program the process table names, and elsewhere
         // none does, so on the main screen the code is typed
-        // (docs/interactive-shell.md *Limits*).
+        // (docs/tools/interactive-shell.md *Limits*).
         if std::process::Command::new("python3")
             .arg("--version")
             .output()
@@ -3202,7 +3405,7 @@ os.write(1, b"\n")'"#;
     #[cfg(unix)]
     #[test]
     fn kill_asks_the_command_to_stop_before_it_insists() {
-        // A server that cleans up on SIGTERM gets to (docs/bash-tools.md): a
+        // A server that cleans up on SIGTERM gets to (docs/tools/bash-tools.md): a
         // `docker compose up` killed outright leaves its containers running.
         let (registry, _rx) = test_registry();
         let executor = RealToolExecutor::new().with_background(registry.clone());
@@ -3492,7 +3695,7 @@ os.write(1, b"\n")'"#;
     #[cfg(unix)]
     #[test]
     fn a_display_that_reads_whole_lines_is_never_said_to_wait_for_input() {
-        // The reported case (docs/interactive-shell.md): `gh run watch`
+        // The reported case (docs/tools/interactive-shell.md): `gh run watch`
         // started in the background and waited on — its screen, quiet between
         // redraws, ended the wait at once as "waiting for input", and the
         // model killed it. Nothing reads a key there: the wait rides it out,
@@ -3773,7 +3976,7 @@ select.select([sys.stdin], [], [])'"#;
         // The kernel cannot see into sudo — a timed `read -s` waits in
         // `pselect6`, blind the same way — and a wait begun after the prompt
         // sees no output of its own: only the terminal's mode, a line read
-        // with echo off, says it asks (docs/interactive-shell.md).
+        // with echo off, says it asks (docs/tools/interactive-shell.md).
         let (registry, _rx) = test_registry();
         let executor = RealToolExecutor::new().with_background(registry.clone());
         let script = r#"bash -c 'read -p "Continue? " a; sleep 3; read -s -t 60 -p "Password: " p; echo; echo "got ${#p}"'"#;
@@ -3843,7 +4046,7 @@ select.select([sys.stdin], [], [])'"#;
         // The program takes the answer, works quietly, then asks again: the
         // kernel sees it at work meanwhile, so the call that typed the
         // answer returns with the next question rather than a `Running`
-        // (docs/bash-tools.md).
+        // (docs/tools/bash-tools.md).
         let (registry, _rx) = test_registry();
         let executor = RealToolExecutor::new().with_background(registry.clone());
         let script = r#"read -p "Continue? " a; sleep 3; read -p "Name? " n; echo "hi $n""#;
@@ -3878,7 +4081,7 @@ select.select([sys.stdin], [], [])'"#;
         // kernel cannot see the timed read (`pselect6`, blind the way it is
         // behind sudo), and it is no password: a wait begun after the
         // question still ends on it, since the model has not seen it
-        // (docs/interactive-shell.md).
+        // (docs/tools/interactive-shell.md).
         let (registry, _rx) = test_registry();
         let executor = RealToolExecutor::new().with_background(registry.clone());
         let script =
@@ -4111,7 +4314,7 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
     fn a_session_calls_header_names_its_command_and_shows_the_keys_typed() {
         // The header says what the keys go to, and shows them as typed — at
         // a prompt that reads with echo off too: masking there hid ordinary
-        // input as often as a password (docs/interactive-shell.md).
+        // input as often as a password (docs/tools/interactive-shell.md).
         let (registry, _rx) = test_registry();
         let executor = RealToolExecutor::new().with_background(registry.clone());
         let out = exec_with(
@@ -4500,7 +4703,7 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
         // exit itself now: what the command printed since the model's last
         // look, under its exit code, with the model told nothing was typed —
         // and the note that would have said the same is not owed
-        // (docs/bash-tools.md *One notice per exit*).
+        // (docs/tools/bash-tools.md *One notice per exit*).
         let (registry, mut rx) = test_registry();
         let executor = RealToolExecutor::new().with_background(registry.clone());
         let launched = exec_with(
@@ -4536,7 +4739,7 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
     fn a_subagents_call_into_its_session_that_just_ended_reports_its_exit() {
         // The same race inside a subagent: its shell's note went to the
         // subagent's own queue, unread, so its call claims the exit there
-        // (docs/bash-tools.md *One notice per exit*).
+        // (docs/tools/bash-tools.md *One notice per exit*).
         let (agents_tx, _agents_rx) = tokio::sync::mpsc::unbounded_channel();
         let agents = crate::agents::AgentRegistry::new(agents_tx);
         let (agent, _cancel) = agents.register(crate::agents::GENERAL_PURPOSE);
@@ -4606,7 +4809,7 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
         // posted `… is waiting for input` — and the model, before reading it,
         // called the session itself. The call's report shows the prompt; the
         // note would reach the model only after its answer, so it goes
-        // (docs/bash-tools.md *One notice per exit*).
+        // (docs/tools/bash-tools.md *One notice per exit*).
         let (registry, mut rx) = test_registry();
         let executor = RealToolExecutor::new().with_background(registry.clone());
         let launched = exec_with(
@@ -4656,7 +4859,7 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
         // went to the subagent's own queue, and the subagent looked before
         // its next round read it. The look showed the prompt, so the note —
         // and the cell held for it — go, as the lead's would off the board
-        // (docs/bash-tools.md *One notice per exit*).
+        // (docs/tools/bash-tools.md *One notice per exit*).
         let (agents_tx, _agents_rx) = tokio::sync::mpsc::unbounded_channel();
         let agents = crate::agents::AgentRegistry::new(agents_tx);
         let (agent, _cancel) = agents.register(crate::agents::GENERAL_PURPOSE);
@@ -4816,7 +5019,7 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
     #[test]
     fn a_subagents_note_the_board_took_is_the_leads_to_have_read() {
         // Its launcher settled before the exit, so the note went to the
-        // lead's board instead (docs/agent-tool.md): the lead read it, and a
+        // lead's board instead (docs/agents/agent-tool.md): the lead read it, and a
         // later call of the lead's naming the session was reported to.
         let (registry, mut rx) = test_registry();
         let subagent = RealToolExecutor::new()
@@ -4854,7 +5057,7 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
         // The lead's session ended unheard, and a subagent named it. Its note
         // is the lead's to read, so the call claims nothing — and must not
         // answer "already reported or never existed" either: it was reported
-        // to nobody yet, and certainly existed (docs/bash-tools.md).
+        // to nobody yet, and certainly existed (docs/tools/bash-tools.md).
         let (registry, mut rx) = test_registry();
         let lead = RealToolExecutor::new().with_background(registry.clone());
         let launched = exec_with(&lead, "bash", r#"{"command":"echo removed","wait":0}"#);
@@ -4962,7 +5165,7 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
     fn a_background_launch_returns_its_session_at_once() {
         // `wait: 0`: the command starts in a terminal of its own and the call
         // returns at once, naming the session — which takes typing like any
-        // other (docs/bash-tools.md).
+        // other (docs/tools/bash-tools.md).
         let (registry, _rx) = test_registry();
         let executor = RealToolExecutor::new().with_background(registry.clone());
         let out = exec_with(&executor, "bash", r#"{"command":"cat","wait":0}"#);
@@ -5087,7 +5290,7 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
     fn a_terminal_calls_cell_redraws_a_progress_bar_in_place() {
         // The running cell streams what the report will say: the bar is one
         // row replaced as it moves, never its every frame
-        // (docs/interactive-shell.md).
+        // (docs/tools/interactive-shell.md).
         let (registry, _rx) = test_registry();
         let executor = RealToolExecutor::new().with_background(registry.clone());
         let command = r"printf 'fetching\n'; for p in 10 40 70 100; do printf '\r%3d%%' $p; sleep 0.2; done; printf '\n'";
@@ -5175,7 +5378,7 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
     fn sessions_need_the_registry_and_bash_runs_on_a_pipe_without_one() {
         // No registry, no sessions to hold (an embedder, a test): `bash` runs
         // on a pipe to its exit, and the companions say there is nothing to
-        // continue (docs/bash-tools.md).
+        // continue (docs/tools/bash-tools.md).
         let out = exec("bash", r#"{"command":"echo hi"}"#);
         assert!(out.ok);
         assert_eq!(out.output, "Exit code: 0\nhi\n");
@@ -5205,4 +5408,59 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
     const BASH_WAIT: &str = crate::llm::tools::BASH_WAIT_TOOL;
     const BASH_KILL: &str = crate::llm::tools::BASH_KILL_TOOL;
     const BASH_LIST: &str = crate::llm::tools::BASH_LIST_TOOL;
+
+    /// `command` through the pipe runner on a thread of its own — its
+    /// outcome, or `None` when the call has not returned within `limit`.
+    fn exec_within(command: &str, cancel: &CancelToken, limit: Duration) -> Option<ToolOutcome> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let args = serde_json::json!({ "command": command }).to_string();
+        let cancel = cancel.clone();
+        std::thread::spawn(move || {
+            let out = RealToolExecutor::new().execute(&call("bash", &args), &cancel, &mut |_| {});
+            let _ = tx.send(out);
+        });
+        rx.recv_timeout(limit).ok()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_job_still_flooding_the_pipe_at_the_exit_never_wedges_the_call() {
+        // The command exits with a job of its own still writing as fast as
+        // it can, a byte a write, so the readers fill the bounded channel
+        // long before the reap is done. The reap stops the job, and the
+        // fold takes what the readers hold until they reach the end of the
+        // pipe before anything waits for them to finish.
+        let out = exec_within(
+            "yes | dd bs=1 2>/dev/null & sleep 0.3",
+            &CancelToken::new(),
+            Duration::from_secs(30),
+        )
+        .expect("the call returns");
+        assert!(out.ok, "{}", &out.output[..out.output.len().min(200)]);
+        assert!(
+            out.context
+                .as_deref()
+                .is_some_and(|context| context.contains(tools::REAPED_NOTE)),
+            "the job outlived the command and was stopped"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn esc_stops_a_command_that_floods_its_pipe() {
+        // `yes`: there is always more output to fold than the fold has
+        // taken, and the loop must still look up between chunks to see the
+        // Esc.
+        let cancel = CancelToken::new();
+        let esc = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            esc.cancel();
+        });
+        let out = exec_within("yes", &cancel, Duration::from_secs(30)).expect("Esc stops it");
+        assert_eq!(
+            out.error_kind,
+            Some(crate::stream::ToolErrorKind::Interrupted)
+        );
+    }
 }

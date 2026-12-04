@@ -1,4 +1,4 @@
-//! The read-only `/discord` page. See `docs/discord.md`.
+//! The read-only `/discord` page. See `docs/slash-commands/discord.md`.
 //!
 //! The `/sponsor` page's frame and parts ([`super::donate_view`]) over the
 //! one const invite: the heart and the gradient `Join the Alter Zero
@@ -81,7 +81,7 @@ pub fn discord_page_height(app: &App, width: u16, term_height: u16) -> Option<u1
 
 /// Render the **inline** `/discord` page into the live region, in place of
 /// the composer — bottom-anchored like every framed page
-/// (`docs/view-flow.md`). Pure — `render_live` paints this.
+/// (`docs/architecture/view-flow.md`). Pure — `render_live` paints this.
 pub fn render_discord_page(area: Rect, buf: &mut Buffer, app: &App) {
     super::view_flow::render_framed_tail(
         area,

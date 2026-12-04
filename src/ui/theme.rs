@@ -3,15 +3,15 @@
 //! Bullets, prompts, colours, the tool-cell and overlay chrome, the status
 //! indicator's spinner/shimmer, the band and footer metrics — retheme or
 //! re-size here, never inline at a call site. That rule is a project convention
-//! (CLAUDE.md); the consts each feature owns are described in its own doc, e.g.
-//! `docs/status-indicator.md`, `docs/footer.md`, `docs/toast.md`,
-//! `docs/shortcuts.md`.
+//! (AGENTS.md); the consts each feature owns are described in its own doc, e.g.
+//! `docs/screen/status-indicator.md`, `docs/screen/footer.md`, `docs/screen/toast.md`,
+//! `docs/input/shortcuts.md`.
 //!
 //! The **colours** are accessor functions rather than consts: each names a
 //! *role* (`tool_ok_color()` — a finished tool's bullet; `menu_selected_color()`
 //! — what every picker selects with) and reads the active theme's
 //! [`Palette`](super::palette::Palette), so a `/theme` switch recolours every
-//! call site with no call site knowing (`docs/theme.md`). A colour word in a
+//! call site with no call site knowing (`docs/rendering/theme.md`). A colour word in a
 //! role's doc comment — "cyan", "green", "dim grey" — describes the role as
 //! the palettes paint it (the original One Dark chrome's words, kept because
 //! every other theme paints the same role with the same *kind* of colour);
@@ -50,11 +50,11 @@ pub(super) const BULLET_WIDTH: u16 = 2;
 
 /// The column every text field keeps past its text for the caret — the cell
 /// the cursor sits in at the end of a row the wrap left exactly full
-/// (`layout::text_field_width`, `docs/textarea.md`).
+/// (`layout::text_field_width`, `docs/input/textarea.md`).
 pub(super) const CURSOR_COLUMN: u16 = 1;
 
 // --- Assistant markdown rendering (fenced code blocks + ATX headings;
-// `docs/markdown.md`). Code sits under the bullet (no gutter, no language
+// `docs/rendering/markdown.md`). Code sits under the bullet (no gutter, no language
 // label), rendered VERBATIM (indentation preserved, no word-wrap) — the fix
 // for code losing its indentation — and **syntax-highlighted** by the `highlight`
 // module (syntect + two_face grammars, Catppuccin Mocha theme — codex parity;
@@ -71,10 +71,10 @@ pub(super) const CODE_TAB_WIDTH: usize = 4;
 
 /// A markdown thematic break (`---` / `***` / `___`) renders as this em-dash rule,
 /// a direct port of codex's `Event::Rule` (`Line::from("———")` — three U+2014 EM
-/// DASH, unstyled/default foreground). See `docs/markdown.md`.
+/// DASH, unstyled/default foreground). See `docs/rendering/markdown.md`.
 pub(super) const THEMATIC_BREAK: &str = "———";
 
-// --- Markdown table styling (docs/markdown.md, docs/table-streaming.md). A GFM
+// --- Markdown table styling (docs/rendering/markdown.md, docs/rendering/table-streaming.md). A GFM
 // pipe table renders as a box-drawing grid: dim borders, bold header cells.
 // Column widths are locked from the header + first data row (fit to the width),
 // so once the first row streams the block is prefix-stable and its rows commit
@@ -91,7 +91,7 @@ pub(super) fn table_border_color() -> Color {
 /// it across multiple rows rather than losing text to a `…`.
 pub(super) const TABLE_MIN_COL: usize = 3;
 
-/// Records fallback (`docs/table-streaming.md`, Claude Code's key/value transpose):
+/// Records fallback (`docs/rendering/table-streaming.md`, Claude Code's key/value transpose):
 /// a column at least this wide is considered scannable, so it never triggers the
 /// fallback even if its content wraps (it's a legitimately wide narrative column).
 pub(super) const TABLE_SCANNABLE_COL: usize = 12;
@@ -112,7 +112,7 @@ pub(super) const TABLE_RECORD_STACK_INDENT: usize = 2;
 /// short key/value fields (a wide records table's full-width rule looked heavy).
 pub(super) const TABLE_RECORD_SEPARATOR_WIDTH: usize = 40;
 
-// --- Inline markdown styling (docs/markdown.md). A prose line's `**bold**`,
+// --- Inline markdown styling (docs/rendering/markdown.md). A prose line's `**bold**`,
 // `*italic*`, `~~strike~~`, `` `code` `` and `[text](url)` render with these;
 // emphasis is modifier-only (bold/italic/crossed-out), code and links carry a
 // colour. Parsing lives in `markdown::parse_inline`; `ui` owns the styling. ---
@@ -122,12 +122,12 @@ pub(super) fn inline_code_color() -> Color {
 }
 
 /// The link colour — a bare URL, a link's ` (url)` target, and a label
-/// standing in for its target (`docs/links.md`) — always underlined.
+/// standing in for its target (`docs/rendering/links.md`) — always underlined.
 pub(super) fn link_url_color() -> Color {
     palette().link
 }
 
-// --- List and blockquote styling (docs/markdown.md), codex's look: every
+// --- List and blockquote styling (docs/rendering/markdown.md), codex's look: every
 // bullet renders `•` whatever its source marker, a task item a ballot box,
 // an ordered item `N.` in an accent colour, renumbered from the list's start;
 // each nesting level sits `LIST_NEST_WIDTH` columns deeper and continuation
@@ -162,7 +162,7 @@ pub(super) fn quote_color() -> Color {
 // (syntect + two_face, Catppuccin Mocha — codex parity), baked into each
 // `highlight::Seg`'s `Style`. `ui` no longer owns a code palette or maps token
 // kinds to colours; it just renders the segments the grammar produced. See
-// `docs/markdown.md`.
+// `docs/rendering/markdown.md`.
 
 pub(super) fn user_color() -> Color {
     palette().user_fg
@@ -196,7 +196,7 @@ pub(super) fn border_color() -> Color {
 // --- Tool-call styling. A tool renders as a coloured bullet header
 // `● name(args)` plus a collapsed `⎿` peek of its output; the bullet colour is
 // the tool's lifecycle (a blinking grey while it runs, green ok, red fail —
-// `docs/tool-pulse.md`). The full output is
+// `docs/rendering/tool-pulse.md`). The full output is
 // only shown in the Ctrl+O tool-output view, never inline. ---
 
 /// Bullet prefixing a tool call (same glyph as the assistant, recoloured by
@@ -217,7 +217,7 @@ pub(super) const TOOL_MORE_PREFIX: &str = "     … ";
 /// Hint telling the user how to see the full output.
 pub(super) const EXPAND_HINT: &str = " (ctrl+o to expand)";
 
-/// The hook-run cell's words (`docs/hooks.md` *The hook-run cell*): the
+/// The hook-run cell's words (`docs/extensions/hooks.md` *The hook-run cell*): the
 /// header's `Ran 1 Stop hook` around the count and the event, and the
 /// expanded cell's file row under a hook's command — a refusal's `Config:`
 /// line. Every row under the header is the report's own words.
@@ -226,7 +226,7 @@ pub(super) const HOOK_CELL_HOOK: &str = " hook";
 pub(super) const HOOK_CELL_HOOKS: &str = " hooks";
 pub(super) const HOOK_CELL_CONFIG: &str = "Config: ";
 
-/// The collapsed MCP cell's vocabulary (`docs/mcp.md`): a running call's
+/// The collapsed MCP cell's vocabulary (`docs/extensions/mcp.md`): a running call's
 /// `● Calling {server}… (ctrl+o to expand)` header and the resolved
 /// bullet-less dim `Called {server} (ctrl+o to expand)` line (the settled
 /// thinking line's shape — `reasoning_label_color()`). The full
@@ -235,7 +235,7 @@ pub(super) const MCP_CALLING_PREFIX: &str = "Calling ";
 pub(super) const MCP_CALLING_SUFFIX: &str = "…";
 pub(super) const MCP_CALLED_PREFIX: &str = "Called ";
 
-/// The collapsed group's glyphs (`docs/tool-groups.md`): the `…`
+/// The collapsed group's glyphs (`docs/tools/tool-groups.md`): the `…`
 /// that closes an open group's `● Reading 2 files…` line, and the `$ ` its
 /// `⎿` hint row puts in front of a command (a read's hint is its path).
 pub(super) const TOOL_GROUP_ACTIVE_SUFFIX: &str = "…";
@@ -243,15 +243,15 @@ pub(super) const TOOL_GROUP_COMMAND_PROMPT: &str = "$ ";
 
 /// What a session step's `⎿` row puts in front of a session its call could
 /// not name by its command — `session b7x2k9m1q ← y⏎`, since `$ b7x2k9m1q`
-/// would read as a program (`docs/tool-groups.md` *Session steps*).
+/// would read as a program (`docs/tools/tool-groups.md` *Session steps*).
 pub(super) const TOOL_GROUP_SESSION_PROMPT: &str = "session ";
 
 /// What a failed command's `⎿` row says before its exit code —
-/// `$ cargo test (exit 101)` (`docs/tool-groups.md` *What the row says*).
+/// `$ cargo test (exit 101)` (`docs/tools/tool-groups.md` *What the row says*).
 pub(super) const TOOL_GROUP_EXIT_LABEL: &str = "exit ";
 
 /// Between a group's first clause about commands or sessions and how many of
-/// them errored — `Ran 3 shell commands · 1 errored` (`docs/tool-groups.md`
+/// them errored — `Ran 3 shell commands · 1 errored` (`docs/tools/tool-groups.md`
 /// *Failures*).
 pub(super) const TOOL_GROUP_ERRORED_SEPARATOR: &str = " · ";
 
@@ -259,21 +259,21 @@ pub(super) const TOOL_GROUP_ERRORED_SEPARATOR: &str = " · ";
 /// of a signal, `· 1 errored`: such a command still ran and printed what it
 /// printed, which the model read, so `failed` overstated it. Drawn in the
 /// line's dim like the rest of it — no red on what is a fact about the turn
-/// (`docs/tool-groups.md` *Failures*).
+/// (`docs/tools/tool-groups.md` *Failures*).
 pub(super) const TOOL_GROUP_ERRORED: &str = "errored";
 
 /// How long a command in an open collapsed group must have run before the
 /// group's `⎿` row wears its clock — `$ grep -rn todo . (12s · 34 lines)` —
 /// the reference's two seconds, so a fast command never flashes one and a
-/// slow one does not look frozen (`docs/tool-groups.md` *The hint row*).
+/// slow one does not look frozen (`docs/tools/tool-groups.md` *The hint row*).
 pub(super) const TOOL_GROUP_CLOCK_DELAY: Duration = Duration::from_secs(2);
 
 /// The window the **running** command tail shows (`running_command_lines`):
 /// four wrapped display **rows** of what the command has printed, ending at
 /// the lowest row still moving (`LiveTail::anchor` — the last row for every
-/// command whose newest output is at its end, `docs/tool-streaming.md`),
+/// command whose newest output is at its end, `docs/tools/tool-streaming.md`),
 /// over the `+N lines (Ns · wait …)` clock row — the unit the user reads
-/// the cell in (`docs/long-lines.md`). It is also the ceiling of the
+/// the cell in (`docs/rendering/long-lines.md`). It is also the ceiling of the
 /// **settled** block,
 /// hint included: [`TOOL_FOLD_ROWS`] rows over the `… +N lines` hint, or
 /// `TOOL_FOLD_ROWS + 1` rows shown whole — so a `bash` cell never *grows*
@@ -286,12 +286,12 @@ pub(super) const TOOL_PEEK_ROWS: usize = 4;
 /// [`TOOL_HEADER_MAX_COLS`] columns or [`TOOL_HEADER_MAX_ROWS`] rows
 /// (`tool_header_lines`) — and at the end of the collapsed group's `⎿ $`
 /// row, which cuts a command by the same three budgets
-/// (`docs/tool-groups.md` *What the row says*).
+/// (`docs/tools/tool-groups.md` *What the row says*).
 pub(super) const TOOL_HEADER_ELLIPSIS: &str = "…";
 
 /// How many **lines** of a command the collapsed header — and the collapsed
 /// group's `⎿ $` row — shows before the rest is cut — Claude Code's
-/// `Bash(…)` header keeps two (`docs/tools.md` *Long headers*). The Ctrl+O
+/// `Bash(…)` header keeps two (`docs/tools/tools.md` *Long headers*). The Ctrl+O
 /// transcript shows every line.
 pub(super) const TOOL_HEADER_MAX_LINES: usize = 2;
 
@@ -303,20 +303,20 @@ pub(super) const TOOL_HEADER_MAX_COLS: usize = 160;
 
 /// How many display **rows** of arguments the collapsed header shows: where
 /// [`TOOL_HEADER_MAX_COLS`] columns would wrap onto a third row, the header
-/// stops at the end of the second, `…)` on its last word (`docs/tools.md`
+/// stops at the end of the second, `…)` on its last word (`docs/tools/tools.md`
 /// *Long headers*). A spilled header's name-only first row is not counted.
 pub(super) const TOOL_HEADER_MAX_ROWS: usize = 2;
 
 /// How many display **rows** of its output a settled exec cell shows *above
 /// the fold* — Claude Code's three — before the rest collapses behind the
-/// `… +N lines (ctrl+o to expand)` hint (`docs/long-lines.md`). An output of
+/// `… +N lines (ctrl+o to expand)` hint (`docs/rendering/long-lines.md`). An output of
 /// exactly `TOOL_FOLD_ROWS + 1` rows shows whole: a hint hiding one row would
 /// cost the very row it hides. So the block is at most [`TOOL_PEEK_ROWS`]
 /// rows either way, hint included.
 pub(super) const TOOL_FOLD_ROWS: usize = 3;
 
 /// The size cap on the display-only JSON reshaping of an exec cell's output
-/// (`docs/long-lines.md` *Pretty JSON*): an output longer than this many
+/// (`docs/rendering/long-lines.md` *Pretty JSON*): an output longer than this many
 /// bytes is shown as it came — Claude Code's own 10 000-character guard,
 /// which bounds the `Value` tree the reshaping parses per render.
 pub(super) const TOOL_JSON_PRETTY_MAX_BYTES: usize = 10_000;
@@ -333,19 +333,19 @@ pub(super) const TOOL_HEADER_CLOSE: &str = ")";
 /// Past it (an MCP call's `● deepwiki - ask_question (MCP)` is 31 columns —
 /// 40% of an 76-column terminal) the header hangs its continuations at the
 /// bullet's own two columns instead, so the arguments get the width rather
-/// than a ragged column. See `tool_header_lines` and `docs/mcp.md`.
+/// than a ragged column. See `tool_header_lines` and `docs/extensions/mcp.md`.
 pub(super) const TOOL_HEADER_ALIGN_SHARE: usize = 3;
 
 /// Dim marker appended at the end of a `!` shell command's **expanded** output
 /// (`tool_full_lines`) when it was cut at the in-memory cap (`tool.truncated`),
-/// to show that more output was dropped. See `docs/shell-command.md`.
+/// to show that more output was dropped. See `docs/input/shell-command.md`.
 pub(super) const TOOL_TRUNCATED_MARKER: &str = "…";
 
 /// Placeholder body for a finished tool that produced no output.
 pub(super) const TOOL_NO_OUTPUT: &str = "(no output)";
 
 // ---------------------------------------------------------------------------
-// The thinking stream (docs/thinking-stream.md). It borrows the tool cell's
+// The thinking stream (docs/rendering/thinking-stream.md). It borrows the tool cell's
 // shape while it runs — a [`TOOL_BULLET`] `● Thinking…` header (its bullet
 // blinking like a running tool's, its label carrying the status line's
 // white shimmer sweep) over the chain-of-thought in the
@@ -407,7 +407,7 @@ pub(super) fn reasoning_label_color() -> Color {
 pub(super) const REASONING_PEEK_LINES: usize = 3;
 
 // ---------------------------------------------------------------------------
-// Background shells (docs/background.md): the backgrounded cell's fixed row,
+// Background shells (docs/tools/background.md): the backgrounded cell's fixed row,
 // the running-command Ctrl+B hint, the ↓ manager band, and the footer count.
 // ---------------------------------------------------------------------------
 
@@ -428,19 +428,19 @@ pub(super) const TOOL_STOP_WAITING_HINT: &str = "(ctrl+b to stop waiting)";
 /// `(ctrl+b to run in background)` hint — Claude-Code-style, so a command that
 /// finishes right away never flashes it (Ctrl+B itself still works the whole
 /// time; only the discoverability hint waits). Gated on the boundary-injected
-/// [`App::background_hint_elapsed`]. See `docs/background.md`.
+/// [`App::background_hint_elapsed`]. See `docs/tools/background.md`.
 pub(super) const TOOL_BACKGROUND_HINT_DELAY: Duration = Duration::from_secs(3);
 
 /// The separator inside a running command's clock clause, between the
 /// command's own elapsed and how long its call waits for it:
 /// `(22s · wait 1m 50s)` — the footer's [`FOOTER_SEPARATOR`], the one
-/// dot the whole chrome joins facts with (`docs/tool-streaming.md`).
+/// dot the whole chrome joins facts with (`docs/tools/tool-streaming.md`).
 pub(super) const TOOL_CLOCK_SEPARATOR: &str = " · ";
 
 /// The label in front of the wait in that clause — `wait 1m 50s`. A limit
 /// needs naming where an elapsed does not: bare, the two numbers would read
 /// as a range. A *wait*, not a timeout: the command is not stopped when it
-/// passes, it goes on as a session (`docs/bash-tools.md`).
+/// passes, it goes on as a session (`docs/tools/bash-tools.md`).
 pub(super) const TOOL_TIMEOUT_LABEL: &str = "wait ";
 
 /// The ↓ manager's list title.
@@ -507,7 +507,7 @@ pub(super) fn bg_dim_color() -> Color {
 }
 
 /// The notice bullet colours: green success, red failure/stop — and the
-/// caution amber for a session waiting for input (`docs/bash-tools.md`),
+/// caution amber for a session waiting for input (`docs/tools/bash-tools.md`),
 /// which has not ended either way.
 pub(super) fn bg_notice_ok_color() -> Color {
     tool_ok_color()
@@ -521,7 +521,7 @@ pub(super) fn bg_notice_waiting_color() -> Color {
     palette().warning
 }
 
-/// A subagent the user's message started again (`docs/agent-tools.md` *A
+/// A subagent the user's message started again (`docs/agents/agent-tools.md` *A
 /// resume is news when it starts*): running, so neither an outcome's green
 /// nor its red — the accent a system notice wears.
 pub(super) fn agent_notice_resumed_color() -> Color {
@@ -534,16 +534,16 @@ pub(super) fn agent_notice_resumed_color() -> Color {
 pub(super) const TOOL_RUNNING: &str = "Running…";
 /// A running `imagegen` call's corner row, before its `(Ns)` clock — a
 /// generation takes minutes, and a bare `Running…` that long reads as stuck
-/// (`docs/imagegen.md`).
+/// (`docs/tools/imagegen.md`).
 pub(super) const IMAGEGEN_RUNNING: &str = "Generating image…";
 /// What a finished `imagegen` cell's second row opens with, before the file
-/// it names (`docs/imagegen.md`).
+/// it names (`docs/tools/imagegen.md`).
 pub(super) const IMAGEGEN_SAVED_TO: &str = "Saved to";
 
 /// Placeholder body for a tool queued in a **parallel batch** but not yet
 /// started — the dim `⎿ Waiting…` row shown under a not-yet-running sibling's
 /// `● name(args)` header while another call in the batch executes. See
-/// `docs/parallel-tools.md`.
+/// `docs/tools/parallel-tools.md`.
 pub(super) const TOOL_WAITING: &str = "Waiting…";
 
 /// The **resting** colour of a tool that is still executing: the same grey the
@@ -565,13 +565,13 @@ pub(super) fn tool_running_color() -> Color {
 }
 
 // The running bullet's **cadence**, and the breath the `pulse` spinner style
-// still borrows (`docs/spinner.md`). The bullet itself no longer blends
+// still borrows (`docs/screen/spinner.md`). The bullet itself no longer blends
 // colours — it blinks (`tool::tool_pulse_visible`) — but the `pulse` spinner
 // keeps the raised-cosine dim→bright→dim breath these two ends describe, its
 // ends blended through `wrap::blend_color` (which steps rather than mixes when
-// a theme names a terminal-palette colour, `docs/theme.md`), in step with the
+// a theme names a terminal-palette colour, `docs/rendering/theme.md`), in step with the
 // bullet off the same boundary-injected frame clock (`App::set_pulse`). See
-// `docs/tool-pulse.md`.
+// `docs/rendering/tool-pulse.md`.
 
 /// The dim end of the `pulse` spinner's breath — where its cycle starts and
 /// ends. Well below the resting grey, so the dip carries the whole animation
@@ -644,7 +644,7 @@ pub(super) fn tool_dim_color() -> Color {
     palette().dim
 }
 
-// ===== The task tools' live checklist (docs/task-tools.md) =====
+// ===== The task tools' live checklist (docs/tools/task-tools.md) =====
 
 /// The checklist's status glyphs — Claude Code's `figures` trio: pending's
 /// empty square, in-progress's filled square, completed's tick.
@@ -670,7 +670,7 @@ pub(super) fn task_completed_color() -> Color {
 pub(super) const TASK_BLOCKED_MARKER: &str = "›";
 
 /// The inset the **idle** task block sits at — the count line and its rows
-/// (`docs/task-tools.md`). Two spaces, the same inset the footer and the
+/// (`docs/tools/task-tools.md`). Two spaces, the same inset the footer and the
 /// queued messages use, so the resting screen reads as one column; in a turn
 /// the rows take [`TOOL_RESULT_PREFIX`]'s `⎿` gutter instead.
 pub(super) const TASK_IDLE_INDENT: &str = "  ";
@@ -680,7 +680,7 @@ pub(super) const TASK_IDLE_INDENT: &str = "  ";
 /// what is actionable — see `ui::tasks`).
 pub(super) const TASK_MAX_ROWS: usize = 10;
 
-// ===== The spinner tip (docs/tips.md) =====
+// ===== The spinner tip (docs/screen/tips.md) =====
 
 /// The label opening the tip row, after the `⎿` gutter
 /// ([`TOOL_RESULT_PREFIX`]) — Claude Code's `Tip: `.
@@ -694,7 +694,7 @@ pub(super) fn tip_color() -> Color {
 }
 
 /// Green — an added (`+`) line in an `edit`/`write` diff cell (codex's diff
-/// look, adapted to the `⎿` gutter; see `docs/tools.md`).
+/// look, adapted to the `⎿` gutter; see `docs/tools/tools.md`).
 pub(super) fn tool_diff_add_color() -> Color {
     tool_ok_color()
 }
@@ -718,7 +718,7 @@ pub(super) fn tool_diff_del_bg() -> Color {
 }
 
 /// Background tint of the **characters that changed** on an added row — the
-/// character-level refinement's own colour (`docs/inline-diff.md`). A clearly
+/// character-level refinement's own colour (`docs/rendering/inline-diff.md`). A clearly
 /// brighter green than the row's [`tool_diff_add_bg`], because the two are
 /// read together: the muted row tint says *this line changed*, the bright mark
 /// says *here*. Bright enough to find at a glance — which puts it at a middle
@@ -736,7 +736,7 @@ pub(super) fn tool_diff_del_mark_bg() -> Color {
 }
 
 /// The contrast every changed run's ink keeps against its mark, as a WCAG
-/// ratio (`docs/inline-diff.md`). A syntax colour that already reads keeps
+/// ratio (`docs/rendering/inline-diff.md`). A syntax colour that already reads keeps
 /// its colour. One that doesn't is lifted toward [`tool_diff_mark_ink`]
 /// until it does. In Dracula a doc comment's grey sat on the added-text mark
 /// at 1.0:1, the two the same brightness, so the words the edit changed
@@ -756,7 +756,7 @@ pub(super) fn tool_diff_mark_ink() -> Color {
 
 /// How much of a `-`/`+` line pair must be **common** for the character-level
 /// refinement to run at all, as a percentage of the longer line's
-/// non-whitespace display columns (`docs/inline-diff.md`). Below it the two
+/// non-whitespace display columns (`docs/rendering/inline-diff.md`). Below it the two
 /// lines are a replacement rather than an edit: there is no "what changed" to
 /// point at, and marking most of the line is noisier than marking none of it,
 /// so the row keeps its flat tint. Whitespace is excluded from the count so a
@@ -773,7 +773,7 @@ pub(super) const INLINE_DIFF_MAX_CELLS: usize = 40_000;
 
 /// The corner row of a `write` still being generated, before its first line
 /// arrives — and, around the count, once lines do: `Writing 17 lines…`
-/// (`docs/write-streaming.md`). The count grows as the lines stream in; the
+/// (`docs/tools/write-streaming.md`). The count grows as the lines stream in; the
 /// committed cell's `Wrote 17 lines to {path}` takes the row's place.
 pub(super) const TOOL_WRITING: &str = "Writing…";
 pub(super) const TOOL_WRITING_PREFIX: &str = "Writing ";
@@ -781,7 +781,7 @@ pub(super) const TOOL_WRITING_SUFFIX: &str = "…";
 
 /// The dim note a `write` still being generated shows **in its path's
 /// place**, `● Write(waiting for path…)`, until the path has closed
-/// (`docs/write-streaming.md` *Waiting for the path*). Some models write the
+/// (`docs/tools/write-streaming.md` *Waiting for the path*). Some models write the
 /// `content` first, so a whole file can stream while nothing names it, and a
 /// bare `● Write` read like a call that takes no arguments. On a row too
 /// narrow for it the note gives way to [`TOOL_HEADER_ELLIPSIS`].
@@ -793,13 +793,13 @@ pub(super) const TOOL_PATH_PENDING: &str = "waiting for path…";
 /// of this budget left and shows each one whole when the rows left hold it;
 /// the one line that needs more is cut on the last row with
 /// [`FILE_PEEK_CUT_MARKER`], so no line, however long, carries the peek past
-/// this many rows (`docs/long-lines.md` §8). A streaming `write`'s tail is
-/// exactly this many rows (`docs/write-streaming.md`).
+/// this many rows (`docs/rendering/long-lines.md` §8). A streaming `write`'s tail is
+/// exactly this many rows (`docs/tools/write-streaming.md`).
 pub(super) const FILE_PEEK_LINES: usize = 10;
 
 /// The dim marker closing the last row the file peek keeps of a line it cuts
 /// at [`FILE_PEEK_LINES`] — in the row's last column, on its tint — so a cut
-/// line never reads as a line that ended (`docs/long-lines.md` §8).
+/// line never reads as a line that ended (`docs/rendering/long-lines.md` §8).
 pub(super) const FILE_PEEK_CUT_MARKER: &str = "…";
 
 /// The model tools whose output is a file change — rendered as the numbered,
@@ -811,13 +811,13 @@ pub(super) const DIFF_TOOL_NAMES: [&str; 2] = ["Edit", "Write"];
 /// The model tools whose output is **command output** — a shell run, streamed
 /// and framed with an `Exit code: N` line. They render like the `!` shell cell
 /// (a multi-line `⎿` peek, the frame stripped for display) and **tail** their
-/// output live while running (`docs/tool-streaming.md`): `bash`, and the
+/// output live while running (`docs/tools/tool-streaming.md`): `bash`, and the
 /// companions that are the same command's later steps — `bashsend`,
-/// `bashwait`, `bashkill` (`docs/bash-tools.md`) — and the legacy
+/// `bashwait`, `bashkill` (`docs/tools/bash-tools.md`) — and the legacy
 /// `bash_session`. `bashlist`'s list is no command output: a generic tool
 /// keeps the single collapsed peek line. `agentoutput` joins them for the
 /// same reason the companions do: a wait on it streams the agent's calls as
-/// they start, and the cell tails them (`docs/agent-tools.md`).
+/// they start, and the cell tails them (`docs/agents/agent-tools.md`).
 pub(super) const COMMAND_TOOL_NAMES: [&str; 6] = [
     "Bash",
     "BashSend",
@@ -828,7 +828,7 @@ pub(super) const COMMAND_TOOL_NAMES: [&str; 6] = [
 ];
 
 /// The dim closing row of a command cell whose session is still alive
-/// (`docs/interactive-shell.md`) — `{state} · session {id}`, in place of the
+/// (`docs/tools/interactive-shell.md`) — `{state} · session {id}`, in place of the
 /// report's frame line, which is the model's: the program sits at a prompt,
 /// sits at a password prompt, is still busy, or was ended by the call.
 pub(super) const SESSION_WAITING_ROW: &str = "Waiting for input";
@@ -862,7 +862,7 @@ pub(super) const TOOL_VIEW_FOOTER_ROWS: u16 = 4;
 /// First key-hint row under the separator (codex's pager hints, all dim),
 /// with Ctrl+D's entry step: ←/→ open the previous or next entry — a
 /// message, a tool call, a thought — at the window's top
-/// (`docs/transcript-navigation.md`).
+/// (`docs/rendering/transcript-navigation.md`).
 pub(super) const TOOL_VIEW_HINT_KEYS: &str =
     " ↑/↓ to scroll   ←/→ prev/next entry   pgup/pgdn to page   home/end to jump";
 
@@ -876,21 +876,21 @@ pub(super) const TOOL_VIEW_HINT_SCROLL_KEYS: &str =
 /// a cell — the inline cell's own ceiling ([`TOOL_HEADER_MAX_ROWS`]), so a
 /// wrapped command pins as the two rows the conversation showed it in, and a
 /// taller header pins its first two, the second ending on
-/// [`TOOL_HEADER_ELLIPSIS`] (`docs/transcript-navigation.md`).
+/// [`TOOL_HEADER_ELLIPSIS`] (`docs/rendering/transcript-navigation.md`).
 pub(super) const TRANSCRIPT_PIN_MAX_ROWS: usize = TOOL_HEADER_MAX_ROWS;
 
 /// Second key-hint row: every key that closes the overlay.
 pub(super) const TOOL_VIEW_HINT_QUIT: &str = " q/esc/ctrl+o to quit";
 
 /// Second key-hint row when idle Esc would instead **begin** the backtrack
-/// preview (`App::overlay_esc_backtracks` — `docs/backtrack.md`): Esc is not
+/// preview (`App::overlay_esc_backtracks` — `docs/input/backtrack.md`): Esc is not
 /// a quit key in that state, and promising it was ("I pressed Esc to exit
 /// and got edit-previous-message") is the reported surprise this hint fixes.
 /// Same three-space entry separator as [`TOOL_VIEW_HINT_KEYS`].
 pub(super) const TOOL_VIEW_HINT_QUIT_EDIT: &str = " q/ctrl+o to quit   esc to edit prev";
 
 /// Second key-hint row while a backtrack preview highlights a user message —
-/// codex's highlighted-pager footer (`docs/backtrack.md`); it replaces
+/// codex's highlighted-pager footer (`docs/input/backtrack.md`); it replaces
 /// [`TOOL_VIEW_HINT_QUIT`], whose Esc meaning the preview takes over.
 pub(super) const TOOL_VIEW_HINT_BACKTRACK: &str =
     " esc/← to edit prev   → to edit next   enter to edit message   q to cancel";
@@ -902,7 +902,7 @@ pub(super) const TOOL_VIEW_FILL: &str = "~";
 pub(super) const TOOL_VIEW_EMPTY: &str = "Nothing here yet.";
 
 // --- Ctrl+D context-debug view (the third alternate-screen overlay) — the
-// raw LLM context window (docs/context.md): the transcript pager's chrome
+// raw LLM context window (docs/context/context.md): the transcript pager's chrome
 // (slash-tiled title, `~` filler, percentage separator, dim key hints) over
 // a body listing exactly what the model is sent — the system prompt, then
 // every derived context message, each opening on a lit role chip over its
@@ -971,11 +971,11 @@ pub(super) const CONTEXT_BODY_MIN_COLS: usize = 2;
 
 /// The fewest body rows that may give their top one up to a **pinned
 /// header** — the entry the window opens inside, named on its top row while
-/// its own header is scrolled off (`docs/context.md`). Fewer, and the pin
+/// its own header is scrolled off (`docs/context/context.md`). Fewer, and the pin
 /// would cost the very text it names.
 pub(super) const CONTEXT_PIN_MIN_ROWS: usize = 3;
 
-// --- The Ctrl+D view's classifier page (`docs/permissions.md`) — Tab's
+// --- The Ctrl+D view's classifier page (`docs/tools/permissions.md`) — Tab's
 // other half: the same pager chrome over the bounded task context auto
 // mode's classifier reads before every command and MCP call. ---
 
@@ -1016,7 +1016,7 @@ pub(super) const CLASSIFIER_VIEW_NOTE_OFF: &str =
 /// about. The overflowing line is cut and closed with `…`; the section's
 /// remaining lines fold into the counted row under it. Shown whole, the
 /// 3.6 KB rubric would push the live block the page exists for sixty rows
-/// down (`docs/permissions.md`).
+/// down (`docs/tools/permissions.md`).
 pub(super) const CLASSIFIER_PROMPT_PEEK_COLS: usize = 240;
 
 /// The lead of the dim `… +N lines` row that counts a section's folded
@@ -1091,7 +1091,7 @@ pub(super) fn context_tool_color() -> Color {
 }
 
 // --- /resume session picker (the other alternate-screen overlay) — codex's
-// resume picker, sized down (docs/resume.md): the same slash-tiled title
+// resume picker, sized down (docs/sessions/resume.md): the same slash-tiled title
 // chrome as the transcript pager, a type-to-search line, dense one-line
 // session rows (`❯ {age:12}{preview}`, the palette's selection-by-colour),
 // and a bottom rule carrying `{selected+1}/{total}` over a dim key-hint row. ---
@@ -1145,10 +1145,10 @@ pub(super) const RESUME_TOOLBAR_GAP: &str = "   ";
 /// toolbar compacts (and then drops).
 pub(super) const RESUME_TOOLBAR_MIN_GAP: usize = 2;
 
-// --- Inline `/model` picker (docs/llm.md). Unlike `/resume`, this one is
+// --- Inline `/model` picker (docs/llm/llm.md). Unlike `/resume`, this one is
 // **inline** — it replaces the composer in the bottom live region with its own
 // `❯` search prompt over a scrolling model list, framed by top/bottom rules
-// like the input box. The picker family's page (docs/view-flow.md *A
+// like the input box. The picker family's page (docs/architecture/view-flow.md *A
 // picker's page*): a title over a dim subtitle, the search line, the rows
 // with their `→` under the `❯`, the palette's cyan selection accent, a dim
 // `[provider]` tag, a green ✓ on the active model, then a `(n/total)`
@@ -1172,13 +1172,13 @@ pub(super) const MODEL_TITLE: &str = "Select model";
 
 /// The dim line under the title: what a pick changes. A switch moves this
 /// session's model and the directory's own entry, which a new session here
-/// starts on (`docs/per-directory-state.md`, `docs/session-model.md`).
+/// starts on (`docs/config/per-directory-state.md`, `docs/sessions/session-model.md`).
 pub(super) const MODEL_SUBTITLE: &str = "Applies to this session and new ones in this directory";
 
 /// The glyph a framed view's top and bottom rules repeat across the width
 /// (`model_rule`). Named so the hidden-cursor seat can tell a rule row from
 /// text: a page with no `❯` seats after its last text row and skips the
-/// rule under it (`layout::menu_marker_seat`, `docs/view-flow.md`).
+/// rule under it (`layout::menu_marker_seat`, `docs/architecture/view-flow.md`).
 pub(super) const VIEW_RULE: &str = "─";
 
 /// The search line's prompt glyph (cyan), the `❯` the query types after.
@@ -1236,19 +1236,19 @@ pub(super) const MODEL_NO_MATCH: &str = "No matching models";
 /// The list placeholder when no provider is set up yet ([`ModelLoad::NeedsLogin`])
 /// — shown cyan (an actionable hint, not a red error) pointing at `/login`.
 /// It names no API key: `/login` also signs in to a subscription or connects
-/// a local server, which has none (`docs/local-models.md`).
+/// a local server, which has none (`docs/providers/local-models.md`).
 pub(super) const MODEL_LOGIN_HINT: &str = "No provider set up yet — run /login to add one";
 
 /// The separator between the `(n/total)` counter and its trailing load status.
 pub(super) const MODEL_STATUS_SEP: &str = "   ·   ";
 
 /// The counter's dim suffix while other providers are still being fetched (the
-/// list shows what's landed so far and keeps growing). See `docs/llm.md`.
+/// list shows what's landed so far and keeps growing). See `docs/llm/llm.md`.
 pub(super) const MODEL_LOADING_MORE: &str = "loading more…";
 
 /// The counter's dim note while the lists on screen — kept from an earlier
 /// open — are being fetched again behind them: the `/usage` page's word
-/// (`docs/model-cache.md`).
+/// (`docs/llm/model-cache.md`).
 pub(super) const MODEL_REFRESHING: &str = "refreshing…";
 
 /// What leads the note saying how old the lists on screen are
@@ -1262,7 +1262,7 @@ pub(super) const MODEL_UPDATED: &str = "updated ";
 pub(super) const MODEL_AGE_SHOWN_SECS: i64 = 60;
 
 /// The key that asks every provider for its list again
-/// (`docs/model-cache.md`), said beside the counter where pressing it is
+/// (`docs/llm/model-cache.md`), said beside the counter where pressing it is
 /// worth something: the lists are old, or a provider failed. Left out whole
 /// rather than cut when the row has no room for it.
 pub(super) const MODEL_REFRESH_HINT: &str = "ctrl+r to refresh";
@@ -1292,7 +1292,7 @@ pub(super) fn model_stale_color() -> Color {
 /// otherwise push the model list off the top of the frame.
 pub(super) const MODEL_ERROR_MAX_ROWS: u16 = 3;
 
-// --- The `/login` onboarding flow (docs/llm.md). An inline flow sharing the
+// --- The `/login` onboarding flow (docs/llm/llm.md). An inline flow sharing the
 // model picker's framed look and colours: the root asks how you sign in under
 // a title (no filter — three rows are a question), the lists below it filter
 // under a `❯` line, and the key step collects the key masked. All styling
@@ -1334,7 +1334,7 @@ pub(super) const LOGIN_SUBSCRIPTION_HINT: &str = "↑↓ navigate  enter sign in
 /// The dim hint under the API-key provider list, below the `.env` path row.
 pub(super) const LOGIN_PROVIDER_HINT: &str = "↑↓ navigate  enter select  esc back";
 
-/// The dim hint under the local server list (`docs/local-models.md`).
+/// The dim hint under the local server list (`docs/providers/local-models.md`).
 pub(super) const LOGIN_LOCAL_HINT: &str = "↑↓ navigate  enter connect  esc back";
 
 /// The list placeholder when the local server filter matches nothing.
@@ -1343,7 +1343,7 @@ pub(super) const LOGIN_NO_LOCAL_MATCH: &str = "No matching servers";
 /// The list placeholder when the subscription filter matches nothing.
 pub(super) const LOGIN_NO_SUBSCRIPTION_MATCH: &str = "No matching subscriptions";
 
-// --- The sign-in method choice (docs/chatgpt.md). A subscription offering two
+// --- The sign-in method choice (docs/providers/chatgpt.md). A subscription offering two
 // ways in — ChatGPT Codex's browser flow, or a device code for a headless
 // machine — asks which before opening a page: a cyan title naming the
 // subscription over two rows in the root's own dress, and no filter, since a
@@ -1358,7 +1358,7 @@ pub(super) const LOGIN_SIGNIN_METHOD_TITLE_SUFFIX: &str = " login method:";
 /// the subscription list here, which is what cancelling a choice means.
 pub(super) const LOGIN_SIGNIN_METHOD_HINT: &str = LOGIN_METHOD_HINT;
 
-// --- The device-code page (docs/copilot.md). A subscription sign-in shows the
+// --- The device-code page (docs/providers/copilot.md). A subscription sign-in shows the
 // provider's one-time code in a rounded box over the URL to enter it at, and
 // waits. No browser is launched — the URL is text the user opens themselves. ---
 
@@ -1369,13 +1369,13 @@ pub(super) const DEVICE_TITLE_PREFIX: &str = "Sign in to ";
 pub(super) const DEVICE_VISIT_PREFIX: &str = "Visit ";
 pub(super) const DEVICE_ENTER_LINE: &str = "and enter this one-time code";
 /// The same row when the link already carries the code (xAI's prefilled
-/// page, `docs/xai.md`): the user lands on it typed, and only confirms it.
+/// page, `docs/providers/xai.md`): the user lands on it typed, and only confirms it.
 pub(super) const DEVICE_CONFIRM_LINE: &str = "and confirm this one-time code";
 
-/// A **browser** sign-in's twin of the pair above (`docs/chatgpt.md`): there
+/// A **browser** sign-in's twin of the pair above (`docs/providers/chatgpt.md`): there
 /// is no code to follow the link, because the browser redirects back to this
 /// process on its own. The URL takes the row **bare** — it is an OSC 8
-/// hyperlink (`docs/links.md`), and a verb in front of a clickable link is a
+/// hyperlink (`docs/rendering/links.md`), and a verb in front of a clickable link is a
 /// word doing nothing but pushing the target off the start of its own row —
 /// so only the row beneath it is needed, saying what happens next instead of
 /// pointing at a box that isn't there.
@@ -1401,7 +1401,7 @@ pub(super) fn device_code_color() -> Color {
 /// on this page the eye should land on is the code in its box; an accented URL
 /// competed with it, and the URL is an instruction rather than a choice. It is
 /// still a clickable hyperlink; the underline is what says so, which is why
-/// linking it does not repaint it (`docs/links.md`).
+/// linking it does not repaint it (`docs/rendering/links.md`).
 pub(super) fn device_uri_color() -> Color {
     model_meta_color()
 }
@@ -1425,7 +1425,7 @@ pub(super) const DEVICE_HINT: &str = "c copy code  esc cancel";
 pub(super) const DEVICE_LINK_HINT: &str = "c copy link  esc cancel";
 
 /// Where the device page's **hidden** cursor parks — the frame's first content
-/// row, the title, straight under the top rule (`docs/view-flow.md`).
+/// row, the title, straight under the top rule (`docs/architecture/view-flow.md`).
 ///
 /// The caret is invisible here ([`cursor_visible`]), but a terminal with a
 /// cursor-trail animation (kitty and kin) still animates toward wherever it is
@@ -1447,7 +1447,7 @@ pub(super) const LOGIN_KEY_HINT: &str = "Enter to save · Esc to go back";
 /// on.
 pub(super) const LOGIN_KEY_URL_PREFIX: &str = "Create a key at ";
 
-// --- The local server page (docs/local-models.md): `/login` → Use a local
+// --- The local server page (docs/providers/local-models.md): `/login` → Use a local
 // model → a server. The key step's frame around an address field shown as
 // typed, a connection test whose verdict lands under the field, and — for a
 // server that wants one — a masked token field. ---
@@ -1486,7 +1486,7 @@ pub(super) const LOGIN_NO_MATCH: &str = "No matching providers";
 /// selection **centered**, like the `/model` list — `centered_window`).
 pub(super) const LOGIN_MENU_MAX_ROWS: u16 = 8;
 
-// --- The inline `/settings` menu (docs/settings.md). The `/model` picker's
+// --- The inline `/settings` menu (docs/config/settings.md). The `/model` picker's
 // framed shape with one extra row — the key hint under the description — and a
 // value column instead of a `[provider]` tag. Every colour is borrowed from the
 // `MODEL_*` set so the three inline pickers read as one family. ---
@@ -1496,7 +1496,7 @@ pub(super) const SETTINGS_TITLE: &str = "Settings";
 
 /// The dim line under the title: what a change does. Every row takes effect
 /// at once and is saved — most per directory, the tips, the update check and
-/// telemetry per user (`docs/per-directory-state.md`) — so the line says
+/// telemetry per user (`docs/config/per-directory-state.md`) — so the line says
 /// what holds for all of them.
 pub(super) const SETTINGS_SUBTITLE: &str =
     "Changes take effect at once and persist across sessions";
@@ -1512,7 +1512,7 @@ pub(super) const SETTINGS_MENU_MAX_ROWS: u16 = 5;
 /// rows (`selection_picker_layout.rs`): what is optional yields first — a
 /// description, a preview, the counter, then a header — so the search line,
 /// these rows and the hint stay on screen. One size for the whole family, so
-/// every short page reads the same (`docs/view-flow.md`).
+/// every short page reads the same (`docs/architecture/view-flow.md`).
 pub(super) const COMPACT_LIST_ROWS: u16 = 3;
 
 /// Columns between the longest visible label and the value column, so the
@@ -1533,8 +1533,8 @@ pub(super) fn settings_value_off_color() -> Color {
 }
 
 /// The values rendered in the dim "off" colour — `never` being the **Ask
-/// timeout** row's (no clock runs, `docs/ask.md`) and `off` the **Tool
-/// search** row's (`docs/tool-search.md`).
+/// timeout** row's (no clock runs, `docs/tools/ask.md`) and `off` the **Tool
+/// search** row's (`docs/tools/tool-search.md`).
 pub(super) const SETTINGS_OFF_VALUES: &[&str] = &[
     "false",
     "default",
@@ -1550,7 +1550,7 @@ pub(super) const SETTINGS_HINT: &str = "Type to search · Enter/Space to change 
 /// The list placeholder when the search matches no setting.
 pub(super) const SETTINGS_NO_MATCH: &str = "No matching settings";
 
-// --- the inline /skills menu (docs/skills.md). Deliberately the /settings
+// --- the inline /skills menu (docs/extensions/skills.md). Deliberately the /settings
 // menu's twin rather than a new shape: it reuses that menu's frame, its
 // value column geometry (SETTINGS_VALUE_GAP) and its two-tone value colours
 // wholesale, so the only consts it needs of its own are the words. ---
@@ -1590,7 +1590,7 @@ pub(super) const SKILLS_NONE_FOUND: &str = "No skills found. Add one at:";
 pub(super) const SKILLS_SESSION_OFF: &str =
     "Skills are off for this session — turn them on in /settings";
 
-// --- the inline /mascot picker (docs/mascot.md). The /theme picker's
+// --- the inline /mascot picker (docs/screen/mascot.md). The /theme picker's
 // layout over the mascot catalog: the family's header, frame and `❯` search
 // line, the rows with the family's `→`, and the live banner preview, drawn by
 // the header's own builder so it can never disagree with the real thing,
@@ -1601,7 +1601,7 @@ pub(super) const SKILLS_SESSION_OFF: &str =
 pub(super) const MASCOT_TITLE: &str = "Select mascot";
 
 /// The dim line under the title: what a mascot is and where the choice is
-/// kept (`docs/per-directory-state.md`).
+/// kept (`docs/config/per-directory-state.md`).
 pub(super) const MASCOT_SUBTITLE: &str = "The startup banner's art — saved for this directory";
 
 /// The key hint pinned under the list and its preview — the picker's whole
@@ -1629,7 +1629,7 @@ pub(super) const MASCOT_PREVIEW_GAP: usize = THEME_PREVIEW_GAP;
 /// under the list.
 pub(super) const MASCOT_PREVIEW_MIN_COLS: usize = 43;
 
-// --- the inline /spinner picker (docs/spinner.md). The /theme picker's
+// --- the inline /spinner picker (docs/screen/spinner.md). The /theme picker's
 // layout over the spinner-style catalog: the family's header, frame and `❯`
 // search line, the rows with the family's `→` and a name column that leaves
 // room for each row's live spinner, and the live status-line preview laid
@@ -1641,7 +1641,7 @@ pub(super) const MASCOT_PREVIEW_MIN_COLS: usize = 43;
 pub(super) const SPINNER_TITLE: &str = "Select spinner";
 
 /// The dim line under the title: what a spinner is and where the choice is
-/// kept (`docs/per-directory-state.md`).
+/// kept (`docs/config/per-directory-state.md`).
 pub(super) const SPINNER_SUBTITLE: &str = "The status line's animation — saved for this directory";
 
 /// The key hint pinned under the list and its preview — the picker's whole
@@ -1670,7 +1670,7 @@ pub(super) const SPINNER_PREVIEW_GAP: usize = THEME_PREVIEW_GAP;
 /// preview under the list.
 pub(super) const SPINNER_PREVIEW_MIN_COLS: usize = THEME_PREVIEW_MIN_COLS;
 
-// --- The `/effort` slider (docs/effort.md): the active model's thinking
+// --- The `/effort` slider (docs/slash-commands/effort.md): the active model's thinking
 // levels on one track, the family's frame, header and dim chrome around
 // it. No list and no search line — a slider is adjusted, not searched. ---
 
@@ -1684,7 +1684,7 @@ pub(super) const EFFORT_SUBTITLE_TAIL: &str = " thinks before it answers";
 
 /// What the subtitle adds while a turn runs: a confirmed level rides the
 /// *next* request, and the turn already streaming keeps the one it started
-/// with (`docs/reasoning.md`).
+/// with (`docs/llm/reasoning.md`).
 pub(super) const EFFORT_SUBTITLE_MID_TURN: &str = ", from the next message on";
 
 /// The subtitle's subject before the boundary has named the model.
@@ -1765,7 +1765,7 @@ pub(super) fn effort_ahead_color() -> Color {
     model_meta_color()
 }
 
-// --- The inline `/theme` picker (docs/theme.md). codex's theme picker in
+// --- The inline `/theme` picker (docs/rendering/theme.md). codex's theme picker in
 // this TUI's dress: the family's header, frame and `❯` search line over one
 // row per colour theme (the family's `→` on the selection, a `(n/total)`
 // counter under the window), each row wearing a swatch of its own accents,
@@ -1781,7 +1781,7 @@ pub(super) const THEME_TITLE: &str = "Select theme";
 
 /// The dim line under the title: what a theme changes and where the choice
 /// is kept — one `theme.json` per user, where `/mascot` and `/spinner` keep
-/// theirs per directory (`docs/theme.md`).
+/// theirs per directory (`docs/rendering/theme.md`).
 pub(super) const THEME_SUBTITLE: &str = "The interface's colours — applies in every directory";
 
 /// The key hint pinned under the list and its preview — the picker's whole
@@ -1831,7 +1831,7 @@ pub(super) const THEME_PREVIEW_OLD: &str = "def greet(name):\n    print(\"Hello,
 pub(super) const THEME_PREVIEW_NEW: &str = "def greet(name):\n    print(f\"Hello, {name}\")\n";
 pub(super) const THEME_PREVIEW_REPLY: &str = "Done — `greet.py` greets by name now:\n```python\ngreet(\"Alter Zero\")  # Hello, Alter Zero\n```";
 
-// --- the read-only /donate page (docs/donate.md). The /hooks menu's frame —
+// --- the read-only /donate page (docs/slash-commands/donate.md). The /hooks menu's frame —
 // the family's indent, its `❯` marker, the dim meta ink — over the const
 // donation-address catalog, each address inside the /login device page's
 // rounded box (the `DEVICE_BOX_*` glyphs). Only its own words and the three
@@ -1847,7 +1847,7 @@ pub(super) const DONATE_HEART: &str = "♥ ";
 pub(super) const DONATE_TITLE_PREFIX: &str = "Support ";
 
 /// The dim rows under the title: what the project is, what a donation does.
-/// Wrapped, never cut (`docs/view-flow.md`).
+/// Wrapped, never cut (`docs/architecture/view-flow.md`).
 pub(super) const DONATE_BLURB: &str = "Free and open source, developed in the open. \
 If it earns a place in your terminal, a donation keeps the work going — thank you.";
 
@@ -1895,7 +1895,7 @@ pub(super) fn donate_caution_color() -> Color {
     ask_warning_color()
 }
 
-// --- the read-only /sponsor page (docs/sponsor.md). The /donate page's
+// --- the read-only /sponsor page (docs/slash-commands/sponsor.md). The /donate page's
 // twin: its heart, gradient title, label rows and rounded boxes over the
 // const sponsor catalog. Only its own words live here. ---
 
@@ -1909,7 +1909,7 @@ A sponsorship pays for the time that goes into it — thank you.";
 /// The dim key hint — the page's whole grammar.
 pub(super) const SPONSOR_HINT: &str = "↑↓ navigate  enter/c copy  esc close";
 
-// --- the read-only /discord page (docs/discord.md). The /sponsor page's
+// --- the read-only /discord page (docs/slash-commands/discord.md). The /sponsor page's
 // twin: its heart, gradient title, label row and rounded box over the const
 // invite. Only its own words live here. ---
 
@@ -1931,7 +1931,7 @@ pub(super) const DISCORD_NOTE: &str = "invite to the community server";
 /// navigate, so it names no arrows.
 pub(super) const DISCORD_HINT: &str = "enter/c copy invite link  esc close";
 
-// --- the /secrets page (docs/secrets.md). The /donate page's frame — the
+// --- the /secrets page (docs/slash-commands/secrets.md). The /donate page's frame — the
 // family's indent, its `❯` marker, the dim meta ink, the banner-gradient
 // title — over the user's secrets, and a three-field form under the same
 // frame. Every value is masked **in the builder**: a flowed row is committed
@@ -1943,7 +1943,7 @@ pub(super) const DISCORD_HINT: &str = "enter/c copy invite link  esc close";
 pub(super) const SECRETS_TITLE: &str = "Secrets";
 
 /// The dim rows under the list's title: what a secret is for. Wrapped, never
-/// cut (`docs/view-flow.md`).
+/// cut (`docs/architecture/view-flow.md`).
 pub(super) const SECRETS_BLURB: &str = "Credentials the agent uses by placeholder. The values \
 stay out of the conversation, the screen and the model's context.";
 
@@ -2011,7 +2011,7 @@ pub(super) fn secrets_delete_question(name: &str) -> String {
     )
 }
 
-// --- the read-only /export page (docs/export.md). The /donate page's frame
+// --- the read-only /export page (docs/slash-commands/export.md). The /donate page's frame
 // — the family's indent, its `❯` marker, the dim meta ink — over the two
 // export targets, the highlighted row's description under the list (the
 // /settings shape).
@@ -2020,7 +2020,7 @@ pub(super) fn secrets_delete_question(name: &str) -> String {
 pub(super) const EXPORT_TITLE: &str = "Export conversation";
 
 /// The dim rows under the title: what the export *is*. Wrapped, never cut
-/// (`docs/view-flow.md`).
+/// (`docs/architecture/view-flow.md`).
 pub(super) const EXPORT_BLURB: &str = "The whole transcript as plain text — every message and \
 every tool call's full output, as Ctrl+O shows it.";
 
@@ -2039,7 +2039,7 @@ pub(super) const EXPORT_FILE_DESC_DIR_FALLBACK: &str = "the working directory";
 /// The dim key hint — the page's whole grammar.
 pub(super) const EXPORT_HINT: &str = "↑↓ navigate  enter select  esc close";
 
-// --- the read-only /context page (docs/context-usage.md). The /donate
+// --- the read-only /context page (docs/context/context-usage.md). The /donate
 // page's frame — the family's indent, its `❯` marker, the dim meta ink, the
 // pages' title dress — over the context window: a bar standing for the
 // whole window, a legend of what fills it with the highlighted row's detail
@@ -2120,7 +2120,7 @@ pub(super) fn context_usage_free_text(
 }
 
 /// The **Deferred tools** detail's opening line: what tool search keeps out
-/// of every request (`docs/tool-search.md` *`/context`*) — `tokens` a
+/// of every request (`docs/tools/tool-search.md` *`/context`*) — `tokens` a
 /// humanized count.
 pub(super) fn context_usage_held_back_text(tools: usize, tokens: &str) -> String {
     let noun = if tools == 1 { "schema" } else { "schemas" };
@@ -2255,7 +2255,7 @@ pub(super) fn context_fill_color(used: u64, window: u64, threshold: Option<u64>)
     }
 }
 
-// --- the read-only /usage page (docs/usage.md). The /context page's frame
+// --- the read-only /usage page (docs/slash-commands/usage.md). The /context page's frame
 // and meter language over every signed-in subscription: a section each, its
 // head naming the provider and plan, a bar per limit filling as it is spent
 // — green, amber, red at the /context thresholds — and when it resets. ---
@@ -2355,7 +2355,7 @@ pub(super) fn usage_ok_color() -> Color {
     tool_ok_color()
 }
 
-// --- the read-only /hooks menu (docs/hooks-menu.md). It reuses the picker
+// --- the read-only /hooks menu (docs/extensions/hooks-menu.md). It reuses the picker
 // family's accents — model_selected_color() for the selection, model_id_color()
 // for unselected labels, model_meta_color() for everything dim,
 // the pages' title dress (`header::page_title_line`) for the titles,
@@ -2389,7 +2389,7 @@ pub(super) const HOOKS_DESC_GAP: usize = 3;
 /// info line with our file and assistant names, its docs link swapped for the
 /// format's own doc.
 pub(super) const HOOKS_INFO: &str = "ℹ Open a hook to trust it, or to stop trusting it. To \
-add or modify hooks, edit hooks.json directly or ask alter-zero. See docs/hooks.md";
+add or modify hooks, edit hooks.json directly or ask alter-zero. See docs/extensions/hooks.md";
 
 /// The note when the file holds hooks but the session has them off
 /// (`/settings`, `ALTER_ZERO_HOOKS=0`) — the reference's restricted-by-policy
@@ -2406,7 +2406,7 @@ pub(super) const HOOKS_EMPTY_HINT: &str =
 pub(super) const HOOKS_HINT: &str = "Enter to confirm · Esc to cancel";
 pub(super) const HOOKS_DETAIL_HINT: &str = "Esc to go back";
 
-/// Trust in the `/hooks` menu (`docs/config-review.md`): the amber badge an
+/// Trust in the `/hooks` menu (`docs/config/config-review.md`): the amber badge an
 /// untrusted hook's row wears, the detail page's `Trust:` values, and its
 /// hint — Enter toggles.
 pub(super) const HOOKS_UNTRUSTED_BADGE: &str = "⚠ not trusted";
@@ -2417,7 +2417,7 @@ pub(super) const HOOKS_DISTRUST_HINT: &str = "Enter to stop trusting · Esc to g
 
 /// The single-source tags — one `hooks.json`, one origin (the reference has
 /// user/project/local/plugin layers; ours is user-level only,
-/// `docs/hooks.md`): the `[User]` matcher-row prefix, the hook rows'
+/// `docs/extensions/hooks.md`): the `[User]` matcher-row prefix, the hook rows'
 /// `User Settings` description, and the detail page's `Source:` label.
 pub(super) const HOOKS_SOURCE_INLINE: &str = "User";
 pub(super) const HOOKS_SOURCE_HEADER: &str = "User Settings";
@@ -2427,7 +2427,7 @@ pub(super) const HOOKS_SOURCE_LABEL: &str = "User settings";
 /// so the values line up (`Event:    PreToolUse`).
 pub(super) const HOOKS_FIELD_COL: usize = 10;
 
-/// The startup review (`docs/config-review.md`) — the hooks menu's sibling,
+/// The startup review (`docs/config/config-review.md`) — the hooks menu's sibling,
 /// borrowing the `HOOKS_*` marker and frame and the ask modal's checkboxes;
 /// only its own vocabulary lives here.
 ///
@@ -2479,7 +2479,7 @@ pub(super) const REVIEW_FROM_PREFIX: &str = "from ";
 /// cuts it.
 pub(super) const REVIEW_CAPPED_DETAIL_ROWS: usize = 3;
 
-/// The `/mcp` manager (`docs/mcp.md`) — the hooks menu's twin, so it borrows
+/// The `/mcp` manager (`docs/extensions/mcp.md`) — the hooks menu's twin, so it borrows
 /// the whole `HOOKS_*` frame (marker, overflow arrows, window size, hints)
 /// and adds only its own vocabulary.
 ///
@@ -2553,12 +2553,12 @@ pub(super) const MCP_AUTH_RETURN_NOTE: &str =
 pub(super) const MCP_AUTH_WAITING: &str = "Preparing the authorization request…";
 pub(super) const MCP_AUTH_SUBMITTED: &str = "Checking the pasted URL…";
 /// A failed sign-in's page: its title leads the server's name, and the
-/// reason stays on screen, whole, over this hint (`docs/mcp.md`).
+/// reason stays on screen, whole, over this hint (`docs/extensions/mcp.md`).
 pub(super) const MCP_AUTH_FAILED_TITLE: &str = "Couldn't authenticate with ";
 pub(super) const MCP_AUTH_FAILED_HINT: &str = "Enter to try again · Esc to go back";
 /// The auth page's client form, shown when the authorization server
 /// registers no client for this app or turned the user's own away
-/// (`docs/mcp.md` *Pre-registered clients*). The title leads the server's
+/// (`docs/extensions/mcp.md` *Pre-registered clients*). The title leads the server's
 /// name. The page states facts and asks for fields — MCP describes no
 /// provider, so it describes none.
 pub(super) const MCP_CLIENT_TITLE: &str = "OAuth client for ";
@@ -2593,7 +2593,7 @@ pub(super) const MCP_CLIENT_SECRET_HINT: &str = "Enter to continue · Esc to go 
 pub(super) const HOOKS_MODIFY_NOTE: &str =
     "To modify or remove this hook, edit hooks.json directly or ask alter-zero to help.";
 
-// --- The inline `/plugins` page (docs/plugins.md): the `/skills` menu's list
+// --- The inline `/plugins` page (docs/extensions/plugins.md): the `/skills` menu's list
 // under a tab strip, and the `/mcp` manager's detail pages — so it borrows
 // both frames (the picker family's rows, the `MCP_FIELD_COL` fact rows, the
 // `HOOKS_MARKER` actions, the ask modal's chips) and adds only its own
@@ -2713,7 +2713,7 @@ pub(super) const PLUGINS_NO_DESCRIPTION: &str = "No description";
 /// A plugin page's warning for one not yet installed that brings something
 /// that runs — or whose contents are read only once it is installed — the
 /// risk in Claude Code's opening words, then this app's own guard
-/// (`docs/plugins.md` *Trust*).
+/// (`docs/extensions/plugins.md` *Trust*).
 pub(super) const PLUGINS_TRUST_NOTE: &str = "Plugins can run code on your computer — install only plugins you trust. Any hooks or MCP servers it brings wait for your review before they run.";
 
 /// The job line's closing clause: `Installing deploy… (4s · esc to cancel)`.
@@ -2722,7 +2722,7 @@ pub(super) const PLUGINS_JOB_CANCEL: &str = "esc to cancel";
 // --- Transcript timestamps (Ctrl+O view only). Only the *user* message shows
 // its wall-clock stamp: dim, right-aligned on its own line below the message
 // (`hh:mm AM/PM`). AI replies, tools, and turn summaries record a stamp too but
-// never display it; the inline view never shows any. See docs/timestamps.md. ---
+// never display it; the inline view never shows any. See docs/rendering/timestamps.md. ---
 
 /// Dim grey — the user message's right-aligned timestamp in the Ctrl+O transcript.
 pub(super) fn timestamp_color() -> Color {
@@ -2735,7 +2735,7 @@ pub(super) fn timestamp_color() -> Color {
 // `⣤⣀⣀⣀⣀⣀⣀⣀ {verb}… ({elapsed} · {↓|↑} {n} tokens · Thinking for {m})`. The
 // line opens with the session's **spinner style** — by default `gravity`, a
 // ball hopping along a braille track (see [`spinner_spans`] and
-// docs/spinner.md); before there was a catalog it was always the **comet**
+// docs/screen/spinner.md); before there was a catalog it was always the **comet**
 // (a Larson-scanner sweep: a white head dragging a fading grey tail back and
 // forth between dim walls, one frame per `SPINNER_INTERVAL`), which is still
 // what the `SPINNER_*` consts just below describe. The working verb is picked
@@ -2745,7 +2745,7 @@ pub(super) fn timestamp_color() -> Color {
 // `tui/src/shimmer.rs`). The elapsed / thinking / done
 // times are humanized by [`format_elapsed`] (`45s`, `1m 30s`, `1h 1m`). On
 // finish a dim, bullet-less `{done verb} for {n}` summary commits to scrollback (a
-// `HistoryItem::Summary`). See docs/status-indicator.md. ---
+// `HistoryItem::Summary`). See docs/screen/status-indicator.md. ---
 
 /// White — the comet's head (matches the codex/Claude-Code white status text).
 pub(super) fn status_color() -> Color {
@@ -2801,14 +2801,14 @@ pub(super) fn status_detail_color() -> Color {
 /// line that means *reasoning*: the footer's thinking mode wears it too
 /// ([`footer_qualifier_color`]), so the effort and the thinking it buys read
 /// as one fact. Apart from the dim metrics and the amber retry clause in
-/// every theme (`docs/status-indicator.md`).
+/// every theme (`docs/screen/status-indicator.md`).
 pub(super) fn status_thinking_color() -> Color {
     palette().purple
 }
 
 /// Amber — the `retrying {n}/{max}` clause. A warning hue (One-Dark yellow),
 /// distinct from the dim metrics and the error red: the request hasn't failed,
-/// it's recovering. See `docs/llm.md`.
+/// it's recovering. See `docs/llm/llm.md`.
 pub(super) fn status_retry_color() -> Color {
     palette().warning
 }
@@ -2827,7 +2827,7 @@ pub(super) const STATUS_ARROW_UP: &str = "↑";
 /// codebase's hint convention (`(ctrl+o to expand)`, `esc return`).
 pub(super) const STATUS_INTERRUPT_HINT: &str = "esc to interrupt";
 
-// --- Waiting for a lost connection (docs/offline.md): the status line's
+// --- Waiting for a lost connection (docs/llm/offline.md): the status line's
 // verb and clause while no connection can be made to the provider, and the
 // ripple row hanging under it. ---
 
@@ -2873,7 +2873,7 @@ pub(super) const OFFLINE_RIPPLE_GAP: &str = "  ";
 pub(super) const OFFLINE_ROW_LEAD: &str = "No connection to ";
 
 /// The background compaction row while its summary is being written
-/// (`docs/background-compaction.md` *What the user sees*) — the elapsed
+/// (`docs/context/background-compaction.md` *What the user sees*) — the elapsed
 /// follows after ` · `.
 pub(super) const COMPACTION_WRITING_ROW: &str = "Compacting in the background";
 
@@ -2889,7 +2889,7 @@ pub(super) fn status_done_color() -> Color {
 
 /// Marks a summary's token total as partly the app's estimate: an
 /// interrupted turn's receipt, whose cut round never reported its usage
-/// (`docs/interrupt.md`). The `/context` page's mark for a count it made
+/// (`docs/input/interrupt.md`). The `/context` page's mark for a count it made
 /// itself, so a bare number on a receipt is always the provider's own.
 pub(super) const SUMMARY_ESTIMATE_MARK: &str = CONTEXT_USAGE_ESTIMATE_MARK;
 
@@ -2911,7 +2911,7 @@ pub(super) const STATUS_GAP_ROWS: u16 = 1;
 /// dress (`/mcp`, `/skills` — [`header_gradient_at`]), so the one word in
 /// motion on the line follows `/theme` the way the headlines do. Codex rests
 /// its verb on grey; the crest's sweep toward [`shimmer_highlight`] is
-/// unchanged over the gradient (`docs/status-indicator.md`).
+/// unchanged over the gradient (`docs/screen/status-indicator.md`).
 pub(super) fn status_verb_color(col: usize, total: usize) -> Color {
     header_gradient_at(col, total)
 }
@@ -2934,7 +2934,7 @@ pub(super) const SHIMMER_BAND_HALF_WIDTH: f32 = 5.0;
 /// The crest's blend toward the highlight (codex blends `t * 0.9`).
 pub(super) const SHIMMER_MAX_BLEND: f32 = 0.9;
 
-// --- The spinner **styles** (docs/spinner.md). The comet above is one of
+// --- The spinner **styles** (docs/screen/spinner.md). The comet above is one of
 // them; `/spinner` swaps the frames the status line opens with, and the
 // default is `gravity`, a track style drawn from the geometry below. The
 // catalog's *identity* — names, order, descriptions — is `app::Spinner`; its
@@ -2942,7 +2942,7 @@ pub(super) const SHIMMER_MAX_BLEND: f32 = 0.9;
 // maps one to the other. Two rules every style keeps, pinned by
 // `ui::tests::status`: every frame of a style is the same width (so the verb
 // after it never jitters) and every glyph is single-width
-// (docs/table-streaming.md "Wide glyphs"). A one-cell style is drawn as one
+// (docs/rendering/table-streaming.md "Wide glyphs"). A one-cell style is drawn as one
 // span — the glyph plus the separator space — in the comet head's white bold
 // unless its own colour rule below says otherwise. The two **track** styles
 // (`gravity`, `wave`) have no frame table at all: they draw themselves on a
@@ -2990,7 +2990,7 @@ pub(super) const SPINNER_DOTS_FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "�
 /// How long each `dots` frame shows (the cli-spinners cadence).
 pub(super) const SPINNER_DOTS_INTERVAL: Duration = Duration::from_millis(80);
 
-/// `blocks` — the mascots' own three-quarter block glyphs (docs/mascot.md),
+/// `blocks` — the mascots' own three-quarter block glyphs (docs/screen/mascot.md),
 /// the missing quadrant walking clockwise, coloured along the banner's
 /// gradient as it turns: cyan on the first frame, blue on the last.
 pub(super) const SPINNER_BLOCKS_FRAMES: &[&str] = &["▙", "▛", "▜", "▟"];
@@ -3001,7 +3001,7 @@ pub(super) const SPINNER_BLOCKS_INTERVAL: Duration = Duration::from_millis(150);
 /// `pulse` — one still `●` whose colour breathes [`spinner_pulse_dim`] →
 /// [`spinner_pulse_bright`] → dim once per [`SPINNER_PULSE_PERIOD`]: a
 /// raised-cosine swell at the running tool bullet's cadence (that bullet
-/// itself blinks, docs/tool-pulse.md), taken up to white at the crest so it
+/// itself blinks, docs/rendering/tool-pulse.md), taken up to white at the crest so it
 /// reads as a status line's head rather than a resting cell.
 pub(super) const SPINNER_PULSE_FRAMES: &[&str] = &["●"];
 
@@ -3115,7 +3115,7 @@ pub(super) const MENU_NO_MATCH: &str = "No matching commands";
 // `→ name  parent/  …  File|Dir` — reusing the palette's `→` marker and its
 // cyan-selected / dim-unselected colours, additionally **bolding the
 // characters the query matched** (worked out for the rows drawn), over the
-// palette's dim `(n/total)` counter. See docs/file-search.md. ---
+// palette's dim `(n/total)` counter. See docs/input/file-search.md. ---
 
 /// The most file rows shown at once — the `/` palette's five, as in the `$`
 /// picker; the rest of the matches (every one the search found) scroll under
@@ -3157,7 +3157,7 @@ pub(super) const FILE_MENU_FILE_LABEL: &str = "File";
 // then the skill's own description, `…`-cut at the width — over the
 // palette's dim `(n/total)` counter. It reuses the palette's marker, inset
 // and colours — the selection lights up cyan, the rest dim. See
-// docs/skill-mentions.md. ---
+// docs/input/skill-mentions.md. ---
 
 /// The most skill rows shown at once — the `/` palette's five, a row each,
 /// since a description is `…`-cut rather than wrapped; longer lists scroll
@@ -3178,7 +3178,7 @@ pub(super) const SKILL_MENU_NO_MATCH: &str = "No matching skills";
 // six on a wide one; two with each label's `for`/`to` dropped on a narrow
 // pane, then one — so a wider terminal spends its width on columns rather
 // than leaving the row empty and spending rows below the box. See
-// docs/shortcuts.md. ---
+// docs/input/shortcuts.md. ---
 
 /// The bindings listed in the band, as `(key, label)` pairs **in reading
 /// order**: the band fills its columns top to bottom (column-major, like
@@ -3190,7 +3190,7 @@ pub(super) const SKILL_MENU_NO_MATCH: &str = "No matching skills";
 /// context-sensitive — [`shortcuts_lines`] swaps it for
 /// [`SHORTCUTS_INTERRUPT`] while a turn runs (codex's quit entry does the
 /// same) and for the [`SHORTCUTS_BACKTRACK`] edit hint when idle with a
-/// previous user message to edit (docs/backtrack.md).
+/// previous user message to edit (docs/input/backtrack.md).
 ///
 /// Every label leads with ` for ` or ` to `, which a pane too narrow for two
 /// columns in the full wording drops to keep two (`terse_label`). An entry is
@@ -3259,7 +3259,7 @@ pub(super) fn shortcuts_text_color() -> Color {
     tool_dim_color()
 }
 
-// --- Esc-Esc backtrack (docs/backtrack.md). A primed first Esc takes the
+// --- Esc-Esc backtrack (docs/input/backtrack.md). A primed first Esc takes the
 // footer slot with a hint naming the second (codex's `esc_backtrack_hint`
 // footer); the transcript overlay then highlights the selected user message
 // by *reversing* its rows (codex's `user_message_style().reversed()`). ---
@@ -3281,14 +3281,14 @@ pub(super) const SHORTCUTS_BACKTRACK: (&str, &str) = ("esc esc", " to edit previ
 // `❯ ` bullet, the dark background, wrapped — so a queued follow-up reads like
 // it is already on its way. The queue is a sequence of turn-batches: Enter
 // appends to the current batch, **Tab opens a new one**, and the loop sends one
-// batch per turn-end (a blank row divides the batches). See docs/queue.md. ---
+// batch per turn-end (a blank row divides the batches). See docs/input/queue.md. ---
 
 /// Indent prefixed to every queued row, insetting the queue from the strip's
 /// left edge; the dark user-message block starts after it.
 pub(super) const QUEUED_INDENT: &str = "  ";
 
 // --- The session-context footer: the dim `{model} · {cwd}` row pinned under
-// the input box (codex's footer status line). See docs/footer.md. ---
+// the input box (codex's footer status line). See docs/screen/footer.md. ---
 
 /// Indent prefixed to the footer row (codex's `FOOTER_INDENT_COLS`).
 pub(super) const FOOTER_INDENT: &str = "  ";
@@ -3305,7 +3305,7 @@ pub(super) fn footer_color() -> Color {
 /// The model's name — the accent, codex's cyan model (its status line with
 /// theme colours on): what the session talks to is the row's first fact.
 /// The separators stay [`footer_color`], so the named things stand out from
-/// the punctuation between them (`docs/footer.md`).
+/// the punctuation between them (`docs/screen/footer.md`).
 pub(super) fn footer_model_color() -> Color {
     menu_selected_color()
 }
@@ -3332,7 +3332,7 @@ pub(super) fn footer_gauge_color(used: u64, window: u64, threshold: Option<u64>)
 }
 
 /// The permission mode pinned at the row's right edge, warming with what the
-/// mode lets the agent do unasked (`docs/permissions.md`): `manual` asks
+/// mode lets the agent do unasked (`docs/tools/permissions.md`): `manual` asks
 /// before everything and stays dim with the rest of the row, `edit` (file
 /// changes unasked) takes the link blue, `auto` (the classifier approves
 /// commands) the caution amber, and `master` (asks nothing) the error red,
@@ -3350,12 +3350,12 @@ pub(super) fn footer_mode_color(mode: crate::permission::PermissionMode) -> Colo
 /// The least gap kept between the footer's left chain and the permission
 /// mode pinned at the row's right edge — the mode's reservation is its own
 /// columns plus this, so the left content's `…` cut can never run into it
-/// (`docs/permissions.md`).
+/// (`docs/tools/permissions.md`).
 pub(super) const FOOTER_MODE_GAP: usize = 2;
 
 /// The **focused** shell indicator's fill: ↓ lights the footer's `{n} shell(s)`
 /// segment on the palette-selection cyan and waits for the Enter that opens the
-/// ↓ manager band (Claude-Code-style — see `docs/background.md`). Only that one
+/// ↓ manager band (Claude-Code-style — see `docs/tools/background.md`). Only that one
 /// segment changes; the model / cwd / context-gauge segments stay dim.
 pub(super) fn footer_focus_bg() -> Color {
     menu_selected_color()
@@ -3371,7 +3371,7 @@ pub(super) fn footer_focus_fg() -> Color {
 // above the box (`Copied last message to clipboard`, `/resume is disabled …`).
 // It occupies the bottom of the strip, directly above the box's top rule, and
 // fades after a few seconds (the expiry timed at the I/O boundary). See
-// docs/toast.md. ---
+// docs/screen/toast.md. ---
 
 /// Indent prefixed to the toast row — the two-space inset shared with the
 /// footer and the queued messages.
@@ -3385,7 +3385,7 @@ pub(super) fn toast_color() -> Color {
 /// How far an error toast's red is mixed toward the info toast's dim — 0 the
 /// full error red, 1 the dim. A third of the way keeps a failure red at a
 /// glance without the four-second line outshouting the error bullet. See
-/// docs/toast.md.
+/// docs/screen/toast.md.
 pub(super) const TOAST_ERROR_DIM_MIX: f32 = 0.35;
 
 /// An error toast's colour (a failure — a `Copy failed`, a refused model
@@ -3399,7 +3399,7 @@ pub(super) fn toast_error_color() -> Color {
 // --- The Ctrl+R reverse history search line (codex's reverse-i-search footer,
 // `chat_composer/history_search.rs::history_search_footer_line`). It takes the
 // session footer's slot while a search is open, and the previewed match in the
-// composer highlights the query occurrences. See docs/history-search.md. ---
+// composer highlights the query occurrences. See docs/input/history-search.md. ---
 
 /// The dim prompt opening the search line.
 pub(super) const SEARCH_PROMPT: &str = "reverse-i-search: ";
@@ -3421,7 +3421,7 @@ pub(super) const SEARCH_HIGHLIGHT: Modifier = Modifier::REVERSED.union(Modifier:
 // --- The `!` shell-mode footer hint. While the composer holds a `!command`
 // the footer slot reads `Shell mode` in red (codex's light-red
 // `shell_mode_footer_line`), displacing the `{model} · {cwd}` line. See
-// docs/shell-command.md. ---
+// docs/input/shell-command.md. ---
 
 /// The shell-mode hint text.
 pub(super) const SHELL_MODE_LABEL: &str = "Shell mode";
@@ -3437,7 +3437,7 @@ pub(super) fn shell_mode_color() -> Color {
 /// absorbed bang rendered back; same two columns as [`PROMPT`]).
 pub(super) const SHELL_BULLET: &str = "! ";
 
-// --- The startup header banner (docs/header.md, docs/mascot.md): the
+// --- The startup header banner (docs/screen/header.md, docs/screen/mascot.md): the
 // gradient mascot beside the title + cwd + hint, committed to scrollback at
 // launch and re-emitted atop every full repaint (resize, `/clear`, a /mascot
 // switch) so it survives the scrollback purge. Pure chrome, like the footer —
@@ -3490,7 +3490,7 @@ pub(super) fn header_gradient_end() -> Color {
 /// The banner gradient at display column `col` of a `total`-column run:
 /// [`header_gradient_start`] at the first column, [`header_gradient_end`] at
 /// the last — the one wash the mascot, every page title and the status verb
-/// wear (`docs/header.md`).
+/// wear (`docs/screen/header.md`).
 pub(super) fn header_gradient_at(col: usize, total: usize) -> Color {
     let t = if total <= 1 {
         0.0
@@ -3500,7 +3500,7 @@ pub(super) fn header_gradient_at(col: usize, total: usize) -> Color {
     lerp_color(header_gradient_start(), header_gradient_end(), t)
 }
 
-// --- The mascot's sweep of light (docs/mascot-animation.md): the status
+// --- The mascot's sweep of light (docs/screen/mascot-animation.md): the status
 // verb's shimmer, sized for an art block nine columns wide. ---
 
 /// The sweep's half-width in columns: the band lights about five of the
@@ -3565,7 +3565,7 @@ pub(super) fn header_meta_color() -> Color {
 pub(super) const NOTICE_CARD_MAX_WIDTH: usize = 76;
 pub(super) const NOTICE_CARD_MIN_WIDTH: usize = 24;
 pub(super) const TELEMETRY_CARD_TITLE: &str = "Telemetry";
-/// The update card's title (`docs/update.md`).
+/// The update card's title (`docs/distribution/update.md`).
 pub(super) const UPDATE_CARD_TITLE: &str = "Update available";
 
 /// Notice prose needs more contrast than the banner's cwd metadata.
@@ -3590,10 +3590,10 @@ pub(super) const INPUT_CHROME_ROWS: u16 = 2;
 pub const LIVE_MIN_HEIGHT: u16 = INPUT_CHROME_ROWS + 1;
 
 /// The `/compact` marker cell's text — codex's "Context compacted" info cell,
-/// verbatim. See `docs/compact.md`.
+/// verbatim. See `docs/context/compact.md`.
 pub const COMPACTED_NOTICE: &str = "Context compacted";
 
-// --- The `Agent` tool (docs/agent-tool.md) ---
+// --- The `Agent` tool (docs/agents/agent-tool.md) ---
 
 /// The tree connectors of a group cell's per-agent rows: `   ├ {description}`
 /// for every agent but the last, `   └ {description}` for the last, with the
@@ -3627,7 +3627,7 @@ pub(super) const AGENT_BACKGROUNDED: &str =
 /// Claude Code's transcript look).
 pub(super) const AGENT_PROMPT_LABEL: &str = "Prompt:";
 /// What sets the dim agent id off the Ctrl+O agent cell's header —
-/// `● Agent(Fetch Warsaw) · a7k2m9x4q` (`docs/agent-tools.md`).
+/// `● Agent(Fetch Warsaw) · a7k2m9x4q` (`docs/agents/agent-tools.md`).
 pub(super) const AGENT_ID_SEPARATOR: &str = " · ";
 
 pub(super) const AGENT_RESPONSE_LABEL: &str = "Response:";
@@ -3639,7 +3639,7 @@ pub(super) fn agent_section_color() -> Color {
 /// The rule cell painted **after** the agent session view's composer label —
 /// `── {description} ─` instead of `── {description} ` — so the label sits
 /// embedded in the top rule rather than dangling off its right end
-/// (`docs/agent-tool.md`). One border glyph, [`border_color`]-styled at the
+/// (`docs/agents/agent-tool.md`). One border glyph, [`border_color`]-styled at the
 /// render site.
 pub(super) const AGENT_VIEW_RULE_TAIL: &str = "─";
 
@@ -3648,7 +3648,7 @@ pub(super) const AGENT_VIEW_RULE_TAIL: &str = "─";
 /// width of the terminal, and ratatui skids an over-wide right-aligned title
 /// off its **left** end — so an unclipped label ate the whole frame *and* lost
 /// the head of the very text it was showing. Past this budget the description
-/// is cut with [`TOOL_HEADER_ELLIPSIS`] instead (`docs/agent-tool.md`).
+/// is cut with [`TOOL_HEADER_ELLIPSIS`] instead (`docs/agents/agent-tool.md`).
 pub(super) const AGENT_VIEW_LABEL_DIVISOR: usize = 2;
 
 /// That label's ground: the agent session view's composer label rides its
@@ -3657,7 +3657,7 @@ pub(super) const AGENT_VIEW_LABEL_DIVISOR: usize = 2;
 /// since it answers the same kind of question (*which* thing the keys act
 /// on: here, which conversation the composer feeds). Dim text embedded in a
 /// dim rule was the one row saying the screen was not the main session, and
-/// the eye passed over it (the user-requested fill, `docs/agent-tool.md`).
+/// the eye passed over it (the user-requested fill, `docs/agents/agent-tool.md`).
 /// The label's own padding spaces sit inside the fill, the
 /// [`AGENT_VIEW_RULE_TAIL`] outside it, so the chip reads as a tab set into
 /// the rule rather than a smudge on it.
@@ -3699,11 +3699,11 @@ pub(super) const AGENT_HINT_AGENT: &[(&str, &str)] = &[("Enter", " to view"), ("
 
 /// The same hint on a **settled** row (a user stop, or a finished agent still
 /// lingering): the key is the same, its job isn't — `x` clears the row it
-/// stopped rather than stopping it twice (`docs/agent-tool.md`).
+/// stopped rather than stopping it twice (`docs/agents/agent-tool.md`).
 pub(super) const AGENT_HINT_AGENT_DONE: &[(&str, &str)] =
     &[("Enter", " to view"), ("x", " to clear")];
 
-// --- the inline tool-permission prompt (docs/permissions.md) ---
+// --- the inline tool-permission prompt (docs/tools/permissions.md) ---
 
 /// The prompt's outer frame: a full-width rule above and below, in the input
 /// box's border colour so the modal reads as the same surface.
@@ -3797,7 +3797,7 @@ pub(super) const PERMISSION_AMEND_HINTS: &[(&str, &str)] = &[
 ];
 
 /// Rows between the last option/amend row and the bottom of the prompt (gap,
-/// hint, rule — no blank row hugs the rule, `docs/view-flow.md`) — how
+/// hint, rule — no blank row hugs the rule, `docs/architecture/view-flow.md`) — how
 /// [`cursor_position`] seats the cursor on the highlighted option (or in the
 /// amend field) from the region's bottom edge without re-deriving the body.
 /// `permission_lines` pads a capped prompt *above* the question to keep that
@@ -3825,14 +3825,14 @@ pub(super) const PERMISSION_MIN_BODY_ROWS: usize = 10;
 
 /// The prompt body's safety ceiling. The body is shown **whole** — a page
 /// taller than the terminal flows into scrollback rather than capping
-/// (`docs/view-flow.md`) — but the page is rebuilt (and its body
+/// (`docs/architecture/view-flow.md`) — but the page is rebuilt (and its body
 /// syntax-highlighted) every draw tick while the prompt is open, so a
 /// pathological multi-megabyte write must not turn each frame into an
 /// unbounded build. Past this many body rows the familiar `… +N lines` tail
 /// returns — far beyond anything a human reviews, bounded for the loop.
 pub const PERMISSION_BODY_MAX_ROWS: usize = 2_000;
 
-// --- the inline AskUserQuestion modal (docs/ask.md) ---
+// --- the inline AskUserQuestion modal (docs/tools/ask.md) ---
 
 /// One-space inset on every text row — the permission prompt's, so the two
 /// modals read as the same surface (both share [`PERMISSION_RULE`] frames,
@@ -3950,7 +3950,7 @@ pub(super) fn ask_answer_color() -> Color {
 pub(super) const ASK_REVIEW_ANSWER_MAX_ROWS: usize = 4;
 
 /// The idle clock's countdown, right-aligned in the modal's closing rule
-/// while it runs (`docs/ask.md`): `── Timeout: 9:41 ─`. The rule is the one
+/// while it runs (`docs/tools/ask.md`): `── Timeout: 9:41 ─`. The rule is the one
 /// row a bottom-anchored page always paints, so a ticking label there never
 /// re-signs the flow and never costs the page a row.
 pub(super) const ASK_TIMEOUT_PREFIX: &str = "Timeout: ";

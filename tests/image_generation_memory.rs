@@ -1,5 +1,5 @@
 //! A generated image's answer must cost **kilobytes** to save, whatever the
-//! image weighs (`docs/imagegen.md`, `docs/memory.md`).
+//! image weighs (`docs/tools/imagegen.md`, `docs/performance/memory.md`).
 //!
 //! The Codex backend answers an image request with one JSON object whose
 //! `b64_json` string is the picture — twenty-odd megabytes of text for a 4K

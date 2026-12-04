@@ -1,4 +1,4 @@
-//! The `Skill` tool's boundary half (`docs/skills.md`): find the skills on
+//! The `Skill` tool's boundary half (`docs/extensions/skills.md`): find the skills on
 //! disk, and run one `skill` call against them.
 //!
 //! [`crate::llm::task`]'s sibling — every rule lives in the pure
@@ -22,9 +22,9 @@ use crate::skills::{
 /// `skill-creator` teaches this runtime's own skill format; `jina-reader`
 /// teaches public webpage and PDF retrieval; `web-search` searches the web
 /// with its own scripts; `yt-dlp` teaches media downloads and `flaredantic`
-/// teaches public localhost sharing through external CLIs (`docs/skills.md`);
+/// teaches public localhost sharing through external CLIs (`docs/extensions/skills.md`);
 /// `imagegen`, OpenAI Codex's system skill, makes images with the `imagegen`
-/// tool and is listed only while that tool is offered (`docs/imagegen.md`).
+/// tool and is listed only while that tool is offered (`docs/tools/imagegen.md`).
 /// A skill is a *directory*, so extra files
 /// are seeded too.
 ///
@@ -33,7 +33,7 @@ use crate::skills::{
 /// other `include_str!`'d markdown this crate embeds, and editable on disk
 /// once it is there. Every version of each is listed in
 /// `prompts/shipped.sha256`, which is how a later release knows an unedited
-/// copy from an edit (`docs/builtin-updates.md`).
+/// copy from an edit (`docs/extensions/builtin-updates.md`).
 const BUILTIN_SKILL_FILES: [(&str, &str); 20] = [
     (
         "flaredantic/SKILL.md",
@@ -149,10 +149,10 @@ const BUILTIN_SKILL_FILES: [(&str, &str); 20] = [
 /// `$HOME` directly, so it follows `ALTER_ZERO_CONFIG_DIR` like `hooks.json`,
 /// `permissions.json` and `settings.json` do. The `.agents/skills` rows are
 /// the directory every agent shares, so they sit after our own and ahead of
-/// Claude Code's (`docs/agents-dir.md`). The `.claude/skills` rows are
+/// Claude Code's (`docs/config/agents-dir.md`). The `.claude/skills` rows are
 /// deliberate: a skill is portable markdown with no tool-specific behaviour in
 /// it, the ecosystem writes them there, and reading the directory costs one
-/// `read_dir` that usually returns `NotFound`. See `docs/skills.md`.
+/// `read_dir` that usually returns `NotFound`. See `docs/extensions/skills.md`.
 ///
 /// A path is listed once, where it first appears: launched in `~`, the cwd's
 /// rows *are* the personal ones.
@@ -228,7 +228,7 @@ pub fn resolved_builtin_skills_dir(config_home: Option<&Path>) -> Option<PathBuf
 /// Bring the built-in skills in `root` to this release's — writing what is
 /// missing, replacing an unedited copy an older release wrote, and keeping a
 /// copy the user edited, with this release's version beside it as
-/// `<file>.new` when the release changed that file (`docs/builtin-updates.md`).
+/// `<file>.new` when the release changed that file (`docs/extensions/builtin-updates.md`).
 ///
 /// So a fresh install finds them on disk and can edit them, an edit is never
 /// discarded, a deleted file comes back, and a release that improves one
@@ -252,7 +252,7 @@ pub fn sync_builtin_skills(root: &Path, offer: bool) -> crate::builtins::SyncRep
 }
 
 /// The built-in skill that is only for a session offering the `imagegen`
-/// tool (`docs/imagegen.md`): its whole default path is that tool.
+/// tool (`docs/tools/imagegen.md`): its whole default path is that tool.
 pub const IMAGEGEN_SKILL: &str = "imagegen";
 
 /// The seeded skill folders discovery passes over: the `imagegen` built-in
@@ -264,7 +264,7 @@ pub const IMAGEGEN_SKILL: &str = "imagegen";
 ///
 /// It is always seeded, signed in or not: a sync that left it out would
 /// retire it as no longer shipped, and seed it again on the next sign-in
-/// (`docs/builtin-updates.md`).
+/// (`docs/extensions/builtin-updates.md`).
 #[must_use]
 pub fn withheld_builtin_skills(
     builtin_root: Option<&Path>,
@@ -364,7 +364,7 @@ pub fn discover_skills_except(
 ///
 /// `imagegen_offered` is whether the session offers the `imagegen` tool: the
 /// seeded `imagegen` skill is withheld while it does not
-/// ([`withheld_builtin_skills`], `docs/imagegen.md`).
+/// ([`withheld_builtin_skills`], `docs/tools/imagegen.md`).
 #[must_use]
 pub fn load_skills(
     cwd: &Path,
@@ -427,7 +427,7 @@ struct SkillArgs {
 pub struct LoadedSkills {
     /// The file each loaded body was read from — a `SKILL.md`, or a plugin
     /// command's own markdown. The file rather than its directory, since a
-    /// plugin's commands share one (`docs/plugins.md`).
+    /// plugin's commands share one (`docs/extensions/plugins.md`).
     files: BTreeSet<PathBuf>,
 }
 
@@ -491,7 +491,7 @@ impl LoadedSkills {
 /// That split is [`ToolOutcome::context`] — the seam built for the ask tool —
 /// so everything downstream is inherited: the green `ToolAnswered` event, the
 /// recorded `context_output`, the context replay, the rollout round-trip.
-/// See `docs/skills.md`.
+/// See `docs/extensions/skills.md`.
 ///
 /// An unknown name resolves **red and recoverable** with the available names
 /// listed, so the model can correct itself in the same turn.
@@ -529,7 +529,7 @@ pub fn run_skill_tool(
     let body = if skill.plugin.is_some() {
         // A plugin's skill was validated by its own, looser rules when it
         // was discovered (a command file may carry no frontmatter at all),
-        // so only its body is taken here (`docs/plugins.md`).
+        // so only its body is taken here (`docs/extensions/plugins.md`).
         crate::plugins::skill_body(&contents)
     } else {
         match parse_skill(&contents, &skill.name) {
@@ -588,7 +588,7 @@ mod tests {
         // per-user file here (hooks.json, permissions.json, settings.json).
         // Each place reads `.agents/skills` between our own directory and
         // Claude Code's: the directory every agent shares outranks another
-        // product's own (docs/agents-dir.md).
+        // product's own (docs/config/agents-dir.md).
         let roots = skill_roots(
             Path::new("/work"),
             None,
@@ -1153,7 +1153,7 @@ mod tests {
     #[test]
     fn a_body_documenting_dollar_arguments_reaches_the_model_intact() {
         // The executor renders the body with no substitution pass at all
-        // (docs/skills.md), so a skill whose instructions *talk about*
+        // (docs/extensions/skills.md), so a skill whose instructions *talk about*
         // `$ARGUMENTS` hands the model those words rather than a blank.
         let tmp = tempfile::tempdir().expect("tempdir");
         write_skill(
@@ -1290,7 +1290,7 @@ mod tests {
         assert!(outcome.context.expect("body").contains("new body"));
     }
 
-    // ===== built-in skills (docs/skills.md) =====
+    // ===== built-in skills (docs/extensions/skills.md) =====
 
     #[test]
     fn seeded_flaredantic_is_listed_and_loads_on_demand() {
@@ -1563,7 +1563,7 @@ mod tests {
     }
 
     /// The files the `imagegen` skill seeds beside its `SKILL.md`
-    /// (`docs/imagegen.md`): Codex's references, adapted, and its two
+    /// (`docs/tools/imagegen.md`): Codex's references, adapted, and its two
     /// scripts and licence, as they are.
     const IMAGEGEN_FILES: [(&str, &str); 7] = [
         (
@@ -1607,7 +1607,7 @@ mod tests {
                 .unwrap_or_else(|err| panic!("{file} is seeded: {err}"));
             assert_eq!(seeded, embedded, "{file} is seeded byte for byte");
         }
-        // Codex's UI metadata and icons are not ported (docs/imagegen.md).
+        // Codex's UI metadata and icons are not ported (docs/tools/imagegen.md).
         assert!(!dir.join("agents").exists());
         assert!(!dir.join("assets").exists());
     }
@@ -1669,7 +1669,7 @@ mod tests {
     #[test]
     fn a_skill_named_imagegen_anywhere_else_is_never_withheld() {
         // The gate is *our* seeded folder, found by where it is: a project's
-        // skill of the same name is the user's own (docs/imagegen.md).
+        // skill of the same name is the user's own (docs/tools/imagegen.md).
         let tmp = tempfile::tempdir().expect("tempdir");
         let project = tmp.path().join("project-skills");
         let builtin = tmp.path().join("home-skills");
@@ -1905,7 +1905,7 @@ mod tests {
         // An install an older release made is recognised — and so updated —
         // only while the version it holds is listed, so a change to a
         // built-in records its new version before it can ship
-        // (docs/builtin-updates.md).
+        // (docs/extensions/builtin-updates.md).
         // Every unrecorded file in one failure, so a change to several (a
         // skill's prompt and its scripts) is one command to record.
         let history = crate::builtins::ShippedHistory::embedded();
@@ -1951,7 +1951,7 @@ mod tests {
     #[test]
     fn seeding_never_clobbers_a_skill_the_user_edited() {
         // A seed that overwrote would silently discard the user's own edits on
-        // every restart — the agent definitions' rule (docs/subagents.md).
+        // every restart — the agent definitions' rule (docs/agents/subagents.md).
         let tmp = tempfile::tempdir().expect("tempdir");
         let root = tmp.path().to_path_buf();
         write_skill(&root, "skill-creator", &skill_md("Mine.", "my own body"));

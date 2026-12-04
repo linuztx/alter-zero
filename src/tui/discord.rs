@@ -1,5 +1,5 @@
 //! The `/discord` page at the boundary: copying the invite
-//! (`docs/discord.md`).
+//! (`docs/slash-commands/discord.md`).
 //!
 //! The pure side already decided *that* to copy — Enter, `c` or `1` returns
 //! [`Action::CopyDiscordInvite`], and there is only the one invite — and

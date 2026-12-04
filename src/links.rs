@@ -1,6 +1,6 @@
 //! Clickable links: bare-URL detection, the URL interner, the per-cell link
 //! carrier, the OSC 8 escape framing, and how a labelled link shows its
-//! target (see `docs/links.md`).
+//! target (see `docs/rendering/links.md`).
 //!
 //! A URL wider than its row hard-breaks across display rows, and the
 //! terminal's own URL detection works on visible row text — so clicking a
@@ -14,12 +14,14 @@
 //! [`osc8_open`]/[`OSC8_CLOSE`] hyperlink escape so clicking **any** fragment
 //! opens the **full** URL.
 //!
-//! Everything here is pure except two pieces of render state, neither of
+//! Everything here is pure except three pieces of render state, none of
 //! them app state: the interner — a process-global, append-only cache (the
 //! `highlight` grammar-singleton precedent), so a reflow re-rendering from
-//! history hands the same URL the same id — and the per-thread
+//! history hands the same URL the same id — the per-thread
 //! [`TargetDisplay`] the boundary sets once at startup (the active theme's
-//! arrangement).
+//! arrangement), and the per-thread mark [`rendering_growing_line`] sets
+//! while a line still streaming renders, so a URL still forming in it is
+//! looked up and never interned.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -61,7 +63,7 @@ pub fn find_urls(text: &str) -> Vec<Range<usize>> {
 /// around a URL owns it, and a text that *is* the URL has no prose to give it
 /// back to. The `/mcp` sign-in page shows exactly that text, its authorize
 /// URL, where a trimmed target would open something other than what `c`
-/// copies and the browser was handed (`docs/links.md`).
+/// copies and the browser was handed (`docs/rendering/links.md`).
 #[must_use]
 pub fn is_whole_url(text: &str) -> bool {
     matches!(next_scheme(text, 0), Some((0, body)) if body < text.len())
@@ -119,7 +121,7 @@ fn url_end(text: &str, body: usize, quote: Option<char>) -> usize {
 /// still-growing streamed line whose next characters could restyle text
 /// already present, so the streaming committer must withhold it whole (the
 /// [`crate::markdown::has_open_inline`] situation, for autolinks —
-/// `docs/links.md`). Two shapes are unsettled:
+/// `docs/rendering/links.md`). Two shapes are unsettled:
 ///
 /// - a detected scheme whose **body run reaches the end of the line** — more
 ///   URL characters would grow the link (`http://e` → `http://ex`), re-join
@@ -133,6 +135,13 @@ fn url_end(text: &str, body: usize, quote: Option<char>) -> usize {
 ///   detector's own `xhttps://` rule.
 #[must_use]
 pub fn has_forming_url(text: &str) -> bool {
+    url_runs_to_end(text) || scheme_prefix_at_end(text)
+}
+
+/// Whether a detected scheme's body run reaches the end of `text` — the
+/// first of [`has_forming_url`]'s two shapes, and the one with a URL in it
+/// to intern.
+fn url_runs_to_end(text: &str) -> bool {
     // Only the LAST scheme can have its body run reach the line's end: any
     // earlier candidate is separated from the next by either a stopper (which
     // seals it) or an unbroken url-char run (in which case the last one's
@@ -147,12 +156,7 @@ pub fn has_forming_url(text: &str) -> bool {
     }
     // `all` over an empty tail is true: a bare scheme ending the line is
     // exactly the "first body char flips it to a link" case.
-    if let Some(body) = last_body
-        && text[body..].chars().all(is_url_char)
-    {
-        return true;
-    }
-    scheme_prefix_at_end(text)
+    last_body.is_some_and(|body| text[body..].chars().all(is_url_char))
 }
 
 /// Whether `text` ends with a proper prefix of `http://`/`https://` opening at
@@ -283,9 +287,18 @@ fn interner() -> &'static Mutex<Interner> {
 /// URLs (then the text simply isn't marked — the wrap is unchanged, the
 /// terminal's own detection still applies).
 fn intern(url: &str) -> Option<u32> {
+    id_of(url, true)
+}
+
+/// `url`'s id — added to the interner when it is not in yet and `add` says
+/// so, else `None` for a URL never interned.
+fn id_of(url: &str, add: bool) -> Option<u32> {
     let mut guard = interner().lock().ok()?;
     if let Some(&id) = guard.ids.get(url) {
         return Some(id);
+    }
+    if !add {
+        return None;
     }
     let next = u32::try_from(guard.urls.len()).ok()?.checked_add(1)?;
     if next > LINK_ID_MAX {
@@ -295,6 +308,27 @@ fn intern(url: &str) -> Option<u32> {
     guard.urls.push(Arc::clone(&url));
     guard.ids.insert(url, next);
     Some(next)
+}
+
+/// Test-only: every URL interned so far that `url` starts with — `url`
+/// itself, if it is in, and each shorter prefix of it that is, past the
+/// scheme (a bare `https://` is no URL, and other tests intern one). The
+/// interner is process-wide and tests run side by side, so a test asks
+/// about the prefixes of a URL only it renders rather than counting entries.
+#[cfg(test)]
+pub(crate) fn interned_prefixes_of(url: &str) -> Vec<String> {
+    let guard = interner().lock().expect("the interner lock");
+    guard
+        .urls
+        .iter()
+        .filter(|entry| {
+            url.starts_with(&***entry)
+                && entry
+                    .find("://")
+                    .is_some_and(|scheme| entry.len() > scheme + "://".len())
+        })
+        .map(ToString::to_string)
+        .collect()
 }
 
 /// The URL behind an interned id ([`carrier_id`]'s other half). `None` for an
@@ -345,12 +379,55 @@ impl Carrier {
     }
 }
 
+thread_local! {
+    /// Whether the line rendering on this thread is still growing with a URL
+    /// run reaching its end ([`rendering_growing_line`]).
+    static GROWING_URL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run `render` — a render of `line`, a streamed line still growing — so
+/// that a bare URL still forming at its end is looked up in the interner but
+/// never added to it, then put back whatever was in force. The strip
+/// previews the line on every chunk, and the interner keeps what it holds
+/// for the process: `https://e`, `https://ex`, … would each be kept for
+/// good, for a URL that is only ever shown once whole. A URL is taken as
+/// forming when a URL runs to the end of `line` and its own run reaches the
+/// end of the text it was found in; one interned already keeps its target
+/// (`docs/rendering/links.md` *A URL still forming*).
+pub fn rendering_growing_line<T>(line: &str, render: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            GROWING_URL.with(|cell| cell.set(self.0));
+        }
+    }
+    let _restore = Restore(GROWING_URL.with(std::cell::Cell::get));
+    GROWING_URL.with(|cell| cell.set(url_runs_to_end(line)));
+    render()
+}
+
+/// [`linked`] for a bare URL [`find_urls`] or [`find_code_urls`] found at
+/// `range` of `text`: the same stamp — except while a line still growing
+/// with a URL at its end renders ([`rendering_growing_line`]), for a URL
+/// whose own run reaches the end of `text` with nothing but URL characters
+/// after it. That URL may be on its way to a longer one, so it is only
+/// looked up: one interned already keeps its target, and a new one wears
+/// no carrier until a character that ends it arrives, or its line commits.
+pub(crate) fn linked_detected(style: Style, text: &str, range: Range<usize>) -> Style {
+    let forming =
+        GROWING_URL.with(std::cell::Cell::get) && text[range.end..].chars().all(is_url_char);
+    match id_of(&text[range], !forming) {
+        Some(id) => Carrier(id).stamp(style),
+        None => style,
+    }
+}
+
 /// Decode a cell's underline colour back to the link id it carries — the
 /// pure inverse of [`linked`]'s stamp. Only a non-zero RGB triple **below the
 /// image flag** decodes; every other colour kind (and `Rgb(0, 0, 0)`, the
 /// reserved id) is an ordinary colour, not ours — as is anything with
 /// [`IMAGE_CARRIER_FLAG`] set, which is an image block's marker
-/// (`docs/images.md`).
+/// (`docs/rendering/images.md`).
 ///
 /// [`IMAGE_CARRIER_FLAG`]: crate::images::geometry::IMAGE_CARRIER_FLAG
 #[must_use]
@@ -407,7 +484,7 @@ pub fn osc8_open(id: u32, url: &str) -> String {
 /// ([`osc8_uri_len`]): VTE and iTerm2 drop an OSC 8 whose URI is longer,
 /// and print its text unlinked. A longer target is still marked — a
 /// terminal with no such cap opens it — but it must not be the only place
-/// the address is (`docs/links.md` *What is never hidden*).
+/// the address is (`docs/rendering/links.md` *What is never hidden*).
 pub const HYPERLINK_URI_MAX_BYTES: usize = 2083;
 
 /// The bytes `url` takes in the escape [`osc8_open`] writes: one for each
@@ -422,7 +499,7 @@ pub fn osc8_uri_len(url: &str) -> usize {
 // --- `file://` targets ---
 
 /// The `file://` URI of `path` — the target a `● Read/Write/Edit({path})`
-/// header's path carries (`docs/links.md` *The file tool header*), so a
+/// header's path carries (`docs/rendering/links.md` *The file tool header*), so a
 /// click opens the file however the row showed it. A relative `path`
 /// resolves against `cwd` first (the session's — `app::PathDisplay`); `None`
 /// when it cannot be placed: a relative path with no absolute `cwd`, or an
@@ -512,7 +589,7 @@ pub fn hyperlinks_disabled(value: Option<&str>) -> bool {
 // --- How a labelled link shows its target ---
 
 /// How a markdown link — `[label](https://…)` — shows where it goes
-/// (`docs/links.md` *Labelled links*).
+/// (`docs/rendering/links.md` *Labelled links*).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TargetDisplay {
     /// The target printed after the label: `label (https://…)`. The default,
@@ -754,7 +831,7 @@ fn names_a_linking_terminal(program: &str) -> bool {
             | "gnometerminal"
             | "vte"
             | "windowsterminal"
-            // A herdr pane (`docs/herdr.md` *Links in a pane*).
+            // A herdr pane (`docs/cli/herdr.md` *Links in a pane*).
             | "herdr"
     )
 }
@@ -771,7 +848,7 @@ mod tests {
     fn a_text_that_is_one_url_is_whole_whatever_it_ends_on() {
         // Prose detection gives a closing `.`/`!`/`)` back to the sentence
         // around a URL; a text that IS the URL has no sentence, so what it
-        // ends on stays part of it (`docs/links.md`).
+        // ends on stays part of it (`docs/rendering/links.md`).
         for text in [
             "https://as.test/authorize?client_id=c1&state=xyz",
             "https://as.test/authorize?resource=https%3A%2F%2Fmcp.test.",
@@ -850,6 +927,79 @@ mod tests {
         ] {
             assert!(has_forming_url(tail), "{tail:?} could still grow a URL");
         }
+    }
+
+    /// [`linked_detected`] over the first URL found in `text`, inside a
+    /// growing-line scope over `line` — the target it was stamped with.
+    fn detected_while_growing(line: &str, text: &str) -> Option<Arc<str>> {
+        let range = find_urls(text)[0].clone();
+        rendering_growing_line(line, || {
+            style_link(&linked_detected(Style::default(), text, range))
+        })
+    }
+
+    #[test]
+    fn a_url_still_forming_on_a_growing_line_is_looked_up_never_interned() {
+        // Unique URLs throughout: the interner is the process's, and tests
+        // run side by side.
+        let line = "see https://qx-links-forming.test/a";
+        let url = "https://qx-links-forming.test/a";
+        assert_eq!(detected_while_growing(line, line), None, "no target yet");
+        assert!(interned_prefixes_of(url).is_empty(), "nothing was added");
+        // Rendered anywhere else, it is interned as ever…
+        let range = find_urls(line)[0].clone();
+        let outside = linked_detected(Style::default(), line, range);
+        assert_eq!(style_link(&outside).as_deref(), Some(url));
+        // …and from then on a growing line finds it.
+        assert_eq!(detected_while_growing(line, line).as_deref(), Some(url));
+        assert_eq!(interned_prefixes_of(url), [url]);
+    }
+
+    #[test]
+    fn the_punctuation_a_url_gives_back_does_not_settle_it() {
+        // `https://e.test.` may yet be `https://e.test.au`: the `.` prose
+        // detection hands back to the sentence is still a URL character.
+        let line = "see https://qx-links-dot.test.";
+        assert_eq!(urls(line), ["https://qx-links-dot.test"]);
+        assert_eq!(detected_while_growing(line, line), None);
+        assert!(interned_prefixes_of("https://qx-links-dot.test.").is_empty());
+    }
+
+    #[test]
+    fn a_settled_url_on_a_growing_line_is_interned() {
+        // A stopper after a URL seals it, whatever grows after it; and a
+        // line no URL runs to the end of has nothing forming in it at all.
+        let forming = "see https://qx-links-sealed.test/a and https://qx-links-open.test/b";
+        assert_eq!(
+            detected_while_growing(forming, forming).as_deref(),
+            Some("https://qx-links-sealed.test/a")
+        );
+        let settled = "see https://qx-links-ended.test/c";
+        assert_eq!(
+            detected_while_growing("see https://qx-links-ended.test/c now", settled).as_deref(),
+            Some("https://qx-links-ended.test/c"),
+            "the line's end is past the URL: nothing on it is forming"
+        );
+    }
+
+    #[test]
+    fn the_growing_line_scope_puts_back_what_was_in_force() {
+        let inner = "see https://qx-links-inner.test/a";
+        let outer = "see https://qx-links-outer.test/b";
+        let range = find_urls(outer)[0].clone();
+        let (nested, after) = rendering_growing_line(outer, || {
+            let nested = detected_while_growing("no address here", inner);
+            let after = linked_detected(Style::default(), outer, range.clone());
+            (nested, style_link(&after))
+        });
+        assert_eq!(nested.as_deref(), Some("https://qx-links-inner.test/a"));
+        assert_eq!(after, None, "the outer scope was back in force");
+        let unscoped = linked_detected(Style::default(), outer, range);
+        assert_eq!(
+            style_link(&unscoped).as_deref(),
+            Some("https://qx-links-outer.test/b"),
+            "and gone once it returned"
+        );
     }
 
     #[test]
@@ -993,7 +1143,7 @@ mod tests {
         assert_eq!(carrier_id(Color::Cyan), None);
         assert_eq!(carrier_id(Color::Rgb(0, 0, 3)), Some(3));
         assert_eq!(carrier_id(Color::Rgb(1, 2, 3)), Some(0x01_02_03));
-        // The top bit belongs to the inline-image blocks (`docs/images.md`),
+        // The top bit belongs to the inline-image blocks (`docs/rendering/images.md`),
         // so a picture's marker must never decode as a URL here.
         assert_eq!(carrier_id(Color::Rgb(0x80, 0x01, 0x00)), None);
         assert_eq!(carrier_id(Color::Rgb(0xFF, 0xFF, 0xFF)), None);
@@ -1073,7 +1223,7 @@ mod tests {
         assert!(hyperlinks_disabled(Some(" OFF ")));
     }
 
-    // --- How a labelled link shows its target (docs/links.md) ---
+    // --- How a labelled link shows its target (docs/rendering/links.md) ---
 
     /// [`detect_target_display`] in an environment of exactly `vars`, on a
     /// terminal the startup read heard nothing from.
@@ -1127,7 +1277,7 @@ mod tests {
             ],
             &[("TERM", "xterm-256color"), ("WT_SESSION", "f1e2")],
             // A herdr pane: its emulator keeps a hyperlink clickable
-            // (docs/herdr.md *Links in a pane*).
+            // (docs/cli/herdr.md *Links in a pane*).
             &[("TERM", "xterm-256color"), ("TERM_PROGRAM", "herdr")],
         ] {
             assert_eq!(display_in(vars), TargetDisplay::Hidden, "{vars:?}");
@@ -1536,7 +1686,7 @@ mod tests {
         );
     }
 
-    // --- `file://` targets for the file tool headers (docs/links.md) ---
+    // --- `file://` targets for the file tool headers (docs/rendering/links.md) ---
 
     #[test]
     fn an_absolute_path_becomes_a_file_url() {

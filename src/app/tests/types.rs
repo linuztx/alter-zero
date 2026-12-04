@@ -1,4 +1,5 @@
-//! The conversation's value types and their small behaviours.
+//! The conversation's value types and their small behaviours
+//! (`docs/architecture/design.md`).
 
 use super::*;
 

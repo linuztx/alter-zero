@@ -1,5 +1,5 @@
 //! `plugins.json`, the marketplace sources a user types, and the paths
-//! everything is kept at (`docs/plugins.md` *On disk*, *Adding one*).
+//! everything is kept at (`docs/extensions/plugins.md` *On disk*, *Adding one*).
 
 use std::path::{Path, PathBuf};
 

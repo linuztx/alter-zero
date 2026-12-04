@@ -5,7 +5,7 @@ All notable changes to Alter Zero are recorded here. The format follows
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 A release's notes on GitHub are generated from its section below
-(`scripts/release.sh notes`, see `docs/release.md`), so the entry written
+(`scripts/release.sh notes`, see `docs/distribution/release.md`), so the entry written
 here is the entry users read. Changes land under **Unreleased** as they
 merge; `scripts/release.sh prepare X.Y.Z` rolls that section into a dated
 release heading when a version is cut.
@@ -13,6 +13,13 @@ release heading when a version is cut.
 ## [Unreleased]
 
 ### Added
+
+- **Guides for using Alter Zero.** `docs/guides/` walks through installing
+  and updating, a first session, connecting each provider, everyday use,
+  permissions, sessions, configuration, skills, subagents, hooks, MCP
+  servers, plugins and headless runs, with a reference of every slash
+  command, key and command-line option and a troubleshooting page. The
+  README links each one from where it is relevant (`docs/guides/README.md`).
 
 - **Tool search: tools the model rarely needs no longer ride every
   request.** Once a session's MCP servers bring enough tools to matter — a
@@ -30,7 +37,11 @@ release heading when a version is cut.
   the prompt cache is kept even as tools load. The `/context` page shows
   what is held back, and the new `/settings` **Tool search** row — `auto`,
   `on` to defer whatever can wait, or `off` (`ALTER_ZERO_TOOL_SEARCH`) —
-  chooses.
+  chooses (`docs/tools/tool-search.md`).
+
+## [0.21.0] - 2026-11-30
+
+### Added
 
 - **`/effort` sets how much the model thinks, on a slider.** The new command
   lays out every thinking level the active model takes, lowest to highest:
@@ -116,6 +127,24 @@ release heading when a version is cut.
     turning **Verbose output** on in `/settings` brings back a cell per call
     with its live output (`docs/tool-groups.md`).
 
+- **MCP calls fold into the collapsed tool line too.** With **Verbose
+  output** off, the default, a call to an MCP server's tool no longer leaves
+  a `Called Deepwiki (ctrl+o to expand)` line of its own between the reads
+  and commands around it. It joins their collapsed line, which names the
+  servers called and how many calls there were: `Called Deepwiki 2 times,
+  read 3 files (ctrl+o to expand)`. While a call runs, the line's row shows
+  the call the way its permission prompt does, `⎿ Deepwiki -
+  ask_question(repoName: "…")`, with its clock once it has run two seconds.
+  - A call the server answered with an error is counted, `Called Deepwiki 2
+    times · 1 errored`, and its row says `(errored)`. A call that never ran,
+    because it was refused or cut short with Esc, keeps its own red cell.
+  - A parallel batch of MCP calls is the same line, counting the whole
+    batch from the start. A permission prompt about one of its calls keeps
+    the line open above it, with the calls still waiting shown as one
+    `● Calling Deepwiki 2 times…` cell.
+  - Ctrl+O still shows every call whole, and **Verbose output** brings back
+    a `Called Deepwiki` line per call (`docs/tool-groups.md`).
+
 - **The file tools name their file `file_path`, as Claude Code's do.**
   `read`, `write` and `edit` now take the file as `file_path` instead of
   `path`, so a model trained on Claude Code's tools sends the name it
@@ -183,6 +212,40 @@ release heading when a version is cut.
   UserPromptSubmit hook's added context, which no request sends again, is now
   kept word for word beside your messages, where it used to survive only if
   the summary repeated it.
+
+- **Long sessions take about half the memory.** In a twelve-turn session of
+  large command outputs, big file reads, edits, writes and long replies,
+  measured with the new `scripts/stress_mem.py`, the app's peak went from
+  124 MB to 60 MB, and what it holds after a `/clear` from 65 MB to 32 MB.
+  - Opening Ctrl+D took 40 MB on that session and now takes 8 MB: its view
+    of the context is kept the compact way the Ctrl+O transcript is.
+  - Resizing the terminal, `/clear`, a rewind and `--resume` no longer build
+    the whole conversation's screen at once to redraw it, which cost up to
+    96 MB on a wide terminal each time, even with a picture in the
+    conversation, and they render only the part of a long conversation they
+    redraw. A subagent's session view no longer copies its conversation to
+    redraw it.
+  - Each turn grows the app less: the conversation's text is shared between
+    the copies a request makes instead of copied every round, and the
+    transcript's bookkeeping for each row takes half the space it did.
+  - `read` of a few lines of a huge file costs those lines, not the file: 50
+    lines at the end of a 90 MB log took 90 MB.
+  - Resuming a long conversation reads its file once instead of four times,
+    the `/resume` list reads only the start of each file, and launching reads
+    your input history once instead of holding it three times over.
+  - `/export` of a long conversation takes a tenth of the memory it did:
+    85 MB to 9 MB for a 3 MB transcript.
+  - A lifecycle hook on one event no longer makes every other event build
+    its payload: a single `Stop` hook made an 8.9 MB `write` cost 30 MB.
+  - A large MCP tool result costs 40% less on its way in.
+  - `read` of an image too large to send no longer reads the file to say
+    so: a 128 MB photo took 128 MB.
+  - A long streaming reply keeps a fifth of the memory it did while it
+    streams.
+  - A session at rest is about 2.5 MB smaller on Linux (12.6 MB to 10.0 MB
+    for a signed-in session of a release build): the functions it runs at
+    startup are laid out side by side again, a list that had fallen behind
+    several recent features (`docs/text-layout.md`).
 
 ### Fixed
 
@@ -278,6 +341,32 @@ release heading when a version is cut.
   turn's connection then dropped, the retry kept the thought the failed
   attempt had shown, next to the one the retried reply showed
   (`docs/offline.md`).
+
+- **A command that prints without end no longer takes the app down.** A
+  command printing faster than the app could take in its output, such as
+  `yes` or a `cat` of a big file, had its output queued without bound, and
+  the queue kept the app from noticing the command's time was up: an endless
+  one was never stopped, and the app grew until the system killed it. A
+  command now waits for the app to catch up, as it would in a terminal, and
+  stops when its time is up (`docs/memory.md`).
+
+- **An MCP server that logs while you are idle no longer grows the app's
+  memory.** Every notification a server sent between tool calls was kept
+  for good: 200,000 log lines took 40 MB. They are now read and let go.
+
+- **`read` of a file with no end stops at Esc.** `read` of `/dev/zero` or a
+  similar file used to fill memory until the system killed the app; it now
+  reads in bounded memory, and Esc stops it.
+
+- **An MCP server streaming one event without end no longer grows the app's
+  memory.** An event's data is now held to the 16 MiB a message may be, and
+  a sign-in server's answer to 64 KiB.
+
+- **A conversation or the input history is never left cut off by a
+  rewrite.** Closing the app while it rewrote a conversation after a rewind,
+  or compacted the input history at launch, could leave the file partly
+  written. Both are now written beside the file and put in its place once
+  whole.
 
 ## [0.20.0] - 2026-11-23
 
@@ -3130,7 +3219,8 @@ release heading when a version is cut.
   release whose notes come from this file — driven end to end by
   `scripts/release.sh`, which also rehearses a release locally.
 
-[Unreleased]: https://github.com/linuztx/alter-zero/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/linuztx/alter-zero/compare/v0.21.0...HEAD
+[0.21.0]: https://github.com/linuztx/alter-zero/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/linuztx/alter-zero/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/linuztx/alter-zero/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/linuztx/alter-zero/compare/v0.17.0...v0.18.0

@@ -1,4 +1,4 @@
-//! The `/effort` page's state and keys (`docs/effort.md`).
+//! The `/effort` page's state and keys (`docs/slash-commands/effort.md`).
 
 use super::*;
 use crate::llm::reasoning::LevelDescriptions;
@@ -38,7 +38,7 @@ fn knob(app: &App) -> ThinkingMode {
 #[test]
 fn the_palette_lists_effort_right_after_model() {
     // The model's own qualifiers sit behind `/model`: its speed tiers are
-    // spliced in straight after it (docs/fast-mode.md), then its effort.
+    // spliced in straight after it (docs/llm/fast-mode.md), then its effort.
     let names: Vec<&str> = COMMANDS.iter().map(|c| c.name.as_ref()).collect();
     let model = names.iter().position(|n| *n == "model").expect("/model");
     assert_eq!(names.get(model + 1), Some(&"effort"), "{names:?}");
@@ -62,7 +62,7 @@ fn slash_effort_opens_the_page_on_the_sessions_mode() {
 
 #[test]
 fn slash_effort_on_a_model_with_no_thinking_explains_instead() {
-    // Ctrl+T's rule (docs/reasoning.md): never silently dead. There is no
+    // Ctrl+T's rule (docs/llm/reasoning.md): never silently dead. There is no
     // ladder to show, so the command answers with the same toast and opens
     // nothing.
     let mut app = App::new();
@@ -125,7 +125,7 @@ fn the_stops_are_the_models_modes_with_the_knob_the_current_and_the_default_mark
 
 #[test]
 fn the_default_stop_is_the_providers_own_default() {
-    // The record's default, where it names one (docs/effort.md *The
+    // The record's default, where it names one (docs/slash-commands/effort.md *The
     // default*) — not `medium` because it is in the middle.
     let mut app = App::new();
     app.set_thinking(Some((
@@ -221,7 +221,7 @@ fn home_end_and_a_digit_jump_to_a_stop() {
 #[test]
 fn d_takes_the_knob_back_to_the_models_default() {
     // The stop tagged `default` — the provider's own where its record names
-    // one (docs/effort.md *The default*) — one key away from wherever the
+    // one (docs/slash-commands/effort.md *The default*) — one key away from wherever the
     // knob was moved to. It moves the knob; nothing changes until Enter.
     let mut app = App::new();
     app.set_thinking(Some((
@@ -304,7 +304,7 @@ fn the_page_owns_every_key() {
     assert!(app.input.is_empty());
     assert!(!app.shortcuts_open);
     assert!(app.command_menu.is_none());
-    // …Ctrl+T is inert, as under every picker (docs/reasoning.md)…
+    // …Ctrl+T is inert, as under every picker (docs/llm/reasoning.md)…
     assert_eq!(app.on_key(ctrl('t')), Action::None);
     assert_eq!(app.thinking.as_ref().map(|t| t.mode), Some(MEDIUM));
     // …and so are the overlays' keys and the mode cycle.
@@ -329,7 +329,7 @@ fn the_ctrl_b_hint_stays_down_while_the_page_owns_the_keys() {
 #[test]
 fn a_new_ladder_keeps_the_knob_on_its_level_where_it_still_exists() {
     // The startup probe's answer can land while the page is open
-    // (docs/effort.md): the knob holds a mode, not a position, so a ladder
+    // (docs/slash-commands/effort.md): the knob holds a mode, not a position, so a ladder
     // that grows around it leaves it on the same level.
     let mut app = effort_app(MEDIUM);
     app.on_key(key(KeyCode::Right));
@@ -384,7 +384,7 @@ fn the_confirmation_repeats_the_providers_own_line_for_the_level() {
     // The toast Ctrl+T and the page both end in: the level, and — where the
     // model's record describes it — the provider's own words for it, the way
     // a speed tier's toast repeats the backend's cost statement
-    // (docs/fast-mode.md). The built-in lines stay on the page: a key
+    // (docs/llm/fast-mode.md). The built-in lines stay on the page: a key
     // pressed five times in a row should not read out five sentences of ours.
     let mut app = App::new();
     assert_eq!(

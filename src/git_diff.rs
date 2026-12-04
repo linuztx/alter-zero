@@ -1,4 +1,5 @@
-//! Read-only Git review vocabulary and pure patch/status parsing.
+//! Read-only Git review vocabulary and pure patch/status parsing
+//! (`docs/slash-commands/diff.md`).
 
 use std::path::PathBuf;
 

@@ -1,4 +1,4 @@
-//! The `/usage` page (`docs/usage.md`).
+//! The `/usage` page (`docs/slash-commands/usage.md`).
 
 use super::*;
 

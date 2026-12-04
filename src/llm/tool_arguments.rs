@@ -1,4 +1,5 @@
-//! Share immutable source-sized tool arguments between request snapshots.
+//! Share immutable source-sized tool arguments between request snapshots
+//! (`docs/performance/memory.md`).
 
 use std::fmt;
 use std::ops::Deref;

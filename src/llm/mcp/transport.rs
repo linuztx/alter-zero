@@ -1,4 +1,4 @@
-//! The three MCP transports (`docs/mcp.md`) behind one blocking
+//! The three MCP transports (`docs/extensions/mcp.md`) behind one blocking
 //! `request`/`notify` surface — boundary code, verified against in-process
 //! fixtures (a scripted `sh` stdio server, `std::net::TcpListener` HTTP
 //! servers) so the suite needs no network.
@@ -43,7 +43,7 @@ const HTTP_OP_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// The pauses before a request that is safe to send twice goes again — a
 /// growing wait, two more tries at most, every one inside the request's own
-/// deadline (`docs/mcp.md`). Short under test.
+/// deadline (`docs/extensions/mcp.md`). Short under test.
 #[cfg(not(test))]
 const RETRY_PAUSES: [Duration; 2] = [Duration::from_millis(250), Duration::from_secs(1)];
 #[cfg(test)]
@@ -168,7 +168,7 @@ impl Transport {
     }
 
     /// Re-arm the bearer a remote transport sends — the mid-session token
-    /// refresh seam (`docs/mcp.md`): a rotated access token reaches the next
+    /// refresh seam (`docs/extensions/mcp.md`): a rotated access token reaches the next
     /// request without a reconnect. A stdio transport has no auth story.
     pub fn set_bearer(&mut self, bearer: Option<String>) {
         match self {
@@ -247,7 +247,7 @@ impl Transport {
     /// wherever this transport reads the server — and, when the server
     /// promised them (`subscribe`, its `tools.listChanged`), open what it
     /// sends them on: a modern stdio server's `subscriptions/listen`, a
-    /// streamable-HTTP server's long-lived stream (`docs/mcp.md`).
+    /// streamable-HTTP server's long-lived stream (`docs/extensions/mcp.md`).
     pub fn watch_changes(&mut self, sink: ChangeSink, subscribe: bool) {
         match self {
             Self::Stdio(t) => t.watch_changes(sink, subscribe),
@@ -320,7 +320,7 @@ fn wait_to_retry(
 // stdio
 
 /// Who hears a server's change notifications — the manager, which lists
-/// what changed again (`docs/mcp.md`). Called with the notification's
+/// what changed again (`docs/extensions/mcp.md`). Called with the notification's
 /// method, on whichever thread read it: it must return at once.
 pub type ChangeSink = Arc<dyn Fn(&str) + Send + Sync>;
 
@@ -335,15 +335,22 @@ impl Changes {
         }
     }
 
-    /// Hand `message` to the sink when it is a notification.
-    fn deliver(&self, message: &str) {
+    /// Hand `message` to the sink when it is a notification — and say so,
+    /// since nothing else reads one: a request waiting on the server passes
+    /// over notifications, and with none waiting a notification forwarded
+    /// to it stays queued for good (`docs/performance/memory.md`, *Notifications nobody
+    /// read*). Every message is asked, so it is read by its top level first
+    /// ([`crate::mcp::notification_method`]): a server's answers, a whole
+    /// tools listing among them, are ruled out without being built.
+    fn deliver(&self, message: &str) -> bool {
         let Some(method) = crate::mcp::notification_method(message) else {
-            return;
+            return false;
         };
         let sink = self.0.lock().ok().and_then(|slot| slot.clone());
         if let Some(sink) = sink {
             sink(&method);
         }
+        true
     }
 }
 
@@ -442,10 +449,9 @@ impl StdioTransport {
             let mut reader = BufReader::new(stdout);
             loop {
                 let line = match read_line_capped(&mut reader, MAX_MESSAGE_BYTES) {
-                    Ok(Some(line)) => {
-                        heard.deliver(&line);
-                        Ok(line)
-                    }
+                    // A notification goes to the sink and no further.
+                    Ok(Some(line)) if heard.deliver(&line) => continue,
+                    Ok(Some(line)) => Ok(line),
                     Ok(None) => break,
                     Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
                         // The rest of the oversized line is noise — skip it,
@@ -786,7 +792,7 @@ fn command_exists(
 /// What every tier's `Command` gets before a stdio server's launch: stdin
 /// piped (the shared detach default is `/dev/null`), the config's `env`
 /// over the session's — the herdr pane id already dropped by the tier
-/// (`docs/herdr.md`; a server can be an agent whose herdr hook would take
+/// (`docs/cli/herdr.md`; a server can be an agent whose herdr hook would take
 /// the TUI's pane over), so only a config that sets it on purpose passes
 /// one — and `cwd`.
 fn stdio_configure(
@@ -1306,7 +1312,7 @@ impl HttpTransport {
 }
 
 /// The most one MCP message — a JSON body, one SSE line — may hold: 16 MiB,
-/// Claude Code's bound. Every network read is bounded (`docs/memory.md`), and
+/// Claude Code's bound. Every network read is bounded (`docs/performance/memory.md`), and
 /// a server streaming without end must not grow this process without end.
 const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 
@@ -1336,7 +1342,7 @@ enum ListenRefused {
 }
 
 /// Hold a change stream open for as long as the transport lives, handing
-/// every notification on it to the endpoint's sink (`docs/mcp.md`): a
+/// every notification on it to the endpoint's sink (`docs/extensions/mcp.md`): a
 /// modern server's `subscriptions/listen` response stream, an earlier one's
 /// GET stream. Reopened when it ends — a timeout, a server restart — with a
 /// growing pause, and given up when the server offers no stream or every
@@ -1352,14 +1358,20 @@ fn listen_for_changes(live: &Mutex<Option<Endpoint>>, stop: &AtomicBool, modern:
         let opened = Instant::now();
         match open_change_stream(&endpoint, modern, id) {
             Ok(response) => {
-                let mut parser = SseParser::new();
+                let mut parser = SseParser::new(MAX_MESSAGE_BYTES);
                 let mut reader = BufReader::new(response);
                 while !stop.load(Ordering::Relaxed) {
                     let Ok(Some(line)) = read_line_capped(&mut reader, MAX_MESSAGE_BYTES) else {
                         break;
                     };
-                    if let Some(event) = parser.push_line(&line) {
-                        endpoint.changes.deliver(&event.data);
+                    match parser.push_line(&line) {
+                        Ok(Some(event)) => {
+                            endpoint.changes.deliver(&event.data);
+                        }
+                        Ok(None) => {}
+                        // An event past the cap ends the stream as a line
+                        // past it does, and the stream is opened again.
+                        Err(_) => break,
                     }
                 }
                 if opened.elapsed() < LISTEN_MIN_LIFE {
@@ -1455,10 +1467,16 @@ fn read_line_capped(reader: &mut impl BufRead, cap: usize) -> std::io::Result<Op
     } else if buf.len() > cap {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
-            format!("a message from the server is over {}", byte_size(cap)),
+            too_large(cap),
         ));
     }
-    Ok(Some(String::from_utf8_lossy(&buf).into_owned()))
+    Ok(Some(lossy_text(buf)))
+}
+
+/// What a message past `cap` is refused with — a line past it, or an SSE
+/// event whose lines gather past it.
+fn too_large(cap: usize) -> String {
+    format!("a message from the server is over {}", byte_size(cap))
 }
 
 /// Read a whole body of at most `cap` bytes, decoded lossily.
@@ -1472,7 +1490,15 @@ fn read_body_capped(response: impl Read, cap: usize) -> Result<String, String> {
     if buf.len() > cap {
         return Err(format!("the server's answer is over {}", byte_size(cap)));
     }
-    Ok(String::from_utf8_lossy(&buf).into_owned())
+    Ok(lossy_text(buf))
+}
+
+/// `bytes` as text: kept as they are when they are UTF-8, as a server's
+/// message nearly always is, and decoded lossily only when they are not —
+/// so the bytes read are the text, never copied into it.
+fn lossy_text(bytes: Vec<u8>) -> String {
+    String::from_utf8(bytes)
+        .unwrap_or_else(|invalid| String::from_utf8_lossy(invalid.as_bytes()).into_owned())
 }
 
 /// `16 MB`, for the over-the-cap messages.
@@ -1630,7 +1656,7 @@ fn post_blocking(
         .to_ascii_lowercase();
     if content_type.contains("text/event-stream") {
         // Drain the SSE body until the request's id answers.
-        let mut parser = SseParser::new();
+        let mut parser = SseParser::new(MAX_MESSAGE_BYTES);
         let mut reader = BufReader::new(response);
         loop {
             if abandoned.load(Ordering::Relaxed) {
@@ -1644,8 +1670,14 @@ fn post_blocking(
                 }
                 Err(_) => return wrap(PostOutcome::StreamBroken),
             };
-            let Some(event) = parser.push_line(&line) else {
-                continue;
+            let event = match parser.push_line(&line) {
+                Ok(Some(event)) => event,
+                Ok(None) => continue,
+                // An event past the cap fails the request as a line past it
+                // does.
+                Err(_) => {
+                    return PostOutcome::Err(TransportError::Failed(too_large(MAX_MESSAGE_BYTES)));
+                }
             };
             match parse_incoming(&event.data) {
                 Some(Incoming::Response { id, result }) if id == want => {
@@ -1663,7 +1695,9 @@ fn post_blocking(
                     }
                     answer_server_request(&endpoint, &id, &method);
                 }
-                _ => endpoint.changes.deliver(&event.data),
+                _ => {
+                    endpoint.changes.deliver(&event.data);
+                }
             }
         }
     }
@@ -1779,15 +1813,19 @@ impl SseTransport {
                 ))));
                 return;
             }
-            let mut parser = SseParser::new();
+            let mut parser = SseParser::new(MAX_MESSAGE_BYTES);
             let mut answers: Option<Endpoint> = None;
             let mut reader = BufReader::new(response);
             while !stream_closed.load(Ordering::Relaxed) {
                 let Ok(Some(line)) = read_line_capped(&mut reader, MAX_MESSAGE_BYTES) else {
                     break;
                 };
-                let Some(event) = parser.push_line(&line) else {
-                    continue;
+                let event = match parser.push_line(&line) {
+                    Ok(Some(event)) => event,
+                    Ok(None) => continue,
+                    // An event past the cap ends the stream as a line past
+                    // it does.
+                    Err(_) => break,
                 };
                 match (event.event.as_str(), &answers) {
                     ("endpoint", None) => {
@@ -1806,13 +1844,17 @@ impl SseTransport {
                     }
                     (_, Some(endpoint)) => {
                         // The server's own requests — a `ping` — are owed an
-                        // answer, posted where requests go.
-                        if let Some(Incoming::Request { id, method }) = parse_incoming(&event.data)
-                        {
+                        // answer, posted where requests go. Told apart by the
+                        // message's top level: the answers that make up the
+                        // rest are read whole by the request they answer.
+                        if let Some((id, method)) = crate::mcp::server_request(&event.data) {
                             answer_server_request(endpoint, &id, &method);
                             continue;
                         }
-                        heard.deliver(&event.data);
+                        // A notification goes to the sink and no further.
+                        if heard.deliver(&event.data) {
+                            continue;
+                        }
                         if message_tx.send(event.data).is_err() {
                             return;
                         }
@@ -1844,13 +1886,14 @@ impl SseTransport {
 
     /// POST one message to the endpoint on a worker thread, waiting with the
     /// deadline and cancel polls every transport wait shares. `Some` when
-    /// the server answered in the body rather than on the stream.
+    /// the server answered in the body rather than on the stream — the body
+    /// as it came ([`direct_answer`]).
     fn post(
         &self,
         body: &Value,
         deadline: Duration,
         cancel: &CancelToken,
-    ) -> Result<Option<Value>, TransportError> {
+    ) -> Result<Option<String>, TransportError> {
         let (endpoint, remote, body) =
             (self.endpoint.clone(), self.remote.clone(), body.to_string());
         let (tx, rx) = mpsc::channel();
@@ -1883,10 +1926,7 @@ impl SseTransport {
                 // answer the JSON directly — accept both.
                 let text = read_body_capped(response, MAX_MESSAGE_BYTES)
                     .map_err(TransportError::Failed)?;
-                if text.trim().is_empty() {
-                    return Ok(None);
-                }
-                Ok(serde_json::from_str(&text).ok())
+                Ok(direct_answer(text))
             })();
             let _ = tx.send(outcome);
         });
@@ -1905,8 +1945,7 @@ impl SseTransport {
         self.next_id += 1;
         let direct = self.post(&request(id, method, params), deadline, cancel)?;
         if let Some(direct) = direct
-            && let Some(Incoming::Response { id: got, result }) =
-                parse_incoming(&direct.to_string())
+            && let Some(Incoming::Response { id: got, result }) = parse_incoming(&direct)
         {
             if got == id {
                 return result.map_err(TransportError::Rpc);
@@ -1941,6 +1980,17 @@ impl SseTransport {
         self.post(&notification(method, params), deadline, cancel)
             .map(|_| ())
     }
+}
+
+/// A legacy server's answer in a POST's own body, for the request to read
+/// once — kept as the text it came as when it is JSON as it stands, with at
+/// most JSON's own white space around it: the rule the `Value` parse it used
+/// to go through set, before being written out again and read a second
+/// time. `None` for an empty body.
+fn direct_answer(text: String) -> Option<String> {
+    let json_space = |c: char| matches!(c, ' ' | '\t' | '\n' | '\r');
+    let trimmed = text.trim();
+    (!trimmed.is_empty() && text.trim_matches(json_space).len() == trimmed.len()).then_some(text)
 }
 
 /// Resolve the `endpoint` event's URI against the stream URL (it is usually
@@ -1997,7 +2047,7 @@ mod tests {
     #[test]
     fn a_stdio_server_never_inherits_the_herdr_pane() {
         // A server can be an agent of its own (`codex mcp-server`), whose
-        // herdr hook would take the TUI's pane over (`docs/herdr.md`).
+        // herdr hook would take the TUI's pane over (`docs/cli/herdr.md`).
         let pane = std::ffi::OsStr::new(crate::herdr::PANE_ID_ENV);
         let command = configured(&BTreeMap::new());
         assert!(
@@ -2254,7 +2304,7 @@ sleep 5"#,
     }
 
     /// A stdio server is a process of its own session, with no controlling
-    /// terminal — the bug class `docs/tty-detach.md` fixed for shells: a
+    /// terminal — the bug class `docs/tools/tty-detach.md` fixed for shells: a
     /// server running `sudo` or an SSH prompt opened `/dev/tty` and read the
     /// keystrokes meant for the TUI.
     #[cfg(target_os = "linux")]
@@ -2647,5 +2697,123 @@ echo clean >> '{seen}'"#,
             Err(TransportError::Failed(detail)) => assert!(detail.contains("307"), "{detail}"),
             other => panic!("unexpected: {other:?}"),
         }
+    }
+
+    /// A message is the text its bytes are: valid UTF-8 kept as it came,
+    /// invalid bytes each a replacement character — what decoding every
+    /// message lossily gave, without copying the valid ones to get it.
+    #[test]
+    fn a_message_reads_as_the_text_its_bytes_are() {
+        let bytes = b"{\"a\":\"\xc3\xa9\"}\r\n\xff\xfe not utf-8\n\nlast".to_vec();
+        let mut reader = std::io::Cursor::new(bytes.clone());
+        let mut lines = Vec::new();
+        while let Some(line) = read_line_capped(&mut reader, 64).expect("reads") {
+            lines.push(line);
+        }
+        let lossily: Vec<String> = bytes
+            .split(|b| *b == b'\n')
+            .map(|line| String::from_utf8_lossy(line).into_owned())
+            .collect();
+        assert_eq!(lines, lossily);
+        assert_eq!(
+            lines[0], "{\"a\":\"é\"}\r",
+            "the CR is the SSE parser's to drop"
+        );
+        assert_eq!(lines[1], "\u{fffd}\u{fffd} not utf-8");
+        assert_eq!(
+            read_body_capped(std::io::Cursor::new(bytes.clone()), 64).expect("reads"),
+            String::from_utf8_lossy(&bytes)
+        );
+        // Over the cap is an error either way, not a cut message.
+        let mut long = std::io::Cursor::new(b"0123456789\n".to_vec());
+        assert!(read_line_capped(&mut long, 4).is_err());
+        assert!(read_body_capped(std::io::Cursor::new(b"0123456789".to_vec()), 4).is_err());
+    }
+
+    /// A transport's change sink hears each notification read once it is
+    /// set — and nothing else a server sends, before or after.
+    #[test]
+    fn the_change_sink_hears_notifications_once_it_is_set() {
+        let changes = Changes::default();
+        let changed = r#"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#;
+        changes.deliver(changed);
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let into = Arc::clone(&heard);
+        changes.set(Arc::new(move |method: &str| {
+            into.lock().unwrap().push(method.to_string());
+        }));
+        changes.deliver(r#"{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}"#);
+        changes.deliver(r#"{"jsonrpc":"2.0","id":"p","method":"ping"}"#);
+        changes.deliver("not json");
+        changes.deliver(changed);
+        changes.deliver(r#"{"method":"notifications/progress","params":{"progress":1}}"#);
+        assert_eq!(
+            *heard.lock().unwrap(),
+            [crate::mcp::TOOLS_LIST_CHANGED, "notifications/progress"]
+        );
+    }
+
+    /// An event that gathers `data:` lines past the message cap, with no
+    /// blank line to end it, fails the request the way a line past the cap
+    /// does — rather than being held while it grows.
+    #[test]
+    fn an_event_past_the_message_cap_fails_the_request() {
+        let url = http_fixture(|_, stream| {
+            let _ = stream.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
+            );
+            let line = format!("data: {}\n", "x".repeat(64 * 1024));
+            for _ in 0..=MAX_MESSAGE_BYTES / (64 * 1024) {
+                if stream.write_all(line.as_bytes()).is_err() {
+                    return;
+                }
+            }
+            let _ = stream.write_all(b"\n");
+        });
+        let mut t = legacy_http(url);
+        match t.request(
+            "tools/call",
+            json!({}),
+            Duration::from_secs(20),
+            &CancelToken::new(),
+        ) {
+            Err(TransportError::Failed(detail)) => {
+                assert_eq!(detail, "a message from the server is over 16 MB");
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    /// A legacy server's answer in its POST's body is read once, as the text
+    /// it came as — and answers what its `Value`, written out again and read
+    /// a second time, did: a body that is JSON as it stands, or none at all.
+    #[test]
+    fn a_direct_answer_is_read_once_and_reads_as_before() {
+        let bodies = [
+            r#"{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"a\nb"}]}}"#,
+            "  \r\n{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":[1.5,-0.0,1e300]}\n\t",
+            r#"{"result":{"x":{"y":[true,null]}},"id":"3","jsonrpc":"2.0"}"#,
+            r#"{"jsonrpc":"2.0","id":3,"error":{"code":-1,"message":"no"}}"#,
+            r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"parse"}}"#,
+            r#"{"jsonrpc":"2.0","id":3,"result":{"a":1,"a":2,"$serde_json::private::RawValue":"[1]"}}"#,
+            r#"{"$serde_json::private::RawValue":"{\"id\":3,\"result\":{\"ok\":1}}"}"#,
+            r#"{"jsonrpc":"2.0","method":"notifications/message"}"#,
+            "\u{a0}{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{}}",
+            "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{}}\u{2003}",
+            "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{}",
+            "Accepted",
+            "",
+            "   \n",
+        ];
+        for body in bodies {
+            let before = (!body.trim().is_empty())
+                .then(|| serde_json::from_str::<Value>(body).ok())
+                .flatten()
+                .and_then(|value| parse_incoming(&value.to_string()));
+            let now = direct_answer(body.to_string()).and_then(|text| parse_incoming(&text));
+            assert_eq!(now, before, "{body:?}");
+        }
+        assert_eq!(direct_answer(String::new()), None);
+        assert_eq!(direct_answer(" \n".to_string()), None);
     }
 }

@@ -1,0 +1,280 @@
+# Troubleshooting
+
+Fixes for the problems people run into most, grouped by where they show up.
+Quoted messages are what Alter Zero prints, so searching this page for a
+message's words is the quickest way in.
+
+## Installing and updating
+
+### command not found after installing
+
+The install directory isn't on your `PATH`. The installer prints the line to
+add for your shell. For bash on Linux it is:
+
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
+```
+
+Use `~/.zshrc` for zsh or `~/.bash_profile` for bash on macOS, and
+`fish_add_path ~/.local/bin` in fish. Then open a new terminal. For an npm
+install, the directory is npm's global `bin` folder (`npm prefix -g` shows
+where it is).
+
+### The installer stops
+
+| Message | What to do |
+| --- | --- |
+| `Windows is not supported` | Install inside WSL |
+| `this Linux uses musl, and the release build needs glibc` | [Build from source](installation.md#build-from-source) |
+| `glibc 2.NN is older than the 2.35 the release build needs` | Build from source, or use a newer distribution |
+| `no SHA-256 tool found` | Install `sha256sum`, `shasum` or `openssl` |
+| `neither curl nor wget is installed` | Install one of them |
+| `could not reach …/releases/latest` | Check the connection; to skip that lookup, pin a release with `ALTER_ZERO_VERSION=v0.21.0` |
+| `checksum mismatch for …` | Run it again. If it repeats, don't install: the download was damaged or tampered with |
+| `… is not writable` | Choose a directory you own with `ALTER_ZERO_INSTALL_DIR`, or run the script as root |
+
+
+### npm says the platform package is missing
+
+If `alter-zero` reports that `@linuztx/alter-zero-<platform>` is not installed,
+npm skipped it because optional dependencies were turned off
+(`--omit=optional`). Run `npm install -g @linuztx/alter-zero` again without
+that option.
+
+### macOS won't open a binary you downloaded
+
+Files downloaded through a browser are quarantined by macOS, and Alter Zero's
+binaries aren't notarized. Install with the script or npm instead, or clear
+the flag on the file you extracted:
+
+```bash
+xattr -d com.apple.quarantine ~/.local/bin/alter-zero
+```
+
+### `alter-zero update` refuses or fails
+
+| Message | What to do |
+| --- | --- |
+| `… installed … — update it with npm instead` (or pnpm, Yarn, Bun) | Run the command it prints |
+| `… is a cargo build directory, not an install` | Update the clone with `git pull` and build again |
+| `/usr/bin is not writable` | This is the AUR package: update it with your AUR helper |
+| `… is not writable` | The binary is in a directory only root can write: run `sudo alter-zero update` |
+| `could not check for a release: …` | Check the connection, or set `HTTPS_PROXY` if you're behind a proxy |
+
+## Signing in and models
+
+### It keeps running the offline demo
+
+The footer shows `dummy_model_name` until a model is chosen. Saving a key or
+signing in isn't enough on its own: after `/login`, pick a model with
+`/model`. In a script or CI, set `ALTER_ZERO_PROVIDER`, `ALTER_ZERO_MODEL` and
+the provider's key ([Connect a model](connecting-models.md#connect-with-environment-variables)).
+
+### A provider is missing or unavailable in `/model`
+
+- `/model` lists only providers you've connected. A red `unavailable` note
+  gives the reason, usually a key that is wrong or has run out.
+- A variable exported in your shell wins over the key saved by `/login`. If
+  `/login` doesn't seem to change anything, look for an old
+  `export OPENROUTER_API_KEY=…` (or similar) in your shell's startup files.
+- After changing a key, press **Ctrl+R** in `/model` to fetch the lists again.
+- `Can't switch to <model>: run /login to set <VARIABLE>` means that
+  provider's key is missing.
+
+### A browser sign-in never finishes on a remote machine
+
+The browser has to reach a port on the machine running Alter Zero. Use the
+device-code option where there is one: GitHub Copilot, ClinePass, xAI Grok,
+and **Device code login (headless)** for ChatGPT Codex. Otherwise forward the
+port in your SSH session: `ssh -L 1455:127.0.0.1:1455` for ChatGPT Codex,
+`ssh -L 51121:127.0.0.1:51121` for Google Antigravity. For Anthropic, an API
+key avoids the browser altogether.
+
+### Messages from a provider
+
+| Message | What to do |
+| --- | --- |
+| `This account has no Copilot access yet — enable Copilot Free at github.com/settings/copilot, then run /login again.` | Do that; a Business or Enterprise seat may need your admin to allow third-party editors |
+| `Your ChatGPT sign-in has expired. Run /login and sign in again.` | Sign in again with `/login` |
+| `OpenAI refused this request. A ChatGPT plan that includes Codex is needed.` | The account's plan doesn't include Codex |
+| `this account has reached its Anthropic spend limit — …` | Raise the limit in the Anthropic Console, or switch providers with `/model` |
+| `… is rate-limiting this account — …` | Wait for the limit to reset, or switch models |
+
+### A local model doesn't answer
+
+| Message | What to do |
+| --- | --- |
+| `Nothing is answering at 127.0.0.1:1234 — is LM Studio's server running?` | Start the server in LM Studio's Developer tab, or with `lms server start` |
+| ``Could not reach Ollama at … — is `ollama serve` running?`` | Start Ollama, or point `OLLAMA_HOST` at the machine running it |
+| `Ollama has no model named …` | `ollama pull <model>`, or pick one it has in `/model` |
+| `… does not support tool calling on Ollama — …` | Pick a model that supports tools, or turn **Tools** off in `/settings` |
+| `… is loaded with a context window too small for this conversation — …` | Raise the model's context length in LM Studio, or load it with `lms load <model> --context-length 32768` |
+| `Saved — unset OLLAMA_HOST in your environment, which overrides it` | Your shell sets the address too; unset it there so the saved one is used |
+| `… certificate is not trusted — it may be self-signed. …` | Point `ALTER_ZERO_CA_FILE` at the server's CA certificate |
+
+### Behind a proxy or a company certificate
+
+Set `HTTPS_PROXY` (and `NO_PROXY` for hosts to reach directly) before starting
+Alter Zero. If your network re-signs HTTPS traffic, point `ALTER_ZERO_CA_FILE`
+at your company's CA certificate, a PEM file. Both are read at startup.
+
+### `Waiting for internet…`
+
+The connection dropped, and the turn waits for it to come back instead of
+failing. It carries on by itself once the network returns; **Esc** stops
+waiting. Set **Error retry** to `0` in `/settings` to fail at once instead.
+
+### Replies stop short
+
+`The model's reply kept getting cut off at its output token limit, even after
+2 continuations.` means the answer was too long for the model's output limit.
+Ask for the work in smaller steps, or lower the thinking level with **Ctrl+T**
+so more of the limit goes to the answer.
+
+## The terminal
+
+### Shift+Enter sends instead of starting a new line
+
+Your terminal reports Shift+Enter as a plain Enter. Use **Ctrl+J** or
+**Alt+Enter**, which work everywhere.
+
+If other keys behave oddly after Alter Zero starts, set
+`ALTER_ZERO_DISABLE_KEYBOARD_ENHANCEMENT=1`: it stops asking the terminal to
+report keys like Shift+Enter, which then sends, while **Ctrl+J** and
+**Alt+Enter** still start a new line.
+
+### Alt shortcuts don't work on macOS
+
+**Alt+↑** (edit the queue) and **Alt+B**/**Alt+F** need the terminal to send
+Option as Meta. Turn that on in Terminal's or iTerm2's keyboard settings.
+
+### Pictures show as coloured blocks
+
+Real images need a terminal with an image protocol, such as kitty, Ghostty,
+iTerm2 or WezTerm. Inside tmux, Alter Zero draws blocks unless tmux passes
+images through. With tmux 3.3 or newer, turn passthrough on for the pane, then
+tell Alter Zero which protocol your terminal speaks:
+
+```bash
+tmux set-option -p allow-passthrough on
+ALTER_ZERO_IMAGE_PROTOCOL=kitty alter-zero      # iterm2 for iTerm2 and WezTerm
+```
+
+To keep it, add `set -g allow-passthrough on` and
+`set -g default-terminal "tmux-256color"` to `~/.tmux.conf`, then open a new
+pane.
+
+If pictures come out blank instead, your terminal claimed an image protocol it
+can't fully draw: start with `ALTER_ZERO_IMAGE_PROTOCOL=halfblocks` to use
+blocks.
+
+In a container, pass your terminal's identity into `docker exec` with
+`-e TERM -e COLORTERM -e TERM_PROGRAM -e KITTY_WINDOW_ID -e TMUX`. The
+[container guide](../../docker/README.md#pictures-in-your-terminal) covers
+both cases in detail. To turn pictures off, set **Show images** to `false` in
+`/settings`.
+
+### Ctrl+V doesn't paste an image
+
+| Message | What to do |
+| --- | --- |
+| `no desktop clipboard in this session (neither DISPLAY nor WAYLAND_DISPLAY is set). …` | You're over SSH or in a container: save the image where the agent can reach it and ask it to read the path. The Kali container can reach your desktop's clipboard if you create it with `docker/run.sh --clipboard` |
+| `no image on the clipboard — …` | Copy the picture itself, not a link or a page selection |
+| `<model> does not support image input` | Switch to a model that reads images with `/model` |
+
+On macOS, use **Ctrl+V**; **Cmd+V** belongs to the terminal's Paste menu. Where
+the terminal keeps Ctrl+V for itself, try **Alt+V** or **Ctrl+Alt+V**.
+
+### `/copy` says it copied, but the clipboard is empty
+
+Over SSH, copying goes through your terminal with an escape sequence (OSC 52)
+that some terminals ignore or ask about first; check your terminal's
+clipboard settings. Inside tmux, `/copy` puts the text in tmux's buffer and
+tmux passes it on. If it doesn't reach your system clipboard, add your
+terminal type to tmux's clipboard list in `~/.tmux.conf`:
+
+```text
+set -as terminal-features ',xterm-256color:clipboard'
+```
+
+### Links show their address, or aren't clickable
+
+Alter Zero hides a link's address only in terminals known to open links. Under
+tmux, and in editor terminals, addresses stay visible on purpose. Set
+`ALTER_ZERO_LINK_TARGETS=hide` or `show` to choose yourself.
+
+### tmux keeps flagging the window as active
+
+The banner mascot animates while a conversation is empty. Turn **Animate
+mascot** off in `/settings`.
+
+## Sessions, permissions and extensions
+
+### `No conversation found to continue in <dir>`
+
+`-c` looks only in the exact directory you're in, so `~/app/src` doesn't find a
+conversation from `~/app`. Use `alter-zero -r` and switch the filter to
+**All** to see every directory's.
+
+### A rewind or resume undid my own edits
+
+With checkpoints on, rewinding and resuming reset the whole working directory
+to the snapshot, including your own changes since then. The state from just
+before the restore is kept in the checkpoint store under
+`~/.alter-zero/checkpoints/`, as a Git history you can recover files from
+([how checkpoints work](../sessions/checkpoint.md)).
+
+### `Checkpoints off — …`
+
+Checkpoints are refused for some directories, and the message says why: your
+home directory, a system directory, a shared folder such as `/tmp` itself, or
+a directory too big to snapshot each turn
+(`… files / … is too big to snapshot per turn`). Start Alter Zero in the
+project folder, or raise the limits with `ALTER_ZERO_CHECKPOINT_MAX_FILES` and
+`ALTER_ZERO_CHECKPOINT_MAX_BYTES`.
+
+### `Denied by auto mode classifier`
+
+In `auto` mode, the reviewer refused a command it judged risky; the cell shows
+its reason. To run it anyway, switch to `manual` with **Shift+Tab** and ask
+the agent to try again, so you approve it yourself, or run it with `!`.
+`Auto mode's safety check failed: …` means the review itself couldn't run,
+usually because the model was unavailable.
+
+### My "don't ask again" rules disappeared
+
+`~/.alter-zero/permissions.json` stopped being valid JSON, so it was read as
+empty and rewritten. Keep the file valid when editing it by hand, and quit
+Alter Zero first.
+
+### A hook doesn't run
+
+Check, in order:
+
+1. It was trusted: `/hooks` marks untrusted hooks `⚠ not trusted`.
+2. **Hooks** is on in `/settings` for this directory.
+3. You restarted after editing `hooks.json`.
+4. No startup message said `hooks.json: … — hooks are off this session`.
+5. A model is connected; the offline demo runs no hooks.
+6. The matcher has no spaces around `|`, and a script that checks `tool_name`
+   accepts the lowercase names (`bash`, `write`).
+
+### An MCP server shows `✘ failed` or `△ needs authentication`
+
+Open it in `/mcp`: the `Error:` line says what went wrong, and
+**Authenticate** signs in. [MCP servers](using-mcp-servers.md#when-a-server-doesnt-work)
+covers the common causes.
+
+### `/resume is disabled while a task is in progress`
+
+`/resume`, `/compact` and `/init` work between turns. Wait for the turn to
+finish, or press **Esc** to stop it.
+
+## Still stuck?
+
+- **Ctrl+D** shows exactly what the model was sent, and `alter-zero -p
+  --verbose` logs each step of a run.
+- Ask in the [Discord](https://discord.gg/EDBSpmq2fV).
+- Open a [GitHub issue](https://github.com/linuztx/alter-zero/issues) with
+  your terminal, your OS, `alter-zero --version` and the steps that reproduce
+  the problem. A screenshot helps with anything visual.

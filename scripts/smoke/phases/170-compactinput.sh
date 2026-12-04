@@ -4,7 +4,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# What the summarizer reads (docs/background-compaction.md): the
+# What the summarizer reads (docs/context/background-compaction.md): the
 # conversation, under the summarizer's own system prompt — never the agent's
 # persona and environment blocks, never a `<system-reminder>`. A local stub
 # stands in for an OpenAI-compatible provider and appends every chat request

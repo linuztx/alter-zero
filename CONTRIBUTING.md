@@ -6,10 +6,13 @@ the gate every change passes, the two practices the codebase was built with,
 and where the rest is written down.
 
 The design rationale is deliberately not here. [`docs/`](docs/) holds a page per
-feature saying what it does *and why it is built that way*, and `CLAUDE.md` is
-the architecture map. Read the page for the area you are touching before you
-change it — most of what looks arbitrary in this code is a bug someone already
-paid for.
+feature saying what it does *and why it is built that way*, grouped in one
+folder per area of the code, and [`AGENTS.md`](AGENTS.md) is the architecture map.
+[`docs/README.md`](docs/README.md) is where to look a page up — by folder, by
+source directory, by slash command or by key — and every source file's header
+comment names its own page. Read the page for the area you are touching before
+you change it — most of what looks arbitrary in this code is a bug someone
+already paid for.
 
 ## Ways to help
 
@@ -18,8 +21,8 @@ paid for.
 | **Report a bug** | Open an issue with your terminal, OS, `alter-zero --version`, and the steps that reproduce it. A screenshot or a `tmux capture-pane` dump is worth a paragraph for anything visual. |
 | **Fix a bug** | Start with the failing test that reproduces it, then the fix. Small, obvious fixes need no discussion first. |
 | **Add a feature** | Open an issue and agree a design before you write it — see [Design before implementing](#design-before-implementing). |
-| **Improve the docs** | A `docs/` page that no longer matches the code is a bug. So is a `CHANGELOG.md` entry that does not say what a user will notice. |
-| **Add a model provider** | Usually a `[providers.<id>]` block in [`providers.toml`](providers.toml) — the file's own header documents every key. For your own use alone, the same block in `~/.alter-zero/providers.toml` needs no change here ([`docs/user-providers.md`](docs/user-providers.md)). A provider with a new authentication shape or wire format is a feature: agree it first ([`docs/llm.md`](docs/llm.md)). |
+| **Improve the docs** | A `docs/` page that no longer matches the code is a bug. So is a user guide in [`docs/guides/`](docs/guides/README.md) that tells people to do something the app no longer does, and a `CHANGELOG.md` entry that does not say what a user will notice. |
+| **Add a model provider** | Usually a `[providers.<id>]` block in [`providers.toml`](providers.toml) — the file's own header documents every key. For your own use alone, the same block in `~/.alter-zero/providers.toml` needs no change here ([`docs/providers/user-providers.md`](docs/providers/user-providers.md)). A provider with a new authentication shape or wire format is a feature: agree it first ([`docs/llm/llm.md`](docs/llm/llm.md)). |
 
 ## AI-assisted contributions
 
@@ -50,7 +53,7 @@ cargo run
 With no provider configured, the app opens its **offline demo** — scripted turns
 whose tool calls resolve through the *real* executors, so the cells are numbered,
 highlighted and red-on-failure like live ones. Most UI work is developed against
-it, and the smoke suite drives it exclusively ([`docs/dummy-backend.md`](docs/dummy-backend.md)).
+it, and the smoke suite drives it exclusively ([`docs/testing/dummy-backend.md`](docs/testing/dummy-backend.md)).
 
 <details>
 <summary><strong>Tools you need only for some areas</strong></summary>
@@ -117,8 +120,10 @@ suite instead.
 "Add X" states *what*, not "skip the design". For a feature or any non-trivial
 change: explore the existing code, ask your clarifying questions one at a time,
 propose two or three approaches with a recommendation, and get agreement on a
-design first. Then capture it — a new `docs/` page for a new feature, and
-`docs/design.md` updated whenever behaviour changes.
+design first. Then capture it — a new `docs/` page for a new feature, in the
+folder whose code it covers and listed in that folder's `README.md` and in
+`docs/README.md`, and `docs/architecture/design.md` updated whenever behaviour
+changes.
 
 Trivial, self-evident edits and bug fixes with an obvious cause do not need the
 ceremony. The failing test still does.
@@ -149,11 +154,12 @@ helper it calls (the live-region geometry works this way: `term.rs` acts on
 | `prompts/` | The system prompt, the built-in agent definitions and the built-in skills |
 | `telemetry/`, `docker/` | The collector Worker and the headless Kali image, each with its own tests |
 
-[`docs/module-layout.md`](docs/module-layout.md) is the full map.
+[`docs/architecture/module-layout.md`](docs/architecture/module-layout.md) is the full map.
 
 ### The four invariants
 
-`CLAUDE.md` states them in full, under *The runtime model and its invariants*.
+[`docs/architecture/design.md`](docs/architecture/design.md) states them in full, under
+*The four invariants*, and [`AGENTS.md`](AGENTS.md) summarises each in a line.
 They are not style preferences — breaking one reintroduces a class of bug that is
 very hard to see in a diff:
 
@@ -187,7 +193,8 @@ red run is read for what it is.
 | Smoke suite | `cargo build && scripts/smoke.sh` | you changed `src/tui/`, `term.rs`, or anything you can only see on screen |
 | Smoke suite's own tests | `bash scripts/smoke/selftest.sh` | you changed `scripts/smoke/lib.sh` or `scripts/smoke.sh` — the phase readers and the selector, in under a second |
 | Live provider tests | `OPENROUTER_API_KEY=… cargo test --test live_openrouter -- --ignored --nocapture` | you changed a provider, a wire format, or the context assembly |
-| Memory gates | `cargo test --test image_turn_memory`, `--test model_parse_memory`, `--test image_paste_memory` | you changed anything that allocates per turn, per request or per picture |
+| Memory gates | `cargo test --test <name>` for the matching `tests/*_memory.rs` (`ls tests/*_memory.rs`: per turn, per request, per picture, per command's output, per read, per resume, …) | you changed anything that allocates per turn, per request, per picture, per command or per file it reads |
+| Whole-session stress | `cargo build --release && python3 scripts/stress_mem.py target/release/alter-zero --turns 12` (`--massif DIR` for heap snapshots per stage), and `python3 scripts/mixed_mem.py target/release/alter-zero` for a session that ends on `/resume` | you want the end-to-end figure: a real binary, a loopback stand-in for the model, large outputs, reads, edits, writes, Ctrl+O, Ctrl+D, a resize, `/clear` and `/resume` (`docs/performance/memory.md`) |
 | Telemetry collector | `(cd telemetry && node --test)` | you changed `telemetry/` |
 | Release tooling | `scripts/release.sh selftest` and `scripts/release.sh check` | you changed `scripts/release/`, `install.sh` or `npm/` |
 | npm launcher | `(cd npm && node --test)` | you changed `npm/` |
@@ -211,7 +218,7 @@ bash scripts/smoke/phases/055-permission.sh   # one phase on its own, output liv
 Adding coverage is adding a file — `scripts/smoke/phases/NNN-slug.sh`, sourcing
 `scripts/smoke/lib.sh` and calling `smoke_begin`. The id, slug and title all come
 from the file, so nothing registers anywhere.
-[`docs/smoke.md`](docs/smoke.md) has the helper vocabulary, the phase contract
+[`docs/testing/smoke.md`](docs/testing/smoke.md) has the helper vocabulary, the phase contract
 and the rules that keep a phase from being flaky. The one to internalise:
 **poll for the state, never fixed-sleep and hope.**
 
@@ -255,7 +262,7 @@ The ones that come up in review:
   decode a picture whole to make a small one.** Resident memory is a feature
   here — the process idles in a terminal all day and glibc does not return a
   freed tree's pages to the OS, so a parse that spikes is a parse that *stays*.
-  [`docs/memory.md`](docs/memory.md) has the measurements and the shapes that fix
+  [`docs/performance/memory.md`](docs/performance/memory.md) has the measurements and the shapes that fix
   it; the `tests/*_memory.rs` gates keep them fixed.
 - **The app's name is one constant**, `alter_zero::APP_NAME`. Wording ported from
   another tool arrives carrying *that* tool's product name — re-read a ported
@@ -265,7 +272,8 @@ The ones that come up in review:
   drop the padding.
 - **The README is the front door, not the manual.** A feature landing does not
   earn a README section: the mechanism goes in `docs/`, what a user will notice
-  goes in `CHANGELOG.md`.
+  goes in `CHANGELOG.md`, and how to use it goes in the user guide in
+  `docs/guides/` that covers it.
 
 ## Commits
 
@@ -288,13 +296,14 @@ changelog agree.
 
 ## Pull requests
 
-Branch off `main` (the history names topic branches `update/<topic>`). Before you
+Branch off `main` (topic branches are named `<type>/<short-description>`:
+`feat/`, `fix/`, `perf/`, `docs/`). Before you
 open the pull request:
 
 - the gate is clean — all four commands;
 - the smoke suite passes if you touched anything that shows on screen;
 - new behaviour has a test you watched fail first;
-- the feature's `docs/` page is written or updated, and `docs/design.md` too if
+- the feature's `docs/` page is written or updated, and `docs/architecture/design.md` too if
   behaviour changed;
 - `CHANGELOG.md` has an entry under `## [Unreleased]` in the right section
   (Added / Changed / Fixed / Removed). A release's notes on GitHub are generated
@@ -317,11 +326,11 @@ than in a diff.
 Cutting a release is a maintainer task and is fully scripted: `scripts/release.sh
 prepare X.Y.Z`, a commit, an annotated `vX.Y.Z` tag, a push. The tag push runs
 `.github/workflows/release.yml` — the gate, one build per platform (in the
-`dist` profile, whole-program LTO: [`docs/binary-size.md`](docs/binary-size.md)),
+`dist` profile, whole-program LTO: [`docs/performance/binary-size.md`](docs/performance/binary-size.md)),
 checksums, verification, and a GitHub release whose notes are the changelog's
 section for that version. `workflow_dispatch` rehearses the whole pipeline without publishing
 anything, and every step runs locally the same way
-([`docs/release.md`](docs/release.md)).
+([`docs/distribution/release.md`](docs/distribution/release.md)).
 
 ## Reporting a security issue
 
@@ -330,8 +339,8 @@ vulnerability reporting on the repository (**Security → Report a vulnerability
 so a fix can ship before the problem is described in public.
 
 An agent that runs commands has a large attack surface by design. The permission
-gate ([`docs/permissions.md`](docs/permissions.md)) and the project-config trust
-gate ([`docs/project-config.md`](docs/project-config.md)) are where that surface
+gate ([`docs/tools/permissions.md`](docs/tools/permissions.md)) and the project-config trust
+gate ([`docs/config/project-config.md`](docs/config/project-config.md)) are where that surface
 is decided, so a report against either is worth making even if you are not sure
 it is exploitable.
 

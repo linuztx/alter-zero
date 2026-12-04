@@ -1,4 +1,5 @@
-"""Replacement keeps resource constraints and refuses custom environment loss."""
+"""Replacement keeps resource constraints and refuses custom environment loss
+(docs/distribution/docker.md)."""
 
 import json
 import unittest

@@ -5,7 +5,7 @@
 smoke_begin
 
 # the banner mascot animates over an empty conversation, and only there
-# (docs/mascot-animation.md). While no cell has been committed under it the
+# (docs/screen/mascot-animation.md). While no cell has been committed under it the
 # banner stays repaintable where it sits above the composer: a light sweeps
 # the mascot as the app opens, it shows its own move, it blinks, and from
 # there it blinks and glances on a rhythm drawn by lot. The repaint is IN
@@ -244,7 +244,7 @@ expect_lacks "$mm_dead" -F "$MM_FLARE" "the app quit mid-move and left the pose 
 tmux kill-session -t "$S159" 2>/dev/null
 
 # --- what the animation costs an idle screen -------------------------------
-# Resident memory is a feature (docs/memory.md), and the mascot moves on the
+# Resident memory is a feature (docs/performance/memory.md), and the mascot moves on the
 # screen where the process is at its smallest. Two things once made that
 # expensive in proportion to the terminal's width: a repaint rendered the
 # whole banner twice at that width to diff it, and every frame of the

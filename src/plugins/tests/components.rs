@@ -1,4 +1,4 @@
-//! What a plugin directory holds, per format (`docs/plugins.md` *What a
+//! What a plugin directory holds, per format (`docs/extensions/plugins.md` *What a
 //! plugin adds, and under what name*).
 
 use std::path::{Path, PathBuf};

@@ -4,14 +4,14 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# docs/unfinished-replies.md *A call cut off part-way*. A provider stops a
+# docs/llm/unfinished-replies.md *A call cut off part-way*. A provider stops a
 # reply at its output-token cap, and a `write` is the call most often still
 # being written then. One stub speaks both wires the cut looks different on:
 #   - the Responses API drops a call the cap cut off, since it delivers a
 #     call only whole. The cut write's streaming cell must go when its round
 #     ends — it used to stay, frozen, and the model's next write folded into
 #     it, the new file streaming unseen under the old one's head
-#     (docs/write-streaming.md) — and the continuation must tell the model
+#     (docs/tools/write-streaming.md) — and the continuation must tell the model
 #     the call never ran, not to "continue directly from where it stopped",
 #     which a model halfway through a file read as "paste the rest";
 #   - Chat Completions keeps the cut call, its arguments half a JSON object:

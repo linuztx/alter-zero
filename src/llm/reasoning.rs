@@ -5,7 +5,7 @@
 //! `/v1/models` record ([`ReasoningSupport`], parsed in [`super::models`]);
 //! the user cycles the active [`ThinkingMode`] with Ctrl+T, or picks it on
 //! the `/effort` slider, and the choice rides the request payload
-//! (`docs/reasoning.md`, `docs/effort.md`). Pure and unit-tested; no HTTP
+//! (`docs/llm/reasoning.md`, `docs/slash-commands/effort.md`). Pure and unit-tested; no HTTP
 //! here.
 
 use std::collections::BTreeMap;
@@ -26,7 +26,7 @@ pub enum ReasoningEffort {
     XHigh,
     Max,
     /// Above `max` — the top rung the ChatGPT backend's newest models offer
-    /// (`docs/chatgpt.md`). No other provider names it, so it only ever
+    /// (`docs/providers/chatgpt.md`). No other provider names it, so it only ever
     /// appears on a model whose own record listed it.
     Ultra,
 }
@@ -111,7 +111,7 @@ impl ThinkingMode {
     /// What the mode is for, in one line — the built-in wording the
     /// `/effort` page shows where a provider's record describes nothing
     /// ([`ReasoningSupport::describe`]; one provider's does,
-    /// `docs/effort.md`). Each reads whole on one row of a standard
+    /// `docs/slash-commands/effort.md`). Each reads whole on one row of a standard
     /// terminal.
     #[must_use]
     pub const fn description(self) -> &'static str {
@@ -166,7 +166,7 @@ impl ThinkingMode {
 pub const LEVEL_DESCRIPTION_MAX_CHARS: usize = 200;
 
 /// What a provider's **own record** says each thinking level is for — its
-/// words, per mode (`docs/effort.md`). The ChatGPT backend lists
+/// words, per mode (`docs/slash-commands/effort.md`). The ChatGPT backend lists
 /// `{effort, description}` for every level a model takes; no other provider
 /// describes one, and theirs is the empty set.
 ///
@@ -272,7 +272,7 @@ pub struct ReasoningSupport {
     /// `defaultAgentModelId` names — and so where a freshly picked model
     /// starts ([`default_mode`](Self::default_mode)). A mode rather than an
     /// effort, because a default can be `none`: a model that does not think
-    /// unless asked ([`ThinkingMode::Off`]). See `docs/effort.md` *The
+    /// unless asked ([`ThinkingMode::Off`]). See `docs/slash-commands/effort.md` *The
     /// default*.
     pub default_effort: Option<ThinkingMode>,
     /// What the record says each level is for
@@ -280,7 +280,7 @@ pub struct ReasoningSupport {
     /// `Some` is a record that was read, an empty set where it described
     /// nothing (every provider but one); `None` is a state restored from a
     /// file written before descriptions were kept, which the startup probe
-    /// asks about once (`docs/effort.md` *An older file learns them once*).
+    /// asks about once (`docs/slash-commands/effort.md` *An older file learns them once*).
     pub descriptions: Option<LevelDescriptions>,
 }
 
@@ -309,7 +309,7 @@ impl ReasoningSupport {
     /// unless asked — else `medium` when offered, else the middle of the
     /// ladder, and `On` for an effort-less reasoner. Without a named default
     /// it is never `Off`: a reasoning model defaults to reasoning. See
-    /// `docs/effort.md` *The default*.
+    /// `docs/slash-commands/effort.md` *The default*.
     #[must_use]
     pub fn default_mode(&self) -> ThinkingMode {
         if let Some(default) = self.default_effort
@@ -366,8 +366,8 @@ impl ReasoningSupport {
 /// a model's thinking, given what a file restored — the outer `None` when it
 /// said nothing, `Some(None)` for a known non-reasoner, `Some(Some(_))` for a
 /// ladder. Nothing known is the probe's oldest reason
-/// (`docs/reasoning.md`); a ladder whose level descriptions were never read
-/// — a file from before they were kept — is the other (`docs/effort.md` *An
+/// (`docs/llm/reasoning.md`); a ladder whose level descriptions were never read
+/// — a file from before they were kept — is the other (`docs/slash-commands/effort.md` *An
 /// older file learns them once*). A ladder whose record was read owes
 /// nothing, whether it described its levels or not.
 #[must_use]
@@ -380,7 +380,7 @@ pub fn probe_due(restored: Option<&Option<(ReasoningSupport, ThinkingMode)>>) ->
 }
 
 /// What a capability probe's answer makes of the session's thinking state
-/// (`docs/reasoning.md` *Where the support state comes from*, `docs/effort.md`
+/// (`docs/llm/reasoning.md` *Where the support state comes from*, `docs/slash-commands/effort.md`
 /// *An older file learns them once*). `known` is the state the session
 /// holds — `None` when it knew nothing — and `record` what the fetched
 /// listing says about the model: `Some(Some(_))` its ladder, `Some(None)` a
@@ -417,8 +417,8 @@ pub fn after_probe(
 /// A thinking mode's bare effort label, for the two wires that want the level
 /// **on its own** rather than inside [`reasoning_body`]'s object: GitHub
 /// Copilot's chat completions, where it is a top-level `reasoning_effort`
-/// string (`docs/copilot.md`), and the Responses API, where it is the
-/// `effort` field of its own `reasoning` object (`docs/chatgpt.md`).
+/// string (`docs/providers/copilot.md`), and the Responses API, where it is the
+/// `effort` field of its own `reasoning` object (`docs/providers/chatgpt.md`).
 ///
 /// Only an explicit effort rides the wire either way. `On` means "the model's
 /// own default", and `Off` is expressed by **omitting** the parameter —
@@ -428,7 +428,7 @@ pub fn after_probe(
 /// levels offered are gated on what the model's own record advertised.
 ///
 /// One Responses server has a word for Off: xAI's API, whose `none` the
-/// request builder sends there itself (`docs/xai.md` *The wire*).
+/// request builder sends there itself (`docs/providers/xai.md` *The wire*).
 #[must_use]
 pub fn effort_label(mode: ThinkingMode) -> Option<&'static str> {
     match mode {
@@ -440,7 +440,7 @@ pub fn effort_label(mode: ThinkingMode) -> Option<&'static str> {
 /// The request's top-level `reasoning_effort` value for a mode — OpenAI's own
 /// spelling, for a chat-completions server that reads it rather than the
 /// `reasoning` object ([`super::config::ReasoningParam::ReasoningEffort`],
-/// `docs/user-providers.md`). Unlike [`effort_label`]'s opt-in wires, Off has
+/// `docs/providers/user-providers.md`). Unlike [`effort_label`]'s opt-in wires, Off has
 /// a word here — `none` — since omitting the field leaves a reasoning model
 /// at its own default rather than turning it off; `On` sends nothing.
 #[must_use]
@@ -586,7 +586,7 @@ mod tests {
         // its provider runs at `high` when no effort is sent starts at
         // `high`, not a step below (OpenRouter names `high`, `xhigh`, `max`,
         // `low` or `minimal` on about half the models that name a default —
-        // docs/effort.md).
+        // docs/slash-commands/effort.md).
         for default in [
             ReasoningEffort::Low,
             ReasoningEffort::High,
@@ -666,7 +666,7 @@ mod tests {
     fn a_provider_default_of_off_starts_the_model_without_thinking() {
         // A record can say the model does not think unless asked — a `none`
         // default, or OpenRouter's `default_enabled: false` — and where Off
-        // is offered that is where a fresh pick starts (docs/effort.md *The
+        // is offered that is where a fresh pick starts (docs/slash-commands/effort.md *The
         // default*).
         let support = ReasoningSupport {
             default_effort: Some(ThinkingMode::Off),
@@ -776,7 +776,7 @@ mod tests {
     fn a_reasoning_effort_server_hears_off_as_none() {
         // OpenAI's own top-level string, for a server that reads it rather
         // than the `reasoning` object (`reasoning_param`,
-        // docs/user-providers.md). Unlike Copilot's opt-in, Off has a word
+        // docs/providers/user-providers.md). Unlike Copilot's opt-in, Off has a word
         // here, `none`, and omitting the field would leave a reasoning model
         // at its default instead of turning it off.
         assert_eq!(
@@ -787,7 +787,7 @@ mod tests {
         assert_eq!(reasoning_effort_value(ThinkingMode::On), None);
     }
 
-    // ===== what each level is for, and the probe's answer (docs/effort.md) =====
+    // ===== what each level is for, and the probe's answer (docs/slash-commands/effort.md) =====
 
     /// Every mode there is: off, on, and the whole ladder.
     fn every_mode() -> Vec<ThinkingMode> {
@@ -929,7 +929,7 @@ mod tests {
 
     #[test]
     fn a_probe_is_due_for_a_state_never_read_or_never_described() {
-        // What the startup probe is owed (docs/effort.md *An older file
+        // What the startup probe is owed (docs/slash-commands/effort.md *An older file
         // learns them once*): a model nothing is known about, and one whose
         // ladder a file from before descriptions were kept restored. A known
         // non-reasoner, and a ladder whose record was read — whatever it
@@ -947,7 +947,7 @@ mod tests {
 
     #[test]
     fn a_probes_ladder_replaces_the_known_one_and_keeps_the_chosen_mode() {
-        // The refresh an older file's state gets (docs/effort.md): the fresh
+        // The refresh an older file's state gets (docs/slash-commands/effort.md): the fresh
         // record's ladder and descriptions, under the mode the user chose.
         let high = ThinkingMode::Effort(ReasoningEffort::High);
         let fresh = ReasoningSupport {

@@ -29,12 +29,12 @@
 //!   blanking the rows a shrink vacates), repaints the live region, and places
 //!   the hardware cursor — all in **one synchronized update**, so scrollback
 //!   growth and the box repaint land as a single atomic frame (no flushed state
-//!   ever lacks the box — the streaming flicker; see `docs/flicker.md`).
+//!   ever lacks the box — the streaming flicker; see `docs/architecture/flicker.md`).
 //!
 //! One block of committed rows is the exception to "written once": the
 //! startup banner, which the loop may [`anchor_above`] the live region and
 //! then repaint **in place** — its mascot blinks while the conversation under
-//! it is empty (`docs/mascot-animation.md`). A row above the region is an
+//! it is empty (`docs/screen/mascot-animation.md`). A row above the region is an
 //! ordinary screen row until a scroll carries it off the top, so the repaint
 //! is a handful of cells inside the same synchronized frame; what the block
 //! may show, and when it must be put back, is the pure `anchor` module's.
@@ -52,7 +52,7 @@
 //! A frame that shows **no** cursor ([`ui::cursor_visible`] — a permission
 //! prompt's option list, which is a menu, not a text field) simply skips that
 //! `Show`, so the frame-start `Hide` stands and the cursor stays away for as
-//! long as the options do (`docs/permissions.md`).
+//! long as the options do (`docs/tools/permissions.md`).
 //!
 //! [`draw`]: InlineViewport::draw
 //! [`reflow`]: InlineViewport::reflow
@@ -118,7 +118,7 @@ pub struct InlineViewport {
     /// entry/exit deliberately clears `prev`. Dropped on every entry, exit and
     /// failed write, each of which leaves the alternate screen in a state this
     /// baseline no longer describes. See [`overlay_updates`] and
-    /// `docs/overlay-repaint.md`.
+    /// `docs/architecture/overlay-repaint.md`.
     ///
     /// [`draw_overlay`]: InlineViewport::draw_overlay
     overlay_prev: Option<Buffer>,
@@ -126,7 +126,7 @@ pub struct InlineViewport {
     /// `pending_history_lines`): [`draw`] writes them above the viewport inside
     /// the same synchronized update as the live-region repaint, so scrollback
     /// growth and the box land atomically — never a flushed frame without the
-    /// box (`docs/flicker.md`). Only [`draw`]/[`reflow`]/[`restore`] flush it —
+    /// box (`docs/architecture/flicker.md`). Only [`draw`]/[`reflow`]/[`restore`] flush it —
     /// never [`draw_overlay`] — so a commit made while the Ctrl+O / Ctrl+D /
     /// `/resume` overlay covers the inline view simply **waits here**, and the
     /// overlay's return flushes the whole backlog above the live region
@@ -150,7 +150,7 @@ pub struct InlineViewport {
     ///
     /// A prompt grows like any other region — the chat above it scrolls into
     /// **real** scrollback, so the user can scroll up and read while it asks
-    /// (`docs/permissions.md`). But a scroll is one-way: the collapse back to
+    /// (`docs/tools/permissions.md`). But a scroll is one-way: the collapse back to
     /// the composer cannot refill the rows it vacates, and a plain shrink
     /// would strand the box above a band of blank rows. The loop reads this
     /// ([`modal_scrolled`], consumed by [`take_modal_scrolled`]) on the first
@@ -167,11 +167,11 @@ pub struct InlineViewport {
     /// the painted rows move with the screen) — unlike `view.height`, immune
     /// to the between-paint re-syncs of [`set_view_height`]. Read by the loop
     /// ([`painted_bottom`]) to tell a modal region pinned flush at the screen
-    /// bottom from one still floating above it (`docs/permissions.md`), and
+    /// bottom from one still floating above it (`docs/tools/permissions.md`), and
     /// by [`paint_frame`] itself to blank exactly the rows the previous
     /// region left **below** the one it just painted — the only clearing a
     /// frame does, now that a commit repaints the region in place instead of
-    /// blanking it first (`docs/slow-stream.md`).
+    /// blanking it first (`docs/architecture/slow-stream.md`).
     ///
     /// [`paint_frame`]: InlineViewport::paint_frame
     /// [`set_view_height`]: InlineViewport::set_view_height
@@ -179,7 +179,7 @@ pub struct InlineViewport {
     painted_bottom: u16,
     /// Whether [`init`] pushed the kitty keyboard-enhancement flags (so the
     /// terminal reports Shift+Enter distinctly from Enter — see
-    /// `docs/shift-enter.md`). Recorded so [`restore`] and the panic hook only
+    /// `docs/input/shift-enter.md`). Recorded so [`restore`] and the panic hook only
     /// **pop** the stack when we actually pushed; `false` when the
     /// `ALTER_ZERO_DISABLE_KEYBOARD_ENHANCEMENT` escape hatch is set.
     ///
@@ -187,7 +187,7 @@ pub struct InlineViewport {
     /// [`restore`]: InlineViewport::restore
     keyboard_enhanced: bool,
     /// Whether link-marked cells are bracketed with the OSC 8 hyperlink
-    /// escape so a wrapped URL opens whole (`docs/links.md`). Read from
+    /// escape so a wrapped URL opens whole (`docs/rendering/links.md`). Read from
     /// `ALTER_ZERO_HYPERLINKS` at [`init`] (default on; the
     /// keyboard-enhancement pattern). Off, the emitter still strips the link
     /// carrier — the interned id must never paint as a real underline colour
@@ -196,7 +196,7 @@ pub struct InlineViewport {
     /// [`init`]: InlineViewport::init
     hyperlinks: bool,
     /// The terminal's graphics capability and the pictures encoded for it
-    /// (`docs/images.md`). Built once in [`init`] — from the environment and
+    /// (`docs/rendering/images.md`). Built once in [`init`] — from the environment and
     /// `TIOCGWINSZ`, and where those name nothing, from the terminal's own
     /// answer inside the cursor query's read, never a stdin reader of its
     /// own (invariant 1; `images::Detection` explains what that would cost).
@@ -216,7 +216,7 @@ pub struct InlineViewport {
     /// both — or the terminal gave no name. It is the one statement about
     /// the terminal that is the terminal's own, which is what lets a link
     /// hide its address over `ssh` ([`links::detect_target_display`],
-    /// `docs/links.md`).
+    /// `docs/rendering/links.md`).
     ///
     /// [`init`]: InlineViewport::init
     terminal_name: Option<String>,
@@ -230,13 +230,13 @@ pub struct InlineViewport {
     /// [`take_typeahead`]: InlineViewport::take_typeahead
     typeahead: Vec<u8>,
     /// A viewport with no terminal behind it — a headless run's
-    /// ([`headless`](InlineViewport::headless), `docs/headless.md`): every
+    /// ([`headless`](InlineViewport::headless), `docs/cli/headless.md`): every
     /// method that would paint returns at once and every commit is dropped
     /// as it is queued, so the session runs whole and shows nothing.
     headless: bool,
     /// The block of committed rows that may still be repainted in place —
     /// the startup banner while the conversation under it is empty
-    /// ([`anchor_above`], `docs/mascot-animation.md`). `None` nearly always:
+    /// ([`anchor_above`], `docs/screen/mascot-animation.md`). `None` nearly always:
     /// once a conversation starts, once any of the block has scrolled off
     /// the top, and after every resize or purge rebuild until the loop
     /// declares the rebuilt banner again.
@@ -248,6 +248,51 @@ pub struct InlineViewport {
 /// The size a headless viewport pretends to have — what the session's
 /// renderers wrap to for rows nobody sees.
 const HEADLESS_SIZE: (u16, u16) = (100, 50);
+
+/// The most cells one slice of a commit is rendered into
+/// ([`InlineViewport::draw_rendered`]). A ratatui cell is about 40 bytes, so
+/// a slice stays near 80 KiB at any width — under glibc's default 128 KiB
+/// mmap threshold, which a freed buffer larger than that would raise for the
+/// rest of the session (`docs/performance/memory.md`).
+const COMMIT_SLICE_CELLS: usize = 2_048;
+
+/// The rows of a `width`-column screen one commit slice holds — at least one.
+fn commit_slice_rows(width: u16) -> u16 {
+    let rows = COMMIT_SLICE_CELLS / usize::from(width.max(1));
+    u16::try_from(rows.max(1)).unwrap_or(u16::MAX)
+}
+
+/// The next slice of a commit's `rows`: `per_slice` of them, at most `left`
+/// — and where that would end inside a picture block, the rest of the block
+/// too, as far as `left` allows. Pictures are stamped per slice, and a sixel
+/// piece is drawn in whole six-pixel bands: a block cut at a slice's edge
+/// would lose a strip of the picture at the cut, in scrollback for good. So
+/// a slice grows to hold a block whole, which the block's own size bounds.
+fn next_slice(
+    rows: &mut std::iter::Peekable<impl Iterator<Item = Line<'static>>>,
+    left: usize,
+    per_slice: usize,
+) -> Vec<Line<'static>> {
+    let mut slice: Vec<Line<'static>> = rows.by_ref().take(per_slice.min(left)).collect();
+    while slice.len() < left
+        && let Some((id, _)) = slice.last().and_then(block_row)
+        && rows
+            .peek()
+            .and_then(block_row)
+            .is_some_and(|(next, row)| next == id && row > 0)
+    {
+        slice.extend(rows.next());
+    }
+    slice
+}
+
+/// The picture block `line` is a row of — its `(placement id, row)` — when
+/// it is one ([`images::carrier_parts`]).
+fn block_row(line: &Line<'_>) -> Option<(u32, u16)> {
+    std::iter::once(&line.style)
+        .chain(line.spans.iter().map(|span| &span.style))
+        .find_map(|style| style.underline_color.and_then(images::carrier_parts))
+}
 
 impl InlineViewport {
     /// Enter raw mode and reserve `min_height` rows at the bottom for the live
@@ -298,7 +343,7 @@ impl InlineViewport {
         // the environment could not answer: where it leaves the half-block
         // fallback, the kitty graphics query and `XTVERSION` ride ahead of
         // the cursor query, and the terminal's answers come back in order
-        // (`term::query`, `docs/images.md`). `ratatui_image`'s own stdio
+        // (`term::query`, `docs/rendering/images.md`). `ratatui_image`'s own stdio
         // probe is no option — it leaks a reader thread that eats keystrokes
         // on a terminal that never answers (invariant 1, `images::Detection`).
         let detection =
@@ -306,7 +351,7 @@ impl InlineViewport {
                 .then(images::Detection::from_env);
         // The terminal's name is asked on the links' own account too, where
         // the environment leaves open whether a link's label can stand
-        // alone (`links::wants_terminal_name`, `docs/links.md` *The
+        // alone (`links::wants_terminal_name`, `docs/rendering/links.md` *The
         // terminal's own answer*) — over `ssh` from iTerm2, say, where the
         // picture detection has named iTerm2's protocol and asks nothing.
         let replies = startup_read(
@@ -318,7 +363,7 @@ impl InlineViewport {
         let cursor = replies.cursor;
         // Turn on bracketed paste so a real paste arrives as one `Event::Paste`
         // (a large one collapses to a `[Pasted Content N chars]` placeholder —
-        // see docs/paste.md) instead of a burst of synthetic key presses. Like
+        // see docs/input/paste.md) instead of a burst of synthetic key presses. Like
         // the keyboard-enhancement push below, this is a terminal mode-set with
         // no reply, so it adds no stdin reader (invariant 1 holds).
         let _ = execute!(backend, EnableBracketedPaste);
@@ -328,7 +373,7 @@ impl InlineViewport {
         // terminal report Shift+Enter as a modified Enter instead of a bare `\r`;
         // terminals that don't support it ignore the sequence. We deliberately do
         // *not* call crossterm's `supports_keyboard_enhancement()` probe — it
-        // blocks up to 2s on terminals that never answer. See docs/shift-enter.md.
+        // blocks up to 2s on terminals that never answer. See docs/input/shift-enter.md.
         if keyboard_enhanced {
             let _ = execute!(
                 backend,
@@ -372,7 +417,7 @@ impl InlineViewport {
     }
 
     /// A viewport with no terminal at all, for a headless run
-    /// (`docs/headless.md`): no raw mode, no cursor query, no reader — the
+    /// (`docs/cli/headless.md`): no raw mode, no cursor query, no reader — the
     /// session it serves runs whole, and nothing it would paint is painted.
     /// Every commit is dropped as it is queued ([`insert_before`]), and
     /// every method that writes returns at once.
@@ -398,6 +443,24 @@ impl InlineViewport {
             typeahead: Vec::new(),
             headless: true,
             anchor: None,
+        }
+    }
+
+    /// A viewport over a `width` × `height` screen that is painted exactly as
+    /// a terminal's is — every paint path runs and renders the same cells —
+    /// with the bytes dropped instead of sent. What a paint costs is measured
+    /// on it (`tests/commit_memory.rs`, `docs/performance/memory.md`); a session runs on
+    /// [`init`] or [`headless`].
+    ///
+    /// [`init`]: InlineViewport::init
+    /// [`headless`]: InlineViewport::headless
+    #[must_use]
+    pub fn offscreen(width: u16, height: u16) -> Self {
+        Self {
+            screen: Rect::new(0, 0, width, height),
+            view: Rect::new(0, 0, width, 1),
+            headless: false,
+            ..Self::headless()
         }
     }
 
@@ -429,7 +492,7 @@ impl InlineViewport {
     /// What this terminal can do about pictures: whether one can be drawn at
     /// all, its cell size in pixels, and the protocol's name — the three
     /// facts the loop pushes into [`crate::images::set_policy`] at bootstrap
-    /// (the `set_clock` pattern). See `docs/images.md`.
+    /// (the `set_clock` pattern). See `docs/rendering/images.md`.
     #[must_use]
     pub fn image_capability(&self) -> (bool, Option<images::FontSize>, Option<&'static str>) {
         (
@@ -468,7 +531,7 @@ impl InlineViewport {
     /// [`pending_rows`], what the loop's draw tick feeds
     /// [`ui::modal_needs_rebuild`] to catch a modal region about to seat
     /// short of the screen bottom it was painted flush against
-    /// (`docs/permissions.md`).
+    /// (`docs/tools/permissions.md`).
     ///
     /// [`set_view_height`]: InlineViewport::set_view_height
     /// [`view_top`]: InlineViewport::view_top
@@ -490,7 +553,7 @@ impl InlineViewport {
     /// Declare the last `rest.len()` rows committed above the live region —
     /// the banner and its spacer, queued a moment ago or just written by a
     /// rebuild — as the block this viewport may repaint in place
-    /// (`docs/mascot-animation.md`). From here [`pose_anchor`] says what the
+    /// (`docs/screen/mascot-animation.md`). From here [`pose_anchor`] says what the
     /// block should show and every [`draw`] writes the cells that differ,
     /// until the loop [`release_anchor`]s it, any of it scrolls off the top,
     /// or a resize or [`reflow`] moves the screen (each of which drops the
@@ -582,7 +645,7 @@ impl InlineViewport {
     /// Any lines queued by [`insert_before`] are written above the viewport
     /// first, **inside the same frame** — scrollback growth and the box repaint
     /// land as one atomic update (codex's pending-history pattern; the streaming
-    /// flicker fix, `docs/flicker.md`).
+    /// flicker fix, `docs/architecture/flicker.md`).
     ///
     /// The box grows in place until it reaches the screen bottom, at which point
     /// it scrolls the chat up into scrollback; a shrink blanks the rows it vacates.
@@ -590,7 +653,7 @@ impl InlineViewport {
     /// its scroll keeps the conversation reachable in real scrollback while it
     /// asks — but the one-way move is noted (`modal_scrolled`) so the prompt's
     /// close can purge-rebuild instead of shrinking over the rows it can't
-    /// refill (`docs/permissions.md`).
+    /// refill (`docs/tools/permissions.md`).
     ///
     /// [`enter_overlay`]: InlineViewport::enter_overlay
     /// [`insert_before`]: InlineViewport::insert_before
@@ -649,7 +712,7 @@ impl InlineViewport {
         // height to THIS frame's height first. A commit that lands in the same
         // frame as a strip collapse — a forming table's whole block committing
         // at its close, shrinking the multi-row preview to one row
-        // (docs/table-streaming.md) — would otherwise reserve the stale taller
+        // (docs/rendering/table-streaming.md) — would otherwise reserve the stale taller
         // strip, land the viewport that much higher, and leave the vacated
         // rows as a blank band under the box (invariant 3; the reported bug —
         // the turn-end `set_view_height` reseat only covers the turn-end
@@ -665,14 +728,14 @@ impl InlineViewport {
         // The region is about to push the screen up: the anchored block goes
         // back to its rest rows first, at the row it still sits on — only
         // the banner standing still may scroll away
-        // (`docs/mascot-animation.md`). The frame's closing paint re-poses
+        // (`docs/screen/mascot-animation.md`). The frame's closing paint re-poses
         // it where it lands, if it is still on screen.
         if repin.scroll_up > 0 {
             self.settle_anchor()?;
         }
         // A tool-permission prompt grows by this same rule — the chat above
         // it scrolls into the terminal's **real** scrollback, so the user can
-        // scroll up and read while it asks (`docs/permissions.md`; the
+        // scroll up and read while it asks (`docs/tools/permissions.md`; the
         // covering geometry this replaces held those rows in no buffer at
         // all, which read as "terminal scroll is disabled" — worst in kitty).
         // But the move is one-way: the collapse back to the composer cannot
@@ -709,7 +772,7 @@ impl InlineViewport {
     /// commit frame is a few KB, a pty read is 4 KB) showed the box vanish and
     /// return once per committed line, which a slow model makes a blink a
     /// second. Overwriting instead leaves such a terminal a partly-updated box
-    /// at worst (`docs/slow-stream.md`). What a frame *does* blank is exactly
+    /// at worst (`docs/architecture/slow-stream.md`). What a frame *does* blank is exactly
     /// the rows the last painted region occupied below this one — a shrink's
     /// vacated rows (`repin.clear_below`), or the tail of a region a commit
     /// pushed down by fewer rows than the strip collapsed (`painted_bottom`,
@@ -781,12 +844,12 @@ impl InlineViewport {
     }
 
     /// A frame of the anchored block **alone**: repaint it in the pose the
-    /// loop asked for and touch nothing else (`docs/mascot-animation.md`
+    /// loop asked for and touch nothing else (`docs/screen/mascot-animation.md`
     /// *A frame of its own*). For the frames only the banner's mascot asked
     /// for, where nothing else on screen can have changed: a [`draw`] would
     /// render the whole live region into a buffer of its own to find that
     /// out, and that buffer is the largest thing an idle screen allocates
-    /// (`docs/memory.md`).
+    /// (`docs/performance/memory.md`).
     ///
     /// The cells go out as they do inside a [`draw`] — one synchronized
     /// update, the cursor hidden while they are written and back on its
@@ -822,7 +885,7 @@ impl InlineViewport {
     /// I/O happens here (codex's `pending_history_lines`): the next [`draw`] or
     /// [`reflow`] writes them inside the same synchronized update as the
     /// live-region repaint, so the commit and the box land as one atomic frame
-    /// (`docs/flicker.md`). Callers already schedule a frame after every state
+    /// (`docs/architecture/flicker.md`). Callers already schedule a frame after every state
     /// change; [`restore`] flushes any leftovers if the app quits first.
     ///
     /// [`draw`]: InlineViewport::draw
@@ -848,7 +911,7 @@ impl InlineViewport {
         }
         // The flush scrolls whatever does not fit: the anchored block goes
         // back to its rest rows before any of it can leave the screen
-        // (`docs/mascot-animation.md`).
+        // (`docs/screen/mascot-animation.md`).
         self.settle_anchor()?;
         let lines = std::mem::take(&mut self.pending);
         let rows = lines.len();
@@ -922,7 +985,7 @@ impl InlineViewport {
     /// `insert_before`: draw the lines into the rows above the viewport, scrolling
     /// the screen up only as much as needed, and leave the viewport's rows to
     /// the repaint that follows in the same frame — stale, never blanked
-    /// (`docs/slow-stream.md`).
+    /// (`docs/architecture/slow-stream.md`).
     fn write_above(&mut self, mut lines: Vec<Line<'static>>) -> io::Result<()> {
         // One commit can exceed u16 rows (a multi-megabyte paste expands back
         // to its full text on send): chunk it so the `as u16` below is exact —
@@ -952,15 +1015,12 @@ impl InlineViewport {
         if self.screen.height == 0 {
             return Ok(());
         }
-        let area = Rect::new(0, 0, self.screen.width, height);
-        let mut buffer = Buffer::empty(area);
-        Paragraph::new(lines).render(area, &mut buffer);
-        // Turn the reserved blocks into pictures *before* the rows are
-        // addressed: a committed image is written into the terminal's real
-        // scrollback exactly once, and scrolls with the text from then on
-        // (`docs/images.md`).
-        self.images.stamp(&mut buffer);
-        let mut cells = buffer.content.as_slice();
+        // The rows are rendered as they are written, a slice at a time
+        // through one scratch buffer — never the whole batch as one buffer,
+        // which at ~40 bytes a cell made a 10,000-row rebuild 50–80 MB
+        // (`draw_rendered`, `docs/performance/memory.md`).
+        let mut rows = lines.into_iter().peekable();
+        let mut scratch = Buffer::empty(Rect::default());
 
         // i32 so the running sums never underflow/overflow a u16.
         let mut drawn: i32 = self.view.top().into();
@@ -968,19 +1028,29 @@ impl InlineViewport {
         let viewport: i32 = self.view.height.into();
         let screen: i32 = self.screen.height.into();
 
-        // Draw screen-fulls, scrolling up minimally, until the rest of the buffer
+        // Draw screen-fulls, scrolling up minimally, until the rest of the batch
         // plus the viewport fits — so the final batch is a single draw.
         while remaining + viewport > screen {
             let to_draw = remaining.min(screen);
             let scroll = 0.max(drawn + to_draw - screen);
             self.scroll_up(scroll as u16)?;
-            cells = self.draw_lines((drawn - scroll) as u16, to_draw as u16, cells)?;
+            self.draw_rendered(
+                (drawn - scroll) as u16,
+                to_draw as u16,
+                &mut rows,
+                &mut scratch,
+            )?;
             drawn += to_draw - scroll;
             remaining -= to_draw;
         }
         let scroll = 0.max(drawn + remaining + viewport - screen);
         self.scroll_up(scroll as u16)?;
-        self.draw_lines((drawn - scroll) as u16, remaining as u16, cells)?;
+        self.draw_rendered(
+            (drawn - scroll) as u16,
+            remaining as u16,
+            &mut rows,
+            &mut scratch,
+        )?;
         drawn += remaining - scroll;
 
         self.view.y = drawn as u16;
@@ -993,7 +1063,7 @@ impl InlineViewport {
         // presentable boxless state left in a commit frame (it also needed
         // ordering care around a tmux bug that spilled a full clear followed
         // by a scroll into scrollback — moot with no full clear at all).
-        // `docs/slow-stream.md`.
+        // `docs/architecture/slow-stream.md`.
         //
         // [`paint_frame`]: InlineViewport::paint_frame
         self.prev = None; // the region's cells on screen are stale, not last-drawn
@@ -1042,7 +1112,7 @@ impl InlineViewport {
         // purge would place an image the terminal may already have dropped.
         // Re-encoding is the price of a rebuild that is actually correct —
         // and the rebuild is re-measuring every picture for the new width
-        // anyway (`docs/images.md`).
+        // anyway (`docs/rendering/images.md`).
         self.images.invalidate();
         Ok(())
     }
@@ -1072,7 +1142,7 @@ impl InlineViewport {
         // The emulator moved the rows above the region too — the anchored
         // block is no longer where the note says, so the note goes; the
         // purge rebuild every resize gets writes the banner again and the
-        // loop declares it again (`docs/mascot-animation.md`).
+        // loop declares it again (`docs/screen/mascot-animation.md`).
         self.anchor = None;
         // …and the alt screen the emulator just reflowed under us. The area
         // check in `overlay_paint` is NOT enough on its own: a resize burst can
@@ -1095,7 +1165,7 @@ impl InlineViewport {
     /// the tail so it fills the screen and scrolls the overflow into the
     /// now-empty scrollback, then paint the box at its final position —
     /// atomically, so the rebuilt screen never flashes without the box
-    /// (`docs/flicker.md`). The caller passes the **full** history as the
+    /// (`docs/architecture/flicker.md`). The caller passes the **full** history as the
     /// tail, since the purge dropped everything.
     ///
     /// Lines still queued by [`insert_before`] are **dropped**, not flushed:
@@ -1124,14 +1194,14 @@ impl InlineViewport {
         drop(std::mem::take(&mut self.pending));
         // The purge takes the anchored block's rows with everything else;
         // the caller declares the banner this rebuild writes, when it still
-        // stands over an empty conversation (`docs/mascot-animation.md`).
+        // stands over an empty conversation (`docs/screen/mascot-animation.md`).
         self.anchor = None;
         // A modal open right now takes its seat by this rebuild's real write —
         // note it (`modal_scrolled`): the close must purge-rebuild or its
         // collapse strands the box above the rows it vacates. Recording this
         // HERE, at the one place every full rebuild goes through, is what
         // keeps every rebuild source honest — the resize purge and the
-        // Ctrl+O / Ctrl+D / agent-view returns alike (`docs/permissions.md`).
+        // Ctrl+O / Ctrl+D / agent-view returns alike (`docs/tools/permissions.md`).
         self.modal_scrolled |= ui::region_is_modal(app);
         queue!(self.backend, BeginSynchronizedUpdate)?;
         // Hide the cursor before the rebuild (see [`draw`]): a reflow homes the
@@ -1230,7 +1300,7 @@ impl InlineViewport {
         //
         // [`draw_overlay`]: InlineViewport::draw_overlay
         self.overlay_prev = None;
-        // The pictures don't come along either (`docs/images.md`): kitty keeps
+        // The pictures don't come along either (`docs/rendering/images.md`): kitty keeps
         // a *separate image store per screen buffer*, so one transmitted on
         // the primary screen is not addressable from the alternate one and
         // its placeholders resolve to nothing — reserved rows with no picture
@@ -1258,7 +1328,7 @@ impl InlineViewport {
         self.overlay_prev = None;
         // Back on the primary screen, whose image store the overlay never
         // touched — so its encodings are still good and the return costs no
-        // upload at all (`docs/images.md`).
+        // upload at all (`docs/rendering/images.md`).
         self.images.enter_screen(false);
         Backend::flush(&mut self.backend)
     }
@@ -1274,7 +1344,7 @@ impl InlineViewport {
     /// Ctrl+D views **while a turn streams**: a terminal drops a mouse
     /// selection when the cells under it are rewritten, and this used to
     /// re-serialize the whole screen on every one of up to 120 frames a second
-    /// (`docs/overlay-repaint.md`).
+    /// (`docs/architecture/overlay-repaint.md`).
     ///
     /// With no baseline — the first frame after [`enter_overlay`]'s clear, a
     /// resize, or a write that failed part-way — it falls back to painting
@@ -1292,7 +1362,7 @@ impl InlineViewport {
         let mut buf = Buffer::empty(self.screen);
         render(self.screen, &mut buf);
         // Stamp before the diff, so the baseline describes the picture too and
-        // a still page stays silent (`docs/images.md`, `docs/overlay-repaint.md`).
+        // a still page stays silent (`docs/rendering/images.md`, `docs/architecture/overlay-repaint.md`).
         self.images.stamp(&mut buf);
         let paint = overlay_paint(self.overlay_prev.as_ref(), &buf);
         // Nothing moved: emit NOTHING. Not a cell, not a synchronized-update
@@ -1377,10 +1447,10 @@ impl InlineViewport {
         // frame repaints the region on the way out, so the flush would leave
         // the old box's rows shifted and torn where the region now sits —
         // blank them, which is what `write_above`'s own clear did for this
-        // one path before commits repainted in place (`docs/slow-stream.md`).
+        // one path before commits repainted in place (`docs/architecture/slow-stream.md`).
         // A quit mid-blink must not leave the banner's eyes shut on the dead
         // screen: back to its rest rows, then let it go
-        // (`docs/mascot-animation.md`).
+        // (`docs/screen/mascot-animation.md`).
         self.settle_anchor()?;
         let flushed = !self.pending.is_empty();
         self.flush_pending()?;
@@ -1422,7 +1492,7 @@ impl InlineViewport {
     }
 
     /// Emit cells to the backend, bracketing link-marked runs with the OSC 8
-    /// hyperlink escape so a wrapped URL opens whole (`docs/links.md`). The
+    /// hyperlink escape so a wrapped URL opens whole (`docs/rendering/links.md`). The
     /// single choke point **every** cell-writing path goes through —
     /// scrollback commits + `reflow` ([`draw_lines`]), the live-region blit
     /// and diff ([`paint_frame`]), and the alt-screen overlay
@@ -1450,7 +1520,7 @@ impl InlineViewport {
             }
             // A cell carrying a graphics protocol's whole escape sequence
             // (`ForcedWidth` — one column on screen, hundreds of bytes on the
-            // wire; `docs/images.md`) can leave the cursor anywhere: a sixel
+            // wire; `docs/rendering/images.md`) can leave the cursor anywhere: a sixel
             // placement clears its area row by row first, and the backend only
             // re-addresses a cell that isn't adjacent to the one before it. So
             // the run ends *behind* the blob, and the next cell starts a fresh
@@ -1529,7 +1599,7 @@ impl InlineViewport {
     /// would flush on the spot. A frame is written once, at its end: a flush
     /// part-way sent the terminal a scroll, or every painted cell, ahead of
     /// the escape that closes the synchronized update (`term::output`,
-    /// `docs/input-latency.md`).
+    /// `docs/performance/input-latency.md`).
     fn queue_cursor(&mut self, x: u16, y: u16) -> io::Result<()> {
         queue!(self.backend, MoveTo(x, y))
     }
@@ -1565,6 +1635,42 @@ impl InlineViewport {
         Ok(tail)
     }
 
+    /// Render the next `n` of `rows` (one wrapped row each) and write them at
+    /// terminal row `y`, about [`commit_slice_rows`] of them at a time through
+    /// `scratch` — so what a commit holds is a slice of rows however many it
+    /// writes. The reserved picture blocks are stamped per slice *before* its
+    /// rows are addressed: a committed image is written into the terminal's
+    /// real scrollback exactly once, and scrolls with the text from then on.
+    /// A slice takes a block whole ([`next_slice`]); only the edge between
+    /// two draws, which a scroll separates, can cut one, and that block is
+    /// drawn as two runs, each from the row offset its first carrier names,
+    /// as the Ctrl+O pager draws one its window cuts (`docs/rendering/images.md`).
+    fn draw_rendered(
+        &mut self,
+        y: u16,
+        n: u16,
+        rows: &mut std::iter::Peekable<impl Iterator<Item = Line<'static>>>,
+        scratch: &mut Buffer,
+    ) -> io::Result<()> {
+        let width = self.screen.width;
+        let per_slice = usize::from(commit_slice_rows(width));
+        let mut done = 0;
+        while done < n {
+            let left = usize::from(n - done);
+            let slice = next_slice(rows, left, per_slice);
+            // As many rows as were planned even if the batch ran short.
+            let take = u16::try_from(slice.len().max(left.min(per_slice))).unwrap_or(n - done);
+            let area = Rect::new(0, 0, width, take);
+            scratch.resize(area);
+            scratch.reset();
+            Paragraph::new(slice).render(area, scratch);
+            self.images.stamp(scratch);
+            self.draw_lines(y.saturating_add(done), take, &scratch.content)?;
+            done += take;
+        }
+        Ok(())
+    }
+
     /// Paint a live-region `buffer` (its area is the current viewport) to the
     /// screen in one shot — the region is small, so a full repaint is cheap and
     /// flicker-free.
@@ -1592,7 +1698,7 @@ impl InlineViewport {
 /// terminal's cursor already advanced the glyph's full width), shifting the rest
 /// of the row right by one per wide glyph — which misaligned every row-final
 /// `│` and pushed full-width table rows past the terminal edge, where the wrap
-/// "cut" the grid whenever a cell held an emoji (`docs/table-streaming.md`).
+/// "cut" the grid whenever a cell held an emoji (`docs/rendering/table-streaming.md`).
 /// Skipping them mirrors ratatui's own `Buffer::diff`, whose `Terminal::flush`
 /// never emits shadowed cells: the backend's position check then issues an
 /// absolute `MoveTo` across the gap, so the next glyph lands on its true column
@@ -1641,7 +1747,7 @@ impl InlineViewport {
 /// only smoke-covered. The diff is [`Buffer::diff`]'s, which is where
 /// [`visible_cells`] took its wide-glyph and VS16 handling from, so a partial
 /// repaint cannot tear a table the full paint gets right.
-/// See `docs/overlay-repaint.md`.
+/// See `docs/architecture/overlay-repaint.md`.
 ///
 /// [`Unchanged`]: OverlayPaint::Unchanged
 /// [`Full`]: OverlayPaint::Full
@@ -1698,7 +1804,7 @@ fn visible_cells(
             let cell = &cells[i];
             // A cell the graphics protocol covers must never be written: the
             // escape already painted those columns, and a space over them
-            // punches a hole in the picture (`docs/images.md`). `Buffer::diff`
+            // punches a hole in the picture (`docs/rendering/images.md`). `Buffer::diff`
             // honours this itself, so only the direct-emit paths need it.
             if matches!(cell.diff_option, CellDiffOption::Skip) {
                 i += 1;
@@ -1768,7 +1874,7 @@ fn install_panic_hook(keyboard_enhanced: bool) {
 
 /// Environment escape hatch: set this to a truthy value to keep keyboard
 /// enhancement **off** on terminals where the kitty protocol misbehaves (codex's
-/// `CODEX_TUI_DISABLE_KEYBOARD_ENHANCEMENT`). See `docs/shift-enter.md`.
+/// `CODEX_TUI_DISABLE_KEYBOARD_ENHANCEMENT`). See `docs/input/shift-enter.md`.
 const DISABLE_KEYBOARD_ENHANCEMENT_ENV: &str = "ALTER_ZERO_DISABLE_KEYBOARD_ENHANCEMENT";
 
 /// How long the startup read waits for the cursor report before giving up —
@@ -1879,13 +1985,72 @@ mod tests {
     use ratatui::style::Style;
 
     use super::{
-        HEADLESS_SIZE, InlineViewport, OverlayPaint, keyboard_enhancement_disabled, overlay_paint,
-        visible_cells,
+        HEADLESS_SIZE, InlineViewport, OverlayPaint, keyboard_enhancement_disabled, next_slice,
+        overlay_paint, visible_cells,
     };
+
+    /// A picture block's rows, `rows` of them, for placement `id` — the
+    /// shape `ui::image_lines` reserves.
+    fn block(id: u32, rows: u16) -> Vec<ratatui::text::Line<'static>> {
+        (0..rows)
+            .map(|row| {
+                ratatui::text::Span::styled(
+                    "  ",
+                    Style::default().underline_color(crate::images::carrier(id, row)),
+                )
+                .into()
+            })
+            .collect()
+    }
+
+    /// The sizes `next_slice` cuts `lines` into, `per_slice` at a time.
+    fn slice_sizes(lines: &[ratatui::text::Line<'static>], per_slice: usize) -> Vec<usize> {
+        let mut rows = lines.iter().cloned().peekable();
+        let mut left = lines.len();
+        let mut sizes = Vec::new();
+        while left > 0 {
+            let slice = next_slice(&mut rows, left, per_slice);
+            assert!(!slice.is_empty(), "rows ran out with {left} to go");
+            left -= slice.len();
+            sizes.push(slice.len());
+        }
+        sizes
+    }
+
+    #[test]
+    fn a_commit_slice_never_ends_inside_a_picture() {
+        // docs/performance/memory.md: a commit is written a slice at a time, its
+        // pictures stamped per slice. A sixel piece is drawn in whole
+        // six-pixel bands, so a block cut at a slice's edge loses a strip at
+        // the cut for good — a slice that would end inside a block takes the
+        // rest of it.
+        use ratatui::text::Line;
+        let text = |n: usize| (0..n).map(|i| Line::from(format!("row {i}")));
+        let mut lines: Vec<Line<'static>> = text(3).collect(); // 0..3
+        lines.extend(block(7, 6)); // 3..9
+        lines.extend(text(2)); // 9..11
+        lines.push(Line::default()); // 11: the spacer before a picture
+        lines.extend(block(7, 4)); // 12..16: the same picture again
+        lines.extend(text(5)); // 16..21
+        assert_eq!(slice_sizes(&lines, 5), [9, 7, 5]);
+        // A block that starts at a slice's edge is not pulled back, and the
+        // same picture shown again after its spacer is a block of its own.
+        assert_eq!(slice_sizes(&lines, 3), [3, 6, 3, 4, 3, 2]);
+        // Two pictures back to back are two blocks.
+        let mut pair = block(7, 3);
+        pair.extend(block(8, 3));
+        assert_eq!(slice_sizes(&pair, 2), [3, 3]);
+        // A slice never takes more than it may: the rest of a block past
+        // `left` waits for the next draw (a screenful's edge, which the
+        // scroll between two draws cuts regardless).
+        let mut rows = lines.clone().into_iter().peekable();
+        assert_eq!(next_slice(&mut rows, 6, 5).len(), 6);
+        assert_eq!(next_slice(&mut rows, 100, 1).len(), 3, "the block's rest");
+    }
 
     #[test]
     fn a_headless_viewport_paints_nothing_and_keeps_nothing() {
-        // docs/headless.md: the session runs whole over it — every paint is
+        // docs/cli/headless.md: the session runs whole over it — every paint is
         // a no-op that succeeds, and a commit is dropped as it is queued, so
         // a long run never accumulates rows nobody will see.
         let mut term = InlineViewport::headless();
@@ -1905,6 +2070,127 @@ mod tests {
         assert!(term.exit_overlay().is_ok());
         assert!(term.restore().is_ok());
         assert!(term.take_typeahead().is_empty());
+    }
+
+    /// Where a [`captured`] viewport's bytes go.
+    type Capture = std::sync::Arc<std::sync::Mutex<Vec<u8>>>;
+
+    /// A viewport over a `width` × `height` screen that keeps every byte its
+    /// paints write in the returned capture.
+    fn captured(width: u16, height: u16) -> (InlineViewport, Capture) {
+        let capture = Capture::default();
+        let term = InlineViewport {
+            backend: ratatui::backend::CrosstermBackend::new(super::Output::Captured(
+                std::sync::Arc::clone(&capture),
+            )),
+            ..InlineViewport::offscreen(width, height)
+        };
+        (term, capture)
+    }
+
+    /// Everything written into `capture` since the last call.
+    fn written(capture: &Capture) -> Vec<u8> {
+        std::mem::take(&mut *capture.lock().expect("the capture's lock"))
+    }
+
+    /// The cell a terminal shows for `cell`, in the emulator's terms: what
+    /// it reads, its two colours and the attributes a row here can carry.
+    fn shown_as(cell: &Cell) -> (String, vt100::Color, vt100::Color, bool, bool, bool) {
+        let colour = |c: ratatui::style::Color| match c {
+            ratatui::style::Color::Rgb(r, g, b) => vt100::Color::Rgb(r, g, b),
+            ratatui::style::Color::Indexed(i) => vt100::Color::Idx(i),
+            _ => vt100::Color::Default,
+        };
+        let m = cell.modifier;
+        (
+            cell.symbol().to_string(),
+            colour(cell.fg),
+            colour(cell.bg),
+            m.contains(ratatui::style::Modifier::BOLD),
+            m.contains(ratatui::style::Modifier::ITALIC),
+            m.contains(ratatui::style::Modifier::UNDERLINED),
+        )
+    }
+
+    #[test]
+    fn a_commit_rendered_in_slices_reaches_the_terminal_cell_for_cell() {
+        // docs/performance/memory.md: a commit is rendered a slice at a time through one
+        // scratch buffer instead of as one buffer of every row. The terminal
+        // must end up holding, in its scrollback and on screen, exactly what
+        // the whole batch rendered at once would show — every symbol, colour
+        // and attribute, wide glyphs and all.
+        use ratatui::style::{Color, Modifier};
+        use ratatui::text::{Line, Span};
+        use ratatui::widgets::{Paragraph, Widget};
+        let (width, height) = (256, 20);
+        assert!(
+            super::commit_slice_rows(width) < height,
+            "the fixture must cut every screenful into several slices"
+        );
+        let lines: Vec<Line<'static>> = (0..70u8)
+            .map(|i| {
+                let row = Line::from(vec![
+                    Span::styled(
+                        format!("{i:>3} "),
+                        Style::default().fg(Color::Indexed(i % 16)),
+                    ),
+                    Span::styled(
+                        format!("row {i} 日本語 text"),
+                        Style::default()
+                            .fg(Color::Rgb(i, 200 - i, 7))
+                            .bg(Color::Rgb(10, 20, i))
+                            .add_modifier(if i % 3 == 0 {
+                                Modifier::BOLD
+                            } else {
+                                Modifier::ITALIC
+                            }),
+                    ),
+                    Span::styled(" tail", Style::default().add_modifier(Modifier::UNDERLINED)),
+                ]);
+                if i % 5 == 0 { row.right_aligned() } else { row }
+            })
+            .collect();
+        let area = Rect::new(0, 0, width, lines.len() as u16);
+        let mut whole = Buffer::empty(area);
+        Paragraph::new(lines.clone()).render(area, &mut whole);
+
+        let app = crate::app::App::new();
+        let (mut term, capture) = captured(width, height);
+        term.insert_before(lines.clone());
+        term.draw(1, |_, _| {}, &app).expect("the paint");
+        let mut parser = vt100::Parser::new(height, width, 1_000);
+        parser.process(&written(&capture));
+
+        // The emulator's rows oldest first: its scrollback, then its screen.
+        parser.screen_mut().set_scrollback(usize::MAX);
+        let kept = parser.screen().scrollback();
+        for (i, _) in lines.iter().enumerate() {
+            let (offset, row) = if i < kept {
+                (kept - i, 0)
+            } else {
+                (0, (i - kept) as u16)
+            };
+            parser.screen_mut().set_scrollback(offset);
+            for x in 0..width {
+                let cell = parser.screen().cell(row, x).expect("in the grid");
+                if cell.is_wide_continuation() {
+                    continue;
+                }
+                let got = (
+                    cell.contents().to_string(),
+                    cell.fgcolor(),
+                    cell.bgcolor(),
+                    cell.bold(),
+                    cell.italic(),
+                    cell.underline(),
+                );
+                assert_eq!(
+                    got,
+                    shown_as(&whole[(x, i as u16)]),
+                    "committed row {i}, column {x}"
+                );
+            }
+        }
     }
 
     /// Render `line` into a `width`-wide one-row buffer the way every full-cell
@@ -2049,7 +2335,7 @@ mod tests {
 
     #[test]
     fn an_unchanged_overlay_frame_writes_nothing() {
-        // THE fix (docs/overlay-repaint.md): a terminal drops the user's mouse
+        // THE fix (docs/architecture/overlay-repaint.md): a terminal drops the user's mouse
         // selection the moment the cells under it are rewritten, and the
         // overlay used to re-serialize every cell of the screen up to 120
         // times a second while a turn streamed — so text in Ctrl+O / Ctrl+D
@@ -2102,7 +2388,7 @@ mod tests {
 
     #[test]
     fn an_overlay_diff_skips_the_cells_shadowed_by_a_wide_glyph() {
-        // The wide-glyph rule every full-cell paint owes (docs/table-streaming.md
+        // The wide-glyph rule every full-cell paint owes (docs/rendering/table-streaming.md
         // *Wide glyphs*): emitting a shadow cell prints its space one column
         // past the glyph and drifts the rest of the row. `Buffer::diff` skips
         // them itself — this pins that the diff path inherits it.

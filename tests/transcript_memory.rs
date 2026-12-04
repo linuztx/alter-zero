@@ -1,5 +1,7 @@
 //! The warmed Ctrl+O transcript must retain compact rows even after many
-//! code-generation turns. Run alone: the resident-set reading is process-wide.
+//! code-generation turns (`docs/performance/memory.md`,
+//! `docs/rendering/tool-view-performance.md`). Run alone: the resident-set
+//! reading is process-wide.
 
 use alter_zero::app::App;
 use alter_zero::llm::tools::{DIFF_MAX_LINES, write_report};

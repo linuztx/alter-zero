@@ -1,4 +1,4 @@
-//! The read-only `/sponsor` page. See `docs/sponsor.md`.
+//! The read-only `/sponsor` page. See `docs/slash-commands/sponsor.md`.
 //!
 //! The `/donate` page's frame and parts ([`super::donate_view`]) over the
 //! const sponsor catalog: the heart and the gradient title, a dim blurb,
@@ -80,7 +80,7 @@ pub fn sponsor_page_height(app: &App, width: u16, term_height: u16) -> Option<u1
 
 /// Render the **inline** `/sponsor` page into the live region, in place of
 /// the composer — bottom-anchored like every framed page
-/// (`docs/view-flow.md`). Pure — `render_live` paints this.
+/// (`docs/architecture/view-flow.md`). Pure — `render_live` paints this.
 pub fn render_sponsor_page(area: Rect, buf: &mut Buffer, app: &App) {
     super::view_flow::render_framed_tail(
         area,

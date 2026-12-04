@@ -1,4 +1,4 @@
-//! The `/effort` slider page (`docs/effort.md`).
+//! The `/effort` slider page (`docs/slash-commands/effort.md`).
 
 use super::*;
 use crate::app::Theme;
@@ -228,7 +228,7 @@ fn the_title_wears_the_pages_dress_and_the_rest_of_the_chrome_is_dim() {
 #[test]
 fn the_subtitle_says_when_a_change_takes_effect_while_a_turn_runs() {
     // A confirmed level rides the next request; the turn already streaming
-    // keeps the one it started with (docs/reasoning.md).
+    // keeps the one it started with (docs/llm/reasoning.md).
     let mut app = with_session();
     app.set_thinking(Some((trio(), MEDIUM)));
     app.begin_stream();
@@ -641,7 +641,7 @@ fn an_on_off_reasoner_is_a_two_stop_toggle() {
 
 #[test]
 fn the_hint_names_d_for_the_default_where_it_fits_and_never_cuts_esc() {
-    // `d` takes the knob to the default (docs/effort.md). On a
+    // `d` takes the knob to the default (docs/slash-commands/effort.md). On a
     // terminal too narrow for the whole hint that clause goes first, so the
     // three the page cannot be used without — adjust, confirm, cancel — stay
     // whole rather than losing their end to a `…`.
@@ -864,7 +864,7 @@ fn the_cursor_hides_and_seats_on_the_knob() {
 #[test]
 fn the_page_never_flows() {
     // Every rung of its ladder fits the terminal it was built for, so there
-    // is never a row to hand to scrollback (docs/view-flow.md).
+    // is never a row to hand to scrollback (docs/architecture/view-flow.md).
     let app = open(full(), MEDIUM);
     for height in 1..=30 {
         assert!(

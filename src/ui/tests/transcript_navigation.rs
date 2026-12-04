@@ -1,6 +1,6 @@
 //! Finding your way in the Ctrl+O transcript: the entries ←/→ step between
 //! and the header pinned over a window that opens inside one
-//! (`docs/transcript-navigation.md`).
+//! (`docs/rendering/transcript-navigation.md`).
 
 use super::*;
 use crate::app::{AgentGroup, AgentGroupEntry, Reasoning, View};
@@ -652,7 +652,7 @@ fn the_cached_pager_paints_a_fresh_page_through_a_session() {
 fn appending_to_the_transcript_never_rewalks_the_frozen_entries() {
     // The entries are walked with the rows, so they share the rows'
     // guarantee: a committed item is walked once
-    // (docs/tool-view-performance.md).
+    // (docs/rendering/tool-view-performance.md).
     let mut app = command_app("ls -la", 30);
     let mut cache = TranscriptCache::new();
     let before = cache.entries(&app, 60).to_vec();

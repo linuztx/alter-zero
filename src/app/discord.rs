@@ -1,5 +1,5 @@
 //! The `/discord` page: the invite to the Alter Zero Discord server, and the
-//! read-only inline page that shows it. See `docs/discord.md`.
+//! read-only inline page that shows it. See `docs/slash-commands/discord.md`.
 //!
 //! The `/sponsor` page's twin ([`super::sponsor`]) over one const invite:
 //! **no text entry** and a single row, so copying and closing are the whole

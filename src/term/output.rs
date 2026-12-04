@@ -2,13 +2,13 @@
 //! time**.
 //!
 //! Every paint queues its escapes and ends on one flush, so that a frame is
-//! one write — the terminal never reads half of one (`docs/flicker.md`).
+//! one write — the terminal never reads half of one (`docs/architecture/flicker.md`).
 //! Written to std's `Stdout` it was not: that is a line writer over a 1 KB
 //! buffer, which writes whenever it holds a newline and whenever it fills.
 //! A frame that committed a row to scrollback went out as three writes, a
 //! screenful of them as one write a row, and a terminal without synchronized
 //! updates could paint in between. [`FrameWriter`] holds the frame until the
-//! flush and hands it over whole (`docs/input-latency.md`).
+//! flush and hands it over whole (`docs/performance/input-latency.md`).
 
 use std::fs::File;
 use std::io::{self, Write};
@@ -70,13 +70,16 @@ impl<W: Write> Write for FrameWriter<W> {
 }
 
 /// Where a viewport's escapes go: the terminal — or, for a headless run,
-/// which keeps the session but shows nothing, nowhere (`docs/headless.md`).
+/// which keeps the session but shows nothing, nowhere (`docs/cli/headless.md`).
 /// The sink is defence in depth under `InlineViewport::headless`'s early
 /// returns: stdout is a headless run's answer, and an escape that reached
 /// it would corrupt the JSON a script parses.
 pub(super) enum Output {
     Terminal(FrameWriter<File>),
     Nowhere,
+    /// Every byte a paint wrote, kept where a test can read it back.
+    #[cfg(test)]
+    Captured(std::sync::Arc<std::sync::Mutex<Vec<u8>>>),
 }
 
 impl Output {
@@ -94,6 +97,14 @@ impl Write for Output {
         match self {
             Self::Terminal(out) => out.write(buf),
             Self::Nowhere => Ok(buf.len()),
+            #[cfg(test)]
+            Self::Captured(bytes) => {
+                bytes
+                    .lock()
+                    .expect("the capture's lock")
+                    .extend_from_slice(buf);
+                Ok(buf.len())
+            }
         }
     }
 
@@ -101,6 +112,8 @@ impl Write for Output {
         match self {
             Self::Terminal(out) => out.flush(),
             Self::Nowhere => Ok(()),
+            #[cfg(test)]
+            Self::Captured(_) => Ok(()),
         }
     }
 }
@@ -164,7 +177,7 @@ mod tests {
     #[test]
     fn a_flush_with_nothing_held_writes_nothing() {
         // A frame that changed nothing is silence on the wire
-        // (`docs/overlay-repaint.md`) — not an empty write.
+        // (`docs/architecture/overlay-repaint.md`) — not an empty write.
         let mut out = FrameWriter::new(Recorder::default());
         out.flush().expect("nothing to do");
         out.write_all(b"frame").expect("held");

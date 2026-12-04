@@ -5,7 +5,7 @@
 smoke_begin
 
 # the banner mascot naps when it is left alone, and a keystroke wakes it
-# (docs/mascot-animation.md *The nap*). Nobody at the keyboard for three
+# (docs/screen/mascot-animation.md *The nap*). Nobody at the keyboard for three
 # quarters of a minute and the mascot over an empty conversation nods off:
 # its eyes close — each a thin lid line where the eye was, never a blank —
 # its head goes down, once, and it sleeps there, ALL of it on screen and

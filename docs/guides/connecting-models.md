@@ -1,0 +1,300 @@
+# Connect a model
+
+Alter Zero doesn't come with a model of its own: you connect one you already
+have access to. Run `/login` once to connect, then `/model` to choose which
+model to work with. This page covers every way to connect, choosing a model and
+how hard it thinks, and connecting from environment variables for scripts.
+
+Until something is connected, Alter Zero runs its offline demo, and the footer
+shows `dummy_model_name`.
+
+## Pick a way to connect
+
+`/login` sorts every provider into one of three lists.
+
+| Provider | `/login` list | What you need |
+| --- | --- | --- |
+| Anthropic Console | Sign in with an account | An Anthropic Console account; usage is billed to your API organisation |
+| ChatGPT Codex | Sign in with an account | A ChatGPT plan that includes Codex, such as Plus or Pro |
+| ClinePass | Sign in with an account | A ClinePass subscription on a personal Cline account |
+| GitHub Copilot | Sign in with an account | A Copilot plan, including Copilot Free once it is enabled on your account |
+| Google Antigravity | Sign in with an account | A Google account with Antigravity quota (unofficial, see below) |
+| xAI Grok | Sign in with an account | A SuperGrok subscription (unofficial, see below) |
+| Agent Zero API | Sign in with an API key | A key from the [Agent Zero dashboard](https://agent-zero.ai/p/community/api-dashboard/) |
+| Anthropic | Sign in with an API key | A key from the [Claude Console](https://platform.claude.com/settings/keys) |
+| Cline | Sign in with an API key | A key from your [Cline account](https://app.cline.bot/dashboard/account), paid from its credits |
+| Ollama Cloud | Sign in with an API key | A key from [ollama.com](https://ollama.com/settings/keys) |
+| OpenRouter | Sign in with an API key | A key from [OpenRouter](https://openrouter.ai/workspaces/default/keys) |
+| Venice | Sign in with an API key | A key from [Venice](https://venice.ai/settings/api) |
+| LM Studio | Sign in with a local model | [LM Studio](https://lmstudio.ai/download) running its server |
+| Ollama | Sign in with a local model | [Ollama](https://ollama.com/download) running on this or another machine |
+
+Anything else that speaks the OpenAI API, such as Groq, DeepSeek, llama.cpp or
+vLLM, can be added in a file of your own: see
+[Add your own provider](#add-your-own-provider).
+
+Each list shows `✔ configured` beside the providers you have already
+connected, and you can type to filter it. Enter picks a provider and Esc steps
+back.
+
+## Sign in with an account
+
+1. Run `/login`, choose **Sign in with an account**, and pick the service.
+2. The page shows a link. Alter Zero never opens a browser itself, so the
+   sign-in works over SSH and in containers too: click the link (most
+   terminals make it clickable) or press **c** to copy it.
+3. Approve the sign-in in your browser. Device-code sign-ins also show a
+   one-time code in a box to enter or confirm on that page; **c** copies the
+   code instead.
+4. The page closes by itself once you've approved, with a message such as
+   `Signed in to GitHub Copilot (Copilot Free — 42 chat requests left this
+   month) — run /model to use it`.
+
+The page counts down while it waits, and **Esc** cancels. If the sign-in fails,
+the reason replaces the waiting line in red.
+
+| Service | How the sign-in works | Good to know |
+| --- | --- | --- |
+| GitHub Copilot | Device code | Copilot Free must be enabled at [github.com/settings/copilot](https://github.com/settings/copilot). A Business or Enterprise seat may need your admin to allow third-party editors. Model details, such as the context window and vision, come from Copilot. |
+| ChatGPT Codex | Browser login, or Device code login on a machine without a browser | You choose between the two first. It also brings speed tiers (`/fast`) and image generation. |
+| Anthropic Console | Browser | Billed to your API organisation exactly like an API key. It is not a sign-in for a Claude Pro or Max subscription. |
+| ClinePass | Device code | $9.99 a month for 2–5× usage on Cline's curated open coding models (`cline-pass/…` in `/model`). Personal accounts only. |
+| Google Antigravity | Browser | Gemini, Claude and GPT-OSS on your Antigravity quota. Unofficial: Google may restrict accounts used outside Antigravity ([details](../providers/antigravity.md)). |
+| xAI Grok | Device code; the link already carries the code, which you confirm | Grok models with their context windows and reasoning levels. Unofficial: xAI doesn't document this sign-in for other apps ([details](../providers/xai.md)). |
+
+### Signing in on a remote machine
+
+Device-code sign-ins work anywhere, because you approve them from any device:
+GitHub Copilot, ChatGPT Codex's **Device code login (headless)**, ClinePass and
+xAI Grok.
+
+A browser sign-in finishes by sending your browser back to a port on the
+machine running Alter Zero. On a remote machine, forward that port in the SSH
+session you start Alter Zero from, and open the link in your local browser:
+
+```bash
+ssh -L 1455:127.0.0.1:1455 you@server     # ChatGPT Codex (browser login)
+ssh -L 51121:127.0.0.1:51121 you@server   # Google Antigravity
+```
+
+For Anthropic on a remote machine, an API key avoids the browser round trip
+altogether.
+
+## Add an API key
+
+1. Run `/login`, choose **Sign in with an API key**, and pick the provider.
+2. The page says where to create a key. Paste it (it shows as dots) and press
+   **Enter**.
+3. A message confirms where it went, such as
+   `Saved OPENROUTER_API_KEY — run /model to use openrouter`.
+
+The key isn't tested when you save it. A wrong key shows up when `/model`
+lists that provider as unavailable, or when the first request is refused.
+Saving a key doesn't switch models either: pick one with `/model` next.
+
+## Connect a local model
+
+Start the server first: in LM Studio, start it from the Developer tab or with
+`lms server start`; for Ollama, run `ollama serve` or open the Ollama app.
+
+1. Run `/login`, choose **Sign in with a local model**, and pick LM Studio or
+   Ollama.
+2. The address field shows the default, `http://127.0.0.1:1234` for LM Studio
+   or `http://127.0.0.1:11434` for Ollama. Press **Enter** to use it, or type
+   another, such as `gpu-box:1234` for a server on another machine.
+3. Alter Zero tests the connection before saving anything, then confirms with
+   something like `Connected to LM Studio — 3 models · run /model to pick one`.
+
+If the test fails, it says why, for example
+`Nothing is answering at 127.0.0.1:1234 — is LM Studio's server running?`.
+Fix the cause and press **Enter** to test again. If the server asks for a
+token, a second step asks for it.
+
+Some things to know about local models:
+
+- **Tools.** The agent works by calling tools. If an Ollama model doesn't
+  support tool calling, the error says so; pick another model or turn **Tools**
+  off in `/settings`.
+- **Context length.** Ollama sends each model a context window of up to 32,768
+  tokens unless the model's own `num_ctx` or `OLLAMA_CONTEXT_LENGTH` says
+  otherwise. In LM Studio, raise the model's context length if Alter Zero
+  reports it too small, or load it with
+  `lms load <model> --context-length 32768`.
+- **Thinking.** LM Studio models think as LM Studio is configured, so
+  **Ctrl+T** does nothing for them.
+- **Self-signed certificates.** For a server behind HTTPS with its own
+  certificate authority, point `ALTER_ZERO_CA_FILE` at the CA certificate (a
+  PEM file) before you start Alter Zero.
+
+To reach the models Ollama hosts instead, use **Ollama Cloud** with an API key,
+or sign your local Ollama in with `ollama signin` so its `-cloud` models are
+listed under Ollama.
+
+## Choose a model
+
+Run `/model`. It lists the models of every provider you've connected, as
+`model-id [provider]`, with `✓` beside the one in use.
+
+- Type to search by model, provider or name; **↑/↓** move and **Enter** picks.
+- **Ctrl+R** fetches every list again. Lists are otherwise kept for up to an
+  hour, so a model a provider has just added may need a refresh.
+- **Esc** clears the search, then closes the picker.
+
+The choice applies to this session and to new sessions started in this
+directory, and a directory you open for the first time starts on your most
+recent choice. "This directory" means the exact folder you started in, so
+`~/app` and `~/app/src` can each have their own model. Each saved conversation
+also remembers its model and resumes on it.
+
+You can switch while the agent is working; the new model takes over from the
+next turn.
+
+## Set how hard it thinks
+
+Models that reason before they answer offer levels such as `low`, `medium` and
+`high`. The footer shows the current level beside the model name.
+
+- **Ctrl+T** steps to the next level, wrapping around, and says what it chose,
+  such as `Thinking: high`.
+- `/effort` lays the levels out on a slider: **←/→** move, **d** goes back to
+  the model's default, **Enter** confirms and **Esc** cancels.
+
+Both work mid-turn and apply from your next message. Which levels exist comes
+from the provider: ChatGPT, OpenRouter, Copilot, Anthropic, xAI, Venice,
+Cline, Antigravity and Ollama models offer them where the model supports
+thinking. A model that doesn't think says so when you press **Ctrl+T**.
+
+## Use a faster speed tier
+
+Some ChatGPT Codex models offer priority processing. When the active model
+lists a tier, a command for it appears in the `/` palette right after
+`/model`, such as `/fast`, described like `1.5x speed, increased usage`. Run it
+to switch and run it again to return to standard speed; the footer shows `fast`
+while it's on. It uses more of your plan, so it stays off until you turn it on.
+
+## See how much of your plan is left
+
+`/usage` shows the limits of each subscription you've signed in to: how much of
+each window you've used and when it resets. The one in use is listed first.
+**r** refreshes, **c** copies the link to the provider's own usage page, and
+**Esc** closes it. API keys don't appear there, since they're billed per token.
+
+## Add your own provider
+
+Any service with an OpenAI-compatible API can be added in
+`~/.alter-zero/providers.toml`. The file adds to the built-in providers rather
+than replacing them, and `/login` and `/model` re-read it each time they open,
+so there's no need to restart.
+
+```toml
+[providers.groq]
+name = "Groq"
+api_key_url = "https://console.groq.com/keys"
+
+[providers.groq.kwargs]
+api_base = "https://api.groq.com/openai/v1"
+```
+
+Groq now appears under **Sign in with an API key**. Its key is saved as
+`GROQ_API_KEY`: the id in capitals plus `_API_KEY`. Keys never go in this
+file.
+
+A server on your own machine that needs no key, such as llama.cpp or vLLM, takes
+`auth = "optional_key"`. It is then listed under local models and in `/model`
+without a sign-in:
+
+```toml
+[providers.llamacpp]
+name = "llama.cpp"
+auth = "optional_key"
+
+[providers.llamacpp.kwargs]
+api_base = "http://localhost:8080/v1"   # vLLM: http://localhost:8000/v1
+```
+
+A block that uses a built-in provider's id changes only the keys it sets, for
+example to send an extra header to OpenRouter. If the file has a mistake, a
+message names the line and what was wrong whenever `/login` or `/model` opens.
+[docs/providers/user-providers.md](../providers/user-providers.md) lists every
+key and every message.
+
+## Connect with environment variables
+
+To start on a provider without `/login`, such as in a script or a CI job, set
+its key and pick the provider and model before launch:
+
+```bash
+export OPENROUTER_API_KEY="your-api-key"
+export ALTER_ZERO_PROVIDER=openrouter
+export ALTER_ZERO_MODEL="your-model-id"   # as /model lists it
+alter-zero
+```
+
+| Provider | `ALTER_ZERO_PROVIDER` | Credential variable |
+| --- | --- | --- |
+| Agent Zero API | `a0_venice` | `A0_VENICE_API_KEY` |
+| Anthropic | `anthropic` | `ANTHROPIC_API_KEY` |
+| Anthropic Console | `anthropic_console` | `ANTHROPIC_CONSOLE_REFRESH_TOKEN` |
+| ChatGPT Codex | `chatgpt_codex` | `CHATGPT_CODEX_REFRESH_TOKEN` |
+| Cline | `cline` | `CLINE_API_KEY` |
+| ClinePass | `cline_pass` | `CLINE_ACCOUNT_REFRESH_TOKEN` |
+| GitHub Copilot | `github_copilot` | `GITHUB_COPILOT_TOKEN` |
+| Google Antigravity | `antigravity` | `ANTIGRAVITY_REFRESH_TOKEN` |
+| LM Studio | `lmstudio` | `LMSTUDIO_HOST` for the address; `LM_API_TOKEN` if it needs one |
+| Ollama | `ollama` | `OLLAMA_HOST` for the address; `OLLAMA_HOST_API_KEY` if it needs one |
+| Ollama Cloud | `ollama_cloud` | `OLLAMA_API_KEY` |
+| OpenRouter | `openrouter` | `OPENROUTER_API_KEY` |
+| Venice | `venice` | `VENICE_API_KEY` |
+| xAI Grok | `xai_grok` | `XAI_GROK_REFRESH_TOKEN` |
+
+How these combine with what `/login` saved:
+
+- A variable set in your environment wins over the same name in
+  `~/.alter-zero/.env`. An empty value counts as unset.
+- `ALTER_ZERO_PROVIDER` and `ALTER_ZERO_MODEL` win over the model saved for the
+  directory, and over the model a resumed conversation was using. They apply
+  to that run only and are never saved.
+- The tokens of account sign-ins renew themselves and are written back to
+  `.env`. Copy them from there for a machine that can't sign in, but expect an
+  exported copy to stop working once the token has renewed; signing in on that
+  machine avoids it.
+
+Network settings are read from the environment too. `HTTPS_PROXY`,
+`HTTP_PROXY`, `ALL_PROXY` and `NO_PROXY` route requests through a proxy, and
+`ALTER_ZERO_CA_FILE` (or `SSL_CERT_FILE`) adds a PEM bundle of certificate
+authorities to the ones built in.
+
+## Change or remove a sign-in
+
+- **Replace a key or switch accounts:** run `/login` again for the same
+  provider. The new value replaces the old one.
+- **Remove one:** there is no sign-out command. Delete the provider's line from
+  `~/.alter-zero/.env`, and unset the variable if you also export it in your
+  shell.
+- After changing a key outside the app, press **Ctrl+R** in `/model` so the
+  lists are fetched again with it.
+
+## When something goes wrong mid-turn
+
+- **No connection.** Instead of failing, the turn waits: the status line reads
+  `Waiting for internet…` and the request is retried until the network is back.
+  **Esc** stops waiting.
+- **A brief error from the provider** (a timeout, a rate limit, a server
+  error) is retried up to three times. Change the count with **Error retry** in
+  `/settings`; `0` turns retries, and the wait for a connection, off.
+- **A reply cut off** at the model's output limit, or one that came back empty,
+  is continued automatically, up to twice in a row.
+- **Images and a model that can't see them.** Pasting an image while such a
+  model is active warns `<model> does not support image input`, and the model
+  receives a note in place of the picture. Switch to a vision model with
+  `/model` to send it.
+
+For sign-in and connection errors, see [Troubleshooting](troubleshooting.md).
+
+## Related
+
+- [Quickstart](quickstart.md): connecting a model as part of a first session.
+- [Configure Alter Zero](configuration.md): every file under `~/.alter-zero/`
+  and every environment variable.
+- [Scripting and CI](scripting-and-ci.md): running with no screen, configured
+  entirely from the environment.

@@ -11,6 +11,7 @@ smoke_begin
 # return flushes them, but the quit path used to skip that and exit_overlay
 # straight onto the stale strip. Run the binary *inside a shell* so the pane
 # survives the app exiting and we can capture the restored terminal afterward.
+# See docs/architecture/design.md *The Ctrl+O tool-output view*.
 S4="${S}_overlayquit"
 tmux new-session -d -s "$S4" -x 80 -y 24
 sleep 0.3

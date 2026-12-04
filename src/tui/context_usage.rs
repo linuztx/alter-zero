@@ -1,5 +1,5 @@
 //! The `/context` page at the boundary: keeping it live
-//! (`docs/context-usage.md`).
+//! (`docs/context/context-usage.md`).
 //!
 //! The pure side counts the window and owns the page. What the boundary
 //! adds is the one input `App` does not hold on its own — the tool set the
@@ -33,7 +33,7 @@ impl Session<'_> {
                 let tools = self.models.backend().tool_definitions();
                 self.app.set_tool_definitions(tools);
                 // …and what tool search holds back, which the page counts as
-                // loaded or waiting (docs/tool-search.md).
+                // loaded or waiting (docs/tools/tool-search.md).
                 let deferred = self.models.backend().deferred_tool_definitions();
                 self.app.set_deferred_tool_definitions(deferred);
             }

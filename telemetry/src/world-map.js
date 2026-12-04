@@ -1,3 +1,4 @@
+// The dashboard's world map (docs/distribution/telemetry.md *The dashboard*).
 import { COUNTRY_ANCHORS, COUNTRY_OUTLINES } from './world-map-data.js';
 
 // Bundled Natural Earth geometry keeps the dashboard private and works offline.

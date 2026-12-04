@@ -4,14 +4,14 @@
 //! `data[].b64_json` strings are the pictures, base64 — twenty-odd megabytes
 //! of text for a 4K PNG. Parsed the ordinary way (the body read whole, a
 //! string per image, the decoded bytes) that is three picture-sized blocks on
-//! the worker's arena, which glibc keeps (`docs/memory.md`). So the body is
+//! the worker's arena, which glibc keeps (`docs/performance/memory.md`). So the body is
 //! *scanned*: [`split_response`] walks it byte by byte, streams the first
 //! image's base64 through a [`Base64Decoder`] straight into the caller's sink
 //! (a staging file), and passes over every other byte, keeping only the few
 //! bytes of the string it is in that could still be the `b64_json` key.
 //! Kilobytes in memory, whatever the image weighs — and whatever else the
 //! answer carries. Pure over `Read`/`Write`,
-//! so every split and escape is unit-tested here (`docs/imagegen.md`).
+//! so every split and escape is unit-tested here (`docs/tools/imagegen.md`).
 
 use std::io::{self, Read, Write};
 
