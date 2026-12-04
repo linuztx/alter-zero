@@ -2355,19 +2355,14 @@ os.write(1, b"\n")'"#;
         std::fs::remove_file(&path).ok();
         assert!(out.ok);
         assert_eq!(written, "one\ntwo\n");
-        // The Claude-Code head over the cwd-relative display path — the temp
-        // dir is outside the cwd, so the path shows as a `../` climb, never
-        // the whole absolute argument.
+        // Check the executor uses the display formatter. Its own tests pin
+        // the relative form; the checkout and temp file can be on different
+        // drives on Windows, where the formatter keeps the absolute path.
         assert_eq!(
             out.output.lines().next(),
             Some(format!("Wrote 2 lines to {}", shown(&path)).as_str()),
             "got {}",
             out.output
-        );
-        assert!(
-            shown(&path).starts_with("../"),
-            "the temp file lives outside the cwd: {}",
-            shown(&path)
         );
         // The body echoes the new file as numbered lines (the TUI's preview
         // and the model's reference for follow-up edits).
