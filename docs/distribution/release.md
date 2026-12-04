@@ -20,8 +20,8 @@ scripts/release.sh prepare X.Y.Z     # bump + roll the changelog (a commit's wor
 git commit … && git tag -a vX.Y.Z -m "alter-zero vX.Y.Z" && git push origin HEAD vX.Y.Z
         │
         ▼  .github/workflows/release.yml
-   check ──► gate ──► build ×4 ──┬──► publish ──┬──► npm-publish
-                                 └──► npm ──────┘
+   check ──► gate ──► build ×5 ──┬──► verify-release ──► publish ──┬──► npm-publish
+                                 └──► npm ─────────────────────────┘
 ```
 
 1. **`check`** — the tag names Cargo.toml's version, and Cargo.lock, the
@@ -31,28 +31,43 @@ git commit … && git tag -a vX.Y.Z -m "alter-zero vX.Y.Z" && git push origin HE
 2. **`gate`** — the pre-commit gate from `AGENTS.md`, unchanged: `cargo fmt
    --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`,
    `cargo doc --no-deps --lib`.
-3. **`build`** — one job per target (the matrix below), each running
-   `scripts/release.sh build TARGET` then `scripts/release.sh verify dist`
-   on its own output, and uploading `dist/` as a workflow artifact.
-4. **`publish`** — downloads every `dist/`, verifies them *together*,
-   renders the notes (`scripts/release.sh notes`) into the job summary, and
-   either publishes (`scripts/release.sh publish`) or, on a rehearsal,
-   prints the exact `gh` commands it would have run.
-5. **`npm`** — stages the same archives as the npm packages
-   (`scripts/release.sh npm`, [`docs/distribution/npm.md`](npm.md)) and dry-runs them,
-   on every run, pull requests included.
+3. **`build`** — one job per target. On Unix, `scripts/release.sh build TARGET`
+   and `scripts/release.sh verify dist` build and check the tarball. On Windows,
+   `scripts/release/build-windows.ps1` builds and checks the ZIP. Each job uploads
+   `dist/` as a workflow artifact.
+4. **`verify-release`** — downloads every `dist/`, requires exactly the
+   five release targets with `verify --all-targets`, and renders the notes
+   (`scripts/release.sh notes`) into the job summary. On a rehearsal this
+   read-only job prints the exact `gh` commands it would have run. On a tag
+   approved for publishing, the separate **`publish`** job rechecks the
+   artifacts and uploads the release.
+5. **`npm`** — verifies every archive, stages only the four Unix targets as npm
+   platform packages, and dry-runs them with the launcher (`scripts/release.sh npm`,
+   [`docs/distribution/npm.md`](npm.md)), on every run, pull requests included.
 6. **`npm-publish`** — after the GitHub release and that rehearsal,
    publishes them: only on a published tag, only once the repository opts
    in with the `NPM_PUBLISH` variable, and only in the `npm` environment,
    whose rules admit release tags alone.
 
-Every job holds `contents: read`. `publish` alone is granted `contents:
-write`, and only the `GH_TOKEN` step uses it; `npm-publish` alone is granted
-`id-token: write`, the OIDC token npm's trusted publishing and provenance
-statement present, so no rehearsal — a pull request's included — holds
-anything that can publish.
+Jobs default to `contents: read`. Only the tag-only `publish` job is granted
+`contents: write`, and only `npm-publish` is granted `id-token: write` for
+npm's trusted publishing and provenance. Neither job runs during a rehearsal.
 
 ### What a release carries
+
+The Windows job builds `x86_64-pc-windows-msvc` on a native runner. It uses
+PowerShell and Windows' ZIP support to stage the four files, extracts the ZIP
+in a scratch directory and runs the packaged `alter-zero.exe --version`
+before uploading it. The Ubuntu `verify-release` job checks the ZIP's layout,
+x64 PE headers and SHA-256 alongside the Unix archives. Every archive goes
+through the existing draft-release upload and the single `SHA256SUMS`;
+a pull request rehearsal exercises this without creating a release.
+
+A `.tar.gz` would reuse more of the Unix path, but a ZIP opens directly in
+Explorer. A separate upload after publishing would leave a partial release
+if the Windows build failed. The Windows ZIP is therefore a fifth required
+build for the release workflow, not a Windows npm package, installer, or
+self-updater.
 
 | Asset | Platform | Built on |
 | --- | --- | --- |
@@ -60,10 +75,13 @@ anything that can publish.
 | `alter-zero-vX.Y.Z-aarch64-unknown-linux-gnu.tar.gz` | Linux arm64 (glibc ≥ 2.35) | `ubuntu-22.04`, cross-compiled with `gcc-aarch64-linux-gnu` |
 | `alter-zero-vX.Y.Z-x86_64-apple-darwin.tar.gz` | macOS Intel | `macos-latest` (arm64), cross-compiled by Apple's clang |
 | `alter-zero-vX.Y.Z-aarch64-apple-darwin.tar.gz` | macOS Apple silicon | `macos-latest`, native |
+| `alter-zero-vX.Y.Z-x86_64-pc-windows-msvc.zip` | Windows x64 | `windows-latest`, native |
 
-Each archive unpacks to a directory of the same stem holding the
-`alter-zero` binary (mode 755), `LICENSE`, `README.md` and the release's
-`CHANGELOG.md` — nothing else, and `verify` enforces exactly that list.
+Each archive unpacks to a directory of the same stem holding the binary
+(`alter-zero` in mode 755 on Unix, `alter-zero.exe` on Windows), `LICENSE`,
+`README.md` and the release's `CHANGELOG.md`. `verify` checks that layout;
+Windows uses the static C runtime so users don't need the Visual C++
+Redistributable.
 Beside every archive sits `{archive}.sha256`, one line in `sha256sum -c`
 form (`<hex>  <filename>`), and `SHA256SUMS` collects every such line so a
 user can check any download with one command. Assets are named by the full
@@ -147,9 +165,10 @@ curl -fsSL https://raw.githubusercontent.com/linuztx/alter-zero/main/install.sh 
 ```
 
 `install.sh` at the repository root is the one line the README leads with.
-It maps `uname` to a target triple (refusing Windows, musl, and a glibc
-older than the 2.35 floor with a message that points at building from
-source), reads the latest tag off github.com's `/releases/latest` redirect
+It maps `uname` to a target triple. It refuses native Windows and points to
+[the ZIP](../guides/installation.md#windows-x64); for musl or glibc older than
+2.35, it points to a source build. On supported systems it reads the latest
+tag off github.com's `/releases/latest` redirect
 — curl's final URL, or the last `Location:` header wget prints where there
 is no curl; never the API, which is rate-limited per address and knows
 nothing of `ALTER_ZERO_INSTALL_BASE_URL` (`ALTER_ZERO_VERSION=vX.Y.Z` or
@@ -190,7 +209,7 @@ one shape bash 3.2 misreads — a bare `$name` touching a non-ASCII byte:
 `$dim` against `·` asked macOS's `/bin/sh` for a variable named `dim` plus
 the first byte of `·`, and `set -u` aborted the install there.
 
-The app drives the same script from inside: `alter-zero update`
+On Unix the app drives the same script from inside: `alter-zero update`
 (`docs/distribution/update.md`) reads the latest tag off the same redirect and, when it is
 newer than the running binary, fetches `install.sh` to a temp file and runs
 it with `ALTER_ZERO_INSTALL_DIR` set to the binary's own directory,
@@ -203,18 +222,19 @@ Phase 116 run that command end to end against a packaged fake release.
 
 ## The scripts
 
-`scripts/release.sh` is one entry point over the steps under
-`scripts/release/` — the smoke suite's runner-over-phases shape: each step
-is its own file sourcing `scripts/release/lib.sh`, the workflow is a thin
-caller of the same commands, and `RELEASE_ROOT` points every reader at a
-tree, which is how the selftest drives them against fixtures.
+`scripts/release.sh` is the Unix entry point over the steps under
+`scripts/release/`: each shell step sources `scripts/release/lib.sh`, and
+`RELEASE_ROOT` points its readers at the fixture tree in the selftest. The
+Windows builder is a separate PowerShell entry point using the same Cargo
+profile and artifact naming. The workflow calls these same scripts.
 
 | Command | What it does |
 | --- | --- |
 | `version` | Prints Cargo.toml's `[package]` version. |
-| `check [TAG]` | Rules 1–6 below; reads `GITHUB_REF_TYPE`/`GITHUB_REF_NAME` when no TAG is given. |
+| `check [TAG]` | The rules below; reads `GITHUB_REF_TYPE`/`GITHUB_REF_NAME` when no TAG is given. |
 | `build [TARGET] [--dist DIR]` | `rustup target add` if needed, the cross-toolchain variables for a Linux GNU target, the documented `cargo build`, then `package_dist` into `dist/`. |
-| `verify [DIST] [--version X]` | Every archive's name, checksum, layout, executable bit, `file` format/CPU, and — when this machine can run it — `--version`; `SHA256SUMS` agreement; no stray files. |
+| `scripts/release/build-windows.ps1 [-Dist DIR]` | Native x64 MSVC build, ZIP and `.sha256` into `dist/` after `--version` succeeds from the extracted ZIP. |
+| `verify [DIST] [--version X] [--all-targets]` | Check each archive's checksum, layout and CPU, the Unix executable bit and `--version` on the matching host, and `SHA256SUMS` if present. `--all-targets` also requires exactly the release matrix. |
 | `notes VERSION [DIST]` | The markdown above, on stdout. |
 | `publish VERSION [DIST] [--notes FILE] [--dry-run]` | `verify`, assemble `SHA256SUMS`, then `gh release create` **as a draft** with notes and every asset, then `gh release edit --draft=false` (`--latest` unless a pre-release). |
 | `download VERSION [DIST] [--from URL]` | A published release back into an empty `dist/`: its `SHA256SUMS`, then every asset it lists, with curl or wget (no `gh`), each beside its `.sha256` as `build` leaves it, then `verify`. `--from` names another repository root. |
@@ -236,8 +256,8 @@ tree, which is how the selftest drives them against fixtures.
 5. `CHANGELOG.md` keeps `## [Unreleased]` and its link.
 6. With a tag: it is `vX.Y.Z`, and `[Unreleased]` is **empty** — an entry
    left there was written for this release and never rolled into it.
-7. `npm/package.json` names the same version and pins exactly one platform
-   package per release target at it ([`docs/distribution/npm.md`](npm.md)).
+7. `npm/package.json` names the same version and pins its four Unix platform
+   packages at it ([`docs/distribution/npm.md`](npm.md)).
 
 CI runs `check` with no tag on every push, so the tree is held to rules 1–5
 at all times: the version in Cargo.toml is always the latest released one or
@@ -278,12 +298,11 @@ an empty `[Unreleased]` — the notes would be empty too.
 
 **On GitHub, before the first tag**: run the Release workflow by hand
 (Actions → Release → *Run workflow*, `publish` off). It does everything a
-tag push does — `check`, the gate, all four builds, `verify` on each and on
-all together — renders the notes into the job summary, keeps every `dist/`
+tag push does — `check`, the gate, all five builds and the combined asset
+verification — renders the notes into the job summary, keeps every `dist/`
 and the notes as artifacts for seven days, and prints the `gh` commands it
-would have run. This is the recommended first run: it exercises the
-platforms a laptop cannot (the two macOS builds, the arm64 cross build on a
-runner) with nothing at stake.
+would have run. A pull request touching the release tooling runs the same
+rehearsal automatically.
 
 **Locally** (the same commands, the host's platform):
 
@@ -300,7 +319,16 @@ A Linux box with the cross toolchain also builds the arm64 asset
 (`apt-get install gcc-aarch64-linux-gnu libc6-dev-arm64-cross`, then
 `scripts/release.sh build aarch64-unknown-linux-gnu`; `verify` checks its
 CPU and skips running it). The macOS assets build on a Mac, both CPUs from
-either.
+either. On Windows with the [MSVC build prerequisites](../guides/installation.md#build-on-native-windows), run:
+
+```powershell
+rustup target add x86_64-pc-windows-msvc
+.\scripts\release\build-windows.ps1
+```
+
+The script does not publish or need credentials. Copy the resulting ZIP and
+`.sha256` to a Unix `dist/` to exercise the aggregate verifier and
+`publish --dry-run` there.
 
 **Publishing by hand**, if the automatic run failed after the builds: run
 the workflow on the tag with `publish` on, or locally `scripts/release.sh
@@ -383,15 +411,11 @@ logic that decides *what* to publish lives in shell that runs locally. The
 price is the installers cargo-dist would have generated — listed under
 follow-ups.
 
-**The scripts are the source of truth; the workflow is a caller.** Every
-`run:` is a `scripts/release.sh` command (the smoke suite's arrangement),
-so there is no YAML-only logic to get wrong without a way to run it, and
-the fixture selftest covers the logic rather than a workflow run.
+**The scripts are the source of truth; the workflow is a caller.** The
+release steps can run locally, and the fixture selftest covers their logic
+without needing a workflow run.
 
-**Four published targets, glibc, no musl.** A native Windows build is
-available [from source](../architecture/windows.md); the release workflow,
-installer, npm packages and self-update still ship Linux and macOS only.
-A static musl Linux build would run on any distribution,
+**Linux uses glibc, not musl.** A static musl Linux build would run on any distribution,
 but musl's allocator is markedly slower on the allocation-heavy render
 path, and every resident-memory figure in `docs/performance/memory.md` was measured
 against glibc's allocator; shipping musl means measuring again first. The
@@ -409,8 +433,10 @@ in name order, and gzips without a timestamp, so two packagings of the same
 binary are byte-identical whenever they run. The mtime line is the one that
 had to be learned: `cp` stamps each copy with *now*, so the check passed only
 while both packagings landed inside the same second, and the selftest now
-sleeps a second between them to keep that from coming back. The binary itself
-is not claimed reproducible across machines.
+sleeps a second between them to keep that from coming back. The Windows ZIP
+writes entries in a fixed order with a fixed timestamp and uses `/` as the
+entry separator, even in Windows PowerShell 5.1. The binaries themselves
+are not claimed reproducible across machines.
 
 **Versions are read in five places because they are written in five.** A
 single source would be better; short of generating the README and the npm
@@ -441,7 +467,7 @@ those three. Grouped, the pair moves in one pull request, and that pull
 request is exercised where it lands: `release.yml` runs as a
 **rehearsal on any pull request that touches it**, the release scripts,
 or `install.sh`. Its check job computes `publish=false` off a tag, so the
-whole pipeline — gate, four platform builds, the artifact handoff,
+whole pipeline — gate, five platform builds, the artifact handoff,
 `verify`, the notes, `publish --dry-run` — runs and publishes nothing.
 Without that trigger those two lines ran only on a tag, while every
 check a pull request runs came from `ci.yml`, so a half-moved pair
@@ -485,16 +511,14 @@ toolchain bump is the one edit it already is.
   with two releases, `check` on a consistent tree and then each way of
   breaking it, `package_dist` + `verify` over a real (tiny, C) binary so
   the `file` and `--version` checks run for real, the CPU check firing on
-  a mislabelled binary, `notes` with and without assets, `prepare` rolling
-  a fixture forward and a first release, `publish --dry-run` with `gh`
-  absent from `PATH`, `install.sh` end to end against the stand-in
-  release server (above), `download` back from that server with curl and
-  with wget alone, and the npm packages staged, published to a
-  stand-in registry and installed back with `npm install -g`
-  ([`docs/distribution/npm.md`](npm.md)). It needs bash, awk, sed, tar, gzip, `file`, a C
-  compiler and python3, plus node and npm for the npm cases, and runs in
-  under half a minute — most of it npm's own start-up, a dozen times; CI and
-  the release workflow both run it.
+  a mislabelled binary, a missing Windows ZIP, bad ZIP layout and checksums,
+  `notes` with and without assets, `prepare` rolling a fixture forward and a
+  first release, mixed-archive `publish --dry-run`, `install.sh` end to end
+  against the stand-in release server, `download` back from that server with
+  curl or wget, and the npm packages staged, published to a stand-in registry
+  and installed back with `npm install -g` ([`docs/distribution/npm.md`](npm.md)).
+  It needs bash, awk, sed, tar, gzip, `file`, `unzip`, a C compiler and Python 3,
+  plus Node.js and npm for the npm cases. CI and the release workflow both run it.
 - `shellcheck -x` over the scripts and `install.sh` (which it checks as
   POSIX `sh`, flagging any bashism), in CI and in the release `check` job.
 - The scripts avoid bash 4 (`${var,,}`, associative arrays, `mapfile`),

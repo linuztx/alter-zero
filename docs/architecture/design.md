@@ -34,6 +34,8 @@ which Ctrl+V reads the clipboard from.
 A [native Windows build](windows.md) runs the same inline and headless
 sessions. Its console reads the startup cursor position without consuming
 input, and its model and `!` shell use captured PowerShell instead of Bash.
+GitHub releases carry an x64 ZIP (`docs/distribution/release.md`); the Windows
+update notice points to the release page instead of running an installer.
 
 ## Behaviour
 

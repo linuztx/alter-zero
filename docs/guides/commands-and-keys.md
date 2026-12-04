@@ -293,7 +293,7 @@ The subcommands have their own pages:
   [MCP servers](using-mcp-servers.md#manage-servers-from-the-command-line).
 - `alter-zero plugin` installs and manages plugins and marketplaces:
   [Plugins](using-plugins.md#manage-plugins-from-the-command-line).
-- `alter-zero update` installs the newest release: [Update Alter Zero](updating.md).
+- `alter-zero update` installs the newest release on Linux and macOS. On Windows it gives manual update instructions: [Update Alter Zero](updating.md).
 - `alter-zero -p` answers one prompt with no screen:
   [Scripting and CI](scripting-and-ci.md).
 

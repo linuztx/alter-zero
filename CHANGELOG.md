@@ -17,7 +17,8 @@ release heading when a version is cut.
 - **Native Windows builds.** Run the inline app or `-p` without WSL. The model
   and `!` composer use Windows PowerShell, with captured output, background
   wait/list/stop, and process-tree cleanup. Interactive child sessions remain
-  Unix-only; build the Windows executable from source.
+  Unix-only. GitHub releases include a Windows x64 ZIP with `alter-zero.exe`
+  and a SHA-256 checksum in `SHA256SUMS`; no installer or npm package is needed.
 
 - **Guides for using Alter Zero.** `docs/guides/` walks through installing
   and updating, a first session, connecting each provider, everyday use,

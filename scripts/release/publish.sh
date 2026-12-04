@@ -72,10 +72,9 @@ fi
 [ -s "$notes" ] || die "publish: notes file $notes is empty"
 
 # The per-asset .sha256 files stay in dist — `verify` reads each one — but
-# only the archives and the one SHA256SUMS are published: four extra rows
-# of checksum files pushed the builds themselves down the asset list, and
-# `install.sh` reads SHA256SUMS for exactly this reason.
-assets=("$dist"/*.tar.gz "$dist/SHA256SUMS")
+# only the archives and the one SHA256SUMS are published, so the checksum
+# sidecars don't push the builds down the asset list.
+assets=("$dist"/*.tar.gz "$dist"/*.zip "$dist/SHA256SUMS")
 create=(gh release create "$tag" -R "$slug" --draft --verify-tag --title "$tag" --notes-file "$notes")
 if is_prerelease "$version"; then
 	create+=(--prerelease)

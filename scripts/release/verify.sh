@@ -4,11 +4,12 @@
 #
 #   scripts/release.sh verify                      # dist/, for Cargo.toml's version
 #   scripts/release.sh verify out/ --version 0.1.0
+#   scripts/release.sh verify dist --all-targets    # require the full release matrix
 #
-# For every archive: its name is {name}-v{version}-{target}.tar.gz for THIS
-# version; its .sha256 names it and matches; it holds exactly one top-level
-# directory of the same stem with the binary, LICENSE, README.md and
-# CHANGELOG.md and nothing else; the binary is executable and `file` reports
+# For every archive: its name is {name}-v{version}-{target} with a .tar.gz
+# or .zip extension for its target; its .sha256 names it and matches; it
+# holds just the binary, LICENSE, README.md and CHANGELOG.md under a directory
+# of the same stem. On Unix the binary is executable, and `file` reports
 # the target's object format and CPU (so a cross build that produced a host
 # binary cannot ship); and when this machine can run it, `--version` prints
 # `{name} {version}`. `SHA256SUMS`, when present, must agree with the
@@ -22,11 +23,16 @@ set -euo pipefail
 
 dist=""
 version=""
+all_targets=0
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--version)
 		version="$2"
 		shift 2
+		;;
+	--all-targets)
+		all_targets=1
+		shift
 		;;
 	-h | --help)
 		sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'
@@ -43,6 +49,7 @@ done
 [ -n "$dist" ] || dist="$RELEASE_ROOT/dist"
 [ -d "$dist" ] || die "verify: no directory at $dist — run scripts/release.sh build first"
 [ -n "$version" ] || version="$(manifest_version)"
+is_semver "$version" || die "verify: '$version' is not a semver version"
 name="$(manifest_name)"
 host="$(host_target)"
 
@@ -50,23 +57,54 @@ shopt -s nullglob
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 
+archives=("$dist"/*.tar.gz "$dist"/*.zip)
+if [ "$all_targets" -eq 1 ]; then
+	for target in $RELEASE_TARGETS; do
+		base="$(asset_archive "$version" "$target")"
+		[ -f "$dist/$base" ] || fail "missing $base"
+	done
+fi
+if [ -z "${archives[0]+present}" ]; then
+	die "no $name-v$version archives in $dist"
+fi
+archive_count="${#archives[@]}"
 count=0
-for archive in "$dist"/*.tar.gz; do
+for archive in "${archives[@]}"; do
 	base="$(basename "$archive")"
-	stem="${base%.tar.gz}"
 	if ! target="$(asset_target "$base" "$version")"; then
-		fail "$base: not an asset of $name $version (expected $(asset_archive "$version" '<target>'))"
+		fail "$base: not an asset of $name $version (expected a target-specific .tar.gz or .zip)"
 		continue
 	fi
+	if [ "$all_targets" -eq 1 ]; then
+		case " $RELEASE_TARGETS " in
+		*" $target "*) ;;
+		*) fail "$base: unexpected release target $target"; continue ;;
+		esac
+	fi
+	stem="$(asset_stem "$version" "$target")"
+	program="$(asset_program "$target")"
 
 	if ! check_sha256 "$archive"; then
 		fail "$base: .sha256 is missing, names another file, or does not match"
 	fi
 
-	entries="$(tar -tzf "$archive" | sed 's#/$##' | sort -u)"
-	expected="$(printf '%s\n' "$stem"
-		for f in $(asset_files); do printf '%s/%s\n' "$stem" "$f"; done)"
-	expected="$(printf '%s\n' "$expected" | sort -u)"
+	rm -rf "$scratch/x"
+	mkdir -p "$scratch/x"
+	if [[ "$base" == *.zip ]]; then
+		command -v unzip >/dev/null 2>&1 || die "verify: unzip is needed to check the Windows ZIP"
+		# The ZIP may omit the explicit directory entry. Read only the known
+		# binary member to a controlled path; don't unpack untrusted names.
+		if ! entries="$(unzip -Z -1 "$archive" | awk -v dir="$stem/" '$0 != dir || seen++' | LC_ALL=C sort)"; then
+			fail "$base: unreadable ZIP"
+			continue
+		fi
+		expected="$(asset_files "$target" | while IFS= read -r f; do printf '%s/%s\n' "$stem" "$f"; done | LC_ALL=C sort)"
+	else
+		entries="$(tar -tzf "$archive" | sed 's#/$##' | sort -u)"
+		expected="$(printf '%s\n' "$stem"
+			for f in $(asset_files "$target"); do printf '%s/%s\n' "$stem" "$f"; done)"
+		expected="$(printf '%s\n' "$expected" | sort -u)"
+	fi
 	if [ "$entries" != "$expected" ]; then
 		fail "$base: unexpected layout —
     have: $(printf '%s' "$entries" | tr '\n' ' ')
@@ -74,13 +112,19 @@ for archive in "$dist"/*.tar.gz; do
 		continue
 	fi
 
-	rm -rf "$scratch/x"
-	mkdir -p "$scratch/x"
-	tar -xzf "$archive" -C "$scratch/x"
-	bin="$scratch/x/$stem/$name"
-	if [ ! -x "$bin" ]; then
-		fail "$base: $stem/$name is not executable"
-		continue
+	if [[ "$base" == *.zip ]]; then
+		bin="$scratch/x/$program"
+		if ! unzip -p "$archive" "$stem/$program" >"$bin"; then
+			fail "$base: could not read $stem/$program"
+			continue
+		fi
+	else
+		tar -xzf "$archive" -C "$scratch/x"
+		bin="$scratch/x/$stem/$program"
+		if [ ! -x "$bin" ]; then
+			fail "$base: $stem/$program is not executable"
+			continue
+		fi
 	fi
 
 	if words="$(binary_format_words "$target")"; then
@@ -106,7 +150,6 @@ for archive in "$dist"/*.tar.gz; do
 	fi
 	count=$((count + 1))
 done
-[ "$count" -gt 0 ] || fail "no $name-v$version-*.tar.gz archives in $dist"
 
 # Every checksum file belongs to an archive; SHA256SUMS agrees with them all.
 for sums in "$dist"/*.sha256; do
@@ -116,25 +159,29 @@ if [ -f "$dist/SHA256SUMS" ]; then
 	listed=0
 	while read -r hash file; do
 		[ -n "$hash" ] || continue
-		if [ ! -f "$dist/$file" ]; then
+		if ! asset_target "$file" "$version" >/dev/null; then
+			fail "SHA256SUMS names $file, which is not a release archive"
+		elif [ ! -f "$dist/$file" ]; then
 			fail "SHA256SUMS names $file, which is not in $dist"
 		elif [ "$hash" != "$(sha256_of "$dist/$file")" ]; then
 			fail "SHA256SUMS: $file's hash does not match the file"
 		fi
 		listed=$((listed + 1))
 	done <"$dist/SHA256SUMS"
-	archives=0
-	for archive in "$dist"/*.tar.gz; do
-		archives=$((archives + 1))
-		grep -qF "  $(basename "$archive")" "$dist/SHA256SUMS" || fail "SHA256SUMS does not list $(basename "$archive")"
+	for archive in "${archives[@]}"; do
+		grep -qxF "$(basename "$archive")" < <(awk '{ print $2 }' "$dist/SHA256SUMS") || fail "SHA256SUMS does not list $(basename "$archive")"
 	done
-	[ "$listed" -eq "$archives" ] && ok "SHA256SUMS covers all $archives archive(s)"
+	if [ "$listed" -eq "$archive_count" ]; then
+		ok "SHA256SUMS covers all $archive_count archive(s)"
+	else
+		fail "SHA256SUMS lists $listed entries for $archive_count archive(s)"
+	fi
 fi
 
 # Nothing a release should not carry.
 for f in "$dist"/*; do
 	case "$(basename "$f")" in
-	*.tar.gz | *.tar.gz.sha256 | SHA256SUMS) ;;
+	*.tar.gz | *.tar.gz.sha256 | *.zip | *.zip.sha256 | SHA256SUMS) ;;
 	*) fail "$(basename "$f"): stray file in $dist — publish uploads everything here" ;;
 	esac
 done

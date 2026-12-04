@@ -24,7 +24,7 @@ where it is).
 
 | Message | What to do |
 | --- | --- |
-| `Windows is not supported` | The release installer does not ship a Windows binary. [Build natively from source](installation.md#build-on-native-windows), or use the installer inside WSL |
+| `This installer does not run on native Windows` | [Download the Windows x64 ZIP](installation.md#windows-x64), or run the shell installer inside WSL |
 | `this Linux uses musl, and the release build needs glibc` | [Build from source](installation.md#build-from-source) |
 | `glibc 2.NN is older than the 2.35 the release build needs` | Build from source, or use a newer distribution |
 | `no SHA-256 tool found` | Install `sha256sum`, `shasum` or `openssl` |
@@ -55,6 +55,7 @@ xattr -d com.apple.quarantine ~/.local/bin/alter-zero
 
 | Message | What to do |
 | --- | --- |
+| `self-update is not available on native Windows` | [Replace the executable from the newer ZIP](updating.md#update-on-windows), or rebuild if you installed from source |
 | `… installed … — update it with npm instead` (or pnpm, Yarn, Bun) | Run the command it prints |
 | `… is a cargo build directory, not an install` | Update the clone with `git pull` and build again |
 | `/usr/bin is not writable` | This is the AUR package: update it with your AUR helper |

@@ -127,7 +127,7 @@ detect_target() {
 		if [ "$cpu" = aarch64 ]; then platform="macOS Apple silicon"; else platform="macOS Intel"; fi
 		;;
 	MINGW* | MSYS* | CYGWIN* | Windows_NT)
-		fail "Windows is not supported" "Alter Zero runs on Linux and macOS; on Windows, use it inside WSL."
+		fail "This installer does not run on native Windows" "Download the Windows x64 ZIP from https://github.com/$REPO/releases, or run this installer inside WSL."
 		;;
 	*) fail "unsupported operating system: $os" "Alter Zero ships for Linux and macOS." ;;
 	esac

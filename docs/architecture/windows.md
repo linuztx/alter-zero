@@ -76,5 +76,7 @@ terminal is restored. Native tests also cover redirected headless input,
 exit codes, and process-tree cleanup. The existing Unix gate and tmux smoke
 suite still cover Bash and the Unix viewport.
 
-The first Windows port is a source build; it does not change release assets,
-`install.sh`, npm packaging, or self-update.
+The release workflow builds the native x64 MSVC binary and runs it from the
+ZIP it publishes (`docs/distribution/release.md`). Windows users can
+[download and verify the ZIP](../guides/installation.md#windows-x64) or build
+from source. The shell installer, npm packages and self-updater remain Unix-only.

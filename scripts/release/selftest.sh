@@ -14,10 +14,9 @@
 # `publish --dry-run`, `download` from a stand-in github.com (release_server.py),
 # and the npm packages staged, published to a stand-in
 # registry (npm_registry.py) and installed back with `npm install -g`. Needs
-# only bash, awk, sed, tar, gzip, file and a C compiler (the binary cases are
-# skipped without one), plus python3 for the stand-in servers and node + npm
-# for the npm cases (each skipped without them). Runs in a few seconds; CI
-# runs it on every push and the release workflow before it builds.
+# bash, awk, sed, tar, gzip, file, unzip for the Windows ZIPs, a C compiler
+# for the native fixture, python3 for ZIP fixtures and the stand-in servers,
+# and node + npm for the npm cases. CI and the release workflow run it.
 set -uo pipefail
 # shellcheck source-path=SCRIPTDIR
 # shellcheck source=lib.sh
@@ -122,18 +121,52 @@ expect_lacks() {
 section() { printf '%s%s%s\n' "$_c_dim" "$*" "$_c_off"; }
 
 # craft_header TARGET FILE — an executable whose first bytes file(1) reads as
-# TARGET's (an ELF or Mach-O header and zeros): a binary `verify` accepts for
-# a target this machine cannot build, since it runs only the host's.
+# TARGET's (an ELF, Mach-O, or PE header and zeros): a binary `verify` accepts
+# for a target this machine cannot build, since it runs only the host's.
 craft_header() {
 	case "$1" in
 	x86_64-unknown-linux-gnu) printf '\177ELF\002\001\001\000\000\000\000\000\000\000\000\000\002\000\076\000\001\000\000\000' ;;
 	aarch64-unknown-linux-gnu) printf '\177ELF\002\001\001\000\000\000\000\000\000\000\000\000\002\000\267\000\001\000\000\000' ;;
 	x86_64-apple-darwin) printf '\317\372\355\376\007\000\000\001\003\000\000\000\002\000\000\000' ;;
 	aarch64-apple-darwin) printf '\317\372\355\376\014\000\000\001\000\000\000\000\002\000\000\000' ;;
+	x86_64-pc-windows-msvc)
+		# DOS header (PE offset 0x40), AMD64 COFF header, PE32+ console header.
+		printf 'MZ'
+		head -c 58 /dev/zero
+		printf '\100\000\000\000PE\000\000\144\206\001\000'
+		head -c 12 /dev/zero
+		printf '\360\000\002\000\013\002'
+		head -c 66 /dev/zero
+		printf '\003\000'
+		head -c 208 /dev/zero
+		;;
 	esac >"$2"
 	head -c 64 /dev/zero >>"$2"
 	chmod 755 "$2"
 }
+
+# A ZIP written independently of the packager, with an optional extra entry.
+windows_zip_fixture() {
+	local archive="$1" bin="$2" extra="${3:-}"
+	mkdir -p "${archive%/*}"
+	python3 - "$archive" "$bin" "$RELEASE_ROOT" "$extra" <<'PY'
+import sys
+from pathlib import Path
+from zipfile import ZipFile
+
+archive, binary, root, extra = sys.argv[1:]
+stem = Path(archive).stem
+with ZipFile(archive, 'w') as zip_file:
+    zip_file.writestr(f'{stem}/', b'')
+    zip_file.write(binary, f'{stem}/alter-zero.exe')
+    for name in ('LICENSE', 'README.md', 'CHANGELOG.md'):
+        zip_file.write(Path(root) / name, f'{stem}/{name}')
+    if extra:
+        zip_file.writestr(f'{stem}/{extra}', b'not part of the release')
+PY
+	write_sha256 "$archive"
+}
+
 # json FILE EXPR — EXPR evaluated by node over FILE's JSON, bound to `m`.
 json() {
 	node -p "const m = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')); $2" "$1"
@@ -269,8 +302,9 @@ expect_fail "npm_platform refuses a target the release does not build" npm_platf
 expect_eq "npm package of a target" "@example/alter-zero-linux-x64" "$(npm_package_of x86_64-unknown-linux-gnu)"
 expect_eq "a release is published as latest" "latest" "$(npm_dist_tag 0.4.2)"
 expect_eq "a pre-release as next" "next" "$(npm_dist_tag 0.5.0-rc.1)"
-expect_eq "every target the release workflow builds has a platform package" \
-	"$(for t in $NPM_TARGETS; do printf '%s\n' "$t"; done | sort)" \
+expect_fail "the Windows release target has no npm platform package" npm_platform x86_64-pc-windows-msvc
+expect_eq "the release matrix agrees with the full verifier" \
+	"$(printf '%s\n' "$RELEASE_TARGETS" | tr ' ' '\n' | sort)" \
 	"$(sed -n 's/^ *- target: //p' "$CHECKOUT/.github/workflows/release.yml" | sort)"
 if command -v node >/dev/null 2>&1; then
 	expect_eq "the launcher looks each platform package up by lib.sh's name for it" \
@@ -304,6 +338,13 @@ expect_eq "asset archive name" "alter-zero-v0.4.2-x86_64-unknown-linux-gnu.tar.g
 expect_eq "asset_target parses the triple back" "aarch64-apple-darwin" "$(asset_target alter-zero-v0.4.2-aarch64-apple-darwin.tar.gz 0.4.2)"
 expect_fail "asset_target refuses another version" asset_target alter-zero-v0.4.1-aarch64-apple-darwin.tar.gz 0.4.2
 expect_fail "asset_target refuses a foreign name" asset_target notes.tar.gz 0.4.2
+windows_target=x86_64-pc-windows-msvc
+windows_stem="alter-zero-v0.4.2-$windows_target"
+windows_name="$windows_stem.zip"
+expect_eq "the Windows asset uses a ZIP" "$windows_name" "$(asset_archive 0.4.2 "$windows_target")"
+expect_eq "asset_target reads the Windows target" "$windows_target" "$(asset_target "$windows_name" 0.4.2)"
+expect_fail "a Windows tarball cannot masquerade as the Windows ZIP" asset_target "$windows_stem.tar.gz" 0.4.2
+expect_fail "a Linux ZIP is not a release asset" asset_target alter-zero-v0.4.2-x86_64-unknown-linux-gnu.zip 0.4.2
 expect_eq "platform label" "macOS Apple silicon" "$(platform_label aarch64-apple-darwin)"
 expect_eq "unknown platform falls back to the triple" "riscv64gc-unknown-linux-gnu" "$(platform_label riscv64gc-unknown-linux-gnu)"
 expect_eq "format words" "ELF 64-bit|aarch64" "$(binary_format_words aarch64-unknown-linux-gnu)"
@@ -363,6 +404,40 @@ expect_contains "…naming it" "$OUT" "@example/alter-zero-linux-riscv64"
 fixture "$T/npm-missing" && rm "$T/npm-missing/npm/package.json"
 RELEASE_ROOT="$T/npm-missing" expect_fail "a missing npm/package.json fails" bash "$STEPS/check.sh"
 expect_contains "…saying so" "$OUT" "npm/package.json is missing"
+
+# ---------------------------------------------------------------------------
+section "Windows ZIP"
+windows_dist="$T/dist-windows"
+windows_archive="$windows_dist/$windows_name"
+if command -v python3 >/dev/null 2>&1; then
+	craft_header "$windows_target" "$T/fixture.exe"
+	windows_zip_fixture "$windows_archive" "$T/fixture.exe"
+	expect_ok "verify accepts a Windows ZIP with a native x64 executable" bash "$STEPS/verify.sh" "$windows_dist"
+	expect_contains "…using the Windows platform label" "$OUT" "Windows x64 (MSVC)"
+
+	windows_zip_fixture "$T/windows-extra/$windows_name" "$T/fixture.exe" notes.txt
+	expect_fail "verify refuses extra files in a Windows ZIP" bash "$STEPS/verify.sh" "$T/windows-extra"
+	expect_contains "…as a ZIP layout error" "$OUT" "unexpected layout"
+
+	cp "$T/fixture.exe" "$T/arm64.exe"
+	# Set the COFF Machine field to ARM64 (0xAA64), not AMD64 (0x8664).
+	printf '\144\252' | dd of="$T/arm64.exe" bs=1 seek=68 conv=notrunc 2>/dev/null
+	windows_zip_fixture "$T/windows-wrong-cpu/$windows_name" "$T/arm64.exe"
+	expect_fail "verify refuses an ARM64 executable in the x64 ZIP" bash "$STEPS/verify.sh" "$T/windows-wrong-cpu"
+	expect_contains "…with the object format diagnostic" "$OUT" "file says"
+
+	cp -R "$windows_dist" "$T/windows-bad-sum"
+	printf '%064d  %s\n' 0 "$windows_name" >"$T/windows-bad-sum/$windows_name.sha256"
+	expect_fail "verify refuses a Windows ZIP with the wrong checksum" bash "$STEPS/verify.sh" "$T/windows-bad-sum"
+	expect_contains "…naming the checksum mismatch" "$OUT" ".sha256 is missing, names another file, or does not match"
+
+	expect_ok "publish rehearses the Windows ZIP without uploading" bash "$STEPS/publish.sh" 0.4.2 "$windows_dist" --dry-run
+	expect_contains "…sending the ZIP to the draft release" "$OUT" "$windows_name "
+	expect_lacks "…leaving the ZIP's sidecar out of the release" "$OUT" "$windows_name.sha256"
+	expect_eq "…listing the ZIP in SHA256SUMS" "$(cat "$windows_archive.sha256")" "$(cat "$windows_dist/SHA256SUMS" 2>/dev/null)"
+else
+	warn "no python3 — skipping Windows ZIP fixtures"
+fi
 
 # ---------------------------------------------------------------------------
 section "package + verify"
@@ -470,6 +545,17 @@ EOF
 		# multibyte character is `print` and this pattern would find nothing.
 		expect_eq "no bare \$name runs into a non-ASCII byte (bash 3.2 reads it as part of the name)" "" \
 			"$(LC_ALL=C grep -nE '[$]([A-Za-z_][A-Za-z0-9_]*|[0-9]+|[-?@*#!$])[^[:print:][:space:]]' "$CHECKOUT/install.sh" || true)"
+		mkdir -p "$T/windows-path"
+		cat >"$T/windows-path/uname" <<'EOF'
+#!/bin/sh
+case "$1" in
+-s) echo MINGW64_NT ;;
+-m) echo x86_64 ;;
+esac
+EOF
+		chmod +x "$T/windows-path/uname"
+		expect_fail "the Unix installer still refuses native Windows" env PATH="$T/windows-path:$PATH" ALTER_ZERO_INSTALL_DIR="$T/home/bin-win" sh "$CHECKOUT/install.sh"
+		expect_contains "…pointing to the Windows ZIP instead" "$OUT" "Download the Windows x64 ZIP"
 		if command -v python3 >/dev/null 2>&1; then
 			base="http://127.0.0.1:$(serve_release "$T/dist" v0.4.2)"
 			expect_ok "install.sh installs the latest release from the stand-in server" env ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin" sh "$CHECKOUT/install.sh"
@@ -499,9 +585,9 @@ EOF
 			fi
 			stop_release
 			mkdir -p "$T/dist-published"
-			cp "$T/dist"/*.tar.gz "$T/dist"/*.tar.gz.sha256 "$T/dist-published/"
+			cp "$T/dist"/*.tar.gz "$T/dist"/*.tar.gz.sha256 "$windows_archive" "$windows_archive.sha256" "$T/dist-published/"
 			write_sha256sums "$T/dist-published" >/dev/null
-			rm -f "$T/dist-published"/*.tar.gz.sha256
+			rm -f "$T/dist-published"/*.sha256
 			base="http://127.0.0.1:$(serve_release "$T/dist-published" v0.4.2)"
 			expect_ok "install.sh verifies against SHA256SUMS, with no per-asset file published" env ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-pub" sh "$CHECKOUT/install.sh"
 			expect_contains "…reporting the match" "$OUT" "matches the published value"
@@ -524,12 +610,13 @@ EOF
 
 			section "download"
 			base="http://127.0.0.1:$(serve_release "$T/dist-published" v0.4.2)"
-			expect_ok "download fetches a published release and verifies it" bash "$STEPS/download.sh" 0.4.2 "$T/dl" --from "$base"
-			expect_contains "…verifying what it fetched" "$OUT" "verified 1 asset(s) for alter-zero 0.4.2"
-			expect_eq "…in the shape build leaves: each archive beside its .sha256, and SHA256SUMS" \
-				"SHA256SUMS alter-zero-v0.4.2-$host.tar.gz alter-zero-v0.4.2-$host.tar.gz.sha256" "$(cd "$T/dl" && printf '%s\n' * | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
-			expect_eq "…the archive byte for byte" "$(sha256_of "$archive")" "$(sha256_of "$T/dl/$(basename "$archive")")"
-			expect_eq "…and its .sha256 the one build wrote" "$(cat "$archive.sha256")" "$(cat "$T/dl/$(basename "$archive").sha256")"
+			expect_ok "download fetches a mixed release and verifies it" bash "$STEPS/download.sh" 0.4.2 "$T/dl" --from "$base"
+			expect_contains "…verifying what it fetched" "$OUT" "verified 2 asset(s) for alter-zero 0.4.2"
+			for asset in "$archive" "$windows_archive"; do
+				downloaded="$T/dl/$(basename "$asset")"
+				expect_eq "$(basename "$asset"): downloaded byte for byte" "$(sha256_of "$asset")" "$(sha256_of "$downloaded")"
+				expect_eq "…and its .sha256 is the one build wrote" "$(cat "$asset.sha256")" "$(cat "$downloaded.sha256")"
+			done
 			expect_ok "…a dist publish and npm take as built" bash "$STEPS/verify.sh" "$T/dl"
 			expect_fail "download refuses a directory that is not empty" bash "$STEPS/download.sh" 0.4.2 "$T/dl" --from "$base"
 			expect_contains "…saying so" "$OUT" "not empty"
@@ -584,8 +671,10 @@ EOF
 		elif ! command -v python3 >/dev/null 2>&1; then
 			warn "no python3 — skipping the npm cases"
 		else
-			# A whole release: the host's real (fake) binary, and for every
-			# other target a header file(1) reads as that target's.
+			# A mixed release: the host's real (fake) binary, a header for every
+			# other CPU, and the Windows ZIP, which npm verifies but doesn't stage.
+			mkdir -p "$T/npm-dist"
+			cp "$windows_archive" "$windows_archive.sha256" "$T/npm-dist/"
 			for target in $NPM_TARGETS; do
 				bin="$T/fake-bin"
 				if [ "$target" != "$host" ]; then
@@ -594,10 +683,22 @@ EOF
 				fi
 				package_dist "$bin" 0.4.2 "$target" "$T/npm-dist" >/dev/null
 			done
-			expect_ok "a four-target fixture release verifies" bash "$STEPS/verify.sh" "$T/npm-dist"
+			expect_ok "a mixed five-target fixture release verifies" bash "$STEPS/verify.sh" "$T/npm-dist" --all-targets
+			cp -R "$T/npm-dist" "$T/missing-windows-archive"
+			rm -f "$T/missing-windows-archive/$windows_name" "$T/missing-windows-archive/$windows_name.sha256"
+			expect_fail "full release verification refuses a missing Windows artifact" bash "$STEPS/verify.sh" "$T/missing-windows-archive" --all-targets
+			expect_contains "…naming the missing Windows artifact" "$OUT" "missing $windows_name"
+			expect_ok "publish rehearses the combined release" bash "$STEPS/publish.sh" 0.4.2 "$T/npm-dist" --dry-run
+			expect_contains "…uploading all five archives and one checksum file" "$OUT" "v0.4.2 with 6 files (nothing published)"
+			expect_eq "…SHA256SUMS covers all five archives" "5" "$(wc -l <"$T/npm-dist/SHA256SUMS" | tr -d '[:space:]')"
+			cp -R "$T/npm-dist" "$T/missing-windows-sum"
+			sed '/\.zip$/d' "$T/npm-dist/SHA256SUMS" >"$T/missing-windows-sum/SHA256SUMS"
+			expect_fail "SHA256SUMS must name the Windows ZIP too" bash "$STEPS/verify.sh" "$T/missing-windows-sum"
+			expect_contains "…naming the missing ZIP" "$OUT" "SHA256SUMS does not list $windows_name"
 
-			expect_ok "npm --dry-run stages every package" bash "$STEPS/npm.sh" 0.4.2 "$T/npm-dist" --out "$T/npm-out" --dry-run
+			expect_ok "npm --dry-run stages the same packages from a release with Windows" bash "$STEPS/npm.sh" 0.4.2 "$T/npm-dist" --out "$T/npm-out" --dry-run
 			expect_contains "…publishing nothing" "$OUT" "nothing published"
+			expect_contains "…staging five npm packages, including the launcher" "$OUT" "staged 5 package(s)"
 			expect_contains "…naming each command it would run" "$OUT" "npm publish $T/npm-out/alter-zero-linux-x64 --tag latest"
 			for target in $NPM_TARGETS; do
 				key="$(npm_platform "$target")"
@@ -618,7 +719,7 @@ EOF
 			expect_eq "…packing the launcher, its README and the LICENSE" "LICENSE README.md bin/alter-zero.js package.json" "$(packed "$T/npm-out/alter-zero")"
 
 			cp -R "$T/npm-dist" "$T/npm-dist-3"
-			rm -f "$T/npm-dist-3"/*aarch64-apple-darwin*
+			rm -f "$T/npm-dist-3"/*aarch64-apple-darwin* "$T/npm-dist-3/SHA256SUMS"
 			expect_fail "npm refuses to publish a release missing a platform" bash "$STEPS/npm.sh" 0.4.2 "$T/npm-dist-3" --out "$T/npm-out-3"
 			expect_contains "…naming the package every such install would lack" "$OUT" "@example/alter-zero-darwin-arm64"
 			expect_ok "…while a dry run stages the rest" bash "$STEPS/npm.sh" 0.4.2 "$T/npm-dist-3" --out "$T/npm-out-3" --dry-run
@@ -641,6 +742,9 @@ EOF
 			expect_ok "a second run publishes nothing" "${npm_env[@]}" bash "$STEPS/npm.sh" 0.4.2 "$T/npm-dist" --out "$T/npm-out"
 			expect_contains "…finding each version already there" "$OUT" "@example/alter-zero@0.4.2 is already on the registry"
 			expect_eq "…and the registry as it was" "5" "$(wc -l <"$T/registry/published.log" | tr -d ' ')"
+			expect_ok "npm rehearses even when this version already exists" "${npm_env[@]}" bash "$STEPS/npm.sh" 0.4.2 "$T/npm-dist" --out "$T/npm-out" --dry-run
+			expect_contains "…without publishing anything" "$OUT" "nothing published"
+			expect_eq "…leaving every published package in place" "5" "$(wc -l <"$T/registry/published.log" | tr -d ' ')"
 			expect_ok "npm install -g installs the launcher from the registry" "${npm_env[@]}" npm install -g --prefix "$T/npm-prefix" @example/alter-zero
 			expect_eq "…whose alter-zero runs the host's binary" "alter-zero 0.4.2" "$("$T/npm-prefix/bin/alter-zero" --version 2>&1)"
 			expect_eq "…the one platform package installed beside it" "alter-zero-$(npm_platform "$host")" "$(ls "$T/npm-prefix/lib/node_modules/@example/alter-zero/node_modules/@example")"

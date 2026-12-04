@@ -1,8 +1,8 @@
 //! The `update` subcommand boundary (`docs/distribution/update.md`): `alter-zero update`
 //! asks the repository for its newest release and, when it is newer than
 //! this binary, fetches the one-line installer and runs it over this
-//! binary's own directory on Unix. Native Windows builds are source-only;
-//! the subcommand tells the user how to rebuild, without fetching anything.
+//! binary's own directory on Unix. On native Windows the subcommand
+//! gives manual update instructions without fetching anything.
 //! Run by [`super::startup::resolve_cli`] in cooked
 //! mode — before the tokio runtime and the terminal, like every other CLI
 //! resolution (`docs/cli/cli.md`).
@@ -25,21 +25,19 @@ use std::io::Write;
 #[cfg(unix)]
 use std::process::Command;
 
-#[cfg(unix)]
 use alter_zero::update;
 
-#[cfg(unix)]
 use super::config;
 
-#[cfg(windows)]
-pub(super) const SOURCE_UPDATE_COMMAND: &str = "cargo install --locked --path .";
-
-/// Native Windows has no release installer. Do not look for one or try
-/// to run a Unix installer under an incidental `sh` on PATH.
+/// Native Windows has no release installer. Direct users to the ZIP or
+/// their source checkout without making a network request.
 #[cfg(windows)]
 pub(crate) fn run() -> i32 {
+    let releases = update::latest_url(&config::update_repo_url());
     eprintln!(
-        "{} update: self-update is not available on native Windows. Update the source checkout:\n  git pull\n  {SOURCE_UPDATE_COMMAND}",
+        "{} update: self-update is not available on native Windows.\n\
+         Download the Windows ZIP from {releases} and replace alter-zero.exe.\n\
+         For a source build, run git pull and cargo install --locked --path . in the checkout.",
         env!("CARGO_PKG_NAME"),
     );
     1

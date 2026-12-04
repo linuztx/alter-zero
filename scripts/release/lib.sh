@@ -192,30 +192,43 @@ changelog_link() {
 }
 
 # ---------------------------------------------------------------------------
-# Assets. One archive per target — `alter-zero-v0.1.0-x86_64-unknown-linux-gnu.tar.gz`
-# holding a directory of the same stem with the binary, LICENSE, README.md
-# and CHANGELOG.md — beside its `.sha256` in `sha256sum -c` form.
+# Assets. One archive per target (Windows ZIP, Unix tar.gz), holding a
+# directory of the same stem with the binary, LICENSE, README.md and
+# CHANGELOG.md — beside its `.sha256` in `sha256sum -c` form.
 # ---------------------------------------------------------------------------
 asset_stem() { printf '%s-v%s-%s\n' "$(manifest_name)" "$1" "$2"; }
-asset_archive() { printf '%s.tar.gz\n' "$(asset_stem "$1" "$2")"; }
+asset_archive() {
+	local ext=tar.gz
+	[ "$2" != x86_64-pc-windows-msvc ] || ext=zip
+	printf '%s.%s\n' "$(asset_stem "$1" "$2")" "$ext"
+}
 # The target an asset name carries, given the version it must name; fails on
-# a foreign name so a stray file can never pass as an asset.
+# a foreign name or on the wrong extension for that target.
 asset_target() {
-	local name="$1" version="$2" prefix
+	local name="$1" version="$2" prefix stem target
+	case "$name" in
+	*.tar.gz) stem="${name%.tar.gz}" ;;
+	*.zip) stem="${name%.zip}" ;;
+	*) return 1 ;;
+	esac
 	prefix="$(manifest_name)-v$version-"
-	name="${name%.tar.gz}"
-	[[ "$name" == "$prefix"* ]] || return 1
-	[ -n "${name#"$prefix"}" ] || return 1
-	printf '%s\n' "${name#"$prefix"}"
+	[[ "$stem" == "$prefix"* ]] || return 1
+	target="${stem#"$prefix"}"
+	case "$target" in
+	"" | *[!a-z0-9_-]*) return 1 ;;
+	esac
+	[ "$name" = "$(asset_archive "$version" "$target")" ] || return 1
+	printf '%s\n' "$target"
 }
+
+asset_program() {
+	local suffix=""
+	[ "$1" != x86_64-pc-windows-msvc ] || suffix=.exe
+	printf '%s%s\n' "$(manifest_name)" "$suffix"
+}
+
 # What the archive must contain, relative to its top-level directory.
-ASSET_FILES="alter-zero LICENSE README.md CHANGELOG.md"
-asset_files() {
-	local f
-	for f in $ASSET_FILES; do
-		if [ "$f" = alter-zero ]; then manifest_name; else printf '%s\n' "$f"; fi
-	done
-}
+asset_files() { printf '%s\n' "$(asset_program "$1")" LICENSE README.md CHANGELOG.md; }
 
 # The row a target gets in the release notes' assets table.
 platform_label() {
@@ -226,6 +239,7 @@ platform_label() {
 	aarch64-unknown-linux-musl) printf 'Linux arm64 (static, musl)\n' ;;
 	x86_64-apple-darwin) printf 'macOS Intel\n' ;;
 	aarch64-apple-darwin) printf 'macOS Apple silicon\n' ;;
+	x86_64-pc-windows-msvc) printf 'Windows x64 (MSVC)\n' ;;
 	*) printf '%s\n' "$1" ;;
 	esac
 }
@@ -240,6 +254,7 @@ binary_format_words() {
 	aarch64-unknown-linux-*) printf 'ELF 64-bit|aarch64\n' ;;
 	x86_64-apple-darwin) printf 'Mach-O 64-bit|x86_64\n' ;;
 	aarch64-apple-darwin) printf 'Mach-O 64-bit|arm64\n' ;;
+	x86_64-pc-windows-msvc) printf 'PE32+|executable|x86-64\n' ;;
 	*) return 1 ;;
 	esac
 }
@@ -343,13 +358,11 @@ package_dist() {
 # is refused rather than handed an empty SHA256SUMS (or, with no file to
 # name, `cat`'s stdin); `download` writes the per-asset files back.
 write_sha256sums() {
-	local dist="$1" sums
-	# Unmatched, the glob is either itself (the default) or nothing at all
-	# (under `publish`'s nullglob); neither names a file.
-	sums=("$dist"/*.tar.gz.sha256)
-	if [ "${#sums[@]}" -eq 0 ] || [ ! -e "${sums[0]}" ]; then
-		die "no per-asset .sha256 files in $dist to gather into SHA256SUMS — scripts/release.sh build writes one beside each archive"
-	fi
+	local dist="$1" sum sums=()
+	for sum in "$dist"/*.tar.gz.sha256 "$dist"/*.zip.sha256; do
+		if [ -f "$sum" ]; then sums+=("$sum"); fi
+	done
+	[ "${sums[0]+present}" ] || die "no per-asset .sha256 files in $dist to gather into SHA256SUMS — the release build writes one beside each archive"
 	cat "${sums[@]}" | sort -k 2 >"$dist/SHA256SUMS"
 	printf '%s\n' "$dist/SHA256SUMS"
 }
@@ -365,6 +378,8 @@ write_sha256sums() {
 # ---------------------------------------------------------------------------
 # shellcheck disable=SC2034 # read by the steps that source this file
 NPM_TARGETS="x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-apple-darwin aarch64-apple-darwin"
+# shellcheck disable=SC2034 # the full matrix is checked by verify and selftest
+RELEASE_TARGETS="$NPM_TARGETS x86_64-pc-windows-msvc"
 npm_manifest_path() { printf '%s/npm/package.json\n' "$RELEASE_ROOT"; }
 npm_platform() {
 	case "$1" in

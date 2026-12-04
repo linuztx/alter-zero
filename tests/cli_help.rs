@@ -88,6 +88,18 @@ fn version_prints_the_bin_name_and_version() {
     );
 }
 
+#[cfg(windows)]
+#[test]
+fn update_on_windows_points_to_the_zip_without_installing() {
+    let out = run(&["update"]);
+    let text = stderr(&out);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(stdout(&out).is_empty());
+    assert!(text.contains("Download the Windows ZIP from"), "{text}");
+    assert!(text.contains("/releases/latest"), "{text}");
+    assert!(text.contains("cargo install --locked --path ."), "{text}");
+}
+
 #[test]
 fn a_grammar_error_is_the_clap_shaped_trailer_on_stderr_with_exit_2() {
     let out = run(&["--frobnicate"]);
