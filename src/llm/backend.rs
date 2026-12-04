@@ -2922,10 +2922,12 @@ fn to_tool_call_specs(calls: &[ToolCallRequest]) -> Vec<ToolCallSpec> {
 /// round, resume and rewind agrees with no state carried between them.
 ///
 /// `native` is the Anthropic wire's own shape
-/// ([`super::anthropic::supports_tool_references`]): each loaded spec rides
-/// marked `defer_loading`, so the API renders its schema where the search's
-/// result references it rather than in the tools block, and the cached
-/// prefix never moves.
+/// ([`super::anthropic::supports_tool_references`]): a spec a search's result
+/// loaded first rides marked `defer_loading`, so the API renders its schema
+/// where that result references it rather than in the tools block, and the
+/// cached prefix does not move. One loaded any other way — a call, or a
+/// family loading by itself — has no reference to render at, so it rides the
+/// tools block as on every other wire.
 fn round_client(
     client: &OpenAiClient,
     deferred: &DeferredTools,
@@ -2935,13 +2937,18 @@ fn round_client(
     if deferred.is_empty() {
         return (None, BTreeSet::new());
     }
-    let loaded = deferred.loaded(messages);
-    if loaded.is_empty() {
-        return (None, loaded);
+    let routes = deferred.loaded_by(messages);
+    if routes.is_empty() {
+        return (None, BTreeSet::new());
     }
+    let loaded: BTreeSet<String> = routes.keys().cloned().collect();
     let mut specs = client.tools().to_vec();
     specs.extend(deferred.loaded_specs(&loaded).into_iter().map(|mut spec| {
-        if native {
+        let searched = spec["function"]["name"]
+            .as_str()
+            .and_then(|name| routes.get(name))
+            == Some(&tool_search::LoadedBy::Search);
+        if native && searched {
             spec["defer_loading"] = serde_json::Value::Bool(true);
         }
         spec
@@ -4469,20 +4476,46 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         deferred: &super::super::tool_search::DeferredTools,
         query: &str,
     ) -> Vec<ChatMessage> {
+        let mut messages = vec![ChatMessage::user("hi")];
+        messages.extend(search_step(deferred, "c1", query));
+        messages
+    }
+
+    /// One `toolsearch` call `id` for `query` and the catalog's answer.
+    fn search_step(
+        deferred: &super::super::tool_search::DeferredTools,
+        id: &str,
+        query: &str,
+    ) -> [ChatMessage; 2] {
         let arguments = serde_json::json!({ "query": query }).to_string();
         let call = ToolCallRequest {
-            id: "c1".to_string(),
+            id: id.to_string(),
             name: "toolsearch".to_string(),
             arguments: arguments.clone(),
         };
-        vec![
-            ChatMessage::user("hi"),
+        [
             ChatMessage::assistant_tool_calls(
                 "",
-                vec![ToolCallSpec::function("c1", "toolsearch", &arguments)],
+                vec![ToolCallSpec::function(id, "toolsearch", &arguments)],
             ),
-            ChatMessage::tool_result("c1", deferred.run(&call, &[]).context_text()),
+            ChatMessage::tool_result(id, deferred.run(&call, &[]).context_text()),
         ]
+    }
+
+    /// The tools a native round marks `defer_loading`, in the order sent.
+    fn marked_deferred(
+        client: &OpenAiClient,
+        deferred: &super::super::tool_search::DeferredTools,
+        messages: &[ChatMessage],
+    ) -> Vec<String> {
+        let (round, _) = round_client(client, deferred, messages, true);
+        round
+            .expect("a loaded tool widens the round")
+            .tools()
+            .iter()
+            .filter(|spec| spec.get("defer_loading") == Some(&serde_json::Value::Bool(true)))
+            .map(|spec| spec["function"]["name"].as_str().unwrap().to_string())
+            .collect()
     }
 
     #[test]
@@ -4548,6 +4581,51 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             let marked = spec.get("defer_loading") == Some(&serde_json::Value::Bool(true));
             assert_eq!(marked, deferred.contains(name), "{name}");
         }
+    }
+
+    #[test]
+    fn on_the_native_path_a_tool_no_search_loaded_rides_plainly() {
+        // The API renders a `defer_loading` tool only where a reference
+        // names it, and only a search's result carries references: a family
+        // that loaded by itself, or a tool called before it was loaded, would
+        // be sent with its schema shown nowhere.
+        let (eager, deferred) =
+            super::super::tool_search::DeferredTools::split(tools::tool_specs_with_agents());
+        let client = OpenAiClient::new(ModelConfig::fallback()).with_tools(eager);
+        let mut messages = vec![
+            ChatMessage::user("hi"),
+            ChatMessage::assistant_tool_calls(
+                "",
+                vec![ToolCallSpec::function(
+                    "c1",
+                    "bash",
+                    r#"{"command":"python3"}"#,
+                )],
+            ),
+            ChatMessage::tool_result("c1", "Running (session s1, waiting for input)\n>>>"),
+        ];
+        assert!(
+            marked_deferred(&client, &deferred, &messages).is_empty(),
+            "the session tools loaded by themselves"
+        );
+        // A later search loads the agent tools first, which ride deferred
+        // for its reference; the session tools it names again stay where
+        // they already render, so the tools block does not move back.
+        messages.extend(search_step(&deferred, "c2", "select:bashsend,agentsend"));
+        assert_eq!(
+            marked_deferred(&client, &deferred, &messages),
+            ["agentsend", "agentoutput", "agentkill", "agentlist"]
+        );
+        // A call before any search loads its family with no reference either.
+        let called = [
+            ChatMessage::user("hi"),
+            ChatMessage::assistant_tool_calls(
+                "",
+                vec![ToolCallSpec::function("c1", "agentlist", "{}")],
+            ),
+            ChatMessage::tool_result("c1", "No agents."),
+        ];
+        assert!(marked_deferred(&client, &deferred, &called).is_empty());
     }
 
     #[test]

@@ -289,11 +289,11 @@ families keep the events few (one load brings a whole family), and the
 loads-by-themselves cost no extra round trip.
 
 **On the Anthropic wire** the request takes the API's own shape, Claude
-Code's: the loaded specs ride with `"defer_loading": true`, and a
+Code's: the specs a search loaded ride with `"defer_loading": true`, and a
 `toolsearch` result is translated into `tool_reference` blocks
 (`anthropic::blocks_of`), so the API renders each schema at the result's
-place in the history instead of in the tools block — the cached prefix never
-moves (`docs/providers/claude.md` *Tool search*). The rest of the crate never learns it
+place in the history instead of in the tools block — a search never moves
+the cached prefix (`docs/providers/claude.md` *Tool search*). The rest of the crate never learns it
 exists — the result is the same `Loaded:` text everywhere; only the
 translation reads it:
 
@@ -310,6 +310,15 @@ translation reads it:
   it was, and no header changes even then: the shape is stable on the API and
   the page asks for no `anthropic-beta`. (Claude Code, as read, still names
   `advanced-tool-use-2025-11-20`; this sends only what the page asks for.)
+- **Only what a search loaded first is deferred.** The API shows a
+  `defer_loading` tool only where a reference names it, and only a search's
+  result carries references, so a tool loaded any other way — a family
+  loading by itself, a call before any search — rides the tools block as on
+  every other wire, moving the prefix once; marked, its schema would be shown
+  nowhere. Each tool keeps the route that loaded it first
+  (`DeferredTools::loaded_by`): a later search naming a tool already in the
+  tools block leaves it there, and a later call of a searched tool leaves it
+  deferred, so neither moves the prefix again.
 - **A reference never names what the request lacks** — the API answers that
   with a 400 — so only the loaded names the round actually sends with
   `defer_loading` become references; a result naming none stays text.
@@ -392,6 +401,11 @@ them.` (`context_usage::Breakdown::held_back`) — over its rows.
   Responses API's client-executed `tool_search` (Codex's route) would keep
   the prefix there too; it needs a new item type in both directions and
   namespaced function calls, and is the next step.
+- **On Anthropic's, a load without a search re-reads it once too.** A family
+  loading by itself, or a call before any search, has no search result to
+  reference it, so it joins the tools block. The API's mid-conversation
+  `tool_addition` would surface it by reference instead, but it is a beta
+  that only some of the models taking references accept.
 - **The listing is re-rendered at the head.** A server that connects after
   the first turn changes the reminder, so that turn reads the conversation
   uncached once — as an MCP server's instructions already do, and cheaper

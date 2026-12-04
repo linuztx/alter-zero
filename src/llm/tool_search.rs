@@ -21,7 +21,7 @@
 //! (`llm::backend`).
 
 use std::borrow::Cow;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use serde::Deserialize;
@@ -383,6 +383,20 @@ pub fn loaded_from_context(
         }),
         is_deferred,
     )
+    .into_keys()
+    .collect()
+}
+
+/// How a deferred tool first came to be loaded (`docs/tools/tool-search.md`
+/// *What each round sends*), which decides where the native Anthropic wire
+/// renders its schema.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoadedBy {
+    /// A `toolsearch` result's [`LOADED_PREFIX`] line named it, which that
+    /// wire turns into the reference its schema renders at.
+    Search,
+    /// A call, or a family loading by itself: nothing references it.
+    Other,
 }
 
 /// One thing the loaded-set derivation reads from a conversation.
@@ -405,21 +419,18 @@ enum Awaited {
 /// The deferred tools a conversation has loaded (`docs/tools/tool-search.md` *What
 /// is loaded*): what its `toolsearch` results loaded, every deferred tool it
 /// called, and the families that load by themselves — each pulling in its
-/// family, and all of it limited to what `is_deferred` holds now.
+/// family, and all of it limited to what `is_deferred` holds now. Each keeps
+/// the route that loaded it first, so a later one never moves it.
 fn derive<'a>(
     steps: impl IntoIterator<Item = Step<'a>>,
     is_deferred: &dyn Fn(&str) -> bool,
-) -> BTreeSet<String> {
-    let mut loaded = BTreeSet::new();
-    let load = |name: &str, loaded: &mut BTreeSet<String>| match family_of(name) {
-        Some(members) => {
-            for member in members.iter().copied().filter(|member| is_deferred(member)) {
-                loaded.insert(member.to_string());
-            }
-        }
-        None => {
-            if is_deferred(name) {
-                loaded.insert(name.to_string());
+) -> BTreeMap<String, LoadedBy> {
+    let mut loaded = BTreeMap::new();
+    let load = |name: &str, by: LoadedBy, loaded: &mut BTreeMap<String, LoadedBy>| {
+        let members = family_of(name).unwrap_or(std::slice::from_ref(&name));
+        for &member in members {
+            if is_deferred(member) && !loaded.contains_key(member) {
+                loaded.insert(member.to_string(), by);
             }
         }
     };
@@ -437,35 +448,41 @@ fn derive<'a>(
                         }
                         // An agent launched: its companions are what the
                         // result tells the model to use.
-                        tools::AGENT_TOOL_NAME => load(tools::AGENT_SEND_TOOL, &mut loaded),
+                        tools::AGENT_TOOL_NAME => {
+                            load(tools::AGENT_SEND_TOOL, LoadedBy::Other, &mut loaded);
+                        }
                         // The imagegen skill tells its reader to call the tool.
                         crate::skills::SKILL_TOOL_NAME
                             if skill_named(arguments).as_deref()
                                 == Some(super::imagegen::IMAGEGEN_TOOL_NAME) =>
                         {
-                            load(super::imagegen::IMAGEGEN_TOOL_NAME, &mut loaded);
+                            load(
+                                super::imagegen::IMAGEGEN_TOOL_NAME,
+                                LoadedBy::Other,
+                                &mut loaded,
+                            );
                         }
                         _ => {}
                     }
                     // A tool the history calls is declared to the provider,
                     // whatever route it took there.
-                    load(name, &mut loaded);
+                    load(name, LoadedBy::Other, &mut loaded);
                 }
             }
             Step::Result { id, text } => match awaited.remove(id) {
                 Some(Awaited::Search) => {
                     for name in loaded_names(&text) {
-                        load(name, &mut loaded);
+                        load(name, LoadedBy::Search, &mut loaded);
                     }
                 }
                 Some(Awaited::Bash) if leaves_session(&text) => {
-                    load(tools::BASH_SEND_TOOL, &mut loaded);
+                    load(tools::BASH_SEND_TOOL, LoadedBy::Other, &mut loaded);
                 }
                 _ => {}
             },
             Step::User(text) => {
                 if announces_waiting_session(&text) {
-                    load(tools::BASH_SEND_TOOL, &mut loaded);
+                    load(tools::BASH_SEND_TOOL, LoadedBy::Other, &mut loaded);
                 }
             }
         }
@@ -619,6 +636,13 @@ impl DeferredTools {
     /// The deferred tools `messages` has loaded.
     #[must_use]
     pub fn loaded(&self, messages: &[ChatMessage]) -> BTreeSet<String> {
+        self.loaded_by(messages).into_keys().collect()
+    }
+
+    /// The deferred tools `messages` has loaded, each with the route that
+    /// loaded it first.
+    #[must_use]
+    pub fn loaded_by(&self, messages: &[ChatMessage]) -> BTreeMap<String, LoadedBy> {
         derive(
             messages
                 .iter()

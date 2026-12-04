@@ -279,8 +279,10 @@ is offered (`supports_tool_references`: `api.anthropic.com`, and a model the
 API's tool search page lists — Claude Opus 4.5, Sonnet 4.5 and Haiku 4.5 on,
 never Opus 4 or 4.1, Sonnet 4 or a Claude 3):
 
-- a loaded tool's spec rides `"defer_loading": true` — the API leaves it out
-  of the rendered tools block (`anthropic_tools` carries the mark through);
+- a tool a search loaded rides `"defer_loading": true` — the API leaves it
+  out of the rendered tools block (`anthropic_tools` carries the mark
+  through); one loaded without a search (a family loading by itself, a call)
+  has no reference to be shown at, so it rides the tools block plainly;
 - a `toolsearch` result whose `Loaded:` line names tools the request defers
   becomes `tool_reference` blocks, `{"type": "tool_reference", "tool_name":
   …}` — the API renders each schema there, in the part of the history that
