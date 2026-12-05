@@ -1472,13 +1472,13 @@ impl ReplySource for LlmBackend {
 
     /// The tools a subagent of `agent_type` is launched with — built by the
     /// same `subagent_tool_specs` its launch calls, through the type's
-    /// allowlist ([`LlmBackend::agent_tool_sets`]).
+    /// allowlist (`LlmBackend::agent_tool_sets`).
     fn agent_tool_definitions(&self, agent_type: &str) -> Arc<[ToolDefinition]> {
         self.agent_tool_sets(agent_type).0
     }
 
     /// The tools tool search holds back from a subagent of `agent_type` — the
-    /// other half of the same split ([`LlmBackend::agent_tool_sets`]).
+    /// other half of the same split (`LlmBackend::agent_tool_sets`).
     fn agent_deferred_tool_definitions(&self, agent_type: &str) -> Arc<[ToolDefinition]> {
         self.agent_tool_sets(agent_type).1
     }
