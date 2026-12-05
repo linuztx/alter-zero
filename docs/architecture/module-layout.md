@@ -27,6 +27,7 @@ model implements was about 250 and the offline demo backend was 1,100. See
 | Module | Holds |
 | --- | --- |
 | `src/subprocess/windows.rs` | Captured PowerShell and Job Object ownership on Windows (`docs/architecture/windows.md`). |
+| `src/wake.rs` | What a waiting thread sleeps on instead of polling: its own `Bell`, and the `Wakes` a source (the agent registry, the Ctrl+B latch, a cancel token) wakes when it changes (`docs/performance/idle-cpu.md`). |
 
 ### `src/app/` — conversation state and the pure update logic
 
@@ -221,7 +222,7 @@ can drive). Reading the seam meant scrolling past canned `ping` output.
 | `mod.rs` | The facade (`mod` + `pub use`). |
 | `event.rs` | `StreamEvent` and its payloads (`ToolCallSummary`, `AgentSpec`, `AgentCallDone`, `TokenUsage`) — the whole wire format. |
 | `source.rs` | `ReplySource`: the one trait the event loop depends on, plus `AgentChatDelivery` — how a message sent into a subagent's session landed (`docs/input/queue.md`). |
-| `cancel.rs` | `CancelToken` — and the wakers a cancel wakes, so a thread blocked on the user sleeps until it is answered or cancelled (`docs/performance/idle-cpu.md`). |
+| `cancel.rs` | `CancelToken` — and the wakers a cancel wakes, each armed for as long as its wait lasts, so a thread blocked on the user sleeps until it is answered or cancelled (`docs/performance/idle-cpu.md`). |
 | `stall.rs` | `StallAi`, the wedged-backend double (`docs/input/interrupt.md`). |
 | `dummy/mod.rs` | `DummyAi` — the `ReplySource` impl, `turn_events`, the playback pacing. |
 | `dummy/scenario.rs` | The scenario registry: which demo a prompt selects. |

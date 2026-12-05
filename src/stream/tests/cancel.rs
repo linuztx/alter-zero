@@ -45,15 +45,13 @@ fn wakes(count: &Count) -> usize {
 fn cancelling_wakes_what_waits_on_the_token_once() {
     let token = CancelToken::new();
     let (count, waker) = counter();
-    token.wake_on_cancel(&waker);
-    // The same waiter asking again, as each wait on one gate does.
-    token.wake_on_cancel(&waker.clone());
+    let _armed = token.wake_on_cancel(&waker);
     assert_eq!(wakes(&count), 0, "nothing until the cancel");
 
     token.clone().cancel();
     assert_eq!(wakes(&count), 1, "a clone's cancel wakes it, once");
     token.cancel();
-    assert_eq!(wakes(&count), 1, "a second cancel has nothing left to wake");
+    assert_eq!(wakes(&count), 1, "a second cancel wakes nothing again");
 }
 
 #[test]
@@ -61,6 +59,30 @@ fn a_wake_asked_of_a_cancelled_token_comes_at_once() {
     let token = CancelToken::new();
     token.cancel();
     let (count, waker) = counter();
-    token.wake_on_cancel(&waker);
+    let _armed = token.wake_on_cancel(&waker);
     assert_eq!(wakes(&count), 1);
+}
+
+#[test]
+fn a_wait_that_is_over_leaves_nothing_on_the_token() {
+    // Each wait arms a waker of its own — its gate's, or a bell made for
+    // that one wait (`wake::Bell`) — and takes it back when it ends,
+    // however it ends: a turn that waits a hundred times keeps none of them
+    // (docs/performance/idle-cpu.md).
+    let token = CancelToken::new();
+    let waits: Vec<_> = (0..100).map(|_| counter()).collect();
+    for (_, waker) in &waits {
+        drop(token.wake_on_cancel(waker));
+    }
+    token.cancel();
+    assert!(
+        waits.iter().all(|(count, _)| wakes(count) == 0),
+        "a wait that is over is not woken"
+    );
+    assert!(
+        waits
+            .iter()
+            .all(|(count, _)| std::sync::Arc::strong_count(count) == 2),
+        "nor kept"
+    );
 }

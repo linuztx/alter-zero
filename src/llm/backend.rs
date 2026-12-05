@@ -1712,10 +1712,6 @@ fn subagent_briefing(
 /// markdown seam every prompt fragment uses).
 const SUBAGENT_SYSTEM_SUFFIX: &str = include_str!("../../prompts/subagent.md");
 
-/// How often the foreground wait loop polls its agents / the parent cancel /
-/// the Ctrl+B latch.
-const AGENT_WAIT_POLL: std::time::Duration = std::time::Duration::from_millis(30);
-
 /// The model-facing acknowledgement of a background agent launch — the tool
 /// result a `run_in_background` `agent` call returns at once. It names the
 /// agent by its task **and its id**, which the companions take back
@@ -1915,30 +1911,22 @@ fn run_agent_calls(
             background: false,
             agents: foreground.iter().map(|l| l.spec.clone()).collect(),
         });
+        let ids: Vec<&str> = foreground
+            .iter()
+            .map(|launched| launched.spec.id.as_str())
+            .collect();
         let mut handed_off = false;
-        loop {
-            if foreground
-                .iter()
-                .all(|launched| registry.is_done(&launched.spec.id))
-            {
-                break;
-            }
-            if cancel.is_cancelled() {
+        match registry.wait_for_group(&ids, cancel, background) {
+            crate::agents::GroupWait::Settled => {}
+            crate::agents::GroupWait::Cancelled => {
                 // Esc: stop the group's still-running agents (background
                 // agents launched above keep running — they are independent).
-                for launched in &foreground {
-                    let _ = registry.kill(&launched.spec.id);
+                for id in &ids {
+                    let _ = registry.kill(id);
                 }
-                break;
             }
-            if background
-                .is_some_and(crate::background::BackgroundRegistry::take_background_request)
-            {
-                // Ctrl+B: the rest of the group moves to the background.
-                handed_off = true;
-                break;
-            }
-            std::thread::sleep(AGENT_WAIT_POLL);
+            // Ctrl+B: the rest of the group moves to the background.
+            crate::agents::GroupWait::HandedOff => handed_off = true,
         }
         let mut dones = Vec::new();
         for launched in &foreground {

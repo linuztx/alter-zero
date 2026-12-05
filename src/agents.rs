@@ -13,6 +13,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
+use std::task::Waker;
 use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc::UnboundedSender;
@@ -21,6 +22,7 @@ use crate::app::{HistoryItem, Message, Role, StatusVerb, ToolCall, ToolStatus, T
 use crate::llm::ChatMessage;
 use crate::llm::classifier::ClassifierContext;
 use crate::stream::{CancelToken, StreamEvent};
+use crate::wake::{Armed, Bell, Wakes};
 
 /// The default subagent type when the model omits `subagent_type`.
 pub const GENERAL_PURPOSE: &str = "general-purpose";
@@ -2275,6 +2277,22 @@ pub enum NoticePost {
 pub struct AgentRegistry {
     inner: Arc<Mutex<Inner>>,
     events: UnboundedSender<AgentEvent>,
+    /// The wakers of the lead's waits on its agents, woken at every change
+    /// they read ([`on_change`](AgentRegistry::on_change)).
+    changes: Wakes,
+}
+
+/// How the lead's wait on a foreground group ended
+/// ([`AgentRegistry::wait_for_group`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroupWait {
+    /// Every agent of the group settled.
+    Settled,
+    /// The lead's turn was cancelled (Esc): what still runs is the caller's
+    /// to stop.
+    Cancelled,
+    /// The user's Ctrl+B: the group moves to the background, still running.
+    HandedOff,
 }
 
 impl std::fmt::Debug for AgentRegistry {
@@ -2294,6 +2312,7 @@ impl AgentRegistry {
                 slots: HashMap::new(),
             })),
             events,
+            changes: Wakes::default(),
         }
     }
 
@@ -2364,6 +2383,7 @@ impl AgentRegistry {
         let mut inner = self.inner.lock().expect("agent registry poisoned");
         if let Some(slot) = inner.slots.get_mut(id) {
             slot.calls.push(header.to_string());
+            self.changes.ring();
         }
     }
 
@@ -2382,16 +2402,17 @@ impl AgentRegistry {
         if let Some(slot) = inner.slots.get_mut(id) {
             let (at, read) = (slot.calls.len(), slot.follow_ups.len());
             slot.updates.push(ProgressUpdate { at, read, text });
+            self.changes.ring();
         }
     }
 
     /// What `id` did past `cursor` — each call, message and update recorded
     /// since, one line each, in the order it did them — and whether its run
     /// is still going, the cursor moved past what is returned. A waiting
-    /// `agentoutput` polls this every few milliseconds, so it reads the slot
-    /// under the lock and copies only what is new, never the agent's whole
-    /// history as a [`snapshot`](Self::snapshot) would. `None` for an id
-    /// nothing answers to.
+    /// `agentoutput` reads this at every change the registry rings, so it
+    /// reads the slot under the lock and copies only what is new, never the
+    /// agent's whole history as a [`snapshot`](Self::snapshot) would. `None`
+    /// for an id nothing answers to.
     #[must_use]
     pub fn progress(&self, id: &str, cursor: &mut ProgressCursor) -> Option<Progress> {
         let inner = self.inner.lock().expect("agent registry poisoned");
@@ -2586,6 +2607,7 @@ impl AgentRegistry {
                     });
                 }
             }
+            self.changes.ring();
         }
         inner.evict_settled();
     }
@@ -2614,6 +2636,7 @@ impl AgentRegistry {
         slot.killed = true;
         slot.killed_by_user = true;
         slot.done = true;
+        self.changes.ring();
         Stop {
             was_live,
             watched: was_live && slot.waiters > 0,
@@ -2658,6 +2681,7 @@ impl AgentRegistry {
         slot.killed = true;
         slot.killed_by_user = false;
         slot.done = true;
+        self.changes.ring();
         let _ = self.events.send(AgentEvent::Stopped { id: id.to_string() });
         Some(Stop {
             was_live: true,
@@ -2675,6 +2699,7 @@ impl AgentRegistry {
             slot.killed_by_user = true;
             slot.done = true;
         }
+        self.changes.ring();
     }
 
     /// Stop every agent **and forget them** — `/clear`: the conversation that
@@ -2684,6 +2709,7 @@ impl AgentRegistry {
         self.kill_all();
         let mut inner = self.inner.lock().expect("agent registry poisoned");
         inner.slots.clear();
+        self.changes.ring();
     }
 
     /// Deliver an `agentsend` (`docs/agents/agent-tools.md`): onto a running
@@ -2731,6 +2757,7 @@ impl AgentRegistry {
     pub fn remove(&self, id: &str) {
         let mut inner = self.inner.lock().expect("agent registry poisoned");
         inner.slots.remove(id);
+        self.changes.ring();
     }
 
     /// Has this agent's current run settled (finished, failed, or killed)?
@@ -2738,6 +2765,49 @@ impl AgentRegistry {
     pub fn is_done(&self, id: &str) -> bool {
         let inner = self.inner.lock().expect("agent registry poisoned");
         inner.slots.get(id).is_none_or(|slot| slot.done)
+    }
+
+    /// Wake `waker` at every change a lead waiting on its agents reads — a
+    /// call, an update or a message one of them reads, a settle, a stop, a
+    /// slot let go — until the guard drops: what lets those waits sleep
+    /// rather than poll the registry (`docs/performance/idle-cpu.md`).
+    #[must_use = "the waker is disarmed as soon as the guard drops"]
+    pub fn on_change(&self, waker: &Waker) -> Armed {
+        self.changes.arm(waker)
+    }
+
+    /// The lead's wait on a foreground group (`docs/agents/agent-tool.md`):
+    /// until every agent in `ids` has settled, the lead's `cancel` trips
+    /// (Esc), or the user's Ctrl+B on `background` moves the group to the
+    /// background, looked at in that order. It sleeps between looks, woken
+    /// by the registry, the cancel and the latch themselves, so a group
+    /// held up by a prompt nobody answers costs the lead's thread nothing
+    /// (`docs/performance/idle-cpu.md`).
+    pub fn wait_for_group(
+        &self,
+        ids: &[&str],
+        cancel: &CancelToken,
+        background: Option<&crate::background::BackgroundRegistry>,
+    ) -> GroupWait {
+        let bell = Bell::new();
+        let waker = bell.waker();
+        let _changes = self.on_change(&waker);
+        let _cancel = cancel.wake_on_cancel(&waker);
+        let _handoff = background.map(|board| board.on_background_request(&waker));
+        loop {
+            if ids.iter().all(|id| self.is_done(id)) {
+                return GroupWait::Settled;
+            }
+            if cancel.is_cancelled() {
+                return GroupWait::Cancelled;
+            }
+            if background
+                .is_some_and(crate::background::BackgroundRegistry::take_background_request)
+            {
+                return GroupWait::HandedOff;
+            }
+            bell.wait(None);
+        }
     }
 
     /// Was this agent stopped by the user?
@@ -2927,6 +2997,7 @@ impl AgentRegistry {
         let mut inner = self.inner.lock().expect("agent registry poisoned");
         if let Some(slot) = inner.slots.get_mut(id) {
             slot.announce_read();
+            self.changes.ring();
         }
     }
 
@@ -2942,6 +3013,7 @@ impl AgentRegistry {
                 at,
                 from_user: Some(text.to_string()),
             });
+            self.changes.ring();
         }
     }
 
@@ -4890,6 +4962,118 @@ mod tests {
         registry.remove(&id1);
         assert!(registry.is_done(&id1), "unknown ids read as done");
         assert!(registry.is_killed(&id2));
+    }
+
+    // ===== The lead's waits sleep until the registry wakes them (docs/performance/idle-cpu.md) =====
+
+    /// Whether `bell` rang since it was last looked at, without waiting.
+    fn rang(bell: &crate::wake::Bell) -> bool {
+        bell.wait(Some(Duration::ZERO))
+    }
+
+    #[test]
+    fn every_change_a_waiting_lead_reads_wakes_it() {
+        // The lead's waits on its agents sleep until the registry wakes them:
+        // a settle that forgot to would leave a foreground group waiting for
+        // ever, a call or a message that forgot would leave a waiting
+        // `agentoutput`'s cell behind its agent.
+        let registry = test_registry();
+        let bell = crate::wake::Bell::new();
+        let _armed = registry.on_change(&bell.waker());
+        let rings = |what: &str, change: &dyn Fn()| {
+            let _ = rang(&bell);
+            change();
+            assert!(rang(&bell), "{what} woke nothing");
+        };
+        let (id, _cancel) = registry.register(GENERAL_PURPOSE);
+        rings("a call", &|| registry.record_call(&id, "Bash(ls)"));
+        rings("an update", &|| {
+            registry.record_update(&id, "Looking around.");
+        });
+        assert!(registry.queue_input(&id, "also this"));
+        let _ = registry.take_pending_inputs(&id);
+        rings("a message read", &|| registry.announce_read(&id));
+        rings("a message from the user", &|| {
+            registry.note_user_message(&id, "and that");
+        });
+        rings("a settle", &|| {
+            registry.finish(&id, Ok("done".into()), Vec::new());
+        });
+        let (killed, _cancel) = registry.register(GENERAL_PURPOSE);
+        rings("the user's stop", &|| {
+            let _ = registry.kill(&killed);
+        });
+        let (stopped, _cancel) = registry.register(GENERAL_PURPOSE);
+        rings("the lead's stop", &|| {
+            let _ = registry.stop(&stopped, None);
+        });
+        let (swept, _cancel) = registry.register(GENERAL_PURPOSE);
+        rings("a quit", &|| registry.kill_all());
+        rings("a sweep", &|| registry.remove(&swept));
+        rings("a /clear", &|| registry.clear());
+    }
+
+    /// Run [`AgentRegistry::wait_for_group`] over `ids` on a thread of its
+    /// own; its answer arrives on the returned channel.
+    fn waiting_group(
+        registry: &AgentRegistry,
+        ids: &[&str],
+        cancel: &CancelToken,
+        background: Option<&crate::background::BackgroundRegistry>,
+    ) -> std::sync::mpsc::Receiver<GroupWait> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let registry = registry.clone();
+        let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
+        let cancel = cancel.clone();
+        let background = background.cloned();
+        std::thread::spawn(move || {
+            let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+            let _ = tx.send(registry.wait_for_group(&ids, &cancel, background.as_ref()));
+        });
+        rx
+    }
+
+    #[test]
+    fn a_group_wait_sleeps_until_its_last_agent_settles() {
+        let registry = test_registry();
+        let (a, _cancel) = registry.register(GENERAL_PURPOSE);
+        let (b, _cancel) = registry.register(GENERAL_PURPOSE);
+        let waited = waiting_group(&registry, &[&a, &b], &CancelToken::new(), None);
+        registry.finish(&a, Ok("one".into()), Vec::new());
+        assert!(
+            waited.recv_timeout(Duration::from_millis(200)).is_err(),
+            "one of the two is not the group"
+        );
+        registry.finish(&b, Ok("two".into()), Vec::new());
+        assert_eq!(
+            waited.recv_timeout(Duration::from_secs(10)),
+            Ok(GroupWait::Settled)
+        );
+    }
+
+    #[test]
+    fn a_group_wait_hears_the_leads_cancel_and_the_users_ctrl_b() {
+        // Neither the Esc nor the key knows the wait is there: the cancel and
+        // the latch each wake it. The group itself is the caller's to stop
+        // or hand off.
+        let registry = test_registry();
+        let (id, _cancel) = registry.register(GENERAL_PURPOSE);
+        let cancel = CancelToken::new();
+        let waited = waiting_group(&registry, &[&id], &cancel, None);
+        cancel.cancel();
+        assert_eq!(
+            waited.recv_timeout(Duration::from_secs(10)),
+            Ok(GroupWait::Cancelled)
+        );
+        let (bg_tx, _bg_rx) = tokio::sync::mpsc::unbounded_channel();
+        let background = crate::background::BackgroundRegistry::new(bg_tx, std::env::temp_dir());
+        let waited = waiting_group(&registry, &[&id], &CancelToken::new(), Some(&background));
+        background.request_background();
+        assert_eq!(
+            waited.recv_timeout(Duration::from_secs(10)),
+            Ok(GroupWait::HandedOff)
+        );
+        assert!(!registry.is_done(&id), "the agent runs on");
     }
 
     // ===== The agent's thinking stream (docs/agents/agent-view-streaming.md) =====

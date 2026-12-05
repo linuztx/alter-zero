@@ -28,6 +28,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
+use std::task::Waker;
 use std::time::Duration;
 
 use tokio::sync::mpsc::UnboundedSender;
@@ -36,6 +37,7 @@ use crate::pty::keys::InputChunk;
 use crate::pty::session::{Finish, SessionIo};
 use crate::stream::CancelToken;
 use crate::subprocess::ShellChild;
+use crate::wake::{Armed, Wakes};
 
 /// Where a background shell was launched from, when not the main
 /// conversation: the launching **subagent**'s registry id (so the boundary
@@ -619,6 +621,9 @@ pub struct BackgroundRegistry {
     /// call claims it ([`claim_exit`](BackgroundRegistry::claim_exit),
     /// [`with_agents`](BackgroundRegistry::with_agents)).
     agents: Option<crate::agents::AgentRegistry>,
+    /// The wakers of the waits that end on the Ctrl+B latch, woken when it
+    /// is raised ([`on_background_request`](BackgroundRegistry::on_background_request)).
+    requests: Wakes,
 }
 
 impl std::fmt::Debug for BackgroundRegistry {
@@ -649,6 +654,7 @@ impl BackgroundRegistry {
             terminals: true,
             secrets: None,
             agents: None,
+            requests: Wakes::default(),
         }
     }
 
@@ -1431,11 +1437,22 @@ impl BackgroundRegistry {
     }
 
     /// Raise the Ctrl+B latch: the running foreground command's poll loop
-    /// consumes it via [`take_background_request`] and hands itself off.
+    /// consumes it via [`take_background_request`] and hands itself off. A
+    /// wait that sleeps instead is woken
+    /// ([`on_background_request`](Self::on_background_request)).
     ///
     /// [`take_background_request`]: BackgroundRegistry::take_background_request
     pub fn request_background(&self) {
         self.inner.lock().expect("registry lock").background_request = true;
+        self.requests.ring();
+    }
+
+    /// Wake `waker` whenever the Ctrl+B latch is raised, until the guard
+    /// drops: what lets a wait that ends on the key sleep rather than poll
+    /// the latch (`docs/performance/idle-cpu.md`).
+    #[must_use = "the waker is disarmed as soon as the guard drops"]
+    pub fn on_background_request(&self, waker: &Waker) -> Armed {
+        self.requests.arm(waker)
     }
 
     /// Consume the Ctrl+B latch (returns whether one was pending).
@@ -3187,6 +3204,19 @@ mod tests {
             !reg.take_background_request(),
             "a stale raise can be cleared"
         );
+    }
+
+    #[test]
+    fn a_raised_latch_wakes_what_waits_on_it() {
+        // The waits that sleep rather than poll — a foreground agent
+        // group's, a waiting `agentoutput`'s — hear the key from the latch
+        // itself (docs/performance/idle-cpu.md).
+        let (reg, _rx) = registry();
+        let bell = crate::wake::Bell::new();
+        let _armed = reg.on_background_request(&bell.waker());
+        assert!(!bell.wait(Some(Duration::ZERO)), "not before the key");
+        reg.request_background();
+        assert!(bell.wait(Some(Duration::ZERO)));
     }
 
     #[cfg(unix)]

@@ -25,14 +25,14 @@
 use std::thread;
 use std::time::Duration;
 
-use crate::agents::{AgentEvent, AgentRegistry, GENERAL_PURPOSE, RunRecorder};
+use crate::agents::{AgentEvent, AgentRegistry, GENERAL_PURPOSE, GroupWait, RunRecorder};
 use crate::permission::{PermissionDecision, PermissionGate, PermissionKind, PermissionRequest};
 
 use super::super::{AgentCallDone, AgentSpec, CancelToken, StreamEvent};
 use super::scenario::AgentStage;
 use super::script::{chunks, handoff, reply_parts};
 use super::turns::ScriptedCall;
-use super::{CHUNK_DELAY, Pace, THINK_CHUNK_DELAY, TOOL_DELAY, nap};
+use super::{CHUNK_DELAY, Pace, THINK_CHUNK_DELAY, TOOL_DELAY};
 
 /// The subagent's task label — the roster row and the session view's rule.
 const DEMO_DESCRIPTION: &str = "Stream a comparison table";
@@ -322,10 +322,6 @@ const GATED_COMMANDS: [(&str, &str); 2] = [
     ("pwd", "/home/user/repo"),
 ];
 
-/// How often the launcher polls the registry while the foreground group runs
-/// — `llm::backend`'s own wait cadence.
-const GATED_WAIT_POLL: Duration = Duration::from_millis(30);
-
 /// How long this agent waits before its first request. Longer than
 /// [`DEMO_PRE_ROLL`] on purpose: the user has to reach the session view
 /// *before* the first prompt opens, and a prompt is modal — an early one
@@ -352,8 +348,9 @@ const GATED_NARRATION: &str = concat!(
 );
 
 /// Play the gated demo: narrate, launch **one foreground agent**, wait for it
-/// the way `llm::backend::run_agent_calls` does (polling the registry, killing
-/// on an Esc), then resolve the group and close.
+/// the way `llm::backend::run_agent_calls` does (the registry's
+/// [`wait_for_group`](AgentRegistry::wait_for_group), killing on an Esc),
+/// then resolve the group and close.
 pub(in crate::stream) fn agent_permission_turn(stage: &AgentStage<'_>) {
     let (first, second) = reply_parts(GATED_NARRATION);
     if !say(&first, stage.tx, stage.cancel, stage.pace) {
@@ -385,16 +382,11 @@ pub(in crate::stream) fn agent_permission_turn(stage: &AgentStage<'_>) {
         agent_cancel,
         stage.pace,
     );
-    // The foreground wait loop, one level down: poll until the agent settles,
-    // and an Esc on the *launching* turn kills it (`docs/agents/agent-tool.md`). A
-    // poll waits on the agent's thread rather than pacing the demo, so it
-    // naps unpaced too.
-    while !stage.agents.is_done(&id) {
-        if stage.cancel.is_cancelled() {
-            let _ = stage.agents.kill(&id);
-            return;
-        }
-        nap(GATED_WAIT_POLL, stage.cancel);
+    // The foreground wait, one level down: asleep until the agent settles,
+    // and an Esc on the *launching* turn kills it (`docs/agents/agent-tool.md`).
+    if stage.agents.wait_for_group(&[&id], stage.cancel, None) == GroupWait::Cancelled {
+        let _ = stage.agents.kill(&id);
+        return;
     }
     let (output, ok) = match stage.agents.outcome(&id) {
         Some(Ok(text)) => (text, true),

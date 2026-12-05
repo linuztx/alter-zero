@@ -497,7 +497,9 @@ impl AskGate {
     /// nothing while it waits (`docs/performance/idle-cpu.md`).
     #[must_use]
     pub fn wait(&self, id: &str, cancel: &CancelToken) -> Option<AskDecision> {
-        cancel.wake_on_cancel(&Waker::from(Arc::clone(&self.shared)));
+        // Armed before the board's lock is taken, so it is disarmed after
+        // that lock is let go: the token's wake takes the board's lock.
+        let _cancel = cancel.wake_on_cancel(&Waker::from(Arc::clone(&self.shared)));
         let mut guard = self.lock();
         loop {
             if let Some(decision) = guard.decisions.remove(id) {

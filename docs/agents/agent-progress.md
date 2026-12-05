@@ -163,13 +163,15 @@ and each message it reads as the mark the report gives it. The cell's tail
 is a four-row window, and a whole update there would push the calls it sits
 among out of it; the settled cell's output is the report, updates whole.
 
-The wait polls every 50 ms, so what one poll costs matters on a long wait
-over a busy agent. A poll is `AgentRegistry::progress(id, &mut cursor)`:
-under the registry's lock it reads only the entries past a
-`ProgressCursor` — how many calls, messages and updates the cell has shown —
-formats those, and moves the cursor past them. Nothing the cell has shown is
-copied again, where the first version took a `snapshot` per poll and copied
-the agent's whole history, updates and all, twenty times a second. The tail
+The wait looks again at every change the registry rings (a call, an update
+or a message recorded, a settle, a stop; `docs/performance/idle-cpu.md`), so
+what one look costs matters on a long wait over a busy agent. A look is
+`AgentRegistry::progress(id, &mut cursor)`: under the registry's lock it
+reads only the entries past a `ProgressCursor` — how many calls, messages
+and updates the cell has shown — formats those, and moves the cursor past
+them. Nothing the cell has shown is copied again, where the first version
+took a `snapshot` per look and copied the agent's whole history, updates and
+all, twenty times a second (it polled every 50 ms then). The tail
 it reads is the report's own: an entry recorded later never sorts before
 one recorded earlier, since the counts it is placed by can only have grown,
 so the lines past the cursor are the newest of the timeline, in its order,

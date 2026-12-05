@@ -13,9 +13,11 @@ animate — a question, finished agents on the roster, an agent's session view,
 the ↓ shell manager — repainted an unchanged screen thirty to forty times a
 second. The thread waiting on a permission or a question looked at its cancel
 flag twenty times a second, a background shell's monitor looked at its child
-fifty times a second, however long it sat silent, and an open `/model` picker
-redrew every ten seconds for a note that changes by the minute. This page is
-what was measured, what each cost, and what guards the fix.
+fifty times a second, however long it sat silent, the lead's thread looked at
+its agents thirty times a second while a subagent's prompt waited on the
+user, and an open `/model` picker redrew every ten seconds for a note that
+changes by the minute. This page is what was measured, what each cost, and
+what guards the fix.
 
 ## How it is measured
 
@@ -44,7 +46,7 @@ summed over every thread, then their CPU:
 | at a fresh start, the banner still | 0 · 0 ms | 0 · 0 ms |
 | under Ctrl+O or Ctrl+D | 0 · 0 ms | 0 · 0 ms |
 | at a permission prompt | 627 · 727 ms | 0 · 0 ms |
-| at a subagent's permission prompt | 1,327 · 140 ms | 725 · 32 ms (the lead's wait: below) |
+| at a subagent's permission prompt, its agent tree blinking | 1,327 · 140 ms | 43 · 8.6 ms |
 | at a question, its countdown running | 647 · 124 ms | 22 · 4.7 ms |
 | with finished agents lingering on the roster | 450 · 89 ms | 0 · 0 ms |
 | in a finished agent's session view, for as long as it is open | 452 · 84 ms | 0 · 0 ms |
@@ -55,7 +57,7 @@ summed over every thread, then their CPU:
 | as a toast fades, its one frame | 3 · 0.3 ms | 3 · 0.5 ms |
 | in the `/spinner` picker, which animates on purpose | 446 · 180 ms | the same |
 
-Three causes, three fixes.
+Four causes, four fixes.
 
 ### Frames are booked for the next change, not thirty times a second
 
@@ -108,13 +110,39 @@ a state that books none paints the same an hour later.
 A tool thread waiting on the user — `PermissionGate::wait`, `AskGate::wait`
 — slept on its gate's condvar in 50 ms slices, waking to look at its turn's
 `CancelToken`, since nothing told it the token had tripped. Now something
-does: `CancelToken::wake_on_cancel` takes a `Waker`, and `cancel` wakes every
-waker the token holds. A gate is its own `Wake` — the notice takes the gate's
-lock before it notifies, so it cannot fall between a waiter's look at the
-token and its sleep — and the gate's waker is the same pointer every time, so
-a token holds one per gate however many prompts a turn raises
-(`Waker::will_wake`). The wait has no timeout left: it ends with the decision
-or the cancel, and Esc reaps the thread at once rather than within 50 ms.
+does: `CancelToken::wake_on_cancel` arms a `Waker` on the token, and `cancel`
+wakes every waker armed. A gate is its own `Wake` — the notice takes the
+gate's lock before it notifies, so it cannot fall between a waiter's look at
+the token and its sleep. The waker is armed for as long as the wait lasts and
+no longer: `wake_on_cancel` hands back a guard (`wake::Armed`) that takes it
+back when the wait ends, however it ends, so a turn that raises a hundred
+prompts leaves nothing on its token. The wait has no timeout left: it ends
+with the decision or the cancel, and Esc reaps the thread at once rather than
+within 50 ms.
+
+### The lead's waits on its agents sleep until something changes
+
+The lead's tool thread waits on its agents in three places: a foreground
+group of them (`run_agent_calls`, and the offline demo's copy of it), a
+waiting `agentoutput`, and an `agentsend` to an agent still letting go of
+its run. Each slept 30 to 50 ms between looks at the agent registry, the
+turn's cancel and the Ctrl+B latch — and a subagent's permission prompt
+holds its group for as long as nobody answers it, so the lead's thread woke
+33 times a second for an unanswered prompt (66 in the offline demo, whose
+copy slept its 30 ms in 20 ms slices).
+
+Each wait now sleeps on a `wake::Bell` of its own: a wake flag that keeps a
+ring that comes before the wait, so a change that lands between a look and
+the sleep is never lost. It arms the bell's waker on the three things it
+reads, each with a guard that takes it back when the wait ends: the
+registry's `Wakes`, woken at every change a wait reads — a call, an update,
+a message read or sent, a settle, a stop, a slot let go
+(`AgentRegistry::on_change`) — the turn's cancel, and the latch
+(`BackgroundRegistry::on_background_request`). `AgentRegistry::wait_for_group`
+is the foreground wait, shared by the backend and the demo. A `Wakes` wakes
+its wakers with its own list unlocked, so a waker that takes a lock of its
+own — a gate's — can never deadlock with a waiter arming or disarming on the
+same source. The cancel token is a `Wakes` too, woken once, when it trips.
 
 ### A quiet background shell's monitor backs off
 
@@ -165,16 +193,10 @@ counted from the close, so an exit right behind it is still seen within
 - **A background shell**: a look a second once it has been quiet eight
   seconds — the price of noticing an exit that nothing announces, and a
   terminal mode switched without a word, within a second.
-- **The lead's wait on its agents**: while a subagent's permission prompt
-  waits on the user, the lead's tool thread still polls the agent registry,
-  its cancel and the Ctrl+B latch — every 30 ms for a foreground group
-  (`llm::backend`'s `AGENT_WAIT_POLL`, the demo's `GATED_WAIT_POLL`), every
-  50 ms for a waiting `agentoutput` — about 66 wakeups a second, 2 ms of CPU.
-  Ending that poll takes the registry waking those waits at every change
-  they read (a settle, a stop, a resume, each progress line the
-  `agentoutput` cell tails), which this work does not do. The interface
-  around it is quiet: the agent tree's blink books its own frames and the
-  gate sleeps.
+- **A subagent's permission prompt**: the lead's live agent tree stays on
+  screen above it, and its bullet blinks — a frame at each turn of the
+  blink, two a second. Its counters move only when the agent does, and the
+  threads under it sleep.
 - **Each wakeup of the loop** also pays crossterm's `EventStream` a burst of
   `sched_yield`s: polled for input, it tries its global reader lock, which
   its own helper thread holds while it blocks on stdin, and spins on it
@@ -189,6 +211,9 @@ counted from the close, so an exit right behind it is still seen within
   no cadence at all.
 - **A longer gate poll**: trades Esc's latency for wakeups, and still wakes a
   prompt left open overnight. The token's waker costs neither.
+- **The thread's own park token** (`thread::park`) in place of a bell: it
+  keeps an early unpark the way a bell keeps an early ring, but anything
+  else the thread runs may take it. A bell belongs to its one wait.
 - **A wake channel of its own for the monitor**: `std::sync::mpsc` cannot
   wait on two receivers, and a second sender on the output channel held
   anywhere but the reader would keep it from ever closing — which is how the
