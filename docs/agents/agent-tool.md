@@ -199,9 +199,8 @@ again (`docs/agents/agent-tools.md` *A resume is news when it starts*).
   footer's `← for agents` hint share one gate (`App::agents_navigable`, which
   was the roster's private `agent_selectable`), and every user-driven switch,
   the roster's Enter included, goes through `App::switch_session`. The
-  overview draws its rows with the roster's marks and styles
-  (`ui::agent::session_row_marks` / `session_row_styles`), so the two lists
-  read alike.
+  overview draws each session with the roster's own row
+  (`ui::agent::roster_session_row`), so the two lists can never disagree.
 - `App::agent_view: Option<String>` — the **agent session view**: the whole
   inline screen shows that agent's own conversation (banner + its transcript,
   Purge-rebuilt like `/clear`), the input box's top rule carries the agent's

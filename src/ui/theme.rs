@@ -3706,13 +3706,13 @@ pub(super) const AGENTS_OVERVIEW_CYCLE: &str =
 /// The most entries the page lists at once, windowed around the selection.
 pub(super) const AGENTS_OVERVIEW_MAX_SESSIONS: usize = 6;
 
-/// An entry's second row hangs under its label: past the page's inset, the
-/// `❯` marker's column and the bullet's.
-pub(super) const AGENTS_OVERVIEW_DETAIL_INDENT: &str = "      ";
+/// The main session's `⎿` row while its turn runs — the word an agent's
+/// own row uses for the same state (`AgentRun::activity_shown`), and
+/// Codex's — or, once it is waiting on the user, [`AGENTS_OVERVIEW_MAIN_READY`].
+pub(super) const AGENTS_OVERVIEW_MAIN_WORKING: &str = "Working…";
 
-/// The main session's second row: its turn running, or waiting on the user.
-pub(super) const AGENTS_OVERVIEW_MAIN_RUNNING: &str = "Running…";
-
+/// …and once its turn is over, waiting on the user: Codex's word for an
+/// idle conversation.
 pub(super) const AGENTS_OVERVIEW_MAIN_READY: &str = "Ready";
 
 /// The page's hint, by what the selection is: the main session (nothing to

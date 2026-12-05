@@ -301,10 +301,9 @@ codex's tabs-stay-longest order. `smoke.sh` Phase 139 opens them on a
   keystroke, so the frozen rows in scrollback can never go stale between
   signature checks. Eligibility mirrors `render_live_with_preview`'s
   precedence: a view flows only while it is the one actually painted (an ask
-  or permission modal covers everything below it). `/context` is the one
-  page here whose rows also move between keystrokes — it re-counts as the
-  conversation does — but only on an event, never per frame, so it signs on
-  its rows like the rest; its ladder ends on its title row alone, so like
+  or permission modal covers everything below it). `/context`'s rows also
+  move between keystrokes — it re-counts as the conversation does — but only
+  on an event, never per frame, so it signs on its rows like the rest; its ladder ends on its title row alone, so like
   the search-line pickers it never actually flows (`docs/context/context-usage.md`).
   `/usage` is the same: its rows move with its reads and its countdowns, on
   an event or a slow clock frame, and its ladder ends on its title row alone
@@ -314,6 +313,12 @@ codex's tabs-stay-longest order. `smoke.sh` Phase 139 opens them on a
   marketplace's page bottom-anchors and flows like `/mcp`'s; its job line
   ticks once a second, but on the page's last rows, which the anchor keeps
   on screen, so the flowed top still signs on its rows (`docs/extensions/plugins.md`).
+  The agents overview's rows tick anywhere on the page — each entry is the
+  footer roster's row, an agent's clock and tokens on it, over the live
+  tree's `⎿` row — so it signs what the page *is*, the selection and the
+  sessions it lists (`FlowSign::Frozen`), as the `/mascot` picker does; it
+  sheds rows before it would flow, so only a terminal shorter than its last
+  rung flows its top at all (`docs/agents/agents-overview.md`).
 
   The search-line pickers stay eligible but never actually flow: their `❯`
   search line sits in the page **top**, where a flow would take it into

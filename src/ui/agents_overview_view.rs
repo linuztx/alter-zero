@@ -5,20 +5,23 @@
 //! between. See `docs/agents/agents-overview.md`.
 //!
 //! The `/export` frame (rules, the title, blocks joined by single blank
-//! rows) over the footer roster's grammar — the `❯` on the selection, the
-//! filled `●` on the session in view, a settled agent in green or red
-//! ([`session_row_styles`]) — with a second row per entry saying what that
-//! session is doing. On a short terminal the page sheds rows before it
-//! would flow ([`RUNGS`]), the selection and the hint going last, so the
-//! row Enter acts on stays on screen.
+//! rows) around one entry per session: the footer roster's own row
+//! ([`roster_session_row`] — the `❯` on the selection, the filled `●` on the
+//! session in view, a settled agent's bullet in green or red, its clock and
+//! its tokens) over the live tree's `⎿` row saying what that session is
+//! doing ([`agent_activity_row`]). On a short terminal the page sheds rows
+//! before it would flow ([`RUNGS`]), the selection and the hint going last,
+//! so the row Enter acts on stays on screen.
 
-use super::agent::{agent_count_phrase, session_row_marks, session_row_styles};
+use super::agent::{
+    agent_activity_row, agent_count_phrase, agent_status_color, roster_session_row,
+};
 use super::model_view::{
     first_page_that_fits, model_placeholder_row, model_rule, model_wrapped_rows,
 };
 use super::theme::*;
 use super::tool::shown_args;
-use super::wrap::{clamp_spans, cols, ellipsize};
+use super::wrap::{clamp_spans, cols};
 use super::*;
 
 use crate::agents::AgentRun;
@@ -75,74 +78,36 @@ const RUNGS: [Rung; 5] = [
     },
 ];
 
-/// One session's first row, in the roster's grammar: the `❯` marker on the
-/// selection, the filled bullet on the session in view, then `main` or
-/// `{type}  {description}`, cut with `…` to the width. `run` is `None` for
-/// the main session.
+/// One session's first row: the footer roster's own row
+/// ([`roster_session_row`]) at the page's inset, cut to the width. `run` is
+/// `None` for the main session.
 fn entry_title(run: Option<&AgentRun>, selected: bool, viewed: bool, width: u16) -> Line<'static> {
-    let (marker, bullet) = session_row_marks(selected, viewed);
-    let (bullet_style, text_style) = session_row_styles(selected, viewed, run.map(|r| r.status));
-    let label = run.map_or_else(
-        || AGENT_MAIN_LABEL.to_string(),
-        |run| format!("{}  {}", run.agent_type, run.description),
-    );
-    let room = (width as usize).saturating_sub(cols(MODEL_INDENT) + cols(marker) + cols(bullet));
-    clamp_spans(
-        vec![
-            Span::raw(MODEL_INDENT),
-            Span::styled(marker.to_string(), Style::new().fg(menu_selected_color())),
-            Span::styled(bullet.to_string(), bullet_style),
-            Span::styled(ellipsize(&label, room), text_style),
-        ],
-        width as usize,
-    )
+    let inset = u16::try_from(cols(MODEL_INDENT)).unwrap_or(u16::MAX);
+    let row = roster_session_row(run, selected, viewed, width.saturating_sub(inset));
+    let mut spans = vec![Span::raw(MODEL_INDENT)];
+    spans.extend(row.spans);
+    clamp_spans(spans, width as usize)
 }
 
-/// One session's second row, under its label: what it is doing. Main says
-/// `Running…` while its turn is active, else `Ready`. An agent says what its
-/// live-tree row says ([`AgentRun::activity_shown`]: its newest call or
-/// update, `Initializing…`, or the status it settled on, in green or red),
-/// then its clock and its tokens — the activity cut to keep those whole.
+/// One session's second row, under its label: what it is doing, drawn as
+/// the live tree draws an agent's state ([`agent_activity_row`]). Main says
+/// `Working…` while its turn runs — an agent's own word for the same state
+/// — else `Ready`. An agent says what its tree row says
+/// ([`AgentRun::activity_shown`]: its newest call or update,
+/// `Initializing…`, or the status it settled on), in red once it failed or
+/// was stopped ([`agent_status_color`]).
 fn entry_activity(app: &App, run: Option<&AgentRun>, width: u16) -> Line<'static> {
-    let dim = Style::new().fg(tool_dim_color());
-    let Some(run) = run else {
-        let state = if app.turn_active() {
-            AGENTS_OVERVIEW_MAIN_RUNNING
-        } else {
-            AGENTS_OVERVIEW_MAIN_READY
-        };
-        return clamp_spans(
-            vec![
-                Span::raw(AGENTS_OVERVIEW_DETAIL_INDENT),
-                Span::styled(state, dim),
-            ],
-            width as usize,
-        );
+    let (activity, color) = match run {
+        None if app.turn_active() => (AGENTS_OVERVIEW_MAIN_WORKING.to_string(), tool_dim_color()),
+        None => (AGENTS_OVERVIEW_MAIN_READY.to_string(), tool_dim_color()),
+        Some(run) => (
+            run.activity_shown(|name, args| shown_args(name, args, app.path_display())),
+            agent_status_color(run.status),
+        ),
     };
-    let activity_style = match run.status {
-        s if s.is_final() && s.ok() => Style::new().fg(tool_ok_color()),
-        s if s.is_final() => Style::new().fg(tool_fail_color()),
-        _ => dim,
-    };
-    let mut counters = format!(
-        "{FOOTER_SEPARATOR}{}",
-        format_elapsed(run.runtime.as_secs())
-    );
-    if run.tokens > 0 {
-        counters.push_str(&format!(
-            "{FOOTER_SEPARATOR}{STATUS_ARROW_DOWN} {} tokens",
-            format_token_count(usize::try_from(run.tokens).unwrap_or(usize::MAX))
-        ));
-    }
-    let activity = run.activity_shown(|name, args| shown_args(name, args, app.path_display()));
-    let room =
-        (width as usize).saturating_sub(cols(AGENTS_OVERVIEW_DETAIL_INDENT) + cols(&counters));
+    let prefix = format!("{MODEL_INDENT}{AGENT_LIST_INDENT}{TOOL_RESULT_PREFIX}");
     clamp_spans(
-        vec![
-            Span::raw(AGENTS_OVERVIEW_DETAIL_INDENT),
-            Span::styled(ellipsize(&activity, room), activity_style),
-            Span::styled(counters, dim),
-        ],
+        agent_activity_row(&prefix, &activity, color, width).spans,
         width as usize,
     )
 }

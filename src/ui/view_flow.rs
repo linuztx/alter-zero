@@ -125,9 +125,10 @@ pub struct ViewFlow {
 /// (`model_view::compact_page`), so on any terminal at least a row tall
 /// their page never flows — they stay eligible so a builder that ever
 /// overshot would still flow rather than drop rows into no buffer. The ↓
-/// background manager flows too — it, the `/spinner` picker and the
-/// `/mascot` picker are the pages that tick between keystrokes, so they are
-/// the ones signed [`FlowSign::Frozen`] rather than on their rows.
+/// background manager flows too — it, the `/spinner` picker, the `/mascot`
+/// picker and the agents overview are the pages that tick between
+/// keystrokes, so they are the ones signed [`FlowSign::Frozen`] rather than
+/// on their rows.
 ///
 /// Each branch returns the page **with** what its flow is signed on, so a
 /// view cannot acquire a flow without stating which changes to it matter.
@@ -341,17 +342,22 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
             painted: term_height.max(1),
         });
     }
-    if app.agents_overview.is_some() {
-        // The agents overview, after the band in the render precedence. Its
-        // activity rows tick with the agents' clocks, but only on rungs that
-        // fit the terminal whole: it sheds them before it would flow, so the
-        // rows that can flow (its last rung's top) change only on a
-        // keystroke or a settle, and it signs its rows like its siblings
+    if let Some(overview) = &app.agents_overview {
+        // The agents overview, after the band in the render precedence. It
+        // sheds rows before it would flow, but below its last rung its top
+        // flows, and the roster rows there tick with every agent's clock and
+        // tokens. So, like the `/mascot` picker, it signs what the page *is*
+        // — the selection and the sessions it lists — never its rows: a tick
+        // leaves the flowed top frozen, a move or a launch re-flows it
         // (`docs/agents/agents-overview.md`).
-        return Some(FlowPage::framed(
-            super::agents_overview_view::agents_overview_lines(app, width, term_height),
-            term_height,
-        ));
+        let mut hasher = DefaultHasher::new();
+        overview.selected.hash(&mut hasher);
+        app.session_targets().hash(&mut hasher);
+        return Some(FlowPage {
+            lines: super::agents_overview_view::agents_overview_lines(app, width, term_height),
+            sign: FlowSign::Frozen(hasher.finish()),
+            painted: term_height.max(1),
+        });
     }
     // No framed view is painted, so the composer is on screen and the
     // **streaming strip** above it is what can overflow: a running tool

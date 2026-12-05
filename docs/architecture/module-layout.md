@@ -112,8 +112,8 @@ widened for the split.
 | `tips.rs` | The spinner tip's `⎿  Tip: …` row under the status line (`docs/screen/tips.md`); `layout.rs`'s `hang_rows` sums it with the checklist's. |
 | `tasks.rs` | The task tools' live checklist — hanging off the status line in a turn, above the composer at rest (`docs/tools/task-tools.md`). |
 | `compaction_row.rs` | The row that hangs off the status line while a summary is written in the background (`docs/context/background-compaction.md`). |
-| `agent.rs` | Subagent trees, cells, and the footer roster — whose row marks and styles (`session_row_marks`, `session_row_styles`) the agents overview shares. |
-| `agents_overview_view.rs` | The agents overview page — an entry per session (the roster's grammar over what each one is doing), the Alt+←/→ line, the hint, and its shedding ladder (`docs/agents/agents-overview.md`). |
+| `agent.rs` | Subagent trees, cells, and the footer roster — whose row (`roster_session_row`) and the tree's `⎿` activity row (`agent_activity_row`) the agents overview draws with. |
+| `agents_overview_view.rs` | The agents overview page — an entry per session (the roster's own row over the live tree's `⎿` row), the Alt+←/→ line, the hint, and its shedding ladder (`docs/agents/agents-overview.md`). |
 | `menu.rs` | The palette / `@` picker / `?` shortcuts bands. |
 | `footer.rs` | The footer row, the toast, the queued rows, and what displaces the footer. |
 | `header.rs` | The startup banner — the gradient mascot beside the metadata column (`docs/screen/mascot.md`) — at rest for everything committed, and in the mascot's current pose, sweep of light included, for the live block the boundary repaints (`docs/screen/mascot-animation.md`). |

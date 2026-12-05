@@ -8,6 +8,7 @@ use crate::ui::theme::{
     menu_selected_color, model_meta_color, tool_dim_color, tool_fail_color, tool_ok_color,
     tool_output_color,
 };
+use crate::ui::view_flow_signature;
 use crate::ui::wrap::cols;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -126,8 +127,9 @@ fn the_title_wears_the_title_dress() {
 fn the_page_lists_main_then_each_agent_with_what_it_is_doing() {
     // The frame, the title over its count, one two-row entry per session —
     // main first, then the agents in launch order — the Alt+←/→ line and
-    // the hint. Main was in view and nothing was remembered, so the `❯`
-    // opens on it.
+    // the hint. An entry is the footer roster's row over the live tree's
+    // `⎿` row, so the page reads as the roster drawn out. Main was in view
+    // and nothing was remembered, so the `❯` opens on it.
     assert_eq!(
         texts(&open_app(), 80, TALL),
         owned(&[
@@ -136,11 +138,11 @@ fn the_page_lists_main_then_each_agent_with_what_it_is_doing() {
             "  2 agents · 2 running",
             "",
             "  ❯ ● main",
-            "      Running…",
-            "    ◯ general-purpose  Fetch Warsaw weather",
-            "      Initializing… · 48s",
-            "    ◯ general-purpose  Fetch Manila weather",
-            "      Initializing… · 52s",
+            "      ⎿  Working…",
+            "    ◯ general-purpose  Fetch Warsaw weather 48s",
+            "      ⎿  Initializing…",
+            "    ◯ general-purpose  Fetch Manila weather 52s",
+            "      ⎿  Initializing…",
             "",
             "  Alt+← / Alt+→ step through these sessions from the composer.",
             "",
@@ -152,16 +154,16 @@ fn the_page_lists_main_then_each_agent_with_what_it_is_doing() {
 
 #[test]
 fn a_busy_agent_shows_its_activity_its_clock_and_its_tokens() {
-    // The live tree's activity line, then the roster's counters.
+    // The roster's counters on its row, the live tree's activity under it.
     let mut app = open_app();
     busy(&mut app);
     let texts = texts(&app, 100, TALL);
-    assert!(
-        texts.contains(
-            &"      Bash: curl -s 'wttr.in/Warsaw?format=3' · 48s · ↓ 16.5k tokens".into()
-        ),
-        "{texts:#?}"
-    );
+    for expect in [
+        "    ◯ general-purpose  Fetch Warsaw weather 48s · ↓ 16.5k tokens",
+        "      ⎿  Bash: curl -s 'wttr.in/Warsaw?format=3'",
+    ] {
+        assert!(texts.contains(&expect.into()), "{expect:?}: {texts:#?}");
+    }
 }
 
 #[test]
@@ -171,7 +173,7 @@ fn main_reads_ready_while_its_turn_is_idle() {
     let mut app = with_session();
     app.start_agent_group(true, &[spec("a1", "Fetch Warsaw weather", true)]);
     let texts = texts(&opened(app), 80, TALL);
-    assert!(texts.contains(&"      Ready".into()), "{texts:#?}");
+    assert!(texts.contains(&"      ⎿  Ready".into()), "{texts:#?}");
     assert!(
         texts.contains(&"  1 agent · 1 running".into()),
         "{texts:#?}"
@@ -187,8 +189,8 @@ fn the_session_in_view_wears_the_filled_bullet() {
     let texts = texts(&opened(app), 80, TALL);
     for expect in [
         "    ◯ main",
-        "  ❯ ● general-purpose  Fetch Warsaw weather",
-        "    ◯ general-purpose  Fetch Manila weather",
+        "  ❯ ● general-purpose  Fetch Warsaw weather 48s",
+        "    ◯ general-purpose  Fetch Manila weather 52s",
     ] {
         assert!(texts.contains(&expect.into()), "{expect:?}: {texts:#?}");
     }
@@ -231,7 +233,7 @@ fn the_selection_and_the_session_in_view_wear_the_rosters_colours() {
         Some(menu_selected_color())
     );
     // What a session is doing is dim, whichever row is selected.
-    for needle in ["Running…", "Initializing… · 48s"] {
+    for needle in ["⎿  Working…", "⎿  Initializing…"] {
         let row = line_with(&lines, needle);
         for span in row.spans.iter().filter(|s| !s.content.trim().is_empty()) {
             assert_eq!(span.style.fg, Some(tool_dim_color()), "{row:?}");
@@ -240,9 +242,10 @@ fn the_selection_and_the_session_in_view_wear_the_rosters_colours() {
 }
 
 #[test]
-fn a_settled_agent_wears_green_or_red() {
-    // Done in green, a stop in red — on its bullet and its status — and
-    // the count stops calling it running.
+fn a_settled_agent_wears_the_rosters_bullet_over_the_live_trees_status() {
+    // The roster's bullet turns green for done and red for a stop; the
+    // live tree's status row under it stays dim for done and turns red for
+    // a stop; and the count stops calling either running.
     let mut app = app_with_agents();
     app.apply_agent_event("a1", &StreamEvent::StreamDone);
     app.stop_agent("a2");
@@ -252,14 +255,14 @@ fn a_settled_agent_wears_green_or_red() {
         .iter()
         .map(|l| plain(l).trim_end().to_string())
         .collect();
-    for expect in ["  2 agents", "      Done · 48s", "      Interrupted · 52s"] {
+    for expect in ["  2 agents", "      ⎿  Done", "      ⎿  Interrupted"] {
         assert!(texts.contains(&expect.into()), "{expect:?}: {texts:#?}");
     }
-    let done = line_with(&lines, "Done · 48s");
-    assert_eq!(span_with(done, "Done").style.fg, Some(tool_ok_color()));
+    let done = line_with(&lines, "⎿  Done");
+    assert_eq!(span_with(done, "Done").style.fg, Some(tool_dim_color()));
     let warsaw = line_with(&lines, "Fetch Warsaw weather");
     assert_eq!(span_with(warsaw, "◯").style.fg, Some(tool_ok_color()));
-    let stopped = line_with(&lines, "Interrupted · 52s");
+    let stopped = line_with(&lines, "⎿  Interrupted");
     assert_eq!(
         span_with(stopped, "Interrupted").style.fg,
         Some(tool_fail_color())
@@ -295,26 +298,29 @@ fn the_hint_follows_the_selection() {
 }
 
 #[test]
-fn a_narrow_page_cuts_the_activity_and_keeps_the_counters_whole() {
+fn a_narrow_page_cuts_the_description_and_keeps_the_counters_whole() {
+    // The roster's rule: the `{type}  {description}` gives way, the clock
+    // and the tokens never do; the activity row under it is clipped.
     let mut app = open_app();
     busy(&mut app);
     for width in [40u16, 50, 60] {
         let texts = texts(&app, width, TALL);
-        let activity = texts
-            .iter()
-            .find(|t| t.starts_with("      Bash:"))
-            .unwrap_or_else(|| panic!("{width}: the activity row: {texts:#?}"));
-        assert!(
-            activity.ends_with("… · 48s · ↓ 16.5k tokens"),
-            "{width}: {activity:?}"
-        );
         let entry = texts
             .iter()
-            .find(|t| t.contains("general-purpose  Fetch W"))
+            .find(|t| t.ends_with(" 48s · ↓ 16.5k tokens"))
             .unwrap_or_else(|| panic!("{width}: a1's entry: {texts:#?}"));
-        if width == 40 {
-            assert!(entry.ends_with('…'), "the description gave way: {entry:?}");
-        }
+        assert!(
+            entry.starts_with("    ◯ general-") && entry.contains('…'),
+            "{width}: the description gave way: {entry:?}"
+        );
+        let activity = texts
+            .iter()
+            .find(|t| t.starts_with("      ⎿  Bash:"))
+            .unwrap_or_else(|| panic!("{width}: the activity row: {texts:#?}"));
+        assert!(
+            cols(activity) <= usize::from(width),
+            "{width}: {activity:?}"
+        );
     }
 }
 
@@ -385,7 +391,7 @@ fn at_most_six_sessions_show_windowed_around_the_selection() {
     press(&mut app, KeyCode::End);
     let shown = entries(&app);
     assert_eq!(shown.len(), 6, "{shown:#?}");
-    assert_eq!(shown[5], "  ❯ ◯ general-purpose  Task 8");
+    assert_eq!(shown[5], "  ❯ ◯ general-purpose  Task 8 0s");
     assert!(
         !shown.iter().any(|t| t.ends_with(" main")),
         "main scrolled out: {shown:#?}"
@@ -420,7 +426,7 @@ fn a_short_terminal_sheds_rows_before_the_page_would_flow() {
         "{no_cycle:#?}"
     );
     assert!(
-        no_cycle.contains(&"      Initializing… · 48s".into()),
+        no_cycle.contains(&"      ⎿  Initializing…".into()),
         "{no_cycle:#?}"
     );
     assert_eq!(
@@ -431,8 +437,8 @@ fn a_short_terminal_sheds_rows_before_the_page_would_flow() {
             "  2 agents · 2 running",
             "",
             "    ● main",
-            "  ❯ ◯ general-purpose  Fetch Warsaw weather",
-            "    ◯ general-purpose  Fetch Manila weather",
+            "  ❯ ◯ general-purpose  Fetch Warsaw weather 48s",
+            "    ◯ general-purpose  Fetch Manila weather 52s",
             "",
             HINT_RUNNING,
             &rule(80),
@@ -445,7 +451,7 @@ fn a_short_terminal_sheds_rows_before_the_page_would_flow() {
             "  Agents",
             "  2 agents · 2 running",
             "",
-            "  ❯ ◯ general-purpose  Fetch Warsaw weather",
+            "  ❯ ◯ general-purpose  Fetch Warsaw weather 48s",
             "",
             HINT_RUNNING,
             &rule(80),
@@ -455,7 +461,7 @@ fn a_short_terminal_sheds_rows_before_the_page_would_flow() {
         texts(&app, 80, 7),
         owned(&[
             &rule(80),
-            "  ❯ ◯ general-purpose  Fetch Warsaw weather",
+            "  ❯ ◯ general-purpose  Fetch Warsaw weather 48s",
             "",
             HINT_RUNNING,
             &rule(80),
@@ -480,6 +486,23 @@ fn below_its_last_rung_the_page_flows_its_top() {
         vec![rule(80)],
         "the top rule flows"
     );
+}
+
+#[test]
+fn a_flowing_page_is_signed_on_its_sessions_not_on_its_ticking_rows() {
+    // Below its last rung the page flows its top, and the roster's rows in
+    // it tick — every agent's clock and tokens — so the flow is signed on
+    // the selection and the sessions, never on the rows: a tick must not
+    // purge-rebuild the screen, while a move re-flows it.
+    let mut app = open_app();
+    press(&mut app, KeyCode::Down);
+    let sign = |app: &App| view_flow_signature(app, 80, 3, usize::MAX);
+    let before = sign(&app).expect("five rows on three flow");
+    app.set_agent_runtime("a1", Duration::from_secs(49));
+    busy(&mut app);
+    assert_eq!(sign(&app), Some(before), "a tick keeps the flow");
+    press(&mut app, KeyCode::Down);
+    assert_ne!(sign(&app), Some(before), "a move re-signs it");
 }
 
 #[test]

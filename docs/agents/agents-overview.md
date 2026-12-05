@@ -16,21 +16,21 @@ the sessions alter-zero actually runs.
    ├ Fetch current weather and time in Warsaw
    └ Fetch current weather and time in Manila
 
-────────────────────────────────────────────────────────────────────────────
+──────────────────────────────────────────────────────────────────────────────────────
   Agents
   2 agents · 2 running
 
-  ● main
-      Ready
-  ❯ ◯ general-purpose  Fetch current weather and time in Warsaw
-      Bash: curl -s 'wttr.in/Warsaw?format=3' · 48s · ↓ 16.5k tokens
-    ◯ general-purpose  Fetch current weather and time in Manila
-      Agent: Manila is 31°C and humid this afternoon. · 52s · ↓ 15.9k tokens
+    ● main
+      ⎿  Ready
+  ❯ ◯ general-purpose  Fetch current weather and time in Warsaw 48s · ↓ 16.5k tokens
+      ⎿  Bash: curl -s 'wttr.in/Warsaw?format=3'
+    ◯ general-purpose  Fetch current weather and time in Manila 52s · ↓ 15.9k tokens
+      ⎿  Agent: Manila is 31°C and humid this afternoon.
 
   Alt+← / Alt+→ step through these sessions from the composer.
 
   ↑/↓ to select · Enter to switch · x to stop · Esc to close
-────────────────────────────────────────────────────────────────────────────
+──────────────────────────────────────────────────────────────────────────────────────
 ```
 
 ## What Codex does, and what carries over
@@ -166,19 +166,22 @@ The `/export` frame: rules, the title, blocks joined by single blank rows
 
 - **Title** `Agents`, then a dim count: `2 agents · 1 running`, the running
   clause left off once every agent has settled.
-- **One entry per session, two rows each.** The first row is the roster's
-  grammar, so the two lists read alike: the `❯` marker on the selection, the
-  filled `●` on the session in view and `◯` on the others, then `main` or
-  `{type}  {description}`, cut with `…` (`ui::agent::session_row_marks` and
-  `session_row_styles`, which the roster draws with too). The second row,
-  indented under the label, says what that session is doing:
-  - main: `Running…` while its turn is active, else `Ready`;
-  - an agent: its activity line (`AgentRun::activity_shown`, the live tree's
-    `Bash: …` / `Agent: …` row, `Initializing…` before its first event, the
-    status label once it settles), then ` · {elapsed}` and
-    ` · ↓ {tokens} tokens`. The activity is cut to keep the counters whole.
-  A settled agent's bullet and status wear the roster's colours, green for
-  `Done` and red for `Failed` / `Interrupted`.
+- **One entry per session, two rows each.** The first row is the footer
+  roster's own row (`ui::agent::roster_session_row`, which the roster draws
+  with too), so the two lists can never disagree: the `❯` marker on the
+  selection, the filled `●` on the session in view and `◯` on the others,
+  then `main` or `{type}  {description} {elapsed} · ↓ {tokens} tokens`, the
+  description cut with `…` so the counters stay whole. A settled agent's
+  bullet turns green for `Done` and red for `Failed` / `Interrupted`. The
+  second row is the live tree's `⎿` row (`ui::agent::agent_activity_row`),
+  saying what that session is doing:
+  - main: `Working…` while its turn is active (the word an agent's own row
+    uses for the same state, and Codex's), else `Ready` (Codex's word for an
+    idle conversation);
+  - an agent: what its tree row says (`AgentRun::activity_shown`: its newest
+    `Bash: …` call or `Agent: …` update, `Initializing…` before its first
+    event, the status label once it settles), dim, or red once it failed or
+    was stopped (`agent_status_color`), as in the tree.
 - **At most `AGENTS_OVERVIEW_MAX_SESSIONS` (6) entries**, windowed around the
   selection with `ui::menu_window`. The count line says how many there are.
 - **A dim line naming Alt+← / Alt+→**, the one place the cycling keys are
@@ -209,10 +212,11 @@ and its count. The selection and the hint stay on every rung:
 | 5 | the title and the count go: rule, selection, hint, rule |
 
 Only a terminal shorter than the last rung flows the page's top into
-scrollback. The activity rows tick with the agents' clocks, but only on rungs
-that fit whole, so the rows that can flow change on a keystroke or a settle
-and never per frame; the page therefore signs its flow on its rows, like
-`/export`, with no frozen sign to keep.
+scrollback, and the roster rows there tick with every agent's clock and
+tokens. So the page signs its flow on what it *is*, the selection and the
+sessions it lists, never on its rows (`FlowSign::Frozen`, as the `/mascot`
+picker does): a tick leaves the flowed top as it is, and a move or a launch
+re-flows it.
 
 ## The footer hint
 
@@ -256,10 +260,11 @@ this hint, by the page's own lines and by the launch cell's `↓ to manage`.
   included, the macOS Alt+B/Alt+F spelling, Ctrl+arrows never switching), the
   selection following its session, closing with the last agent and on `/clear`.
 - `src/ui/tests/agents_overview_view.rs`: the page's rows, marks and colours,
-  the activity and counters (cut to keep the counters whole), the hint per
-  selection, windowing, width, the frame hugging its content, the height, the
-  shedding ladder and the flow below its last rung, the cursor seat, and the
-  page in the live region under the strip; the footer hint in
+  the roster's row with its counters (the description cut to keep them whole)
+  over the live tree's `⎿` row, the hint per selection, windowing, width, the
+  frame hugging its content, the height, the shedding ladder, the flow below
+  its last rung and its sign (a tick keeps it, a move re-flows it), the cursor
+  seat, and the page in the live region under the strip; the footer hint in
   `src/ui/tests/footer.rs`.
 - Smoke phase `179-agentsoverview.sh`: the hint on screen with background
   agents running, ← opening the page, Enter switching into an agent (a purge

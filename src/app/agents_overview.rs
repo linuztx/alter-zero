@@ -17,7 +17,7 @@ use super::*;
 /// One conversation the inline screen can show: the main session, or a
 /// subagent's own session view. Codex's thread, in a process that runs one
 /// root conversation and its subagents.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum SessionTarget {
     /// The main session — the conversation the user started.
     Main,

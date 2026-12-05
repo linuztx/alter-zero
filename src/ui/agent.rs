@@ -77,7 +77,12 @@ pub(super) fn agent_view_rule_label(description: &str, width: u16) -> Option<Str
 /// indent + rail + corner, or the lone cell's [`TOOL_RESULT_PREFIX`]) and the
 /// clipped activity in `color`. The one row every agent's state is drawn as,
 /// so the tree and the lone cell can never drift apart.
-fn agent_activity_row(prefix: &str, activity: &str, color: Color, width: u16) -> Line<'static> {
+pub(super) fn agent_activity_row(
+    prefix: &str,
+    activity: &str,
+    color: Color,
+    width: u16,
+) -> Line<'static> {
     Line::from(vec![
         Span::styled(prefix.to_string(), Style::new().fg(tool_dim_color())),
         Span::styled(
@@ -92,7 +97,7 @@ fn agent_activity_row(prefix: &str, activity: &str, color: Color, width: u16) ->
 
 /// The activity row's colour: red once an agent has failed or been stopped,
 /// dim everywhere else (a status word is not news while it is working).
-fn agent_status_color(status: crate::agents::AgentStatus) -> Color {
+pub(super) fn agent_status_color(status: crate::agents::AgentStatus) -> Color {
     match status {
         crate::agents::AgentStatus::Failed | crate::agents::AgentStatus::Interrupted => {
             tool_fail_color()
@@ -645,15 +650,23 @@ pub(super) fn agent_group_full_cells(
 /// `● Agent({description}) · {id}` row, never wrapped.
 pub(super) const AGENT_CELL_HEADER_ROWS: usize = 1;
 
-/// A session row's two marks in the roster's grammar: the `❯` marker on the
-/// ↑/↓ selection (a blank of its width elsewhere), then the bullet — filled
-/// for the session in view, the ring for every other. Shared by the footer
-/// roster and the agents overview (`docs/agents/agents-overview.md`), so the
-/// two lists read alike.
-pub(super) const fn session_row_marks(
+/// One session's row as the footer roster draws it —
+/// `{marker}{bullet}{name}{suffix}` — and the agents overview too, so the two
+/// lists can never disagree about how a session looks
+/// (`docs/agents/agents-overview.md`). `run` is `None` for the `main` row.
+/// `selected` puts the `❯` on it and the accent on its text; `viewed` gives
+/// it the filled `●` and the bright bold text of the session in view, every
+/// other row the dim `◯` ring. An agent's bullet turns green or red once it
+/// has settled, whatever else holds, and its ` {elapsed} · ↓ {tokens} tokens`
+/// suffix always fits: the `{type}  {description}` before it is what the
+/// width cuts.
+pub(super) fn roster_session_row(
+    run: Option<&crate::agents::AgentRun>,
     selected: bool,
     viewed: bool,
-) -> (&'static str, &'static str) {
+    width: u16,
+) -> Line<'static> {
+    let dim = Style::new().fg(tool_dim_color());
     let marker = if selected {
         AGENT_LIST_MARKER
     } else {
@@ -664,23 +677,7 @@ pub(super) const fn session_row_marks(
     } else {
         AGENT_ROW_BULLET
     };
-    (marker, bullet)
-}
-
-/// A session row's `(bullet, text)` styles in the roster's grammar: the
-/// selection in the accent, the session in view bold (in the bright ink
-/// while the selection is elsewhere), every other row dim. An agent that has
-/// settled wears green (done) or red (failed, stopped) on its bullet whatever
-/// else holds; `status` is `None` for the main session, whose bullet wears
-/// its text's style. Shared with the agents overview, like
-/// [`session_row_marks`].
-pub(super) fn session_row_styles(
-    selected: bool,
-    viewed: bool,
-    status: Option<crate::agents::AgentStatus>,
-) -> (Style, Style) {
-    let dim = Style::new().fg(tool_dim_color());
-    let mut text = if selected {
+    let mut text_style = if selected {
         Style::new().fg(menu_selected_color())
     } else if viewed {
         Style::new().fg(tool_output_color())
@@ -688,19 +685,50 @@ pub(super) fn session_row_styles(
         dim
     };
     if viewed {
-        text = text.add_modifier(Modifier::BOLD);
+        text_style = text_style.add_modifier(Modifier::BOLD);
     }
-    let bullet = match status {
-        None => text,
-        Some(s) if s.is_final() && s.ok() => Style::new().fg(tool_ok_color()),
-        Some(s) if s.is_final() => Style::new().fg(tool_fail_color()),
-        Some(_) if selected => Style::new().fg(menu_selected_color()),
-        Some(_) if viewed => Style::new()
+    let marker_span = Span::styled(marker.to_string(), Style::new().fg(menu_selected_color()));
+    let Some(run) = run else {
+        return Line::from(vec![
+            marker_span,
+            Span::styled(bullet.to_string(), text_style),
+            Span::styled(AGENT_MAIN_LABEL.to_string(), text_style),
+        ]);
+    };
+    let bullet_style = match run.status {
+        s if s.is_final() && s.ok() => Style::new().fg(tool_ok_color()),
+        s if s.is_final() => Style::new().fg(tool_fail_color()),
+        _ if selected => Style::new().fg(menu_selected_color()),
+        _ if viewed => Style::new()
             .fg(tool_output_color())
             .add_modifier(Modifier::BOLD),
-        Some(_) => dim,
+        _ => dim,
     };
-    (bullet, text)
+    // `{type}  {description}` truncated so the ` {elapsed} · ↓ {n} tokens`
+    // suffix always fits.
+    let mut suffix = format!(" {}", format_elapsed(run.runtime.as_secs()));
+    if run.tokens > 0 {
+        suffix.push_str(&format!(
+            " · {} {} tokens",
+            STATUS_ARROW_DOWN,
+            format_token_count(usize::try_from(run.tokens).unwrap_or(usize::MAX))
+        ));
+    }
+    let lead = format!("{marker}{bullet}");
+    let budget = (width as usize)
+        .saturating_sub(cols(&lead) + cols(&suffix))
+        .max(1);
+    let mut name = format!("{}  {}", run.agent_type, run.description);
+    if cols(&name) > budget {
+        name = truncate_cols(&name, budget.saturating_sub(1));
+        name.push('…');
+    }
+    Line::from(vec![
+        marker_span,
+        Span::styled(bullet.to_string(), bullet_style),
+        Span::styled(name, text_style),
+        Span::styled(suffix, dim),
+    ])
 }
 
 /// How many rows the footer's agent roster occupies: 0 with no visible
@@ -730,53 +758,26 @@ pub fn agent_list_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     if agents.is_empty() {
         return Vec::new();
     }
-    let dim = Style::new().fg(tool_dim_color());
     let selection = app.agent_selection();
     let mut lines = vec![Line::default()];
     // The main row: the filled bullet only while the MAIN session is the one
     // in view — an open agent view moves the highlight to that agent's row.
-    let main_selected = selection == Some(0);
-    let main_viewed = app.agent_view.is_none();
-    let (marker, bullet) = session_row_marks(main_selected, main_viewed);
-    let (main_style, _) = session_row_styles(main_selected, main_viewed, None);
-    lines.push(Line::from(vec![
-        Span::styled(marker.to_string(), Style::new().fg(menu_selected_color())),
-        Span::styled(bullet.to_string(), main_style),
-        Span::styled(AGENT_MAIN_LABEL.to_string(), main_style),
-    ]));
+    lines.push(roster_session_row(
+        None,
+        selection == Some(0),
+        app.agent_view.is_none(),
+        width,
+    ));
     for (i, run) in agents.iter().enumerate() {
-        let selected = selection == Some(i + 1);
-        let viewed = app.agent_view.as_deref() == Some(run.id.as_str());
         // The `❯` marks the explicit ↑/↓ selection only — once Enter/Esc
         // hand the keys back to the composer it leaves; the viewed session
         // is marked by its filled bullet + bright row instead.
-        let (marker, bullet) = session_row_marks(selected, viewed);
-        let (bullet_style, text_style) = session_row_styles(selected, viewed, Some(run.status));
-        // `{type}  {description}` truncated so the ` {elapsed} · ↓ {n} tokens`
-        // suffix always fits.
-        let mut suffix = format!(" {}", format_elapsed(run.runtime.as_secs()));
-        if run.tokens > 0 {
-            suffix.push_str(&format!(
-                " · {} {} tokens",
-                STATUS_ARROW_DOWN,
-                format_token_count(usize::try_from(run.tokens).unwrap_or(usize::MAX))
-            ));
-        }
-        let lead = format!("{marker}{bullet}");
-        let budget = (width as usize)
-            .saturating_sub(cols(&lead) + cols(&suffix))
-            .max(1);
-        let mut name = format!("{}  {}", run.agent_type, run.description);
-        if cols(&name) > budget {
-            name = truncate_cols(&name, budget.saturating_sub(1));
-            name.push('…');
-        }
-        lines.push(Line::from(vec![
-            Span::styled(marker.to_string(), Style::new().fg(menu_selected_color())),
-            Span::styled(bullet.to_string(), bullet_style),
-            Span::styled(name, text_style),
-            Span::styled(suffix, dim),
-        ]));
+        lines.push(roster_session_row(
+            Some(run),
+            selection == Some(i + 1),
+            app.agent_view.as_deref() == Some(run.id.as_str()),
+            width,
+        ));
     }
     lines
 }
