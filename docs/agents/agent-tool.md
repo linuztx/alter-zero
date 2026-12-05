@@ -192,6 +192,16 @@ again (`docs/agents/agent-tools.md` *A resume is news when it starts*).
   move to `main` must not be overridden by a memory, which is also why the
   open session view is *not* a second fallback: it already set the memory
   when it opened.
+- **The other ways to the same sessions** (`docs/agents/agents-overview.md`):
+  ← on the empty composer opens the agents overview, a page listing main and
+  every agent with what each one is doing, and Alt+←/Alt+→ step through the
+  sessions without it. The roster's ↓, the overview's ←, Alt+←/→ and the
+  footer's `← for agents` hint share one gate (`App::agents_navigable`, which
+  was the roster's private `agent_selectable`), and every user-driven switch,
+  the roster's Enter included, goes through `App::switch_session`. The
+  overview draws its rows with the roster's marks and styles
+  (`ui::agent::session_row_marks` / `session_row_styles`), so the two lists
+  read alike.
 - `App::agent_view: Option<String>` — the **agent session view**: the whole
   inline screen shows that agent's own conversation (banner + its transcript,
   Purge-rebuilt like `/clear`), the input box's top rule carries the agent's

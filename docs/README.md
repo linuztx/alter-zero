@@ -41,7 +41,7 @@ use and extending the agent. Every other folder here is design notes.
 | [providers/](providers/) | Each provider and its sign-in: the `/login` fork and Copilot, ChatGPT, Anthropic, Cline, Antigravity, xAI, Venice, Ollama, local servers, your own `providers.toml` |
 | [context/](context/) | What the model sees: the derived context and Ctrl+D, compaction, `/context`, `AGENTS.md`, the system prompt's blocks, token estimates |
 | [tools/](tools/) | The agent's tools and their loop: file tools, the bash tools and terminal engine, streaming, groups, background shells, tasks, questions, imagegen, the scratchpad, permissions |
-| [agents/](agents/) | Subagents: the `Agent` tool, its companion tools, progress, the session view, `agents/*.md` definitions |
+| [agents/](agents/) | Subagents: the `Agent` tool, its companion tools, progress, the session view, the agents overview, `agents/*.md` definitions |
 | [extensions/](extensions/) | Hooks, MCP servers, skills, plugins, and built-ins kept current |
 | [config/](config/) | `/settings`, per-directory state, the project `.alter-zero/` layer, the trust review, `.agents/` |
 | [sessions/](sessions/) | Rollout files and `/resume`, rollout records, filesystem checkpoints, the per-session model |
@@ -145,6 +145,8 @@ For a whole area:
 | Ctrl+D | [context/context](context/context.md) |
 | Ctrl+T | [llm/reasoning](llm/reasoning.md) |
 | Ctrl+B, ↓ to the shells | [tools/background](tools/background.md) |
+| ↓ to the agents | [agents/agent-tool](agents/agent-tool.md) |
+| ←, Alt+←/Alt+→ on an empty composer | [agents/agents-overview](agents/agents-overview.md) |
 | Shift+Tab | [tools/permissions](tools/permissions.md) |
 
 ## All pages, A–Z
@@ -161,6 +163,7 @@ message — is the page of that name below.
 | [agent-tools](agents/agent-tools.md) | agents |
 | [agent-view-streaming](agents/agent-view-streaming.md) | agents |
 | [agents-dir](config/agents-dir.md) | config |
+| [agents-overview](agents/agents-overview.md) | agents |
 | [antigravity](providers/antigravity.md) | providers |
 | [ask](tools/ask.md) | tools |
 | [async-rewrite](architecture/async-rewrite.md) | architecture |

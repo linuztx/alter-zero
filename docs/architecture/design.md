@@ -817,6 +817,16 @@ an installer.
   leaves behind),
   background completions noticing + auto-following-up like background shells,
   and per-agent `● Agent(…)` expansions in the Ctrl+O transcript.
+- **The agents overview** (`docs/agents/agents-overview.md`): while agents
+  exist the footer offers `← for agents`, and ← on the empty composer opens a
+  page in place of the composer listing the main session and every agent
+  with what each one is doing; Enter switches the screen to the highlighted
+  session, and Alt+←/Alt+→ step through the sessions without the page,
+  wrapping. Codex's one-displayed-thread architecture, which this already
+  had: every session folds its events into its own transcript, only the one
+  in view commits, and a switch is a purge rebuild from the target's
+  transcript. `App::switch_session` is the one switch seam every key goes
+  through, `App::session_targets` the one order (main, then launch order).
 - **The agent tools** (`docs/agents/agent-tools.md`): every agent has an id the
   model is handed, and `agent`'s companions work it the way the bash family
   works a session — `agentsend` messages a running agent or resumes a

@@ -11,7 +11,7 @@ use crate::ui::theme::{
     FOOTER_INDENT, SEARCH_PROMPT, context_usage_full_color, context_usage_warn_color, error_color,
     footer_color, footer_cwd_color, footer_focus_bg, footer_focus_fg, footer_mode_color,
     footer_model_color, footer_qualifier_color, search_query_color, shell_mode_color,
-    status_thinking_color, toast_color, toast_error_color,
+    shortcuts_key_color, status_thinking_color, toast_color, toast_error_color,
 };
 use crate::ui::wrap::cols;
 
@@ -344,6 +344,77 @@ fn an_agent_pinned_to_another_model_names_it_in_its_views_footer() {
     app.set_agent_model(None);
     let inherit = plain(&footer_line(&app, 120));
     assert!(inherit.starts_with("  kimi-k3 medium · ~"), "{inherit}");
+}
+
+// --- the agents hint (docs/agents/agents-overview.md) ---
+
+/// The main session mid-turn with one subagent on the roster.
+fn with_an_agent() -> App {
+    let mut app = with_session();
+    app.begin_stream();
+    app.start_agent_group(false, &[spec("a1", "Fetch Warsaw weather", false)]);
+    app
+}
+
+#[test]
+fn the_footer_offers_the_agents_overview_while_agents_are_listed() {
+    // The arrow in the shortcuts' key colour, the words in the footer's dim,
+    // last in the chain — and only once there is an agent to switch to.
+    assert!(
+        !plain(&footer_line(&with_session(), 120)).contains("for agents"),
+        "no agents, no hint"
+    );
+    let line = footer_line(&with_an_agent(), 120);
+    assert_eq!(
+        plain(&line),
+        "  dummy_model_name · ~/alter-zero · ← for agents"
+    );
+    let n = line.spans.len();
+    assert_eq!(line.spans[n - 3].content, " · ");
+    assert_eq!(line.spans[n - 3].style.fg, Some(footer_color()));
+    assert_eq!(line.spans[n - 2].content, "←");
+    assert_eq!(line.spans[n - 2].style.fg, Some(shortcuts_key_color()));
+    assert_eq!(line.spans[n - 1].content, " for agents");
+    assert_eq!(line.spans[n - 1].style.fg, Some(footer_color()));
+}
+
+#[test]
+fn the_agents_hint_leaves_while_its_key_would_do_something_else() {
+    // ← moves the cursor over a draft and edits a shell command, so the
+    // hint goes with them; it is back once the composer is empty again.
+    let mut app = with_an_agent();
+    app.input = TextArea::from_text("draft");
+    assert!(!plain(&footer_line(&app, 120)).contains("for agents"));
+    app.input = TextArea::default();
+    app.shell_mode = true;
+    assert!(!plain(&footer_line(&app, 120)).contains("for agents"));
+    app.shell_mode = false;
+    assert!(plain(&footer_line(&app, 120)).ends_with("← for agents"));
+}
+
+#[test]
+fn a_narrow_footer_drops_the_agents_hint_whole_before_cutting_anything() {
+    // 33 columns of model and cwd, 15 of hint: at 48 both fit; a column
+    // less drops the hint whole and leaves the rest uncut.
+    let app = with_an_agent();
+    assert_eq!(
+        plain(&footer_line(&app, 48)),
+        "  dummy_model_name · ~/alter-zero · ← for agents"
+    );
+    assert_eq!(
+        plain(&footer_line(&app, 47)),
+        "  dummy_model_name · ~/alter-zero"
+    );
+    let narrow = plain(&footer_line(&app, 20));
+    assert!(narrow.ends_with('…'), "{narrow:?}");
+    assert!(!narrow.contains('←'), "the hint is never cut: {narrow:?}");
+    // The permission mode keeps its right edge; the hint is the left
+    // chain's last segment.
+    let mut app = with_an_agent();
+    app.set_permission_mode(Some(crate::permission::PermissionMode::Edit));
+    let text = plain(&footer_line(&app, 120));
+    assert!(text.contains("~/alter-zero · ← for agents "), "{text:?}");
+    assert!(text.ends_with(" edit"), "{text:?}");
 }
 
 // --- message queue (docs/input/queue.md) ---

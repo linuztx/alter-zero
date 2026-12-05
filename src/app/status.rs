@@ -471,6 +471,7 @@ impl App {
     pub fn background_hint_elapsed(&self) -> Option<Duration> {
         if self.permission.is_some()
             || self.background_view.is_some()
+            || self.agents_overview.is_some()
             || self.model_picker.is_some()
             || self.key_onboarding.is_some()
             || self.settings_picker.is_some()

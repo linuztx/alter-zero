@@ -588,7 +588,7 @@ impl App {
             // `● main`; with no roster it keeps the highlight (the one
             // indicator).
             KeyCode::Down => {
-                if self.agent_selectable() {
+                if self.agents_navigable() {
                     self.background_focus = false;
                     self.agent_selection = Some(self.agent_selection_start());
                 }

@@ -32,6 +32,18 @@ release heading when a version is cut.
   command, key and command-line option and a troubleshooting page. The
   README links each one from where it is relevant (`docs/guides/README.md`).
 
+- **The agents overview: `←` for agents.** While subagents exist, the footer
+  ends with `← for agents`, and **←** on an empty composer opens a page
+  listing the main conversation and every subagent, each with what it is
+  doing right now, how long it has run and the tokens it has used. **Enter**
+  switches the screen to the highlighted session, **x** stops a running agent
+  or clears a finished one, and **Esc** closes the page. **Alt+←** and
+  **Alt+→** on an empty composer step to the previous or next session without
+  opening it, wrapping back to the main conversation (Alt+B and Alt+F work
+  too, for terminals that send Option+←/→ that way). Nothing stops when you
+  switch: every agent keeps working while you look at another session
+  (`docs/agents/agents-overview.md`).
+
 ## [0.21.0] - 2026-11-30
 
 ### Added

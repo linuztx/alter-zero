@@ -46,6 +46,26 @@ When the main agent waits for its subagents instead, their progress shows live
 in the conversation. **Ctrl+B** sends that group to the background, and the
 hint `ctrl+b to run in background` appears after three seconds.
 
+## Switch between sessions
+
+While subagents exist, the footer ends with `← for agents`. **←** on an empty
+composer opens the agents overview: a page listing the main conversation and
+every subagent, each with what it is doing right now, how long it has run and
+the tokens it has used.
+
+| Key | What it does |
+| --- | --- |
+| **↑** / **↓** | Choose a session |
+| **Enter** or **→** | Switch to it |
+| **x** | Stop a running agent, or clear a finished one |
+| **Esc** | Close the page and stay where you are |
+
+**Alt+←** and **Alt+→** on an empty composer step to the previous or next
+session without opening the page, wrapping from the last agent back to the
+main conversation. Terminals that send Option+← and Option+→ as Alt+B and
+Alt+F, as macOS Terminal does, work the same. Switching stops nothing: every
+agent keeps working while you look at another session.
+
 ## Talk to a subagent
 
 An agent's view shows its own conversation, and the composer's top edge names

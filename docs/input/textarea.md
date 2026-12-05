@@ -115,6 +115,14 @@ scratch — minus the sentinel: the caret's column above is what stands in for i
 | char | `insert_char` | insert at the cursor |
 | Ctrl+J / Alt+Enter / Shift+Enter | `insert_newline` | insert `'\n'` at the cursor (see `docs/input/shift-enter.md`) |
 
+On an **empty** composer while subagents are listed, the keys that would have
+nothing to move over reach the sessions instead (`docs/agents/agents-overview.md`):
+**←** opens the agents overview, and **Alt+←/→** — or **Alt+B/Alt+F**, which
+macOS Terminal sends for Option+←/→ — step to the previous or next session.
+**Ctrl+←/→** stay word motion. One gate, `App::agents_navigable`, decides it,
+and it is the gate that puts `← for agents` in the footer; with a draft, in
+shell mode or with a palette or file picker open, these keys edit as above.
+
 Vertical motion reads the wrap cache **without a width argument** — exactly like
 codex's `move_cursor_up`/`down`. The cache is populated by the most recent render
 (which knows the width); between an edit and the next render the cache is cold and
@@ -129,7 +137,8 @@ behaviour, kept for fidelity.
 The composer answers the shell's editing keys. Motion pairs the table above
 already shows: **Ctrl+A/Ctrl+E** (line start/end), **Ctrl+B/Ctrl+F** (one
 grapheme), **Ctrl+P/Ctrl+N** (row up/down), **Alt+B/Alt+F** and **Ctrl/Alt+←/→**
-(word-wise). The kill keys delete *spans*:
+(word-wise; on an empty composer with subagents listed, see *Movement*). The
+kill keys delete *spans*:
 
 | Key | Span | Notes |
 |-----|------|-------|

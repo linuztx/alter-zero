@@ -648,6 +648,7 @@ impl App {
     pub fn stop_agent(&mut self, id: &str) -> Option<AgentStop> {
         let stamp = self.now_stamp();
         let in_live_group = self.in_live_agent_group(id);
+        let overview_index = self.session_index(id);
         // A cleared row is off the roster: there is nothing left for `x` to
         // act on, even while the entry waits for its group's resolution.
         let agent = self
@@ -666,6 +667,7 @@ impl App {
             }
             self.forget_agent_selection(id);
             self.clamp_agent_selection();
+            self.agents_overview_lost(id, overview_index);
             self.agents_generation += 1;
             return Some(AgentStop::Cleared);
         }
@@ -887,6 +889,7 @@ impl App {
         let Some(index) = self.agents.iter().position(|agent| agent.id == id) else {
             return;
         };
+        let overview_index = self.session_index(id);
         let retired = self.agents.remove(index);
         self.retired_agents.push_back(retired);
         while self.retired_agents.len() > crate::agents::AGENT_RETAINED_MAX {
@@ -898,6 +901,7 @@ impl App {
         }
         self.forget_agent_selection(id);
         self.clamp_agent_selection();
+        self.agents_overview_lost(id, overview_index);
     }
 
     /// A background agent completed: update its recorded group entry's
@@ -1207,17 +1211,6 @@ impl App {
         (before.is_final() && !in_live_group).then(|| resumed_notice(agent, before, stamp))
     }
 
-    /// Should ↓ open the roster selection? Mirrors
-    /// [`background_focusable`](App::background_focusable): an idle-looking
-    /// composer and at least one visible roster row to land on.
-    pub(super) fn agent_selectable(&self) -> bool {
-        !self.visible_agents().is_empty()
-            && self.input.is_empty()
-            && !self.shell_mode
-            && self.command_menu.is_none()
-            && self.file_search.is_none()
-    }
-
     /// Where ↓ opens the roster selection: the **last picked** agent's row
     /// when it is still listed, else `0` (the `● main` row). Stepping between
     /// several agents is what this buys — the second visit resumes where the
@@ -1305,33 +1298,18 @@ impl App {
                     .modifiers
                     .intersects(KeyModifiers::ALT | KeyModifiers::SHIFT) =>
             {
-                if selected == 0 {
-                    // `● main`: return from an open agent view; a no-op (just
-                    // closing the selection) when already in the main session.
-                    self.agent_selection = None;
-                    if self.agent_view.take().is_some() {
-                        return Some(Action::LeaveAgentView);
-                    }
+                // The selection hands over to the session: the composer owns
+                // the keys again (typing chats) and the `❯` leaves with the
+                // selection — the roster marks the session in view by its
+                // filled bullet instead (`ui::agent_list_lines`). `● main`
+                // returns from an open agent view; the session already in
+                // view switches nothing. One seam for every switch
+                // (`docs/agents/agents-overview.md`).
+                self.agent_selection = None;
+                let Some(target) = self.session_targets().get(selected).cloned() else {
                     return Some(Action::None);
-                }
-                let agent = self
-                    .visible_agents()
-                    .get(selected - 1)
-                    .map(|a| a.id.clone());
-                if let Some(id) = agent {
-                    // The selection hands over to the view: the composer owns
-                    // the keys again (typing chats) and the `❯` leaves with
-                    // the selection — the roster marks the viewed agent by
-                    // its filled bullet instead (`ui::agent_list_lines`).
-                    self.agent_selection = None;
-                    if self.agent_view.as_deref() == Some(id.as_str()) {
-                        // Already viewing it — nothing to switch.
-                        return Some(Action::None);
-                    }
-                    self.open_agent_view(&id);
-                    return Some(Action::ViewAgent(id));
-                }
-                Some(Action::None)
+                };
+                Some(self.switch_session(&target))
             }
             KeyCode::Char('x') if selected > 0 => {
                 let id = self

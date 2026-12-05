@@ -660,8 +660,12 @@ impl Session<'_> {
             View::Conversation if self.app.effort_picker.is_some() => {}
             // …nor the `/context` page (docs/context/context-usage.md).
             View::Conversation if self.app.context_usage.is_some() => {}
-            // …nor the `/usage` page (docs/slash-commands/usage.md).
+            // …nor the `/usage` page (docs/slash-commands/usage.md)…
             View::Conversation if self.app.usage_page.is_some() => {}
+            // …nor the agents overview: a paste would land in the empty
+            // composer its key required, hidden under the page
+            // (docs/agents/agents-overview.md).
+            View::Conversation if self.app.agents_overview.is_some() => {}
             // The `/secrets` form takes pastes — a credential is pasted far
             // more often than typed — into its focused field, never the
             // composer draft underneath (docs/slash-commands/secrets.md).

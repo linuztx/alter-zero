@@ -892,6 +892,7 @@ pub fn cursor_visible(app: &App) -> bool {
         || app.context_usage.is_some()
         || app.usage_page.is_some()
         || app.background_view.is_some()
+        || app.agents_overview.is_some()
     {
         return false;
     }
@@ -1315,6 +1316,14 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
         let x = area.x + area.width.saturating_sub(1);
         let y = area.y + area.height.saturating_sub(1);
         return (x, y);
+    }
+    // The agents overview has no text entry either; its seat is the
+    // highlighted session's `❯`, the `/export` rule
+    // (docs/agents/agents-overview.md).
+    if app.agents_overview.is_some() {
+        let lines =
+            super::agents_overview_view::agents_overview_lines(app, area.width, area.height);
+        return menu_marker_seat(&lines, area);
     }
     // The inline `/login` flow parks the cursor at the end of its active `❯`
     // line — a list's filter, the masked key field, a server's address — or,

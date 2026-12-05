@@ -363,10 +363,31 @@ pub fn footer_line(app: &App, width: u16) -> Line<'static> {
         segments.push(Span::styled(FOOTER_SEPARATOR.to_string(), dim));
         segments.push(Span::styled(format!("{shells} shell{plural}"), style));
     }
+    // `← for agents` while ← would open the agents overview — the same gate
+    // as the key, so the hint is on screen exactly when it works
+    // (docs/agents/agents-overview.md). The chain's last segment, so the
+    // first to go, and it goes whole: a chain that cannot fit it drops it
+    // before the ellipsis cuts anything else, and it is never cut itself.
+    let hint = app.agents_navigable().then(|| {
+        [
+            Span::styled(FOOTER_SEPARATOR.to_string(), dim),
+            Span::styled(
+                AGENTS_HINT_KEY.to_string(),
+                Style::new().fg(shortcuts_key_color()),
+            ),
+            Span::styled(AGENTS_HINT_LABEL.to_string(), dim),
+        ]
+    });
     let mut budget = (width as usize).saturating_sub(cols(FOOTER_INDENT) + reserved);
     let mut spans = vec![Span::raw(FOOTER_INDENT)];
-    if segments.iter().map(|s| cols(&s.content)).sum::<usize>() <= budget {
+    let chain: usize = segments.iter().map(|s| cols(&s.content)).sum();
+    if chain <= budget {
         spans.extend(segments);
+        if let Some(hint) = hint
+            && chain + hint.iter().map(|s| cols(&s.content)).sum::<usize>() <= budget
+        {
+            spans.extend(hint);
+        }
     } else {
         // Overflow: keep whole leading segments while they fit, cut the first
         // that doesn't, and close with the ellipsis.

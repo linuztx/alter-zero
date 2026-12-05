@@ -108,12 +108,18 @@ footer-mode multiplexing: the Ctrl+R `reverse-i-search: {query}` line
   type whose definition pins another model names it in place of the session's,
   mode-less (`App::viewed_agent_model`); the lead's pair is back with the main
   view, and it alone drives auto-compact.
-  That last segment is the one **focusable** one: ↓ from an idle composer
+  The shell count is the one **focusable** segment: ↓ from an idle composer
   lights it on the palette cyan (`footer_focus_bg()`/`footer_focus_fg()`) and
   Enter opens the ↓ manager band, Claude-Code-style. Only that span's style
   changes — the row keeps every other segment in its own colour — and the
   truncation path carries the style through, so a narrow width cuts the lit
   segment without losing the highlight (see `docs/tools/background.md`).
+  After it, while ← would open the **agents overview**
+  (`App::agents_navigable`: subagents on the roster, an empty composer, no
+  shell mode, palette or file picker), the chain ends with ` · ← for agents`
+  (`docs/agents/agents-overview.md`). It is the chain's last segment and goes
+  **whole**: a chain that cannot fit it drops it before the `…` cuts anything
+  else, and the hint itself is never cut.
 - `display_cwd(path, home) -> String` — codex's `format_directory_display`
   relativization: `~` for home itself, `~/sub` under home, the absolute path
   otherwise (or when no home is known). Pure — `main.rs` passes
@@ -160,6 +166,9 @@ punctuation between the names stays dim:
   on the same row's own colours: a purple `edit` (Claude Code's accept-edits
   colour) repeats the thinking mode's purple, a cyan one the model's accent,
   and a green one the path's.
+- **agents hint** — the `←` in `shortcuts_key_color()`, the `?` band's key
+  colour, and ` for agents` dim: a key named the way the shortcuts name
+  theirs.
 - the ` · ` separators, the `…` cut and an unfocused shell count stay
   `footer_color()`.
 

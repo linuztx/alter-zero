@@ -3693,6 +3693,45 @@ pub(super) const AGENT_HINT_AGENT: &[(&str, &str)] = &[("Enter", " to view"), ("
 pub(super) const AGENT_HINT_AGENT_DONE: &[(&str, &str)] =
     &[("Enter", " to view"), ("x", " to clear")];
 
+// --- the agents overview (docs/agents/agents-overview.md) ---
+
+/// The overview page's title.
+pub(super) const AGENTS_OVERVIEW_TITLE: &str = "Agents";
+
+/// The page's dim line naming the keys that step through the sessions
+/// without opening it — the one place they are taught on screen.
+pub(super) const AGENTS_OVERVIEW_CYCLE: &str =
+    "Alt+← / Alt+→ step through these sessions from the composer.";
+
+/// The most entries the page lists at once, windowed around the selection.
+pub(super) const AGENTS_OVERVIEW_MAX_SESSIONS: usize = 6;
+
+/// An entry's second row hangs under its label: past the page's inset, the
+/// `❯` marker's column and the bullet's.
+pub(super) const AGENTS_OVERVIEW_DETAIL_INDENT: &str = "      ";
+
+/// The main session's second row: its turn running, or waiting on the user.
+pub(super) const AGENTS_OVERVIEW_MAIN_RUNNING: &str = "Running…";
+
+pub(super) const AGENTS_OVERVIEW_MAIN_READY: &str = "Ready";
+
+/// The page's hint, by what the selection is: the main session (nothing to
+/// stop), a running agent, or a settled one, whose row `x` clears — the
+/// roster's grammar.
+pub(super) const AGENTS_OVERVIEW_HINT_MAIN: &str = "↑/↓ to select · Enter to switch · Esc to close";
+
+pub(super) const AGENTS_OVERVIEW_HINT_RUNNING: &str =
+    "↑/↓ to select · Enter to switch · x to stop · Esc to close";
+
+pub(super) const AGENTS_OVERVIEW_HINT_SETTLED: &str =
+    "↑/↓ to select · Enter to switch · x to clear · Esc to close";
+
+/// The footer's `← for agents` hint: the key, in the shortcuts' key colour,
+/// then its label in the footer's dim.
+pub(super) const AGENTS_HINT_KEY: &str = "←";
+
+pub(super) const AGENTS_HINT_LABEL: &str = " for agents";
+
 // --- the inline tool-permission prompt (docs/tools/permissions.md) ---
 
 /// The prompt's outer frame: a full-width rule above and below, in the input

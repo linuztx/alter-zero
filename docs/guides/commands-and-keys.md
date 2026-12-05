@@ -51,8 +51,8 @@ does nothing; add a space and more text to send it as a message instead.
 | **Shift+Enter**, **Alt+Enter**, **Ctrl+J** | New line |
 | **↑** / **↓** (**Ctrl+P** / **Ctrl+N**) | On an empty composer, earlier and later messages; in a draft of several lines, move between lines |
 | **Ctrl+R** | Search earlier messages |
-| **←** / **→** (**Ctrl+B** / **Ctrl+F**) | Move one character. Ctrl+B moves left only when nothing can go to the background |
-| **Alt+B** / **Alt+F**, **Ctrl+←** / **Ctrl+→** | Move one word |
+| **←** / **→** (**Ctrl+B** / **Ctrl+F**) | Move one character. Ctrl+B moves left only when nothing can go to the background. While subagents exist, **←** on an empty composer opens the agents overview |
+| **Alt+B** / **Alt+F**, **Alt+←** / **Alt+→**, **Ctrl+←** / **Ctrl+→** | Move one word. While subagents exist, the Alt keys on an empty composer switch to the previous or next session instead |
 | **Home** / **End**, **Ctrl+A** / **Ctrl+E** | Start or end of the line |
 | **Backspace** (**Ctrl+H**), **Delete** | Delete a character. A paste or image placeholder goes as a whole |
 | **Ctrl+W** | Delete back to the previous space |
@@ -77,6 +77,8 @@ does nothing; add a space and more text to send it as a message instead.
 | **Shift+Tab** | Cycle the permission mode: `manual` → `edit` → `auto` → `master` |
 | **Ctrl+B** | Move the running command, or the running group of subagents, to the background |
 | **↓** | On an empty composer, highlight the background shells in the footer, then the agents; **Enter** opens them |
+| **←** | On an empty composer while subagents exist, open the agents overview |
+| **Alt+←** / **Alt+→** | On an empty composer while subagents exist, switch to the previous or next session: the main conversation, then each subagent |
 | **Alt+↑** | On an empty composer, pull the last queued message back to edit |
 | **Esc** | Interrupt the running turn; see below for the rest |
 
@@ -195,6 +197,7 @@ the list.
 | The shell list | **↑/↓** choose, **Enter** shows the output, **x** stops the shell, **Esc** closes |
 | A shell's output | **←** back to the list, **x** stops it, **Esc**, **Enter** or **Space** closes |
 | The agent list (**↓** again) | **↑/↓** choose, **Enter** opens the agent's view, **x** stops a running agent or clears a finished one, **Esc** closes |
+| The agents overview (**←**) | **↑/↓** choose a session, **Enter** or **→** switches to it, **x** stops a running agent or clears a finished one, **Esc** closes |
 | An agent's view | **Enter** sends the agent a message, **Tab** queues one, **Alt+↑** takes the last one back, **Esc** returns to the main conversation |
 
 ## The `/diff` viewer

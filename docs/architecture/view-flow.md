@@ -282,7 +282,10 @@ around the highlight under that title row (`docs/slash-commands/usage.md`), and 
 a slider rather than a list: its axis words, its `default` tag row and its
 subtitle go first, then its title and the gaps, then its rules, its labels
 and its hint, down to the track alone — the one thing its keys move, kept on
-every page (`docs/slash-commands/effort.md`). The `AskUserQuestion` modal walks the same kind of
+every page (`docs/slash-commands/effort.md`), and the agents overview, a list of
+two-row entries: its Alt+←/→ line goes first, then every entry's activity
+row, then every entry but the selection, then its title, the selection and
+the hint kept on every rung (`docs/agents/agents-overview.md`). The `AskUserQuestion` modal walks the same kind of
 ladder (`docs/tools/ask.md`): its options' descriptions yield, then its rows
 window around the selection, and its chip strip of question tabs goes last,
 codex's tabs-stay-longest order. `smoke.sh` Phase 139 opens them on a
@@ -291,7 +294,7 @@ codex's tabs-stay-longest order. `smoke.sh` Phase 139 opens them on a
 ## Scope — which views flow
 
 - **Flow + bottom anchor**: every content-driven framed view — the browsing
-  menus (`/mcp`, `/hooks`, the startup review, `/donate`, `/export`, `/effort`, `/context`, `/usage`, `/secrets`, `/plugins`) *and* the windowed pickers (`/model`,
+  menus (`/mcp`, `/hooks`, the startup review, `/donate`, `/export`, `/effort`, `/context`, `/usage`, `/secrets`, `/plugins`, the agents overview) *and* the windowed pickers (`/model`,
   `/login`, `/settings`, `/skills`), all of them line builders now
   (`*_view_lines` / `key_onboarding_lines`, their heights the built line
   count). Their content is **static per state**: it changes only on a user

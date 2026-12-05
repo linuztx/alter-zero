@@ -135,6 +135,11 @@ impl App {
         if self.view == View::Conversation && self.background_view.is_some() {
             return self.on_key_background(key);
         }
+        // The agents overview (`←` for agents) owns every key while open, the
+        // same way. See `docs/agents/agents-overview.md`.
+        if self.view == View::Conversation && self.agents_overview.is_some() {
+            return self.on_key_agents_overview(key);
+        }
         // A lit footer shell indicator (↓ pressed, the band not open yet)
         // claims a handful of keys first — Enter opens the band, Esc/↑/Ctrl+C
         // dismiss the highlight — and lets every other key through after
@@ -525,6 +530,17 @@ impl App {
                 self.refresh_skill_picker(had_mention);
                 Action::None
             }
+            // Alt+←/→ on an idle empty composer — where word motion has no
+            // word to move over — step to the previous / next session, the
+            // main one and each subagent in turn (Codex's ⌥←/⌥→). Ctrl+←/→
+            // stay word motion. See `docs/agents/agents-overview.md`.
+            KeyCode::Left | KeyCode::Right
+                if key.modifiers.contains(KeyModifiers::ALT)
+                    && !key.modifiers.contains(KeyModifiers::CONTROL)
+                    && self.agents_navigable() =>
+            {
+                self.cycle_session(if key.code == KeyCode::Left { -1 } else { 1 })
+            }
             // Word motion on Ctrl/Alt-modified arrows (docs/input/textarea.md) —
             // before the plain arms, which would otherwise swallow them.
             KeyCode::Left
@@ -541,6 +557,14 @@ impl App {
                     .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
             {
                 self.input.move_word_right();
+                Action::None
+            }
+            // ← on an idle empty composer, with agents to switch to, opens the
+            // agents overview — the footer's `← for agents` (Codex's). With a
+            // draft it is the cursor key, as always.
+            // See `docs/agents/agents-overview.md`.
+            KeyCode::Left if key.modifiers.is_empty() && self.agents_navigable() => {
+                self.open_agents_overview();
                 Action::None
             }
             KeyCode::Left => {
@@ -630,6 +654,16 @@ impl App {
             KeyCode::Char('f') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 self.input.move_right();
                 Action::None
+            }
+            // macOS Terminal sends Option+←/→ as Alt+B/Alt+F, so on an idle
+            // empty composer those step through the sessions too, as Alt+←/→
+            // do above (Codex's fallback, `docs/agents/agents-overview.md`).
+            KeyCode::Char(c @ ('b' | 'f'))
+                if key.modifiers.contains(KeyModifiers::ALT)
+                    && !key.modifiers.contains(KeyModifiers::CONTROL)
+                    && self.agents_navigable() =>
+            {
+                self.cycle_session(if c == 'b' { -1 } else { 1 })
             }
             // Word motion: Alt+B/Alt+F (readline) and Ctrl/Alt+←/→ (the
             // editor spelling) — by readline words, `docs/input/textarea.md`.
@@ -780,7 +814,7 @@ impl App {
                 self.background_focus = true;
                 return Action::None;
             }
-            if self.agent_selectable() {
+            if self.agents_navigable() {
                 self.agent_selection = Some(self.agent_selection_start());
                 return Action::None;
             }

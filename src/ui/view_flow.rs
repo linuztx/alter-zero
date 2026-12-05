@@ -341,6 +341,18 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
             painted: term_height.max(1),
         });
     }
+    if app.agents_overview.is_some() {
+        // The agents overview, after the band in the render precedence. Its
+        // activity rows tick with the agents' clocks, but only on rungs that
+        // fit the terminal whole: it sheds them before it would flow, so the
+        // rows that can flow (its last rung's top) change only on a
+        // keystroke or a settle, and it signs its rows like its siblings
+        // (`docs/agents/agents-overview.md`).
+        return Some(FlowPage::framed(
+            super::agents_overview_view::agents_overview_lines(app, width, term_height),
+            term_height,
+        ));
+    }
     // No framed view is painted, so the composer is on screen and the
     // **streaming strip** above it is what can overflow: a running tool
     // cell whose output the region cannot fit, the status line under it.
