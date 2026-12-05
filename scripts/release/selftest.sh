@@ -555,7 +555,7 @@ esac
 EOF
 		chmod +x "$T/windows-path/uname"
 		expect_fail "the Unix installer still refuses native Windows" env PATH="$T/windows-path:$PATH" ALTER_ZERO_INSTALL_DIR="$T/home/bin-win" sh "$CHECKOUT/install.sh"
-		expect_contains "…pointing to the Windows ZIP instead" "$OUT" "Download the Windows x64 ZIP"
+		expect_contains "…pointing to the PowerShell installer" "$OUT" "docs/guides/installation.md#install-on-windows"
 		if command -v python3 >/dev/null 2>&1; then
 			base="http://127.0.0.1:$(serve_release "$T/dist" v0.4.2)"
 			expect_ok "install.sh installs the latest release from the stand-in server" env ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin" sh "$CHECKOUT/install.sh"

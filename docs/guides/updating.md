@@ -40,9 +40,10 @@ every directory, or start a run with `ALTER_ZERO_UPDATE_CHECK=0`.
 
 ## Update on Windows
 
-Close Alter Zero, [download and verify the new x64 ZIP](installation.md#windows-x64),
-then replace `alter-zero.exe` with the extracted copy. There is no native
-self-updater. If you installed from source, run `git pull` and
+Close Alter Zero and rerun the [PowerShell installer](installation.md#install-on-windows)
+if you used it. If you installed by hand, [verify the new x64 ZIP](installation.md#windows-x64)
+and replace `alter-zero.exe` with the extracted copy. There is no native
+`alter-zero update`. For a source install, run `git pull` and
 `cargo install --locked --path .` in the checkout instead.
 
 ## Update with `alter-zero update`
@@ -88,6 +89,7 @@ For a script install in a directory only root can write, such as
 | Installed with | Update with |
 | --- | --- |
 | Linux/macOS script or archive | `alter-zero update`, or run the install line again |
+| Windows PowerShell installer | Close Alter Zero, then [run the install line again](installation.md#install-on-windows) |
 | Windows ZIP | [Verify and extract the newer ZIP](installation.md#windows-x64), then replace `alter-zero.exe` |
 | npm | `npm install -g @linuztx/alter-zero@latest` |
 | pnpm, Yarn or Bun | `pnpm add -g @linuztx/alter-zero@latest`, `yarn global add @linuztx/alter-zero@latest` or `bun add -g @linuztx/alter-zero@latest` |
@@ -117,7 +119,8 @@ launch:
 
 | Installed with | Install a particular version |
 | --- | --- |
-| The script | `ALTER_ZERO_VERSION=v0.20.0 sh -c "$(curl -fsSL https://raw.githubusercontent.com/linuztx/alter-zero/main/install.sh)"` |
+| Linux/macOS installer | `ALTER_ZERO_VERSION=v0.20.0 sh -c "$(curl -fsSL https://raw.githubusercontent.com/linuztx/alter-zero/main/install.sh)"` |
+| Windows PowerShell installer | Set `$env:ALTER_ZERO_VERSION` to a tag that includes a Windows ZIP, then [rerun the installer](installation.md#install-on-windows) |
 | Windows ZIP | [Download and verify the ZIP](installation.md#windows-x64) from the desired tag, if that release has one |
 | npm | `npm install -g @linuztx/alter-zero@0.20.0` |
 | The container | `docker/build.sh --version v0.20.0`, then `docker/run.sh --replace` |

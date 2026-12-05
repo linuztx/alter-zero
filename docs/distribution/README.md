@@ -1,13 +1,13 @@
 # Distribution
 
 How a release is cut and reaches users, and what an install reports back: the
-release pipeline and `install.sh`, the npm, AUR and Docker packages, the daily
-update check, and telemetry. These are the user's calls to run — see
+release pipeline and the install scripts, the npm, AUR and Docker packages,
+the daily update check, and telemetry. These are the user's calls to run — see
 [AGENTS.md](../../AGENTS.md) *Don't*.
 
 | Page | What it covers | Code |
 | --- | --- | --- |
-| [release.md](release.md) | Cutting a release: the tag, the workflow, the archives and their checksums, the notes, `install.sh` | `scripts/release.sh`, `scripts/release/`, `install.sh`, `.github/workflows/release.yml` |
+| [release.md](release.md) | Cutting a release: the tag, the workflow, the archives and their checksums, the notes, and the installers | `scripts/release.sh`, `scripts/release/`, `install.sh`, `install.ps1`, `.github/workflows/release.yml` |
 | [npm.md](npm.md) | The npm launcher package and its four platform packages | `npm/`, `scripts/release/npm.sh` |
 | [aur.md](aur.md) | The Arch User Repository recipes, source and binary | `aur/` |
 | [docker.md](docker.md) | The headless Kali container image and its launcher scripts | `docker/` |

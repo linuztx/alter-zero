@@ -1,9 +1,9 @@
 # Install Alter Zero
 
-Alter Zero is a single binary. On Windows x64, [download the native ZIP](#windows-x64).
-On Linux and macOS, use the one-line script, npm, or a release archive. You
-can also use the AUR on Arch Linux, run a Kali Linux container, or build from
-source. This page covers checking the install and removing it.
+Alter Zero is a single binary. Use the one-line installer on Linux, macOS,
+or [Windows x64](#install-on-windows), or download a release archive. On
+Linux and macOS you can also use npm. This page covers installing, verifying,
+and uninstalling Alter Zero.
 
 ## What you need
 
@@ -11,7 +11,7 @@ source. This page covers checking the install and removing it.
 | --- | --- |
 | **Linux** | x86_64 or arm64, with glibc 2.35 or newer (Ubuntu 22.04 and later, for example). `ldd --version` shows yours |
 | **macOS** | Intel or Apple silicon |
-| **Windows** | Windows 10 (1809 or later) or Windows 11, x64. Use the native ZIP or build with MSVC; WSL can use the Linux release |
+| **Windows** | Windows 10 (1809 or later) or Windows 11, x64. Use the PowerShell installer, the native ZIP, or a source build with MSVC. WSL can use the Linux release |
 | **Alpine and other musl systems** | Build from source; the release builds need glibc |
 | **Terminal** | Any modern terminal. Pictures show as real images in kitty, Ghostty, iTerm2 and WezTerm, and as coloured blocks elsewhere |
 
@@ -80,6 +80,32 @@ curl -fsSL https://raw.githubusercontent.com/linuztx/alter-zero/main/install.sh 
 ```
 
 Running the script again reinstalls, or upgrades to the newest release.
+
+## Install on Windows
+
+On Windows x64, run this in PowerShell (no administrator access needed):
+
+```powershell
+& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop 'https://raw.githubusercontent.com/linuztx/alter-zero/main/install.ps1').Content))
+```
+
+It downloads the ZIP from the latest release, verifies it against
+`SHA256SUMS`, and installs `%LOCALAPPDATA%\AlterZero\bin\alter-zero.exe`.
+The script adds the folder to your user `Path` and to the current shell, so
+`alter-zero --version` works right away from any folder. If another copy
+comes first on PATH, the installer shows you how to run the new one by its
+full path instead. Already-open terminals may need to be restarted from the
+Start menu to pick up the new PATH.
+
+Windows PowerShell 5.1 and PowerShell 7 both work; no separate ZIP tool is
+needed. The release must include a Windows x64 ZIP.
+
+Close Alter Zero and run the same line again to upgrade. To install a
+specific Windows release, set `$env:ALTER_ZERO_VERSION = 'vX.Y.Z'` before
+running the line, then clear it with `Remove-Item Env:ALTER_ZERO_VERSION`.
+You can also review [the script](../../install.ps1) first or
+[download the ZIP by hand](#windows-x64). If you are inside WSL, use the
+Linux command above instead.
 
 ## Install with npm
 
@@ -239,6 +265,7 @@ Remove the binary the way you installed it:
 | Installed with | Remove with |
 | --- | --- |
 | Linux/macOS script or archive | `rm ~/.local/bin/alter-zero` (or the directory you chose), and the `PATH` line if you added one |
+| Windows PowerShell installer | Close Alter Zero, delete `%LOCALAPPDATA%\AlterZero\bin\alter-zero.exe`, and remove that folder's entry from your user `Path` in **Edit environment variables for your account** |
 | Windows ZIP | Close Alter Zero and delete the extracted files, including `alter-zero.exe` wherever you moved it |
 | npm | `npm uninstall -g @linuztx/alter-zero` |
 | The AUR | `sudo pacman -R alter-zero-bin` |

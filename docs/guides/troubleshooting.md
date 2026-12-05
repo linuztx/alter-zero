@@ -8,8 +8,15 @@ message's words is the quickest way in.
 
 ### command not found after installing
 
-The install directory isn't on your `PATH`. The installer prints the line to
-add for your shell. For bash on Linux it is:
+On Windows, the [PowerShell installer](installation.md#install-on-windows)
+updates PATH in the shell where you ran it. If another terminal is still
+using its old PATH, close it and start it again from the Start menu. Run
+`Get-Command alter-zero` to see which copy PowerShell finds. If an older copy
+comes first, remove it or run the new executable directly with
+`& "$env:LOCALAPPDATA\AlterZero\bin\alter-zero.exe"`.
+
+On Linux or macOS, the installer prints the PATH line to add for your shell.
+For bash on Linux it is:
 
 ```bash
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
@@ -24,7 +31,9 @@ where it is).
 
 | Message | What to do |
 | --- | --- |
-| `This installer does not run on native Windows` | [Download the Windows x64 ZIP](installation.md#windows-x64), or run the shell installer inside WSL |
+| `This installer does not run on native Windows` | [Use the PowerShell installer](installation.md#install-on-windows), or run the shell installer inside WSL |
+| `Could not download alter-zero-…-x86_64-pc-windows-msvc.zip` | Check that the release includes a Windows x64 ZIP. Older releases may not have one |
+| `Could not create SSL/TLS secure channel` | The installer needs an HTTPS connection to GitHub with TLS 1.2 or newer. Check your Windows TLS settings or [download the ZIP in your browser](installation.md#windows-x64) |
 | `this Linux uses musl, and the release build needs glibc` | [Build from source](installation.md#build-from-source) |
 | `glibc 2.NN is older than the 2.35 the release build needs` | Build from source, or use a newer distribution |
 | `no SHA-256 tool found` | Install `sha256sum`, `shasum` or `openssl` |
@@ -55,7 +64,7 @@ xattr -d com.apple.quarantine ~/.local/bin/alter-zero
 
 | Message | What to do |
 | --- | --- |
-| `self-update is not available on native Windows` | [Replace the executable from the newer ZIP](updating.md#update-on-windows), or rebuild if you installed from source |
+| `self-update is not available on native Windows` | [Update using the same method you installed with](updating.md#update-on-windows) |
 | `… installed … — update it with npm instead` (or pnpm, Yarn, Bun) | Run the command it prints |
 | `… is a cargo build directory, not an install` | Update the clone with `git pull` and build again |
 | `/usr/bin is not writable` | This is the AUR package: update it with your AUR helper |

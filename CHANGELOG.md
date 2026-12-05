@@ -18,7 +18,12 @@ release heading when a version is cut.
   and `!` composer use Windows PowerShell, with captured output, background
   wait/list/stop, and process-tree cleanup. Interactive child sessions remain
   Unix-only. GitHub releases include a Windows x64 ZIP with `alter-zero.exe`
-  and a SHA-256 checksum in `SHA256SUMS`; no installer or npm package is needed.
+  and a SHA-256 checksum in `SHA256SUMS`.
+
+- **One-line install on Windows x64.** The native PowerShell installer
+  verifies the release ZIP and puts `alter-zero.exe` in
+  `%LOCALAPPDATA%\AlterZero\bin`. It updates your user `Path` and the current
+  shell so `alter-zero` works from any folder, without administrator access.
 
 - **Guides for using Alter Zero.** `docs/guides/` walks through installing
   and updating, a first session, connecting each provider, everyday use,

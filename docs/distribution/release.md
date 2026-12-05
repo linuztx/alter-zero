@@ -33,8 +33,10 @@ git commit … && git tag -a vX.Y.Z -m "alter-zero vX.Y.Z" && git push origin HE
    `cargo doc --no-deps --lib`.
 3. **`build`** — one job per target. On Unix, `scripts/release.sh build TARGET`
    and `scripts/release.sh verify dist` build and check the tarball. On Windows,
-   `scripts/release/build-windows.ps1` builds and checks the ZIP. Each job uploads
-   `dist/` as a workflow artifact.
+   `scripts/release/build-windows.ps1` builds and checks the ZIP, then
+   `scripts/release/test-install-windows.ps1` tests installing it under both
+   Windows PowerShell 5.1 and PowerShell 7. Each job uploads `dist/` as a
+   workflow artifact.
 4. **`verify-release`** — downloads every `dist/`, requires exactly the
    five release targets with `verify --all-targets`, and renders the notes
    (`scripts/release.sh notes`) into the job summary. On a rehearsal this
@@ -66,8 +68,8 @@ a pull request rehearsal exercises this without creating a release.
 A `.tar.gz` would reuse more of the Unix path, but a ZIP opens directly in
 Explorer. A separate upload after publishing would leave a partial release
 if the Windows build failed. The Windows ZIP is therefore a fifth required
-build for the release workflow, not a Windows npm package, installer, or
-self-updater.
+build for the release workflow. The PowerShell installer uses that same ZIP;
+there is no separate installer asset, Windows npm package, or self-updater.
 
 | Asset | Platform | Built on |
 | --- | --- | --- |
@@ -158,7 +160,9 @@ ahead of the builds themselves. One `sha256sum -c` file covers every
 archive, so `install.sh` reads its line for the asset it just downloaded
 and still refuses to install anything it cannot verify.
 
-## The installer
+## The installers
+
+### Linux and macOS
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/linuztx/alter-zero/main/install.sh | sh
@@ -166,9 +170,9 @@ curl -fsSL https://raw.githubusercontent.com/linuztx/alter-zero/main/install.sh 
 
 `install.sh` at the repository root is the one line the README leads with.
 It maps `uname` to a target triple. It refuses native Windows and points to
-[the ZIP](../guides/installation.md#windows-x64); for musl or glibc older than
-2.35, it points to a source build. On supported systems it reads the latest
-tag off github.com's `/releases/latest` redirect
+[the PowerShell installer](../guides/installation.md#install-on-windows); for
+musl or glibc older than 2.35, it points to a source build. On supported systems
+it reads the latest tag off github.com's `/releases/latest` redirect
 — curl's final URL, or the last `Location:` header wget prints where there
 is no curl; never the API, which is rate-limited per address and knows
 nothing of `ALTER_ZERO_INSTALL_BASE_URL` (`ALTER_ZERO_VERSION=vX.Y.Z` or
@@ -219,6 +223,42 @@ its three variables filled in, and there is no second install path to keep
 correct. `release_server.py` therefore also serves the installer at
 `/install.sh` (its optional third argument), which is what lets `smoke.sh`
 Phase 116 run that command end to end against a packaged fake release.
+
+### Native Windows
+
+The [PowerShell one-liner](../guides/installation.md#install-on-windows) runs
+`install.ps1` from `main` in the current shell. It works with inbox Windows
+PowerShell 5.1 as well as PowerShell 7 on Windows x64. A script can reuse the
+ZIP we already publish and update PATH without elevation; an MSI would add a
+second release artifact, and a raw `.exe` download would leave PATH setup to
+the user. WSL continues to use `install.sh` and the Linux archive.
+
+Like `install.sh`, the script reads the `/releases/latest` redirect rather
+than calling the GitHub API. `ALTER_ZERO_VERSION` pins a tag (with or without
+`v`) and `ALTER_ZERO_INSTALL_BASE_URL` lets the tests substitute a loopback
+release server. The script requires the Windows ZIP's exact SHA-256 entry in
+`SHA256SUMS`. It extracts and checks `alter-zero.exe --version` in a temporary
+directory before touching the install. The staged file lands beside the old
+one so it can be moved or replaced whole; if Windows has the old executable
+locked, close Alter Zero and rerun the installer. The script needs no
+administrator access, profile edits, or changes to execution policy.
+
+The only installed file is `%LOCALAPPDATA%\AlterZero\bin\alter-zero.exe`.
+After installing it, append its directory to the current user's `Path` and
+to this PowerShell process's PATH if not already present. Preserve other
+entries, any unexpanded variables and the registry value type. Notify Windows
+of the user environment change for future shells; other running shells keep
+their own PATH. Rerunning the one-liner upgrades the binary without adding a
+second PATH entry. If a different command takes precedence on PATH, the
+installer reports it and prints the full path to the new executable.
+`alter-zero update` still does not install on Windows.
+
+The release job runs `scripts/release/test-install-windows.ps1 -Archive <ZIP>`
+in both PowerShell versions against the actual packaged binary. With Python
+on PATH, this test serves the ZIP and the script on loopback, runs the guide's
+one-liner with that URL, and uses a disposable user registry key and install
+folder. It checks command lookup from another directory, reinstallation,
+missing and mismatched checksums, a locked executable, and PATH precedence.
 
 ## The scripts
 

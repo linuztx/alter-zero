@@ -76,7 +76,9 @@ terminal is restored. Native tests also cover redirected headless input,
 exit codes, and process-tree cleanup. The existing Unix gate and tmux smoke
 suite still cover Bash and the Unix viewport.
 
-The release workflow builds the native x64 MSVC binary and runs it from the
-ZIP it publishes (`docs/distribution/release.md`). Windows users can
-[download and verify the ZIP](../guides/installation.md#windows-x64) or build
-from source. The shell installer, npm packages and self-updater remain Unix-only.
+The release workflow builds the native x64 MSVC binary, runs it from the
+ZIP it publishes, and tests the native PowerShell installer against it
+(`docs/distribution/release.md`). Windows users can
+[run the one-liner](../guides/installation.md#install-on-windows),
+[download and verify the ZIP](../guides/installation.md#windows-x64), or build
+from source. `install.sh`, npm packages and the self-updater remain Unix-only.

@@ -22,6 +22,8 @@ on:
       - scripts/release.sh
       - scripts/release/**
       - install.sh
+      - install.ps1
+      - docs/guides/installation.md
       - npm/**
   workflow_dispatch:
     inputs:
@@ -135,6 +137,14 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: ./scripts/release/build-windows.ps1
+      - name: Test the installer in Windows PowerShell 5.1
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./scripts/release/test-install-windows.ps1 -Archive (Get-Item dist/alter-zero-*-x86_64-pc-windows-msvc.zip).FullName
+      - name: Test the installer in PowerShell 7
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/release/test-install-windows.ps1 -Archive (Get-Item dist/alter-zero-*-x86_64-pc-windows-msvc.zip).FullName
       - uses: actions/upload-artifact@v7
         with:
           name: dist-${{ matrix.target }}

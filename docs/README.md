@@ -46,7 +46,7 @@ use and extending the agent. Every other folder here is design notes.
 | [config/](config/) | `/settings`, per-directory state, the project `.alter-zero/` layer, the trust review, `.agents/` |
 | [sessions/](sessions/) | Rollout files and `/resume`, rollout records, filesystem checkpoints, the per-session model |
 | [cli/](cli/) | Flags, `--help`, `--continue`/`--resume`, `[PROMPT]`, headless `-p`, the `mcp` subcommand, running inside herdr |
-| [distribution/](distribution/) | Releases and `install.sh`, npm, AUR, Docker, the update check, telemetry |
+| [distribution/](distribution/) | Releases and install scripts, npm, AUR, Docker, the update check, telemetry |
 | [performance/](performance/) | Measured budgets: memory, the idle text layout, input latency, binary size, build time |
 | [testing/](testing/) | The smoke suite and the dummy backend |
 
@@ -96,7 +96,7 @@ For a whole area:
 | `providers.toml` | [llm/llm](llm/llm.md), [providers/user-providers](providers/user-providers.md) |
 | `prompts/` (persona, environment, classifier, compaction) | [context/environment](context/environment.md), [context/system-prompt](context/system-prompt.md), [tools/permissions](tools/permissions.md), [context/compact](context/compact.md) |
 | `scripts/smoke.sh`, `scripts/smoke/` | [testing/smoke](testing/smoke.md) |
-| `scripts/release.sh`, `scripts/release/`, `install.sh`, `.github/workflows/` | [distribution/release](distribution/release.md) |
+| `scripts/release.sh`, `scripts/release/`, `install.sh`, `install.ps1`, `.github/workflows/` | [distribution/release](distribution/release.md) |
 | `npm/`, `aur/`, `docker/`, `telemetry/` | [distribution/npm](distribution/npm.md), [distribution/aur](distribution/aur.md), [distribution/docker](distribution/docker.md), [distribution/telemetry](distribution/telemetry.md) |
 | `tests/*_memory.rs`, `examples/*_probe.rs` | [performance/memory](performance/memory.md), [performance/input-latency](performance/input-latency.md) |
 | `vendor/` | [`vendor/README.md`](../vendor/README.md), [performance/input-latency](performance/input-latency.md) |

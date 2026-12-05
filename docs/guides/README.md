@@ -22,7 +22,7 @@ Read these four in order:
 
 | Guide | What it helps you do |
 | --- | --- |
-| [Install Alter Zero](installation.md) | Install on Linux or macOS, check the install, uninstall |
+| [Install Alter Zero](installation.md) | Install on Linux, macOS or Windows, check the install, uninstall |
 | [Update Alter Zero](updating.md) | Keep the app current, pin a version, see what changed |
 | [Quickstart](quickstart.md) | Go from a fresh install to a first finished task |
 | [Connect a model](connecting-models.md) | Sign in to a provider, run a local model, add your own provider, pick a model and its thinking effort |

@@ -326,5 +326,5 @@ published is skipped.
   explains why), so Alpine gets the launcher's explanation; a glibc older
   than 2.35 installs and then fails in the dynamic loader. Building from
   source covers both.
-- **Native Windows** has no npm package. Use the [Windows ZIP](../guides/installation.md#windows-x64)
+- **Native Windows** has no npm package. Use the [PowerShell installer](../guides/installation.md#install-on-windows),
   or install the Linux package inside WSL.

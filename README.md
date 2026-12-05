@@ -59,7 +59,7 @@ Alter Zero is an open-source AI coding agent written in Rust, inspired by Claude
 
 ## Quick start
 
-Alter Zero runs on **Linux** (x86_64, arm64) and **macOS** (Intel, Apple silicon) in a modern terminal. On **Windows x64**, [download the native ZIP](docs/guides/installation.md#windows-x64) to use PowerShell, or use the Linux release in WSL.
+Alter Zero runs on **Linux** (x86_64, arm64), **macOS** (Intel, Apple silicon), and **Windows x64** in a modern terminal. The native Windows build uses PowerShell; inside WSL, use the Linux build.
 
 ### Install
 
@@ -71,7 +71,15 @@ curl -fsSL https://raw.githubusercontent.com/linuztx/alter-zero/main/install.sh 
 
 It picks the build for your machine, verifies its SHA-256 against the checksum published with the release, installs `alter-zero` into `~/.local/bin`, and tells you if that directory is not on your `PATH`.
 
-Or install the same build with npm:
+On Windows x64, run this in PowerShell:
+
+```powershell
+& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop 'https://raw.githubusercontent.com/linuztx/alter-zero/main/install.ps1').Content))
+```
+
+It verifies the release ZIP, installs to `%LOCALAPPDATA%\AlterZero\bin`, and adds that folder to your user `Path` and the current shell. No administrator access or separate ZIP tool is needed.
+
+On Linux or macOS, you can also install with npm:
 
 ```bash
 npm install -g @linuztx/alter-zero
@@ -82,7 +90,7 @@ The [installation guide](docs/guides/installation.md) covers every method, inclu
 <details>
 <summary><strong>Install options</strong></summary>
 
-Set `ALTER_ZERO_INSTALL_DIR` to install somewhere else, or `ALTER_ZERO_VERSION=vX.Y.Z` to pin a release. [`CHANGELOG.md`](CHANGELOG.md) records what changed between versions.
+On Linux and macOS, set `ALTER_ZERO_INSTALL_DIR` to install somewhere else, or `ALTER_ZERO_VERSION=vX.Y.Z` to pin a release. See [Install on Windows](docs/guides/installation.md#install-on-windows) for pinning in PowerShell. [`CHANGELOG.md`](CHANGELOG.md) records what changed between versions.
 
 ```bash
 ALTER_ZERO_INSTALL_DIR="$HOME/bin" ALTER_ZERO_VERSION=v0.1.0 \

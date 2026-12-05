@@ -197,6 +197,7 @@ red run is read for what it is.
 | Whole-session stress | `cargo build --release && python3 scripts/stress_mem.py target/release/alter-zero --turns 12` (`--massif DIR` for heap snapshots per stage), and `python3 scripts/mixed_mem.py target/release/alter-zero` for a session that ends on `/resume` | you want the end-to-end figure: a real binary, a loopback stand-in for the model, large outputs, reads, edits, writes, Ctrl+O, Ctrl+D, a resize, `/clear` and `/resume` (`docs/performance/memory.md`) |
 | Telemetry collector | `(cd telemetry && node --test)` | you changed `telemetry/` |
 | Release tooling | `scripts/release.sh selftest` and `scripts/release.sh check` | you changed `scripts/release/`, `install.sh` or `npm/` |
+| Native Windows installer | `scripts/release/test-install-windows.ps1 -Archive <Windows ZIP>` (needs Python on PATH) | you changed `install.ps1`; use Windows PowerShell 5.1 and PowerShell 7 |
 | npm launcher | `(cd npm && node --test)` | you changed `npm/` |
 | Container | `python3 -m unittest discover -s docker/tests -p 'test_*.py'` | you changed `docker/` |
 | Built-in skill scripts | `python3 -m unittest discover -s prompts/skills/web-search/scripts -p 'test_*.py'` | you changed `prompts/skills/web-search/scripts/` |
