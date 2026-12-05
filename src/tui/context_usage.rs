@@ -28,6 +28,13 @@ impl Session<'_> {
             Some(agent_type) => {
                 let tools = self.models.backend().agent_tool_definitions(&agent_type);
                 self.app.set_agent_tool_definitions(tools);
+                // …and what tool search holds back from that type, counted
+                // once its transcript loads it (docs/tools/tool-search.md).
+                let deferred = self
+                    .models
+                    .backend()
+                    .agent_deferred_tool_definitions(&agent_type);
+                self.app.set_agent_deferred_tool_definitions(deferred);
             }
             None => {
                 let tools = self.models.backend().tool_definitions();

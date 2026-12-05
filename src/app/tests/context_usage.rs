@@ -464,6 +464,52 @@ fn inside_an_agent_view_the_page_is_the_agents_window() {
     );
 }
 
+#[test]
+fn inside_an_agent_view_the_tools_its_transcript_loaded_ride_with_its_own() {
+    // Tool search splits a subagent's tools as it does the lead's
+    // (docs/tools/tool-search.md *Subagents*): what its own transcript loaded
+    // rides its next request, and the rest is held back.
+    let mut app = session();
+    app.begin_stream();
+    app.start_agent_group(false, &agent_specs(false));
+    app.set_agent_tool_definitions(Arc::from(vec![tool("read", 500)]));
+    app.set_agent_deferred_tool_definitions(Arc::from(vec![
+        tool("taskcreate", 900),
+        tool("mcp__github__create_issue", 1_500),
+    ]));
+    for event in [
+        StreamEvent::ToolStart {
+            name: "ToolSearch".into(),
+            args: "select:taskcreate".into(),
+            detail: None,
+            arguments: Some(r#"{"query":"select:taskcreate"}"#.into()),
+        },
+        StreamEvent::ToolAnswered {
+            display: "Loaded 1 tool: taskcreate".into(),
+            result: "Loaded: taskcreate\nThey are in your tool list now — call them directly."
+                .into(),
+            truncated: false,
+            run: crate::stream::ToolRun::default(),
+        },
+    ] {
+        app.apply_agent_event("a1", &event);
+    }
+    app.open_agent_view("a1");
+    app.open_context_usage();
+    assert_eq!(
+        tokens(&app, Category::SystemTools),
+        count_tokens(&"x".repeat(500)) + count_tokens(&"x".repeat(900)),
+        "the loaded tool rides the agent's request"
+    );
+    let held = app
+        .context_usage
+        .as_ref()
+        .and_then(|page| page.breakdown.held_back)
+        .expect("the server's tool still waits");
+    assert_eq!(held.tools, 1);
+    assert_eq!(held.tokens, count_tokens(&"x".repeat(1_500)));
+}
+
 // ===== the usage ledgers =====
 
 #[test]

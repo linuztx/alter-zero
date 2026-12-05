@@ -364,7 +364,8 @@ permission gate, the hooks and the classifier see it as any other call.
 A subagent's tools are its type's allowlist over the session's set
 (`docs/agents/subagents.md`), split the same way: its catalog is the deferrable
 tools its type may call, its briefing carries their listing, and its rounds
-derive what is loaded from its own messages. A type whose `tools:` names its
+— and its session view's `/context` page (below) — derive what is loaded
+from its own messages. A type whose `tools:` names its
 tools explicitly and leaves out `ToolSearch` gets them all inline (Claude
 Code's rule): the author listed what the agent needs, so nothing should wait
 behind a search the agent was never given.
@@ -380,15 +381,24 @@ rows, whose detail opens on what is held back —
 `8 tool schemas (≈964 tokens) stay out of every request until the model loads
 them.` (`context_usage::Breakdown::held_back`) — over its rows.
 
+Inside a subagent's session view it counts that agent's split the same way:
+its type's tools plus the ones its own transcript has loaded, and the rest of
+its catalog held back (`ReplySource::agent_deferred_tool_definitions`, built
+and kept by the backend with the type's sent set).
+
 ## Tests
 
 - `llm::tool_search` — the policy, the split, every query form, the gates
   (each proven by a test that fails without it), the answer's two texts, the
   derivation's every rule, the catalog-order specs and the listing's tiers.
 - `llm::backend` — the split through every attachment in any order, the
-  subagent rule, the briefing, the round's widened client and its native
+  subagent rule and the held-back half its view's page counts, the
+  briefing, the round's widened client and its native
   marks, the refusal latch, and a turn over a loopback stub whose second
   request carries the tool the first round loaded.
+- `app::tests::context_usage` — `/context` and the footer gauge's whole
+  count the schemas the conversation loaded, and inside an agent's session
+  view the ones its own transcript loaded, with the rest held back.
 - `llm::anthropic` / `llm::openai` — the native shape, its gates, and a
   request deferring a tool sending no header it did not send before.
 - `llm::tool_search` / `settings` — the three values, their grammar and

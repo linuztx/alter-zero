@@ -119,6 +119,16 @@ pub trait ReplySource {
         Arc::default()
     }
 
+    /// The tools tool search holds back from a **subagent** of `agent_type`
+    /// (`docs/tools/tool-search.md` *Subagents*) — what its session view's
+    /// `/context` page counts once its transcript loads them, and holds back
+    /// until then, as [`deferred_tool_definitions`](ReplySource::deferred_tool_definitions)
+    /// is for the lead's. Empty for a backend that defers nothing.
+    fn agent_deferred_tool_definitions(&self, agent_type: &str) -> Arc<[ToolDefinition]> {
+        let _ = agent_type;
+        Arc::default()
+    }
+
     /// The model a **subagent** of `agent_type` runs on when its definition
     /// pins one (`model:` — `docs/agents/subagents.md`), or `None` when it inherits
     /// the session's. Surfaced beside the two above and for the same reason:

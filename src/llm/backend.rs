@@ -84,7 +84,7 @@ pub struct LlmBackend {
     /// provider and model take it, and latched off — for every clone, its
     /// subagents' included — the first time the provider refuses it.
     native_tool_search: Arc<std::sync::atomic::AtomicBool>,
-    /// The last subagent tool set `agent_tool_definitions` built, kept with
+    /// The last subagent tool set `agent_tool_sets` built, kept with
     /// the type and the allowlist it was built from — the one input a
     /// rescan rewrites in place. The skills verdict and the MCP set are this
     /// backend's as built, and the boundary rebuilds the backend when either
@@ -1472,48 +1472,15 @@ impl ReplySource for LlmBackend {
 
     /// The tools a subagent of `agent_type` is launched with — built by the
     /// same `subagent_tool_specs` its launch calls, through the type's
-    /// allowlist. Its session view's `/context` page asks at every loop
-    /// bottom, so the set is kept until the type or its allowlist moves; like
-    /// the lead's own, it is this backend's as built.
+    /// allowlist ([`LlmBackend::agent_tool_sets`]).
     fn agent_tool_definitions(&self, agent_type: &str) -> Arc<[ToolDefinition]> {
-        if !self.tools_enabled {
-            return Arc::default();
-        }
-        let allowed = self
-            .subagents
-            .find(agent_type)
-            .map_or(crate::subagents::AgentTools::All, |def| def.tools);
-        // What its rounds send: tool search's split, when it applies, leaves
-        // the deferred tools out (docs/tools/tool-search.md *Subagents*).
-        let build = |allowed: &crate::subagents::AgentTools| {
-            ToolDefinition::from_specs(
-                &subagent_tools(
-                    self.skills.is_some(),
-                    self.imagegen.is_some(),
-                    self.mcp.as_ref(),
-                    allowed,
-                    self.tool_search,
-                    self.subagent_config().window_for(agent_type),
-                )
-                .0,
-            )
-        };
-        let Ok(mut memo) = self.agent_tools.lock() else {
-            return build(&allowed);
-        };
-        if let Some(kept) = memo.as_ref()
-            && kept.agent_type == agent_type
-            && kept.allowed == allowed
-        {
-            return Arc::clone(&kept.tools);
-        }
-        let tools = build(&allowed);
-        *memo = Some(AgentToolsMemo {
-            agent_type: agent_type.to_string(),
-            allowed,
-            tools: Arc::clone(&tools),
-        });
-        tools
+        self.agent_tool_sets(agent_type).0
+    }
+
+    /// The tools tool search holds back from a subagent of `agent_type` — the
+    /// other half of the same split ([`LlmBackend::agent_tool_sets`]).
+    fn agent_deferred_tool_definitions(&self, agent_type: &str) -> Arc<[ToolDefinition]> {
+        self.agent_tool_sets(agent_type).1
     }
 
     /// The model a subagent of `agent_type` is launched on when its
@@ -1637,6 +1604,46 @@ struct SubagentConfig {
 }
 
 impl LlmBackend {
+    /// A subagent type's tool set for its session view's `/context` page, as
+    /// its launch splits it: the tools its rounds send, and the ones tool
+    /// search holds back from them until its transcript loads them
+    /// (`docs/tools/tool-search.md` *Subagents*). The page asks at every loop
+    /// bottom, so the pair is kept until the type or its allowlist moves; like
+    /// the lead's own, it is this backend's as built.
+    fn agent_tool_sets(&self, agent_type: &str) -> (Arc<[ToolDefinition]>, Arc<[ToolDefinition]>) {
+        if !self.tools_enabled {
+            return (Arc::default(), Arc::default());
+        }
+        let allowed = self
+            .subagents
+            .find(agent_type)
+            .map_or(crate::subagents::AgentTools::All, |def| def.tools);
+        let build = |allowed: &crate::subagents::AgentTools| {
+            let (specs, deferred) = self.subagent_config().tools_for(agent_type, allowed);
+            (
+                ToolDefinition::from_specs(&specs),
+                ToolDefinition::from_specs(deferred.specs()),
+            )
+        };
+        let Ok(mut memo) = self.agent_tools.lock() else {
+            return build(&allowed);
+        };
+        if let Some(kept) = memo.as_ref()
+            && kept.agent_type == agent_type
+            && kept.allowed == allowed
+        {
+            return (Arc::clone(&kept.tools), Arc::clone(&kept.deferred));
+        }
+        let (tools, deferred) = build(&allowed);
+        *memo = Some(AgentToolsMemo {
+            agent_type: agent_type.to_string(),
+            allowed,
+            tools: Arc::clone(&tools),
+            deferred: Arc::clone(&deferred),
+        });
+        (tools, deferred)
+    }
+
     /// The bundled config a subagent run needs (see [`SubagentConfig`]).
     fn subagent_config(&self) -> SubagentConfig {
         SubagentConfig {
@@ -1793,13 +1800,15 @@ impl SubagentConfig {
     }
 }
 
-/// The subagent tool set a backend last built for the `/context` page, with
-/// the type and the allowlist it was built from (`docs/context/context-usage.md`).
+/// The subagent tool set a backend last built for the `/context` page — the
+/// tools sent and the ones tool search holds back — with the type and the
+/// allowlist it was built from (`docs/context/context-usage.md`).
 #[derive(Debug)]
 struct AgentToolsMemo {
     agent_type: String,
     allowed: crate::subagents::AgentTools,
     tools: Arc<[ToolDefinition]>,
+    deferred: Arc<[ToolDefinition]>,
 }
 
 /// A subagent's tool set: the built-ins its definition's `allowed` list
@@ -4825,6 +4834,30 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             ]
         );
         assert_eq!(names("searcher"), ["bash", "read", "toolsearch"]);
+    }
+
+    #[test]
+    fn a_subagent_types_deferred_half_is_reported_for_its_page() {
+        // Its session view's `/context` counts what its transcript loaded
+        // from this half, and holds the rest back (docs/tools/tool-search.md
+        // *Subagents*).
+        let backend = LlmBackend::configure(ModelConfig::fallback(), None, true)
+            .with_tool_search(tool_search::ToolSearchMode::On);
+        let deferred = |backend: &LlmBackend| {
+            definition_names(&ReplySource::agent_deferred_tool_definitions(
+                backend,
+                crate::agents::GENERAL_PURPOSE,
+            ))
+        };
+        assert_eq!(
+            deferred(&backend),
+            ["bashsend", "bashwait", "bashkill", "bashlist"]
+        );
+        let sent = ReplySource::agent_tool_definitions(&backend, crate::agents::GENERAL_PURPOSE);
+        assert!(!definition_names(&sent).contains(&"bashsend".to_string()));
+        // Search off: every tool rides the request, so nothing is held back.
+        let inline = LlmBackend::configure(ModelConfig::fallback(), None, true);
+        assert!(deferred(&inline).is_empty());
     }
 
     #[test]

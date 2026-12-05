@@ -273,7 +273,10 @@ Ctrl+D and the footer gauge already follow (`docs/agents/agent-view-streaming.md
 agent's window — its own system prompt (`App::agent_system_prompt`), the tool
 set its type is offered (`ReplySource::agent_tool_definitions`, the same
 allowlisted set its launch builds — kept by the backend until the type or
-its allowlist moves, since the page asks at every loop bottom), its briefing
+its allowlist moves, since the page asks at every loop bottom) with, under
+tool search, the deferred tools its own transcript has loaded and the rest
+held back (`ReplySource::agent_deferred_tool_definitions`,
+`docs/tools/tool-search.md` *`/context`*), its briefing
 (`App::agent_system_reminder`) and its transcript — against the window of the
 model it runs on, with its own last request and a **This agent** ledger in
 place of the session's. A subagent compacts against its own window
