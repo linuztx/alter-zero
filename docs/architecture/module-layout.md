@@ -351,7 +351,7 @@ cores carry no process and are unit-tested alone; `spawn` is the I/O.
 | `probe.rs` | Linux's `/proc` answer to *is the program waiting for input*: the system call each of the session's threads is blocked in (`docs/tools/interactive-shell.md`). |
 | `pace.rs` | When the running cell is sent its next update — every interval, in a pause between two frames of the output. |
 | `report.rs` | What the model reads: the `Running`/`Stopped` frames over the output or the screen, and the model-only notes. |
-| `session.rs` | `SessionIo` — the two views, the wait, the look, and the exit handshake the monitor and the calls share. |
+| `session.rs` | `SessionIo` — the two views, the wait, the look, the exit handshake the monitor and the calls share, and the knock that wakes a backed-off monitor when a call begins to wait. |
 | `spawn.rs` | The boundary: the pseudo-terminal, the controlling-terminal tiers, the session environment, the line mode. |
 
 ### `src/plugins/` — the plugin system's pure half and its store

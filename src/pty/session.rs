@@ -4,7 +4,8 @@
 //!
 //! Three parties touch a session. Its **monitor** (a thread in
 //! [`crate::background`]) feeds every chunk of output in and records the
-//! exit. A **waiting call** — `bash` with `tty`, or `bash_session` — blocks
+//! exit; it looks less often while no call waits, so a call that begins to
+//! wait knocks it awake (`docs/performance/idle-cpu.md`). A **waiting call** — `bash` with `tty`, or `bash_session` — blocks
 //! until the session settles ([`super::settle`]) and then takes a **look**:
 //! the model-facing report of what happened since the previous one. And the
 //! **event loop** hears of the session through the registry's events.
@@ -21,7 +22,7 @@
 //! No process here: the tests drive it from threads standing in for the
 //! monitor, the way the agent loop is tested with fake rounds.
 
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use super::fold::{Fold, HeadTail};
@@ -92,6 +93,9 @@ const STREAM_MAX_BYTES: usize = 64 * 1024;
 pub struct SessionIo {
     state: Mutex<IoState>,
     changed: Condvar,
+    /// What wakes the session's monitor out of its idle poll
+    /// ([`SessionIo::wake_monitor`]), once the monitor has said how.
+    monitor_wake: OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl std::fmt::Debug for SessionIo {
@@ -298,6 +302,7 @@ impl SessionIo {
                 prompt_told_seq: 0,
             }),
             changed: Condvar::new(),
+            monitor_wake: OnceLock::new(),
         }
     }
 
@@ -322,13 +327,45 @@ impl SessionIo {
 
     /// Register a call as a waiter — **before** it acts on the session — and
     /// return the [`Mark`] its wait counts from. Every `begin_wait` must be
-    /// followed by [`end_wait`](Self::end_wait).
+    /// followed by [`end_wait`](Self::end_wait). Wakes the monitor, whose
+    /// idle poll may have backed off: the call's probe, line mode and exit
+    /// want it brisk from now on ([`unwatched_quiet`](Self::unwatched_quiet)).
     pub fn begin_wait(&self) -> Mark {
-        let mut state = self.lock();
-        state.waiters += 1;
-        Mark {
-            at: Instant::now(),
-            seq: state.seq,
+        let mark = {
+            let mut state = self.lock();
+            state.waiters += 1;
+            Mark {
+                at: Instant::now(),
+                seq: state.seq,
+            }
+        };
+        self.wake_monitor();
+        mark
+    }
+
+    /// How long the session has been quiet — no output, no input — with no
+    /// call waiting on it; `None` while one waits. What its monitor's idle
+    /// poll backs off by (`docs/performance/idle-cpu.md`): a session left to
+    /// itself is looked in on less and less often, one a call waits on as
+    /// often as the call needs.
+    #[must_use]
+    pub fn unwatched_quiet(&self) -> Option<Duration> {
+        let state = self.lock();
+        (state.waiters == 0).then(|| state.last_activity().elapsed())
+    }
+
+    /// Say how to wake the session's monitor ([`wake_monitor`](Self::wake_monitor)).
+    /// Set once, as the monitor starts; a second call changes nothing.
+    pub fn set_monitor_wake(&self, wake: Box<dyn Fn() + Send + Sync>) {
+        let _ = self.monitor_wake.set(wake);
+    }
+
+    /// Wake the session's monitor out of its idle poll to look at the session
+    /// now: a call has begun to wait on it, or it was told to stop. Nothing
+    /// to do for a session whose monitor said no way to wake it.
+    pub fn wake_monitor(&self) {
+        if let Some(wake) = self.monitor_wake.get() {
+            wake();
         }
     }
 
@@ -1196,6 +1233,56 @@ mod tests {
         assert!(SessionIo::new(true).is_tty());
         assert!(!SessionIo::new(false).is_tty());
         assert!(SessionIo::new(false).screen_text().is_none());
+    }
+
+    #[test]
+    fn a_session_nobody_waits_on_counts_its_quiet_from_its_last_activity() {
+        let io = SessionIo::new(true);
+        io.lock().last_output = Some(Instant::now() - Duration::from_secs(5));
+        let quiet = io.unwatched_quiet().expect("nobody waits");
+        assert!(quiet >= Duration::from_secs(5), "{quiet:?}");
+
+        io.absorb(b"more");
+        let quiet = io.unwatched_quiet().expect("nobody waits");
+        assert!(quiet < Duration::from_secs(5), "output ends the quiet");
+
+        io.lock().last_output = Some(Instant::now() - Duration::from_secs(5));
+        io.note_input(b"y");
+        let quiet = io.unwatched_quiet().expect("nobody waits");
+        assert!(quiet < Duration::from_secs(5), "so do keys");
+    }
+
+    #[test]
+    fn a_session_a_call_waits_on_is_watched() {
+        let io = SessionIo::new(true);
+        io.lock().last_output = Some(Instant::now() - Duration::from_secs(5));
+        let _since = io.begin_wait();
+        assert_eq!(io.unwatched_quiet(), None, "the call is watching");
+        assert_eq!(io.end_wait(), None);
+        assert!(io.unwatched_quiet().is_some(), "and then nobody is");
+        assert_eq!(
+            SessionIo::waited(true).unwatched_quiet(),
+            None,
+            "a launch's session is waited on from birth"
+        );
+    }
+
+    #[test]
+    fn a_call_that_begins_to_wait_wakes_the_monitor() {
+        let io = SessionIo::new(true);
+        // No monitor yet: nothing to wake.
+        let _since = io.begin_wait();
+        assert_eq!(io.end_wait(), None);
+
+        let wakes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = Arc::clone(&wakes);
+        io.set_monitor_wake(Box::new(move || {
+            count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }));
+        let _since = io.begin_wait();
+        assert_eq!(wakes.load(std::sync::atomic::Ordering::Relaxed), 1);
+        io.wake_monitor();
+        assert_eq!(wakes.load(std::sync::atomic::Ordering::Relaxed), 2);
     }
 
     #[test]
