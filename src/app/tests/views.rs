@@ -670,6 +670,116 @@ fn an_idle_conversation_asks_for_no_animation_frames() {
     assert!(!app.wants_animation_frames());
 }
 
+// --- What an idle screen costs (docs/performance/idle.md) ---
+
+/// A permission request from the main turn — no agent anywhere.
+fn write_permission() -> crate::permission::PermissionRequest {
+    crate::permission::PermissionRequest {
+        id: "p1".to_string(),
+        kind: crate::permission::PermissionKind::Write,
+        target: "hello.py".to_string(),
+        body: String::new(),
+        detail: None,
+        agent: None,
+        agent_id: None,
+        check_failure: None,
+    }
+}
+
+#[test]
+fn an_open_permission_prompt_stops_the_animation_frames_mid_turn() {
+    // The prompt replaces the whole live region — the status line's shimmer
+    // and its clock included — and the turn is parked on the user's answer,
+    // so a re-arm repainted an unchanged prompt ~31 times a second for as
+    // long as the user was away: 6.5% of a core, measured on Linux.
+    let mut app = App::new();
+    app.begin_stream();
+    app.open_permission(write_permission());
+    assert!(app.turn_active(), "the turn is still the prompt's");
+    assert!(
+        !app.wants_animation_frames(),
+        "nothing on a waiting prompt moves at 30 fps"
+    );
+}
+
+#[test]
+fn an_open_question_stops_the_animation_frames_mid_turn() {
+    // The `AskUserQuestion` modal is the same page: the whole live region,
+    // over a turn parked on the user. Its one clock — the idle countdown —
+    // books its own frame a second (`Session::tick_ask_clock`).
+    let mut app = App::new();
+    app.begin_stream();
+    app.open_ask(crate::ask::AskRequest {
+        id: "q1".to_string(),
+        questions: vec![crate::ask::AskQuestion {
+            question: "Which one?".to_string(),
+            header: "Pick".to_string(),
+            options: vec![
+                crate::ask::AskOption {
+                    label: "This".to_string(),
+                    description: String::new(),
+                    preview: None,
+                },
+                crate::ask::AskOption {
+                    label: "That".to_string(),
+                    description: String::new(),
+                    preview: None,
+                },
+            ],
+            multi_select: false,
+        }],
+    });
+    assert!(app.turn_active());
+    assert!(!app.wants_animation_frames());
+}
+
+#[test]
+fn a_settled_agent_lingering_on_the_roster_asks_for_no_animation_frames() {
+    // A running agent's row ticks — its elapsed, its blinking bullet — so it
+    // keeps the chain going with no turn active. A settled one is a still
+    // row for the half minute it lingers: its clock stopped with it, and the
+    // sweep that drops it books one frame for its own deadline. Re-arming
+    // for it painted thirty frames a second that changed nothing.
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_agent_group(true, &agent_specs(true));
+    let launched = |id: &str| AgentCallDone {
+        id: id.into(),
+        output: format!("launched {id}"),
+        ok: true,
+    };
+    app.finish_agent_group(true, &[launched("a1"), launched("a2")]);
+    app.finish_stream();
+    app.end_turn(1);
+    assert!(!app.turn_active());
+    assert!(
+        app.wants_animation_frames(),
+        "running background agents still tick"
+    );
+    for id in ["a1", "a2"] {
+        app.apply_agent_event(id, &StreamEvent::Chunk("done".into()));
+        app.apply_agent_event(id, &StreamEvent::StreamDone);
+    }
+    assert!(
+        app.agents().iter().all(|run| run.status.is_final()),
+        "both settled"
+    );
+    assert!(!app.agents().is_empty(), "and both still listed");
+    assert!(!app.wants_animation_frames());
+}
+
+#[test]
+fn the_background_band_asks_for_no_animation_chain() {
+    // The ↓ manager's only clock is a shell's Runtime on its details page,
+    // and that reads in whole seconds: it books a frame for its next change
+    // ([`App::background_tick_in`]) instead of thirty a second.
+    let mut app = App::new();
+    app.bg_started("bash_1", "sleep 1000", None, true, None);
+    app.open_background_view();
+    assert!(app.background_view.is_some());
+    assert!(!app.wants_animation_frames());
+}
+
 // --- ←/→ in the Ctrl+O transcript (docs/rendering/transcript-navigation.md) ---
 
 #[test]

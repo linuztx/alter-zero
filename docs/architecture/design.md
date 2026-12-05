@@ -98,7 +98,11 @@ an installer.
   `↓`. While a
   turn is active the draw branch re-arms an animation frame every 32 ms (codex's
   cadence), so the spinner runs, the shimmer waves, and the timer moves even
-  with no events. On
+  with no events — except under an inline modal (a permission prompt, a
+  question), which covers the whole live region: there the chain stops, and
+  what still moves (a countdown, a blink) books its own frame for the moment
+  it changes, as everything slower than the chain does
+  (`docs/performance/idle.md`). On
   finish the line is replaced by a dim, committed **`{done verb} for Ns`** summary
   — the past tense of the verb the line wore last (`Hatched for 12s`), the verb
   moving on every 30 s of a turn (`docs/screen/status-indicator.md`) —

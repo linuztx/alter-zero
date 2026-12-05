@@ -727,3 +727,55 @@ fn the_classifier_page_is_reachable_over_an_open_prompt() {
     assert_eq!(app.view, View::Conversation);
     assert!(app.permission().is_some());
 }
+
+// ===== What a waiting prompt repaints (docs/performance/idle.md) =====
+
+#[test]
+fn a_prompt_over_the_main_turns_own_call_is_a_still_frame() {
+    // The call it asks about waits on the user and is drawn at rest, and
+    // nothing else of the live region is on screen: the prompt changes only
+    // when a key or an event lands, and each of those brings its own frame.
+    let mut app = App::new();
+    app.begin_stream();
+    app.open_permission(write_request("p1"));
+    assert!(!app.prompt_blinks());
+}
+
+#[test]
+fn a_prompt_over_a_live_agent_group_blinks() {
+    // A subagent's request in the lead's view: the round's agent tree sits
+    // above the prompt, and its bullet blinks at the tool pulse while the
+    // other agents work — the one thing on a modal's page that moves with no
+    // event, so the loop books a frame for each turn of the blink.
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_agent_group(false, &agent_specs(false));
+    let mut asked = bash_request("p1");
+    asked.agent_id = Some("a1".to_string());
+    app.open_permission(asked);
+    assert!(app.prompt_blinks());
+}
+
+#[test]
+fn a_prompt_inside_the_asking_agents_view_is_a_still_frame() {
+    // There the context is that agent's own queue, drawn at rest; the lead's
+    // tree is not on this screen to blink.
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_agent_group(false, &agent_specs(false));
+    app.open_agent_view("a1");
+    let mut asked = bash_request("p1");
+    asked.agent_id = Some("a1".to_string());
+    app.open_permission(asked);
+    assert!(!app.prompt_blinks());
+}
+
+#[test]
+fn a_live_agent_group_without_a_prompt_is_not_the_prompts_blink() {
+    // In the strip the tree rides the 32 ms chain with the rest of the turn.
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_agent_group(false, &agent_specs(false));
+    assert!(!app.prompt_blinks());
+    assert!(app.wants_animation_frames());
+}

@@ -401,12 +401,12 @@ fn the_background_managers_details_page_flows_its_top() {
 
 #[test]
 fn the_details_pages_flowed_top_freezes_while_the_shell_ticks() {
-    // The details page live-tails: its runtime advances every second and its
-    // output box grows, at the 32ms animation cadence the open band keeps
-    // running (`App::wants_animation_frames`). Signing those rows would
-    // purge-rebuild the whole screen thirty times a second, so this one page
-    // signs the **shell it describes** instead: the rows committed above the
-    // region freeze there, which is what scrollback holds anyway.
+    // The details page live-tails: its runtime advances every second (the
+    // frame the page books for it, `App::background_tick_in`) and its output
+    // box grows as the shell prints. Signing those rows would purge-rebuild
+    // the whole screen every time either moved, so this one page signs the
+    // **shell it describes** instead: the rows committed above the region
+    // freeze there, which is what scrollback holds anyway.
     let mut app = tall_background_app();
     let (width, height) = (60u16, 19u16);
     let flowed: Vec<String> = view_flow(&app, width, height, NO_CAP)

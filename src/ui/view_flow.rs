@@ -316,10 +316,11 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
     }
     if let Some(view) = &app.background_view {
         // The ↓ manager band, last in the render precedence. Its **details**
-        // page live-tails: the runtime advances, the output box fills and the
-        // `Showing N lines` caption follows it, all at the 32 ms cadence an
-        // open band keeps running (`App::wants_animation_frames`). So it is
-        // signed on the shell it describes and its flowed top freezes —
+        // page live-tails: the runtime advances once a second (the frame the
+        // page books for it, `App::background_tick_in`), and the output box
+        // fills and the `Showing N lines` caption follows it as the shell
+        // prints. So it is signed on the shell it describes and its flowed
+        // top freezes —
         // where before it was skipped into no buffer at all, leaving the
         // conversation running straight into a headless box
         // (`docs/tools/background.md`). The **list** page changes only when a key

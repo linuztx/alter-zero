@@ -877,12 +877,21 @@ impl Session<'_> {
         // chat continuation) is dropped. Only the **row** goes: the registry
         // keeps the agent's conversation and the roster retires its entry, so
         // the lead can still resume it (docs/agents/agent-tools.md *Retention*).
+        //
+        // The soonest deadline still counting books the frame that sweeps it:
+        // a settled row is still, so nothing else re-arms for it — the 32 ms
+        // chain stopped with its agent (`App::wants_animation_frames`,
+        // `docs/performance/idle.md`). The viewed agent's books nothing: its
+        // countdown starts on the draw after the view closes, and a close is
+        // a key or an event, each with its frame.
         let Session {
             agent_expiry,
             app,
             agent_thinking_clocks,
+            frame,
             ..
         } = self;
+        let mut next_sweep: Option<Instant> = None;
         agent_expiry.retain(|id, deadline| {
             if app.agent(id).is_none_or(|run| !run.status.is_final()) {
                 return false;
@@ -896,8 +905,12 @@ impl Session<'_> {
                 agent_thinking_clocks.remove(id);
                 return false;
             }
+            next_sweep = Some(next_sweep.map_or(*deadline, |soonest| soonest.min(*deadline)));
             true
         });
+        if let Some(at) = next_sweep {
+            frame.schedule_frame_in(at.saturating_duration_since(now));
+        }
         // The running commands' elapsed, the same clear-then-inject — after
         // the sweep, so a swept agent's clock goes with it. Which clocks still
         // apply is **derived** from the roster, never tracked at each

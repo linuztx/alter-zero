@@ -42,6 +42,22 @@ pub(super) fn tool_pulse_visible(elapsed: Duration) -> bool {
     (elapsed.as_millis() % period) * 2 < period
 }
 
+/// How long from the frame at `elapsed` until a blinking bullet next turns,
+/// shown to hidden or back: the rest of the current half of
+/// `TOOL_PULSE_PERIOD`, landing on the edge `tool_pulse_visible` turns at.
+///
+/// What a page whose one moving part is a blink books in place of the 32 ms
+/// animation chain — a permission prompt over a live agent tree
+/// ([`App::prompt_blinks`](crate::app::App::prompt_blinks)) — so it repaints
+/// twice a second, when the bullet changes, rather than thirty times
+/// (`docs/performance/idle.md`).
+#[must_use]
+pub fn tool_pulse_turns_in(elapsed: Duration) -> Duration {
+    let half = (TOOL_PULSE_PERIOD / 2).as_nanos().max(1);
+    let left = half - elapsed.as_nanos() % half;
+    Duration::from_nanos(u64::try_from(left).unwrap_or(u64::MAX))
+}
+
 /// The `●` a cell header opens with, in `color` — or, on a frame the blink
 /// hides it, **blanks of the same width** in the same style, so the header
 /// text beside it keeps its column and the row's width never changes

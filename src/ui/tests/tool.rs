@@ -348,6 +348,39 @@ fn a_running_bullet_blinks_across_the_pulse_period() {
 }
 
 #[test]
+fn the_next_frame_a_blink_books_lands_on_its_turn() {
+    // A page whose one moving part is a blinking bullet — a permission prompt
+    // over a live agent tree — books a frame for the blink's next turn
+    // instead of re-arming the 32 ms chain (docs/performance/idle.md): the
+    // bullet holds until that instant and has turned on it, whatever
+    // fraction of a millisecond the clock was read at.
+    use crate::ui::tool::{tool_pulse_turns_in, tool_pulse_visible};
+    let period = u64::try_from(TOOL_PULSE_PERIOD.as_millis()).unwrap();
+    let edges = [0, 1, 499, 500, 501, 999, 1000, 1499];
+    for ms in (0..2 * period).step_by(7).chain(edges) {
+        for frac in [0, 300_000, 999_999] {
+            let at = Duration::from_millis(ms) + Duration::from_nanos(frac);
+            let next = tool_pulse_turns_in(at);
+            assert!(
+                next > Duration::ZERO && next <= TOOL_PULSE_PERIOD / 2,
+                "{at:?} books {next:?}, inside one half of the blink"
+            );
+            let shown = tool_pulse_visible(at);
+            assert_eq!(
+                tool_pulse_visible(at + next - Duration::from_nanos(1)),
+                shown,
+                "{at:?}: the bullet holds until the booked frame"
+            );
+            assert_ne!(
+                tool_pulse_visible(at + next),
+                shown,
+                "{at:?}: and has turned by it"
+            );
+        }
+    }
+}
+
+#[test]
 fn only_a_running_bullet_pulses() {
     // The pulse means "this is happening now". A queued sibling stays its flat
     // waiting grey and a resolved call keeps its green/red, whatever the frame

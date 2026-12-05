@@ -1010,16 +1010,29 @@ impl Session<'_> {
         self.tick_usage_page();
         self.tick_plugins_page();
         self.draw_active_view()?;
-        // The ↓ manager band re-arms frames like an active turn: its details
-        // view's Runtime ticks with no events otherwise — and so does a non-empty
-        // agent roster (its elapsed counters tick, and the linger sweep needs the
-        // frames to fire). None of that re-arms under an alternate-screen
-        // overlay, where none of it is on screen and a repaint for no reason
-        // costs the user their text selection ([`App::wants_animation_frames`],
-        // `docs/architecture/overlay-repaint.md`); the chain re-seeds on the first draw after
-        // the return.
+        // The 32 ms chain re-arms only for what moves that fast: an active
+        // turn's status line, a running agent's row (its counters tick, its
+        // bullet blinks), the `/spinner` page. None of it re-arms under an
+        // alternate-screen overlay, where none of it is on screen and a
+        // repaint for no reason costs the user their text selection
+        // (`docs/architecture/overlay-repaint.md`), nor under an inline
+        // modal, which replaces the whole live region
+        // ([`App::wants_animation_frames`]); the chain re-seeds on the first
+        // draw after the return.
         if self.app.wants_animation_frames() {
             self.frame.schedule_frame_in(STATUS_FRAME_INTERVAL);
+        }
+        // What moves slower books its own next frame, for the instant it
+        // changes (`docs/performance/idle.md`): a waiting prompt's live agent
+        // tree blinks twice a second, and the ↓ band's Runtime field turns
+        // once a second. A settled agent's linger books its sweep in
+        // `tick_agent_roster`.
+        if self.app.prompt_blinks() {
+            self.frame
+                .schedule_frame_in(ui::tool_pulse_turns_in(self.app.pulse()));
+        }
+        if let Some(next) = self.app.background_tick_in() {
+            self.frame.schedule_frame_in(next);
         }
         self.schedule_mascot_frame();
         // The `/login` device page keeps its own, much slower chain. Its only

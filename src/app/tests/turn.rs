@@ -2808,3 +2808,42 @@ fn block_prompt_rolls_the_submission_back_and_keeps_hook_notes() {
     // A stale event (no turn open) rolls nothing.
     assert!(!app.block_prompt("again"));
 }
+
+// ===== When a runtime display next changes (docs/performance/idle.md) =====
+
+#[test]
+fn an_elapsed_reading_changes_at_the_next_second_under_an_hour() {
+    // `format_elapsed` counts seconds under an hour, so the reading turns on
+    // every whole second: a page whose one clock it is books its frame there.
+    let ms = Duration::from_millis;
+    assert_eq!(format_elapsed_changes_in(Duration::ZERO), ms(1_000));
+    assert_eq!(format_elapsed_changes_in(ms(7_250)), ms(750));
+    assert_eq!(format_elapsed_changes_in(ms(59_999)), ms(1), "into `1m 0s`");
+    assert_eq!(
+        format_elapsed_changes_in(ms(3_599_400)),
+        ms(600),
+        "into `1h 0m`"
+    );
+}
+
+#[test]
+fn an_elapsed_reading_changes_at_the_next_minute_past_an_hour() {
+    // `{h}h {m}m` drops the seconds: its next change is the next whole minute.
+    let ms = Duration::from_millis;
+    assert_eq!(format_elapsed_changes_in(ms(3_600_000)), ms(60_000));
+    assert_eq!(format_elapsed_changes_in(ms(3_725_500)), ms(54_500));
+    for at in [3_600_000, 3_725_500, 86_399_999] {
+        let now = ms(at);
+        let next = now + format_elapsed_changes_in(now);
+        assert_ne!(
+            format_elapsed(next.as_secs()),
+            format_elapsed(now.as_secs()),
+            "{at} ms: the booked instant reads differently"
+        );
+        assert_eq!(
+            format_elapsed((next - Duration::from_nanos(1)).as_secs()),
+            format_elapsed(now.as_secs()),
+            "{at} ms: and nothing changes before it"
+        );
+    }
+}

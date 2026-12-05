@@ -97,8 +97,12 @@ The same place every other clock in this codebase does: the boundary.
 It is a **phase, not a measurement**: nothing displays it, so its epoch is
 arbitrary. What matters is that it advances, which the loop's existing
 animation re-arm already guarantees — the draw branch schedules the next frame
-32 ms out whenever `turn_active()` (a tool can only run inside a turn), the
-background band is open, or any agent is alive.
+32 ms out whenever `turn_active()` (a tool can only run inside a turn) or any
+agent is still running. A permission prompt replaces the live region and stops
+that chain; when the prompt keeps a subagent's live tree above it — the one
+thing on its page that blinks — the draw books a frame for each turn of the
+blink instead (`App::prompt_blinks`, `ui::tool_pulse_turns_in`): two a second
+rather than thirty (`docs/performance/idle.md`).
 
 One clock, deliberately, rather than each bullet on its own timer:
 
@@ -139,7 +143,7 @@ The animation is live-region-only, and the renderer split says so:
 | `agent_view_preview_lines` (an agent session view) | **yes** | the same strip, for the viewed agent |
 | `tool_lines` (scrollback commits, resize repaint) | no | a committed row is frozen **forever** — it must never capture the hidden half |
 | `tool_full_lines` (the Ctrl+O transcript) | no | see below |
-| the permission prompt's context rows | no | nothing is running: the call waits on *you*, and the prompt is a still frame |
+| the permission prompt's context rows | no | nothing is running: the call waits on *you*, and the prompt is a still frame — save the live agent tree a subagent's prompt keeps above it, which is the strip's own tree and blinks as it does there (`App::prompt_blinks`) |
 
 `tool_lines` and `live_tool_lines` are the same function with the phase as
 `None`/`Some` — one body, so the two can't drift. What a scrollback commit must

@@ -859,3 +859,65 @@ fn the_command_clock_stays_readable_where_the_hint_gate_is_blanked() {
     app.set_command_elapsed(None);
     assert_eq!(app.command_elapsed(), None, "cleared with the command");
 }
+
+// ===== What the band costs an idle screen (docs/performance/idle.md) =====
+
+#[test]
+fn the_details_page_books_a_frame_for_its_runtimes_next_change() {
+    // The details page's one clock is the shell's Runtime, and it reads in
+    // whole seconds — whole minutes past an hour (`format_elapsed`) — so its
+    // next frame is booked for the instant the reading changes, where the
+    // band used to keep the 32 ms chain running for as long as it was open.
+    let mut app = app_with_shells(&["sleep 1000"]);
+    app.open_background_view();
+    app.on_key(key(KeyCode::Enter));
+    assert!(matches!(
+        app.background_view,
+        Some(BackgroundView::Details { .. })
+    ));
+    app.set_background_runtime("bash_1", Duration::from_millis(7_250));
+    assert_eq!(app.background_tick_in(), Some(Duration::from_millis(750)));
+    app.set_background_runtime("bash_1", Duration::from_millis(3_725_500));
+    assert_eq!(
+        app.background_tick_in(),
+        Some(Duration::from_millis(54_500)),
+        "1h 2m reads 1h 3m next, at 3780 s"
+    );
+}
+
+#[test]
+fn the_shell_list_has_no_clock_to_book() {
+    let mut app = app_with_shells(&["sleep 1000"]);
+    app.open_background_view();
+    assert!(matches!(
+        app.background_view,
+        Some(BackgroundView::List { .. })
+    ));
+    assert_eq!(app.background_tick_in(), None);
+    app.close_background_view();
+    assert_eq!(app.background_tick_in(), None, "nor a closed band");
+}
+
+#[test]
+fn the_details_page_books_nothing_while_it_is_out_of_sight() {
+    // An alternate-screen overlay hides it, and a modal replaces the whole
+    // live region over it; the draw after either returns books afresh.
+    let mut app = app_with_shells(&["sleep 1000"]);
+    app.open_background_view();
+    app.on_key(key(KeyCode::Enter));
+    app.set_background_runtime("bash_1", Duration::from_millis(7_250));
+    app.view = View::ToolOutput;
+    assert_eq!(app.background_tick_in(), None, "under an overlay");
+    app.view = View::Conversation;
+    app.open_permission(crate::permission::PermissionRequest {
+        id: "p1".to_string(),
+        kind: crate::permission::PermissionKind::Bash,
+        target: "ls".to_string(),
+        body: String::new(),
+        detail: None,
+        agent: None,
+        agent_id: None,
+        check_failure: None,
+    });
+    assert_eq!(app.background_tick_in(), None, "under a modal");
+}

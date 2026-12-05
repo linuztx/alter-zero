@@ -339,25 +339,36 @@ impl App {
     /// timer advancing when no event arrives (codex's status-widget cadence).
     ///
     /// Everything it animates lives in the **inline** live region: the
-    /// spinner, the elapsed counter, the pulsing tool bullet, a background
-    /// shell's ticking runtime, the agent roster's counters and linger sweep
-    /// — and the `/spinner` picker's live page, whose every row and preview
-    /// turn at this cadence with no turn running (`docs/screen/spinner.md`).
-    /// Under an alternate-screen overlay none of that is on screen, and the
-    /// overlay's own content changes only when an event lands — every event
-    /// source schedules its own frame, so nothing goes stale. Re-arming there
-    /// repainted an unchanged full screen ~31 times a second, and a terminal
-    /// drops the user's mouse selection the moment the cells under it are
-    /// rewritten: that is what made text in Ctrl+O / Ctrl+D uncopyable until
-    /// the turn finished. The chain re-seeds on the first draw after the
-    /// return. See `docs/architecture/overlay-repaint.md`.
+    /// spinner, the elapsed counter, the pulsing tool bullet, a running
+    /// agent's counters and blinking row — and the `/spinner` picker's live
+    /// page, whose every row and preview turn at this cadence with no turn
+    /// running (`docs/screen/spinner.md`). Under an alternate-screen overlay
+    /// none of that is on screen, and the overlay's own content changes only
+    /// when an event lands — every event source schedules its own frame, so
+    /// nothing goes stale. Re-arming there repainted an unchanged full screen
+    /// ~31 times a second, and a terminal drops the user's mouse selection the
+    /// moment the cells under it are rewritten: that is what made text in
+    /// Ctrl+O / Ctrl+D uncopyable until the turn finished. The chain re-seeds
+    /// on the first draw after the return. See
+    /// `docs/architecture/overlay-repaint.md`.
+    ///
+    /// Nor is it the clock of anything that moves slower than it does
+    /// (`docs/performance/idle.md`): an open **inline modal** replaces the
+    /// whole live region over a turn parked on the user, so the shimmer is
+    /// not on screen (the prompt's one blinking group books its own frames,
+    /// [`prompt_blinks`](Self::prompt_blinks), and a question's countdown its
+    /// own); a **settled** agent lingering on the roster is a still row
+    /// whose sweep books its own deadline; and the ↓ manager band's one clock
+    /// reads in whole seconds ([`background_tick_in`](Self::background_tick_in)).
+    /// Each of those kept the chain running for an idle screen: 5.6% of a
+    /// core for a permission prompt nobody had answered yet.
     #[must_use]
     pub fn wants_animation_frames(&self) -> bool {
         !self.view.is_overlay()
+            && !self.modal_open()
             && (self.turn_active()
-                || self.background_view.is_some()
                 || self.spinner_picker.is_some()
-                || !self.agents().is_empty())
+                || self.agents().iter().any(|run| !run.status.is_final()))
     }
 
     /// Settle the tool-view scroll for a draw given the largest offset the current

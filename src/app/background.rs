@@ -558,6 +558,30 @@ impl App {
         self.background_view = Some(BackgroundView::List { selected: 0 });
     }
 
+    /// When the band's page next changes with no event to say so: on a
+    /// shell's details page, the instant its Runtime field reads differently
+    /// (`format_elapsed_changes_in` of the injected runtime); `None` for the
+    /// list, which has no clock, and whenever the band is not on screen —
+    /// under an alternate-screen overlay or an inline modal, whose close
+    /// draws and books afresh.
+    ///
+    /// The loop books one frame for it where the band used to keep the 32 ms
+    /// animation chain running for as long as it was open: a frame a second
+    /// for a page that changes once a second (`docs/performance/idle.md`).
+    /// Everything else on the page — the output box, a shell starting or
+    /// exiting — arrives as an event, and every event brings its own frame.
+    #[must_use]
+    pub fn background_tick_in(&self) -> Option<Duration> {
+        if self.view.is_overlay() || self.modal_open() {
+            return None;
+        }
+        let Some(BackgroundView::Details { id }) = &self.background_view else {
+            return None;
+        };
+        let shell = self.background.iter().find(|shell| shell.id == *id)?;
+        Some(super::format_elapsed_changes_in(shell.runtime))
+    }
+
     /// Keys while the footer's shell indicator is lit — the step ↓ takes
     /// *before* the band opens (Claude-Code-style, `docs/tools/background.md`).
     /// `Enter` opens the manager the indicator points at; `Esc`, `↑` and

@@ -360,8 +360,11 @@ inside the band.
   box (rounded `╭─╮` border) tailing the last rows of the live output,
   `Showing N lines`, hints `← to go back · Esc/Enter/Space to close · x to
   stop`. The shell keeps streaming into the box (the bg channel schedules
-  frames; the draw tick re-arms ~30fps while the band is open so `Runtime`
-  ticks).
+  frames), and the page books one more for the second its `Runtime` next
+  reads differently (`App::background_tick_in`, the minute past an hour) — a
+  frame a second, where an open band used to keep the ~30 fps animation chain
+  running for as long as it was open (`docs/performance/idle.md`). The list
+  page has no clock and books nothing.
 - **A page taller than the terminal flows its top into real scrollback**
   (`docs/architecture/view-flow.md`). The band is bottom-anchored like every framed view,
   so its interactive tail — the hints, the closing rule — always stays on

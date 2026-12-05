@@ -137,8 +137,10 @@ again (`docs/agents/agent-tools.md` *A resume is news when it starts*).
 - `App::agents: Vec<agents::AgentRun>` — the roster. Fed by `AgentBatch`
   (create) and the agent channel (update). A finished agent **lingers** with a
   coloured `◯` (green done / red stopped/failed), then the boundary sweeps it
-  (timed in `main.rs` like the toast) — deferred while the user is inside that
-  agent's session. A swept entry **retires** rather than going — the newest
+  (timed in `tui::agent`'s roster tick like the toast, which books one frame
+  for the soonest deadline still counting: a settled row is still, so it keeps
+  no animation chain running, `docs/performance/idle.md`) — deferred while the
+  user is inside that agent's session. A swept entry **retires** rather than going — the newest
   16 kept with their transcripts, so an agent the lead resumes with
   `agentsend` comes back to the roster whole (`docs/agents/agent-tools.md`). How long
   is the entry's own

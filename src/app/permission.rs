@@ -35,6 +35,24 @@ impl App {
         self.permission.as_ref()
     }
 
+    /// Whether the open prompt has something on its page that **blinks**: the
+    /// round's live agent tree, which the lead's view keeps above a prompt
+    /// (`ui::permission_view`'s context) while the other agents work, its
+    /// bullet turning at the tool pulse (`docs/rendering/tool-pulse.md`).
+    /// Nothing else on a modal's page moves without an event — the call it
+    /// asks about is drawn at rest, and an agent's own view shows its own
+    /// queue — so the loop books a frame for each turn of the blink
+    /// (`ui::tool_pulse_turns_in`) where a still prompt books none
+    /// (`docs/performance/idle.md`).
+    #[must_use]
+    pub fn prompt_blinks(&self) -> bool {
+        self.permission.is_some()
+            && self.viewed_agent().is_none()
+            && self
+                .agent_group()
+                .is_some_and(|live| live.ids.iter().any(|id| self.agent(id).is_some()))
+    }
+
     /// The session's permission posture — `None` while permissions are
     /// disabled (no gate, nothing asks, no footer segment).
     #[must_use]

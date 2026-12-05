@@ -199,6 +199,18 @@ pub fn format_elapsed(secs: u64) -> String {
     format!("{}h {}m", minutes / 60, minutes % 60)
 }
 
+/// How long until [`format_elapsed`] of a clock now at `elapsed` next reads
+/// differently: the rest of the current second under an hour, the rest of
+/// the current minute past it (`{h}h {m}m` drops the seconds). What a page
+/// whose one moving part is such a reading — the ↓ manager's Runtime
+/// field ([`App::background_tick_in`]) — books in place of the 32 ms
+/// animation chain (`docs/performance/idle.md`).
+#[must_use]
+pub(crate) fn format_elapsed_changes_in(elapsed: Duration) -> Duration {
+    let unit = if elapsed.as_secs() < 3_600 { 1 } else { 60 };
+    Duration::from_secs(unit) - Duration::new(elapsed.as_secs() % unit, elapsed.subsec_nanos())
+}
+
 /// Humanize a **timeout** — a limit, not a measurement — for the running
 /// `bash` cell's `(22s · wait 1m 50s)` clock row (`docs/tools/tool-streaming.md`):
 /// [`format_elapsed`]'s units with every zero part dropped, since a limit
