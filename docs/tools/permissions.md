@@ -1201,16 +1201,24 @@ run_agent (backend thread)          event loop                     user
                  ├─ gate.allows()? ── yes ──────────────────────────► (runs)
                  └─ no
                     tx.send(StreamEvent::Permission(request)) ──► App::open_permission
-                    gate.wait(id, cancelled) …blocked…            (composer draft stashed)
+                    gate.wait(id, cancel) …blocked…               (composer draft stashed)
                                                     ◄── Action::ResolvePermission ── 1/2/3
                     ◄─────────────── gate.resolve(id, decision)
    Allow  → ToolStart … ToolEnd
    Reject → ToolStart + red ToolRejected{display, result}
 ```
 
-`wait` polls its condvar on a short timeout and gives up the moment the turn's
-`CancelToken` trips, so Esc / `/clear` / quit reap a blocked tool thread
-promptly instead of wedging it.
+`wait` takes the turn's `CancelToken` and gives up the moment it trips, so
+Esc / `/clear` / quit reap a blocked tool thread promptly instead of wedging
+it. It sleeps on its condvar with **no timeout**: it arms a wake on the token
+(`CancelToken::on_cancel`) that nudges the condvar under the board's lock, so
+the cancel itself wakes it, whoever trips the token. It used to re-check a
+cancel predicate every 50 ms instead — twenty wakeups a second on the tool
+thread for as long as a prompt waited on someone away from the keyboard
+(`docs/performance/idle.md`). Every path the user takes resolves the request
+outright as well — Esc, `/clear`, a quit, a stopped agent's withdrawal — so
+the wake matters for a request the board never saw: one still on its way to
+the loop when its turn was cancelled.
 
 `run_agent` gained one seam for this — `approve: FnMut(&ToolCallRequest) ->
 Approval` — called immediately **before** each ordinary call's `ToolStart`, so

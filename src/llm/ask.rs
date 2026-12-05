@@ -49,7 +49,7 @@ pub fn ask_user(
         questions,
     };
     let _ = tx.send(StreamEvent::AskUser(request.clone()));
-    match gate.wait(&request.id, &|| cancel.is_cancelled()) {
+    match gate.wait(&request.id, cancel) {
         Some(AskDecision::Submitted(answers)) => {
             ToolOutcome::ok(answered_display(&answers)).with_context(answered_result(&answers))
         }

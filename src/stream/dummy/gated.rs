@@ -135,7 +135,7 @@ impl Stage<'_> {
             return Some(Err(unattended()));
         }
         let _ = self.tx.send(StreamEvent::Permission(request.clone()));
-        let decision = self.gate.wait(&request.id, &|| self.cancel.is_cancelled());
+        let decision = self.gate.wait(&request.id, self.cancel);
         self.judge(request, decision, output)
     }
 

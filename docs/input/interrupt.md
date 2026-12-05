@@ -234,6 +234,16 @@ acknowledges a cancel promptly even mid-stall. The detach-don't-join
 discipline below still stands: it is what keeps *any* backend's worst case off
 the loop.)
 
+A thread with nothing to do until the user answers — a tool call blocked on
+the permission prompt or a question — does not poll the token at all: it arms
+a **wake** on it (`CancelToken::on_cancel`), and `cancel()` runs every armed
+wake, once, on the cancelling thread, after the flag is set. The wake nudges
+the condvar the thread sleeps on, so the cancel reaches it however long it has
+slept and whoever trips the token, and a prompt waiting for an hour costs that
+thread nothing in the hour (`docs/tools/permissions.md` *The handshake*,
+`docs/performance/idle.md`). A wake armed on a token already cancelled runs at
+once; dropping its guard (`OnCancel`) disarms it.
+
 The old arm called `handle.join()` on that thread on the **single-threaded**
 (`current_thread`) tokio loop, so the entire event loop — draw ticks, the
 status animation, keystrokes — blocked for that whole window: the reported

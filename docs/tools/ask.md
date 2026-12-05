@@ -51,7 +51,7 @@ park until the user decides.
     `chat_result` — stop-and-wait instructions; `timed_out_display`/
     `timed_out_result` — the keep-working one);
   - `AskGate` — the `Arc<Mutex<…>> + Condvar` sibling of `PermissionGate`:
-    `next_id` → `resolve(id, AskDecision)` → `wait(id, cancelled)`;
+    `next_id` → `resolve(id, AskDecision)` → `wait(id, cancel)`;
   - `AskTimer` — the question timeout's idle clock, pure over injected
     instants (*The timeout*, below).
 
@@ -197,9 +197,13 @@ model calls askuserquestion
        └─ result appended as the tool message → the model reads the answers
 ```
 
-Esc/`/clear`/quit reap the blocked thread through the turn's `CancelToken`
-(the gate's `wait` polls it); a request dropped without an answer is resolved
-`Declined` at the loop bottom so no thread ever parks forever.
+Esc/`/clear`/quit reap the blocked thread through the turn's `CancelToken`:
+the gate's `wait` sleeps with no timeout, and the cancel wakes it
+(`CancelToken::on_cancel`, the permission gate's handshake,
+`docs/tools/permissions.md`), so a question nobody answers costs its thread
+nothing while it waits (`docs/performance/idle.md`). A request dropped without
+an answer is resolved `Declined` at the loop bottom so no thread ever parks
+forever.
 
 ## The timeout — when nobody answers
 

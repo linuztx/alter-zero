@@ -28,7 +28,7 @@ mod stall;
 #[cfg(test)]
 mod tests;
 
-pub use self::cancel::CancelToken;
+pub use self::cancel::{CancelToken, OnCancel};
 pub use self::dummy::{
     AGENT_DELAY, CHUNK_DELAY, DummyAi, MARKDOWN_TOUR, STARTUP_DELAY, THINK_CHUNK_DELAY,
     TOKEN_MAX_CHARS, TOOL_DELAY, chunks, dummy_response, image_ack, tokens, turn_events,

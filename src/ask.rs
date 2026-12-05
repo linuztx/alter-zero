@@ -18,9 +18,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-/// How often [`AskGate::wait`] re-checks its cancel predicate while blocked,
-/// so an Esc/quit reaps the waiting tool thread promptly.
-const WAIT_POLL: Duration = Duration::from_millis(50);
+use crate::stream::CancelToken;
 
 /// How long a question waits on an **idle** user before it resolves
 /// unanswered and the agent carries on without them (`docs/tools/ask.md`). The
@@ -470,24 +468,38 @@ impl AskGate {
     }
 
     /// Block until `id` is resolved, giving up (with `None`) as soon as
-    /// `cancelled` returns true — so an Esc/quit reaps the waiting tool
-    /// thread. The wait is a condvar with a short timeout, which is what lets
-    /// the predicate be re-checked without the canceller knowing about us.
+    /// `cancel` trips — so an Esc/quit reaps the waiting tool thread. The
+    /// wait has no timeout: the cancel itself wakes it
+    /// ([`CancelToken::on_cancel`]), whoever trips the token, so a prompt
+    /// nobody answers for an hour costs its thread nothing in that hour
+    /// (`docs/performance/idle.md`).
     #[must_use]
-    pub fn wait(&self, id: &str, cancelled: &dyn Fn() -> bool) -> Option<AskDecision> {
+    pub fn wait(&self, id: &str, cancel: &CancelToken) -> Option<AskDecision> {
+        // Armed before the first look at the flag, and nudging under the
+        // board's lock: a cancel can neither slip in between the look and the
+        // sleep, nor wake a thread that is not asleep yet.
+        let _woken = cancel.on_cancel({
+            let inner = Arc::clone(&self.inner);
+            let posted = Arc::clone(&self.posted);
+            move || {
+                let _board = inner
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                posted.notify_all();
+            }
+        });
         let mut guard = self.lock();
         loop {
             if let Some(decision) = guard.decisions.remove(id) {
                 return Some(decision);
             }
-            if cancelled() {
+            if cancel.is_cancelled() {
                 return None;
             }
-            let (next, _) = self
+            guard = self
                 .posted
-                .wait_timeout(guard, WAIT_POLL)
+                .wait(guard)
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            guard = next;
         }
     }
 
@@ -511,6 +523,42 @@ impl AskGate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A token whose turn is already over.
+    fn cancelled() -> CancelToken {
+        let token = CancelToken::new();
+        token.cancel();
+        token
+    }
+
+    #[test]
+    fn a_cancel_wakes_the_waiter_however_long_it_has_slept() {
+        // The wait has no timeout to poll its token on — a prompt nobody
+        // answers costs its thread nothing (docs/performance/idle.md) — so the
+        // cancel itself must wake it: the canceller knows nothing of the gate.
+        let gate = AskGate::new();
+        let id = gate.next_id();
+        let cancel = CancelToken::new();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        {
+            let gate = gate.clone();
+            let id = id.clone();
+            let cancel = cancel.clone();
+            std::thread::spawn(move || {
+                let _ = done_tx.send(gate.wait(&id, &cancel));
+            });
+        }
+        assert!(
+            done_rx.recv_timeout(Duration::from_millis(200)).is_err(),
+            "it waits while the token holds"
+        );
+        cancel.cancel();
+        assert_eq!(
+            done_rx.recv_timeout(Duration::from_secs(10)),
+            Ok(None),
+            "and gives up on the cancel"
+        );
+    }
 
     /// A minimal valid arguments object with `n` questions.
     fn args_with(n: usize) -> String {
@@ -937,7 +985,7 @@ mod tests {
         let waiter = {
             let gate = gate.clone();
             let id = id.clone();
-            std::thread::spawn(move || gate.wait(&id, &|| false))
+            std::thread::spawn(move || gate.wait(&id, &CancelToken::new()))
         };
         std::thread::sleep(Duration::from_millis(30));
         gate.resolve(&id, AskDecision::Declined);
@@ -948,15 +996,15 @@ mod tests {
     fn a_cancelled_wait_gives_up_instead_of_wedging_the_thread() {
         let gate = AskGate::new();
         let id = gate.next_id();
-        let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let cancel = CancelToken::new();
         let waiter = {
             let gate = gate.clone();
             let id = id.clone();
-            let flag = cancelled.clone();
-            std::thread::spawn(move || gate.wait(&id, &|| flag.load(Ordering::Relaxed)))
+            let cancel = cancel.clone();
+            std::thread::spawn(move || gate.wait(&id, &cancel))
         };
         std::thread::sleep(Duration::from_millis(30));
-        cancelled.store(true, Ordering::Relaxed);
+        cancel.cancel();
         assert_eq!(waiter.join().unwrap(), None, "the wait is not a deadlock");
     }
 
@@ -965,9 +1013,9 @@ mod tests {
         let gate = AskGate::new();
         let id = gate.next_id();
         gate.resolve(&id, AskDecision::Chat);
-        assert_eq!(gate.wait(&id, &|| true), Some(AskDecision::Chat));
+        assert_eq!(gate.wait(&id, &cancelled()), Some(AskDecision::Chat));
         // …and each decision is taken by exactly one waiter.
-        assert_eq!(gate.wait(&id, &|| true), None);
+        assert_eq!(gate.wait(&id, &cancelled()), None);
     }
 
     #[test]
@@ -976,6 +1024,6 @@ mod tests {
         let id = gate.next_id();
         gate.resolve(&id, AskDecision::Declined);
         gate.clear();
-        assert_eq!(gate.wait(&id, &|| true), None);
+        assert_eq!(gate.wait(&id, &cancelled()), None);
     }
 }

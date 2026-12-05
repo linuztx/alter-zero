@@ -551,7 +551,7 @@ fn ask_at_gate(
         id: id.to_string(),
         event: StreamEvent::Permission(request.clone()),
     });
-    match gate.wait(&request.id, &|| cancel.is_cancelled()) {
+    match gate.wait(&request.id, cancel) {
         Some(PermissionDecision::Approve) => Gated::Allowed,
         Some(PermissionDecision::ApproveAlways) => {
             request.id.clear();
