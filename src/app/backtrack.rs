@@ -12,6 +12,13 @@ pub const CHECKPOINT_RESTORED_NOTICE: &str = "Restored files to this session's c
 /// directory to the rewound-to message's checkpoint (`docs/sessions/checkpoint.md`).
 pub const CHECKPOINT_REWOUND_NOTICE: &str = "Reset files to the checkpoint for that message";
 
+/// The transient toast shown when a rewind (an Esc-Esc backtrack or a
+/// `/resume` load) had a checkpoint to reset the files to but left them
+/// alone, because other live sessions are working in the same directory and
+/// a reset would revert their edits under them
+/// (`docs/sessions/live-sessions.md`).
+pub const CHECKPOINT_KEPT_NOTICE: &str = "Files kept: other agents are working in this directory";
+
 /// The Esc-Esc backtrack gesture's state — codex's `BacktrackState`
 /// (`tui/src/app_backtrack.rs`): Esc from an idle, empty composer *primes* the
 /// gesture, a second Esc previews previous user messages highlighted in the

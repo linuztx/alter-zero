@@ -806,7 +806,26 @@ an installer.
   is disabled while a reply is streaming. A quit that recorded a conversation
   prints the copy-paste way back after the terminal restores —
   `Resume this session with: {bin} --resume {id}` — an empty session prints
-  nothing (`docs/cli/cli.md`).
+  nothing (`docs/cli/cli.md`). A quit stops every live session at once: while
+  another one is still working or waiting for an answer, the first quit only
+  warns (`1 other agent is still running — quit again to stop it`) and a
+  second within four seconds goes through, and the exit prints a `--resume`
+  line for every one that recorded a conversation, the one on screen first
+  (`docs/sessions/live-sessions.md`).
+- **Several agents at once — `← for agents`** (codex's thread switching — see
+  `docs/sessions/live-sessions.md`). `/new` starts another top-level session
+  beside the running one and puts it on screen. `←` on an empty composer, or
+  `/agents`, opens the **Agents** page: a row per live session, its title its
+  first message and its status `working`, `needs input`, `done` or `ready`.
+  `Alt+←`/`Alt+→` (or `Alt+b`/`Alt+f`) step between them without the page. Each
+  is a whole session: its own conversation, model, turn, prompts, shells,
+  subagents and rollout. The others keep streaming and calling tools while
+  parked. When one starts waiting for an answer or finishes a turn out of
+  sight, a toast says so on the one on screen. A switch purge-rebuilds the
+  incoming session from its history, and drops a key typed in the first
+  300 ms after it if a prompt is open, so a key aimed at the old screen never
+  answers a prompt the switch revealed. The footer shows the door: `← for
+  agents`, or `← 3 agents` once there are three.
 - **Subagents** (`docs/agents/agent-tool.md`): the model's `agent` tool launches
   autonomous side-agents — a live tree cell while a foreground group runs,
   each row naming the agent's newest call or, while it talks, its words
@@ -1422,6 +1441,18 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   queued turn live. The return's ordinary draw flushes the whole backlog above
   the live region, so nothing an overlay-covered turn produced is lost from
   the terminal (invariant 4).
+
+**Several sessions at once.** The loop serves a deck of live sessions
+(`docs/sessions/live-sessions.md`, `src/tui/deck.rs`), each a whole
+`tui::Session`: one on screen, the rest parked on a **sink**, a headless
+viewport the size of the screen. Input and draw ticks go to the session on
+screen, which alone holds the real viewport and the `EventStream`. A switch
+moves that one reader across and never makes a second, so invariant 1 holds.
+Every parked session's data channels are polled beside the on-screen one's,
+fairly. Its draw ticks are drained and dropped, and its `commits_allowed()` is
+false, invariant 4's rule for an open agent session view. Its turns therefore
+land in its history alone, and the switch that brings it back purge-rebuilds
+the screen from that history (invariant 3).
 
 ### Key types
 

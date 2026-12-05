@@ -88,6 +88,37 @@ rewritten to match. Files on disk only go back with it when checkpoints are on.
 `/clear` starts a new conversation in a new file. The old one is kept and stays
 in `/resume`. Your model, permission mode, rules and input history carry over.
 
+## Run several agents at once
+
+`/new` starts another agent beside the one you are in and switches to it. The
+first keeps going: a turn it was running streams on, its tools run, and it can
+ask for permission while you work elsewhere. Each agent is a separate
+conversation with its own saved file, working in the same directory.
+
+The footer shows `← for agents` on an empty composer. **←** opens the
+**Agents** page (so does `/agents`), with a row per agent and what it is
+doing:
+
+```text
+  ❯ 1. Fix the flaky login test (current)  working
+    2. Draft the release notes             needs input
+    3. New agent                           ready
+```
+
+`done` means a turn finished while you were elsewhere. **Enter** or **→**
+switches to the highlighted agent, a digit to that row, **n** starts another,
+and **x** ends one; press it twice for an agent that is working or waiting for
+you. On an empty composer, **Alt+←** and **Alt+→** step to the previous or next
+agent without the page. When an agent you are not looking at starts waiting
+for you or finishes, a message says so, such as
+`Agent 2 needs your input — /agents to switch`.
+
+Two agents in one directory see each other's file changes. While more than one
+is running, rewinding or resuming leaves the files as they are, since putting
+them back could undo another agent's work. `/quit` ends every agent; if one is
+still working, the first quit only warns. On the way out, Alter Zero prints a
+`--resume` line for each agent that saved a conversation.
+
 ## See what fills the context
 
 Every model reads a limited amount of text at once, its context window. Each

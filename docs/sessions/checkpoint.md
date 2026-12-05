@@ -33,6 +33,13 @@ pure logic from boundary I/O.
 - **Nothing is truly lost.** A restore is destructive to the current working
   tree, so the current state is snapshotted into the store *first* — recoverable
   via the store's `git reflog`.
+- **Not under another agent's feet.** With several agents running in one
+  alter-zero (`docs/sessions/live-sessions.md`), they share the working
+  directory, and a restore would revert the others' edits too, mid-turn. So
+  while another agent is live, a backtrack or a `/resume` load rewinds the
+  conversation only, and a `Files kept: other agents are working in this
+  directory` toast says so (`FilesRewound::Kept`, from the one guard in
+  `restore_to`). Once the others are ended, rewinds reset the code again.
 
 ## The model
 
@@ -326,7 +333,11 @@ store-local file), no prompts, all stdio detached.
   **purge-rebuild** repaint (backtrack shrinks history, so — like `/resume` — an
   in-place overwrite would leave the dropped exchange stale in scrollback;
   `docs/input/backtrack.md`); the loop-bottom `recorder.sync` then rewrites the file,
-  dropping the rewound-away checkpoint lines.
+  dropping the rewound-away checkpoint lines. Both go through `restore_to`,
+  which returns a `FilesRewound` (`Restored`, `Kept` beside another live
+  agent, or `Untouched`) whose `notice` is the toast; the deck sets the
+  `siblings` flag it reads (`docs/sessions/live-sessions.md`). A second
+  agent's boot takes its own pristine snapshot, of the tree as it is then.
 
 ## The rollout line (`session`)
 
@@ -446,5 +457,8 @@ with `ALTER_ZERO_CHECKPOINTS=1` or a store path override.
   toasts the reason; a tree past a forced-tiny `ALTER_ZERO_CHECKPOINT_MAX_BYTES`
   toasts "too big to snapshot per turn" and leaves the store with no commit;
   the same directory under the default budget snapshots with no toast.
+  Phase 180: with a second agent live, the backtrack keeps the mutated file
+  and toasts `Files kept`; once that agent is ended, the same backtrack
+  resets it.
 
 [`HistoryItem`]: ../../src/app/types.rs

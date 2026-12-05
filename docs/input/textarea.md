@@ -124,6 +124,13 @@ width-agnostic: the pure state machine never has to know the terminal size.
 Up/Down are *visual* (wrapped) while Home/End are *logical* — this is codex's
 behaviour, kept for fidelity.
 
+On an **empty** composer, where none of them could move anything, plain ←
+and Alt+←/→ (Alt+B/Alt+F) never reach the textarea: ← opens the **Agents**
+page and the Alt pairs switch to the previous or next agent
+(`App::on_key_sessions_door`, `docs/sessions/live-sessions.md`). Ctrl+←/→
+and Ctrl+B/Ctrl+F keep their meanings there, and with a draft every key in
+the table does what it says.
+
 ## Terminal shortcuts (the readline set)
 
 The composer answers the shell's editing keys. Motion pairs the table above

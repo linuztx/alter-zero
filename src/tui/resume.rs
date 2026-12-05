@@ -19,7 +19,7 @@
 
 use std::path::{Path, PathBuf};
 
-use alter_zero::app::{CHECKPOINT_RESTORED_NOTICE, ToastKind};
+use alter_zero::app::{CHECKPOINT_KEPT_NOTICE, CHECKPOINT_RESTORED_NOTICE, ToastKind};
 use alter_zero::checkpoint;
 use alter_zero::cli;
 use alter_zero::session::{self, SessionSummary};
@@ -249,7 +249,11 @@ impl Session<'_> {
     /// picker on the alternate screen, painted at once (the Ctrl+O
     /// no-black-flash pattern).
     pub(crate) fn open_resume_picker(&mut self) -> std::io::Result<()> {
-        let sessions = list_sessions(self.recorder.root(), self.recorder.active_path());
+        let mut sessions = list_sessions(self.recorder.root(), self.recorder.active_path());
+        // …and every file another live session is writing
+        // (docs/sessions/live-sessions.md): a second writer would corrupt it,
+        // and switching to that agent is the way back to it.
+        sessions.retain(|summary| !self.sibling_rollouts.contains(&summary.path));
         // The picker's cwd seeds its default Cwd filter — the same display
         // formatting the recorder writes into each session's meta line.
         let cwd = self.cwd.display().to_string();
@@ -309,7 +313,7 @@ impl Session<'_> {
         // (resume), Claude Code's reason for a switch — before anything of it
         // is swapped out, so the event names it (docs/extensions/hooks.md).
         self.models.end_conversation("resume");
-        let restored = self.restore_final_checkpoint(&session_checkpoints);
+        let rewound = self.restore_final_checkpoint(&session_checkpoints);
         // The loaded pictures — a paste's size, a file gone since the session
         // was recorded — are looked for by the purge rebuild below, which is
         // what lays the history out (`docs/rendering/images.md`).
@@ -355,8 +359,8 @@ impl Session<'_> {
         self.overlay_resized = false;
         self.app.close_agent_view();
         self.repaint_conversation()?;
-        if restored {
-            self.toast(CHECKPOINT_RESTORED_NOTICE, ToastKind::Info);
+        if let Some(notice) = rewound.notice(CHECKPOINT_RESTORED_NOTICE) {
+            self.toast(notice, ToastKind::Info);
         }
         // Last, so the actionable failure outranks the confirmation.
         if let Some(failure) = model.failure {
@@ -368,9 +372,8 @@ impl Session<'_> {
     /// Restore the working directory to the latest checkpoint at or before
     /// `history_len` — the Esc-Esc backtrack's code reset, against the chain this
     /// session recorded (`docs/sessions/checkpoint.md`). The current tree is snapshotted
-    /// first, so the rewind is recoverable through the store's reflog. `false`
-    /// when there is nothing to restore to.
-    pub(crate) fn restore_checkpoint_at(&self, history_len: usize) -> bool {
+    /// first, so the rewind is recoverable through the store's reflog.
+    pub(crate) fn restore_checkpoint_at(&self, history_len: usize) -> FilesRewound {
         self.restore_to(
             checkpoint::restore_target(self.recorder.checkpoints(), history_len),
             "before backtrack restore",
@@ -379,7 +382,10 @@ impl Session<'_> {
 
     /// Restore the working directory to a loaded session's **final** checkpoint —
     /// the `/resume` code reset, against the chain parsed out of that file.
-    pub(crate) fn restore_final_checkpoint(&self, checkpoints: &[checkpoint::Checkpoint]) -> bool {
+    pub(crate) fn restore_final_checkpoint(
+        &self,
+        checkpoints: &[checkpoint::Checkpoint],
+    ) -> FilesRewound {
         self.restore_to(
             checkpoint::restore_target(checkpoints, usize::MAX),
             "before resume restore",
@@ -388,15 +394,48 @@ impl Session<'_> {
 
     /// Back up the current tree under `label`, then restore `target`. A missing
     /// target, an unknown commit, or a disabled store all leave the working
-    /// directory untouched.
-    fn restore_to(&self, target: Option<&str>, label: &str) -> bool {
-        match target {
-            Some(commit) => {
-                let commit = commit.to_string();
-                let _ = self.checkpoints.snapshot(label);
-                self.checkpoints.restore(&commit).unwrap_or(false)
-            }
-            None => false,
+    /// directory untouched. So does another live session in this directory
+    /// (`docs/sessions/live-sessions.md`): the reset would revert its edits
+    /// mid-turn, so only the conversation rewinds.
+    fn restore_to(&self, target: Option<&str>, label: &str) -> FilesRewound {
+        let Some(commit) = target else {
+            return FilesRewound::Untouched;
+        };
+        if self.siblings {
+            return FilesRewound::Kept;
+        }
+        let commit = commit.to_string();
+        let _ = self.checkpoints.snapshot(label);
+        if self.checkpoints.restore(&commit).unwrap_or(false) {
+            FilesRewound::Restored
+        } else {
+            FilesRewound::Untouched
+        }
+    }
+}
+
+/// What a rewind did to the working directory (`docs/sessions/checkpoint.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FilesRewound {
+    /// The files were reset to the checkpoint.
+    Restored,
+    /// There was a checkpoint to go back to, but the files were left alone,
+    /// because other live sessions are working in this directory
+    /// (`docs/sessions/live-sessions.md`).
+    Kept,
+    /// Nothing to restore to, or the store could not restore it.
+    Untouched,
+}
+
+impl FilesRewound {
+    /// The toast that says what happened: `restored` names the reset, which
+    /// differs between a backtrack and a `/resume`. `None` when nothing
+    /// happened.
+    pub(crate) const fn notice(self, restored: &'static str) -> Option<&'static str> {
+        match self {
+            Self::Restored => Some(restored),
+            Self::Kept => Some(CHECKPOINT_KEPT_NOTICE),
+            Self::Untouched => None,
         }
     }
 }

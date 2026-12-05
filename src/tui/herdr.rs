@@ -19,6 +19,9 @@ use super::Session;
 pub(crate) struct HerdrReporter {
     tracker: Tracker,
     reporter: Reporter,
+    /// The resume command's first word, kept for the fresh tracker a switch
+    /// starts ([`HerdrReporter::switched`]).
+    resume_bin: Option<String>,
 }
 
 impl HerdrReporter {
@@ -30,10 +33,20 @@ impl HerdrReporter {
             return None;
         }
         let pane = herdr::pane(|key| std::env::var(key).ok())?;
+        let resume_bin = resume_bin();
         Some(Self {
-            tracker: Tracker::new(resume_bin()),
+            tracker: Tracker::new(resume_bin.clone()),
             reporter: Reporter::spawn(pane)?,
+            resume_bin,
         })
+    }
+
+    /// The pane reports another live session from now on
+    /// (`docs/sessions/live-sessions.md`): forget what the tracker held for
+    /// the last one, a failed turn's hold included, so the next sync reports
+    /// the new one whole.
+    pub(crate) fn switched(&mut self) {
+        self.tracker = Tracker::new(self.resume_bin.clone());
     }
 
     /// Hand the pane back to herdr on the way out, waiting at most

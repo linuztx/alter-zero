@@ -1202,3 +1202,75 @@ fn footer_line_shows_the_speed_tier_beside_the_thinking_mode() {
         "  dummy_model_name ultrafast · ~/alter-zero"
     );
 }
+
+// --- the agents hint (docs/sessions/live-sessions.md) ---
+
+/// A footer app with `count` live sessions, the first on screen.
+fn agents_app(count: usize) -> App {
+    let mut app = App::new();
+    app.set_session_info("kimi-k3", "~/p");
+    app.set_live_sessions(
+        (0..count)
+            .map(|i| crate::app::LiveSession {
+                title: None,
+                state: crate::app::LiveSessionState::Ready,
+                current: i == 0,
+            })
+            .collect(),
+    );
+    app
+}
+
+#[test]
+fn the_footer_ends_on_the_agents_hint_over_an_empty_composer() {
+    let line = footer_line(&agents_app(1), 80);
+    let text = plain(&line);
+    assert!(text.ends_with("kimi-k3 · ~/p · ← for agents"), "{text:?}");
+    // The key wears the hint keys' colour, its label the footer's dim.
+    let key = line
+        .spans
+        .iter()
+        .find(|span| span.content == "←")
+        .expect("the key span");
+    assert_eq!(key.style.fg, Some(search_query_color()));
+    let label = line.spans.last().expect("the label span");
+    assert_eq!(label.content, " for agents");
+    assert_eq!(label.style.fg, Some(footer_color()));
+}
+
+#[test]
+fn the_footer_counts_the_agents_once_there_are_several() {
+    let text = plain(&footer_line(&agents_app(3), 80));
+    assert!(text.ends_with("~/p · ← 3 agents"), "{text:?}");
+}
+
+#[test]
+fn the_agents_hint_waits_for_an_empty_composer() {
+    let mut app = agents_app(2);
+    app.input = crate::textarea::TextArea::from_text("draft");
+    let text = plain(&footer_line(&app, 80));
+    assert!(!text.contains("agents"), "{text:?}");
+    let mut alone = App::new();
+    alone.set_session_info("kimi-k3", "~/p");
+    let text = plain(&footer_line(&alone, 80));
+    assert!(!text.contains("agents"), "no deck, no hint: {text:?}");
+}
+
+#[test]
+fn the_agents_hint_gives_way_whole_before_anything_else_is_cut() {
+    // `  kimi-k3 · ~/p` is 16 columns: room for the chain, none for the
+    // hint's ` · ← for agents` — so the hint goes, whole, and nothing is
+    // cut for its sake.
+    let text = plain(&footer_line(&agents_app(1), 20));
+    assert_eq!(text, "  kimi-k3 · ~/p", "{text:?}");
+}
+
+#[test]
+fn the_permission_mode_keeps_its_edge_beside_the_agents_hint() {
+    let mut app = agents_app(2);
+    app.set_permission_mode(Some(crate::permission::PermissionMode::Auto));
+    let text = plain(&footer_line(&app, 80));
+    assert!(text.contains("~/p · ← 2 agents "), "{text:?}");
+    assert!(text.ends_with("auto"), "{text:?}");
+    assert_eq!(cols(&text), 80);
+}

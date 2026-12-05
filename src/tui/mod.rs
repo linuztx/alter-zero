@@ -30,6 +30,7 @@
 //! |--------|-------|
 //! | `mod.rs` | The [`Session`] struct and [`StatusClocks`] — the shared state. |
 //! | [`event_loop`] | [`event_loop::run`]: the `select!` over every source that wakes the loop, the loop-bottom work, the teardown. |
+//! | [`deck`] | The live sessions run side by side: the one on screen, the parked ones, and the switch between them (`docs/sessions/live-sessions.md`). |
 //! | [`actions`] | The [`alter_zero::app::Action`] dispatch — one method per key-press outcome. |
 //! | [`turn`] | Starting and ending turns: user, queued, `!` shell, background follow-up, `/compact`. |
 //! | [`stream`] | Folding one streamed reply event into `App` + scrollback. |
@@ -91,6 +92,7 @@ pub(crate) mod commit;
 pub(crate) mod compaction;
 pub(crate) mod config;
 pub(crate) mod context_usage;
+pub(crate) mod deck;
 pub(crate) mod diff;
 pub(crate) mod discord;
 pub(crate) mod donate;
@@ -138,8 +140,9 @@ pub(crate) mod workers;
 /// terminal even if the loop returns an error.
 pub(crate) struct Session<'t> {
     /// The custom inline viewport: scrollback commits, the live region, the
-    /// alternate-screen overlays.
-    term: &'t mut InlineViewport,
+    /// alternate-screen overlays — or, while the deck has this session
+    /// parked behind another, a sink that drops all of it ([`Term`]).
+    term: Term<'t>,
     /// The pure conversation state — the only thing that *decides* anything.
     app: App,
     /// Who replies, and how (`docs/llm/llm.md`).
@@ -484,6 +487,63 @@ pub(crate) struct Session<'t> {
     /// form all key off it.
     cwd: PathBuf,
     cwd_display: String,
+
+    // ----- the other live sessions (docs/sessions/live-sessions.md) -----
+    /// Whether other live sessions share this one's working directory: a
+    /// checkpoint restore would rewrite files under their running turns, so
+    /// a rewind keeps the files while this holds. Set by the deck.
+    siblings: bool,
+    /// The rollout files the other live sessions write, left out of
+    /// `/resume`: a second writer would corrupt them. Set by the deck.
+    sibling_rollouts: Vec<PathBuf>,
+}
+
+/// The viewport a [`Session`] draws through (`docs/sessions/live-sessions.md`):
+/// the real terminal while it is on screen, or a **sink** — a headless
+/// viewport sized like the screen, which drops everything written to it —
+/// while the deck has it parked. Handlers reach either through `Deref`, so
+/// none of them asks which; [`Session::commits_allowed`] is the one place
+/// that does, and holds a parked session's commits back in its history
+/// (invariant 4) for the purge rebuild that puts it back on screen.
+pub(crate) enum Term<'t> {
+    /// The terminal `main` opened, borrowed for the run.
+    Screen(&'t mut InlineViewport),
+    /// A parked session's stand-in.
+    Sink(Box<InlineViewport>),
+}
+
+impl Term<'_> {
+    /// A sink the size of `screen`, for a session that is not on screen.
+    pub(crate) fn sink(screen: ratatui::layout::Rect) -> Self {
+        let mut sink = Box::new(InlineViewport::headless());
+        sink.resized(screen.width, screen.height);
+        Self::Sink(sink)
+    }
+
+    /// Whether this is the real terminal.
+    pub(crate) const fn is_screen(&self) -> bool {
+        matches!(self, Self::Screen(_))
+    }
+}
+
+impl std::ops::Deref for Term<'_> {
+    type Target = InlineViewport;
+
+    fn deref(&self) -> &InlineViewport {
+        match self {
+            Self::Screen(term) => term,
+            Self::Sink(term) => term,
+        }
+    }
+}
+
+impl std::ops::DerefMut for Term<'_> {
+    fn deref_mut(&mut self) -> &mut InlineViewport {
+        match self {
+            Self::Screen(term) => term,
+            Self::Sink(term) => term,
+        }
+    }
 }
 
 /// The live status indicator's clocks, bundled (the impurity kept at the

@@ -96,6 +96,10 @@ impl App {
         if self.view == View::Conversation && self.export_picker.is_some() {
             return self.on_key_export_picker(key);
         }
+        // The Agents page owns every key while open (docs/sessions/live-sessions.md).
+        if self.view == View::Conversation && self.sessions_page.is_some() {
+            return self.on_key_sessions_page(key);
+        }
         // …and the `/effort` slider, which has no text entry either. See
         // `docs/slash-commands/effort.md`.
         if self.view == View::Conversation && self.effort_picker.is_some() {
@@ -525,6 +529,13 @@ impl App {
                 self.refresh_skill_picker(had_mention);
                 Action::None
             }
+            // On an empty composer ← opens the Agents page and Alt+←/→
+            // step between agents (docs/sessions/live-sessions.md) — ahead of
+            // the word-motion and cursor arms below, which keep the keys
+            // whenever there is a draft.
+            KeyCode::Left | KeyCode::Right if self.sessions_door_takes(key) => {
+                self.on_key_sessions_door(key)
+            }
             // Word motion on Ctrl/Alt-modified arrows (docs/input/textarea.md) —
             // before the plain arms, which would otherwise swallow them.
             KeyCode::Left
@@ -633,6 +644,12 @@ impl App {
             }
             // Word motion: Alt+B/Alt+F (readline) and Ctrl/Alt+←/→ (the
             // editor spelling) — by readline words, `docs/input/textarea.md`.
+            // …and the Alt+b/Alt+f a terminal without enhanced keys sends for
+            // Option+←/→ step between agents the same way, on an empty
+            // composer only (docs/sessions/live-sessions.md).
+            KeyCode::Char('b' | 'f') if self.sessions_door_takes(key) => {
+                self.on_key_sessions_door(key)
+            }
             KeyCode::Char('b') if key.modifiers.contains(KeyModifiers::ALT) => {
                 self.input.move_word_left();
                 Action::None

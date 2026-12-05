@@ -150,8 +150,9 @@ impl Session<'_> {
         );
         #[cfg(windows)]
         let command = "";
+        let width = self.term.screen().width;
         self.term.insert_before(ui::update_notice_lines(
-            self.term.screen().width,
+            width,
             env!("CARGO_PKG_VERSION"),
             latest,
             &config::update_repo_url(),

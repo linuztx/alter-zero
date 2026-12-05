@@ -32,6 +32,23 @@ release heading when a version is cut.
   command, key and command-line option and a troubleshooting page. The
   README links each one from where it is relevant (`docs/guides/README.md`).
 
+- **Run several agents at once and switch between them while they work.**
+  On an empty composer the footer offers **← for agents**: **←** opens the
+  **Agents** page, which lists every agent with its first message and what
+  it is doing (`working`, `needs input`, `done` or `ready`). **Enter**,
+  **→** or the row's digit switches, **n** starts a new agent, and **x**
+  ends one (twice for one that is working or waiting). `/new` starts an
+  agent and `/agents` opens the page. **Alt+←**/**Alt+→** switch to the
+  previous or next agent. An agent you leave keeps working; its turns,
+  shells and subagents run on, a toast says when it finishes or needs
+  you, and switching back shows everything it did. All agents share the
+  working directory, so while more than one is running a backtrack or
+  `/resume` rewinds the conversation but keeps the files, and `/resume`
+  does not offer a conversation another agent is recording. Quitting while
+  another agent is busy asks you to quit again, and the exit prints a
+  `--resume` line for every agent that recorded a conversation
+  (`docs/sessions/live-sessions.md`).
+
 ## [0.21.0] - 2026-11-30
 
 ### Added

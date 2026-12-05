@@ -83,16 +83,16 @@ async fn tui_main(startup: Startup) -> io::Result<()> {
     // Always restore the terminal (raw mode off, cursor below the box), even if
     // the loop bailed out with an I/O error — then surface the first error.
     let restored = term.restore();
-    // The exit hint (docs/cli/cli.md): printed AFTER restore so its two lines land
-    // below the box in normal terminal flow — only when the session recorded a
-    // conversation (`run` returns the active rollout's id then), echoing the
-    // bin name the user actually invoked (`argv[0]`'s basename).
-    if let Ok(Some(session_id)) = &result {
+    // The exit hint (docs/cli/cli.md): printed AFTER restore so its lines land
+    // below the box in normal terminal flow — only for the live sessions that
+    // recorded a conversation (`run` returns their ids, the one on screen
+    // first: docs/sessions/live-sessions.md), echoing the bin name the user
+    // actually invoked (`argv[0]`'s basename).
+    if let Ok(session_ids) = &result {
         let arg0 = std::env::args().next();
-        println!(
-            "\n{}",
-            cli::resume_hint(&cli::bin_name(arg0.as_deref()), session_id)
-        );
+        if let Some(hint) = cli::resume_hints(&cli::bin_name(arg0.as_deref()), session_ids) {
+            println!("\n{hint}");
+        }
     }
     result.map(|_| ()).and(restored)
 }

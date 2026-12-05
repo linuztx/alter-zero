@@ -23,6 +23,8 @@ does nothing; add a space and more text to send it as a message instead.
 | `/context` | Show what fills the context window | [Sessions](saving-and-resuming.md#see-what-fills-the-context) |
 | `/usage` | Show your subscriptions' usage limits | [Connect a model](connecting-models.md#see-how-much-of-your-plan-is-left) |
 | `/resume` | Resume a saved chat. Not while a turn runs | [Sessions](saving-and-resuming.md#resume-a-conversation) |
+| `/agents` | Switch between agents running side by side | [Sessions](saving-and-resuming.md#run-several-agents-at-once) |
+| `/new` | Start another agent beside this one. The one you leave keeps working | [Sessions](saving-and-resuming.md#run-several-agents-at-once) |
 | `/model` | Switch the active model | [Connect a model](connecting-models.md#choose-a-model) |
 | `/fast`, `/ultrafast`, … | Switch to that speed tier, or back to standard. Listed only when the active model offers the tier | [Connect a model](connecting-models.md#use-a-faster-speed-tier) |
 | `/effort` | Choose the thinking effort | [Connect a model](connecting-models.md#set-how-hard-it-thinks) |
@@ -40,7 +42,7 @@ does nothing; add a space and more text to send it as a message instead.
 | `/sponsor` | Sponsor the developer or get in touch | |
 | `/discord` | Join the community on Discord | |
 | `/secrets` | Store credentials the agent uses but never sees | [Permissions and safety](permissions-and-safety.md#give-the-agent-credentials-it-never-sees) |
-| `/quit` | Exit the app | |
+| `/quit` | Exit the app, ending every agent. With another agent still working, the first one only warns | |
 
 ## Keys in the composer
 
@@ -51,8 +53,9 @@ does nothing; add a space and more text to send it as a message instead.
 | **Shift+Enter**, **Alt+Enter**, **Ctrl+J** | New line |
 | **↑** / **↓** (**Ctrl+P** / **Ctrl+N**) | On an empty composer, earlier and later messages; in a draft of several lines, move between lines |
 | **Ctrl+R** | Search earlier messages |
-| **←** / **→** (**Ctrl+B** / **Ctrl+F**) | Move one character. Ctrl+B moves left only when nothing can go to the background |
+| **←** / **→** (**Ctrl+B** / **Ctrl+F**) | Move one character. Ctrl+B moves left only when nothing can go to the background. On an empty composer, **←** opens the agents page |
 | **Alt+B** / **Alt+F**, **Ctrl+←** / **Ctrl+→** | Move one word |
+| **Alt+←** / **Alt+→** (**Alt+B** / **Alt+F**) | On an empty composer, switch to the previous or next agent |
 | **Home** / **End**, **Ctrl+A** / **Ctrl+E** | Start or end of the line |
 | **Backspace** (**Ctrl+H**), **Delete** | Delete a character. A paste or image placeholder goes as a whole |
 | **Ctrl+W** | Delete back to the previous space |
@@ -60,7 +63,7 @@ does nothing; add a space and more text to send it as a message instead.
 | **Alt+D**, **Ctrl+Delete** | Delete the next word |
 | **Ctrl+U** / **Ctrl+K** | Delete to the start or end of the line |
 | **Ctrl+V** (**Alt+V**, **Ctrl+Alt+V**) | Paste an image from the clipboard |
-| **Ctrl+C** | Clear the draft. On an empty composer, quit |
+| **Ctrl+C** | Clear the draft. On an empty composer, quit; with another agent still working, the first press only warns |
 | `?` | On an empty composer, show the shortcuts |
 | `/` | At the start of an empty composer, open the command palette |
 | `@` | Pick a file path |
@@ -173,6 +176,7 @@ Some pages add their own:
 | `/usage` | **r** refreshes, **c** copies the link to the provider's usage page |
 | `/secrets` | **n** adds, **c** copies the placeholder, **d** twice deletes |
 | `/export` | **1** copies, **2** saves to a file |
+| `/agents` (or **←**) | **Enter** or **→** switches, a digit switches to that row, **n** starts an agent, **x** ends one (twice for one that is working or waiting), **Esc** or **←** closes |
 
 ## Searching history (Ctrl+R)
 

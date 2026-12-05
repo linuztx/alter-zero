@@ -305,7 +305,11 @@ page's grammar errors take the same shape over its six usage lines, the
   pages above, in either style; `colour_enabled(no_color, term)` the
   colour rule.
 - `resume_hint(bin, id)` — the exit hint exactly as shown above (two lines,
-  no indent). `bin_name(arg0)` derives the printed program name from how the
+  no indent). `resume_hints(bin, ids)` is the hint for a quit that ended
+  several agents at once (`docs/sessions/live-sessions.md`): `resume_hint`
+  for one id, nothing for none, and for more `Resume these sessions with:`
+  over one `--resume` line per id, the agent on screen first.
+  `bin_name(arg0)` derives the printed program name from how the
   user actually invoked it (a renamed or symlinked install echoes the name
   that was run), falling back to `alter-zero`.
 
@@ -377,13 +381,15 @@ page's grammar errors take the same shape over its six usage lines, the
     the picker exits through the same return).
   - then the prompt, if any: `submit_startup_prompt` as described above —
     the last thing `bootstrap` does, after the first frame is scheduled.
-- **The exit hint:** `run()` returns `Option<String>` — the recorder's
-  active session id, only when `app.history` is non-empty (codex's deferred
-  create means an empty session has no file, no id, and prints nothing;
-  a `/clear`ed-then-idle session likewise). `tui_main` prints it **after**
-  `term.restore()` so the two lines land below the box in normal terminal
-  flow, through `cli::resume_hint` with the invoked bin name. A run that
-  errored out surfaces its error instead (no hint).
+- **The exit hint:** `run()` returns `Vec<String>` — one recorder's
+  active session id per live agent (`docs/sessions/live-sessions.md`), the
+  one on screen first, and each only when its `app.history` is non-empty
+  (codex's deferred create means an empty session has no file, no id, and
+  prints nothing; a `/clear`ed-then-idle session likewise). `tui_main`
+  prints them **after** `term.restore()` so the lines land below the box in
+  normal terminal flow, through `cli::resume_hints` with the invoked bin
+  name: the two-line hint above for one agent, a line per agent for several.
+  A run that errored out surfaces its error instead (no hint).
 
 ## Known divergences from Claude Code
 
@@ -419,7 +425,9 @@ page's grammar errors take the same shape over its six usage lines, the
   the ANSI rendering stripped of escapes equal to the plain one, the
   title/headings carrying the heading escape and `alter-zero` the bold
   one; `usage_error`'s three-part shape; `colour_enabled`'s three rules;
-  `resume_hint` matches the printed shape; `bin_name` basenames a path and
+  `resume_hint` matches the printed shape, and `resume_hints` gives that
+  hint for one id, nothing for none and a line per id for several;
+  `bin_name` basenames a path and
   falls back on `None`/empty. The system prompt flags parse to
   `SystemText` separate and `=`-attached, combine across the pairs, and
   refuse a pair, a repeat, a missing or blank value and a dash-leading one
@@ -455,7 +463,9 @@ page's grammar errors take the same shape over its six usage lines, the
   trailer and exits 2. **Phase 162**: launched with `--system-prompt-file`
   and `--append-system-prompt` against a stub provider, the request opens
   on the file's text, then the appended line, then `## Environment`
-  (`docs/context/system-prompt.md`).
+  (`docs/context/system-prompt.md`). **Phase 179**: a quit that ends two
+  agents prints `Resume these sessions with:` and a `--resume` line for
+  each, the agent on screen first (`docs/sessions/live-sessions.md`).
 - `scripts/live_smoke.sh` Phase L4: against a real provider, the prompt
   shortcut's turn streams and settles, and `--resume {id} "…"` continues
   it.

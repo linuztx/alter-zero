@@ -57,6 +57,7 @@ widened for the split.
 | `views.rs` | The Ctrl+O and Ctrl+D overlays' state. |
 | `diff.rs` | The `/diff` Git review's state and keyboard navigation (`docs/slash-commands/diff.md`). |
 | `resume.rs` | The `/resume` picker. |
+| `live_sessions.rs` | Live sessions as the pure core sees them: the roster the deck hands over (`LiveSession`), each session's state and title, the Agents page's state and keys, the `←` and `Alt+←/→` door, and the deck's rules — when a quit warns, which key a switch swallows, what a parked agent's change of state announces (`docs/sessions/live-sessions.md`). |
 | `model_picker.rs` | The inline `/model` picker. |
 | `login.rs` | The inline `/login` onboarding. |
 | `settings.rs` | The inline `/settings` menu: its search and selection, the rows derived from the live session, and the cycle Enter/Space performs (`docs/config/settings.md`). |
@@ -123,6 +124,7 @@ widened for the split.
 | `sponsor_view.rs` | The read-only `/sponsor` page — `/donate`'s frame over the sponsor link and the contact address (`docs/slash-commands/sponsor.md`). |
 | `discord_view.rs` | The read-only `/discord` page — `/sponsor`'s frame over the one invite (`docs/slash-commands/discord.md`). |
 | `export_view.rs` | The read-only `/export` page — two target rows over the highlighted one's description — and `export_text`, the transcript as plain text (`docs/slash-commands/export.md`). |
+| `sessions_view.rs` | The Agents page: a row per live session with its status in one column, windowed round the highlight, and the armed `x` warning in the hint's place (`docs/sessions/live-sessions.md`). |
 | `effort_view.rs` | The `/effort` slider — the gradient track filled up to the knob, each level named under its stop, the default tagged, the knob's level described — and its shedding ladder (`docs/slash-commands/effort.md`). |
 | `context_usage_view.rs` | The read-only `/context` page — the window bar, the legend with the highlighted category's parts beside or under it, the provider's usage rows and cache meter, and its shedding ladder (`docs/context/context-usage.md`). |
 | `secrets_view.rs` | The `/secrets` page — the list by placeholder with a fixed mask, the form with the value masked in the builder — and the form's caret seat (`docs/slash-commands/secrets.md`). |
@@ -161,8 +163,9 @@ opening the viewport, running the loop — and everything else lives here:
 
 | Module | Holds |
 |--------|-------|
-| `mod.rs` | The `Session` struct and `StatusClocks` — the loop's state. |
-| `event_loop.rs` | `run`: the `select!` over every source that wakes the loop — input first, then a due frame, then one event off any data channel (`next_wake`) — one handler call per branch (`docs/performance/input-latency.md`). |
+| `mod.rs` | The `Session` struct, `Term` (the screen, or a parked session's sink) and `StatusClocks` — the loop's state. |
+| `event_loop.rs` | `run`: the `select!` over every source that wakes the loop — input first, then a due frame, then one event off any data channel (`next_wake`), the parked live sessions' polled beside the on-screen one's (`poll_parked`) — one handler call per branch (`docs/performance/input-latency.md`, `docs/sessions/live-sessions.md`). |
+| `deck.rs` | The live sessions side by side (`docs/sessions/live-sessions.md`): the one on screen and the parked ones, the switch that moves the screen, the event stream and the herdr reporter across and purge-rebuilds, `/new`, ending one, the quit warning, the settle guard, the roster sync and the sibling guards. |
 | `actions.rs` | The `Action` dispatch — one arm per key-press outcome — plus `Flow`, `/clear`, `/copy`, the resize and paste routing. |
 | `turn.rs` | Turn lifecycle: `start_turn`, `run_shell`, the background follow-up, `/compact`, `dispatch_after_turn`, `abandon_inflight`. |
 | `compaction.rs` | Background compaction at the boundary: the summary's own worker, the hold until the turn's ceiling, the swap at a round top, and the same between turns (`docs/context/background-compaction.md`). |
@@ -180,7 +183,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `config.rs` | Reading the environment: providers, keys, the per-directory `/model` selections and `/settings` knobs (`docs/config/per-directory-state.md`), permission rules, the per-user `telemetry.json` (`docs/distribution/telemetry.md`), `update.json` (`docs/distribution/update.md`) and `tips.json` (`docs/screen/tips.md`), the `/model` picker's kept listings and which providers a saved variable configures (`docs/llm/model-cache.md`), paths. |
 | `settings.rs` | Opening `/settings` and applying each knob the pure core moved: the backend rebuild, the checkpoint store's flip, the project-doc reload, the file write, the toast (`docs/config/settings.md`). |
 | `trust.rs` | The startup review's boundary: reading the hooks, project servers and `trust.json` it decides on, building its pages, applying each answer live (`docs/config/config-review.md`). |
-| `bootstrap.rs` | `Session::bootstrap` / `shutdown` / `after_iteration` — assembly, teardown, loop-bottom work. |
+| `bootstrap.rs` | `Session::bootstrap` / `bootstrap_another` / `shutdown` / `after_iteration` — assembly (the first session's, or another live session's on a sink), teardown, loop-bottom work. |
 | `startup.rs` | The `--continue`/`--resume`/`[PROMPT]` argument resolution, `-C`'s `chdir`, the styled `--help` / usage-error printing, and the `mcp` / `plugin` / `update` subcommand dispatch (`docs/cli/cli.md`). |
 | `mcp_cli.rs` | The `alter-zero mcp` subcommands' file I/O and printing (`docs/cli/mcp-cli.md`). |
 | `headless.rs` | `alter-zero -p`: the prompt read from the argument and stdin before the runtime, the loop that runs the same `Session` with no screen, the signals, the streams, the exit status (`docs/cli/headless.md`). |

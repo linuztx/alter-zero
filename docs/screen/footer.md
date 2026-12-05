@@ -114,6 +114,16 @@ footer-mode multiplexing: the Ctrl+R `reverse-i-search: {query}` line
   changes — the row keeps every other segment in its own colour — and the
   truncation path carries the style through, so a narrow width cuts the lit
   segment without losing the highlight (see `docs/tools/background.md`).
+  Last in the chain, and the first to go, comes the **agents door**
+  (`docs/sessions/live-sessions.md`): `← for agents` while the session on
+  screen is the only live one, `← 3 agents` once there are three
+  (`App::sessions_hint`). Codex's footer reads `← for agents` the same way.
+  The `←` is bold in the search-query colour and the label dim. It shows only
+  on an empty composer with no palette, picker or `!` mode open, where `←`
+  opens the Agents page; with a draft `←` is the cursor's, and the hint
+  says nothing. It is shown whole or not at all, never truncated, and only
+  when it fits after the rest of the chain, so it can never push the cwd or
+  the gauge into the `…`. A headless run has no roster and no door.
 - `display_cwd(path, home) -> String` — codex's `format_directory_display`
   relativization: `~` for home itself, `~/sub` under home, the absolute path
   otherwise (or when no home is known). Pure — `main.rs` passes
@@ -211,7 +221,10 @@ reseat, resizes) already accounts for the row.
   `~`, under-home → `~/sub`, outside/unknown home → absolute; `live_height`
   grows one row with the footer; `render_live` paints the footer on the last
   row (and not while the palette is open); the cursor doesn't move when the
-  footer shows; inside an agent session view the gauge is the viewed agent's
+  footer shows; the agents door ends the chain on an empty composer
+  (`← for agents`, `← 3 agents`), is gone with a draft or without a roster,
+  gives way whole on a narrow row, and never moves the permission mode off
+  the right edge; inside an agent session view the gauge is the viewed agent's
   own context and a pinned model is named without the session's thinking mode
   (`docs/agents/agent-context-gauge.md`); a selected speed tier wears its name after
   the thinking mode and standard adds nothing (`docs/llm/fast-mode.md`).

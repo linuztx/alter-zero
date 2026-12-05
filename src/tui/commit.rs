@@ -52,9 +52,12 @@ impl Session<'_> {
     /// page whose top sits in scrollback directly above the region: a commit
     /// flushed now would land *between* the flowed page and its painted tail,
     /// tearing it, so it waits in history for the flow-exit rebuild
-    /// (`docs/architecture/view-flow.md`).
+    /// (`docs/architecture/view-flow.md`). So does a session the deck has
+    /// parked behind another: it holds a sink, not the screen, and the purge
+    /// rebuild that puts it back writes its history
+    /// (`docs/sessions/live-sessions.md`).
     pub(crate) fn commits_allowed(&self) -> bool {
-        self.app.agent_view.is_none() && self.flowed_view.is_none()
+        self.app.agent_view.is_none() && self.flowed_view.is_none() && self.term.is_screen()
     }
 
     /// Raise a transient toast and arm its expiry: set the text, stamp the

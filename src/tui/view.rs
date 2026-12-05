@@ -892,6 +892,10 @@ fn live_region_height(app: &App, screen: ratatui::layout::Rect) -> u16 {
     if let Some(height) = ui::export_picker_height(app, screen.width, screen.height) {
         return height;
     }
+    // The Agents page, likewise (docs/sessions/live-sessions.md).
+    if let Some(height) = ui::sessions_page_height(app, screen.width, screen.height) {
+        return height;
+    }
     // The `/effort` slider, likewise (docs/slash-commands/effort.md).
     if let Some(height) = ui::effort_picker_height(app, screen.width, screen.height) {
         return height;

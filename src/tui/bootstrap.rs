@@ -48,7 +48,21 @@ use super::shell::{SHELL_POLL_INTERVAL, SHELL_QUIT_KILL_WINDOW};
 use super::startup::{LoadedSession, Startup, StartupSession};
 use super::view::RESIZE_REFLOW_MAX_ROWS;
 use super::workers::{ModelFetch, ProbeFetch, spawn_file_search_worker, spawn_transcript_worker};
-use super::{Session, StatusClocks, config, host};
+use super::{Session, StatusClocks, Term, config, host};
+
+/// Which boot an assembly is (`docs/sessions/live-sessions.md`): the run's
+/// first, which also does what happens once a process, or another live
+/// session started beside the running ones, which does not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Boot {
+    /// The session `main` opened the terminal for: it reads the keyboard,
+    /// paints the first frame, syncs the built-ins, pings, checks for an
+    /// update, and claims the herdr pane.
+    First,
+    /// A session `/new` started beside it: built on a sink, put on screen by
+    /// the deck's switch, and leaving every once-a-process job to the first.
+    Another,
+}
 
 impl<'t> Session<'t> {
     /// Build the session — both ends of every channel included — then paint the
@@ -60,6 +74,26 @@ impl<'t> Session<'t> {
     /// boots straight into the `/resume` overlay — plus the `[PROMPT]`, which
     /// is submitted as the first turn once the frame is scheduled.
     pub(crate) fn bootstrap(term: &'t mut InlineViewport, startup: Startup) -> io::Result<Self> {
+        Self::assemble(Term::Screen(term), startup, Boot::First)
+    }
+
+    /// Build another live session beside the running ones — `/new`, or `n` on
+    /// the Agents page (`docs/sessions/live-sessions.md`) — on `term`, a sink
+    /// the deck's switch then trades for the screen. The same sequence as the
+    /// first boot, because its order is the behaviour; what happens once a
+    /// process is left to the first: the built-in skill and agent sync and
+    /// its offers, the link and picture-cache globals, the keyboard reader
+    /// (invariant 1), the first frame, the telemetry ping, the update check
+    /// and the herdr pane. Its own session id, temp tree, backend, gates,
+    /// registries, MCP servers, rollout and `SessionStart` it gets like any
+    /// session.
+    pub(crate) fn bootstrap_another(term: Term<'t>, startup: Startup) -> io::Result<Self> {
+        Self::assemble(term, startup, Boot::Another)
+    }
+
+    /// The boot itself — [`Session::bootstrap`] or [`Session::bootstrap_another`].
+    fn assemble(term: Term<'t>, startup: Startup, boot: Boot) -> io::Result<Self> {
+        let first = boot == Boot::First;
         let Startup {
             session: startup,
             prompt,
@@ -143,7 +177,9 @@ impl<'t> Session<'t> {
         // before anything is rendered, so a resumed transcript and the first
         // reply agree. A headless run draws nothing that carries a hyperlink
         // and keeps the renderer's default, the address spelled out.
-        if !headless {
+        // Decided once a process: another live session reads the same
+        // terminal (docs/sessions/live-sessions.md).
+        if !headless && first {
             alter_zero::links::set_target_display(alter_zero::links::detect_target_display(
                 |name| std::env::var(name).ok(),
                 term.terminal_name(),
@@ -186,7 +222,11 @@ impl<'t> Session<'t> {
         // every attached picture on every later turn, so the shrunk copy it
         // builds is kept here and read back instead of being decoded from the
         // original each time.
-        alter_zero::images::set_payload_cache_dir(config::prepare_image_cache(&session_tmp));
+        // One cache a process: another live session keeps the first's
+        // (docs/sessions/live-sessions.md *Accepted limits*).
+        if first {
+            alter_zero::images::set_payload_cache_dir(config::prepare_image_cache(&session_tmp));
+        }
 
         // The background-shell registry (docs/tools/background.md): processes launched
         // by the model's `run_in_background` bash calls (or moved back with
@@ -280,8 +320,11 @@ impl<'t> Session<'t> {
         // ALTER_ZERO_SKILLS_DIR replaced the roots. A headless run makes no
         // offer beside an edit: the offer is made once, and it has no screen
         // to make it on, so the next interactive launch makes it.
+        // Once a process: another live session finds them synced
+        // (docs/sessions/live-sessions.md).
         let skill_sync =
             alter_zero::llm::skill::resolved_builtin_skills_dir(config::config_home().as_deref())
+                .filter(|_| first)
                 .map(|root| alter_zero::llm::skill::sync_builtin_skills(&root, !headless));
         let mut skill_errors = skill_sync
             .as_ref()
@@ -347,15 +390,15 @@ impl<'t> Session<'t> {
         // the `<system-reminder>` listing agree from the first turn. A file
         // that will not parse is collected, not thrown, and becomes the
         // startup toast.
-        let agent_sync = alter_zero::llm::subagent::user_agents_dir(
-            config::config_home().as_deref(),
-        )
-        .map(|dir| {
-            alter_zero::llm::subagent::sync_builtin_agents(
-                &dir,
-                alter_zero::llm::subagent::agents_reach(!headless),
-            )
-        });
+        let agent_sync =
+            alter_zero::llm::subagent::user_agents_dir(config::config_home().as_deref())
+                .filter(|_| first)
+                .map(|dir| {
+                    alter_zero::llm::subagent::sync_builtin_agents(
+                        &dir,
+                        alter_zero::llm::subagent::agents_reach(!headless),
+                    )
+                });
         let mut agent_errors = agent_sync
             .as_ref()
             .map(|report| report.errors.clone())
@@ -660,8 +703,11 @@ impl<'t> Session<'t> {
             // `InlineViewport::init` (in `main`) queried the cursor position over
             // stdin, synchronously — so it is the sole stdin reader from now on.
             // A headless run creates none: building one opens the controlling
-            // terminal, which a cron job or a CI step does not have.
-            events: (!headless).then(EventStream::new),
+            // terminal, which a cron job or a CI step does not have. Nor does
+            // another live session: the first's is the one reader, and the
+            // deck hands it to whichever session is on screen
+            // (docs/sessions/live-sessions.md).
+            events: (!headless && first).then(EventStream::new),
             headless,
             headless_verbose,
             round_budget,
@@ -752,6 +798,8 @@ impl<'t> Session<'t> {
             flowed_view: None,
             cwd,
             cwd_display,
+            siblings: false,
+            sibling_rollouts: Vec::new(),
         };
         session.seed_app(settings);
         // First of the startup's toasts: an update is news, not a problem, so
@@ -792,6 +840,15 @@ impl<'t> Session<'t> {
         // it asks about runs until it is answered, and the SessionStart
         // fire below stays queued until then.
         let reviewing = session.open_startup_review();
+        // Another live session stops here (docs/sessions/live-sessions.md): the
+        // deck's switch puts it on screen with a purge rebuild, not this
+        // boot's first frame, and the offers, the ping, the update check and
+        // the herdr pane are the first session's. It has no `[PROMPT]` and no
+        // picker, so its SessionStart fires as it opens.
+        if !first {
+            session.models.fire_session_start();
+            return Ok(session);
+        }
         session.paint_first_frame(picker)?;
         // An edited built-in whose release changed it (docs/extensions/builtin-updates.md):
         // the card goes under the banner — or, behind a bare --resume's
@@ -1107,8 +1164,11 @@ impl<'t> Session<'t> {
                 // pipeline the tree is whatever the pipeline made it, and
                 // reverting it to the conversation's last checkpoint would
                 // undo that silently (docs/cli/headless.md *Resume*).
-                let restored =
-                    !self.headless && self.restore_final_checkpoint(&session_checkpoints);
+                let rewound = if self.headless {
+                    super::resume::FilesRewound::Untouched
+                } else {
+                    self.restore_final_checkpoint(&session_checkpoints)
+                };
                 let count = items.len();
                 self.app.load_session(items);
                 // `paint_first_frame` commits the loaded transcript with no
@@ -1144,8 +1204,8 @@ impl<'t> Session<'t> {
                 // startup one: swap the seeded source so the SessionStart
                 // hooks hear what actually happened (docs/extensions/hooks.md).
                 self.models.set_session_source("resume");
-                if restored {
-                    self.toast(CHECKPOINT_RESTORED_NOTICE, ToastKind::Info);
+                if let Some(notice) = rewound.notice(CHECKPOINT_RESTORED_NOTICE) {
+                    self.toast(notice, ToastKind::Info);
                 }
                 // Last, so the actionable failure outranks the confirmation.
                 if let Some(failure) = model.failure {

@@ -28,11 +28,22 @@ use alter_zero::clipboard;
 use super::turn::TurnInput;
 use super::{Session, workers};
 
-/// Whether the event loop keeps running after an action.
+/// What the event loop does after an action: keep going, quit, or have the
+/// deck act on the live sessions (`docs/sessions/live-sessions.md`), which no
+/// one session can do itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Flow {
+    /// Keep going.
     Continue,
+    /// Quit every agent, once the deck agrees: it warns first while another
+    /// one is busy.
     Quit,
+    /// Put the agent at this roster index on screen.
+    Switch(usize),
+    /// Start another agent beside this one, and put it on screen.
+    NewSession,
+    /// End the agent at this roster index.
+    EndSession(usize),
 }
 
 impl Session<'_> {
@@ -54,8 +65,10 @@ impl Session<'_> {
                 if flow == Flow::Quit {
                     return Ok(Flow::Quit);
                 }
+                // The key's bookkeeping is this session's even when the deck
+                // is about to park it.
                 self.after_key(&key);
-                Ok(Flow::Continue)
+                Ok(flow)
             }
             Event::Resize(width, height) => {
                 self.on_resize(width, height)?;
@@ -321,6 +334,17 @@ impl Session<'_> {
                 // collapses back to the composer on the next draw.
             }
             Action::Export(target) => self.export_conversation(target),
+            Action::OpenSessionsPage | Action::CloseSessionsPage => {
+                // The pure side opened or closed the Agents page: nothing to
+                // fetch or reap; after_key schedules the frame
+                // (docs/sessions/live-sessions.md).
+            }
+            // The deck's to do (docs/sessions/live-sessions.md): a session
+            // cannot put another on screen, start one or end one. The loop's
+            // deck does, once this key's bookkeeping is done.
+            Action::SwitchSession(seat) => return Ok(Flow::Switch(seat)),
+            Action::NewSession => return Ok(Flow::NewSession),
+            Action::EndSession(seat) => return Ok(Flow::EndSession(seat)),
             Action::OpenHooksMenu => self.open_hooks_menu(),
             Action::OpenSkillsMenu => self.open_skills_menu(),
             Action::CloseSkillsMenu => {
@@ -656,6 +680,8 @@ impl Session<'_> {
             View::Conversation if self.app.discord_page.is_some() => {}
             // …nor does the `/export` page, its sibling (docs/slash-commands/export.md)…
             View::Conversation if self.app.export_picker.is_some() => {}
+            // …nor the Agents page (docs/sessions/live-sessions.md)…
+            View::Conversation if self.app.sessions_page.is_some() => {}
             // …nor the `/effort` slider (docs/slash-commands/effort.md)…
             View::Conversation if self.app.effort_picker.is_some() => {}
             // …nor the `/context` page (docs/context/context-usage.md).
@@ -703,7 +729,7 @@ impl Session<'_> {
     /// reflog). The loop-bottom `recorder.sync` sees history shrink and rewrites
     /// the file, dropping the rewound-away checkpoints in lockstep.
     fn confirm_backtrack(&mut self) -> std::io::Result<()> {
-        let restored = self.restore_checkpoint_at(self.app.history.len());
+        let rewound = self.restore_checkpoint_at(self.app.history.len());
         // `App::confirm_backtrack` already rewound the checklist to the
         // snapshot at the cut; the shared registry follows
         // (docs/tools/task-tools.md).
@@ -721,8 +747,8 @@ impl Session<'_> {
         // conversation replaces the screen AND scrollback cleanly
         // (invariant 3).
         self.repaint_conversation()?;
-        if restored {
-            self.toast(CHECKPOINT_REWOUND_NOTICE, ToastKind::Info);
+        if let Some(notice) = rewound.notice(CHECKPOINT_REWOUND_NOTICE) {
+            self.toast(notice, ToastKind::Info);
         }
         Ok(())
     }

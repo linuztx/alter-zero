@@ -66,6 +66,14 @@ pub const COMPACT_EMPTY_NOTICE: &str = "Nothing to compact";
 pub enum CommandEffect {
     /// Clear the conversation history (`/clear`).
     Clear,
+    /// Open the **Agents** page over the agents running side by side
+    /// (`/agents`) — the slash menu's way to `←`. Works mid-turn: it only
+    /// replaces the composer. See `docs/sessions/live-sessions.md`.
+    Agents,
+    /// Start another agent beside this one and switch to it (`/new`). Works
+    /// mid-turn: the turn here keeps running while the new agent starts.
+    /// See `docs/sessions/live-sessions.md`.
+    NewSession,
     /// Copy the last assistant response to the clipboard (`/copy`) — the
     /// confirmation surfaces as a toast, not a scrollback message. See
     /// `docs/slash-commands/copy.md` / `docs/screen/toast.md`.
@@ -294,6 +302,17 @@ pub const COMMANDS: &[SlashCommand] = &[
         CommandEffect::Usage,
     ),
     SlashCommand::builtin("resume", "Resume a saved chat", CommandEffect::Resume),
+    // The conversations running now, beside the saved ones above.
+    SlashCommand::builtin(
+        "agents",
+        "Switch between agents running side by side",
+        CommandEffect::Agents,
+    ),
+    SlashCommand::builtin(
+        "new",
+        "Start another agent beside this one",
+        CommandEffect::NewSession,
+    ),
     // The active model's speed tiers list right after this row
     // (`App::commands`).
     SlashCommand::builtin("model", "Switch the active model", CommandEffect::Model),
@@ -494,6 +513,14 @@ impl App {
                 self.clear_conversation();
                 Action::Clear
             }
+            // Both work mid-turn: the page only replaces the composer, and a
+            // new agent leaves this one's turn running
+            // (docs/sessions/live-sessions.md).
+            CommandEffect::Agents => {
+                self.open_sessions_page();
+                Action::OpenSessionsPage
+            }
+            CommandEffect::NewSession => Action::NewSession,
             CommandEffect::Copy => match self.last_assistant_text() {
                 Some(text) => Action::Copy(text),
                 // Nothing to copy yet is /export's and /compact's empty case —

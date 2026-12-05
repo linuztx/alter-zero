@@ -5,7 +5,7 @@
 //! conversation recorded in the current directory, `--resume {id}` a
 //! specific one, bare `--resume` boots into the `/resume` picker, a quoted
 //! `[PROMPT]` is sent as the first turn of whichever session those open —
-//! and a quit that recorded anything prints [`resume_hint`]'s copy-paste
+//! and a quit that recorded anything prints [`resume_hints`]' copy-paste
 //! command. The system prompt flags (`--system-prompt`,
 //! `--append-system-prompt` and their `-file` forms, `docs/context/system-prompt.md`)
 //! parse here to a [`SystemText`]; the files are read at the boundary, and
@@ -1465,6 +1465,31 @@ pub fn resume_hint(bin: &str, session_id: &str) -> String {
     format!("Resume this session with:\n{bin} --resume {session_id}")
 }
 
+/// The exit hint for a quit that ended several live sessions at once
+/// (`docs/sessions/live-sessions.md`): [`resume_hint`] for one, else one
+/// `--resume` line per session that recorded a conversation, the one on
+/// screen first. `None` when none did.
+///
+/// ```text
+/// Resume these sessions with:
+/// alter-zero --resume 18a9f2c33d41e5b6-1a2b
+/// alter-zero --resume 18a9f2c4a07b1c22-1a2b
+/// ```
+#[must_use]
+pub fn resume_hints(bin: &str, session_ids: &[String]) -> Option<String> {
+    match session_ids {
+        [] => None,
+        [only] => Some(resume_hint(bin, only)),
+        many => {
+            let mut hint = String::from("Resume these sessions with:");
+            for id in many {
+                hint.push_str(&format!("\n{bin} --resume {id}"));
+            }
+            Some(hint)
+        }
+    }
+}
+
 /// What a launch of the interface prints when it cannot start: no terminal
 /// to open (cron, CI, a pipe), or one that never answered the cursor query
 /// (`docs/cli/headless.md`). The cause verbatim, then print mode, which needs no
@@ -2260,6 +2285,34 @@ mod tests {
             resume_hint("alter-zero", "18a9f2c3-1a2b"),
             "Resume this session with:\nalter-zero --resume 18a9f2c3-1a2b",
         );
+    }
+
+    #[test]
+    fn resume_hints_for_one_session_is_the_one_hint() {
+        let ids = ["18a9f2c3-1a2b".to_string()];
+        assert_eq!(
+            resume_hints("alter-zero", &ids).as_deref(),
+            Some(resume_hint("alter-zero", "18a9f2c3-1a2b").as_str()),
+        );
+    }
+
+    #[test]
+    fn resume_hints_lists_every_live_session_one_command_a_line() {
+        // A quit with several agents running side by side
+        // (docs/sessions/live-sessions.md): one copy-paste line each, the
+        // one on screen first, still no indent.
+        let ids = ["aa-1".to_string(), "bb-2".to_string(), "cc-3".to_string()];
+        assert_eq!(
+            resume_hints("az", &ids).as_deref(),
+            Some(
+                "Resume these sessions with:\naz --resume aa-1\naz --resume bb-2\naz --resume cc-3"
+            ),
+        );
+    }
+
+    #[test]
+    fn resume_hints_for_no_session_is_nothing() {
+        assert_eq!(resume_hints("alter-zero", &[]), None);
     }
 
     #[test]

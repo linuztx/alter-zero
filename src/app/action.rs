@@ -537,6 +537,24 @@ pub enum Action {
         id: String,
         decision: crate::ask::AskDecision,
     },
+    /// The **Agents** page opened (`←` on an empty composer, `/agents`): the
+    /// pure open already happened over the roster the deck injected. See
+    /// `docs/sessions/live-sessions.md`.
+    OpenSessionsPage,
+    /// Esc, ← or Ctrl+C closed the Agents page, or Enter picked the agent
+    /// already on screen; the region collapses back to the composer.
+    CloseSessionsPage,
+    /// Put the agent at this roster index on screen — the page's pick, or
+    /// `Alt+←`/`Alt+→` from an empty composer. The deck parks this session
+    /// and purge-rebuilds the other.
+    SwitchSession(usize),
+    /// Start another agent beside this one and switch to it (`/new`, `n` on
+    /// the page). A turn running here keeps running.
+    NewSession,
+    /// End the agent at this roster index (`x` on the page): its turn,
+    /// shells, subagents and servers stop, as on a quit, and its rollout is
+    /// kept for `/resume`.
+    EndSession(usize),
     /// The user asked to quit.
     Quit,
 }

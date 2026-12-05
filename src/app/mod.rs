@@ -44,6 +44,7 @@ mod file_picker;
 mod hooks_menu;
 mod input_history;
 mod keys;
+mod live_sessions;
 mod login;
 mod look;
 mod mascot;
@@ -79,7 +80,9 @@ pub use self::agent::{
 pub(crate) use self::agent::{file_tool_header, tool_header_text};
 pub use self::ask::{AskAnswerState, AskInput, AskPrompt, AskRow, ask_row_number, ask_rows};
 pub use self::background::{BackgroundNotice, BackgroundShell, BackgroundView, BgCompletion, Held};
-pub use self::backtrack::{Backtrack, CHECKPOINT_RESTORED_NOTICE, CHECKPOINT_REWOUND_NOTICE};
+pub use self::backtrack::{
+    Backtrack, CHECKPOINT_KEPT_NOTICE, CHECKPOINT_RESTORED_NOTICE, CHECKPOINT_REWOUND_NOTICE,
+};
 pub use self::commands::{
     COMMANDS, COMPACT_BUSY_NOTICE, COMPACT_EMPTY_NOTICE, COPY_EMPTY_NOTICE, COPY_OK_NOTICE,
     CommandEffect, CommandMenu, INIT_BUSY_NOTICE, INIT_PROMPT, RESUME_BUSY_NOTICE, SlashCommand,
@@ -98,6 +101,10 @@ pub use self::export::{EXPORT_EMPTY_NOTICE, ExportPicker, ExportTarget, export_f
 pub use self::file_picker::FileSearch;
 pub use self::hooks_menu::{HooksLevel, HooksMenu};
 pub use self::input_history::{HistorySearch, InputHistory, SearchState};
+pub use self::live_sessions::{
+    LiveSession, LiveSessionState, SESSIONS_ALONE_NOTICE, SESSIONS_LAST_NOTICE, SWITCH_SETTLE,
+    SessionsPage, live_notice, quit_warning, shown_state, switch_key_dropped, turn_finished,
+};
 pub use self::login::{
     DeviceLogin, DeviceStatus, KeyOnboarding, KeyStep, LocalChoice, LoginMethod, ProviderChoice,
     ServerPage, ServerSave, ServerTest, SigninKind, SubscriptionChoice, TokenAsk,
@@ -691,6 +698,15 @@ pub struct App {
     /// sibling (no text entry) over the two export targets — the clipboard
     /// or a `conversation-….txt` file in the cwd. See `docs/slash-commands/export.md`.
     pub export_picker: Option<ExportPicker>,
+    /// The agents running side by side in this alter-zero, in the order they
+    /// were started — injected by the boundary's deck after every loop
+    /// iteration ([`App::set_live_sessions`]); empty where there is no deck
+    /// (a headless run). See `docs/sessions/live-sessions.md`.
+    pub live_sessions: Vec<LiveSession>,
+    /// The open **Agents** page (`←` on an empty composer, `/agents`);
+    /// `None` when closed. A composer-replacing page with no text entry over
+    /// [`live_sessions`](Self::live_sessions). See `docs/sessions/live-sessions.md`.
+    pub sessions_page: Option<SessionsPage>,
     /// The open `/effort` page; `None` when closed. A composer-replacing
     /// page with no text entry: the active model's thinking levels as a
     /// slider, its knob a preview until confirmed. See `docs/slash-commands/effort.md`.

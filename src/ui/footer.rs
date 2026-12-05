@@ -363,7 +363,29 @@ pub fn footer_line(app: &App, width: u16) -> Line<'static> {
         segments.push(Span::styled(FOOTER_SEPARATOR.to_string(), dim));
         segments.push(Span::styled(format!("{shells} shell{plural}"), style));
     }
-    let mut budget = (width as usize).saturating_sub(cols(FOOTER_INDENT) + reserved);
+    let room = (width as usize).saturating_sub(cols(FOOTER_INDENT) + reserved);
+    // The agents hint closes the chain where `←` opens the Agents page
+    // (`docs/sessions/live-sessions.md`) — the lowest-priority segment: it
+    // shows whole or not at all, so it never costs the model, the path or
+    // the gauge a column, and never wears the ellipsis itself.
+    if let Some(label) = app.sessions_hint() {
+        let hint = [
+            Span::styled(FOOTER_SEPARATOR.to_string(), dim),
+            Span::styled(
+                SESSIONS_HINT_KEY.to_string(),
+                Style::new()
+                    .fg(search_query_color())
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(format!(" {label}"), dim),
+        ];
+        let chain: usize = segments.iter().map(|s| cols(&s.content)).sum();
+        let need: usize = hint.iter().map(|s| cols(&s.content)).sum();
+        if chain + need <= room {
+            segments.extend(hint);
+        }
+    }
+    let mut budget = room;
     let mut spans = vec![Span::raw(FOOTER_INDENT)];
     if segments.iter().map(|s| cols(&s.content)).sum::<usize>() <= budget {
         spans.extend(segments);

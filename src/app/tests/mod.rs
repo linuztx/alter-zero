@@ -31,6 +31,7 @@ mod file_picker;
 mod hooks_menu;
 mod input_history;
 mod keys;
+mod live_sessions;
 mod login;
 mod mascot;
 mod mascot_motion;

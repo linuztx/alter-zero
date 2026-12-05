@@ -256,6 +256,12 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
 
 - `Action::OpenResumePicker` → scan, `app.open_resume_picker(sessions)`,
   `term.enter_overlay()`, paint at once (the Ctrl+O no-black-flash pattern).
+  The scan leaves out the session's own file, and with several agents
+  running (`docs/sessions/live-sessions.md`) every other live agent's file
+  too (`Session::sibling_rollouts`, which the deck keeps in step): loading
+  one would make two writers of it, and switching to that agent is the way
+  back to it. Loading a session beside another live agent rewinds the
+  conversation but keeps the files (`docs/sessions/checkpoint.md`).
 - `Action::CloseResumePicker` → `term.exit_overlay()` + the ordinary
   overlay return (`overlay_return_repaint` — flush what queued, repaint the
   live region).
@@ -431,4 +437,6 @@ the highlight back up the rows already on screen without scrolling at all.
   relaunch after *that* shows both turns; `/clear` then starts a fresh file.
   Phase 118 drives the model side of a resume — a conversation comes back
   on the model its file records, not the directory's current entry
-  (`docs/sessions/session-model.md`).
+  (`docs/sessions/session-model.md`). Phase 180: a second agent's picker
+  offers an earlier launch's conversation but not the one the first agent
+  is still recording.

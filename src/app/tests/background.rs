@@ -675,6 +675,8 @@ fn an_open_inline_picker_suppresses_the_ctrl_b_hint_clock() {
     hint_clock_off(|app| {
         app.open_skills_menu(Vec::new(), Default::default(), true, Vec::new());
     });
+    // The Agents page owns every key too (docs/sessions/live-sessions.md).
+    hint_clock_off(App::open_sessions_page);
 }
 
 #[test]

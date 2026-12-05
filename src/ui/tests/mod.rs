@@ -50,6 +50,7 @@ mod plugins_view;
 mod reasoning;
 mod resume_view;
 mod secrets_view;
+mod sessions_view;
 mod settings_view;
 mod skills_view;
 mod spinner_view;

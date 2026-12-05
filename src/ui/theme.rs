@@ -2042,6 +2042,49 @@ pub(super) const EXPORT_FILE_DESC_DIR_FALLBACK: &str = "the working directory";
 /// The dim key hint — the page's whole grammar.
 pub(super) const EXPORT_HINT: &str = "↑↓ navigate  enter select  esc close";
 
+// --- the Agents page (docs/sessions/live-sessions.md). The /export page's
+// frame — the family's indent, its `❯` marker, the dim meta ink — over the
+// agents running side by side, each row ending on its status in one column.
+
+/// The page's title: codex's word for what the user switches between.
+pub(super) const SESSIONS_TITLE: &str = "Agents";
+
+/// The dim rows under the title: what an agent is. Wrapped, never cut.
+pub(super) const SESSIONS_BLURB: &str =
+    "Each agent is its own conversation, working on while you are in another.";
+
+/// A row whose agent has no message yet.
+pub(super) const SESSIONS_UNTITLED: &str = "New agent";
+
+/// After the title of the agent on screen.
+pub(super) const SESSIONS_CURRENT: &str = " (current)";
+
+/// Between the widest title and the status column.
+pub(super) const SESSIONS_STATUS_GAP: &str = "  ";
+
+/// The most rows the page lists at once, windowed round the highlight.
+pub(super) const SESSIONS_MENU_MAX_ROWS: usize = 8;
+
+/// The dim key hint — the page's whole grammar.
+pub(super) const SESSIONS_HINT: &str = "↑↓ navigate  enter switch  n new  x end  esc close";
+
+/// A `working` status: the accent, the colour of something in motion.
+pub(super) fn sessions_working_color() -> Color {
+    palette().accent
+}
+
+/// A `done` status: a turn that finished while you were elsewhere, in the
+/// green of a tool that succeeded.
+pub(super) fn sessions_done_color() -> Color {
+    tool_ok_color()
+}
+
+/// A `needs input` status, and the armed `x`'s warning: the amber a waiting
+/// question wears.
+pub(super) fn sessions_attention_color() -> Color {
+    ask_warning_color()
+}
+
 // --- the read-only /context page (docs/context/context-usage.md). The /donate
 // page's frame — the family's indent, its `❯` marker, the dim meta ink, the
 // pages' title dress — over the context window: a bar standing for the
@@ -3260,6 +3303,13 @@ pub(super) const BACKTRACK_HINT_KEY: &str = "esc";
 /// The primed hint's dim label — codex's "esc again to edit previous message"
 /// wording, minus the key it highlights separately.
 pub(super) const BACKTRACK_HINT_LABEL: &str = " again to edit previous message";
+
+// --- Live sessions (docs/sessions/live-sessions.md): the footer's last segment
+// on an empty composer names the key that opens the Agents page — codex's
+// `← for agents` — and, once there are several, how many are running. ---
+
+/// The agents hint's key, bold-cyan like the backtrack hint's.
+pub(super) const SESSIONS_HINT_KEY: &str = "←";
 
 /// The shortcuts-band `esc` entry while idle with a backtrack target: the
 /// gesture replaces quit as Esc's idle meaning (see [`shortcuts_lines`]).

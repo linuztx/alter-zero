@@ -316,6 +316,14 @@ variable, so a suite run from a herdr pane never reports to the real one.
 - **Unix only.** herdr's Windows socket is a named pipe this integration does
   not speak; there, no reporter starts.
 - **A herdr popup** has no pane id, so nothing is reported from one.
+- **Several agents share the pane, and it shows the one on screen.** With
+  agents running side by side (`docs/sessions/live-sessions.md`), the one
+  reporter moves with the screen: a switch hands it to the incoming agent,
+  which reports its own state, message and `--resume` command. The switch
+  also starts its tracker afresh (`HerdrReporter::switched`), so a failed
+  turn's `blocked` hold ends there and does not come back with that agent.
+  A parked agent's work shows on the Agents page and in its toasts, not in
+  the sidebar.
 - **The blocked message is not shown** by herdr 0.9.3 (see above).
 - **`--current` fails in the model's shells** (see *Nested agents*): herdr's
   CLI there behaves as it does in a herdr popup.
