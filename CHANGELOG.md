@@ -32,6 +32,20 @@ release heading when a version is cut.
   command, key and command-line option and a troubleshooting page. The
   README links each one from where it is relevant (`docs/guides/README.md`).
 
+### Fixed
+
+- **A screen waiting on you no longer burns CPU.** A permission prompt left
+  open redrew itself about thirty times a second and took 5.6% of a core
+  until you answered it. It now draws nothing and wakes nothing while it
+  waits. The same went, to a lesser degree, for a question, a finished
+  agent's row lingering on the roster and the ↓ band's details page: each
+  now draws only when what it shows changes (a question's countdown once a
+  second, a subagent prompt's blinking agent tree twice). Behind them, the
+  threads that waited on you, on a subagent or on a background shell stopped
+  polling: a quiet background shell now costs one wakeup a second instead of
+  fifty, and an Esc, a Ctrl+B or a shell's exit still lands at once
+  (`docs/performance/idle.md`).
+
 ## [0.21.0] - 2026-11-30
 
 ### Added
