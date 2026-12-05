@@ -31,16 +31,18 @@ Use the same tools for cybersecurity research, technical investigation, and ever
 
 </div>
 
+<!--
 <div align="center">
 <img alt="Alter Zero terminal coding agent demo" src="assets/alter-zero-demo.gif" width="100%" />
 </div>
+-->
 
 <div align="center">
-  <a href="https://youtu.be/H-uCHyHsWbk?si=6sd5c7MnQMz3nI4O">
-    <img src="https://img.youtube.com/vi/H-uCHyHsWbk/maxresdefault.jpg" alt="Watch the Alter Zero video demo on YouTube" width="100%">
+  <a href="https://youtu.be/eAinQDsIgcU?si=LTMiDcpW6ybPhWIE">
+    <img src="https://img.youtube.com/vi/eAinQDsIgcU/maxresdefault.jpg" alt="Watch the Alter Zero video demo on YouTube" width="100%">
   </a>
   <br>
-  <strong><a href="https://youtu.be/H-uCHyHsWbk?si=6sd5c7MnQMz3nI4O">Watch the video demo on YouTube</a></strong>
+  <strong><a href="https://youtu.be/eAinQDsIgcU?si=LTMiDcpW6ybPhWIE">Watch the video demo on YouTube</a></strong>
 </div>
 
 ---
