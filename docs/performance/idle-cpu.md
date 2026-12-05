@@ -30,10 +30,15 @@ the window, through `tmux pipe-pane`: a still screen writes none. `strace -tt
 -p PID` shows what one wakeup is, which is how the timer-wheel steps below
 were found.
 
-**Phase 179** (`scripts/smoke/phases/179-idlecpu.sh`) is the gate: six
-sessions left in the states below, one window over all of them, no bytes from
-a still screen anywhere and, where there is a `/proc`, a wakeup budget for
-each.
+**Phase 179** (`scripts/smoke/phases/179-idlecpu.sh`) is the gate: eight
+sessions left in the states below, one window over all of them. A still
+screen writes no bytes at all. A screen that moves with the clock — a
+question's countdown, the ↓ details page, the agent tree blinking over a
+subagent's prompt — draws a frame each time it changes, counted as
+synchronized updates: too many is waste, and too few is a frame the app
+never booked, which is also the meter's own control (a blind pipe would pass
+every still screen). And, where there is a `/proc`, each state has a wakeup
+budget.
 
 ## What it cost, and what it costs now
 

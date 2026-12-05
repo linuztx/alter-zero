@@ -10,19 +10,27 @@
 # permission or a question polled its cancel flag twenty times a second; and a
 # background shell's monitor looked at its silent child fifty times a second
 # for as long as it ran; an open /model picker redrew every ten seconds for
-# an age note that changes by the minute. This phase leaves six sessions in
-# those states, set up side by side, and watches all of them over one window:
+# an age note that changes by the minute; and while a subagent's permission
+# prompt waited, the lead's thread polled its agents thirty times a second.
+# This phase leaves eight sessions in those states, set up side by side, and
+# watches all of them over one window:
 #   1. a still screen writes nothing to the terminal — after a turn, with
 #      finished agents on the roster, with a permission prompt waiting, with
 #      the /model picker open, with a silent shell in the background (the
 #      bytes `tmux pipe-pane` sees, on every platform);
-#   2. and wakes no thread for it — the voluntary context switches of every
-#      thread of the process, read from /proc (Linux; skipped where there is
-#      none). None at all in the still states. The shell's monitor backs off
-#      to a look a second, and the question's countdown repaints once a
-#      second (two wakeups, the runtime's timer wheel taking two steps to a
-#      deadline a second away), so each gets a budget — far below the
-#      hundreds a window cost before.
+#   2. a screen that moves with the clock draws a frame each time it changes,
+#      no fewer and not many more — a question's countdown, the ↓ details
+#      page's Runtime, the live agent tree blinking over a subagent's prompt
+#      (synchronized updates, `ESC[?2026h`, counted). Too few is a frame the
+#      app should have booked and never did, and the meter's own control: a
+#      blind pipe would pass every still screen above;
+#   3. and none of it wakes a thread more than it shows — the voluntary
+#      context switches of every thread of the process, read from /proc
+#      (Linux; skipped where there is none). None at all in the still states.
+#      The shell's monitor backs off to a look a second, and a frame booked a
+#      second ahead costs two wakeups (the runtime's timer wheel takes two
+#      steps to a deadline that far), so each moving state gets a budget —
+#      far below the hundreds a window cost before.
 # Tagged serial: it measures over a window, so it runs alone.
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
@@ -34,7 +42,10 @@ S179P="${S}_idleperm"
 S179S="${S}_idleshell"
 S179Q="${S}_idleask"
 S179M="${S}_idlemodel"
+S179G="${S}_idleagentperm"
+S179D="${S}_idledetails"
 I179_WINDOW=4
+I179_SYNC=$'\e[?2026h' # one frame: a synchronized update
 
 launch "$S179T" 100 30
 launch "$S179A" 100 30
@@ -42,20 +53,33 @@ launch "$S179P" 100 40
 launch -c "$(work_dir)" "$S179S" 100 30 "$APP_ABS"
 launch "$S179Q" 100 40
 launch "$S179M" 100 30
+launch "$S179G" 100 40
+launch -c "$(work_dir)" "$S179D" 100 30 "$APP_ABS"
 submit "$S179T" "$USER_MSG"
 submit "$S179A" "run some agents"
 submit "$S179P" "permission demo please"
 submit "$S179S" "!sleep 600"
 submit "$S179Q" "ask me some questions"
 submit "$S179M" "/model"
+submit "$S179G" "subagent permission demo please"
+submit "$S179D" "!sleep 600"
 
 wait_for 30 "$S179T" -E "^$SUMMARY_RE" || fail "the turn never settled"
 wait_for 30 "$S179P" -F "Do you want to create hello.py?" || fail "no permission prompt"
 wait_for 30 "$S179Q" -F "Timeout: " || fail "no question modal with its countdown"
 wait_for 10 "$S179M" -F "Select model" || fail "no /model picker"
-wait_for 10 "$S179S" -F "(ctrl+b to run in background)" || fail "the command never offered ctrl+b"
-keys "$S179S" C-b
-wait_for 10 "$S179S" -F "· 1 shell" || fail "the command never moved to the background"
+wait_for 30 "$S179G" -F "Do you want" || fail "no subagent permission prompt"
+for sess in "$S179S" "$S179D"; do
+	wait_for 10 "$sess" -F "(ctrl+b to run in background)" || fail "the command never offered ctrl+b"
+	keys "$sess" C-b
+	wait_for 10 "$sess" -F "· 1 shell" || fail "the command never moved to the background"
+done
+keys "$S179D" Down # the footer's shell indicator
+sleep 0.3
+keys "$S179D" Enter # the ↓ manager's list
+sleep 0.4
+keys "$S179D" Enter # the shell's details page
+wait_for 5 "$S179D" -F "Runtime:" || fail "the ↓ details page never opened"
 wait_for 60 "$S179A" -E "^$SUMMARY_RE" || fail "the agents turn never settled"
 wait_for 5 "$S179A" -F "◯ general-purpose" || fail "no finished agent lingering on the roster"
 # Past the last frames the states' own arrivals asked for.
@@ -88,7 +112,7 @@ i179_wakeups() {
 }
 
 declare -A I179_PID I179_BEFORE
-I179_SESSIONS=("$S179T" "$S179A" "$S179P" "$S179M" "$S179S" "$S179Q")
+I179_SESSIONS=("$S179T" "$S179A" "$S179P" "$S179M" "$S179S" "$S179Q" "$S179G" "$S179D")
 for sess in "${I179_SESSIONS[@]}"; do
 	: >"$SMOKE_TMP/$sess.bytes"
 	tmux pipe-pane -t "$sess" -o "cat >> $SMOKE_TMP/$sess.bytes"
@@ -107,15 +131,31 @@ for sess in "${I179_SESSIONS[@]}"; do
 	I179_BYTES[$sess]="$(wc -c <"$SMOKE_TMP/$sess.bytes" | tr -d ' ')"
 done
 
-# name SESSION BYTES-MUST-BE-ZERO WAKEUP-BUDGET
+# name SESSION WAKEUP-BUDGET [MIN-FRAMES MAX-FRAMES]
+# With no frame range the screen is still, and must write nothing at all.
+# With one it moves with the clock: it must draw at least MIN frames over
+# the window — proof its clock still books them, and the meter's own control
+# — and at most MAX, and (where /proc counts them) wake the process.
 i179_check() {
-	local name="$1" sess="$2" still="$3" budget="$4" bytes woke
+	local name="$1" sess="$2" budget="$3" min="${4:-}" max="${5:-}" bytes frames woke
 	bytes="${I179_BYTES[$sess]}"
+	frames="$(grep -aoF "$I179_SYNC" "$SMOKE_TMP/$sess.bytes" | wc -l | tr -d ' ')"
 	woke="${I179_WOKE[$sess]:-}"
-	note "$name: ${bytes} bytes to the terminal, ${woke:-unmeasured} wakeups in ${I179_WINDOW}s"
-	if [ "$still" = still ] && [ "$bytes" != 0 ]; then
+	note "$name: ${bytes} bytes, ${frames} frames to the terminal, ${woke:-unmeasured} wakeups in ${I179_WINDOW}s"
+	if [ -z "$min" ] && [ "$bytes" != 0 ]; then
 		dump "$name" "$(pane "$sess")"
 		fail "$name: a still screen wrote ${bytes} bytes in ${I179_WINDOW}s — something repaints it with nothing changed"
+	fi
+	if [ -n "$min" ] && [ "$frames" -lt "$min" ]; then
+		dump "$name" "$(pane "$sess")"
+		fail "$name: ${frames} frames in ${I179_WINDOW}s, fewer than the ${min} its clock needs — a frame it should have booked never came"
+	fi
+	if [ -n "$max" ] && [ "$frames" -gt "$max" ]; then
+		dump "$name" "$(pane "$sess")"
+		fail "$name: ${frames} frames in ${I179_WINDOW}s, more than the ${max} its clock can need — something redraws it between changes"
+	fi
+	if [ -n "$min" ] && [ "$woke" = 0 ]; then
+		fail "$name: its screen moved but the process never woke — the wakeup meter is reading the wrong process"
 	fi
 	if [ -n "$woke" ] && [ "$woke" -gt "$budget" ]; then
 		dump "$name" "$(pane "$sess")"
@@ -123,12 +163,14 @@ i179_check() {
 	fi
 }
 
-i179_check "after a turn" "$S179T" still 2
-i179_check "finished agents lingering on the roster" "$S179A" still 2
-i179_check "a permission prompt waiting" "$S179P" still 2
-i179_check "the /model picker open" "$S179M" still 2
-i179_check "a silent shell in the background" "$S179S" still 20
-i179_check "a question waiting, its countdown running" "$S179Q" moving 16
+i179_check "after a turn" "$S179T" 2
+i179_check "finished agents lingering on the roster" "$S179A" 2
+i179_check "a permission prompt waiting" "$S179P" 2
+i179_check "the /model picker open" "$S179M" 2
+i179_check "a silent shell in the background" "$S179S" 20
+i179_check "a question waiting, its countdown running" "$S179Q" 16 3 7
+i179_check "the ↓ details page over a silent shell" "$S179D" 24 3 7
+i179_check "a subagent's permission prompt waiting, its agent tree blinking" "$S179G" 30 6 12
 if [ -z "${I179_PID[$S179T]}" ]; then
 	note "no /proc to count wakeups in; only the repaints were checked"
 fi
