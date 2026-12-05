@@ -433,10 +433,11 @@ frontier).
 
 Two pieces make this work, and both already existed except one:
 
-- **The loop keeps draining reply events while the overlay is up** (invariant 4)
-  and re-arms a ~30 fps draw whenever a turn is active, so `ToolOutput` deltas
-  reach `App::push_tool_output` and the overlay repaints — no overlay-specific
-  wiring needed.
+- **The loop keeps draining reply events while the overlay is up** (invariant 4),
+  and each event schedules its own frame, so `ToolOutput` deltas reach
+  `App::push_tool_output` and the overlay repaints — no overlay-specific
+  wiring needed (no animation frame is re-armed under an overlay:
+  `docs/architecture/overlay-repaint.md`).
 - **The `TranscriptCache` signature** (`ui::TranscriptSig`) must notice the
   running call's output growing, or the cached transcript never rebuilds and the
   overlay goes static. The signature's tool-queue term is

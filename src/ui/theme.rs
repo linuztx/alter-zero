@@ -591,9 +591,18 @@ pub(super) fn tool_pulse_bright() -> Color {
 /// One full blink — shown for the first half, hidden for the second — and one
 /// full breath of the `pulse` spinner. Slow enough to read as a pulse rather
 /// than a flicker, brisk enough to say "something is happening" — and
-/// comfortably coarser than the 32 ms animation frame the loop re-arms while
-/// a turn runs.
+/// comfortably coarser than the [`STATUS_FRAME_INTERVAL`] the loop re-arms
+/// while a turn's status line is up.
 pub(super) const TOOL_PULSE_PERIOD: Duration = Duration::from_millis(1000);
+
+/// The frame cadence of the live region's **continuous** animation (~30 fps —
+/// codex's status-widget cadence): the status line's spinner, its verb's
+/// shimmer sweep and its timer while a turn runs, and the `/spinner` picker's
+/// preview. Everything else that moves with the clock alone — a blinking
+/// bullet, a seconds counter — is woken exactly when it next changes instead
+/// ([`animation_frame_in`](super::animation_frame_in),
+/// `docs/performance/idle-cpu.md`).
+pub const STATUS_FRAME_INTERVAL: Duration = Duration::from_millis(32);
 
 /// Dim grey — a tool queued in a batch but not yet started (its `● name(args)`
 /// bullet and `⎿ Waiting…` row read muted; it is the running head's *resting*
@@ -1434,7 +1443,7 @@ pub(super) const DEVICE_LINK_HINT: &str = "c copy link  esc cancel";
 ///
 /// The caret is invisible here ([`cursor_visible`]), but a terminal with a
 /// cursor-trail animation (kitty and kin) still animates toward wherever it is
-/// *seated*, and this page re-arms a frame every 32 ms to tick its countdown.
+/// *seated*, and this page re-arms a frame every second to tick its countdown.
 /// So the seat must be somewhere harmless and somewhere **still**: the code
 /// box is neither — anything the emulator paints at the cursor lands on the
 /// one thing the page exists to be read from, and the box's row moves when the

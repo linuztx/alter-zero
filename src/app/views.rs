@@ -334,15 +334,18 @@ impl App {
         self.debug_moves.clear();
     }
 
-    /// Whether the draw tick should **re-arm** the next animation frame — the
-    /// 32 ms clock chain that keeps the status line's shimmer sweeping and its
-    /// timer advancing when no event arrives (codex's status-widget cadence).
+    /// Whether anything on screen can move with the clock alone, so the draw
+    /// tick books a frame for it — when, [`crate::ui::animation_frame_in`]
+    /// decides: every 32 ms for the status line's shimmer and timer (codex's
+    /// status-widget cadence), else just when the next thing changes, and
+    /// never for a still screen (`docs/performance/idle-cpu.md`).
     ///
     /// Everything it animates lives in the **inline** live region: the
     /// spinner, the elapsed counter, the pulsing tool bullet, a background
-    /// shell's ticking runtime, the agent roster's counters and linger sweep
-    /// — and the `/spinner` picker's live page, whose every row and preview
-    /// turn at this cadence with no turn running (`docs/screen/spinner.md`).
+    /// shell's ticking runtime, the agent roster's counters and linger sweep,
+    /// the `/model` picker's `updated 2h ago` (`docs/llm/model-cache.md`) —
+    /// and the `/spinner` picker's live page, whose every row and preview
+    /// turn at the status cadence with no turn running (`docs/screen/spinner.md`).
     /// Under an alternate-screen overlay none of that is on screen, and the
     /// overlay's own content changes only when an event lands — every event
     /// source schedules its own frame, so nothing goes stale. Re-arming there
@@ -357,6 +360,7 @@ impl App {
             && (self.turn_active()
                 || self.background_view.is_some()
                 || self.spinner_picker.is_some()
+                || self.model_picker.is_some()
                 || !self.agents().is_empty())
     }
 

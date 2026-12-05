@@ -138,7 +138,12 @@ again (`docs/agents/agent-tools.md` *A resume is news when it starts*).
   (create) and the agent channel (update). A finished agent **lingers** with a
   coloured `◯` (green done / red stopped/failed), then the boundary sweeps it
   (timed in `main.rs` like the toast) — deferred while the user is inside that
-  agent's session. A swept entry **retires** rather than going — the newest
+  agent's session, and re-armed in full by the first sweep after they leave
+  it (`Session::swept_agent_view`), so a row read for minutes still lingers
+  its whole time once left. The sweep runs on a frame booked for the soonest
+  deadline (`Session::schedule_roster_frames`): finished rows on the roster,
+  or a finished agent's view left open, cost no frames until one is due
+  (`docs/performance/idle-cpu.md`). A swept entry **retires** rather than going — the newest
   16 kept with their transcripts, so an agent the lead resumes with
   `agentsend` comes back to the roster whole (`docs/agents/agent-tools.md`). How long
   is the entry's own

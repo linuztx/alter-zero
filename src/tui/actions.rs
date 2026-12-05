@@ -551,6 +551,7 @@ impl Session<'_> {
         self.agent_registry.clear();
         self.agent_clocks.clear();
         self.agent_expiry.clear();
+        self.swept_agent_view = None;
         // …and the permission gate: `clear_conversation` dropped the prompt, the
         // cancelled threads reap themselves, so no unclaimed decision may linger
         // for the next turn (docs/tools/permissions.md). The ask gate's board goes

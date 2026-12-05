@@ -836,4 +836,24 @@ impl App {
             hint.since = Some(now);
         }
     }
+
+    /// How long after the frame clock's `now` the open group's `⎿` row, as
+    /// shown with `with_queue` ([`group_hint`](App::group_hint)), next steps:
+    /// a [`GROUP_HINT_HOLD`] after its value went up — `None` once it shows
+    /// the last value it can reach, and with no group. The permission
+    /// prompt's still frame shows the held calls alone, so the strip's row
+    /// can have a step left that the prompt's never takes. What the draw tick
+    /// books a frame for when nothing else on screen moves
+    /// (`docs/performance/idle-cpu.md`).
+    #[must_use]
+    pub fn group_hint_step_in(&self, with_queue: bool, now: Duration) -> Option<Duration> {
+        let reached = self.group_hint_items(true).len().checked_sub(1)?;
+        let shown_last = self.group_hint_items(with_queue).len().checked_sub(1)?;
+        if self.group_hint.shown >= reached.min(shown_last) {
+            return None;
+        }
+        // A row no tick has seen yet starts its hold at the next one.
+        let since = self.group_hint.since.unwrap_or(now);
+        Some((since + GROUP_HINT_HOLD).saturating_sub(now))
+    }
 }

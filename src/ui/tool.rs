@@ -34,12 +34,31 @@ fn tool_status_color(status: ToolStatus) -> Color {
 ///
 /// Pure, like [`shimmer_spans`](super::status) and the comet spinner: the phase
 /// derives entirely from the boundary-supplied `elapsed`
-/// ([`App::set_pulse`](crate::app::App::set_pulse)), and the loop's 32 ms
-/// animation re-arm is what makes it move. Whole milliseconds, so the edge
-/// lands on the same frame however the clock is read. See `docs/rendering/tool-pulse.md`.
+/// ([`App::set_pulse`](crate::app::App::set_pulse)), and the frames the draw
+/// tick re-arms are what make it move — the status line's own while a turn's
+/// is up, else one at each edge ([`tool_pulse_edge_in`]). Whole
+/// milliseconds, so the edge lands on the same frame however the clock is
+/// read. See `docs/rendering/tool-pulse.md`.
 pub(super) fn tool_pulse_visible(elapsed: Duration) -> bool {
     let period = TOOL_PULSE_PERIOD.as_millis().max(1);
     (elapsed.as_millis() % period) * 2 < period
+}
+
+/// How long after `elapsed` the blink next flips: the next of
+/// [`tool_pulse_visible`]'s whole-millisecond edges, halfway through each
+/// period and at its end. The one frame a still region books for a blinking
+/// bullet on it (`docs/performance/idle-cpu.md`).
+pub(super) fn tool_pulse_edge_in(elapsed: Duration) -> Duration {
+    let period = TOOL_PULSE_PERIOD.as_millis().max(1);
+    let at = elapsed.as_millis();
+    let phase = at % period;
+    let edge = at - phase
+        + if phase < period.div_ceil(2) {
+            period.div_ceil(2)
+        } else {
+            period
+        };
+    Duration::from_millis(u64::try_from(edge).unwrap_or(u64::MAX)).saturating_sub(elapsed)
 }
 
 /// The `●` a cell header opens with, in `color` — or, on a frame the blink

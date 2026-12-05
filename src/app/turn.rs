@@ -199,6 +199,20 @@ pub fn format_elapsed(secs: u64) -> String {
     format!("{}h {}m", minutes / 60, minutes % 60)
 }
 
+/// How long after `elapsed` its [`format_elapsed`] reading next changes: the
+/// next whole second while it shows seconds, the next whole minute once it
+/// reads `{h}h {m}m`. The frame a region that is otherwise still books for a
+/// counter on screen (`ui::animation_frame_in`,
+/// `docs/performance/idle-cpu.md`).
+#[must_use]
+pub(crate) fn elapsed_change_in(elapsed: Duration) -> Duration {
+    let unit = if elapsed.as_secs() < 3_600 { 1 } else { 60 };
+    let next = (elapsed.as_secs() / unit)
+        .saturating_add(1)
+        .saturating_mul(unit);
+    Duration::from_secs(next).saturating_sub(elapsed)
+}
+
 /// Humanize a **timeout** — a limit, not a measurement — for the running
 /// `bash` cell's `(22s · wait 1m 50s)` clock row (`docs/tools/tool-streaming.md`):
 /// [`format_elapsed`]'s units with every zero part dropped, since a limit

@@ -42,7 +42,8 @@
 //! reply backend ─────► tokio mpsc ───┤
 //! file / image / model workers ──────┼─► select! ─► Session::on_* ─► schedule_frame
 //! background shells + subagents ─────┘  fairly, among themselves
-//!                                    └─ turn active? re-arm a frame in 32ms
+//!                                    └─ re-arm for when the screen next moves
+//!                                       (ui::animation_frame_in: none if still)
 //! ```
 
 use std::io;

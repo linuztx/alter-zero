@@ -208,12 +208,12 @@ navigation — plus the thing a spinner picker exists for: the page is
   constant of the catalog, so neither ↑/↓ nor a search nor a tick moves the
   preview sideways. The layout is `ui::model_view::PreviewLayout`, the one
   `/theme` and `/mascot` lay their previews out with.
-- **It animates with no turn running.** `App::wants_animation_frames` is
-  true while the picker is open, so the draw tick re-arms the 32 ms clock
-  chain (codex's status-widget cadence) exactly as an active turn or the ↓
-  manager band does, and the frame clock it animates against is the one the
-  boundary already injects every draw (`App::set_pulse`, `docs/rendering/tool-pulse.md`).
-  The chain stops by itself on the first draw after the picker closes.
+- **It animates with no turn running.** While the picker is open the draw
+  tick re-arms the 32 ms clock chain (codex's status-widget cadence) exactly
+  as a turn's status line does (`ui::animation_frame_in`), and the frame
+  clock it animates against is the one the boundary already injects every
+  draw (`App::set_pulse`, `docs/rendering/tool-pulse.md`). The chain stops by
+  itself on the first draw after the picker closes.
 - **The page never moves while it animates.** Styles differ in width (the
   comet and the two tracks are eight cells, the rest one) but every style is
   exactly one row, so neither the selection nor the clock changes the page

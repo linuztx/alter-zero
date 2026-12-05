@@ -95,10 +95,13 @@ The same place every other clock in this codebase does: the boundary.
 `set_command_elapsed` — the pure core never reads a clock.
 
 It is a **phase, not a measurement**: nothing displays it, so its epoch is
-arbitrary. What matters is that it advances, which the loop's existing
-animation re-arm already guarantees — the draw branch schedules the next frame
-32 ms out whenever `turn_active()` (a tool can only run inside a turn), the
-background band is open, or any agent is alive.
+arbitrary. What matters is that it advances, and that a frame lands on each
+edge of the blink: the draw tick asks `ui::animation_frame_in` when the
+region next changes, which is the status line's 32 ms cadence while a turn's
+status line is up, and otherwise the bullet's next edge
+(`tool_pulse_edge_in`, half a period away at most) — a background agent
+working with no turn running blinks on two frames a second, not thirty
+(`docs/performance/idle-cpu.md`).
 
 One clock, deliberately, rather than each bullet on its own timer:
 

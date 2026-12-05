@@ -360,8 +360,8 @@ inside the band.
   box (rounded `╭─╮` border) tailing the last rows of the live output,
   `Showing N lines`, hints `← to go back · Esc/Enter/Space to close · x to
   stop`. The shell keeps streaming into the box (the bg channel schedules
-  frames; the draw tick re-arms ~30fps while the band is open so `Runtime`
-  ticks).
+  frames), and the draw tick books a frame for each second `Runtime` turns
+  (`ui::animation_frame_in`, `docs/performance/idle-cpu.md`).
 - **A page taller than the terminal flows its top into real scrollback**
   (`docs/architecture/view-flow.md`). The band is bottom-anchored like every framed view,
   so its interactive tail — the hints, the closing rule — always stays on
@@ -374,8 +374,9 @@ inside the band.
   keystrokes — `Runtime` ticks, the output box fills — so its flow is signed
   on the shell's id (`ui::view_flow`'s `FlowSign::Frozen`) rather than on its
   rows: the flowed top **freezes** in scrollback where it was committed,
-  instead of re-signing the flow and purge-rebuilding the screen at the
-  band's own ~30 fps. A resize, `←` back to the list, or a different shell
+  instead of re-signing the flow and purge-rebuilding the screen on every
+  frame that moves it — one a second for `Runtime`, one for each piece of
+  output (`ui::animation_frame_in`, `docs/performance/idle-cpu.md`). A resize, `←` back to the list, or a different shell
   re-signs it and the rebuild re-flows the page. Nothing about what the band
   *draws* changes — the anchor, the fields, the box and the hints are exactly
   as they were; the fix is only where the skipped rows go. The list page

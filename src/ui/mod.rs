@@ -37,6 +37,7 @@ use crate::markdown;
 use crate::textarea::TextArea;
 
 mod agent;
+mod animation;
 mod ask_view;
 mod assistant;
 mod background_view;
@@ -98,6 +99,7 @@ pub use self::agent::{
     agent_group_lines, agent_hint_line, agent_list_lines, agent_list_rows, agent_notice_lines,
     agent_view_status, live_agent_group_lines,
 };
+pub use self::animation::animation_frame_in;
 pub use self::ask_view::{ask_height, ask_lines, render_ask};
 pub use self::background_view::{background_view_lines, render_background_view};
 pub use self::classifier_view::{classifier_body, classifier_lines};
@@ -165,7 +167,9 @@ pub use self::status::{
 };
 pub use self::stream_render::StreamRender;
 pub use self::tasks::{checklist_lines, idle_task_lines, task_rows};
-pub use self::theme::{COMPACTED_NOTICE, LIVE_MIN_HEIGHT, REVIEW_PLUGIN_SCOPE};
+pub use self::theme::{
+    COMPACTED_NOTICE, LIVE_MIN_HEIGHT, REVIEW_PLUGIN_SCOPE, STATUS_FRAME_INTERVAL,
+};
 pub use self::theme_view::{render_theme_picker, theme_picker_height};
 pub use self::tips::{tip_lines, tip_rows};
 pub use self::tool::{held_run_len, resolved_tools_commit_lines, tool_commit_lines, tool_lines};

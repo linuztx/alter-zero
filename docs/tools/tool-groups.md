@@ -156,11 +156,12 @@ group anyway, since a closed group resets the row.
 
 The state is pure: `App::group_hint` — which call is on the row and since
 when — stepped by [`App::advance_group_hint`] on the boundary's frame clock
-(the reading `set_pulse` takes, injected before every draw while the turn's
-32 ms animation chain runs), and reset whenever a group closes, so the next
-group starts from its own first call. The permission prompt's still frame
-steps through the held calls alone, since the call it asks about has a cell
-of its own there.
+(the reading `set_pulse` takes, injected before every draw), and reset
+whenever a group closes, so the next group starts from its own first call.
+The permission prompt's still frame steps through the held calls alone,
+since the call it asks about has a cell of its own there — on a frame booked
+for each step (`App::group_hint_step_in`), the prompt otherwise drawing none
+(`docs/performance/idle-cpu.md`).
 
 A command that is still running after two seconds (`TOOL_GROUP_CLOCK_DELAY`,
 the reference's threshold) wears its own **clock** at the end of the row —

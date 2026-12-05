@@ -28,6 +28,9 @@
 //!
 //! The clock injections live here too ([`Session::update_status_times`]): time
 //! is impure, so the pure `App`/`ui` only ever see already-computed durations.
+//! So does the re-arm after each paint: the next frame is booked for when the
+//! screen next changes with the clock alone, and none while nothing on it
+//! moves (`docs/performance/idle-cpu.md`).
 
 use std::io;
 use std::time::Instant;
@@ -42,20 +45,9 @@ use alter_zero::ui;
 
 use super::Session;
 
-/// How often the live status re-arms its next animation frame while a turn is in
-/// flight (~30 fps — codex's status-widget cadence): drives the verb's shimmer
-/// sweep and keeps the timer advancing through event-less pauses.
-pub(crate) const STATUS_FRAME_INTERVAL: std::time::Duration = std::time::Duration::from_millis(32);
-
 /// How often an open `/login` device page redraws — the granularity of the
 /// `mm:ss` countdown that is its only moving part. See `docs/providers/copilot.md`.
 const DEVICE_TICK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
-
-/// How often an open `/model` picker redraws with no other event. Its
-/// minute-granular `updated 2h ago`, and the `ctrl+r to refresh` offer that
-/// appears once its lists are a minute old, move with the clock alone — so a
-/// picker left open shows them within this long (`docs/llm/model-cache.md`).
-const MODEL_PICKER_TICK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Upper bound on the rows a purge rebuild (`/clear`, resize, a history
 /// rewind) re-renders into scrollback. A purge drops the terminal's own
@@ -980,11 +972,14 @@ impl Session<'_> {
 
 impl Session<'_> {
     /// A coalesced draw tick: refresh the injected times, expire the toast, sweep
-    /// the agent roster, paint — then, while a turn is in flight, **re-arm** the
-    /// next animation frame (codex's status-widget pattern) so the verb's shimmer
-    /// sweeps and the timer advances even when no reply event arrives (a tool run,
-    /// a thinking pause). The chain seeds from the Submit keypress and stops by
-    /// itself on the first draw after the turn ends.
+    /// the agent roster, paint — then **re-arm** the next frame for what moves
+    /// with no event at all ([`ui::animation_frame_in`]): at the status cadence
+    /// while a turn's status line is up (codex's status-widget pattern), so the
+    /// verb's shimmer sweeps and the timer advances through a tool run or a
+    /// thinking pause; else one frame where the region next changes — a
+    /// blink's edge, a counter's next second — or none at all. The chain seeds
+    /// from the Submit keypress and stops by itself on the first draw with
+    /// nothing moving (`docs/performance/idle-cpu.md`).
     pub(crate) fn on_draw_tick(&mut self) -> io::Result<()> {
         // A frame nothing has asked for since the last one began but the
         // banner's mascot is the banner's alone: its cells, and none of the
@@ -1010,17 +1005,23 @@ impl Session<'_> {
         self.tick_usage_page();
         self.tick_plugins_page();
         self.draw_active_view()?;
-        // The ↓ manager band re-arms frames like an active turn: its details
-        // view's Runtime ticks with no events otherwise — and so does a non-empty
-        // agent roster (its elapsed counters tick, and the linger sweep needs the
-        // frames to fire). None of that re-arms under an alternate-screen
-        // overlay, where none of it is on screen and a repaint for no reason
-        // costs the user their text selection ([`App::wants_animation_frames`],
-        // `docs/architecture/overlay-repaint.md`); the chain re-seeds on the first draw after
-        // the return.
-        if self.app.wants_animation_frames() {
-            self.frame.schedule_frame_in(STATUS_FRAME_INTERVAL);
+        // What the region shows next changes with the clock alone: the status
+        // line's animation, a bullet's blink, the roster's counters, the ↓
+        // manager's Runtime, the `/model` picker's `updated 2h ago` — each
+        // booked for when it next moves, and nothing
+        // for a still region: a permission prompt or a finished agent's view
+        // left open costs no frames until something happens. None of it
+        // re-arms under an alternate-screen overlay, where none of it is on
+        // screen and a repaint for no reason costs the user their text
+        // selection (`App::wants_animation_frames`,
+        // `docs/architecture/overlay-repaint.md`); the chain re-seeds on the
+        // first draw after the return (`docs/performance/idle-cpu.md`).
+        if let Some(wait) = ui::animation_frame_in(&self.app) {
+            self.frame.schedule_frame_in(wait);
         }
+        // …and what the roster's own work waits on: a settled row's sweep,
+        // a follow-up waiting for its agent (docs/agents/agent-tool.md).
+        self.schedule_roster_frames();
         self.schedule_mascot_frame();
         // The `/login` device page keeps its own, much slower chain. Its only
         // moving part is an `mm:ss` countdown, so a frame a second is exactly
@@ -1030,11 +1031,6 @@ impl Session<'_> {
         // shimmer over the page (`docs/providers/copilot.md`).
         if self.app.device_login_active() {
             self.frame.schedule_frame_in(DEVICE_TICK_INTERVAL);
-        }
-        // The `/model` picker keeps a slower chain still: what it says about
-        // its lists' age changes by the minute, with no event of its own.
-        if self.app.model_picker.is_some() {
-            self.frame.schedule_frame_in(MODEL_PICKER_TICK_INTERVAL);
         }
         Ok(())
     }

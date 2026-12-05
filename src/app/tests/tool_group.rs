@@ -1429,6 +1429,65 @@ fn the_prompts_still_frame_steps_through_the_held_calls_alone() {
 }
 
 #[test]
+fn the_rows_next_step_is_due_a_hold_after_the_last() {
+    // What a frame must be booked for while nothing else moves — the
+    // permission prompt's still frame (`docs/performance/idle-cpu.md`): the
+    // row steps a hold after its value went up, and holds still once it
+    // shows its last value.
+    let mut app = App::new();
+    app.start_tool_batch(&batch(&[
+        ("Read", "a.rs"),
+        ("Read", "b.rs"),
+        ("Read", "c.rs"),
+    ]));
+    for _ in 0..3 {
+        run_front(&mut app);
+    }
+    let t0 = Duration::from_secs(10);
+    app.advance_group_hint(t0);
+    let ms = Duration::from_millis;
+    assert_eq!(
+        app.group_hint_step_in(true, t0 + ms(200)),
+        Some(GROUP_HINT_HOLD - ms(200))
+    );
+    app.advance_group_hint(t0 + GROUP_HINT_HOLD);
+    assert_eq!(
+        app.group_hint_step_in(false, t0 + GROUP_HINT_HOLD),
+        Some(GROUP_HINT_HOLD)
+    );
+    app.advance_group_hint(t0 + GROUP_HINT_HOLD * 2);
+    assert_eq!(shown_hint(&app).as_deref(), Some("c.rs"));
+    assert_eq!(
+        app.group_hint_step_in(true, t0 + GROUP_HINT_HOLD * 2),
+        None,
+        "the last value holds the row"
+    );
+}
+
+#[test]
+fn the_prompts_still_frame_has_no_step_past_its_held_calls() {
+    // The calls leading the queue step the strip's row, never the prompt's,
+    // which shows the held calls alone.
+    let mut app = App::new();
+    app.start_tool_batch(&batch(&[("Read", "a.rs"), ("Read", "b.rs")]));
+    run_front(&mut app);
+    app.start_tool("Read", "b.rs", None);
+    let t0 = Duration::from_secs(10);
+    app.advance_group_hint(t0);
+    assert_eq!(
+        app.group_hint_step_in(true, t0),
+        Some(GROUP_HINT_HOLD),
+        "the strip's row goes on to the running read"
+    );
+    assert_eq!(
+        app.group_hint_step_in(false, t0),
+        None,
+        "the prompt's shows its one held call"
+    );
+    assert_eq!(App::new().group_hint_step_in(true, t0), None, "no group");
+}
+
+#[test]
 fn verbose_output_shows_no_hint() {
     let mut app = App::new();
     app.settings_mut().verbose = true;

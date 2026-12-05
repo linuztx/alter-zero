@@ -135,6 +135,7 @@ widened for the split.
 | `config_review_view.rs` | The startup review's checkbox pages (`docs/config/config-review.md`). |
 | `view_flow.rs` | The bottom anchor and the scrollback flow for a framed page taller than its region (`docs/architecture/view-flow.md`). |
 | `live.rs` | `render_live` — the streaming strip, the box, the band. |
+| `animation.rs` | `animation_frame_in` — when the live region next changes with the clock alone, the frame the draw tick re-arms: the status cadence, a bullet's blink edge, a counter's next turn, a list's age reading older, or none for a still screen (`docs/performance/idle-cpu.md`). |
 | `transcript.rs` | The Ctrl+O overlay and `TranscriptCache`: the transcript's entries, the header pinned over a window inside a cell, and the chrome both overlays share (`overlay_header`, `view_title`; `docs/rendering/transcript-navigation.md`). |
 | `cached_lines.rs` | Compact storage for the transcript's already-rendered rows — one text slab, interned styles (`docs/rendering/tool-view-performance.md`). |
 | `classifier_view.rs` | The Ctrl+D view's classifier page body (`docs/tools/permissions.md`). |
