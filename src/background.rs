@@ -361,7 +361,8 @@ fn monitor_poll_interval(quiet: Option<Duration>) -> Duration {
 /// a knock, not output. Through a weak handle, so the channel still ends
 /// with the reader holding the one sender; a knock that finds the reader
 /// gone, or the monitor with output queued to fold (the channel full), is
-/// not needed.
+/// not needed. Only a terminal session is knocked, so only Unix has one.
+#[cfg(unix)]
 fn monitor_knock(chunks: &Arc<mpsc::SyncSender<Vec<u8>>>) -> Box<dyn Fn() + Send + Sync> {
     let chunks = Arc::downgrade(chunks);
     Box::new(move || {
