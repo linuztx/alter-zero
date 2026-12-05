@@ -58,7 +58,7 @@ tmux kill-session -t "$S153N" 2>/dev/null
 hl_nt_err="$(cat "$HL_NT_ERR")"
 dump "alter-zero \"$USER_MSG\" with stdout away from the pane (stderr)" "$hl_nt_err"
 
-expect_has "$hl_tui" -E "~/headless +master" "the footer does not show -C's directory beside --permission-mode's mode"
+expect_has "$hl_tui" -E "~/headless +← for agents · master" "the footer does not show -C's directory beside --permission-mode's mode"
 expect_has "$hl_pane" -F "HL_EXIT=0" "the headless run did not exit 0"
 expect_has "$hl_pane" -F "HL_TTY_KEPT" "the headless run left the terminal's modes changed"
 expect_has "$hl_pane" -F "● Read(about.py)" "the run's log does not name its tool calls"

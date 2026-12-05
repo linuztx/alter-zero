@@ -269,6 +269,16 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
             term_height,
         ));
     }
+    if app.sessions_picker.is_some() {
+        // The Agents page changes on a keystroke, and when the boundary
+        // reports the sessions afresh — a state, a working clock — which
+        // re-signs its rows like any navigation
+        // (`docs/sessions/live-sessions.md`).
+        return Some(FlowPage::framed(
+            super::sessions_view::sessions_view_lines(app, width),
+            term_height,
+        ));
+    }
     if app.effort_picker.is_some() {
         // The `/effort` slider is still — it changes on a keystroke, or
         // when the capability probe's answer replaces its ladder — and

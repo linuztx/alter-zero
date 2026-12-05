@@ -260,6 +260,41 @@ pub(crate) struct ModelSession {
     /// (the `select!` arm matches it against `active_provider`) and the config to
     /// fetch with. Taken once.
     probe: Option<(String, Option<ModelConfig>)>,
+    /// The `--system-prompt`/`--append-system-prompt` flags, kept so a second
+    /// live session's prompt is assembled the same way around its own
+    /// scratchpad ([`Self::fork`], `docs/sessions/live-sessions.md`).
+    system_prompt_flags: super::startup::SystemPromptFlags,
+    /// Which configuration this is: a fresh [`next_config_revision`] each
+    /// time a knob, the hooks, the provider table or a stored key changes —
+    /// what [`Self::adopt_config`] compares, so a live session off screen
+    /// follows the one on screen for the cost of an integer compare.
+    config_revision: u64,
+}
+
+/// A configuration revision no session has used yet ([`ModelSession`]'s
+/// `config_revision`): process-wide, so two sessions that each changed
+/// something can never land on the same number.
+fn next_config_revision() -> u64 {
+    static REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    REVISION.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
+}
+
+/// What a **new live session** brings of its own to [`ModelSession::fork`]
+/// (`docs/sessions/live-sessions.md` *Opening one*): its id and scratchpad,
+/// and the attachments every backend build re-attaches — its own registries,
+/// queue, compaction slot, gates and task list, so nothing it runs reports
+/// to the session it was opened from.
+pub(crate) struct ForkedSession<'a> {
+    pub(crate) session_id: &'a str,
+    pub(crate) cwd: &'a Path,
+    pub(crate) scratchpad: Option<&'a Path>,
+    pub(crate) registry: &'a BackgroundRegistry,
+    pub(crate) agents: &'a AgentRegistry,
+    pub(crate) steer: &'a alter_zero::steer::SteerQueue,
+    pub(crate) compaction: &'a alter_zero::compaction::CompactionSlot,
+    pub(crate) permissions: Option<&'a PermissionGate>,
+    pub(crate) ask: Option<&'a alter_zero::ask::AskGate>,
+    pub(crate) tasks: &'a alter_zero::tasks::TaskRegistry,
 }
 
 impl ModelSession {
@@ -536,38 +571,14 @@ impl ModelSession {
                 round_budget,
                 imagegen.as_ref().filter(|_| imagegen_offered),
             )),
-            (None, None) => {
-                // The subagent registry rides the dummy too: the "subagent"
-                // demo streams a launched agent's own round on that channel,
-                // which is the only offline way to drive the agent session
-                // view (`docs/agents/agent-view-streaming.md`).
-                let dummy = DummyAi::with_startup_delay(config::startup_delay())
-                    // …and the per-chunk pace, so `ALTER_ZERO_CHUNK_DELAY_MS`
-                    // makes the demo stream as slowly as a struggling model
-                    // (docs/architecture/slow-stream.md).
-                    .with_chunk_delay(config::chunk_delay())
-                    // …and the session's scratchpad, where its scratchpad demo
-                    // writes (docs/tools/tool-groups.md *Scratchpad edits*).
-                    .with_scratchpad(scratchpad.map(Path::to_path_buf))
-                    .with_agents(agents.clone())
-                    // …and the mid-turn queue, so the offline demo takes a
-                    // queued message once its tool round resolves, exactly as
-                    // a real round boundary does (docs/input/queue.md) — and the
-                    // notice board beside it, so a background notice that
-                    // lands mid-turn settles where the turn reads it
-                    // (docs/tools/background.md).
-                    .with_steer(steer.clone())
-                    .with_background(registry.clone());
-                // The asking demo only where somebody can answer it.
-                let dummy = match ask {
-                    Some(gate) => dummy.with_ask(gate.clone()),
-                    None => dummy,
-                };
-                Box::new(match permissions {
-                    Some(gate) => dummy.with_permissions(gate.clone()),
-                    None => dummy,
-                })
-            }
+            (None, None) => Box::new(dummy_backend(
+                scratchpad,
+                agents,
+                steer,
+                registry,
+                ask,
+                permissions,
+            )),
         };
         // The active model tracks what the backend actually answers as, so a
         // dummy fallback shows `dummy_model_name`.
@@ -661,7 +672,190 @@ impl ModelSession {
             session_start_held: false,
             thinking_seed: real_backend.then_some(startup_thinking).flatten(),
             probe,
+            system_prompt_flags: system_prompt_flags.clone(),
+            config_revision: 0,
         }
+    }
+
+    /// The model state of a **new live session** opened beside this one
+    /// (`docs/sessions/live-sessions.md` *Opening one*): the same selection —
+    /// provider, model, thinking, speed — the same knobs and the same
+    /// provider table and keys, over the new session's own attachments, its
+    /// own scratchpad (which the system prompt names) and hooks of its own,
+    /// whose `SessionStart` waits queued as `startup`. Nothing in flight
+    /// comes along: no capability probe (what this session learned is
+    /// copied), no `/model` list fetch, no review hold. A selection whose
+    /// config no longer resolves gives the new session the offline demo.
+    pub(crate) fn fork(&self, new: &ForkedSession<'_>) -> Self {
+        let system_prompt =
+            config::system_prompt(new.cwd, new.scratchpad, &self.system_prompt_flags).map(
+                |prompt| {
+                    // The headless rule `resolve` applies — a reply budget is
+                    // what marks the run (docs/cli/headless.md).
+                    if self.round_budget.is_some() {
+                        llm::backend::augment_with_headless(&prompt)
+                    } else {
+                        prompt
+                    }
+                },
+            );
+        let prompt_context = config::prompt_context(new.cwd, new.scratchpad);
+        let hooks = self
+            .hooks
+            .as_ref()
+            .map(|setup| setup.fork(new.session_id, new.scratchpad, new.permissions));
+        // Its images go in a folder named after it, like its pastes.
+        let imagegen =
+            self.imagegen
+                .clone()
+                .map(|setup| alter_zero::llm::imagegen::ImagegenSetup {
+                    dir: config::generated_images_dir(new.session_id),
+                    ..setup
+                });
+        let real = (self.real_backend && self.stall_ms.is_none())
+            .then(|| {
+                let provider = self.active_provider.as_deref()?;
+                self.config_for(
+                    provider,
+                    &self.active_model,
+                    self.active_thinking,
+                    self.active_vision,
+                    self.active_context,
+                    self.active_tier(),
+                )
+            })
+            .flatten()
+            .filter(ModelConfig::is_usable);
+        let real_backend = real.is_some();
+        let backend: Box<dyn ReplySource> = match self.stall_ms {
+            Some(ms) => Box::new(stream::StallAi::new(Duration::from_millis(ms))),
+            None => Box::new(dummy_backend(
+                new.scratchpad,
+                new.agents,
+                new.steer,
+                new.registry,
+                new.ask,
+                new.permissions,
+            )),
+        };
+        let mut forked = Self {
+            providers: self.providers.clone(),
+            provider_issues: Vec::new(),
+            home: self.home.clone(),
+            env_file: self.env_file.clone(),
+            env_file_path: self.env_file_path.clone(),
+            env_path_display: self.env_path_display.clone(),
+            settings_path: self.settings_path.clone(),
+            project: self.project.clone(),
+            persisted_selection: self.persisted_selection.clone(),
+            temperature: self.temperature,
+            tools: self.tools,
+            max_retries: self.max_retries,
+            max_tool_calls: self.max_tool_calls,
+            system_prompt,
+            prompt_context,
+            stall_ms: self.stall_ms,
+            env_context_window: self.env_context_window,
+            env_provider: self.env_provider.clone(),
+            env_model: self.env_model.clone(),
+            active_provider: self.active_provider.clone(),
+            active_model: if real_backend {
+                self.active_model.clone()
+            } else {
+                backend.model_name()
+            },
+            active_vision: self.active_vision.filter(|_| real_backend),
+            active_context: self.active_context.filter(|_| real_backend),
+            active_thinking: self.active_thinking,
+            active_speed: self.active_speed.clone().filter(|_| real_backend),
+            speed_known: self.speed_known && real_backend,
+            session_selection: self.session_selection.clone().filter(|_| real_backend),
+            backend,
+            real_backend,
+            registry: new.registry.clone(),
+            agents: new.agents.clone(),
+            steer: new.steer.clone(),
+            compaction: new.compaction.clone(),
+            permissions: new.permissions.cloned(),
+            ask: new.ask.cloned(),
+            round_budget: self.round_budget.clone(),
+            tasks: new.tasks.clone(),
+            subagents: self.subagents.clone(),
+            skills: self.skills.clone(),
+            skills_enabled: self.skills_enabled,
+            // What the demo was handed: nothing (`resolve`'s rule); a real
+            // build below records its own verdicts.
+            skills_attached: false,
+            imagegen,
+            imagegen_enabled: self.imagegen_enabled,
+            imagegen_attached: false,
+            mcp_fingerprint: self
+                .mcp
+                .as_ref()
+                .map(alter_zero::llm::mcp::McpManager::fingerprint)
+                .unwrap_or_default(),
+            mcp: self.mcp.clone(),
+            hooks,
+            session_start_held: false,
+            fetch_ledger: FetchLedger::default(),
+            // A session opened before the startup capability probe answered
+            // waits for the same answer: it runs the same model, and the
+            // answer reaches every live session still waiting on it
+            // (`Session::share_probe_answer`).
+            probe_pending: self.probe_pending,
+            thinking_seed: None,
+            probe: None,
+            system_prompt_flags: self.system_prompt_flags.clone(),
+            config_revision: self.config_revision,
+        };
+        if let Some(cfg) = real {
+            forked.rebuild(cfg);
+        }
+        forked
+    }
+
+    /// Follow `from`'s configuration when it moved since this session last
+    /// did (`docs/sessions/live-sessions.md` *Configuration*): the
+    /// `/settings` knobs the backend is built around, the hooks it runs and
+    /// whether it runs them, the provider table and the stored keys. Every
+    /// live session in a terminal runs under the user's one set of settings;
+    /// each keeps its own model selection and its own turn. An integer
+    /// compare when nothing changed — the loop bottom runs it for every
+    /// session off screen — and one rebuild when something did, which
+    /// rebinds the **next** turn, never the one streaming.
+    pub(crate) fn adopt_config(&mut self, from: &Self) {
+        if self.config_revision == from.config_revision {
+            return;
+        }
+        self.config_revision = from.config_revision;
+        self.providers = from.providers.clone();
+        self.env_file = from.env_file.clone();
+        self.temperature = from.temperature;
+        self.tools = from.tools;
+        self.max_retries = from.max_retries;
+        self.max_tool_calls = from.max_tool_calls;
+        self.skills_enabled = from.skills_enabled;
+        self.imagegen_enabled = from.imagegen_enabled;
+        if let (Some(mine), Some(theirs)) = (self.hooks.as_mut(), from.hooks.as_ref()) {
+            mine.file = std::sync::Arc::clone(&theirs.file);
+            mine.enabled = theirs.enabled;
+        }
+        self.sync_imagegen_signin();
+        self.rebuild_current();
+    }
+
+    /// Mark the configuration changed ([`Self::adopt_config`]).
+    fn touch_config(&mut self) {
+        self.config_revision = next_config_revision();
+    }
+
+    /// The cell the hooks' payloads read the conversation's id and rollout
+    /// path from — what this session's recorder publishes into
+    /// (`docs/extensions/hooks.md`). `None` with no hooks setup at all.
+    pub(crate) fn hook_conversation(&self) -> Option<alter_zero::llm::hooks::ConversationCell> {
+        self.hooks
+            .as_ref()
+            .map(|setup| setup.handles.conversation.clone())
     }
 
     // ----- what the loop reads -----
@@ -765,6 +959,7 @@ impl ModelSession {
         match config::load_providers(self.home.as_deref(), in_use) {
             Ok((providers, issues)) => {
                 self.providers = providers;
+                self.touch_config();
                 self.sync_imagegen_signin();
                 issues
             }
@@ -1016,6 +1211,7 @@ impl ModelSession {
     /// here on. See `docs/config/settings.md`.
     pub(crate) fn set_tools(&mut self, tools: bool) {
         self.tools = tools;
+        self.touch_config();
         self.rebuild_current();
     }
 
@@ -1036,6 +1232,7 @@ impl ModelSession {
         if let Some(setup) = self.hooks.as_mut() {
             setup.file = std::sync::Arc::new(file);
         }
+        self.touch_config();
         self.rebuild_current();
     }
 
@@ -1174,6 +1371,7 @@ impl ModelSession {
         if let Some(setup) = self.hooks.as_mut() {
             setup.enabled = enabled;
         }
+        self.touch_config();
         self.rebuild_current();
     }
 
@@ -1181,6 +1379,7 @@ impl ModelSession {
     /// listing are offered from here on (`docs/extensions/skills.md`).
     pub(crate) fn set_skills(&mut self, enabled: bool) {
         self.skills_enabled = enabled;
+        self.touch_config();
         self.rebuild_current();
     }
 
@@ -1239,6 +1438,7 @@ impl ModelSession {
     /// prompt prefix.
     pub(crate) fn set_imagegen(&mut self, enabled: bool) {
         self.imagegen_enabled = enabled;
+        self.touch_config();
         if self.imagegen_offered() != self.imagegen_attached {
             self.rebuild_current();
         }
@@ -1286,6 +1486,7 @@ impl ModelSession {
     /// is retried from here on.
     pub(crate) fn set_max_retries(&mut self, max_retries: u32) {
         self.max_retries = max_retries;
+        self.touch_config();
         self.rebuild_current();
     }
 
@@ -1293,6 +1494,7 @@ impl ModelSession {
     /// all and leaves it to the provider.
     pub(crate) fn set_temperature(&mut self, temperature: Option<f32>) {
         self.temperature = temperature;
+        self.touch_config();
         self.rebuild_current();
     }
 
@@ -1300,6 +1502,7 @@ impl ModelSession {
     /// run, `0` being no limit.
     pub(crate) fn set_max_tool_calls(&mut self, max_tool_calls: usize) {
         self.max_tool_calls = max_tool_calls;
+        self.touch_config();
         self.rebuild_current();
     }
 
@@ -1811,6 +2014,7 @@ impl ModelSession {
         match EnvFile::update(path, env_var, key) {
             Ok(updated) => {
                 self.env_file = EnvFile::parse(&updated);
+                self.touch_config();
                 // What the providers reading this variable sign in with, or
                 // where they point, just changed: their kept lists may be
                 // another account's or another server's
@@ -1908,6 +2112,38 @@ pub(crate) struct HookSetup {
 }
 
 impl HookSetup {
+    /// The setup a **new live session** runs its hooks with
+    /// (`docs/sessions/live-sessions.md` *Opening one*): the same file, switch
+    /// and directories, with the new session's own id and scratchpad and live
+    /// handles of its own — its permission gate, its conversation cell, its
+    /// `SessionStart` queue seeded with `startup` — so neither session's
+    /// payloads ever name the other's conversation.
+    fn fork(
+        &self,
+        session_id: &str,
+        scratchpad: Option<&Path>,
+        gate: Option<&PermissionGate>,
+    ) -> Self {
+        let handles = alter_zero::llm::hooks::HookHandles {
+            gate: gate.cloned(),
+            ..alter_zero::llm::hooks::HookHandles::default()
+        };
+        if let Ok(mut sources) = handles.sources.lock() {
+            sources.push("startup".to_string());
+        }
+        Self {
+            file: std::sync::Arc::clone(&self.file),
+            session_id: session_id.to_string(),
+            cwd: self.cwd.clone(),
+            project_dir: self.project_dir.clone(),
+            detach_helper: self.detach_helper.clone(),
+            enabled: self.enabled,
+            handles,
+            scratchpad_dir: scratchpad.map(Path::to_path_buf),
+            home: self.home.clone(),
+        }
+    }
+
     /// The sink for a backend answering as `model`, or `None` when hooks are
     /// switched off (or the file had nothing runnable).
     fn sink(&self, model: &str) -> Option<std::sync::Arc<dyn alter_zero::llm::hooks::HookSink>> {
@@ -1954,6 +2190,49 @@ impl HookSetup {
                 .with_project_dir(self.project_dir.clone())
                 .with_home(self.home.clone())
         })
+    }
+}
+
+/// The offline demo over a session's attachments (`docs/testing/dummy-backend.md`)
+/// — what [`ModelSession::resolve`] falls back to when no real model
+/// resolves, and what a new live session opened beside one gets
+/// ([`ModelSession::fork`]).
+fn dummy_backend(
+    scratchpad: Option<&Path>,
+    agents: &AgentRegistry,
+    steer: &alter_zero::steer::SteerQueue,
+    registry: &BackgroundRegistry,
+    ask: Option<&alter_zero::ask::AskGate>,
+    permissions: Option<&PermissionGate>,
+) -> DummyAi {
+    // The subagent registry rides the dummy too: the "subagent" demo streams
+    // a launched agent's own round on that channel, which is the only
+    // offline way to drive the agent session view
+    // (`docs/agents/agent-view-streaming.md`).
+    let dummy = DummyAi::with_startup_delay(config::startup_delay())
+        // …and the per-chunk pace, so `ALTER_ZERO_CHUNK_DELAY_MS` makes the
+        // demo stream as slowly as a struggling model
+        // (docs/architecture/slow-stream.md).
+        .with_chunk_delay(config::chunk_delay())
+        // …and the session's scratchpad, where its scratchpad demo writes
+        // (docs/tools/tool-groups.md *Scratchpad edits*).
+        .with_scratchpad(scratchpad.map(Path::to_path_buf))
+        .with_agents(agents.clone())
+        // …and the mid-turn queue, so the offline demo takes a queued
+        // message once its tool round resolves, exactly as a real round
+        // boundary does (docs/input/queue.md) — and the notice board beside
+        // it, so a background notice that lands mid-turn settles where the
+        // turn reads it (docs/tools/background.md).
+        .with_steer(steer.clone())
+        .with_background(registry.clone());
+    // The asking demo only where somebody can answer it.
+    let dummy = match ask {
+        Some(gate) => dummy.with_ask(gate.clone()),
+        None => dummy,
+    };
+    match permissions {
+        Some(gate) => dummy.with_permissions(gate.clone()),
+        None => dummy,
     }
 }
 
@@ -2507,6 +2786,20 @@ impl Session<'_> {
         provider: &str,
         result: Result<Vec<ModelEntry>, String>,
     ) {
+        if self.models.probe_pending() {
+            self.apply_probe_answer(provider, &result);
+        }
+        // …and every live session off screen still waiting on it — one
+        // opened before it landed (docs/sessions/live-sessions.md).
+        self.share_probe_answer(provider, &result);
+    }
+
+    /// The probe's answer, for the conversation on the session's fields.
+    pub(crate) fn apply_probe_answer(
+        &mut self,
+        provider: &str,
+        result: &Result<Vec<ModelEntry>, String>,
+    ) {
         self.models.settle_probe();
         // What the session holds of the model's thinking: the mode chosen in
         // it survives the fresh ladder (docs/slash-commands/effort.md).
@@ -2516,7 +2809,7 @@ impl Session<'_> {
             .as_ref()
             .map(|t| (t.support.clone(), t.mode));
         if let Ok(entries) = result
-            && let Some(thinking) = self.models.apply_probe(provider, &entries, known)
+            && let Some(thinking) = self.models.apply_probe(provider, entries, known)
         {
             self.app.set_thinking(thinking);
             // The listed speed tiers, for /fast (docs/llm/fast-mode.md).

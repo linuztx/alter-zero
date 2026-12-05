@@ -44,6 +44,7 @@ mod file_picker;
 mod hooks_menu;
 mod input_history;
 mod keys;
+mod live_sessions;
 mod login;
 mod look;
 mod mascot;
@@ -98,6 +99,11 @@ pub use self::export::{EXPORT_EMPTY_NOTICE, ExportPicker, ExportTarget, export_f
 pub use self::file_picker::FileSearch;
 pub use self::hooks_menu::{HooksLevel, HooksMenu};
 pub use self::input_history::{HistorySearch, InputHistory, SearchState};
+pub use self::live_sessions::{
+    LIVE_SESSION_ON_SCREEN_NOTICE, LIVE_SESSION_TITLE_MAX, LIVE_SESSIONS_FULL_NOTICE,
+    LiveSessionRow, LiveSessionState, LiveSessions, MAX_LIVE_SESSIONS, SessionsPicker,
+    live_session_news,
+};
 pub use self::login::{
     DeviceLogin, DeviceStatus, KeyOnboarding, KeyStep, LocalChoice, LoginMethod, ProviderChoice,
     ServerPage, ServerSave, ServerTest, SigninKind, SubscriptionChoice, TokenAsk,
@@ -691,6 +697,14 @@ pub struct App {
     /// sibling (no text entry) over the two export targets — the clipboard
     /// or a `conversation-….txt` file in the cwd. See `docs/slash-commands/export.md`.
     pub export_picker: Option<ExportPicker>,
+    /// The **Agents** page — the live sessions side by side in this terminal,
+    /// opened by ← on an empty composer (`docs/sessions/live-sessions.md`).
+    /// `None` when closed.
+    pub sessions_picker: Option<SessionsPicker>,
+    /// The boundary's report of every live session — the page's rows and the
+    /// `← for agents` hint's gate. `None` where there is no screen to switch
+    /// on (a headless run, a unit test). See [`App::set_live_sessions`].
+    live_sessions: Option<LiveSessions>,
     /// The open `/effort` page; `None` when closed. A composer-replacing
     /// page with no text entry: the active model's thinking levels as a
     /// slider, its knob a preview until confirmed. See `docs/slash-commands/effort.md`.

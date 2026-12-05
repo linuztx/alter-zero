@@ -50,6 +50,7 @@
 //! | [`update`] | The once-a-day update check: the request, the card under the banner, the recorded day (`docs/distribution/update.md`). |
 //! | [`update_cli`] | The `alter-zero update` subcommand: the check, then the one-line installer over this binary (`docs/distribution/update.md`). |
 //! | [`herdr`] | Telling the herdr pane this session runs in what it is doing: the loop-bottom sync into the library's tracker and worker, and the failed-turn hold (`docs/cli/herdr.md`). |
+//! | [`lanes`] | The live sessions off screen: each one's parked state, the swap that switches, the off-screen handling of their events, opening and closing them (`docs/sessions/live-sessions.md`). |
 //! | [`history_store`] | The cross-session input history (`docs/input/history-persistence.md`). |
 //! | [`shell`] | The `!` command runner (`docs/input/shell-command.md`). |
 //! | [`usage`] | The `/usage` page's reads, one worker per subscription, its clock and its minute refresh (`docs/slash-commands/usage.md`). |
@@ -101,6 +102,7 @@ pub(crate) mod headless;
 pub(crate) mod herdr;
 pub(crate) mod history_store;
 pub(crate) mod host;
+pub(crate) mod lanes;
 pub(crate) mod login;
 pub(crate) mod mascot;
 pub(crate) mod mcp;
@@ -484,6 +486,20 @@ pub(crate) struct Session<'t> {
     /// form all key off it.
     cwd: PathBuf,
     cwd_display: String,
+
+    // ----- the other live sessions (docs/sessions/live-sessions.md) -----
+    /// Every live session but the one on screen, parked with its own turn,
+    /// registries and channels — the one on screen is this struct's own
+    /// conversation fields ([`lanes`]).
+    lanes: lanes::Lanes,
+    /// Set while a parked session's event runs on these fields: nothing may
+    /// reach the screen — no commit ([`Session::commits_allowed`]), no
+    /// repaint, no toast, no `Notification` for a prompt nobody can see.
+    offscreen: bool,
+    /// A frame requester whose scheduler is gone, swapped in for
+    /// [`Self::frame`] while [`Self::offscreen`] is set: a parked session's
+    /// every streamed chunk would otherwise redraw the one on screen.
+    offscreen_frame: FrameRequester,
 }
 
 /// The live status indicator's clocks, bundled (the impurity kept at the

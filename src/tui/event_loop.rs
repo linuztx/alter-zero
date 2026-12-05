@@ -1,13 +1,15 @@
 //! The async event loop: a `select!` over every source that can wake the app.
 //!
-//! Eighteen sources fan onto one thread — terminal input, coalesced draw
+//! Nineteen sources fan onto one thread — terminal input, coalesced draw
 //! ticks, the streamed reply, `@` file-search results, finished Ctrl+V
 //! clipboard reads, the git review's workers, the `/login` sign-in worker,
 //! `/usage` reads, the `/plugins` page's jobs, `/model` list fetches, the
 //! startup capability probe, background-shell events, subagent events, MCP
 //! server events, the background summary's worker, the telemetry ping's
-//! report, the update check's, and the rows the transcript worker has
-//! rendered.
+//! report, the update check's, the rows the transcript worker has
+//! rendered, and the four channels of every live session off screen
+//! (`docs/sessions/live-sessions.md`), which run while the user is in
+//! another.
 //!
 //! **Input and a due frame come first, in that order** (`biased`), and every
 //! other source is chosen fairly among the rest ([`next_wake`]'s own
@@ -62,6 +64,7 @@ use alter_zero::ui;
 use super::Session;
 use super::actions::Flow;
 use super::diff::DiffResult;
+use super::lanes::{LaneWake, Lanes, next_lane_wake};
 use super::plugins::PluginResult;
 use super::startup::Startup;
 use super::usage::UsageResult;
@@ -71,9 +74,10 @@ use super::workers::{CompactionDone, DeviceEvent, FileSearchResult, ModelFetch, 
 ///
 /// `startup` is the CLI's `--continue`/`--resume` directive plus the optional
 /// `[PROMPT]`, applied before the first frame (`docs/cli/cli.md`). Returns the
-/// active session's id when the run recorded a conversation — the exit hint
-/// `main` prints after the terminal is restored — else `None`.
-pub(crate) async fn run(term: &mut InlineViewport, startup: Startup) -> io::Result<Option<String>> {
+/// id of every live session that recorded a conversation, the one on screen
+/// first — the exit hint `main` prints after the terminal is restored;
+/// empty when none did.
+pub(crate) async fn run(term: &mut InlineViewport, startup: Startup) -> io::Result<Vec<String>> {
     let mut session = Session::bootstrap(term, startup)?;
     // Keys typed while `InlineViewport::init`'s startup read waited on the
     // terminal: that read took them in, so they go first — through the same
@@ -85,6 +89,9 @@ pub(crate) async fn run(term: &mut InlineViewport, startup: Startup) -> io::Resu
         session.after_iteration();
     }
     loop {
+        // The capability probe's answer is listened for while any live
+        // session still waits on it (docs/sessions/live-sessions.md).
+        let probe_pending = session.models.probe_pending() || session.lanes_await_probe();
         tokio::select! {
             biased;
 
@@ -119,7 +126,7 @@ pub(crate) async fn run(term: &mut InlineViewport, startup: Startup) -> io::Resu
                 plugin: &mut session.plugin_rx,
                 model: &mut session.model_rx,
                 probe: &mut session.probe_rx,
-                probe_pending: session.models.probe_pending(),
+                probe_pending,
                 background: &mut session.bg_rx,
                 agent: &mut session.agent_rx,
                 mcp: &mut session.mcp_rx,
@@ -128,6 +135,7 @@ pub(crate) async fn run(term: &mut InlineViewport, startup: Startup) -> io::Resu
                 update: &mut session.update_rx,
                 transcript: &mut session.transcript_rx,
                 transcript_open: session.transcript_worker.is_some(),
+                lanes: &mut session.lanes,
             }) => session.on_wake(wake)?,
         }
         session.after_iteration();
@@ -179,6 +187,9 @@ enum Wake {
     /// thread — or `None`: the worker is gone, which only a render that
     /// panicked does (`docs/performance/input-latency.md`).
     Transcript(Option<ui::RenderedTranscriptItem>),
+    /// An event for the live session the page numbers so, off screen
+    /// (`docs/sessions/live-sessions.md`).
+    Lane(usize, LaneWake),
 }
 
 /// The data channels [`next_wake`] waits on — each receiver borrowed by its
@@ -208,6 +219,9 @@ struct Sources<'a> {
     /// Whether a transcript worker was started at all — a headless session
     /// has none, and its closed channel is nobody's news.
     transcript_open: bool,
+    /// The live sessions off screen, whose channels are polled as one source
+    /// that rotates among them ([`next_lane_wake`]).
+    lanes: &'a mut Lanes,
 }
 
 /// The next event off any data channel. `select!` polls these branches in
@@ -233,6 +247,8 @@ async fn next_wake(sources: Sources<'_>) -> Wake {
         Some(latest) = sources.update.recv() => Wake::Update(latest),
         // No `Some(…)` pattern: this channel closing is itself the event.
         done = sources.transcript.recv(), if sources.transcript_open => Wake::Transcript(done),
+        // Never ready while no session is off screen.
+        (index, wake) = next_lane_wake(sources.lanes) => Wake::Lane(index, wake),
         // Every channel closed (the session holds a sender of each, so this
         // is the teardown's own business): nothing more will arrive, and the
         // loop goes on serving keys and frames.
@@ -261,6 +277,7 @@ impl Session<'_> {
             Wake::Telemetry(delivered) => self.on_telemetry_result(&delivered),
             Wake::Update(latest) => self.on_update_result(&latest),
             Wake::Transcript(Some(done)) => self.on_transcript_item(done),
+            Wake::Lane(index, wake) => self.on_lane_wake(index, wake),
             // The worker's thread ended, which it does only by panicking in
             // a render: the hook has printed why and put the terminal back,
             // and the session ends here as it did when this thread rendered

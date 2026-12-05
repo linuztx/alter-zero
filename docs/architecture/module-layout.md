@@ -73,6 +73,7 @@ widened for the split.
 | `sponsor.rs` | The sponsor catalog and the read-only `/sponsor` page's state (`docs/slash-commands/sponsor.md`). |
 | `discord.rs` | The Discord invite, the read-only `/discord` page's state, and its keys (`docs/slash-commands/discord.md`). |
 | `export.rs` | The `/export` page's state, its two targets, and the `conversation-YYYY-MM-DD-HHMMSS.txt` file name (`docs/slash-commands/export.md`). |
+| `live_sessions.rs` | The Agents page — the `← for agents` hint's gate, the page's state and keys, the row a conversation gives it (`live_session_row`), the news a session off screen makes (`live_session_news`), and `exchange_shared`, which keeps the user's own state with the `App` on screen (`docs/sessions/live-sessions.md`). |
 | `effort.rs` | The `/effort` slider's state — the mode its knob is on, the stops derived from the model's thinking ladder — its key grammar, and the toast a thinking mode change confirms with (`docs/slash-commands/effort.md`). |
 | `context_usage.rs` | The `/context` page's state — the counted breakdown, its signature, the highlight that follows the largest category until moved — the injected tool sets, the provider's last frame and the since-launch ledger (`docs/context/context-usage.md`). The counting itself is the top-level `crate::context_usage`. |
 | `secrets.rs` | The `/secrets` page's state — the list, the three-field form with its masked value — and its key grammar, plus the redaction of what the user types (`set_secret_redactor`, `redact_typed`) (`docs/slash-commands/secrets.md`). |
@@ -123,6 +124,7 @@ widened for the split.
 | `sponsor_view.rs` | The read-only `/sponsor` page — `/donate`'s frame over the sponsor link and the contact address (`docs/slash-commands/sponsor.md`). |
 | `discord_view.rs` | The read-only `/discord` page — `/sponsor`'s frame over the one invite (`docs/slash-commands/discord.md`). |
 | `export_view.rs` | The read-only `/export` page — two target rows over the highlighted one's description — and `export_text`, the transcript as plain text (`docs/slash-commands/export.md`). |
+| `sessions_view.rs` | The read-only Agents page — a row per live session, its number, mark, title and state — over `/export`'s frame (`docs/sessions/live-sessions.md`). |
 | `effort_view.rs` | The `/effort` slider — the gradient track filled up to the knob, each level named under its stop, the default tagged, the knob's level described — and its shedding ladder (`docs/slash-commands/effort.md`). |
 | `context_usage_view.rs` | The read-only `/context` page — the window bar, the legend with the highlighted category's parts beside or under it, the provider's usage rows and cache meter, and its shedding ladder (`docs/context/context-usage.md`). |
 | `secrets_view.rs` | The `/secrets` page — the list by placeholder with a fixed mask, the form with the value masked in the builder — and the form's caret seat (`docs/slash-commands/secrets.md`). |
@@ -186,6 +188,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `headless.rs` | `alter-zero -p`: the prompt read from the argument and stdin before the runtime, the loop that runs the same `Session` with no screen, the signals, the streams, the exit status (`docs/cli/headless.md`). |
 | `recorder.rs` | `SessionRecorder`: mirroring history to a rollout file (`docs/sessions/resume.md`). |
 | `resume.rs` | Finding recorded sessions on disk, and the `/resume` + backtrack arms. |
+| `lanes.rs` | Live sessions: `Lane`, the per-conversation half of `Session` that a session off screen is parked as, the exchange that switches, the loop's polling of every parked session's channels, its events run off screen, and opening, closing and stopping them (`docs/sessions/live-sessions.md`). |
 | `history_store.rs` | `InputHistoryStore` (`docs/input/history-persistence.md`). |
 | `mascot.rs` | Applying a `/mascot` selection: the per-directory `mascot.json` write + banner repaint (`docs/screen/mascot.md`). |
 | `spinner.rs` | Applying a `/spinner` selection: the per-directory `spinner.json` write + toast (`docs/screen/spinner.md`). |

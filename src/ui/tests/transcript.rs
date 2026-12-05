@@ -1285,6 +1285,39 @@ fn a_result_from_before_a_reset_is_refused() {
 }
 
 #[test]
+fn an_invalidated_cache_starts_a_new_epoch_for_another_conversation() {
+    // A switch between live sessions (docs/sessions/live-sessions.md): each
+    // conversation counts its own history generations, so the other one can
+    // sit at the very generation this cache was keyed on. Invalidated, the
+    // cache starts over in a new epoch, and a render still in flight for the
+    // conversation that left is refused.
+    let app = job_fixture();
+    let mut cache = TranscriptCache::new();
+    warm_through_jobs(&mut cache, &app, 80);
+    let mut other = App::new();
+    other.record_user_message("another conversation");
+    let stale = cache.warm_jobs(&app, 80);
+    assert!(stale.is_empty(), "nothing left to render for the first one");
+    let epoch = cache.epoch();
+
+    cache.invalidate();
+    let fresh = cache.warm_jobs(&other, 80);
+    assert!(cache.epoch() > epoch, "a new epoch");
+    assert_eq!(
+        fresh.len(),
+        other.history.len(),
+        "its own items, from the top"
+    );
+    for job in fresh {
+        assert!(cache.accept(job.run()));
+    }
+    assert_eq!(
+        cache.lines(&other, 80),
+        transcript_lines(&other, 80).as_slice()
+    );
+}
+
+#[test]
 fn a_result_for_an_item_a_draw_already_rendered_is_refused() {
     // Ctrl+O pressed while jobs are out: the draw renders what is missing
     // itself, and the worker's copies must not be spliced in a second time.

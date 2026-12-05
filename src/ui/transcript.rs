@@ -1023,6 +1023,17 @@ impl TranscriptCache {
         *self = Self::new();
     }
 
+    /// Forget which conversation the frozen prefix was rendered for, so the
+    /// next warm-up or draw starts it over — in a **new epoch**, unlike
+    /// [`clear`](Self::clear), which counts from zero again: a render still in
+    /// flight for the conversation that left is refused. A switch between
+    /// live sessions needs exactly this (`docs/sessions/live-sessions.md`):
+    /// each conversation counts its own history generations, so the one
+    /// coming in can match the key the one going out left behind.
+    pub fn invalidate(&mut self) {
+        self.key = None;
+    }
+
     /// Pre-render the frozen prefix **on this thread**, ahead of any overlay
     /// draw, so the pager finds every history item already rendered and
     /// pays only the live tail. When nothing changed this is a few integer

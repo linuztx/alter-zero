@@ -374,6 +374,26 @@ pub enum Action {
     /// [`App::export_picker`] is already cleared; the loop repaints the
     /// collapsed region.
     CloseExportPicker,
+    /// ← on an empty composer opened the **Agents** page — every live
+    /// session side by side in this terminal. The pure open already
+    /// happened; the loop reports the sessions afresh, so the rows read as
+    /// of now. See `docs/sessions/live-sessions.md`.
+    OpenSessionsPicker,
+    /// The Agents page closed without a switch (Esc, ←, Ctrl+C, or Enter on
+    /// the session on screen): [`App::sessions_picker`] is already cleared.
+    CloseSessionsPicker,
+    /// Enter or a digit on the Agents page chose another session — its index
+    /// in [`App::live_sessions`]' rows. The page is closed; the loop parks
+    /// the session on screen and shows that one, a purge rebuild from its
+    /// own history.
+    SwitchSession(usize),
+    /// `n` on the Agents page: start a new session beside the others and
+    /// show it. The page is closed.
+    NewSession,
+    /// `x` on the Agents page: end the session at this index — never the
+    /// one on screen. Its turn, shells and subagents stop; its rollout stays
+    /// for `/resume`. The page stays open on what is left.
+    CloseSession(usize),
     /// Enter or a digit on the export page picked a target: the page is
     /// already closed, and the loop renders the transcript on screen as
     /// plain text at the terminal's width and writes it where the target

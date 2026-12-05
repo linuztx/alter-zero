@@ -281,8 +281,9 @@ yourself, and what the daily update check sends.
 
 In a [herdr](https://herdr.dev) pane, Alter Zero reports whether it is working,
 waiting for you, or done, so herdr's sidebar can show it, and a herdr that
-restarts reopens the conversation. There is nothing to set up. Set
-`ALTER_ZERO_HERDR=0` to stop it.
+restarts reopens the conversation. With several sessions open (`← for
+agents`), herdr shows the one on screen, and a restart reopens that one.
+There is nothing to set up. Set `ALTER_ZERO_HERDR=0` to stop it.
 
 ## Related
 

@@ -381,6 +381,15 @@ impl Tracker {
         });
     }
 
+    /// Another live session came on screen (`docs/sessions/live-sessions.md`):
+    /// the pane reports that one from here on, and a failed turn's hold goes
+    /// with the session it failed in, for good, as on `/resume`. The history
+    /// generation can't tell: each live session counts its own, so the one
+    /// switched to can stand at the failed one's number.
+    pub fn session_switched(&mut self) {
+        self.failure = None;
+    }
+
     /// The report for `activity` in the recorded `session` (the rollout id,
     /// once the conversation has a file), or `None` when herdr already holds
     /// exactly that.
@@ -1566,6 +1575,28 @@ mod tests {
             tracker.update(&same, None),
             None,
             "gone for good, not hidden while the generation differs"
+        );
+    }
+
+    #[test]
+    fn a_failure_goes_with_its_session_when_another_comes_on_screen() {
+        // Live sessions side by side (docs/sessions/live-sessions.md) count
+        // their history generations apart, so the session switched to can
+        // stand at the failed one's number: the switch itself is what takes
+        // the failed turn off screen.
+        let mut tracker = tracker();
+        tracker.fail("boom", 0);
+        assert_eq!(told(tracker.update(&idle(), None)).0, State::Blocked);
+        tracker.session_switched();
+        assert_eq!(
+            told(tracker.update(&idle(), None)),
+            (State::Idle, None),
+            "the session now on screen never failed"
+        );
+        assert_eq!(
+            tracker.update(&idle(), None),
+            None,
+            "gone for good, as on /resume"
         );
     }
 

@@ -57,6 +57,11 @@ const DEVICE_TICK_INTERVAL: std::time::Duration = std::time::Duration::from_secs
 /// picker left open shows them within this long (`docs/llm/model-cache.md`).
 const MODEL_PICKER_TICK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// How often an open Agents page redraws while a session on it is working:
+/// its `working 1m 12s` counts in seconds, with no event of its own when the
+/// session counting is off screen (`docs/sessions/live-sessions.md`).
+const SESSIONS_TICK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// Upper bound on the rows a purge rebuild (`/clear`, resize, a history
 /// rewind) re-renders into scrollback. A purge drops the terminal's own
 /// scrollback, so the whole conversation is rebuilt from history — capped here
@@ -254,6 +259,11 @@ impl Session<'_> {
     /// chat above it scrolling into real scrollback (`InlineViewport` notes that
     /// one-way move for the close's purge rebuild; `docs/tools/permissions.md`).
     pub(crate) fn draw_conversation(&mut self) -> io::Result<()> {
+        // A live session off screen paints nothing: the screen is another
+        // conversation's (docs/sessions/live-sessions.md).
+        if self.offscreen {
+            return Ok(());
+        }
         // One frame: the height, the paint and the cursor seat each ask what
         // the strip's live cells are, and share one build of them
         // (`ui::frame`, `docs/performance/input-latency.md`).
@@ -620,6 +630,10 @@ impl Session<'_> {
     /// synchronized update. (`reflow` cleared the pending queue first, so the
     /// re-commit can never double up with pre-rebuild leftovers.)
     pub(crate) fn repaint_conversation(&mut self) -> io::Result<()> {
+        // Off screen, the switch back is the rebuild (docs/sessions/live-sessions.md).
+        if self.offscreen {
+            return Ok(());
+        }
         let screen = self.term.screen();
         // The purge takes the encoded pictures with it, so a picture whose
         // file has gone since it was drawn — or since the conversation was
@@ -719,6 +733,9 @@ impl Session<'_> {
     /// roster) painted below in the same synchronized frame. The in-flight
     /// partial commits through `agent_render` so later chunks append seamlessly.
     pub(crate) fn repaint_agent_view(&mut self) -> io::Result<()> {
+        if self.offscreen {
+            return Ok(());
+        }
         let screen = self.term.screen();
         self.agent_render.reset();
         let Some(run) = self.app.viewed_agent() else {
@@ -892,6 +909,10 @@ fn live_region_height(app: &App, screen: ratatui::layout::Rect) -> u16 {
     if let Some(height) = ui::export_picker_height(app, screen.width, screen.height) {
         return height;
     }
+    // …and the Agents page, its sibling (docs/sessions/live-sessions.md).
+    if let Some(height) = ui::sessions_picker_height(app, screen.width, screen.height) {
+        return height;
+    }
     // The `/effort` slider, likewise (docs/slash-commands/effort.md).
     if let Some(height) = ui::effort_picker_height(app, screen.width, screen.height) {
         return height;
@@ -1009,6 +1030,12 @@ impl Session<'_> {
         // page keeping its own slow frame (docs/slash-commands/usage.md).
         self.tick_usage_page();
         self.tick_plugins_page();
+        // An open Agents page reads every session's state as of this frame —
+        // the clocks' pattern; closed, nothing on screen shows the rows
+        // (docs/sessions/live-sessions.md).
+        if self.app.sessions_picker.is_some() {
+            self.sync_live_sessions();
+        }
         self.draw_active_view()?;
         // The ↓ manager band re-arms frames like an active turn: its details
         // view's Runtime ticks with no events otherwise — and so does a non-empty
@@ -1035,6 +1062,10 @@ impl Session<'_> {
         // its lists' age changes by the minute, with no event of its own.
         if self.app.model_picker.is_some() {
             self.frame.schedule_frame_in(MODEL_PICKER_TICK_INTERVAL);
+        }
+        // …and the Agents page one a second while a session on it is working.
+        if self.sessions_page_ticking() {
+            self.frame.schedule_frame_in(SESSIONS_TICK_INTERVAL);
         }
         Ok(())
     }

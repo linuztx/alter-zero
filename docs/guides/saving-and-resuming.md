@@ -2,8 +2,8 @@
 
 Every conversation is saved as you go, so you can close the terminal and pick
 up where you stopped. This page covers resuming, rewinding to an earlier
-message, starting fresh, and keeping a long conversation within the model's
-context window.
+message, starting fresh, running several sessions at once, and keeping a long
+conversation within the model's context window.
 
 ## Every conversation is saved
 
@@ -88,6 +88,53 @@ rewritten to match. Files on disk only go back with it when checkpoints are on.
 `/clear` starts a new conversation in a new file. The old one is kept and stays
 in `/resume`. Your model, permission mode, rules and input history carry over.
 
+## Several sessions at once
+
+To start something new without stopping what is running, press **←** on an
+empty composer. The footer shows `← for agents` when the key is ready. It
+opens the **Agents** page, which lists every session running in this
+terminal:
+
+```text
+ Agents
+
+ Each one is a session of its own, and keeps working while you are in another.
+
+ ❯ 1. ● fix the flaky login test                  working 42s
+   2. ◯ write the migration                   waiting for you
+
+ ↑↓ navigate  enter switch  n new  x close  esc back
+```
+
+**n** starts a new session and takes you there; the one you left keeps
+working, its turn streaming, its commands running and its queued messages
+going out. **Enter** or a session's number switches back, and the screen shows
+that conversation as it stands, a reply still streaming included. **x** closes
+the chosen session (not the one you are in), stopping its turn, shells and
+agents. Up to nine can run at once.
+
+Each session is a whole conversation of its own, with its own file, history,
+permission prompts and scratchpad. A new one starts on the model of the
+session you opened it from, and `/model` changes only the session you are in.
+They share `/settings`, sign-ins, rules you save for the project, and the
+working directory, so two sessions editing the same files can get in each
+other's way.
+
+When a session you are not looking at finishes a turn or needs an answer, a
+toast says so, for example `Agent 2 finished · ← to switch`. Its permission
+prompts and questions wait for you to switch to it, and a question doesn't
+start its time limit until you see it.
+
+Quitting stops every session and prints a way back to each one that was used:
+
+```text
+Resume these sessions with:
+alter-zero --resume 18ed75c49fd574ee-28d6
+alter-zero --resume 18ed75c4a1b06e2f-28d6
+```
+
+`/resume` doesn't list a session that is still open on the Agents page.
+
 ## See what fills the context
 
 Every model reads a limited amount of text at once, its context window. Each
@@ -140,8 +187,8 @@ back.
 
 ## The session scratchpad
 
-Each launch gets a scratch folder for the agent's temporary scripts, data and
-notes, so they stay out of your project:
+Each session gets a scratch folder for the agent's temporary scripts, data
+and notes, so they stay out of your project:
 `$TMPDIR/alter-zero-<uid>/<session>/scratchpad/`, or under `/tmp` when `TMPDIR`
 isn't set. Writing there never asks for approval, even in `manual` mode. Alter
 Zero doesn't clean these folders up; your system's temporary-file cleanup

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 132 — herdr pane state: idle, working, blocked, a failed turn's hold, the resume command, the release
+# Phase 132 — herdr pane state: idle, working, blocked, a failed turn's hold, the resume command, the release, a live-session switch
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
@@ -273,3 +273,27 @@ expect_eq "$(printf '%s' "$hd_cleared" | awk '{ print $2, $5 }')" "idle alter-ze
 submit "$S132" "/quit"
 wait_gone 5 "$S132" || fail "the real-backend app did not exit on /quit"
 poll 5 hd_last_is release || fail "the real-backend quit did not release the pane"
+
+# (h) Live sessions side by side (docs/sessions/live-sessions.md): the pane
+# reports the session on screen, and a failed turn's hold goes with the
+# session it failed in. ← then `n` over a failed turn puts a new session on
+# screen, which counts its own history generations and so can stand at the
+# failed one's number: the switch itself releases the hold, and the pane
+# reports the new session idle, resuming as a fresh launch.
+HD_BEFORE_SWITCH="$(hd_count)"
+launch "$S132" 100 30 "env NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 $CFG_ENV_NOHIST $HD_PANE ALTER_ZERO_PROVIDERS_FILE=$HD_PROVIDERS ALTER_ZERO_PROVIDER=stub ALTER_ZERO_MODEL=stub-model STUB_API_KEY=stand-in $BIN_ABS"
+poll 10 hd_count_gt "$HD_BEFORE_SWITCH" || fail "the relaunch for the switch reported nothing"
+submit "$S132" "smoke132 fail"
+wait_for 15 "$S132" -F "smoke132 refused" || fail "the turn before the switch never showed its error"
+poll 10 hd_last_is blocked || fail "the turn before the switch did not report blocked"
+keys "$S132" Left
+wait_for 5 "$S132" -F "enter switch" || fail "← over the failed turn did not open the Agents page"
+keys "$S132" n
+poll 10 hd_last_is idle || fail "a new session on screen did not release the failed turn's hold"
+hd_switched="$(hd_rows | tail -1)"
+note "the report once a new session came on screen"
+printf '%s\n' "$hd_switched"
+expect_eq "$(printf '%s' "$hd_switched" | awk '{ print $2, $5 }')" "idle alter-zero" "the report for the new session: idle, resuming as a fresh launch"
+submit "$S132" "/quit"
+wait_gone 5 "$S132" || fail "the app with two live sessions did not exit on /quit"
+poll 5 hd_last_is release || fail "the quit with two live sessions did not release the pane"

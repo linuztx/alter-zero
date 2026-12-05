@@ -32,6 +32,18 @@ release heading when a version is cut.
   command, key and command-line option and a troubleshooting page. The
   README links each one from where it is relevant (`docs/guides/README.md`).
 
+- **Several sessions at once, with `← for agents`.** Press **←** on an empty
+  composer to open the Agents page: every session running in this terminal,
+  each with what it is doing (`working 42s`, `waiting for you`, `finished`,
+  `idle`). **n** starts a new session while the one you left keeps working —
+  its reply streaming, its commands and subagents running, its queue going
+  out — and **Enter** or a number switches back to it as it stands now, mid
+  reply included. **x** closes one; up to nine run at once. Each session has
+  its own conversation, file, permission prompts and scratchpad. A toast says
+  when one you are not looking at finishes or needs an answer, and quitting
+  prints a `--resume` line for each. In a herdr pane, herdr follows the
+  session on screen (`docs/sessions/live-sessions.md`).
+
 ## [0.21.0] - 2026-11-30
 
 ### Added

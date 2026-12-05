@@ -70,9 +70,11 @@ rule:
   conversation it ended leaving the screen — the tracker keeps the failed
   turn's history generation (`App::history_generation`, which a `/clear`, a
   `/resume` or a backtrack moves) and drops the hold once it changes, for
-  good. An open modal still outranks it, and it outranks a subagent still at
-  work beside it. Only the lead's turn holds: a subagent's failure is the
-  lead's to read.
+  good. Switching to another live session drops it too
+  (`Tracker::session_switched`): each live session counts its own
+  generations, so the one switched to can stand at the same number. An open
+  modal still outranks it, and it outranks a subagent still at work beside
+  it. Only the lead's turn holds: a subagent's failure is the lead's to read.
 
 A blocked report carries what it waits on in one line — `Bash command: cargo
 test`, `Create file: src/hello.py` (the path as the prompt's own target row
@@ -116,6 +118,14 @@ The command needs herdr ≥ 0.9.2; an older herdr ignores the unknown key.
 even though the state did not change), and a `--resume`/`--continue` launch
 carries it on its very first report. No `agent_session_id` is sent: herdr
 keeps one only from its own integrations.
+
+With several live sessions in the terminal
+([live-sessions.md](../sessions/live-sessions.md)), the pane reports the one
+on screen: its state, what it waits on and its resume command. A switch is
+reported at once, as `/resume` is. A session off screen that fails or waits
+on a prompt changes nothing here; the Agents page and a toast carry that
+news. After a cold restart herdr brings back only the session that was on
+screen. The others are in `/resume`.
 
 ## The wire
 

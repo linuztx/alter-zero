@@ -176,6 +176,7 @@ impl Session<'_> {
     pub(crate) fn apply_mcp_setting(&mut self, on: bool) {
         self.mcp.set_active(on);
         self.models.refresh_mcp();
+        self.refresh_parked_mcp();
         self.sync_listings();
         if on {
             self.open_servers_review();
@@ -310,8 +311,10 @@ impl Session<'_> {
         // The offered tool set may have flipped (a server connected, failed,
         // was disabled) — re-attach the backend only when it really did (the
         // `refresh_skills` pattern) — and with it the servers' instructions
-        // the reminder carries.
+        // the reminder carries — in every live session
+        // (docs/sessions/live-sessions.md).
         self.models.refresh_mcp();
+        self.refresh_parked_mcp();
         self.sync_listings();
         self.frame.schedule_frame();
     }

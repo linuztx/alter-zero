@@ -806,7 +806,18 @@ an installer.
   is disabled while a reply is streaming. A quit that recorded a conversation
   prints the copy-paste way back after the terminal restores —
   `Resume this session with: {bin} --resume {id}` — an empty session prints
-  nothing (`docs/cli/cli.md`).
+  nothing (`docs/cli/cli.md`); with several live sessions recorded it is
+  `Resume these sessions with:` over one line each, the one on screen first.
+- **Live sessions side by side** (`docs/sessions/live-sessions.md`, codex's
+  `← for agents`): ← on an empty composer opens the **Agents** page, which
+  lists every top-level session running in this terminal — each its own
+  conversation, model, gates, shells, subagents and rollout — with what it is
+  doing (`working 42s`, `waiting for you`, `finished`, `idle`); Enter or a
+  digit switches, `n` starts a new one, `x` closes one, up to nine. A session
+  off screen keeps working: its turn streams, its tools run, its queue drains,
+  and it commits nothing until the switch back, a purge rebuild from its own
+  history like `/resume`'s. A turn that ends off screen, or a prompt that
+  starts waiting there, is a toast (`Agent 2 finished · ← to switch`).
 - **Subagents** (`docs/agents/agent-tool.md`): the model's `agent` tool launches
   autonomous side-agents — a live tree cell while a foreground group runs,
   each row naming the agent's newest call or, while it talks, its words
@@ -979,15 +990,16 @@ an installer.
   past it, `idle` otherwise — so herdr's sidebar and notifications track it
   with no setup, and herdr can resume the session (`alter-zero --resume {id}`,
   or a fresh `alter-zero` before the first message and after a `/clear`)
-  after a restart. The state is derived from the app at every loop bottom,
-  after the turn end has dispatched what comes next, so chained turns never
-  flash a false "finished"; the library's one worker writes the newest
-  report only, re-sends it on a backoff and a 30 s keepalive, and hands the
-  pane back last on quit — or on drop — within a bounded wait. Nothing the
-  session starts gets `HERDR_PANE_ID` (terminal sessions, `!` commands,
-  hooks, MCP servers), so a nested agent cannot take the pane over, while
-  `HERDR_ENV` stays for herdr's own CLI and skill. `ALTER_ZERO_HERDR=0` turns
-  it off.
+  after a restart. With live sessions side by side it reports the one on
+  screen, and a switch ends a failed turn's hold. The state is derived from
+  the app at every loop bottom, after the turn end has dispatched what comes
+  next, so chained turns never flash a false "finished"; the library's one
+  worker writes the newest report only, re-sends it on a backoff and a 30 s
+  keepalive, and hands the pane back last on quit — or on drop — within a
+  bounded wait. Nothing the session starts gets `HERDR_PANE_ID` (terminal
+  sessions, `!` commands, hooks, MCP servers), so a nested agent cannot take
+  the pane over, while `HERDR_ENV` stays for herdr's own CLI and skill.
+  `ALTER_ZERO_HERDR=0` turns it off.
 
 ## Architecture
 
@@ -1259,7 +1271,10 @@ of each.
    — the scrollback-hole bug). The one view that truly *defers* commits is an
    open **agent session view** covering the inline screen (the one gate,
    `tui::commit::Session::commits_allowed` — its screen shows a different
-   conversation, and its returns purge-rebuild from history; an open
+   conversation, and its returns purge-rebuild from history; a **live session
+   off screen** defers the same way, its events run on the session's fields
+   while another conversation is on screen, and the switch back
+   purge-rebuilds it, `docs/sessions/live-sessions.md`; an open
    permission prompt is deliberately *not* on the list — a commit beneath it
    scrolls in above the region, visible at once, and the scroll it causes is
    one of the one-way moves the close's purge rebuild answers —
@@ -1303,7 +1318,9 @@ worker** answers on a fourth channel (`docs/input/file-search.md`), and each Ctr
 of its own. Input is polled first and the draw tick second, so a key and the
 frame that shows it wait behind nothing; the other sources are chosen at
 random among themselves, so none of them can starve another
-(`docs/performance/input-latency.md`). The async-rewrite design lives in
+(`docs/performance/input-latency.md`). Every live session off screen adds its
+reply, shell, subagent and background-summary channels as one more of those
+sources, polled round-robin among themselves (`docs/sessions/live-sessions.md`). The async-rewrite design lives in
 `docs/architecture/async-rewrite.md`.
 
 The `EventStream` is the **sole** stdin reader, created *after* `InlineViewport::init`

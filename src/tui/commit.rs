@@ -52,9 +52,12 @@ impl Session<'_> {
     /// page whose top sits in scrollback directly above the region: a commit
     /// flushed now would land *between* the flowed page and its painted tail,
     /// tearing it, so it waits in history for the flow-exit rebuild
-    /// (`docs/architecture/view-flow.md`).
+    /// (`docs/architecture/view-flow.md`). A live session off screen commits
+    /// nothing either: the screen is another conversation's, and its own
+    /// lines wait in its history for the switch's purge rebuild
+    /// (`docs/sessions/live-sessions.md`).
     pub(crate) fn commits_allowed(&self) -> bool {
-        self.app.agent_view.is_none() && self.flowed_view.is_none()
+        self.app.agent_view.is_none() && self.flowed_view.is_none() && !self.offscreen
     }
 
     /// Raise a transient toast and arm its expiry: set the text, stamp the
@@ -63,6 +66,12 @@ impl Session<'_> {
     /// even with no turn active. The draw tick clears it when due and re-arms
     /// while it lingers. See `docs/screen/toast.md`.
     pub(crate) fn toast(&mut self, text: impl Into<String>, kind: ToastKind) {
+        // A live session off screen says nothing over the one on screen: the
+        // page's own news is all of it the user hears
+        // (docs/sessions/live-sessions.md).
+        if self.offscreen {
+            return;
+        }
         // A headless run shows nothing: what an error toast would have said
         // is a warning on stderr instead, and an info toast is the step
         // log's (`--verbose`, docs/cli/headless.md).

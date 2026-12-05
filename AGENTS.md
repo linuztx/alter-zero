@@ -226,8 +226,9 @@ is `docs/architecture/design.md` *The four invariants*.
    streaming segment before a tool or a thought ("flush before you interleave");
    at most one tool *runs*. `insert_before` only queues: under Ctrl+O or Ctrl+D
    the commits wait and the return's ordinary `draw` flushes them, with no purge,
-   and quitting from an overlay is a return. Only an open agent session view or
-   an active view flow defers commits (`commits_allowed`).
+   and quitting from an overlay is a return. Only an open agent session view,
+   an active view flow or a live session off screen defers commits
+   (`commits_allowed`).
 
 The startup banner is the one block repainted after it is written (its mascot,
 `term::anchor`): it is put back to rest before anything scrolls, dropped when a

@@ -50,10 +50,12 @@ pub(crate) const RESUME_HEAD_BYTES: u64 = 2 * 1024 * 1024;
 /// (codex's Updated sort): walk the `YYYY/MM/DD` date dirs newest-first,
 /// head-read each `rollout-*.jsonl` for its meta line and first-user-message
 /// preview — files without both never list (codex's eligibility) — and stop
-/// considering files past [`RESUME_SCAN_CAP`]. `exclude` is the recorder's
-/// active file. Ages are humanized here and frozen (codex freezes its
-/// reference when the picker opens).
-pub(crate) fn list_sessions(root: Option<&Path>, exclude: Option<&Path>) -> Vec<SessionSummary> {
+/// considering files past [`RESUME_SCAN_CAP`]. `exclude` is every live
+/// session's active file — the one on screen and each one working behind it
+/// (`docs/sessions/live-sessions.md`): none of them is a conversation to
+/// resume. Ages are humanized here and frozen (codex freezes its reference
+/// when the picker opens).
+pub(crate) fn list_sessions(root: Option<&Path>, exclude: &[&Path]) -> Vec<SessionSummary> {
     let Some(root) = root else {
         return Vec::new();
     };
@@ -64,7 +66,7 @@ pub(crate) fn list_sessions(root: Option<&Path>, exclude: Option<&Path>) -> Vec<
     // head reads, so the cap can't cut a recently-touched old file.
     let mut stamped: Vec<(std::time::SystemTime, PathBuf)> = files
         .into_iter()
-        .filter(|path| exclude.is_none_or(|active| active != path))
+        .filter(|path| !exclude.contains(&path.as_path()))
         .map(|path| {
             let modified = std::fs::metadata(&path)
                 .and_then(|meta| meta.modified())
@@ -245,11 +247,12 @@ fn numeric_dirs_desc(dir: &Path) -> Vec<PathBuf> {
 
 impl Session<'_> {
     /// `/resume` from an idle composer (`docs/sessions/resume.md`): scan the sessions dir
-    /// here at the boundary — excluding the file being written — then swap to the
-    /// picker on the alternate screen, painted at once (the Ctrl+O
-    /// no-black-flash pattern).
+    /// here at the boundary — excluding every file a live session is writing,
+    /// this one's and those off screen (`docs/sessions/live-sessions.md`) —
+    /// then swap to the picker on the alternate screen, painted at once (the
+    /// Ctrl+O no-black-flash pattern).
     pub(crate) fn open_resume_picker(&mut self) -> std::io::Result<()> {
-        let sessions = list_sessions(self.recorder.root(), self.recorder.active_path());
+        let sessions = list_sessions(self.recorder.root(), &self.live_rollouts());
         // The picker's cwd seeds its default Cwd filter — the same display
         // formatting the recorder writes into each session's meta line.
         let cwd = self.cwd.display().to_string();
@@ -432,5 +435,43 @@ mod tests {
     #[test]
     fn sessions_root_is_none_without_an_override_or_a_config_home() {
         assert_eq!(sessions_root_from(None, None), None);
+    }
+
+    /// Write a resumable rollout — a meta line and one user message — for
+    /// `id` under `root`'s date tree, returning its path.
+    fn rollout(root: &Path, id: &str, said: &str) -> PathBuf {
+        let path = root.join(session::rollout_rel_path((2026, 12, 5), (9, 0, 0), id));
+        std::fs::create_dir_all(path.parent().expect("a date dir")).expect("mkdir");
+        let meta = session::SessionMeta {
+            id: id.to_string(),
+            timestamp: "2026-12-05T09:00:00.000Z".to_string(),
+            cwd: "/work".to_string(),
+            model: "dummy_model_name".to_string(),
+            originator: "alter-zero".to_string(),
+            version: "0".to_string(),
+        };
+        let mut app = alter_zero::app::App::new();
+        app.record_user_message(said);
+        let stamp = "2026-12-05T09:00:00.000Z";
+        let lines = [
+            session::meta_line(&meta, stamp),
+            session::item_line(&app.history[0], stamp),
+        ];
+        std::fs::write(&path, lines.join("\n") + "\n").expect("write");
+        path
+    }
+
+    #[test]
+    fn the_picker_leaves_out_every_live_sessions_file() {
+        // Two sessions live in this terminal (`docs/sessions/live-sessions.md`):
+        // neither is a conversation to resume — each is one ← away — so the
+        // list is what is left on disk.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let on_screen = rollout(dir.path(), "aaa", "the one on screen");
+        let parked = rollout(dir.path(), "bbb", "the one working behind it");
+        rollout(dir.path(), "ccc", "an old conversation");
+        let listed = list_sessions(Some(dir.path()), &[on_screen.as_path(), parked.as_path()]);
+        let previews: Vec<&str> = listed.iter().map(|row| row.preview.as_str()).collect();
+        assert_eq!(previews, ["an old conversation"]);
     }
 }

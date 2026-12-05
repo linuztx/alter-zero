@@ -147,6 +147,27 @@ impl PermissionStore {
         }
     }
 
+    /// Take a rule another live session in this project just saved — option
+    /// 2 on a command, a PowerShell script or an MCP tool — into this gate,
+    /// without saving it again: the file has it already, and "in this
+    /// project" is where every live session runs
+    /// (`docs/sessions/live-sessions.md`). A file prompt's switch to edit mode
+    /// and a session's input approval stay the session's own. Whether
+    /// anything was learned.
+    pub(crate) fn learn_rule(&self, request: &PermissionRequest) -> bool {
+        let shared = matches!(
+            request.kind,
+            PermissionKind::Bash | PermissionKind::PowerShell | PermissionKind::Mcp
+        );
+        match self.gate.as_ref() {
+            Some(gate) if shared => {
+                gate.remember(request);
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Approve every queued request the current rules now cover — the sweep a
     /// new rule or a looser mode owes the prompts already waiting.
     pub(crate) fn approve_covered(&self, app: &mut App) {
@@ -218,6 +239,9 @@ impl Session<'_> {
             // rule: it persists, mirrors an edit prompt's mode switch onto the
             // footer segment, and confirms with a toast.
             self.permissions.remember(request);
+            // …and in every other live session's gate: the rule is this
+            // project's (docs/sessions/live-sessions.md).
+            self.share_rule(request);
             let toast = match request.kind {
                 PermissionKind::Bash | PermissionKind::PowerShell | PermissionKind::Mcp => format!(
                     "Won't ask again for {} in this project",

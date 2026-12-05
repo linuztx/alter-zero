@@ -1465,6 +1465,26 @@ pub fn resume_hint(bin: &str, session_id: &str) -> String {
     format!("Resume this session with:\n{bin} --resume {session_id}")
 }
 
+/// The exit hint for every live session the quit leaves recorded
+/// (`docs/sessions/live-sessions.md` *Quitting*): [`resume_hint`] for one,
+/// one command a line under a plural heading for several, in the order the
+/// boundary hands them (the session on screen first) — `None` when nothing
+/// was recorded.
+#[must_use]
+pub fn resume_hints(bin: &str, session_ids: &[String]) -> Option<String> {
+    match session_ids {
+        [] => None,
+        [only] => Some(resume_hint(bin, only)),
+        many => {
+            let mut hint = String::from("Resume these sessions with:");
+            for id in many {
+                hint.push_str(&format!("\n{bin} --resume {id}"));
+            }
+            Some(hint)
+        }
+    }
+}
+
 /// What a launch of the interface prints when it cannot start: no terminal
 /// to open (cron, CI, a pipe), or one that never answered the cursor query
 /// (`docs/cli/headless.md`). The cause verbatim, then print mode, which needs no
@@ -2259,6 +2279,22 @@ mod tests {
         assert_eq!(
             resume_hint("alter-zero", "18a9f2c3-1a2b"),
             "Resume this session with:\nalter-zero --resume 18a9f2c3-1a2b",
+        );
+    }
+
+    #[test]
+    fn resume_hints_name_every_live_session_that_recorded_one() {
+        // A quit with several live sessions (docs/sessions/live-sessions.md):
+        // one command a line, the session that was on screen first.
+        assert_eq!(resume_hints("alter-zero", &[]), None, "nothing recorded");
+        assert_eq!(
+            resume_hints("alter-zero", &["aaa".to_string()]).as_deref(),
+            Some(resume_hint("alter-zero", "aaa").as_str()),
+            "one session reads as it always did"
+        );
+        assert_eq!(
+            resume_hints("az", &["aaa".to_string(), "bbb".to_string()]).as_deref(),
+            Some("Resume these sessions with:\naz --resume aaa\naz --resume bbb"),
         );
     }
 

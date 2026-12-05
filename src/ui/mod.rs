@@ -76,6 +76,7 @@ mod plugins_view;
 mod reasoning;
 mod resume_view;
 mod secrets_view;
+mod sessions_view;
 mod settings_view;
 mod skills_view;
 mod spinner_view;
@@ -155,6 +156,9 @@ pub use self::plugins_view::{plugins_menu_height, plugins_view_lines, render_plu
 pub use self::reasoning::reasoning_lines;
 pub use self::resume_view::render_resume_picker;
 pub use self::secrets_view::{render_secrets_picker, secrets_picker_height, secrets_view_lines};
+pub use self::sessions_view::{
+    render_sessions_picker, sessions_picker_height, sessions_view_lines,
+};
 pub use self::settings_view::{render_settings, settings_height};
 pub use self::skills_view::{render_skills_menu, skills_menu_height};
 pub use self::spinner_view::{render_spinner_picker, spinner_picker_height};

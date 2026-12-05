@@ -444,6 +444,7 @@ impl Session<'_> {
         self.rescan_skills();
         self.rescan_agents();
         self.models.refresh_mcp();
+        self.refresh_parked_mcp();
         self.sync_listings();
         self.sync_setting_availability();
         let new_hooks = !self.trust.untrusted_plugin_hooks().is_subset(&hooks_before);

@@ -363,6 +363,33 @@ pub fn footer_line(app: &App, width: u16) -> Line<'static> {
         segments.push(Span::styled(FOOTER_SEPARATOR.to_string(), dim));
         segments.push(Span::styled(format!("{shells} shell{plural}"), style));
     }
+    // `← for agents` (docs/sessions/live-sessions.md): on a plain empty
+    // composer, just left of the mode — and only when the whole chain fits
+    // beside it, so it is the first thing a narrow row drops and never cuts
+    // anything that was there before it.
+    let chain: usize = segments.iter().map(|s| cols(&s.content)).sum();
+    let hint = app
+        .sessions_hint_visible()
+        .then(|| {
+            let mut hint = vec![
+                Span::styled(
+                    SESSIONS_FOOTER_KEY.to_string(),
+                    Style::new()
+                        .fg(sessions_hint_key_color())
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(SESSIONS_FOOTER_LABEL.to_string(), dim),
+            ];
+            if mode.is_some() {
+                hint.push(Span::styled(FOOTER_SEPARATOR.to_string(), dim));
+            }
+            hint
+        })
+        .filter(|hint| {
+            let hint_cols: usize = hint.iter().map(|s| cols(&s.content)).sum();
+            let mode_cols = mode.map_or(0, |mode| cols(mode.label()));
+            cols(FOOTER_INDENT) + chain + FOOTER_MODE_GAP + hint_cols + mode_cols <= width as usize
+        });
     let mut budget = (width as usize).saturating_sub(cols(FOOTER_INDENT) + reserved);
     let mut spans = vec![Span::raw(FOOTER_INDENT)];
     if segments.iter().map(|s| cols(&s.content)).sum::<usize>() <= budget {
@@ -386,20 +413,24 @@ pub fn footer_line(app: &App, width: u16) -> Line<'static> {
         }
         spans.push(Span::styled(STATUS_ELLIPSIS.to_string(), dim));
     }
-    // Seat the mode flush against the right edge: pad the gap the reservation
-    // held back (at least [`FOOTER_MODE_GAP`]), then the label in its
-    // mode's colour.
+    // Seat the right zone flush against the right edge: pad the gap the
+    // reservation held back (at least [`FOOTER_MODE_GAP`]), then the
+    // `← for agents` hint when it fits, then the mode's label in its colour.
+    let mut right = hint.unwrap_or_default();
     if let Some(mode) = mode {
-        let label = mode.label();
+        right.push(Span::styled(
+            mode.label().to_string(),
+            Style::new().fg(footer_mode_color(mode)),
+        ));
+    }
+    if !right.is_empty() {
         let used: usize = spans.iter().map(|s| cols(&s.content)).sum();
-        let pad = (width as usize).saturating_sub(used + cols(label));
+        let right_cols: usize = right.iter().map(|s| cols(&s.content)).sum();
+        let pad = (width as usize).saturating_sub(used + right_cols);
         if pad > 0 {
             spans.push(Span::raw(" ".repeat(pad)));
         }
-        spans.push(Span::styled(
-            label.to_string(),
-            Style::new().fg(footer_mode_color(mode)),
-        ));
+        spans.extend(right);
     }
     Line::from(spans)
 }

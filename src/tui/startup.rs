@@ -264,7 +264,7 @@ fn resolve_session(start: SessionStart) -> Result<Option<StartupSession>, String
             // never typed into doesn't continue.
             let cwd = std::env::current_dir().unwrap_or_default();
             let root = sessions_root();
-            let sessions = list_sessions(root.as_deref(), None);
+            let sessions = list_sessions(root.as_deref(), &[]);
             match session::latest_for_cwd(&sessions, &cwd.display().to_string()) {
                 Some(path) => Ok(Some(StartupSession::Load(Box::new(load_rollout(
                     path.to_path_buf(),

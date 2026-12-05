@@ -752,6 +752,11 @@ impl<'t> Session<'t> {
             flowed_view: None,
             cwd,
             cwd_display,
+            lanes: super::lanes::Lanes::new(),
+            offscreen: false,
+            // The receiver is dropped here: what is asked of it reaches no
+            // scheduler, which is the point (`Session::offscreen_frame`).
+            offscreen_frame: frame::channel().0,
         };
         session.seed_app(settings);
         // First of the startup's toasts: an update is news, not a problem, so
@@ -792,6 +797,10 @@ impl<'t> Session<'t> {
         // it asks about runs until it is answered, and the SessionStart
         // fire below stays queued until then.
         let reviewing = session.open_startup_review();
+        // The footer's `← for agents` from the very first frame
+        // (docs/sessions/live-sessions.md): it is how the user learns another
+        // session can be started at all.
+        session.sync_live_sessions();
         session.paint_first_frame(picker)?;
         // An edited built-in whose release changed it (docs/extensions/builtin-updates.md):
         // the card goes under the banner — or, behind a bare --resume's
@@ -1207,10 +1216,12 @@ impl<'t> Session<'t> {
         Ok(())
     }
 
-    /// Tear the session down on the way out, returning the active session's id
-    /// when the run recorded a conversation — the exit hint `main` prints after
-    /// the terminal is restored (`docs/cli/cli.md`).
-    pub(crate) fn shutdown(mut self) -> Option<String> {
+    /// Tear the session down on the way out, returning the id of every live
+    /// session that recorded a conversation — the one on screen first, then
+    /// the others in the page's order — for the exit hint `main` prints after
+    /// the terminal is restored (`docs/cli/cli.md`,
+    /// `docs/sessions/live-sessions.md` *Quitting*).
+    pub(crate) fn shutdown(mut self) -> Vec<String> {
         // The quit arms break before the loop-bottom sync — catch the last
         // change.
         self.recorder
@@ -1220,28 +1231,7 @@ impl<'t> Session<'t> {
         // …and the tip walk's position, for a quit that drew a tip on its way
         // out (docs/screen/tips.md).
         self.sync_tip_cursor();
-        // Stop any in-flight reply on the way out, but don't `join()` it: joining
-        // would couple the terminal restore to the backend's worst case (the
-        // interrupt-lag freeze, on the quit path). The process exits right after
-        // `term.restore()`, reaping any detached thread — the backend's and its
-        // transport thread alike.
-        if let Some((cancel, handle)) = self.inflight.take() {
-            cancel.cancel();
-            // A `!` shell turn's child is a separate PROCESS: the runner thread
-            // dies with this process before its 20ms cancel poll can run, so the
-            // reparented `sh -c` child would outlive the TUI (Esc and /clear kill
-            // it only because the app stays alive long enough for the poll). Give
-            // the runner a bounded window to observe the cancel and kill/reap the
-            // child. A backend network thread is still never joined — the wait
-            // applies only to the local shell runner, and it is bounded so a
-            // wedged kill can't stall the quit.
-            if self.app.status().is_some_and(|status| status.shell) {
-                let deadline = std::time::Instant::now() + SHELL_QUIT_KILL_WINDOW;
-                while !handle.is_finished() && std::time::Instant::now() < deadline {
-                    std::thread::sleep(SHELL_POLL_INTERVAL / 2);
-                }
-            }
-        }
+        self.stop_inflight();
         // Cancel every /model fetch still out (each detached worker exits on
         // its cancel, and nothing it read is kept), and the /usage page's
         // reads likewise.
@@ -1265,11 +1255,16 @@ impl<'t> Session<'t> {
         // session's end — and under the sink's own 2 s budget, so a quit
         // never hangs on a hook. Claude Code's reason for an interactive
         // quit is `prompt_input_exit`; a headless run's end is `other`.
-        self.models.end_conversation(if self.headless {
+        let reason = if self.headless {
             "other"
         } else {
             "prompt_input_exit"
-        });
+        };
+        self.models.end_conversation(reason);
+        // Every other live session goes the same way, before the MCP
+        // connections their turns call through are torn down
+        // (docs/sessions/live-sessions.md *Quitting*).
+        let parked = self.stop_parked_lanes(reason);
         // Tear down the MCP connections (docs/extensions/mcp.md): drops every transport
         // — killing the stdio children synchronously — and cancels a running
         // auth flow, so quitting can't orphan a server process.
@@ -1289,65 +1284,58 @@ impl<'t> Session<'t> {
         (!self.app.history.is_empty())
             .then(|| self.recorder.session_id().map(str::to_string))
             .flatten()
+            .into_iter()
+            .chain(parked)
+            .collect()
     }
 
-    /// The loop-bottom bookkeeping, run after every event: the context gauge's
-    /// re-read, the auto-compact check, the abandoned-permission release, the
-    /// three on-disk mirrors (the rollout, the input history, the tip walk's
-    /// position), the herdr pane's state, the transcript worker's next jobs,
-    /// and the detached-thread sweep.
+    /// Stop the in-flight reply on the way out of a conversation — the quit's,
+    /// and a closed live session's — but don't `join()` it: joining would
+    /// couple the terminal restore to the backend's worst case (the
+    /// interrupt-lag freeze, on the quit path). The handle goes to the
+    /// detached-thread sweep; at the quit the process exits right after
+    /// `term.restore()`, reaping it with its transport thread.
+    pub(crate) fn stop_inflight(&mut self) {
+        let Some((cancel, handle)) = self.inflight.take() else {
+            return;
+        };
+        cancel.cancel();
+        // A `!` shell turn's child is a separate PROCESS: the runner thread
+        // dies with this process before its 20ms cancel poll can run, so the
+        // reparented `sh -c` child would outlive the TUI (Esc and /clear kill
+        // it only because the app stays alive long enough for the poll). Give
+        // the runner a bounded window to observe the cancel and kill/reap the
+        // child. A backend network thread is still never joined — the wait
+        // applies only to the local shell runner, and it is bounded so a
+        // wedged kill can't stall the quit.
+        if self.app.status().is_some_and(|status| status.shell) {
+            let deadline = std::time::Instant::now() + SHELL_QUIT_KILL_WINDOW;
+            while !handle.is_finished() && std::time::Instant::now() < deadline {
+                std::thread::sleep(SHELL_POLL_INTERVAL / 2);
+            }
+        }
+        self.reaping.push(handle);
+    }
+
+    /// The loop-bottom bookkeeping, run after every event: the conversation's
+    /// own share ([`Session::after_lane_iteration`]), then what belongs to the
+    /// terminal — the held update and built-in cards, the herdr pane's state,
+    /// the input history and the tip walk's position, the `/context` page,
+    /// the transcript worker's next jobs, the sessions off screen brought up
+    /// to the current configuration, and the detached-thread sweep.
     pub(crate) fn after_iteration(&mut self) {
-        // The context gauge (docs/context/token-estimate.md): whatever this iteration
-        // added to the history — a message sent, a tool's output — shows on
-        // the footer now, at its calibrated estimate on top of the last usage
-        // report, rather than when the next request is counted. Two integer
-        // compares when the history did not move (every streamed chunk), and
-        // an estimate of only what joined when it did. Before background
-        // compaction's tick, which reads it. The tool set first: every request
-        // carries its schemas, and a set that changed (an MCP server
-        // connecting, the Tools knob) re-reads the gauge — a pointer compare
-        // when it did not.
-        self.app
-            .set_tool_definitions(self.models.backend().tool_definitions());
-        self.app.sync_context_used();
-        // Background compaction (docs/context/background-compaction.md): the slot
-        // follows the gauge's window, a summary whose history moved is let
-        // go, and between turns a held summary lands here — the next turn
-        // starts compacted — or one starts once the conversation is past the
-        // start line. A running turn compacts at its own round tops.
-        self.tick_background_compaction(/*idle_start=*/ true);
+        self.after_lane_iteration();
         // A newer release the check found mid-turn is announced here, at the
         // first idle loop bottom, never inside a streaming reply (docs/distribution/update.md).
         self.flush_pending_update_notice();
         // …and the built-in card a bare `--resume` held behind its picker
         // (docs/extensions/builtin-updates.md).
         self.flush_builtin_offers();
-        // Release any permission request dropped without an answer (Esc,
-        // `/clear`): the tool thread parked on it would otherwise wait for a
-        // decision that is never coming — a cancelled turn's reaps itself, but a
-        // background agent's has nothing to cancel it (docs/tools/permissions.md).
-        self.permissions.release_abandoned(&mut self.app);
-        // …and mark the prompt now open as on screen, which is when its
-        // `Notification` hook fires — never for one settled while it queued
-        // behind another (docs/extensions/hooks.md).
-        self.permissions.mark_shown(&self.app);
-        // …and any ask request dropped the same way, resolved as a decline so
-        // the blocked thread wakes with the stop-and-wait result rather than
-        // parking forever (docs/tools/ask.md).
-        for id in self.app.take_abandoned_asks() {
-            self.ask
-                .resolve(&id, alter_zero::ask::AskDecision::Declined);
-        }
-        // Mirror the finished history to the session file (docs/sessions/resume.md):
-        // append what this iteration added, rewrite on a backtrack truncation,
-        // nothing when unchanged — so streaming chunks (which never touch history)
-        // cost no I/O.
-        self.recorder
-            .sync(&self.app.history, self.app.history_generation());
         // Tell the herdr pane what the session is doing now (docs/cli/herdr.md) —
         // after the recorder sync, so a conversation's first message reports
         // the session id its file was just created under. A compare when
-        // nothing changed; the socket write is the worker's.
+        // nothing changed; the socket write is the worker's. The pane hears
+        // about the session on screen (docs/sessions/live-sessions.md).
         self.sync_herdr();
         // Flush any inputs recorded this iteration to the persistent history file
         // (docs/input/history-persistence.md) — the drain is empty on iterations that
@@ -1369,11 +1357,70 @@ impl<'t> Session<'t> {
         // grammar-highlight that pays for that no longer runs here, between
         // two keystrokes (docs/performance/input-latency.md).
         self.warm_transcript();
+        // A knob turned, a key saved or a hook trusted in the session on
+        // screen reaches every other live session too
+        // (docs/sessions/live-sessions.md *Configuration*) — an integer
+        // compare each when nothing changed.
+        self.keep_lanes_current();
         // Reap detached backend threads (interrupt / `/clear` abandonments) that
         // have finished. `is_finished()` never blocks, so this can't stall the
         // loop; a thread still parked in its final network read is left until it
         // exits on its own. See `Session::abandon_inflight` / docs/input/interrupt.md.
         self.reaping.retain(|handle| !handle.is_finished());
+    }
+
+    /// The loop-bottom bookkeeping that belongs to the **conversation** on the
+    /// session's fields — run for the one on screen by
+    /// [`Session::after_iteration`], and for a live session off screen after
+    /// each of its events (`Session::on_lane_wake`): the context gauge's
+    /// re-read, the background compaction tick, the abandoned prompts
+    /// released, and the rollout mirrored.
+    pub(crate) fn after_lane_iteration(&mut self) {
+        // The context gauge (docs/context/token-estimate.md): whatever this iteration
+        // added to the history — a message sent, a tool's output — shows on
+        // the footer now, at its calibrated estimate on top of the last usage
+        // report, rather than when the next request is counted. Two integer
+        // compares when the history did not move (every streamed chunk), and
+        // an estimate of only what joined when it did. Before background
+        // compaction's tick, which reads it. The tool set first: every request
+        // carries its schemas, and a set that changed (an MCP server
+        // connecting, the Tools knob) re-reads the gauge — a pointer compare
+        // when it did not.
+        self.app
+            .set_tool_definitions(self.models.backend().tool_definitions());
+        self.app.sync_context_used();
+        // Background compaction (docs/context/background-compaction.md): the slot
+        // follows the gauge's window, a summary whose history moved is let
+        // go, and between turns a held summary lands here — the next turn
+        // starts compacted — or one starts once the conversation is past the
+        // start line. A running turn compacts at its own round tops.
+        self.tick_background_compaction(/*idle_start=*/ true);
+        // Release any permission request dropped without an answer (Esc,
+        // `/clear`): the tool thread parked on it would otherwise wait for a
+        // decision that is never coming — a cancelled turn's reaps itself, but a
+        // background agent's has nothing to cancel it (docs/tools/permissions.md).
+        self.permissions.release_abandoned(&mut self.app);
+        // …and mark the prompt now open as on screen, which is when its
+        // `Notification` hook fires — never for one settled while it queued
+        // behind another (docs/extensions/hooks.md), nor for one in a session
+        // off screen: it fires when the user goes there
+        // (docs/sessions/live-sessions.md).
+        if !self.offscreen {
+            self.permissions.mark_shown(&self.app);
+        }
+        // …and any ask request dropped the same way, resolved as a decline so
+        // the blocked thread wakes with the stop-and-wait result rather than
+        // parking forever (docs/tools/ask.md).
+        for id in self.app.take_abandoned_asks() {
+            self.ask
+                .resolve(&id, alter_zero::ask::AskDecision::Declined);
+        }
+        // Mirror the finished history to the session file (docs/sessions/resume.md):
+        // append what this iteration added, rewrite on a backtrack truncation,
+        // nothing when unchanged — so streaming chunks (which never touch history)
+        // cost no I/O.
+        self.recorder
+            .sync(&self.app.history, self.app.history_generation());
     }
 
     /// Hand the transcript worker the history items the Ctrl+O cache does

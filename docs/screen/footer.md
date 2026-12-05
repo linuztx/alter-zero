@@ -108,6 +108,13 @@ footer-mode multiplexing: the Ctrl+R `reverse-i-search: {query}` line
   type whose definition pins another model names it in place of the session's,
   mode-less (`App::viewed_agent_model`); the lead's pair is back with the main
   view, and it alone drives auto-compact.
+  Just left of the mode, on a plain empty composer
+  (`App::sessions_hint_visible`), sits **`← for agents`** — the key in the
+  hint colour, its label dim, a dim ` · ` before the mode — the way to the
+  Agents page (`docs/sessions/live-sessions.md`). It shows only when the whole
+  chain fits beside it, so it is the first thing a narrow row drops and never
+  costs a segment that was there before it; it is absent in a headless run,
+  which reports no live sessions.
   That last segment is the one **focusable** one: ↓ from an idle composer
   lights it on the palette cyan (`footer_focus_bg()`/`footer_focus_fg()`) and
   Enter opens the ↓ manager band, Claude-Code-style. Only that span's style
@@ -214,7 +221,9 @@ reseat, resizes) already accounts for the row.
   footer shows; inside an agent session view the gauge is the viewed agent's
   own context and a pinned model is named without the session's thinking mode
   (`docs/agents/agent-context-gauge.md`); a selected speed tier wears its name after
-  the thinking mode and standard adds nothing (`docs/llm/fast-mode.md`).
+  the thinking mode and standard adds nothing (`docs/llm/fast-mode.md`);
+  `← for agents` sits just left of the mode on a plain empty composer and is
+  dropped first when the row is narrow (`ui::tests::sessions_view`).
 - `scripts/smoke.sh`: the startup frame shows `dummy_model_name · ~` under the
   box; opening the palette (`/`) hides it; dismissing brings it back; Phase
   111 opens a subagent's session view under a forced window and reads that

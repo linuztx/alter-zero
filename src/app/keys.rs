@@ -96,6 +96,11 @@ impl App {
         if self.view == View::Conversation && self.export_picker.is_some() {
             return self.on_key_export_picker(key);
         }
+        // …and the Agents page, the live sessions side by side (another
+        // read-only page). See `docs/sessions/live-sessions.md`.
+        if self.view == View::Conversation && self.sessions_picker.is_some() {
+            return self.on_key_sessions_picker(key);
+        }
         // …and the `/effort` slider, which has no text entry either. See
         // `docs/slash-commands/effort.md`.
         if self.view == View::Conversation && self.effort_picker.is_some() {
@@ -542,6 +547,13 @@ impl App {
             {
                 self.input.move_word_right();
                 Action::None
+            }
+            // ← on an empty composer opens the Agents page, the footer's
+            // `← for agents` (docs/sessions/live-sessions.md); with text in
+            // the composer it moves the cursor, as it always did.
+            KeyCode::Left if self.sessions_hint_visible() => {
+                self.open_sessions_picker();
+                Action::OpenSessionsPicker
             }
             KeyCode::Left => {
                 self.input.move_left();

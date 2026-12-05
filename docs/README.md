@@ -44,7 +44,7 @@ use and extending the agent. Every other folder here is design notes.
 | [agents/](agents/) | Subagents: the `Agent` tool, its companion tools, progress, the session view, `agents/*.md` definitions |
 | [extensions/](extensions/) | Hooks, MCP servers, skills, plugins, and built-ins kept current |
 | [config/](config/) | `/settings`, per-directory state, the project `.alter-zero/` layer, the trust review, `.agents/` |
-| [sessions/](sessions/) | Rollout files and `/resume`, rollout records, filesystem checkpoints, the per-session model |
+| [sessions/](sessions/) | Rollout files and `/resume`, rollout records, filesystem checkpoints, the per-session model, live sessions side by side (`← for agents`) |
 | [cli/](cli/) | Flags, `--help`, `--continue`/`--resume`, `[PROMPT]`, headless `-p`, the `mcp` subcommand, running inside herdr |
 | [distribution/](distribution/) | Releases and install scripts, npm, AUR, Docker, the update check, telemetry |
 | [performance/](performance/) | Measured budgets: memory, the idle text layout, input latency, binary size, build time |
@@ -86,6 +86,7 @@ For a whole area:
 | `src/builtins.rs`, `prompts/skills/`, `prompts/agents/`, `prompts/shipped.sha256` | [extensions/builtin-updates](extensions/builtin-updates.md), [extensions/skills](extensions/skills.md), [agents/subagents](agents/subagents.md) |
 | `src/context.rs`, `src/reminder.rs`, `src/project_doc.rs`, `src/compaction.rs`, `src/context_usage.rs`, `src/tokens.rs` | [context/](context/) |
 | `src/session.rs`, `src/checkpoint.rs` | [sessions/](sessions/) |
+| `src/tui/lanes.rs`, `src/app/live_sessions.rs`, `src/ui/sessions_view.rs` | [sessions/live-sessions](sessions/live-sessions.md) |
 | `src/settings.rs`, `src/trust.rs` | [config/](config/) |
 | `src/cli.rs`, `src/headless.rs` | [cli/](cli/) |
 | `src/secrets.rs`, `src/git_diff.rs` | [slash-commands/secrets](slash-commands/secrets.md), [slash-commands/diff](slash-commands/diff.md) |
@@ -146,6 +147,7 @@ For a whole area:
 | Ctrl+T | [llm/reasoning](llm/reasoning.md) |
 | Ctrl+B, ↓ to the shells | [tools/background](tools/background.md) |
 | Shift+Tab | [tools/permissions](tools/permissions.md) |
+| ← from an empty composer | [sessions/live-sessions](sessions/live-sessions.md) |
 
 ## All pages, A–Z
 
@@ -220,6 +222,7 @@ message — is the page of that name below.
 | [interactive-shell](tools/interactive-shell.md) | tools |
 | [interrupt](input/interrupt.md) | input |
 | [links](rendering/links.md) | rendering |
+| [live-sessions](sessions/live-sessions.md) | sessions |
 | [llm](llm/llm.md) | llm |
 | [local-models](providers/local-models.md) | providers |
 | [long-lines](rendering/long-lines.md) | rendering |

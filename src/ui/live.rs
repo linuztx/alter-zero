@@ -887,6 +887,16 @@ pub fn render_live_with_preview(
         super::export_view::render_export_picker(body, buf, app);
         return;
     }
+    // …and the Agents page, its sibling. See `docs/sessions/live-sessions.md`.
+    if app.sessions_picker.is_some() {
+        let [strip, body] = view_split(
+            area,
+            super::sessions_view::sessions_menu_rows(app, area.width),
+        );
+        render_strip_above(strip, buf, app, stream_preview);
+        super::sessions_view::render_sessions_picker(body, buf, app);
+        return;
+    }
     // …and the `/effort` slider, whose page is built for the rows it is
     // given. See `docs/slash-commands/effort.md`.
     if app.effort_picker.is_some() {

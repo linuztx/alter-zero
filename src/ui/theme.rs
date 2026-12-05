@@ -2042,6 +2042,72 @@ pub(super) const EXPORT_FILE_DESC_DIR_FALLBACK: &str = "the working directory";
 /// The dim key hint — the page's whole grammar.
 pub(super) const EXPORT_HINT: &str = "↑↓ navigate  enter select  esc close";
 
+// --- the Agents page: the live sessions side by side, and the footer's
+// `← for agents` that opens it (docs/sessions/live-sessions.md). The /export
+// page's frame, one row per session. ---
+
+/// The page's title.
+pub(super) const SESSIONS_TITLE: &str = "Agents";
+
+/// The dim rows under the title: what a live session *is*. Wrapped, never
+/// cut (`docs/architecture/view-flow.md`).
+pub(super) const SESSIONS_BLURB: &str =
+    "Each one is a session of its own, and keeps working while you are in another.";
+
+/// A session's title before it has a first message.
+pub(super) const SESSIONS_UNTITLED: &str = "New session";
+
+/// The mark on the session on screen, and on every other — the ↓ roster's
+/// `●`/`◯`, which mean the same thing there.
+pub(super) const SESSIONS_CURRENT_BULLET: &str = AGENT_MAIN_BULLET;
+
+pub(super) const SESSIONS_OTHER_BULLET: &str = AGENT_ROW_BULLET;
+
+/// The dim key hint — the page's whole grammar.
+pub(super) const SESSIONS_HINT: &str = "↑↓ navigate  enter switch  n new  x close  esc back";
+
+/// The fewest columns between a row's title and its state.
+pub(super) const SESSIONS_STATE_GAP: usize = 2;
+
+/// The footer's hint: the key, then its dim label, just left of the
+/// permission mode (`docs/screen/footer.md`).
+pub(super) const SESSIONS_FOOTER_KEY: &str = "←";
+
+pub(super) const SESSIONS_FOOTER_LABEL: &str = " for agents";
+
+/// The footer hint's key — the accent the other footer hints' keys wear
+/// (the Ctrl+R search line's, the primed backtrack's).
+pub(super) fn sessions_hint_key_color() -> Color {
+    search_query_color()
+}
+
+/// The `●` on the session on screen — the tool-ok green the `/model` page's
+/// active ✓ wears.
+pub(super) fn sessions_current_color() -> Color {
+    model_active_color()
+}
+
+/// `working {elapsed}`: the accent, the colour of something moving.
+pub(super) fn sessions_working_color() -> Color {
+    model_selected_color()
+}
+
+/// `waiting for you`: the retry amber, the one caution tone the theme
+/// already speaks (the ask page's warning wears it too).
+pub(super) fn sessions_waiting_color() -> Color {
+    status_retry_color()
+}
+
+/// `finished`: ordinary ink — news, but nothing urgent.
+pub(super) fn sessions_finished_color() -> Color {
+    model_id_color()
+}
+
+/// `idle`: dim.
+pub(super) fn sessions_idle_color() -> Color {
+    model_meta_color()
+}
+
 // --- the read-only /context page (docs/context/context-usage.md). The /donate
 // page's frame — the family's indent, its `❯` marker, the dim meta ink, the
 // pages' title dress — over the context window: a bar standing for the

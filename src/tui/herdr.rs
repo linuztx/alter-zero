@@ -63,9 +63,24 @@ impl Session<'_> {
     /// what herdr flags as needing attention, where idle would announce the
     /// work done — until a turn starts again or the conversation is replaced
     /// or rewound.
+    ///
+    /// The pane is the session on screen's: a session off screen failing is
+    /// the Agents page's news, not herdr's (`docs/sessions/live-sessions.md`).
     pub(crate) fn herdr_turn_failed(&mut self, error: &str) {
+        if self.offscreen {
+            return;
+        }
         if let Some(herdr) = self.herdr.as_mut() {
             herdr.tracker.fail(error, self.app.history_generation());
+        }
+    }
+
+    /// Another live session came on screen: the pane reports that one from
+    /// the loop bottom on, and a failed turn's hold stays with the session it
+    /// failed in (`docs/sessions/live-sessions.md`).
+    pub(crate) fn herdr_session_switched(&mut self) {
+        if let Some(herdr) = self.herdr.as_mut() {
+            herdr.tracker.session_switched();
         }
     }
 }

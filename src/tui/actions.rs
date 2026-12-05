@@ -321,6 +321,18 @@ impl Session<'_> {
                 // collapses back to the composer on the next draw.
             }
             Action::Export(target) => self.export_conversation(target),
+            // The Agents page (docs/sessions/live-sessions.md): its rows are the
+            // boundary's report, made fresh as it opens so the page never
+            // shows a frame-old state.
+            Action::OpenSessionsPicker => self.sync_live_sessions(),
+            Action::CloseSessionsPicker => {
+                // Esc/←/Ctrl+C dismissed the page (or Enter picked the
+                // session already on screen): the region collapses back to
+                // the composer on the next draw.
+            }
+            Action::SwitchSession(index) => self.switch_lane(index)?,
+            Action::NewSession => self.open_lane()?,
+            Action::CloseSession(index) => self.close_lane(index),
             Action::OpenHooksMenu => self.open_hooks_menu(),
             Action::OpenSkillsMenu => self.open_skills_menu(),
             Action::CloseSkillsMenu => {
@@ -656,6 +668,8 @@ impl Session<'_> {
             View::Conversation if self.app.discord_page.is_some() => {}
             // …nor does the `/export` page, its sibling (docs/slash-commands/export.md)…
             View::Conversation if self.app.export_picker.is_some() => {}
+            // …nor the Agents page, theirs (docs/sessions/live-sessions.md)…
+            View::Conversation if self.app.sessions_picker.is_some() => {}
             // …nor the `/effort` slider (docs/slash-commands/effort.md)…
             View::Conversation if self.app.effort_picker.is_some() => {}
             // …nor the `/context` page (docs/context/context-usage.md).
