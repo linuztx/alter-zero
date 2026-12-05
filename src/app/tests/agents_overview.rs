@@ -89,16 +89,17 @@ fn left_keeps_its_cursor_meaning_without_agents_or_with_a_draft() {
 }
 
 #[test]
-fn the_overview_opens_on_the_remembered_pick() {
-    // The roster's cursor rule (`docs/agents/agent-tool.md`): entering a
-    // session is a pick, so ← then Enter goes back to the agent last viewed.
+fn the_overview_opens_on_the_session_in_view() {
+    // Codex's command center opens on the conversation on screen, so the
+    // `❯` starts where the filled `●` is: on main after visiting an agent —
+    // not on the agent the roster remembers — and on an agent inside its
+    // view.
     let mut app = app_with_agents();
     app.open_agent_view("a2");
     app.close_agent_view();
     app.on_key(key(KeyCode::Left));
-    assert_eq!(selected(&app), agent("a2"));
+    assert_eq!(selected(&app), SessionTarget::Main);
     app.close_agents_overview();
-    // Inside an agent's view the pick is that agent.
     app.open_agent_view("a1");
     app.on_key(key(KeyCode::Left));
     assert_eq!(selected(&app), agent("a1"));

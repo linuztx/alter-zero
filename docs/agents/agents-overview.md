@@ -38,7 +38,11 @@ the sessions alter-zero actually runs.
 Codex's footer reads `← for agents · ? for shortcuts`. Its ← opens the **agent
 command center**, which lists **root tasks**: whole conversations hosted by its
 app-server daemon, each with its subagents folded in, grouped as *Needs you*,
-*Working*, *Ready* and *Inactive*. Its individual subagents are reached another
+*Working*, *Ready* and *Inactive*. It opens on the conversation on screen;
+↑/↓ move, Enter or → open the highlighted task, ← does nothing and Esc goes
+back (`codex-rs/tui/src/app/agents_overview_view.rs`). Its hint is shown whole
+or dropped whole when the footer is narrow (`chat_composer/passive_hints.rs`).
+Its individual subagents are reached another
 way, with **⌥← / ⌥→** (and a `/subagents` picker), which step through the
 primary thread and its subagents in the order they were first seen, wrapping
 at both ends.
@@ -149,11 +153,11 @@ The architecture carries over unchanged, because alter-zero already has it:
   without a field.
 - **Esc** inside an agent's session view still returns to main, and the roster
   keeps its own keys (`docs/agents/agent-tool.md`).
-- The page opens on the roster's **remembered pick**
-  (`agent_selection_start`): inside an agent's view that is normally the agent
-  in view, since entering a view remembers it; in main it is the agent last
-  viewed or picked, so ← then Enter goes back to it. Moving the page's `❯`
-  does not change the memory; switching does.
+- The page opens on the **session in view**: the `❯` starts on the row with
+  the filled `●`, as Codex's command center opens on the conversation on
+  screen. The ↓ roster keeps its own rule, its remembered pick
+  (`docs/agents/agent-tool.md`); moving the page's `❯` changes nothing until
+  Enter switches.
 
 ## The page (`src/ui/agents_overview_view.rs`)
 
@@ -247,7 +251,7 @@ this hint, by the page's own lines and by the launch cell's `↓ to manage`.
 
 ## Tests
 
-- `src/app/tests/agents_overview.rs`: the gate, opening on the remembered pick,
+- `src/app/tests/agents_overview.rs`: the gate, opening on the session in view,
   the page's keys, `switch_session` and `cycle_session` (wrapping, main
   included, the macOS Alt+B/Alt+F spelling, Ctrl+arrows never switching), the
   selection following its session, closing with the last agent and on `/clear`.

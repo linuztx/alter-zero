@@ -118,15 +118,11 @@ impl App {
     }
 
     /// Open the overview (← on an idle empty composer), the `❯` on the
-    /// roster's remembered pick (`App::agent_selection_start`) — the agent
-    /// last viewed or picked, else main — so ← then Enter goes back to it.
-    /// Abandons whatever shared the composer, the roster's own `❯` included.
+    /// session in view — where the filled `●` is, as Codex's command center
+    /// opens on the conversation on screen. Abandons whatever shared the
+    /// composer, the roster's own `❯` included.
     pub fn open_agents_overview(&mut self) {
-        let selected = self
-            .session_targets()
-            .get(self.agent_selection_start())
-            .cloned()
-            .unwrap_or(SessionTarget::Main);
+        let selected = self.session_in_view();
         self.shortcuts_open = false;
         self.backtrack = Backtrack::default();
         self.command_menu = None;

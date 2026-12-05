@@ -51,7 +51,8 @@ hint `ctrl+b to run in background` appears after three seconds.
 While subagents exist, the footer ends with `← for agents`. **←** on an empty
 composer opens the agents overview: a page listing the main conversation and
 every subagent, each with what it is doing right now, how long it has run and
-the tokens it has used.
+the tokens it has used. The highlight starts on the session you are looking
+at.
 
 | Key | What it does |
 | --- | --- |
