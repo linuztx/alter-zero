@@ -107,8 +107,11 @@ it had made none, which the mark after the fifth call now shows.
 the time passes. A waiting cell **streams** each call the agent starts, each
 update it gives and each message it reads during the wait, one line each in
 the report's order, so the user watches the agent work from the lead's own
-transcript, and Ctrl+B ends the wait early (the agent runs on). Each poll
-copies only what is new (`docs/agents/agent-progress.md` *The wait stream*).
+transcript, and Ctrl+B ends the wait early (the agent runs on). The wait
+sleeps until the registry rings at a change it shows, the lead's cancel or
+the Ctrl+B latch wakes it, or the time passes (`docs/performance/idle.md`);
+each look copies only what is new (`docs/agents/agent-progress.md` *The wait
+stream*).
 Every report of an agent still at work — a look, or a wait that passed —
 closes on a note saying it is still running and how to wait for it: a model
 that looked once without `wait` told the user the agent had stopped.

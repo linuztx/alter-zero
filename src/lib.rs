@@ -149,6 +149,9 @@
 //! - [`update`]      — the once-a-day update check: the `update.json` format,
 //!   the version ordering, the tag read off GitHub's redirect, the card's
 //!   text (pure; see `docs/distribution/update.md`).
+//! - [`wake`]        — what a waiting thread sleeps on instead of polling: its
+//!   own `Bell`, rung by the `Wakes` of whatever it waits for — an agent
+//!   settling, the Ctrl+B latch (see `docs/performance/idle.md`).
 
 /// The product's own name — what the agent is called wherever the app speaks
 /// about itself to the user: the startup banner's title
@@ -209,3 +212,4 @@ pub mod tokens;
 pub mod trust;
 pub mod ui;
 pub mod update;
+pub mod wake;

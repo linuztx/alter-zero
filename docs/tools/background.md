@@ -133,7 +133,10 @@ executor (`llm::exec`), and the `!` shell runner:
 - `request_background()` / `take_background_request()` is the Ctrl+B flag: the
   loop sets it when a running `bash`/`!` command is on screen; the runner's
   poll loop consumes it (and clears any stale request when a new command
-  starts). At most one command ever runs at a time, so one flag suffices.
+  starts). At most one command ever runs at a time, so one flag suffices. A
+  wait that sleeps instead of polling (a foreground agent group's, a waiting
+  `agentoutput`'s) arms a bell with `on_background_request`, which the raise
+  rings (`docs/performance/idle.md`).
 - `kill(id)` / `kill_all()` send `SIGKILL` to the process **group** directly
   (synchronously — quit must not depend on monitor-thread scheduling) after
   marking the task killed, so the monitor reports `killed: true`.

@@ -18,6 +18,7 @@ use super::tools::{
 use crate::agents::{AgentRegistry, AgentState};
 use crate::background::BackgroundRegistry;
 use crate::stream::CancelToken;
+use crate::wake::Bell;
 
 /// A settled agent's conversation, handed to the launcher to continue
 /// ([`AgentToolContext::resume`]): the message is already on the agent's
@@ -41,10 +42,6 @@ pub struct AgentToolContext<'a> {
     /// Starts a settled agent's continuation run.
     pub resume: &'a dyn Fn(Continuation),
 }
-
-/// How often a waiting `agentoutput` looks at its agent — and at the lead's
-/// cancel and the Ctrl+B latch.
-const WAIT_POLL: Duration = Duration::from_millis(50);
 
 /// How long an `agentsend` waits for an agent the lead just stopped to let go
 /// of its run, before it can resume it — a cancelled loop returns within a
@@ -109,6 +106,11 @@ fn send(ctx: &AgentToolContext<'_>, args: &AgentSendArgs) -> ToolOutcome {
         );
     }
     let deadline = Instant::now() + STOPPING_GRACE;
+    // Asleep between tries: the settle that lets go of the run rings the
+    // registry, the lead's Esc its cancel (docs/performance/idle.md).
+    let bell = Bell::new();
+    let _changes = ctx.registry.on_change(&bell);
+    let _cancel = ctx.cancel.on_cancel(bell.ringer());
     loop {
         match ctx.registry.resume(id, &args.message) {
             crate::agents::Resume::Queued => {
@@ -141,12 +143,13 @@ fn send(ctx: &AgentToolContext<'_>, args: &AgentSendArgs) -> ToolOutcome {
             }
             crate::agents::Resume::Unknown => return unknown_agent(ctx.registry, id),
             crate::agents::Resume::Stopping => {
-                if ctx.cancel.is_cancelled() || Instant::now() >= deadline {
+                let left = deadline.saturating_duration_since(Instant::now());
+                if ctx.cancel.is_cancelled() || left.is_zero() {
                     return ToolOutcome::error(format!(
                         "Agent {id} is still stopping — send the message again in a moment."
                     ));
                 }
-                std::thread::sleep(WAIT_POLL);
+                bell.wait(Some(left));
             }
         }
     }
@@ -183,6 +186,15 @@ fn output(
     // what it starts, says and reads while it is watched.
     let mut cursor = crate::agents::ProgressCursor::at(&snapshot);
     let mut ended_by_user = false;
+    // Asleep between looks: the registry rings at every change the cell
+    // shows, the lead's Esc at its cancel, the user's Ctrl+B at the latch
+    // (docs/performance/idle.md).
+    let bell = Bell::new();
+    let _changes = ctx.registry.on_change(&bell);
+    let _cancel = ctx.cancel.on_cancel(bell.ringer());
+    let _key = ctx
+        .background
+        .map(|background| background.on_background_request(&bell));
     loop {
         let Some(progress) = ctx.registry.progress(id, &mut cursor) else {
             break;
@@ -206,7 +218,7 @@ fn output(
             ended_by_user = true;
             break;
         }
-        std::thread::sleep(WAIT_POLL);
+        bell.wait(Some(deadline.saturating_duration_since(Instant::now())));
     }
     // A cancelled call hands the lead nothing, so the notice stays owed.
     let reporting = !ctx.cancel.is_cancelled();

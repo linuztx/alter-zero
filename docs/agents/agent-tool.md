@@ -96,10 +96,14 @@ Two layers, mirroring background shells (`docs/tools/background.md`):
 Vec<(call_id, output)>`: a round's calls are partitioned (`agent` vs the
 rest); agent calls are handed to the closure (which launches them all
 concurrently, emits the events above, waits for foreground completion —
-polling the parent cancel and the registry's Ctrl+B latch — and returns each
-call's tool result); the rest execute exactly as before; results append in the
-original call order. The closure is a no-op fake in the unit tests and
-`llm::backend`'s real launcher in production.
+`AgentRegistry::wait_for_group`, which ends on the group settling, the parent
+cancel or the Ctrl+B latch, and sleeps until one of the three rings it — and
+returns each call's tool result); the rest execute exactly as before; results
+append in the original call order. The wait used to poll all three every
+30 ms, which kept the lead's thread waking 33 times a second for as long as a
+subagent's permission prompt waited on the user
+(`docs/performance/idle.md`). The closure is a no-op fake in the unit tests
+and `llm::backend`'s real launcher in production.
 
 ## The registry (`agents::AgentRegistry` — boundary, like `background`)
 
