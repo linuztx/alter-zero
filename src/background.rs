@@ -326,8 +326,37 @@ fn splitmix64(seed: u64) -> u64 {
 }
 
 /// How often a monitor thread wakes to poll its child / kill flag when no
-/// output is arriving — short enough that exits and kills surface promptly.
+/// output is arriving, while anything about its session can change at short
+/// notice ([`monitor_wait`]) — short enough that exits and kills surface
+/// promptly, a paced screen goes out on time and a prompt is caught as it
+/// settles.
 const MONITOR_POLL_INTERVAL: Duration = Duration::from_millis(20);
+
+/// How long the quick poll lasts after a session's latest output or input —
+/// or after its output ends, the moment its exit is due: past the
+/// [`WAITING_NOTICE_QUIET`] a prompt is told at, with room to spare.
+const MONITOR_BUSY_QUIET: Duration = Duration::from_secs(5);
+
+/// How often a monitor wakes once its session has been quiet for
+/// [`MONITOR_BUSY_QUIET`] with nothing watching it: what is left to notice
+/// then — an exit whose output a process left behind still holds, a mode
+/// switched without printing — can wait a second, and a quiet shell in the
+/// background no longer costs fifty wakeups a second for as long as it runs
+/// (`docs/performance/idle.md`). Its output still wakes the monitor at once,
+/// and a kill is direct ([`BackgroundRegistry::kill`]).
+const MONITOR_IDLE_POLL_INTERVAL: Duration = Duration::from_secs(1);
+
+/// The monitor's wait before its next round, for a session `quiet` this long
+/// that may be `watched` — a call waiting on it, or the probe still to read
+/// it: the quick poll while either holds or the quiet is short, the idle one
+/// after.
+fn monitor_wait(quiet: Duration, watched: bool) -> Duration {
+    if watched || quiet < MONITOR_BUSY_QUIET {
+        MONITOR_POLL_INTERVAL
+    } else {
+        MONITOR_IDLE_POLL_INTERVAL
+    }
+}
 
 /// How long a background session must sit quiet at a prompt before the
 /// model is told it waits ([`BgEvent::Waiting`]) — a pure wait's own
@@ -1784,6 +1813,10 @@ impl MonitorHandle {
         if !prior.is_empty() {
             self.replay(&prior, &mut fold, file.as_mut());
         }
+        // When the readers ended: the exit is due from then, so the quick
+        // poll runs on for it even past the session's quiet — the output
+        // closes a moment before the exit can be collected.
+        let mut output_ended: Option<std::time::Instant> = None;
         let status = loop {
             // A few chunks at a time: a printer faster than the fold would
             // keep the channel from ever emptying, and the kill and the exit
@@ -1807,27 +1840,31 @@ impl MonitorHandle {
                     }
                     break Some(status);
                 }
-                Ok(None) => match chunk_rx.recv_timeout(MONITOR_POLL_INTERVAL) {
-                    Ok(chunk) => self.absorb(&chunk, &mut fold, file.as_mut(), &mut screen),
-                    Err(mpsc::RecvTimeoutError::Timeout) => {
-                        self.refresh_line_mode();
-                        self.send_screen(&mut screen, true);
-                        if let Some(probe) = probe.as_mut() {
-                            probe.refresh(&self.io);
+                Ok(None) => {
+                    match chunk_rx.recv_timeout(self.wait(probe.as_ref(), &screen, output_ended)) {
+                        Ok(chunk) => self.absorb(&chunk, &mut fold, file.as_mut(), &mut screen),
+                        Err(mpsc::RecvTimeoutError::Timeout) => {
+                            self.refresh_line_mode();
+                            self.send_screen(&mut screen, true);
+                            if let Some(probe) = probe.as_mut() {
+                                probe.refresh(&self.io);
+                            }
+                            // After the screen: the event loop reads the question
+                            // off the screen it already has.
+                            if self.input.is_some()
+                                && self.io.take_unseen_prompt(WAITING_NOTICE_QUIET)
+                            {
+                                let _ = self.registry.events.send(BgEvent::Waiting {
+                                    id: self.id.clone(),
+                                });
+                            }
                         }
-                        // After the screen: the event loop reads the question
-                        // off the screen it already has.
-                        if self.input.is_some() && self.io.take_unseen_prompt(WAITING_NOTICE_QUIET)
-                        {
-                            let _ = self.registry.events.send(BgEvent::Waiting {
-                                id: self.id.clone(),
-                            });
+                        Err(mpsc::RecvTimeoutError::Disconnected) => {
+                            output_ended.get_or_insert_with(std::time::Instant::now);
+                            std::thread::sleep(self.wait(probe.as_ref(), &screen, output_ended));
                         }
                     }
-                    Err(mpsc::RecvTimeoutError::Disconnected) => {
-                        std::thread::sleep(MONITOR_POLL_INTERVAL);
-                    }
-                },
+                }
                 Err(_) => break None,
             }
         };
@@ -1968,7 +2005,9 @@ impl MonitorHandle {
     /// here even when the program runs as root and the probe is blind,
     /// `pty::session`). Read after each chunk of output and on every idle
     /// poll, so a mode switched without printing is seen within
-    /// [`MONITOR_POLL_INTERVAL`].
+    /// [`MONITOR_POLL_INTERVAL`] while anything watches the session, and
+    /// within [`MONITOR_IDLE_POLL_INTERVAL`] once it has sat quiet with
+    /// nothing watching ([`monitor_wait`]).
     fn refresh_line_mode(&self) {
         #[cfg(unix)]
         if let Some(mode) = self
@@ -2000,11 +2039,36 @@ impl MonitorHandle {
         }
     }
 
+    /// Is a changed screen waiting to go out ([`send_screen`](Self::send_screen))?
+    /// Only a terminal session's, once the event loop has been told of it.
+    fn screen_due(&self, pacer: &ScreenPacer) -> bool {
+        pacer.dirty && self.input.is_some() && self.io.announced()
+    }
+
+    /// How long the next round waits for output ([`monitor_wait`]): the
+    /// session's quiet — counted from when its output ended, once it has,
+    /// since its exit is due from then — and whether anything watches it at
+    /// short notice: a call waiting on it, the probe due to read it, or a
+    /// screen the pacer still holds.
+    fn wait(
+        &self,
+        probe: Option<&Prober>,
+        pacer: &ScreenPacer,
+        output_ended: Option<std::time::Instant>,
+    ) -> Duration {
+        let quiet = self.io.quiet_for();
+        let quiet = output_ended.map_or(quiet, |ended| quiet.min(ended.elapsed()));
+        let watched = self.io.waited_on()
+            || self.screen_due(pacer)
+            || (probe.is_some() && self.io.wants_probe());
+        monitor_wait(quiet, watched)
+    }
+
     /// Send the session's screen to the event loop — if it changed, the
     /// session is announced, and (unless `now`) the last send was at least
     /// [`SCREEN_EVENT_INTERVAL`] ago.
     fn send_screen(&self, pacer: &mut ScreenPacer, now: bool) {
-        if !pacer.dirty || self.input.is_none() || !self.io.announced() {
+        if !self.screen_due(pacer) {
             return;
         }
         if !now
@@ -2394,6 +2458,39 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         panic!("no BgEvent arrived in time");
+    }
+
+    #[test]
+    fn a_quiet_session_nobody_watches_is_polled_once_a_second() {
+        // The quick poll is for a session that can change at short notice:
+        // one that printed or was typed into within MONITOR_BUSY_QUIET — it
+        // may be settling at a prompt, told of at WAITING_NOTICE_QUIET, or
+        // holding a paced screen — or one a call waits on or the probe has
+        // still to read. Past those, a quiet background shell cost fifty
+        // wakeups a second for as long as it ran (docs/performance/idle.md).
+        let ms = Duration::from_millis;
+        assert_eq!(monitor_wait(Duration::ZERO, false), MONITOR_POLL_INTERVAL);
+        assert_eq!(
+            monitor_wait(MONITOR_BUSY_QUIET - ms(1), false),
+            MONITOR_POLL_INTERVAL
+        );
+        assert_eq!(
+            monitor_wait(MONITOR_BUSY_QUIET, false),
+            MONITOR_IDLE_POLL_INTERVAL
+        );
+        assert_eq!(
+            monitor_wait(Duration::from_secs(3_600), false),
+            MONITOR_IDLE_POLL_INTERVAL
+        );
+        assert_eq!(
+            monitor_wait(Duration::from_secs(3_600), true),
+            MONITOR_POLL_INTERVAL,
+            "a watched session keeps the quick poll however long it is quiet"
+        );
+        assert!(
+            MONITOR_BUSY_QUIET > WAITING_NOTICE_QUIET + MONITOR_IDLE_POLL_INTERVAL,
+            "a prompt is told of well inside the quick poll"
+        );
     }
 
     #[test]

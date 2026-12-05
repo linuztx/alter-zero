@@ -552,6 +552,23 @@ impl SessionIo {
             && (state.waiters > 0 || state.unseen_prompt_shape())
     }
 
+    /// How long the session has been quiet: since its latest output or
+    /// input, or its start before either — the quiet every settle rule here
+    /// reads, and what the background monitor paces its poll by
+    /// (`docs/performance/idle.md`).
+    #[must_use]
+    pub fn quiet_for(&self) -> Duration {
+        self.lock().last_activity().elapsed()
+    }
+
+    /// Is a call waiting on the session ([`begin_wait`](Self::begin_wait))?
+    /// It judges the screen as it stands, so the monitor keeps reading the
+    /// terminal at its quick pace for it (`docs/performance/idle.md`).
+    #[must_use]
+    pub fn waited_on(&self) -> bool {
+        self.lock().waiters > 0
+    }
+
     /// Record what the probe saw ([`super::probe::probe`]), waking a waiting
     /// call when it changed.
     pub fn set_probe(&self, probe: Probe) {
@@ -1189,6 +1206,45 @@ mod tests {
                 io.absorb(chunk);
             }
         });
+    }
+
+    #[test]
+    fn quiet_counts_from_the_latest_output_or_input() {
+        // What the background monitor paces its poll by
+        // (`docs/performance/idle.md`): the same quiet every settle rule
+        // reads, from the session's start until it prints or is typed into.
+        let io = SessionIo::new(true);
+        io.lock().created = Instant::now() - Duration::from_secs(60);
+        assert!(
+            io.quiet_for() >= Duration::from_secs(60),
+            "quiet since launch"
+        );
+        io.absorb(b"hello");
+        assert!(
+            io.quiet_for() < Duration::from_secs(60),
+            "output restarts it"
+        );
+        io.lock().last_output = Some(Instant::now() - Duration::from_secs(30));
+        io.lock().last_input = Some(Instant::now() - Duration::from_secs(10));
+        let quiet = io.quiet_for();
+        assert!(
+            quiet >= Duration::from_secs(10) && quiet < Duration::from_secs(30),
+            "the later of the two counts: {quiet:?}"
+        );
+    }
+
+    #[test]
+    fn a_call_waiting_on_the_session_is_seen_until_it_leaves() {
+        let io = SessionIo::new(true);
+        assert!(!io.waited_on());
+        let _mark = io.begin_wait();
+        assert!(io.waited_on());
+        let _ = io.end_wait();
+        assert!(!io.waited_on());
+        assert!(
+            SessionIo::waited(false).waited_on(),
+            "the launching call counts from the start"
+        );
     }
 
     #[test]

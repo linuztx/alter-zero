@@ -118,7 +118,13 @@ executor (`llm::exec`), and the `!` shell runner:
   arrives at the exit) — tees every byte, as written, to
   `{tasks_dir}/{id}.output` (so the model can `read` interim output), and
   sends `BgEvent::Exited {code, killed}` when the child dies. `BgEvent::Started {id, command, description,
-  from_model}` is sent up front.
+  from_model}` is sent up front. Output wakes the monitor at once; between
+  chunks it polls its child every 20 ms only while the session can change at
+  short notice — output or input in the last five seconds, its output just
+  ended (the exit is due), a call waiting on it, the probe due, a paced
+  screen held back — and once a second after that (`monitor_wait`), so a quiet
+  shell left running costs one wakeup a second instead of fifty
+  (`docs/performance/idle.md`).
 - `adopt(child, chunk_rx, prior, …)` is the **Ctrl+B transfer**: a
   foreground `bash` (or `!` shell) run hands its child + pipe channel +
   already-read output — the bytes as read — to a fresh monitor thread
