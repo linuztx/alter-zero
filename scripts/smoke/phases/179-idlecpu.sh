@@ -74,16 +74,14 @@ for sess in "$S179S" "$S179D"; do
 	keys "$sess" C-b
 	wait_for 10 "$sess" -F "· 1 shell" || fail "the command never moved to the background"
 done
-keys "$S179D" Down # the footer's shell indicator
-sleep 0.3
+keys "$S179D" Down # the footer's shell indicator, lit on the theme's accent (phase 42)
+wait_for 5 "$S179D" -e -- -F "48;2;137;220;235m1 shell" || fail "↓ never lit the footer's shell indicator"
 keys "$S179D" Enter # the ↓ manager's list
-sleep 0.4
+wait_for 5 "$S179D" -F "Enter to view" || fail "Enter on the lit indicator never opened the ↓ manager's list"
 keys "$S179D" Enter # the shell's details page
 wait_for 5 "$S179D" -F "Runtime:" || fail "the ↓ details page never opened"
 wait_for 60 "$S179A" -E "^$SUMMARY_RE" || fail "the agents turn never settled"
 wait_for 5 "$S179A" -F "◯ general-purpose" || fail "no finished agent lingering on the roster"
-# Past the last frames the states' own arrivals asked for.
-sleep 1
 
 # The app's process in SESSION: the pane's, or its child's when a shell
 # stands between them.
@@ -111,11 +109,37 @@ i179_wakeups() {
 	join <(sort <<<"$1") <(sort <<<"$2") | awk '{n += $3 - $2} END {print n + 0}'
 }
 
-declare -A I179_PID I179_BEFORE
+declare -A I179_PID I179_BEFORE I179_FROM I179_SEEN
 I179_SESSIONS=("$S179T" "$S179A" "$S179P" "$S179M" "$S179S" "$S179Q" "$S179G" "$S179D")
+I179_STILL=("$S179T" "$S179A" "$S179P" "$S179M" "$S179S")
 for sess in "${I179_SESSIONS[@]}"; do
 	: >"$SMOKE_TMP/$sess.bytes"
 	tmux pipe-pane -t "$sess" -o "cat >> $SMOKE_TMP/$sess.bytes"
+done
+# Whether no still screen has written a byte for a second of samples: the
+# frames their states' own arrivals asked for are all drawn. Polled, so it
+# keeps its state in globals: the sizes it last saw and the samples since
+# one changed.
+I179_QUIET=0
+I179_QUIET_TICKS="$(smoke_ticks 1)"
+i179_quiet() {
+	local sess size moved=0
+	for sess in "${I179_STILL[@]}"; do
+		size="$(wc -c <"$SMOKE_TMP/$sess.bytes" | tr -d ' ')"
+		if [ "$size" != "${I179_SEEN[$sess]:-}" ]; then
+			moved=1
+			I179_SEEN[$sess]="$size"
+		fi
+	done
+	if [ "$moved" = 1 ]; then I179_QUIET=0; else I179_QUIET=$((I179_QUIET + 1)); fi
+	[ "$I179_QUIET" -ge "$I179_QUIET_TICKS" ]
+}
+# The window opens once those frames are drawn, however long a loaded
+# machine takes to draw them. A still screen that never goes quiet opens it
+# at the cap all the same: the window then names it and dumps what it shows.
+poll 10 i179_quiet || note "a still screen kept writing for 10s; the window names it"
+for sess in "${I179_SESSIONS[@]}"; do
+	I179_FROM[$sess]="$(wc -c <"$SMOKE_TMP/$sess.bytes" | tr -d ' ')"
 	I179_PID[$sess]="$(i179_pid "$sess")"
 	if [ -n "${I179_PID[$sess]}" ]; then
 		I179_BEFORE[$sess]="$(i179_threads "${I179_PID[$sess]}")"
@@ -128,7 +152,9 @@ for sess in "${I179_SESSIONS[@]}"; do
 		I179_WOKE[$sess]="$(i179_wakeups "${I179_BEFORE[$sess]}" "$(i179_threads "${I179_PID[$sess]}")")"
 	fi
 	tmux pipe-pane -t "$sess"
-	I179_BYTES[$sess]="$(wc -c <"$SMOKE_TMP/$sess.bytes" | tr -d ' ')"
+	# The bytes written since the window opened.
+	tail -c +"$((I179_FROM[$sess] + 1))" "$SMOKE_TMP/$sess.bytes" >"$SMOKE_TMP/$sess.window"
+	I179_BYTES[$sess]="$(wc -c <"$SMOKE_TMP/$sess.window" | tr -d ' ')"
 done
 
 # name SESSION WAKEUP-BUDGET [MIN-FRAMES MAX-FRAMES]
@@ -139,7 +165,7 @@ done
 i179_check() {
 	local name="$1" sess="$2" budget="$3" min="${4:-}" max="${5:-}" bytes frames woke
 	bytes="${I179_BYTES[$sess]}"
-	frames="$(grep -aoF "$I179_SYNC" "$SMOKE_TMP/$sess.bytes" | wc -l | tr -d ' ')"
+	frames="$(grep -aoF "$I179_SYNC" "$SMOKE_TMP/$sess.window" | wc -l | tr -d ' ')"
 	woke="${I179_WOKE[$sess]:-}"
 	note "$name: ${bytes} bytes, ${frames} frames to the terminal, ${woke:-unmeasured} wakeups in ${I179_WINDOW}s"
 	if [ -z "$min" ] && [ "$bytes" != 0 ]; then

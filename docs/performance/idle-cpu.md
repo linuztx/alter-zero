@@ -31,14 +31,17 @@ the window, through `tmux pipe-pane`: a still screen writes none. `strace -tt
 were found.
 
 **Phase 179** (`scripts/smoke/phases/179-idlecpu.sh`) is the gate: eight
-sessions left in the states below, one window over all of them. A still
-screen writes no bytes at all. A screen that moves with the clock — a
-question's countdown, the ↓ details page, the agent tree blinking over a
-subagent's prompt — draws a frame each time it changes, counted as
-synchronized updates: too many is waste, and too few is a frame the app
-never booked, which is also the meter's own control (a blind pipe would pass
-every still screen). And, where there is a `/proc`, each state has a wakeup
-budget.
+sessions left in the states below, one window over all of them. The window
+opens once every still screen has gone a second without writing, so the last
+frames a state's own arrival draws are waited out however long a loaded
+machine takes, not guessed at; a screen that never goes quiet opens it at a
+cap and fails in it. A still screen writes no bytes at all. A screen that
+moves with the clock — a question's countdown, the ↓ details page, the agent
+tree blinking over a subagent's prompt — draws a frame each time it changes,
+counted as synchronized updates: too many is waste, and too few is a frame
+the app never booked, which is also the meter's own control (a blind pipe
+would pass every still screen). And, where there is a `/proc`, each state
+has a wakeup budget.
 
 ## What it cost, and what it costs now
 
