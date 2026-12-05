@@ -198,7 +198,8 @@ model calls askuserquestion
 ```
 
 Esc/`/clear`/quit reap the blocked thread through the turn's `CancelToken`
-(the gate's `wait` polls it); a request dropped without an answer is resolved
+(which wakes the gate's `wait` when it is cancelled, the gate sleeping until
+then); a request dropped without an answer is resolved
 `Declined` at the loop bottom so no thread ever parks forever.
 
 ## The timeout — when nobody answers

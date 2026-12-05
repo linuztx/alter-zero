@@ -232,7 +232,11 @@ transport thread*, and the streaming thread polls the token every ~50 ms while
 receiving from it — `openai::drain_stream`, see `docs/llm/llm.md` — so it
 acknowledges a cancel promptly even mid-stall. The detach-don't-join
 discipline below still stands: it is what keeps *any* backend's worst case off
-the loop.)
+the loop.) A thread that waits on the *user* — a permission prompt, a
+question — does not poll at all: it sleeps on its gate's condvar, and the
+token wakes that gate when it is cancelled (`CancelToken::wake_on_cancel`),
+so a prompt left open all day costs nothing until it is answered or the turn
+is stopped (`docs/performance/idle-cpu.md`).
 
 The old arm called `handle.join()` on that thread on the **single-threaded**
 (`current_thread`) tokio loop, so the entire event loop — draw ticks, the
