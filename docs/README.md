@@ -47,7 +47,7 @@ use and extending the agent. Every other folder here is design notes.
 | [sessions/](sessions/) | Rollout files and `/resume`, rollout records, filesystem checkpoints, the per-session model |
 | [cli/](cli/) | Flags, `--help`, `--continue`/`--resume`, `[PROMPT]`, headless `-p`, the `mcp` subcommand, running inside herdr |
 | [distribution/](distribution/) | Releases and install scripts, npm, AUR, Docker, the update check, telemetry |
-| [performance/](performance/) | Measured budgets: memory, the idle text layout, input latency, binary size, build time |
+| [performance/](performance/) | Measured budgets: memory, idle CPU, the idle text layout, input latency, binary size, build time |
 | [testing/](testing/) | The smoke suite and the dummy backend |
 
 [credits.md](credits.md) lists the protocols, libraries and resources the app
@@ -60,7 +60,8 @@ For a whole area:
 
 | Code | Pages |
 | --- | --- |
-| `src/main.rs`, `src/tui/event_loop.rs`, `src/frame.rs` | [architecture/async-rewrite](architecture/async-rewrite.md), [performance/input-latency](performance/input-latency.md) |
+| `src/main.rs`, `src/tui/event_loop.rs`, `src/frame.rs` | [architecture/async-rewrite](architecture/async-rewrite.md), [performance/input-latency](performance/input-latency.md), [performance/idle-cpu](performance/idle-cpu.md) |
+| `src/ui/animation.rs`, the frames a still screen books | [performance/idle-cpu](performance/idle-cpu.md) |
 | `src/term.rs`, `src/term/` | [architecture/design](architecture/design.md) (invariants 1 and 3), [architecture/flicker](architecture/flicker.md), [architecture/overlay-repaint](architecture/overlay-repaint.md), [screen/mascot-animation](screen/mascot-animation.md) (`anchor`), [rendering/images](rendering/images.md) (`query`) |
 | `src/app/`, `src/ui/`, `src/tui/`, `src/stream/` as a whole | [architecture/module-layout](architecture/module-layout.md) — one row per file |
 | `src/ui/layout.rs`, `src/ui/live.rs` | [architecture/design](architecture/design.md), [architecture/strip-flow](architecture/strip-flow.md) |
@@ -76,7 +77,7 @@ For a whole area:
 | `src/llm/agent.rs`, `src/llm/tools.rs`, `src/llm/exec.rs` | [tools/tools](tools/tools.md) |
 | `src/permission.rs`, `src/llm/approval.rs`, `src/llm/classifier.rs`, `src/read_only/` | [tools/permissions](tools/permissions.md) |
 | `src/pty/`, `src/subprocess.rs`, `src/subprocess/` | [tools/interactive-shell](tools/interactive-shell.md), [tools/bash-tools](tools/bash-tools.md), [tools/tty-detach](tools/tty-detach.md), [architecture/windows](architecture/windows.md) |
-| `src/background.rs` | [tools/background](tools/background.md) |
+| `src/background.rs` | [tools/background](tools/background.md), [performance/idle-cpu](performance/idle-cpu.md) (the monitor's backoff) |
 | `src/ask.rs`, `src/tasks.rs`, `src/scratchpad.rs` | [tools/ask](tools/ask.md), [tools/task-tools](tools/task-tools.md), [tools/scratchpad](tools/scratchpad.md) |
 | `src/agents.rs`, `src/subagents.rs`, `src/llm/subagent.rs`, `src/llm/agent_tools.rs` | [agents/](agents/) |
 | `src/hooks/`, `src/llm/hooks.rs` | [extensions/hooks](extensions/hooks.md), [extensions/hooks-menu](extensions/hooks-menu.md) |
@@ -209,6 +210,7 @@ message — is the page of that name below.
 | [history-search](input/history-search.md) | input |
 | [hooks](extensions/hooks.md) | extensions |
 | [hooks-menu](extensions/hooks-menu.md) | extensions |
+| [idle-cpu](performance/idle-cpu.md) | performance |
 | [image-paste](input/image-paste.md) | input |
 | [imagegen](tools/imagegen.md) | tools |
 | [images](rendering/images.md) | rendering |

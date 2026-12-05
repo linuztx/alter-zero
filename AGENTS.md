@@ -189,13 +189,15 @@ and say in the commit which platform you ran.
 - **Data flow:** one `select!` polls input first and a due draw tick second, then
   the reply channel and a dozen worker channels fairly. Every state change calls
   `frame.schedule_frame()`; the scheduler coalesces those into one draw (at most
-  120 fps), a key press is drawn at once, and an active turn re-arms a 32 ms
-  animation frame. Nothing slow runs between keystrokes: slow work goes to a
+  120 fps), a key press is drawn at once, and a draw books the next frame only
+  for what moves with the clock alone (`ui::animation_frame_in`: 32 ms while a
+  turn's status line animates, none for a still screen, so an idle app wakes
+  no thread). Nothing slow runs between keystrokes: slow work goes to a
   worker that answers on a channel. Clocks and entropy are injected
   (`App::set_clock`, `App::set_status_times`, `App::set_pulse`, the `seed_*`
   methods); the pure core never reads a clock, so an unseeded `App` is
   deterministic (`docs/architecture/design.md` *Data flow*,
-  `docs/performance/input-latency.md`).
+  `docs/performance/input-latency.md`, `docs/performance/idle-cpu.md`).
 
 ## The four invariants
 
