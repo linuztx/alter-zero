@@ -77,6 +77,8 @@ does nothing; add a space and more text to send it as a message instead.
 | **Shift+Tab** | Cycle the permission mode: `manual` → `edit` → `auto` → `master` |
 | **Ctrl+B** | Move the running command, or the running group of subagents, to the background |
 | **↓** | On an empty composer, highlight the background shells in the footer, then the agents; **Enter** opens them |
+| **←** | On an empty composer while subagents exist, open the agents overview |
+| **Alt+←** / **Alt+→** | On an empty composer while subagents exist, switch to the previous or next session; **Alt+B** / **Alt+F** too |
 | **Alt+↑** | On an empty composer, pull the last queued message back to edit |
 | **Esc** | Interrupt the running turn; see below for the rest |
 
@@ -195,6 +197,7 @@ the list.
 | The shell list | **↑/↓** choose, **Enter** shows the output, **x** stops the shell, **Esc** closes |
 | A shell's output | **←** back to the list, **x** stops it, **Esc**, **Enter** or **Space** closes |
 | The agent list (**↓** again) | **↑/↓** choose, **Enter** opens the agent's view, **x** stops a running agent or clears a finished one, **Esc** closes |
+| The agents overview (**←**) | **↑/↓** choose, **Enter** or **→** switches to that session, **x** stops a running agent or clears a finished one, **Esc** or **←** closes |
 | An agent's view | **Enter** sends the agent a message, **Tab** queues one, **Alt+↑** takes the last one back, **Esc** returns to the main conversation |
 
 ## The `/diff` viewer
@@ -217,9 +220,9 @@ the list.
 
 - **Shift+Enter** needs a terminal that reports it separately from Enter, such
   as kitty or Ghostty. Everywhere else, use **Ctrl+J** or **Alt+Enter**.
-- **Alt** shortcuts on macOS (**Alt+↑**, **Alt+B**, **Alt+F**) need the
-  terminal to send Option as Meta, a setting in the keyboard preferences of
-  Terminal and iTerm2.
+- **Alt** shortcuts on macOS (**Alt+↑**, **Alt+B**, **Alt+F**, **Alt+←**,
+  **Alt+→**) need the terminal to send Option as Meta, a setting in the
+  keyboard preferences of Terminal and iTerm2.
 - **Cmd+V** on macOS pastes text through the terminal's own menu. Use
   **Ctrl+V** for images.
 - A terminal or multiplexer that keeps **Ctrl+V** for itself leaves

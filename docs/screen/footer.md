@@ -81,12 +81,17 @@ footer-mode multiplexing: the Ctrl+R `reverse-i-search: {query}` line
   and the ` · ` separators dim (`footer_color()`/`FOOTER_SEPARATOR`; see
   *Colour* below); the content is truncated with a trailing `…` when it
   overflows the width (codex's `truncate_line_with_ellipsis_if_overflow`),
-  each cut segment keeping its colour. Two later segments append to the
+  each cut segment keeping its colour. Three later segments append to the
   same dim ` · ` chain when they apply — the **context gauge**
   `{used}/{window} ({pct}%)` whenever the model's context window is known
   (`1.3k/160k (0.8%)`, both counts through `format_token_count`, the share one
-  decimal — `docs/context/compact.md`) and the running **background shell** count
-  (`docs/tools/background.md`) — and one segment sits *outside* the chain, pinned
+  decimal — `docs/context/compact.md`), the running **background shell** count
+  (`docs/tools/background.md`), and **`← for agents`** (the `←` in the
+  shortcuts' key colour, the label dim) exactly while ← would open the agents
+  overview: an idle composer with a subagent to switch to
+  (`App::agents_hint_visible`, `docs/agents/agents-overview.md`). The hint is
+  last, so a narrow row's `…` takes it first — and one segment sits *outside*
+  the chain, pinned
   flush at the row's **right edge**: the **permission mode**
   (`auto`/`manual`/`edit`/`master` — `App::permission_mode`, injected by the
   boundary and `None` while permissions are disabled, which drops it;
@@ -108,7 +113,7 @@ footer-mode multiplexing: the Ctrl+R `reverse-i-search: {query}` line
   type whose definition pins another model names it in place of the session's,
   mode-less (`App::viewed_agent_model`); the lead's pair is back with the main
   view, and it alone drives auto-compact.
-  That last segment is the one **focusable** one: ↓ from an idle composer
+  The shell count is the one **focusable** segment: ↓ from an idle composer
   lights it on the palette cyan (`footer_focus_bg()`/`footer_focus_fg()`) and
   Enter opens the ↓ manager band, Claude-Code-style. Only that span's style
   changes — the row keeps every other segment in its own colour — and the
@@ -179,11 +184,16 @@ reseat, resizes) already accounts for the row.
   the active `/theme` palette. More items later are new spans in
   `footer_line`.
 - **Fewer footer modes.** Codex multiplexes quit reminders, Esc hints, and
-  queue hints through the same row; our slot has exactly four occupants — the
-  context line, the Ctrl+R search line, the `!` shell-mode hint, and the
+  queue hints through the same row; our slot has exactly five occupants — the
+  context line, the Ctrl+R search line, the `!` shell-mode hint, the
   primed backtrack's `esc again to edit previous message` hint
-  (`backtrack_hint_line`, `docs/input/backtrack.md`) — plus the
-  bands that displace it. In particular the context line stays visible while a
+  (`backtrack_hint_line`, `docs/input/backtrack.md`), and the ↓ roster
+  selection's key hints (`agent_hint_line`, `docs/agents/agent-tool.md`) —
+  plus the bands and pages that displace it.
+- **`← for agents` closes the chain.** Codex leads its passive footer with
+  the hint and drops it last as the row narrows; ours is the chain's last
+  segment, because the model, the path and the gauge are what this row is
+  for, and the hint only shows while a subagent exists. In particular the context line stays visible while a
   turn streams (codex hides it for the queue hint when the composer has a
   draft mid-run — we have no such hint).
 - **Plain right-truncation.** Codex center-truncates long paths in some
@@ -206,7 +216,9 @@ reseat, resizes) already accounts for the row.
   `manual`, blue for `edit`, amber for `auto` and red for `master`, four
   colours apart in every theme;
   a ↓-focused shell count lights up on cyan while every other segment keeps
-  its text and its own styling; it truncates with `…` at narrow
+  its text and its own styling; `← for agents` ends the chain while ← would
+  open the agents overview, its key in the shortcuts' key colour, and leaves
+  with a draft; it truncates with `…` at narrow
   widths; `display_cwd` maps home →
   `~`, under-home → `~/sub`, outside/unknown home → absolute; `live_height`
   grows one row with the footer; `render_live` paints the footer on the last

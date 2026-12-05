@@ -363,6 +363,19 @@ pub fn footer_line(app: &App, width: u16) -> Line<'static> {
         segments.push(Span::styled(FOOTER_SEPARATOR.to_string(), dim));
         segments.push(Span::styled(format!("{shells} shell{plural}"), style));
     }
+    // `← for agents` — the overview's offer, codex's footer hint — exactly
+    // while ← would open it: an idle composer with another session to
+    // switch to (`App::agents_hint_visible`). Last in the chain, so a narrow
+    // row's ellipsis takes it before the model, the path or the gauge
+    // (`docs/agents/agents-overview.md`).
+    if app.agents_hint_visible() {
+        segments.push(Span::styled(FOOTER_SEPARATOR.to_string(), dim));
+        segments.push(Span::styled(
+            AGENTS_FOOTER_HINT_KEY.to_string(),
+            Style::new().fg(shortcuts_key_color()),
+        ));
+        segments.push(Span::styled(AGENTS_FOOTER_HINT_LABEL.to_string(), dim));
+    }
     let mut budget = (width as usize).saturating_sub(cols(FOOTER_INDENT) + reserved);
     let mut spans = vec![Span::raw(FOOTER_INDENT)];
     if segments.iter().map(|s| cols(&s.content)).sum::<usize>() <= budget {

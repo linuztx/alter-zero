@@ -4,8 +4,9 @@
 //!
 //! The keys themselves are documented with their features: editing and cursor
 //! motion in `docs/input/textarea.md`, the newline keys in `docs/input/shift-enter.md`, Esc
-//! in `docs/input/interrupt.md` and `docs/input/backtrack.md`, and the `?` band in
-//! `docs/input/shortcuts.md`.
+//! in `docs/input/interrupt.md` and `docs/input/backtrack.md`, the `?` band in
+//! `docs/input/shortcuts.md`, and ← and Alt+←/→ on an idle composer in
+//! `docs/agents/agents-overview.md`.
 
 use super::*;
 
@@ -134,6 +135,11 @@ impl App {
         // way the pickers do. See `docs/tools/background.md`.
         if self.view == View::Conversation && self.background_view.is_some() {
             return self.on_key_background(key);
+        }
+        // …and so does the ← agents overview, the band's twin for sessions.
+        // See `docs/agents/agents-overview.md`.
+        if self.view == View::Conversation && self.agents_overview.is_some() {
+            return self.on_key_agents_overview(key);
         }
         // A lit footer shell indicator (↓ pressed, the band not open yet)
         // claims a handful of keys first — Enter opens the band, Esc/↑/Ctrl+C
@@ -525,6 +531,22 @@ impl App {
                 self.refresh_skill_picker(had_mention);
                 Action::None
             }
+            // Alt+←/→ from an idle composer switch straight to the previous or
+            // next session — codex's agent keys, Option+b/f being what a
+            // terminal without enhanced key reporting sends for them. An empty
+            // composer has no word to move over, so word motion loses nothing;
+            // with a draft these stay the word keys below
+            // (docs/agents/agents-overview.md).
+            KeyCode::Left | KeyCode::Right | KeyCode::Char('b' | 'f')
+                if key.modifiers == KeyModifiers::ALT && self.agent_selectable() =>
+            {
+                let step = if matches!(key.code, KeyCode::Left | KeyCode::Char('b')) {
+                    SessionStep::Previous
+                } else {
+                    SessionStep::Next
+                };
+                self.step_session(step)
+            }
             // Word motion on Ctrl/Alt-modified arrows (docs/input/textarea.md) —
             // before the plain arms, which would otherwise swallow them.
             KeyCode::Left
@@ -541,6 +563,14 @@ impl App {
                     .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
             {
                 self.input.move_word_right();
+                Action::None
+            }
+            // ← from an idle composer opens the agents overview, the footer's
+            // `← for agents` (codex's command-center key): an empty composer
+            // has no cursor to move, so the key was free
+            // (docs/agents/agents-overview.md).
+            KeyCode::Left if self.agent_selectable() => {
+                self.open_agents_overview();
                 Action::None
             }
             KeyCode::Left => {

@@ -26,6 +26,7 @@ use crate::textarea::TextArea;
 
 mod action;
 mod agent;
+mod agents_overview;
 mod ask;
 mod background;
 mod backtrack;
@@ -77,6 +78,7 @@ pub use self::agent::{
     AGENT_STOPPED_OUTPUT, AgentGroup, AgentGroupEntry, AgentGroupLive, AgentNotice, AgentStop,
 };
 pub(crate) use self::agent::{file_tool_header, tool_header_text};
+pub use self::agents_overview::{AgentsOverview, SessionRef, SessionStep};
 pub use self::ask::{AskAnswerState, AskInput, AskPrompt, AskRow, ask_row_number, ask_rows};
 pub use self::background::{BackgroundNotice, BackgroundShell, BackgroundView, BgCompletion, Held};
 pub use self::backtrack::{Backtrack, CHECKPOINT_RESTORED_NOTICE, CHECKPOINT_REWOUND_NOTICE};
@@ -997,6 +999,11 @@ pub struct App {
     /// agent's own conversation (the composer chats with it; Esc returns).
     /// See `docs/agents/agent-tool.md`.
     pub agent_view: Option<String>,
+    /// The open ← agents overview: the page that lists every session the
+    /// screen can show and switches between them. Inline like
+    /// [`background_view`](Self::background_view) — it replaces the composer
+    /// and owns every key while open. See `docs/agents/agents-overview.md`.
+    agents_overview: Option<AgentsOverview>,
     /// Background-agent completions held until the lead reads them —
     /// settled beside [`pending_bg`](Self::pending_bg) (same sites, same
     /// rules).
@@ -1450,6 +1457,7 @@ impl App {
         self.agent_selection = None;
         self.agent_selection_memory = None;
         self.agent_view = None;
+        self.agents_overview = None;
         self.pending_agents.clear();
         // The blocked tool threads are reaped by the loop's Clear arm (their
         // cancel token trips); the prompt they were waiting on goes with them

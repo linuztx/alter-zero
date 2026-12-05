@@ -169,7 +169,9 @@ again (`docs/agents/agent-tools.md` *A resume is news when it starts*).
   row it lands on the shell indicator when a shell is running (a second ↑
   there returns to the composer), else exits directly — so ↑/↓ traverse
   composer ⇄ indicator ⇄ roster symmetrically. ↑/↓ move, `Enter` views
-  (main = leave the view / close), `x` **stops** the selected agent — its
+  (main = leave the view / close) through `App::switch_session`, the one
+  switch the ← agents overview and Alt+←/→ go through too
+  (`docs/agents/agents-overview.md`), `x` **stops** the selected agent — its
   open and queued permission prompts leaving the screen with it, since an
   answer would reach nobody (`docs/tools/permissions.md`) — and, on a row that
   has already settled, **clears** it (below), Esc

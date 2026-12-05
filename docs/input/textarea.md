@@ -115,6 +115,12 @@ scratch — minus the sentinel: the caret's column above is what stands in for i
 | char | `insert_char` | insert at the cursor |
 | Ctrl+J / Alt+Enter / Shift+Enter | `insert_newline` | insert `'\n'` at the cursor (see `docs/input/shift-enter.md`) |
 
+On an **empty** composer with a subagent to switch to, ← and the Alt
+motions mean something else: ← opens the agents overview and Alt+←/→
+(Alt+B/Alt+F too) switch to the previous or next session
+(`docs/agents/agents-overview.md`). An empty composer has no cursor to move
+and no word to cross, so a draft keeps every motion above.
+
 Vertical motion reads the wrap cache **without a width argument** — exactly like
 codex's `move_cursor_up`/`down`. The cache is populated by the most recent render
 (which knows the width); between an edit and the next render the cache is cold and

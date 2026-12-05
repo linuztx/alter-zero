@@ -42,6 +42,25 @@ list:
 | **x** | Stop a running agent, or clear a finished one from the list |
 | **Esc** | Leave the list |
 
+## Switch between sessions
+
+The main conversation and each subagent are sessions of their own, and they
+all keep running whichever one is on screen. While subagents exist, the
+footer ends with `← for agents`: **←** on an empty composer opens a page
+listing `main` and every agent, each over a line saying what it is doing
+right now, with the one on screen highlighted.
+
+| Key | What it does |
+| --- | --- |
+| **↑** / **↓** | Choose a session |
+| **Enter**, **→** | Switch the screen to that session |
+| **x** | Stop a running agent, or clear a finished one from the list |
+| **Esc**, **←** | Close the page without switching |
+
+To skip the page, **Alt+→** and **Alt+←** on an empty composer switch straight
+to the next and previous session, wrapping through `main`. Terminals that send
+Option+arrows as **Alt+F** and **Alt+B** switch with those too.
+
 When the main agent waits for its subagents instead, their progress shows live
 in the conversation. **Ctrl+B** sends that group to the background, and the
 hint `ctrl+b to run in background` appears after three seconds.

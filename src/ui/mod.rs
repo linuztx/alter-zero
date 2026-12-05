@@ -37,6 +37,7 @@ use crate::markdown;
 use crate::textarea::TextArea;
 
 mod agent;
+mod agents_overview_view;
 mod ask_view;
 mod assistant;
 mod background_view;
@@ -98,6 +99,7 @@ pub use self::agent::{
     agent_group_lines, agent_hint_line, agent_list_lines, agent_list_rows, agent_notice_lines,
     agent_view_status, live_agent_group_lines,
 };
+pub use self::agents_overview_view::{agents_overview_height, render_agents_overview};
 pub use self::ask_view::{ask_height, ask_lines, render_ask};
 pub use self::background_view::{background_view_lines, render_background_view};
 pub use self::classifier_view::{classifier_body, classifier_lines};

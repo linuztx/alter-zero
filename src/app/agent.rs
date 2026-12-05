@@ -666,6 +666,7 @@ impl App {
             }
             self.forget_agent_selection(id);
             self.clamp_agent_selection();
+            self.reseat_agents_overview();
             self.agents_generation += 1;
             return Some(AgentStop::Cleared);
         }
@@ -898,6 +899,7 @@ impl App {
         }
         self.forget_agent_selection(id);
         self.clamp_agent_selection();
+        self.reseat_agents_overview();
     }
 
     /// A background agent completed: update its recorded group entry's
@@ -1305,33 +1307,22 @@ impl App {
                     .modifiers
                     .intersects(KeyModifiers::ALT | KeyModifiers::SHIFT) =>
             {
-                if selected == 0 {
-                    // `● main`: return from an open agent view; a no-op (just
-                    // closing the selection) when already in the main session.
-                    self.agent_selection = None;
-                    if self.agent_view.take().is_some() {
-                        return Some(Action::LeaveAgentView);
-                    }
-                    return Some(Action::None);
-                }
-                let agent = self
-                    .visible_agents()
-                    .get(selected - 1)
-                    .map(|a| a.id.clone());
-                if let Some(id) = agent {
-                    // The selection hands over to the view: the composer owns
-                    // the keys again (typing chats) and the `❯` leaves with
-                    // the selection — the roster marks the viewed agent by
-                    // its filled bullet instead (`ui::agent_list_lines`).
-                    self.agent_selection = None;
-                    if self.agent_view.as_deref() == Some(id.as_str()) {
-                        // Already viewing it — nothing to switch.
-                        return Some(Action::None);
-                    }
-                    self.open_agent_view(&id);
-                    return Some(Action::ViewAgent(id));
-                }
-                Some(Action::None)
+                // The selection hands over to the view: the composer owns the
+                // keys again (typing chats) and the `❯` leaves with the
+                // selection — the roster marks the viewed agent by its filled
+                // bullet instead (`ui::agent_list_lines`). The switch itself
+                // is the one every door shares (`switch_session`): `● main`
+                // returns from an open agent view, an agent's row enters its
+                // view, and the session already on screen switches nothing.
+                self.agent_selection = None;
+                let target = match selected.checked_sub(1) {
+                    None => SessionRef::Main,
+                    Some(index) => match self.visible_agents().get(index) {
+                        Some(agent) => SessionRef::Agent(agent.id.clone()),
+                        None => return Some(Action::None),
+                    },
+                };
+                Some(self.switch_session(target))
             }
             KeyCode::Char('x') if selected > 0 => {
                 let id = self

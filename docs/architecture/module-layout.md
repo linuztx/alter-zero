@@ -83,6 +83,7 @@ widened for the split.
 | `tasks.rs` | The task tools' hidden `HistoryItem::TaskCall` record, the live checklist snapshot, and the restores that keep both in step with every rewind (`docs/tools/task-tools.md`). |
 | `background.rs` | Background shells and the ↓ manager band. |
 | `agent.rs` | The `Agent` tool's roster, groups, and notices. |
+| `agents_overview.rs` | The sessions the screen can show — `main`, then each listed agent in launch order — the one on screen, the step Alt+←/→ take, `switch_session` (the one switch the ← overview, the roster's Enter and Alt+←/→ share), and the ← agents overview's state and keys (`docs/agents/agents-overview.md`). |
 | `reasoning.rs` | The thinking stream: the live reasoning buffer, the `Reasoning` cell it settles into, and the provider's reasoning-token snap (`docs/rendering/thinking-stream.md`). |
 | `tool_group.rs` | Collapsed tool groups: which calls join one — reads, shell commands, session steps, scratchpad edits, MCP calls (`group_kind`, `is_group_member`) — how far one runs through the history (`group_run`), what it counts (`group_counts`, a failed command once, the MCP servers each once), the headline a described command lends it (`group_description`, `App::group_headline`), and the open group the commit path holds (`place_resolved_tool`, `close_tool_group`) (`docs/tools/tool-groups.md`). |
 | `tips.rs` | The spinner tip's walk: the cursor the boundary seeds from `tips.json`, the draw `set_status_times` runs, and what hides the row (`docs/screen/tips.md`). The catalog and the file format are the top-level `crate::tips`. |
@@ -111,7 +112,8 @@ widened for the split.
 | `tips.rs` | The spinner tip's `⎿  Tip: …` row under the status line (`docs/screen/tips.md`); `layout.rs`'s `hang_rows` sums it with the checklist's. |
 | `tasks.rs` | The task tools' live checklist — hanging off the status line in a turn, above the composer at rest (`docs/tools/task-tools.md`). |
 | `compaction_row.rs` | The row that hangs off the status line while a summary is written in the background (`docs/context/background-compaction.md`). |
-| `agent.rs` | Subagent trees, cells, and the footer roster. |
+| `agent.rs` | Subagent trees, cells, and the footer roster — its session row (`roster_session_row`) shared with the ← agents overview. |
+| `agents_overview_view.rs` | The ← agents overview page: each session's roster row over what it is doing, windowed round the highlight to fit the terminal, the hints for the highlighted row, and the page's height and paint (`docs/agents/agents-overview.md`). |
 | `menu.rs` | The palette / `@` picker / `?` shortcuts bands. |
 | `footer.rs` | The footer row, the toast, the queued rows, and what displaces the footer. |
 | `header.rs` | The startup banner — the gradient mascot beside the metadata column (`docs/screen/mascot.md`) — at rest for everything committed, and in the mascot's current pose, sweep of light included, for the live block the boundary repaints (`docs/screen/mascot-animation.md`). |

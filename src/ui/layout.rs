@@ -892,6 +892,7 @@ pub fn cursor_visible(app: &App) -> bool {
         || app.context_usage.is_some()
         || app.usage_page.is_some()
         || app.background_view.is_some()
+        || app.agents_overview().is_some()
     {
         return false;
     }
@@ -1310,8 +1311,9 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
     }
     // The ↓ background manager band has no text entry at all — park the
     // (shown-once-per-frame) cursor in the band's far corner where it reads
-    // as chrome, not input.
-    if app.background_view.is_some() {
+    // as chrome, not input. The ← agents overview has none either
+    // (`docs/agents/agents-overview.md`).
+    if app.background_view.is_some() || app.agents_overview().is_some() {
         let x = area.x + area.width.saturating_sub(1);
         let y = area.y + area.height.saturating_sub(1);
         return (x, y);

@@ -817,6 +817,16 @@ an installer.
   leaves behind),
   background completions noticing + auto-following-up like background shells,
   and per-agent `● Agent(…)` expansions in the Ctrl+O transcript.
+- **Switching sessions** (`docs/agents/agents-overview.md`): codex's
+  `← for agents`. While a subagent exists the footer offers it, and ← on an
+  empty composer opens a page in the composer's place listing `main` and
+  every agent over what each is doing; Enter puts the highlighted one on
+  screen. Alt+←/→ (Alt+b/f where a terminal sends those for Option+arrows)
+  step straight to the previous or next session, wrapping. Every way of
+  changing the conversation on screen — the page, the roster's Enter,
+  Alt+←/→ — goes through one switch, `App::switch_session`, and each switch
+  is the agent session view's purge rebuild from the target's own
+  transcript; nothing stops or pauses.
 - **The agent tools** (`docs/agents/agent-tools.md`): every agent has an id the
   model is handed, and `agent`'s companions work it the way the bash family
   works a session — `agentsend` messages a running agent or resumes a

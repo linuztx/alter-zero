@@ -955,6 +955,18 @@ pub fn render_live_with_preview(
         render_background_view(band, buf, app);
         return;
     }
+    // The ← agents overview, the band's twin: it replaces the composer and
+    // the footer slots below it, and the streaming strip keeps its rows
+    // above, so the lead's running turn stays in sight while the user picks
+    // a session. `agents_overview_height` reserves the same sum. See
+    // `docs/agents/agents-overview.md`.
+    if app.agents_overview().is_some() {
+        let rows = super::agents_overview_view::agents_overview_rows(app, area.width, area.height);
+        let [strip, body] = view_split(area, rows);
+        render_strip_above(strip, buf, app, stream_preview);
+        render_agents_overview(body, buf, app);
+        return;
+    }
     // The band below the box holds the palette, the shortcuts overview, *or* the
     // `@` file picker (band_rows — mutually exclusive). Queued messages render
     // in the strip *above* the box instead; the session-context footer takes

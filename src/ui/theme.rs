@@ -3693,6 +3693,46 @@ pub(super) const AGENT_HINT_AGENT: &[(&str, &str)] = &[("Enter", " to view"), ("
 pub(super) const AGENT_HINT_AGENT_DONE: &[(&str, &str)] =
     &[("Enter", " to view"), ("x", " to clear")];
 
+// --- the ← agents overview (docs/agents/agents-overview.md) ---
+
+/// The overview's title — the row that answers "where am I?".
+pub(super) const AGENTS_OVERVIEW_TITLE: &str = "Agents";
+
+/// The overview's inset: the ↓ manager band's, so the two pages line up.
+pub(super) const AGENTS_OVERVIEW_INDENT: &str = "  ";
+
+/// At most this many sessions (two rows each) show at once; the window
+/// follows the highlight, and a short terminal shows fewer.
+pub(super) const AGENTS_OVERVIEW_MAX_SESSIONS: usize = 6;
+
+/// The rows the page spends on its frame around the sessions: the two
+/// rules, the title, the counts, the blank rows either side of the list,
+/// and the key hints.
+pub(super) const AGENTS_OVERVIEW_CHROME_ROWS: usize = 7;
+
+/// The lead's activity row while its turn runs…
+pub(super) const AGENTS_OVERVIEW_MAIN_WORKING: &str = "Working…";
+
+/// …and once it is over, waiting on the user.
+pub(super) const AGENTS_OVERVIEW_MAIN_IDLE: &str = "Idle";
+
+/// The key hints, by what `x` does on the highlighted row: nothing on
+/// `main`, a stop on a running agent, the clear on a settled one (the
+/// roster's own `x`, `docs/agents/agent-tool.md`).
+pub(super) const AGENTS_OVERVIEW_HINT_MAIN: &str = "↑/↓ to select · Enter to view · Esc to close";
+
+pub(super) const AGENTS_OVERVIEW_HINT_AGENT: &str =
+    "↑/↓ to select · Enter to view · x to stop · Esc to close";
+
+pub(super) const AGENTS_OVERVIEW_HINT_AGENT_DONE: &str =
+    "↑/↓ to select · Enter to view · x to clear · Esc to close";
+
+/// The footer's offer of the overview — codex's `← for agents`: the key in
+/// the shortcuts' key colour, its label dim.
+pub(super) const AGENTS_FOOTER_HINT_KEY: &str = "←";
+
+pub(super) const AGENTS_FOOTER_HINT_LABEL: &str = " for agents";
+
 // --- the inline tool-permission prompt (docs/tools/permissions.md) ---
 
 /// The prompt's outer frame: a full-width rule above and below, in the input

@@ -341,6 +341,23 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
             painted: term_height.max(1),
         });
     }
+    if let Some(overview) = app.agents_overview() {
+        // The ← agents overview, the band's twin, ticks the same way: every
+        // agent's elapsed, tokens and activity row move at the 32 ms cadence
+        // a roster keeps running (`App::wants_animation_frames`). So it signs
+        // on what the page *is* — the highlighted session and the roster it
+        // walks — and its flowed top freezes between keystrokes, while a
+        // highlight move, a launch or a sweep re-flows it
+        // (`docs/agents/agents-overview.md`).
+        let mut hasher = DefaultHasher::new();
+        overview.selected().hash(&mut hasher);
+        app.sessions().hash(&mut hasher);
+        return Some(FlowPage {
+            lines: super::agents_overview_view::agents_overview_lines(app, width, term_height),
+            sign: FlowSign::Frozen(hasher.finish()),
+            painted: term_height.max(1),
+        });
+    }
     // No framed view is painted, so the composer is on screen and the
     // **streaming strip** above it is what can overflow: a running tool
     // cell whose output the region cannot fit, the status line under it.

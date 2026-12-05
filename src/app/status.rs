@@ -458,7 +458,8 @@ impl App {
     /// `None` while a tool-permission prompt is open: the prompt owns
     /// every key, so Ctrl+B does nothing there — and the hint this gates would
     /// be advertising it (`docs/tools/permissions.md`). Nothing is really *running*
-    /// while a call waits on the user, either. The ↓ manager band and **every**
+    /// while a call waits on the user, either. The ↓ manager band, the ←
+    /// agents overview (`docs/agents/agents-overview.md`) and **every**
     /// composer-replacing picker (`/model`, `/login`, `/settings`, `/hooks`,
     /// `/skills`, `/mascot`, `/spinner`, `/theme`, `/donate`, `/sponsor`,
     /// `/discord`, `/secrets`, `/export`, `/effort`, `/context`, `/usage`) own every key
@@ -471,6 +472,7 @@ impl App {
     pub fn background_hint_elapsed(&self) -> Option<Duration> {
         if self.permission.is_some()
             || self.background_view.is_some()
+            || self.agents_overview.is_some()
             || self.model_picker.is_some()
             || self.key_onboarding.is_some()
             || self.settings_picker.is_some()
