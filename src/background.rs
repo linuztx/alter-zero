@@ -3402,36 +3402,58 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_call_waking_a_quiet_sessions_monitor_adds_no_output() {
+    fn the_knock_that_wakes_a_quiet_sessions_monitor_is_not_output() {
         // A call that begins to wait knocks the monitor out of its backed-off
-        // poll (`SessionIo::begin_wait`): a knock, not output, so the session
-        // stays exactly as quiet as it was.
+        // poll (`SessionIo::begin_wait`) with an empty chunk on the session's
+        // output channel: a knock, not output, so the session stays exactly
+        // as quiet as it was.
+        let (chunk_tx, chunk_rx) = mpsc::sync_channel::<Vec<u8>>(OUTPUT_QUEUE_CHUNKS);
+        let chunk_tx = Arc::new(chunk_tx);
+        monitor_knock(&chunk_tx)();
+        let knock = chunk_rx.try_recv().expect("the knock reaches the monitor");
+        assert!(knock.is_empty(), "a knock carries no output");
+
         let (reg, _rx) = registry();
-        let launch = reg
-            .launch_tty("sleep 30", None, None, true)
-            .expect("launches");
-        let io = launch.io;
-        let settled = std::time::Instant::now() + Duration::from_secs(10);
-        let quiet = Duration::from_millis(300);
-        while io.unwatched_quiet().unwrap_or_default() < quiet {
-            assert!(
-                std::time::Instant::now() < settled,
-                "the session never went quiet"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        let before = io.unwatched_quiet().expect("nobody waits");
-
-        let since = io.begin_wait();
-        let _ = io.wait(WaitKind::Wait, since, quiet, &never, &never, &mut |_, _| {});
-        assert_eq!(io.end_wait(), None);
-
-        let after = io.unwatched_quiet().expect("nobody waits");
+        let io = Arc::new(SessionIo::new(true));
+        io.quiet_for(Duration::from_secs(5));
+        let monitor = MonitorHandle {
+            registry: reg,
+            id: "knocked".into(),
+            io: Arc::clone(&io),
+            input: None,
+            terminal: None,
+        };
+        let mut fold = crate::pty::fold::Fold::new();
+        let mut screen = ScreenPacer::default();
+        monitor.absorb(&knock, &mut fold, None, &mut screen);
+        let quiet = io.unwatched_quiet().expect("nobody waits");
         assert!(
-            after >= before + quiet,
-            "quiet {before:?} before the wait, only {after:?} after it"
+            quiet >= Duration::from_secs(5),
+            "the knock ended the quiet: {quiet:?}"
         );
-        reg.kill(&launch.task.id);
+
+        // What does end it: output.
+        monitor.absorb(b"done\r\n", &mut fold, None, &mut screen);
+        let quiet = io.unwatched_quiet().expect("nobody waits");
+        assert!(quiet < Duration::from_secs(5), "output ends the quiet");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_knock_on_a_session_whose_reader_let_go_is_not_needed() {
+        // The knock holds the reader's sender weakly: once the reader lets go,
+        // the channel closes as it always did — the monitor's sign that the
+        // output is over — and a knock finds nothing to knock on.
+        let (chunk_tx, chunk_rx) = mpsc::sync_channel::<Vec<u8>>(OUTPUT_QUEUE_CHUNKS);
+        let chunk_tx = Arc::new(chunk_tx);
+        let knock = monitor_knock(&chunk_tx);
+        drop(chunk_tx);
+        knock();
+        assert_eq!(
+            chunk_rx.try_recv(),
+            Err(mpsc::TryRecvError::Disconnected),
+            "the reader's sender was the channel's last"
+        );
     }
 
     #[cfg(unix)]

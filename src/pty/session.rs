@@ -354,6 +354,14 @@ impl SessionIo {
         (state.waiters == 0).then(|| state.last_activity().elapsed())
     }
 
+    /// Make a session nobody has typed into quiet for `quiet` already, as if
+    /// its last output came that long ago: the tests' seam for a quiet they
+    /// need not wait out ([`unwatched_quiet`](Self::unwatched_quiet)).
+    #[cfg(all(test, unix))]
+    pub(crate) fn quiet_for(&self, quiet: Duration) {
+        self.lock().last_output = Some(Instant::now() - quiet);
+    }
+
     /// Say how to wake the session's monitor ([`wake_monitor`](Self::wake_monitor)).
     /// Set once, as the monitor starts; a second call changes nothing.
     pub fn set_monitor_wake(&self, wake: Box<dyn Fn() + Send + Sync>) {
