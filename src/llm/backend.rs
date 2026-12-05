@@ -523,7 +523,7 @@ impl LlmBackend {
         self.round_budget.as_ref()
     }
 
-    /// Whether the `bash`/`read`/`write`/`edit` tools are offered to the model.
+    /// Whether the native shell and file tools are offered to the model.
     #[must_use]
     pub fn tools_enabled(&self) -> bool {
         self.tools_enabled
@@ -542,7 +542,7 @@ impl LlmBackend {
     }
 }
 
-/// Are the `bash`/`read`/`write`/`edit` tools enabled? On by default; disabled
+/// Are the native shell and file tools enabled? On by default; disabled
 /// by a falsy `ALTER_ZERO_TOOLS` (`0`/`false`/`no`/`off`). See `docs/tools/tools.md`.
 fn tools_enabled_from_env() -> bool {
     match std::env::var("ALTER_ZERO_TOOLS") {
@@ -3224,7 +3224,10 @@ mod tests {
         };
         assert_eq!(names("reader"), ["read"]);
         let general = names(crate::agents::GENERAL_PURPOSE);
-        assert!(general.contains(&"bash".to_string()), "{general:?}");
+        assert!(
+            general.iter().any(|name| name == tools::SHELL_TOOL),
+            "{general:?}"
+        );
         assert!(
             !general.contains(&"agent".to_string()),
             "subagents never nest: {general:?}"
@@ -3256,7 +3259,9 @@ mod tests {
         defs.replace(vec![reader("Read, Bash")]);
         let moved = ReplySource::agent_tool_definitions(&backend, "reader");
         assert!(
-            moved.iter().any(|definition| definition.name == "bash"),
+            moved
+                .iter()
+                .any(|definition| definition.name == tools::SHELL_TOOL),
             "the rewritten allowlist is what counts: {moved:?}"
         );
     }

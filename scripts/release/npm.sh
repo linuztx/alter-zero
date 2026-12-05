@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/release/npm.sh — publish a release to npm: one package per release
+# scripts/release/npm.sh — publish a release to npm: one package per Unix
 # target holding its binary, then the launcher that depends on them
 # (docs/distribution/npm.md).
 #
@@ -183,7 +183,9 @@ for i in "${!dirs[@]}"; do
 	publish=(npm publish "$dir" --tag "$tag")
 	if [ "$dry_run" -eq 1 ]; then
 		info "would run: ${publish[*]}"
-		"${publish[@]}" --dry-run
+		# publish --dry-run still checks whether the version exists on npm.
+		# Rehearse the package contents without consulting the registry.
+		npm pack "$dir" --dry-run --offline --ignore-scripts
 		continue
 	fi
 	if [ "$(npm view "$name@$version" version 2>/dev/null || true)" = "$version" ]; then

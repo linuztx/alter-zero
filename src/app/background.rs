@@ -500,9 +500,9 @@ impl App {
     }
 
     /// Can Ctrl+B move the current command to the background? True while the
-    /// front tool is a **running command** — a model `bash` call (a `tty`
-    /// one included), a `bash_session` call waiting on its session (the wait
-    /// ends, the session runs on — `docs/tools/interactive-shell.md`) or a `!`
+    /// front tool is a **running command** — a model shell launch, a
+    /// companion waiting on its session (the wait ends, the session runs on
+    /// — `docs/tools/interactive-shell.md`) or a `!`
     /// shell turn — the only runners that poll the registry's background
     /// request — **or while a foreground agent group runs** (its wait loop
     /// polls the same latch and hands the rest of the group over,
@@ -524,6 +524,8 @@ impl App {
                     || matches!(
                         tool.name.as_str(),
                         "Bash"
+                            | crate::llm::tools::POWERSHELL_DISPLAY
+                            | crate::llm::tools::POWERSHELL_WAIT_DISPLAY
                             | crate::llm::tools::BASH_SEND_DISPLAY
                             | crate::llm::tools::BASH_WAIT_DISPLAY
                             | crate::llm::tools::BASH_SESSION_TOOL_DISPLAY

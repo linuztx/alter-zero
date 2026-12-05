@@ -8,11 +8,17 @@
 //! A frame that committed a row to scrollback went out as three writes, a
 //! screenful of them as one write a row, and a terminal without synchronized
 //! updates could paint in between. [`FrameWriter`] holds the frame until the
-//! flush and hands it over whole (`docs/performance/input-latency.md`).
+//! flush (`docs/performance/input-latency.md`). On Windows the frame still
+//! goes through `Stdout` so it reaches the console as Unicode.
 
-use std::fs::File;
 use std::io::{self, Write};
+#[cfg(unix)]
 use std::os::fd::AsFd;
+
+#[cfg(unix)]
+type TerminalOutput = std::fs::File;
+#[cfg(windows)]
+type TerminalOutput = io::Stdout;
 
 /// Past this many bytes a frame is no longer held whole: what is held goes
 /// out, and the frame goes on behind it. A purge rebuild writes thousands of
@@ -75,7 +81,7 @@ impl<W: Write> Write for FrameWriter<W> {
 /// returns: stdout is a headless run's answer, and an escape that reached
 /// it would corrupt the JSON a script parses.
 pub(super) enum Output {
-    Terminal(FrameWriter<File>),
+    Terminal(FrameWriter<TerminalOutput>),
     Nowhere,
     /// Every byte a paint wrote, kept where a test can read it back.
     #[cfg(test)]
@@ -83,12 +89,26 @@ pub(super) enum Output {
 }
 
 impl Output {
-    /// The terminal behind stdout, through a descriptor of this viewport's
-    /// own: std's `Stdout` would put its line writer between a frame and
-    /// the terminal (the module docs).
+    /// Unix can bypass the line writer with a descriptor of its own.
+    /// On Windows a raw file write would interpret UTF-8 in the console's
+    /// current code page; std's stdout uses the Unicode console API instead.
+    #[cfg(unix)]
     pub(super) fn terminal() -> io::Result<Self> {
         let fd = io::stdout().as_fd().try_clone_to_owned()?;
-        Ok(Self::Terminal(FrameWriter::new(File::from(fd))))
+        Ok(Self::Terminal(FrameWriter::new(TerminalOutput::from(fd))))
+    }
+
+    #[cfg(windows)]
+    pub(super) fn terminal() -> io::Result<Self> {
+        // The renderer also emits escapes directly. Require VT output instead
+        // of letting crossterm flush each queued command for legacy WinAPI.
+        if !ratatui::crossterm::ansi_support::supports_ansi() {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "the inline viewport requires a VT-enabled Windows console",
+            ));
+        }
+        Ok(Self::Terminal(FrameWriter::new(io::stdout())))
     }
 }
 

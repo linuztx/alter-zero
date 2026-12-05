@@ -2798,7 +2798,10 @@ data: [DONE]
             OpenAiClient::new(ModelConfig::fallback()).with_tools(crate::llm::tools::tool_specs());
         let p = client.build_payload(&[ChatMessage::user("hi")]);
         assert_eq!(p["tool_choice"], json!("auto"));
-        assert_eq!(p["tools"][0]["function"]["name"], "bash");
+        assert_eq!(
+            p["tools"][0]["function"]["name"],
+            crate::llm::tools::SHELL_TOOL
+        );
         assert_eq!(
             p["tools"].as_array().unwrap().len(),
             crate::llm::tools::TOOL_NAMES.len()

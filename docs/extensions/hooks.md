@@ -786,10 +786,27 @@ how a user comes to believe a guard is running when it is not. The parse
 returns an error, the boundary raises it as a red startup toast, and the
 session continues with hooks off.
 
-The child is spawned through the same **tty-detach tier walk** every other
-shell child uses (`docs/tools/tty-detach.md`), so a hook that tries to prompt on
-`/dev/tty` fails fast instead of hijacking the TUI. It runs in the session's
-cwd and gets `ALTER_ZERO_PROJECT_DIR` — plus `CLAUDE_PROJECT_DIR`, so scripts
+On Unix the child uses the **tty-detach tier walk** (`docs/tools/tty-detach.md`),
+so a hook that tries to prompt on `/dev/tty` fails fast instead of hijacking the
+TUI. On native Windows, shell hooks require `"shell": "powershell"`. They run
+in the inbox PowerShell with no profiles or console. Use
+`[Console]::In.ReadToEnd() | ConvertFrom-Json` for the UTF-8 payload and
+`[Console]::Error.WriteLine('reason'); exit 2` to block. The exec form
+(`command` plus an `args` array, including `[]`) instead runs a native
+executable with each argument as one word; `shell` is ignored and documented
+project/plugin path placeholders still expand within a word. Use an `.exe`,
+not a batch launcher. On Windows the Job stops remaining descendants when
+its hook exits as well as on cancellation or timeout. A Bash or unmarked
+shell command is never reinterpreted; a trusted matching pre-tool guard
+reports a failed launch under the normal hook-error contract. Migrate a guard
+by rewriting it for PowerShell, or moving the logic into a native program
+and configuring `command` plus `args`, then review the new handler before
+relying on it. In particular, a `PermissionRequest` hook that can't give a
+verdict still falls through to normal permission handling as before. A failed
+hook is not a denial.
+
+On both platforms a hook runs in the session's cwd and gets
+`ALTER_ZERO_PROJECT_DIR` — plus `CLAUDE_PROJECT_DIR`, so scripts
 written for Claude Code find their project root unchanged — set to the
 **project root**: the nearest `.git` ancestor, the root the project layer
 reads `.alter-zero/` from, and the cwd outside a repository or when that

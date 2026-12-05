@@ -33,35 +33,51 @@
 //! a second, `write` streams a file of that size into a `write` call, and
 //! `thought` thinks in one paragraph of that size, with no line break in it.
 
+#[cfg(unix)]
 use std::collections::BTreeMap;
+#[cfg(unix)]
 use std::io::{BufRead, BufReader, Read, Write};
+#[cfg(unix)]
 use std::net::{TcpListener, TcpStream};
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+#[cfg(unix)]
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+#[cfg(unix)]
 use std::sync::{Arc, Mutex};
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
 use alter_zero::pty::screen::Screen;
+#[cfg(unix)]
 use alter_zero::pty::spawn::{PtyProcess, spawn};
 
 /// The sentence every scenario's reply closes on — what "the whole stream is
 /// on screen" is read off.
+#[cfg(unix)]
 const END_MARK: &str = "END-OF-PROBE-STREAM";
 
 /// The characters the probe types, in order. Neighbours always differ, so a
 /// two-character suffix names one keystroke and no earlier state.
+#[cfg(unix)]
 const KEYS: &str = "Q7Z3K9X5V1J8W4Y6";
 
 /// What a draft and a burst are made of.
+#[cfg(unix)]
 const FILLER: &str = "lorem ipsum dolor sit amet ";
 
 /// What a burst closes on — the frame that shows it has shown all of it.
+#[cfg(unix)]
 const BURST_END: &str = "ENDBURST";
 
 /// How long any one wait may take before the probe gives up on the run.
+#[cfg(unix)]
 const STEP_TIMEOUT: Duration = Duration::from_secs(60);
 
+#[cfg(unix)]
 struct Options {
     bin: PathBuf,
     scenarios: Vec<String>,
@@ -86,6 +102,7 @@ struct Options {
     env: Vec<(String, String)>,
 }
 
+#[cfg(unix)]
 fn usage() -> ! {
     eprintln!(
         "usage: latency_probe [--bin PATH] [--scenario NAME[,NAME…]|all] [--rate N] \
@@ -96,6 +113,7 @@ fn usage() -> ! {
     std::process::exit(2);
 }
 
+#[cfg(unix)]
 fn parse_options() -> Options {
     let mut options = Options {
         bin: PathBuf::from("target/release/alter-zero"),
@@ -170,6 +188,7 @@ fn parse_options() -> Options {
 // ---------------------------------------------------------------------------
 
 /// What one request is answered with.
+#[cfg(unix)]
 enum Reply {
     /// Reply text, streamed a few characters a frame.
     Text(String),
@@ -182,12 +201,14 @@ enum Reply {
     },
 }
 
+#[cfg(unix)]
 const WORDS: &[&str] = &[
     "the", "stream", "keeps", "arriving", "while", "you", "type", "into", "a", "composer", "that",
     "must", "answer", "at", "once", "whatever", "the", "model", "is", "doing", "behind", "it",
     "and", "however", "fast", "its", "tokens", "land",
 ];
 
+#[cfg(unix)]
 fn prose(bytes: usize) -> String {
     let mut text = String::new();
     let mut n = 0usize;
@@ -221,6 +242,7 @@ fn prose(bytes: usize) -> String {
     text
 }
 
+#[cfg(unix)]
 fn code(bytes: usize) -> String {
     let mut text = String::from("Here is the module:\n\n```rust\n");
     let mut n = 0usize;
@@ -243,6 +265,7 @@ fn code(bytes: usize) -> String {
     text
 }
 
+#[cfg(unix)]
 fn table(bytes: usize) -> String {
     let mut text = String::from(
         "The measurements:\n\n| run | scenario | p50 ms | p99 ms | note |\n|---:|:---|---:|---:|:---|\n",
@@ -272,6 +295,7 @@ fn table(bytes: usize) -> String {
 /// One paragraph of thought with no line break in it — how some providers
 /// stream reasoning, and the shape that costs the live thinking block most:
 /// its window is the last rows of the newest paragraph.
+#[cfg(unix)]
 fn paragraph(bytes: usize) -> String {
     let mut text = String::new();
     let mut n = 0usize;
@@ -284,6 +308,7 @@ fn paragraph(bytes: usize) -> String {
     text
 }
 
+#[cfg(unix)]
 fn oneline(bytes: usize) -> String {
     let mut text = String::from("The payload: ");
     let mut n = 0usize;
@@ -297,6 +322,7 @@ fn oneline(bytes: usize) -> String {
     text
 }
 
+#[cfg(unix)]
 fn mixed(bytes: usize) -> String {
     let mut text = String::new();
     let part = (bytes / 6).max(400);
@@ -310,6 +336,7 @@ fn mixed(bytes: usize) -> String {
     text
 }
 
+#[cfg(unix)]
 fn reply_for(scenario: &str, bytes: usize, rate: u64, turn: u64, follow_up: bool) -> Reply {
     let closing = format!("{END_MARK}-{turn}\n");
     if follow_up {
@@ -371,6 +398,7 @@ fn reply_for(scenario: &str, bytes: usize, rate: u64, turn: u64, follow_up: bool
 // The provider: just enough of Chat Completions over SSE.
 // ---------------------------------------------------------------------------
 
+#[cfg(unix)]
 #[derive(Default)]
 struct StubState {
     scenario: Mutex<String>,
@@ -387,11 +415,13 @@ struct StubState {
     turn: AtomicU64,
 }
 
+#[cfg(unix)]
 fn sse(payload: &serde_json::Value) -> Vec<u8> {
     format!("data: {payload}\n\n").into_bytes()
 }
 
 /// Split `text` into pieces of `chars` characters.
+#[cfg(unix)]
 fn pieces(text: &str, chars: usize) -> Vec<&str> {
     let mut out = Vec::new();
     let mut start = 0usize;
@@ -412,6 +442,7 @@ fn pieces(text: &str, chars: usize) -> Vec<&str> {
 }
 
 /// Write `frames` at `rate` a second (0: as fast as the socket takes them).
+#[cfg(unix)]
 fn pace_out(stream: &mut TcpStream, frames: &[Vec<u8>], rate: u64, state: &StubState) -> bool {
     let started = Instant::now();
     for (index, frame) in frames.iter().enumerate() {
@@ -437,6 +468,7 @@ fn pace_out(stream: &mut TcpStream, frames: &[Vec<u8>], rate: u64, state: &StubS
     stream.flush().is_ok()
 }
 
+#[cfg(unix)]
 fn serve(mut stream: TcpStream, state: &StubState) {
     let mut reader = BufReader::new(stream.try_clone().expect("clone the socket"));
     let mut request_line = String::new();
@@ -534,6 +566,7 @@ fn serve(mut stream: TcpStream, state: &StubState) {
     }
 }
 
+#[cfg(unix)]
 fn start_stub(state: Arc<StubState>) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind the stub provider");
     let port = listener.local_addr().expect("the stub's address").port();
@@ -550,6 +583,7 @@ fn start_stub(state: Arc<StubState>) -> u16 {
 // The terminal.
 // ---------------------------------------------------------------------------
 
+#[cfg(unix)]
 struct Terminal {
     process: PtyProcess,
     input: std::fs::File,
@@ -561,8 +595,10 @@ struct Terminal {
     carry: Vec<u8>,
 }
 
+#[cfg(unix)]
 const FRAME_OPEN: &[u8] = b"\x1b[?2026h";
 
+#[cfg(unix)]
 impl Terminal {
     fn start(command: &str, rows: u16, cols: u16) -> Self {
         let process = spawn(None, command).expect("start the app in a terminal");
@@ -660,6 +696,7 @@ impl Terminal {
 }
 
 /// Nanoseconds of CPU a thread has run, off `/proc/{pid}/task/{tid}/schedstat`.
+#[cfg(unix)]
 fn thread_cpu(pid: u32, tid: u32) -> u64 {
     std::fs::read_to_string(format!("/proc/{pid}/task/{tid}/schedstat"))
         .ok()
@@ -668,6 +705,7 @@ fn thread_cpu(pid: u32, tid: u32) -> u64 {
 }
 
 /// Nanoseconds of CPU every thread of the process has run.
+#[cfg(unix)]
 fn process_cpu(pid: u32) -> u64 {
     std::fs::read_dir(format!("/proc/{pid}/task"))
         .map(|tasks| {
@@ -680,6 +718,7 @@ fn process_cpu(pid: u32) -> u64 {
         .unwrap_or(0)
 }
 
+#[cfg(unix)]
 fn resident_kb(pid: u32) -> u64 {
     std::fs::read_to_string(format!("/proc/{pid}/status"))
         .ok()
@@ -695,6 +734,7 @@ fn resident_kb(pid: u32) -> u64 {
 // One run.
 // ---------------------------------------------------------------------------
 
+#[cfg(unix)]
 #[derive(Default)]
 struct Outcome {
     scenario: String,
@@ -711,6 +751,7 @@ struct Outcome {
     resident_kb: u64,
 }
 
+#[cfg(unix)]
 fn percentile(sorted: &[u64], pct: f64) -> f64 {
     if sorted.is_empty() {
         return f64::NAN;
@@ -719,10 +760,12 @@ fn percentile(sorted: &[u64], pct: f64) -> f64 {
     sorted[rank] as f64 / 1000.0
 }
 
+#[cfg(unix)]
 fn shell_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 
+#[cfg(unix)]
 fn launch(options: &Options, root: &Path, port: u16) -> Terminal {
     let providers = root.join("providers.toml");
     std::fs::write(
@@ -804,6 +847,7 @@ fn launch(options: &Options, root: &Path, port: u16) -> Terminal {
 
 /// Type `count` keys `every` apart, timing each to the frame that shows it.
 /// `stop` ends the run early (the stream it was to be typed under is over).
+#[cfg(unix)]
 fn type_keys(
     terminal: &mut Terminal,
     count: usize,
@@ -861,6 +905,7 @@ fn type_keys(
 
 /// The pager's rows a scroll key is recognised by: a band from the middle of
 /// its body, clear of the title above and the hint rows below.
+#[cfg(unix)]
 fn pager_band(screen: &Screen) -> Vec<String> {
     let rows = screen.snapshot().rows;
     rows.iter().skip(8).take(10).cloned().collect()
@@ -869,6 +914,7 @@ fn pager_band(screen: &Screen) -> Vec<String> {
 /// Time the Ctrl+O pager's scroll keys while the turn streams under it: open
 /// it, step off the bottom so the page holds still, then press ↑ and ↓ in
 /// turn, each timed to the frame whose rows have moved by one.
+#[cfg(unix)]
 fn scroll_keys(
     terminal: &mut Terminal,
     every: Duration,
@@ -928,6 +974,7 @@ fn scroll_keys(
 /// Submit a prompt and wait for the turn it starts to settle: its closing
 /// mark on screen and the status line's interrupt hint gone. `typing` runs
 /// once the provider's first frame is out.
+#[cfg(unix)]
 fn turn(
     terminal: &mut Terminal,
     state: &Arc<StubState>,
@@ -967,6 +1014,7 @@ fn turn(
     (submitted, settled)
 }
 
+#[cfg(unix)]
 fn run(options: &Options, scenario: &str, state: &Arc<StubState>, port: u16) -> Outcome {
     let root =
         std::env::temp_dir().join(format!("latency-probe-{}-{scenario}", std::process::id()));
@@ -1089,6 +1137,7 @@ fn run(options: &Options, scenario: &str, state: &Arc<StubState>, port: u16) -> 
     outcome
 }
 
+#[cfg(unix)]
 fn main() {
     let options = parse_options();
     let state = Arc::new(StubState::default());
@@ -1234,4 +1283,10 @@ fn main() {
         )
         .expect("write the report");
     }
+}
+
+#[cfg(not(unix))]
+fn main() {
+    eprintln!("latency_probe requires a Unix pseudo-terminal");
+    std::process::exit(1);
 }

@@ -44,6 +44,14 @@ fn commit(dir: &Path, message: &str) -> String {
     git(dir, &["rev-parse", "HEAD"])
 }
 
+/// Git's file transport takes an absolute file URL, not Windows' verbatim
+/// filesystem spelling. The same URL can go in a catalog without JSON escapes.
+fn file_url(dir: &Path) -> String {
+    url::Url::from_file_path(dir)
+        .expect("an absolute repository directory")
+        .into()
+}
+
 fn skill_md(name: &str) -> String {
     format!("---\nname: {name}\ndescription: The {name} skill.\n---\n\nDo {name}.\n")
 }
@@ -95,7 +103,7 @@ impl Fixture {
         self.store
             .add_marketplace(
                 &MarketplaceSource::Git {
-                    url: dir.display().to_string(),
+                    url: file_url(dir),
                     ref_name: None,
                 },
                 &self.cancel,
@@ -489,7 +497,7 @@ fn a_git_marketplace_is_fetched_into_the_tree_and_updated() {
     let repo = team_marketplace(&fixture);
     let first = commit(&repo, "first");
     let source = MarketplaceSource::Git {
-        url: repo.display().to_string(),
+        url: file_url(&repo),
         ref_name: None,
     };
     let added = fixture
@@ -551,7 +559,7 @@ fn a_plugin_repository_is_a_marketplace_of_one() {
     write(&repo, "skills/hello/SKILL.md", &skill_md("hello"));
     commit(&repo, "init");
     let source = MarketplaceSource::Git {
-        url: repo.display().to_string(),
+        url: file_url(&repo),
         ref_name: None,
     };
     assert_eq!(
@@ -608,7 +616,7 @@ fn a_git_source_is_fetched_at_its_pin() {
             r#"{{"name":"remote","plugins":[
                 {{"name":"lint","source":{{"source":"git-subdir","url":"{url}","path":"tools/lint","sha":"{pinned}"}}}},
                 {{"name":"wrong-pin","source":{{"source":"url","url":"{url}","sha":"{bogus}"}}}}]}}"#,
-            url = repo.display(),
+            url = file_url(&repo),
             bogus = "0".repeat(40),
         ),
     );
@@ -647,7 +655,7 @@ fn a_cancelled_fetch_installs_nothing() {
     commit(&repo, "init");
     fixture.cancel.cancel();
     let source = MarketplaceSource::Git {
-        url: repo.display().to_string(),
+        url: file_url(&repo),
         ref_name: None,
     };
     assert_eq!(
@@ -713,7 +721,7 @@ fn a_plugin_repository_whose_name_climbs_out_of_the_tree_is_refused_and_touches_
     write(&repo, "skills/x/SKILL.md", &skill_md("x"));
     commit(&repo, "init");
     let source = MarketplaceSource::Git {
-        url: repo.display().to_string(),
+        url: file_url(&repo),
         ref_name: None,
     };
     let error = fixture
@@ -742,7 +750,7 @@ fn a_nameless_plugin_repository_is_named_after_its_repository_and_updates() {
     write(&repo, "skills/hello/SKILL.md", &skill_md("hello"));
     commit(&repo, "init");
     let source = MarketplaceSource::Git {
-        url: repo.display().to_string(),
+        url: file_url(&repo),
         ref_name: None,
     };
     let added = fixture
@@ -946,7 +954,7 @@ fn a_repository_sourced_plugin_is_an_update_when_its_entry_moves_on() {
         format!(
             r#"{{"name":"remote-market","plugins":[{{"name":"remote","version":"{version}",
                 "source":{{"source":"url","url":"{}"}}}}]}}"#,
-            plugin.display()
+            file_url(&plugin)
         )
     };
     write(

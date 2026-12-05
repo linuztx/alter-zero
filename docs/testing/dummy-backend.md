@@ -286,7 +286,10 @@ the top, then prints a card that mentions neither:
 2. **`Edit(about.py)`** — one line rewritten, wiring those constants into what
    the card prints. A single `+`/`-` pair inside its context: the smallest diff
    that still shows both tints.
-3. **`Bash(python3 about.py)`** — the run, whose output *is* the credit:
+3. **`Bash(python3 about.py)`**, or **`PowerShell(python about.py)`** on
+   native Windows — the scripted run, whose output *is* the credit. The
+   specialized Bash/PTY scenarios are still scripted Unix examples; they
+   do not launch Bash on Windows.
 
    ```
    alter-zero — an autonomous AI agent that lives in your terminal

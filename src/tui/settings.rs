@@ -20,7 +20,7 @@ use alter_zero::images::{self, DEFAULT_FONT_SIZE, ImagePolicy};
 use alter_zero::project_doc;
 use alter_zero::settings::{SettingAvailability, SettingKey};
 
-use super::{Session, config};
+use super::{Session, config, host};
 
 impl Session<'_> {
     /// `/settings`: open the inline menu. Nothing to fetch — the rows derive
@@ -42,7 +42,7 @@ impl Session<'_> {
         let overview = alter_zero::hooks::HooksOverview::from_file(&self.trust.configured_hooks())
             .with_trust(&|source, identity| self.trust.is_hook_trusted(source, identity));
         let enabled = self.models.hooks_enabled();
-        let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+        let home = host::home_dir();
         let mut source = alter_zero::llm::hooks::hooks_file_path(config::config_home().as_deref())
             .map(|path| alter_zero::ui::display_cwd(&path, home.as_deref()));
         // A project's file is part of what the browser shows, so the
@@ -75,7 +75,7 @@ impl Session<'_> {
         // with what the session booted with — a menu that lied for one turn
         // is worse than no menu.
         self.rescan_skills();
-        let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+        let home = host::home_dir();
         // The same resolver the startup walk used, so the menu can only ever
         // name directories that were actually read.
         let roots = alter_zero::llm::skill::resolved_skill_roots(

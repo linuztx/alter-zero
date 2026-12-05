@@ -1,5 +1,5 @@
 //! The inline tool-permission prompt: a modal that replaces the whole live
-//! region while a `write`/`edit`/`bash` call waits on the user.
+//! region while a tool call waits on the user.
 //! See `docs/tools/permissions.md`.
 //!
 //! One builder ([`permission_lines`]) produces the rows; the renderer paints
@@ -193,7 +193,7 @@ fn amend_rows(input: &TextArea, width: u16) -> Vec<Line<'static>> {
         .collect()
 }
 
-/// The `bash` prompt's body: the command (word-wrapped, spaces preserved) over
+/// A shell prompt's body: the command (word-wrapped, spaces preserved) over
 /// the model's own description, both extra-indented.
 fn command_rows(
     request: &PermissionRequest,
@@ -581,7 +581,7 @@ pub fn permission_lines(app: &App, width: u16, term_height: u16) -> Vec<Line<'st
             below.extend(check_failure_rows(reason, width));
             below.push(Line::default());
         }
-        None if request.kind == PermissionKind::Bash => {
+        None if request.kind.is_shell() => {
             below.push(Line::default());
             below.push(text_row(
                 PERMISSION_NOTICE,
@@ -779,15 +779,15 @@ pub fn render_permission(area: Rect, buf: &mut Buffer, app: &App) {
     super::view_flow::render_framed_tail(area, buf, permission_lines(app, area.width, area.height));
 }
 
-/// The `bash` "don't ask again" label — the stored rule as the option showed
-/// it (`{prefix} *`, or the exact command) — for the boundary's toast after an
+/// The stored rule as the option showed it (`{prefix} *` for a Bash prefix,
+/// the exact text for a PowerShell script) — for the toast after an
 /// [`crate::permission::PermissionDecision::ApproveAlways`].
 #[must_use]
 pub fn permission_remember_label(request: &PermissionRequest) -> String {
     match request.kind {
         PermissionKind::Bash => command_scope(&request.target).display(),
         // The MCP rule is the exact wire name (`docs/extensions/mcp.md`).
-        PermissionKind::Mcp => request.target.clone(),
+        PermissionKind::Mcp | PermissionKind::PowerShell => request.target.clone(),
         PermissionKind::Session => "this session".to_string(),
         PermissionKind::Write | PermissionKind::Edit => "all edits".to_string(),
     }

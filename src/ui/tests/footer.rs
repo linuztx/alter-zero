@@ -726,11 +726,17 @@ fn footer_line_shows_the_thinking_mode_beside_the_model() {
 
 #[test]
 fn display_cwd_relativizes_home_to_a_tilde() {
-    let home = Path::new("/home/user");
+    let home = native_path("/home/user");
+    let home = Path::new(&home);
+    let cwd = home.join("code").join("tui");
     assert_eq!(display_cwd(home, Some(home)), "~");
     assert_eq!(
-        display_cwd(Path::new("/home/user/code/tui"), Some(home)),
-        "~/code/tui"
+        display_cwd(&cwd, Some(home)),
+        if cfg!(windows) {
+            r"~\code\tui"
+        } else {
+            "~/code/tui"
+        }
     );
 }
 

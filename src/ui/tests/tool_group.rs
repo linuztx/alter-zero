@@ -62,6 +62,23 @@ fn a_settled_group_is_one_dim_bullet_less_line_in_the_references_clause_order() 
 }
 
 #[test]
+fn a_powershell_group_shows_the_command_and_its_exit_status() {
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool(
+        "PowerShell",
+        "Get-Item missing.txt",
+        Some(r#"{"command":"Get-Item missing.txt","description":"Inspect the file"}"#),
+    );
+    app.end_tool("Exit code: 1\nNot found", false)
+        .expect("running tool");
+    assert_eq!(app.place_resolved_tool(), crate::app::ToolPlacement::Held);
+    let live = texts(&live_group_lines(&app, 100, None, true)).join("\n");
+    assert!(live.contains("Inspect the file…"), "{live}");
+    assert!(live.contains("$ Get-Item missing.txt (exit 1)"), "{live}");
+}
+
+#[test]
 fn the_clauses_count_in_the_plural_and_the_counts_stand_out() {
     let items = [
         ok("Read", "a.py"),
@@ -581,10 +598,8 @@ fn the_permission_prompt_keeps_the_open_group_above_the_call_it_asks_about() {
 // ===== scratchpad edits (docs/tools/tool-groups.md *Scratchpad edits*) =====
 
 /// A session's scratchpad by the layout, so the verbatim policy knows it.
-const PAD: &str = "/tmp/alter-zero-0/s1/scratchpad";
-
 fn pad(name: &str) -> String {
-    format!("{PAD}/{name}")
+    native_path(&format!("/tmp/alter-zero-0/s1/scratchpad/{name}"))
 }
 
 fn edited(name: &str, path: &str, output: &str) -> HistoryItem {
@@ -679,8 +694,8 @@ fn an_open_scratchpad_edit_is_making_over_its_whole_path() {
     assert_eq!(
         texts(&lines),
         [
-            "● Making 1 scratchpad edit +55… (ctrl+o to expand)",
-            "  ⎿  /tmp/alter-zero-0/s1/scratchpad/guess_the_number.py",
+            "● Making 1 scratchpad edit +55… (ctrl+o to expand)".to_string(),
+            format!("  ⎿  {}", pad("guess_the_number.py")),
         ]
     );
     // Its lines are dim, in the `(ctrl+o to expand)` hint's colour.
@@ -694,20 +709,36 @@ fn an_open_scratchpad_edit_is_making_over_its_whole_path() {
     // losing its file name to a cut…
     assert_eq!(
         texts(&live_group_lines(&app, 40, None, true))[1..],
-        [
-            "  ⎿  /tmp/alter-zero-0/s1/scratchpad/gue",
-            "     ss_the_number.py",
-        ]
+        if cfg!(windows) {
+            [
+                "  ⎿  C:/tmp/alter-zero-0/s1/scratchpad/g",
+                "     uess_the_number.py",
+            ]
+        } else {
+            [
+                "  ⎿  /tmp/alter-zero-0/s1/scratchpad/gue",
+                "     ss_the_number.py",
+            ]
+        }
     );
     // …over as many rows as it takes.
     assert_eq!(
         texts(&live_group_lines(&app, 20, None, true))[1..],
-        [
-            "  ⎿  /tmp/alter-zero",
-            "     -0/s1/scratchpa",
-            "     d/guess_the_num",
-            "     ber.py",
-        ]
+        if cfg!(windows) {
+            [
+                "  ⎿  C:/tmp/alter-ze",
+                "     ro-0/s1/scratch",
+                "     pad/guess_the_n",
+                "     umber.py",
+            ]
+        } else {
+            [
+                "  ⎿  /tmp/alter-zero",
+                "     -0/s1/scratchpa",
+                "     d/guess_the_num",
+                "     ber.py",
+            ]
+        }
     );
 }
 
@@ -726,8 +757,8 @@ fn a_write_streaming_into_the_scratchpad_is_the_group_counting_its_lines() {
     assert_eq!(
         texts(&lines),
         [
-            "● Making 1 scratchpad edit +3… (ctrl+o to expand)",
-            "  ⎿  /tmp/alter-zero-0/s1/scratchpad/g.py",
+            "● Making 1 scratchpad edit +3… (ctrl+o to expand)".to_string(),
+            format!("  ⎿  {}", pad("g.py")),
         ]
     );
 }
@@ -788,8 +819,8 @@ fn a_queued_scratchpad_write_stays_the_group_with_the_lines_it_streamed() {
     assert_eq!(
         texts(&lines),
         [
-            "● Making 1 scratchpad edit +2… (ctrl+o to expand)",
-            "  ⎿  /tmp/alter-zero-0/s1/scratchpad/g.py",
+            "● Making 1 scratchpad edit +2… (ctrl+o to expand)".to_string(),
+            format!("  ⎿  {}", pad("g.py")),
         ]
     );
 }

@@ -20,8 +20,8 @@
 #      section is empty — an entry left there was written for this release
 #      and never rolled into it.
 #   7. npm/package.json, the npm launcher package (docs/distribution/npm.md), names the
-#      same version and pins exactly one platform package per release
-#      target at it — the launcher installs whichever of them npm picks, so
+#      same version and pins exactly one platform package per npm target
+#      at it — the launcher installs whichever of them npm picks, so
 #      a stale pin is a binary from another release.
 set -euo pipefail
 # shellcheck source-path=SCRIPTDIR

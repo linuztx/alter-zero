@@ -46,7 +46,7 @@ use and extending the agent. Every other folder here is design notes.
 | [config/](config/) | `/settings`, per-directory state, the project `.alter-zero/` layer, the trust review, `.agents/` |
 | [sessions/](sessions/) | Rollout files and `/resume`, rollout records, filesystem checkpoints, the per-session model |
 | [cli/](cli/) | Flags, `--help`, `--continue`/`--resume`, `[PROMPT]`, headless `-p`, the `mcp` subcommand, running inside herdr |
-| [distribution/](distribution/) | Releases and `install.sh`, npm, AUR, Docker, the update check, telemetry |
+| [distribution/](distribution/) | Releases and install scripts, npm, AUR, Docker, the update check, telemetry |
 | [performance/](performance/) | Measured budgets: memory, the idle text layout, input latency, binary size, build time |
 | [testing/](testing/) | The smoke suite and the dummy backend |
 
@@ -75,7 +75,7 @@ For a whole area:
 | `src/llm/` backend, wires, models | [llm/](llm/), [providers/](providers/) |
 | `src/llm/agent.rs`, `src/llm/tools.rs`, `src/llm/exec.rs` | [tools/tools](tools/tools.md) |
 | `src/permission.rs`, `src/llm/approval.rs`, `src/llm/classifier.rs`, `src/read_only/` | [tools/permissions](tools/permissions.md) |
-| `src/pty/`, `src/subprocess.rs` | [tools/interactive-shell](tools/interactive-shell.md), [tools/bash-tools](tools/bash-tools.md), [tools/tty-detach](tools/tty-detach.md) |
+| `src/pty/`, `src/subprocess.rs`, `src/subprocess/` | [tools/interactive-shell](tools/interactive-shell.md), [tools/bash-tools](tools/bash-tools.md), [tools/tty-detach](tools/tty-detach.md), [architecture/windows](architecture/windows.md) |
 | `src/background.rs` | [tools/background](tools/background.md) |
 | `src/ask.rs`, `src/tasks.rs`, `src/scratchpad.rs` | [tools/ask](tools/ask.md), [tools/task-tools](tools/task-tools.md), [tools/scratchpad](tools/scratchpad.md) |
 | `src/agents.rs`, `src/subagents.rs`, `src/llm/subagent.rs`, `src/llm/agent_tools.rs` | [agents/](agents/) |
@@ -96,7 +96,7 @@ For a whole area:
 | `providers.toml` | [llm/llm](llm/llm.md), [providers/user-providers](providers/user-providers.md) |
 | `prompts/` (persona, environment, classifier, compaction) | [context/environment](context/environment.md), [context/system-prompt](context/system-prompt.md), [tools/permissions](tools/permissions.md), [context/compact](context/compact.md) |
 | `scripts/smoke.sh`, `scripts/smoke/` | [testing/smoke](testing/smoke.md) |
-| `scripts/release.sh`, `scripts/release/`, `install.sh`, `.github/workflows/` | [distribution/release](distribution/release.md) |
+| `scripts/release.sh`, `scripts/release/`, `install.sh`, `install.ps1`, `.github/workflows/` | [distribution/release](distribution/release.md) |
 | `npm/`, `aur/`, `docker/`, `telemetry/` | [distribution/npm](distribution/npm.md), [distribution/aur](distribution/aur.md), [distribution/docker](distribution/docker.md), [distribution/telemetry](distribution/telemetry.md) |
 | `tests/*_memory.rs`, `examples/*_probe.rs` | [performance/memory](performance/memory.md), [performance/input-latency](performance/input-latency.md) |
 | `vendor/` | [`vendor/README.md`](../vendor/README.md), [performance/input-latency](performance/input-latency.md) |
@@ -300,6 +300,7 @@ message — is the page of that name below.
 | [using-subagents](guides/using-subagents.md) | guides |
 | [venice](providers/venice.md) | providers |
 | [view-flow](architecture/view-flow.md) | architecture |
+| [windows](architecture/windows.md) | architecture |
 | [write-streaming](tools/write-streaming.md) | tools |
 | [xai](providers/xai.md) | providers |
 

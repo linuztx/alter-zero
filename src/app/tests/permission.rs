@@ -33,6 +33,26 @@ fn type_text(app: &mut App, text: &str) {
 }
 
 #[test]
+fn ctrl_e_asks_to_explain_a_powershell_script_without_running_it() {
+    let call = crate::llm::tools::ToolCallRequest {
+        id: "call_1".into(),
+        name: "powershell".into(),
+        arguments: r#"{"command":"Get-Date"}"#.into(),
+    };
+    let request =
+        crate::llm::approval::permission_request(&call, None, None).expect("a review prompt");
+    let mut app = App::new();
+    app.open_permission(request.clone());
+    assert_eq!(
+        app.on_key(ctrl('e')),
+        Action::ResolvePermission {
+            request,
+            decision: PermissionDecision::Explain
+        }
+    );
+}
+
+#[test]
 fn a_request_replaces_the_composer_and_gives_the_draft_back_afterwards() {
     // The whole point of the stash: a prompt that lands mid-sentence must not
     // eat what the user was typing.

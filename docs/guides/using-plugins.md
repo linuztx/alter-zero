@@ -21,7 +21,7 @@ Or type a source and press **Enter**:
 | --- | --- |
 | `owner/repo`, optionally `owner/repo@ref` | That GitHub repository, at a branch or tag if you give one |
 | A git URL (`https://…`, `ssh://…`, `git@host:path`), optionally with `#ref` | That repository |
-| A path such as `~/work/plugins` or `./plugins` | That folder, read in place, so edits show up without updating |
+| A path such as `~/work/plugins`, `./plugins`, or `C:\work\plugins` on Windows | That folder, read in place, so edits show up without updating |
 
 From the shell, the same is:
 
@@ -30,7 +30,9 @@ alter-zero plugin marketplace add anthropics/claude-plugins-official
 ```
 
 Repositories are fetched with your own `git`, so a private repository works
-when your Git credentials or SSH agent already give you access.
+when your Git credentials or SSH agent already give you access. On native
+Windows, put Git for Windows' `git.exe` on `PATH`. A marketplace kept in a
+local directory does not need Git.
 
 A catalog at `.agents/plugins/marketplace.json` in the project you're working
 in, or in your home folder, is listed without being added. It is marked

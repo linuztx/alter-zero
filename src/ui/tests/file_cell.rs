@@ -417,8 +417,11 @@ fn a_sealed_write_without_a_path_waits_for_nothing() {
 
 #[test]
 fn the_header_shows_the_path_the_way_the_session_reads_paths() {
-    let drafts = drafts_with("/home/u/proj/src/a.py", "x = 1\n", false);
-    let paths = PathDisplay::new("/home/u/proj", Some("/home/u".into()));
+    let drafts = drafts_with(&native_path("/home/u/proj/src/a.py"), "x = 1\n", false);
+    let paths = PathDisplay::new(
+        native_path("/home/u/proj"),
+        Some(native_path("/home/u").into()),
+    );
     let lines = texts(&draft_cell_lines(
         draft(&drafts),
         None,

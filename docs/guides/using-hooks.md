@@ -107,8 +107,19 @@ Tool names are Alter Zero's own: `bash`, `read`, `write`, `edit`, `agent`,
 
 ## What a hook receives and returns
 
-The hook runs with `sh -c` in the session's working directory, and receives a
-JSON description of the event on its standard input:
+A hook runs in the session's working directory. On Unix, shell hooks run with
+`sh -c`. On native Windows, use `"shell": "powershell"` for a PowerShell script
+or use `"command": "program.exe", "args": [...]` to run a native executable
+without a shell. Include `"args": []` for an executable with no arguments.
+A Bash or unmarked shell hook is not translated, and a matching pre-tool guard
+in that form reports that it could not run. Rewrite the guard in PowerShell or
+move its logic into a native executable, then review the new handler before
+relying on it on Windows. A `PermissionRequest` hook that gives no verdict
+still falls through to the normal permission check; it does not deny the call.
+
+Every handler receives a UTF-8 JSON description of the event on standard input.
+In PowerShell, read it with `[Console]::In.ReadToEnd() | ConvertFrom-Json`.
+For example, a hook could receive:
 
 ```json
 {
@@ -261,9 +272,9 @@ Claude Code hooks mostly work as they are, with these differences:
   with `{` but isn't valid JSON is reported as an error.
 - Hooks run one at a time, and a `PostToolUse` block keeps the tool's output,
   adding the feedback after it.
-- Handlers of type `prompt`, `agent` or `mcp_tool`, `if` conditions, and
-  PowerShell hooks are skipped with a warning; `async` hooks run in order with
-  the rest.
+- Handlers of type `prompt`, `agent` or `mcp_tool`, and `if` conditions are
+  skipped with a warning. PowerShell hooks run on Windows only. `async` hooks
+  run in order with the rest.
 
 ## Turn hooks off
 

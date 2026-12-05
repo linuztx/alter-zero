@@ -249,9 +249,9 @@ impl App {
     /// Options: ↑/↓ move (wrapping at the ends), Enter takes the highlighted
     /// one, and `1`/`2`/`3` take one directly. **Shift+Tab** — the permission-mode
     /// toggle — selects the remember row on a `write`/`edit` prompt (choosing it
-    /// *is* the switch to edit mode), and on a `bash` prompt just flips the mode,
+    /// *is* the switch to edit mode), and on a shell prompt just flips the mode,
     /// the prompt staying open (the mode never covers commands). Esc aborts
-    /// the turn, Tab opens the amend field, and Ctrl+E asks a `bash` prompt
+    /// the turn, Tab opens the amend field, and Ctrl+E asks a shell prompt
     /// for an explanation.
     ///
     /// In the amend field the composer is live: every editing key goes to it,
@@ -278,7 +278,7 @@ impl App {
             && self
                 .permission
                 .as_ref()
-                .is_some_and(|p| p.request.kind == PermissionKind::Bash)
+                .is_some_and(|p| p.request.kind.is_shell())
         {
             return self.resolve_permission(PermissionDecision::Explain);
         }

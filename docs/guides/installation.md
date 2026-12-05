@@ -1,8 +1,9 @@
 # Install Alter Zero
 
-Alter Zero is a single binary. Install it with the one-line script, with npm,
-from the AUR on Arch Linux, in a Kali Linux container, or by building it from
-source. This page also covers checking the install and removing it.
+Alter Zero is a single binary. Use the one-line installer on Linux, macOS,
+or [Windows x64](#install-on-windows), or download a release archive. On
+Linux and macOS you can also use npm. This page covers installing, verifying,
+and uninstalling Alter Zero.
 
 ## What you need
 
@@ -10,7 +11,7 @@ source. This page also covers checking the install and removing it.
 | --- | --- |
 | **Linux** | x86_64 or arm64, with glibc 2.35 or newer (Ubuntu 22.04 and later, for example). `ldd --version` shows yours |
 | **macOS** | Intel or Apple silicon |
-| **Windows** | Inside WSL, as Linux |
+| **Windows** | Windows 10 (1809 or later) or Windows 11, x64. Use the PowerShell installer, the native ZIP, or a source build with MSVC. WSL can use the Linux release |
 | **Alpine and other musl systems** | Build from source; the release builds need glibc |
 | **Terminal** | Any modern terminal. Pictures show as real images in kitty, Ghostty, iTerm2 and WezTerm, and as coloured blocks elsewhere |
 
@@ -80,6 +81,32 @@ curl -fsSL https://raw.githubusercontent.com/linuztx/alter-zero/main/install.sh 
 
 Running the script again reinstalls, or upgrades to the newest release.
 
+## Install on Windows
+
+On Windows x64, run this in PowerShell (no administrator access needed):
+
+```powershell
+& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop 'https://raw.githubusercontent.com/linuztx/alter-zero/main/install.ps1').Content))
+```
+
+It downloads the ZIP from the latest release, verifies it against
+`SHA256SUMS`, and installs `%LOCALAPPDATA%\AlterZero\bin\alter-zero.exe`.
+The script adds the folder to your user `Path` and to the current shell, so
+`alter-zero --version` works right away from any folder. If another copy
+comes first on PATH, the installer shows you how to run the new one by its
+full path instead. Already-open terminals may need to be restarted from the
+Start menu to pick up the new PATH.
+
+Windows PowerShell 5.1 and PowerShell 7 both work; no separate ZIP tool is
+needed. The release must include a Windows x64 ZIP.
+
+Close Alter Zero and run the same line again to upgrade. To install a
+specific Windows release, set `$env:ALTER_ZERO_VERSION = 'vX.Y.Z'` before
+running the line, then clear it with `Remove-Item Env:ALTER_ZERO_VERSION`.
+You can also review [the script](../../install.ps1) first or
+[download the ZIP by hand](#windows-x64). If you are inside WSL, use the
+Linux command above instead.
+
 ## Install with npm
 
 ```bash
@@ -141,12 +168,33 @@ alter-zero
 
 `cargo install` puts the binary in `~/.cargo/bin`. A first build takes a few
 minutes. `cargo install --path . --profile dist` builds exactly what the
-releases ship, which is smaller but takes longer to build.
+releases ship on Linux and macOS. It is smaller but takes longer to build.
+
+### Build on native Windows
+
+Install [Rust with rustup](https://rustup.rs), Git for Windows, and Visual
+Studio Build Tools with **Desktop development with C++** (MSVC and a Windows
+SDK). Use a Windows console that supports VT escape sequences, such as
+Windows Terminal. Windows PowerShell is included with Windows; Bash and
+PowerShell 7 are not required.
+
+```powershell
+git clone https://github.com/linuztx/alter-zero.git
+Set-Location alter-zero
+cargo install --locked --path .
+alter-zero.exe --version
+```
+
+Cargo installs the executable to `$HOME\.cargo\bin` by default. To update a
+source build, pull the source and run `cargo install --locked --path .` again.
 
 ## Download a release by hand
 
-Each [release](https://github.com/linuztx/alter-zero/releases) has an archive
-for each platform and a `SHA256SUMS` file with their checksums:
+[GitHub releases](https://github.com/linuztx/alter-zero/releases) list the
+available archives and a `SHA256SUMS` file with their checksums. Older
+releases may not have a Windows ZIP.
+
+### Linux and macOS
 
 | Platform | Archive |
 | --- | --- |
@@ -168,9 +216,30 @@ tar -xzf "alter-zero-$VERSION-$TARGET.tar.gz"
 install -m 755 "alter-zero-$VERSION-$TARGET/alter-zero" ~/.local/bin/
 ```
 
-The check prints `OK` for a good download. Each archive holds the
-`alter-zero` binary with the `LICENSE`, `README.md` and `CHANGELOG.md` of that
-release.
+The check prints `OK` for a good download. Each archive holds the binary
+with the `LICENSE`, `README.md` and `CHANGELOG.md` of that release.
+
+### Windows x64
+
+From the same [GitHub release](https://github.com/linuztx/alter-zero/releases),
+download `alter-zero-vX.Y.Z-x86_64-pc-windows-msvc.zip` and `SHA256SUMS` into
+one folder. From that folder, verify the ZIP and run the extracted binary in
+PowerShell (replace `vX.Y.Z` with the tag you downloaded):
+
+```powershell
+$stem = 'alter-zero-vX.Y.Z-x86_64-pc-windows-msvc'
+$zip = "$stem.zip"
+$hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+if ((Get-Content -LiteralPath SHA256SUMS) -cnotcontains "$hash  $zip") {
+    throw "SHA256SUMS does not match $zip"
+}
+Expand-Archive -LiteralPath $zip -DestinationPath .
+& ".\$stem\alter-zero.exe" --version
+```
+
+Move `alter-zero.exe` to a folder on your `PATH` to run it from any project,
+or invoke it by its full path from your project folder. No installer,
+Visual C++ Redistributable or npm package is required.
 
 ## Check that it works
 
@@ -195,7 +264,9 @@ Remove the binary the way you installed it:
 
 | Installed with | Remove with |
 | --- | --- |
-| The script, or by hand | `rm ~/.local/bin/alter-zero` (or the directory you chose), and the `PATH` line if you added one |
+| Linux/macOS script or archive | `rm ~/.local/bin/alter-zero` (or the directory you chose), and the `PATH` line if you added one |
+| Windows PowerShell installer | Close Alter Zero, delete `%LOCALAPPDATA%\AlterZero\bin\alter-zero.exe`, and remove that folder's entry from your user `Path` in **Edit environment variables for your account** |
+| Windows ZIP | Close Alter Zero and delete the extracted files, including `alter-zero.exe` wherever you moved it |
 | npm | `npm uninstall -g @linuztx/alter-zero` |
 | The AUR | `sudo pacman -R alter-zero-bin` |
 | The container | `docker rm -f alter-zero-kali`, then `docker volume rm alter-zero-home alter-zero-workspace` to drop its data |

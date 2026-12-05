@@ -150,7 +150,7 @@ impl<'t> Session<'t> {
             ));
         }
 
-        let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+        let home = host::home_dir();
 
         // The session id, minted ONCE (it is nanos-derived — a second call is a
         // different id) and shared by everything that needs one: the temp tree
@@ -313,7 +313,7 @@ impl<'t> Session<'t> {
         // Tools row off, the offline dummy).
         let imagegen_provisional = imagegen_setup.is_some() && {
             let (providers, _) = config::startup_providers(home.as_deref());
-            let env_file = config::load_env_file(&config::env_file_path());
+            let env_file = config::load_env_file(config::env_file_path().as_deref());
             config::chatgpt_signin_id(&providers, &env_file).is_some()
         };
         let (mut found_skills, walk_errors) = alter_zero::llm::skill::load_skills(
@@ -485,9 +485,7 @@ impl<'t> Session<'t> {
             project_dir: alter_zero::trust::hooks_project_dir(
                 &cwd,
                 alter_zero::project_doc::find_project_root(&cwd).as_deref(),
-                std::env::var_os("HOME")
-                    .map(std::path::PathBuf::from)
-                    .as_deref(),
+                home.as_deref(),
             ),
             // The same tty-detach helper every other shell child gets.
             detach_helper: std::env::current_exe().ok(),
@@ -628,7 +626,8 @@ impl<'t> Session<'t> {
             },
         )
         .err();
-        let checkpoints_capable = refusal.is_none() && checkpoint::git_available();
+        let checkpoints_capable =
+            store_root.is_some() && refusal.is_none() && checkpoint::git_available();
         let mut checkpoints =
             CheckpointStore::new(store_root.as_deref(), &cwd, checkpoints_capable);
         checkpoints.set_enabled(settings.checkpoints_active());
@@ -1037,7 +1036,7 @@ impl<'t> Session<'t> {
         {
             return;
         }
-        let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+        let home = host::home_dir();
         let offered: Vec<String> = std::mem::take(&mut self.builtin_offers)
             .iter()
             .map(|path| ui::display_cwd(path, home.as_deref()))

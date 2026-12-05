@@ -150,11 +150,13 @@ impl AgentTools {
                 }
             })
         };
-        // `bashsend`, `bashwait`, `bashkill` and `bashlist` continue what a
-        // `bash` call started, so a type that may run commands may finish the
-        // ones it starts (docs/tools/bash-tools.md) — the legacy `bash_session`
-        // too.
-        listed(&name) || (crate::llm::tools::is_bash_family(&name) && listed("bash"))
+        use crate::llm::tools::{POWERSHELL_TOOL, is_bash_family, is_powershell_family};
+        // Shell grants include their companions. An existing Bash grant
+        // carries across to the Windows native shell family; an explicit
+        // PowerShell grant does not grant Bash (`docs/architecture/windows.md`).
+        listed(&name)
+            || (is_bash_family(&name) && listed("bash"))
+            || (is_powershell_family(&name) && (listed("bash") || listed(POWERSHELL_TOOL)))
     }
 
     /// Whether this set reaches a tool that expands secret placeholders
@@ -166,16 +168,12 @@ impl AgentTools {
         let Self::Only(entries) = self else {
             return true;
         };
-        [
-            "bash",
-            crate::llm::tools::BASH_SEND_TOOL,
-            crate::llm::tools::BASH_SESSION_TOOL_NAME,
-            "read",
-            "write",
-            "edit",
-        ]
-        .into_iter()
-        .any(|tool| self.allows(tool))
+        let offered = crate::llm::tools::TOOL_NAMES
+            .into_iter()
+            .filter(|tool| crate::secrets::expands_placeholders(tool));
+        // The legacy input tool remains callable on Unix, not in the catalog.
+        let legacy = (!cfg!(windows)).then_some(crate::llm::tools::BASH_SESSION_TOOL_NAME);
+        offered.chain(legacy).any(|tool| self.allows(tool))
             || entries.iter().any(|entry| {
                 entry
                     .trim()
@@ -612,6 +610,34 @@ mod tests {
     }
 
     #[test]
+    fn bash_and_powershell_grants_cover_the_native_shell_family() {
+        for grant in ["Bash", "PowerShell"] {
+            let tools = AgentTools::parse(grant);
+            for name in [
+                "powershell",
+                "powershellwait",
+                "powershellkill",
+                "powershelllist",
+            ] {
+                assert!(tools.allows(name), "{grant} must grant {name}");
+            }
+            assert!(!tools.allows("powershellsend"));
+            assert!(!tools.allows("powershellfoo"));
+        }
+        let explicit = AgentTools::parse("PowerShell");
+        assert!(
+            !explicit.allows("bash"),
+            "an explicit PowerShell grant is dialect-specific"
+        );
+        assert!(!explicit.allows("bashsend"));
+        assert_eq!(explicit.reaches_secrets(), cfg!(windows));
+        let wait_only = AgentTools::parse("PowerShellWait");
+        assert!(wait_only.allows("powershellwait"));
+        assert!(!wait_only.allows("powershell"));
+        assert!(!wait_only.reaches_secrets());
+    }
+
+    #[test]
     fn a_type_reaches_secrets_through_any_tool_that_expands_them() {
         // A subagent is briefed on the user's secrets when its tools can use
         // a placeholder (docs/slash-commands/secrets.md): the shell family, the file tools,
@@ -622,12 +648,15 @@ mod tests {
             "Read",
             "Write",
             "Edit",
-            "bashsend",
             "mcp__deepwiki__*",
             "mcp__gh__issue",
         ] {
             assert!(AgentTools::parse(tools).reaches_secrets(), "{tools}");
         }
+        assert_eq!(
+            AgentTools::parse("bashsend").reaches_secrets(),
+            !cfg!(windows)
+        );
         for tools in ["Skill", "TaskCreate, TaskUpdate", "Agent"] {
             assert!(!AgentTools::parse(tools).reaches_secrets(), "{tools}");
         }

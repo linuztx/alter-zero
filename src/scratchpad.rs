@@ -140,61 +140,67 @@ pub fn is_session_scratchpad(path: &Path) -> bool {
 mod tests {
     use super::*;
 
+    const DRIVE: &str = if cfg!(windows) { "C:" } else { "" };
+
+    fn absolute(path: &str) -> PathBuf {
+        PathBuf::from(format!("{DRIVE}{path}"))
+    }
+
     #[test]
     fn the_session_root_is_per_user_and_per_session() {
-        let root = session_root(Path::new("/tmp"), 1000, "18cea7cc0aee22c0-5d77f");
+        let root = session_root(&absolute("/tmp"), 1000, "18cea7cc0aee22c0-5d77f");
         assert_eq!(
             root,
-            PathBuf::from("/tmp/alter-zero-1000/18cea7cc0aee22c0-5d77f")
+            absolute("/tmp/alter-zero-1000/18cea7cc0aee22c0-5d77f")
         );
     }
 
     #[test]
     fn the_root_holds_a_scratchpad_beside_a_tasks_dir() {
-        let root = session_root(Path::new("/tmp"), 1000, "18cea7cc0aee22c0-5d77f");
+        let root = session_root(&absolute("/tmp"), 1000, "18cea7cc0aee22c0-5d77f");
         assert_eq!(
             scratchpad_dir(&root),
-            PathBuf::from("/tmp/alter-zero-1000/18cea7cc0aee22c0-5d77f/scratchpad")
+            absolute("/tmp/alter-zero-1000/18cea7cc0aee22c0-5d77f/scratchpad")
         );
         assert_eq!(
             tasks_dir(&root),
-            PathBuf::from("/tmp/alter-zero-1000/18cea7cc0aee22c0-5d77f/tasks")
+            absolute("/tmp/alter-zero-1000/18cea7cc0aee22c0-5d77f/tasks")
         );
         // The downscaled image payloads the backend re-sends each turn
         // (docs/rendering/images.md "Memory") live beside them.
         assert_eq!(
             images_dir(&root),
-            PathBuf::from("/tmp/alter-zero-1000/18cea7cc0aee22c0-5d77f/images")
+            absolute("/tmp/alter-zero-1000/18cea7cc0aee22c0-5d77f/images")
         );
     }
 
     #[test]
     fn contains_covers_only_absolute_paths_strictly_inside() {
-        let root = Path::new("/tmp/alter-zero-1000/s1/scratchpad");
+        let root = &absolute("/tmp/alter-zero-1000/s1/scratchpad");
         assert!(contains(
             root,
-            Path::new("/tmp/alter-zero-1000/s1/scratchpad/notes.md")
+            &absolute("/tmp/alter-zero-1000/s1/scratchpad/notes.md")
         ));
         assert!(contains(
             root,
-            Path::new("/tmp/alter-zero-1000/s1/scratchpad/a/b.txt")
+            &absolute("/tmp/alter-zero-1000/s1/scratchpad/a/b.txt")
         ));
         assert!(!contains(
             root,
-            Path::new("/tmp/alter-zero-1000/s1/scratchpad")
+            &absolute("/tmp/alter-zero-1000/s1/scratchpad")
         ));
         assert!(!contains(
             root,
-            Path::new("/tmp/alter-zero-1000/s1/tasks/x.output")
+            &absolute("/tmp/alter-zero-1000/s1/tasks/x.output")
         ));
         assert!(!contains(root, Path::new("notes.md")));
         assert!(!contains(
             root,
-            Path::new("/tmp/alter-zero-1000/s1/scratchpad/../../../etc/passwd")
+            &absolute("/tmp/alter-zero-1000/s1/scratchpad/../../../etc/passwd")
         ));
         assert!(!contains(
             root,
-            Path::new("/tmp/alter-zero-1000/s1/scratchpad-elsewhere/x")
+            &absolute("/tmp/alter-zero-1000/s1/scratchpad-elsewhere/x")
         ));
     }
 
@@ -206,7 +212,7 @@ mod tests {
             "/tmp/alter-zero-1000/18cea7cc0aee22c0-5d77f/scratchpad/notes.md",
             "/var/folders/x1/T/alter-zero-501/a-1/scratchpad/sub/b.py",
         ] {
-            assert!(is_session_scratchpad(Path::new(path)), "{path}");
+            assert!(is_session_scratchpad(&absolute(path)), "{path}");
         }
         for path in [
             // The directory itself, a sibling leaf, no session segment.
@@ -216,11 +222,13 @@ mod tests {
             // Not this app's per-user root.
             "/tmp/alter-zero-me/s1/scratchpad/notes.md",
             "/tmp/claude-1000/s1/scratchpad/notes.md",
-            // Relative, or climbing out.
-            "alter-zero-1000/s1/scratchpad/notes.md",
+            // Climbing out is not scratch work either.
             "/tmp/alter-zero-1000/s1/scratchpad/../../../../etc/passwd",
         ] {
-            assert!(!is_session_scratchpad(Path::new(path)), "{path}");
+            assert!(!is_session_scratchpad(&absolute(path)), "{path}");
         }
+        assert!(!is_session_scratchpad(Path::new(
+            "alter-zero-1000/s1/scratchpad/notes.md"
+        )));
     }
 }

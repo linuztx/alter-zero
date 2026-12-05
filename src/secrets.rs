@@ -295,8 +295,9 @@ pub fn validate_draft(draft: &SecretDraft, names: &[String]) -> Result<(), Secre
 /// since expanding there would put the value on the screen or in a context.
 #[must_use]
 pub fn expands_placeholders(tool: &str) -> bool {
-    use crate::llm::tools::{BASH_SEND_TOOL, BASH_SESSION_TOOL_NAME};
-    matches!(tool, "bash" | "read" | "write" | "edit")
+    use crate::llm::tools::{BASH_SEND_TOOL, BASH_SESSION_TOOL_NAME, is_shell_tool};
+    is_shell_tool(tool)
+        || matches!(tool, "read" | "write" | "edit")
         || tool == BASH_SEND_TOOL
         || tool == BASH_SESSION_TOOL_NAME
         || crate::mcp::is_mcp_tool(tool)
@@ -1806,6 +1807,14 @@ mod tests {
             "unknown",
         ] {
             assert!(!expands_placeholders(shown), "{shown}");
+        }
+    }
+
+    #[test]
+    fn only_the_powershell_launcher_expands_secret_placeholders() {
+        assert!(expands_placeholders("powershell"));
+        for name in ["powershellwait", "powershellkill", "powershelllist"] {
+            assert!(!expands_placeholders(name), "{name}");
         }
     }
 

@@ -142,7 +142,7 @@ included.
 | given | a pipe (a shell's `\|`) | the argument, then the pipe as a `<stdin>` block, read to its end however slow its writer |
 | given | a socket (what Node starts commands with — n8n) | the argument, then the socket as a `<stdin>` block — **if it says anything within 3 s** |
 | none, or `-` | not a terminal | stdin, read to its end |
-| `-` | a terminal | what is typed there, until Ctrl+D — `cat`'s rule |
+| `-` | a terminal | what is typed there, until Ctrl+D (Ctrl+Z then Enter on Windows) |
 | none | a terminal | usage error: nothing to answer |
 
 The `<stdin>` block is codex's, because a model told *what* came from a pipe
@@ -170,12 +170,15 @@ anything it is read to its end. A regular file never waits, and without an
 argument stdin *is* the prompt, so the read waits for its end exactly as
 asked.
 
-Input is read straight from the descriptor (never through std's buffer, so
-`poll` sees everything still to come), at most `STDIN_MAX_BYTES` (8 MiB —
-beyond any context window; the error says to save it to a file and name the
-file instead). It is decoded as UTF-8 with a BOM dropped, and a byte that is
-not UTF-8 reads as `U+FFFD` with a note on stderr: a log with one stray
-byte is still worth reading.
+The idle-socket guard is Unix-only. Unix reads the descriptor directly so
+`poll` sees everything still to come. Windows reads through stdio (including
+Unicode console input) and treats a redirected pipe or socket alike: it waits
+for EOF, with the same ten-second reminder if the input is still open.
+
+Both read at most `STDIN_MAX_BYTES` (8 MiB — beyond any context window; the
+error says to save it to a file and name the file instead). Input is decoded
+as UTF-8 with a BOM dropped, and a byte that is not UTF-8 reads as `U+FFFD`
+with a note on stderr: a log with one stray byte is still worth reading.
 
 ## What the run does
 
@@ -444,15 +447,15 @@ codex's item stream, closed by the result:
 | `0` | The run finished and its last turn completed. |
 | `1` | The last turn failed (provider error, a blocked prompt), `--max-turns` ran out, no model is configured, the prompt could not be read, nothing to continue / unknown session — each said on stderr, and in the JSON formats as the result. |
 | `2` | Usage error. |
-| `130` / `143` | Interrupted by `SIGINT` / `SIGTERM`. |
+| `130` | Interrupted by `SIGINT` (Unix) or Ctrl+C / Ctrl+Break (Windows). |
+| `143` | Interrupted by `SIGTERM` (Unix). |
 
-A signal is handled, not just suffered: it cancels the turn and runs the
-shutdown above — shells live in their own sessions (`setsid`) and MCP
-servers are children, so dying on the default action would orphan them —
-then prints the result (`error_interrupted`, a tool call still open
-completed `failed` ahead of it) and exits `128 + signal`. The handlers are
-installed before bootstrap starts any server, and the shutdown is bounded
-(`SessionEnd` has its two seconds), so nothing outlives the run.
+An interrupt handled during the session cancels the turn and runs the
+shutdown above, then prints the result (`error_interrupted`, a tool call
+still open completed `failed` ahead of it). The listeners are installed
+before bootstrap starts any server, and the shutdown is bounded
+(`SessionEnd` has its two seconds). On Windows, hard process termination
+is not a console interrupt and cannot run the shutdown path.
 
 ## Not in headless mode, on purpose
 

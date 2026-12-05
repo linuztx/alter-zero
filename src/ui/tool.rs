@@ -111,10 +111,7 @@ pub(super) fn tool_header_lines(
     let args = if crate::mcp::is_mcp_display_name(&tool.name) {
         crate::mcp::pretty_args(&tool.args)
     } else if is_command_tool(tool) {
-        // The commit idiom's scaffolding says nothing about the command —
-        // the header shows the message it carries (render-time only; the
-        // record, the prompt and the replay keep the command verbatim).
-        collapse_heredoc(&tool.args).unwrap_or_else(|| tool.args.clone())
+        display_command(tool)
     } else {
         // A file tool's summary **is** its path, and the header shows it the
         // way the session reads paths — relative under the cwd, `~`-relative
@@ -437,7 +434,21 @@ fn output_row(index: usize, text: String) -> Line<'static> {
     gutter_row(index, text, Some(tool_output_color()))
 }
 
-/// Is this a model **command tool** (`bash`) — rendered like the `!` shell cell
+/// The command in a tool header or group hint. Only Bash has the POSIX
+/// commit-message heredoc idiom; a matching string in PowerShell is literal.
+pub(super) fn display_command(tool: &ToolCall) -> String {
+    use crate::llm::tools::{POWERSHELL_DISPLAY, POWERSHELL_KILL_DISPLAY, POWERSHELL_WAIT_DISPLAY};
+    if !matches!(
+        tool.name.as_str(),
+        POWERSHELL_DISPLAY | POWERSHELL_KILL_DISPLAY | POWERSHELL_WAIT_DISPLAY
+    ) && let Some(command) = collapse_heredoc(&tool.args)
+    {
+        return command;
+    }
+    tool.args.clone()
+}
+
+/// Is this a model **command tool** — rendered like the `!` shell cell
 /// (a multi-line `⎿` peek, its `Exit code: N` frame stripped for display) and
 /// **tailed** live while running? Other generic backend tools keep the single
 /// collapsed peek line. See [`COMMAND_TOOL_NAMES`] and `docs/tools/tool-streaming.md`.
@@ -445,7 +456,7 @@ pub(super) fn is_command_tool(tool: &ToolCall) -> bool {
     !tool.shell && COMMAND_TOOL_NAMES.contains(&tool.name.as_str())
 }
 
-/// The live hint that says what Ctrl+B does to this running call: a `bash`
+/// The live hint that says what Ctrl+B does to this running call: a shell
 /// launch or a `!` command moves to the background, a call waiting on a
 /// session that already runs there — `bashwait`, `bashsend`, the legacy
 /// tool — or on an agent — `agentoutput` (`docs/agents/agent-tools.md`) — stops
@@ -456,8 +467,9 @@ pub(super) fn ctrl_b_hint(tool: &ToolCall) -> Option<&'static str> {
         return Some(TOOL_BACKGROUND_HINT);
     }
     match tool.name.as_str() {
-        "Bash" => Some(TOOL_BACKGROUND_HINT),
-        crate::llm::tools::BASH_WAIT_DISPLAY
+        "Bash" | crate::llm::tools::POWERSHELL_DISPLAY => Some(TOOL_BACKGROUND_HINT),
+        crate::llm::tools::POWERSHELL_WAIT_DISPLAY
+        | crate::llm::tools::BASH_WAIT_DISPLAY
         | crate::llm::tools::BASH_SEND_DISPLAY
         | crate::llm::tools::BASH_SESSION_TOOL_DISPLAY
         | crate::llm::tools::AGENT_OUTPUT_DISPLAY => Some(TOOL_STOP_WAITING_HINT),
@@ -833,7 +845,9 @@ pub(super) fn running_command_lines(
     // wire name; the legacy tool's has an underscore to put back.
     let arguments = tool.arguments.as_deref();
     let wait_ms = match tool.name.as_str() {
-        "Bash" => crate::llm::tools::bash_wait_ms(arguments),
+        "Bash" | crate::llm::tools::POWERSHELL_DISPLAY => {
+            crate::llm::tools::bash_wait_ms(arguments)
+        }
         // A wait on an agent, not a session (docs/agents/agent-tools.md).
         crate::llm::tools::AGENT_OUTPUT_DISPLAY => {
             crate::llm::tools::agent_output_wait_ms(arguments)

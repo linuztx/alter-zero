@@ -358,7 +358,7 @@ pub fn discover_skills_except(
 
 /// [`discover_skills`] over the roots this environment resolves to —
 /// `ALTER_ZERO_SKILLS_DIR` alone when it is set, else the project's, the
-/// config home's, and `$HOME`'s. `config_home` is passed in rather than read
+/// config home's, and the user's home. `config_home` is passed in rather than read
 /// here so the override that moves it (`ALTER_ZERO_CONFIG_DIR`) resolves once,
 /// at the boundary, the way `llm::hooks::hooks_file_path` takes it.
 ///
@@ -379,15 +379,21 @@ pub fn load_skills(
 }
 
 /// The roots this environment resolves to — [`skill_roots`] with the two
-/// environment reads (`$HOME`, `ALTER_ZERO_SKILLS_DIR`) and the `.git`
-/// walk-up applied.
+/// environment reads (native home and `ALTER_ZERO_SKILLS_DIR`) and the
+/// `.git` walk-up applied.
 ///
 /// The **one** place those reads happen, so the `/skills` menu can name
 /// exactly the roots the walk used: two call sites resolving them separately
 /// is how a menu comes to advertise a directory nothing was ever read from.
 #[must_use]
 pub fn resolved_skill_roots(cwd: &Path, config_home: Option<&Path>) -> Vec<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    #[cfg(windows)]
+    let home_var = "USERPROFILE";
+    #[cfg(unix)]
+    let home_var = "HOME";
+    let home = std::env::var_os(home_var)
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute());
     let override_dir = override_dir();
     let project_root = crate::project_doc::find_project_root(cwd);
     skill_roots(
@@ -629,6 +635,55 @@ mod tests {
     fn a_homeless_environment_still_has_project_roots() {
         let roots = skill_roots(Path::new("/work"), None, None, None, None);
         assert_eq!(roots.len(), 3, "{roots:?}");
+    }
+
+    #[test]
+    fn personal_skill_roots_use_an_absolute_native_home() {
+        // Isolate the real env reads in a fresh process, never mutating the
+        // test runner's environment while other skills are being discovered.
+        const PROBE: &str = "ALTER_ZERO_TEST_SKILL_HOME";
+        let cwd = std::env::current_dir().unwrap();
+        if let Some(home) = std::env::var_os(PROBE).map(PathBuf::from) {
+            let roots = resolved_skill_roots(&cwd, None);
+            assert_eq!(
+                roots
+                    .into_iter()
+                    .filter(|p| !p.starts_with(&cwd))
+                    .collect::<Vec<_>>(),
+                if home.is_absolute() {
+                    vec![home.join(".agents/skills"), home.join(".claude/skills")]
+                } else {
+                    Vec::new()
+                }
+            );
+            return;
+        }
+        let work = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        for home in [home.path(), Path::new("relative-home")] {
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .arg("--exact")
+                .arg("llm::skill::tests::personal_skill_roots_use_an_absolute_native_home")
+                .current_dir(work.path())
+                .env(PROBE, home)
+                .env_remove("ALTER_ZERO_SKILLS_DIR")
+                .env(
+                    "HOME",
+                    if cfg!(windows) {
+                        Path::new("wrong-home")
+                    } else {
+                        home
+                    },
+                )
+                .env("USERPROFILE", home)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stdout)
+            );
+        }
     }
 
     #[test]
@@ -1063,7 +1118,12 @@ mod tests {
     fn skill_load_state_follows_replayed_resumed_compacted_and_rewound_history() {
         let tmp = tempfile::tempdir().expect("tempdir");
         // Match a complete rendered header, not a path parsed from one line.
-        let root = tmp.path().join("skills\n\nwith newlines");
+        let root = tmp.path().join(if cfg!(windows) {
+            // Windows filenames cannot contain newlines.
+            "skills with spaces"
+        } else {
+            "skills\n\nwith newlines"
+        });
         write_skill(&root, "x", &skill_md("X.", "instructions"));
         let (skills, _) = discover_skills(&[root]);
         let registry = SkillRegistry::new(skills);
@@ -1781,7 +1841,13 @@ mod tests {
                     dirs.push(path);
                 } else {
                     let relative = path.strip_prefix(&root).expect("under the root");
-                    authored.push(relative.to_string_lossy().into_owned());
+                    // Embedded asset keys use `/`, regardless of the host.
+                    let key = relative
+                        .components()
+                        .map(|component| component.as_os_str().to_string_lossy())
+                        .collect::<Vec<_>>()
+                        .join("/");
+                    authored.push(key);
                 }
             }
         }

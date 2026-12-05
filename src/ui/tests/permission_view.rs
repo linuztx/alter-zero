@@ -45,6 +45,35 @@ fn rows(app: &App, width: u16, height: u16) -> Vec<String> {
 }
 
 #[test]
+fn a_powershell_permission_prompt_shows_its_exact_script() {
+    let script = r"& .\test.ps1 -Name test";
+    let arguments = serde_json::json!({"command": script, "description":"Run the tests"});
+    let call = crate::llm::tools::ToolCallRequest {
+        id: "call_1".into(),
+        name: "powershell".into(),
+        arguments: arguments.to_string(),
+    };
+    let request =
+        crate::llm::approval::permission_request(&call, None, None).expect("a review prompt");
+    let app = app_with(request.clone());
+    let text = rows(&app, 100, 40).join("\n");
+    for phrase in [
+        "PowerShell command",
+        script,
+        "Run the tests",
+        "This command requires approval",
+        "ctrl+e",
+    ] {
+        assert!(text.contains(phrase), "missing {phrase}: {text}");
+    }
+    assert!(
+        text.contains(&format!("Yes, and don't ask again for: {script}")),
+        "{text}"
+    );
+    assert_eq!(crate::ui::permission_remember_label(&request), script);
+}
+
+#[test]
 fn a_file_prompt_is_framed_by_rules_around_a_dashed_body() {
     let app = app_with(request(PermissionKind::Write, "hello.py", WRITE_BODY));
     let lines = rows(&app, 60, 40);
@@ -1512,12 +1541,12 @@ fn the_target_row_reads_by_the_cells_path_rule() {
     // under home, absolute elsewhere. The request's own `target` stays the
     // verbatim path — it is what the rule engine and the model see.
     let paths = PathDisplay::new(
-        "/home/linuztx/Codes/tests",
-        Some(std::path::PathBuf::from("/home/linuztx")),
+        native_path("/home/linuztx/Codes/tests"),
+        Some(native_path("/home/linuztx").into()),
     );
     let mut app = app_with(request(
         PermissionKind::Write,
-        "/home/linuztx/hello.py",
+        &native_path("/home/linuztx/hello.py"),
         WRITE_BODY,
     ));
     app.set_path_display(paths.clone());
@@ -1530,14 +1559,15 @@ fn the_target_row_reads_by_the_cells_path_rule() {
     );
     let mut app = app_with(request(
         PermissionKind::Edit,
-        "/home/linuztx/Codes/tests/script.py",
+        &native_path("/home/linuztx/Codes/tests/script.py"),
         EDIT_BODY,
     ));
     app.set_path_display(paths.clone());
     assert_eq!(rows(&app, 60, 40)[2].trim(), "script.py");
-    let mut app = app_with(request(PermissionKind::Write, "/tmp/x.py", WRITE_BODY));
+    let outside = native_path("/tmp/x.py");
+    let mut app = app_with(request(PermissionKind::Write, &outside, WRITE_BODY));
     app.set_path_display(paths);
-    assert_eq!(rows(&app, 60, 40)[2].trim(), "/tmp/x.py");
+    assert_eq!(rows(&app, 60, 40)[2].trim(), outside);
 }
 
 #[test]
@@ -1546,17 +1576,17 @@ fn the_pending_cell_above_the_prompt_shortens_with_its_header() {
     // file identically.
     let mut app = App::new();
     app.set_path_display(PathDisplay::new(
-        "/home/linuztx/Codes/tests",
-        Some(std::path::PathBuf::from("/home/linuztx")),
+        native_path("/home/linuztx/Codes/tests"),
+        Some(native_path("/home/linuztx").into()),
     ));
     app.begin_stream();
     app.start_tool_batch(&[ToolCallSummary {
         name: "Write".to_string(),
-        args: "/home/linuztx/Codes/tests/tt.py".to_string(),
+        args: native_path("/home/linuztx/Codes/tests/tt.py"),
     }]);
     app.open_permission(request(
         PermissionKind::Write,
-        "/home/linuztx/Codes/tests/tt.py",
+        &native_path("/home/linuztx/Codes/tests/tt.py"),
         WRITE_BODY,
     ));
     let lines = rows(&app, 70, 40);

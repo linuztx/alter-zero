@@ -1,4 +1,5 @@
-//! Shared subprocess spawning for every shell command the app runs — the
+//! Shared subprocess spawning (`docs/architecture/windows.md` on Windows).
+//! On Unix, every shell command the app runs — the
 //! model's `bash` tool ([`crate::llm::exec`]), its `run_in_background`
 //! launches ([`crate::background`]), and the user's `!` shell (`main.rs`) —
 //! **detached from the TUI's controlling terminal** (`docs/tools/tty-detach.md` —
@@ -32,7 +33,7 @@
 //! 2. **`HelperReexec`** — a re-exec of **our own binary** in a helper mode:
 //!    `{current_exe} {DETACH_ARG} {command}`. `main()` calls
 //!    [`run_detached_exec_if_requested`] as its very first statement; in
-//!    helper mode that calls the safe [`rustix::process::setsid`] wrapper and
+//!    helper mode that calls the safe `rustix::process::setsid` wrapper and
 //!    `exec`s `sh -c {command}` **in place** (same pid), never returning. This
 //!    is what keeps macOS / minimal images — no `setsid` binary there — from
 //!    degrading back to the attached bug. Opt-in per process (`detach_helper`
@@ -79,15 +80,33 @@
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+#[cfg(unix)]
+use std::process::Child;
+use std::process::{Command, Stdio};
+
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use self::windows::{ShellChild, spawn_program_with};
+#[cfg(windows)]
+pub use windows_spawn::Stdio as ShellStdio;
+
+/// The owned child of a captured shell command.
+#[cfg(unix)]
+pub type ShellChild = Child;
+#[cfg(unix)]
+pub use std::process::Stdio as ShellStdio;
 
 /// The sentinel first argument that selects the detached-exec helper mode —
 /// obscure enough that no real TUI invocation collides with it.
 pub const DETACH_ARG: &str = "__alter-zero-detached-exec";
 
-/// The shell a command runs under unless its caller names another: the `!`
-/// shell's and the hooks runner's, whose commands were always `sh -c`.
+/// The shell a command runs under unless its caller names another.
+#[cfg(unix)]
 pub const DEFAULT_SHELL: &str = "sh";
+/// The inbox PowerShell executable on Windows.
+#[cfg(windows)]
+pub const DEFAULT_SHELL: &str = "powershell.exe";
 
 /// The first `program` on `path` — `{entry}/{program}` for an absolute entry
 /// that `installed` says holds it. Relative and empty entries are skipped: to
@@ -111,6 +130,7 @@ pub fn find_on_path(
 /// [`DEFAULT_SHELL`]. Looked up once per process. Run non-login and
 /// non-interactive (`bash -c`), so it reads no profile or rc file: the
 /// environment the TUI was started with is the one every command gets.
+#[cfg(unix)]
 #[must_use]
 pub fn tool_shell() -> &'static Path {
     static SHELL: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
@@ -122,6 +142,14 @@ pub fn tool_shell() -> &'static Path {
         )
         .unwrap_or_else(|| PathBuf::from(DEFAULT_SHELL))
     })
+}
+
+/// The absolute path of Windows' inbox PowerShell, not a program selected
+/// from the project directory or its PATH.
+#[cfg(windows)]
+#[must_use]
+pub fn tool_shell() -> &'static Path {
+    windows::tool_shell()
 }
 
 /// Is `path` a file this process may execute? (The `installed` test
@@ -317,19 +345,13 @@ fn push_shell_arg(cmd: &mut Command, shell: &Path) {
     }
 }
 
-/// Spawn `command` under `sh -c`, detached from the controlling terminal where
-/// possible — the [`tiers`] chain, falling through **only** on `NotFound` (a
-/// missing `setsid` binary; a `detach_helper` whose file was replaced or
-/// deleted mid-session). Any other spawn error surfaces immediately — masking
-/// it behind a degraded retry would hide the real failure.
-///
-/// In every tier the returned child's `id()` is its process-group id, so
-/// callers kill the whole tree with `kill -KILL -{child.id()}`; its stdin is
-/// `/dev/null` and its stdout/stderr are pipes for the caller to drain.
+/// Spawn a command under the host's default shell, detached from the app's
+/// terminal. Stdin is null and stdout/stderr are piped. On Unix the child
+/// leads its process group; on Windows it owns a Job Object.
 ///
 /// # Errors
-/// The underlying spawn error when even the last tier can't start.
-pub fn spawn_detached_shell(detach_helper: Option<&Path>, command: &str) -> io::Result<Child> {
+/// The underlying spawn error when the shell can't start.
+pub fn spawn_detached_shell(detach_helper: Option<&Path>, command: &str) -> io::Result<ShellChild> {
     spawn_shell_with(detach_helper, command, |_| {})
 }
 
@@ -342,8 +364,16 @@ pub fn spawn_detached_in(
     detach_helper: Option<&Path>,
     shell: &Path,
     command: &str,
-) -> io::Result<Child> {
-    spawn_tiers(detach_helper, shell, command, |_| {})
+) -> io::Result<ShellChild> {
+    #[cfg(unix)]
+    {
+        spawn_tiers(detach_helper, shell, command, |_| {})
+    }
+    #[cfg(windows)]
+    {
+        let _ = detach_helper;
+        windows::spawn_shell(shell, command, |_| {})
+    }
 }
 
 /// [`spawn_detached_shell`] with the caller adjusting each tier's `Command`
@@ -363,15 +393,30 @@ pub fn spawn_detached_in(
 ///
 /// # Errors
 /// The underlying spawn error when even the last tier can't start.
+#[cfg(unix)]
 pub fn spawn_shell_with(
     detach_helper: Option<&Path>,
     command: &str,
     configure: impl Fn(&mut Command),
-) -> io::Result<Child> {
+) -> io::Result<ShellChild> {
     spawn_tiers(detach_helper, Path::new(DEFAULT_SHELL), command, configure)
 }
 
-/// The tier walk every detached spawn shares, under `shell`.
+/// Spawn PowerShell without a console, customizing its stdio, cwd or environment.
+///
+/// # Errors
+/// The underlying spawn error when PowerShell cannot start.
+#[cfg(windows)]
+pub fn spawn_shell_with(
+    _detach_helper: Option<&Path>,
+    command: &str,
+    configure: impl Fn(&mut windows_spawn::Command),
+) -> io::Result<ShellChild> {
+    windows::spawn_shell(tool_shell(), command, configure)
+}
+
+/// The tier walk every detached Unix spawn shares, under `shell`.
+#[cfg(unix)]
 fn spawn_tiers(
     detach_helper: Option<&Path>,
     shell: &Path,
@@ -514,18 +559,18 @@ fn group_runs(_pgid: u32) -> bool {
     true
 }
 
-/// Non-unix fallback: no process groups to outlive the command.
-#[cfg(not(unix))]
+/// Windows doesn't infer stranded work from a process-group query. The job
+/// still reaps every remaining process when the command finishes.
+#[cfg(windows)]
 #[must_use]
-pub fn group_outlives(_child: &Child) -> bool {
+pub fn group_outlives(_child: &ShellChild) -> bool {
     false
 }
 
-/// Non-unix fallback: no process groups — just kill and reap the direct child.
-#[cfg(not(unix))]
-pub fn kill_process_group(child: &mut Child) {
-    let _ = child.kill();
-    let _ = child.wait();
+/// Terminate the Windows child's Job Object and wait for the direct child.
+#[cfg(windows)]
+pub fn kill_process_group(child: &mut ShellChild) {
+    child.stop();
 }
 
 /// The `main()` hook for the helper mode: when the process was invoked as
@@ -579,20 +624,10 @@ pub fn run_detached_exec_if_requested() {
     }
     #[cfg(not(unix))]
     {
-        // No controlling terminal to escape (and no TTY sessions off Unix);
-        // run the command and mirror its exit so the waiting parent sees the
-        // same status.
-        let _ = tty;
-        match Command::new(&shell).arg("-c").arg(&command).status() {
-            Ok(status) => std::process::exit(status.code().unwrap_or(1)),
-            Err(err) => {
-                eprintln!(
-                    "alter-zero: failed to run {}: {err}",
-                    shell.to_string_lossy()
-                );
-                std::process::exit(127);
-            }
-        }
+        // Windows uses a Job Object at process creation; it never re-execs.
+        let _ = (tty, shell, command);
+        eprintln!("alter-zero: the Unix detached-exec helper is unavailable on Windows");
+        std::process::exit(2);
     }
 }
 
@@ -628,6 +663,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_setsid_tier_wraps_sh_dash_c() {
         let (prog, args) = argv(&command_for(&DetachTier::SetsidBinary, "echo hi"));
@@ -635,6 +671,7 @@ mod tests {
         assert_eq!(args, ["sh", "-c", "echo hi"].map(OsString::from));
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_helper_tier_is_the_reexec_protocol() {
         // The spawner side of the argv protocol the main() hook parses:
@@ -672,6 +709,7 @@ mod tests {
         assert_eq!(args, ["-c", "sh", "-c", "python3 -q"].map(OsString::from));
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_helper_tty_tier_is_its_own_reexec_protocol() {
         // A second sentinel, so the helper knows to take stdin — the
@@ -716,6 +754,7 @@ mod tests {
         assert_eq!(built_binary_beside(Path::new("alter_zero")), None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_tool_shell_is_the_first_bash_on_path() {
         let path = OsString::from("relative:/opt/none::/usr/local/bin:/usr/bin");
@@ -755,6 +794,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_tier_runs_the_shell_it_is_handed() {
         let bash = Path::new("/usr/bin/bash");
@@ -805,6 +845,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn bash_syntax_runs_under_the_tool_shell() {
         // What the tool's name promises (docs/tools/bash-tools.md): `[[ ]]`, brace
@@ -830,6 +871,53 @@ mod tests {
         assert_eq!(out, "1 2 3\nsourced\n");
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn windows_shell_preserves_powershell_syntax_unicode_and_exit_status() {
+        let mut child = spawn_detached_shell(
+            None,
+            "Write-Output ('café ' + \"東京\"); [Console]::Error.WriteLine('stderr');\nexit 7",
+        )
+        .expect("native PowerShell starts without Bash");
+        let mut out = String::new();
+        let mut err = String::new();
+        child
+            .stdout
+            .take()
+            .unwrap()
+            .read_to_string(&mut out)
+            .unwrap();
+        child
+            .stderr
+            .take()
+            .unwrap()
+            .read_to_string(&mut err)
+            .unwrap();
+        assert_eq!(child.wait().unwrap().code(), Some(7));
+        assert_eq!(out.trim_end(), "café 東京");
+        assert!(err.lines().any(|line| line == "stderr"), "{err:?}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_shell_propagates_native_exit_and_prints_plain_powershell_errors() {
+        for (script, code) in [("cmd.exe /d /c 'exit 9'", 9), ("Write-Error 'failed'", 1)] {
+            let mut child = spawn_detached_shell(None, script).unwrap();
+            let mut err = String::new();
+            child
+                .stderr
+                .take()
+                .unwrap()
+                .read_to_string(&mut err)
+                .unwrap();
+            assert_eq!(child.wait().unwrap().code(), Some(code), "{err}");
+            if code == 1 {
+                assert!(err.contains("failed") && !err.contains("CLIXML"), "{err}");
+            }
+        }
+    }
+
+    #[cfg(unix)]
     #[test]
     fn the_attached_tier_is_a_plain_sh_dash_c() {
         let (prog, args) = argv(&command_for(&DetachTier::Attached, "echo hi"));
@@ -837,6 +925,7 @@ mod tests {
         assert_eq!(args, ["-c", "echo hi"].map(OsString::from));
     }
 
+    #[cfg(unix)]
     #[test]
     fn spawn_shell_with_hands_the_caller_a_stdin_pipe_to_write_on() {
         // The hooks runner's whole requirement: the shared stdio is `/dev/null`
@@ -862,6 +951,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn spawn_shell_with_can_set_the_working_directory_and_environment() {
         let dir = std::env::temp_dir();
@@ -883,6 +973,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn spawn_detached_shell_still_gets_the_default_null_stdin() {
         // The other children must not have changed: a read on stdin sees EOF
@@ -899,6 +990,7 @@ mod tests {
         assert_eq!(out.trim(), "done");
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_attached_tier_actually_runs_the_command() {
         // Not just argv shape: the last-resort tier must spawn and report the
@@ -944,6 +1036,7 @@ mod tests {
     /// layers. `setsid` (never spawned as a group leader) execs `sh` in place
     /// — a wrapper that instead forked and waited would swallow the code and
     /// break the `Exit code: N` framing the model reads.
+    #[cfg(unix)]
     #[test]
     fn output_and_exit_status_propagate_through_the_chain() {
         let mut child = spawn_detached_shell(None, "echo hi; exit 7").expect("spawns");

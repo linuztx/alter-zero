@@ -1,5 +1,5 @@
 //! The **auto mode classifier** (`docs/tools/permissions.md`): the silent LLM
-//! safety check a `bash` command — or an MCP tool call (`docs/extensions/mcp.md`) —
+//! safety check a shell command — or an MCP tool call (`docs/extensions/mcp.md`) —
 //! goes through in [`PermissionMode::Auto`] instead of the user prompt —
 //! Claude Code's auto-mode classifier, on the session's own provider.
 //!
@@ -84,6 +84,10 @@ fn fenced(payload: &str) -> String {
 /// `Command:` block of its own among them. Pure — unit-tested.
 #[must_use]
 pub fn classifier_user_prompt(command: &str, description: Option<&str>, cwd: &str) -> String {
+    shell_prompt(command, description, cwd, "")
+}
+
+fn shell_prompt(command: &str, description: Option<&str>, cwd: &str, dialect: &str) -> String {
     let description = match description
         .map(flatten_one_line)
         .filter(|description| !description.is_empty())
@@ -92,14 +96,15 @@ pub fn classifier_user_prompt(command: &str, description: Option<&str>, cwd: &st
         None => String::new(),
     };
     format!(
-        "Working directory: {cwd}\n{description}Command:\n{command}",
+        "Working directory: {cwd}\n{dialect}{description}Command:\n{command}",
         cwd = flatten_one_line(cwd),
         command = fenced(command),
     )
 }
 
 /// The classifier's one user message for a whole request (`docs/extensions/mcp.md`): a
-/// `bash` request keeps the [`classifier_user_prompt`] command shape, and an
+/// `bash` request keeps the [`classifier_user_prompt`] command shape,
+/// PowerShell names the dialect, and an
 /// MCP request gets the tool-call shape — the tool named `{server} - {tool}`
 /// the way the prompt and the cell name it, the server's own description when
 /// it gave one (a claim about the tool, like the agent's command description),
@@ -143,6 +148,12 @@ pub fn classifier_request_prompt(request: &PermissionRequest, cwd: &str) -> Stri
                 input = fenced(request.body.trim_end()),
             )
         }
+        PermissionKind::PowerShell => shell_prompt(
+            &request.target,
+            request.detail.as_deref(),
+            &cwd,
+            "Shell dialect: Windows PowerShell\n",
+        ),
         _ => classifier_user_prompt(&request.target, request.detail.as_deref(), &cwd),
     }
 }
@@ -814,6 +825,32 @@ mod tests {
         assert_eq!(
             classifier_request_prompt(&request, "/p"),
             classifier_user_prompt("ls -la", Some("List files"), "/p")
+        );
+    }
+
+    #[test]
+    fn the_powershell_classifier_prompt_names_the_dialect_outside_the_fence() {
+        let script = "Write-Output @'\n```\n'@";
+        let call = super::super::tools::ToolCallRequest {
+            id: "call_1".into(),
+            name: "powershell".into(),
+            arguments: serde_json::json!({"command": script, "description": "Show\ntext"})
+                .to_string(),
+        };
+        let request = super::super::approval::permission_request(&call, None, None)
+            .expect("a PowerShell launch requires review");
+        let prompt = classifier_request_prompt(&request, r"C:\repo");
+        assert!(
+            prompt.contains("Shell dialect: Windows PowerShell\n"),
+            "{prompt}"
+        );
+        assert!(
+            prompt.contains("Agent's description: Show text\n"),
+            "{prompt}"
+        );
+        assert!(
+            prompt.contains(&format!("````\n{script}\n````")),
+            "{prompt}"
         );
     }
 

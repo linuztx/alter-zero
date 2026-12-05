@@ -516,12 +516,23 @@ fn background_tool_resolves_the_front_call_as_backgrounded() {
 
 // --- the file tools' path display (docs/tools/tools.md "Path display") ---
 
-/// The session policy of the worked example: launched in
-/// `~/Codes/tests`, home `/home/linuztx`.
+// The policy is lexical: test an absolute path without touching a real drive.
+const DRIVE: &str = if cfg!(windows) { "C:" } else { "" };
+const FILE_URL_ROOT: &str = if cfg!(windows) {
+    "file:///C:/"
+} else {
+    "file:///"
+};
+
+fn absolute(path: &str) -> String {
+    format!("{DRIVE}{path}")
+}
+
+/// The session policy of the worked example: launched in `~/Codes/tests`.
 fn paths() -> PathDisplay {
     PathDisplay::new(
-        "/home/linuztx/Codes/tests",
-        Some(std::path::PathBuf::from("/home/linuztx")),
+        absolute("/home/linuztx/Codes/tests"),
+        Some(absolute("/home/linuztx").into()),
     )
 }
 
@@ -529,18 +540,21 @@ fn paths() -> PathDisplay {
 fn a_path_under_the_cwd_reads_relative_to_it() {
     let paths = paths();
     assert_eq!(
-        paths.display("/home/linuztx/Codes/tests/hello.py"),
+        paths.display(&absolute("/home/linuztx/Codes/tests/hello.py")),
         "hello.py"
     );
     assert_eq!(
-        paths.display("/home/linuztx/Codes/tests/hello/hello.py"),
+        paths.display(&absolute("/home/linuztx/Codes/tests/hello/hello.py")),
         "hello/hello.py"
     );
-    assert_eq!(paths.display("/home/linuztx/Codes/tests"), ".");
+    assert_eq!(paths.display(&absolute("/home/linuztx/Codes/tests")), ".");
     // Trailing separators and dot segments collapse lexically.
-    assert_eq!(paths.display("/home/linuztx/Codes/tests/dir/"), "dir");
     assert_eq!(
-        paths.display("/home/linuztx/Codes/tests/./a/../hello.py"),
+        paths.display(&absolute("/home/linuztx/Codes/tests/dir/")),
+        "dir"
+    );
+    assert_eq!(
+        paths.display(&absolute("/home/linuztx/Codes/tests/./a/../hello.py")),
         "hello.py"
     );
 }
@@ -548,26 +562,41 @@ fn a_path_under_the_cwd_reads_relative_to_it() {
 #[test]
 fn a_path_outside_the_cwd_but_under_home_reads_tilde_relative() {
     let paths = paths();
-    assert_eq!(paths.display("/home/linuztx/hello.py"), "~/hello.py");
+    assert_eq!(
+        paths.display(&absolute("/home/linuztx/hello.py")),
+        "~/hello.py"
+    );
     // Even a near sibling — the rule is "where is it", not "how far away":
     // a `../other/x.py` climb says less than `~/Codes/other/x.py` does.
     assert_eq!(
-        paths.display("/home/linuztx/Codes/other/x.py"),
+        paths.display(&absolute("/home/linuztx/Codes/other/x.py")),
         "~/Codes/other/x.py"
     );
-    assert_eq!(paths.display("/home/linuztx"), "~");
+    assert_eq!(paths.display(&absolute("/home/linuztx")), "~");
 }
 
 #[test]
 fn a_path_outside_home_reads_absolute() {
     let paths = paths();
-    assert_eq!(paths.display("/tmp/x.py"), "/tmp/x.py");
-    assert_eq!(paths.display("/etc/hosts"), "/etc/hosts");
-    assert_eq!(paths.display("/tmp/./a/../x.py"), "/tmp/x.py");
+    assert_eq!(paths.display(&absolute("/tmp/x.py")), absolute("/tmp/x.py"));
+    assert_eq!(
+        paths.display(&absolute("/etc/hosts")),
+        absolute("/etc/hosts")
+    );
+    assert_eq!(
+        paths.display(&absolute("/tmp/./a/../x.py")),
+        absolute("/tmp/x.py")
+    );
     // Another user's home is not `~` — nor is a directory whose name merely
     // starts with the home's (component-wise containment).
-    assert_eq!(paths.display("/home/other/x.py"), "/home/other/x.py");
-    assert_eq!(paths.display("/home/linuztxx/f"), "/home/linuztxx/f");
+    assert_eq!(
+        paths.display(&absolute("/home/other/x.py")),
+        absolute("/home/other/x.py")
+    );
+    assert_eq!(
+        paths.display(&absolute("/home/linuztxx/f")),
+        absolute("/home/linuztxx/f")
+    );
 }
 
 #[test]
@@ -583,13 +612,13 @@ fn a_relative_path_resolves_against_the_cwd_first() {
 
 #[test]
 fn without_a_home_the_tilde_rule_is_skipped() {
-    let paths = PathDisplay::new("/home/linuztx/Codes/tests", None);
+    let paths = PathDisplay::new(absolute("/home/linuztx/Codes/tests"), None);
     assert_eq!(
-        paths.display("/home/linuztx/hello.py"),
-        "/home/linuztx/hello.py"
+        paths.display(&absolute("/home/linuztx/hello.py")),
+        absolute("/home/linuztx/hello.py")
     );
     assert_eq!(
-        paths.display("/home/linuztx/Codes/tests/hello.py"),
+        paths.display(&absolute("/home/linuztx/Codes/tests/hello.py")),
         "hello.py"
     );
 }
@@ -599,36 +628,38 @@ fn the_verbatim_policy_leaves_every_path_as_given() {
     // The unit-test default (and the policy of a session whose cwd is
     // unreadable): the header echoes the argument exactly.
     for path in [
-        "/home/linuztx/Codes/tests/hello.py",
-        "/home/linuztx/hello.py",
-        "/tmp/./x.py",
-        "../rel/path.txt",
+        absolute("/home/linuztx/Codes/tests/hello.py"),
+        absolute("/home/linuztx/hello.py"),
+        absolute("/tmp/./x.py"),
+        "../rel/path.txt".to_string(),
     ] {
-        assert_eq!(PathDisplay::VERBATIM.display(path), path);
-        assert_eq!(PathDisplay::default().display(path), path);
+        assert_eq!(PathDisplay::VERBATIM.display(&path), path);
+        assert_eq!(PathDisplay::default().display(&path), path);
     }
     // A relative cwd has nothing to relate to: verbatim as well.
     assert_eq!(
-        PathDisplay::new("relative", None).display("/tmp/x.py"),
-        "/tmp/x.py"
+        PathDisplay::new("relative", None).display(&absolute("/tmp/x.py")),
+        absolute("/tmp/x.py")
     );
 }
 
 #[test]
 fn the_policy_knows_the_sessions_scratchpad_and_any_sessions_layout() {
     // This session's own, wherever ALTER_ZERO_SCRATCHPAD_DIR put it…
-    let paths = paths().with_scratchpad(Some("/home/linuztx/scratch".into()));
-    assert!(paths.in_scratchpad("/home/linuztx/scratch/guess.py"));
-    assert!(!paths.in_scratchpad("/home/linuztx/scratch"));
-    assert!(!paths.in_scratchpad("/home/linuztx/hello.py"));
+    let paths = paths().with_scratchpad(Some(absolute("/home/linuztx/scratch").into()));
+    assert!(paths.in_scratchpad(&absolute("/home/linuztx/scratch/guess.py")));
+    assert!(!paths.in_scratchpad(&absolute("/home/linuztx/scratch")));
+    assert!(!paths.in_scratchpad(&absolute("/home/linuztx/hello.py")));
     assert!(
         !paths.in_scratchpad("guess.py"),
         "a relative path is the project's"
     );
     // …and any session's by the layout, so a resumed conversation still knows
     // the files an earlier process wrote there.
-    assert!(PathDisplay::VERBATIM.in_scratchpad("/tmp/alter-zero-0/a-1/scratchpad/x.py"));
-    assert!(!PathDisplay::VERBATIM.in_scratchpad("/tmp/x.py"));
+    assert!(
+        PathDisplay::VERBATIM.in_scratchpad(&absolute("/tmp/alter-zero-0/a-1/scratchpad/x.py"))
+    );
+    assert!(!PathDisplay::VERBATIM.in_scratchpad(&absolute("/tmp/x.py")));
     // A relative directory is no scratchpad at all.
     assert!(
         !PathDisplay::VERBATIM
@@ -643,7 +674,8 @@ fn the_app_holds_the_verbatim_policy_until_the_boundary_injects_one() {
     assert_eq!(*app.path_display(), PathDisplay::VERBATIM);
     app.set_path_display(paths());
     assert_eq!(
-        app.path_display().display("/home/linuztx/hello.py"),
+        app.path_display()
+            .display(&absolute("/home/linuztx/hello.py")),
         "~/hello.py"
     );
 }
@@ -654,19 +686,17 @@ fn the_header_link_is_the_files_absolute_url() {
     // file, whatever short form the row shows (docs/rendering/links.md).
     let paths = paths();
     assert_eq!(
-        paths
-            .file_url("/home/linuztx/Codes/tests/hello.py")
-            .as_deref(),
-        Some("file:///home/linuztx/Codes/tests/hello.py")
+        paths.file_url(&absolute("/home/linuztx/Codes/tests/hello.py")),
+        Some(format!("{FILE_URL_ROOT}home/linuztx/Codes/tests/hello.py"))
     );
     assert_eq!(
-        paths.file_url("hello.py").as_deref(),
-        Some("file:///home/linuztx/Codes/tests/hello.py"),
+        paths.file_url("hello.py"),
+        Some(format!("{FILE_URL_ROOT}home/linuztx/Codes/tests/hello.py")),
         "a relative argument resolves against the cwd"
     );
     assert_eq!(
-        paths.file_url("/home/linuztx/hello.py").as_deref(),
-        Some("file:///home/linuztx/hello.py"),
+        paths.file_url(&absolute("/home/linuztx/hello.py")),
+        Some(format!("{FILE_URL_ROOT}home/linuztx/hello.py")),
         "the `~` form still links the absolute file"
     );
     assert_eq!(paths.file_url(""), None);
@@ -676,8 +706,8 @@ fn the_header_link_is_the_files_absolute_url() {
 fn the_verbatim_policy_links_only_what_it_can_place() {
     // No cwd: an absolute path is its own place, a relative one has none.
     assert_eq!(
-        PathDisplay::VERBATIM.file_url("/tmp/x.py").as_deref(),
-        Some("file:///tmp/x.py")
+        PathDisplay::VERBATIM.file_url(&absolute("/tmp/x.py")),
+        Some(format!("{FILE_URL_ROOT}tmp/x.py"))
     );
     assert_eq!(PathDisplay::VERBATIM.file_url("rel/x.py"), None);
     assert_eq!(

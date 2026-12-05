@@ -2146,7 +2146,7 @@ mod tests {
 
     #[test]
     fn the_model_is_told_which_model_made_its_image() {
-        let dir = Path::new("/g");
+        let dir = Path::new(if cfg!(windows) { r"C:\g" } else { "/g" });
         let fitted = || crate::images::FittedAttachment {
             url: AttachmentUrl::from("data:image/png;base64,Zm9v".to_string()),
             sent: None,
@@ -2156,7 +2156,10 @@ mod tests {
             // The cell says only what was made.
             assert_eq!(
                 outcome.output,
-                "Generated image (PNG, 1024x1536, 1.4 MB) saved to /g/1.png"
+                format!(
+                    "Generated image (PNG, 1024x1536, 1.4 MB) saved to {}",
+                    dir.join("1.png").display()
+                )
             );
             outcome.context.unwrap()
         };
@@ -2255,7 +2258,7 @@ mod tests {
 
     #[test]
     fn a_saved_image_finishes_with_its_fact_line_the_note_and_the_picture() {
-        let dir = Path::new("/g");
+        let dir = Path::new(if cfg!(windows) { r"C:\g" } else { "/g" });
         let url = AttachmentUrl::from("data:image/png;base64,Zm9v".to_string());
         let fitted = crate::images::FittedAttachment {
             url: url.clone(),
@@ -2270,11 +2273,17 @@ mod tests {
         assert!(outcome.ok);
         assert_eq!(
             outcome.output,
-            "Generated image (PNG, 1024x1536, 1.4 MB) saved to /g/1.png"
+            format!(
+                "Generated image (PNG, 1024x1536, 1.4 MB) saved to {}",
+                dir.join("1.png").display()
+            )
         );
         let context = outcome.context.as_deref().unwrap();
         assert!(context.starts_with(&outcome.output), "{context}");
-        assert!(context.contains("saved to /g by default"), "{context}");
+        assert!(
+            context.contains(&format!("saved to {} by default", dir.display())),
+            "{context}"
+        );
         assert_eq!(outcome.image, Some(url));
     }
 

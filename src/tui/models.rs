@@ -83,14 +83,14 @@ pub(crate) struct ModelSession {
     /// What the startup read found wrong with the provider file, held for
     /// bootstrap's toast ([`Self::take_provider_issues`]).
     provider_issues: Vec<String>,
-    /// `$HOME`, so a re-read names the provider file `~`-relative the way
+    /// The user home, so a re-read names the provider file `~`-relative the way
     /// the startup read does.
     home: Option<std::path::PathBuf>,
     /// The `.env` key store the `/login` flow writes, and its path. Keys live
     /// in this map rather than the process env — `set_var` is `unsafe`, which
     /// this crate forbids.
     env_file: EnvFile,
-    env_file_path: std::path::PathBuf,
+    env_file_path: Option<std::path::PathBuf>,
     /// The `~`-relative `.env` path shown in the `/login` provider-step hint,
     /// so it names the real file even under an `ALTER_ZERO_ENV_FILE` override.
     env_path_display: String,
@@ -293,13 +293,15 @@ impl ModelSession {
         // `ALTER_ZERO_ENV_FILE`), written by the `/login` flow and consulted
         // during key resolution (a real process env var still wins).
         let env_file_path = config::env_file_path();
-        let env_file = config::load_env_file(&env_file_path);
+        let env_file = config::load_env_file(env_file_path.as_deref());
         // OpenAI rotates a refresh token as it is used, and the rotation
         // happens deep on a backend thread with no path in hand — so tell the
         // module where the store is, once. Without this the retired token
         // stays on disk and the next launch is a forced re-login
         // (`docs/providers/chatgpt.md`).
-        llm::chatgpt::set_store_path(env_file_path.clone());
+        if let Some(path) = &env_file_path {
+            llm::chatgpt::set_store_path(path.clone());
+        }
         // And where its sign-in flows go, when the environment points them
         // somewhere other than OpenAI's own auth server — read here, at the
         // boundary, and handed in once (`docs/providers/chatgpt.md`).
@@ -308,11 +310,15 @@ impl ModelSession {
         }
         // Anthropic rotates its refresh token the same way, and the write-back
         // happens just as deep on a backend thread (`docs/providers/claude.md`).
-        llm::claude::set_store_path(env_file_path.clone());
+        if let Some(path) = &env_file_path {
+            llm::claude::set_store_path(path.clone());
+        }
         // Cline's account sign-in rotates one too, and talks to two hosts —
         // WorkOS and Cline's own API — each overridable for the smoke
         // suite's local stand-in (`docs/providers/cline.md`).
-        llm::cline::set_store_path(env_file_path.clone());
+        if let Some(path) = &env_file_path {
+            llm::cline::set_store_path(path.clone());
+        }
         if let Some(base) = config::cline_auth_base() {
             llm::cline::set_auth_base(base);
         }
@@ -322,7 +328,9 @@ impl ModelSession {
         // xAI's refresh tokens are single-use — every mint rotates one — and
         // its sign-in talks to one auth host, overridable for the smoke
         // suite's local stand-in (`docs/providers/xai.md`).
-        llm::xai::set_store_path(env_file_path.clone());
+        if let Some(path) = &env_file_path {
+            llm::xai::set_store_path(path.clone());
+        }
         if let Some(issuer) = config::xai_issuer() {
             llm::xai::set_issuer(issuer);
         }
@@ -330,7 +338,9 @@ impl ModelSession {
         // reads three overrides: its OAuth host (the smoke suite's stub), the
         // `User-Agent` the backend gates its catalog on, and a project to
         // bill (`docs/providers/antigravity.md`).
-        llm::antigravity::set_store_path(env_file_path.clone());
+        if let Some(path) = &env_file_path {
+            llm::antigravity::set_store_path(path.clone());
+        }
         if let Some(base) = config::google_oauth_base() {
             llm::antigravity::set_oauth_base(base);
         }
@@ -593,7 +603,9 @@ impl ModelSession {
             providers,
             provider_issues,
             home: home.map(Path::to_path_buf),
-            env_path_display: ui::display_cwd(&env_file_path, home),
+            env_path_display: env_file_path
+                .as_deref()
+                .map_or_else(String::new, |path| ui::display_cwd(path, home)),
             env_file,
             env_file_path,
             settings_path,
@@ -1790,7 +1802,13 @@ impl ModelSession {
     /// never enters the process env — `set_var` is `unsafe`, which this crate
     /// forbids. `Err` carries the message the caller shows.
     pub(crate) fn save_api_key(&mut self, env_var: &str, key: &str) -> Result<(), String> {
-        match EnvFile::update(&self.env_file_path, env_var, key) {
+        let Some(path) = self.env_file_path.as_deref() else {
+            return Err(
+                "No credential file configured — set ALTER_ZERO_ENV_FILE or ALTER_ZERO_CONFIG_DIR"
+                    .into(),
+            );
+        };
+        match EnvFile::update(path, env_var, key) {
             Ok(updated) => {
                 self.env_file = EnvFile::parse(&updated);
                 // What the providers reading this variable sign in with, or
@@ -1811,10 +1829,7 @@ impl ModelSession {
                 self.sync_imagegen_signin();
                 Ok(())
             }
-            Err(e) => Err(format!(
-                "Couldn't write {}: {e}",
-                self.env_file_path.display()
-            )),
+            Err(e) => Err(format!("Couldn't write {}: {e}", path.display())),
         }
     }
 }

@@ -132,8 +132,9 @@ ceilings are there for anyone who wants a hard one. `0` renders in the dim
 
 ### Unavailable settings
 
-A knob can be **unavailable** rather than merely off: checkpoints need a `git`
-binary, a config home, a cwd the feature will snapshot (`checkpoint::cwd_scope`
+A knob can be **unavailable** rather than merely off: checkpoints are not
+supported on native Windows. On Unix they need a `git` binary, a config home,
+a cwd the feature will snapshot (`checkpoint::cwd_scope`
 — not `/tmp`, `~`, `~/.alter-zero`, or a system tree), and a working tree small
 enough for the per-turn cost budget (the pre-flight probe, which retires the
 store with `CheckpointStore::disable` when it isn't). None of that changes

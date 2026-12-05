@@ -150,6 +150,15 @@ fn a_disabled_store_is_inert() {
 // -A` is O(bytes): a 235 MB working directory measured 9.7 s to first frame.
 // `probe` answers "what would that cost?" without paying it.
 
+fn measurement_budget() -> SnapshotBudget {
+    // The counting tests aren't testing Git startup time. Keep the production
+    // size caps, but give cold Git processes room on a loaded test host.
+    SnapshotBudget {
+        max_time: Duration::from_secs(10),
+        ..SnapshotBudget::default()
+    }
+}
+
 #[test]
 fn probe_counts_the_files_a_snapshot_would_stage() {
     if !git_available() {
@@ -163,7 +172,7 @@ fn probe_counts_the_files_a_snapshot_would_stage() {
     write(work, "a.txt", "0123456789"); // 10 bytes
     write(work, "src/b.rs", "0123456789"); // 10 bytes
 
-    let cost = store.probe(&SnapshotBudget::default());
+    let cost = store.probe(&measurement_budget());
     assert_eq!(cost.files, 2, "both files would be staged");
     assert_eq!(cost.bytes, 20, "and their bytes measured");
     assert_eq!(cost.outcome, ProbeOutcome::WithinBudget);
@@ -197,7 +206,7 @@ fn probe_honours_gitignore_and_the_stores_own_excludes() {
         );
     }
 
-    let cost = store.probe(&SnapshotBudget::default());
+    let cost = store.probe(&measurement_budget());
     assert_eq!(
         cost.files, 2,
         "only .gitignore and keep.txt — the ignored trees are invisible"
@@ -221,7 +230,7 @@ fn probe_stops_early_and_refuses_a_tree_past_the_cap() {
     let budget = SnapshotBudget {
         max_files: 10,
         max_bytes: 0, // no byte cap — this is the file cap's test
-        max_time: Duration::from_secs(5),
+        ..measurement_budget()
     };
     let cost = store.probe(&budget);
     assert_eq!(
@@ -261,7 +270,7 @@ fn probe_refuses_a_few_enormous_files_the_file_cap_would_miss() {
     let budget = SnapshotBudget {
         max_files: 0, // no file cap
         max_bytes: 100 * 1024,
-        max_time: Duration::from_secs(5),
+        ..measurement_budget()
     };
     assert_eq!(
         store.probe(&budget).outcome,
@@ -283,15 +292,15 @@ fn probe_shrinks_once_the_store_is_warm() {
     for i in 0..30 {
         write(work, &format!("f{i}.txt",), "content");
     }
-    assert_eq!(store.probe(&SnapshotBudget::default()).files, 30);
+    assert_eq!(store.probe(&measurement_budget()).files, 30);
     store.snapshot("cold").expect("first snapshot");
 
     // A warm store's snapshot only hashes what is new — and that is exactly
     // what the probe now reports, so a big-but-already-captured tree keeps
     // its checkpoints across sessions.
-    assert_eq!(store.probe(&SnapshotBudget::default()).files, 0);
+    assert_eq!(store.probe(&measurement_budget()).files, 0);
     write(work, "new.txt", "x");
-    assert_eq!(store.probe(&SnapshotBudget::default()).files, 1);
+    assert_eq!(store.probe(&measurement_budget()).files, 1);
 }
 
 #[test]
@@ -319,6 +328,11 @@ fn tracked_paths(root: &Path, work: &Path) -> Vec<String> {
         .current_dir(work)
         .output()
         .expect("list the store's tracked paths");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .map(str::to_string)
@@ -338,7 +352,7 @@ fn a_store_inside_its_own_work_tree_never_stages_itself() {
     // user points into their project.
     let work = tempfile::tempdir().unwrap();
     let work = work.path();
-    let root = work.join("build/snapshots");
+    let root = work.join("build").join("snapshots");
     let store = store(&root, work);
 
     write(work, "app.py", "print(1)\n");
@@ -358,7 +372,7 @@ fn a_store_inside_its_own_work_tree_never_stages_itself() {
     );
     // And the probe agrees — it must not count the store's own growth as the
     // project's, or a busy store would eventually refuse its own project.
-    assert_eq!(store.probe(&SnapshotBudget::default()).files, 0);
+    assert_eq!(store.probe(&measurement_budget()).files, 0);
 }
 
 #[test]

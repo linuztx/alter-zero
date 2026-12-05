@@ -2,12 +2,11 @@
 # (docs/distribution/release.md). Runs on a `vX.Y.Z` tag push, and by hand
 # (workflow_dispatch) as a REHEARSAL: the same check, gate, builds and
 # verification, the notes rendered into the job summary, and nothing
-# published unless the run is on a tag and asked to. Every step is a
-# scripts/release.sh command, so what the workflow does is what a developer
-# can run and read. The npm job rehearses publishing the same archives as
-# npm packages (docs/distribution/npm.md); npm-publish publishes them after the GitHub
-# release, only when the repository opts in with the NPM_PUBLISH variable,
-# and only from the `npm` environment.
+# published unless the run is on a tag and asked to. The commands under
+# scripts/release/ run locally too. The npm job rehearses packing the Unix
+# builds (docs/distribution/npm.md); npm-publish publishes them after the
+# GitHub release, only when the repository opts in with NPM_PUBLISH and
+# only from the `npm` environment.
 name: Release
 
 on:
@@ -23,6 +22,8 @@ on:
       - scripts/release.sh
       - scripts/release/**
       - install.sh
+      - install.ps1
+      - docs/guides/installation.md
       - npm/**
   workflow_dispatch:
     inputs:
@@ -112,6 +113,8 @@ jobs:
             os: macos-latest
           - target: aarch64-apple-darwin
             os: macos-latest
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -124,8 +127,24 @@ jobs:
       - name: Install the cross toolchain
         if: matrix.cross
         run: sudo apt-get update && sudo apt-get install -y ${{ matrix.cross }}
-      - run: scripts/release.sh build ${{ matrix.target }}
-      - run: scripts/release.sh verify dist
+      - name: Build and verify the Unix archive
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          scripts/release.sh build ${{ matrix.target }}
+          scripts/release.sh verify dist
+      - name: Build and verify the Windows ZIP
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./scripts/release/build-windows.ps1
+      - name: Test the installer in Windows PowerShell 5.1
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./scripts/release/test-install-windows.ps1 -Archive (Get-Item dist/alter-zero-*-x86_64-pc-windows-msvc.zip).FullName
+      - name: Test the installer in PowerShell 7
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/release/test-install-windows.ps1 -Archive (Get-Item dist/alter-zero-*-x86_64-pc-windows-msvc.zip).FullName
       - uses: actions/upload-artifact@v7
         with:
           name: dist-${{ matrix.target }}
@@ -133,23 +152,23 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  publish:
-    name: ${{ needs.check.outputs.publish == 'true' && 'publish' || 'rehearse publishing' }} v${{ needs.check.outputs.version }}
+  verify-release:
+    name: ${{ needs.check.outputs.publish == 'true' && 'verify' || 'rehearse publishing' }} v${{ needs.check.outputs.version }}
     needs: [check, build]
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     env:
       VERSION: ${{ needs.check.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           pattern: dist-*
           path: dist
           merge-multiple: true
-      - name: Verify every asset together
-        run: scripts/release.sh verify dist
+      - name: Verify the complete release matrix
+        run: scripts/release.sh verify dist --all-targets
       - name: Render the release notes from CHANGELOG.md
         run: |
           scripts/release.sh notes "$VERSION" > release-notes.md
@@ -162,16 +181,37 @@ jobs:
       - name: Rehearse (nothing is published)
         if: needs.check.outputs.publish != 'true'
         run: scripts/release.sh publish "$VERSION" dist --notes release-notes.md --dry-run
+
+  publish:
+    name: publish v${{ needs.check.outputs.version }}
+    needs: [check, verify-release]
+    if: github.ref_type == 'tag' && needs.check.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-notes
+      - name: Verify the complete release matrix
+        run: scripts/release.sh verify dist --all-targets
       - name: Publish the GitHub release
-        if: needs.check.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/release.sh publish "$VERSION" dist --notes release-notes.md
 
-  # The npm packages (docs/distribution/npm.md): the same verified archives, staged as one
-  # package per platform plus the launcher. Every run rehearses them — stages
-  # and validates each with `npm publish --dry-run`, publishing nothing — in
-  # a job that holds no credentials at all, pull requests included.
+  # The npm rehearsal packs the Unix packages and launcher offline, without
+  # publish credentials (docs/distribution/npm.md).
   npm:
     name: rehearse publishing v${{ needs.check.outputs.version }} to npm
     needs: [check, build]

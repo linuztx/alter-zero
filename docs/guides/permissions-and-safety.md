@@ -48,7 +48,10 @@ tool call, and every keystroke the agent types into an interactive program is
 first checked by a reviewer: a short request to the same model you're using,
 with no tools. Commands that provably only read, such as `ls`, `cat`, `grep`,
 `git status`, `git diff` and `find` without `-delete` or `-exec`, skip the
-review. File changes are never reviewed: in `auto` they simply run.
+review on Unix. PowerShell commands on Windows do not use Bash's read-only
+shortcut or saved Bash rules. A remembered PowerShell approval applies only
+to that exact script. File changes are never reviewed: in `auto` they simply
+run.
 
 The reviewer lets through ordinary project work: reading and searching, `git`
 in the project, building, testing, linting and formatting, running the

@@ -19,7 +19,24 @@
 //! - telemetry (`docs/distribution/telemetry.md`): [`utc_day`] (the once-a-day key) and
 //!   [`random_bytes`] (the install id's entropy).
 
+use std::path::PathBuf;
+
 use alter_zero::llm;
+
+/// The platform's home variable. A native Windows process must not pick up
+/// an MSYS or Git Bash `HOME` instead of its Windows profile.
+#[cfg(windows)]
+pub(crate) const HOME_ENV: &str = "USERPROFILE";
+#[cfg(unix)]
+pub(crate) const HOME_ENV: &str = "HOME";
+
+/// An absolute user home, or no home. In particular, an empty or relative
+/// environment value must not redirect implicit credentials into the cwd.
+pub(crate) fn home_dir() -> Option<PathBuf> {
+    std::env::var_os(HOME_ENV)
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+}
 
 /// Local wall-clock stamp for recorded items: 12-hour time, no seconds, e.g.
 /// `03:20 AM`. Injected via [`App::set_clock`](alter_zero::app::App::set_clock) and shown **only** under the

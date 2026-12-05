@@ -25,6 +25,11 @@ Added stdio MCP server "everything" (npx -y @modelcontextprotocol/server-everyth
 File: /home/you/.alter-zero/mcp.json
 ```
 
+The `npx` example is for Unix. On native Windows, MCP stdio starts an `.exe`
+directly, not `npx.cmd` or another batch launcher. Use an installed server's
+native executable, or pass its script to `node.exe` as an argument. Remote
+servers work the same way on both platforms.
+
 Servers are read when Alter Zero starts, so restart it to connect a server you
 just added. They're yours, in `~/.alter-zero/mcp.json`, and available in every
 project.

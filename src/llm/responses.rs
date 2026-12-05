@@ -755,7 +755,11 @@ mod tests {
         let flat = responses_tools(&specs);
         assert_eq!(flat.len(), specs.len());
         assert_eq!(flat[0]["type"], "function");
-        assert_eq!(flat[0]["name"], "bash", "the name is top-level now");
+        assert_eq!(
+            flat[0]["name"],
+            crate::llm::tools::SHELL_TOOL,
+            "the native launcher name is top-level now"
+        );
         assert!(flat[0].get("function").is_none(), "and never nested");
         assert!(flat[0]["parameters"].is_object());
         assert_eq!(flat[0]["strict"], json!(false));

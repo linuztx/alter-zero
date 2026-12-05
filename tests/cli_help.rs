@@ -88,6 +88,18 @@ fn version_prints_the_bin_name_and_version() {
     );
 }
 
+#[cfg(windows)]
+#[test]
+fn update_on_windows_points_to_the_zip_without_installing() {
+    let out = run(&["update"]);
+    let text = stderr(&out);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(stdout(&out).is_empty());
+    assert!(text.contains("Download the Windows ZIP from"), "{text}");
+    assert!(text.contains("/releases/latest"), "{text}");
+    assert!(text.contains("cargo install --locked --path ."), "{text}");
+}
+
 #[test]
 fn a_grammar_error_is_the_clap_shaped_trailer_on_stderr_with_exit_2() {
     let out = run(&["--frobnicate"]);
@@ -226,11 +238,14 @@ fn a_blank_system_prompt_is_a_usage_error() {
 fn an_unreadable_system_prompt_file_fails_before_any_interface_starts() {
     // No `-p`: were the interface to start first, a piped stdout would end
     // in its terminal error instead of this line.
-    let out = run(&["--system-prompt-file", "/definitely/not/here.md"]);
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let missing = dir.path().join("missing prompt.md");
+    let path = missing.to_str().expect("a Unicode path");
+    let out = run(&["--system-prompt-file", path]);
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
     assert!(stdout(&out).is_empty(), "{}", stdout(&out));
     assert!(
-        stderr(&out).contains("Cannot read --system-prompt-file /definitely/not/here.md: "),
+        stderr(&out).contains(&format!("Cannot read --system-prompt-file {path}: ")),
         "{}",
         stderr(&out)
     );

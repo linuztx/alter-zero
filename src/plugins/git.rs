@@ -20,10 +20,10 @@
 
 use std::io::Read;
 use std::path::Path;
-use std::process::Child;
 use std::time::{Duration, Instant};
 
 use crate::stream::CancelToken;
+use crate::subprocess::{self, ShellChild, ShellStdio};
 
 /// How long one git command may take.
 pub const GIT_TIMEOUT: Duration = Duration::from_secs(120);
@@ -62,6 +62,7 @@ const REDIRECTING_VARIABLES: &[&str] = &[
 ];
 
 /// `arg` as one single-quoted shell word.
+#[cfg(unix)]
 fn shell_quote(arg: &str) -> String {
     format!("'{}'", arg.replace('\'', r"'\''"))
 }
@@ -103,12 +104,16 @@ impl Git<'_> {
     /// Git could not be started, it failed (the tail of what it said), it
     /// ran past the timeout, or the operation was cancelled.
     pub fn run(&self, cwd: &Path, args: &[&str]) -> Result<String, String> {
-        let line = std::iter::once("exec git".to_string())
-            .chain(args.iter().map(|arg| shell_quote(arg)))
-            .collect::<Vec<_>>()
-            .join(" ");
-        let child = crate::subprocess::spawn_shell_with(self.detach_helper, &line, |command| {
+        if self.cancel.is_cancelled() {
+            return Err("cancelled".to_string());
+        }
+        #[cfg(unix)]
+        type Command = std::process::Command;
+        #[cfg(windows)]
+        type Command = windows_spawn::Command;
+        let configure = |command: &mut Command| {
             command
+                .stdin(ShellStdio::null())
                 .current_dir(cwd)
                 .env("GIT_TERMINAL_PROMPT", "0")
                 .env("GCM_INTERACTIVE", "never")
@@ -118,13 +123,31 @@ impl Git<'_> {
             for variable in REDIRECTING_VARIABLES {
                 command.env_remove(variable);
             }
+        };
+        #[cfg(unix)]
+        let spawned = {
+            let line = std::iter::once("exec git".to_string())
+                .chain(args.iter().map(|arg| shell_quote(arg)))
+                .collect::<Vec<_>>()
+                .join(" ");
+            subprocess::spawn_shell_with(self.detach_helper, &line, configure)
+        };
+        #[cfg(windows)]
+        let spawned = subprocess::find_on_path(
+            "git.exe",
+            std::env::var_os("PATH").as_deref(),
+            Path::is_file,
+        )
+        .ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::NotFound, "git.exe not found on PATH")
         })
-        .map_err(|err| format!("could not run git: {err}"))?;
+        .and_then(|program| subprocess::spawn_program_with(program, args, configure));
+        let child = spawned.map_err(|err| format!("could not run git: {err}"))?;
         self.wait(child, args.first().copied().unwrap_or("git"))
     }
 
     /// Wait for `child`, polling the cancel token and the clock.
-    fn wait(&self, mut child: Child, what: &str) -> Result<String, String> {
+    fn wait(&self, mut child: ShellChild, what: &str) -> Result<String, String> {
         let stdout = drain(child.stdout.take());
         let stderr = drain(child.stderr.take());
         let started = Instant::now();
@@ -149,6 +172,10 @@ impl Git<'_> {
                 }
             }
         };
+        // A helper can outlive Git and still hold the capture pipes. Close
+        // the Windows job before joining the readers, even on success.
+        #[cfg(windows)]
+        subprocess::kill_process_group(&mut child);
         let out = String::from_utf8_lossy(&stdout.join().unwrap_or_default()).into_owned();
         let err = String::from_utf8_lossy(&stderr.join().unwrap_or_default()).into_owned();
         if status.success() {
@@ -262,6 +289,7 @@ impl Git<'_> {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn an_argument_is_one_shell_word_whatever_it_holds() {
         assert_eq!(shell_quote("plain"), "'plain'");
@@ -293,10 +321,10 @@ mod tests {
             timeout: GIT_TIMEOUT,
         };
         let tmp = tempfile::tempdir().unwrap();
-        assert_eq!(
-            git.run(tmp.path(), &["--version"]).unwrap_err(),
-            "cancelled"
-        );
+        // A spawn would fail before polling the token: a cancelled operation
+        // must not try to start Git at all, even with an invalid cwd.
+        let absent = tmp.path().join("no-such-directory");
+        assert_eq!(git.run(&absent, &["--version"]), Err("cancelled".into()));
     }
 
     #[test]

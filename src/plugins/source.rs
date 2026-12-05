@@ -10,14 +10,19 @@ use super::registry::MarketplaceSource;
 /// What the page and the CLI say a source may be.
 pub const SOURCE_FORMS: &str = "owner/repo, a git URL, or a path to a directory";
 
+/// A suffix following a directory marker such as `.` or `~`.
+fn path_tail<'a>(text: &'a str, marker: &str) -> Option<&'a str> {
+    text.strip_prefix(marker)
+        .filter(|rest| rest.is_empty() || rest.starts_with(std::path::is_separator))
+}
+
 /// Does `text` read as a path on this machine rather than a repository?
-/// `./x`, `../x`, `/x`, `~/x`, and the bare `.`, `..` and `~`.
+/// `./x`, `../x`, rooted paths and `~/x`, with either native separator.
 fn is_local_path(text: &str) -> bool {
-    matches!(text, "." | ".." | "~")
-        || text.starts_with("./")
-        || text.starts_with("../")
-        || text.starts_with('/')
-        || text.starts_with("~/")
+    Path::new(text).has_root()
+        || [".", "..", "~"]
+            .iter()
+            .any(|marker| path_tail(text, marker).is_some())
 }
 
 /// `path` with its `.` and `..` components resolved by name alone — no
@@ -56,10 +61,10 @@ pub fn parse_marketplace_source(
         if text.contains('#') {
             return Err("a `#ref` only applies to a git source, not a directory".to_string());
         }
-        let path = if text == "~" || text.starts_with("~/") {
+        let path = if let Some(rest) = path_tail(text, "~") {
             let home =
                 home.ok_or_else(|| "there is no home directory to read `~` from".to_string())?;
-            home.join(text.trim_start_matches('~').trim_start_matches('/'))
+            home.join(rest.trim_start_matches(std::path::is_separator))
         } else {
             cwd.join(text)
         };

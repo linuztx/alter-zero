@@ -1688,34 +1688,38 @@ mod tests {
 
     // --- `file://` targets for the file tool headers (docs/rendering/links.md) ---
 
-    #[test]
-    fn an_absolute_path_becomes_a_file_url() {
+    // These paths are parsed lexically: no real cwd, drive or file is needed.
+    const PATH_ROOT: &str = if cfg!(windows) { r"C:\" } else { "/" };
+    const FILE_URL_ROOT: &str = if cfg!(windows) {
+        "file:///C:/"
+    } else {
+        "file:///"
+    };
+
+    fn assert_file_url(path: &str, cwd: Option<&Path>, expected: &str) {
         assert_eq!(
-            file_url("/tmp/notes.txt", None).as_deref(),
-            Some("file:///tmp/notes.txt")
-        );
-        // The cwd is irrelevant to an absolute path.
-        assert_eq!(
-            file_url("/tmp/notes.txt", Some(Path::new("/home/u/proj"))).as_deref(),
-            Some("file:///tmp/notes.txt")
+            file_url(path, cwd),
+            Some(format!("{FILE_URL_ROOT}{expected}")),
+            "{path:?} against {cwd:?}"
         );
     }
 
     #[test]
+    fn an_absolute_path_becomes_a_file_url() {
+        let path = format!("{PATH_ROOT}tmp/notes.txt");
+        assert_file_url(&path, None, "tmp/notes.txt");
+        // The cwd is irrelevant to an absolute path.
+        let cwd = format!("{PATH_ROOT}home/u/proj");
+        assert_file_url(&path, Some(Path::new(&cwd)), "tmp/notes.txt");
+    }
+
+    #[test]
     fn a_relative_path_resolves_against_the_cwd_and_needs_one() {
-        let cwd = Path::new("/home/linuztx/Codes/tests");
-        assert_eq!(
-            file_url("hello.py", Some(cwd)).as_deref(),
-            Some("file:///home/linuztx/Codes/tests/hello.py")
-        );
-        assert_eq!(
-            file_url("./src/../hello.py", Some(cwd)).as_deref(),
-            Some("file:///home/linuztx/Codes/tests/hello.py")
-        );
-        assert_eq!(
-            file_url("../sib/f.txt", Some(cwd)).as_deref(),
-            Some("file:///home/linuztx/Codes/sib/f.txt")
-        );
+        let cwd = format!("{PATH_ROOT}home/u/proj");
+        let cwd = Some(Path::new(&cwd));
+        assert_file_url("hello.py", cwd, "home/u/proj/hello.py");
+        assert_file_url("./src/../hello.py", cwd, "home/u/proj/hello.py");
+        assert_file_url("../sib/f.txt", cwd, "home/u/sib/f.txt");
         assert_eq!(
             file_url("hello.py", None),
             None,
@@ -1726,57 +1730,42 @@ mod tests {
             None,
             "a relative cwd is no anchor either"
         );
-        assert_eq!(file_url("", Some(cwd)), None, "no path, no link");
+        assert_eq!(file_url("", cwd), None, "no path, no link");
     }
 
     #[test]
     fn a_file_url_is_normalized_lexically() {
-        assert_eq!(
-            file_url("/tmp/./a/../x.py", None).as_deref(),
-            Some("file:///tmp/x.py")
-        );
-        assert_eq!(
-            file_url("/tmp/dir/", None).as_deref(),
-            Some("file:///tmp/dir")
-        );
-        assert_eq!(file_url("/", None).as_deref(), Some("file:///"));
-        assert_eq!(
-            file_url("/../..", None).as_deref(),
-            Some("file:///"),
-            "a climb saturates at the root"
-        );
+        assert_file_url(&format!("{PATH_ROOT}tmp/./a/../x.py"), None, "tmp/x.py");
+        assert_file_url(&format!("{PATH_ROOT}tmp/dir/"), None, "tmp/dir");
+        assert_file_url(PATH_ROOT, None, "");
+        // A climb saturates at the root.
+        assert_file_url(&format!("{PATH_ROOT}../.."), None, "");
     }
 
     #[test]
     fn a_file_url_percent_encodes_all_but_the_unreserved_bytes() {
-        // `Path.as_uri()`'s rule: `/` and `A-Za-z0-9-._~` pass, every other
-        // byte — space, `#`, `?`, `%`, each UTF-8 byte of a non-ASCII char —
-        // is `%XX`, so the terminal decodes back to the exact file name and a
-        // `#` or `?` in it can never read as a fragment or a query.
-        assert_eq!(
-            file_url("/tmp/my file#1?.txt", None).as_deref(),
-            Some("file:///tmp/my%20file%231%3F.txt")
-        );
-        assert_eq!(
-            file_url("/tmp/100%.txt", None).as_deref(),
-            Some("file:///tmp/100%25.txt")
-        );
-        assert_eq!(
-            file_url("/tmp/café.txt", None).as_deref(),
-            Some("file:///tmp/caf%C3%A9.txt")
-        );
-        assert_eq!(
-            file_url("/home/u/a-b_c.d~e", None).as_deref(),
-            Some("file:///home/u/a-b_c.d~e")
-        );
+        // A space, `#`, `%` and each UTF-8 byte of a non-ASCII character
+        // are encoded; the URI path separators and unreserved bytes stay.
+        for (path, encoded) in [
+            ("tmp/my file#1.txt", "tmp/my%20file%231.txt"),
+            ("tmp/100%.txt", "tmp/100%25.txt"),
+            ("tmp/café.txt", "tmp/caf%C3%A9.txt"),
+            ("home/u/a-b_c.d~e", "home/u/a-b_c.d~e"),
+        ] {
+            assert_file_url(&format!("{PATH_ROOT}{path}"), None, encoded);
+        }
+        // `?` is allowed in a Unix filename but must not turn into a query.
+        #[cfg(unix)]
+        assert_file_url("/tmp/my file#1?.txt", None, "tmp/my%20file%231%3F.txt");
     }
 
     #[test]
     fn a_file_url_rides_the_osc8_frame_without_double_encoding() {
-        let url = file_url("/tmp/my file.txt", None).expect("an absolute path links");
+        let path = format!("{PATH_ROOT}tmp/my file.txt");
+        let url = file_url(&path, None).expect("an absolute path links");
         assert_eq!(
             osc8_open(3, &url),
-            "\x1b]8;id=az3;file:///tmp/my%20file.txt\x1b\\"
+            format!("\x1b]8;id=az3;{FILE_URL_ROOT}tmp/my%20file.txt\x1b\\")
         );
     }
 }

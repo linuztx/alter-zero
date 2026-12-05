@@ -11,7 +11,7 @@ Use the same tools for cybersecurity research, technical investigation, and ever
 
 <p>
   <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/Built_with-Rust-F5A97F?style=for-the-badge&amp;logo=rust&amp;logoColor=white&amp;labelColor=181825" alt="Built with Rust" height="32"></a>
-  <a href="#quick-start"><img src="https://img.shields.io/badge/Platforms-Linux_%7C_macOS-89B4FA?style=for-the-badge&amp;logo=linux&amp;logoColor=white&amp;labelColor=181825" alt="Platforms: Linux and macOS" height="32"></a>
+  <a href="#quick-start"><img src="https://img.shields.io/badge/Platforms-Linux_%7C_macOS_%7C_Windows-89B4FA?style=for-the-badge&amp;labelColor=181825" alt="Platforms: Linux, macOS, and Windows" height="32"></a>
   <a href="https://github.com/linuztx/alter-zero/releases"><img src="https://img.shields.io/badge/Version-0.21.0-89DCEB?style=for-the-badge&amp;logo=github&amp;logoColor=white&amp;labelColor=181825" alt="Version: 0.21.0" height="32"></a>
   <br>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-A6E3A1?style=for-the-badge&amp;logo=apache&amp;logoColor=white&amp;labelColor=181825" alt="License: Apache 2.0" height="32"></a>
@@ -59,7 +59,7 @@ Alter Zero is an open-source AI coding agent written in Rust, inspired by Claude
 
 ## Quick start
 
-Alter Zero runs on **Linux** (x86_64, arm64) and **macOS** (Intel, Apple silicon) in a modern terminal.
+Alter Zero runs on **Linux** (x86_64, arm64), **macOS** (Intel, Apple silicon), and **Windows x64** in a modern terminal. The native Windows build uses PowerShell; inside WSL, use the Linux build.
 
 ### Install
 
@@ -71,7 +71,15 @@ curl -fsSL https://raw.githubusercontent.com/linuztx/alter-zero/main/install.sh 
 
 It picks the build for your machine, verifies its SHA-256 against the checksum published with the release, installs `alter-zero` into `~/.local/bin`, and tells you if that directory is not on your `PATH`.
 
-Or install the same build with npm:
+On Windows x64, run this in PowerShell:
+
+```powershell
+& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop 'https://raw.githubusercontent.com/linuztx/alter-zero/main/install.ps1').Content))
+```
+
+It verifies the release ZIP, installs to `%LOCALAPPDATA%\AlterZero\bin`, and adds that folder to your user `Path` and the current shell. No administrator access or separate ZIP tool is needed.
+
+On Linux or macOS, you can also install with npm:
 
 ```bash
 npm install -g @linuztx/alter-zero
@@ -82,7 +90,7 @@ The [installation guide](docs/guides/installation.md) covers every method, inclu
 <details>
 <summary><strong>Install options</strong></summary>
 
-Set `ALTER_ZERO_INSTALL_DIR` to install somewhere else, or `ALTER_ZERO_VERSION=vX.Y.Z` to pin a release. [`CHANGELOG.md`](CHANGELOG.md) records what changed between versions.
+On Linux and macOS, set `ALTER_ZERO_INSTALL_DIR` to install somewhere else, or `ALTER_ZERO_VERSION=vX.Y.Z` to pin a release. See [Install on Windows](docs/guides/installation.md#install-on-windows) for pinning in PowerShell. [`CHANGELOG.md`](CHANGELOG.md) records what changed between versions.
 
 ```bash
 ALTER_ZERO_INSTALL_DIR="$HOME/bin" ALTER_ZERO_VERSION=v0.1.0 \

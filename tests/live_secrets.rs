@@ -69,8 +69,9 @@ fn backend(secrets: &SecretRegistry) -> Harness {
     let cfg = providers.model_config(&sel).expect("a0_venice is built in");
     let (tx, reports) = tokio::sync::mpsc::unbounded_channel();
     let logs = tempfile::tempdir().expect("a temp dir");
-    let registry =
-        BackgroundRegistry::new(tx, logs.path().join("tasks")).with_secrets(secrets.clone());
+    let registry = BackgroundRegistry::new(tx, logs.path().join("tasks"))
+        .with_detach_helper(Some(env!("CARGO_BIN_EXE_alter-zero").into()))
+        .with_secrets(secrets.clone());
     let backend = LlmBackend::configure(cfg, Some(SYSTEM.to_string()), true)
         .with_background(registry)
         .with_secrets(secrets.clone());
@@ -257,6 +258,8 @@ fn live_a_file_holding_the_value_reads_back_as_its_placeholder() {
     assert_never_seen(&events, &mut harness.reports, &reply, &value);
 }
 
+// Captured PowerShell doesn't offer an interactive session input tool.
+#[cfg(unix)]
 #[test]
 #[ignore = "hits the network; needs A0_VENICE_API_KEY"]
 fn live_the_model_types_a_password_at_a_prompt_through_its_placeholder() {
@@ -360,12 +363,19 @@ fn live_the_model_uses_a_real_key_for_a_real_request_without_seeing_it() {
         &key,
         "Agent Zero API key — an OpenAI-compatible Bearer token for https://llm.agent-zero.ai/v1",
     );
-    let prompt = "Use curl and the stored Agent Zero API key to send a chat completion request to \
-                  https://llm.agent-zero.ai/v1/chat/completions with model llama-3.2-3b and \
-                  the user message 'Reply with just the word PINEAPPLE'. Then tell me exactly what \
-                  that model replied.";
+    let client = if cfg!(windows) {
+        "Invoke-RestMethod"
+    } else {
+        "curl"
+    };
+    let prompt = format!(
+        "Use {client} and the stored Agent Zero API key to send a chat completion request to \
+         https://llm.agent-zero.ai/v1/chat/completions with model llama-3.2-3b and \
+         the user message 'Reply with just the word PINEAPPLE'. Then tell me exactly what \
+         that model replied."
+    );
     let mut harness = backend(&secrets);
-    let (events, reply) = turn(&harness.backend, &secrets, prompt);
+    let (events, reply) = turn(&harness.backend, &secrets, &prompt);
 
     assert!(
         used_placeholder(&events, "A0_API_KEY"),

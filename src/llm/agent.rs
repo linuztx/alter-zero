@@ -3199,18 +3199,24 @@ mod tests {
         // which hook, and where it is configured — the file named from the
         // user's home, the way the startup review named it, while the model
         // reads the absolute path it can open.
+        let home = std::path::PathBuf::from(if cfg!(windows) {
+            r"C:\Users\u"
+        } else {
+            "/home/u"
+        });
+        let file = home.join(".alter-zero").join("hooks.json");
         let hooks = FakeHooks {
             pre: PreToolVerdict {
                 blocked: Some(crate::hooks::HookBlock {
                     reason: "Use pnpm instead of npm.".into(),
                     hook: Some(crate::hooks::HookOrigin {
                         command: "~/.alter-zero/hooks/pnpm-only.sh".into(),
-                        file: Some("/home/u/.alter-zero/hooks.json".into()),
+                        file: Some(file.clone()),
                     }),
                 }),
                 ..PreToolVerdict::default()
             },
-            home: Some("/home/u".into()),
+            home: Some(home),
             ..FakeHooks::default()
         };
         let (events, result) = round_with_hooks(&hooks);
@@ -3223,12 +3229,15 @@ mod tests {
             .expect("a hook block resolves as a rejection");
         assert_eq!(
             display,
-            "Blocked by PreToolUse hook: Use pnpm instead of npm.\n\
-             Hook: ~/.alter-zero/hooks/pnpm-only.sh\n\
-             Config: ~/.alter-zero/hooks.json"
+            format!(
+                "Blocked by PreToolUse hook: Use pnpm instead of npm.\n\
+                 Hook: ~/.alter-zero/hooks/pnpm-only.sh\n\
+                 Config: ~{sep}.alter-zero{sep}hooks.json",
+                sep = std::path::MAIN_SEPARATOR,
+            )
         );
         assert!(
-            result.contains("\nConfig: /home/u/.alter-zero/hooks.json\n"),
+            result.contains(&format!("\nConfig: {}\n", file.display())),
             "the model reads the absolute path: {result}"
         );
         assert!(

@@ -10,40 +10,45 @@
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use alter_zero::app::{App, HistoryItem};
 use alter_zero::context::{ContextMessage, ContextRole, context_messages};
 use alter_zero::llm::agent::{CUT_OFF_LABEL, CUT_OFF_NOTE, EMPTY_REPLY_LABEL, EMPTY_REPLY_NOTE};
 use alter_zero::llm::hooks::{HookSink, PromptVerdict};
+use alter_zero::llm::tools::SHELL_TOOL;
 use alter_zero::llm::{LlmBackend, ModelConfig, WireApi};
 use alter_zero::stream::{CancelToken, ReplySource, StreamEvent};
+use serde_json::json;
 
-/// The one call every round below makes, and the arguments it records.
-const ARGUMENTS: &str = r#"{"path":"/nonexistent/alter-zero-wire-history"}"#;
+/// A missing file under the test's own directory, never a path on the host's root.
+fn read_arguments(dir: &Path, name: &str) -> String {
+    let file = dir.join(name);
+    json!({"path": file.to_str().expect("a Unicode fixture path")}).to_string()
+}
 
-/// A Chat Completions round in which the model says nothing but a blank line
-/// before its one call.
-const CHAT_TOOL_ROUND: &str = concat!(
-    "data: {\"choices\":[{\"delta\":{\"content\":\"\\n\\n\"}}]}\n\n",
-    r#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_from_the_provider","type":"function","function":{"name":"read","arguments":"{\"path\":\"/nonexistent/alter-zero-wire-history\"}"}}]}}]}"#,
-    "\n\n",
-    r#"data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}"#,
-    "\n\n",
-    "data: [DONE]\n\n",
-);
-
-/// A Chat Completions round with a **parallel batch** of two reads, the
-/// shape one assistant message carries on the wire.
-const CHAT_BATCH_ROUND: &str = concat!(
-    r#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_provider_a","type":"function","function":{"name":"read","arguments":"{\"path\":\"/nonexistent/alter-zero-a\"}"}}]}}]}"#,
-    "\n\n",
-    r#"data: {"choices":[{"delta":{"tool_calls":[{"index":1,"id":"call_provider_b","type":"function","function":{"name":"read","arguments":"{\"path\":\"/nonexistent/alter-zero-b\"}"}}]}}]}"#,
-    "\n\n",
-    r#"data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}"#,
-    "\n\n",
-    "data: [DONE]\n\n",
-);
+/// A Chat Completions tool round, optionally led by a whitespace-only segment.
+fn chat_tool_round(calls: &[(&str, &str)], blank_lead: bool) -> String {
+    let mut body = String::new();
+    if blank_lead {
+        body.push_str("data: {\"choices\":[{\"delta\":{\"content\":\"\\n\\n\"}}]}\n\n");
+    }
+    for (index, (id, arguments)) in calls.iter().enumerate() {
+        let delta = json!({"choices": [{"delta": {"tool_calls": [{
+            "index": index, "id": id, "type": "function",
+            "function": {"name": "read", "arguments": arguments},
+        }]}}]});
+        body.push_str("data: ");
+        body.push_str(&delta.to_string());
+        body.push_str("\n\n");
+    }
+    body.push_str(
+        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n\
+         data: [DONE]\n\n",
+    );
+    body
+}
 
 /// A Chat Completions round in which the model thinks and then says nothing
 /// at all — no reply, no call — and the provider ends it as finished.
@@ -76,13 +81,20 @@ const CHAT_TEXT_ROUND: &str = concat!(
 
 /// The same tool round on the Responses wire (`docs/providers/chatgpt.md`): the blank
 /// line as an output-text delta, the call whole on one finished item.
-const RESPONSES_TOOL_ROUND: &str = concat!(
-    "data: {\"type\":\"response.output_text.delta\",\"delta\":\"\\n\\n\"}\n\n",
-    r#"data: {"type":"response.output_item.done","item":{"type":"function_call","id":"fc_1","call_id":"call_from_the_provider","name":"read","arguments":"{\"path\":\"/nonexistent/alter-zero-wire-history\"}"}}"#,
-    "\n\n",
-    r#"data: {"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":10,"output_tokens":5,"total_tokens":15}}}"#,
-    "\n\n",
-);
+fn responses_tool_round(arguments: &str) -> String {
+    let call = json!({
+        "type": "response.output_item.done",
+        "item": {
+            "type": "function_call", "id": "fc_1", "call_id": "call_from_the_provider",
+            "name": "read", "arguments": arguments,
+        },
+    });
+    format!(
+        "data: {{\"type\":\"response.output_text.delta\",\"delta\":\"\\n\\n\"}}\n\n\
+         data: {call}\n\n\
+         data: {{\"type\":\"response.completed\",\"response\":{{\"status\":\"completed\",\"usage\":{{\"input_tokens\":10,\"output_tokens\":5,\"total_tokens\":15}}}}}}\n\n"
+    )
+}
 
 /// A plain-text Responses round that ends the turn.
 const RESPONSES_TEXT_ROUND: &str = concat!(
@@ -94,7 +106,7 @@ const RESPONSES_TEXT_ROUND: &str = concat!(
 
 /// A provider stand-in on the loopback: answers each request with the next
 /// canned SSE body, and keeps every request body it was sent.
-fn stand_in(responses: &'static [&'static str]) -> (String, Arc<Mutex<Vec<serde_json::Value>>>) {
+fn stand_in(responses: &[&str]) -> (String, Arc<Mutex<Vec<serde_json::Value>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
     let base = format!(
         "http://{}/v1",
@@ -102,6 +114,7 @@ fn stand_in(responses: &'static [&'static str]) -> (String, Arc<Mutex<Vec<serde_
     );
     let requests = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&requests);
+    let responses: Vec<_> = responses.iter().map(|body| body.to_string()).collect();
     std::thread::spawn(move || {
         for response in responses {
             let (mut stream, _) = listener.accept().expect("a connection");
@@ -245,11 +258,18 @@ impl HookSink for BlockPrompt {
 /// Two human turns on `wire` — the first a tool round then a reply, the
 /// second a reply — returning the request that closed the first turn and
 /// the request that opened the second.
-fn two_turns(
-    wire: WireApi,
-    rounds: &'static [&'static str],
-) -> (serde_json::Value, serde_json::Value) {
-    let (base, requests) = stand_in(rounds);
+fn two_turns(wire: WireApi) -> (serde_json::Value, serde_json::Value) {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let arguments = read_arguments(dir.path(), "missing.txt");
+    let (tool_round, text_round) = match wire {
+        WireApi::Chat => (
+            chat_tool_round(&[("call_from_the_provider", &arguments)], true),
+            CHAT_TEXT_ROUND,
+        ),
+        WireApi::Responses => (responses_tool_round(&arguments), RESPONSES_TEXT_ROUND),
+        other => panic!("no wire fixture for {other:?}"),
+    };
+    let (base, requests) = stand_in(&[&tool_round, text_round, text_round]);
     let backend = backend_on(wire, &base);
 
     let mut app = App::new();
@@ -260,7 +280,7 @@ fn two_turns(
     assert!(
         matches!(
             &app.history[1],
-            HistoryItem::Tool(tool) if tool.arguments.as_deref() == Some(ARGUMENTS)
+            HistoryItem::Tool(tool) if tool.arguments.as_deref() == Some(arguments.as_str())
         ),
         "the call's verbatim arguments ride the record: {:?}",
         app.history
@@ -288,10 +308,7 @@ fn two_turns(
 
 #[test]
 fn the_next_chat_completions_turn_sends_the_prefix_the_provider_already_saw() {
-    let (sent, next) = two_turns(
-        WireApi::Chat,
-        &[CHAT_TOOL_ROUND, CHAT_TEXT_ROUND, CHAT_TEXT_ROUND],
-    );
+    let (sent, next) = two_turns(WireApi::Chat);
     // What the first turn's second round sent back is what the provider
     // knows this conversation as: its own call id over an empty content —
     // this wire trims a reply's opening whitespace before the app or the
@@ -320,14 +337,7 @@ fn the_next_chat_completions_turn_sends_the_prefix_the_provider_already_saw() {
 
 #[test]
 fn the_next_responses_turn_sends_the_prefix_the_provider_already_saw() {
-    let (sent, next) = two_turns(
-        WireApi::Responses,
-        &[
-            RESPONSES_TOOL_ROUND,
-            RESPONSES_TEXT_ROUND,
-            RESPONSES_TEXT_ROUND,
-        ],
-    );
+    let (sent, next) = two_turns(WireApi::Responses);
     // This wire hands the blank line over raw: the echo carries it as an
     // assistant message item ahead of the call, while the app — which
     // records no whitespace-only segment — replays the call alone. Same
@@ -477,7 +487,11 @@ fn a_rebuilt_backend_sends_the_batch_the_provider_saw() {
     // it: one assistant message, both calls, the provider's own ids. The
     // records carry the identity, so the derived context alone reproduces
     // the wire (docs/llm/prompt-caching.md).
-    let (base, requests) = stand_in(&[CHAT_BATCH_ROUND, CHAT_TEXT_ROUND, CHAT_TEXT_ROUND]);
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let a = read_arguments(dir.path(), "missing-a.txt");
+    let b = read_arguments(dir.path(), "missing-b.txt");
+    let batch = chat_tool_round(&[("call_provider_a", &a), ("call_provider_b", &b)], false);
+    let (base, requests) = stand_in(&[&batch, CHAT_TEXT_ROUND, CHAT_TEXT_ROUND]);
     let first = backend_on(WireApi::Chat, &base);
     let mut app = App::new();
     app.record_user_message("read both");
@@ -517,11 +531,10 @@ fn a_blocked_prompt_does_not_cost_the_retained_prefix() {
     // `UserPromptSubmit` block ends a turn before any request goes out; it
     // must not consume that prefix, or the next real turn re-sends a
     // different conversation (docs/llm/prompt-caching.md).
-    let (base, requests) = stand_in(&[
-        RESPONSES_TOOL_ROUND,
-        RESPONSES_TEXT_ROUND,
-        RESPONSES_TEXT_ROUND,
-    ]);
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let arguments = read_arguments(dir.path(), "missing.txt");
+    let tool_round = responses_tool_round(&arguments);
+    let (base, requests) = stand_in(&[&tool_round, RESPONSES_TEXT_ROUND, RESPONSES_TEXT_ROUND]);
     let backend =
         backend_on(WireApi::Responses, &base).with_hooks(Arc::new(BlockPrompt("not yet")));
     let mut app = App::new();
@@ -621,7 +634,7 @@ fn live_openrouter_a_rebuilt_backend_reads_the_tool_round_back_from_cache() {
     let first = configure();
     let mut app = App::new();
     let prompt = format!(
-        "Use the bash tool to run `echo run-{salt}` (one call), then reply with exactly DONE."
+        "Use the {SHELL_TOOL} tool to run `echo run-{salt}` (one call), then reply with exactly DONE."
     );
     app.record_user_message(&prompt);
     app.begin_stream();
@@ -673,7 +686,7 @@ fn live_openrouter_a_rebuilt_backend_reads_the_tool_round_back_from_cache() {
 #[test]
 #[ignore = "hits the network; needs CHATGPT_CODEX_REFRESH_TOKEN + ALTER_ZERO_LIVE_TOKEN_STORE + ALTER_ZERO_LIVE_CHATGPT_MODEL"]
 fn live_chatgpt_a_rebuilt_backend_reads_the_tool_round_back_from_cache() {
-    // The Responses wire's durable half on OpenAI's cache: a real `bash`
+    // The Responses wire's durable half on OpenAI's cache: a real shell
     // turn whose result spans several 128-token cache blocks, folded into
     // the `App`, then a fresh backend — no retained request — sending the
     // next turn from the derived context alone. A read that stops at the
@@ -728,8 +741,9 @@ fn live_chatgpt_a_rebuilt_backend_reads_the_tool_round_back_from_cache() {
 
     let first = configure();
     let mut app = App::new();
+    let command = if cfg!(windows) { "1..800" } else { "seq 1 800" };
     let prompt = format!(
-        "Use the bash tool to run `seq 1 800` (one call), then reply with exactly DONE. Run {salt}."
+        "Use the {SHELL_TOOL} tool to run `{command}` (one call), then reply with exactly DONE. Run {salt}."
     );
     app.record_user_message(&prompt);
     app.begin_stream();

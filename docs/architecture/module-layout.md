@@ -24,6 +24,10 @@ model implements was about 250 and the offline demo backend was 1,100. See
 
 ## Where things live
 
+| Module | Holds |
+| --- | --- |
+| `src/subprocess/windows.rs` | Captured PowerShell and Job Object ownership on Windows (`docs/architecture/windows.md`). |
+
 ### `src/app/` — conversation state and the pure update logic
 
 `mod.rs` keeps the `App` struct itself. That is deliberate: a struct's private

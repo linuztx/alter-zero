@@ -33,17 +33,19 @@ an optional dependency that
 does not match is skipped rather than failed. The launcher's own `os`/`cpu`
 make npm refuse an unsupported platform (Windows, a 32-bit CPU) at install
 time instead of at first run. The packages are built from the **same
-verified archives** the GitHub release carries (`docs/distribution/release.md`), so an npm
-install, `install.sh` and `alter-zero-bin` all run one binary.
+verified Unix archives** the GitHub release carries (`docs/distribution/release.md`),
+so an npm install, `install.sh` and `alter-zero-bin` all run one binary. The
+Windows x64 ZIP is a GitHub release asset only; `npm` verifies it as part of
+`dist/` but never stages a package from it.
 
 The names are Node's own words for the platform — `process.platform` and
 `process.arch` — because those are what the `os`/`cpu` fields are written in
 and what the launcher looks the package up by. `scripts/release/lib.sh`'s
-`npm_platform` maps each release target to its name, the launcher's
-`PLATFORMS` maps the name back, and `npm/package.json` names one optional
-dependency per target; the launcher's tests and the release selftest hold
-all three together, and the selftest also checks that every target
-`release.yml` builds has a package.
+`npm_platform` maps each npm target to its name, the launcher's `PLATFORMS`
+maps the name back, and `npm/package.json` names one optional dependency per
+npm target. The launcher's tests and release selftest hold all three together;
+the latter checks that the Windows ZIP is the only release asset without a
+matching npm package.
 
 ## Why platform packages
 
@@ -176,12 +178,11 @@ environment of every command the agent runs.
 `npm/package.json` is a version written in a fifth place, so it is kept in
 step the way the other four are (`docs/distribution/release.md`): `scripts/release.sh
 check` requires its version and each platform package's pin to equal
-Cargo.toml's (rule 7, which also refuses a pin for a platform no release
-target builds), and `prepare` rewrites the version and the four pins in
-place.
+Cargo.toml's (rule 7, which also refuses a pin outside the four npm targets),
+and `prepare` rewrites the version and the four pins in place.
 
 ```bash
-scripts/release.sh npm X.Y.Z dist --dry-run   # verify, stage into target/npm, `npm publish --dry-run` each
+scripts/release.sh npm X.Y.Z dist --dry-run   # verify, stage into target/npm, `npm pack --dry-run --offline` each
 scripts/release.sh npm X.Y.Z dist             # …and publish: four platform packages, then the launcher
 ```
 
@@ -217,8 +218,10 @@ with no binary at all. The staged copy carries no scripts, so the published
 package runs nothing anywhere.
 
 Registry and credentials are npm's own configuration — `npm login` on a
-laptop, `NODE_AUTH_TOKEN` or trusted publishing in the workflow — and a dry
-run touches neither the network nor the registry.
+laptop, `NODE_AUTH_TOKEN` or trusted publishing in the workflow. A rehearsal
+prints the publish commands but checks what npm would pack offline instead:
+recent npm clients look up existing versions even with `npm publish --dry-run`,
+which makes a rehearsal of an already published version fail.
 
 ## Publishing
 
@@ -298,12 +301,11 @@ published is skipped.
   `download` from `release_server.py`, the stand-in github.com — with curl
   and with wget only, refusing an unpublished version, a checksum that does
   not match, a path in `SHA256SUMS` and a directory that is not empty — and
-  a four-target fixture release (the host's binary real, the others headers
-  `file(1)` accepts) staged, dry-run, published to
-  `scripts/release/npm_registry.py` — a stand-in registry that serves
-  packuments and tarballs and takes `npm publish`'s PUT — in order, re-run
-  to prove it skips what is there, and installed back with `npm install
-  -g`, whose `alter-zero --version` is the host's binary.
+  a five-target fixture release with a Windows ZIP. Only the Unix archives
+  are staged for npm. The test rehearses the packages, publishes them to
+  `scripts/release/npm_registry.py`, and proves that an existing version can
+  be rehearsed again or skipped during a real publish. It then installs the
+  launcher with `npm install -g` and runs the host's binary.
 - `scripts/smoke.sh 116`: the real binary laid out as `npm install -g`
   lays it out and started through the launcher's bin link — `alter-zero
   update` refused with npm's command and the binary's inode unchanged, the
@@ -324,4 +326,5 @@ published is skipped.
   explains why), so Alpine gets the launcher's explanation; a glibc older
   than 2.35 installs and then fails in the dynamic loader. Building from
   source covers both.
-- **Windows** is refused at install time, as by `install.sh`; WSL works.
+- **Native Windows** has no npm package. Use the [PowerShell installer](../guides/installation.md#install-on-windows),
+  or install the Linux package inside WSL.

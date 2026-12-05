@@ -11,17 +11,21 @@
 //! Three things happen here that the TUI never needs:
 //!
 //! - **The prompt is read before the runtime** ([`read_prompt`]): the
-//!   argument, stdin, or both — and an open pipe that never says anything is
-//!   left alone after [`STDIN_WAIT`](alter_zero::headless::STDIN_WAIT), so a
-//!   parent that never closes it cannot hold the run forever.
+//!   argument, stdin, or both. Pipes are read to EOF; on Unix an idle socket
+//!   beside a prompt argument is left alone after
+//!   [`STDIN_WAIT`](alter_zero::headless::STDIN_WAIT).
 //! - **The run decides when it is over**: no turn in flight, nothing queued,
 //!   no subagent still working — then whatever background command still runs
 //!   is stopped, and the process exits with the status the run earned.
-//! - **Signals are handled**, not suffered: shells live in sessions of their
-//!   own and MCP servers are children, so dying on SIGINT's default action
-//!   would orphan them. The run shuts down the TUI's way and reports.
+//! - **Signals are handled**, not suffered: dying on the default action
+//!   would skip session shutdown. The run stops its children and reports.
 
-use std::io::{IsTerminal, Write};
+#[cfg(unix)]
+use std::io::IsTerminal;
+#[cfg(windows)]
+use std::io::Read;
+use std::io::{self, Write};
+#[cfg(unix)]
 use std::os::fd::AsFd;
 use std::time::{Duration, Instant};
 
@@ -50,8 +54,10 @@ const NO_MODEL: &str = "no model is configured: sign in and pick one with /login
 /// manager somehow never resolves.
 const MCP_SETTLE_GRACE: Duration = Duration::from_secs(5);
 
-/// SIGINT and SIGTERM — POSIX's numbers on every platform this builds for.
+/// The reporter's interrupt and termination codes. Windows maps both
+/// Ctrl+C and Ctrl+Break to the conventional interrupt exit status (130).
 const SIGINT: i32 = 2;
+#[cfg(unix)]
 const SIGTERM: i32 = 15;
 
 // ===== before the runtime: the prompt =====
@@ -62,12 +68,15 @@ const SIGTERM: i32 = 15;
 /// mistake prints and exits like every other one: [`Halt::Usage`] for
 /// nothing to answer, [`Halt::Failed`] for input that could not be read.
 pub(crate) fn read_prompt(arg: Option<&str>) -> Result<String, Halt> {
-    let stdin = std::io::stdin();
+    let stdin = io::stdin();
     let kind = stdin_kind(&stdin);
     let input = match core::stdin_read(arg, kind) {
         StdinRead::Skip => None,
         StdinRead::ToEnd => Some(read_stdin(&stdin, None)?),
         StdinRead::ToEndNoting(after) => Some(read_stdin(&stdin, Some(after))?),
+        #[cfg(windows)]
+        StdinRead::IfActiveWithin(_) => Some(read_stdin(&stdin, Some(core::STDIN_NOTE_AFTER))?),
+        #[cfg(unix)]
         StdinRead::IfActiveWithin(wait) => {
             if readable_within(&stdin, wait) {
                 Some(read_stdin(&stdin, Some(core::STDIN_NOTE_AFTER))?)
@@ -88,10 +97,10 @@ pub(crate) fn read_prompt(arg: Option<&str>) -> Result<String, Halt> {
     }))
 }
 
-/// What stdin is: a terminal, a regular file, a pipe, or another stream
-/// that may never end — told apart by the descriptor's own metadata, read
+/// What stdin is, told apart by the descriptor's own metadata, read
 /// through a duplicate so nothing of stdin itself is touched.
-fn stdin_kind(stdin: &std::io::Stdin) -> StdinKind {
+#[cfg(unix)]
+fn stdin_kind(stdin: &io::Stdin) -> StdinKind {
     use std::os::unix::fs::FileTypeExt;
     if stdin.is_terminal() {
         return StdinKind::Terminal;
@@ -110,8 +119,30 @@ fn stdin_kind(stdin: &std::io::Stdin) -> StdinKind {
     }
 }
 
+/// Native sockets and redirected pipes have the same Windows file type.
+/// Never cut off either: an ordinary pipe may have more data to send.
+#[cfg(windows)]
+fn stdin_kind(stdin: &io::Stdin) -> StdinKind {
+    use std::os::windows::io::AsRawHandle;
+
+    if stdin.as_raw_handle().is_null() {
+        return StdinKind::File;
+    }
+    if winapi_util::console::mode(stdin).is_ok() {
+        return StdinKind::Terminal;
+    }
+    if winapi_util::file::typ(stdin).is_ok_and(|kind| kind.is_pipe()) {
+        StdinKind::Pipe
+    } else {
+        // A redirected disk file, NUL, or no valid standard handle. Let
+        // stdio read the file or EOF (or report a failed read).
+        StdinKind::File
+    }
+}
+
 /// Whether stdin has anything to say — data, or its end — within `wait`.
-fn readable_within(stdin: &std::io::Stdin, wait: Duration) -> bool {
+#[cfg(unix)]
+fn readable_within(stdin: &io::Stdin, wait: Duration) -> bool {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     let timeout = Timespec {
         tv_sec: i64::try_from(wait.as_secs()).unwrap_or(i64::MAX),
@@ -125,33 +156,67 @@ fn readable_within(stdin: &std::io::Stdin, wait: Duration) -> bool {
     )
 }
 
-/// Read stdin to its end — at most [`core::STDIN_MAX_BYTES`] — and decode
-/// it. With `note_after`, a stdin that has not ended by then is said on
-/// stderr, once, and still read to its end. Read from the descriptor itself,
-/// never through std's buffer, so `poll` sees everything still to come.
-fn read_stdin(stdin: &std::io::Stdin, note_after: Option<Duration>) -> Result<String, Halt> {
+/// Read directly from the Unix descriptor so `poll` sees everything still
+/// to come. Warn once if the redirected input stays open past `note_after`.
+#[cfg(unix)]
+fn read_stdin(stdin: &io::Stdin, mut note_after: Option<Duration>) -> Result<String, Halt> {
     let began = Instant::now();
-    let mut noted = note_after.is_none();
+    read_bounded_stdin(|chunk| {
+        if let Some(after) = note_after
+            && !readable_within(stdin, after.saturating_sub(began.elapsed()))
+        {
+            write(&[core::warning(
+                "still reading stdin — the run starts once it ends (add < /dev/null \
+                 if nothing is piped in)",
+            )]);
+            note_after = None;
+        }
+        rustix::io::read(stdin.as_fd(), chunk).map_err(Into::into)
+    })
+}
+
+/// Use stdio for cooked Unicode console input as well as redirected bytes.
+/// Only the caller reads: the worker has no stdin handle and merely warns
+/// if the read is still outstanding after the deadline.
+#[cfg(windows)]
+fn read_stdin(stdin: &io::Stdin, note_after: Option<Duration>) -> Result<String, Halt> {
+    let read = || {
+        let mut stdin = stdin.lock();
+        read_bounded_stdin(|chunk| match stdin.read(chunk) {
+            Err(err) if err.kind() == io::ErrorKind::BrokenPipe => Ok(0),
+            result => result,
+        })
+    };
+    let Some(after) = note_after else {
+        return read();
+    };
+    std::thread::scope(|scope| {
+        let (complete, finished) = std::sync::mpsc::channel::<()>();
+        scope.spawn(move || {
+            if finished.recv_timeout(after) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                write(&[core::warning(
+                    "still reading stdin — the run starts once it ends \
+                     (close the input pipe if nothing is piped in)",
+                )]);
+            }
+        });
+        let result = read();
+        drop(complete);
+        result
+    })
+}
+
+/// Read to EOF, cap input before it can grow without bound, and decode it.
+fn read_bounded_stdin(
+    mut read: impl FnMut(&mut [u8]) -> io::Result<usize>,
+) -> Result<String, Halt> {
     let mut bytes = Vec::new();
     let mut chunk = vec![0; 64 * 1024];
     loop {
-        if !noted {
-            let left = note_after
-                .unwrap_or_default()
-                .saturating_sub(began.elapsed());
-            if !readable_within(stdin, left) {
-                write(&[core::warning(
-                    "still reading stdin — the run starts once it ends (add < /dev/null \
-                     if nothing is piped in)",
-                )]);
-                noted = true;
-                continue;
-            }
-        }
-        let read = match rustix::io::read(stdin.as_fd(), &mut chunk) {
+        let read = match read(&mut chunk) {
             Ok(0) => break,
             Ok(read) => read,
-            Err(rustix::io::Errno::INTR) => continue,
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
             Err(err) => return Err(Halt::Failed(format!("Could not read stdin: {err}"))),
         };
         bytes.extend_from_slice(&chunk[..read]);
@@ -195,14 +260,16 @@ pub(crate) fn write(emits: &[Emit]) {
 
 // ===== the signals =====
 
-/// The two signals a headless run answers by shutting down rather than
+/// The signals a Unix headless run answers by shutting down rather than
 /// dying (`docs/cli/headless.md` *Exit status*). Either may fail to install —
 /// the run then simply has the default action for it.
+#[cfg(unix)]
 struct Signals {
     interrupt: Option<tokio::signal::unix::Signal>,
     terminate: Option<tokio::signal::unix::Signal>,
 }
 
+#[cfg(unix)]
 impl Signals {
     fn install() -> Self {
         use tokio::signal::unix::{SignalKind, signal};
@@ -219,17 +286,38 @@ impl Signals {
             terminate,
         } = self;
         tokio::select! {
-            Some(()) = next_signal(interrupt) => SIGINT,
-            Some(()) = next_signal(terminate) => SIGTERM,
+            Some(()) = async { interrupt.as_mut()?.recv().await } => SIGINT,
+            Some(()) = async { terminate.as_mut()?.recv().await } => SIGTERM,
             else => std::future::pending().await,
         }
     }
 }
 
-async fn next_signal(signal: &mut Option<tokio::signal::unix::Signal>) -> Option<()> {
-    match signal {
-        Some(signal) => signal.recv().await,
-        None => std::future::pending().await,
+/// Native console interrupts. Hard termination (for example, Task Manager's
+/// End process) is not an event a process can receive and shut down from.
+#[cfg(windows)]
+struct Signals {
+    ctrl_c: Option<tokio::signal::windows::CtrlC>,
+    ctrl_break: Option<tokio::signal::windows::CtrlBreak>,
+}
+
+#[cfg(windows)]
+impl Signals {
+    fn install() -> Self {
+        use tokio::signal::windows::{ctrl_break, ctrl_c};
+        Self {
+            ctrl_c: ctrl_c().ok(),
+            ctrl_break: ctrl_break().ok(),
+        }
+    }
+
+    async fn recv(&mut self) -> i32 {
+        let Self { ctrl_c, ctrl_break } = self;
+        tokio::select! {
+            Some(()) = async { ctrl_c.as_mut()?.recv().await } => SIGINT,
+            Some(()) = async { ctrl_break.as_mut()?.recv().await } => SIGINT,
+            else => std::future::pending().await,
+        }
     }
 }
 

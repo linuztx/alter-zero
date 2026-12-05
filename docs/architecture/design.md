@@ -31,6 +31,14 @@ the app takes from its surroundings have to be handed over on purpose: the
 terminal's identity, which picks the image protocol, and the display server,
 which Ctrl+V reads the clipboard from.
 
+A [native Windows build](windows.md) runs the same inline and headless
+sessions. Its console reads the startup cursor position without consuming
+input, and its model and `!` shell use captured PowerShell instead of Bash.
+GitHub releases carry an x64 ZIP. The native PowerShell installer verifies it
+and installs the binary on the user's `Path` (`docs/distribution/release.md`).
+The Windows update notice still points to the release page; it does not run
+an installer.
+
 ## Behaviour
 
 - The app runs in ratatui's **inline viewport** (no alternate screen). Normal

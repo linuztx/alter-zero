@@ -48,7 +48,7 @@ after it:
 | Given | Your terminal | The prompt |
 | Given | A file or a pipe | The prompt, then the input inside a `<stdin>` block |
 | None, or `-` | A file or a pipe | The input alone |
-| `-` | Your terminal | What you type, until Ctrl+D |
+| `-` | Your terminal | What you type, until Ctrl+D (Ctrl+Z then Enter on Windows) |
 
 ```bash
 ./slow-tests.sh 2>&1 | alter-zero -p "Summarize the failures"
@@ -56,9 +56,11 @@ alter-zero -p < task.md
 ```
 
 Piped input is read to its end, up to 8 MiB; for anything larger, save it to a
-file and name the file in the prompt. If stdin is a socket that stays silent
-for three seconds, the run goes on without it. When nothing is piped in from a
-job runner whose stdin stays open, add `< /dev/null`.
+file and name the file in the prompt. On Unix, if stdin is a socket that
+stays silent for three seconds, the run goes on without it. On Windows,
+redirected stdin is read through EOF; make sure a job runner closes the
+input pipe when it has no more data. With a Unix shell, `< /dev/null`
+provides empty input.
 
 ## Choose the output
 
@@ -102,7 +104,8 @@ cached)`.
 | `0` | The run finished |
 | `1` | It failed: a provider error, a hook that blocked the prompt, `--max-turns` ran out, no model configured, nothing to continue, an unknown session id, or a directory or file it couldn't read |
 | `2` | A mistake in the command line |
-| `130`, `143` | Stopped by SIGINT or SIGTERM, after a clean shutdown |
+| `130` | Stopped by SIGINT (Unix) or Ctrl+C / Ctrl+Break (Windows) |
+| `143` | Stopped by SIGTERM (Unix) |
 
 A refused tool call doesn't fail the run: the run still exits `0`, and the call
 is listed in `permission_denials` and on stderr. Check that list if your job

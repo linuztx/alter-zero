@@ -89,6 +89,37 @@ fn session_call(name: &str, args: &str, arguments: &str, ok: bool, output: &str)
 }
 
 #[test]
+fn powershell_grouping_does_not_interpret_posix_reads_or_trailing_ampersands() {
+    let paths = &PathDisplay::VERBATIM;
+    for (command, wait, expected) in [
+        ("ls -la", 10, Some(GroupKind::Command)),
+        ("Get-Date &", 10, Some(GroupKind::Command)),
+        ("Get-Date", 0, None),
+    ] {
+        let args =
+            serde_json::json!({"command": command, "wait": wait, "description": "Show the date."});
+        let call = session_call(
+            "PowerShell",
+            command,
+            &args.to_string(),
+            true,
+            "Exit code: 0",
+        );
+        assert_eq!(group_kind(&call, paths), expected, "{command}");
+        assert_eq!(group_description(&call).as_deref(), Some("Show the date"));
+    }
+    let no_args = resolved("PowerShell", "Get-Date &", true);
+    assert_eq!(group_kind(&no_args, paths), Some(GroupKind::Command));
+    for (name, kind) in [
+        ("PowerShellWait", GroupKind::SessionWait),
+        ("PowerShellKill", GroupKind::SessionKill),
+        ("PowerShellList", GroupKind::SessionList),
+    ] {
+        assert_eq!(group_kind(&resolved(name, "", true), paths), Some(kind));
+    }
+}
+
+#[test]
 fn the_session_tools_join_a_group_as_the_steps_they_take() {
     for (name, arguments, kind) in [
         (
@@ -856,7 +887,17 @@ fn a_refused_read_closes_the_group_too() {
 // ===== scratchpad edits: a write or edit in the session's scratchpad =====
 
 /// The session's scratchpad in these tests.
-const PAD: &str = "/tmp/alter-zero-0/s1/scratchpad";
+const PAD: &str = if cfg!(windows) {
+    r"C:\tmp\alter-zero-0\s1\scratchpad"
+} else {
+    "/tmp/alter-zero-0/s1/scratchpad"
+};
+
+const PROJECT_FILE: &str = if cfg!(windows) {
+    r"C:\home\u\proj\main.py"
+} else {
+    "/home/u/proj/main.py"
+};
 
 /// A path policy that knows [`PAD`].
 fn pad_paths() -> PathDisplay {
@@ -871,7 +912,7 @@ fn resolved_with(name: &str, args: &str, ok: bool, output: &str) -> ToolCall {
 }
 
 fn pad_file(name: &str) -> String {
-    format!("{PAD}/{name}")
+    std::path::Path::new(PAD).join(name).display().to_string()
 }
 
 #[test]
@@ -884,7 +925,7 @@ fn a_write_or_edit_in_the_scratchpad_joins_a_group_as_an_edit() {
     assert_eq!(group_kind(&edit, &paths), Some(GroupKind::ScratchpadEdit));
     // Anywhere else a write keeps its cell: the user's own files are no
     // scratch work.
-    for path in ["/home/u/proj/main.py", "main.py", PAD] {
+    for path in [PROJECT_FILE, "main.py", PAD] {
         let write = resolved_with("Write", path, true, "Wrote 1 line to x");
         assert_eq!(group_kind(&write, &paths), None, "{path}");
     }
@@ -948,10 +989,20 @@ fn a_scratchpad_edit_extends_a_run_of_reads() {
     assert_eq!(group_run(&items, &paths), Some(2));
     // A scratchpad moved off the layout (ALTER_ZERO_SCRATCHPAD_DIR) is known
     // only to the session whose it is.
-    let moved = resolved_with("Write", "/home/u/scratch/x.py", true, "Wrote 2 lines to x");
+    let moved_pad = std::path::Path::new(if cfg!(windows) {
+        r"C:\home\u\scratch"
+    } else {
+        "/home/u/scratch"
+    });
+    let moved = resolved_with(
+        "Write",
+        &moved_pad.join("x.py").to_string_lossy(),
+        true,
+        "Wrote 2 lines to x",
+    );
     let items = vec![tool("Read", "a.rs"), HistoryItem::Tool(moved)];
     assert_eq!(group_run(&items, &PathDisplay::VERBATIM), Some(1));
-    let knows = PathDisplay::VERBATIM.with_scratchpad(Some("/home/u/scratch".into()));
+    let knows = PathDisplay::VERBATIM.with_scratchpad(Some(moved_pad.to_path_buf()));
     assert_eq!(group_run(&items, &knows), Some(2));
 }
 
@@ -970,11 +1021,9 @@ fn an_unresolved_write_counts_the_content_it_carries() {
     // Before it runs, a write's lines are its own content: the arguments a
     // live round announced, or the draft that streamed them.
     let mut app = App::new();
-    app.start_tool(
-        "Write",
-        &pad_file("x.py"),
-        Some(r#"{"file_path":"/tmp/alter-zero-0/s1/scratchpad/x.py","content":"a\nb\nc\n"}"#),
-    );
+    let path = pad_file("x.py");
+    let arguments = serde_json::json!({"file_path": path, "content": "a\nb\nc\n"}).to_string();
+    app.start_tool("Write", &path, Some(&arguments));
     let queued = app.tool_queue().front().expect("running").clone();
     assert_eq!(
         pending_edit_lines(&queued, None),
@@ -997,6 +1046,11 @@ fn an_unresolved_write_counts_the_content_it_carries() {
     assert_eq!(pending_edit_lines(&bare, None), EditLines::default());
 }
 
+/// The model has sent the whole path but not yet finished the content.
+fn write_draft_arguments(path: &str) -> String {
+    format!(r#"{{"file_path":{},"content":"a"#, serde_json::json!(path))
+}
+
 /// One streamed piece of a `write` under slot 0.
 fn write_piece(name: &str, arguments: &str) -> crate::stream::ToolCallFragment {
     crate::stream::ToolCallFragment {
@@ -1013,7 +1067,10 @@ fn a_streaming_write_ends_the_group_only_once_its_path_is_no_scratch_work() {
     app.begin_stream();
     app.push_tool_call_fragment(&write_piece("write", r#"{"pa"#));
     assert!(!app.draft_ends_group(), "nothing says yet where it writes");
-    app.push_tool_call_fragment(&write_piece("", r#"th":"/home/u/proj/main.py","con"#));
+    app.push_tool_call_fragment(&write_piece(
+        "",
+        &format!(r#"th":{},"con"#, serde_json::json!(PROJECT_FILE)),
+    ));
     assert!(
         app.draft_ends_group(),
         "a write into the project is no read"
@@ -1023,7 +1080,7 @@ fn a_streaming_write_ends_the_group_only_once_its_path_is_no_scratch_work() {
     let mut app = App::new();
     app.set_path_display(pad_paths());
     app.begin_stream();
-    let arguments = format!(r#"{{"file_path":"{}","content":"a"#, pad_file("g.py"));
+    let arguments = write_draft_arguments(&pad_file("g.py"));
     app.push_tool_call_fragment(&write_piece("write", &arguments));
     assert!(
         !app.draft_ends_group(),
@@ -1042,7 +1099,7 @@ fn verbose_output_leaves_a_scratchpad_write_its_own_cell() {
     app.set_path_display(pad_paths());
     app.settings_mut().verbose = true;
     app.begin_stream();
-    let arguments = format!(r#"{{"file_path":"{}","content":"a"#, pad_file("g.py"));
+    let arguments = write_draft_arguments(&pad_file("g.py"));
     app.push_tool_call_fragment(&write_piece("write", &arguments));
     assert_eq!(app.group_drafts().count(), 0);
     assert!(app.group_hint(true).is_none());
@@ -1188,16 +1245,13 @@ fn turning_verbose_off_while_a_scratchpad_write_streams_holds_the_reads() {
     app.set_path_display(pad_paths());
     app.push_tool_call_fragment(&write_piece(
         "write",
-        &format!(r#"{{"file_path":"{}","content":"a"#, pad_file("g.py")),
+        &write_draft_arguments(&pad_file("g.py")),
     ));
     cycle_verbose(&mut app);
     assert_eq!(app.tool_group_range(), Some(1..4));
     let mut app = verbose_turn_with_reads();
     app.set_path_display(pad_paths());
-    app.push_tool_call_fragment(&write_piece(
-        "write",
-        r#"{"file_path":"/home/u/c.rs","content":"a"#,
-    ));
+    app.push_tool_call_fragment(&write_piece("write", &write_draft_arguments(PROJECT_FILE)));
     cycle_verbose(&mut app);
     assert_eq!(
         app.tool_group_range(),

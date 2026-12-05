@@ -1,7 +1,9 @@
 //! The `update` subcommand boundary (`docs/distribution/update.md`): `alter-zero update`
 //! asks the repository for its newest release and, when it is newer than
 //! this binary, fetches the one-line installer and runs it over this
-//! binary's own directory. Run by [`super::startup::resolve_cli`] in cooked
+//! binary's own directory on Unix. On native Windows the subcommand
+//! gives manual update instructions without fetching anything.
+//! Run by [`super::startup::resolve_cli`] in cooked
 //! mode — before the tokio runtime and the terminal, like every other CLI
 //! resolution (`docs/cli/cli.md`).
 //!
@@ -18,12 +20,28 @@
 //! `ALTER_ZERO_UPDATE_CHECK=0` silences the *automatic* check; an explicit
 //! `alter-zero update` is the user's own request and runs regardless.
 
+#[cfg(unix)]
 use std::io::Write;
+#[cfg(unix)]
 use std::process::Command;
 
 use alter_zero::update;
 
 use super::config;
+
+/// Native Windows has no release installer. Direct users to the ZIP or
+/// their source checkout without making a network request.
+#[cfg(windows)]
+pub(crate) fn run() -> i32 {
+    let releases = update::latest_url(&config::update_repo_url());
+    eprintln!(
+        "{} update: self-update is not available on native Windows.\n\
+         Download the Windows ZIP from {releases} and replace alter-zero.exe.\n\
+         For a source build, run git pull and cargo install --locked --path . in the checkout.",
+        env!("CARGO_PKG_NAME"),
+    );
+    1
+}
 
 /// Run the subcommand and return the process exit code: `0` when this binary
 /// is already the newest release or the installer finished, `1` when the
@@ -32,6 +50,7 @@ use super::config;
 /// install to overwrite, or a package manager's under `node_modules`, which
 /// that manager updates (`docs/distribution/npm.md`). The installer's own output is the
 /// progress report.
+#[cfg(unix)]
 pub(crate) fn run() -> i32 {
     let bin = env!("CARGO_PKG_NAME");
     let current = env!("CARGO_PKG_VERSION");

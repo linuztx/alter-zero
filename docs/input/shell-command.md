@@ -169,8 +169,14 @@ can hold the pipe open long after `sh` dies), and `interrupt_turn` resolves
 the cell as `⎿ Interrupted by user` and commits **no** `Conversation
 interrupted` notice (req 2 — that cell is the record; `interrupt_turn` returns
 `Kept { notice: None }` for a shell turn, so `commit_turn_failure` writes only
-the tool). Output is stdout then stderr concatenated; a non-zero exit appends
+the tool). Output combines stdout and stderr as it arrives; a non-zero exit appends
 `[exit status: N]` and resolves the cell red.
+
+A native Windows build runs inbox PowerShell without profiles or a console,
+with the same captured output, Esc cancellation and Ctrl+B handoff. A Windows
+Job Object replaces the Unix process group to stop descendants when the command
+ends or is cancelled (`docs/architecture/windows.md`). There is no interactive
+input for a captured `!` command on either platform.
 
 ### Output too large — cap it in memory (the peak-memory fix)
 

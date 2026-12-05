@@ -511,7 +511,7 @@ pub(crate) fn load_project_layer(cwd: &Path) -> Option<ProjectLayer> {
         return None;
     }
     let root = alter_zero::project_doc::find_project_root(cwd).unwrap_or_else(|| cwd.to_path_buf());
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = super::host::home_dir();
     if !trust::is_project_root(&root, home.as_deref()) {
         return None;
     }
@@ -602,7 +602,7 @@ impl Session<'_> {
     /// the session runs hooks, the servers page for the servers the manager
     /// holds for it while MCP is on (the `/settings` **MCP** row).
     pub(crate) fn review_pages(&self, hooks: bool, servers: bool) -> Vec<ReviewPage> {
-        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let home = super::host::home_dir();
         let mut pages = Vec::new();
         if hooks
             && self.models.hooks_enabled()

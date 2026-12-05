@@ -361,17 +361,19 @@ impl std::ops::DerefMut for Derived {
 }
 
 /// The wire tool name (lowercase, as declared to the provider) for a finished
-/// tool's display `name` (title-cased by `llm::tools::display_name`). The four
-/// known tools reverse exactly; anything else falls back to a lowercase of the
-/// display name.
+/// tool's display `name` (title-cased by `llm::tools::display_name`).
+/// Shell launchers reverse to their literal name, not the native tool on this
+/// host (`docs/architecture/windows.md`).
 pub(crate) fn wire_tool_name(display: &str) -> String {
+    if let Some(wire) = crate::llm::tools::shell_launch_wire_name(display) {
+        return wire.to_string();
+    }
     // An MCP cell's display name (`{server} - {tool} (MCP)`) inverts to the
     // `mcp__server__tool` the model actually called (`docs/extensions/mcp.md`).
     if let Some(wire) = crate::mcp::wire_from_display(display) {
         return wire;
     }
     match display {
-        "Bash" => "bash".to_string(),
         "Read" => "read".to_string(),
         "Write" => "write".to_string(),
         "Edit" => "edit".to_string(),
@@ -426,7 +428,10 @@ fn reconstruct_arguments(tool: &ToolCall) -> String {
     // under `file_path`, the parameter it names its file by now
     // (`docs/tools/tools.md`).
     let key = match tool.name.as_str() {
-        "Bash" => "command",
+        name if crate::llm::tools::shell_launch_wire_name(name).is_some() => "command",
+        crate::llm::tools::POWERSHELL_WAIT_DISPLAY | crate::llm::tools::POWERSHELL_KILL_DISPLAY => {
+            "session_id"
+        }
         "Read" | "Write" | "Edit" => "file_path",
         // A `skill` call's summary *is* the skill name (`docs/extensions/skills.md`), so
         // it reconstructs exactly — and it must, since `skill` is a required
@@ -1369,6 +1374,53 @@ mod tests {
             )]
         );
         assert_eq!(ctx[1], ContextMessage::tool_result("call_0", "no matches"));
+    }
+
+    #[test]
+    fn powershell_and_bash_records_replay_in_their_own_dialects() {
+        let ps_script = "  Write-Output 'a b'\nGet-Date\n";
+        let ps_args = r#"{ "command": "  Write-Output 'a b'\nGet-Date\n", "wait": 30 }"#;
+        let mut recorded = tool("PowerShell", ps_script, "output", ToolStatus::Ok, false);
+        let HistoryItem::Tool(record) = &mut recorded else {
+            unreachable!()
+        };
+        record.arguments = Some(ps_args.into());
+        let history = [
+            tool("Bash", "printf test", "test", ToolStatus::Ok, false),
+            recorded,
+            tool("PowerShell", ps_script, "output", ToolStatus::Ok, false),
+            tool("PowerShellWait", "b1", "output", ToolStatus::Ok, false),
+            tool("PowerShellKill", "b1", "output", ToolStatus::Ok, false),
+            tool("PowerShellList", "", "none", ToolStatus::Ok, false),
+        ];
+        let ctx = context_messages(&history);
+        let calls: Vec<_> = ctx.iter().flat_map(|message| &message.tool_calls).collect();
+        let names: Vec<_> = calls.iter().map(|call| call.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "bash",
+                "powershell",
+                "powershell",
+                "powershellwait",
+                "powershellkill",
+                "powershelllist"
+            ]
+        );
+        assert_eq!(calls[1].arguments, ps_args);
+        for (call, expected) in calls[2..].iter().zip([
+            serde_json::json!({"command": ps_script}),
+            serde_json::json!({"session_id": "b1"}),
+            serde_json::json!({"session_id": "b1"}),
+            serde_json::json!({}),
+        ]) {
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&call.arguments).unwrap(),
+                expected,
+                "{}",
+                call.name
+            );
+        }
     }
 
     #[test]

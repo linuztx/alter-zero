@@ -15,6 +15,7 @@
 //!   manager, as for any project server.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use serde_json::{Map, Value};
 
@@ -75,7 +76,7 @@ pub fn plugin_server_name(plugin: &str, server: &str) -> String {
 /// directory; a remote one's URL and headers — Claude Code's rule for a
 /// plugin's servers, which the session's own environment does not hold.
 #[must_use]
-pub fn with_project_dir(config: McpServerConfig, project: &std::path::Path) -> McpServerConfig {
+pub fn with_project_dir(config: McpServerConfig, project: &Path) -> McpServerConfig {
     const PLACEHOLDER: &str = "${CLAUDE_PROJECT_DIR}";
     let dir = project.display().to_string();
     let put = |text: String| {
@@ -97,10 +98,10 @@ pub fn with_project_dir(config: McpServerConfig, project: &std::path::Path) -> M
             env,
             cwd,
         } => McpServerConfig::Stdio {
-            command: put(command),
+            command: native_path(put(command)),
             args: args.into_iter().map(put).collect(),
             env: map(env),
-            cwd: cwd.map(put),
+            cwd: cwd.map(put).map(native_path),
         },
         McpServerConfig::Http {
             url,
@@ -188,12 +189,25 @@ fn contained(path: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
+/// A Windows absolute path may be verbatim, where only `\` separates
+/// components. Normalize executable and cwd fields, not arbitrary argv.
+fn native_path(path: String) -> String {
+    if cfg!(windows) && Path::new(&path).is_absolute() && path.contains('/') {
+        path.replace('/', std::path::MAIN_SEPARATOR_STR)
+    } else {
+        path
+    }
+}
+
 /// `base` with the clean relative path `rest` under it.
 fn under(base: &str, rest: &str) -> String {
     if rest.is_empty() {
         base.to_string()
     } else {
-        format!("{}/{rest}", base.trim_end_matches('/'))
+        native_path(format!(
+            "{}/{rest}",
+            base.trim_end_matches(std::path::is_separator)
+        ))
     }
 }
 
@@ -556,9 +570,9 @@ fn legacy_server(entry: &Value, vars: &PluginVars<'_>) -> Result<McpServerConfig
             for (name, value) in names {
                 env.insert(name.to_string(), value.to_string());
             }
-            let cwd = match cwd.map(|dir| expand(&dir)) {
+            let cwd = match cwd.map(|dir| native_path(expand(&dir))) {
                 // A relative one is the plugin's, not the session's.
-                Some(dir) if !dir.starts_with('/') => Some(
+                Some(dir) if !(dir.starts_with('/') || Path::new(&dir).is_absolute()) => Some(
                     contained(dir.strip_prefix("./").unwrap_or(&dir))
                         .map(|rest| under(vars.root, &rest))
                         .ok_or_else(|| format!("`cwd` `{dir}` must stay inside the plugin"))?,
@@ -566,7 +580,7 @@ fn legacy_server(entry: &Value, vars: &PluginVars<'_>) -> Result<McpServerConfig
                 other => other,
             };
             McpServerConfig::Stdio {
-                command: expand(&command),
+                command: native_path(expand(&command)),
                 args: args.iter().map(|arg| expand(arg)).collect(),
                 env,
                 cwd,

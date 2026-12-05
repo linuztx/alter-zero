@@ -44,7 +44,16 @@ const DUMMY_ABOUT_EDIT_CALL: &[&str] = &[
     "\"about.py\",",
     "\"old_string\":",
 ];
-const DUMMY_ABOUT_BASH_CALL: &[&str] = &["bash", "{\"command\":", "\"python3 about.py\"}"];
+const DUMMY_ABOUT_COMMAND: &str = if cfg!(windows) {
+    "python about.py"
+} else {
+    "python3 about.py"
+};
+const DUMMY_ABOUT_SHELL: &str = if cfg!(windows) {
+    crate::llm::tools::POWERSHELL_DISPLAY
+} else {
+    "Bash"
+};
 const DUMMY_PING_CALL: &[&str] = &["bash", "{\"command\":", "\"ping x.invalid\"}"];
 const DUMMY_FIZZ_BASH_CALL: &[&str] = &["bash", "{\"command\":", "\"python3 fizzbuzz.py\"}"];
 const DUMMY_EDIT_CALL: &[&str] = &[
@@ -321,11 +330,10 @@ fn default_batch() -> Vec<ScriptedCall> {
     vec![
         ScriptedCall::read(DUMMY_ABOUT_PATH, DUMMY_ABOUT_V1),
         ScriptedCall::edit(DUMMY_ABOUT_PATH, DUMMY_ABOUT_V1, DUMMY_ABOUT_V2),
-        ScriptedCall::command(
-            &format!("python3 {DUMMY_ABOUT_PATH}"),
-            DUMMY_ABOUT_OUTPUT,
-            0,
-        ),
+        ScriptedCall {
+            name: DUMMY_ABOUT_SHELL,
+            ..ScriptedCall::command(DUMMY_ABOUT_COMMAND, DUMMY_ABOUT_OUTPUT, 0)
+        },
     ]
 }
 
@@ -914,9 +922,9 @@ pub(in crate::stream) fn files_turn(cue: &Cue) -> Vec<StreamEvent> {
 
 /// The **default** turn, and the fallback for any prompt no other scenario
 /// claims: stream the opening text, *think* for a moment, run the compact
-/// `Read`+`Bash` batch, then stream the closing text and finish. This is the
-/// turn a first run meets, so its reply is the guided tour that ends on the
-/// `/login` → `/model` hand-off (`docs/testing/dummy-backend.md`).
+/// read, edit and native shell batch, then stream the closing text and
+/// finish. This is the turn a first run meets, so its reply is the guided
+/// tour that ends on the `/login` → `/model` hand-off (`docs/testing/dummy-backend.md`).
 pub(in crate::stream) fn tools_turn(cue: &Cue) -> Vec<StreamEvent> {
     tool_turn(
         cue,
@@ -924,7 +932,11 @@ pub(in crate::stream) fn tools_turn(cue: &Cue) -> Vec<StreamEvent> {
         &[
             pieces(DUMMY_READ_CALL),
             pieces(DUMMY_ABOUT_EDIT_CALL),
-            pieces(DUMMY_ABOUT_BASH_CALL),
+            vec![
+                crate::llm::tools::SHELL_TOOL.to_string(),
+                "{\"command\":".to_string(),
+                serde_json::json!(DUMMY_ABOUT_COMMAND).to_string(),
+            ],
         ],
         &default_batch(),
     )
@@ -1403,7 +1415,11 @@ const DUMMY_GUESS_NAME: &str = "guess_the_number.py";
 
 /// Where the scratchpad demo writes when the session has no scratchpad — a
 /// path in a session's scratchpad by the layout, so the group still takes it.
-const DUMMY_SCRATCHPAD_FALLBACK: &str = "/tmp/alter-zero-0/demo/scratchpad";
+const DUMMY_SCRATCHPAD_FALLBACK: &str = if cfg!(windows) {
+    r"C:\tmp\alter-zero-0\demo\scratchpad"
+} else {
+    "/tmp/alter-zero-0/demo/scratchpad"
+};
 
 /// The game the scratchpad demo writes, twenty-five lines.
 const DUMMY_GUESS_V1: &str = "#!/usr/bin/env python3\n\
