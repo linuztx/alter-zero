@@ -8,11 +8,13 @@ if ($archiveFile.Name -cnotmatch '^alter-zero-(v.+)-x86_64-pc-windows-msvc\.zip$
     throw 'Pass a built Windows x64 release ZIP as -Archive'
 }
 $tag = $Matches[1]
-$python = (Get-Command python.exe -CommandType Application | Select-Object -First 1).Source
 $installerUrl = 'https://raw.githubusercontent.com/linuztx/alter-zero/main/install.ps1'
 $guide = Get-Content -LiteralPath (Join-Path $root 'docs/guides/installation.md')
-$line = @($guide | Where-Object { $_.Contains("'$installerUrl'") })
-if ($line.Count -ne 1) { throw 'Expected one PowerShell installer command in the installation guide' }
+$line = @($guide | Where-Object { $_.StartsWith('irm ') -and $_.Contains("'$installerUrl'") -and $_.EndsWith(' | iex') })
+if ($line.Count -ne 1) { throw 'Expected an irm ... | iex installer command in the installation guide' }
+$readme = Get-Content -LiteralPath (Join-Path $root 'README.md')
+if ($readme -cnotcontains $line[0]) { throw 'The README and installation guide must use the same Windows command' }
+$python = (Get-Command python.exe -CommandType Application | Select-Object -First 1).Source
 
 function Assert-Equal($expected, $actual, $what) {
     if ($expected -cne $actual) { throw "$($what): expected [$expected], got [$actual]" }
@@ -77,7 +79,16 @@ try {
     $install = {
         # Keep the real HKCU:\Environment untouched, including on test failure.
         New-PSDrive -Name HKCU -PSProvider Registry -Root "HKEY_CURRENT_USER\$registry" -Scope Local | Out-Null
-        & $bootstrap
+        $ErrorActionPreference = 'Continue'
+        $ProgressPreference = 'Continue'
+        $tag = 'caller tag'
+        function Add-InstallPath { 'caller helper' }
+        # Dot-source the command to match pasting it into this shell.
+        . $bootstrap
+        Assert-Equal 'Continue' $ErrorActionPreference 'Caller error preference'
+        Assert-Equal 'Continue' $ProgressPreference 'Caller progress preference'
+        Assert-Equal 'caller tag' $tag 'Caller variable'
+        Assert-Equal 'caller helper' (Add-InstallPath) 'Caller function'
     }
     Set-Location -LiteralPath $scratch
 

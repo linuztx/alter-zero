@@ -20,10 +20,10 @@ release heading when a version is cut.
   Unix-only. GitHub releases include a Windows x64 ZIP with `alter-zero.exe`
   and a SHA-256 checksum in `SHA256SUMS`.
 
-- **One-line install on Windows x64.** The native PowerShell installer
-  verifies the release ZIP and puts `alter-zero.exe` in
+- **One-line install on Windows x64.** Run the `irm … | iex` command in
+  PowerShell to verify the release ZIP and install `alter-zero.exe` in
   `%LOCALAPPDATA%\AlterZero\bin`. It updates your user `Path` and the current
-  shell so `alter-zero` works from any folder, without administrator access.
+  shell without administrator access or an execution policy change.
 
 - **Guides for using Alter Zero.** `docs/guides/` walks through installing
   and updating, a first session, connecting each provider, everyday use,

@@ -74,7 +74,7 @@ It picks the build for your machine, verifies its SHA-256 against the checksum p
 On Windows x64, run this in PowerShell:
 
 ```powershell
-& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop 'https://raw.githubusercontent.com/linuztx/alter-zero/main/install.ps1').Content))
+irm 'https://raw.githubusercontent.com/linuztx/alter-zero/main/install.ps1' -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop | iex
 ```
 
 It verifies the release ZIP, installs to `%LOCALAPPDATA%\AlterZero\bin`, and adds that folder to your user `Path` and the current shell. No administrator access or separate ZIP tool is needed.

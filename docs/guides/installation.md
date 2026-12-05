@@ -83,10 +83,11 @@ Running the script again reinstalls, or upgrades to the newest release.
 
 ## Install on Windows
 
-On Windows x64, run this in PowerShell (no administrator access needed):
+On Windows x64, paste this into your current PowerShell session. No
+administrator access or execution policy change is needed.
 
 ```powershell
-& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop 'https://raw.githubusercontent.com/linuztx/alter-zero/main/install.ps1').Content))
+irm 'https://raw.githubusercontent.com/linuztx/alter-zero/main/install.ps1' -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop | iex
 ```
 
 It downloads the ZIP from the latest release, verifies it against
