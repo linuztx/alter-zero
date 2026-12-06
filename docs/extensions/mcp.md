@@ -1215,6 +1215,9 @@ The backend follows the skills pattern:
 
 - `LlmBackend::with_mcp(manager)` (gated on `tools_enabled`) attaches the
   manager; `sync_tool_specs` extends the set with `manager.tool_specs()`.
+  The boundary attaches it with the other tool-enabling handles in one
+  `with_tool_attachments` call, which builds the set once
+  (`docs/performance/startup.md`).
   Subagents carry it too (`SubagentConfig`) — a side agent queries a wiki
   exactly as the lead does.
 - The `spawn` execute closure routes `mcp::is_mcp_tool(&call.name)` to

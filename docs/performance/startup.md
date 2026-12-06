@@ -118,6 +118,7 @@ milliseconds (the query-to-frame span), median:
 | --- | --- | --- | --- | --- |
 | Nothing: the baseline | 4.16 | 4.00 | 7.73 | 17.85 |
 | `git` looked up on `PATH`, not run | 2.40 | 2.44 | 6.66 | 14.80 |
+| The backend's tool set built once | 2.37 | 2.12 | 5.57 | 14.71 |
 
 ### `git` is looked up on `PATH`, not run
 
@@ -139,6 +140,25 @@ the **Checkpoints** row unavailable; now the row can be turned on and the
 snapshots record nothing, the way they do when git fails for any other
 reason. A launch with checkpoints off, which is most of them, no longer runs
 that stand-in at all.
+
+### The backend's tool set is built once per build
+
+Every attachment that enables a tool, `with_agents`, `with_tasks`,
+`with_ask`, `with_skills`, `with_imagegen` and `with_mcp`, rebuilt the
+backend's whole tool set: each schema made again, serialized again for the
+`/context` page's definitions, and the client cloned with its old copy. The
+boundary attaches four to six of them on every build, at startup before the
+first frame and again at every `/model` switch, every `/settings` change
+that rebuilds and every MCP flip. `LlmBackend::with_tool_attachments` takes
+them in one call and builds the set once; a unit test counts the builds.
+The set it builds is the one the single attachments build, in the same
+order and serialized the same, which is the request prefix a provider's
+prompt cache keys on (`docs/llm/prompt-caching.md`).
+
+A backend with agents, tasks, ask and a skill took 560 µs to build one
+attachment at a time and takes 185 µs now, `configure`'s own set and the
+attachments' together. The demo builds no `LlmBackend`; its column moves
+only with the noise, which is about 0.3 ms either way.
 
 ## Considered and refused
 

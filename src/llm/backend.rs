@@ -200,6 +200,55 @@ pub struct LlmBackend {
     secrets: Option<crate::secrets::SecretRegistry>,
 }
 
+/// The handles that **enable tools** on a main backend, for
+/// [`LlmBackend::with_tool_attachments`]: each is what the single attachment
+/// of the same name takes ([`with_agents`](LlmBackend::with_agents),
+/// [`with_ask`](LlmBackend::with_ask), [`with_tasks`](LlmBackend::with_tasks),
+/// [`with_skills`](LlmBackend::with_skills),
+/// [`with_imagegen`](LlmBackend::with_imagegen),
+/// [`with_mcp`](LlmBackend::with_mcp)), and `None` attaches nothing.
+#[derive(Clone, Default)]
+pub struct ToolAttachments {
+    /// The subagent registry: the `agent` tool and its companions.
+    pub agents: Option<AgentRegistry>,
+    /// The ask gate: the `askuserquestion` tool.
+    pub ask: Option<AskGate>,
+    /// The task list: the four task tools.
+    pub tasks: Option<crate::tasks::TaskRegistry>,
+    /// The discovered skills: the `skill` tool, when any is enabled.
+    pub skills: Option<crate::skills::SkillRegistry>,
+    /// The `imagegen` tool's setup.
+    pub imagegen: Option<super::imagegen::ImagegenSetup>,
+    /// The MCP manager: its servers' tools, when any is offered.
+    pub mcp: Option<super::mcp::McpManager>,
+}
+
+thread_local! {
+    /// How many tool sets were built on this thread: the test hook that
+    /// keeps a backend build to one (`docs/performance/startup.md`).
+    static TOOL_SET_BUILDS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Put `handle` in `slot` when there is one; whether there was.
+fn attach<T>(slot: &mut Option<T>, handle: Option<T>) -> bool {
+    let attached = handle.is_some();
+    if attached {
+        *slot = handle;
+    }
+    attached
+}
+
+/// Count one tool set built on this thread.
+fn count_tool_set_build() {
+    TOOL_SET_BUILDS.with(|builds| builds.set(builds.get().saturating_add(1)));
+}
+
+/// How many tool sets were built on this thread.
+#[cfg(test)]
+fn tool_set_builds() -> u64 {
+    TOOL_SET_BUILDS.with(std::cell::Cell::get)
+}
+
 impl LlmBackend {
     /// Build a backend from a resolved [`ModelConfig`], with the default system
     /// prompt.
@@ -239,6 +288,7 @@ impl LlmBackend {
             // The schemas carry the whole capability story — no prose note
             // rides the system prompt, so enabling tools costs no prompt
             // tokens.
+            count_tool_set_build();
             let specs = tools::tool_specs();
             tool_definitions = ToolDefinition::from_specs(&specs);
             client = client.with_tools(specs);
@@ -452,6 +502,45 @@ impl LlmBackend {
         self
     }
 
+    /// Attach every tool-enabling handle in [`ToolAttachments`] and build the
+    /// tool set **once** — what the boundary does on every build. Each single
+    /// attachment ([`with_agents`](Self::with_agents) and its siblings)
+    /// rebuilds and re-serializes the whole set, which is right for one and
+    /// five times too many for six, before the first frame
+    /// (`docs/performance/startup.md`). Their rules hold here too: a
+    /// tools-off backend attaches nothing, a skill registry with nothing
+    /// enabled and an MCP manager offering no tool are left off, and `None`
+    /// leaves whatever an earlier attachment set.
+    #[must_use]
+    pub fn with_tool_attachments(mut self, attachments: ToolAttachments) -> Self {
+        if !self.tools_enabled {
+            return self;
+        }
+        let ToolAttachments {
+            agents,
+            ask,
+            tasks,
+            skills,
+            imagegen,
+            mcp,
+        } = attachments;
+        let attached = [
+            attach(&mut self.agents, agents),
+            attach(&mut self.ask, ask),
+            attach(&mut self.tasks, tasks),
+            attach(
+                &mut self.skills,
+                skills.filter(crate::skills::SkillRegistry::has_enabled),
+            ),
+            attach(&mut self.imagegen, imagegen),
+            attach(&mut self.mcp, mcp.filter(super::mcp::McpManager::has_tools)),
+        ];
+        if attached.contains(&true) {
+            self.sync_tool_specs();
+        }
+        self
+    }
+
     /// Rebuild the client's tool set from what is attached — the `agent` spec
     /// when a subagent registry is, the ask spec when an ask gate is, the
     /// task specs when a task registry is, the MCP specs when a manager is —
@@ -459,6 +548,7 @@ impl LlmBackend {
     /// [`with_tasks`](Self::with_tasks)/[`with_mcp`](Self::with_mcp) compose
     /// in any order.
     fn sync_tool_specs(&mut self) {
+        count_tool_set_build();
         let mut specs = if self.agents.is_some() {
             tools::tool_specs_with_agents()
         } else {
@@ -3459,6 +3549,87 @@ mod tests {
         assert!(names.contains(&"askuserquestion".to_string()), "{names:?}");
         let plain = LlmBackend::configure(ModelConfig::fallback(), None, true);
         assert!(!tool_names(&plain).contains(&"imagegen".to_string()));
+    }
+
+    /// Every tool-enabling handle the boundary attaches but MCP's, which
+    /// needs servers to offer anything.
+    fn every_attachment() -> ToolAttachments {
+        let (agent_tx, _agent_rx) = tokio::sync::mpsc::unbounded_channel();
+        ToolAttachments {
+            agents: Some(AgentRegistry::new(agent_tx)),
+            ask: Some(AskGate::new()),
+            tasks: Some(crate::tasks::TaskRegistry::new()),
+            skills: Some(crate::skills::SkillRegistry::new(vec![
+                crate::skills::SkillMetadata {
+                    name: "commit".to_string(),
+                    description: "d".to_string(),
+                    dir: std::path::PathBuf::from("/s/commit"),
+                    path: std::path::PathBuf::from("/s/commit/SKILL.md"),
+                    plugin: None,
+                },
+            ])),
+            imagegen: Some(imagegen_setup()),
+            mcp: None,
+        }
+    }
+
+    #[test]
+    fn attaching_every_tool_handle_at_once_builds_the_tool_set_once() {
+        // Each single attachment rebuilds and re-serializes the whole set,
+        // and the boundary attaches five or six on every build — at
+        // startup, before the first frame (docs/performance/startup.md).
+        let before = tool_set_builds();
+        let backend = LlmBackend::configure(ModelConfig::fallback(), None, true)
+            .with_tool_attachments(every_attachment());
+        assert_eq!(
+            tool_set_builds() - before,
+            2,
+            "`configure`'s set, then the attachments' one"
+        );
+        assert!(tool_names(&backend).contains(&"imagegen".to_string()));
+    }
+
+    #[test]
+    fn attaching_at_once_offers_what_attaching_one_by_one_does() {
+        // The same set, in the same order and serialized the same: the
+        // request prefix a provider's prompt cache keys on
+        // (docs/llm/prompt-caching.md).
+        let attachments = every_attachment();
+        let one_by_one = LlmBackend::configure(ModelConfig::fallback(), None, true)
+            .with_imagegen(attachments.imagegen.clone().expect("set"))
+            .with_skills(attachments.skills.clone().expect("set"))
+            .with_ask(attachments.ask.clone().expect("set"))
+            .with_tasks(attachments.tasks.clone().expect("set"))
+            .with_agents(attachments.agents.clone().expect("set"));
+        let at_once = LlmBackend::configure(ModelConfig::fallback(), None, true)
+            .with_tool_attachments(attachments);
+        // The client's `tools` array is built from the very specs these
+        // definitions serialize, in one place (`sync_tool_specs`).
+        assert_eq!(
+            ReplySource::tool_definitions(&at_once),
+            ReplySource::tool_definitions(&one_by_one)
+        );
+    }
+
+    #[test]
+    fn attaching_at_once_keeps_the_single_attachments_rules() {
+        // A tools-off backend attaches nothing, and a skill registry with
+        // nothing enabled is left off, as `with_skills` leaves it.
+        let off = LlmBackend::configure(ModelConfig::fallback(), None, false)
+            .with_tool_attachments(every_attachment());
+        assert!(tool_names(&off).is_empty());
+        assert!(off.agents.is_none() && off.ask.is_none() && off.imagegen.is_none());
+        let empty_skills = LlmBackend::configure(ModelConfig::fallback(), None, true)
+            .with_tool_attachments(ToolAttachments {
+                skills: Some(crate::skills::SkillRegistry::new(Vec::new())),
+                ..ToolAttachments::default()
+            });
+        assert!(empty_skills.skills.is_none());
+        // `None` leaves what an earlier attachment set.
+        let kept = LlmBackend::configure(ModelConfig::fallback(), None, true)
+            .with_ask(AskGate::new())
+            .with_tool_attachments(ToolAttachments::default());
+        assert!(tool_names(&kept).contains(&"askuserquestion".to_string()));
     }
 
     fn agent_types(specs: &[(&str, &str)]) -> crate::subagents::SubagentRegistry {

@@ -63,7 +63,7 @@ pub mod xai;
 use std::time::Duration;
 
 pub use crate::images::AttachmentUrl;
-pub use backend::LlmBackend;
+pub use backend::{LlmBackend, ToolAttachments};
 pub use config::{AuthScheme, ModelConfig, ProvidersFile, ReasoningParam, Selection, WireApi};
 pub use keystore::EnvFile;
 pub use message_text::MessageText;

@@ -37,7 +37,10 @@ release heading when a version is cut.
 - **Faster startup.** Every launch in a project directory ran `git
   --version` to learn whether checkpoints could work, with checkpoints on
   or off. It now looks for `git` on `PATH` instead, which brings the first
-  frame about 1.5 ms sooner (`docs/performance/startup.md`).
+  frame about 1.5 ms sooner. The model's backend now builds its tool set
+  once instead of once for every kind of tool attached to it, which takes
+  another 0.3 ms off each launch and off every `/model` switch
+  (`docs/performance/startup.md`).
 
 - **Much less CPU while the app waits on you.** Left at a permission prompt
   it took 7% of a core for as long as the prompt stayed open; at a question,
