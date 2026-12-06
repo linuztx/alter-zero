@@ -348,7 +348,6 @@ _ZN10alter_zero3llm7backend10LlmBackend11with_skills17h*
 _ZN10alter_zero3llm7backend10LlmBackend12with_secrets17h*
 _ZN10alter_zero3llm7backend10LlmBackend13tools_changed17h*
 _ZN10alter_zero3llm7backend10LlmBackend14with_subagents17h*
-_ZN10alter_zero3llm7backend10LlmBackend15subagent_config17h*
 _ZN10alter_zero3llm7backend10LlmBackend15with_background17h*
 _ZN10alter_zero3llm7backend10LlmBackend15with_compaction17h*
 _ZN10alter_zero3llm7backend10LlmBackend16with_max_retries17h*
@@ -356,6 +355,7 @@ _ZN10alter_zero3llm7backend10LlmBackend16with_permissions17h*
 _ZN10alter_zero3llm7backend10LlmBackend17assemble_tool_set17h*
 _ZN10alter_zero3llm7backend10LlmBackend19with_max_tool_calls17h*
 _ZN10alter_zero3llm7backend10LlmBackend19with_prompt_context17h*
+_ZN10alter_zero3llm7backend10LlmBackend24subagent_config_offering17h*
 _ZN10alter_zero3llm7backend10LlmBackend8with_ask17h*
 _ZN10alter_zero3llm7backend10LlmBackend8with_mcp17h*
 _ZN10alter_zero3llm7backend10LlmBackend9configure17h*
@@ -397,7 +397,6 @@ _ZN10alter_zero3llm8subagent11agent_roots17h*
 _ZN10alter_zero3llm8subagent11load_agents17h*
 _ZN10alter_zero3llm8subagent12agents_reach17h*
 _ZN10alter_zero3llm8subagent13with_builtins17h*
-_ZN10alter_zero3llm8subagent14builtin_agents17h*
 _ZN10alter_zero3llm8subagent15discover_agents17h*
 _ZN10alter_zero3llm8subagent15user_agents_dir17h*
 _ZN10alter_zero3llm8subagent19sync_builtin_agents17h*
@@ -563,6 +562,7 @@ _ZN10alter_zero4term6anchor10row_buffer17h*
 _ZN10alter_zero4term6anchor11changed_row17h*
 _ZN10alter_zero4term6anchor12changed_rows28_$u7b$$u7b$closure$u7d$$u7d$17h*
 _ZN10alter_zero4term6anchor13changed_cells17h*
+_ZN10alter_zero4term6anchor6Anchor6paints17h*
 _ZN10alter_zero4term6anchor6Anchor7painted17h*
 _ZN10alter_zero4term6anchor6Anchor8take_due17h*
 _ZN10alter_zero4term6anchor9span_cols17h*
@@ -687,6 +687,7 @@ _ZN10alter_zero9subagents10AgentTools7summary17h*
 _ZN10alter_zero9subagents11parse_agent17h*
 _ZN10alter_zero9subagents12agent_budget17h*
 _ZN10alter_zero9subagents13agent_listing17h*
+_ZN10alter_zero9subagents15fork_definition17h*
 _ZN10alter_zero9subagents16SubagentRegistry3new17h*
 _ZN10alter_zero9subagents16SubagentRegistry4find17h*
 _ZN10alter_zero9subagents16SubagentRegistry7listing17h*
@@ -839,7 +840,6 @@ _ZN3std3sys3pal4unix14stack_overflow3imp12drop_handler17h*
 _ZN3std3sys3pal4unix14stack_overflow3imp12make_handler17h*
 _ZN3std3sys3pal4unix4time8Timespec12sub_timespec17h*
 _ZN3std3sys3pal4unix4time8Timespec3now17h*
-_ZN3std3sys3pal4unix5futex10futex_wake17h*
 _ZN3std3sys4args4unix3imp15ARGV_INIT_ARRAY12init_wrapper17h*
 _ZN3std3sys4path4unix8absolute17h*
 _ZN3std3sys4sync4once5futex4Once4call17h*
@@ -870,7 +870,6 @@ _ZN3std4sync4mpmc4list16Channel$LT$T$GT$4recv28_$u7b$$u7b$closure$u7d$$u7d$17h*
 _ZN3std4sync4mpmc5array16Channel$LT$T$GT$4recv17h*
 _ZN3std4sync4mpmc5array16Channel$LT$T$GT$4recv28_$u7b$$u7b$closure$u7d$$u7d$17h*
 _ZN3std4sync4mpmc5array16Channel$LT$T$GT$4send17h*
-_ZN3std4sync4mpmc5waker5Waker6notify17h*
 _ZN3std4sync4mpmc5waker9SyncWaker6notify17h*
 _ZN3std4sync4mpmc5waker9SyncWaker8register17h*
 _ZN3std4sync4mpmc7context7Context3new17h*
@@ -961,6 +960,7 @@ _ZN4core3ptr160drop_in_place$LT$alloc..vec..Vec$LT$$LP$u16$C$core..option..Optio
 _ZN4core3ptr164drop_in_place$LT$$u5b$alloc..boxed..Box$LT$dyn$u20$core..ops..function..FnOnce$LT$$LP$$RP$$GT$$u2b$Output$u20$$u3d$$u20$$LP$$RP$$u2b$core..marker..Send$GT$$u5d$$GT$17h*
 _ZN4core3ptr185drop_in_place$LT$core..option..Option$LT$$LP$alter_zero..mcp..config..McpFile$C$alloc..string..String$C$alloc..collections..btree..set..BTreeSet$LT$alloc..string..String$GT$$RP$$GT$$GT$17h*
 _ZN4core3ptr216drop_in_place$LT$alloc..collections..btree..dedup_sorted_iter..DedupSortedIter$LT$$RF$str$C$alter_zero..builtins..OnDisk$C$alloc..vec..into_iter..IntoIter$LT$$LP$$RF$str$C$alter_zero..builtins..OnDisk$RP$$GT$$GT$$GT$17h*
+_ZN4core3ptr226drop_in_place$LT$core..iter..adapters..chain..Chain$LT$alloc..vec..into_iter..IntoIter$LT$alter_zero..subagents..AgentDefinition$GT$$C$core..array..iter..IntoIter$LT$alter_zero..subagents..AgentDefinition$C$1_usize$GT$$GT$$GT$17h*
 _ZN4core3ptr228drop_in_place$LT$core..iter..adapters..zip..Zip$LT$alloc..vec..into_iter..IntoIter$LT$alter_zero..mcp..config..McpServerEntry$GT$$C$alloc..vec..into_iter..IntoIter$LT$core..option..Option$LT$alloc..string..String$GT$$GT$$GT$$GT$17h*
 _ZN4core3ptr254drop_in_place$LT$alloc..collections..btree..dedup_sorted_iter..DedupSortedIter$LT$alloc..string..String$C$alter_zero..llm..config..Provider$C$alloc..vec..into_iter..IntoIter$LT$$LP$alloc..string..String$C$alter_zero..llm..config..Provider$RP$$GT$$GT$$GT$17h*
 _ZN4core3ptr300drop_in_place$LT$alloc..collections..btree..node..Handle$LT$alloc..collections..btree..node..NodeRef$LT$alloc..collections..btree..node..marker..Dying$C$K$C$V$C$NodeType$GT$$C$alloc..collections..btree..node..marker..KV$GT$..drop_key_val..Dropper$LT$alter_zero..permission..ProjectPermissions$GT$$GT$17h*
@@ -1011,9 +1011,9 @@ _ZN4core3ptr76drop_in_place$LT$alloc..vec..Vec$LT$ratatui_core..buffer..cell..Ce
 _ZN4core3ptr77drop_in_place$LT$alloc..vec..Vec$LT$alter_zero..skills..SkillMetadata$GT$$GT$17h*
 _ZN4core3ptr78drop_in_place$LT$core..option..Option$LT$ratatui_widgets..block..Block$GT$$GT$17h*
 _ZN4core3ptr78drop_in_place$LT$winnow..error..ErrMode$LT$winnow..error..ContextError$GT$$GT$17h*
-_ZN4core3ptr80drop_in_place$LT$$u5b$alloc..borrow..Cow$LT$$u5b$u8$u5d$$GT$$u3b$$u20$3$u5d$$GT$17h*
 _ZN4core3ptr80drop_in_place$LT$alloc..vec..Vec$LT$alter_zero..stream..event..RoundCall$GT$$GT$17h*
 _ZN4core3ptr82drop_in_place$LT$alloc..vec..Vec$LT$alter_zero..subagents..AgentDefinition$GT$$GT$17h*
+_ZN4core3ptr82drop_in_place$LT$alloc..vec..drain..Drain$LT$std..sync..mpmc..waker..Entry$GT$$GT$17h*
 _ZN4core3ptr83drop_in_place$LT$core..iter..adapters..flatten..Flatten$LT$std..fs..ReadDir$GT$$GT$17h*
 _ZN4core3ptr84drop_in_place$LT$alloc..vec..into_iter..IntoIter$LT$serde_json..value..Value$GT$$GT$17h*
 _ZN4core3ptr85drop_in_place$LT$toml..map..Map$LT$alloc..string..String$C$toml..value..Value$GT$$GT$17h*
@@ -1023,6 +1023,7 @@ _ZN4core3ptr89drop_in_place$LT$alloc..vec..Vec$LT$alter_zero..app..config_review
 _ZN4core3ptr89drop_in_place$LT$alloc..vec..into_iter..IntoIter$LT$alter_zero..trust..HookReview$GT$$GT$17h*
 _ZN4core3ptr89drop_in_place$LT$core..option..Option$LT$alter_zero..llm..backend..AgentToolsMemo$GT$$GT$17h*
 _ZN4core3ptr90drop_in_place$LT$alloc..vec..into_iter..IntoIter$LT$ratatui_core..text..line..Line$GT$$GT$17h*
+_ZN4core3ptr91drop_in_place$LT$$u5b$core..option..Option$LT$alloc..string..String$GT$$u3b$$u20$3$u5d$$GT$17h*
 _ZN4core3ptr91drop_in_place$LT$alloc..vec..into_iter..IntoIter$LT$alter_zero..trust..HookIdentity$GT$$GT$17h*
 _ZN4core3ptr91drop_in_place$LT$alloc..vec..into_iter..IntoIter$LT$alter_zero..trust..ServerReview$GT$$GT$17h*
 _ZN4core3ptr91drop_in_place$LT$core..result..Result$LT$alloc..string..String$C$std..env..VarError$GT$$GT$17h*
@@ -1274,7 +1275,6 @@ _ZN76_$LT$std..thread..spawnhook..SpawnHooks$u20$as$u20$core..ops..drop..Drop$GT
 _ZN77_$LT$alter_zero..subagents..AgentDefinition$u20$as$u20$core..clone..Clone$GT$5clone17h*
 _ZN77_$LT$tokio..task..coop..RestoreOnPending$u20$as$u20$core..ops..drop..Drop$GT$4drop17h*
 _ZN78_$LT$chrono..offset..local..inner..Cache$u20$as$u20$core..default..Default$GT$7default17h*
-_ZN79_$LT$alloc..vec..drain..Drain$LT$T$C$A$GT$$u20$as$u20$core..ops..drop..Drop$GT$4drop17h*
 _ZN79_$LT$indexmap..map..IndexMap$LT$K$C$V$C$S$GT$$u20$as$u20$core..clone..Clone$GT$5clone17h*
 _ZN79_$LT$ratatui_crossterm..CrosstermBackend$LT$W$GT$$u20$as$u20$std..io..Write$GT$5flush17h*
 _ZN79_$LT$std..env..SplitPaths$u20$as$u20$core..iter..traits..iterator..Iterator$GT$4next17h*
@@ -1434,6 +1434,9 @@ _ZN10alter_zero6stream5dummy7DummyAi8with_ask17h*
 _ZN10alter_zero6stream6source11ReplySource11agent_model17h*
 _ZN10alter_zero6stream6source11ReplySource13system_prompt17h*
 _ZN10alter_zero6stream6source11ReplySource16tool_definitions17h*
+_ZN3std3sys3pal4unix5futex10futex_wake17h*
+_ZN3std4sync4mpmc5waker5Waker6notify17h*
+_ZN79_$LT$alloc..vec..drain..Drain$LT$T$C$A$GT$$u20$as$u20$core..ops..drop..Drop$GT$4drop17h*
 _ZN80_$LT$alter_zero..settings..SessionSettings$u20$as$u20$core..default..Default$GT$7default17h*
 _ZN94_$LT$alter_zero..stream..dummy..DummyAi$u20$as$u20$alter_zero..stream..source..ReplySource$GT$10model_name17h*
 [with plugins]
