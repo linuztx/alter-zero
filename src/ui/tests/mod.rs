@@ -45,6 +45,7 @@ mod menu;
 mod message;
 mod model_view;
 mod offline;
+mod open_elsewhere_view;
 mod palette;
 mod permission_view;
 mod plugins_view;

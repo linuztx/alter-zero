@@ -226,6 +226,20 @@ mascot** off in `/settings`.
 conversation from `~/app`. Use `alter-zero -r` and switch the filter to
 **All** to see every directory's.
 
+### `This conversation is open in another app`
+
+Another Alter Zero is running this conversation: in another terminal tab, a
+tmux or screen window, or an SSH session. Quit it there, or move it to another
+conversation with `/clear` or `/resume`, then press **r**. Only a running
+Alter Zero holds a conversation, so if you can't find it, `pgrep -l alter-zero`
+lists the running ones (`Get-Process alter-zero` in PowerShell). To carry on
+without it, press **f** to fork the conversation, or **n** to start a new one
+([more](saving-and-resuming.md#a-conversation-open-in-another-terminal)).
+
+A headless run (`-p`) stops with `This conversation is open in another app
+(session {id}). Close it there and try again.` for the same reason; the id is
+the one `--resume` takes, and the one the other terminal prints when it quits.
+
 ### A rewind or resume undid my own edits
 
 With checkpoints on, rewinding and resuming reset the whole working directory

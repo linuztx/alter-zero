@@ -16,9 +16,10 @@ smoke_begin
 # tmux cannot play that terminal — it answers no kitty query, and a
 # multiplexer is never asked anyway — so this phase plays it itself: a pty
 # whose master end answers the way the terminal under test would and records
-# every byte the app writes. Each run resumes a rollout holding an image read
-# and counts kitty transmits (`ESC _ G … a=T`) against half-block cells in
-# the raw stream:
+# every byte the app writes. Each run resumes a copy of its own of a rollout
+# holding an image read — the runs go at once, and one alter-zero holds a
+# conversation at a time (docs/sessions/session-lock.md) — and counts kitty
+# transmits (`ESC _ G … a=T`) against half-block cells in the raw stream:
 #
 # 1. herdr 0.9.3's own answer (recorded from a real pane: `OK`, then
 #    `libghostty`, then the cursor) → the picture goes out as kitty graphics,
@@ -172,9 +173,14 @@ eq_run() {
 	done
 	[ $# -gt 0 ] && shift
 	extra=("$@")
+	# A copy of the conversation each: on a shared one, every run but the
+	# first would open it read-only under the open-elsewhere notice, whose
+	# keys the typed run's type-ahead would press.
+	local sessions="$SMOKE_TMP/sessions-$name"
+	cp -R "$SMOKE_SESSIONS" "$sessions"
 	# shellcheck disable=SC2086 # CFG_ENV_NOHIST is a list of assignments
 	(cd "$EQ_DIR" && env -i HOME="$HOME" PATH="$PATH" TERM=xterm-256color TERM_PROGRAM=herdr \
-		$CFG_ENV_NOHIST ALTER_ZERO_IMAGE_CELL_SIZE=5x10 ${extra[@]+"${extra[@]}"} \
+		$CFG_ENV_NOHIST ALTER_ZERO_SESSIONS_DIR="$sessions" ALTER_ZERO_IMAGE_CELL_SIZE=5x10 ${extra[@]+"${extra[@]}"} \
 		python3 -I "$EQ_TERM" --log "$SMOKE_TMP/$name.raw" --report "$SMOKE_TMP/$name.report" \
 		${args[@]+"${args[@]}"} -- "$BIN_ABS" --resume 10710715)
 }

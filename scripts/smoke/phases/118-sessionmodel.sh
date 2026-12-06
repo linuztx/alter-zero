@@ -45,12 +45,14 @@ CONFIG
 SM_ENV="ALTER_ZERO_TELEMETRY=0 ALTER_ZERO_UPDATE_CHECK=0 ALTER_ZERO_PROJECT_CONFIG=0 ALTER_ZERO_CONFIG_DIR=$SM_CFG ALTER_ZERO_SESSIONS_DIR=$SM_CFG/sessions ALTER_ZERO_HISTORY_FILE=/dev/null ALTER_ZERO_CHECKPOINTS=0 ALTER_ZERO_SKILLS_DIR=$SMOKE_SKILLS ALTER_ZERO_AGENTS_DIR=$SMOKE_AGENTS ALTER_ZERO_PROVIDERS_FILE=$SM_CFG/providers.toml ALTER_ZERO_API_KEY=not-a-real-key ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS"
 APP_SM="env $SM_ENV $BIN_ABS"
 
-# sm_quit SESSION — /quit the instance and drop its tmux session.
+# sm_quit SESSION — /quit the instance and wait for it to be gone: the next
+# instance resumes the conversation this one holds until it quits
+# (docs/sessions/session-lock.md).
 sm_quit() {
 	tmux send-keys -t "$1" -l "/quit"
 	sleep 0.3
 	tmux send-keys -t "$1" Enter
-	sleep 0.6
+	wait_gone 5 "$1" || fail "an instance did not quit on /quit"
 	tmux kill-session -t "$1" 2>/dev/null
 }
 # sm_rollouts — every rollout recorded so far, one path per line.

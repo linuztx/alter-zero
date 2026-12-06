@@ -50,6 +50,7 @@ mod mascot;
 mod mascot_motion;
 mod mcp_menu;
 mod model_picker;
+mod open_elsewhere;
 mod permission;
 mod plugins_menu;
 mod queue;
@@ -112,6 +113,9 @@ pub use self::mcp_menu::{
     McpAuthView, McpClientField, McpClientForm, McpMenu, McpPage, McpServerAction, server_actions,
 };
 pub use self::model_picker::{ModelLoad, ModelPicker, ProviderList, ProviderLoad};
+pub use self::open_elsewhere::{
+    FORKED_NOTICE, OPEN_ELSEWHERE_TITLE, OpenElsewhere, STILL_OPEN_ELSEWHERE_NOTICE,
+};
 pub use self::permission::PermissionPrompt;
 pub use self::queue::QueuedTurn;
 pub use self::reasoning::{LiveThought, Reasoning};
@@ -688,6 +692,13 @@ pub struct App {
     /// twin (no text entry) over one const row — the invite to the Alter
     /// Zero Discord server. See `docs/slash-commands/discord.md`.
     pub discord_page: Option<DiscordPage>,
+    /// The open-elsewhere notice; `None` when closed. The conversation on
+    /// screen is held by another alter-zero, so it is shown read-only and
+    /// this notice takes the composer's seat — no text entry, every key its
+    /// own after the startup review's. Shown and taken down by the boundary,
+    /// which owns the lock (a load takes it down). See
+    /// `docs/sessions/session-lock.md`.
+    pub open_elsewhere: Option<OpenElsewhere>,
     /// The open `/export` page; `None` when closed. The `/donate` page's
     /// sibling (no text entry) over the two export targets — the clipboard
     /// or a `conversation-….txt` file in the cwd. See `docs/slash-commands/export.md`.
@@ -1394,6 +1405,10 @@ impl App {
         self.history.clear();
         self.history_generation += 1;
         self.history_epoch += 1;
+        // The open-elsewhere notice was about the conversation that just
+        // went: whatever replaces it is this process's, unless the boundary
+        // shows the notice again over it (docs/sessions/session-lock.md).
+        self.open_elsewhere = None;
         // The group's calls went with the history they were held in.
         self.drop_tool_group();
         // A cleared slate holds no tasks — the boundary resets the shared

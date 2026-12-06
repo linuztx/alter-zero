@@ -16,6 +16,11 @@
 //! - **Failures are swallowed.** Recording must never kill the TUI, so a
 //!   failed write advances the watermark anyway and a later rewrite (which
 //!   writes the whole history) repairs it.
+//! - **One writer per conversation.** The recorder holds the conversation's
+//!   lock with its file (`docs/sessions/session-lock.md`): from before a new
+//!   file is created, or as a resume hands it over, until `/clear`, another
+//!   conversation or a quit's last record lets it go. A conversation another
+//!   process holds is shown read-only, and nothing is written while it is.
 
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -27,6 +32,7 @@ use alter_zero::session::{self, RequestUsage, SessionMeta};
 
 use super::host::{session_id, utc_stamp};
 use super::resume::sessions_root;
+use super::session_lock::{self, SessionLock};
 
 /// A rewrite's buffer: a few hundred writes for a session of many
 /// megabytes, and below the allocator's mmap threshold, so it comes from the
@@ -54,6 +60,16 @@ pub(crate) struct SessionRecorder {
     /// lazily on the first item so empty sessions never touch disk (codex's
     /// deferred create). The meta is kept for rewrites.
     active: Option<(PathBuf, SessionMeta)>,
+    /// The lock on the active conversation (`docs/sessions/session-lock.md`):
+    /// taken before a new file is created, handed over by a resume, and let
+    /// go with the conversation — so no other alter-zero writes it meanwhile.
+    /// `None` where no lock can be taken, which leaves the conversation
+    /// unguarded rather than unrecorded.
+    lock: Option<SessionLock>,
+    /// The conversation shown **read-only** — another process holds it — by
+    /// its file: nothing is written while this is set, and a retry or a fork
+    /// re-reads the file it names.
+    read_only: Option<PathBuf>,
     /// How many history items are already on disk.
     recorded: usize,
     /// An adopted file's last line lost its newline (a torn write): the next
@@ -131,6 +147,8 @@ impl SessionRecorder {
         Self {
             root: sessions_root(),
             active: None,
+            lock: None,
+            read_only: None,
             recorded: 0,
             repair_newline: false,
             checkpoints: Vec::new(),
@@ -272,6 +290,11 @@ impl SessionRecorder {
     /// append-or-truncate only, so the watermark compare is sound. A checkpoint
     /// alone never creates a file (deferred create).
     pub(crate) fn sync(&mut self, history: &[HistoryItem], generation: u64) {
+        // Another process's conversation, shown: never written
+        // (docs/sessions/session-lock.md).
+        if self.read_only.is_some() {
+            return;
+        }
         // A non-append mutation happened (a backtrack, an interrupt-undo, a
         // blocked prompt's pop-and-notice, a `/clear`): re-serialize the
         // whole file. The length compare below cannot see a replacement —
@@ -321,9 +344,14 @@ impl SessionRecorder {
     }
 
     /// `/clear` starts a fresh session (codex's `/new`): the next recorded
-    /// item creates a new file; the old file keeps what it had.
+    /// item creates a new file; the old file keeps what it had, and its lock
+    /// is let go. A fork of a conversation shown read-only starts the same
+    /// way: its first sync writes the whole history shown to the new file.
     pub(crate) fn start_new(&mut self) {
         self.active = None;
+        // The old conversation is let go: another alter-zero may take it now.
+        self.lock = None;
+        self.read_only = None;
         self.recorded = 0;
         self.repair_newline = false;
         self.checkpoints.clear();
@@ -342,6 +370,32 @@ impl SessionRecorder {
         self.publish_conversation();
     }
 
+    /// Show the conversation at `path` — held by another alter-zero —
+    /// read-only (`docs/sessions/session-lock.md`): the conversation this
+    /// recorder had is let go as a `/clear` lets it go, and nothing is written
+    /// until a resume adopts a conversation or a fork starts one.
+    pub(crate) fn open_read_only(&mut self, path: PathBuf) {
+        self.start_new();
+        self.read_only = Some(path);
+    }
+
+    /// The quit's: let the conversation go once its last record is written,
+    /// so another alter-zero's R takes it without waiting out the hooks and
+    /// teardown that follow (`docs/sessions/session-lock.md`). The lock is
+    /// held exactly while this process may write the file, so the file is
+    /// not written again: it is shown, as a read-only one is. The
+    /// conversation stays active, so [`Self::session_id`] still names it for
+    /// the exit hint.
+    pub(crate) fn let_go(&mut self) {
+        self.lock = None;
+        self.read_only = self.active.as_ref().map(|(path, _)| path.clone());
+    }
+
+    /// The file of the conversation shown read-only, while one is.
+    pub(crate) fn read_only_path(&self) -> Option<&Path> {
+        self.read_only.as_deref()
+    }
+
     /// Adopt a resumed session's file: further items append there (codex's
     /// resume-mode open), and a rewrite re-serializes its own meta. `torn`
     /// flags a file whose last line lost its newline — the next append
@@ -354,7 +408,9 @@ impl SessionRecorder {
     /// until a `/model` pick; a file with no record takes the session's
     /// model at the next `sync`. `usage` is the file's own `usage` lines
     /// (`session::parse_usage`, `docs/sessions/rollout-records.md`), taken over as
-    /// already written, so a later rewrite keeps each where it sat.
+    /// already written, so a later rewrite keeps each where it sat. `lock` is
+    /// the conversation's, taken before its file was read
+    /// (`docs/sessions/session-lock.md`).
     #[allow(clippy::too_many_arguments)] // everything one adopted file carries
     pub(crate) fn adopt(
         &mut self,
@@ -367,8 +423,15 @@ impl SessionRecorder {
         generation: u64,
         model: Option<ModelSelection>,
         honoured: bool,
+        lock: Option<SessionLock>,
     ) {
-        self.active = Some((path, meta));
+        // The file the lock guards, never a symlink to it: a rewrite renames
+        // over the path it writes (docs/sessions/session-lock.md).
+        self.active = Some((session_lock::rollout_file(&path), meta));
+        // Taken before the file was read; the conversation left is let go
+        // only now that the new one is held.
+        self.lock = lock;
+        self.read_only = None;
         self.recorded = recorded;
         self.repair_newline = torn;
         self.checkpoints_written = checkpoints.len();
@@ -439,9 +502,10 @@ impl SessionRecorder {
     }
 
     /// Create the session file lazily: derive the dated path from the local
-    /// clock (codex's layout), create the date dirs, and write the meta line.
-    /// `None` when recording is disabled or any I/O fails.
-    fn create_session(&self) -> Option<(PathBuf, SessionMeta)> {
+    /// clock (codex's layout), create the date dirs, take the conversation's
+    /// lock, and write the meta line. `None` when recording is disabled or any
+    /// I/O fails.
+    fn create_session(&mut self) -> Option<(PathBuf, SessionMeta)> {
         use chrono::{Datelike, Timelike};
         let root = self.root.as_ref()?;
         let now = chrono::Local::now();
@@ -453,6 +517,11 @@ impl SessionRecorder {
         );
         let path = root.join(rel);
         std::fs::create_dir_all(path.parent()?).ok()?;
+        // Held before the file exists (docs/sessions/session-lock.md), so no
+        // picker can take the conversation between its creation and its first
+        // message. A fresh id is never held elsewhere — but were one, writing
+        // would truncate the other process's file, so nothing is written.
+        self.lock = session_lock::acquire(&path).ok()?;
         let meta = SessionMeta {
             id,
             timestamp: utc_stamp(),
@@ -554,6 +623,220 @@ fn write_rollout(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use alter_zero::app::{Message, Role};
+
+    use crate::tui::session_lock::{self, OpenElsewhere};
+
+    /// A recorder writing under `root`, where `ALTER_ZERO_SESSIONS_DIR` would
+    /// point it.
+    fn recorder(root: &Path) -> SessionRecorder {
+        let mut recorder = SessionRecorder::new("dummy", None, Path::new("/w"), "id-1".into());
+        recorder.root = Some(root.to_path_buf());
+        recorder
+    }
+
+    fn message(text: &str) -> HistoryItem {
+        HistoryItem::Message(Message {
+            role: Role::User,
+            text: text.into(),
+            timestamp: String::new(),
+            images: Vec::new(),
+        })
+    }
+
+    fn meta(id: &str) -> SessionMeta {
+        SessionMeta {
+            id: id.into(),
+            timestamp: "2026-12-06T10:00:00.000Z".into(),
+            cwd: "/w".into(),
+            model: "dummy".into(),
+            originator: "alter-zero".into(),
+            version: "0.1.0".into(),
+        }
+    }
+
+    /// Whether another process would find the conversation at `rollout` held.
+    fn held(rollout: &Path) -> bool {
+        matches!(session_lock::acquire(rollout), Err(OpenElsewhere))
+    }
+
+    /// Every rollout file under `root`, sorted — the lock files left out.
+    fn rollouts(root: &Path) -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        let mut dirs = vec![root.to_path_buf()];
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(dir).expect("list").flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else if entry.file_name().to_string_lossy().starts_with("rollout-") {
+                    found.push(path);
+                }
+            }
+        }
+        found.sort();
+        found
+    }
+
+    /// A conversation is held from its first record, before anything could
+    /// list its file, until a `/clear` moves the recorder on
+    /// (`docs/sessions/session-lock.md`).
+    #[test]
+    fn a_new_conversation_is_held_from_its_first_record_until_a_clear() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        recorder.sync(&[message("hi")], 0);
+        let path = recorder.active_path().expect("created").to_path_buf();
+        assert!(held(&path), "held from its first record");
+        recorder.start_new();
+        assert!(!held(&path), "a /clear lets it go");
+    }
+
+    /// A quit lets its conversation go once the last record is written,
+    /// before the hooks and teardown that follow it, so another alter-zero's
+    /// R takes it at once. Its file is not written again, and the exit hint
+    /// still names it.
+    #[test]
+    fn a_quit_lets_its_conversation_go_once_its_last_record_is_written() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        recorder.sync(&[message("hi")], 0);
+        let path = recorder.active_path().expect("created").to_path_buf();
+        let written = std::fs::read_to_string(&path).expect("read");
+        recorder.let_go();
+        assert!(!held(&path), "let go");
+        assert_eq!(recorder.session_id(), Some("id-1"), "the exit hint's id");
+        recorder.sync(&[message("hi"), message("late")], 0);
+        let after = std::fs::read_to_string(&path).expect("read");
+        assert_eq!(after, written, "nothing written after");
+    }
+
+    /// A resume hands the recorder the lock it took before reading the file;
+    /// the conversation it leaves is let go.
+    #[test]
+    fn adopting_a_conversation_holds_it_and_lets_the_last_one_go() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (a, b) = (
+            dir.path().join("rollout-a.jsonl"),
+            dir.path().join("rollout-b.jsonl"),
+        );
+        std::fs::write(&a, "").expect("write");
+        std::fs::write(&b, "").expect("write");
+        let mut recorder = recorder(dir.path());
+        for (path, id) in [(&a, "a"), (&b, "b")] {
+            let lock = session_lock::acquire(path).expect("free");
+            assert!(lock.is_some(), "this filesystem locks");
+            let meta = meta(id);
+            recorder.adopt(
+                path.clone(),
+                meta,
+                0,
+                false,
+                Vec::new(),
+                Vec::new(),
+                0,
+                None,
+                true,
+                lock,
+            );
+            assert!(held(path), "{id} is held");
+        }
+        assert!(!held(&a), "the conversation it left is let go");
+    }
+
+    /// `--resume` takes any path to a rollout, a symlink's included. The
+    /// conversation is recorded in the file the link leads to, the one its
+    /// lock guards: a rewrite renames a new file over the path it writes,
+    /// and over the link it would put a file no lock guards in the link's
+    /// place, and leave the conversation's own file behind.
+    #[cfg(unix)]
+    #[test]
+    fn a_conversation_resumed_through_a_symlink_is_rewritten_where_its_lock_is() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("rollout-x.jsonl");
+        std::fs::write(&file, "").expect("write");
+        let link = dir.path().join("pinned.jsonl");
+        std::os::unix::fs::symlink(&file, &link).expect("symlink");
+        let lock = session_lock::acquire(&link).expect("free");
+        assert!(lock.is_some(), "this filesystem locks");
+        let mut recorder = recorder(dir.path());
+        recorder.adopt(
+            link.clone(),
+            meta("x"),
+            0,
+            false,
+            Vec::new(),
+            Vec::new(),
+            0,
+            None,
+            true,
+            lock,
+        );
+        recorder.sync(&[message("one"), message("two")], 0);
+        // A backtrack: the history shrinks, and the file is rewritten.
+        recorder.sync(&[message("one")], 1);
+
+        assert!(held(&link), "the path it was resumed by is still held");
+        let link_meta = std::fs::symlink_metadata(&link).expect("the link");
+        assert!(link_meta.file_type().is_symlink(), "the link is a link");
+        let rollout = session::parse_rollout(std::io::BufReader::new(
+            std::fs::File::open(&file).expect("open"),
+        ))
+        .expect("read")
+        .expect("a rollout");
+        assert_eq!(rollout.items.len(), 1, "the rewrite reached the file");
+        assert_eq!(recorder.active_path(), Some(file.as_path()));
+    }
+
+    /// A conversation another process holds is shown, never written: no
+    /// append to its file, no file of its own, and no id for the exit hint.
+    #[test]
+    fn a_conversation_shown_read_only_is_never_written() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("rollout-x.jsonl");
+        std::fs::write(&path, "theirs\n").expect("write");
+        let mut recorder = recorder(dir.path());
+        recorder.open_read_only(path.clone());
+        assert_eq!(recorder.read_only_path(), Some(path.as_path()));
+        recorder.sync(&[message("one"), message("two")], 1);
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), "theirs\n");
+        assert_eq!(rollouts(dir.path()), std::slice::from_ref(&path));
+        assert_eq!(recorder.session_id(), None);
+        assert!(!held(&path), "showing it takes no lock");
+    }
+
+    /// `f` on the notice: the recorder starts a conversation of its own, whose
+    /// first sync writes the whole history shown to a new file, held, and the
+    /// original keeps its owner's lines.
+    #[test]
+    fn a_fork_writes_the_shown_conversation_to_a_file_of_its_own() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let original = dir.path().join("rollout-x.jsonl");
+        std::fs::write(&original, "theirs\n").expect("write");
+        let mut recorder = recorder(dir.path());
+        recorder.open_read_only(original.clone());
+        let history = [message("one"), message("two")];
+        recorder.sync(&history, 1);
+        recorder.start_new();
+        assert_eq!(recorder.read_only_path(), None);
+        recorder.sync(&history, 1);
+        let fork = recorder
+            .active_path()
+            .expect("the fork's file")
+            .to_path_buf();
+        assert_eq!(rollouts(dir.path()).len(), 2, "the original and the fork");
+        assert_eq!(
+            std::fs::read_to_string(&original).expect("read"),
+            "theirs\n"
+        );
+        let file = std::fs::File::open(&fork).expect("open");
+        let rollout = session::parse_rollout(std::io::BufReader::new(file))
+            .expect("read")
+            .expect("a rollout");
+        assert_eq!(rollout.items.len(), 2, "the whole history shown");
+        assert!(held(&fork), "the fork is this process's");
+    }
 
     /// A rewrite that fails part way leaves the file as it was: the new
     /// contents are written beside it and take its place only once whole —

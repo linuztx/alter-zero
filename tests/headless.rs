@@ -349,6 +349,90 @@ fn continue_sends_the_prompt_into_the_last_run() {
 }
 
 #[test]
+fn a_conversation_open_in_another_app_is_refused_and_left_alone() {
+    // Another alter-zero holds the conversation (docs/sessions/session-lock.md),
+    // and a script has no one to press R: the run says so and stops, exit 1,
+    // before it reads or writes a line of the file (docs/cli/headless.md).
+    let world = World::new("openelsewhere");
+    let first = world.demo(&["-p", "--output-format", "json", "hello there"]);
+    assert!(first.status.success(), "{}", stderr(&first));
+    let id = events(&first)[0]["session_id"]
+        .as_str()
+        .expect("an id")
+        .to_string();
+    let mut found = Vec::new();
+    let mut dirs = vec![world.dir("sessions")];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(dir).expect("a sessions dir").flatten() {
+            if entry.path().is_dir() {
+                dirs.push(entry.path());
+            } else if entry.file_name().to_string_lossy().starts_with("rollout-") {
+                found.push(entry.path());
+            }
+        }
+    }
+    let [rollout] = found.as_slice() else {
+        panic!("one rollout: {found:?}");
+    };
+    let before = std::fs::read(rollout).expect("the rollout");
+    // The other app: the lock beside the rollout, held as alter-zero holds
+    // it. Its name is what two alter-zeros running different builds agree on.
+    let name = rollout.file_name().expect("a name").to_string_lossy();
+    let other = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(rollout.with_file_name(format!(".{name}.lock")))
+        .expect("the lock file");
+    other.try_lock().expect("nobody else holds it");
+    // Named by the id `--resume` takes, so a script driving several
+    // conversations knows which one to wait for.
+    let refusal = format!(
+        "This conversation is open in another app (session {id}). Close it there and try again."
+    );
+    for args in [
+        &["-p", "-c", "hello again"][..],
+        &[
+            "-p",
+            "--resume",
+            &id,
+            "--output-format",
+            "json",
+            "hello again",
+        ],
+    ] {
+        let out = world.demo(args);
+        assert_eq!(out.status.code(), Some(1), "{args:?}: {}", stderr(&out));
+        assert!(
+            stderr(&out).contains(&refusal),
+            "{args:?}: {}",
+            stderr(&out)
+        );
+    }
+    // `--resume` takes any path to the file, a link with a name of its own
+    // included: the id is still the conversation's.
+    #[cfg(unix)]
+    {
+        let link = world.dir("sessions").join("pinned.jsonl");
+        std::os::unix::fs::symlink(rollout, &link).expect("a link to the rollout");
+        let out = world.demo(&["-p", "--resume", link.to_str().unwrap(), "hello again"]);
+        assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+        assert!(stderr(&out).contains(&refusal), "{}", stderr(&out));
+        std::fs::remove_file(&link).expect("the link goes");
+    }
+    assert_eq!(
+        std::fs::read(rollout).expect("the rollout"),
+        before,
+        "left alone"
+    );
+    // The other app quits, and the conversation is anyone's again.
+    drop(other);
+    let again = world.demo(&["-p", "-c", "--output-format", "json", "hello again"]);
+    assert!(again.status.success(), "{}", stderr(&again));
+    assert_eq!(events(&again)[0]["session_id"], id.as_str());
+}
+
+#[test]
 fn cwd_runs_the_session_in_that_directory() {
     let world = World::new("cwd");
     let elsewhere = world.dir("elsewhere");

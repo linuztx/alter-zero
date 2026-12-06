@@ -377,10 +377,12 @@ the highlight back up the rows already on screen without scrolling at all.
   events); our rewrite-on-truncate keeps the file a mirror of `App::history`
   instead. (A resumed file whose last line lost its newline — a torn write —
   is repaired on the first append rather than glued onto.)
-- **Concurrent instances**: two alter-zero processes never share a file
-  (the id embeds the pid), but resuming the *same* saved session from two
-  instances interleaves appends unguarded — codex has state-db arbitration;
-  documented limitation here.
+- **Concurrent instances**: two alter-zero processes never share a new file
+  (the id embeds the pid). Resuming the *same* saved session from two
+  instances no longer interleaves appends: the process that holds a
+  conversation holds a lock on it, and a second one shows it read-only under
+  the open-elsewhere notice (`docs/sessions/session-lock.md`). That is
+  codex's writer lock, without its state db.
 
 ## Testing
 

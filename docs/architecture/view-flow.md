@@ -311,6 +311,10 @@ codex's tabs-stay-longest order. `smoke.sh` Phase 139 opens them on a
   marketplace's page bottom-anchors and flows like `/mcp`'s; its job line
   ticks once a second, but on the page's last rows, which the anchor keeps
   on screen, so the flowed top still signs on its rows (`docs/extensions/plugins.md`).
+  The open-elsewhere notice (`docs/sessions/session-lock.md`) is eligible
+  too, and never actually flows either. It opens on a `--continue` boot's
+  first frame, where a flow's purge would wipe the terminal's own
+  scrollback, so its ladder ends on its title `…`-cut to one row.
 
   The search-line pickers stay eligible but never actually flow: their `❯`
   search line sits in the page **top**, where a flow would take it into

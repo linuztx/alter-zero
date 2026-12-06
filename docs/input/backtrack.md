@@ -149,7 +149,8 @@ re-attach.
   idle Esc would *begin* the preview it reads `q/ctrl+o to quit   esc to
   edit prev` (`TOOL_VIEW_HINT_QUIT_EDIT`), and only when Esc genuinely
   closes the overlay — no target, a running turn, an agent session view, a
-  modal waiting on the user — does the classic `q/esc/ctrl+o to quit` stand.
+  modal waiting on the user, a conversation shown read-only — does the
+  classic `q/esc/ctrl+o to quit` stand.
   Both the hint and the key
   arm guard on the one shared predicate `App::overlay_esc_backtracks`, so
   they can never disagree (the old always-`q/esc/ctrl+o` row promised a
@@ -184,6 +185,13 @@ All the new styling lives in the `ui/theme.rs` consts block (`BACKTRACK_*`,
   thread still parked on the gate. `overlay_esc_backtracks` therefore also
   requires `!App::modal_open()` — the one predicate `ui::region_is_modal` reads
   too — and the hint row follows it as always.
+- **Shown read-only**: over the open-elsewhere notice the conversation is
+  another process's (`docs/sessions/session-lock.md`), and Ctrl+O still opens
+  its transcript. A rewind from there would cut it on screen, recall its
+  message over the held draft, and queue the pictures of the messages after
+  it for deletion while the holder still sends them, so
+  `overlay_esc_backtracks` also requires the notice closed, and Esc closes
+  the overlay back to it.
 - **`/clear` and Ctrl+O reset**: both wipe the backtrack state; nothing
   survives a view toggle except via the explicit Esc re-entry.
 - **Oldest/newest bounds**: stepping saturates at both ends (codex clamps the

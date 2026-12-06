@@ -320,6 +320,16 @@ silently. And nothing to continue is still an error (exit 1), as without
 `-p` — a scripted `-c` must not quietly start a new thread; the first run of
 a cron job omits `-c`, or names its session with `--resume`.
 
+A conversation another alter-zero has open is refused, before a line of it is
+read: `This conversation is open in another app (session {id}). Close it there
+and try again.`, exit 1, and the file is left as it was
+(`docs/sessions/session-lock.md`). The TUI would show it read-only and wait for
+R, and a run with no screen has no one to press it. The id is the one in the
+file's name, which `--resume` takes, so a script driving several
+conversations knows which one to wait for. The refusal comes from the
+conversation's lock, so it also covers a `-p -c` the model runs from a tool in
+the conversation it is continuing.
+
 Every headless run records its rollout like any session, so the `session_id`
 in the output — or `--continue` — picks it up again, headless or in the TUI.
 
@@ -445,7 +455,7 @@ codex's item stream, closed by the result:
 | Status | When |
 | --- | --- |
 | `0` | The run finished and its last turn completed. |
-| `1` | The last turn failed (provider error, a blocked prompt), `--max-turns` ran out, no model is configured, the prompt could not be read, nothing to continue / unknown session — each said on stderr, and in the JSON formats as the result. |
+| `1` | The last turn failed (provider error, a blocked prompt), `--max-turns` ran out, no model is configured, the prompt could not be read, nothing to continue / unknown session, the conversation is open in another app — each said on stderr, and in the JSON formats as the result. |
 | `2` | Usage error. |
 | `130` | Interrupted by `SIGINT` (Unix) or Ctrl+C / Ctrl+Break (Windows). |
 | `143` | Interrupted by `SIGTERM` (Unix). |
@@ -502,8 +512,10 @@ is not a console interrupt and cannot run the shutdown path.
   for and its data used, an open socket left alone after the wait; nothing
   to answer and a `-p`-only flag without `-p` as usage errors; `-C`; `-c`
   continuing the run before it; no model configured refused, and with
-  nothing to continue or an unknown id, still a JSON result; a SIGTERM
-  mid-run exiting 143 with an `error_interrupted` result. Against a local
+  nothing to continue or an unknown id, still a JSON result; a conversation
+  another process holds refused by `-c` and by `--resume` with exit 1, its
+  file untouched, and continued once let go; a SIGTERM mid-run exiting 143
+  with an `error_interrupted` result. Against a local
   stand-in provider (a few lines of `std::net`) whose model asks for one
   `bash` call: `manual` refuses it, tells the model and lists the denial in
   Claude Code's fields; `master` runs it; `--max-turns 1` stops before the

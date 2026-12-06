@@ -37,6 +37,12 @@ impl App {
         if self.view == View::Conversation && self.config_review.is_some() {
             return self.on_key_config_review(key);
         }
+        // The open-elsewhere notice owns every key next: the conversation on
+        // screen is another process's, so nothing typed may reach a composer
+        // that would send into it. See `docs/sessions/session-lock.md`.
+        if self.view == View::Conversation && self.open_elsewhere.is_some() {
+            return self.on_key_open_elsewhere(key);
+        }
         // An open Ctrl+R search owns *every* key (codex consumes them all in
         // handle_history_search_key) — including the global Ctrl+C/Ctrl+O
         // below, which it redefines: Ctrl+C cancels the search instead of

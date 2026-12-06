@@ -156,6 +156,16 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
             term_height,
         ));
     }
+    if app.open_elsewhere.is_some() {
+        // The open-elsewhere notice opens on the first frame too, and its
+        // ladder ends on the title cut to one row, so it fits every terminal
+        // and never has rows to flow; it changes on no keystroke at all
+        // (`docs/sessions/session-lock.md`).
+        return Some(FlowPage::framed(
+            super::open_elsewhere_view::open_elsewhere_lines(app, width, term_height),
+            term_height,
+        ));
+    }
     if let Some(picker) = &app.model_picker {
         return Some(FlowPage::framed(
             super::model_view::model_view_lines(picker, width, term_height),

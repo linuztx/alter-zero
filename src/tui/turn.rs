@@ -174,6 +174,13 @@ impl Session<'_> {
         self.settle_input_history();
         let prompt = self.app.redact_typed(prompt);
         self.toast_masked_secrets();
+        // A conversation shown read-only is another process's to extend
+        // (docs/sessions/session-lock.md): the prompt waits in the composer,
+        // there when the composer comes back, rather than being sent or lost.
+        if self.app.open_elsewhere.is_some() {
+            self.app.hold_in_composer(&prompt);
+            return;
+        }
         // A headless run's prompt is a script's, not something the user
         // typed: ↑ in the TUI never walks through it (docs/cli/headless.md).
         if !self.headless {
@@ -342,6 +349,15 @@ impl Session<'_> {
     /// Esc-interrupt outcomes) *and* the idle completion arrival, so the paths
     /// can never drift.
     pub(crate) fn dispatch_after_turn(&mut self) {
+        // A conversation shown read-only starts nothing
+        // (docs/sessions/session-lock.md): no turn runs while it is, so this
+        // is only ever an idle arrival — a background shell or agent of the
+        // conversation before it finishing — and what it brought stays held,
+        // on the board and in the pending list, until a turn end in a
+        // conversation this process owns settles it.
+        if self.app.open_elsewhere.is_some() {
+            return;
+        }
         // Every turn end closes the open collapsed group where the turn
         // ended (docs/tools/tool-groups.md); this is the backstop, so a group no
         // close point reached can never hold its reads out of scrollback.

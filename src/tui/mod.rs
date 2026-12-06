@@ -45,6 +45,7 @@
 //! | [`headless`] | `alter-zero -p`: the same session with no screen — its loop, its streams, its exit status (`docs/cli/headless.md`). |
 //! | [`recorder`] | Mirroring history to a rollout file (`docs/sessions/resume.md`). |
 //! | [`resume`] | Finding recorded sessions on disk. |
+//! | [`session_lock`] | One alter-zero per conversation: the lock beside a rollout file, and who holds it (`docs/sessions/session-lock.md`). |
 //! | [`settings`] | Applying a `/settings` knob the menu cycled (`docs/config/settings.md`). |
 //! | [`telemetry`] | The once-a-day anonymous usage ping (once more on the day of an update): the install id, the notice, the send, the recorded day and version (`docs/distribution/telemetry.md`). |
 //! | [`update`] | The once-a-day update check: the request, the card under the banner, the recorded day (`docs/distribution/update.md`). |
@@ -112,6 +113,7 @@ pub(crate) mod plugins;
 pub(crate) mod recorder;
 pub(crate) mod resume;
 pub(crate) mod secrets;
+pub(crate) mod session_lock;
 pub(crate) mod settings;
 pub(crate) mod shell;
 pub(crate) mod spinner;

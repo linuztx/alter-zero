@@ -17,14 +17,16 @@
 //! the printing.
 
 use std::io::{IsTerminal, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use alter_zero::app::OPEN_ELSEWHERE_TITLE;
 use alter_zero::cli::{self, Cli, HelpPage, HelpStyle, SessionArgs, SessionStart, SystemText};
 use alter_zero::headless;
 use alter_zero::session::{self, Rollout};
 
 use super::resume::{find_session_by_id, list_sessions, sessions_root};
+use super::session_lock::{self, OpenElsewhere, SessionLock};
 
 /// What [`resolve_cli`] hands `run` (`docs/cli/cli.md`): the session to open —
 /// or `None` for a fresh one — and the `[PROMPT]` to send into it as its
@@ -69,6 +71,10 @@ pub(crate) enum StartupSession {
 pub(crate) struct LoadedSession {
     pub(crate) path: PathBuf,
     pub(crate) rollout: Rollout,
+    /// The conversation's lock, taken before the file was read
+    /// (`docs/sessions/session-lock.md`): this process's to extend from here
+    /// on — or, `Err`, another alter-zero's, and the TUI shows it read-only.
+    pub(crate) lock: Result<Option<SessionLock>, OpenElsewhere>,
 }
 
 /// Parse the process arguments and resolve them to a [`Startup`] directive
@@ -192,7 +198,7 @@ fn prepare(
         replace: system_text(replace, "--system-prompt-file").map_err(Halt::Failed)?,
         append: system_text(append, "--append-system-prompt-file").map_err(Halt::Failed)?,
     };
-    let session = resolve_session(start).map_err(Halt::Failed)?;
+    let session = resolve_session(start, headless).map_err(Halt::Failed)?;
     // A headless run reads its prompt now, before anything else starts: an
     // argument, stdin, or both (docs/cli/headless.md).
     let prompt = if headless {
@@ -247,15 +253,16 @@ pub(crate) fn stdout_style() -> HelpStyle {
 }
 
 /// Resolve a session flag to the directive: `None` for a fresh session, the
-/// picker for a bare `--resume`, else the rollout file — found and parsed
-/// here, failing fast on stderr with exit 1.
-fn resolve_session(start: SessionStart) -> Result<Option<StartupSession>, String> {
+/// picker for a bare `--resume`, else the rollout file — found, taken and
+/// parsed here, failing fast on stderr with exit 1. `headless` refuses a
+/// conversation another alter-zero holds ([`load_session`]).
+fn resolve_session(start: SessionStart, headless: bool) -> Result<Option<StartupSession>, String> {
     match start {
         SessionStart::Fresh => Ok(None),
         SessionStart::Resume(None) => Ok(Some(StartupSession::Picker)),
         SessionStart::Resume(Some(id)) => {
             let path = find_session_by_id(sessions_root().as_deref(), &id)?;
-            Ok(Some(StartupSession::Load(Box::new(load_rollout(path)?))))
+            load_session(path, headless).map(Some)
         }
         SessionStart::Continue => {
             // The newest session recorded in THIS directory — the picker's
@@ -266,9 +273,7 @@ fn resolve_session(start: SessionStart) -> Result<Option<StartupSession>, String
             let root = sessions_root();
             let sessions = list_sessions(root.as_deref(), None);
             match session::latest_for_cwd(&sessions, &cwd.display().to_string()) {
-                Some(path) => Ok(Some(StartupSession::Load(Box::new(load_rollout(
-                    path.to_path_buf(),
-                )?)))),
+                Some(path) => load_session(path.to_path_buf(), headless).map(Some),
                 None => Err(format!(
                     "No conversation found to continue in {}",
                     cwd.display()
@@ -278,19 +283,52 @@ fn resolve_session(start: SessionStart) -> Result<Option<StartupSession>, String
     }
 }
 
-/// Read + parse one rollout file for [`StartupSession::Load`], failing fast
-/// with what went wrong — the CLI twin of the picker arm's read, run before
-/// the terminal boots so an error never flashes a TUI. One pass a line at a
-/// time ([`session::parse_rollout`]): an unreadable file, or one that isn't
-/// UTF-8, fails with the error reading it whole into a string gave.
-fn load_rollout(path: PathBuf) -> Result<LoadedSession, String> {
+/// Take the conversation at `path`, then read it, for
+/// [`StartupSession::Load`] — the lock first, so what is read is what this
+/// process will extend (`docs/sessions/session-lock.md`). Held elsewhere, the
+/// TUI shows it read-only, while a headless run, with no one to press R,
+/// refuses it before reading a line (`docs/cli/headless.md`).
+fn load_session(path: PathBuf, headless: bool) -> Result<StartupSession, String> {
+    let lock = session_lock::acquire(&path);
+    if headless && lock.is_err() {
+        return Err(open_elsewhere_refusal(&path));
+    }
+    let rollout = load_rollout(&path)?;
+    Ok(StartupSession::Load(Box::new(LoadedSession {
+        path,
+        rollout,
+        lock,
+    })))
+}
+
+/// What a headless run says of the conversation at `path` that another
+/// alter-zero holds. Nothing of the file is read, so the conversation is named
+/// by the id in its file name (the one `--resume` takes, and the holder's
+/// exit hint prints), through a symlink as the lock is found
+/// ([`session_lock::rollout_file`]).
+fn open_elsewhere_refusal(path: &Path) -> String {
+    match session_lock::rollout_file(path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(session::rollout_file_id)
+    {
+        Some(id) => {
+            format!("{OPEN_ELSEWHERE_TITLE} (session {id}). Close it there and try again.")
+        }
+        None => format!("{OPEN_ELSEWHERE_TITLE}. Close it there and try again."),
+    }
+}
+
+/// Read + parse one rollout file, failing fast with what went wrong — the
+/// CLI twin of the picker arm's read, run before the terminal boots so an
+/// error never flashes a TUI. One pass a line at a time
+/// ([`session::parse_rollout`]): an unreadable file, or one that isn't UTF-8,
+/// fails with the error reading it whole into a string gave.
+fn load_rollout(path: &Path) -> Result<Rollout, String> {
     let unreadable =
         |err: std::io::Error| format!("Failed to read session file {}: {err}", path.display());
-    let file = std::fs::File::open(&path).map_err(unreadable)?;
-    let Some(rollout) =
-        session::parse_rollout(std::io::BufReader::new(file)).map_err(unreadable)?
-    else {
-        return Err(format!("Not a session file: {}", path.display()));
-    };
-    Ok(LoadedSession { path, rollout })
+    let file = std::fs::File::open(path).map_err(unreadable)?;
+    session::parse_rollout(std::io::BufReader::new(file))
+        .map_err(unreadable)?
+        .ok_or_else(|| format!("Not a session file: {}", path.display()))
 }

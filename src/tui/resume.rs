@@ -19,12 +19,15 @@
 
 use std::path::{Path, PathBuf};
 
-use alter_zero::app::{CHECKPOINT_RESTORED_NOTICE, ToastKind};
+use alter_zero::app::{
+    CHECKPOINT_RESTORED_NOTICE, FORKED_NOTICE, HistoryItem, STILL_OPEN_ELSEWHERE_NOTICE, ToastKind,
+};
 use alter_zero::checkpoint;
 use alter_zero::cli;
-use alter_zero::session::{self, SessionSummary};
+use alter_zero::session::{self, Rollout, SessionSummary};
 
 use super::Session;
+use super::session_lock::{self, OpenElsewhere, SessionLock};
 
 /// How many candidate paths the `/resume` walk will collect before stopping —
 /// codex's `MAX_SCAN_FILES` runaway bound (readdir only; cheap).
@@ -243,6 +246,24 @@ fn numeric_dirs_desc(dir: &Path) -> Vec<PathBuf> {
 
 // ===== the loop's `/resume` + backtrack arms =====
 
+/// What a resume found to say once the screen is repainted: whether the
+/// working tree went back to the conversation's final checkpoint, and why
+/// its model could not be restored.
+struct Resumed {
+    restored: bool,
+    failure: Option<String>,
+}
+
+/// Read + parse the rollout at `path` in one pass, a line at a time
+/// (docs/performance/memory.md): `None` for a file that cannot be read, is
+/// not UTF-8, or is not a session file.
+fn read_rollout(path: &Path) -> Option<Rollout> {
+    std::fs::File::open(path)
+        .ok()
+        .and_then(|file| session::parse_rollout(std::io::BufReader::new(file)).ok())
+        .flatten()
+}
+
 impl Session<'_> {
     /// `/resume` from an idle composer (`docs/sessions/resume.md`): scan the sessions dir
     /// here at the boundary — excluding the file being written — then swap to the
@@ -271,48 +292,83 @@ impl Session<'_> {
         self.overlay_return_repaint()
     }
 
-    /// Enter on a picker row: read + parse the rollout here (the I/O). Success
-    /// swaps the conversation and adopts the file for further recording; failure
-    /// leaves the current conversation unharmed under a red notice (codex).
-    /// Either way the overlay closes and the inline view catches up.
-    pub(crate) fn resume_session(&mut self, path: std::path::PathBuf) -> std::io::Result<()> {
-        // One pass over the file, a line at a time: the transcript and every
-        // sidecar come out of it together, and the file is never held whole
-        // (docs/performance/memory.md). An unreadable file — or one that isn't UTF-8 —
-        // fails the load as reading it into a string did.
-        let loaded = std::fs::File::open(&path)
-            .ok()
-            .and_then(|file| session::parse_rollout(std::io::BufReader::new(file)).ok())
-            .flatten();
-        let Some(session::Rollout {
-            meta,
-            items,
-            checkpoints: session_checkpoints,
-            usage,
-            model: recorded_model,
-            torn,
-        }) = loaded
-        else {
+    /// Enter on a picker row: take the conversation, then read + parse its
+    /// rollout here (the I/O). Taken, it swaps in and the file is adopted for
+    /// further recording; held by another alter-zero, it swaps in read-only
+    /// under the open-elsewhere notice (`docs/sessions/session-lock.md`); a
+    /// failed read leaves the current conversation unharmed under a red notice
+    /// (codex). Either way the overlay closes and the inline view catches up.
+    pub(crate) fn resume_session(&mut self, path: PathBuf) -> std::io::Result<()> {
+        // The lock before the read, so what is read is what this process will
+        // extend: read first, and the holder could append and quit in between,
+        // leaving a stale read whose next rewrite drops what it wrote.
+        let lock = session_lock::acquire(&path);
+        let Some(rollout) = read_rollout(&path) else {
             self.app.close_resume_picker();
             self.term.exit_overlay()?;
             self.overlay_return_repaint()?;
             self.commit_error_notice(&format!("Failed to load session: {}", path.display()));
             return Ok(());
         };
+        let resumed = match lock {
+            Ok(lock) => Some(self.take_conversation(path, rollout, lock)),
+            Err(OpenElsewhere) => {
+                self.show_read_only(path, rollout.items);
+                None
+            }
+        };
+        self.term.exit_overlay()?;
+        // A resumed session REPLACES the whole conversation: purge-rebuild
+        // (like /clear) so the loaded history fills scrollback — a plain
+        // catch-up would leave the old chat above it, and the resumed
+        // session's earlier turns were never committed in this run. The
+        // loaded pictures — a paste's size, a file gone since the session was
+        // recorded — are looked for by this rebuild, which is what lays the
+        // history out (`docs/rendering/images.md`). An open agent session view
+        // closes: the user picked a conversation, so the main screen is what
+        // they land on (the roster keeps its agents). A resize that landed
+        // under the picker is consumed by the purge.
+        self.overlay_resized = false;
+        self.app.close_agent_view();
+        self.repaint_conversation()?;
+        if let Some(resumed) = resumed {
+            self.toast_resumed(resumed);
+        }
+        Ok(())
+    }
+
+    /// Make the conversation in `rollout` — read from `path` under `lock` —
+    /// this process's own: the resume proper, shared by a `/resume` pick and
+    /// a retry that took the lock (`docs/sessions/resume.md`). The caller
+    /// repaints, then raises what it found ([`Session::toast_resumed`]).
+    fn take_conversation(
+        &mut self,
+        path: PathBuf,
+        rollout: Rollout,
+        lock: Option<SessionLock>,
+    ) -> Resumed {
+        // One pass over the file read it, a line at a time: the transcript and
+        // every sidecar came out of it together, and the file was never held
+        // whole (docs/performance/memory.md).
+        let Rollout {
+            meta,
+            items,
+            checkpoints: session_checkpoints,
+            usage,
+            model: recorded_model,
+            torn,
+        } = rollout;
         let count = items.len();
+        // The conversation being replaced ends for the hooks — SessionEnd
+        // (resume), Claude Code's reason for a switch — before anything of it
+        // is swapped out, so the event names it (docs/extensions/hooks.md).
+        self.end_shown_conversation("resume");
         // The code-reset side of resume (docs/sessions/checkpoint.md): restore the cwd to
         // the session's *final* checkpoint so the files match the transcript
         // being loaded. Back up the current tree first (recoverable via the
         // store's reflog); an unknown commit (a session from a different cwd) or
         // no checkpoints leave the code untouched.
-        // The conversation being replaced ends for the hooks — SessionEnd
-        // (resume), Claude Code's reason for a switch — before anything of it
-        // is swapped out, so the event names it (docs/extensions/hooks.md).
-        self.models.end_conversation("resume");
         let restored = self.restore_final_checkpoint(&session_checkpoints);
-        // The loaded pictures — a paste's size, a file gone since the session
-        // was recorded — are looked for by the purge rebuild below, which is
-        // what lays the history out (`docs/rendering/images.md`).
         self.app.load_session(items);
         // The checklist came back with the conversation (the last task
         // record's snapshot) — the shared registry follows, so the model's
@@ -326,7 +382,8 @@ impl Session<'_> {
         // A file whose last line lost its newline (a torn write) must not have
         // the next append glued onto it — the recorder prefixes the repair. The
         // parsed checkpoints are adopted too so later turns extend the same chain
-        // and a backtrack restores against them.
+        // and a backtrack restores against them; the lock rides along, and the
+        // conversation left is let go only now (docs/sessions/session-lock.md).
         self.recorder.adopt(
             path,
             meta,
@@ -339,26 +396,124 @@ impl Session<'_> {
             self.app.history_generation(),
             recorded_model,
             model.honoured,
+            lock,
         );
         self.record_session_model(false);
         // …and the resumed one begins: SessionStart(resume), in the background
         // now that the recorder names its id (docs/extensions/hooks.md).
         self.models.begin_conversation("resume");
-        self.term.exit_overlay()?;
-        // A resumed session REPLACES the whole conversation: purge-rebuild
-        // (like /clear) so the loaded history fills scrollback — a plain
-        // catch-up would leave the old chat above it, and the resumed
-        // session's earlier turns were never committed in this run. An open
-        // agent session view closes: the user picked a conversation, so the
-        // main screen is what they land on (the roster keeps its agents). A
-        // resize that landed under the picker is consumed by the purge.
-        self.overlay_resized = false;
-        self.app.close_agent_view();
-        self.repaint_conversation()?;
-        if restored {
+        Resumed {
+            restored,
+            failure: model.failure,
+        }
+    }
+
+    /// What a resume found to say, raised once the screen is repainted.
+    fn toast_resumed(&mut self, resumed: Resumed) {
+        if resumed.restored {
             self.toast(CHECKPOINT_RESTORED_NOTICE, ToastKind::Info);
         }
         // Last, so the actionable failure outranks the confirmation.
+        if let Some(failure) = resumed.failure {
+            self.toast(failure, ToastKind::Error);
+        }
+    }
+
+    /// Show `items` — the conversation at `path`, which another alter-zero
+    /// holds — read-only under the open-elsewhere notice
+    /// (`docs/sessions/session-lock.md`): loaded the way any resume loads a
+    /// transcript, but with nothing restored (the working tree and the model
+    /// are the other process's), nothing written, and nothing begun for the
+    /// hooks. The caller paints.
+    pub(crate) fn show_read_only(&mut self, path: PathBuf, items: Vec<HistoryItem>) {
+        // The conversation it replaces ends for the hooks; the one shown has
+        // not begun in this process, so none begins.
+        self.end_shown_conversation("resume");
+        self.app.load_session(items);
+        self.sync_task_registry();
+        self.recorder.open_read_only(path);
+        self.app.show_open_elsewhere();
+    }
+
+    /// `SessionEnd(reason)` for the conversation on screen — unless it is
+    /// shown read-only: that one never began in this process
+    /// (`docs/sessions/session-lock.md`), so it does not end either.
+    pub(crate) fn end_shown_conversation(&self, reason: &str) {
+        if self.app.open_elsewhere.is_none() {
+            self.models.end_conversation(reason);
+        }
+    }
+
+    /// `r` on the open-elsewhere notice (`docs/sessions/session-lock.md`):
+    /// try the lock again. Taken, the conversation is resumed as a `/resume`
+    /// pick resumes it, re-read, since its holder may have added turns since
+    /// it was shown. Still held, the transcript is re-read and repainted
+    /// under a toast saying so. The notice is on the main screen, so there is
+    /// no overlay to leave.
+    pub(crate) fn retry_session(&mut self) -> std::io::Result<()> {
+        let Some(path) = self.recorder.read_only_path().map(Path::to_path_buf) else {
+            return Ok(());
+        };
+        let lock = session_lock::acquire(&path);
+        let Some(rollout) = read_rollout(&path) else {
+            self.commit_error_notice(&format!("Failed to load session: {}", path.display()));
+            return Ok(());
+        };
+        match lock {
+            Ok(lock) => {
+                let resumed = self.take_conversation(path, rollout, lock);
+                self.repaint_conversation()?;
+                self.toast_resumed(resumed);
+            }
+            Err(OpenElsewhere) => {
+                self.show_read_only(path, rollout.items);
+                self.repaint_conversation()?;
+                self.toast(STILL_OPEN_ELSEWHERE_NOTICE, ToastKind::Info);
+            }
+        }
+        Ok(())
+    }
+
+    /// `f` on the open-elsewhere notice (`docs/sessions/session-lock.md`):
+    /// continue in a copy. The file is re-read and the conversation reloaded
+    /// on its own model, and the recorder starts a conversation of its own,
+    /// whose first sync writes the whole history to a new file under a new
+    /// id; the original keeps its owner. Its pictures are given files of the
+    /// fork's own ([`own_pictures`]). The working tree is left as it is —
+    /// it is the other process's — and a checkpoint at the fork point lets a
+    /// backtrack in the fork come back to it.
+    pub(crate) fn fork_session(&mut self) -> std::io::Result<()> {
+        let Some(path) = self.recorder.read_only_path().map(Path::to_path_buf) else {
+            return Ok(());
+        };
+        let Some(rollout) = read_rollout(&path) else {
+            self.commit_error_notice(&format!("Failed to load session: {}", path.display()));
+            return Ok(());
+        };
+        let Rollout {
+            mut items,
+            model: recorded_model,
+            ..
+        } = rollout;
+        // The original keeps its pictures, and the fork gets its own: either
+        // one's rewind deletes only its own files.
+        own_pictures(&mut items, &self.paste_dir);
+        self.app.load_session(items);
+        self.sync_task_registry();
+        let model = self.restore_session_model(recorded_model.as_ref());
+        self.recorder.start_new();
+        self.record_session_model(false);
+        if let Some(commit) = self.checkpoints.snapshot("fork") {
+            self.recorder.record_checkpoint(checkpoint::Checkpoint {
+                after: self.app.history.len(),
+                commit,
+            });
+        }
+        // The read-only conversation never began here, so nothing ends; the
+        // fork begins as a resumed conversation does (docs/extensions/hooks.md).
+        self.models.begin_conversation("resume");
+        self.repaint_conversation()?;
+        self.toast(FORKED_NOTICE, ToastKind::Info);
         if let Some(failure) = model.failure {
             self.toast(failure, ToastKind::Error);
         }
@@ -401,6 +556,25 @@ impl Session<'_> {
     }
 }
 
+/// A fork's pictures, made its own (`docs/sessions/session-lock.md`): each
+/// picture its messages carry gets a file in this process's paste folder
+/// `dir` ([`alter_zero::clipboard::own_image`]), and the message is pointed
+/// at it. Each conversation deletes the pictures its rewinds and edits let
+/// go of (`docs/input/image-paste.md`), so with a file each, neither takes
+/// the other's. A picture already gone keeps its path: the model is told it
+/// is unavailable, as it would have been.
+fn own_pictures(items: &mut [HistoryItem], dir: &Path) {
+    for item in items {
+        if let HistoryItem::Message(message) = item {
+            for path in &mut message.images {
+                if let Ok(owned) = alter_zero::clipboard::own_image(dir, path) {
+                    *path = owned;
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -432,5 +606,41 @@ mod tests {
     #[test]
     fn sessions_root_is_none_without_an_override_or_a_config_home() {
         assert_eq!(sessions_root_from(None, None), None);
+    }
+
+    /// `f` copies a conversation another alter-zero holds, and each of the
+    /// two deletes the pictures its rewinds and edits let go of
+    /// (`docs/input/image-paste.md`): the fork's messages carry files of
+    /// their own, so neither takes the other's.
+    #[test]
+    fn a_fork_carries_pictures_of_its_own() {
+        use alter_zero::app::{Message, Role};
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let holder = dir.path().join("image-cache").join("holder");
+        std::fs::create_dir_all(&holder).expect("the holder's paste folder");
+        let pasted = holder.join("1.png");
+        image::RgbaImage::new(2, 2)
+            .save(&pasted)
+            .expect("a picture");
+        let gone = holder.join("2.png");
+        let mut items = vec![HistoryItem::Message(Message {
+            role: Role::User,
+            text: "[Image #1] [Image #2]".to_string(),
+            timestamp: String::new(),
+            images: vec![pasted.clone(), gone.clone()],
+        })];
+        let fork = dir.path().join("image-cache").join("fork");
+        own_pictures(&mut items, &fork);
+        let HistoryItem::Message(message) = &items[0] else {
+            unreachable!("a message stays a message");
+        };
+        assert!(message.images[0].starts_with(&fork), "{:?}", message.images);
+        assert_eq!(
+            message.images[1], gone,
+            "a picture already gone keeps its path"
+        );
+        std::fs::remove_file(&pasted).expect("the holder's rewind");
+        assert!(message.images[0].is_file(), "the fork lost its picture");
     }
 }

@@ -174,6 +174,23 @@ Some pages add their own:
 | `/secrets` | **n** adds, **c** copies the placeholder, **d** twice deletes |
 | `/export` | **1** copies, **2** saves to a file |
 
+## A conversation open in another app
+
+A conversation another Alter Zero has open is shown read-only, with the
+*This conversation is open in another app* notice in the composer's place
+([more](saving-and-resuming.md#a-conversation-open-in-another-terminal)):
+
+| Key | What it does |
+| --- | --- |
+| **r** | Try again: the conversation opens here once it's closed in the other terminal |
+| **f** | Fork it into a new conversation of your own |
+| **n** | Start a new, empty conversation instead, as `/clear` does |
+| **Esc** | Open `/resume` to pick another conversation |
+| **q**, **Ctrl+C** | Quit |
+| **Ctrl+O**, **Ctrl+D** | Read the transcript or the context. **Esc** there comes back to the notice; there is no rewind from it |
+
+Other keys and pastes do nothing while the notice is up.
+
 ## Searching history (Ctrl+R)
 
 | Key | What it does |

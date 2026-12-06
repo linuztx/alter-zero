@@ -178,6 +178,9 @@ impl Session<'_> {
             Action::OpenResumePicker => self.open_resume_picker()?,
             Action::CloseResumePicker => self.close_resume_picker()?,
             Action::ResumeSession(path) => self.resume_session(path)?,
+            // The open-elsewhere notice's keys (docs/sessions/session-lock.md).
+            Action::RetrySession => self.retry_session()?,
+            Action::ForkSession => self.fork_session()?,
             Action::ResolvePermission { request, decision } => {
                 self.resolve_permission(&request, decision);
             }
@@ -569,8 +572,14 @@ impl Session<'_> {
         // pair for its /clear: SessionEnd(clear) now — before the recorder
         // moves on, so it names the conversation that ended, and bounded, so
         // /clear cannot hang — and SessionStart(clear) in the background once
-        // the new conversation has its id.
-        self.models.end_conversation("clear");
+        // the new conversation has its id. Not for the conversation `n` on the
+        // open-elsewhere notice clears: shown read-only, it never began here,
+        // so it does not end (docs/sessions/session-lock.md). The App closed
+        // the notice with the slate, so the recorder is what still knows —
+        // read-only until `start_new`, and only a quit lets go of its own.
+        if self.recorder.read_only_path().is_none() {
+            self.models.end_conversation("clear");
+        }
         // A cleared conversation starts a fresh session file (codex's /new); the
         // old one keeps what it had (docs/sessions/resume.md). Re-seed the checkpoint chain
         // with a pristine snapshot of the current tree so a backtrack in the new
@@ -634,6 +643,10 @@ impl Session<'_> {
             View::Conversation if self.app.ask().is_some() => {
                 self.app.paste_into_ask(pasted);
             }
+            // The open-elsewhere notice owns every key, so it swallows pastes
+            // too: nothing reaches the draft out of sight under it
+            // (docs/sessions/session-lock.md).
+            View::Conversation if self.app.open_elsewhere.is_some() => {}
             View::Conversation if self.app.key_onboarding.is_some() => {
                 self.app.paste_into_key_onboarding(pasted);
             }

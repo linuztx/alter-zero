@@ -292,12 +292,15 @@ impl App {
     }
 
     /// Whether a background compaction may start or land **between turns**:
-    /// no turn in flight (a running one compacts at its own round tops) and a
-    /// conversation to summarize.
+    /// no turn in flight (a running one compacts at its own round tops), a
+    /// conversation to summarize, and that conversation this process's — one
+    /// shown read-only is its owner's to compact, and a summary written here
+    /// would spend tokens on it (`docs/sessions/session-lock.md`).
     #[must_use]
     pub fn can_compact_idle(&self) -> bool {
         !self.turn_active()
             && !self.is_streaming()
+            && self.open_elsewhere.is_none()
             && crate::context::derives_conversation(&self.history)
     }
 
