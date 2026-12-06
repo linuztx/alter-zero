@@ -38,6 +38,7 @@ pub(in crate::stream) struct Cue {
     lower: String,
     images: usize,
     scratchpad: Option<std::path::PathBuf>,
+    goal: Option<crate::goal::Goal>,
 }
 
 impl Cue {
@@ -48,6 +49,7 @@ impl Cue {
             lower: prompt.to_lowercase(),
             images,
             scratchpad: None,
+            goal: None,
         }
     }
 
@@ -62,6 +64,21 @@ impl Cue {
     /// The session's scratchpad, when it has one.
     pub(in crate::stream) fn scratchpad(&self) -> Option<&std::path::Path> {
         self.scratchpad.as_deref()
+    }
+
+    /// The same cue, in a session whose goal stood at `goal` when the turn
+    /// started — what the boundary had synced to the `updategoal` tool,
+    /// which the goal demo's call is answered against
+    /// (`docs/slash-commands/goal.md`).
+    #[must_use]
+    pub(in crate::stream) fn with_goal(mut self, goal: Option<crate::goal::Goal>) -> Self {
+        self.goal = goal;
+        self
+    }
+
+    /// The session's goal as the turn found it, when it has one.
+    pub(in crate::stream) fn goal(&self) -> Option<&crate::goal::Goal> {
+        self.goal.as_ref()
     }
 
     /// The prompt as it was typed — what a reply is composed from.
@@ -167,10 +184,21 @@ pub(in crate::stream) struct Scenario {
     pub(in crate::stream) play: Play,
 }
 
-/// Every demo, in match order: the gated approval round trips first (their
-/// cues are the narrowest), then the scripted turns, then the default turn —
-/// which matches anything, so selection never falls off the end.
+/// Every demo, in match order: a goal turn first (its counter is exact, and
+/// its prompt may quote any other cue), the gated approval round trips next
+/// (their cues are the narrowest), then the scripted turns, then the default
+/// turn — which matches anything, so selection never falls off the end.
 pub(in crate::stream) const SCENARIOS: &[Scenario] = &[
+    // A goal turn (docs/slash-commands/goal.md): the request the loop builds
+    // from the goal's prompt, which opens on its counter. First in the table:
+    // the prompt quotes the user's objective, which may name any cue below,
+    // and the counter is exact.
+    Scenario {
+        #[cfg(test)]
+        name: "goal",
+        selects: |cue| cue.starts_with(turns::GOAL_PROMPT_MARKER),
+        play: Play::Script(turns::goal_turn),
+    },
     // A subagent that **asks**: its own parallel `bash` batch raises the
     // shared permission prompt from inside its session view, which is the
     // one place the view's context cells had no offline coverage — and so

@@ -139,6 +139,11 @@ pub struct DummyAi {
     /// writes, so its calls fold into the collapsed group as they would live
     /// (`docs/tools/tool-groups.md` *Scratchpad edits*).
     scratchpad: Option<std::path::PathBuf>,
+    /// The session's goal, as the boundary syncs it for the `updategoal`
+    /// tool, when the app attached it — what a goal turn's call is answered
+    /// against, so the offline demo reports on a goal exactly as the live
+    /// tool does (`docs/slash-commands/goal.md`).
+    goal: Option<crate::goal::GoalRegistry>,
 }
 
 impl Default for DummyAi {
@@ -153,6 +158,7 @@ impl Default for DummyAi {
             steer: crate::steer::SteerQueue::new(),
             background: None,
             scratchpad: None,
+            goal: None,
         }
     }
 }
@@ -199,6 +205,15 @@ impl DummyAi {
     #[must_use]
     pub fn with_scratchpad(mut self, dir: Option<std::path::PathBuf>) -> Self {
         self.scratchpad = dir;
+        self
+    }
+
+    /// Attach the session's goal registry, so a goal turn's `updategoal`
+    /// call is answered against the goal the boundary synced to it — the
+    /// offline mirror of the live tool (`docs/slash-commands/goal.md`).
+    #[must_use]
+    pub fn with_goal(mut self, registry: crate::goal::GoalRegistry) -> Self {
+        self.goal = Some(registry);
         self
     }
 
@@ -284,6 +299,12 @@ impl ReplySource for DummyAi {
         let ask = self.ask.clone();
         let agents = self.agents.clone();
         let scratchpad = self.scratchpad.clone();
+        // The goal as the turn starts — the boundary syncs it just before
+        // a goal turn spawns, and the turn's call is answered against it.
+        let goal = self
+            .goal
+            .as_ref()
+            .and_then(crate::goal::GoalRegistry::snapshot);
         let inputs = Inputs {
             steer: self.steer.clone(),
             board: self.background.clone(),
@@ -295,7 +316,9 @@ impl ReplySource for DummyAi {
             if cancel.is_cancelled() {
                 return;
             }
-            let cue = Cue::new(&prompt, image_count).with_scratchpad(scratchpad);
+            let cue = Cue::new(&prompt, image_count)
+                .with_scratchpad(scratchpad)
+                .with_goal(goal);
             match scenario::select(&cue, permissions.is_some(), ask.is_some(), agents.is_some())
                 .play
             {

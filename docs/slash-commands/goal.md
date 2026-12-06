@@ -322,10 +322,17 @@ overflow cuts.
 - **Context, session, UI**: a note's replay and its place in kept texts; the
   rollout round trip and an old record; the note lines, the transcript cell
   and the footer segment on a `TestBackend`.
-- **The offline demo** (`docs/testing/dummy-backend.md`): a goal prompt
-  selects the goal scenario, whose turns read their turn number from the
-  header — the first works, the second calls `updategoal` through the real
-  executor and completes; an objective that says "blocked" reports blocked.
-- **Smoke** `scripts/smoke/phases/180-goal.sh`: set a goal, watch turn 2 start
-  on its own, the footer segment, the achieved note; Esc pauses and
-  `/goal resume` continues.
+- **The offline demo** (`docs/testing/dummy-backend.md`): a goal turn's
+  request selects the `goal` scenario, first in the table, whatever its
+  objective mentions; its turns read their number off the counter — the
+  first works, a later one calls `updategoal` and completes, and an
+  objective that says "blocked" reports blocked. The call is answered by the
+  real executor against a copy of the goal the boundary synced to the tool
+  (`DummyAi::with_goal`), so a boundary that never synced one answers red,
+  as live.
+- **Smoke** `scripts/smoke/phases/180-goal.sh`: a goal set, its first turn
+  starting at once, the second on its own while the footer reads `goal
+  2/20`, the agent's call ending it (`goal achieved`) with no third turn, and
+  the bare `/goal`'s toast; Esc on a goal turn pausing it and `/goal resume`
+  running it to the end; an objective the agent cannot move reported
+  blocked.

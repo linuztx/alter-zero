@@ -569,6 +569,13 @@ impl ModelSession {
                     Some(gate) => dummy.with_ask(gate.clone()),
                     None => dummy,
                 };
+                // …and the goal the `updategoal` tool reads, which the goal
+                // demo's call is answered against, as the live tool's is
+                // (docs/slash-commands/goal.md).
+                let dummy = match goal {
+                    Some(registry) => dummy.with_goal(registry.clone()),
+                    None => dummy,
+                };
                 Box::new(match permissions {
                     Some(gate) => dummy.with_permissions(gate.clone()),
                     None => dummy,

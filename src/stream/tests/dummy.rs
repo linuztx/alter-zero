@@ -584,3 +584,49 @@ fn the_follow_up_demo_works_its_agent_through_the_real_companions() {
         Some("I'll read the top of the changelog first.")
     );
 }
+
+#[test]
+fn the_dummy_answers_a_goal_turn_from_the_goal_the_session_synced() {
+    // The boundary attaches the session's goal registry, and a goal turn's
+    // call is answered against the goal synced there when the turn starts
+    // (docs/slash-commands/goal.md, docs/testing/dummy-backend.md). The
+    // registry itself is left alone: the session's goal changes when the app
+    // mirrors the green call, and the boundary syncs it at the turn's end.
+    use crate::goal::{
+        Goal, GoalRegistry, GoalStatus, GoalUpdate, TurnPrompt, turn_prompt, update_answer,
+    };
+    let registry = GoalRegistry::new();
+    let mut goal = Goal::new("Tidy the demo project", 20);
+    goal.begin_turn();
+    goal.begin_turn();
+    registry.replace(Some(goal.clone()));
+    let (tx, mut rx) = unbounded_channel();
+    let handle = DummyAi::with_startup_delay(Duration::ZERO)
+        .unpaced()
+        .with_goal(registry.clone())
+        .spawn(
+            turn_prompt(&goal, TurnPrompt::Short),
+            vec![],
+            vec![],
+            tx,
+            CancelToken::new(),
+        );
+    let mut answer = None;
+    while let Some(event) = rx.blocking_recv() {
+        match event {
+            StreamEvent::ToolEnd { output, ok, .. } => answer = Some((output, ok)),
+            StreamEvent::StreamDone => break,
+            _ => {}
+        }
+    }
+    handle.join().unwrap();
+    assert_eq!(
+        answer,
+        Some((update_answer(GoalUpdate::Complete).to_string(), true))
+    );
+    assert_eq!(
+        registry.snapshot().map(|goal| goal.status),
+        Some(GoalStatus::Active),
+        "the session's goal is the app's to change"
+    );
+}

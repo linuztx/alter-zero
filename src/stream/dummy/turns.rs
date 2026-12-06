@@ -819,6 +819,136 @@ pub(in crate::stream) fn compact_turn(_cue: &Cue) -> Vec<StreamEvent> {
     events
 }
 
+/// What a **goal turn's** request opens with: the counter
+/// [`crate::goal::turn_prompt`] heads every goal prompt with
+/// (`[Goal turn 2 of 20]`) — how the registry recognizes one.
+pub(in crate::stream) const GOAL_PROMPT_MARKER: &str = "[Goal turn ";
+
+/// The goal demo's narration (`docs/slash-commands/goal.md`): the first goal
+/// turn's, which works and reports nothing, so the goal carries on…
+const GOAL_WORK_REPLY: &str = concat!(
+    "Goal turn one: the survey. A goal turn works like any other — I read, \
+     change and run whatever the objective needs — but when it ends with the \
+     goal still open, the next one starts on its own, so nobody has to type \
+     *continue*.\n\n",
+    "This first turn only looks around; the next one finishes the job. Your \
+     own messages still go first, and **esc** pauses the goal along with the \
+     turn.\n\n",
+    handoff!()
+);
+
+/// …a later turn's, split around the `updategoal` call that finishes it…
+const GOAL_DONE_REPLY: &str = concat!(
+    "The work is done, so before I say so I check it against every part of \
+     the objective: that audit, not the turn count, decides when a goal \
+     ends.\n\n",
+    "Every part of the objective holds up, so the goal is achieved and no \
+     more goal turns start. **/goal** on its own shows where a goal stands; \
+     **/goal clear** drops one.\n\n",
+    handoff!()
+);
+
+/// …the turn of an objective that says it is blocked…
+const GOAL_BLOCKED_REPLY: &str = concat!(
+    "The objective says the work is blocked, so I won't spin on it: a goal I \
+     cannot move waits for you instead of spending its turns.\n\n",
+    "The goal stays blocked until something changes. Tell me what, then \
+     **/goal resume** picks it back up.\n\n",
+    handoff!()
+);
+
+/// …and what follows a call the tool refused, which claims nothing.
+const GOAL_REFUSED_REPLY: &str = concat!(
+    "The goal tool refused that update, so the goal stands as it was — its \
+     answer is in the cell above.\n\n",
+    handoff!()
+);
+
+/// A **goal turn** (`docs/slash-commands/goal.md`), answered by the turn its
+/// counter names: the first works and reports nothing, so the goal carries
+/// on and the loop starts the next one on its own; any later one finishes
+/// it with `updategoal`'s `complete`; and an objective that says it is
+/// blocked is reported `blocked` at once. The loop never attaches images to
+/// a goal turn, but the opening acknowledges them like every demo's.
+pub(in crate::stream) fn goal_turn(cue: &Cue) -> Vec<StreamEvent> {
+    let turn = goal_turn_number(cue.text()).unwrap_or(1);
+    // The objective alone: the prompt's own rules say "blocked" too.
+    let blocked = goal_objective(cue.text())
+        .is_some_and(|objective| objective.to_lowercase().contains("blocked"));
+    let mut events = opening(cue);
+    if turn <= 1 && !blocked {
+        events.extend(say(GOAL_WORK_REPLY));
+        events.push(StreamEvent::StreamDone);
+        return events;
+    }
+    let (status, reply) = if blocked {
+        ("blocked", GOAL_BLOCKED_REPLY)
+    } else {
+        ("complete", GOAL_DONE_REPLY)
+    };
+    let (before, after) = reply_parts(reply);
+    events.extend(say(&before));
+    let (call, ok) = goal_call(cue, status);
+    events.extend(call);
+    events.extend(say(if ok {
+        after.as_str()
+    } else {
+        GOAL_REFUSED_REPLY
+    }));
+    events.push(StreamEvent::StreamDone);
+    events
+}
+
+/// The goal turn's number, read off the counter its prompt opens with.
+fn goal_turn_number(prompt: &str) -> Option<u32> {
+    let rest = prompt.strip_prefix(GOAL_PROMPT_MARKER)?;
+    let end = rest.find(|c: char| !c.is_ascii_digit())?;
+    rest[..end].parse().ok()
+}
+
+/// The objective a goal prompt quotes inside its `<objective>` tags.
+fn goal_objective(prompt: &str) -> Option<&str> {
+    let (_, rest) = prompt.split_once("<objective>")?;
+    let (objective, _) = rest.split_once("</objective>")?;
+    Some(objective.trim())
+}
+
+/// The goal demo's `updategoal` call reporting `status`, and whether it
+/// resolved green: the live tool's wire arguments and display, answered by
+/// the real executor ([`crate::llm::goal::run_goal_tool`]) against a copy of
+/// the goal the turn started with — red, as live, when the boundary synced
+/// none. A copy, so building the script changes nothing: the session's goal
+/// is the app's to change, when it mirrors the green call.
+fn goal_call(cue: &Cue, status: &str) -> (Vec<StreamEvent>, bool) {
+    use crate::goal::{GOAL_TOOL, GoalRegistry};
+    let arguments = serde_json::json!({ "status": status }).to_string();
+    let registry = GoalRegistry::new();
+    registry.replace(cue.goal().cloned());
+    let outcome = crate::llm::goal::run_goal_tool(
+        &registry,
+        &crate::llm::tools::ToolCallRequest {
+            id: "goal".to_string(),
+            name: GOAL_TOOL.to_string(),
+            arguments: arguments.clone(),
+        },
+    );
+    let events = vec![
+        StreamEvent::ToolStart {
+            name: crate::llm::tools::display_name(GOAL_TOOL),
+            args: crate::llm::tools::summarize_call(GOAL_TOOL, &arguments),
+            detail: None,
+            arguments: Some(arguments),
+        },
+        StreamEvent::ToolEnd {
+            output: outcome.output,
+            ok: outcome.ok,
+            truncated: false,
+            run: crate::stream::ToolRun::default(),
+        },
+    ];
+    (events, outcome.ok)
+}
+
 /// The markdown-table demo as a **text-only** turn: no thinking pause and no
 /// tool batch — a tool call would split the reply around it, flushing the
 /// block early — so the whole table streams through the strip preview and its

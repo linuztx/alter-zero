@@ -160,6 +160,7 @@ picked. Same trick `ui::TranscriptCache`'s counters use.
 
 | Name | Cue | What it demonstrates |
 |------|-----|----------------------|
+| `goal` | the goal-turn counter (`[Goal turn `) | a `/goal` turn (`docs/slash-commands/goal.md`): the first works and reports nothing, so the loop starts the next on its own; a later one ends the goal with `updategoal`'s `complete`, and an objective that says "blocked" is reported `blocked` at once. The call is answered by the **real** executor (`llm::goal::run_goal_tool`) against a copy of the goal the boundary synced to the tool, handed to `DummyAi` with `with_goal` and read when the turn starts — red, as live, when none was synced — and the app's mirror of the green call is what ends the goal (`smoke.sh` Phase 180) |
 | `agent-permission` | "subagent" + "permission" | one **foreground** subagent whose own parallel `bash` batch asks: the prompt raised inside its session view is about *its* calls, not the lead's `● Agent(…)` cell (`docs/agents/agent-view-streaming.md`) |
 | `permission-auto` | "permission" + "auto" | auto mode's classifier deciding a `bash` batch in the user's stead (`docs/tools/permissions.md`) |
 | `permission-parallel` | "permission" + "parallel" | two gated `bash` calls — back-to-back prompts with no pause between them |
@@ -181,7 +182,9 @@ picked. Same trick `ui::TranscriptCache`'s counters use.
 | `tools` | anything | the default turn: think, then read `about.py`, `Edit` in the credit it forgot, and run it |
 
 Cue order is registry order, so a narrower cue sits above a broader one that
-would also match it — `agent-stream` sits above `table` because the table is
+would also match it. `goal` is first of all: its prompt quotes the user's
+objective, which may name any cue below, and the counter it opens with is
+exact. Then `agent-stream` sits above `table` because the table is
 what its subagent streams, so a prompt naming both means that one, and
 `agent-permission` sits above the whole permission block for the same reason
 (its cue is "permission" plus one more word), and `scratchpad` sits above
@@ -253,6 +256,7 @@ this costs nothing):
 | `Write` | `tools::write_report` — `Wrote {N} lines to {path}` + the numbered contents | the numbered new-file body (the executor's own `describe_change` core, shared with the gated permission demos) |
 | `Edit` | `tools::update_report` — `Updated {path} (+A -D)` + the numbered diff hunks | only the touched hunk, `+` rows on the green tint and `-` rows on the red one |
 | `Bash` | `Exit code: N` + the body | the frame the model reads in its context and `ui::command_display_output` drops from the cell, success or failure, so a scripted failure is a red cell over what the command printed — the live one's exact look |
+| `UpdateGoal` | `llm::goal::run_goal_tool`, against a copy of the goal the boundary synced | the executor's own answer — green with what happens next, red when the goal could not take the update — so the app mirrors the demo's call onto its goal exactly as it mirrors a live one |
 
 Parity runs past the cell, to what the *model* would have read: `Write` and
 `Edit` resolve through the same **two-text** `ToolAnswered` the live executor

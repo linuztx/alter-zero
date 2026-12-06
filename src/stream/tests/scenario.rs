@@ -12,6 +12,7 @@ use super::*;
 /// check, and an example that lands on an *earlier* entry — the shadowing a
 /// hand-written `if`/`else` chain used to hide — fails it on the name.
 const EXAMPLES: &[&str] = &[
+    "[Goal turn 1 of 20] Continue working toward the goal.\n\n<objective>\nShow me a table\n</objective>",
     "launch a subagent that needs permission",
     "ask me some questions",
     "auto permission demo",
@@ -266,6 +267,153 @@ fn every_user_facing_script_hands_the_user_off_to_a_real_model() {
             scenario.name,
         );
     }
+}
+
+/// The goal demo's script, as the registry holds it
+/// (`docs/slash-commands/goal.md` *Testing*).
+fn goal_script() -> fn(&Cue) -> Vec<StreamEvent> {
+    let scenario = SCENARIOS
+        .iter()
+        .find(|s| s.name == "goal")
+        .expect("the goal demo is registered");
+    let Play::Script(script) = scenario.play else {
+        panic!("the goal demo is a script");
+    };
+    script
+}
+
+/// Goal turn `turn` of 20 toward `objective`: the prompt the app opens it
+/// with, and the goal the boundary has synced to the tool by then.
+fn goal_turn(objective: &str, turn: u32) -> (String, crate::goal::Goal) {
+    let mut goal = crate::goal::Goal::new(objective, 20);
+    for _ in 0..turn {
+        goal.begin_turn();
+    }
+    let prompt = if turn == 1 {
+        crate::goal::TurnPrompt::Full(crate::goal::Opening::Set)
+    } else {
+        crate::goal::TurnPrompt::Short
+    };
+    (crate::goal::turn_prompt(&goal, prompt), goal)
+}
+
+/// What a call's `ToolStart` showed and sent: its display name, its summary
+/// and its raw arguments.
+type CallStart = (String, String, Option<String>);
+
+/// How a call's `ToolEnd` answered: its output, and whether it was green.
+type CallEnd = (String, bool);
+
+/// The demo's `updategoal` call, if it made one: what its `ToolStart`
+/// showed and sent, and how its `ToolEnd` answered.
+fn goal_call(events: &[StreamEvent]) -> Option<(CallStart, CallEnd)> {
+    let start = events.iter().find_map(|e| match e {
+        StreamEvent::ToolStart {
+            name,
+            args,
+            arguments,
+            ..
+        } => Some((name.clone(), args.clone(), arguments.clone())),
+        _ => None,
+    })?;
+    let end = events.iter().find_map(|e| match e {
+        StreamEvent::ToolEnd { output, ok, .. } => Some((output.clone(), *ok)),
+        _ => None,
+    })?;
+    Some((start, end))
+}
+
+#[test]
+fn a_goal_turn_selects_the_goal_demo_whatever_its_objective_mentions() {
+    // The loop builds a goal turn's request from the goal's prompt, which
+    // quotes the objective — and an objective may name any other demo's
+    // cue. The counter that opens every goal prompt outranks them all.
+    let (full, mut goal) = goal_turn(
+        "show me a table, ask me some questions, then a permission demo",
+        1,
+    );
+    goal.begin_turn();
+    let short = crate::goal::turn_prompt(&goal, crate::goal::TurnPrompt::Short);
+    for prompt in [&full, &short] {
+        assert_eq!(gated(prompt), "goal", "{prompt}");
+        assert_eq!(ungated(prompt), "goal", "{prompt}");
+    }
+    // Only a request that opens on the counter: a message quoting one is
+    // the user's own.
+    assert_ne!(gated("what does [Goal turn 1 of 20] mean?"), "goal");
+}
+
+#[test]
+fn the_first_goal_turn_works_and_leaves_the_goal_open() {
+    // The demo needs two turns, so the loop's continuation shows: the
+    // first works and reports nothing, which leaves the goal active.
+    let (prompt, goal) = goal_turn("Tidy the demo project", 1);
+    let events = goal_script()(&Cue::new(&prompt, 0).with_goal(Some(goal)));
+    assert_eq!(goal_call(&events), None, "the first turn reports nothing");
+    assert!(chunk_text(&events).trim_end().ends_with(HANDOFF));
+    assert!(matches!(events.last(), Some(StreamEvent::StreamDone)));
+}
+
+#[test]
+fn a_later_goal_turn_reports_the_goal_complete_through_the_real_executor() {
+    // Any turn after the first finishes the goal — the one after an Esc
+    // and a `/goal resume` too. The call is the live tool's: its wire
+    // arguments, its display, and the executor's own answer against the
+    // goal the boundary synced (docs/testing/dummy-backend.md).
+    use crate::goal::{GOAL_TOOL_DISPLAY, GoalUpdate, update_answer};
+    for turn in [2, 3] {
+        let (prompt, goal) = goal_turn("Tidy the demo project", turn);
+        let events = goal_script()(&Cue::new(&prompt, 0).with_goal(Some(goal)));
+        assert_eq!(
+            goal_call(&events),
+            Some((
+                (
+                    GOAL_TOOL_DISPLAY.to_string(),
+                    "complete".to_string(),
+                    Some(r#"{"status":"complete"}"#.to_string()),
+                ),
+                (update_answer(GoalUpdate::Complete).to_string(), true),
+            )),
+            "turn {turn}"
+        );
+        let text = chunk_text(&events);
+        assert!(text.contains("achieved"), "{text}");
+        assert!(text.trim_end().ends_with(HANDOFF), "{text}");
+    }
+}
+
+#[test]
+fn an_objective_that_says_blocked_is_reported_blocked() {
+    use crate::goal::{GOAL_TOOL_DISPLAY, GoalUpdate, update_answer};
+    let (prompt, goal) = goal_turn("Ship the release, which is blocked on a signing key", 1);
+    let events = goal_script()(&Cue::new(&prompt, 0).with_goal(Some(goal)));
+    assert_eq!(
+        goal_call(&events),
+        Some((
+            (
+                GOAL_TOOL_DISPLAY.to_string(),
+                "blocked".to_string(),
+                Some(r#"{"status":"blocked"}"#.to_string()),
+            ),
+            (update_answer(GoalUpdate::Blocked).to_string(), true),
+        ))
+    );
+    assert!(chunk_text(&events).trim_end().ends_with(HANDOFF));
+}
+
+#[test]
+fn a_goal_turn_with_no_goal_synced_resolves_red_and_claims_nothing() {
+    // The executor answers from the goal the boundary synced to the tool.
+    // With none, the call resolves red as the live one does — so a
+    // boundary that forgot to sync shows here and in the smoke phase —
+    // and the reply does not claim what the call refused.
+    let (prompt, _) = goal_turn("Tidy the demo project", 2);
+    let events = goal_script()(&Cue::new(&prompt, 0));
+    let (_, answer) = goal_call(&events).expect("the call is still made");
+    assert_eq!(answer, (crate::goal::NO_GOAL.to_string(), false));
+    let text = chunk_text(&events);
+    assert!(!text.contains("achieved"), "{text}");
+    assert!(text.trim_end().ends_with(HANDOFF), "{text}");
 }
 
 #[test]
