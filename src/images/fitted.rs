@@ -24,6 +24,9 @@
 //! callers are the paint boundary ([`super::store`], fitting into the cell
 //! box a placement reserved) and the payload downscale ([`super::payload`],
 //! fitting into the model's pixel cap).
+//!
+//! Its per-pixel loops are written so that the size-optimised build that
+//! ships keeps them fast (`docs/performance/binary-size.md`).
 
 use std::io::{Read, Seek};
 
@@ -178,31 +181,30 @@ impl Downsampler {
         if span.first > self.current {
             self.flush();
         }
-        for (a, v) in self.acc.iter_mut().zip(&self.shrunk) {
-            *a += span.w0 * v;
-        }
+        accumulate(&mut self.acc, &self.shrunk, span.w0);
         if span.w1 > 0.0 {
             // The row straddles a boundary: what is above it finishes the
             // current destination row, what is below opens the next.
             self.flush();
-            for (a, v) in self.acc.iter_mut().zip(&self.shrunk) {
-                *a += span.w1 * v;
-            }
+            accumulate(&mut self.acc, &self.shrunk, span.w1);
         }
     }
 
     /// Shrink one source row horizontally into `self.shrunk`.
     fn shrink_row(&mut self, rgba: &[u8]) {
         self.shrunk.fill(0.0);
-        for (span, px) in self.columns.iter().zip(rgba.chunks_exact(4)) {
-            let at = span.first * 4;
-            for (c, &v) in px.iter().enumerate() {
-                self.shrunk[at + c] += span.w0 * f32::from(v);
-            }
+        let (shrunk, _) = self.shrunk.as_chunks_mut::<4>();
+        let (pixels, _) = rgba.as_chunks::<4>();
+        for (span, px) in self.columns.iter().zip(pixels) {
+            let px = [
+                f32::from(px[0]),
+                f32::from(px[1]),
+                f32::from(px[2]),
+                f32::from(px[3]),
+            ];
+            add_weighted(&mut shrunk[span.first], px, span.w0);
             if span.w1 > 0.0 {
-                for (c, &v) in px.iter().enumerate() {
-                    self.shrunk[at + 4 + c] += span.w1 * f32::from(v);
-                }
+                add_weighted(&mut shrunk[span.first + 1], px, span.w1);
             }
         }
     }
@@ -232,6 +234,29 @@ impl Downsampler {
         RgbaImage::from_raw(self.target.0, self.target.1, self.out)
             .unwrap_or_else(|| RgbaImage::new(self.target.0, self.target.1))
     }
+}
+
+/// `acc += w × row`, a pixel of four channels at a time.
+fn accumulate(acc: &mut [f32], row: &[f32], w: f32) {
+    let (acc, _) = acc.as_chunks_mut::<4>();
+    let (row, _) = row.as_chunks::<4>();
+    for (a, px) in acc.iter_mut().zip(row) {
+        add_weighted(a, *px, w);
+    }
+}
+
+/// `acc += w × px`, one pixel's four channels written out. The shrink spends
+/// its time here, a few times per source pixel, and the shipped build
+/// compiles this crate for size, where the inliner keeps nearly every call
+/// and a loop over the channels is a loop: forced inline and written out,
+/// the shrink takes half the time it did there, and the same at
+/// `opt-level = 3` (`docs/performance/binary-size.md`).
+#[inline(always)]
+fn add_weighted(acc: &mut [f32; 4], px: [f32; 4], w: f32) {
+    acc[0] += w * px[0];
+    acc[1] += w * px[1];
+    acc[2] += w * px[2];
+    acc[3] += w * px[3];
 }
 
 /// Decode the PNG on `reader`, shrunk to the size `target_for` picks for its
@@ -309,21 +334,31 @@ pub(super) fn decode_fitted<'a>(
 }
 
 /// Widen one decoded row of `channels` samples per pixel to RGBA.
+///
+/// A pixel is written as one four-byte array, not copied into a slice: in
+/// the size-optimised build a slice copy per pixel stayed a call per pixel,
+/// and widening a 1080p screenshot's rows took 11 ms
+/// (`docs/performance/binary-size.md`).
 fn expand_to_rgba(row: &[u8], channels: usize, rgba: &mut [u8]) {
     match channels {
         1 => {
-            for (out, px) in rgba.chunks_exact_mut(4).zip(row.chunks_exact(1)) {
-                out.copy_from_slice(&[px[0], px[0], px[0], 255]);
+            let (out, _) = rgba.as_chunks_mut::<4>();
+            for (out, &v) in out.iter_mut().zip(row) {
+                *out = [v, v, v, 255];
             }
         }
         2 => {
-            for (out, px) in rgba.chunks_exact_mut(4).zip(row.chunks_exact(2)) {
-                out.copy_from_slice(&[px[0], px[0], px[0], px[1]]);
+            let (out, _) = rgba.as_chunks_mut::<4>();
+            let (pixels, _) = row.as_chunks::<2>();
+            for (out, px) in out.iter_mut().zip(pixels) {
+                *out = [px[0], px[0], px[0], px[1]];
             }
         }
         3 => {
-            for (out, px) in rgba.chunks_exact_mut(4).zip(row.chunks_exact(3)) {
-                out.copy_from_slice(&[px[0], px[1], px[2], 255]);
+            let (out, _) = rgba.as_chunks_mut::<4>();
+            let (pixels, _) = row.as_chunks::<3>();
+            for (out, px) in out.iter_mut().zip(pixels) {
+                *out = [px[0], px[1], px[2], 255];
             }
         }
         _ => {

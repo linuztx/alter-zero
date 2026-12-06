@@ -15,7 +15,7 @@ the first — what each round changed, and what each refused.
 | before the first round (`release`) | 25,560,432 | 10,081,762 |
 | after it (`dist`: whole-program LTO) | 18,599,080 | 8,601,400 |
 | before the second round, the code grown since | 21,013,352 | 9,670,918 |
-| **after it (`dist`: optimised for size but for the hot crates, stripped)** | **12,695,432** | **6,484,349** |
+| **after it (`dist`: optimised for size but for the hot crates, stripped)** | **12,694,376** | **6,484,041** |
 
 ## The measurement
 
@@ -47,8 +47,9 @@ The second round's is the `dist` profile the first one made, at commit
   build's probe ran in rotation with the others on an otherwise idle machine
   — seven rounds in the first measurement, five in the second — and the
   tables give the median per size. The second round also timed keystrokes
-  under a streaming reply with `latency_probe` (`docs/performance/input-latency.md`)
-  and an idle session's resident memory with `scripts/text_layout.sh measure`
+  under a streaming reply with `latency_probe` (`docs/performance/input-latency.md`),
+  the app's own picture paths with `picture_paths_probe`, and an idle
+  session's resident memory with `scripts/text_layout.sh measure`
   (`docs/performance/text-layout.md`).
 
 Every knob was tried as a profile defined on the command line, so Cargo.toml
@@ -339,7 +340,8 @@ speed. The crates are `[profile.dist.package]` in Cargo.toml:
   `crc32fast`, `simd-adler32`, `adler2`, `zune-jpeg`, `zune-core`,
   `image-webp`, `gif`, `weezl`) and the sixel encoder with its quantiser
   (`icy_sixel`, `quantette`, `palette`, `wide`). `perf_probe` cannot see
-  these; a decode is a wait whatever it says.
+  these; a decode is a wait whatever it says, and what `"z"` cost one anyway
+  is below (*What `"z"` cost a picture*).
 - **The event loop and the interactive shell's screen** — `tokio`, and
   `vt100` and `vte`, which parse a full-screen program's output onto the
   screen the model reads.
@@ -447,24 +449,77 @@ faster, the fitted PNG 7% slower. The copies left are `arboard`'s:
 `get_image`, the paste's raw-pixels fallback (`clipboard_raw_image`), decodes
 through `image` over two `Cursor` types of its own, inside the dependency.
 
+### What `"z"` cost a picture, and the two loops that paid for it
+
+The picture crates are on the list above and `perf_probe` cannot see a
+picture, so the change above was made without timing one. The list's second
+rule is what that missed: the decoders are generic over the reader they read
+from and the encoders over the writer they write to, so the copies this crate
+instantiates are compiled at its `"z"`, and so is its own fitted PNG decode
+(`images::fitted`), which shrinks a picture to the cells it is drawn in as it
+decodes — on the UI loop, the first time a paste is drawn.
+`picture_paths_probe` times the app's picture paths on pictures it writes: a
+1920×1080 screenshot as a PNG, a JPEG and a WebP, and a 640×400 GIF of it,
+each fitted into a 120×35-cell box (`images::load_fitted`), and a 3000×2000
+photo as a PNG and a JPEG, each downscaled to 2000 pixels for the model
+(`images::downscale_file_to`). The median of five runs in rotation:
+
+| | `3` (`e1f4da9`) | `"z"`, hot at `3` | the two loops rewritten |
+| --- | --- | --- | --- |
+| a screenshot fitted, PNG | 17.6 ms | 49.2 ms (+181%) | 20.3 ms (+16%) |
+| …JPEG | 16.6 ms | 17.3 ms (+4%) | 17.0 ms (+2%) |
+| …WebP | 15.3 ms | 24.7 ms (+61%) | 22.2 ms (+45%) |
+| …GIF | 0.71 ms | 0.73 ms (+3%) | 0.72 ms (+1%) |
+| a photo downscaled, PNG | 95.6 ms | 239.4 ms (+150%) | 160.5 ms (+68%) |
+| …JPEG | 114.0 ms | 165.1 ms (+45%) | 159.3 ms (+40%) |
+
+The last column has the reader type above in it too, which on its own made
+the WebP decode 12% faster and the fitted PNG 7% slower.
+
+The fitted PNG was the worst of it, and a wait a person sees: the first draw
+of a pasted screenshot fitted it in 49 ms where it had taken 18. Timed apart,
+the decode itself was 2.6 ms of that (1.0 at `3`), the shrink 31 ms (15 at
+`3`) and the widening of each decoded row to RGBA about 11 ms. Both loops are
+this crate's. The shrink added each pixel's channels into its destination in
+a loop over a slice, and the widening copied each pixel into a slice of the
+row; at `"z"` neither loop is unrolled and neither copy inlined, so each cost
+a loop or a call per pixel. Each now handles a pixel as one four-channel
+array (`as_chunks`): the shrink adds into it through a helper forced inline
+(`add_weighted`), the widening assigns it whole. The arithmetic and its order
+are the same, so is every output byte, and `images::tests`' oracle holds them
+to it. Timed on its own into a slightly larger box, the shrink went from 35
+to 17 ms at `"z"`; the old one took 16 ms at `3`, and the new one is no
+slower there. The same helper left to the inliner took 21 ms, and the
+channels as a loop over the arrays 48 ms, slower than before: at `"z"` a loop
+over four channels stays a loop.
+
+What is left is in the codecs' generics — WebP's decoder, and the decoders,
+thumbnail and encoders a downscale runs — each paid once a picture, never per
+frame. The protocol encodes that draw a fitted picture (Kitty, iTerm2, sixel,
+half blocks) moved less than 13%. The lever for the rest is the one named
+above for a streamed reply's CPU, this crate's own entry in
+`[profile.dist.package]`.
+
 ### Where that leaves the release
 
 | | before | after | |
 | --- | --- | --- | --- |
-| the binary | 21,013,352 | 12,695,432 | −39.6% |
-| code | 13,680,533 | 7,762,675 | −43.3% |
+| the binary | 21,013,352 | 12,694,376 | −39.6% |
+| code | 13,680,533 | 7,761,891 | −43.3% |
 | read-only data | 2,895,196 | 2,542,940 | −12.2% |
-| unwind tables | 1,520,148 | 1,768,892 | +16.4% |
-| relocated data | 866,912 | 579,456 | −33.2% |
+| unwind tables | 1,520,148 | 1,768,788 | +16.4% |
+| relocated data | 866,912 | 579,016 | −33.2% |
 | symbol table | 2,007,824 | 0 | |
-| `gzip -9` | 9,577,036 | 6,389,133 | −33.3% |
-| the release archive | 9,670,918 | 6,484,349 | −33.0% |
+| `gzip -9` | 9,577,036 | 6,388,826 | −33.3% |
+| the release archive | 9,670,918 | 6,484,041 | −33.0% |
 | a configured session at rest ² | 8.54 MB | 7.26 MB | −15.0% |
 | …read from disk ² | 9.29 MB | 7.95 MB | −14.4% |
 | cold build, 4 cores ³ | 4 min 54 s | 3 min 7 s | −1 min 47 s |
 
 ² Resident, each binary laid out with its own list of idle functions
-(`docs/performance/text-layout.md`).
+(`docs/performance/text-layout.md`), taken before the agent loop, the reader
+type and the picture loops above; the build after them, measured back to
+back with it, was within 0.1 MB of it at rest and read from disk alike.
 
 ³ Back to back; the before is this round's code at `opt-level = 3`, and
 `release` took 2 min 34 s beside them (`docs/performance/build-time.md`).
@@ -570,6 +625,7 @@ readelf -S -W "$B"                                          # where the bytes ar
 cargo build --profile dist --config profile.dist.strip=false   # the same build, named
 nm -S --size-sort -C target/dist/alter-zero | tail -40         # its largest functions
 cargo run --profile dist --example perf_probe               # the render path, against --release
+cargo run --profile dist --example picture_paths_probe      # the picture paths, against --release
 ```
 
 A stripped binary has no names to attribute by, so whose code it is comes

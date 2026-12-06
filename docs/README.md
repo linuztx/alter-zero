@@ -100,7 +100,7 @@ For a whole area:
 | `scripts/smoke.sh`, `scripts/smoke/` | [testing/smoke](testing/smoke.md) |
 | `scripts/release.sh`, `scripts/release/`, `install.sh`, `install.ps1`, `.github/workflows/` | [distribution/release](distribution/release.md) |
 | `npm/`, `aur/`, `docker/`, `telemetry/` | [distribution/npm](distribution/npm.md), [distribution/aur](distribution/aur.md), [distribution/docker](distribution/docker.md), [distribution/telemetry](distribution/telemetry.md) |
-| `tests/*_memory.rs`, `examples/*_probe.rs` | [performance/memory](performance/memory.md), [performance/input-latency](performance/input-latency.md) |
+| `tests/*_memory.rs`, `examples/*_probe.rs` | [performance/memory](performance/memory.md), [performance/input-latency](performance/input-latency.md), [performance/binary-size](performance/binary-size.md) |
 | `vendor/` | [`vendor/README.md`](../vendor/README.md), [performance/input-latency](performance/input-latency.md) |
 
 ## Find the page for a slash command

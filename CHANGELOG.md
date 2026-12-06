@@ -36,15 +36,17 @@ release heading when a version is cut.
 
 - **The release binary is almost 40% smaller.** The Linux x86_64 binary went
   from 21.0 MB to 12.7 MB and its download from 9.7 MB to 6.5 MB. Releases
-  are now optimised for size, except for highlighting, drawing, pictures and
-  the event loop, and ship without a symbol table. A long code reply draws as
-  fast as before and a typed key shows about as quickly, though the app
-  spends up to a fifth more CPU while a reply streams in. On Linux a session
-  at rest also takes 15% less memory: 7.3 MB where it took 8.5 MB. A crash
-  still reports its message and the source line it happened on, but a
-  `RUST_BACKTRACE=1` backtrace no longer names functions.
-  `cargo build --release` from a checkout is unchanged
-  (`docs/performance/binary-size.md`).
+  are now optimised for size, except for the highlighter, the terminal
+  drawing libraries, the picture codecs and the event loop, and ship without
+  a symbol table. A long code reply draws as fast as before and a typed key
+  shows about as quickly, though the app spends up to a fifth more CPU while
+  a reply streams in. Drawing a pasted screenshot takes a few milliseconds
+  longer, decoding a WebP picture about 45% longer, and shrinking a large
+  picture before it is sent 40–70% longer. On Linux a session at rest also
+  takes 15% less memory: 7.3 MB where it took 8.5 MB. A crash still reports
+  its message and the source line it happened on, but a `RUST_BACKTRACE=1`
+  backtrace no longer names functions. `cargo build --release` from a
+  checkout is unchanged (`docs/performance/binary-size.md`).
 
 - **Hook matchers read regular expressions the way Claude Code does,
   lookahead included.** A matcher such as `^(?!bash$)`, every tool except

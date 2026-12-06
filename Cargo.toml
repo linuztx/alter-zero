@@ -270,6 +270,8 @@ incremental = false
 # 12.7 MB. The render path stays within noise of an all-`3` build
 # (`perf_probe`) and a key still paints in about a millisecond while a reply
 # streams, but the loop spends 16–21% more CPU streaming one (`latency_probe`).
+# The codecs' generics are compiled at this crate's `"z"`, so a WebP decode is
+# 45% slower and a picture shrunk for the model 40–70% (`picture_paths_probe`).
 # `"z"` everywhere saves 0.14 MB more and draws a long code reply 29–44%
 # slower, `"s"` 13–23% slower (`docs/performance/binary-size.md`). Stripping
 # costs a `RUST_BACKTRACE=1` report its function names on Linux and macOS (the
