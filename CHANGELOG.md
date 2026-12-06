@@ -42,8 +42,9 @@ release heading when a version is cut.
   together once per backend instead of once per tool it offers, which also
   makes `/model` switches and `/settings` changes that rebuild the backend
   quicker. The built-in skills and agent types on disk are compared with this
-  release's copies before anything is hashed, so a relaunch hashes none of
-  them, and `providers.toml` and the `/login` key store are read once per
+  release's copies before anything is hashed, and this release's own hashes
+  are taken when it is built, so a relaunch hashes nothing at all, and
+  `providers.toml` and the `/login` key store are read once per
   launch instead of three times. Together the first frame comes about 3 ms
   sooner (`docs/performance/startup.md`). A long input history no longer holds
   up the first frame either: it is read on a thread while the rest of the

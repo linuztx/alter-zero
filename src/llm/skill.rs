@@ -579,6 +579,52 @@ mod tests {
         format!("---\ndescription: {description}\n---\n\n{body}\n")
     }
 
+    #[test]
+    fn the_build_hashed_every_built_in_skill_file_as_embedded() {
+        // The sync takes this release's hashes from `build.rs`, so they must
+        // be the hashes of exactly the bytes this binary carries: a table the
+        // build left stale would make every copy read as the user's own.
+        for (relative, contents) in BUILTIN_SKILL_FILES {
+            let key = crate::builtins::BuiltinKind::Skills.history_key(relative);
+            assert_eq!(
+                crate::builtins::built_hash(&key, contents),
+                Some(crate::builtins::sha256_hex(contents.as_bytes()).as_str()),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_relaunch_hashes_none_of_this_releases_own_copies() {
+        // A returning user's launch finds every built-in as this release
+        // wrote it. The copies on disk are compared with the binary's own,
+        // and the binary's own hashes were taken when it was built, so a
+        // launch with nothing to sync hashes nothing at all
+        // (docs/performance/startup.md).
+        let root = tempfile::tempdir().expect("tempdir");
+        let seeded = sync_builtin_skills(root.path(), true);
+        assert!(seeded.errors.is_empty(), "{:?}", seeded.errors);
+
+        let (copies, on_disk) = (
+            crate::builtins::release_copies_hashed(),
+            crate::builtins::files_hashed(),
+        );
+        let again = sync_builtin_skills(root.path(), true);
+
+        assert!(again.errors.is_empty(), "{:?}", again.errors);
+        assert!(again.updated.is_empty() && again.removed.is_empty() && again.offered.is_empty());
+        assert_eq!(
+            crate::builtins::release_copies_hashed() - copies,
+            0,
+            "this release's own copies hashed"
+        );
+        assert_eq!(
+            crate::builtins::files_hashed() - on_disk,
+            0,
+            "copies on disk hashed"
+        );
+    }
+
     fn call(arguments: &str) -> ToolCallRequest {
         ToolCallRequest {
             id: "c".to_string(),

@@ -11,8 +11,9 @@
 //! `.alter-zero-builtins.json` record, [`plan_sync`] over an injected read of
 //! the directory, and the wording of the two notices. [`sync`] is the one
 //! boundary function: it reads, plans and writes. Its read compares a file
-//! with this release's bytes before hashing it, so an ordinary launch hashes
-//! nothing on disk (`docs/performance/startup.md`).
+//! with this release's bytes before hashing it, and this release's hashes
+//! are the ones `build.rs` took, so an ordinary launch hashes nothing
+//! (`docs/performance/startup.md`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
@@ -88,6 +89,25 @@ impl BuiltinKind {
             Self::Agents => relative.strip_suffix(".md").unwrap_or(relative),
         }
     }
+}
+
+/// Every file under `prompts/skills` and `prompts/agents` as this binary was
+/// built — its repository path, its length and its SHA-256, sorted by path —
+/// hashed by `build.rs`, so a launch never hashes the binary's own copies of
+/// the built-ins (`docs/performance/startup.md`).
+const BUILT: &[(&str, usize, &str)] = include!(concat!(env!("OUT_DIR"), "/builtin_hashes.rs"));
+
+/// The SHA-256 the build took of the built-in at `key` (its repository path,
+/// [`BuiltinKind::history_key`]), for `contents`, the binary's own copy of it:
+/// `None` where the build hashed no file of that length there, so another
+/// text — a test's — is never given its hash.
+#[must_use]
+pub(crate) fn built_hash(key: &str, contents: &str) -> Option<&'static str> {
+    let at = BUILT
+        .binary_search_by(|(path, _, _)| (*path).cmp(key))
+        .ok()?;
+    let (_, len, hash) = BUILT[at];
+    (len == contents.len()).then_some(hash)
 }
 
 /// SHA-256 of `bytes`, as the lowercase hex `sha256sum` prints.
@@ -433,16 +453,27 @@ pub fn plan_sync(
         .filter_map(|key| key.strip_prefix(prefix.as_str()))
         .filter(|relative| !files.iter().any(|(file, _)| file == relative))
         .collect();
-    // This release's hash of each file it ships, made once.
-    let hashes: Vec<String> = files
+    // This release's hash of each file it ships: the one the build took
+    // ([`built_hash`]), so a launch hashes none of them; made here only for a
+    // text the build never saw, a test's.
+    let hashes: Vec<std::borrow::Cow<'static, str>> = files
         .iter()
-        .map(|(_, contents)| sha256_hex(contents.as_bytes()))
+        .map(|(file, contents)| {
+            built_hash(&kind.history_key(file), contents).map_or_else(
+                || {
+                    count_release_copy_hashed();
+                    std::borrow::Cow::Owned(sha256_hex(contents.as_bytes()))
+                },
+                std::borrow::Cow::Borrowed,
+            )
+        })
         .collect();
     // What each path the seed owns holds, read once — a shipped one told this
     // release's version, so a file that is it byte for byte is known without
     // being hashed.
     let mut disk: BTreeMap<&str, OnDisk> = BTreeMap::new();
     for ((file, contents), hash) in files.iter().zip(&hashes) {
+        let hash = hash.as_ref();
         disk.insert(*file, read(file, Some(Shipped { contents, hash })));
     }
     for relative in &retired {
@@ -468,7 +499,7 @@ pub fn plan_sync(
     let mut removals = Vec::new();
     let mut record = manifest.clone();
     for ((file, contents), current) in files.iter().zip(&hashes) {
-        let current = current.as_str();
+        let current = current.as_ref();
         let key = kind.history_key(file);
         let offered = manifest.offered(file);
         let step = |make: fn(String, &'static str) -> Step| make((*file).to_string(), contents);
@@ -762,13 +793,30 @@ thread_local! {
     static FILES_HASHED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
+thread_local! {
+    /// How many of this release's own copies [`plan_sync`] hashed on this
+    /// thread: the test hook that keeps a relaunch from hashing them
+    /// (`docs/performance/startup.md`).
+    static RELEASE_COPIES_HASHED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+fn count_release_copy_hashed() {
+    RELEASE_COPIES_HASHED.with(|h| h.set(h.get().saturating_add(1)));
+}
+
+/// How many of this release's own copies were hashed on this thread.
+#[cfg(test)]
+pub(crate) fn release_copies_hashed() -> u64 {
+    RELEASE_COPIES_HASHED.with(std::cell::Cell::get)
+}
+
 fn count_file_hashed() {
     FILES_HASHED.with(|hashed| hashed.set(hashed.get().saturating_add(1)));
 }
 
 /// How many files on disk this thread has hashed.
 #[cfg(test)]
-fn files_hashed() -> u64 {
+pub(crate) fn files_hashed() -> u64 {
     FILES_HASHED.with(std::cell::Cell::get)
 }
 
@@ -2089,6 +2137,21 @@ mod tests {
                 .ino(),
             inode,
             "an ordinary launch rewrites nothing"
+        );
+    }
+
+    #[test]
+    fn a_built_hash_is_only_for_the_text_the_build_hashed() {
+        // A path the build never hashed, and a real one given a text of
+        // another length (as this module's tests write), are hashed by the
+        // caller: never handed the build's hash.
+        assert_eq!(built_hash("prompts/skills/nope/SKILL.md", "anything"), None);
+        let (key, len, hash) = BUILT[0];
+        assert_eq!(built_hash(key, &"x".repeat(len + 1)), None);
+        assert_eq!(built_hash(key, &"x".repeat(len)), Some(hash));
+        assert!(
+            BUILT.windows(2).all(|pair| pair[0].0 < pair[1].0),
+            "sorted by path, for the binary search"
         );
     }
 

@@ -273,6 +273,20 @@ mod tests {
     const FOLLOW: crate::builtins::Reach = crate::builtins::Reach::Follow { offer: true };
 
     #[test]
+    fn the_build_hashed_every_built_in_definition_as_embedded() {
+        // The skills' rule: the sync takes this release's hashes from
+        // `build.rs`, so they must be those of the bytes the binary carries.
+        for (relative, contents) in BUILTIN_FILES {
+            let key = crate::builtins::BuiltinKind::Agents.history_key(relative);
+            assert_eq!(
+                crate::builtins::built_hash(&key, contents),
+                Some(crate::builtins::sha256_hex(contents.as_bytes()).as_str()),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
     fn an_overridden_agents_directory_is_only_seeded() {
         // `ALTER_ZERO_AGENTS_DIR` names somebody else's directory — a team's
         // committed agents, say — which the newest build must not rewrite.

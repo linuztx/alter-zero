@@ -104,6 +104,7 @@ Every change is in the work after the terminal's answer.
 | [Looking for git instead of running it](#looking-for-git-instead-of-running-it) | 1.4 ms |
 | [Assembling the tool set once](#assembling-the-tool-set-once) | 1.0 ms |
 | [Comparing the built-ins before hashing them](#comparing-the-built-ins-before-hashing-them) | 0.1–0.2 ms |
+| [Taking the built-ins' hashes at build time](#taking-the-built-ins-hashes-at-build-time) | 0.1–0.2 ms |
 | [Reading the provider files once](#reading-the-provider-files-once) | 0.4 ms |
 | [Reading the input history on a thread](#reading-the-input-history-on-a-thread) | 3.5 ms, with a full input history |
 | [Checkpoints on: no git maintenance after a snapshot](#checkpoints-on) | 2.0 ms, with checkpoints on |
@@ -176,15 +177,30 @@ on disk, which the tests count (`an_ordinary_launch_hashes_no_file_on_disk`).
 The skills' sync went from 0.50 ms to about 0.3 ms by a micro-measure, and
 the probe puts the first frame 0.1–0.2 ms sooner (two runs).
 
-One pass is left, over this release's own copies, about 0.2 ms: the record
-keeps each file's hash, so this release's hash must be known to see that the
-record still holds it. The shipped history can't stand in for it — a release
-that goes back to an older version of a file lists that version's hash where
-it was first listed, not last, since the history never repeats a line. The
-hashes could be made at build time, but only with a second build of `sha2`
-for the build script in every release build, and a build script that does a
-second, unrelated job (`build.rs` lays out the idle text and nothing else).
-Not taken.
+### Taking the built-ins' hashes at build time
+
+That left one pass, over this release's own copies: the record keeps each
+file's hash, so this release's hash must be known to see that the record
+still holds it. The shipped history can't stand in for it — a release that
+goes back to an older version of a file lists that version's hash where it
+was first listed, not last, since the history never repeats a line.
+
+`build.rs` now takes those hashes when it builds the binary: the length and
+SHA-256 of every file under `prompts/skills` and `prompts/agents`, the
+folders the built-ins are embedded from, in a table sorted by path that
+`builtins::built_hash` searches. `plan_sync` takes this release's hash from
+it, and hashes only a text the build never saw, which only a test hands it
+(a path the table lacks, or a text of another length at one it has). A
+relaunch now hashes nothing at all, which a test counts
+(`a_relaunch_hashes_none_of_this_releases_own_copies`), and two tests hold
+the table to the very bytes the binary embeds, so an edit the build missed
+fails the suite instead of making every copy on disk read as the user's own.
+The probe puts the first frame 0.1–0.2 ms sooner (0.12 and 0.21 ms in two
+runs).
+
+The price is at build time: `sha2` and its small dependencies are compiled
+once more, for the build script, and `build.rs` has two jobs instead of one
+(`docs/performance/text-layout.md` is the other).
 
 ### Reading the provider files once
 
@@ -259,8 +275,8 @@ query: the loader and the runtime (above). After the answer, by the trace
 above, the largest steps are each a fraction of a millisecond, and none of
 them starts a process or reads a file twice: the backend's info for the
 footer and the Ctrl+D views (0.30 ms), the first draw (0.21 ms), the temp
-tree and its sweep (0.17 ms), the skills walk (0.14 ms) and the built-ins'
-one hash pass (about 0.2 ms).
+tree and its sweep (0.17 ms) and the skills walk (0.14 ms); the built-ins'
+sync now reads and compares, and hashes nothing.
 
 Two larger moves are left for a design of their own. One is the
 session-start snapshot with checkpoints on (above). The other is the startup

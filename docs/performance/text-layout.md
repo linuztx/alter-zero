@@ -123,7 +123,8 @@ layout that hands out a megabyte at random.
 rustc gives every function an input section of its own —
 `.text.{mangled name}`, `.text.unlikely.{mangled name}` for one marked cold
 — so a linker script can gather functions by name. The one `build.rs`
-writes (`layout/script.rs` is the generator) is short:
+writes (`layout/script.rs` is the generator; `build.rs`'s other job, the
+built-ins' hashes, is in `docs/extensions/builtin-updates.md`) is short:
 
 ```
 SECTIONS

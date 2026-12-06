@@ -14,6 +14,12 @@ repository = "https://github.com/linuztx/alter-zero"
 name = "alter-zero"
 path = "src/main.rs"
 
+# `build.rs` hashes the built-in skills and agent types the binary embeds,
+# so a launch's sync never hashes them (`docs/performance/startup.md`): the
+# same `sha2` the crate uses for the sync itself, built for the host.
+[build-dependencies]
+sha2 = "0.10"
+
 [dependencies]
 # Default features off: `all-widgets` is only the calendar widget, which
 # drags the whole `time` family into every build, and `macros` is

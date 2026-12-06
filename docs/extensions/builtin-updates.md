@@ -207,8 +207,12 @@ built-in's path is left alone, and it is opened without blocking and judged
 by what was opened, so nothing at a built-in path can hold the launch up —
 reading a FIFO the plain way waits for a writer forever. A file is compared
 with this release's version as it is read, and hashed only where the two
-part: one that is this release's byte for byte is known without hashing, so
-an ordinary launch hashes nothing on disk (`docs/performance/startup.md`).
+part: one that is this release's byte for byte is known without hashing.
+This release's own hashes are taken when the binary is built: `build.rs`
+writes the length and SHA-256 of every file under `prompts/skills` and
+`prompts/agents` into a table `builtins::built_hash` searches, and two tests
+hold it to the bytes the binary embeds. So an ordinary launch hashes nothing
+at all (`docs/performance/startup.md`).
 
 `.alter-zero-builtins.json` is written last, and only when it changed. A step
 that failed keeps its file's old record, so the next launch tries it again,
@@ -231,6 +235,7 @@ whoever runs the newest build must not rewrite it.
 | `prompts/shipped.sha256` | the shipped history |
 | `scripts/shipped_history.sh` | `--check` (CI): every version git history carried is listed |
 | `src/builtins.rs` | the history and `.alter-zero-builtins.json` formats, the per-launch plan (pure, over an injected read), the executor that carries it out, and the toast's and card's wording |
+| `build.rs` | this release's hashes of the built-ins, taken at build time (`built_hash`'s table) |
 | `src/llm/skill.rs` | `BUILTIN_SKILL_FILES` and `sync_builtin_skills` |
 | `src/llm/subagent.rs` | the agents' `BUILTIN_FILES` and `sync_builtin_agents` |
 | `src/tui/bootstrap.rs` | both syncs before the walks (offering only off `-p`), the toast, and the card once the screen can take it (`Session::flush_builtin_offers`) |
