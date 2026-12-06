@@ -536,6 +536,25 @@ fn a_fresh_budget_comes_from_the_goal_turns_row() {
 }
 
 #[test]
+fn a_spent_goal_resumed_under_a_zero_row_runs_without_a_limit() {
+    // The row's 0 is no limit for a fresh budget too: the goal runs on with
+    // none, never granted zero turns and stopped again at once.
+    let mut app = with_goal("Fix it");
+    app.goal.as_mut().expect("set").max_turns = 1;
+    assert_eq!(
+        events_of(&goal_turn(&mut app, "One.", 5)),
+        [GoalEvent::Limited]
+    );
+    app.settings_mut().goal_turns = 0;
+    let resumed = press_on(&mut app, "/goal resume", KeyCode::Enter);
+    assert_eq!(recorded(&resumed), [GoalEvent::Resumed { granted: 0 }]);
+    assert_eq!(app.goal().map(|goal| goal.max_turns), Some(0));
+    assert!(app.goal_turn_due());
+    assert!(goal_turn(&mut app, "Two.", 5).is_empty());
+    assert_eq!(status(&app), Some(GoalStatus::Active));
+}
+
+#[test]
 fn three_goal_turns_in_a_row_that_do_nothing_block_the_goal() {
     let mut app = with_goal("Fix it");
     assert!(goal_turn(&mut app, "", 1).is_empty());
