@@ -151,9 +151,9 @@ test counts assemblies (`a_backend_assembles_its_tool_set_once_however_many_tool
 The MCP servers' specs are taken from the manager at that first read rather
 than when `with_mcp` ran. The boundary reads a new backend at the bottom of
 the loop pass that built it, and a server set that moved after its
-fingerprint was taken rebuilds
-the backend at the next refresh, so the offered set is never left stale
-(`docs/extensions/mcp.md` *The tool integration*).
+fingerprint was taken rebuilds the backend at the next refresh, so the
+offered set is never left stale (`docs/extensions/mcp.md` *The tool
+integration*).
 
 ### Comparing the built-ins before hashing them
 
@@ -220,4 +220,23 @@ write the tree — a turn's tools, a `!` shell command, a restore on `/resume`
 or a backtrack, `/clear`'s fresh snapshot — would have to wait for it. That
 is a change to the feature's design rather than to its cost, and is not made
 here.
+
+## What is left
+
+Of the 2.8 ms the app now takes of its own, about 0.7 ms comes before the
+query: the loader and the runtime (above). After the answer, by the trace
+above, the largest steps are each a fraction of a millisecond, and none of
+them starts a process or reads a file twice: the backend's info for the
+footer and the Ctrl+D views (0.30 ms), the first draw (0.21 ms), the temp
+tree and its sweep (0.17 ms), the skills walk (0.14 ms) and the built-ins'
+one hash pass (about 0.2 ms).
+
+Two larger moves are left for a design of their own. One is the
+session-start snapshot with checkpoints on (above). The other is the startup
+query: the app asks the terminal where the cursor is and waits for the
+answer before the bootstrap begins (AGENTS.md invariant 1), so a terminal
+slow to answer — one at the far end of an SSH connection — adds its whole
+round trip to the first frame. Asking first and reading the answer only
+where the first frame needs it would run the bootstrap while the answer
+travels, but it reworks the one stdin read the invariant is about.
 
