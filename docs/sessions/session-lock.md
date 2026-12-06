@@ -7,12 +7,12 @@ pick — gets a read-only view of it instead of a second writer. The composer is
 replaced by a notice that says why:
 
 ```
-──────────────────────────────────────────────────────────────────────────────
-  🔒  This conversation is open in another app                    r to retry
+────────────────────────────────────────────────────────────────────────────────
+  🔒  This conversation is open in another app                      r to retry
       Close it there and press R to continue here.
 
-  r retry · f fork · esc new chat · ctrl+o transcript · ctrl+c quit
-──────────────────────────────────────────────────────────────────────────────
+  r retry · f fork · esc new chat · q quit · ctrl+o transcript
+────────────────────────────────────────────────────────────────────────────────
 ```
 
 A port of openai/codex's external-writer view: `codex-rs/rollout/src/writer_lock.rs`
@@ -131,15 +131,28 @@ another process. It replaces the composer the way every page does
 the frame hugging its content, no text entry — the cursor hidden but seated on
 the 🔒.
 
-- The title row is the 🔒, the bold title, and — right-aligned on the same row
-  when it fits — `r to retry`, the key in the accent colour. On a terminal too
-  narrow for both, the retry hint takes a row of its own under the title.
-- The dim body line wraps under the title, at the title's column.
-- The hint row lists the keys, `key label` pairs joined by ` · ` (the
-  permission prompt's hint row), shedding pairs from the right rather than
-  wrapping or cutting one.
+- The title row is the 🔒, the title in the dress every page's title wears
+  (`ui::header::page_title_spans`), and `r to retry`, the key in the accent
+  colour, right-aligned two columns in from the edge — the left inset's
+  mirror. It shares the title's row when the title fits on one with room for
+  the key and two columns either side of it; otherwise it takes a row of its
+  own at the title's column.
+- The dim body line wraps under the title, at the title's column: six columns
+  in, past the inset, the 🔒 and its gap.
+- The hint row lists the keys — `r retry · f fork · esc new chat · q quit ·
+  ctrl+o transcript`, `key label` pairs joined by ` · ` (the permission
+  prompt's hint row) — and sheds pairs from the right rather than wrapping or
+  cutting one. When not even `r retry` fits, the row and the blank above it
+  go.
+- A terminal too short for the whole page drops the hint row first
+  (`first_page_that_fits`); shorter still, the page's top flows into
+  scrollback like any page's.
 - 🔒 is the app's first two-column chrome glyph: its width is `cols()`'s, and
   every paint path already skips its shadow cell (`term::visible_cells`).
+
+The words are consts in `app::open_elsewhere` — `OPEN_ELSEWHERE_TITLE` and
+`OPEN_ELSEWHERE_BODY` (codex's), and the two toasts below — and the glyph, the
+keys and the gaps are `OPEN_ELSEWHERE_*` in `ui::theme`.
 
 The transcript above it is a **snapshot**, read when the view opened and never
 followed live (codex): `r` reads it again.
@@ -149,7 +162,7 @@ followed live (codex): `r` reads it again.
 | Key | What it does |
 | --- | --- |
 | `r`, `R` | Retry: claim the lock again. Got it — the ordinary resume, below, and the composer returns with the draft. Still held — the snapshot is read again and repainted, under a `Still open in another app` toast |
-| `f`, `F` | Fork: continue here as a new conversation that starts as a copy of the snapshot, recorded to a file of its own under its own id and lock. The other process's conversation is not touched |
+| `f`, `F` | Fork: continue here as a new conversation that starts as a copy of the snapshot, recorded to a file of its own under its own id and lock, under a `Continuing here as a new conversation` toast — the transcript on screen does not change, so the toast says what did. The other process's conversation is not touched |
 | `Esc` | New chat: leave the conversation and start an empty one — `/clear`'s path |
 | Ctrl+O, Ctrl+D | The transcript and context overlays over the snapshot, the page waiting behind them |
 | `q`, `Q`, Ctrl+C | Quit |
@@ -159,8 +172,9 @@ them.
 
 ### What the read-only view never does
 
-- **Record.** The recorder is paused: no file is created or written until a
-  fork or a successful retry.
+- **Record.** The recorder is locked out (`SessionRecorder::lock_out`, which
+  keeps the held file's path and recorded model for a retry and a fork): its
+  loop-bottom sync writes nothing until a fork or a successful retry.
 - **Restore the checkpoint.** The working tree belongs to the other process.
 - **Switch the model.** The footer keeps the session's model; a fork or a
   retry restores the conversation's own, as a resume does.
@@ -178,38 +192,50 @@ them.
 
 ### The flows (`src/tui/`)
 
-- **Startup** (`tui::startup::resolve_session`): the rollout is parsed and its
-  id claimed before the terminal boots. Owned — the guard rides
-  `LoadedSession` into `apply_startup`, which adopts the file with it. Busy —
-  the TUI boots on the snapshot with the notice and no checkpoint restore, no
-  model restore and no adopt. A headless run (`-p`) has nobody to show a
-  notice to, so it stops there with exit 1: `This conversation is open in
-  another app (session {id}). Close it there and try again.` — in the JSON
-  shape when the output format asks for it (`docs/cli/headless.md`).
-- **`/resume`** (`Session::resume_session`): Busy — the picker closes, the
-  conversation left ends for the hooks, the recorder pauses on a reserve
-  conversation (releasing the old file's lock), the snapshot is loaded and
-  repainted with a purge rebuild, and the notice opens.
-- **Retry** (`Action::RetryOpenElsewhere`): Owned — exactly a `/resume` of the
-  file, the claim already made: re-read, final-checkpoint restore, model
-  restore, adopt with the guard, purge rebuild. Busy — re-read the snapshot,
-  reload and repaint it, toast. A file that can no longer be read keeps the
-  view under an error toast.
-- **Fork** (`Action::ForkOpenElsewhere`): the conversation model restored from
-  the snapshot's `model` record, the recorder unpaused with nothing recorded,
-  so the next loop bottom creates the reserve's file — claiming its id — and
-  writes the whole snapshot into it. A checkpoint of the current tree is
-  recorded at the fork point, so a backtrack inside the forked turns can put
-  the files back to where the fork began, and one before it restores nothing.
-- **New chat** (`Action::Clear` from the notice): `/clear`'s arm, which also
-  unpauses the recorder.
+- **Startup** (`tui::startup`, `tui::bootstrap`): `load_rollout` parses the
+  rollout and claims its id before the terminal boots. Owned — the guard
+  rides `LoadedSession` into `apply_startup`, which adopts the file with it.
+  Busy — `apply_startup` hands the snapshot to `Session::show_read_only`
+  (`src/tui/open_elsewhere.rs`): the notice over the transcript, and no
+  checkpoint restore, no model restore, no adopt. A `[PROMPT]` is set as the
+  hidden draft instead of being sent (`submit_startup_prompt`). A headless
+  run (`-p`) has nobody to show a notice to, so `prepare` stops there with
+  exit 1: `This conversation is open in another app (session {id}). Close it
+  there and try again.` — in the JSON shape when the output format asks for
+  it (`docs/cli/headless.md`).
+- **`/resume`** (`Session::resume_session`, `src/tui/resume.rs`): the pick is
+  read, then claimed. Busy — the conversation left ends for the hooks, the
+  recorder starts a reserve conversation (releasing the old file's lock),
+  `show_read_only` loads the snapshot, and the picker closes over a purge
+  rebuild. Owned (or Unavailable) — `take_over_rollout`, the half a retry
+  shares.
+- **Retry** (`Action::RetryOpenElsewhere` → `Session::retry_open_elsewhere`):
+  the held file is read again and claimed. Owned — `take_over_rollout`, as a
+  `/resume` pick: final-checkpoint restore, model restore, adopt with the
+  guard, the purge rebuild, the composer back with the draft. Unavailable
+  fails open the same way. Busy — the snapshot is reloaded and repainted
+  under the `Still open in another app` toast. A file that can no longer be
+  read keeps the view under an error toast.
+- **Fork** (`Action::ForkOpenElsewhere` → `Session::fork_open_elsewhere`):
+  `SessionRecorder::fork` lifts the lock-out with nothing recorded, so the
+  next loop bottom creates the reserve's file — claiming its id — and writes
+  the whole snapshot into it; the conversation's model comes back from the
+  snapshot's `model` record. A checkpoint of the current tree is recorded at
+  the fork point, so a backtrack inside the forked turns can put the files
+  back to where the fork began, and one before it restores nothing.
+- **New chat** (`Action::Clear` from the notice): `/clear`'s arm, whose
+  `start_new` also lifts the lock-out.
 
 ## Known divergences from codex
 
 - **No command center**: `Esc` starts a new chat, and `/resume` from there
   lists the conversations — the conversation left among them.
 - **Ctrl+O is the transcript** (codex's Ctrl+T), and Ctrl+D the context.
-- **A failed retry says so**: a toast, where codex silently re-reads.
+- **A failed retry says so**: a toast, where codex silently re-reads; and a
+  fork says what happened to the conversation on screen.
+- **The hint row sheds pairs** from the right, ` · ` between them as in the
+  permission prompt, where codex's wraps; and `r to retry` stands two columns
+  in from the edge, where codex sets it flush.
 - **One exclusive coordination lock**, taken by claims too, and a sweep on
   every claim (codex: shared for acquire, a sweep once per process); a 250 ms
   bound instead of 30 s.
@@ -238,13 +264,21 @@ them.
   plain are Unavailable and create nothing; an unmakeable root is Unavailable;
   a coordination lock held past the wait is Unavailable. One process stands in
   for two: `flock` keeps apart two opens of a file even within one process.
-- `app::tests::open_elsewhere`: the keys and what each returns, every other key
-  and a paste swallowed, the draft kept.
+- `app::tests::open_elsewhere`: the words, the keys and what each returns
+  (`r` keeps the notice, `f` closes it over the same history and draft, `Esc`
+  clears to a new chat), every other key and a paste swallowed, the draft
+  kept, a load closing the notice, and the startup review keeping its keys
+  ahead of it.
 - `ui::tests::open_elsewhere_view`: the page at a wide and a narrow width, the
   retry hint moving under the title, the hint row shedding pairs, the frame
   hugging its content at every width, height equal to the line count, the
   hidden cursor seated on the 🔒.
-- Smoke phase `180-sessionlock`: two instances on one conversation — the second
-  shows the notice, `r` while the first runs keeps it, `r` after the first
-  quits takes over; a fork; a headless `--resume` of a held conversation
-  failing with exit 1.
+- Smoke phase 180 (`scripts/smoke/phases/180-sessionlock.sh`): two instances
+  on one conversation — the second, launched with `--continue '[PROMPT]'`,
+  shows the notice over the transcript with no composer, nothing sent and
+  nothing written; `r` while the first runs keeps it under its toast; the
+  first's quit deletes its lock file, and `r` then takes over with the prompt
+  as the draft, its turn appended to the same file; a third instance forks
+  into a second file under its own id and lock, with the copy, the held file
+  untouched; and a headless `--resume` of the held conversation exits 1 with
+  the notice's words and writes nothing.

@@ -175,6 +175,9 @@ impl Session<'_> {
             Action::OpenResumePicker => self.open_resume_picker()?,
             Action::CloseResumePicker => self.close_resume_picker()?,
             Action::ResumeSession(path) => self.resume_session(path)?,
+            // The open-elsewhere notice (docs/sessions/session-lock.md).
+            Action::RetryOpenElsewhere => self.retry_open_elsewhere()?,
+            Action::ForkOpenElsewhere => self.fork_open_elsewhere(),
             Action::ResolvePermission { request, decision } => {
                 self.resolve_permission(&request, decision);
             }
@@ -661,8 +664,11 @@ impl Session<'_> {
             View::Conversation if self.app.effort_picker.is_some() => {}
             // …nor the `/context` page (docs/context/context-usage.md).
             View::Conversation if self.app.context_usage.is_some() => {}
-            // …nor the `/usage` page (docs/slash-commands/usage.md).
+            // …nor the `/usage` page (docs/slash-commands/usage.md)…
             View::Conversation if self.app.usage_page.is_some() => {}
+            // …nor the open-elsewhere notice, whose composer is not this
+            // session's to type into (docs/sessions/session-lock.md).
+            View::Conversation if self.app.open_elsewhere.is_some() => {}
             // The `/secrets` form takes pastes — a credential is pasted far
             // more often than typed — into its focused field, never the
             // composer draft underneath (docs/slash-commands/secrets.md).

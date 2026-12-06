@@ -13,7 +13,9 @@
 //! and this is still the only reader), and fail. Every store here degrades
 //! instead: no config home means no persistence, a checkpoint store that won't
 //! initialize yields no checkpoints, a session that can't be recorded is simply
-//! not recorded. The TUI always starts.
+//! not recorded. The TUI always starts. A startup resume of a conversation
+//! another process holds still starts it, read-only: the snapshot under the
+//! notice, nothing adopted (`docs/sessions/session-lock.md`).
 //!
 //! [`Session::shutdown`] is the mirror image, and its rule is *bounded*: stop
 //! the backend without joining it (the interrupt-lag freeze), give a `!` shell
@@ -36,6 +38,7 @@ use alter_zero::paste::PasteBurst;
 use alter_zero::project_doc;
 use alter_zero::scratchpad;
 use alter_zero::session;
+use alter_zero::session_lock::Claim;
 use alter_zero::stream::StreamEvent;
 use alter_zero::term::InlineViewport;
 use alter_zero::ui;
@@ -1087,13 +1090,34 @@ impl<'t> Session<'t> {
     /// first; an unknown commit or no recorded checkpoints leave the tree
     /// untouched — docs/sessions/checkpoint.md), install the transcript, and adopt the file
     /// so further turns append to it (the torn-tail repair and the file's own
-    /// checkpoint chain included).
+    /// checkpoint chain included) — holding the lock `resolve_cli` claimed for
+    /// it. A conversation another process holds opens read-only instead, the
+    /// notice in place of the composer, and none of that happens
+    /// (`docs/sessions/session-lock.md`).
     ///
     /// Returns whether to boot into the `/resume` picker.
     fn apply_startup(&mut self, startup: Option<StartupSession>) -> bool {
         match startup {
             Some(StartupSession::Load(loaded)) => {
-                let LoadedSession { path, rollout } = *loaded;
+                let LoadedSession {
+                    path,
+                    rollout,
+                    claim,
+                } = *loaded;
+                let lock = match claim {
+                    Claim::Owned(lock) => Some(lock),
+                    Claim::Unavailable => None,
+                    Claim::Busy => {
+                        // The launch's own conversation backs the view, so
+                        // its `startup` source stays (docs/extensions/hooks.md).
+                        self.show_read_only(path, rollout);
+                        // The first frame commits the snapshot with no
+                        // rebuild to look for its pictures — look now, as
+                        // below (`docs/rendering/images.md`).
+                        super::view::recheck_pictures(&self.app.history);
+                        return false;
+                    }
+                };
                 // Everything the file holds came out of the one pass that
                 // read it (docs/performance/memory.md).
                 let session::Rollout {
@@ -1139,6 +1163,7 @@ impl<'t> Session<'t> {
                     self.app.history_generation(),
                     recorded_model,
                     model.honoured,
+                    lock,
                 );
                 self.record_session_model(false);
                 // A --continue/--resume boot is a *resume* boundary, not a

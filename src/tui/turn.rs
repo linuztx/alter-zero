@@ -170,6 +170,13 @@ impl Session<'_> {
     /// `--continue`/`--resume` load's transcript sits above the new bubble
     /// and the turn appends to the adopted rollout file.
     pub(crate) fn submit_startup_prompt(&mut self, prompt: String) {
+        // A conversation open in another app is not this session's to send
+        // into: the prompt waits in the hidden composer, for when the
+        // composer returns (codex's rule, docs/sessions/session-lock.md).
+        if self.app.open_elsewhere.is_some() {
+            self.app.input.set_text(&prompt);
+            return;
+        }
         let prompt = self.app.redact_typed(prompt);
         self.toast_masked_secrets();
         // A headless run's prompt is a script's, not something the user

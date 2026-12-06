@@ -140,7 +140,11 @@ the first frame is scheduled, so with `--continue`/`--resume {id}` the
 loaded transcript sits above the new bubble and the turn appends to the
 adopted rollout file; on a fresh launch the banner, the bubble and the
 streaming strip land in the first synchronized frame together, exactly as
-a fast Enter would paint them.
+a fast Enter would paint them. A conversation another process has open
+loads read-only instead (`docs/sessions/session-lock.md`): the prompt is
+then set as the hidden composer's draft — not sent, not yet in the ↑
+history — and shows in the composer once a retry takes the conversation
+over or a fork makes it this session's own.
 
 The grammar (`cli::parse`):
 

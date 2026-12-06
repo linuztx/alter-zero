@@ -193,6 +193,13 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   selection flushes at the next `sync` as a new `model` line, the file's
   first write carries it right after the meta, and a rewrite re-emits the
   current one (`docs/sessions/session-model.md`).
+- **One writer per conversation** (`docs/sessions/session-lock.md`): the
+  recorder holds the conversation's advisory lock for as long as it writes
+  the file — claimed by the deferred create right before a new
+  conversation's first write, or by a resume before the load and handed to
+  the adopt. A conversation another process holds is never adopted: the
+  recorder is locked out, writing nothing, and the read-only notice replaces
+  the composer.
 - The scan for the picker also lives here: walk `{root}` year/month/day dirs
   descending collecting candidates (bounded by `RESUME_WALK_CAP`), sort by
   mtime descending (codex's Updated sort) **before** capping the expensive
@@ -263,7 +270,10 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   (`session::parse_rollout`) at the boundary — `--resume` and `--continue`
   run the same read in `tui::startup`, before the terminal boots, and hand
   the bootstrap the parsed rollout rather than the file's text.
-  Ok: `app.load_session(items)`, recorder adopts the file, **the
+  Ok: the conversation's lock is claimed before anything else — held by
+  another process, the pick opens read-only instead
+  (`docs/sessions/session-lock.md`) — then `app.load_session(items)`,
+  recorder adopts the file with the lock, **the
   session's model is restored** from the file's newest `model` record
   (`Session::restore_session_model` → `ModelSession::restore`, a `/model`
   switch minus the `config.json` write — the footer, the Ctrl+T seed and
@@ -378,9 +388,11 @@ the highlight back up the rows already on screen without scrolling at all.
   instead. (A resumed file whose last line lost its newline — a torn write —
   is repaired on the first append rather than glued onto.)
 - **Concurrent instances**: two alter-zero processes never share a file
-  (the id embeds the pid), but resuming the *same* saved session from two
-  instances interleaves appends unguarded — codex has state-db arbitration;
-  documented limitation here.
+  (the id embeds the pid), and the second to open the *same* saved session
+  gets it read-only, as codex's external-writer view does — a lock file per
+  conversation under the sessions root, where codex keeps one per thread
+  under its home (`docs/sessions/session-lock.md`, which lists the rest of
+  the differences).
 
 ## Testing
 

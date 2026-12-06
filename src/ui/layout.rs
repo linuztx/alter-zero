@@ -884,6 +884,7 @@ pub fn cursor_visible(app: &App) -> bool {
     // exception again.
     if app.hooks_menu.is_some()
         || app.config_review.is_some()
+        || app.open_elsewhere.is_some()
         || app.donate_picker.is_some()
         || app.sponsor_page.is_some()
         || app.discord_page.is_some()
@@ -1143,6 +1144,13 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
     if app.config_review.is_some() {
         let lines = super::config_review_view::config_review_lines(app, area.width, area.height);
         return menu_marker_seat(&lines, area);
+    }
+    // The open-elsewhere notice, next in the render order, has nothing to
+    // type into and no `❯`: the hidden cursor seats on its lock
+    // (`docs/sessions/session-lock.md`).
+    if app.open_elsewhere.is_some() {
+        let lines = super::open_elsewhere_view::open_elsewhere_lines(app, area.width, area.height);
+        return glyph_seat(&lines, area, OPEN_ELSEWHERE_LOCK);
     }
     // The search-line pickers park the cursor at the end of their `❯` search
     // line — inside the picker's own frame, which the streaming strip above

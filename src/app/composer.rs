@@ -99,6 +99,12 @@ impl App {
             self.edit_search_query(|query| query.push_str(&sanitised));
             return;
         }
+        // The open-elsewhere notice has no field: a paste lands nowhere —
+        // least of all in the draft hidden under it
+        // (docs/sessions/session-lock.md).
+        if self.view == View::Conversation && self.open_elsewhere.is_some() {
+            return;
+        }
         // The `/secrets` page owns a paste the way it owns every key: into
         // its focused field, never the draft underneath — a pasted value
         // must not land in a message (`docs/slash-commands/secrets.md`).

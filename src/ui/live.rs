@@ -747,6 +747,17 @@ pub fn render_live_with_preview(
         render_config_review(body, buf, app);
         return;
     }
+    // The notice that the conversation is open in another app replaces the
+    // composer next — the key routing's order (`docs/sessions/session-lock.md`).
+    if app.open_elsewhere.is_some() {
+        let [strip, body] = view_split(
+            area,
+            super::open_elsewhere_view::open_elsewhere_rows(app, area.width, area.height),
+        );
+        render_strip_above(strip, buf, app, stream_preview);
+        render_open_elsewhere(body, buf, app);
+        return;
+    }
     // The inline `/model` picker replaces the **composer** — its own framed
     // body takes the composer's rows plus the band's and the footer's — but
     // never the streaming strip: a running tool's live cell, the status line,

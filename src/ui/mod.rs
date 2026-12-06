@@ -71,6 +71,7 @@ mod menu;
 mod message;
 mod model_view;
 mod offline;
+mod open_elsewhere_view;
 mod palette;
 mod permission_view;
 mod plugins_view;
@@ -151,6 +152,9 @@ pub use self::menu::{
 pub use self::message::{compaction_lines, message_lines};
 pub use self::model_view::render_model_picker;
 pub use self::offline::{offline_lines, offline_rows};
+pub use self::open_elsewhere_view::{
+    open_elsewhere_height, open_elsewhere_lines, render_open_elsewhere,
+};
 pub use self::palette::{activate_theme, active_theme, with_theme};
 pub use self::permission_view::{permission_lines, permission_remember_label, render_permission};
 pub use self::plugins_view::{plugins_menu_height, plugins_view_lines, render_plugins_menu};

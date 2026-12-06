@@ -156,6 +156,14 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
             term_height,
         ));
     }
+    if app.open_elsewhere.is_some() {
+        // The open-elsewhere notice sheds its hint row before it could flow,
+        // and changes only on a keystroke (`docs/sessions/session-lock.md`).
+        return Some(FlowPage::framed(
+            super::open_elsewhere_view::open_elsewhere_lines(app, width, term_height),
+            term_height,
+        ));
+    }
     if let Some(picker) = &app.model_picker {
         return Some(FlowPage::framed(
             super::model_view::model_view_lines(picker, width, term_height),

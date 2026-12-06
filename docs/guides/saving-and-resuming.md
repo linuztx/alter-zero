@@ -73,8 +73,36 @@ What a resumed conversation brings back:
   first.
 
 Resuming doesn't change directory. Start Alter Zero in the project the
-conversation belongs to, and don't resume the same conversation in two
-terminals at once.
+conversation belongs to.
+
+## A conversation open in another terminal
+
+Only one Alter Zero at a time can add to a conversation. Resume one that is
+still open somewhere else, in another terminal or window, and you can read it
+but not write to it: it shows as it was when you opened it, and this takes the
+composer's place:
+
+```text
+  🔒  This conversation is open in another app                      r to retry
+      Close it there and press R to continue here.
+
+  r retry · f fork · esc new chat · q quit · ctrl+o transcript
+```
+
+| Key | What it does |
+| --- | --- |
+| **r** | Try again. Once the other app has quit, the conversation opens here like any resume; until then, `Still open in another app` says so |
+| **f** | Fork: carry on here in a new conversation that starts as a copy of this one. The other app's conversation isn't changed |
+| **Esc** | Leave it and start a new conversation |
+| **q** or **Ctrl+C** | Quit |
+| **Ctrl+O**, **Ctrl+D** | The transcript and context views |
+
+A message you gave after `-c` or `-r` waits in the composer, unsent, until you
+can continue. Nothing is restored to your files from checkpoints while the
+conversation is open elsewhere; that waits until it opens here. An app that
+crashed or was killed lets go of its conversations at once, so there is
+nothing to clean up. Print mode (`-p`) can't ask, so it stops with exit status
+1 instead ([continue a conversation](scripting-and-ci.md#continue-a-conversation)).
 
 ## Rewind to an earlier message
 

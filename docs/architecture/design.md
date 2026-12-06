@@ -774,8 +774,17 @@ an installer.
   chosen file's history into `App`, repaints it inline (the resize path), and
   **appends the turns that follow to the same file**; Esc clears the query
   first and cancels second, Ctrl+C cancels too (codex's from-a-session
-  picker). The pure format/parse/preview logic is `session.rs`; the recorder
-  and dir scan live at the boundary (`tui::recorder::SessionRecorder`). The
+  picker). **One process writes a conversation**
+  (`docs/sessions/session-lock.md`): the recorder holds an advisory lock on
+  the one it records, so a pick, `--continue` or `--resume` of a
+  conversation another process has open loads it read-only — the transcript
+  a snapshot and, in place of the composer, the `This conversation is open
+  in another app` notice, whose `r` claims again and takes the file over
+  once it is free, `f` forks the snapshot into a conversation of this
+  process's own, and Esc starts a new chat; a headless `-p` run on one
+  fails with exit status 1. The pure format/parse/preview logic is
+  `session.rs`; the recorder and dir scan live at the boundary
+  (`tui::recorder::SessionRecorder`). The
   **CLI twins** (`docs/cli/cli.md`, Claude-Code-style) resolve before the
   terminal boots: `--continue` reopens the newest session recorded in this
   cwd, `--resume {id}` one by id (the filename segment
@@ -2100,10 +2109,10 @@ stream for their own reasons).
 - `/resume` (`docs/sessions/resume.md`) has no pagination, sort/filter toolbar, density
   toggle, or per-row transcript preview (the scan is capped and loaded whole
   at open, always mtime-descending, always dense rows); no `/resume <id>`
-  args or CLI subcommands; no cwd prompt on a cross-directory resume; and
-  resuming the *same* saved session from two instances interleaves appends
-  unguarded (each new session's file is unique per pid, but there is no
-  codex-style state-db arbitration).
+  args or CLI subcommands; and no cwd prompt on a cross-directory resume. A
+  conversation open in another process opens read-only rather than being
+  shared, and the picker does not mark those until one is picked
+  (`docs/sessions/session-lock.md` *Known limits*).
 - No markdown rendering or scrollback nav keys (YAGNI).
 - **Telemetry** (`docs/distribution/telemetry.md`) counts *installs whose ping reached the
   collector*: a launch with no network is uncounted until a later launch that

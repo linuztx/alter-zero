@@ -66,6 +66,7 @@ widened for the split.
 | `skills_menu.rs` | The `/skills` menu — `/settings`' twin over the discovered skills, each turned on or off (`docs/extensions/skills.md`). |
 | `mcp_menu.rs` | The `/mcp` manager's page walk (servers → server → tools → tool), its auth page and client form (`docs/extensions/mcp.md`). |
 | `config_review.rs` | The startup review that asks about hooks and project MCP servers before they run (`docs/config/config-review.md`). |
+| `open_elsewhere.rs` | The notice a conversation open in another app shows in place of the composer — its words, its state, and its keys: retry, fork, a new chat, quit (`docs/sessions/session-lock.md`). |
 | `look.rs` | The per-directory persistence the two looks share: the `Look` trait and `LookFile<T>` — the `mascot.json`/`spinner.json` format, `config.json`'s last-and-pinned rule (`docs/config/per-directory-state.md`). |
 | `mascot.rs` | The banner-mascot catalog (with its `Look` impl, the `mascot` key), the `/mascot` picker's state (`docs/screen/mascot.md`). |
 | `mascot_motion.rs` | The mascots' idle animation: each one's frames and clips, the timeline as a pure function of a seed and a clock (`Mascot::pose`, `pose_holds`), and the session's side — whether the banner is still an empty conversation's, its pose now, when the next frame is due (`docs/screen/mascot-animation.md`). Its one child, `mascot_motion/packed.rs`, is the frame tables as the binary keeps them: each mascot's moves, written as tables of references, folded at compile time into integers with no address in them (`build`, `Packed`), read through a `Table` and played as a `Reel`. |
@@ -135,6 +136,7 @@ widened for the split.
 | `hooks_view.rs` | The `/hooks` browser's framed page, built line by line (`docs/extensions/hooks-menu.md`). |
 | `mcp_view.rs` | The `/mcp` manager's framed pages (`docs/extensions/mcp.md`). |
 | `config_review_view.rs` | The startup review's checkbox pages (`docs/config/config-review.md`). |
+| `open_elsewhere_view.rs` | The `This conversation is open in another app` notice — the 🔒 title with `r to retry` beside or under it, the body, the hint row shedding pairs from the right (`docs/sessions/session-lock.md`). |
 | `view_flow.rs` | The bottom anchor and the scrollback flow for a framed page taller than its region (`docs/architecture/view-flow.md`). |
 | `live.rs` | `render_live` — the streaming strip, the box, the band. |
 | `animation.rs` | `animation_frame_in` — when the live region next changes with the clock alone, the frame the draw tick re-arms: the status cadence, a bullet's blink edge, a counter's next turn, a list's age reading older, or none for a still screen (`docs/performance/idle-cpu.md`). |
@@ -187,8 +189,9 @@ opening the viewport, running the loop — and everything else lives here:
 | `startup.rs` | The `--continue`/`--resume`/`[PROMPT]` argument resolution, `-C`'s `chdir`, the styled `--help` / usage-error printing, and the `mcp` / `plugin` / `update` subcommand dispatch (`docs/cli/cli.md`). |
 | `mcp_cli.rs` | The `alter-zero mcp` subcommands' file I/O and printing (`docs/cli/mcp-cli.md`). |
 | `headless.rs` | `alter-zero -p`: the prompt read from the argument and stdin before the runtime, the loop that runs the same `Session` with no screen, the signals, the streams, the exit status (`docs/cli/headless.md`). |
-| `recorder.rs` | `SessionRecorder`: mirroring history to a rollout file (`docs/sessions/resume.md`). |
-| `resume.rs` | Finding recorded sessions on disk, and the `/resume` + backtrack arms. |
+| `recorder.rs` | `SessionRecorder`: mirroring history to a rollout file (`docs/sessions/resume.md`), holding the conversation's lock while it writes and locked out while another process holds it (`docs/sessions/session-lock.md`). |
+| `resume.rs` | Finding recorded sessions on disk, and the `/resume` + backtrack arms — a pick claims its conversation's lock before anything else (`docs/sessions/session-lock.md`). |
+| `open_elsewhere.rs` | The read-only view's boundary half: a held conversation's snapshot loaded with the recorder locked out, the retry that claims again and takes the file over, the fork (`docs/sessions/session-lock.md`). |
 | `history_store.rs` | `InputHistoryStore` (`docs/input/history-persistence.md`). |
 | `mascot.rs` | Applying a `/mascot` selection: the per-directory `mascot.json` write + banner repaint (`docs/screen/mascot.md`). |
 | `spinner.rs` | Applying a `/spinner` selection: the per-directory `spinner.json` write + toast (`docs/screen/spinner.md`). |

@@ -7,7 +7,10 @@
 //! `--help` prints to normal stdout/stderr and exits, with no terminal to
 //! restore and no TUI flash. The `[PROMPT]` positional rides the directive
 //! untouched; the session it goes into is decided here, the turn it starts
-//! belongs to `bootstrap` (`Session::submit_startup_prompt`). The system
+//! belongs to `bootstrap` (`Session::submit_startup_prompt`). So is whether
+//! that conversation is this run's to write: its lock is claimed here too,
+//! and a headless run stops on one another process holds
+//! (`docs/sessions/session-lock.md`). The system
 //! prompt flags' files are read here too, after `-C`, so a bad path is one
 //! line and exit 1 before anything starts (`docs/context/system-prompt.md`).
 //!
@@ -23,6 +26,7 @@ use std::time::Instant;
 use alter_zero::cli::{self, Cli, HelpPage, HelpStyle, SessionArgs, SessionStart, SystemText};
 use alter_zero::headless;
 use alter_zero::session::{self, Rollout};
+use alter_zero::session_lock::{self, Claim};
 
 use super::resume::{find_session_by_id, list_sessions, sessions_root};
 
@@ -66,9 +70,13 @@ pub(crate) enum StartupSession {
 /// picker's `ResumeSession` arm reads it in too: the transcript, the recorded
 /// checkpoints, usage and model, and the torn-tail flag — never the file's
 /// text, which nothing after the read needs (`docs/performance/memory.md`).
+/// `claim` is its conversation's lock, claimed right after the read
+/// (`docs/sessions/session-lock.md`): owned, it rides into the recorder that
+/// adopts the file; busy, the conversation opens read-only.
 pub(crate) struct LoadedSession {
     pub(crate) path: PathBuf,
     pub(crate) rollout: Rollout,
+    pub(crate) claim: Claim,
 }
 
 /// Parse the process arguments and resolve them to a [`Startup`] directive
@@ -193,6 +201,18 @@ fn prepare(
         append: system_text(append, "--append-system-prompt-file").map_err(Halt::Failed)?,
     };
     let session = resolve_session(start).map_err(Halt::Failed)?;
+    // A headless run has nobody to show the open-elsewhere notice to, and
+    // may not write a conversation another process is writing: it stops
+    // here (docs/sessions/session-lock.md).
+    if headless
+        && let Some(StartupSession::Load(loaded)) = &session
+        && matches!(loaded.claim, Claim::Busy)
+    {
+        return Err(Halt::Failed(format!(
+            "This conversation is open in another app (session {}). Close it there and try again.",
+            loaded.rollout.meta.id
+        )));
+    }
     // A headless run reads its prompt now, before anything else starts: an
     // argument, stdin, or both (docs/cli/headless.md).
     let prompt = if headless {
@@ -282,7 +302,9 @@ fn resolve_session(start: SessionStart) -> Result<Option<StartupSession>, String
 /// with what went wrong — the CLI twin of the picker arm's read, run before
 /// the terminal boots so an error never flashes a TUI. One pass a line at a
 /// time ([`session::parse_rollout`]): an unreadable file, or one that isn't
-/// UTF-8, fails with the error reading it whole into a string gave.
+/// UTF-8, fails with the error reading it whole into a string gave. Then its
+/// conversation's lock is claimed, under the sessions root whatever
+/// directory the file was found in (`docs/sessions/session-lock.md`).
 fn load_rollout(path: PathBuf) -> Result<LoadedSession, String> {
     let unreadable =
         |err: std::io::Error| format!("Failed to read session file {}: {err}", path.display());
@@ -292,5 +314,12 @@ fn load_rollout(path: PathBuf) -> Result<LoadedSession, String> {
     else {
         return Err(format!("Not a session file: {}", path.display()));
     };
-    Ok(LoadedSession { path, rollout })
+    let claim = sessions_root().map_or(Claim::Unavailable, |root| {
+        session_lock::claim(&root, &rollout.meta.id)
+    });
+    Ok(LoadedSession {
+        path,
+        rollout,
+        claim,
+    })
 }

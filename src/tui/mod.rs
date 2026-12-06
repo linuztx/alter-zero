@@ -106,6 +106,7 @@ pub(crate) mod mascot;
 pub(crate) mod mcp;
 pub(crate) mod mcp_cli;
 pub(crate) mod models;
+pub(crate) mod open_elsewhere;
 pub(crate) mod permission;
 pub(crate) mod plugin_cli;
 pub(crate) mod plugins;

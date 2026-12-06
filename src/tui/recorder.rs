@@ -16,6 +16,9 @@
 //! - **Failures are swallowed.** Recording must never kill the TUI, so a
 //!   failed write advances the watermark anyway and a later rewrite (which
 //!   writes the whole history) repairs it.
+//! - **One writer per conversation.** The recorder holds the lock on the
+//!   conversation it writes (`docs/sessions/session-lock.md`), and records
+//!   nothing while the conversation on screen is another process's.
 
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -24,6 +27,7 @@ use alter_zero::app::HistoryItem;
 use alter_zero::checkpoint;
 use alter_zero::llm::ModelSelection;
 use alter_zero::session::{self, RequestUsage, SessionMeta};
+use alter_zero::session_lock::{self, Claim, SessionLock};
 
 use super::host::{session_id, utc_stamp};
 use super::resume::sessions_root;
@@ -116,6 +120,25 @@ pub(crate) struct SessionRecorder {
     /// bug an independent review caught). Any generation change forces a
     /// full rewrite.
     generation: u64,
+    /// The lock on the conversation this recorder writes
+    /// (`docs/sessions/session-lock.md`): claimed by the create that makes
+    /// its file, or handed over by the resume that claimed it, and released
+    /// when the recorder moves on to another conversation or drops with the
+    /// session. `None` before the first file, while locked out, and when no
+    /// lock could be taken — recording then goes on unguarded.
+    lock: Option<SessionLock>,
+    /// The conversation on screen is open in another app: nothing is
+    /// recorded until a fork or a retry that got its lock. What the read-only
+    /// view keeps of it.
+    locked_out: Option<LockedOut>,
+}
+
+/// The conversation on screen while another process writes it
+/// (`docs/sessions/session-lock.md`): the file a retry reads again, and its
+/// newest `model` record, which a fork restores.
+pub(crate) struct LockedOut {
+    pub(crate) path: PathBuf,
+    pub(crate) model: Option<ModelSelection>,
 }
 
 impl SessionRecorder {
@@ -145,7 +168,53 @@ impl SessionRecorder {
             next_id: id,
             conversation: alter_zero::llm::hooks::ConversationCell::default(),
             generation: 0,
+            lock: None,
+            locked_out: None,
         }
+    }
+
+    /// Claim the lock on conversation `id` under this recorder's sessions
+    /// root (`docs/sessions/session-lock.md`) — what a `/resume` pick and a
+    /// retry ask before they take a file over. Unavailable without a root.
+    pub(crate) fn claim(&self, id: &str) -> Claim {
+        self.root
+            .as_deref()
+            .map_or(Claim::Unavailable, |root| session_lock::claim(root, id))
+    }
+
+    /// The conversation on screen is another process's, as the read-only
+    /// view keeps it — `None` while this recorder may write what is shown.
+    pub(crate) fn locked_out(&self) -> Option<&LockedOut> {
+        self.locked_out.as_ref()
+    }
+
+    /// Record nothing of the conversation on screen: another process holds
+    /// its lock (`docs/sessions/session-lock.md`). The recorder stays on a
+    /// conversation of its own with no file yet — the launch's, or the one
+    /// [`start_new`](Self::start_new) just began — until a
+    /// [`fork`](Self::fork) records the snapshot as that conversation, or a
+    /// retry that got the lock [`adopt`](Self::adopt)s the file.
+    pub(crate) fn lock_out(&mut self, path: PathBuf, model: Option<ModelSelection>) {
+        self.locked_out = Some(LockedOut { path, model });
+    }
+
+    /// `f` in the open-elsewhere notice: the snapshot on screen becomes this
+    /// recorder's own conversation, so the next [`sync`](Self::sync)
+    /// creates its file — claiming the conversation's id — and writes the
+    /// whole copy into it. `checkpoint` is the tree as the fork found it, at
+    /// the copy's end: a backtrack into the forked turns can put the files
+    /// back to where the fork began, and none before it restores anything,
+    /// those turns' files being the other app's. Returns the snapshot's
+    /// newest `model` record, for the session to restore.
+    pub(crate) fn fork(
+        &mut self,
+        checkpoint: Option<checkpoint::Checkpoint>,
+    ) -> Option<ModelSelection> {
+        let locked_out = self.locked_out.take()?;
+        self.checkpoints.clear();
+        self.checkpoints_written = 0;
+        self.checkpoints.extend(checkpoint);
+        locked_out.model
     }
 
     /// The session's model moved, or something was learned about it — a
@@ -272,6 +341,12 @@ impl SessionRecorder {
     /// append-or-truncate only, so the watermark compare is sound. A checkpoint
     /// alone never creates a file (deferred create).
     pub(crate) fn sync(&mut self, history: &[HistoryItem], generation: u64) {
+        // The conversation on screen is another process's: not a line of it
+        // (docs/sessions/session-lock.md). The generation is left behind on
+        // purpose — a fork records the snapshot by the append below.
+        if self.locked_out.is_some() {
+            return;
+        }
         // A non-append mutation happened (a backtrack, an interrupt-undo, a
         // blocked prompt's pop-and-notice, a `/clear`): re-serialize the
         // whole file. The length compare below cannot see a replacement —
@@ -324,6 +399,11 @@ impl SessionRecorder {
     /// item creates a new file; the old file keeps what it had.
     pub(crate) fn start_new(&mut self) {
         self.active = None;
+        // The old conversation's lock goes with it, and a new chat from the
+        // open-elsewhere notice is this recorder's to write
+        // (docs/sessions/session-lock.md).
+        self.lock = None;
+        self.locked_out = None;
         self.recorded = 0;
         self.repair_newline = false;
         self.checkpoints.clear();
@@ -354,7 +434,10 @@ impl SessionRecorder {
     /// until a `/model` pick; a file with no record takes the session's
     /// model at the next `sync`. `usage` is the file's own `usage` lines
     /// (`session::parse_usage`, `docs/sessions/rollout-records.md`), taken over as
-    /// already written, so a later rewrite keeps each where it sat.
+    /// already written, so a later rewrite keeps each where it sat. `lock`
+    /// is the conversation's, which the caller claimed before anything was
+    /// swapped (`docs/sessions/session-lock.md`) — `None` when none could be
+    /// taken; the previous conversation's is released by the replacement.
     #[allow(clippy::too_many_arguments)] // everything one adopted file carries
     pub(crate) fn adopt(
         &mut self,
@@ -367,7 +450,10 @@ impl SessionRecorder {
         generation: u64,
         model: Option<ModelSelection>,
         honoured: bool,
+        lock: Option<SessionLock>,
     ) {
+        self.lock = lock;
+        self.locked_out = None;
         self.active = Some((path, meta));
         self.recorded = recorded;
         self.repair_newline = torn;
@@ -440,9 +526,22 @@ impl SessionRecorder {
 
     /// Create the session file lazily: derive the dated path from the local
     /// clock (codex's layout), create the date dirs, and write the meta line.
-    /// `None` when recording is disabled or any I/O fails.
-    fn create_session(&self) -> Option<(PathBuf, SessionMeta)> {
+    /// `None` when recording is disabled, another process holds the
+    /// conversation's id, or any I/O fails.
+    fn create_session(&mut self) -> Option<(PathBuf, SessionMeta)> {
         use chrono::{Datelike, Timelike};
+        // The conversation's lock first, before its file exists for anyone
+        // to find (docs/sessions/session-lock.md) — once: a create whose write
+        // failed already holds it. An id another process holds gets no file
+        // beside its own; with no lock to take at all, recording goes on
+        // unguarded, as it did before there were locks.
+        if self.lock.is_none() {
+            match self.claim(&self.next_id) {
+                Claim::Owned(lock) => self.lock = Some(lock),
+                Claim::Busy => return None,
+                Claim::Unavailable => {}
+            }
+        }
         let root = self.root.as_ref()?;
         let now = chrono::Local::now();
         let id = self.next_id.clone();

@@ -37,6 +37,12 @@ impl App {
         if self.view == View::Conversation && self.config_review.is_some() {
             return self.on_key_config_review(key);
         }
+        // The notice that the conversation is open in another app owns every
+        // key next: the composer it replaces is not ours to type into until a
+        // retry, a fork or a new chat (docs/sessions/session-lock.md).
+        if self.view == View::Conversation && self.open_elsewhere.is_some() {
+            return self.on_key_open_elsewhere(key);
+        }
         // An open Ctrl+R search owns *every* key (codex consumes them all in
         // handle_history_search_key) — including the global Ctrl+C/Ctrl+O
         // below, which it redefines: Ctrl+C cancels the search instead of

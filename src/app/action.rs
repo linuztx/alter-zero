@@ -111,6 +111,18 @@ pub enum Action {
     /// or commits a red notice if the read fails, the current conversation
     /// unharmed (codex). See `docs/sessions/resume.md`.
     ResumeSession(PathBuf),
+    /// `r` in the open-elsewhere notice: claim the conversation's lock again
+    /// ([`App::open_elsewhere`] is still showing). Free now, the loop resumes
+    /// the file as `/resume` does and closes the notice; still held, it
+    /// reads the snapshot again and raises [`STILL_OPEN_ELSEWHERE_NOTICE`].
+    /// See `docs/sessions/session-lock.md`.
+    RetryOpenElsewhere,
+    /// `f` in the open-elsewhere notice: continue here as a new conversation
+    /// that starts as a copy of the snapshot. [`App::open_elsewhere`] is
+    /// already cleared and the transcript kept; the loop restores the
+    /// snapshot's model and lets the recorder write the copy to a file of its
+    /// own. See `docs/sessions/session-lock.md`.
+    ForkOpenElsewhere,
     /// Raise a transient info [`Toast`](crate::app::Toast) above the box — a
     /// confirmation or soft rejection that self-clears (e.g. `/resume` or
     /// `/compact` run while a turn is active). The loop calls

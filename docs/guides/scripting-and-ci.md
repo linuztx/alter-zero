@@ -102,7 +102,7 @@ cached)`.
 | Status | Meaning |
 | --- | --- |
 | `0` | The run finished |
-| `1` | It failed: a provider error, a hook that blocked the prompt, `--max-turns` ran out, no model configured, nothing to continue, an unknown session id, or a directory or file it couldn't read |
+| `1` | It failed: a provider error, a hook that blocked the prompt, `--max-turns` ran out, no model configured, nothing to continue, an unknown session id, a conversation open in another app, or a directory or file it couldn't read |
 | `2` | A mistake in the command line |
 | `130` | Stopped by SIGINT (Unix) or Ctrl+C / Ctrl+Break (Windows) |
 | `143` | Stopped by SIGTERM (Unix) |
@@ -160,6 +160,13 @@ alter-zero -p --resume 18ed75e5445e79da-3468 "Now write the changelog entry"
 `-c` fails with `No conversation found to continue in <dir>` when there is
 nothing to continue, so leave it off the first run. Unlike the app, print mode
 doesn't restore the working tree from checkpoints when it resumes.
+
+A conversation that is still open in the app somewhere else can't be continued
+until that app quits. The run stops with exit status 1 and writes nothing:
+
+```text
+alter-zero: This conversation is open in another app (session 18ed75e5445e79da-3468). Close it there and try again.
+```
 
 ## Change the instructions
 

@@ -36,6 +36,7 @@ mod mascot;
 mod mascot_motion;
 mod mcp_menu;
 mod model_picker;
+mod open_elsewhere;
 mod permission;
 mod plugins_menu;
 mod queue;

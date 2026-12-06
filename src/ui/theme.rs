@@ -1943,6 +1943,51 @@ pub(super) const DISCORD_NOTE: &str = "invite to the community server";
 /// navigate, so it names no arrows.
 pub(super) const DISCORD_HINT: &str = "enter/c copy invite link  esc close";
 
+// --- the open-elsewhere notice (docs/sessions/session-lock.md): what replaces the
+// composer while the conversation on screen is open in another app. codex's
+// card in the page family's frame — the lock, the title in the pages' dress
+// with `r to retry` right-aligned beside it, the dim line under them — over
+// the permission prompt's kind of hint row. Its words are the app's
+// (`app::OPEN_ELSEWHERE_TITLE`, `app::OPEN_ELSEWHERE_BODY`). ---
+
+/// The glyph before the title: the app's first two-column chrome glyph, a
+/// span of its own so the hidden cursor can seat on it.
+pub(super) const OPEN_ELSEWHERE_LOCK: &str = "🔒";
+
+/// The gap after the lock. The title's wrapped rows, the retry key's own
+/// row and the body hang at the column it ends on.
+pub(super) const OPEN_ELSEWHERE_LOCK_GAP: &str = "  ";
+
+/// The retry key and its label, right-aligned on the title row.
+pub(super) const OPEN_ELSEWHERE_RETRY_KEY: &str = "r";
+pub(super) const OPEN_ELSEWHERE_RETRY_LABEL: &str = " to retry";
+
+/// The fewest columns between the title and the retry key on one row.
+pub(super) const OPEN_ELSEWHERE_RETRY_GAP: usize = 2;
+
+/// The hint row's `key label` pairs, the most needed first: a row too
+/// narrow for them all sheds from the right.
+pub(super) const OPEN_ELSEWHERE_HINTS: &[(&str, &str)] = &[
+    ("r", " retry"),
+    ("f", " fork"),
+    ("esc", " new chat"),
+    ("q", " quit"),
+    ("ctrl+o", " transcript"),
+];
+
+/// What the hint row's pairs are joined by.
+pub(super) const OPEN_ELSEWHERE_HINT_SEPARATOR: &str = " · ";
+
+/// The keys — the retry key and the hint row's — in the accent.
+pub(super) fn open_elsewhere_key_color() -> Color {
+    menu_selected_color()
+}
+
+/// The labels, the separators and the body, dim.
+pub(super) fn open_elsewhere_text_color() -> Color {
+    tool_dim_color()
+}
+
 // --- the /secrets page (docs/slash-commands/secrets.md). The /donate page's frame — the
 // family's indent, its `❯` marker, the dim meta ink, the banner-gradient
 // title — over the user's secrets, and a three-field form under the same

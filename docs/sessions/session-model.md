@@ -132,8 +132,9 @@ Instance A on `x`, instance B on `y`, same cwd:
    --continue` reopens the newest conversation here — B's — on `y`. A plain
    `alter-zero` starts a new session on `y`, the directory's entry.
 3. Resuming A while B still runs interleaves nothing: they are two files.
-   (Resuming the *same* file from two instances is still the documented
-   `docs/sessions/resume.md` limitation.)
+   (Resuming the *same* conversation B is recording opens it read-only, and
+   its model is restored only once B lets go or it is forked —
+   `docs/sessions/session-lock.md`.)
 
 ## Testing
 

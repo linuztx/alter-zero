@@ -32,6 +32,17 @@ release heading when a version is cut.
   command, key and command-line option and a troubleshooting page. The
   README links each one from where it is relevant (`docs/guides/README.md`).
 
+- **A conversation open in another terminal opens read-only.** Resuming one
+  that another Alter Zero still had open — with `-c`, `-r` or `/resume` — let
+  both write the same file, weaving two conversations into one and restoring
+  files under the app still working on them. Now the second shows the
+  transcript with `This conversation is open in another app` in place of the
+  composer: **r** continues here once the other app has quit, **f** forks it
+  into a new conversation of your own, and **Esc** starts a new chat. A
+  message given with `-c` or `-r` waits unsent in the composer, and a `-p` run
+  on such a conversation stops with exit status 1
+  (`docs/guides/saving-and-resuming.md`).
+
 ### Fixed
 
 - **Much less CPU while the app waits on you.** Left at a permission prompt

@@ -50,6 +50,7 @@ mod mascot;
 mod mascot_motion;
 mod mcp_menu;
 mod model_picker;
+mod open_elsewhere;
 mod permission;
 mod plugins_menu;
 mod queue;
@@ -112,6 +113,10 @@ pub use self::mcp_menu::{
     McpAuthView, McpClientField, McpClientForm, McpMenu, McpPage, McpServerAction, server_actions,
 };
 pub use self::model_picker::{ModelLoad, ModelPicker, ProviderList, ProviderLoad};
+pub use self::open_elsewhere::{
+    FORKED_OPEN_ELSEWHERE_NOTICE, OPEN_ELSEWHERE_BODY, OPEN_ELSEWHERE_TITLE, OpenElsewhere,
+    STILL_OPEN_ELSEWHERE_NOTICE,
+};
 pub use self::permission::PermissionPrompt;
 pub use self::queue::QueuedTurn;
 pub use self::reasoning::{LiveThought, Reasoning};
@@ -610,6 +615,13 @@ pub struct App {
     /// the [`hooks_menu`](Self::hooks_menu)'s sibling (no text entry) over
     /// pages the boundary builds. See `docs/config/config-review.md`.
     pub config_review: Option<ConfigReview>,
+    /// The notice that the conversation on screen is open in another app;
+    /// `None` while it is ours to write. Shown by the boundary when the
+    /// conversation's lock is held elsewhere, it replaces the composer — the
+    /// draft waiting hidden underneath — until a retry gets the lock, a fork
+    /// or a new chat leaves the conversation, or the app quits. See
+    /// `docs/sessions/session-lock.md`.
+    pub open_elsewhere: Option<OpenElsewhere>,
     /// The open inline `/mascot` picker; `None` when closed. The eighth
     /// composer-replacing picker, the [`settings_picker`](Self::settings_picker)'s
     /// twin — same frame, same grammar — over the mascot catalog, previewing
@@ -1394,6 +1406,10 @@ impl App {
         self.history.clear();
         self.history_generation += 1;
         self.history_epoch += 1;
+        // The notice that the conversation is open in another app was about
+        // the one just wiped; a boundary that loads another snapshot shows
+        // it again (docs/sessions/session-lock.md).
+        self.open_elsewhere = None;
         // The group's calls went with the history they were held in.
         self.drop_tool_group();
         // A cleared slate holds no tasks — the boundary resets the shared

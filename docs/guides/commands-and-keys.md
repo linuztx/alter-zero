@@ -147,6 +147,20 @@ screen.
 The last two options of every question, **Type something.** and **Chat about
 this**, let you answer in your own words.
 
+## A conversation open in another app
+
+When the conversation you resume is still open in another terminal, a notice
+takes the composer's place
+([more](saving-and-resuming.md#a-conversation-open-in-another-terminal)):
+
+| Key | What it does |
+| --- | --- |
+| **r** | Try again: once the other app has quit, the conversation opens here |
+| **f** | Fork it into a new conversation of your own |
+| **Esc** | Start a new conversation |
+| **q**, **Ctrl+C** | Quit |
+| **Ctrl+O**, **Ctrl+D** | The transcript and context views |
+
 ## Pickers and menus
 
 `/model`, `/resume`, `/settings`, `/theme` and the other pages that take the

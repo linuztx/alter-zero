@@ -183,7 +183,8 @@ with a note on stderr: a log with one stray byte is still worth reading.
 ## What the run does
 
 1. **Before the runtime**: `cli::parse`, `chdir` (`-C`), `--continue`/
-   `--resume` resolved (fail fast, exit 1), the prompt read and combined.
+   `--resume` resolved and the conversation's lock claimed (fail fast, exit
+   1), the prompt read and combined.
 2. **Bootstrap**, headless: the same assembly as the TUI's, minus the screen.
    No `EventStream`; the startup review is never opened (see *Trust*); no
    telemetry ping, update check or herdr report; nothing joins the ↑ input
@@ -312,13 +313,18 @@ headless run never trusts anything on its own.
 ### Resume
 
 `-c` and `--resume <ID>` load the conversation, its model and its rollout as
-the TUI does, and the prompt is its next turn. Two differences. The working
+the TUI does, and the prompt is its next turn. Three differences. The working
 tree is **not** restored to the conversation's last checkpoint: in a
 pipeline the tree is whatever the pipeline made it (a `git pull`, a build),
 and reverting it to last night's state under a cron job would undo that
 silently. And nothing to continue is still an error (exit 1), as without
 `-p` — a scripted `-c` must not quietly start a new thread; the first run of
-a cron job omits `-c`, or names its session with `--resume`.
+a cron job omits `-c`, or names its session with `--resume`. And a
+conversation another process is recording (`docs/sessions/session-lock.md`)
+is refused before bootstrap: the TUI would open it read-only under a notice,
+but a run with no screen has nobody to show one to, so it stops with exit 1 —
+`This conversation is open in another app (session {id}). Close it there and
+try again.` — in the JSON formats as the result, and writes nothing.
 
 Every headless run records its rollout like any session, so the `session_id`
 in the output — or `--continue` — picks it up again, headless or in the TUI.
@@ -445,7 +451,7 @@ codex's item stream, closed by the result:
 | Status | When |
 | --- | --- |
 | `0` | The run finished and its last turn completed. |
-| `1` | The last turn failed (provider error, a blocked prompt), `--max-turns` ran out, no model is configured, the prompt could not be read, nothing to continue / unknown session — each said on stderr, and in the JSON formats as the result. |
+| `1` | The last turn failed (provider error, a blocked prompt), `--max-turns` ran out, no model is configured, the prompt could not be read, nothing to continue / unknown session, the conversation is open in another app — each said on stderr, and in the JSON formats as the result. |
 | `2` | Usage error. |
 | `130` | Interrupted by `SIGINT` (Unix) or Ctrl+C / Ctrl+Break (Windows). |
 | `143` | Interrupted by `SIGTERM` (Unix). |
