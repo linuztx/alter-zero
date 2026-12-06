@@ -6,6 +6,10 @@
 //! deletes files, restoring an earlier checkpoint returns the working directory
 //! to *exactly* that state (edits reverted, new files removed, deleted files
 //! back) — while never touching the user's real `.git` or vendored dirs.
+//!
+//! Each test skips where git does not run: `git_runs` runs `git --version`,
+//! where `git_available` only looks on `PATH`, and a broken `git` found there
+//! would fail every test instead of skipping it.
 
 use std::fs;
 use std::path::Path;
@@ -13,7 +17,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use alter_zero::checkpoint::{
-    CheckpointRefusal, CheckpointStore, ProbeOutcome, SnapshotBudget, git_available, store_git_dir,
+    CheckpointRefusal, CheckpointStore, ProbeOutcome, SnapshotBudget, git_runs, store_git_dir,
 };
 
 /// A store snapshotting `work`, keeping its object db under `root` — the
@@ -38,7 +42,7 @@ fn read(dir: &Path, rel: &str) -> Option<String> {
 
 #[test]
 fn restore_returns_the_working_directory_to_an_earlier_snapshot() {
-    if !git_available() {
+    if !git_runs() {
         eprintln!("git not available; skipping");
         return;
     }
@@ -77,7 +81,7 @@ fn restore_returns_the_working_directory_to_an_earlier_snapshot() {
 
 #[test]
 fn a_restore_never_touches_the_users_real_git_or_vendor_dirs() {
-    if !git_available() {
+    if !git_runs() {
         return;
     }
     let root = tempfile::tempdir().unwrap();
@@ -116,7 +120,7 @@ fn a_restore_never_touches_the_users_real_git_or_vendor_dirs() {
 
 #[test]
 fn restoring_an_unknown_commit_is_a_graceful_no_op() {
-    if !git_available() {
+    if !git_runs() {
         return;
     }
     let root = tempfile::tempdir().unwrap();
@@ -161,7 +165,7 @@ fn measurement_budget() -> SnapshotBudget {
 
 #[test]
 fn probe_counts_the_files_a_snapshot_would_stage() {
-    if !git_available() {
+    if !git_runs() {
         return;
     }
     let root = tempfile::tempdir().unwrap();
@@ -181,7 +185,7 @@ fn probe_counts_the_files_a_snapshot_would_stage() {
 
 #[test]
 fn probe_honours_gitignore_and_the_stores_own_excludes() {
-    if !git_available() {
+    if !git_runs() {
         return;
     }
     let root = tempfile::tempdir().unwrap();
@@ -216,7 +220,7 @@ fn probe_honours_gitignore_and_the_stores_own_excludes() {
 
 #[test]
 fn probe_stops_early_and_refuses_a_tree_past_the_cap() {
-    if !git_available() {
+    if !git_runs() {
         return;
     }
     let root = tempfile::tempdir().unwrap();
@@ -254,7 +258,7 @@ fn probe_stops_early_and_refuses_a_tree_past_the_cap() {
 
 #[test]
 fn probe_refuses_a_few_enormous_files_the_file_cap_would_miss() {
-    if !git_available() {
+    if !git_runs() {
         return;
     }
     let root = tempfile::tempdir().unwrap();
@@ -281,7 +285,7 @@ fn probe_refuses_a_few_enormous_files_the_file_cap_would_miss() {
 
 #[test]
 fn probe_shrinks_once_the_store_is_warm() {
-    if !git_available() {
+    if !git_runs() {
         return;
     }
     let root = tempfile::tempdir().unwrap();
@@ -341,7 +345,7 @@ fn tracked_paths(root: &Path, work: &Path) -> Vec<String> {
 
 #[test]
 fn a_store_inside_its_own_work_tree_never_stages_itself() {
-    if !git_available() {
+    if !git_runs() {
         return;
     }
     // The mechanism behind the reported 2 GB `~/.alter-zero`: with the
@@ -377,7 +381,7 @@ fn a_store_inside_its_own_work_tree_never_stages_itself() {
 
 #[test]
 fn a_store_outside_the_work_tree_needs_no_self_exclude() {
-    if !git_available() {
+    if !git_runs() {
         return;
     }
     // The ordinary layout: nothing extra is written, and the project is
@@ -393,7 +397,7 @@ fn a_store_outside_the_work_tree_needs_no_self_exclude() {
 
 #[test]
 fn probe_reports_running_out_of_time_as_its_own_verdict() {
-    if !git_available() {
+    if !git_runs() {
         return;
     }
     // A zero deadline trips on the first entry, so the path is exercised
@@ -433,7 +437,7 @@ fn trace_children(root: &Path, work: &Path, log: &Path) {
 
 #[test]
 fn a_snapshot_starts_no_git_maintenance() {
-    if !git_available() {
+    if !git_runs() {
         return;
     }
     // `git commit` starts `git maintenance run --auto` after every commit,
