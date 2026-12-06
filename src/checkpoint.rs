@@ -1098,8 +1098,9 @@ mod tests {
 
     #[test]
     fn a_git_that_does_not_run_retires_the_store() {
-        // Found on PATH but broken (or a stub that only installs one): the
-        // row goes unavailable, as when the old spawn probe failed.
+        // Found on PATH but broken, like macOS's stub before the command line
+        // tools are installed: the row goes unavailable, as when the old spawn
+        // probe failed.
         let mut store = armed_store();
         assert!(!store.confirm_git(|| false));
         assert!(!store.is_enabled());

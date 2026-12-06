@@ -6,6 +6,10 @@
 //! deletes files, restoring an earlier checkpoint returns the working directory
 //! to *exactly* that state (edits reverted, new files removed, deleted files
 //! back) — while never touching the user's real `.git` or vendored dirs.
+//!
+//! Each test skips where git does not run: `git_runs` runs `git --version`,
+//! where `git_available` only looks on `PATH`, and a broken `git` found there
+//! would fail every test instead of skipping it.
 
 use std::fs;
 use std::path::Path;
