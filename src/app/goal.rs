@@ -8,8 +8,8 @@
 
 use super::*;
 use crate::goal::{
-    DEFAULT_GOAL_TURNS, GOAL_TOOL_DISPLAY, Goal, GoalCommand, GoalEvent, GoalStatus, GoalUpdate,
-    MAX_OBJECTIVE_CHARS, Opening, PauseReason, TurnPrompt, apply_update, turn_prompt,
+    GOAL_TOOL_DISPLAY, Goal, GoalCommand, GoalEvent, GoalStatus, GoalUpdate, MAX_OBJECTIVE_CHARS,
+    Opening, PauseReason, TurnPrompt, apply_update, turn_prompt,
 };
 
 /// The toast a bare `/goal` raises with no goal set — the composer now holds
@@ -172,7 +172,9 @@ impl App {
                     .goal
                     .as_ref()
                     .is_some_and(|goal| goal.status != GoalStatus::Complete);
-                self.goal = Some(Goal::new(objective, DEFAULT_GOAL_TURNS));
+                // The budget is the /settings row as it reads now, kept in
+                // the goal: a later change reaches the next goal only.
+                self.goal = Some(Goal::new(objective, self.settings.goal_turns));
                 // The turn running, if any, is not the new goal's: its end
                 // charges nothing to it.
                 self.goal_turn = None;
@@ -196,7 +198,7 @@ impl App {
                 let Some(goal) = self.goal.as_mut() else {
                     return Action::Toast(GOAL_NONE_NOTICE.to_string());
                 };
-                match goal.resume(DEFAULT_GOAL_TURNS) {
+                match goal.resume(self.settings.goal_turns) {
                     Ok(event) => (event, GOAL_RESUMED_MID_TURN_NOTICE),
                     Err(why) => return Action::Toast(why),
                 }

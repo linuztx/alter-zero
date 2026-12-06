@@ -133,8 +133,10 @@ it done (`◎ Goal achieved · 2 turns · 1m 46s`), or reports that it needs you
   `/goal` started the conversation, there is no message of yours to rewind
   to, so a second **Esc** quits; `alter-zero --resume` brings the goal back
   paused.
-- A goal gets 20 turns. On the last one the agent wraps up: what is done, what
-  remains, and the next step. `/goal resume` grants another 20.
+- A goal gets 20 turns; **Goal turns** in `/settings` changes that for the
+  next goal, and `0` means no limit. On the last one the agent wraps up: what
+  is done, what remains, and the next step. `/goal resume` grants another
+  budget.
 - `/goal pause`, `/goal resume` and `/goal clear` work mid-turn too: the
   running turn finishes, and the change applies from its end. `/goal` on its
   own shows the goal's status, the turns and time it has used, and the

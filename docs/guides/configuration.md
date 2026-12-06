@@ -85,6 +85,7 @@ under `"projects"` in the files above.
 | MCP | `true` | `false` | Connect your MCP servers |
 | Image generation | `true` | `false` | Offer image generation, which needs a ChatGPT sign-in |
 | Temperature | `default` | `0.0`, `0.3`, `0.5`, `0.7`, `1.0` | Sampling temperature; `default` sends none |
+| Goal turns | `20` | `0`, `5`, `10`, `50`, `100` | How many turns a [`/goal`](everyday-use.md#let-the-agent-work-toward-a-goal) runs before it stops for you; `0` means no limit |
 | Max tool calls | `0` | `5`, `10`, `20`, `50`, `100` | Stop a turn after this many tool calls; `0` means no limit |
 | Ask timeout | `10m` | `5m`, `20m`, `30m`, `1h`, `never` | How long a question from the agent waits for you |
 | Show tips | `true` | `false` | A tip under the status line during long turns |

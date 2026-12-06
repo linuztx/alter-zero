@@ -273,8 +273,13 @@ goal turn's prompt carries the rules for each status.
 
 ### The budget and the breaker
 
-- **Turns:** a goal gets **20** goal turns (Hermes' default,
-  `goal::DEFAULT_GOAL_TURNS`). Only the goal's own turns count — a user's
+- **Turns:** a goal gets the **Goal turns** row's budget
+  (`SessionSettings::goal_turns`, `docs/config/settings.md`): **20** goal
+  turns unless `/settings` says otherwise (Hermes' `goals.max_turns` and its
+  default, `goal::DEFAULT_GOAL_TURNS`), `0` for no limit. The row is read when
+  a goal is set and when `/goal resume` grants a fresh budget, and kept in the
+  goal, so a change reaches the next goal and leaves a running one's limit
+  where it is. Only the goal's own turns count — a user's
   message in between is not charged (Hermes charged it). After the last one
   ends with the goal still active it becomes `Limited`. A goal stopped on
   that last turn — an Esc, a failed request, the agent's `blocked` — never

@@ -30,7 +30,8 @@ release heading when a version is cut.
   the goal unfinished, the next one starts on its own, until the agent has
   checked the work against every part of the objective and reports it done,
   or reports that it needs you. A goal gets 20 turns, the last spent wrapping
-  up; Esc or a failed request pauses it, and three turns in a row that do
+  up (**Goal turns** in `/settings` changes the budget, `0` for no limit);
+  Esc or a failed request pauses it, and three turns in a row that do
   nothing stop it. Your own messages still go first. `/goal pause`,
   `/goal resume` and `/goal clear` work mid-turn, `/goal` alone shows where
   it stands, the footer counts its turns (`goal 2/20`), and a resumed

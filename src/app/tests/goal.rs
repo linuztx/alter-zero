@@ -502,6 +502,36 @@ fn the_budgets_last_turn_asks_for_a_wrap_up_then_the_goal_runs_out() {
 }
 
 #[test]
+fn a_goal_takes_its_budget_from_the_goal_turns_row() {
+    // The row is read when a goal is set and kept in it, so a change reaches
+    // the next goal and leaves this one's limit alone.
+    let mut app = App::new();
+    app.settings_mut().goal_turns = 5;
+    press_on(&mut app, "/goal Fix it", KeyCode::Enter);
+    assert_eq!(app.goal().map(|goal| goal.max_turns), Some(5));
+    app.settings_mut().goal_turns = 50;
+    assert_eq!(app.goal().map(|goal| goal.max_turns), Some(5));
+    // 0 is no limit.
+    app.settings_mut().goal_turns = 0;
+    press_on(&mut app, "/goal Ship it", KeyCode::Enter);
+    assert_eq!(app.goal().map(|goal| goal.max_turns), Some(0));
+}
+
+#[test]
+fn a_fresh_budget_comes_from_the_goal_turns_row() {
+    let mut app = with_goal("Fix it");
+    app.goal.as_mut().expect("set").max_turns = 1;
+    assert_eq!(
+        events_of(&goal_turn(&mut app, "One.", 5)),
+        [GoalEvent::Limited]
+    );
+    app.settings_mut().goal_turns = 5;
+    let resumed = press_on(&mut app, "/goal resume", KeyCode::Enter);
+    assert_eq!(recorded(&resumed), [GoalEvent::Resumed { granted: 5 }]);
+    assert_eq!(app.goal().map(|goal| goal.max_turns), Some(6));
+}
+
+#[test]
 fn three_goal_turns_in_a_row_that_do_nothing_block_the_goal() {
     let mut app = with_goal("Fix it");
     assert!(goal_turn(&mut app, "", 1).is_empty());
