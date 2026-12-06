@@ -605,8 +605,8 @@ impl<'t> Session<'t> {
         // The filesystem checkpoint store (docs/sessions/checkpoint.md): an isolated git
         // object store — never the user's real .git — that snapshots the whole cwd
         // per turn so a /resume or Esc-Esc backtrack can reset the code, not just
-        // the transcript. Whether this host *can* snapshot at all is a `git`
-        // binary being present and the cwd being a project in the first place
+        // the transcript. Whether this host *can* snapshot at all is a `git` on
+        // `PATH` (looked up, never run) and the cwd being a project in the first place
         // (`cwd_scope` — never a filesystem root, the home dir or an ancestor of
         // it, alter-zero's own state dir, a pseudo-filesystem, or a shared
         // scratch parent like `/tmp`): the session-start snapshot below runs before the

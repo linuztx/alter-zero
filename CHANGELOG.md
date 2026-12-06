@@ -34,6 +34,11 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **Faster startup.** Every launch in a project directory ran `git
+  --version` to learn whether checkpoints could work, with checkpoints on
+  or off. It now looks for `git` on `PATH` instead, which brings the first
+  frame about 1.5 ms sooner (`docs/performance/startup.md`).
+
 - **Much less CPU while the app waits on you.** Left at a permission prompt
   it took 7% of a core for as long as the prompt stayed open; at a question,
   with finished agents on the roster, in an agent's session view or in the ↓

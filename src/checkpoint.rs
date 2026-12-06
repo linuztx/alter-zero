@@ -547,18 +547,29 @@ pub fn enabled_by_env(value: Option<&str>) -> bool {
     }
 }
 
-/// Whether a `git` binary is on `PATH` — the boundary probes this once to
+/// Whether a `git` binary is on `PATH` — the boundary asks this once to
 /// decide whether checkpoints can run at all (a missing git disables the
-/// feature rather than erroring every turn).
+/// feature rather than erroring every turn). [`git_on_path`] over this
+/// process's `PATH`.
 #[must_use]
 pub fn git_available() -> bool {
-    std::process::Command::new("git")
-        .arg("--version")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
+    git_on_path(std::env::var_os("PATH").as_deref())
+}
+
+/// The name `git` goes by on this platform's `PATH`.
+const GIT_PROGRAM: &str = if cfg!(windows) { "git.exe" } else { "git" };
+
+/// Whether `path` (a `PATH` value) holds a `git` this process may run: an
+/// executable file in one of its absolute entries. A lookup, never a spawn —
+/// every launch in a project directory asks, checkpoints on or off, and
+/// running `git --version` cost a process before the first frame where this
+/// costs a few `stat`s (`docs/performance/startup.md`). A `git` that is
+/// there but broken is found out by the first snapshot instead, which only a
+/// session with checkpoints on takes.
+#[must_use]
+pub fn git_on_path(path: Option<&std::ffi::OsStr>) -> bool {
+    crate::subprocess::find_on_path(GIT_PROGRAM, path, crate::subprocess::is_executable_file)
+        .is_some()
 }
 
 /// The isolated git object store behind the checkpoint feature — the I/O
@@ -979,6 +990,43 @@ mod tests {
         for off in ["0", "false", "no", "off", "OFF", " False "] {
             assert!(!enabled_by_env(Some(off)), "{off:?} should disable");
         }
+    }
+
+    /// A `git` in `dir` that leaves `dir/ran` behind if anything runs it.
+    #[cfg(unix)]
+    fn plant_git(dir: &Path, mode: u32) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let ran = dir.join("ran");
+        let git = dir.join("git");
+        std::fs::write(&git, format!("#!/bin/sh\n: > '{}'\n", ran.display())).unwrap();
+        std::fs::set_permissions(&git, std::fs::Permissions::from_mode(mode)).unwrap();
+        ran
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn git_on_path_finds_git_without_running_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let ran = plant_git(dir.path(), 0o755);
+        let path = std::env::join_paths([Path::new("/nonexistent"), dir.path()]).unwrap();
+        assert!(git_on_path(Some(&path)));
+        // Every launch in a project directory asks, checkpoints on or off: a
+        // lookup costs a few `stat`s where running `git --version` cost a
+        // process (docs/performance/startup.md).
+        assert!(!ran.exists(), "the probe ran git");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn git_on_path_wants_an_executable_git_in_an_absolute_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!git_on_path(Some(dir.path().as_os_str())), "no git there");
+        assert!(!git_on_path(None), "no PATH at all");
+        plant_git(dir.path(), 0o644);
+        assert!(!git_on_path(Some(dir.path().as_os_str())), "not executable");
+        plant_git(dir.path(), 0o755);
+        let relative = dir.path().strip_prefix("/").unwrap();
+        assert!(!git_on_path(Some(relative.as_os_str())), "a relative entry");
     }
 
     // ===== cwd_scope (the "alter-zero hangs in a huge directory" guard) =====

@@ -109,6 +109,37 @@ for a session-start snapshot of a store that already held the tree (a cold
 store, the first launch in a directory, took about a third of a second for
 the same 40 files).
 
+## What each fix bought
+
+The same forty launches of each scenario after each fix, in-process
+milliseconds (the query-to-frame span), median:
+
+| After | `demo` | `configured` | `history` | `checkpoints` |
+| --- | --- | --- | --- | --- |
+| Nothing: the baseline | 4.16 | 4.00 | 7.73 | 17.85 |
+| `git` looked up on `PATH`, not run | 2.40 | 2.44 | 6.66 | 14.80 |
+
+### `git` is looked up on `PATH`, not run
+
+Whether checkpoints can work at all depends on a `git` being there
+(`docs/sessions/checkpoint.md`), and the bootstrap found out by running
+`git --version`: in every launch in a project directory, with checkpoints
+on or off, and they are off unless a directory opts in. That was a process
+started and waited on, 1.7 to 2.0 ms and the largest single step of a
+launch, to learn what a few `stat`s tell. `checkpoint::git_on_path` walks
+`PATH`'s absolute entries for an executable `git`, the way `tool_shell`
+finds `bash` (`subprocess::find_on_path`), and a launch never starts a
+process to ask.
+
+The spawn also told one thing the lookup does not: that the `git` it found
+runs. The first snapshot tells that now, and only a session with
+checkpoints on takes one. A `git` that is there but broken, such as macOS's
+`/usr/bin/git` before the command line tools are installed, used to make
+the **Checkpoints** row unavailable; now the row can be turned on and the
+snapshots record nothing, the way they do when git fails for any other
+reason. A launch with checkpoints off, which is most of them, no longer runs
+that stand-in at all.
+
 ## Considered and refused
 
 - **The dynamic loader.** The binary is position-independent and starts with

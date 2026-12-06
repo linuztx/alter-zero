@@ -296,8 +296,14 @@ store-local file), no prompts, all stdio detached.
   `checkpoint::enabled_by_env(ALTER_ZERO_CHECKPOINTS)` **and**
   `checkpoint::cwd_scope(cwd, env)` — the categorical guard above, fed `$HOME`,
   `config::config_home()`, `config::checkpoints_root()` and `config::tmp_dir()`
-  — **and** a `git` binary being present (probed last, so a refused cwd never
-  even spawns git). Root: `ALTER_ZERO_CHECKPOINTS_DIR`, else
+  — **and** a `git` on `PATH` (`checkpoint::git_on_path`, asked last). That
+  last check is a lookup, never a spawn: every launch in a project directory
+  asks it, checkpoints on or off, and the `git --version` it replaced cost a
+  process (about 2 ms) before the first frame (`docs/performance/startup.md`).
+  A `git` that is present but broken (macOS's `/usr/bin/git` without the
+  command line tools) is found out by the first snapshot instead, which only a
+  session with checkpoints on takes: it records nothing. Root:
+  `ALTER_ZERO_CHECKPOINTS_DIR`, else
   `~/.alter-zero/checkpoints` (the `ALTER_ZERO_SESSIONS_DIR` pattern; the smoke
   test points it at a temp dir).
 - **The pre-flight probe** then runs in `seed_checkpoints`, between `init` and
