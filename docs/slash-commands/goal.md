@@ -281,6 +281,10 @@ it for the tool thread, and the notes record it.
   paused goal back toasts `Paused goal restored — /goal resume continues it`.
   A note still owed when the session quits mid-turn is lost with the turn,
   and the goal comes back from the note before it.
+- **The `/resume` picker and `--continue`** list a conversation `/goal`
+  started under `/goal <objective>` (`session::preview_of`): with no message
+  of the user's in it, it would not list at all otherwise
+  (`docs/sessions/resume.md`).
 - **The rollout** records each note as a `goal` line (`session::GoalRecord`):
   the event by name with its one detail (`reason` for a pause or a block,
   `replaced`, `full`, `granted`), the goal after it with its status by name

@@ -1369,7 +1369,7 @@ pub fn scan_head(
         if let Some(kind) = record_kind(line.trim()) {
             let wanted = match kind.as_str() {
                 "session_meta" => meta.is_none(),
-                "message" => preview.is_none(),
+                "message" | "goal" => preview.is_none(),
                 _ => false,
             };
             if !wanted {
@@ -1383,6 +1383,9 @@ pub fn scan_head(
             Some(ItemRecord::Message(message)) if preview.is_none() => {
                 preview =
                     role_from(&message.role).and_then(|role| message_preview(role, &message.text));
+            }
+            Some(ItemRecord::Goal(record)) if preview.is_none() => {
+                preview = record.into_note().as_ref().and_then(goal_preview);
             }
             _ => {}
         }
@@ -1638,19 +1641,33 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
 }
 
 /// The picker preview: the first user input in `items` — a [`Role::User`]
-/// message, or a [`Role::Shell`] header shown as `! {command}` (our `!` cells
-/// are user input too; see `docs/sessions/resume.md`'s divergences) — with all
-/// whitespace runs flattened to single spaces so a multiline message stays one
-/// row. A whitespace-only message (a pasted blank can reach the record) is
-/// skipped rather than claiming the preview as an empty — and unsearchable —
-/// string. `None` when the session has no non-blank user input (such files
-/// never list).
+/// message, a [`Role::Shell`] header shown as `! {command}`, or a goal's set
+/// shown as `/goal {objective}` (our `!` cells and `/goal` are user input
+/// too; see `docs/sessions/resume.md`'s divergences) — with all whitespace
+/// runs flattened to single spaces so a multiline message stays one row. A
+/// whitespace-only message (a pasted blank can reach the record) is skipped
+/// rather than claiming the preview as an empty — and unsearchable — string.
+/// `None` when the session has no non-blank user input (such files never
+/// list).
 #[must_use]
 pub fn preview_of(items: &[HistoryItem]) -> Option<String> {
     items.iter().find_map(|item| match item {
         HistoryItem::Message(message) => message_preview(message.role, &message.text),
+        HistoryItem::Goal(note) => goal_preview(note),
         _ => None,
     })
+}
+
+/// The preview a goal note gives the picker ([`preview_of`], [`scan_head`]):
+/// `/goal {objective}`, flattened like a message's, for the set that started
+/// a goal — the command the user typed — and `None` for any other note (a
+/// turn's prompt, a stop: nothing the user typed).
+fn goal_preview(note: &crate::app::GoalNote) -> Option<String> {
+    let goal = note.goal.as_ref()?;
+    if !matches!(note.event, crate::goal::GoalEvent::Set { .. }) {
+        return None;
+    }
+    message_preview(Role::User, &format!("/goal {}", goal.objective))
 }
 
 /// The preview one message gives the picker ([`preview_of`], [`scan_head`]):
@@ -3172,6 +3189,63 @@ mod tests {
         // (the session never lists, same as no user input).
         assert_eq!(preview_of(&[message(Role::User, "  ")]), None);
         assert_eq!(preview_of(&[message(Role::Shell, " \n")]), None);
+    }
+
+    /// A goal note of `event` whose goal is `objective`, with the text a
+    /// goal turn's prompt would carry.
+    fn goal_note(event: crate::goal::GoalEvent, objective: &str) -> HistoryItem {
+        HistoryItem::Goal(crate::app::GoalNote {
+            event,
+            goal: Some(crate::goal::Goal::new(objective, 20)),
+            text: "[Goal turn 1 of 20] Continue working toward the goal.".into(),
+            timestamp: String::new(),
+        })
+    }
+
+    #[test]
+    fn a_conversation_a_goal_started_previews_as_its_command() {
+        // `/goal <objective>` is what the user typed to start it: a
+        // conversation the goal ran on its own still lists, under that
+        // (docs/sessions/resume.md).
+        use crate::goal::GoalEvent;
+        let items = vec![
+            goal_note(GoalEvent::Set { replaced: false }, "Fix the\n  importer"),
+            goal_note(GoalEvent::Turn { full: true }, "Fix the importer"),
+            message(Role::Assistant, "Working on it."),
+        ];
+        assert_eq!(
+            preview_of(&items).as_deref(),
+            Some("/goal Fix the importer")
+        );
+        // Only the set is something the user typed; a turn's prompt is not.
+        assert_eq!(preview_of(&items[1..]), None);
+        // The first input wins, a message or a goal alike.
+        let mut later = vec![message(Role::User, "first question")];
+        later.extend(items.iter().cloned());
+        assert_eq!(preview_of(&later).as_deref(), Some("first question"));
+    }
+
+    #[test]
+    fn the_head_scan_lists_a_conversation_a_goal_started() {
+        use crate::goal::GoalEvent;
+        let text = format!(
+            "{}\n{}\n{}\n{}\n",
+            meta_line(&meta(), "t0"),
+            item_line(
+                &goal_note(GoalEvent::Set { replaced: false }, "Fix the importer"),
+                "t"
+            ),
+            item_line(
+                &goal_note(GoalEvent::Turn { full: true }, "Fix the importer"),
+                "t"
+            ),
+            item_line(&message(Role::Assistant, "Working on it."), "t"),
+        );
+        let (meta_read, preview) = scan_head(text.as_bytes(), 210, 2 * 1024 * 1024).expect("lists");
+        assert_eq!(
+            (meta_read, preview.as_str()),
+            (meta(), "/goal Fix the importer")
+        );
     }
 
     // ===== relative_age (codex's format_relative_time) =====

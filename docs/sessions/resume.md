@@ -44,9 +44,10 @@ Listing (`list.rs`):
   numerically, filenames by embedded timestamp descending), with a hard scan
   cap. Default sort in the picker is **Updated** — file mtime, newest first.
 - Per file a **head scan** (up to 10 lines, extended to ~210 while hunting for
-  a user message) extracts the meta line and the **first user message**, which
-  doubles as the picker preview. A session is eligible **only if both are
-  found** — sessions the user never typed into don't list.
+  a user message) extracts the meta line and the **first user message** — or
+  the `/goal` that started a goal, see divergences — which doubles as the
+  picker preview. A session is eligible **only if both are found** — sessions
+  the user never typed into don't list.
 
 The picker (`resume_picker.rs`) — an alternate-screen overlay:
 
@@ -152,8 +153,9 @@ overlay machinery.
   `parse_model` and `parse_usage` are views of the same pass over a whole
   text.
 - Listing helpers: `scan_head` (the listing's head scan, below),
-  `preview_of` (the first non-blank `user` — or `shell`, see divergences —
-  message's text, whitespace flattened, `! ` prefix for shell) and
+  `preview_of` (the first non-blank `user` — or `shell`, or a goal's set, see
+  divergences — message's text, whitespace flattened, `! ` prefix for shell,
+  `/goal ` for a goal) and
   `relative_age(secs)` (codex's `now`/`Ns ago`/`Nm ago`/`Nh ago`/`Nd ago`
   buckets). `SessionSummary { path, updated_secs, created_secs, cwd,
   preview }` is what the picker holds: both sort keys as scan-frozen
@@ -342,6 +344,10 @@ the highlight back up the rows already on screen without scrolling at all.
   message*; our `Role::Shell` header is user input in every sense, so it
   counts (previewed as `! {command}`). A session that's only ever run shell
   commands is still worth resuming.
+- **A conversation `/goal` started lists too**, previewed as `/goal
+  {objective}`: a goal's turns run with no message of the user's in them
+  (`docs/slash-commands/goal.md`), so without its set — what the user typed —
+  such a conversation would never list, and `--continue` could not find it.
 - **The active session is excluded from the list** instead of codex's
   select-time "Already viewing" guard — codex's picker is thread-based with
   ids/names; ours is file-based, and the file you're writing is noise in a
