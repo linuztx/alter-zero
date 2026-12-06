@@ -201,9 +201,15 @@ the streaming strip's rows.
 ## Headless runs
 
 `alter-zero -p -c` and `-p --resume {id}` fail fast when the conversation is open
-elsewhere: `This conversation is open in another app. Close it there and try
-again.` on stderr (or the `--output-format` error object), exit 1, before
-anything starts (`docs/cli/headless.md`). A script has no one to press R.
+elsewhere: `This conversation is open in another app (session {id}). Close it
+there and try again.` on stderr (or the `--output-format` error object), exit
+1, before anything starts (`docs/cli/headless.md`). A script has no one to
+press R, but one driving several conversations needs to know which one to wait
+for. The refusal comes before a line of the file is read, so the id is the one
+its name carries (`session::rollout_file_id`, the id `--resume` takes and the
+holder's exit hint prints), found through a symlink as the lock is
+(`startup::open_elsewhere_refusal`). A file whose name is not a rollout's is
+refused without one.
 
 ## Known divergences and limits
 
@@ -260,16 +266,18 @@ anything starts (`docs/cli/headless.md`). A script has no one to press R.
 - `herdr`: the notice is what the pane waits on, below a permission prompt, a
   question and a review page.
 - `tests/headless.rs`: `-p -c` and `-p --resume {id} --output-format json` on a
-  conversation another process holds exit 1 with the refusal and leave the
-  file byte for byte as it was; once it is let go, `-p -c` continues it.
+  conversation another process holds exit 1 with the refusal, which names its
+  id, also through a symlink with a name of its own, and leave the file byte
+  for byte as it was; once it is let go, `-p -c` continues it.
 - `scripts/smoke.sh` Phase 180 (the boundary): two instances on one
   conversation. The second's `--continue` shows the notice over the repainted
   transcript; typing and a bracketed paste never reach the draft under it; `r`
-  while the first runs keeps it; a headless `-p -c` is refused with exit 1 and
-  leaves the file alone. The first quits, and `r` takes the conversation, whose
-  next turn appends to the same file. A third instance forks with `f` and
-  records a file of its own. A fourth goes from the notice to the picker and
-  back with Esc, and quits with `q`, printing no resume hint.
+  while the first runs keeps it; a headless `-p -c` is refused with exit 1,
+  naming the conversation's id, and leaves the file alone. The first quits,
+  and `r` takes the conversation, whose next turn appends to the same file. A
+  third instance forks with `f` and records a file of its own. A fourth goes
+  from the notice to the picker and back with Esc, and quits with `q`,
+  printing no resume hint.
 
 Phases that run more than one instance give each a conversation of its own
 (107e's six runs each resume their own copy), and a phase that relaunches on

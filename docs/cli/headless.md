@@ -321,10 +321,12 @@ silently. And nothing to continue is still an error (exit 1), as without
 a cron job omits `-c`, or names its session with `--resume`.
 
 A conversation another alter-zero has open is refused, before a line of it is
-read: `This conversation is open in another app. Close it there and try
-again.`, exit 1, and the file is left as it was
+read: `This conversation is open in another app (session {id}). Close it there
+and try again.`, exit 1, and the file is left as it was
 (`docs/sessions/session-lock.md`). The TUI would show it read-only and wait for
-R, and a run with no screen has no one to press it. The refusal comes from the
+R, and a run with no screen has no one to press it. The id is the one in the
+file's name, which `--resume` takes, so a script driving several
+conversations knows which one to wait for. The refusal comes from the
 conversation's lock, so it also covers a `-p -c` the model runs from a tool in
 the conversation it is continuing.
 

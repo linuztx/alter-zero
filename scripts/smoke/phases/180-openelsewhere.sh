@@ -10,7 +10,8 @@
 # Then:
 #   1. keys and a bracketed paste on the notice never reach the draft under
 #      it, and `r` while A still runs keeps the notice up under a toast;
-#   2. a headless `-p -c` is refused, exit 1, and leaves the file alone;
+#   2. a headless `-p -c` is refused, exit 1, naming the conversation by the
+#      id `--resume` takes, and leaves the file alone;
 #   3. A quits, and B's `r` takes the conversation: the composer comes back
 #      empty, and B's next turn appends to the SAME file;
 #   4. instance C, opening it while B holds it, forks with `f`: its next turn
@@ -30,7 +31,6 @@ O180_MESSAGE="Close it there and press R to continue here."
 O180_HINT="r retry · f fork · esc other chats · q quit"
 O180_STILL="Still open in another app"
 O180_FORKED="Forked into a new conversation"
-O180_REFUSAL="This conversation is open in another app. Close it there and try again."
 
 # The notice is gone from the screen.
 o180_notice_gone() { ! pane_has "$1" -F "$O180_TITLE"; }
@@ -44,6 +44,9 @@ launch "$S180A" 80 24
 submit "$S180A" "$USER_MSG"
 wait_summaries 20.1 "$S180A" 1 -S -40 >/dev/null
 o180_rollout="$(o180_rollouts | head -1)"
+# Its id, as `--resume` takes it: the file name after `rollout-{stamp}-`.
+o180_name="$(basename "$o180_rollout" .jsonl)"
+O180_REFUSAL="This conversation is open in another app (session ${o180_name:28}). Close it there and try again."
 
 # B: --continue opens A's conversation, read-only.
 launch -w "$O180_TITLE" "$S180B" 80 24 "$APP --continue"

@@ -385,7 +385,11 @@ fn a_conversation_open_in_another_app_is_refused_and_left_alone() {
         .open(rollout.with_file_name(format!(".{name}.lock")))
         .expect("the lock file");
     other.try_lock().expect("nobody else holds it");
-    let refusal = "This conversation is open in another app. Close it there and try again.";
+    // Named by the id `--resume` takes, so a script driving several
+    // conversations knows which one to wait for.
+    let refusal = format!(
+        "This conversation is open in another app (session {id}). Close it there and try again."
+    );
     for args in [
         &["-p", "-c", "hello again"][..],
         &[
@@ -399,7 +403,22 @@ fn a_conversation_open_in_another_app_is_refused_and_left_alone() {
     ] {
         let out = world.demo(args);
         assert_eq!(out.status.code(), Some(1), "{args:?}: {}", stderr(&out));
-        assert!(stderr(&out).contains(refusal), "{args:?}: {}", stderr(&out));
+        assert!(
+            stderr(&out).contains(&refusal),
+            "{args:?}: {}",
+            stderr(&out)
+        );
+    }
+    // `--resume` takes any path to the file, a link with a name of its own
+    // included: the id is still the conversation's.
+    #[cfg(unix)]
+    {
+        let link = world.dir("sessions").join("pinned.jsonl");
+        std::os::unix::fs::symlink(rollout, &link).expect("a link to the rollout");
+        let out = world.demo(&["-p", "--resume", link.to_str().unwrap(), "hello again"]);
+        assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+        assert!(stderr(&out).contains(&refusal), "{}", stderr(&out));
+        std::fs::remove_file(&link).expect("the link goes");
     }
     assert_eq!(
         std::fs::read(rollout).expect("the rollout"),

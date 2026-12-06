@@ -99,7 +99,7 @@ was:
 Nothing is sent, changed or saved while the notice is up. A message given on
 the command line (`alter-zero -c "now update the changelog"`) waits in the
 composer until the conversation opens here. A headless run (`-p`) can't wait,
-so it stops with an error instead.
+so it stops with an error naming the conversation instead.
 
 ## Rewind to an earlier message
 

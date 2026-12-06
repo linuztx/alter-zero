@@ -291,9 +291,7 @@ fn resolve_session(start: SessionStart, headless: bool) -> Result<Option<Startup
 fn load_session(path: PathBuf, headless: bool) -> Result<StartupSession, String> {
     let lock = session_lock::acquire(&path);
     if headless && lock.is_err() {
-        return Err(format!(
-            "{OPEN_ELSEWHERE_TITLE}. Close it there and try again."
-        ));
+        return Err(open_elsewhere_refusal(&path));
     }
     let rollout = load_rollout(&path)?;
     Ok(StartupSession::Load(Box::new(LoadedSession {
@@ -301,6 +299,25 @@ fn load_session(path: PathBuf, headless: bool) -> Result<StartupSession, String>
         rollout,
         lock,
     })))
+}
+
+/// What a headless run says of the conversation at `path` that another
+/// alter-zero holds. Nothing of the file is read, so the conversation is named
+/// by the id in its file name (the one `--resume` takes, and the holder's
+/// exit hint prints), through a symlink as the lock is found
+/// ([`session_lock::lock_path`]).
+fn open_elsewhere_refusal(path: &Path) -> String {
+    let real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    match real
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(session::rollout_file_id)
+    {
+        Some(id) => {
+            format!("{OPEN_ELSEWHERE_TITLE} (session {id}). Close it there and try again.")
+        }
+        None => format!("{OPEN_ELSEWHERE_TITLE}. Close it there and try again."),
+    }
 }
 
 /// Read + parse one rollout file, failing fast with what went wrong — the

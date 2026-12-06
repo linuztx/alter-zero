@@ -808,7 +808,8 @@ an installer.
   - Esc opens the `/resume` picker;
   - `q` quits.
 
-  A headless `-p` run refuses a held conversation with exit 1.
+  A headless `-p` run refuses a held conversation with exit 1, naming it by
+  its id.
 - **Quit:** Ctrl+C, the `/quit` command, or Esc in the conversation while
   **idle, with an empty composer and no previous user message to edit** —
   mid-turn Esc interrupts, once a user message exists idle Esc arms the

@@ -347,8 +347,9 @@ page's grammar errors take the same shape over its six usage lines, the
   - `--resume {id}`: the finder above. No match → stderr + exit 1.
   - The chosen conversation's lock is taken **before** its file is read
     (`docs/sessions/session-lock.md`). Held by another alter-zero, a headless
-    run fails here: `This conversation is open in another app. Close it there
-    and try again.`, exit 1. The TUI goes on, to show it read-only.
+    run fails here: `This conversation is open in another app (session {id}).
+    Close it there and try again.`, exit 1, the id taken from the file's name
+    (`open_elsewhere_refusal`). The TUI goes on, to show it read-only.
   - The chosen file is read + parsed **here**; an unreadable/foreign file is
     the same fail-fast error. `StartupSession::Load` carries a
     `LoadedSession { path, rollout, lock }` into `run()`, so the in-TUI path
@@ -465,7 +466,7 @@ page's grammar errors take the same shape over its six usage lines, the
   (`docs/context/system-prompt.md`). **Phase 180**: `--continue` on a
   conversation another instance runs shows it read-only under the
   open-elsewhere notice, and a headless `-p -c` on it exits 1 with the
-  refusal (`docs/sessions/session-lock.md`).
+  refusal, which names the conversation (`docs/sessions/session-lock.md`).
 - `scripts/live_smoke.sh` Phase L4: against a real provider, the prompt
   shortcut's turn streams and settles, and `--resume {id} "…"` continues
   it.

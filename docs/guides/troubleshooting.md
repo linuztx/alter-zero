@@ -236,8 +236,9 @@ lists the running ones (`Get-Process alter-zero` in PowerShell). To carry on
 without it, press **f** to fork the conversation
 ([more](saving-and-resuming.md#a-conversation-open-in-another-terminal)).
 
-A headless run (`-p`) stops with `This conversation is open in another app.
-Close it there and try again.` for the same reason.
+A headless run (`-p`) stops with `This conversation is open in another app
+(session {id}). Close it there and try again.` for the same reason; the id is
+the one `--resume` takes, and the one the other terminal prints when it quits.
 
 ### A rewind or resume undid my own edits
 
