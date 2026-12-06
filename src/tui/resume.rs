@@ -478,7 +478,8 @@ impl Session<'_> {
     /// continue in a copy. The file is re-read and the conversation reloaded
     /// on its own model, and the recorder starts a conversation of its own,
     /// whose first sync writes the whole history to a new file under a new
-    /// id; the original keeps its owner. The working tree is left as it is —
+    /// id; the original keeps its owner. Its pictures are given files of the
+    /// fork's own ([`own_pictures`]). The working tree is left as it is —
     /// it is the other process's — and a checkpoint at the fork point lets a
     /// backtrack in the fork come back to it.
     pub(crate) fn fork_session(&mut self) -> std::io::Result<()> {
@@ -490,10 +491,13 @@ impl Session<'_> {
             return Ok(());
         };
         let Rollout {
-            items,
+            mut items,
             model: recorded_model,
             ..
         } = rollout;
+        // The original keeps its pictures, and the fork gets its own: either
+        // one's rewind deletes only its own files.
+        own_pictures(&mut items, &self.paste_dir);
         self.app.load_session(items);
         self.sync_task_registry();
         let model = self.restore_session_model(recorded_model.as_ref());
@@ -552,6 +556,25 @@ impl Session<'_> {
     }
 }
 
+/// A fork's pictures, made its own (`docs/sessions/session-lock.md`): each
+/// picture its messages carry gets a file in this process's paste folder
+/// `dir` ([`alter_zero::clipboard::own_image`]), and the message is pointed
+/// at it. Each conversation deletes the pictures its rewinds and edits let
+/// go of (`docs/input/image-paste.md`), so with a file each, neither takes
+/// the other's. A picture already gone keeps its path: the model is told it
+/// is unavailable, as it would have been.
+fn own_pictures(items: &mut [HistoryItem], dir: &Path) {
+    for item in items {
+        if let HistoryItem::Message(message) = item {
+            for path in &mut message.images {
+                if let Ok(owned) = alter_zero::clipboard::own_image(dir, path) {
+                    *path = owned;
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -583,5 +606,41 @@ mod tests {
     #[test]
     fn sessions_root_is_none_without_an_override_or_a_config_home() {
         assert_eq!(sessions_root_from(None, None), None);
+    }
+
+    /// `f` copies a conversation another alter-zero holds, and each of the
+    /// two deletes the pictures its rewinds and edits let go of
+    /// (`docs/input/image-paste.md`): the fork's messages carry files of
+    /// their own, so neither takes the other's.
+    #[test]
+    fn a_fork_carries_pictures_of_its_own() {
+        use alter_zero::app::{Message, Role};
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let holder = dir.path().join("image-cache").join("holder");
+        std::fs::create_dir_all(&holder).expect("the holder's paste folder");
+        let pasted = holder.join("1.png");
+        image::RgbaImage::new(2, 2)
+            .save(&pasted)
+            .expect("a picture");
+        let gone = holder.join("2.png");
+        let mut items = vec![HistoryItem::Message(Message {
+            role: Role::User,
+            text: "[Image #1] [Image #2]".to_string(),
+            timestamp: String::new(),
+            images: vec![pasted.clone(), gone.clone()],
+        })];
+        let fork = dir.path().join("image-cache").join("fork");
+        own_pictures(&mut items, &fork);
+        let HistoryItem::Message(message) = &items[0] else {
+            unreachable!("a message stays a message");
+        };
+        assert!(message.images[0].starts_with(&fork), "{:?}", message.images);
+        assert_eq!(
+            message.images[1], gone,
+            "a picture already gone keeps its path"
+        );
+        std::fs::remove_file(&pasted).expect("the holder's rewind");
+        assert!(message.images[0].is_file(), "the fork lost its picture");
     }
 }

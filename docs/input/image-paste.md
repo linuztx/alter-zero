@@ -456,7 +456,16 @@ records the drops; the file I/O stays at the boundary). *Submitted* images
 stay in the paste folder deliberately: the backend reads them by path — again
 on every history re-send — a `/resume` draws them, and the model is told the
 path, so unlike codex's temp files they are **not** left to an OS temp cleaner
-(*Where a paste is saved*).
+(*Where a paste is saved*). A rewind is the one way a submitted picture goes:
+the user messages after the one it rewinds to are dropped and their pictures
+deleted, and that one's pictures come back to the composer, where an edit can
+drop them (`docs/input/backtrack.md`). A path two conversations shared would
+let either one's rewind take the other's picture, so a fork (`f` on the
+open-elsewhere notice, `docs/sessions/session-lock.md`) gives each picture of
+the conversation it copies a file of its own in its paste folder
+(`clipboard::own_image`): a hard link where the filesystem allows one, so no
+byte is copied and removing either name leaves the other whole, else a
+verbatim copy.
 
 `Cargo.toml` gains `arboard` (with `wayland-data-control`), `image`
 (`jpeg,png,gif,webp`, default features off), and `tempfile` — plus, on Linux
@@ -576,7 +585,10 @@ renders `[Image #N]` as a text marker. The `?` shortcuts band gains a
   `next_image_number` (one past the highest numbered name, non-numeric names
   ignored), pastes numbered in order across every path with no staging file
   left behind, a picture already in the folder never overwritten, and the
-  folder created on first use.
+  folder created on first use. `own_image`, a fork's picture: a file in the
+  second folder that outlives the first one's removal and the other way
+  round, under the folder's next number with the folder made, and a picture
+  already gone refused with no folder made.
 - `paste.rs`: `next_image_placeholder` (base `#1`, `#k+1` disambiguation, gaps
   after deletion), the generalised `placeholder_to_delete` over a
   `(String, PathBuf)` list, and `annotate_image_placeholders` (each

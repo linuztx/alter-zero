@@ -508,6 +508,57 @@ pub(crate) fn keep_numbered(
     ))
 }
 
+/// Give the pasted picture at `picture` a file of its own in the paste folder
+/// `dir`, under the folder's next number, and return that path — what a fork
+/// does with each picture of the conversation it copies
+/// (`docs/sessions/session-lock.md`). Each conversation deletes the pictures
+/// its rewinds and edits let go of (`docs/input/image-paste.md`), so a file
+/// the two shared would let either one take the other's.
+///
+/// A **hard link** where the filesystem allows one: no byte is copied, and
+/// removing either name leaves the other whole. A link is never made over a
+/// name that exists, so two takers of one number can't both win it, as with
+/// `keep_numbered`'s exclusive create. Where no link can be made, a verbatim
+/// copy (`copy_file_into`). A picture already gone is an `Err`, with no
+/// folder made for it.
+///
+/// # Errors
+///
+/// When `picture` is no file, or neither a link nor a copy can be made.
+pub fn own_image(dir: &Path, picture: &Path) -> Result<PathBuf, String> {
+    if !picture.is_file() {
+        return Err(format!("{} is not there", picture.display()));
+    }
+    let ext = picture
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map_or_else(|| "png".to_string(), str::to_ascii_lowercase);
+    std::fs::create_dir_all(dir).map_err(|e| format!("could not create {}: {e}", dir.display()))?;
+    link_numbered(dir, picture, &ext).or_else(|_| copy_file_into(dir, picture, &ext))
+}
+
+/// Hard-link `picture` into `dir` as `{N}.{ext}` under the folder's next free
+/// number ([`next_image_number`]), stepping past a number a paste in flight
+/// took first.
+fn link_numbered(dir: &Path, picture: &Path, ext: &str) -> io::Result<PathBuf> {
+    let names: Vec<String> = std::fs::read_dir(dir)?
+        .filter_map(|entry| Some(entry.ok()?.file_name().to_string_lossy().into_owned()))
+        .collect();
+    let mut number = next_image_number(names.iter().map(String::as_str));
+    for _ in 0..NUMBER_RETRIES {
+        let target = dir.join(format!("{number}.{ext}"));
+        match std::fs::hard_link(picture, &target) {
+            Ok(()) => return Ok(target),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => number += 1,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "no free number for the picture",
+    ))
+}
+
 /// The eight bytes every PNG opens with.
 #[cfg(any(target_os = "macos", test))]
 const PNG_SIGNATURE: [u8; 8] = *b"\x89PNG\r\n\x1a\n";
@@ -912,6 +963,61 @@ mod tests {
         let png = tiny_png();
         let path = stream_encoded_image_into(&dir, &mut &png[..], "png").unwrap();
         assert_eq!(path, dir.join("1.png"));
+    }
+
+    // ===== a forked conversation's pictures (docs/sessions/session-lock.md) =====
+
+    #[test]
+    fn a_picture_owned_in_a_second_folder_outlives_the_firsts_removal_both_ways() {
+        // A fork carries the pictures of the conversation it copies, and each
+        // conversation deletes the ones its rewinds and edits let go of: the
+        // two must never share a file.
+        let (holder, fork) = (store(), store());
+        let png = tiny_png();
+        let first = holder.path().join("1.png");
+        std::fs::write(&first, &png).unwrap();
+        let owned = own_image(fork.path(), &first).expect("owned");
+        std::fs::remove_file(&first).unwrap();
+        assert_eq!(
+            std::fs::read(&owned).ok(),
+            Some(png.clone()),
+            "the holder's rewind took the fork's picture"
+        );
+        let second = holder.path().join("2.png");
+        std::fs::write(&second, &png).unwrap();
+        let owned = own_image(fork.path(), &second).expect("owned");
+        std::fs::remove_file(&owned).unwrap();
+        assert!(
+            second.is_file(),
+            "the fork's rewind took the holder's picture"
+        );
+    }
+
+    #[test]
+    fn an_owned_picture_takes_the_folders_next_number_and_makes_the_folder() {
+        let (holder, home) = (store(), store());
+        let fork = home.path().join("image-cache").join("fork");
+        let picture = holder.path().join("7.png");
+        std::fs::write(&picture, tiny_png()).unwrap();
+        let owned = own_image(&fork, &picture).expect("owned");
+        assert_eq!(
+            owned,
+            fork.join("1.png"),
+            "the folder made, its first number"
+        );
+        std::fs::write(fork.join("2.png"), tiny_png()).unwrap();
+        let owned = own_image(&fork, &picture).expect("owned");
+        assert_eq!(owned, fork.join("3.png"), "past every number taken");
+    }
+
+    #[test]
+    fn a_picture_already_gone_is_not_owned_and_leaves_no_folder() {
+        // Its message keeps the path it had, and the model's note that the
+        // picture is unavailable says so, as it would have.
+        let (holder, home) = (store(), store());
+        let fork = home.path().join("fork");
+        assert!(own_image(&fork, &holder.path().join("1.png")).is_err());
+        assert!(!fork.exists(), "a folder made for nothing");
     }
 
     // ===== bounding the store (docs/input/image-paste.md) =====

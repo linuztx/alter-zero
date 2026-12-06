@@ -20,7 +20,11 @@
 #      the notice; `q` quits printing no resume hint, as it recorded nothing;
 #   6. instance E's `n` leaves the conversation to its holder for a new one:
 #      the transcript goes with the notice, the composer comes back, and E's
-#      next turn records a file of its own, which neither other file sees.
+#      next turn records a file of its own, which neither other file sees;
+#   7. instance G forks a conversation with a pasted picture that F holds:
+#      the fork's file names a picture of its own in G's paste folder, which
+#      outlives the holder's file (each conversation deletes the pictures its
+#      rewinds let go of, so the two must never share one).
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
@@ -30,6 +34,8 @@ S180B="${S}_heldB"
 S180C="${S}_heldC"
 S180D="${S}_heldD"
 S180E="${S}_heldE"
+S180F="${S}_heldF"
+S180G="${S}_heldG"
 O180_TITLE="This conversation is open in another app"
 O180_MESSAGE="Close it there and press R to continue here."
 O180_HINT="r retry · f fork · n new chat · esc other chats · q quit"
@@ -128,6 +134,42 @@ wait_file 5 "${o180_new_file:-/nonexistent}" -F "a new one here" ||
 	fail "E's turn after n never reached its own file"
 wait_summaries 20.1 "$S180E" 1 -S -60 >/dev/null
 
+# 7. F holds a conversation with a pasted picture, in a sessions dir of its
+#    own so the counts above stay as they are; G forks it.
+O180_PIC_SESS="$(mktemp -d "$SMOKE_TMP/o180pics.XXXXXX")"
+O180_PIC_DIR="$(mktemp -d "$SMOKE_TMP/o180picdir.XXXXXX")"
+O180_PIC_PNG64='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+# The holder's paste folder: where its Ctrl+V put the picture.
+o180_pic="$SMOKE_CFG/image-cache/o180holder/1.png"
+mkdir -p "$O180_PIC_SESS/2026/12/06" "${o180_pic%/*}"
+printf '%s' "$O180_PIC_PNG64" | base64 -d >"$o180_pic"
+o180_pic_file="$O180_PIC_SESS/2026/12/06/rollout-2026-12-06T10-00-00-180f0000.jsonl"
+{
+	printf '{"timestamp":"2026-12-06T10:00:00.000Z","type":"session_meta","payload":{"id":"smoke-180f","timestamp":"2026-12-06T10:00:00.000Z","cwd":"%s","model":"dummy_model_name","originator":"alter-zero","version":"0.1.0"}}\n' "$O180_PIC_DIR"
+	printf '{"timestamp":"2026-12-06T10:00:01.000Z","type":"message","payload":{"role":"user","text":"[Image #1] what is this","timestamp":"10:00 AM","images":["%s"]}}\n' "$o180_pic"
+	printf '{"timestamp":"2026-12-06T10:00:02.000Z","type":"message","payload":{"role":"assistant","text":"A single pixel.","timestamp":"10:00 AM"}}\n'
+} >"$o180_pic_file"
+O180_PIC_APP="env $CFG_ENV_NOHIST ALTER_ZERO_SESSIONS_DIR=$O180_PIC_SESS ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS $BIN_ABS --resume 180f0000"
+# The fork's file, once its first record is written: the one beside F's.
+o180_pic_fork() { find "$O180_PIC_SESS" -type f -name 'rollout-*.jsonl' | grep -vxF "$o180_pic_file" | head -1; }
+o180_pic_forked() { [ -n "$(o180_pic_fork)" ] && grep -q '"images"' "$(o180_pic_fork)"; }
+launch -c "$O180_PIC_DIR" "$S180F" 80 24 "$O180_PIC_APP"
+launch -c "$O180_PIC_DIR" -w "$O180_TITLE" "$S180G" 80 24 "$O180_PIC_APP"
+keys "$S180G" f
+wait_pane 5 "$S180G" -S -60 -- -F "$O180_FORKED" >/dev/null || fail "G's f never forked F's conversation"
+poll 5 o180_pic_forked || fail "the fork never recorded the conversation it copied"
+o180_pic_fork_file="$(o180_pic_fork)"
+# The picture the fork's message names.
+o180_pic_owned="$(grep -o '"images":\["[^"]*"' "${o180_pic_fork_file:-/nonexistent}" | head -1 | sed 's/^"images":\["//; s/"$//')"
+note "G's f on F's conversation with a picture: the fork names $o180_pic_owned"
+case "$o180_pic_owned" in
+"$SMOKE_CFG"/image-cache/*) o180_pic_where="the config home's image-cache" ;;
+*) o180_pic_where="elsewhere" ;;
+esac
+# F's rewind past the message would delete its picture: the fork's stays.
+rm -f "$o180_pic"
+o180_pic_kept="$(cmp -s "${o180_pic_owned:-/nonexistent}" <(printf '%s' "$O180_PIC_PNG64" | base64 -d) && echo kept || echo lost)"
+
 # Phase 180: the session lock and the open-elsewhere notice.
 expect_has "$o180_held" -F "$O180_TITLE" "B's --continue on a conversation A holds showed no open-elsewhere notice"
 expect_has "$o180_held" -F "r to retry" "the notice's title row lacks 'r to retry'"
@@ -155,3 +197,9 @@ expect_ne "$(count_bare_prompts "$o180_new")" "0" "the composer never came back 
 expect_file_lacks "${o180_new_file:-/nonexistent}" -F "$USER_MSG" "the new conversation's file carried the read-only transcript"
 expect_file_lacks "$o180_rollout" -F "a new one here" "the new conversation's turn reached the held file"
 expect_file_lacks "${o180_fork_file:-/nonexistent}" -F "a new one here" "the new conversation's turn reached the fork's file"
+expect_ne "$o180_pic_owned" "" "the fork's file names no picture"
+expect_ne "$o180_pic_owned" "$o180_pic" "the fork's message names the holder's own picture file"
+expect_eq "$o180_pic_where" "the config home's image-cache" "the fork's picture is not in a paste folder"
+expect_ne "${o180_pic_owned%/*}" "${o180_pic%/*}" "the fork's picture is in the holder's paste folder"
+expect_eq "$o180_pic_kept" "kept" "the fork lost its picture with the holder's file"
+expect_file_has "$o180_pic_file" -F "$o180_pic" "the holder's file no longer names its own picture"

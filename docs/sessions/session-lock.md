@@ -169,7 +169,7 @@ to a new conversation as codex's command center does:
 | Key | Does |
 | --- | --- |
 | `r` | `Action::RetrySession`: take the lock again. Taken, the conversation is resumed as a `/resume` pick resumes it, **re-read from disk** (the other process may have added turns since it was shown), with its checkpoint restore, its model and its `SessionStart`; the composer returns with any draft in it. Still taken elsewhere, the transcript is re-read and repainted (it may have grown) under a `Still open in another app` toast |
-| `f` | `Action::ForkSession`: continue in a copy. The file is re-read, the conversation reloaded on its own model, and the recorder starts a new conversation whose first `sync` writes the whole history to a new file under a new id. The original keeps its owner. The working tree is left as it is (it is the other process's), and a checkpoint at the fork point lets a backtrack in the fork come back to it. A `Forked into a new conversation` toast confirms it |
+| `f` | `Action::ForkSession`: continue in a copy. The file is re-read, the conversation reloaded on its own model, and the recorder starts a new conversation whose first `sync` writes the whole history to a new file under a new id. The original keeps its owner. Each pasted picture its messages carry gets a file of the fork's own in this process's paste folder (`own_pictures`, `clipboard::own_image`): a hard link where the filesystem allows one, else a copy. Each conversation deletes the pictures its rewinds and edits let go of (`docs/input/image-paste.md`), so a path the two shared would let either delete the other's. The working tree is left as it is (it is the other process's), and a checkpoint at the fork point lets a backtrack in the fork come back to it. A `Forked into a new conversation` toast confirms it |
 | `n` | `Action::Clear`: leave the conversation to its holder and start a new one here, as `/clear` does (`App::clear_conversation` closes the notice with the slate). The transcript goes with a purge rebuild, the composer comes back with any held draft or `[PROMPT]` in it, and the next turn records a file of its own. No `SessionEnd` for the conversation shown; `SessionStart(clear)` for the new one |
 | Esc | `Action::OpenResumePicker`: the `/resume` picker, to pick another conversation. Dismissed, it returns to the notice |
 | `q`, Ctrl+C | `Action::Quit`. No resume hint is printed: this process recorded nothing |
@@ -233,6 +233,10 @@ refused without one.
 - **Keyed by the file, not the conversation id.** A copy of a rollout made by
   hand is a file of its own and gets a lock of its own. A hard link to a rollout
   gets one too (`rollout_file` follows symlinks only).
+- **A fork's pictures count twice toward the paste store's cap.** They are
+  hard links, and the startup sweep sums each session folder's files by
+  their size, so a picture in both folders is counted in each and the oldest
+  folders may go a little sooner (`docs/input/image-paste.md`).
 - **Network filesystems** lock as well as their `flock` does: Linux NFS emulates
   it with byte-range locks, which work across machines; a mount with
   `local_lock` keeps them on one machine.
@@ -304,7 +308,9 @@ refused without one.
   from the notice to the picker and back with Esc, and quits with `q`,
   printing no resume hint. A fifth leaves with `n`: the notice and the
   transcript go, the composer comes back, and its turn records a file that
-  neither other file sees.
+  neither other file sees. A seventh forks a hand-written conversation with a
+  pasted picture that a sixth holds: the fork's file names a picture in the
+  seventh's own paste folder, which outlives the holder's file.
 - `scripts/smoke.sh` Phase 133 (the hooks, through a stub provider): a holder
   resumes a conversation; a second instance opens it read-only and quits from
   the notice, firing nothing; a third leaves it with `n`, firing
