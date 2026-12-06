@@ -1285,7 +1285,7 @@ impl ReplySource for LlmBackend {
                     pending.extend(steer.take().into_iter().map(agent::PendingInput::User));
                     pending
                 },
-                |calls| {
+                |_, calls| {
                     // A subagent launch is an action of this turn too — the
                     // classifier should see `Agent(explore the repo)` beside
                     // the calls that follow it.
@@ -2314,7 +2314,7 @@ fn spawn_subagent_run(
             },
             // Subagents cannot nest agents (the tool isn't offered; a
             // hallucinated call is declined recoverably).
-            |calls| {
+            |_, calls| {
                 calls
                     .iter()
                     .map(|call| {
@@ -2442,7 +2442,7 @@ fn spawn_agent_summary(
             // declined, and the loop asks again.
             |_, _| tools::ToolOutcome::error("the summarizer runs no tools"),
             Vec::new,
-            |calls| {
+            |_, calls| {
                 calls
                     .iter()
                     .map(|call| {

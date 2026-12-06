@@ -92,18 +92,21 @@ Two layers, mirroring background shells (`docs/tools/background.md`):
   status — everything the footer list, the Ctrl+O cells, and the agent
   session view render.
 
-`llm::agent::run_agent` gains one closure, `run_agents(&[ToolCallRequest]) ->
-Vec<(call_id, output)>`: a round's calls are partitioned (`agent` vs the
-rest); agent calls are handed to the closure (which launches them all
-concurrently, emits the events above, waits for foreground completion —
-`AgentRegistry::wait_for_group`, which ends on the group settling, the parent
-cancel or the Ctrl+B latch, and sleeps until one of the three rings it — and
-returns each call's tool result); the rest execute exactly as before; results
-append in the original call order. The wait used to poll all three every
-30 ms, which kept the lead's thread waking 33 times a second for as long as a
-subagent's permission prompt waited on the user
-(`docs/performance/idle-cpu.md`). The closure is a no-op fake in the unit tests
-and `llm::backend`'s real launcher in production.
+`llm::agent::run_agent` gains one closure, `run_agents(&[ChatMessage],
+&[ToolCallRequest]) -> Vec<(call_id, output)>`: a round's calls are
+partitioned (`agent` vs the rest); agent calls are handed to the closure
+(which launches them all concurrently, emits the events above, waits for
+foreground completion — `AgentRegistry::wait_for_group`, which ends on the
+group settling, the parent cancel or the Ctrl+B latch, and sleeps until one of
+the three rings it — and returns each call's tool result); the rest execute
+exactly as before; results append in the original call order. The closure is
+handed the conversation as it stands at the launch too: every message up to
+and including the assistant message that made the calls, and no result of
+that round yet, since the launches run before the round's other calls. The
+wait used to poll all three every 30 ms, which kept the lead's thread waking
+33 times a second for as long as a subagent's permission prompt waited on the
+user (`docs/performance/idle-cpu.md`). The closure is a no-op fake in the unit
+tests and `llm::backend`'s real launcher in production.
 
 ## The registry (`agents::AgentRegistry` — boundary, like `background`)
 
