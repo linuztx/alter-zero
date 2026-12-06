@@ -41,7 +41,9 @@ release heading when a version is cut.
   Zero no longer starts any other process. The model's tool set is put
   together once per backend instead of once per tool it offers, which also
   makes `/model` switches and `/settings` changes that rebuild the backend
-  quicker. Together the first frame comes about 3 ms sooner
+  quicker. The built-in skills and agent types on disk are compared with this
+  release's copies before anything is hashed, so a relaunch hashes none of
+  them. Together the first frame comes about 3 ms sooner
   (`docs/performance/startup.md`).
 
 ### Fixed

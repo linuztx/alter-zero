@@ -10,7 +10,9 @@
 //! Pure at the core: the shipped history (`prompts/shipped.sha256`), the
 //! `.alter-zero-builtins.json` record, [`plan_sync`] over an injected read of
 //! the directory, and the wording of the two notices. [`sync`] is the one
-//! boundary function: it reads, plans and writes.
+//! boundary function: it reads, plans and writes. Its read compares a file
+//! with this release's bytes before hashing it, so an ordinary launch hashes
+//! nothing on disk (`docs/performance/startup.md`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
@@ -315,6 +317,17 @@ pub enum OnDisk {
     Unreadable,
 }
 
+/// What this release ships at a path, handed to the read in [`plan_sync`]: a
+/// file holding exactly these bytes hashes to `hash`, so the read can compare
+/// the bytes instead of hashing them (`docs/performance/startup.md`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shipped<'a> {
+    /// This release's version of the file.
+    pub contents: &'a str,
+    /// Its hash, as [`sha256_hex`] gives it.
+    pub hash: &'a str,
+}
+
 /// One step of a sync, each naming the built-in file it serves.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
@@ -392,7 +405,8 @@ pub struct SyncPlan {
 ///
 /// `files` is this release's built-ins for the directory — `(path, bytes)`,
 /// the path relative to it — and `read` says what a path in the directory
-/// holds. Each file is decided on its own; a file this release no longer
+/// holds, told what this release ships there ([`Shipped`]) where it ships
+/// anything. Each file is decided on its own; a file this release no longer
 /// ships is removed only when no file of its built-in was edited, and never
 /// when it is a symlink.
 ///
@@ -408,7 +422,7 @@ pub fn plan_sync(
     history: &ShippedHistory<'_>,
     manifest: &Manifest,
     offer: bool,
-    mut read: impl FnMut(&str) -> OnDisk,
+    mut read: impl FnMut(&str, Option<Shipped<'_>>) -> OnDisk,
 ) -> SyncPlan {
     let prefix = format!("prompts/{}/", kind.dir_name());
     // The files a release listed for this directory and this one no longer
@@ -419,13 +433,21 @@ pub fn plan_sync(
         .filter_map(|key| key.strip_prefix(prefix.as_str()))
         .filter(|relative| !files.iter().any(|(file, _)| file == relative))
         .collect();
-    // What each path the seed owns holds, read once.
-    let disk: BTreeMap<&str, OnDisk> = files
+    // This release's hash of each file it ships, made once.
+    let hashes: Vec<String> = files
         .iter()
-        .map(|(file, _)| *file)
-        .chain(retired.iter().copied())
-        .map(|relative| (relative, read(relative)))
+        .map(|(_, contents)| sha256_hex(contents.as_bytes()))
         .collect();
+    // What each path the seed owns holds, read once — a shipped one told this
+    // release's version, so a file that is it byte for byte is known without
+    // being hashed.
+    let mut disk: BTreeMap<&str, OnDisk> = BTreeMap::new();
+    for ((file, contents), hash) in files.iter().zip(&hashes) {
+        disk.insert(*file, read(file, Some(Shipped { contents, hash })));
+    }
+    for relative in &retired {
+        disk.insert(*relative, read(relative, None));
+    }
     let ours = |relative: &str, hash: &str| history.knows(&kind.history_key(relative), hash);
     // The built-ins one of whose files the user edited: they keep every file
     // a release retired, since an edited file may still use one.
@@ -440,13 +462,13 @@ pub fn plan_sync(
         .collect();
     // What the `.new` beside a file holds — read only where an offer is
     // being made or one stands, so an ordinary launch reads none.
-    let mut slot = |relative: &str| read(&format!("{relative}{OFFER_SUFFIX}"));
+    let mut slot = |relative: &str| read(&format!("{relative}{OFFER_SUFFIX}"), None);
 
     let mut writes = Vec::new();
     let mut removals = Vec::new();
     let mut record = manifest.clone();
-    for (file, contents) in files {
-        let current = sha256_hex(contents.as_bytes());
+    for ((file, contents), current) in files.iter().zip(&hashes) {
+        let current = current.as_str();
         let key = kind.history_key(file);
         let offered = manifest.offered(file);
         let step = |make: fn(String, &'static str) -> Step| make((*file).to_string(), contents);
@@ -455,17 +477,17 @@ pub fn plan_sync(
         let settled = match &disk[file] {
             OnDisk::Missing => {
                 writes.push(step(|file, contents| Step::Seed { file, contents }));
-                record.settle(file, &current);
+                record.settle(file, current);
                 true
             }
             OnDisk::Unreadable => false,
             OnDisk::File(hash) | OnDisk::Link(hash) if *hash == current => {
-                record.settle(file, &current);
+                record.settle(file, current);
                 true
             }
             OnDisk::File(hash) | OnDisk::Link(hash) if history.knows(&key, hash) => {
                 writes.push(step(|file, contents| Step::Update { file, contents }));
-                record.settle(file, &current);
+                record.settle(file, current);
                 true
             }
             OnDisk::File(_) | OnDisk::Link(_) => {
@@ -474,7 +496,7 @@ pub fn plan_sync(
                 // started from — and never against a base a newer release
                 // wrote, which this binary cannot know.
                 match manifest.base(file).or_else(|| history.baseline(&key)) {
-                    Some(base) if base == current => record.set_base(file, &current),
+                    Some(base) if base == current => record.set_base(file, current),
                     Some(base) if !history.knows(&key, base) => {}
                     // The offer is made once: a run that cannot show it
                     // leaves it, record and all, for one that can.
@@ -484,10 +506,10 @@ pub fn plan_sync(
                         // Anything else there is the user's — a merge in
                         // progress — and the offer waits for it.
                         if beside == OnDisk::Missing
-                            || offer_is_ours(&beside, Some(&current), offered)
+                            || offer_is_ours(&beside, Some(current), offered)
                         {
                             writes.push(step(|file, contents| Step::Offer { file, contents }));
-                            record.offer(file, &current);
+                            record.offer(file, current);
                         }
                     }
                 }
@@ -496,7 +518,7 @@ pub fn plan_sync(
         };
         // A file as a release wrote it needs no offer: one standing beside
         // it is over, and its `.new` goes if it is still the offer.
-        if settled && offered.is_some() && offer_is_ours(&slot(file), Some(&current), offered) {
+        if settled && offered.is_some() && offer_is_ours(&slot(file), Some(current), offered) {
             removals.push(Step::Tidy {
                 file: (*file).to_string(),
             });
@@ -637,7 +659,7 @@ pub fn sync_with(
             // as it always was — and nothing more.
             for (file, contents) in files {
                 let target = dir.join(file);
-                if read_on_disk(&target) == OnDisk::Missing
+                if read_on_disk(&target, None) == OnDisk::Missing
                     && let Err(err) = write_file(&target, contents)
                 {
                     report.errors.push(SyncError {
@@ -674,7 +696,7 @@ pub fn sync_with(
         history,
         &manifest,
         offer && keep_record,
-        |relative| read_on_disk(&dir.join(relative)),
+        |relative, shipped| read_on_disk(&dir.join(relative), shipped),
     );
     let mut record = plan.manifest;
     let mut updated = BTreeSet::new();
@@ -733,6 +755,23 @@ pub fn sync_with(
     report
 }
 
+thread_local! {
+    /// How many files on disk this thread has hashed — the test hook for what
+    /// a launch's sync costs (`docs/performance/startup.md`), `ui::frame_memo`'s
+    /// pattern: a cost is only pinned by counting it.
+    static FILES_HASHED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+fn count_file_hashed() {
+    FILES_HASHED.with(|hashed| hashed.set(hashed.get().saturating_add(1)));
+}
+
+/// How many files on disk this thread has hashed.
+#[cfg(test)]
+fn files_hashed() -> u64 {
+    FILES_HASHED.with(std::cell::Cell::get)
+}
+
 /// `path` opened for reading when it is a regular file, a link followed, and
 /// `None` when it is anything else — a directory, a FIFO, a device. Opened
 /// without blocking, so a FIFO with no writer cannot hold the launch up, and
@@ -751,8 +790,11 @@ fn open_regular(path: &Path) -> std::io::Result<Option<std::fs::File>> {
 
 /// What the file at `path` holds: its hash, read through a bounded buffer —
 /// through a symlink too, which is told apart so it is never removed.
-/// Anything that is not a regular file is never read.
-fn read_on_disk(path: &Path) -> OnDisk {
+/// Anything that is not a regular file is never read. Told what this release
+/// ships there, the read compares the file with it and hashes only one that
+/// parts from it: a file that is this release's byte for byte hashes to the
+/// hash it was handed.
+fn read_on_disk(path: &Path, shipped: Option<Shipped<'_>>) -> OnDisk {
     use sha2::{Digest, Sha256};
     let link = std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink());
     let file = match open_regular(path) {
@@ -764,22 +806,44 @@ fn read_on_disk(path: &Path) -> OnDisk {
     // One byte past the bound: a file that long hashes to something no
     // release wrote, which is what it is.
     let mut bounded = file.take(READ_MAX_BYTES + 1);
-    let mut hasher = Sha256::new();
+    // How much of this release's version the file has matched so far. The
+    // hash starts only where the two part, from the bytes they shared.
+    let expected = shipped.map_or(&[][..], |shipped| shipped.contents.as_bytes());
+    let mut matched = 0;
+    let mut hasher = shipped.is_none().then(Sha256::new);
     let mut buffer = [0_u8; 8192];
     loop {
         match bounded.read(&mut buffer) {
-            Ok(0) => {
-                let hash = hex(&hasher.finalize());
-                return if link {
-                    OnDisk::Link(hash)
+            Ok(0) => break,
+            Ok(n) => {
+                let chunk = &buffer[..n];
+                if let Some(hasher) = hasher.as_mut() {
+                    hasher.update(chunk);
+                } else if expected[matched..].starts_with(chunk) {
+                    matched += n;
                 } else {
-                    OnDisk::File(hash)
-                };
+                    let mut parted = Sha256::new_with_prefix(&expected[..matched]);
+                    parted.update(chunk);
+                    hasher = Some(parted);
+                }
             }
-            Ok(n) => hasher.update(&buffer[..n]),
             Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
             Err(_) => return OnDisk::Unreadable,
         }
+    }
+    let hash = match (shipped, hasher) {
+        (Some(shipped), None) if matched == expected.len() => shipped.hash.to_string(),
+        (_, hasher) => {
+            count_file_hashed();
+            // A file cut short holds just the bytes it matched.
+            let hasher = hasher.unwrap_or_else(|| Sha256::new_with_prefix(&expected[..matched]));
+            hex(&hasher.finalize())
+        }
+    };
+    if link {
+        OnDisk::Link(hash)
+    } else {
+        OnDisk::File(hash)
     }
 }
 
@@ -1014,7 +1078,7 @@ mod tests {
             &ShippedHistory::parse(history),
             manifest,
             offer,
-            |path| disk.get(path).cloned().unwrap_or(OnDisk::Missing),
+            |path, _| disk.get(path).cloned().unwrap_or(OnDisk::Missing),
         )
     }
 
@@ -1218,6 +1282,49 @@ mod tests {
         );
         assert!(plan.steps.is_empty(), "{:?}", plan.steps);
         assert_eq!(plan.manifest.base(SKILL), Some(hash(NEW).as_str()));
+    }
+
+    #[test]
+    fn each_shipped_path_is_read_knowing_this_releases_version() {
+        // So the read can tell a file that is this release's byte for byte
+        // without hashing it. A path this release does not ship, and the
+        // `.new` beside a file, are read told nothing.
+        const OLD_SCRIPT: &str = "print('retired')\n";
+        let script = "web-search/scripts/old.py";
+        let history = history_text(&[(SKILL, OLD), (SKILL, NEW), (script, OLD_SCRIPT)]);
+        let mut asked = Vec::new();
+        let plan = plan_sync(
+            BuiltinKind::Skills,
+            &[(SKILL, NEW)],
+            &ShippedHistory::parse(&history),
+            &Manifest::default(),
+            true,
+            |path, shipped| {
+                asked.push((
+                    path.to_string(),
+                    shipped.map(|shipped| (shipped.contents.to_string(), shipped.hash.to_string())),
+                ));
+                if path == SKILL {
+                    file(MINE)
+                } else {
+                    OnDisk::Missing
+                }
+            },
+        );
+        assert!(
+            matches!(plan.steps.as_slice(), [Step::Offer { .. }]),
+            "an edit is offered this release's version, so its `.new` is read: {:?}",
+            plan.steps
+        );
+        asked.sort();
+        assert_eq!(
+            asked,
+            vec![
+                (SKILL.to_string(), Some((NEW.to_string(), hash(NEW)))),
+                (format!("{SKILL}{OFFER_SUFFIX}"), None),
+                (script.to_string(), None),
+            ]
+        );
     }
 
     #[test]
@@ -1775,7 +1882,7 @@ mod tests {
             &history,
             &Manifest::default(),
             true,
-            |path| disk.get(path).cloned().unwrap_or(OnDisk::Missing),
+            |path, _| disk.get(path).cloned().unwrap_or(OnDisk::Missing),
         );
         assert_eq!(
             plan.steps,
@@ -1983,6 +2090,114 @@ mod tests {
             inode,
             "an ordinary launch rewrites nothing"
         );
+    }
+
+    #[test]
+    fn an_ordinary_launch_hashes_no_file_on_disk() {
+        // Every built-in as this release wrote it: each is compared with
+        // this release's bytes, and none is hashed
+        // (`docs/performance/startup.md`).
+        const NOTES: &str = "notes for the skill\n";
+        let files = [(SKILL, NEW), ("web-search/notes.md", NOTES)];
+        let versions = [(SKILL, OLD), (SKILL, NEW), ("web-search/notes.md", NOTES)];
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let dir = tmp.path().to_path_buf();
+        put(&dir, SKILL, OLD);
+        let first = files_hashed();
+        let _ = sync_over(&dir, &files, &versions);
+        assert_eq!(files_hashed() - first, 1, "the older copy is hashed");
+        let again = files_hashed();
+        let report = sync_over(&dir, &files, &versions);
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        assert!(report.updated.is_empty(), "{report:?}");
+        assert_eq!(
+            files_hashed() - again,
+            0,
+            "nothing differs, nothing is hashed"
+        );
+    }
+
+    #[test]
+    fn a_file_holding_this_releases_bytes_is_read_without_hashing_it() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        put(tmp.path(), SKILL, NEW);
+        let path = tmp.path().join(SKILL);
+        let current = hash(NEW);
+        let shipped = Shipped {
+            contents: NEW,
+            hash: &current,
+        };
+        let before = files_hashed();
+        assert_eq!(read_on_disk(&path, None), OnDisk::File(current.clone()));
+        assert_eq!(files_hashed() - before, 1, "a read told nothing hashes");
+        assert_eq!(
+            read_on_disk(&path, Some(shipped)),
+            OnDisk::File(current.clone())
+        );
+        assert_eq!(files_hashed() - before, 1, "a read told the bytes compares");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_this_releases_bytes_is_read_without_hashing_it() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        put(tmp.path(), "dotfiles/SKILL.md", NEW);
+        std::fs::create_dir_all(tmp.path().join("web-search")).expect("mkdir");
+        let path = tmp.path().join(SKILL);
+        std::os::unix::fs::symlink(tmp.path().join("dotfiles/SKILL.md"), &path).expect("link");
+        let current = hash(NEW);
+        let before = files_hashed();
+        assert_eq!(
+            read_on_disk(
+                &path,
+                Some(Shipped {
+                    contents: NEW,
+                    hash: &current
+                })
+            ),
+            OnDisk::Link(current.clone())
+        );
+        assert_eq!(files_hashed() - before, 0, "{}", path.display());
+    }
+
+    #[test]
+    fn a_file_that_parts_from_this_releases_bytes_hashes_as_its_own() {
+        // Wherever the bytes part — a changed byte, a file cut short, one
+        // that runs on, before or past a read buffer's worth — the answer is
+        // the file's own hash, as a read told nothing gives.
+        let long = "0123456789abcdef".repeat(1_250); // 20,000 bytes
+        let buffer = "x".repeat(8_192);
+        let cases: Vec<(&str, String)> = vec![
+            (NEW, NEW.replace("new body", "nEw body")),
+            (NEW, NEW[..NEW.len() - 3].to_string()),
+            (NEW, format!("{NEW}more\n")),
+            (NEW, String::new()),
+            ("", "anything\n".to_string()),
+            (&long, format!("{}#{}", &long[..9_000], &long[9_001..])),
+            (&long, long[..12_000].to_string()),
+            (&long, format!("{long}#")),
+            (&buffer, format!("{buffer}#")),
+            (&buffer, buffer[..8_191].to_string()),
+        ];
+        for (shipped, on_disk) in &cases {
+            let tmp = tempfile::tempdir().expect("tempdir");
+            put(tmp.path(), SKILL, on_disk);
+            let path = tmp.path().join(SKILL);
+            let current = hash(shipped);
+            assert_eq!(
+                read_on_disk(
+                    &path,
+                    Some(Shipped {
+                        contents: shipped,
+                        hash: &current
+                    })
+                ),
+                OnDisk::File(hash(on_disk)),
+                "{} bytes shipped, {} on disk",
+                shipped.len(),
+                on_disk.len()
+            );
+        }
     }
 
     #[test]

@@ -86,6 +86,7 @@ back to back.
 | --- | --- | --- |
 | [Looking for git instead of running it](#looking-for-git-instead-of-running-it) | 5.7 ms | 3.8 ms |
 | [Assembling the tool set once](#assembling-the-tool-set-once) | 3.5 ms | 2.5 ms |
+| [Comparing the built-ins before hashing them](#comparing-the-built-ins-before-hashing-them) | 2.6 ms | 2.4 ms |
 
 ### Looking for git instead of running it
 
@@ -135,3 +136,30 @@ the loop pass that built it, and a server set that moved after its
 fingerprint was taken rebuilds
 the backend at the next refresh, so the offered set is never left stale
 (`docs/extensions/mcp.md` *The tool integration*).
+
+### Comparing the built-ins before hashing them
+
+Every launch brings the built-in skills and agent types on disk up to date
+(`docs/extensions/builtin-updates.md`), and what tells an untouched copy from
+an edit is the SHA-256 of what is on disk, looked up in the shipped history.
+That hashed every file, about 240 KB of them, and then hashed this release's
+own copies to compare: two passes at every launch, for files that on all but
+the launch after an update hold exactly this release's bytes.
+
+Now the plan hands the read this release's version of each file it ships
+(`builtins::Shipped`), and the read compares as it goes: a file that holds
+those bytes is known by the hash it was handed, and only a file that parts
+from them is hashed, from the bytes the two shared. A relaunch hashes nothing
+on disk, which the tests count (`an_ordinary_launch_hashes_no_file_on_disk`).
+The skills' sync went from 0.50 ms to about 0.3 ms by a micro-measure, and
+the probe's time from the answer to the first frame from 2.0 to 1.7 ms.
+
+One pass is left, over this release's own copies, about 0.2 ms: the record
+keeps each file's hash, so this release's hash must be known to see that the
+record still holds it. The shipped history can't stand in for it — a release
+that goes back to an older version of a file lists that version's hash where
+it was first listed, not last, since the history never repeats a line. The
+hashes could be made at build time, but only with a second build of `sha2`
+for the build script in every release build, and a build script that does a
+second, unrelated job (`build.rs` lays out the idle text and nothing else).
+Not taken.

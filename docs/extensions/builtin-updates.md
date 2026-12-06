@@ -205,7 +205,10 @@ link. Two launches at once compute the same plan and write the same bytes.
 Only a **regular file** is ever read. A FIFO, a device or a directory at a
 built-in's path is left alone, and it is opened without blocking and judged
 by what was opened, so nothing at a built-in path can hold the launch up —
-reading a FIFO the plain way waits for a writer forever.
+reading a FIFO the plain way waits for a writer forever. A file is compared
+with this release's version as it is read, and hashed only where the two
+part: one that is this release's byte for byte is known without hashing, so
+an ordinary launch hashes nothing on disk (`docs/performance/startup.md`).
 
 `.alter-zero-builtins.json` is written last, and only when it changed. A step
 that failed keeps its file's old record, so the next launch tries it again,
