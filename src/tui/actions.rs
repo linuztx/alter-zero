@@ -160,6 +160,7 @@ impl Session<'_> {
                 self.start_compact_turn();
             }
             Action::Clear => self.clear_conversation()?,
+            Action::Goal { notes, toast } => self.on_goal_command(&notes, toast),
             Action::KillBackground(id) => self.kill_background(&id),
             Action::MoveToBackground => self.move_to_background(),
             Action::StopAgent(id) => self.stop_agent(&id)?,
@@ -562,6 +563,9 @@ impl Session<'_> {
         // shared registry follows so the model's next `tasklist` agrees
         // (docs/tools/task-tools.md).
         self.sync_task_registry();
+        // …and the goal, which went with the conversation
+        // (docs/slash-commands/goal.md).
+        self.sync_goal_registry();
         // The session boundary for the hooks (docs/extensions/hooks.md), Claude Code's
         // pair for its /clear: SessionEnd(clear) now — before the recorder
         // moves on, so it names the conversation that ended, and bounded, so
@@ -709,6 +713,8 @@ impl Session<'_> {
         // snapshot at the cut; the shared registry follows
         // (docs/tools/task-tools.md).
         self.sync_task_registry();
+        // …and the goal, as it stood at the cut (docs/slash-commands/goal.md).
+        self.sync_goal_registry();
         // Consume the overlay-resized flag (a resize under the overlay must not
         // leak to the next return); we purge unconditionally below anyway.
         self.overlay_resized = false;

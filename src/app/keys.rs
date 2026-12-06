@@ -336,6 +336,10 @@ impl App {
             KeyCode::Tab if skill_open && self.highlighted_skill_match().is_some() => {
                 self.accept_skill_selection()
             }
+            // A `/goal …` draft is the command, never a message: Tab runs it
+            // as Enter does, idle or mid-turn, rather than queueing it
+            // (docs/slash-commands/goal.md).
+            KeyCode::Tab if self.goal_draft() => self.goal_from_composer(),
             // Tab inside an agent session view queues a follow-up turn for
             // **that agent** — the same intent one level down, over that
             // agent's own queue (docs/input/queue.md). It has to be checked before
@@ -400,6 +404,11 @@ impl App {
                 }
                 if self.input.text().trim().is_empty() {
                     Action::None
+                } else if self.goal_draft() {
+                    // `/goal <objective>` (or a control word) runs as the
+                    // command, before any send, steer or queue below: the
+                    // palette closed at the space (docs/slash-commands/goal.md).
+                    self.goal_from_composer()
                 } else if let Some(id) = self.agent_view.clone() {
                     // Inside an agent session view the draft goes to *that
                     // agent*. How it lands is the registry's call, not ours —

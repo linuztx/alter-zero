@@ -25,6 +25,16 @@ release heading when a version is cut.
   `%LOCALAPPDATA%\AlterZero\bin`. It updates your user `Path` and the current
   shell without administrator access or an execution policy change.
 
+- **`/goal` keeps the agent working until a job is done.** Type
+  `/goal <objective>` and the agent starts on it; whenever a turn ends with
+  the goal unfinished, the next one starts on its own, until the agent has
+  checked the work against every part of the objective and reports it done,
+  or reports that it needs you. A goal gets 20 turns, the last spent wrapping
+  up; Esc or a failed request pauses it, and three turns in a row that do
+  nothing stop it. Your own messages still go first. `/goal pause`,
+  `/goal resume` and `/goal clear` work mid-turn, `/goal` alone shows where
+  it stands, and a resumed conversation brings its goal back paused.
+
 - **Guides for using Alter Zero.** `docs/guides/` walks through installing
   and updating, a first session, connecting each provider, everyday use,
   permissions, sessions, configuration, skills, subagents, hooks, MCP

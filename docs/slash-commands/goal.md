@@ -140,14 +140,14 @@ turn is the bug this avoids — every way the loop stops leaves a note.
   supersedes the old. A modal confirmation (Codex) costs more than retyping
   an objective does.
 - `/goal …` is caught on **Enter and on Tab** before the steer and queue
-  branches (`App::goal_command`), so it is never sent as a message. The draft
-  is taken like a submission — large pastes expanded, `/secrets` values
-  masked — and recorded for ↑ recall. A draft with **pictures attached** is
-  refused with a toast: an objective is text, and the picture's temp file
-  would outlive nothing that references it.
+  branches (`App::goal_from_composer`), so it is never sent as a message —
+  except in shell mode, where it is a command line. The draft is taken like a
+  submission — large pastes expanded, `/secrets` values masked — and recorded
+  for ↑ recall. A draft with **pictures attached** is refused with a toast
+  and kept: an objective is text, and no goal turn could carry the picture.
 - An objective is at most **4,000 characters** (Codex's limit) since every
   goal turn repeats it; a longer one is refused with a toast suggesting a file
-  the goal can point to.
+  the goal can point to, and the draft stays to be cut down.
 - The palette row runs the bare form; there is no `/goal edit` — `/goal
   <objective>` replaces.
 
@@ -173,7 +173,7 @@ the turn's end. An item recorded mid-turn would split the round it landed in
 | Paused | `◎ Goal paused` `· interrupted` / `· the request failed` / `· at your request` | `[Goal paused] …`, except when the agent paused it |
 | Cleared | `◎ Goal cleared` | `[Goal cleared] …` |
 | Achieved | `◎ Goal achieved · 2 turns · 1m 46s` | nothing — its own call said it |
-| Blocked | `◎ Goal blocked · needs your input` / `· no progress in 3 turns` | `[Goal blocked] …` for the breaker only |
+| Blocked | `◎ Goal blocked · needs your input` / `· 3 turns in a row did nothing` | `[Goal blocked] …` for the breaker only |
 | Limited | `◎ Goal out of turns · 20 of 20 used` | nothing — the last turn's prompt said it |
 
 A note's text replays as a **user-role** message in place
@@ -198,11 +198,11 @@ the objective inside `<objective>` tags, quoted as data.
   the goal was **set**, **replaced** or **resumed**, or a refresh.
 - **The short prompt** (`prompts/goal_continue.md`) for the turns in between:
   the header, the objective, and the two rules that decide when to call
-  `update_goal`. Twenty full prompts would append ~9k tokens of the same text.
+  `updategoal`. Twenty full prompts would append ~9k tokens of the same text.
 - **Which one:** walking back from the end of history, the full prompt is due
   when a Set or Resumed note, a compaction marker or the start of history
   comes before a Turn note that carried the full prompt
-  (`goal::full_prompt_due`) — derived, so it survives every rewind.
+  (`App::begin_goal_turn`) — derived, so it survives every rewind.
 - **The budget's last turn** appends `prompts/goal_last_turn.md`: no new
   substantive work, summarize, list what remains, give the next step. It
   always lands, unlike Codex's mid-turn wrap-up, because the last turn is known
@@ -255,19 +255,24 @@ goal turn's prompt carries the rules for each status.
   user message steered into it is empty; three in a row (`goal::STALL_TURNS`)
   block the goal (Codex's empty-turn breaker).
 - **Time and tokens** add up the goal's own turns' summaries (`Done for 41s`,
-  the billed tokens) for the status toast and the Achieved note.
+  the billed tokens, an interrupted turn's estimate with them): the status
+  toast shows the time, the Achieved note both.
 
 ### State, rewinds and `/resume`
 
 The app's live goal (`App::goal`) is the source of truth; the registry mirrors
 it for the tool thread, and the notes record it.
 
-- **`/clear`, Esc-Esc backtrack and `/resume`** re-derive it
-  (`App::reset_goal_from_history`): the last note's snapshot, then any green
-  `update_goal` calls after it. A goal that comes back `Active` comes back
-  **`Paused`** — nothing starts a turn on its own after a resume or a rewind
-  (Codex pauses on exit for the same reason) — and the footer shows it; a
-  `/resume` toasts `Paused goal restored — /goal resume continues it`.
+- **`/clear`** drops the goal with the conversation. **Esc-Esc backtrack and
+  `/resume`** re-derive it (`App::reset_goal_from_history`): the last note's
+  snapshot, then what came after it as the turn's end would have settled it —
+  the green `updategoal` calls, and the close of the goal turn the note
+  opened. A goal that comes back `Active` comes back **`Paused`** — nothing
+  starts a turn on its own after a resume or a rewind (Codex pauses on exit
+  for the same reason) — and the footer shows it; a `/resume` that brings a
+  paused goal back toasts `Paused goal restored — /goal resume continues it`.
+  A note still owed when the session quits mid-turn is lost with the turn,
+  and the goal comes back from the note before it.
 - **The rollout** records each note as a `goal` line (`session::GoalRecord`):
   the event by name with its one detail (`reason` for a pause or a block,
   `replaced`, `full`, `granted`), the goal after it with its status by name
@@ -308,17 +313,18 @@ overflow cuts.
 - **Pure units** (`goal::tests`): command parsing (control words, case,
   `status`, whitespace, an objective that starts with a control word), the
   transition table, `apply_update`'s answers, the prompt builders (full,
-  short, last turn, no limit, the `</objective>` guard), `full_prompt_due`.
+  short, last turn, no limit, the `</objective>` guard).
 - **App** (`app::tests::goal`): each command idle and mid-turn (owed notes),
-  the continuation decision, budget and breaker, Esc and error pauses, the
-  mirror, every rewind (`/clear`, backtrack, `/resume`), Enter and Tab
-  interception, ↑ recall, the refusals.
+  the continuation decision, which prompt each goal turn opens on, budget and
+  breaker, Esc and error pauses, the mirror, every rewind (`/clear`,
+  backtrack, `/resume`), Enter and Tab interception (not in shell mode), ↑
+  recall, the refusals.
 - **Context, session, UI**: a note's replay and its place in kept texts; the
   rollout round trip and an old record; the note lines, the transcript cell
   and the footer segment on a `TestBackend`.
 - **The offline demo** (`docs/testing/dummy-backend.md`): a goal prompt
   selects the goal scenario, whose turns read their turn number from the
-  header — the first works, the second calls `update_goal` through the real
+  header — the first works, the second calls `updategoal` through the real
   executor and completes; an objective that says "blocked" reports blocked.
 - **Smoke** `scripts/smoke/phases/180-goal.sh`: set a goal, watch turn 2 start
   on its own, the footer segment, the achieved note; Esc pauses and

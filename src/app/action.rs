@@ -50,6 +50,16 @@ pub enum Action {
     /// A slash command cleared the conversation (`/clear`). [`App::history`] is
     /// already empty; the loop repaints the now-blank inline view.
     Clear,
+    /// `/goal …` ran (`docs/slash-commands/goal.md`): [`App::goal`] already
+    /// holds the result. Idle, `notes` are what it just recorded, for the
+    /// loop to commit; mid-turn they are owed to the turn's end
+    /// ([`App::settle_goal`]) and `toast` says when the change takes effect.
+    /// Either way the loop syncs the tool's registry and starts a goal turn
+    /// once one is due ([`App::goal_turn_due`]).
+    Goal {
+        notes: Vec<GoalNote>,
+        toast: Option<String>,
+    },
     /// `/copy` — write the last assistant response ([`App::last_assistant_text`])
     /// to the system clipboard. The decision is pure — with no response to copy
     /// the command returns [`Action::Toast`] instead — and the loop does the

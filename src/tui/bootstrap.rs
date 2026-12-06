@@ -264,6 +264,10 @@ impl<'t> Session<'t> {
         // The shared task list (docs/tools/task-tools.md): the executor mutates it
         // on the tool thread, the loop reads and — on a rewind — replaces it.
         let task_registry = alter_zero::tasks::TaskRegistry::new();
+        // The goal `/goal` sets (docs/slash-commands/goal.md): the app keeps
+        // it, and the loop keeps this shared copy — what the `updategoal`
+        // tool reads and writes on the tool thread — in step with it.
+        let goal_registry = alter_zero::goal::GoalRegistry::new();
 
         // The skills on disk (docs/extensions/skills.md): a `<root>/<name>/SKILL.md` walk
         // over the project's and the user's roots, done once here so the
@@ -525,6 +529,9 @@ impl<'t> Session<'t> {
             // AskUserQuestion only where somebody can answer it
             // (docs/cli/headless.md).
             (!headless).then_some(&ask),
+            // …and the goal tool only where a goal can be set: a headless run
+            // types no slash commands (docs/slash-commands/goal.md).
+            (!headless).then_some(&goal_registry),
             &task_registry,
             &skill_registry,
             &subagents,
@@ -725,6 +732,7 @@ impl<'t> Session<'t> {
             permissions,
             ask,
             task_registry,
+            goal_registry,
             skill_registry,
             subagents,
             secrets,
@@ -1122,6 +1130,8 @@ impl<'t> Session<'t> {
                 // registry follows, exactly like the `/resume` picker's load
                 // (docs/tools/task-tools.md).
                 self.sync_task_registry();
+                // …and so did the goal, paused (docs/slash-commands/goal.md).
+                self.restore_goal();
                 // The model side of the resume (docs/sessions/session-model.md): the
                 // conversation comes back on the model its file records —
                 // before the recorder adopts the file, which is told whether

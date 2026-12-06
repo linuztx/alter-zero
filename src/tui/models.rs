@@ -190,6 +190,10 @@ pub(crate) struct ModelSession {
     /// The `AskUserQuestion` gate — `None` in a headless run, where nobody
     /// could answer, so the tool is never offered (`docs/cli/headless.md`).
     ask: Option<alter_zero::ask::AskGate>,
+    /// The goal's shared copy (`docs/slash-commands/goal.md`) — enables the
+    /// `updategoal` tool on every rebuild; `None` in a headless run, which
+    /// sets no goal.
+    goal: Option<alter_zero::goal::GoalRegistry>,
     /// A headless run's reply budget (`--max-turns`, `docs/cli/headless.md`),
     /// re-attached on every rebuild like the registries; `None` in the TUI.
     round_budget: Option<alter_zero::llm::agent::RoundBudget>,
@@ -278,6 +282,7 @@ impl ModelSession {
         compaction: &alter_zero::compaction::CompactionSlot,
         permissions: Option<&PermissionGate>,
         ask: Option<&alter_zero::ask::AskGate>,
+        goal: Option<&alter_zero::goal::GoalRegistry>,
         tasks: &alter_zero::tasks::TaskRegistry,
         skills: &alter_zero::skills::SkillRegistry,
         subagents: &alter_zero::subagents::SubagentRegistry,
@@ -528,6 +533,7 @@ impl ModelSession {
                 compaction,
                 permissions,
                 ask,
+                goal,
                 tasks,
                 skills_enabled.then_some(&skills),
                 &subagents,
@@ -639,6 +645,7 @@ impl ModelSession {
             compaction: compaction.clone(),
             permissions: permissions.cloned(),
             ask: ask.cloned(),
+            goal: goal.cloned(),
             round_budget: round_budget.cloned(),
             tasks: tasks.clone(),
             subagents,
@@ -978,6 +985,7 @@ impl ModelSession {
             &self.compaction,
             self.permissions.as_ref(),
             self.ask.as_ref(),
+            self.goal.as_ref(),
             &self.tasks,
             self.skills_enabled.then_some(&self.skills),
             &self.subagents,
@@ -2000,6 +2008,7 @@ fn session_backend(
     compaction: &alter_zero::compaction::CompactionSlot,
     permissions: Option<&PermissionGate>,
     ask: Option<&alter_zero::ask::AskGate>,
+    goal: Option<&alter_zero::goal::GoalRegistry>,
     tasks: &alter_zero::tasks::TaskRegistry,
     skills: Option<&alter_zero::skills::SkillRegistry>,
     subagents: &alter_zero::subagents::SubagentRegistry,
@@ -2044,6 +2053,13 @@ fn session_backend(
     // which is everywhere but a headless run (docs/cli/headless.md).
     if let Some(ask) = ask {
         backend = backend.with_ask(ask.clone());
+    }
+    // The goal (docs/slash-commands/goal.md): enables the `updategoal` tool
+    // for the main agent — offered whether or not a goal is set, so setting
+    // one never changes the tool list and the prompt cache with it — wherever
+    // a goal can be set, which is everywhere but a headless run.
+    if let Some(goal) = goal {
+        backend = backend.with_goal(goal.clone());
     }
     // A headless run's reply budget (`--max-turns`, docs/cli/headless.md): every
     // request the lead sends counts against it, over every rebuild.

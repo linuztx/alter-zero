@@ -318,6 +318,10 @@ impl Session<'_> {
         // record's snapshot) — the shared registry follows, so the model's
         // next `tasklist` sees the resumed tasks (docs/tools/task-tools.md).
         self.sync_task_registry();
+        // …and the goal, paused, with a toast saying how to continue it —
+        // raised before the checkpoint's, which wins when both show
+        // (docs/slash-commands/goal.md).
+        self.restore_goal();
         // The model side of the resume (docs/sessions/session-model.md): the
         // conversation comes back on the model its file records — before the
         // recorder adopts the file, which is told whether that record is

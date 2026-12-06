@@ -577,6 +577,9 @@ impl App {
         // An error is the turn's terminal state — clear the live status without a
         // "Done" summary; the red error notice is the summary.
         self.status = None;
+        // …and a goal that was running waits for the user: retrying on its
+        // own could fail the same way every turn (docs/slash-commands/goal.md).
+        self.pause_goal_for(crate::goal::PauseReason::Failed);
         Some(StreamError {
             partial,
             tools,
@@ -711,6 +714,10 @@ impl App {
         if !self.is_streaming() && !self.turn_active() {
             return None;
         }
+        // An Esc stops the goal too, whichever turn it lands on — kept or
+        // undone, nothing may start on its own behind it
+        // (docs/slash-commands/goal.md).
+        self.pause_goal_for(crate::goal::PauseReason::Interrupted);
         // A /compact turn: drop the half-streamed summary — the swap happens
         // only at StreamDone (codex replaces history at the very end), so an
         // interrupt leaves the old context standing. Taking the buffer also

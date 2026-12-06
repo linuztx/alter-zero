@@ -2,7 +2,8 @@
 
 The habits that make working with the agent smooth: writing requests, pointing
 at files, running your own commands, pasting screenshots, steering a turn
-that's already running, and reviewing what changed. Every key is listed in
+that's already running, handing the agent a goal to see through, and reviewing
+what changed. Every key is listed in
 [Commands and keys](commands-and-keys.md); this page shows when to reach for
 them.
 
@@ -108,6 +109,38 @@ You can keep typing while a turn runs:
 
 Slash commands run at once, even mid-turn: `/model`, `/effort`, **Ctrl+T** and
 **Shift+Tab** take effect from the agent's next request.
+
+## Let the agent work toward a goal
+
+For a job that takes more than one turn, give the agent a goal instead of a
+message:
+
+```
+/goal Make the importer idempotent and cover it with tests
+```
+
+The agent starts at once, and whenever a turn ends with the goal unfinished,
+the next one starts on its own. Each goal turn opens with a line such as
+`◎ Goal turn 2 of 20`. It stops when the agent has checked the work against
+every part of the objective and reports it done
+(`◎ Goal achieved · 2 turns · 1m 46s`), or reports that it needs you
+(`◎ Goal blocked · needs your input — /goal resume retries it`).
+
+- Your messages still come first: one you send or queue runs before the next
+  goal turn, and the goal carries on after it.
+- **Esc** pauses the goal as well as the turn, and so does a failed request.
+  Three goal turns in a row in which the agent does nothing block it.
+- A goal gets 20 turns. On the last one the agent wraps up: what is done, what
+  remains, and the next step. `/goal resume` grants another 20.
+- `/goal pause`, `/goal resume` and `/goal clear` work mid-turn too: the
+  running turn finishes, and the change applies from its end. `/goal` on its
+  own shows the goal's status, the turns and time it has used, and the
+  objective.
+- A new `/goal <objective>` replaces the old one. An objective is text of up
+  to 4,000 characters; for more, put the details in a file and point the goal
+  at it.
+- `/clear` drops the goal. A rewind or `/resume` brings it back, paused if it
+  was running, so nothing starts until you type `/goal resume`.
 
 ## Rewind to an earlier message
 

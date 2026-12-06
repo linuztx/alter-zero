@@ -8,10 +8,11 @@ on an empty composer shows the most-used keys.
 
 Type `/` on an empty composer to open the command palette. Keep typing to
 filter it; **Enter** or **Tab** runs the highlighted command, so a unique
-start is enough: `/co` and **Enter** runs `/copy`. Commands take no arguments.
-Once you type a space, the line is an ordinary message to the agent. A word
-after `/` that matches no command shows `No matching commands`, and **Enter**
-does nothing; add a space and more text to send it as a message instead.
+start is enough: `/co` and **Enter** runs `/copy`. Commands take no arguments,
+except `/goal`: once you type a space, the line is an ordinary message to the
+agent, but `/goal` followed by text sets that text as the goal. A word after
+`/` that matches no command shows `No matching commands`, and **Enter** does
+nothing; add a space and more text to send it as a message instead.
 
 | Command | What it does | More |
 | --- | --- | --- |
@@ -22,6 +23,7 @@ does nothing; add a space and more text to send it as a message instead.
 | `/compact` | Summarize the conversation to free up context. Not while a turn runs | [Sessions](saving-and-resuming.md#keep-a-long-conversation-going) |
 | `/context` | Show what fills the context window | [Sessions](saving-and-resuming.md#see-what-fills-the-context) |
 | `/usage` | Show your subscriptions' usage limits | [Connect a model](connecting-models.md#see-how-much-of-your-plan-is-left) |
+| `/goal` | Give the agent an objective to keep working on, turn after turn, until it is done: `/goal <objective>`. `/goal pause`, `/goal resume` and `/goal clear` control it, and `/goal` alone shows where it stands. Works mid-turn too | [Everyday use](everyday-use.md#let-the-agent-work-toward-a-goal) |
 | `/resume` | Resume a saved chat. Not while a turn runs | [Sessions](saving-and-resuming.md#resume-a-conversation) |
 | `/model` | Switch the active model | [Connect a model](connecting-models.md#choose-a-model) |
 | `/fast`, `/ultrafast`, … | Switch to that speed tier, or back to standard. Listed only when the active model offers the tier | [Connect a model](connecting-models.md#use-a-faster-speed-tier) |

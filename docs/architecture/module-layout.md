@@ -48,7 +48,7 @@ widened for the split.
 | `composer.rs` | Paste placeholders, Ctrl+V image attachments, the `!` shell mode. |
 | `commands.rs` | The `COMMANDS` registry, the `/token` filter, and running the highlighted command. |
 | `file_picker.rs` | The `@` picker's query round-trip and path insertion. |
-| `goal.rs` | `GoalNote`, the goal event history keeps: its line, the goal after it, and the text the agent read (`docs/slash-commands/goal.md`). |
+| `goal.rs` | `/goal` in the app: the command (idle or owed to the turn's end), when a goal turn is due and which prompt it opens on, what each goal turn adds up, the pauses, the `updategoal` mirror, the rewinds — and `GoalNote`, the goal event history keeps: its line, the goal after it, and the text the agent read (`docs/slash-commands/goal.md`). |
 | `skill_picker.rs` | The `$` skill picker's query and the Tab/Enter accept that completes a mention in place (`docs/input/skill-mentions.md`). |
 | `input_history.rs` | `InputHistory` (↑/↓ recall) and `HistorySearch` (Ctrl+R). |
 | `queue.rs` | `QueuedTurn`, the mid-turn queue, and the messages handed to the running turn (`docs/input/queue.md`). |
@@ -169,7 +169,8 @@ opening the viewport, running the loop — and everything else lives here:
 | `mod.rs` | The `Session` struct and `StatusClocks` — the loop's state. |
 | `event_loop.rs` | `run`: the `select!` over every source that wakes the loop — input first, then a due frame, then one event off any data channel (`next_wake`) — one handler call per branch (`docs/performance/input-latency.md`). |
 | `actions.rs` | The `Action` dispatch — one arm per key-press outcome — plus `Flow`, `/clear`, `/copy`, the resize and paste routing. |
-| `turn.rs` | Turn lifecycle: `start_turn`, `run_shell`, the background follow-up, `/compact`, `dispatch_after_turn`, `abandon_inflight`. |
+| `turn.rs` | Turn lifecycle: `start_turn`, `run_shell`, the background follow-up, the goal turn, `/compact`, `dispatch_after_turn`, `abandon_inflight`. |
+| `goal.rs` | `/goal` at the boundary: committing the goal notes, keeping the `updategoal` tool's `GoalRegistry` in step with the app's goal, settling it at a turn's end, the restore toast (`docs/slash-commands/goal.md`). |
 | `compaction.rs` | Background compaction at the boundary: the summary's own worker, the hold until the turn's ceiling, the swap at a round top, and the same between turns (`docs/context/background-compaction.md`). |
 | `stream.rs` | `on_stream_event`: folding one reply event into `App` + scrollback. |
 | `agent.rs` | Subagent events, the roster's clocks, the linger sweep, the session view's arms (`docs/agents/agent-tool.md`). |

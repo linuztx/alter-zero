@@ -122,7 +122,11 @@ pub use self::config_review::{
     ConfigReview, ItemChange, ReviewAnswer, ReviewChoice, ReviewItem, ReviewKey, ReviewKind,
     ReviewPage, ReviewSection,
 };
-pub use self::goal::GoalNote;
+pub use self::goal::{
+    GOAL_CLEARED_MID_TURN_NOTICE, GOAL_EMPTY_NOTICE, GOAL_NONE_NOTICE, GOAL_PAUSED_MID_TURN_NOTICE,
+    GOAL_PICTURE_NOTICE, GOAL_REPLACED_MID_TURN_NOTICE, GOAL_RESTORED_NOTICE,
+    GOAL_RESUMED_MID_TURN_NOTICE, GOAL_SET_MID_TURN_NOTICE, GOAL_TOO_LONG_NOTICE, GoalNote,
+};
 pub use self::plugins_menu::{
     AddRow, PLUGINS_JOB_DELAY, PluginAction, PluginDone, PluginJob, PluginOp, PluginsConfirm,
     PluginsMenu, PluginsPage, PluginsTab, plugin_actions,
@@ -404,6 +408,20 @@ pub struct App {
     /// ([`reset_tasks_from_history`](Self::reset_tasks_from_history)). See
     /// `docs/tools/task-tools.md`.
     tasks: crate::tasks::TaskStore,
+    /// The goal `/goal` set, if any ([`goal`](Self::goal)) — the boundary
+    /// keeps the `updategoal` tool's registry in step with it, and restores it
+    /// from the goal notes on every rewind. See `docs/slash-commands/goal.md`.
+    goal: Option<crate::goal::Goal>,
+    /// Goal notes owed to the running turn's end: a command run mid-turn, a
+    /// stop, the agent's call — recorded by
+    /// [`settle_goal`](Self::settle_goal) after the turn's own rows, so a
+    /// note never splits a round.
+    goal_owed: Vec<GoalNote>,
+    /// Where the running goal turn's Turn note sits in history, from
+    /// [`begin_goal_turn`](Self::begin_goal_turn) to the turn's end; `None`
+    /// for any other turn, or once a set or a clear mid-turn made the turn
+    /// no longer the goal's.
+    goal_turn: Option<usize>,
     /// Bumped by every **non-append** [`history`](Self::history) mutation — a
     /// `/clear`, a `/resume` load, a backtrack truncation, an interrupt-undo
     /// pop. Committed items are immutable and otherwise only ever appended, so
@@ -1401,6 +1419,11 @@ impl App {
         // A cleared slate holds no tasks — the boundary resets the shared
         // registry beside this (docs/tools/task-tools.md).
         self.tasks = crate::tasks::TaskStore::default();
+        // …and no goal: it lives in the conversation's notes, and the
+        // boundary resets the shared registry too (docs/slash-commands/goal.md).
+        self.goal = None;
+        self.goal_owed.clear();
+        self.goal_turn = None;
         self.streaming = None;
         self.compact_buffer = None;
         // An open thinking phase goes with the rest of the in-flight turn —

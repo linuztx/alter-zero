@@ -91,7 +91,7 @@ For a whole area:
 | `src/settings.rs`, `src/trust.rs` | [config/](config/) |
 | `src/cli.rs`, `src/headless.rs` | [cli/](cli/) |
 | `src/secrets.rs`, `src/git_diff.rs` | [slash-commands/secrets](slash-commands/secrets.md), [slash-commands/diff](slash-commands/diff.md) |
-| `src/goal.rs`, `src/llm/goal.rs` | [slash-commands/goal](slash-commands/goal.md) |
+| `src/goal.rs`, `src/llm/goal.rs`, `src/app/goal.rs`, `src/ui/goal.rs`, `src/tui/goal.rs` | [slash-commands/goal](slash-commands/goal.md) |
 | `src/tips.rs` | [screen/tips](screen/tips.md) |
 | `src/herdr.rs` | [cli/herdr](cli/herdr.md) |
 | `src/update.rs`, `src/telemetry.rs` | [distribution/update](distribution/update.md), [distribution/telemetry](distribution/telemetry.md) |

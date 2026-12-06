@@ -485,6 +485,9 @@ impl App {
             turn.arrow = TokenArrow::Up;
         }
         self.history.push(HistoryItem::Tool(tool.clone()));
+        // The agent's goal report applies on the app's side too
+        // (docs/slash-commands/goal.md).
+        self.mirror_goal_call(&tool);
         Some(tool)
     }
 }

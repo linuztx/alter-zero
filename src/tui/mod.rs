@@ -97,6 +97,7 @@ pub(crate) mod donate;
 pub(crate) mod event_loop;
 pub(crate) mod export;
 pub(crate) mod git_diff_loader;
+pub(crate) mod goal;
 pub(crate) mod headless;
 pub(crate) mod herdr;
 pub(crate) mod history_store;
@@ -383,6 +384,11 @@ pub(crate) struct Session<'t> {
     /// (`docs/tools/task-tools.md`) — the loop syncs it to `App::tasks` after every
     /// history rewind so the model's next `tasklist` agrees with the strip.
     task_registry: alter_zero::tasks::TaskRegistry,
+    /// The goal's shared copy, which the `updategoal` tool reads and writes
+    /// on the tool thread (`docs/slash-commands/goal.md`) — the loop replaces
+    /// it with `App::goal` after every change the app makes
+    /// ([`Session::sync_goal_registry`]).
+    goal_registry: alter_zero::goal::GoalRegistry,
     /// The skills on disk (`docs/extensions/skills.md`) — the set every backend build
     /// offers the `skill` tool over, and the source of the
     /// `<system-reminder>` listing the derived context leads with. Re-walked

@@ -292,7 +292,7 @@ an installer.
   a space/newline — a scrollable command **palette opens below the input box** (a
   third band in the live region). It lists a registry of `SlashCommand`s
   (`app::COMMANDS`: name + description + effect — currently `/clear`,
-  `/copy`, `/export`, `/diff`, `/init`, `/compact`, `/context`, `/usage`, `/resume`, `/model`, `/effort`, `/login`, `/settings`,
+  `/copy`, `/export`, `/diff`, `/init`, `/compact`, `/context`, `/usage`, `/goal`, `/resume`, `/model`, `/effort`, `/login`, `/settings`,
   `/theme`, `/mascot`, `/spinner`, `/hooks`, `/skills`, `/mcp`, `/plugins`, `/donate`, `/sponsor`, `/discord`, `/secrets`, and `/quit`),
   filtered by name-prefix as you type after the `/`; `/` alone matches everything.
   ↑/↓ move the highlight, and the list shows at most `MENU_MAX_COMMANDS` (5)
@@ -301,7 +301,7 @@ an installer.
   (`docs/architecture/view-flow.md` *A picker's page*), left out only on a terminal too narrow
   to hold it whole, since a count cut at the edge would misread. The registry
   has outgrown the window, so a bare `/` shows `/clear` through `/compact` over
-  `(1/25)`, and the window keeps the highlight **centered** the way the `/model` and
+  `(1/26)`, and the window keeps the highlight **centered** the way the `/model` and
   `/resume` lists do (`centered_window`): ↓ walks it down to the middle row, then
   the list scrolls under it, so the commands above *and* below it stay in view
   and each step scrolls the next one in, sliding to an edge only where the list
@@ -867,6 +867,22 @@ an installer.
   the next one starts fresh. Ctrl+O keeps the full per-call record, and the
   list survives `/resume`, the Esc-Esc backtrack, and `/clear` via
   per-record snapshots.
+- **Goals** (`docs/slash-commands/goal.md`): Codex's and Hermes Agent's
+  `/goal` — `/goal <objective>` hands the agent a standing objective, and
+  **whenever a turn ends cleanly with the goal active, the next goal turn
+  starts on its own**, after the queued messages and the background
+  follow-up (`Session::dispatch_after_turn`). Each is an ordinary turn
+  opening on a `◎ Goal turn 2 of 20` note whose text is the prompt the agent
+  reads: Codex's completion audit in full after a set, a resume or a
+  compaction, a short reminder in between. The agent ends the goal with the
+  `updategoal` tool (`complete`, `blocked`, or `paused` at the user's
+  request) and mechanical stops back it up: a 20-turn budget whose last turn
+  wraps up (Hermes'), three goal turns in a row that did nothing (blocked),
+  Esc and a failed request (paused). `/goal pause`, `resume`, `clear` and
+  the bare status work mid-turn too: the change applies at once and owes its
+  note to the turn's end, since no note is recorded mid-turn. Each note
+  snapshots the goal, so backtrack and `/resume` re-derive it, paused, so
+  nothing starts a turn on its own.
 - **Spinner tips** (`docs/screen/tips.md`): Claude Code's dim `⎿  Tip: …` row under
   the status line — not at once but once the turn has run three seconds, so a
   quick answer never flashes one; the next tip in a fixed catalog each turn

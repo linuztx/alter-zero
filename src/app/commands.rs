@@ -82,6 +82,12 @@ pub enum CommandEffect {
     /// guide (`docs/slash-commands/init.md`) — or reject with an [`INIT_BUSY_NOTICE`] toast
     /// while a turn is active (codex's `available_during_task` is `false`).
     Init,
+    /// `/goal` from the palette: say where the goal stands, or seed the
+    /// composer with `/goal ` to type an objective. Typed with an argument
+    /// (`/goal <objective>`, `pause`, `resume`, `clear`) the command never
+    /// reaches the palette — Enter or Tab runs it from the composer, idle or
+    /// mid-turn (`App::goal_from_composer`). See `docs/slash-commands/goal.md`.
+    Goal,
     /// Run codex's `/compact`: a summarization turn whose reply becomes the
     /// context bridge (`docs/context/compact.md`) — or reject with a
     /// [`COMPACT_BUSY_NOTICE`] toast while a turn is active (codex disables
@@ -293,6 +299,14 @@ pub const COMMANDS: &[SlashCommand] = &[
         "Show your subscriptions' usage limits",
         CommandEffect::Usage,
     ),
+    // An objective the agent keeps working toward across turns until it is
+    // achieved (Hermes' and Codex's command) — after the window's commands,
+    // since `/init` keeps its place right before `/compact`.
+    SlashCommand::builtin(
+        "goal",
+        "Work toward an objective across turns",
+        CommandEffect::Goal,
+    ),
     SlashCommand::builtin("resume", "Resume a saved chat", CommandEffect::Resume),
     // The active model's speed tiers list right after this row
     // (`App::commands`).
@@ -494,6 +508,7 @@ impl App {
                 self.clear_conversation();
                 Action::Clear
             }
+            CommandEffect::Goal => self.goal_command(crate::goal::GoalCommand::Show),
             CommandEffect::Copy => match self.last_assistant_text() {
                 Some(text) => Action::Copy(text),
                 // Nothing to copy yet is /export's and /compact's empty case —

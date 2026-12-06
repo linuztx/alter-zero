@@ -254,6 +254,42 @@ impl Session<'_> {
         self.spawn_reply(prompt, Vec::new(), context);
     }
 
+    /// Start the goal's next turn if one is due (`App::goal_turn_due`: the
+    /// goal is active and nothing else has the next turn —
+    /// `docs/slash-commands/goal.md` *The loop*). Like
+    /// [`Session::start_background_turn`], no user message is recorded: the
+    /// Turn note `App::begin_goal_turn` records is the turn's prompt, which
+    /// the derived context replays as its user-role message, and its `◎`
+    /// line — none for a goal's first turn — commits as the turn's header.
+    pub(crate) fn start_goal_turn_if_due(&mut self) {
+        if !self.app.goal_turn_due() {
+            return;
+        }
+        let Some(note) = self.app.begin_goal_turn() else {
+            return;
+        };
+        // The turn counts from here, so the tool's goal does too.
+        self.sync_goal_registry();
+        self.commit_goal_notes(std::slice::from_ref(&note));
+        // A loop-initiated turn: its prompt is the goal's, so the
+        // UserPromptSubmit hook must not fire for it (docs/extensions/hooks.md).
+        self.models.mark_synthetic_turn();
+        self.app.begin_stream();
+        self.app.count_user_input(&note.text);
+        self.render.reset();
+        self.clocks.start_turn();
+        // A real model turn, so the skills and agents re-walk like any other's
+        // (docs/extensions/skills.md).
+        self.rescan_skills();
+        self.rescan_agents();
+        let context = context::context_messages_full(
+            self.app.user_instructions.as_deref(),
+            self.app.listings.as_deref(),
+            &self.app.history,
+        );
+        self.spawn_reply(note.text, Vec::new(), context);
+    }
+
     /// Start the `/compact` summarization turn (`docs/context/compact.md`,
     /// `Action::Compact`) — compaction by hand; compaction on its own runs in
     /// the background (`docs/context/background-compaction.md`), and a summary being
@@ -334,7 +370,8 @@ impl Session<'_> {
     /// start the **automatic follow-up turn** that tells the model its command
     /// finished (the notices are already in history, so they ride the derived
     /// context either way — a queued user batch simply carries them along with no
-    /// extra request).
+    /// extra request). The goal settles first, and with neither of those to
+    /// run, an active goal's next turn starts (`docs/slash-commands/goal.md`).
     ///
     /// Shared by every turn-end site (`StreamDone`, a backend error, both
     /// Esc-interrupt outcomes) *and* the idle completion arrival, so the paths
@@ -370,8 +407,19 @@ impl Session<'_> {
         // The finished turn's handle is spent; whatever dispatches below takes
         // its place (and nothing dispatching leaves the loop idle).
         self.inflight = None;
-        if !self.flush_next_queued() && unheard.iter().any(|note| note.from_model) {
-            self.start_background_turn(&unheard);
+        // The goal settles before anything starts: the goal turn that ended
+        // adds up, and the notes owed to this turn's end land below its rows
+        // (docs/slash-commands/goal.md).
+        self.settle_goal();
+        if !self.flush_next_queued() {
+            if unheard.iter().any(|note| note.from_model) {
+                self.start_background_turn(&unheard);
+            } else {
+                // Nothing else has the next turn — a queued message and the
+                // background follow-up both go first — so the goal's runs, if
+                // one is due (docs/slash-commands/goal.md *The loop*).
+                self.start_goal_turn_if_due();
+            }
         }
     }
 
