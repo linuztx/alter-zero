@@ -776,7 +776,8 @@ mod tests {
     #[test]
     fn only_a_file_with_an_execute_bit_counts_as_runnable() {
         // What a lookup on `PATH` asks of each candidate, the checkpoint
-        // store's `git` included (`docs/performance/startup.md`).
+        // store's `git` included (`docs/performance/startup.md`): Homebrew's
+        // `git` is a symlink, so a link to one counts and is followed.
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let git = dir.path().join("git");
