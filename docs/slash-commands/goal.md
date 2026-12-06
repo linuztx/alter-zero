@@ -150,6 +150,14 @@ turn is the bug this avoids — every way the loop stops leaves a note.
   the goal can point to, and the draft stays to be cut down.
 - The palette row runs the bare form; there is no `/goal edit` — `/goal
   <objective>` replaces.
+- **Esc on the idle composer keeps the app's ladder**
+  (`docs/input/backtrack.md`): it rewinds to a message of the user's, and with
+  none to rewind to it quits. A conversation `/goal` started has none — the
+  command is not a message — so there the Esc after the one that paused the
+  goal quits, as on a fresh screen or after only `!` commands; the session
+  resumes with the goal paused. Making the goal a rewind target, or Esc a
+  no-op while one stands, would change the ladder for one feature, and the
+  `?` band's `esc` entry with it.
 
 ### Notes: what the user sees and what the agent reads
 

@@ -53,8 +53,10 @@ between "interrupt" and "quit":
 
 The one deliberate divergence from codex: codex never quits on Esc, while our
 idle Esc historically did. Esc still quits **on an empty composer with
-nothing to backtrack to** — a fresh session, or right after `/clear` — so the
-startup-screen behavior survives; once a user message exists, idle Esc means
+nothing to backtrack to** — a fresh session, right after `/clear`, or a
+conversation with no user message in it, which has run only `!` commands or
+a `/goal`'s turns (`docs/slash-commands/goal.md`) — so the startup-screen
+behavior survives; once a user message exists, idle Esc means
 "edit previous message", with a typed draft it does nothing, and quitting is
 **Ctrl+C** (empty composer) or `/quit`, both long documented. The `?` shortcuts band reflects whichever is
 true (`esc to quit` ↔ `esc esc to edit previous`).

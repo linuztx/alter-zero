@@ -129,7 +129,10 @@ it done (`◎ Goal achieved · 2 turns · 1m 46s`), or reports that it needs you
 - Your messages still come first: one you send or queue runs before the next
   goal turn, and the goal carries on after it.
 - **Esc** pauses the goal as well as the turn, and so does a failed request.
-  Three goal turns in a row in which the agent does nothing block it.
+  Three goal turns in a row in which the agent does nothing block it. If
+  `/goal` started the conversation, there is no message of yours to rewind
+  to, so a second **Esc** quits; `alter-zero --resume` brings the goal back
+  paused.
 - A goal gets 20 turns. On the last one the agent wraps up: what is done, what
   remains, and the next step. `/goal resume` grants another 20.
 - `/goal pause`, `/goal resume` and `/goal clear` work mid-turn too: the

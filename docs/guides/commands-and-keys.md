@@ -92,7 +92,8 @@ nothing; add a space and more text to send it as a message instead.
 5. On an empty composer with earlier messages, starts a rewind: the first
    press shows `esc again to edit previous message`, the second opens it.
 6. With a draft typed, does nothing, so it never throws text away.
-7. Otherwise, in a conversation with no messages yet, quits.
+7. Otherwise, with no message of yours to rewind to, quits: in a new
+   conversation, or one that has only run `!` commands or a `/goal`.
 
 ## Rewinding
 
