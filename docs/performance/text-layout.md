@@ -270,7 +270,10 @@ longer exists matches nothing. A function that newly runs at startup and is
 not listed sits in the ordinary code and costs what any scattered function
 costs — a 64 kB window — until the list is taken again, so the figure creeps
 back toward the old one a window at a time rather than falling off a cliff.
-Take the list again at each release and after a toolchain bump:
+A change to how `dist` is optimised stales the whole list at once: it moves
+what is inlined where, so a session at rest runs other functions than the
+ones listed. Take the list again at each release, after a toolchain bump and
+after a change to `[profile.dist]`:
 
 ```bash
 scripts/text_layout.sh profile            # builds release and dist, profiles both, rewrites the list
