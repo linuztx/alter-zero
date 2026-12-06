@@ -277,7 +277,11 @@ store-local file), no prompts, all stdio detached.
   tree's `.gitignore` and our `info/exclude`) then `git commit --allow-empty
   --no-verify` (empty allowed, so a no-change turn still maps to a distinct
   restorable SHA), returning `HEAD`. `None` on disable/failure — the TUI never
-  dies for a checkpoint.
+  dies for a checkpoint. The commit runs with `-c maintenance.auto=false`:
+  otherwise git starts `git maintenance run --auto` after it, a process with
+  nothing to do in a store with `gc.auto=0`, which every snapshot paid for
+  (`docs/performance/startup.md`); `a_snapshot_starts_no_git_maintenance`
+  reads git's own trace to keep it so.
 - **`restore(commit) -> io::Result<bool>`** — verify the commit exists in this
   store (`cat-file -e`; a session recorded in a *different* cwd is unknown → the
   restore is a graceful `Ok(false)`), then `git reset --hard <commit>` (tracked

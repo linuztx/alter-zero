@@ -840,6 +840,11 @@ impl CheckpointStore {
         let committed = self
             .git()
             .args([
+                // No `git maintenance run --auto` after the commit: in a
+                // store that never collects garbage (`gc.auto=0`) it is a
+                // process with nothing to do (docs/performance/startup.md).
+                "-c",
+                "maintenance.auto=false",
                 "commit",
                 "--quiet",
                 "--allow-empty",
