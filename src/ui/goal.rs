@@ -108,7 +108,7 @@ fn goal_note_headline(note: &GoalNote) -> Option<String> {
             "Goal blocked · needs your input — /goal resume retries it".to_string()
         }
         GoalEvent::Blocked(BlockReason::Stalled) => format!(
-            "Goal blocked · {STALL_TURNS} turns in a row did nothing — /goal resume retries it"
+            "Goal blocked · {STALL_TURNS} turns in a row ran no tool — /goal resume retries it"
         ),
         GoalEvent::Limited => {
             let goal = goal?;

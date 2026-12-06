@@ -193,7 +193,7 @@ the turn's end. An item recorded mid-turn would split the round it landed in
 | Paused | `◎ Goal paused` `· interrupted` / `· the request failed` / `· at your request` / `· tools are off` / `· the conversation was reloaded` / `· … rewound` | `[Goal paused] …`, except when the agent paused it |
 | Cleared | `◎ Goal cleared` | `[Goal cleared] …` |
 | Achieved | `◎ Goal achieved · 2 turns · 1m 46s` | nothing — its own call said it |
-| Blocked | `◎ Goal blocked · needs your input` / `· 3 turns in a row did nothing` | `[Goal blocked] …` for the breaker only |
+| Blocked | `◎ Goal blocked · needs your input` / `· 3 turns in a row ran no tool` | `[Goal blocked] …` for the breaker only |
 | Limited | `◎ Goal out of turns · 20 of 20 used` | nothing — the last turn's prompt said it |
 
 A note's text replays as a **user-role** message in place
@@ -285,9 +285,15 @@ goal turn's prompt carries the rules for each status.
   that last turn — an Esc, a failed request, the agent's `blocked` — never
   gets there, but its budget is spent all the same: `/goal resume` grants it a
   fresh one too, rather than running turn 21 of 20.
-- **No progress:** a goal turn with no tool call, no assistant text and no
-  user message steered into it is empty; three in a row (`goal::STALL_TURNS`)
-  block the goal (Codex's empty-turn breaker).
+- **No progress:** a goal turn that runs no tool — no tool call, task or
+  agent — and takes no message the user steered into it is idle; three in a
+  row (`goal::STALL_TURNS`) block the goal. Codex's empty-turn breaker counts
+  text as activity; this one does not, as on the `feat/goal-command` branch,
+  so a loop that only talks stops too — an agent that says it is done in prose
+  instead of calling `updategoal`, or asks a question with nobody there to
+  answer it — after three turns rather than at the end of its budget, or never
+  with no limit set. A turn that only writes text has moved nothing on disk,
+  and the one tool call the end of a goal needs is `updategoal` itself.
 - **Time and tokens** add up the goal's own turns' summaries (`Done for 41s`,
   the billed tokens, an interrupted turn's estimate with them): the status
   toast shows the time, the Achieved note both.

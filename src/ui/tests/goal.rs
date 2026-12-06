@@ -167,7 +167,7 @@ fn each_stop_says_why_and_how_to_go_on() {
         (
             GoalEvent::Blocked(BlockReason::Stalled),
             GoalStatus::Blocked,
-            "◎ Goal blocked · 3 turns in a row did nothing — /goal resume retries it",
+            "◎ Goal blocked · 3 turns in a row ran no tool — /goal resume retries it",
         ),
         (
             GoalEvent::Limited,

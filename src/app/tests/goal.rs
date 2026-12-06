@@ -437,9 +437,13 @@ fn turns_in_between_open_on_the_short_prompt_until_something_refreshes_it() {
         third.text
     );
     app.begin_stream();
+    // A turn that ran a tool: three that only talk would block the goal.
+    app.start_tool("Read", "f", None);
+    app.end_tool("x", true);
     finish_turn(&mut app, "Three.", 5);
     // A resumed goal reads it again too, and says why.
-    press_on(&mut app, "/goal pause", KeyCode::Enter);
+    let paused = press_on(&mut app, "/goal pause", KeyCode::Enter);
+    assert_eq!(recorded(&paused), [GoalEvent::Paused(PauseReason::User)]);
     press_on(&mut app, "/goal resume", KeyCode::Enter);
     let fourth = app.begin_goal_turn().expect("due");
     assert!(
@@ -550,7 +554,24 @@ fn three_goal_turns_in_a_row_that_do_nothing_block_the_goal() {
 }
 
 #[test]
-fn a_reply_a_tool_call_or_a_steered_message_is_progress() {
+fn three_goal_turns_in_a_row_that_only_talk_block_the_goal() {
+    // A turn that runs no tool moved nothing, however much it said: a loop
+    // that only talks — "done" in prose instead of the tool, a question with
+    // nobody there to answer — stops after three turns rather than running
+    // out its budget, or never stopping with no limit.
+    let mut app = with_goal("Fix it");
+    assert!(goal_turn(&mut app, "I'll start with the importer.", 1).is_empty());
+    assert!(goal_turn(&mut app, "All done!", 1).is_empty());
+    let settled = goal_turn(&mut app, "Which database should I use?", 1);
+    assert_eq!(
+        events_of(&settled),
+        [GoalEvent::Blocked(BlockReason::Stalled)]
+    );
+    assert_eq!(status(&app), Some(GoalStatus::Blocked));
+}
+
+#[test]
+fn a_tool_call_or_a_steered_message_is_progress() {
     let mut app = with_goal("Fix it");
     goal_turn(&mut app, "", 1);
     goal_turn(&mut app, "", 1);

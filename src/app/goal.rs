@@ -290,7 +290,7 @@ impl App {
     /// Settle the goal at a turn's end — the boundary calls it once the
     /// turn's own rows are recorded, its summary last: close the goal turn
     /// that ran, adding up the time and tokens its summary shows and counting
-    /// it idle when it did nothing, which may stop the goal (out of turns,
+    /// it idle when it ran no tool, which may stop the goal (out of turns,
     /// or blocked after [`STALL_TURNS`](crate::goal::STALL_TURNS) idle turns
     /// in a row); then record every note owed to the turn's end, in order,
     /// each carrying the totals as they now stand. Returns the notes
@@ -445,15 +445,15 @@ fn goal_status_text(goal: &Goal) -> String {
     text
 }
 
-/// What the goal turn whose rows are `rows` did: whether it did anything at
-/// all — a tool call, a task, an agent, any text, a message the user steered
-/// in — and the time and tokens its summary shows (none for a turn that ended
-/// without one, a failed request).
+/// What the goal turn whose rows are `rows` did: whether it worked — ran a
+/// tool, a task or an agent, or took a message the user steered in; text
+/// alone moves nothing — and the time and tokens its summary shows (none
+/// for a turn that ended without one, a failed request).
 fn goal_turn_record(rows: &[HistoryItem]) -> (bool, u64, u64) {
     let active = rows.iter().any(|item| match item {
         HistoryItem::Tool(_) | HistoryItem::TaskCall(_) | HistoryItem::AgentGroup(_) => true,
         HistoryItem::Message(message) => {
-            matches!(message.role, Role::Assistant | Role::User) && !message.text.trim().is_empty()
+            message.role == Role::User && !message.text.trim().is_empty()
         }
         _ => false,
     });

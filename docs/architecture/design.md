@@ -877,7 +877,7 @@ an installer.
   compaction, a short reminder in between. The agent ends the goal with the
   `updategoal` tool (`complete`, `blocked`, or `paused` at the user's
   request) and mechanical stops back it up: a 20-turn budget whose last turn
-  wraps up (Hermes'), three goal turns in a row that did nothing (blocked),
+  wraps up (Hermes'), three goal turns in a row that ran no tool (blocked),
   Esc and a failed request (paused). The footer ends in `goal 2/20`, then in
   how the goal stopped. `/goal pause`, `resume`, `clear` and the bare status
   work mid-turn too: the change applies at once and owes its note to the

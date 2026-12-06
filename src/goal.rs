@@ -26,8 +26,9 @@ pub const GOAL_TOOL_DISPLAY: &str = "UpdateGoal";
 /// one that ran out (Hermes' `goals.max_turns`).
 pub const DEFAULT_GOAL_TURNS: u32 = 20;
 
-/// How many goal turns in a row may do nothing at all — no tool call, no
-/// text — before the goal is blocked (Codex's empty-turn breaker).
+/// How many goal turns in a row may run no tool — text alone moves nothing
+/// — before the goal is blocked: Codex's empty-turn breaker, tightened so a
+/// loop that only talks stops too.
 pub const STALL_TURNS: u32 = 3;
 
 /// The longest objective `/goal` takes, in characters (Codex's limit): every
@@ -54,7 +55,7 @@ pub enum GoalStatus {
     /// Stopped by the user, an Esc, a failed request, or the agent at the
     /// user's request.
     Paused,
-    /// Stopped by the agent's report, or by turns that did nothing.
+    /// Stopped by the agent's report, or by turns that ran no tool.
     Blocked,
     /// Its turns ran out.
     Limited,
@@ -162,7 +163,7 @@ impl PauseReason {
 pub enum BlockReason {
     /// The agent reported a blocker.
     Agent,
-    /// [`STALL_TURNS`] goal turns in a row did nothing.
+    /// [`STALL_TURNS`] goal turns in a row ran no tool.
     Stalled,
 }
 
@@ -241,7 +242,7 @@ impl GoalEvent {
                               toward it unless they ask."
                 .to_string(),
             Self::Blocked(BlockReason::Stalled) => format!(
-                "[Goal blocked] {STALL_TURNS} goal turns in a row did nothing, so the goal is \
+                "[Goal blocked] {STALL_TURNS} goal turns in a row ran no tool, so the goal is \
                  blocked until the user resumes it."
             ),
             Self::Set { .. }
@@ -360,7 +361,7 @@ pub struct Goal {
     pub turns: u32,
     /// The goal turn the budget ends on; `0` is no limit.
     pub max_turns: u32,
-    /// Goal turns in a row that did nothing ([`STALL_TURNS`]).
+    /// Goal turns in a row that ran no tool ([`STALL_TURNS`]).
     pub idle_turns: u32,
     /// Seconds the goal's turns ran, summed.
     pub secs: u64,
@@ -1198,7 +1199,7 @@ mod tests {
             ),
             (
                 GoalEvent::Blocked(BlockReason::Stalled),
-                "[Goal blocked] 3 goal turns in a row did nothing",
+                "[Goal blocked] 3 goal turns in a row ran no tool",
             ),
         ] {
             let text = event.agent_text();
