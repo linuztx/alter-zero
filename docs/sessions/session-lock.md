@@ -238,7 +238,8 @@ anything starts (`docs/cli/headless.md`). A script has no one to press R.
   renamed over the rollout keeps it held; a new conversation is held before its
   file exists and the lock creates no rollout; two conversations are held apart;
   a symlink reaches the same lock; a directory with no room for the lock file
-  goes on unguarded.
+  goes on unguarded; a copy of the descriptor (a forked child's, until its
+  exec) does not keep the lock past the drop.
 - `tui::recorder`: a new conversation holds its file from its first record; a
   `/clear` lets it go; adopting a conversation holds it and lets the last one
   go; a read-only conversation is never written; a fork writes the shown

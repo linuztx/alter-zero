@@ -109,6 +109,24 @@ mod tests {
     }
 
     #[test]
+    fn a_forked_copy_of_the_descriptor_does_not_keep_the_lock_past_the_drop() {
+        // A child another thread forks holds a copy of every descriptor until
+        // it execs — a tool's command, a hook, an MCP server. A duplicate of
+        // ours keeps that window open: closing our copy alone would leave the
+        // conversation held through the child's.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let rollout = dir.path().join(ROLLOUT);
+        let lock = acquire(&rollout).expect("free").expect("lockable");
+        let inherited = lock.0.try_clone().expect("a copy of the descriptor");
+        drop(lock);
+        assert!(
+            !held(&rollout),
+            "the lock outlived its holder while a copy of its descriptor was open"
+        );
+        drop(inherited);
+    }
+
+    #[test]
     fn the_lock_file_is_hidden_beside_the_rollout_where_no_listing_takes_it_for_one() {
         // Beside the rollout, not on it: a rewrite renames a new file over
         // the rollout, which a lock on the rollout itself would not outlive
