@@ -41,6 +41,17 @@ release recognises them and replaces them. The alternative — a manifest
 written at seed time and trusted alone — knows nothing of the files seeded
 before it existed, which are exactly the files the first update has to reach.
 
+**A launch hashes nothing it need not.** Every launch reads each seeded
+copy, and almost every time finds it exactly as this release wrote it.
+`build.rs` hashes every file under `prompts/skills` and `prompts/agents` as
+it builds the binary (the table `builtins::built_hash` searches), so this
+release's hashes are never computed at a launch, and a copy on disk is first
+compared with the binary's own: one holding exactly those bytes holds the
+build's hash, and only one that differs is hashed. A launch with nothing to
+sync hashes nothing (`docs/performance/startup.md`); the tests
+`the_build_hashed_every_built_in_skill_file_as_embedded` and its agents'
+twin hold the build's table to the bytes the binary carries.
+
 **Keeping it complete is a test's job.** `every_built_in_file_is_in_the_shipped_history`
 (in `llm::skill` and in `llm::subagent`) fails when a built-in file's current
 bytes are not listed, and names the command that fixes it — every changed
@@ -228,6 +239,7 @@ whoever runs the newest build must not rewrite it.
 | `prompts/shipped.sha256` | the shipped history |
 | `scripts/shipped_history.sh` | `--check` (CI): every version git history carried is listed |
 | `src/builtins.rs` | the history and `.alter-zero-builtins.json` formats, the per-launch plan (pure, over an injected read), the executor that carries it out, and the toast's and card's wording |
+| `build.rs` | this release's hashes, taken as the binary is built (`builtins::built_hash`) |
 | `src/llm/skill.rs` | `BUILTIN_SKILL_FILES` and `sync_builtin_skills` |
 | `src/llm/subagent.rs` | the agents' `BUILTIN_FILES` and `sync_builtin_agents` |
 | `src/tui/bootstrap.rs` | both syncs before the walks (offering only off `-p`), the toast, and the card once the screen can take it (`Session::flush_builtin_offers`) |

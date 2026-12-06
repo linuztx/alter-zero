@@ -138,10 +138,11 @@ query-to-frame span), median:
 | The backend's tool set built once | 3.62 | 4.11 | 8.60 | 17.85 |
 | `providers.toml` read once | 3.14 | 3.88 | 8.13 | 17.22 |
 | The input history read on a thread | 3.24 | 3.71 | 4.10 | 17.44 |
+| The built-ins compared, not hashed | 2.79 | 3.37 | 3.93 | 16.73 |
 
 A configured launch's first frame came 13.97 ms after the spawn before
-these and 10.76 ms after, and one with a full input history 18.79 ms
-before and 11.40 ms after.
+these and 10.22 ms after, and one with a full input history 18.79 ms
+before and 11.62 ms after.
 
 ### `git` is looked up on `PATH`, not run
 
@@ -223,6 +224,21 @@ before. Even a ↑ sent the moment the composer is up comes back sooner,
 bootstrap instead of preceding it. A launch with no history file pays only
 the thread's start, too small to show, and a session idling with ten
 thousand entries holds 20 to 30 KB more (`docs/performance/memory.md`).
+
+### The built-ins are compared, not hashed
+
+Every launch brings the built-in skills and agent types in the config home
+up to date (`docs/extensions/builtin-updates.md`), which meant hashing all
+of them twice: the binary's own copies, 240 KB, to learn this release's
+hashes, and the copies on disk, to learn what they hold. Almost every launch
+finds them exactly as this release wrote them, so both hashes said what a
+comparison says. `build.rs` now takes this release's hashes as it builds the
+binary (`builtins::built_hash`), and a copy on disk is first compared with
+the binary's own; only one that differs is hashed. A launch with nothing to
+sync hashes nothing, which a unit test counts.
+
+That took 0.34 ms off a configured launch and 0.45 ms off the demo. What is
+left of the sync, reading the copies and the record, takes about 0.1 ms.
 
 ## Considered and refused
 

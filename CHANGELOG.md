@@ -43,7 +43,9 @@ release heading when a version is cut.
   reads `providers.toml` once instead of three times. The input history is
   read on a thread while the session starts instead of before it, so a long
   one, ten thousand entries, no longer holds the first frame back by about
-  4 ms (`docs/performance/startup.md`).
+  4 ms. And the built-in skills and agent types each launch keeps current
+  are compared with the binary's own copies instead of hashed, another
+  0.4 ms (`docs/performance/startup.md`).
 
 - **Much less CPU while the app waits on you.** Left at a permission prompt
   it took 7% of a core for as long as the prompt stayed open; at a question,

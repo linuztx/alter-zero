@@ -11,6 +11,10 @@
 //! `.alter-zero-builtins.json` record, [`plan_sync`] over an injected read of
 //! the directory, and the wording of the two notices. [`sync`] is the one
 //! boundary function: it reads, plans and writes.
+//!
+//! A launch with nothing to do hashes nothing: this release's hashes are the
+//! ones `build.rs` took, and a copy on disk is compared with the binary's
+//! own before it is hashed (`docs/performance/startup.md`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
@@ -88,11 +92,59 @@ impl BuiltinKind {
     }
 }
 
+/// Every file under `prompts/skills` and `prompts/agents` as this binary was
+/// built — its repository path, its length and its SHA-256, sorted by path —
+/// which `build.rs` hashes, so a launch's sync never hashes the binary's own
+/// copies of the built-ins (`docs/performance/startup.md`).
+const BUILT: &[(&str, usize, &str)] = include!(concat!(env!("OUT_DIR"), "/builtin_hashes.rs"));
+
+/// The SHA-256 the build took of the built-in at `key` (its repository path,
+/// [`BuiltinKind::history_key`]), for `contents`, the binary's own copy of it:
+/// `None` where the build hashed nothing of that length there, so another
+/// text — a test's — is never given its hash.
+#[must_use]
+pub(crate) fn built_hash(key: &str, contents: &str) -> Option<&'static str> {
+    let at = BUILT
+        .binary_search_by(|(path, _, _)| (*path).cmp(key))
+        .ok()?;
+    let (_, len, hash) = BUILT[at];
+    (len == contents.len()).then_some(hash)
+}
+
+/// This release's version of a built-in, hashed: the build's hash when it
+/// took one ([`built_hash`]), else hashed here.
+fn release_hash(key: &str, contents: &str) -> std::borrow::Cow<'static, str> {
+    built_hash(key, contents).map_or_else(
+        || std::borrow::Cow::Owned(sha256_hex(contents.as_bytes())),
+        std::borrow::Cow::Borrowed,
+    )
+}
+
 /// SHA-256 of `bytes`, as the lowercase hex `sha256sum` prints.
 #[must_use]
 pub fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
+    count_hashed(bytes.len());
     hex(&Sha256::digest(bytes))
+}
+
+thread_local! {
+    /// How many bytes were hashed on this thread: the test hook that keeps a
+    /// launch with nothing to sync from hashing anything
+    /// (`docs/performance/startup.md`).
+    static HASHED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Count `bytes` hashed on this thread.
+fn count_hashed(bytes: usize) {
+    let bytes = u64::try_from(bytes).unwrap_or(u64::MAX);
+    HASHED.with(|hashed| hashed.set(hashed.get().saturating_add(bytes)));
+}
+
+/// How many bytes were hashed on this thread.
+#[cfg(test)]
+pub(crate) fn hashed_bytes() -> u64 {
+    HASHED.with(std::cell::Cell::get)
 }
 
 /// A digest as lowercase hex.
@@ -446,8 +498,8 @@ pub fn plan_sync(
     let mut removals = Vec::new();
     let mut record = manifest.clone();
     for (file, contents) in files {
-        let current = sha256_hex(contents.as_bytes());
         let key = kind.history_key(file);
+        let current = release_hash(&key, contents);
         let offered = manifest.offered(file);
         let step = |make: fn(String, &'static str) -> Step| make((*file).to_string(), contents);
         // Whether the file ends up as this release wrote it, so a `.new`
@@ -484,7 +536,7 @@ pub fn plan_sync(
                         // Anything else there is the user's — a merge in
                         // progress — and the offer waits for it.
                         if beside == OnDisk::Missing
-                            || offer_is_ours(&beside, Some(&current), offered)
+                            || offer_is_ours(&beside, Some(&*current), offered)
                         {
                             writes.push(step(|file, contents| Step::Offer { file, contents }));
                             record.offer(file, &current);
@@ -496,7 +548,7 @@ pub fn plan_sync(
         };
         // A file as a release wrote it needs no offer: one standing beside
         // it is over, and its `.new` goes if it is still the offer.
-        if settled && offered.is_some() && offer_is_ours(&slot(file), Some(&current), offered) {
+        if settled && offered.is_some() && offer_is_ours(&slot(file), Some(&*current), offered) {
             removals.push(Step::Tidy {
                 file: (*file).to_string(),
             });
@@ -637,7 +689,7 @@ pub fn sync_with(
             // as it always was — and nothing more.
             for (file, contents) in files {
                 let target = dir.join(file);
-                if read_on_disk(&target) == OnDisk::Missing
+                if read_on_disk(&target, None) == OnDisk::Missing
                     && let Err(err) = write_file(&target, contents)
                 {
                     report.errors.push(SyncError {
@@ -674,7 +726,19 @@ pub fn sync_with(
         history,
         &manifest,
         offer && keep_record,
-        |relative| read_on_disk(&dir.join(relative)),
+        |relative| {
+            // A shipped file is compared with the binary's own copy, whose
+            // hash the build took; anything else — a `.new`, a file a
+            // release retired — is hashed.
+            let own = files
+                .iter()
+                .find(|(file, _)| *file == relative)
+                .and_then(|(_, contents)| {
+                    built_hash(&kind.history_key(relative), contents)
+                        .map(|hash| (contents.as_bytes(), hash))
+                });
+            read_on_disk(&dir.join(relative), own)
+        },
     );
     let mut record = plan.manifest;
     let mut updated = BTreeSet::new();
@@ -752,7 +816,12 @@ fn open_regular(path: &Path) -> std::io::Result<Option<std::fs::File>> {
 /// What the file at `path` holds: its hash, read through a bounded buffer —
 /// through a symlink too, which is told apart so it is never removed.
 /// Anything that is not a regular file is never read.
-fn read_on_disk(path: &Path) -> OnDisk {
+///
+/// `own` is the binary's copy of the file and its hash, when the build took
+/// one ([`built_hash`]): a file holding exactly those bytes holds that hash,
+/// so it is compared and never hashed — what a launch finds almost every
+/// time (`docs/performance/startup.md`). Only a file that differs is hashed.
+fn read_on_disk(path: &Path, own: Option<(&[u8], &str)>) -> OnDisk {
     use sha2::{Digest, Sha256};
     let link = std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink());
     let file = match open_regular(path) {
@@ -761,22 +830,40 @@ fn read_on_disk(path: &Path) -> OnDisk {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return OnDisk::Missing,
         Err(_) => return OnDisk::Unreadable,
     };
+    let found = |hash: String| {
+        if link {
+            OnDisk::Link(hash)
+        } else {
+            OnDisk::File(hash)
+        }
+    };
     // One byte past the bound: a file that long hashes to something no
     // release wrote, which is what it is.
     let mut bounded = file.take(READ_MAX_BYTES + 1);
     let mut hasher = Sha256::new();
+    if let Some((bytes, hash)) = own {
+        // As much as the binary's copy and a byte more: equal only when the
+        // file is exactly that copy. What was read of one that differs is
+        // the start of what is hashed.
+        let mut start = Vec::with_capacity(bytes.len() + 1);
+        let more = u64::try_from(bytes.len()).map_or(u64::MAX, |len| len.saturating_add(1));
+        if (&mut bounded).take(more).read_to_end(&mut start).is_err() {
+            return OnDisk::Unreadable;
+        }
+        if start == bytes {
+            return found(hash.to_string());
+        }
+        count_hashed(start.len());
+        hasher.update(&start);
+    }
     let mut buffer = [0_u8; 8192];
     loop {
         match bounded.read(&mut buffer) {
-            Ok(0) => {
-                let hash = hex(&hasher.finalize());
-                return if link {
-                    OnDisk::Link(hash)
-                } else {
-                    OnDisk::File(hash)
-                };
+            Ok(0) => return found(hex(&hasher.finalize())),
+            Ok(n) => {
+                count_hashed(n);
+                hasher.update(&buffer[..n]);
             }
-            Ok(n) => hasher.update(&buffer[..n]),
             Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
             Err(_) => return OnDisk::Unreadable,
         }
@@ -1060,6 +1147,53 @@ mod tests {
             sha256_hex(b"abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+    }
+
+    #[test]
+    fn a_copy_that_is_the_binarys_own_is_compared_and_one_that_differs_hashed() {
+        // The copy the binary carries, and the hash the build took of it.
+        let own = b"the release's version\n";
+        let own_hash = sha256_hex(own);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("SKILL.md");
+
+        std::fs::write(&path, own).expect("write");
+        let before = hashed_bytes();
+        assert_eq!(
+            read_on_disk(&path, Some((own, &own_hash))),
+            OnDisk::File(own_hash.clone())
+        );
+        assert_eq!(hashed_bytes() - before, 0, "the very copy is never hashed");
+
+        // Edited in place, cut short, run on: each is hashed whole, the part
+        // read for the comparison included.
+        for other in [
+            &b"the release's versioN\n"[..],
+            &b"the release's"[..],
+            &b"the release's version\nand a line of the user's\n"[..],
+            &b""[..],
+        ] {
+            std::fs::write(&path, other).expect("write");
+            assert_eq!(
+                read_on_disk(&path, Some((own, &own_hash))),
+                OnDisk::File(sha256_hex(other)),
+                "{}",
+                String::from_utf8_lossy(other)
+            );
+        }
+        assert_eq!(
+            read_on_disk(&dir.path().join("gone"), Some((own, &own_hash))),
+            OnDisk::Missing
+        );
+    }
+
+    #[test]
+    fn a_built_hash_is_only_for_the_text_the_build_hashed() {
+        // A path the build never hashed, and a real one given a text of
+        // another length, are hashed by the caller: never the build's hash.
+        assert_eq!(built_hash("prompts/skills/nope/SKILL.md", "anything"), None);
+        let (key, len, _) = BUILT[0];
+        assert_eq!(built_hash(key, &"x".repeat(len + 1)), None);
     }
 
     #[test]
