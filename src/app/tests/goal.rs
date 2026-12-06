@@ -774,6 +774,55 @@ fn the_tool_keeps_the_turns_goal_until_a_goal_set_mid_turn_settles() {
     );
 }
 
+#[test]
+fn with_tools_off_a_goal_is_refused_and_its_draft_kept() {
+    // The agent could never report the goal done without its tool: each
+    // turn would run to the budget for nothing.
+    let mut app = App::new();
+    app.settings_mut().tools = false;
+    let action = press_on(&mut app, "/goal Fix it", KeyCode::Enter);
+    assert_eq!(action, Action::Toast(GOAL_NO_TOOLS_NOTICE.to_string()));
+    assert!(app.goal().is_none());
+    assert_eq!(
+        app.input.text(),
+        "/goal Fix it",
+        "kept for when tools are on"
+    );
+    // A stopped goal does not resume without them either; the rest works.
+    let mut app = with_goal("Fix it");
+    press_on(&mut app, "/goal pause", KeyCode::Enter);
+    app.settings_mut().tools = false;
+    let action = press_on(&mut app, "/goal resume", KeyCode::Enter);
+    assert_eq!(action, Action::Toast(GOAL_NO_TOOLS_NOTICE.to_string()));
+    assert_eq!(status(&app), Some(GoalStatus::Paused));
+    let action = press_on(&mut app, "/goal clear", KeyCode::Enter);
+    assert_eq!(recorded(&action), [GoalEvent::Cleared]);
+}
+
+#[test]
+fn a_goal_running_when_tools_go_off_pauses_at_the_turns_end() {
+    let mut app = with_goal("Fix it");
+    app.begin_goal_turn().expect("due");
+    app.begin_stream();
+    // The /settings Tools row, turned off while the goal turn runs.
+    app.settings_mut().tools = false;
+    let settled = finish_turn(&mut app, "Working.", 3);
+    assert_eq!(
+        events_of(&settled),
+        [GoalEvent::Paused(PauseReason::ToolsOff)]
+    );
+    assert!(
+        settled[0].text.starts_with("[Goal paused]"),
+        "the agent is told"
+    );
+    assert_eq!(status(&app), Some(GoalStatus::Paused));
+    assert!(!app.goal_turn_due());
+    // A turn that ends with the goal already stopped notes nothing more.
+    app.record_user_message("and now?");
+    app.begin_stream();
+    assert!(finish_turn(&mut app, "Waiting.", 1).is_empty());
+}
+
 // ===== rewinds =====
 
 #[test]

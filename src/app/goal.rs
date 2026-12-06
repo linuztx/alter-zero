@@ -28,6 +28,12 @@ pub const GOAL_TOO_LONG_NOTICE: &str = "An objective is at most 4,000 characters
 /// is text, and the goal turns could never carry the picture; the draft stays.
 pub const GOAL_PICTURE_NOTICE: &str = "A goal is text — remove the attached picture first.";
 
+/// The toast `/goal <objective>` or `/goal resume` raises while the tools
+/// are off — the agent could never report the goal done, and every turn
+/// would run to the budget for nothing; the draft stays.
+pub const GOAL_NO_TOOLS_NOTICE: &str =
+    "A goal needs the agent's tools — turn Tools on in /settings first.";
+
 /// What `/goal <objective>` run mid-turn toasts: the goal is set at once,
 /// its note and first turn wait for this turn's end.
 pub const GOAL_SET_MID_TURN_NOTICE: &str = "Goal set — its first turn starts when this one ends.";
@@ -125,19 +131,24 @@ impl App {
     /// steered or queued as a message. The draft is taken the way a send
     /// takes it (pastes spliced, secrets masked) and recorded for ↑ recall;
     /// one the goal cannot take — a picture attached, an objective over
-    /// [`MAX_OBJECTIVE_CHARS`] — stays in the composer, with a toast saying
-    /// why.
+    /// [`MAX_OBJECTIVE_CHARS`], a goal to set or resume with the tools off —
+    /// stays in the composer, with a toast saying why.
     pub(super) fn goal_from_composer(&mut self) -> Action {
         if !self.images.is_empty() {
             return Action::Toast(GOAL_PICTURE_NOTICE.to_string());
         }
         let draft = crate::paste::expand_pastes(self.input.text(), &self.pasted);
         let (draft, _) = self.mask_typed(draft);
-        if let Some(GoalCommand::Set(objective)) =
-            crate::goal::command_args(&draft).map(GoalCommand::parse)
-            && objective.chars().count() > MAX_OBJECTIVE_CHARS
-        {
-            return Action::Toast(GOAL_TOO_LONG_NOTICE.to_string());
+        match crate::goal::command_args(&draft).map(GoalCommand::parse) {
+            Some(GoalCommand::Set(objective))
+                if objective.chars().count() > MAX_OBJECTIVE_CHARS =>
+            {
+                return Action::Toast(GOAL_TOO_LONG_NOTICE.to_string());
+            }
+            Some(GoalCommand::Set(_) | GoalCommand::Resume) if !self.settings.tools => {
+                return Action::Toast(GOAL_NO_TOOLS_NOTICE.to_string());
+            }
+            _ => {}
         }
         let text = self.take_input();
         self.file_search = None;
@@ -304,6 +315,11 @@ impl App {
                     self.goal_owed.push(note);
                 }
             }
+        }
+        // The tools went off while the goal ran: the agent could never report
+        // it done, so it waits for them rather than running out its budget.
+        if !self.settings.tools {
+            self.pause_goal_for(PauseReason::ToolsOff);
         }
         let notes = std::mem::take(&mut self.goal_owed);
         self.history

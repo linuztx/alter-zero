@@ -76,8 +76,16 @@ fn goal_note_headline(note: &GoalNote) -> Option<String> {
                 PauseReason::Interrupted => " · interrupted",
                 PauseReason::Failed => " · the request failed",
                 PauseReason::Agent => " · at your request",
+                PauseReason::ToolsOff => " · tools are off",
             };
-            format!("Goal paused{why} — /goal resume continues it")
+            // `/goal resume` refuses while the tools are off: say what comes
+            // first.
+            let how = if reason == PauseReason::ToolsOff {
+                "turn Tools on in /settings, then /goal resume"
+            } else {
+                "/goal resume continues it"
+            };
+            format!("Goal paused{why} — {how}")
         }
         GoalEvent::Cleared => "Goal cleared".to_string(),
         GoalEvent::Achieved => {

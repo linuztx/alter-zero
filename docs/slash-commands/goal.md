@@ -108,7 +108,7 @@ budget, the no-progress breaker, Esc and errors.
 | Status | Footer | Continues? | Set by |
 | --- | --- | --- | --- |
 | `Active` | `goal 3/20` | yes, at every clean turn end | `/goal <objective>`, `/goal resume` |
-| `Paused` | `goal paused` | no | `/goal pause`; **Esc**; a failed request; the agent (`paused`, only when the user asks); a `/resume` or rewind of an active goal |
+| `Paused` | `goal paused` | no | `/goal pause`; **Esc**; a failed request; the agent (`paused`, only when the user asks); the tools turned off; a `/resume` or rewind of an active goal |
 | `Blocked` | `goal blocked` | no | the agent (`blocked`); **three goal turns in a row with no activity** |
 | `Limited` | `goal out of turns` | no | the turn budget, after its last turn |
 | `Complete` | `goal achieved` | no | the agent (`complete`) |
@@ -153,6 +153,13 @@ turn is the bug this avoids — every way the loop stops leaves a note.
 - An objective is at most **4,000 characters** (Codex's limit) since every
   goal turn repeats it; a longer one is refused with a toast suggesting a file
   the goal can point to, and the draft stays to be cut down.
+- **A goal needs the agent's tools.** With **Tools** off (`/settings`,
+  `ALTER_ZERO_TOOLS=0`) the agent is never offered `updategoal`, so it could
+  never report the goal done and every turn would run to the budget for
+  nothing: `/goal <objective>` and `/goal resume` are refused with a toast and
+  the draft kept. A goal running when the tools are turned off pauses at the
+  turn's end (`◎ Goal paused · tools are off — turn Tools on in /settings,
+  then /goal resume`).
 - The palette row runs the bare form; there is no `/goal edit` — `/goal
   <objective>` replaces.
 - **Esc on the idle composer keeps the app's ladder**
@@ -183,7 +190,7 @@ the turn's end. An item recorded mid-turn would split the round it landed in
 | Set | `◎ Goal set · 20 turns: <objective>` (`replaced` when it was) | nothing — the first turn's prompt carries it |
 | Turn | `◎ Goal turn 2 of 20` (turn 1 has no line: Set just said it) | the turn's prompt |
 | Resumed | `◎ Goal resumed` (`· 20 more turns` once the budget was spent) | nothing — the next turn's prompt says it |
-| Paused | `◎ Goal paused` `· interrupted` / `· the request failed` / `· at your request` | `[Goal paused] …`, except when the agent paused it |
+| Paused | `◎ Goal paused` `· interrupted` / `· the request failed` / `· at your request` / `· tools are off` | `[Goal paused] …`, except when the agent paused it |
 | Cleared | `◎ Goal cleared` | `[Goal cleared] …` |
 | Achieved | `◎ Goal achieved · 2 turns · 1m 46s` | nothing — its own call said it |
 | Blocked | `◎ Goal blocked · needs your input` / `· 3 turns in a row did nothing` | `[Goal blocked] …` for the breaker only |

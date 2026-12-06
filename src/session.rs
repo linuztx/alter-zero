@@ -1903,6 +1903,7 @@ mod tests {
             GoalEvent::Paused(PauseReason::User),
             GoalEvent::Paused(PauseReason::Failed),
             GoalEvent::Paused(PauseReason::Agent),
+            GoalEvent::Paused(PauseReason::ToolsOff),
             GoalEvent::Achieved,
             GoalEvent::Blocked(BlockReason::Agent),
             GoalEvent::Blocked(BlockReason::Stalled),

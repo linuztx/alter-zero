@@ -115,6 +115,9 @@ pub enum PauseReason {
     Failed,
     /// The agent paused it, at the user's request.
     Agent,
+    /// A turn ended with the goal active and the tools turned off: the agent
+    /// could never report it done.
+    ToolsOff,
 }
 
 impl PauseReason {
@@ -126,15 +129,22 @@ impl PauseReason {
             Self::Interrupted => "interrupted",
             Self::Failed => "failed",
             Self::Agent => "agent",
+            Self::ToolsOff => "tools_off",
         }
     }
 
     /// Parse [`wire`](Self::wire), `None` for anything else.
     #[must_use]
     pub fn from_wire(s: &str) -> Option<Self> {
-        [Self::User, Self::Interrupted, Self::Failed, Self::Agent]
-            .into_iter()
-            .find(|reason| reason.wire() == s)
+        [
+            Self::User,
+            Self::Interrupted,
+            Self::Failed,
+            Self::Agent,
+            Self::ToolsOff,
+        ]
+        .into_iter()
+        .find(|reason| reason.wire() == s)
     }
 }
 
@@ -206,6 +216,9 @@ impl GoalEvent {
             ),
             Self::Paused(PauseReason::Failed) => format!(
                 "[Goal paused] The last request failed, which paused the goal: {UNTIL_RESUMED}"
+            ),
+            Self::Paused(PauseReason::ToolsOff) => format!(
+                "[Goal paused] Tools were turned off, which paused the goal: {UNTIL_RESUMED}"
             ),
             Self::Cleared => "[Goal cleared] The user cleared the goal. Do not keep working \
                               toward it unless they ask."
@@ -1151,6 +1164,10 @@ mod tests {
                 "[Goal paused] The last request failed",
             ),
             (
+                GoalEvent::Paused(PauseReason::ToolsOff),
+                "[Goal paused] Tools were turned off",
+            ),
+            (
                 GoalEvent::Cleared,
                 "[Goal cleared] The user cleared the goal.",
             ),
@@ -1192,6 +1209,7 @@ mod tests {
             PauseReason::Interrupted,
             PauseReason::Failed,
             PauseReason::Agent,
+            PauseReason::ToolsOff,
         ] {
             assert_eq!(PauseReason::from_wire(reason.wire()), Some(reason));
         }

@@ -142,6 +142,9 @@ it done (`◎ Goal achieved · 2 turns · 1m 46s`), or reports that it needs you
 - A new `/goal <objective>` replaces the old one. An objective is text of up
   to 4,000 characters; for more, put the details in a file and point the goal
   at it.
+- A goal needs the agent's tools, since the agent uses one to say it is done:
+  with **Tools** off in `/settings`, `/goal` will not start or resume one, and
+  turning them off pauses a running goal.
 - `/clear` drops the goal. A rewind or `/resume` brings it back, paused if it
   was running, so nothing starts until you type `/goal resume`.
 
