@@ -12,7 +12,9 @@
 //! ([`agent_section`], [`listing_sections`]), the system-prompt composition
 //! ([`system_prompt_for`]) and the shared [`SubagentRegistry`] handle. The
 //! filesystem walk and the seeding of the built-in defaults live in
-//! [`crate::llm::subagent`].
+//! [`crate::llm::subagent`]. One built-in type has no file: the fork
+//! ([`fork_definition`], `docs/agents/fork-agent.md`), whose name no file may
+//! take.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -41,6 +43,42 @@ pub const ALL_TOOLS: &str = "*";
 /// The listing's header inside the `<system-reminder>` — the skills header's
 /// sibling ([`crate::skills::SKILL_LISTING_HEADER`]).
 pub const AGENT_LISTING_HEADER: &str = "Available agent types for the Agent tool:";
+
+/// The `subagent_type` of a **fork**: a copy of the lead that starts with its
+/// whole conversation, on its model, prompt and tools, and carries out one
+/// directive (`docs/agents/fork-agent.md`). Built in, with no file
+/// ([`fork_definition`]), and reserved: no file may claim the name.
+pub const FORK_AGENT_TYPE: &str = "fork";
+
+/// The fork's pitch in the listing: what sets it apart from every other type,
+/// and how a directive to it differs from a briefing.
+const FORK_DESCRIPTION: &str = "A copy of you that starts with this whole conversation and \
+     carries out one directive on its own, returning a concise report. Use it for side work \
+     that needs what you already know; give it a short directive, not a full briefing.";
+
+/// The fork type's definition (`docs/agents/fork-agent.md`): every tool, the
+/// session's model, and no body. A fork runs on the lead's own system prompt
+/// and tool set whatever its definition says, so there is nothing a file
+/// could change about it that would still be a fork: it has none, and
+/// [`parse_agent`] refuses a file that claims its name.
+#[must_use]
+pub fn fork_definition() -> AgentDefinition {
+    AgentDefinition {
+        name: FORK_AGENT_TYPE.to_string(),
+        description: FORK_DESCRIPTION.to_string(),
+        model: AgentModel::Inherit,
+        tools: AgentTools::All,
+        system_prompt: None,
+        path: None,
+    }
+}
+
+/// Does `name` select the fork type? Trimmed and case-folded, as
+/// [`SubagentRegistry::find`] matches it.
+#[must_use]
+pub fn is_fork(name: &str) -> bool {
+    name.trim().eq_ignore_ascii_case(FORK_AGENT_TYPE)
+}
 
 /// A definition file that could not be read or parsed. Collected rather than
 /// thrown: one bad agent file must not cost a session the rest.
@@ -238,6 +276,9 @@ pub enum AgentParseError {
     /// A name that could not be printed, matched, or passed as a
     /// `subagent_type`.
     InvalidName(String),
+    /// The name of a built-in type no file may define — [`FORK_AGENT_TYPE`],
+    /// as the file spelled it.
+    ReservedName(String),
 }
 
 impl std::fmt::Display for AgentParseError {
@@ -246,6 +287,9 @@ impl std::fmt::Display for AgentParseError {
             Self::MissingFrontmatter => write!(f, "missing YAML frontmatter delimited by ---"),
             Self::MissingDescription => write!(f, "missing field `description`"),
             Self::InvalidName(reason) => write!(f, "invalid name: {reason}"),
+            Self::ReservedName(name) => {
+                write!(f, "the name `{name}` is taken by a built-in agent type")
+            }
         }
     }
 }
@@ -302,6 +346,11 @@ pub fn parse_agent(contents: &str, default_name: &str) -> Result<AgentDefinition
         .map(str::to_string)
         .unwrap_or_else(|| default_name.to_string());
     validate_agent_name(&name).map_err(AgentParseError::InvalidName)?;
+    // The fork is a copy of the lead, not a definition (docs/agents/fork-agent.md):
+    // a file claiming its name would shadow it with an ordinary agent.
+    if is_fork(&name) {
+        return Err(AgentParseError::ReservedName(name));
+    }
 
     let description = frontmatter::field(&fields, "description")
         .map(str::to_string)
@@ -1031,5 +1080,60 @@ mod tests {
             unknown_agent_message("x", &[]),
             "Unknown agent type \"x\": no agent types are available."
         );
+    }
+
+    // ===== the fork type =====
+
+    #[test]
+    fn the_fork_type_is_built_in_and_inherits_the_leads_model_tools_and_prompt() {
+        // A fork is a copy of the lead (docs/agents/fork-agent.md): it runs on
+        // the lead's model, tools and prompt by definition, so nothing a file
+        // could say about it would still describe a fork.
+        let fork = fork_definition();
+        assert_eq!(fork.name, FORK_AGENT_TYPE);
+        assert!(fork.is_builtin(), "no file backs it");
+        assert_eq!(fork.model, AgentModel::Inherit);
+        assert_eq!(fork.tools, AgentTools::All);
+        assert_eq!(fork.system_prompt, None, "no persona of its own");
+        assert!(validate_agent_name(&fork.name).is_ok());
+        assert!(
+            fork.description.chars().count() <= crate::skills::MAX_LISTING_DESC_CHARS,
+            "{}",
+            fork.description
+        );
+        assert!(
+            fork.description.contains("whole conversation"),
+            "the listing says what sets it apart: {}",
+            fork.description
+        );
+    }
+
+    #[test]
+    fn a_type_is_the_fork_however_the_model_spells_it() {
+        // The registry's lookup folds case and trims (`SubagentRegistry::find`),
+        // so whatever selects the fork's definition is a fork.
+        assert!(is_fork(FORK_AGENT_TYPE));
+        assert!(is_fork(" Fork "));
+        assert!(!is_fork(crate::agents::GENERAL_PURPOSE));
+        assert!(!is_fork("forked"));
+    }
+
+    #[test]
+    fn a_file_cannot_define_the_fork_type() {
+        // The name is reserved: a file claiming it by its stem or its
+        // frontmatter, in any case, is refused, and the walk raises the error
+        // in the startup toast rather than shadowing the built-in.
+        for (contents, stem, claimed) in [
+            ("---\ndescription: Mine.\n---\n", "fork", "fork"),
+            (
+                "---\nname: Fork\ndescription: Mine.\n---\n",
+                "helper",
+                "Fork",
+            ),
+        ] {
+            let error = parse_agent(contents, stem).expect_err("reserved");
+            assert_eq!(error, AgentParseError::ReservedName(claimed.to_string()));
+            assert!(error.to_string().contains("built-in"), "{error}");
+        }
     }
 }

@@ -37,7 +37,7 @@ backend only — a subagent never gets the `agent` tool, so agents can't nest:
 | --- | --- | --- |
 | `description` | required | a short (3-5 word) task label — the tree rows / footer list show it |
 | `prompt` | required | the full task for the agent to perform |
-| `subagent_type` | optional | which **agent definition** to launch — `general-purpose` (the default) and `explore` ship as `agents/*.md` files, and a project or the user can add more; the available types and their tools are named in the `<system-reminder>` listing (`docs/agents/subagents.md`). An unknown type resolves as a recoverable error listing the real ones |
+| `subagent_type` | optional | which **agent definition** to launch — `general-purpose` (the default) and `explore` ship as `agents/*.md` files, and a project or the user can add more; the built-in `fork` has no file and starts with the whole conversation (`docs/agents/fork-agent.md`); the available types and their tools are named in the `<system-reminder>` listing (`docs/agents/subagents.md`). An unknown type resolves as a recoverable error listing the real ones |
 | `run_in_background` | optional | **default `true`** — the call returns at once with the launch acknowledgement (the agent named by its description and its id, which the companion tools take back — `docs/agents/agent-tools.md`); `false` blocks the turn until the agent finishes and returns its final response, closed by the line naming the agent `agentsend` continues |
 
 (The reference schema's `isolation` param is deliberately not implemented —
@@ -50,7 +50,10 @@ definition's own body when it has one, else the session's
 persona/environment prompt — plus a subagent note (`prompts/subagent.md` —
 "your final message is returned to the caller"), then the `prompt` as the
 first user message. Its **tool set** and its **model** come from the same
-definition (`docs/agents/subagents.md`). It runs
+definition (`docs/agents/subagents.md`). A **fork** is the exception: it
+starts with the lead's whole conversation, on the lead's prompt, model and
+tools, with a note of its own and the `prompt` as its directive
+(`docs/agents/fork-agent.md`). It runs
 `llm::agent::run_agent` with its own executor and its own cancel token, on its
 own thread. The executor carries the **shared background registry** too, so a
 subagent's `bash` can run in the background like the main turn's (`wait: 0`,
@@ -92,9 +95,11 @@ Two layers, mirroring background shells (`docs/tools/background.md`):
   status — everything the footer list, the Ctrl+O cells, and the agent
   session view render.
 
-`llm::agent::run_agent` gains one closure, `run_agents(&[ToolCallRequest]) ->
-Vec<(call_id, output)>`: a round's calls are partitioned (`agent` vs the
-rest); agent calls are handed to the closure (which launches them all
+`llm::agent::run_agent` gains one closure, `run_agents(&[ChatMessage],
+&[ToolCallRequest]) -> Vec<(call_id, output)>`: a round's calls are
+partitioned (`agent` vs the rest); agent calls are handed to the closure,
+with the message list as they found it (the round's assistant message last,
+none of its calls answered yet — what a fork starts from), which launches them all
 concurrently, emits the events above, waits for foreground completion —
 `AgentRegistry::wait_for_group`, which ends on the group settling, the parent
 cancel or the Ctrl+B latch, and sleeps until one of the three rings it — and
@@ -291,7 +296,9 @@ again (`docs/agents/agent-tools.md` *A resume is news when it starts*).
   the main cache untouched) and **Ctrl+D its derived context**
   (`ui::context_body` branches on the viewed agent: the body derives from
   the agent's transcript, the `SYSTEM` entry shows the prompt a
-  subagent is *actually sent* — the main prompt + the subagent note,
+  subagent is *actually sent* — the main prompt + the subagent note (a
+  fork's is the main prompt alone, its note riding in the reminder —
+  `docs/agents/fork-agent.md`),
   `ReplySource::agent_system_prompt()` injected at the boundary as
   `App::agent_system_prompt` — and no AGENTS.md section, since subagent
   conversations start without one; `docs/context/context.md`), **and Tab from there

@@ -5,7 +5,9 @@
 //! factored into the pure [`build_messages`] so it's unit-tested. See
 //! `docs/llm/llm.md`. The tool set is assembled once per backend, when first
 //! read, however many `with_*` steps attached to it
-//! (`docs/performance/startup.md`).
+//! (`docs/performance/startup.md`). Subagents launch from here
+//! (`docs/agents/agent-tool.md`), a fork from the lead's own conversation and
+//! tool set (`docs/agents/fork-agent.md`).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -52,10 +54,11 @@ pub const DEFAULT_SYSTEM_PROMPT: &str = include_str!("../../prompts/alter_zero.m
 /// (`docs/context/context-usage.md`). Built together, by
 /// [`LlmBackend::assemble_tool_set`] alone, so the two cannot drift; the
 /// definitions are shared by handle so the page's per-iteration pull costs a
-/// pointer copy.
+/// pointer copy, and so are the specs, which a fork is offered too
+/// (`docs/agents/fork-agent.md`).
 #[derive(Debug, Clone, Default)]
 struct ToolSet {
-    specs: Vec<serde_json::Value>,
+    specs: Arc<[serde_json::Value]>,
     definitions: Arc<[ToolDefinition]>,
 }
 
@@ -285,7 +288,9 @@ impl LlmBackend {
             // launch cannot depend on a file having been found. The boundary
             // replaces this with the walk's set — which carries the same two
             // as its own fallback (`docs/agents/subagents.md`).
-            subagents: crate::subagents::SubagentRegistry::new(super::subagent::builtin_agents()),
+            subagents: crate::subagents::SubagentRegistry::new(
+                super::subagent::with_builtins((Vec::new(), Vec::new())).0,
+            ),
             permissions: None,
             ask: None,
             tasks: None,
@@ -531,7 +536,10 @@ impl LlmBackend {
             specs.extend(manager.tool_specs());
         }
         let definitions = ToolDefinition::from_specs(&specs);
-        ToolSet { specs, definitions }
+        ToolSet {
+            specs: specs.into(),
+            definitions,
+        }
     }
 
     /// Set how many times a failed request is retried before the error is
@@ -965,7 +973,7 @@ impl ReplySource for LlmBackend {
         let client = self
             .client
             .clone()
-            .with_tools(self.tool_set().specs.clone());
+            .with_tools(self.tool_set().specs.to_vec());
         let wire_history = Arc::clone(&self.wire_history);
         let system = self.system_prompt.clone();
         let background = self.background.clone();
@@ -1285,7 +1293,7 @@ impl ReplySource for LlmBackend {
                     pending.extend(steer.take().into_iter().map(agent::PendingInput::User));
                     pending
                 },
-                |calls| {
+                |conversation, calls| {
                     // A subagent launch is an action of this turn too — the
                     // classifier should see `Agent(explore the repo)` beside
                     // the calls that follow it.
@@ -1301,6 +1309,7 @@ impl ReplySource for LlmBackend {
                             background.as_ref(),
                             &tx,
                             &cancel,
+                            conversation,
                             calls,
                         ),
                         // No registry attached (the tool isn't offered) — a call
@@ -1408,7 +1417,7 @@ impl ReplySource for LlmBackend {
     /// session view's Ctrl+D shows what that agent is actually sent
     /// (`docs/agents/agent-tool.md`, `docs/agents/subagents.md`).
     fn agent_system_prompt(&self, agent_type: &str) -> Option<String> {
-        self.subagent_config().system_prompt_for(agent_type)
+        self.subagent_brief().system_prompt_for(agent_type)
     }
 
     /// The `<system-reminder>` a subagent of `agent_type` opens on, ahead of
@@ -1416,7 +1425,7 @@ impl ReplySource for LlmBackend {
     /// view's Ctrl+D leads with what that agent actually read
     /// (`docs/agents/subagents.md`).
     fn agent_system_reminder(&self, agent_type: &str) -> Option<String> {
-        self.subagent_config().briefing_for(agent_type)
+        self.subagent_brief().briefing_for(agent_type)
     }
 
     /// The tools the next request offers — the very set `spawn` hands the
@@ -1433,6 +1442,10 @@ impl ReplySource for LlmBackend {
     fn agent_tool_definitions(&self, agent_type: &str) -> Arc<[ToolDefinition]> {
         if !self.tools_enabled {
             return Arc::default();
+        }
+        // A fork is offered the lead's very set (docs/agents/fork-agent.md).
+        if crate::subagents::is_fork(agent_type) {
+            return Arc::clone(&self.tool_set().definitions);
         }
         let allowed = self
             .subagents
@@ -1471,7 +1484,7 @@ impl ReplySource for LlmBackend {
     /// `spawn_subagent_run` switches the client for
     /// (`docs/agents/agent-context-gauge.md`).
     fn agent_model(&self, agent_type: &str) -> Option<String> {
-        self.subagent_config().pinned_model(agent_type)
+        self.subagent_brief().pinned_model(agent_type)
     }
 
     /// Send a chat message into a subagent's session (`docs/agents/agent-tool.md`):
@@ -1523,6 +1536,11 @@ impl ReplySource for LlmBackend {
 #[derive(Clone)]
 struct SubagentConfig {
     client: OpenAiClient,
+    /// The lead's own tool specs, shared by handle: what a fork is offered,
+    /// so its requests share the lead's cached prefix
+    /// (`docs/agents/fork-agent.md`). Empty in a
+    /// [`subagent_brief`](LlmBackend::subagent_brief), which launches nothing.
+    lead_specs: Arc<[serde_json::Value]>,
     /// The session's own assembled system prompt (persona → environment →
     /// scratchpad) — what a definition **without** a body keeps, plus the
     /// subagent note (`prompts/subagent.md`).
@@ -1580,10 +1598,26 @@ struct SubagentConfig {
 }
 
 impl LlmBackend {
-    /// The bundled config a subagent run needs (see [`SubagentConfig`]).
+    /// The bundled config a subagent run needs (see [`SubagentConfig`]), the
+    /// lead's tool set included, which a fork is offered. Reading that set
+    /// assembles it if no turn has yet, so this is for a launch.
     fn subagent_config(&self) -> SubagentConfig {
+        self.subagent_config_offering(Arc::clone(&self.tool_set().specs))
+    }
+
+    /// [`subagent_config`](Self::subagent_config) for reading what a type of
+    /// agent is sent (its prompt, briefing and model), which launches
+    /// nothing: without the lead's tool set, so the boundary's read before
+    /// the first frame assembles none (`docs/performance/startup.md`).
+    fn subagent_brief(&self) -> SubagentConfig {
+        self.subagent_config_offering(Arc::default())
+    }
+
+    /// The config, offering a fork `lead_specs`.
+    fn subagent_config_offering(&self, lead_specs: Arc<[serde_json::Value]>) -> SubagentConfig {
         SubagentConfig {
             client: self.client.clone(),
+            lead_specs,
             base_system_prompt: self.system_prompt.clone(),
             prompt_context: self.prompt_context.clone(),
             definitions: self.subagents.clone(),
@@ -1634,7 +1668,13 @@ impl SubagentConfig {
     /// **sends** it (`run_agent_calls`) and the agent view's Ctrl+D that
     /// **shows** it (`ReplySource::agent_system_reminder`). A second copy of
     /// the rule is how a view comes to claim a briefing the agent never got.
+    ///
+    /// A fork's is the fork note ([`fork_reminder`]): the lead's reminder is
+    /// in the conversation it inherits, and the note tells it what it is.
     fn briefing_for(&self, agent_type: &str) -> Option<String> {
+        if crate::subagents::is_fork(agent_type) {
+            return Some(fork_reminder());
+        }
         let allowed = self
             .definition(agent_type)
             .map_or(crate::subagents::AgentTools::All, |def| def.tools);
@@ -1680,8 +1720,13 @@ impl SubagentConfig {
     }
 
     /// The system prompt a subagent of `agent_type` is sent
-    /// (`crate::subagents::system_prompt_for`).
+    /// (`crate::subagents::system_prompt_for`). A fork's is the lead's own,
+    /// the first message of the conversation it inherits, with no subagent
+    /// note: the fork note says what that would (`docs/agents/fork-agent.md`).
     fn system_prompt_for(&self, agent_type: &str) -> Option<String> {
+        if crate::subagents::is_fork(agent_type) {
+            return self.base_system_prompt.clone();
+        }
         crate::subagents::system_prompt_for(
             self.definition(agent_type).as_ref(),
             self.base_system_prompt.as_deref(),
@@ -1763,6 +1808,68 @@ fn subagent_briefing(
 /// [`prompts/subagent.md`](../../prompts/subagent.md) (the maintainable-
 /// markdown seam every prompt fragment uses).
 const SUBAGENT_SYSTEM_SUFFIX: &str = include_str!("../../prompts/subagent.md");
+
+/// The fork note, authored in [`prompts/fork.md`](../../prompts/fork.md):
+/// what a fork reads between the conversation it inherits and its directive
+/// (`docs/agents/fork-agent.md`).
+const FORK_NOTE: &str = include_str!("../../prompts/fork.md");
+
+/// The result a fork's conversation gives each call the lead's round left
+/// open: a provider refuses a call without one. One text for every call, so
+/// the forks of one round are identical up to their directives.
+const FORK_UNRUN_RESULT: &str =
+    "[Not run in this fork: the agent that forked you gets its result.]";
+
+/// The fork note as the `<system-reminder>` a fork reads it in.
+fn fork_reminder() -> String {
+    crate::reminder::reminder_message(&[FORK_NOTE])
+}
+
+/// The message list a fork launches with (`docs/agents/fork-agent.md`): the
+/// lead's conversation as the launcher was handed it, a [`FORK_UNRUN_RESULT`]
+/// for every call its last assistant message left unanswered, then the fork
+/// `note` and the `directive`. Cloning the lead's messages copies no text:
+/// message text, tool arguments and pictures are shared handles.
+fn fork_messages(parent: &[ChatMessage], note: &str, directive: &str) -> Vec<ChatMessage> {
+    let mut messages = parent.to_vec();
+    if let Some(last) = parent
+        .iter()
+        .rposition(|message| message.role == "assistant")
+    {
+        let answered: Vec<&str> = parent[last + 1..]
+            .iter()
+            .filter_map(|message| message.tool_call_id.as_deref())
+            .collect();
+        for call in &parent[last].tool_calls {
+            if !answered.contains(&call.id.as_str()) {
+                messages.push(ChatMessage::tool_result(&call.id, FORK_UNRUN_RESULT));
+            }
+        }
+    }
+    messages.push(ChatMessage::user(note));
+    messages.push(ChatMessage::user(directive));
+    messages
+}
+
+/// What a fork is told when it calls a tool that stays the lead's
+/// (`docs/agents/fork-agent.md`): it is offered the lead's whole set so its
+/// requests share the lead's cached prefix, but the user's attention and the
+/// task list are the lead's. `None` for every other tool.
+fn fork_refusal(name: &str) -> Option<&'static str> {
+    if name == tools::ASK_TOOL_NAME {
+        Some(
+            "A fork cannot ask the user. Decide what you can, and say in your \
+             report what needs the user's decision.",
+        )
+    } else if crate::tasks::is_task_tool(name) {
+        Some(
+            "A fork cannot change the task list: it belongs to the agent that \
+             forked you. Say in your report what is left to do.",
+        )
+    } else {
+        None
+    }
+}
 
 /// The model-facing acknowledgement of a background agent launch — the tool
 /// result a `run_in_background` `agent` call returns at once. It names the
@@ -1864,12 +1971,16 @@ fn agent_spec(id: &str, call: &ToolCallRequest, args: &AgentArgs) -> AgentSpec {
 /// registry's Ctrl+B latch (moving the rest of the group over) — and resolve
 /// it (`StreamEvent::AgentGroupDone`). Returns each call's `(call id, tool
 /// result)`.
+///
+/// `conversation` is the lead's message list as the calls found it, which a
+/// fork starts from (`docs/agents/fork-agent.md`).
 fn run_agent_calls(
     config: &SubagentConfig,
     registry: &AgentRegistry,
     background: Option<&crate::background::BackgroundRegistry>,
     tx: &UnboundedSender<StreamEvent>,
     cancel: &CancelToken,
+    conversation: &[ChatMessage],
     calls: &[ToolCallRequest],
 ) -> Vec<(String, String)> {
     let mut results: Vec<(String, String)> = Vec::new();
@@ -1909,14 +2020,23 @@ fn run_agent_calls(
         // late. Assembled here — the one place a launch is built — so a chat
         // continuation, which resumes a message list that already carries it,
         // never pushes a second copy (`docs/agents/subagents.md`).
-        let mut messages = Vec::new();
-        if let Some(system) = config.system_prompt_for(args.agent_type()) {
-            messages.push(ChatMessage::system(&system));
-        }
-        if let Some(briefing) = config.briefing_for(args.agent_type()) {
-            messages.push(ChatMessage::user(&briefing));
-        }
-        messages.push(ChatMessage::user(&args.prompt));
+        //
+        // A fork starts from the lead's conversation instead, its note and
+        // its directive after it (`docs/agents/fork-agent.md`).
+        let messages = if crate::subagents::is_fork(args.agent_type()) {
+            let note = config.briefing_for(args.agent_type()).unwrap_or_default();
+            fork_messages(conversation, &note, &args.prompt)
+        } else {
+            let mut messages = Vec::new();
+            if let Some(system) = config.system_prompt_for(args.agent_type()) {
+                messages.push(ChatMessage::system(&system));
+            }
+            if let Some(briefing) = config.briefing_for(args.agent_type()) {
+                messages.push(ChatMessage::user(&briefing));
+            }
+            messages.push(ChatMessage::user(&args.prompt));
+            messages
+        };
         spawn_subagent_run(
             config,
             registry.clone(),
@@ -2036,7 +2156,15 @@ fn spawn_subagent_run(
     let allowed = definition
         .as_ref()
         .map_or(crate::subagents::AgentTools::All, |def| def.tools.clone());
-    let specs = subagent_tool_specs(skills.is_some(), imagegen.is_some(), mcp.as_ref(), &allowed);
+    // A fork is offered the lead's very tool set: the tools are part of the
+    // prefix a provider caches, and the fork's requests share the lead's
+    // (docs/agents/fork-agent.md). What stays the lead's is refused below.
+    let fork = crate::subagents::is_fork(&agent_type);
+    let specs = if fork {
+        config.lead_specs.to_vec()
+    } else {
+        subagent_tool_specs(skills.is_some(), imagegen.is_some(), mcp.as_ref(), &allowed)
+    };
     // What its tool schemas add to every request beside the messages — the
     // compaction measure counts it beside a list it estimates whole
     // (docs/context/background-compaction.md *The lines on the gauge*).
@@ -2253,6 +2381,11 @@ fn spawn_subagent_run(
                         "agents cannot message, wait on or stop other agents",
                     );
                 }
+                // A fork is offered the user's questions and the task list
+                // with the rest of the lead's tools; both stay the lead's.
+                if let Some(refusal) = fork.then(|| fork_refusal(&call.name)).flatten() {
+                    return tools::ToolOutcome::error(refusal);
+                }
                 // The definition's allowlist, enforced where the call RUNS
                 // and not only where the specs were offered: a model can name
                 // a tool it was never given, and a `tools:` line that only
@@ -2314,7 +2447,7 @@ fn spawn_subagent_run(
             },
             // Subagents cannot nest agents (the tool isn't offered; a
             // hallucinated call is declined recoverably).
-            |calls| {
+            |_, calls| {
                 calls
                     .iter()
                     .map(|call| {
@@ -2442,7 +2575,7 @@ fn spawn_agent_summary(
             // declined, and the loop asks again.
             |_, _| tools::ToolOutcome::error("the summarizer runs no tools"),
             Vec::new,
-            |calls| {
+            |_, calls| {
                 calls
                     .iter()
                     .map(|call| {
@@ -3147,9 +3280,10 @@ mod tests {
     #[test]
     fn every_backend_knows_the_built_in_agent_types() {
         // A backend the boundary never handed definitions to — an embedder, a
-        // live test — still resolves the two built-ins: the `agent` tool's
+        // live test — still resolves the built-ins: the `agent` tool's
         // schema names `general-purpose` as its default, so a launch must not
-        // depend on a file having been found (`docs/agents/subagents.md`).
+        // depend on a file having been found (`docs/agents/subagents.md`), and
+        // the fork has no file to find (`docs/agents/fork-agent.md`).
         let backend = LlmBackend::configure(ModelConfig::fallback(), Some("be nice".into()), false);
         let config = backend.subagent_config();
         assert!(config.definition(crate::agents::GENERAL_PURPOSE).is_some());
@@ -3159,9 +3293,278 @@ mod tests {
             config.definitions.names(),
             vec![
                 crate::agents::GENERAL_PURPOSE.to_string(),
-                "explore".to_string()
+                "explore".to_string(),
+                crate::subagents::FORK_AGENT_TYPE.to_string(),
             ]
         );
+    }
+
+    // ===== the fork type (docs/agents/fork-agent.md) =====
+
+    /// The `agent` call that launches a fork on `directive`, in the
+    /// foreground so the launch returns its report.
+    fn fork_call(id: &str, directive: &str) -> ToolCallRequest {
+        ToolCallRequest {
+            id: id.to_string(),
+            name: tools::AGENT_TOOL_NAME.to_string(),
+            arguments: serde_json::json!({
+                "description": "Fix a caller",
+                "prompt": directive,
+                "subagent_type": crate::subagents::FORK_AGENT_TYPE,
+                "run_in_background": false,
+            })
+            .to_string(),
+        }
+    }
+
+    /// A lead's conversation whose last round launched two forks beside a
+    /// `bash` call, none of them answered yet: what the launcher is handed.
+    fn forking_round() -> Vec<ChatMessage> {
+        let calls = [
+            ToolCallRequest {
+                id: "c1".to_string(),
+                name: "bash".to_string(),
+                arguments: r#"{"command":"cargo test"}"#.to_string(),
+            },
+            fork_call("c2", "Fix the first caller."),
+            fork_call("c3", "Fix the second caller."),
+        ];
+        vec![
+            ChatMessage::system("lead prompt"),
+            ChatMessage::user("fix parse_header and its callers"),
+            ChatMessage::assistant_tool_calls(
+                "Fixing the callers in parallel.",
+                to_tool_call_specs(&calls),
+            ),
+        ]
+    }
+
+    /// The text of a message whose content is one string.
+    fn message_text(message: &ChatMessage) -> String {
+        match &message.content {
+            MessageContent::Text(text) => text.to_string(),
+            MessageContent::Parts(_) => String::new(),
+        }
+    }
+
+    #[test]
+    fn a_fork_starts_from_the_leads_conversation_and_ends_on_its_directive() {
+        let parent = forking_round();
+        let note = fork_reminder();
+        let first = fork_messages(&parent, &note, "Fix the first caller.");
+        assert_eq!(first[..3], parent[..], "the lead's conversation, as sent");
+        // Every call of the round answered, in order and with one text: a
+        // provider refuses a call left without a result.
+        let answered: Vec<(&str, Option<&str>, String)> = first[3..6]
+            .iter()
+            .map(|m| (m.role.as_str(), m.tool_call_id.as_deref(), message_text(m)))
+            .collect();
+        let unrun = FORK_UNRUN_RESULT.to_string();
+        assert_eq!(
+            answered,
+            [
+                ("tool", Some("c1"), unrun.clone()),
+                ("tool", Some("c2"), unrun.clone()),
+                ("tool", Some("c3"), unrun),
+            ]
+        );
+        assert!(crate::reminder::is_reminder(&note), "{note}");
+        assert!(note.contains("You are a fork"), "{note}");
+        assert_eq!(first[6], ChatMessage::user(&note), "the fork note");
+        assert_eq!(first[7], ChatMessage::user("Fix the first caller."));
+        assert_eq!(first.len(), 8, "the directive last");
+        // Two forks of one round differ only in their directives, so a
+        // provider that caches by prefix shares everything before them.
+        let second = fork_messages(&parent, &note, "Fix the second caller.");
+        assert_eq!(first[..7], second[..7]);
+        assert_ne!(first[7], second[7]);
+    }
+
+    #[test]
+    fn a_fork_answers_only_the_calls_its_conversation_left_open() {
+        // The launcher is handed the round before any call has a result, but
+        // a result already there must not be answered twice.
+        let mut parent = forking_round();
+        parent.push(ChatMessage::tool_result("c1", "test result: ok"));
+        let messages = fork_messages(&parent, &fork_reminder(), "Fix the first caller.");
+        let results: Vec<Option<&str>> = messages
+            .iter()
+            .filter(|m| m.role == "tool")
+            .map(|m| m.tool_call_id.as_deref())
+            .collect();
+        assert_eq!(results, [Some("c1"), Some("c2"), Some("c3")]);
+    }
+
+    #[test]
+    fn a_forks_view_shows_the_leads_prompt_and_tools_and_the_fork_note() {
+        // The agent session view's Ctrl+D and `/context` page show what a
+        // fork is sent (docs/agents/fork-agent.md *The session view*).
+        let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let backend =
+            LlmBackend::configure(ModelConfig::fallback(), Some("lead prompt".into()), true)
+                .with_agents(AgentRegistry::new(events))
+                .with_tasks(crate::tasks::TaskRegistry::new())
+                .with_ask(AskGate::new());
+        let fork = crate::subagents::FORK_AGENT_TYPE;
+        assert_eq!(
+            ReplySource::agent_system_prompt(&backend, fork),
+            ReplySource::system_prompt(&backend),
+            "the lead's own prompt, with no subagent note"
+        );
+        assert_eq!(
+            ReplySource::agent_system_reminder(&backend, fork),
+            Some(fork_reminder())
+        );
+        assert!(
+            Arc::ptr_eq(
+                &ReplySource::agent_tool_definitions(&backend, fork),
+                &ReplySource::tool_definitions(&backend)
+            ),
+            "the lead's very tool set"
+        );
+        assert_eq!(ReplySource::agent_model(&backend, fork), None);
+    }
+
+    /// A backend with the lead's whole tool set — agents, tasks, the ask
+    /// tool — talking to the loopback server on `port`.
+    fn forking_backend(port: u16) -> LlmBackend {
+        let mut cfg = ModelConfig::fallback();
+        cfg.api_base = format!("http://127.0.0.1:{port}/v1");
+        cfg.api_key = Some("not-a-real-key".into());
+        let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
+        LlmBackend::configure(cfg, Some("lead prompt".into()), true)
+            .with_agents(AgentRegistry::new(events))
+            .with_tasks(crate::tasks::TaskRegistry::new())
+            .with_ask(AskGate::new())
+    }
+
+    /// The text of a request body's message, whether its content is one
+    /// string or a list of parts.
+    fn body_text(message: &serde_json::Value) -> String {
+        match &message["content"] {
+            serde_json::Value::String(text) => text.clone(),
+            serde_json::Value::Array(parts) => parts
+                .iter()
+                .filter_map(|part| part["text"].as_str())
+                .collect(),
+            _ => String::new(),
+        }
+    }
+
+    #[test]
+    fn a_fork_sends_the_leads_conversation_and_tools_then_its_note_and_directive() {
+        let (port, bodies) = sse_server_recording(vec![SseAnswer {
+            frames: vec![delta_frame("content", "Fixed the first caller.")],
+            cut: false,
+        }]);
+        let backend = forking_backend(port);
+        let registry = backend.agents.clone().expect("agents attached");
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let results = run_agent_calls(
+            &backend.subagent_config(),
+            &registry,
+            None,
+            &tx,
+            &CancelToken::new(),
+            &forking_round(),
+            &[fork_call("c2", "Fix the first caller.")],
+        );
+        assert_eq!(results.len(), 1);
+        assert!(
+            results[0].1.starts_with("Fixed the first caller."),
+            "the fork's report is the call's result: {}",
+            results[0].1
+        );
+        let body: serde_json::Value =
+            serde_json::from_str(&bodies.recv().expect("the fork's request")).expect("json");
+        let lead_tools = serde_json::Value::from(backend.tool_set().specs.to_vec());
+        assert_eq!(
+            body["tools"], lead_tools,
+            "the lead's tools, as it sends them"
+        );
+        let messages = body["messages"].as_array().expect("messages");
+        let roles: Vec<&str> = messages
+            .iter()
+            .map(|m| m["role"].as_str().unwrap_or_default())
+            .collect();
+        assert_eq!(
+            roles,
+            [
+                "system",
+                "user",
+                "assistant",
+                "tool",
+                "tool",
+                "tool",
+                "user",
+                "user"
+            ]
+        );
+        assert_eq!(body_text(&messages[0]), "lead prompt", "no subagent note");
+        assert!(body_text(&messages[6]).contains("You are a fork"));
+        assert_eq!(body_text(&messages[7]), "Fix the first caller.");
+    }
+
+    #[test]
+    fn a_fork_is_refused_the_user_and_the_task_list_which_are_the_leads() {
+        // Offered the lead's whole tool set for its cached prefix, a fork may
+        // still not stop to ask the user or change the lead's checklist.
+        let calls = serde_json::json!({"choices": [{"index": 0, "delta": {"tool_calls": [
+            {"index": 0, "id": "q1", "type": "function",
+             "function": {"name": tools::ASK_TOOL_NAME, "arguments": "{}"}},
+            {"index": 1, "id": "t1", "type": "function",
+             "function": {"name": "taskcreate", "arguments": "{\"subject\":\"s\"}"}}
+        ]}}]})
+        .to_string();
+        let finished = serde_json::json!({
+            "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]
+        })
+        .to_string();
+        let (port, bodies) = sse_server_recording(vec![
+            SseAnswer {
+                frames: vec![calls, finished],
+                cut: false,
+            },
+            SseAnswer {
+                frames: vec![delta_frame("content", "Decided without asking.")],
+                cut: false,
+            },
+        ]);
+        let backend = forking_backend(port);
+        let registry = backend.agents.clone().expect("agents attached");
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let results = run_agent_calls(
+            &backend.subagent_config(),
+            &registry,
+            None,
+            &tx,
+            &CancelToken::new(),
+            &forking_round(),
+            &[fork_call("c2", "Fix the first caller.")],
+        );
+        assert!(
+            results[0].1.starts_with("Decided without asking."),
+            "{}",
+            results[0].1
+        );
+        let _first = bodies.recv().expect("the first round");
+        let second: serde_json::Value =
+            serde_json::from_str(&bodies.recv().expect("the second round")).expect("json");
+        let answer = |id: &str| -> String {
+            second["messages"]
+                .as_array()
+                .expect("messages")
+                .iter()
+                .find(|m| m["tool_call_id"] == id)
+                .map(body_text)
+                .unwrap_or_default()
+        };
+        assert!(
+            answer("q1").contains("cannot ask the user"),
+            "{}",
+            answer("q1")
+        );
+        assert!(answer("t1").contains("task list"), "{}", answer("t1"));
     }
 
     #[test]
@@ -3198,6 +3601,7 @@ mod tests {
             None,
             &tx,
             &CancelToken::new(),
+            &[],
             &[call],
         );
         assert_eq!(results.len(), 1);
@@ -3598,6 +4002,28 @@ mod tests {
         ] {
             assert!(names.contains(&offered), "{offered} missing from {names:?}");
         }
+    }
+
+    #[test]
+    fn reading_what_an_agent_type_is_sent_assembles_no_tool_set() {
+        // The boundary reads the default type's prompt, briefing and model
+        // before the first frame (`sync_agent_view_context`): the lead's tool
+        // set, which a fork is offered, waits for a launch
+        // (docs/performance/startup.md, docs/agents/fork-agent.md).
+        let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let backend = LlmBackend::configure(ModelConfig::fallback(), None, true)
+            .with_agents(AgentRegistry::new(events))
+            .with_tasks(crate::tasks::TaskRegistry::new());
+        let before = tool_set_builds();
+        for agent_type in [
+            crate::agents::GENERAL_PURPOSE,
+            crate::subagents::FORK_AGENT_TYPE,
+        ] {
+            let _ = ReplySource::agent_system_prompt(&backend, agent_type);
+            let _ = ReplySource::agent_system_reminder(&backend, agent_type);
+            let _ = ReplySource::agent_model(&backend, agent_type);
+        }
+        assert_eq!(tool_set_builds() - before, 0, "nothing assembled");
     }
 
     fn agent_types(specs: &[(&str, &str)]) -> crate::subagents::SubagentRegistry {
@@ -4155,9 +4581,16 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     /// A loopback chat-completions server answering its `n`th connection with
     /// `answers[n]`, then closing it.
     fn sse_server(answers: Vec<SseAnswer>) -> u16 {
+        sse_server_recording(answers).0
+    }
+
+    /// [`sse_server`], handing each request's body back as it arrives — what
+    /// a test reads to see the request a run actually sent.
+    fn sse_server_recording(answers: Vec<SseAnswer>) -> (u16, std::sync::mpsc::Receiver<String>) {
         use std::io::{BufRead, BufReader, Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
+        let (requests, received) = std::sync::mpsc::channel();
         thread::spawn(move || {
             for answer in answers {
                 let Ok((stream, _)) = listener.accept() else {
@@ -4178,6 +4611,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
                 // is reset rather than closed, which could lose the frames.
                 let mut body = vec![0u8; length];
                 let _ = reader.read_exact(&mut body);
+                let _ = requests.send(String::from_utf8_lossy(&body).into_owned());
                 let mut stream = reader.into_inner();
                 let _ = stream.write_all(
                     b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\
@@ -4198,7 +4632,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
                 let _ = stream.flush();
             }
         });
-        port
+        (port, received)
     }
 
     /// A chat-completions frame whose delta carries `text` under `field`.

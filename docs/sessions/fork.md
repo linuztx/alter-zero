@@ -13,6 +13,9 @@ the rewind point were lost. The open-elsewhere notice's `f` could already fork,
 but only a conversation another alter-zero holds
 (`docs/sessions/session-lock.md`).
 
+The agent-side twin, a subagent that starts with the whole conversation, is
+the `fork` agent type (`docs/agents/fork-agent.md`).
+
 ## What codex does (findings)
 
 Checked against `openai/codex` `codex-rs`:

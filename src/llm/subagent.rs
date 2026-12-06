@@ -1,5 +1,7 @@
 //! Subagent definitions' boundary half (`docs/agents/subagents.md`): find the
 //! `agents/*.md` files on disk, and seed the built-in ones the first time.
+//! The fork type, which has no file, joins the list here
+//! (`docs/agents/fork-agent.md`).
 //!
 //! [`crate::llm::skill`]'s sibling — every rule lives in the pure
 //! [`crate::subagents`] module and this is the adapter that touches the
@@ -241,12 +243,19 @@ pub fn discover_agents(roots: &[PathBuf]) -> (Vec<AgentDefinition>, Vec<AgentFil
 /// type existing is a property the tool depends on: a read-only home, an
 /// `ALTER_ZERO_AGENTS_DIR` pointed somewhere unwritable, or a deleted file
 /// mid-session must not leave the model with a default type that errors.
+///
+/// The fork type closes the list ([`crate::subagents::fork_definition`],
+/// `docs/agents/fork-agent.md`). It has no file to seed or to find: the walk
+/// refuses one that claims its name, so this is the only place it joins.
 #[must_use]
 pub fn with_builtins(
     found: (Vec<AgentDefinition>, Vec<AgentFileError>),
 ) -> (Vec<AgentDefinition>, Vec<AgentFileError>) {
     let (mut agents, errors) = found;
-    for builtin in builtin_agents() {
+    for builtin in builtin_agents()
+        .into_iter()
+        .chain([crate::subagents::fork_definition()])
+    {
         if !agents.iter().any(|agent| agent.name == builtin.name) {
             agents.push(builtin);
         }
@@ -571,9 +580,39 @@ mod tests {
         let (agents, _) = with_builtins(discover_agents(&[tmp.path().to_path_buf()]));
         assert_eq!(
             agents.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(),
-            vec!["explore", crate::agents::GENERAL_PURPOSE],
-            "the found one keeps precedence; the missing one is appended"
+            vec![
+                "explore",
+                crate::agents::GENERAL_PURPOSE,
+                crate::subagents::FORK_AGENT_TYPE
+            ],
+            "the found one keeps precedence; the missing ones are appended"
         );
         assert_eq!(agents[0].description, "Mine.");
+    }
+
+    #[test]
+    fn the_fork_type_follows_the_builtins_and_no_file_takes_its_place() {
+        // docs/agents/fork-agent.md: the fork has no file, so it is never
+        // seeded; it is listed after the embedded defaults, and a file that
+        // claims its name is an error for the startup toast, not a type.
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("agents");
+        let report = sync_builtin_agents(&dir, FOLLOW);
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        assert!(!dir.join("fork.md").exists(), "never seeded");
+        std::fs::write(dir.join("fork.md"), "---\ndescription: Mine.\n---\n").unwrap();
+        let (agents, errors) = with_builtins(discover_agents(&[dir]));
+        assert_eq!(
+            agents.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(),
+            vec![
+                "explore",
+                crate::agents::GENERAL_PURPOSE,
+                crate::subagents::FORK_AGENT_TYPE
+            ],
+            "the seeded files as the walk sorts them, then the fork"
+        );
+        assert_eq!(agents[2], crate::subagents::fork_definition());
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].path.ends_with("fork.md"));
     }
 }

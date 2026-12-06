@@ -800,10 +800,11 @@ fn agent_spec() -> Value {
     function_spec(
         AGENT_TOOL_NAME,
         "Launch a subagent to handle a task autonomously. It runs its own tool \
-         loop over a fresh context in this directory; its final message comes \
-         back as this tool's result. Pick the subagent_type whose description \
-         fits the task — the type decides which tools the agent has. It cannot \
-         see this conversation, so give it a complete, self-contained prompt \
+         loop in this directory; its final message comes back as this tool's \
+         result. Pick the subagent_type whose description fits the task — the \
+         type decides which tools the agent has. A fork starts with this whole \
+         conversation, so a short directive is enough; every other type starts \
+         fresh and cannot see it, so give it a complete, self-contained prompt \
          and say what to return. Several calls in one message run \
          concurrently. Agents run in the background by default — the call \
          returns at once with the agent's id and you are notified when one \
@@ -5724,6 +5725,24 @@ mod tests {
         assert!(desc.contains("id"), "{desc}");
         assert!(desc.contains(AGENT_SEND_TOOL), "{desc}");
         assert!(desc.len() < 1000, "{} chars: {desc}", desc.len());
+    }
+
+    #[test]
+    fn the_agent_description_says_which_type_sees_the_conversation() {
+        // A fork starts with the whole conversation, so a short directive is
+        // its whole prompt; every other type starts fresh and still needs a
+        // complete one (docs/agents/fork-agent.md).
+        let desc = agent_spec()["function"]["description"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(
+            desc.contains(&format!("A {} starts", crate::subagents::FORK_AGENT_TYPE)),
+            "{desc}"
+        );
+        assert!(desc.contains("whole conversation"), "{desc}");
+        assert!(desc.contains("self-contained"), "{desc}");
+        assert!(!desc.contains("fresh context in this directory"), "{desc}");
     }
 
     #[test]

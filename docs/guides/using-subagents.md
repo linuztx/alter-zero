@@ -1,7 +1,7 @@
 # Subagents
 
-The agent can hand a focused job to a subagent: a separate agent with its own,
-fresh context, which works on the job and reports back. Searching a large
+The agent can hand a focused job to a subagent: a separate agent with a
+context of its own, which works on the job and reports back. Searching a large
 codebase, researching a question or trying an approach in parallel then
 doesn't fill the main conversation with every file it read. You can watch
 each subagent, talk to it, and stop it.
@@ -12,16 +12,24 @@ each subagent, talk to it, and stop it.
 | --- | --- | --- |
 | `general-purpose` | Open-ended research and multi-step tasks, when you want the conclusion rather than every step | Yes, like the main agent |
 | `explore` | Sweeping many files, folders or naming conventions to find where something is | No: it reads and searches only |
+| `fork` | Side work that needs everything the conversation has established, such as applying a fix you just agreed on to other files | Yes, like the main agent |
 
 The agent decides when to delegate, but you can ask:
 
 ```text
 ❯ Use explore agents to find every place we parse dates, then fix the timezone bug.
+❯ Fork an agent to apply the same fix to the other two parsers while you write the tests.
 ```
 
-Several subagents can run at once. Each starts with only the instructions the
-main agent writes for it: it doesn't see your conversation or the project's
+Several subagents can run at once. Most start with only the instructions the
+main agent writes for them: they don't see your conversation or the project's
 `AGENTS.md`, so the main agent passes on what the job needs.
+
+A `fork` is the exception: a copy of the main agent that starts with the whole
+conversation, on the same model, instructions and tools, so a one-line
+direction is enough. It can't ask you questions, change the task list or
+launch agents of its own; it decides what it can and reports back. It isn't a
+file you can edit, and no agent file can take the name `fork`.
 
 ## Follow what they do
 
@@ -116,9 +124,9 @@ away. A file that can't be read shows a red message naming it. Agent files
 under `.claude/agents/` aren't read, since their tools and models are meant
 for another app.
 
-The built-in agents are files in `~/.alter-zero/agents/` that you can edit.
-Like the built-in skills, an edited one is kept when a release updates it,
-with the new version saved beside it as `<name>.md.new`.
+The built-in agents, apart from `fork`, are files in `~/.alter-zero/agents/`
+that you can edit. Like the built-in skills, an edited one is kept when a
+release updates it, with the new version saved beside it as `<name>.md.new`.
 
 ## Related
 
@@ -127,3 +135,5 @@ with the new version saved beside it as `<name>.md.new`.
 - [Skills](using-skills.md): give an agent `Skill` in its `tools` to let it
   load skills.
 - [docs/agents/subagents.md](../agents/subagents.md): how subagents are built.
+- [docs/agents/fork-agent.md](../agents/fork-agent.md): how a fork starts from
+  the conversation.

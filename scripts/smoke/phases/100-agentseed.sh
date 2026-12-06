@@ -39,6 +39,10 @@ for seeded in general-purpose explore; do
 		fail "the first launch did not seed $seeded.md"
 	fi
 done
+# The third built-in, `fork`, has no file to seed (docs/agents/fork-agent.md).
+if [ -e "$AG_CFG/agents/fork.md" ]; then
+	fail "the first launch seeded a fork.md, but the fork type has no file"
+fi
 # The frontmatter the model reads, and the comments the *user* reads: a file
 # that documents neither key is a file nobody can edit with confidence.
 if ! grep -q "^name: general-purpose" "$AG_CFG/agents/general-purpose.md" 2>/dev/null; then
@@ -56,12 +60,18 @@ if ! grep -qF "no frontmatter at all" "$AG_CFG/agents/broken.md" 2>/dev/null; th
 	fail "the seed overwrote a file that was already there"
 fi
 # Edit one, delete the other, relaunch: the edit survives and the deletion is
-# repaired.
+# repaired. A file claiming the fork type's name is refused, naming itself,
+# rather than shadowing the built-in (docs/agents/fork-agent.md); broken.md
+# goes first, so the toast's first error is the fork file's.
 printf '%s\n' "---" "name: explore" "description: MINE-NOT-YOURS." "---" >"$AG_CFG/agents/explore.md"
-rm -f "$AG_CFG/agents/general-purpose.md"
+rm -f "$AG_CFG/agents/general-purpose.md" "$AG_CFG/agents/broken.md"
+printf '%s\n' "---" "description: Mine." "---" >"$AG_CFG/agents/fork.md"
 tmux kill-session -t "$S100" 2>/dev/null
 tmux new-session -d -s "$S100" -x 100 -y 24 "$APP_AG"
-sleep 1.2
+fork_toast="$(wait_pane 10 "$S100" -F "fork.md")" || fail "a file claiming the fork type raised no toast"
+note "a file claiming the built-in fork type is refused"
+printf '%s\n' "$fork_toast"
+expect_has "$fork_toast" -F 'the name `fork` is taken' "the toast does not say the fork name is taken"
 submit "$S100" "/quit"
 sleep 0.6
 tmux kill-session -t "$S100" 2>/dev/null

@@ -5,7 +5,8 @@ launch are **markdown files on disk** — YAML frontmatter over an optional
 system-prompt body — instead of two names hard-coded in a `match`. The
 built-in `general-purpose` and `explore` agents are seeded into
 `~/.alter-zero/agents/` on first run, so the defaults are editable and a new
-type is one new file.
+type is one new file. The third built-in, `fork`, has no file
+(`docs/agents/fork-agent.md`).
 
 `docs/agents/agent-tool.md` is the tool itself (the launch, the roster, the session
 view); this is only where a type's **definition** comes from and what it
@@ -98,6 +99,16 @@ definition is appended as the lowest-precedence entry. The `agent` tool's own
 schema names `general-purpose` as its default, so that type existing is a
 property the tool depends on, not a convenience.
 
+### The `fork` type, which has no file
+
+The third built-in is not a file. A **fork** starts with the lead's whole
+conversation and runs on the lead's own prompt, model and tools
+(`docs/agents/fork-agent.md`), so nothing a definition could say about it would
+still describe a fork. `with_builtins` appends it after the two defaults,
+it is never seeded, and its name is reserved: `parse_agent` refuses a file
+that claims `fork`, by its stem or its `name:` and in any case, and the walk
+raises the error in the startup toast.
+
 ## What a definition changes about the run
 
 `llm::backend::spawn_subagent_run` resolves the definition once, at launch:
@@ -153,6 +164,7 @@ Available agent types for the Agent tool:
 
 - general-purpose: General-purpose agent for researching complex questions … (Tools: *)
 - explore: Read-only search agent … (Tools: Bash, Read, Skill, mcp__*)
+- fork: A copy of you that starts with this whole conversation … (Tools: *)
 </system-reminder>
 ```
 
@@ -226,7 +238,7 @@ re-broken reports again).
 | | |
 | --- | --- |
 | `src/frontmatter.rs` | the shared `---` frontmatter parse (skills + agents) |
-| `src/subagents.rs` | pure: `AgentDefinition`, the parse, `AgentTools::allows`, the listing, the reminder wrapper, `SubagentRegistry` |
+| `src/subagents.rs` | pure: `AgentDefinition`, the parse, `AgentTools::allows`, the listing, the reminder wrapper, `SubagentRegistry`, the file-less `fork_definition` |
 | `src/llm/subagent.rs` | boundary: the root walk, the discovery, the sync of the embedded defaults (`sync_builtin_agents`, `docs/extensions/builtin-updates.md`) |
 | `prompts/agents/*.md` | the embedded defaults themselves |
 
