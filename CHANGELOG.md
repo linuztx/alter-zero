@@ -38,8 +38,11 @@ release heading when a version is cut.
   run that only decided whether the `/settings` **Checkpoints** row is
   available: the launch looks for `git` on `PATH` instead, and runs it only
   when checkpoints are on. With checkpoints off, the default, starting Alter
-  Zero no longer starts any other process, and its first frame comes about
-  2 ms sooner (`docs/performance/startup.md`).
+  Zero no longer starts any other process. The model's tool set is put
+  together once per backend instead of once per tool it offers, which also
+  makes `/model` switches and `/settings` changes that rebuild the backend
+  quicker. Together the first frame comes about 3 ms sooner
+  (`docs/performance/startup.md`).
 
 ### Fixed
 

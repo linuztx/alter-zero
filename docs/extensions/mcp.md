@@ -1214,7 +1214,9 @@ a scripted `sh` stdio server, `std::net::TcpListener` HTTP servers):
 The backend follows the skills pattern:
 
 - `LlmBackend::with_mcp(manager)` (gated on `tools_enabled`) attaches the
-  manager; `sync_tool_specs` extends the set with `manager.tool_specs()`.
+  manager; the tool set, assembled once when the backend is first read
+  (`assemble_tool_set`, `docs/performance/startup.md`), ends with
+  `manager.tool_specs()`.
   Subagents carry it too (`SubagentConfig`) — a side agent queries a wiki
   exactly as the lead does.
 - The `spawn` execute closure routes `mcp::is_mcp_tool(&call.name)` to

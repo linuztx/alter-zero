@@ -85,6 +85,7 @@ back to back.
 | Change | Before | After |
 | --- | --- | --- |
 | [Looking for git instead of running it](#looking-for-git-instead-of-running-it) | 5.7 ms | 3.8 ms |
+| [Assembling the tool set once](#assembling-the-tool-set-once) | 3.5 ms | 2.5 ms |
 
 ### Looking for git instead of running it
 
@@ -108,3 +109,29 @@ nothing changes: the one `git --version` moved from availability to first use
 
 The check that the gap was the spawn: with a `PATH` that holds no git, so that
 neither build starts one, the two measured 4.1 and 3.9 ms.
+
+### Assembling the tool set once
+
+`LlmBackend` is built by a chain — `configure`, then a `with_*` step per
+thing attached — and each step that offers a tool (`with_agents`,
+`with_tasks`, `with_ask`, `with_skills`, `with_imagegen`, `with_mcp`) rebuilt
+the whole tool set: every schema made again, every one serialized again for
+the `/context` page's `ToolDefinition`s, and the client cloned with its old
+`tools` array only to drop it. About 110 µs a step, and the boundary's chain
+took five steps: 0.87 ms of every build, at startup and at every rebuild
+after it (`/model`, a `/settings` knob, an MCP server connecting).
+
+Now a step records what it attaches and empties the set
+(`LlmBackend::tools_changed`); the set is assembled from everything attached
+the first time anything reads it (`assemble_tool_set`, behind a `OnceLock`),
+and a turn sends the client with it. Nothing on the way to the first frame
+reads it: the loop's bottom-of-pass bookkeeping (`after_iteration`) does, so
+on a launch the one assembly left runs after the first frame's draw. The
+test counts assemblies (`a_backend_assembles_its_tool_set_once_however_many_tools_attach`).
+
+The MCP servers' specs are taken from the manager at that first read rather
+than when `with_mcp` ran. The boundary reads a new backend at the bottom of
+the loop pass that built it, and a server set that moved after its
+fingerprint was taken rebuilds
+the backend at the next refresh, so the offered set is never left stale
+(`docs/extensions/mcp.md` *The tool integration*).

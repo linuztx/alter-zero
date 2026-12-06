@@ -335,9 +335,10 @@ fn agent_tool_definitions(&self, agent_type: &str) -> Arc<[ToolDefinition]>;
 
 A `ToolDefinition` is a wire name and the schema serialized exactly as the
 client sends it. Both default to empty — the dummy offers the model nothing.
-`LlmBackend` keeps its own set beside the client's `tools` array, rebuilt by
-the one function that rebuilds that array (`sync_tool_specs`), so the two
-cannot drift; the subagent set is built by the same function its launch uses
+`LlmBackend` builds its set together with the `tools` array a turn sends, in
+the one function that builds that array (`assemble_tool_set`, once per
+backend, `docs/performance/startup.md`), so the two cannot drift; the subagent
+set is built by the same function its launch uses
 (`subagent_tool_specs`, beside `spawn_subagent_run`) and kept with the type
 and the allowlist it was built from, the one input a per-turn rescan
 rewrites in place. The skills verdict and the MCP set are the backend's as
