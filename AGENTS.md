@@ -330,7 +330,7 @@ row leaves the screen or on a resize or `reflow`, and released once
 | `STATUS_VERBS` (`src/app/turn.rs`) | paste the `SUMMARY_RE`, `SUMMARY_TURN1…3` and `VERB_TURN1` lines the turn test prints into the smoke scripts (`docs/screen/status-indicator.md`) |
 | a slash command | a `COMMANDS` entry, an effect arm in `App::run_selected_command`, a row in `docs/README.md`, and its row in `docs/guides/commands-and-keys.md` |
 | anything a user types or sees: a key, flag, setting, file location, `ALTER_ZERO_*` variable, sign-in, install or update step | the user guide in `docs/guides/` that describes it (`docs/guides/README.md` lists them) |
-| code that newly runs at startup | regenerate `layout/idle-functions.txt` with `scripts/text_layout.sh profile`, never by hand; also at each release and toolchain bump |
+| code that newly runs at startup | regenerate `layout/idle-functions.txt` with `scripts/text_layout.sh profile`, never by hand; also at each release, toolchain bump and `[profile.dist]` change |
 | a C library newly linked from `Cargo.toml` | a `depends` entry in `aur/alter-zero/PKGBUILD` (`docs/distribution/aur.md`) |
 | a new wall-clock (frame-budget) test | add it to that `PKGBUILD`'s `check()` skip list |
 | any `PKGBUILD` | regenerate its `.SRCINFO`: `makepkg --printsrcinfo > .SRCINFO` |
