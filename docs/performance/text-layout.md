@@ -234,10 +234,10 @@ its code is in them, unlaid, and the figure is above `main`'s by whatever
 the linker's order happened to cost that day.
 
 **Since `dist` is optimised for size** but for its hot crates
-(`docs/performance/binary-size.md`), its code is 7.6 MB where it was 13.0 MB, and a
-configured session runs 0.99 MB of it in 2,134 functions — more of them than
-before, each inlined into fewer callers. The list was taken again from that
-build, and `.text.idle` is 2.1 MB where it was 3.3 MB. A configured session
+(`docs/performance/binary-size.md`), its code was 7.6 MB where it had been 13.0 MB,
+and a configured session ran 0.99 MB of it in 2,134 functions — more of them
+than before, each inlined into fewer callers. The list was taken again from
+that build, and `.text.idle` was 2.1 MB where it had been 3.3 MB. A configured session
 of the `dist` binary just before the change and after, each laid out with
 its own list:
 

@@ -15,7 +15,7 @@ the first — what each round changed, and what each refused.
 | before the first round (`release`) | 25,560,432 | 10,081,762 |
 | after it (`dist`: whole-program LTO) | 18,599,080 | 8,601,400 |
 | before the second round, the code grown since | 21,013,352 | 9,670,918 |
-| **after it (`dist`: optimised for size but for the hot crates, stripped)** | **12,877,032** | **6,560,594** |
+| **after it (`dist`: optimised for size but for the hot crates, stripped)** | **12,852,584** | **6,549,969** |
 
 ## The measurement
 
@@ -405,18 +405,35 @@ keeps them is one flag away, `--config profile.dist.strip=false`, and
 ran by them. The symbol table is never mapped into memory, so stripping
 changes the download and the disk, not RSS.
 
+### The agent loop, compiled once: −24 KB
+
+`llm::agent::run_agent` drives a turn's tool loop, and it takes its five
+seams — a round's request, a tool call, the inputs that arrived meanwhile, a
+batch of subagents, the permission gate — as `impl FnMut` closures, so its
+tests can hand it fakes. A function generic over its closures is compiled
+once for every set of closure types it is called with, and three places run
+the loop with closures of their own: the lead's turn, a subagent's run and a
+subagent's background summary. Three copies of the loop.
+
+`run_agent` now only turns its closures into trait objects and hands them to
+the loop under it, which is generic over nothing (`Seams` in
+`src/llm/agent.rs`). The callers and the tests are unchanged, and a dynamic
+call per seam per round is nothing beside the request each round makes.
+12,877,032 → **12,852,584 bytes** (−24,448: 26.6 KB less code, 1.5 KB more
+relocated data for the trait objects' vtables), the archive 6,549,969.
+
 ### Where that leaves the release
 
 | | before | after | |
 | --- | --- | --- | --- |
-| the binary | 21,013,352 | 12,877,032 | −38.7% |
-| code | 13,680,533 | 7,923,091 | −42.1% |
+| the binary | 21,013,352 | 12,852,584 | −38.8% |
+| code | 13,680,533 | 7,896,531 | −42.3% |
 | read-only data | 2,895,196 | 2,542,940 | −12.2% |
-| unwind tables | 1,520,148 | 1,787,812 | +17.6% |
-| relocated data | 866,912 | 580,568 | −33.0% |
+| unwind tables | 1,520,148 | 1,787,132 | +17.6% |
+| relocated data | 866,912 | 582,024 | −32.9% |
 | symbol table | 2,007,824 | 0 | |
-| `gzip -9` | 9,577,036 | 6,466,637 | −32.5% |
-| the release archive | 9,670,918 | 6,560,594 | −32.2% |
+| `gzip -9` | 9,577,036 | 6,453,444 | −32.6% |
+| the release archive | 9,670,918 | 6,549,969 | −32.3% |
 | a configured session at rest ² | 8.54 MB | 7.26 MB | −15.0% |
 | …read from disk ² | 9.29 MB | 7.95 MB | −14.4% |
 | cold build, 4 cores ³ | 4 min 54 s | 3 min 7 s | −1 min 47 s |
@@ -482,8 +499,6 @@ of its own, not a build setting:
 - **Picture readers** — the paste, the `read` tool and the inline-image path
   each decode through their own instantiation of `image`'s readers: about
   130 KB.
-- **`llm::agent::run_agent`**, generic over its callbacks and instantiated
-  three times: about 72 KB.
 - **`reqwest` for a smaller HTTP client** — perhaps 200 KB, for a rewrite of
   every provider's transport and its streaming.
 - **`url`'s internationalised domain names** — `idna` and its ICU

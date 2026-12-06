@@ -437,7 +437,9 @@ pub enum PendingInput {
 /// `Error` (or nothing on a cancel) and the per-tool `ToolStart`/`ToolEnd`
 /// events. Generic over `round` (one streaming request), `execute` (running
 /// a tool), and `pending_inputs` (what the conversation gained since the last
-/// request) so it is fully unit-tested with fakes.
+/// request) so it is fully unit-tested with fakes. Only this entry point is:
+/// the loop under it takes the closures as trait objects, so it is compiled
+/// once for every caller (`docs/performance/binary-size.md`).
 ///
 /// `messages` is the initial request list (system prompt + conversation
 /// context); it grows in place with each assistant/tool message as the loop
@@ -507,6 +509,61 @@ pub fn run_agent(
     hooks: &dyn HookSink,
     session_command: &dyn Fn(&str) -> Option<String>,
 ) {
+    let seams = Seams {
+        round: &mut round,
+        execute: &mut execute,
+        pending_inputs: &mut pending_inputs,
+        run_agents: &mut run_agents,
+        approve: &mut approve,
+    };
+    agent_loop(
+        tx,
+        cancel,
+        max_tool_calls,
+        messages,
+        seams,
+        hooks,
+        session_command,
+    );
+}
+
+/// [`run_agent`]'s five closures as trait objects. The loop is generic over
+/// none of them, so it is compiled once rather than once for each caller's
+/// closures: the lead's turn, a subagent's run and a subagent's background
+/// summary each had a copy of it (`docs/performance/binary-size.md`).
+struct Seams<'s> {
+    round: &'s mut dyn FnMut(&[ChatMessage]) -> RoundOutcome,
+    execute: &'s mut Execute<'s>,
+    pending_inputs: &'s mut dyn FnMut() -> Vec<PendingInput>,
+    run_agents: &'s mut RunAgents<'s>,
+    approve: &'s mut dyn FnMut(&ToolCallRequest, bool) -> Approval,
+}
+
+/// [`run_agent`]'s `execute`: run one call, its live output to the sink.
+type Execute<'s> =
+    dyn FnMut(&ToolCallRequest, &mut dyn FnMut(ToolProgress<'_>)) -> ToolOutcome + 's;
+
+/// [`run_agent`]'s `run_agents`: launch a batch of `agent` calls, each
+/// answered by its id and result.
+type RunAgents<'s> = dyn FnMut(&[ToolCallRequest]) -> Vec<(String, String)> + 's;
+
+/// [`run_agent`]'s loop, over [`Seams`].
+fn agent_loop(
+    tx: &UnboundedSender<StreamEvent>,
+    cancel: &CancelToken,
+    max_tool_calls: usize,
+    messages: &mut Vec<ChatMessage>,
+    seams: Seams<'_>,
+    hooks: &dyn HookSink,
+    session_command: &dyn Fn(&str) -> Option<String>,
+) {
+    let Seams {
+        round,
+        execute,
+        pending_inputs,
+        run_agents,
+        approve,
+    } = seams;
     let mut used_calls = 0usize;
     // True from the first Stop/SubagentStop-forced continuation on — the
     // payloads' loop-guard flag (docs/extensions/hooks.md).
