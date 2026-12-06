@@ -24,7 +24,10 @@ from the spawn to three moments:
 - **frame**: the first frame that shows the banner.
 - **ready**: the first frame whose footer names the model, with the
   composer under it taking keys. In every scenario below it is the first
-  frame itself: nothing the composer needs arrives later.
+  frame itself.
+- **recall**: in the `history` scenario only, the first ↑, sent the moment
+  the composer is up, answered with the newest entry: the input history in
+  place, which the first frame no longer waits for.
 
 Then it quits with Ctrl+C and launches again. Each scenario is a config home
 of its own, which untimed launches (`--warmup`, two by default) bring to the
@@ -77,14 +80,16 @@ frame, which no spawn noise reaches.
 
 | Scenario | Query | Frame (median) | Frame (p90) | In-process |
 | --- | --- | --- | --- | --- |
-| `floor` | | 5.62 | 6.53 | |
-| `demo` | 7.16 | 11.74 | 14.29 | 4.66 |
-| `configured` | 6.61 | 12.26 | 14.62 | 5.59 |
-| `history` | 6.74 | 16.75 | 20.28 | 9.49 |
-| `checkpoints` | 6.88 | 26.02 | 30.70 | 19.14 |
+| `floor` | | 5.30 | 6.49 | |
+| `demo` | 7.73 | 12.53 | 13.87 | 4.77 |
+| `configured` | 7.68 | 13.65 | 14.73 | 6.03 |
+| `history` | 8.05 | 18.65 | 21.20 | 10.55 |
+| `checkpoints` | 7.44 | 26.91 | 29.28 | 19.58 |
 
-Net of the floor, a configured launch took 6.6 ms to its first frame: a
-millisecond to the cursor query, the rest in the session's bootstrap.
+Net of the floor, a configured launch took 8.4 ms to its first frame: 2.4 ms
+to the cursor query, the rest in the session's bootstrap. The time to the
+query is the part a busy machine moves most, from one run to the next by
+a millisecond or more; the in-process span moves least.
 
 One configured launch traced step by step, on a config home that had been
 used for a while (a provider signed in, skills, an MCP config):
@@ -111,7 +116,7 @@ probe's: its in-process figure is the probe's `configured` one plus the
 difference.
 
 The two scenarios that stand out are not in the table: an input history at
-its cap took 3.9 ms more to load, and checkpoints, when on, took 13.5 ms more
+its cap took 4.5 ms more to load, and checkpoints, when on, took 13.5 ms more
 for a session-start snapshot of a store that already held the tree (a cold
 store, the first launch in a directory, took about a third of a second for
 the same 40 files).
@@ -124,13 +129,15 @@ query-to-frame span), median:
 
 | After | `demo` | `configured` | `history` | `checkpoints` |
 | --- | --- | --- | --- | --- |
-| Nothing: the baseline | 4.66 | 5.59 | 9.49 | 19.14 |
-| `git` looked up on `PATH`, not run | 2.73 | 3.60 | 7.15 | 17.44 |
-| The backend's tool set built once | 2.78 | 3.39 | 7.42 | 17.57 |
-| `providers.toml` read once | 2.28 | 2.97 | 6.74 | 16.63 |
+| Nothing: the baseline | 4.77 | 6.03 | 10.55 | 19.58 |
+| `git` looked up on `PATH`, not run | 2.88 | 4.07 | 7.85 | 17.64 |
+| The backend's tool set built once | 3.01 | 3.78 | 7.82 | 17.18 |
+| `providers.toml` read once | 2.41 | 3.25 | 8.06 | 16.76 |
+| The input history read on a thread | 2.37 | 3.28 | 3.51 | 16.79 |
 
-A configured launch's first frame came 12.26 ms after the spawn before
-these and 9.72 ms after: 4.1 ms past the floor instead of 6.6.
+A configured launch's first frame came 13.65 ms after the spawn before
+these and 10.93 ms after, and one with a full input history 18.65 ms
+before and 11.65 ms after.
 
 ### `git` is looked up on `PATH`, not run
 
@@ -170,8 +177,7 @@ prompt cache keys on (`docs/llm/prompt-caching.md`).
 A backend with agents, tasks, ask and a skill took 560 µs to build one
 attachment at a time and takes 185 µs now, `configure`'s own set and the
 attachments' together. A step that small is inside one run's noise: the
-demo, which builds no `LlmBackend`, moved 0.05 ms the wrong way, and
-`history` 0.3 ms.
+demo, which builds no `LlmBackend`, moved 0.13 ms the wrong way.
 
 ### `providers.toml` is read once per launch
 
@@ -187,6 +193,31 @@ demo's too, which reads the table to learn that nothing is configured.
 Nothing writes either file between the
 reads, so the session sees the same table as before; a `/login` or a
 `/model` still reads the file afresh (`ModelSession::reload_providers`).
+
+### The input history is read on a thread
+
+A long-time user's input history is at its cap, ten thousand entries, and
+the bootstrap read it before anything else: 4.5 ms, the largest step of
+their launch, for something the first frame does not show. Most of that is
+not the JSON. Reading the file a line at a time, checking each line's UTF-8
+and allocating each entry cost as much as parsing it, so a faster parser
+would have saved under a millisecond of it.
+
+The read now runs on a thread of its own
+(`InputHistoryStore::load_in_background`), started early in
+`Session::bootstrap`, and its entries are seeded the first time anything
+may read or add to them (`Session::settle_input_history`): a terminal
+event, a `[PROMPT]`, which is so recorded after them and never ahead, or
+the shutdown, which so never cuts a compaction off part way. Each waits for
+whatever of the read is left (`docs/input/history-persistence.md`).
+
+A launch with a full history now reaches its first frame as soon as one
+without: 3.51 ms in-process, against 3.28 for `configured` and 8.06 before.
+Even a ↑ sent the moment the composer is up comes back sooner, 14.20 ms
+from the spawn instead of 16.87, since the read overlapped the bootstrap
+instead of preceding it. A launch with no history file pays only the
+thread's start, too small to show, and a session idling with ten thousand
+entries holds 20 to 30 KB more (`docs/performance/memory.md`).
 
 ## Considered and refused
 

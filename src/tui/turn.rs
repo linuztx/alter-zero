@@ -170,6 +170,8 @@ impl Session<'_> {
     /// `--continue`/`--resume` load's transcript sits above the new bubble
     /// and the turn appends to the adopted rollout file.
     pub(crate) fn submit_startup_prompt(&mut self, prompt: String) {
+        // Recorded after the history it follows, never ahead of it.
+        self.settle_input_history();
         let prompt = self.app.redact_typed(prompt);
         self.toast_masked_secrets();
         // A headless run's prompt is a script's, not something the user

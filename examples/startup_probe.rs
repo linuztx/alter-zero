@@ -11,7 +11,9 @@
 //!   up, its arguments read and its runtime started (`InlineViewport::init`);
 //! - **frame** — the first frame that shows the banner;
 //! - **ready** — the first frame whose footer names the model, the composer
-//!   under it taking keys.
+//!   under it taking keys;
+//! - **recall** — in the `history` scenario, the first ↑, sent the moment
+//!   the composer is up, answered with the newest entry.
 //!
 //! It then quits with Ctrl+C and launches again. Each scenario is a config
 //! home of its own, which `--warmup` untimed launches bring to the state a
@@ -71,6 +73,9 @@ mod probe {
 
     /// Entries in the `history` scenario's input history: the app's cap.
     const HISTORY_ENTRIES: usize = 10_000;
+
+    /// The `history` scenario's newest entry, what its first ↑ brings back.
+    const NEWEST_ENTRY: &str = "the entry the probe recalls with the up arrow";
 
     const SCENARIOS: [&str; 5] = ["floor", "demo", "configured", "history", "checkpoints"];
 
@@ -218,6 +223,8 @@ mod probe {
         env: Vec<(String, String)>,
         /// What the footer shows once the composer is up; `None` for `floor`.
         ready: Option<String>,
+        /// What the first ↑ brings back, when the scenario times it.
+        recall: Option<&'static str>,
     }
 
     fn write(path: &Path, contents: &str) {
@@ -268,6 +275,10 @@ mod probe {
                     text.push(' ');
                 }
                 text.push_str(WORDS[(seed % WORDS.len() as u64) as usize]);
+            }
+            // The newest is the one the scenario recalls.
+            if index + 1 == HISTORY_ENTRIES {
+                text = NEWEST_ENTRY.to_string();
             }
             body.push_str(&alter_zero::history::history_line(
                 "startup-probe",
@@ -336,6 +347,7 @@ mod probe {
             work: dir("work"),
             env,
             ready,
+            recall: (scenario == "history").then_some(NEWEST_ENTRY),
         }
     }
 
@@ -349,6 +361,7 @@ mod probe {
         query: Option<Duration>,
         frame: Option<Duration>,
         ready: Option<Duration>,
+        recall: Option<Duration>,
     }
 
     fn shell_quote(text: &str) -> String {
@@ -397,11 +410,16 @@ mod probe {
             .any(|row| row.contains(needle))
     }
 
-    /// Quit the way a person does, and wait for the process to go.
+    /// Quit the way a person does, and wait for the process to go: Ctrl+C
+    /// again every 100 ms, since a recalled draft takes one of its own.
     fn quit(process: &mut PtyProcess, output: &Receiver<(Instant, Vec<u8>)>) {
-        let _ = process.master.write_all(b"\x03");
         let deadline = Instant::now() + QUIT_TIMEOUT;
+        let mut next_press = Instant::now();
         while Instant::now() < deadline {
+            if Instant::now() >= next_press {
+                let _ = process.master.write_all(b"\x03");
+                next_press += Duration::from_millis(100);
+            }
             if let Ok(Some(_)) = process.child.try_wait() {
                 return;
             }
@@ -427,6 +445,7 @@ mod probe {
             query: None,
             frame: Some(elapsed),
             ready: Some(elapsed),
+            recall: None,
         })
     }
 
@@ -464,8 +483,19 @@ mod probe {
             if times.frame.is_none() && shows(&screen, alter_zero::APP_NAME) {
                 times.frame = Some(at - started);
             }
-            if times.frame.is_some() && shows(&screen, ready) {
+            if times.ready.is_none() && times.frame.is_some() && shows(&screen, ready) {
                 times.ready = Some(at - started);
+                let Some(_) = launch.recall else {
+                    break Ok(times);
+                };
+                // ↑ at once, the way a key typed ahead of the frame arrives.
+                let _ = input.write_all(b"\x1b[A");
+            }
+            if times.ready.is_some()
+                && let Some(recall) = launch.recall
+                && shows(&screen, recall)
+            {
+                times.recall = Some(at - started);
                 break Ok(times);
             }
         };
@@ -562,7 +592,7 @@ mod probe {
         }
         let width = labels.iter().map(String::len).max().unwrap_or(0).max(5);
         println!(
-            "{:<12} {:<width$} {:>5} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9}",
+            "{:<12} {:<width$} {:>5} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9}",
             "scenario",
             "build",
             "runs",
@@ -571,7 +601,8 @@ mod probe {
             "p90_ms",
             "min_ms",
             "ready_ms",
-            "inproc_ms"
+            "inproc_ms",
+            "recall_ms"
         );
         let mut report: Vec<BTreeMap<String, serde_json::Value>> = Vec::new();
         for scenario in &options.scenarios {
@@ -613,8 +644,9 @@ mod probe {
                 let frame = sorted(runs.iter().filter_map(|t| t.frame).map(ms));
                 let ready = sorted(runs.iter().filter_map(|t| t.ready).map(ms));
                 let inproc = sorted(runs.iter().filter_map(|t| Some(ms(t.frame? - t.query?))));
+                let recall = sorted(runs.iter().filter_map(|t| t.recall).map(ms));
                 println!(
-                    "{:<12} {:<width$} {:>5} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9}",
+                    "{:<12} {:<width$} {:>5} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9}",
                     scenario,
                     label,
                     runs.len(),
@@ -624,6 +656,7 @@ mod probe {
                     cell(frame.first().copied().unwrap_or(f64::NAN)),
                     cell(percentile(&ready, 50.0)),
                     cell(percentile(&inproc, 50.0)),
+                    cell(percentile(&recall, 50.0)),
                 );
                 // Each launch's moments together, in the order they ran, so
                 // the runs of several probes can be pooled and paired again.
@@ -634,6 +667,7 @@ mod probe {
                             "query_ms": times.query.map(ms),
                             "frame_ms": times.frame.map(ms),
                             "ready_ms": times.ready.map(ms),
+                            "recall_ms": times.recall.map(ms),
                         })
                     })
                     .collect();

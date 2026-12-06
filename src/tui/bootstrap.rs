@@ -93,16 +93,16 @@ impl<'t> Session<'t> {
         // How the local clock reads an instant — the /usage page's reset
         // times (docs/slash-commands/usage.md), the set_clock pattern.
         app.set_local_offset(host::local_offset);
-        // The persistent input history (docs/input/history-persistence.md): load the
-        // JSONL file and seed `App::input_history` before the first paint, so ↑/↓
-        // recall and Ctrl+R search span past sessions. New submissions are
-        // appended per loop iteration (`take_unpersisted_inputs`).
+        // The persistent input history (docs/input/history-persistence.md): the
+        // JSONL file is read on a thread, and seeds `App::input_history` when
+        // something first may need it (`Session::settle_input_history`), so
+        // ↑/↓ recall and Ctrl+R search span past sessions and the first frame
+        // does not wait on a long one (docs/performance/startup.md). New
+        // submissions are appended per loop iteration (`take_unpersisted_inputs`).
         let hist_store = InputHistoryStore::new();
         // A headless prompt is no recall entry (docs/cli/headless.md), so its
         // session has none to seed either.
-        if !headless {
-            app.seed_input_history(hist_store.load());
-        }
+        let history_load = (!headless).then(|| hist_store.load_in_background());
         // The working directory keys every per-directory file below
         // (docs/config/per-directory-state.md) — the two looks here, the `/model`
         // selection and `/settings` knobs further down, the permission rules.
@@ -751,6 +751,7 @@ impl<'t> Session<'t> {
                 .collect(),
             recorder,
             hist_store,
+            history_load,
             checkpoints,
             settings_path,
             tips_saved: Some(tips_file.next),
@@ -1170,6 +1171,17 @@ impl<'t> Session<'t> {
     /// Commit the startup banner (and a `--continue`/`--resume` load's
     /// transcript) and schedule the first paint — then, for a bare `--resume`,
     /// open the session picker over it.
+    /// Seed the input history read on its thread at startup, waiting for
+    /// what is left of the read: called by whatever may first read or add to
+    /// it — a terminal event, the [PROMPT], the shutdown — so none of them
+    /// meets it unseeded, and the first frame never waits on it
+    /// (`docs/performance/startup.md`). Nothing once it is seeded.
+    pub(crate) fn settle_input_history(&mut self) {
+        if let Some(load) = self.history_load.take() {
+            self.app.seed_input_history(load.wait());
+        }
+    }
+
     fn paint_first_frame(&mut self, picker: bool) -> io::Result<()> {
         // The startup header banner (docs/screen/header.md): the gradient mascot +
         // version + cwd, committed to scrollback once here and re-emitted atop
@@ -1220,6 +1232,9 @@ impl<'t> Session<'t> {
     /// when the run recorded a conversation — the exit hint `main` prints after
     /// the terminal is restored (`docs/cli/cli.md`).
     pub(crate) fn shutdown(mut self) -> Option<String> {
+        // A history still being read finishes, so a compaction the read
+        // started is never cut off part way.
+        self.settle_input_history();
         // The quit arms break before the loop-bottom sync — catch the last
         // change.
         self.recorder

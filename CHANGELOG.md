@@ -40,8 +40,10 @@ release heading when a version is cut.
   frame about 1.5 ms sooner. The model's backend now builds its tool set
   once instead of once for every kind of tool attached to it, which takes
   another 0.3 ms off each launch and off every `/model` switch, and a launch
-  reads `providers.toml` once instead of three times
-  (`docs/performance/startup.md`).
+  reads `providers.toml` once instead of three times. The input history is
+  read on a thread while the session starts instead of before it, so a long
+  one, ten thousand entries, no longer holds the first frame back by about
+  4 ms (`docs/performance/startup.md`).
 
 - **Much less CPU while the app waits on you.** Left at a permission prompt
   it took 7% of a core for as long as the prompt stayed open; at a question,
