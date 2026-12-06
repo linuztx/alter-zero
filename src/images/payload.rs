@@ -30,6 +30,7 @@ use std::sync::{Mutex, OnceLock};
 use image::{DynamicImage, ImageFormat};
 
 use super::fitted::{decode_png_fitted, whole_decode_fits};
+use super::reader;
 use super::{AUTO_RESIZE_MAX_PIXELS, auto_resizing, resize_target};
 
 /// The JPEG quality a downscaled photo is re-encoded at — the reference
@@ -103,7 +104,7 @@ pub fn cached_downscale(path: &Path, format: ImageFormat) -> Option<Downscaled> 
     let sidecar = sidecar(path, format, AUTO_RESIZE_MAX_PIXELS)?;
     let bytes = std::fs::read(&sidecar).ok()?;
     let format = payload_format(format);
-    let size = image::ImageReader::with_format(Cursor::new(&bytes), format)
+    let size = reader::with_format(Cursor::new(&bytes[..]), format)
         .into_dimensions()
         .ok()?;
     Some(Downscaled {
@@ -123,7 +124,7 @@ pub fn downscale_to(bytes: &[u8], format: ImageFormat, max: u32) -> Option<Downs
     // Ask the header for the size before decoding a single pixel: that read is
     // a few hundred bytes, and it is what keeps an absurd image from being
     // materialised in memory just to discover it is absurd.
-    let px = image::ImageReader::with_format(Cursor::new(bytes), format)
+    let px = reader::with_format(Cursor::new(bytes), format)
         .into_dimensions()
         .ok()?;
     let (width, height) = resize_target(px, max)?;
@@ -149,8 +150,8 @@ pub fn downscale_file_to(path: &Path, format: ImageFormat, max: u32) -> Option<D
         return downscale_to(&bytes, format, max);
     }
     let len = std::fs::metadata(path).ok()?.len();
-    let open = || std::fs::File::open(path).ok().map(std::io::BufReader::new);
-    let px = image::ImageReader::with_format(open()?, format)
+    let open = || std::fs::File::open(path).ok();
+    let px = reader::with_format(open()?, format)
         .into_dimensions()
         .ok()?;
     let target = resize_target(px, max)?;
@@ -185,7 +186,9 @@ fn shrink(
     if !whole_decode_fits(px) {
         return None;
     }
-    let image = image::load_from_memory_with_format(bytes, format).ok()?;
+    let image = reader::with_format(Cursor::new(bytes), format)
+        .decode()
+        .ok()?;
     Some(image.thumbnail_exact(target.0, target.1))
 }
 

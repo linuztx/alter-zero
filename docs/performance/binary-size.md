@@ -282,6 +282,45 @@ call per seam per round is nothing beside the request each round makes.
 **20,705,528 bytes** (−53,720: the two copies, less what the dynamic calls
 cost), the archive 9,593,591.
 
+### One reader type for every picture: −144 KB
+
+`image::ImageReader<R>` and every decoder under it — PNG, JPEG, GIF, WebP —
+are generic over the reader `R` they read from, and the app read pictures
+through several: a file behind a `BufReader` (`ImageReader::open`,
+`image::image_dimensions`), bytes behind a `Cursor<&[u8]>` (the `read` tool's
+header, `load_from_memory_with_format`) or a `Cursor<&Vec<u8>>` (the payload
+cache), and the fitted PNG decoder (`images::fitted`) over each of those. Each
+type was a copy of every decoder it reached.
+
+Every decode now starts at `images::reader`: its `Source` is anything
+`Read + Seek`, boxed as a trait object behind a `BufReader`, so a decoder sees
+one type whatever is under it and is compiled once. The buffer has to be in
+front of the trait object, not behind it. WebP's lossless decoder asks its
+reader for bytes every few bytes — 17,350 times to decode a 10 KB file — and
+behind a bare trait object each ask was a dynamic call. In front, an ask is a
+read of the buffer, inlined, and the source is reached once a buffer, which a
+test pins (`a_decoder_reaches_its_source_once_a_buffer_not_once_a_few_bytes`).
+The app's own picture paths, timed before and after (a 1920×1080 screenshot
+fitted into a cell box, a 3000×2000 picture downscaled for the model, seven
+rounds in rotation, the median):
+
+| | generic | one reader |
+| --- | --- | --- |
+| fitted PNG | 30.03 ms | 30.19 ms (+0.5%) |
+| fitted JPEG | 34.34 ms | 35.18 ms (+2.4%) |
+| fitted WebP | 37.63 ms | 37.74 ms (+0.3%) |
+| fitted GIF (640×400) | 1.38 ms | 1.41 ms (+2.2%) |
+| downscaled PNG | 98.56 ms | 98.23 ms (−0.3%) |
+| downscaled JPEG | 113.44 ms | 111.84 ms (−1.4%) |
+
+Every difference is within the run-to-run noise. The code shrank by 127 KB —
+WebP's decoder by 59 KB, `image`'s codec glue by 24 KB, PNG's by 21 KB — and
+the unwind tables and symbol names that went with it make up the rest:
+**20,561,072 bytes** (−144,456), the archive 9,529,041. The copies left are
+`arboard`'s: `get_image`, the paste's raw-pixels fallback
+(`clipboard_raw_image`), decodes through `image` over two `Cursor` types of its
+own, inside the dependency.
+
 ## Measured and refused
 
 ### Stripping the symbol table: −1.77 MB, −0.44 MB of the archive

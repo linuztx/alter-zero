@@ -1,7 +1,7 @@
 //! Inline terminal images: a pasted screenshot and the `read` tool's image
 //! reads drawn as real pictures in the conversation (`docs/rendering/images.md`).
 //!
-//! Four modules over two layers — pure and boundary — split the way the crate
+//! Seven modules over two layers — pure and boundary — split the way the crate
 //! always splits them:
 //!
 //! - [`geometry`] — pure. How many cells a picture takes at the terminal's
@@ -22,6 +22,9 @@
 //! - [`fitted`] — pure. A PNG decoded at the size it will be shown or sent,
 //!   streaming its rows through an area-average shrink so the source picture
 //!   is never held whole (`docs/performance/memory.md`).
+//! - [`reader`] — the one reader type every decode goes through, so each
+//!   codec is compiled once rather than once per kind of source
+//!   (`docs/performance/binary-size.md`).
 //! - [`store`] — the paint boundary. What this terminal can draw (from the
 //!   environment and `TIOCGWINSZ`, and — where those name nothing — the
 //!   terminal's own answer inside the cursor query's read, never a stdin
@@ -33,6 +36,7 @@ pub mod fitted;
 pub mod geometry;
 pub(crate) mod jpeg;
 pub mod payload;
+pub mod reader;
 pub mod registry;
 pub mod store;
 

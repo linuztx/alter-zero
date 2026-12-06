@@ -19,15 +19,17 @@
 //! fitted picture: peak memory is the *target* size plus one row, whatever
 //! the file holds.
 //!
-//! Pure: it reads from any seekable [`BufRead`] and touches no policy, so every rule
-//! here is unit-tested against a naive oracle (`images::tests`). The two
+//! Pure: it reads from any seekable reader and touches no policy, so every
+//! rule here is unit-tested against a naive oracle (`images::tests`). The two
 //! callers are the paint boundary ([`super::store`], fitting into the cell
 //! box a placement reserved) and the payload downscale ([`super::payload`],
 //! fitting into the model's pixel cap).
 
-use std::io::{BufRead, Seek};
+use std::io::{Read, Seek};
 
 use image::{DynamicImage, RgbaImage};
+
+use super::reader::Buffered;
 
 /// The most pixels a picture may have before a **whole** decode is refused
 /// outright — the non-PNG paths, and a PNG the streaming decoder declines.
@@ -244,9 +246,24 @@ impl Downsampler {
 /// a corrupt or truncated file, an **interlaced** picture (whose rows arrive
 /// out of order), or one past [`FIT_MAX_SOURCE_PIXELS`]; the callers fall
 /// back to a whole decode for those, which has its own, tighter bound.
-pub fn decode_png_fitted<R: BufRead + Seek>(
+pub fn decode_png_fitted<R: Read + Seek>(
     reader: R,
     target_for: impl FnOnce((u32, u32)) -> (u32, u32),
+) -> Result<DynamicImage, String> {
+    decode_fitted(super::reader::buffered(reader), Box::new(target_for))
+}
+
+/// [`decode_png_fitted`]'s `target_for`: the size to fit a picture into,
+/// from the size its header gives.
+pub(super) type TargetFor<'a> = Box<dyn FnOnce((u32, u32)) -> (u32, u32) + 'a>;
+
+/// [`decode_png_fitted`] over one reader type and one closure type, so the
+/// PNG decoder under it is compiled once whatever its callers read from —
+/// the same one `image` decodes a PNG with ([`super::reader`]). For a
+/// reader that is already a [`Buffered`], as a sniffed file's is.
+pub(super) fn decode_fitted<'a>(
+    reader: Buffered<'a>,
+    target_for: TargetFor<'a>,
 ) -> Result<DynamicImage, String> {
     let mut decoder = png::Decoder::new(reader);
     // Every colour type and depth as 8-bit samples: palettes expanded, 16-bit

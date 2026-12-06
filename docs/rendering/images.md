@@ -23,7 +23,7 @@ should get the whole width the terminal has.
 
 ## The shape of it
 
-Five modules over two layers — pure and boundary — split the way the crate
+Seven modules over two layers — pure and boundary — split the way the crate
 always splits them (`src/images/`), plus `ui/image.rs` for the rows themselves:
 
 | module | what it is |
@@ -34,6 +34,7 @@ always splits them (`src/images/`), plus `ui/image.rs` for the rows themselves:
 | `images::payload` | the other boundary: downscaling a picture before it is **uploaded**, and keeping the result on disk for the session so a re-sent attachment is never shrunk twice. |
 | `images::attachment` | the wire's copy of a picture: its base64 `data:` URL, encoded **once** per session — streamed from the file or the payload sidecar — and shared by reference by every request that re-sends it (`docs/performance/memory.md`). |
 | `images::store` | the paint boundary: the terminal capability, the encoded pictures, and the pass that turns a reserved block into one. |
+| `images::reader` | the one reader type every decode in the crate goes through, so each codec is compiled into the binary once rather than once per kind of source (`docs/performance/binary-size.md`). |
 | `ui::image` | pure. Which pictures a history item shows, and the marked rows they reserve under its cell. |
 
 The split is what makes the feature cheap to wire in. `ui` **reserves rows**;

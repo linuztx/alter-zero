@@ -1413,7 +1413,7 @@ fn read_large_image(path: &str, len: u64) -> ToolOutcome {
         Ok(file) => file,
         Err(err) => return ToolOutcome::error(format!("could not read {path}: {err}")),
     };
-    let header = match large_image_header(path, std::io::BufReader::new(file)) {
+    let header = match large_image_header(path, file) {
         Ok(header) => header,
         Err(refusal) => return ToolOutcome::error(refusal),
     };
@@ -1439,7 +1439,7 @@ struct ImageHeader {
 /// recoverable error the model reads.
 fn image_header(
     path: &str,
-    source: impl std::io::BufRead + std::io::Seek,
+    source: impl crate::images::reader::Source,
 ) -> Result<ImageHeader, String> {
     let (reader, kind) = sniff_image(path, source)?;
     let size = reader.into_dimensions();
@@ -1452,7 +1452,7 @@ fn image_header(
 /// file is too large for that to buy anything.
 fn large_image_header(
     path: &str,
-    source: impl std::io::BufRead + std::io::Seek,
+    source: impl crate::images::reader::Source,
 ) -> Result<ImageHeader, String> {
     let (reader, kind) = sniff_image(path, source)?;
     let size = if kind.0 == image::ImageFormat::Jpeg {
@@ -1472,11 +1472,11 @@ type ImageKind = (image::ImageFormat, &'static str, &'static str);
 
 /// The picture `source` holds, sniffed — the MIME must match the content,
 /// not the extension — with its reader back at the start.
-fn sniff_image<R: std::io::BufRead + std::io::Seek>(
+fn sniff_image<'a>(
     path: &str,
-    source: R,
-) -> Result<(image::ImageReader<R>, ImageKind), String> {
-    let reader = image::ImageReader::new(source)
+    source: impl crate::images::reader::Source + 'a,
+) -> Result<(crate::images::reader::Reader<'a>, ImageKind), String> {
+    let reader = crate::images::reader::new(source)
         .with_guessed_format()
         .map_err(|err| format!("could not inspect {path}: {err}"))?;
     let kind = reader
