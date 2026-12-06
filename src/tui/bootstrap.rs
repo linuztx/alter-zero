@@ -6,7 +6,9 @@
 //! the backend attaches a gate that already knows this project's rules), the
 //! banner is committed before the startup directive's transcript, and the
 //! `/resume` picker opens last so it covers a screen that already has its first
-//! frame scheduled.
+//! frame scheduled. Everything here runs before that first frame, so it is
+//! also what a launch waits on: what each step costs, and what was moved out
+//! of the way, is `docs/performance/startup.md`.
 //!
 //! Two things it deliberately does **not** do: create the `EventStream` before
 //! the viewport's cursor query (invariant 1 — `main.rs` has already run `init`,
