@@ -772,6 +772,29 @@ mod tests {
         assert_eq!(find_on_path("bash", None, |_| true), None);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn only_a_file_with_an_execute_bit_counts_as_runnable() {
+        // What a lookup on `PATH` asks of each candidate, the checkpoint
+        // store's `git` included (`docs/performance/startup.md`): Homebrew's
+        // `git` is a symlink, so a link to one counts and is followed.
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let git = dir.path().join("git");
+        assert!(!is_executable_file(&git), "missing");
+        std::fs::write(&git, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(!is_executable_file(&git), "no execute bit");
+        std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(is_executable_file(&git));
+        let link = dir.path().join("linked-git");
+        std::os::unix::fs::symlink(&git, &link).unwrap();
+        assert!(is_executable_file(&link), "a symlink to one, followed");
+        let sub = dir.path().join("bin");
+        std::fs::create_dir(&sub).unwrap();
+        assert!(!is_executable_file(&sub), "a directory, though searchable");
+    }
+
     #[test]
     fn a_shell_child_never_inherits_the_herdr_pane() {
         // The pane is the TUI's: a nested agent reporting into it would take
