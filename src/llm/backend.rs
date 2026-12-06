@@ -124,13 +124,17 @@ pub struct LlmBackend {
     /// The shared ask gate, when the boundary attached one — **enables the
     /// `askuserquestion` tool** (`docs/tools/ask.md`): the model can raise the
     /// inline question modal and block on the answers. Without it the tool
-    /// isn't offered at all (nobody could answer). Subagents never carry it.
+    /// isn't offered at all (nobody could answer). Subagents never carry it:
+    /// a fork is offered the tool in the lead's set, and its call is refused
+    /// (`docs/agents/fork-agent.md`).
     ask: Option<AskGate>,
     /// The shared task list, when the boundary attached one — **enables the
     /// four task tools** (`docs/tools/task-tools.md`): the model can plan and track
     /// structured tasks, the live checklist rendering under the status line.
     /// Without it the tools aren't offered (nobody holds the list). Subagents
-    /// never carry it — the lead agent plans, subagents execute.
+    /// never carry it — the lead agent plans, subagents execute: a fork is
+    /// offered the tools in the lead's set, and its calls are refused
+    /// (`docs/agents/fork-agent.md`).
     tasks: Option<crate::tasks::TaskRegistry>,
     /// The discovered skills, when the boundary attached them — **enables the
     /// `skill` tool** (`docs/extensions/skills.md`): the model can pull an authored
@@ -2373,9 +2377,9 @@ fn spawn_subagent_run(
                 outcome
             },
             |call, on_output| {
-                // The agent companions are the lead's alone — never offered
-                // here, and a hallucinated call is declined recoverably, like
-                // a nested launch (docs/agents/agent-tools.md).
+                // The agent companions are the lead's alone — offered only
+                // to a fork, in the lead's set, and declined recoverably,
+                // like a nested launch (docs/agents/agent-tools.md).
                 if tools::is_agent_companion(&call.name) {
                     return tools::ToolOutcome::error(
                         "agents cannot message, wait on or stop other agents",
@@ -2445,8 +2449,9 @@ fn spawn_subagent_run(
                     .map(agent::PendingInput::User)
                     .collect()
             },
-            // Subagents cannot nest agents (the tool isn't offered; a
-            // hallucinated call is declined recoverably).
+            // Subagents cannot nest agents: the tool is offered only to a
+            // fork, in the lead's set, and every call is declined
+            // recoverably.
             |_, calls| {
                 calls
                     .iter()

@@ -31,7 +31,9 @@ user can **enter a subagent's own inline session and chat with it**.
 ## The tool
 
 Declared beside `bash`/`read`/`write`/`edit` (`llm::tools::agent_spec`), main
-backend only — a subagent never gets the `agent` tool, so agents can't nest:
+backend only — a fresh subagent is never offered the `agent` tool, and a
+fork, offered it with the rest of the lead's tools, is refused when it calls
+it (`docs/agents/fork-agent.md`), so agents can't nest:
 
 | param | | |
 | --- | --- | --- |

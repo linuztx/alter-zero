@@ -993,12 +993,13 @@ impl AgentRun {
                     self.history.push(HistoryItem::Tool(front));
                 }
             }
-            // Subagents are never offered the task tools (the lead agent
-            // plans, subagents execute — docs/tools/task-tools.md), so this is
-            // unreachable today: recorded as an ordinary resolved tool cell
-            // on the agent's own transcript so the mapping stays total and
-            // honest if that ever changes. The snapshot is ignored — the
-            // checklist is the main session's.
+            // Subagents never use the task tools (the lead agent plans,
+            // subagents execute — docs/tools/task-tools.md): a fork is offered
+            // them in the lead's set and its calls are refused
+            // (docs/agents/fork-agent.md), so this is that refusal, recorded
+            // as an ordinary resolved tool cell on the agent's own
+            // transcript. The snapshot is ignored — the checklist is the main
+            // session's.
             StreamEvent::TaskCall {
                 name,
                 args,

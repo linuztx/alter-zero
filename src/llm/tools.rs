@@ -541,7 +541,9 @@ pub const ASK_TOOL_DISPLAY: &str = "AskUserQuestion";
 /// The `AskUserQuestion` tool definition (`docs/tools/ask.md`) — offered only when
 /// an [`crate::ask::AskGate`] is attached (`LlmBackend::with_ask`): without
 /// one nobody could answer, so the tool isn't there to call. Subagents never
-/// get it (they cannot talk to the user). The description and schema follow
+/// use it (they cannot talk to the user): a fork is offered it in the lead's
+/// set, and its call is refused (`docs/agents/fork-agent.md`). The
+/// description and schema follow
 /// Claude Code's tool of the same purpose.
 #[must_use]
 pub fn ask_spec() -> Value {
@@ -660,7 +662,9 @@ pub fn skill_spec() -> Value {
 /// The four task-list tool definitions (`docs/tools/task-tools.md`) — offered only
 /// when a [`crate::tasks::TaskRegistry`] is attached
 /// (`LlmBackend::with_tasks`): without one nobody holds the list. Subagents
-/// never get them (the lead agent plans; subagents execute). The
+/// never use them (the lead agent plans; subagents execute): a fork is
+/// offered them in the lead's set, and its calls are refused
+/// (`docs/agents/fork-agent.md`). The
 /// descriptions and schemas follow Claude Code's tools of the same names,
 /// **minus** the `owner` and `metadata` parameters — multi-agent-swarm and
 /// arbitrary-blob concepts this single-agent TUI doesn't support.

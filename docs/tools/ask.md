@@ -57,8 +57,10 @@ park until the user decides.
 
 - **`llm` half** — `tools::ask_spec()` (the function definition, wire name
   `askuserquestion`, offered only when `LlmBackend::with_ask` attached a gate
-  — an embedder without one never exposes an unanswerable tool; subagents
-  never get it), and `llm::ask::ask_user` — the `approve_call` twin the
+  — an embedder without one never exposes an unanswerable tool; a fresh
+  subagent is never offered it, and a fork, offered the lead's whole set, is
+  refused when it calls it, `docs/agents/fork-agent.md`), and
+  `llm::ask::ask_user` — the `approve_call` twin the
   backend's execute closure routes the call to: parse, send
   `StreamEvent::AskUser(request)`, **block on the gate**, then map the
   decision onto a `ToolOutcome` whose new `context` field carries the

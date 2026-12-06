@@ -18,9 +18,11 @@ finished agent was gone. The bash family showed the better shape —
 The companions' wire names are one lowercase word each, the bash
 companions' convention: the cell shows `AgentSend`, and the display name
 lowercases to the wire name, so the context replay needs no table for them.
-They are the **lead's** tools: a subagent is never offered them, exactly as
-it is never offered `agent` — agents don't nest, and an agent steering its
-siblings is a coordination problem this TUI does not take on.
+They are the **lead's** tools: a fresh subagent is never offered them,
+exactly as it is never offered `agent`, and a fork, offered the lead's whole
+set so its requests share the lead's cached prefix, is refused when it calls
+one (`docs/agents/fork-agent.md`) — agents don't nest, and an agent steering
+its siblings is a coordination problem this TUI does not take on.
 
 ## Ids
 
