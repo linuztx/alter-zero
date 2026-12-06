@@ -13,3 +13,4 @@ channel (`agents::AgentEvent`), separate from the turn's stream.
 | [agent-view-streaming.md](agent-view-streaming.md) | An agent's session view streams exactly as the main view does | `src/tui/agent.rs`, `src/stream/dummy/agent.rs` |
 | [agent-context-gauge.md](agent-context-gauge.md) | Inside an agent's session view, the footer gauge measures that agent's context | `src/agents.rs` (`context_used`), `src/app/agent.rs` (`context_gauge`) |
 | [subagents.md](subagents.md) | Subagent types as `agents/*.md` definitions: frontmatter, tool allowlists, discovery | `src/subagents.rs`, `src/frontmatter.rs`, `prompts/agents/` |
+| [fork-agent.md](fork-agent.md) | The `fork` agent: a subagent that starts from a copy of the lead's conversation, on its model and tools | `src/llm/fork.rs`, `src/subagents.rs` (`AgentContext`), `src/llm/backend.rs`, `prompts/fork.md`, `prompts/agents/fork.md` |

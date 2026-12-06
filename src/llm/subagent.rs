@@ -22,8 +22,9 @@ use crate::subagents::{
 /// copy the binary carries.
 ///
 /// `general-purpose` first: it is the `agent` tool's schema default, so it is
-/// also the first row of the listing the model reads.
-const BUILTIN_FILES: [(&str, &str); 2] = [
+/// also the first row of the listing the model reads. `fork` starts from the
+/// conversation that launches it (`docs/agents/fork-agent.md`).
+const BUILTIN_FILES: [(&str, &str); 3] = [
     (
         "general-purpose.md",
         include_str!("../../prompts/agents/general-purpose.md"),
@@ -32,6 +33,7 @@ const BUILTIN_FILES: [(&str, &str); 2] = [
         "explore.md",
         include_str!("../../prompts/agents/explore.md"),
     ),
+    ("fork.md", include_str!("../../prompts/agents/fork.md")),
 ];
 
 /// The agent-definition roots, in precedence order — the **first** root to
@@ -286,7 +288,7 @@ mod tests {
             crate::builtins::Reach::Follow { offer: false }
         );
     }
-    use crate::subagents::{AgentModel, AgentTools};
+    use crate::subagents::{AgentContext, AgentModel, AgentTools};
 
     #[test]
     fn the_roots_run_cwd_then_project_then_config_home() {
@@ -454,6 +456,7 @@ mod tests {
         assert!(errors.is_empty(), "{errors:?}");
         assert!(dir.join("general-purpose.md").is_file());
         assert!(dir.join("explore.md").is_file());
+        assert!(dir.join("fork.md").is_file());
 
         // An edited default is the user's now: a second launch must not
         // clobber it.
@@ -505,7 +508,7 @@ mod tests {
     }
 
     #[test]
-    fn syncing_records_both_definitions_and_the_walk_skips_the_record() {
+    fn syncing_records_every_definition_and_the_walk_skips_the_record() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("agents");
         let report = sync_builtin_agents(&dir, FOLLOW);
@@ -522,7 +525,7 @@ mod tests {
         }
         let (agents, errors) = discover_agents(&[dir]);
         assert!(errors.is_empty(), "{errors:?}");
-        assert_eq!(agents.len(), 2, "{agents:?}");
+        assert_eq!(agents.len(), BUILTIN_FILES.len(), "{agents:?}");
     }
 
     #[test]
@@ -530,7 +533,7 @@ mod tests {
         let builtins = builtin_agents();
         assert_eq!(
             builtins.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(),
-            vec![crate::agents::GENERAL_PURPOSE, "explore"]
+            vec![crate::agents::GENERAL_PURPOSE, "explore", "fork"]
         );
         let general = &builtins[0];
         assert!(
@@ -558,6 +561,14 @@ mod tests {
             explore.system_prompt.is_some(),
             "explore's body is its own system prompt"
         );
+        // The fork starts from the conversation that launches it, on its
+        // model and its tools (docs/agents/fork-agent.md), with nothing to
+        // add to the note every fork reads.
+        let fork = &builtins[2];
+        assert_eq!(fork.context, AgentContext::Fork { directive: None });
+        assert_eq!(fork.tools, AgentTools::All);
+        assert_eq!(fork.model, AgentModel::Inherit);
+        assert_eq!(fork.system_prompt, None);
     }
 
     #[test]
@@ -571,8 +582,8 @@ mod tests {
         let (agents, _) = with_builtins(discover_agents(&[tmp.path().to_path_buf()]));
         assert_eq!(
             agents.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(),
-            vec!["explore", crate::agents::GENERAL_PURPOSE],
-            "the found one keeps precedence; the missing one is appended"
+            vec!["explore", crate::agents::GENERAL_PURPOSE, "fork"],
+            "the found one keeps precedence; the missing ones are appended"
         );
         assert_eq!(agents[0].description, "Mine.");
     }

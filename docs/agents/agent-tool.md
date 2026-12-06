@@ -31,13 +31,15 @@ user can **enter a subagent's own inline session and chat with it**.
 ## The tool
 
 Declared beside `bash`/`read`/`write`/`edit` (`llm::tools::agent_spec`), main
-backend only — a subagent never gets the `agent` tool, so agents can't nest:
+backend only — a fresh subagent never gets the `agent` tool, and a fork, which
+is offered the lead's whole set, has its call refused, so agents can't nest
+(`docs/agents/fork-agent.md`):
 
 | param | | |
 | --- | --- | --- |
 | `description` | required | a short (3-5 word) task label — the tree rows / footer list show it |
 | `prompt` | required | the full task for the agent to perform |
-| `subagent_type` | optional | which **agent definition** to launch — `general-purpose` (the default) and `explore` ship as `agents/*.md` files, and a project or the user can add more; the available types and their tools are named in the `<system-reminder>` listing (`docs/agents/subagents.md`). An unknown type resolves as a recoverable error listing the real ones |
+| `subagent_type` | optional | which **agent definition** to launch — `general-purpose` (the default), `explore` and `fork` ship as `agents/*.md` files, and a project or the user can add more; the available types and their tools are named in the `<system-reminder>` listing (`docs/agents/subagents.md`). An unknown type resolves as a recoverable error listing the real ones |
 | `run_in_background` | optional | **default `true`** — the call returns at once with the launch acknowledgement (the agent named by its description and its id, which the companion tools take back — `docs/agents/agent-tools.md`); `false` blocks the turn until the agent finishes and returns its final response, closed by the line naming the agent `agentsend` continues |
 
 (The reference schema's `isolation` param is deliberately not implemented —
@@ -50,7 +52,10 @@ definition's own body when it has one, else the session's
 persona/environment prompt — plus a subagent note (`prompts/subagent.md` —
 "your final message is returned to the caller"), then the `prompt` as the
 first user message. Its **tool set** and its **model** come from the same
-definition (`docs/agents/subagents.md`). It runs
+definition (`docs/agents/subagents.md`). A **fork** (`context: fork`) starts
+instead from a copy of the lead's conversation, on the lead's model and tools,
+with a note of its own and the `prompt` last (`docs/agents/fork-agent.md`).
+Either way it runs
 `llm::agent::run_agent` with its own executor and its own cancel token, on its
 own thread. The executor carries the **shared background registry** too, so a
 subagent's `bash` can run in the background like the main turn's (`wait: 0`,
@@ -294,10 +299,12 @@ again (`docs/agents/agent-tools.md` *A resume is news when it starts*).
   the main cache untouched) and **Ctrl+D its derived context**
   (`ui::context_body` branches on the viewed agent: the body derives from
   the agent's transcript, the `SYSTEM` entry shows the prompt a
-  subagent is *actually sent* — the main prompt + the subagent note,
+  subagent is *actually sent* — the main prompt + the subagent note (a
+  fork's: the main prompt alone, `docs/agents/fork-agent.md`),
   `ReplySource::agent_system_prompt()` injected at the boundary as
-  `App::agent_system_prompt` — and no AGENTS.md section, since subagent
-  conversations start without one; `docs/context/context.md`), **and Tab from there
+  `App::agent_system_prompt` — and no AGENTS.md section, since a fresh
+  subagent's conversation starts without one and a fork's copy carries the
+  lead's, which the main view shows; `docs/context/context.md`), **and Tab from there
   its own classifier context** — the launch prompt it was given plus the
   calls it has made, the block its own auto-mode verdicts are reviewed
   against, read from its registry slot rather than from the lead's backend

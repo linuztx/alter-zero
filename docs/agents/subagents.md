@@ -3,7 +3,7 @@
 Claude Code's agent files, ported: the subagent types the `agent` tool can
 launch are **markdown files on disk** — YAML frontmatter over an optional
 system-prompt body — instead of two names hard-coded in a `match`. The
-built-in `general-purpose` and `explore` agents are seeded into
+built-in `general-purpose`, `explore` and `fork` agents are seeded into
 `~/.alter-zero/agents/` on first run, so the defaults are editable and a new
 type is one new file.
 
@@ -14,6 +14,7 @@ changes about the run.
 ```
 ~/.alter-zero/agents/general-purpose.md   ← seeded, user-wide
 ~/.alter-zero/agents/explore.md           ← seeded, user-wide
+~/.alter-zero/agents/fork.md              ← seeded, user-wide
 {project}/.alter-zero/agents/reviewer.md  ← per project, wins over the above
 ```
 
@@ -36,7 +37,8 @@ You are Alter Zero's explore subagent. …
 | `description` | **required** | the one-line pitch the model chooses from — it is the whole basis for picking a type, so a file without one is refused |
 | `model` | optional | a provider model id (`kimi-k3`) run this type on, or `inherit` for the session's own model. The seeded files say `inherit` rather than omitting it: the key is then *there* to edit |
 | `tools` | optional | comma-separated allowlist. **Omit for every tool.** Built-ins are Capitalized (`Bash`, `Read`, `Write`, `Edit`, `Skill`); MCP tools keep their wire spelling (`mcp__deepwiki__ask_question`), and a trailing `*` globs (`mcp__deepwiki__*`, `mcp__*`) |
-| body | optional | **the subagent's system prompt**, replacing the `prompts/alter_zero.md` persona for this type. Omit it and the type runs the session's own persona |
+| `context` | optional | `fork` makes the type a **fork**: its agents start from a copy of the conversation that launched them, on the session's model — its `model:` is ignored — with the body read after the copy as a directive (`docs/agents/fork-agent.md`). Omitted, or any other value, the agent starts fresh |
+| body | optional | **the subagent's system prompt**, replacing the `prompts/alter_zero.md` persona for this type. Omit it and the type runs the session's own persona. A fork's body is no system prompt — it carries the lead's — but a standing instruction it reads after the conversation it copied |
 
 Unknown keys are ignored, not rejected (the `SKILL.md` rule): an agent file
 written for another tool — `color:`, `allowed-tools:`, `version:` — loads
@@ -79,7 +81,7 @@ which is also what makes a test run hermetic.
 
 ### Seeding, and the built-in fallback
 
-The two defaults ship embedded in the binary (`prompts/agents/*.md` in the
+The three defaults ship embedded in the binary (`prompts/agents/*.md` in the
 repo, `include_str!`'d beside every other markdown this crate carries). At startup each is
 **written into the user root when that file is absent** — so a fresh install
 finds them on disk and can edit them, and a release that adds a default gets
@@ -102,10 +104,16 @@ property the tool depends on, not a convenience.
 
 `llm::backend::spawn_subagent_run` resolves the definition once, at launch:
 
+- **context** — a fork (`context: fork`) is built out of the lead's
+  conversation rather than a fresh list, and offered the lead's whole tool
+  set rather than its own, both for the prompt cache it shares with the lead
+  (`docs/agents/fork-agent.md`). Everything below about its tools' allowlist
+  holds for it too; its system prompt and model are the lead's.
 - **tools** — `subagent_tool_specs(def)` filters `bash`/`read`/`write`/`edit`,
   the `skill` spec, and every connected MCP tool through
   `AgentTools::allows`. `agent` is never in the set, whatever the file says:
-  agents don't nest. The same predicate guards the **executor**, not just the
+  agents don't nest — a fork is offered it with the lead's set, and its call
+  is refused. The same predicate guards the **executor**, not just the
   offered specs: a model can name a tool it was never given (some providers
   pass one through), and a `tools:` line that only shaped the request would be
   a promise the executor doesn't keep — a withheld call resolves as a
@@ -153,6 +161,7 @@ Available agent types for the Agent tool:
 
 - general-purpose: General-purpose agent for researching complex questions … (Tools: *)
 - explore: Read-only search agent … (Tools: Bash, Read, Skill, mcp__*)
+- fork: A copy of you that inherits this whole conversation … (Tools: *)
 </system-reminder>
 ```
 
@@ -173,7 +182,7 @@ listing/tool mismatch `skills_offered` exists to prevent. The offline dummy
 scripts its agent demo rather than being offered a spec, so it sends no agent
 section and every offline context is byte-identical to before.
 
-A **subagent** gets the skills section only (`subagent_skill_reminder`, over
+A fresh **subagent** gets the skills section only (`subagent_skill_reminder`, over
 `skills::listing_message`): it has no `agent` tool, so naming types to it
 would be a roster it cannot use, and no AGENTS.md section, since its
 instructions ride its system prompt. That
@@ -199,6 +208,8 @@ withholds `Skill` is briefed with nothing.
 
 It is assembled where a launch is built, so a **chat continuation** — which
 resumes a message list that already carries it — never pushes a second copy.
+A fork is briefed with nothing of its own: the lead's reminder heads the
+conversation it copied (`docs/agents/fork-agent.md`).
 
 ## Plugin agents
 
@@ -209,7 +220,9 @@ names (`plugins::translate_tools` — `Read`, `Write`, `Edit`, `Bash`, `Skill`
 and `mcp__…` names kept, `Glob`/`Grep`/`LS` as `Bash`, a permission rule's
 argument dropped, anything without a counterpart left out), and their
 `model:` is ignored — a plugin cannot know which models this session can
-reach — so they run on the session's model.
+reach — so they run on the session's model. They always start fresh:
+`context:` is not read from them, since the tools they are written for start
+their agents fresh.
 
 ## Rescanning
 
@@ -228,6 +241,7 @@ re-broken reports again).
 | `src/frontmatter.rs` | the shared `---` frontmatter parse (skills + agents) |
 | `src/subagents.rs` | pure: `AgentDefinition`, the parse, `AgentTools::allows`, the listing, the reminder wrapper, `SubagentRegistry` |
 | `src/llm/subagent.rs` | boundary: the root walk, the discovery, the sync of the embedded defaults (`sync_builtin_agents`, `docs/extensions/builtin-updates.md`) |
+| `src/llm/fork.rs` | pure: a fork's first request list out of the lead's (`docs/agents/fork-agent.md`) |
 | `prompts/agents/*.md` | the embedded defaults themselves |
 
 `ALTER_ZERO_AGENTS_DIR` relocates the roots. There is no separate on/off

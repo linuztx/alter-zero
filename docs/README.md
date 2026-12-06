@@ -41,7 +41,7 @@ use and extending the agent. Every other folder here is design notes.
 | [providers/](providers/) | Each provider and its sign-in: the `/login` fork and Copilot, ChatGPT, Anthropic, Cline, Antigravity, xAI, Venice, Ollama, local servers, your own `providers.toml` |
 | [context/](context/) | What the model sees: the derived context and Ctrl+D, compaction, `/context`, `AGENTS.md`, the system prompt's blocks, token estimates |
 | [tools/](tools/) | The agent's tools and their loop: file tools, the bash tools and terminal engine, streaming, groups, background shells, tasks, questions, imagegen, the scratchpad, permissions |
-| [agents/](agents/) | Subagents: the `Agent` tool, its companion tools, progress, the session view, `agents/*.md` definitions |
+| [agents/](agents/) | Subagents: the `Agent` tool, its companion tools, progress, the session view, `agents/*.md` definitions, the `fork` agent |
 | [extensions/](extensions/) | Hooks, MCP servers, skills, plugins, and built-ins kept current |
 | [config/](config/) | `/settings`, per-directory state, the project `.alter-zero/` layer, the trust review, `.agents/` |
 | [sessions/](sessions/) | Rollout files and `/resume`, rollout records, filesystem checkpoints, the per-session model, the lock, forks |
@@ -80,7 +80,7 @@ For a whole area:
 | `src/pty/`, `src/subprocess.rs`, `src/subprocess/` | [tools/interactive-shell](tools/interactive-shell.md), [tools/bash-tools](tools/bash-tools.md), [tools/tty-detach](tools/tty-detach.md), [architecture/windows](architecture/windows.md) |
 | `src/background.rs` | [tools/background](tools/background.md), [performance/idle-cpu](performance/idle-cpu.md) (the monitor's backoff) |
 | `src/ask.rs`, `src/tasks.rs`, `src/scratchpad.rs` | [tools/ask](tools/ask.md), [tools/task-tools](tools/task-tools.md), [tools/scratchpad](tools/scratchpad.md) |
-| `src/agents.rs`, `src/subagents.rs`, `src/llm/subagent.rs`, `src/llm/agent_tools.rs` | [agents/](agents/) |
+| `src/agents.rs`, `src/subagents.rs`, `src/llm/subagent.rs`, `src/llm/agent_tools.rs`, `src/llm/fork.rs` | [agents/](agents/) |
 | `src/hooks/`, `src/llm/hooks.rs` | [extensions/hooks](extensions/hooks.md), [extensions/hooks-menu](extensions/hooks-menu.md) |
 | `src/mcp/`, `src/llm/mcp/` | [extensions/mcp](extensions/mcp.md), [cli/mcp-cli](cli/mcp-cli.md) |
 | `src/skills.rs`, `src/llm/skill.rs`, `src/frontmatter.rs` | [extensions/skills](extensions/skills.md) |
@@ -97,7 +97,7 @@ For a whole area:
 | `src/update.rs`, `src/telemetry.rs` | [distribution/update](distribution/update.md), [distribution/telemetry](distribution/telemetry.md) |
 | `build.rs`, `layout/` | [performance/text-layout](performance/text-layout.md), [extensions/builtin-updates](extensions/builtin-updates.md) |
 | `providers.toml` | [llm/llm](llm/llm.md), [providers/user-providers](providers/user-providers.md) |
-| `prompts/` (persona, environment, classifier, compaction) | [context/environment](context/environment.md), [context/system-prompt](context/system-prompt.md), [tools/permissions](tools/permissions.md), [context/compact](context/compact.md) |
+| `prompts/` (persona, environment, classifier, compaction, the fork note) | [context/environment](context/environment.md), [context/system-prompt](context/system-prompt.md), [tools/permissions](tools/permissions.md), [context/compact](context/compact.md), [agents/fork-agent](agents/fork-agent.md) |
 | `scripts/smoke.sh`, `scripts/smoke/` | [testing/smoke](testing/smoke.md) |
 | `scripts/release.sh`, `scripts/release/`, `install.sh`, `install.ps1`, `.github/workflows/` | [distribution/release](distribution/release.md) |
 | `npm/`, `aur/`, `docker/`, `telemetry/` | [distribution/npm](distribution/npm.md), [distribution/aur](distribution/aur.md), [distribution/docker](distribution/docker.md), [distribution/telemetry](distribution/telemetry.md) |
@@ -206,8 +206,9 @@ message — is the page of that name below.
 | [fast-mode](llm/fast-mode.md) | llm |
 | [file-search](input/file-search.md) | input |
 | [flicker](architecture/flicker.md) | architecture |
-| [fork](sessions/fork.md) | sessions |
 | [footer](screen/footer.md) | screen |
+| [fork](sessions/fork.md) | sessions |
+| [fork-agent](agents/fork-agent.md) | agents |
 | [header](screen/header.md) | screen |
 | [headless](cli/headless.md) | cli |
 | [herdr](cli/herdr.md) | cli |

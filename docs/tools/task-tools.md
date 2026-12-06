@@ -18,8 +18,10 @@ bullets.
 Four function tools, offered only when the boundary attached a
 [`TaskRegistry`] (`LlmBackend::with_tasks` — the `with_ask` pattern: without a
 registry nobody holds the list, so the tools aren't there to call). Subagents
-never get them — the lead agent plans, subagents execute — and the one-off
-`/compact` backend doesn't either. Wire names are lowercase like every other
+never use them — the lead agent plans, subagents execute — and the one-off
+`/compact` backend doesn't either. A fork is offered them with the rest of the
+lead's tools, the price of sharing its prompt cache, and its calls are refused
+(`docs/agents/fork-agent.md`). Wire names are lowercase like every other
 tool (`taskcreate`, …), display names CamelCase (`TaskCreate`), which is what
 lets the context replay's lowercasing fallback reproduce the wire name.
 

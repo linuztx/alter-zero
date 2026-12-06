@@ -866,17 +866,28 @@ an installer.
   unread if the lead hears how that run ended first.
 - **Subagent definitions** (`docs/agents/subagents.md`): which `subagent_type`s exist
   is authored, not compiled in — `agents/*.md` files of YAML frontmatter
-  (`name`, `description`, `model`, `tools`) over a body that replaces the
-  persona half of that type's system prompt. The `.alter-zero/agents` of every
-  directory from the cwd up to the project root, then `~/.alter-zero/agents`,
-  are walked at **every turn start**, so a file the
-  agent just wrote for itself is launchable on the next turn; the two built-ins
-  are seeded into the user's directory as editable files, kept current until
-  edited (`docs/extensions/builtin-updates.md`), and stay compiled in
-  as the fallback; the `tools:` allowlist is enforced where a call **runs**,
-  not only where the specs are offered; and the model picks a type from the
-  `<system-reminder>` that carries the skill listing beside it, under one
-  shared budget.
+  (`name`, `description`, `model`, `tools`, `context`) over a body that
+  replaces the persona half of that type's system prompt — or, for a type
+  with `context: fork`, is read after the conversation it copies. The
+  `.alter-zero/agents` of every directory from the cwd up to the project
+  root, then `~/.alter-zero/agents`, are walked at **every turn start**, so a
+  file the agent just wrote for itself is launchable on the next turn; the
+  three built-ins are seeded into the user's directory as editable files,
+  kept current until edited (`docs/extensions/builtin-updates.md`), and stay
+  compiled in as the fallback; the `tools:` allowlist is enforced where a
+  call **runs**, not only where the specs are offered; and the model picks a
+  type from the `<system-reminder>` that carries the skill listing beside it,
+  under one shared budget.
+- **A `fork` agent starts from this conversation** (Claude Code's `fork`
+  subagent, codex's forked child history; `docs/agents/fork-agent.md`). The
+  launcher is handed the lead's message list as it stands at the launch;
+  `llm::fork::fork_messages` copies it, answers every call of the launching
+  message with one placeholder, and appends the fork note
+  (`prompts/fork.md`), the type's directive and the task. The run uses the
+  session's client with the lead's tool schemas, so its first request opens
+  on the prefix the lead's last one cached; `model:` is ignored for a fork,
+  and a subagent's `askuserquestion` and task-tool calls are refused, since
+  a fork is offered the lead's whole set.
 - **Mid-turn questions** (`docs/tools/ask.md`): Claude Code's `AskUserQuestion` —
   the model asks one to four multiple-choice questions in an inline modal
   (the permission prompt's sibling) and its turn blocks on the answers. A

@@ -660,7 +660,9 @@ pub fn skill_spec() -> Value {
 /// The four task-list tool definitions (`docs/tools/task-tools.md`) — offered only
 /// when a [`crate::tasks::TaskRegistry`] is attached
 /// (`LlmBackend::with_tasks`): without one nobody holds the list. Subagents
-/// never get them (the lead agent plans; subagents execute). The
+/// never use them (the lead agent plans; subagents execute): a fork is
+/// offered them in the lead's set, and its calls are refused
+/// (`docs/agents/fork-agent.md`). The
 /// descriptions and schemas follow Claude Code's tools of the same names,
 /// **minus** the `owner` and `metadata` parameters — multi-agent-swarm and
 /// arbitrary-blob concepts this single-agent TUI doesn't support.
@@ -800,12 +802,12 @@ fn agent_spec() -> Value {
     function_spec(
         AGENT_TOOL_NAME,
         "Launch a subagent to handle a task autonomously. It runs its own tool \
-         loop over a fresh context in this directory; its final message comes \
-         back as this tool's result. Pick the subagent_type whose description \
-         fits the task — the type decides which tools the agent has. It cannot \
-         see this conversation, so give it a complete, self-contained prompt \
-         and say what to return. Several calls in one message run \
-         concurrently. Agents run in the background by default — the call \
+         loop in this directory; its final message comes back as this tool's \
+         result. Pick the subagent_type whose description fits the task — the \
+         type decides which tools the agent has. A fresh agent cannot see this \
+         conversation, so give it a complete, self-contained prompt and say \
+         what to return; a fork starts from a copy of it, so a short prompt \
+         is enough. Several calls in one message run concurrently. Agents run in the background by default — the call \
          returns at once with the agent's id and you are notified when one \
          finishes; pass run_in_background false to wait for the result. A \
          finished agent keeps its context: agentsend continues it with a \
@@ -5724,6 +5726,23 @@ mod tests {
         assert!(desc.contains("id"), "{desc}");
         assert!(desc.contains(AGENT_SEND_TOOL), "{desc}");
         assert!(desc.len() < 1000, "{} chars: {desc}", desc.len());
+    }
+
+    #[test]
+    fn the_agent_description_tells_a_fresh_agent_from_a_fork() {
+        // A fresh agent needs the task spelled out; a fork already holds this
+        // conversation (docs/agents/fork-agent.md), and a long prompt
+        // repeating it spends tokens twice.
+        let desc = agent_spec()["function"]["description"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(desc.contains("self-contained prompt"), "{desc}");
+        assert!(desc.contains("a fork starts from a copy of it"), "{desc}");
+        assert!(
+            !desc.contains("over a fresh context"),
+            "not every agent starts fresh: {desc}"
+        );
     }
 
     #[test]

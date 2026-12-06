@@ -12,6 +12,11 @@ Two ways in:
 - **`f`** on the open-elsewhere notice copies a conversation another
   alter-zero holds (`Session::fork_session`, `docs/sessions/session-lock.md`).
 
+The model has a fork of its own: the `fork` agent type starts a subagent from
+a copy of the conversation, for a side task that reports back
+(`docs/agents/fork-agent.md`). That copy lives in the agent's run and is
+never recorded as a conversation.
+
 ## What codex does (findings)
 
 - `/fork` is "fork the current chat" (`tui/src/slash_command.rs`). It is

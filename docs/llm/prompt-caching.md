@@ -230,6 +230,15 @@ gets it in the form it actually keys on:
   with `model_not_supported`, and its caching is server-side; the key rides
   `X-Request-Id` for support's sake only (`docs/providers/copilot.md`).
 
+A **`fork` agent** is built to land on the lead's cache
+(`docs/agents/fork-agent.md`): its run's client is the session's (the same
+model, key and thinking settings), it is offered the lead's tool schemas in
+the lead's order, and its first request opens with the lead's last one,
+message for message. The calls of the launching message are answered with
+one constant placeholder, so two forks of one round differ only in their
+task. A fresh agent, with a system prompt and a tool set of its own, starts
+a cache of its own.
+
 ## The usage pipeline
 
 ```

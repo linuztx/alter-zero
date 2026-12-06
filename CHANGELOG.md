@@ -53,6 +53,15 @@ release heading when a version is cut.
   the conversation it was copied from (`forked_from` in its `session_meta`
   line, `docs/sessions/fork.md`).
 
+- **A `fork` agent that starts from the conversation.** The model can now
+  launch a copy of itself for a side task: a `fork` agent inherits the whole
+  conversation and runs on the same model and tools, so a one-line prompt is
+  enough, and its first request reuses what the provider already cached.
+  Its tool output stays in its own context; only its final message comes
+  back. It cannot launch agents, ask you questions or change the task list.
+  An agent file of your own forks with `context: fork` in its frontmatter
+  (`docs/agents/fork-agent.md`).
+
 ### Fixed
 
 - **Faster startup.** Every launch in a project directory ran `git

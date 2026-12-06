@@ -1,6 +1,6 @@
 # Built-in updates — a release reaches the skills and agent types it changed
 
-The six built-in skills and the two built-in agent types are files on disk:
+The six built-in skills and the three built-in agent types are files on disk:
 a launch writes each one into `{config_home}/skills` or the agents directory
 when it is absent, so a default is something the user can read, edit and diff
 (`docs/extensions/skills.md`, `docs/agents/subagents.md`). Until now that write was the *only*

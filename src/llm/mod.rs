@@ -33,6 +33,7 @@ pub mod compaction;
 pub mod config;
 pub mod copilot;
 pub mod exec;
+mod fork;
 pub mod hooks;
 pub mod imagegen;
 pub mod keystore;

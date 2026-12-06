@@ -1,7 +1,7 @@
 # Subagents
 
-The agent can hand a focused job to a subagent: a separate agent with its own,
-fresh context, which works on the job and reports back. Searching a large
+The agent can hand a focused job to a subagent: a separate agent with a
+context of its own, which works on the job and reports back. Searching a large
 codebase, researching a question or trying an approach in parallel then
 doesn't fill the main conversation with every file it read. You can watch
 each subagent, talk to it, and stop it.
@@ -12,6 +12,7 @@ each subagent, talk to it, and stop it.
 | --- | --- | --- |
 | `general-purpose` | Open-ended research and multi-step tasks, when you want the conclusion rather than every step | Yes, like the main agent |
 | `explore` | Sweeping many files, folders or naming conventions to find where something is | No: it reads and searches only |
+| `fork` | A side task that needs everything said so far: it starts from a copy of this conversation | Yes, like the main agent |
 
 The agent decides when to delegate, but you can ask:
 
@@ -22,6 +23,16 @@ The agent decides when to delegate, but you can ask:
 Several subagents can run at once. Each starts with only the instructions the
 main agent writes for it: it doesn't see your conversation or the project's
 `AGENTS.md`, so the main agent passes on what the job needs.
+
+A `fork` is the exception. It starts from a copy of the conversation so far,
+with everything you and the main agent said and read, so a one-line request
+is enough. It runs on your current model, which has already read that
+conversation, so the copy costs little. It can't ask you questions or change
+the main agent's task list, and only its final answer comes back:
+
+```text
+❯ Fork an agent to write the regression test for this while you fix the docs.
+```
 
 ## Follow what they do
 
@@ -104,10 +115,12 @@ touches, and report concrete problems with file and line. Never edit files.
 | `name` | Optional; defaults to the file name. Letters, digits, `_` and single hyphens, at most 64 characters |
 | `tools` | Optional. The tools it may use, such as `Bash, Read`; leave out `Write` and `Edit` for a read-only agent. `mcp__github__*` allows every tool from one MCP server. Leave the field out, or use `*`, for every tool |
 | `model` | Optional. `inherit` (the default) uses your current model; a model id runs this agent on another model from the same provider |
+| `context` | Optional. `fork` starts the agent from a copy of the conversation, like the built-in `fork`; it then always runs on your current model |
 
 The text under the header becomes the agent's instructions, in place of Alter
 Zero's own. Without text, the agent uses the same instructions as the main
-agent.
+agent. A `fork` agent always keeps the main agent's instructions: its text is
+read as an extra instruction after the copied conversation.
 
 A definition nearest your working directory wins over one with the same name
 further out, and a project's definition overrides yours, including a built-in.
@@ -127,3 +140,4 @@ with the new version saved beside it as `<name>.md.new`.
 - [Skills](using-skills.md): give an agent `Skill` in its `tools` to let it
   load skills.
 - [docs/agents/subagents.md](../agents/subagents.md): how subagents are built.
+- [docs/agents/fork-agent.md](../agents/fork-agent.md): how a fork is built.
