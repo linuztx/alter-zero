@@ -724,6 +724,56 @@ fn a_goal_replaced_mid_goal_turn_is_not_charged_for_that_turn() {
     assert!(app.goal_turn_due());
 }
 
+#[test]
+fn a_call_the_old_turn_makes_after_a_mid_turn_set_leaves_the_new_goal_alone() {
+    // The running turn was started for the goal before: its report is about
+    // that one, which the user has just replaced — never the new goal, whose
+    // first turn has not run.
+    for status_word in ["complete", "blocked", "paused"] {
+        let mut app = with_goal("Old");
+        app.begin_goal_turn().expect("due");
+        app.begin_stream();
+        press_on(&mut app, "/goal New", KeyCode::Enter);
+        goal_call(&mut app, status_word, true);
+        assert_eq!(status(&app), Some(GoalStatus::Active), "{status_word}");
+        let settled = finish_turn(&mut app, "Done.", 9);
+        assert_eq!(
+            events_of(&settled),
+            [GoalEvent::Set { replaced: true }],
+            "{status_word}"
+        );
+        assert!(app.goal_turn_due(), "the new goal's first turn starts");
+    }
+    // A goal set during the user's own turn, with none before it: that turn
+    // knew of no goal at all.
+    let mut app = App::new();
+    app.record_user_message("hello");
+    app.begin_stream();
+    press_on(&mut app, "/goal New", KeyCode::Enter);
+    goal_call(&mut app, "complete", true);
+    assert_eq!(status(&app), Some(GoalStatus::Active));
+}
+
+#[test]
+fn the_tool_keeps_the_turns_goal_until_a_goal_set_mid_turn_settles() {
+    // What the boundary asks before it syncs the tool's goal: a goal set
+    // mid-turn is not the running turn's, so the tool answers that turn
+    // from the goal it was started for until the turn ends.
+    let mut app = with_goal("Old");
+    assert!(!app.goal_set_mid_turn(), "between turns the tool follows");
+    app.begin_goal_turn().expect("due");
+    app.begin_stream();
+    press_on(&mut app, "/goal pause", KeyCode::Enter);
+    assert!(!app.goal_set_mid_turn(), "a pause is the same goal's");
+    press_on(&mut app, "/goal New", KeyCode::Enter);
+    assert!(app.goal_set_mid_turn());
+    finish_turn(&mut app, "Done.", 1);
+    assert!(
+        !app.goal_set_mid_turn(),
+        "settled: the tool follows the new goal"
+    );
+}
+
 // ===== rewinds =====
 
 #[test]

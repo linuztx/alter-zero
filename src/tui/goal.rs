@@ -17,8 +17,14 @@ impl Session<'_> {
     /// Replace the tool's shared goal with the app's — after every change the
     /// app makes on its own: a command, a turn's end, a rewind, a resume. The
     /// agent's call needs none: the tool thread applied it to the registry,
-    /// and the app mirrors it (`App::mirror_goal_call`).
+    /// and the app mirrors it (`App::mirror_goal_call`). Not while a goal set
+    /// mid-turn waits for the turn's end (`App::goal_set_mid_turn`): the
+    /// running turn was started for the goal before it, so the tool answers
+    /// it from that one, and the turn's end syncs the new goal.
     pub(crate) fn sync_goal_registry(&self) {
+        if self.app.goal_set_mid_turn() {
+            return;
+        }
         self.goal_registry.replace(self.app.goal().cloned());
     }
 

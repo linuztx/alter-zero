@@ -139,7 +139,11 @@ turn is the bug this avoids — every way the loop stops leaves a note.
   `◎ Goal set` note says it replaced one, the old objective stays in
   scrollback, and the first turn's prompt tells the agent the new objective
   supersedes the old. A modal confirmation (Codex) costs more than retyping
-  an objective does.
+  an objective does. **Mid-turn**, the running turn was started for the goal
+  it replaces, so an `updategoal` call it makes is about that one: the tool
+  answers it from the old goal until the turn ends, and the app does not
+  apply it to the new one (`App::goal_set_mid_turn`), whose first turn starts
+  when the running turn ends.
 - `/goal …` is caught on **Enter and on Tab** before the steer and queue
   branches (`App::goal_from_composer`), so it is never sent as a message —
   except in shell mode, where it is a command line. The draft is taken like a
@@ -247,11 +251,13 @@ goal turn's prompt carries the rules for each status.
   changes nothing outside the session.
 - **The executor** (`llm::goal::run_goal_tool`) answers from the shared
   `goal::GoalRegistry`, which the boundary keeps in step with the app's state
-  (`Session::sync_goal_registry`). It applies the same pure transition the
-  app does (`goal::apply_update`) and answers what happens next (`Goal marked
-  complete. No more goal turns will start: end this turn by telling the user
-  what was achieved.`), or why nothing changed (`No goal is set. Only the
-  user can set one, with /goal.`).
+  (`Session::sync_goal_registry`) — except while a goal set mid-turn waits for
+  the turn's end, when it keeps the goal that turn was started for. It
+  applies the same pure transition the app does (`goal::apply_update`) and
+  answers what happens next (`Goal marked complete. No more goal turns will
+  start: end this turn by telling the user what was achieved.`), or why
+  nothing changed (`No goal is set. Only the user can set one, with
+  /goal.`).
 - **The call is an ordinary tool call** — a cell, a record, a context pair —
   so nothing downstream needs a special case. When it resolves green the app
   mirrors it onto its own state (`App::mirror_goal_call`) and owes the note

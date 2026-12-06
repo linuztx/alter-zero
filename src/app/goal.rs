@@ -101,6 +101,19 @@ impl App {
             && self.queued.is_empty()
     }
 
+    /// Was a goal set while the running turn runs — its Set note owed to the
+    /// turn's end? That turn was started for the goal before it, or none, so
+    /// what it reports with `updategoal` is about that one: the app does not
+    /// mirror the call ([`mirror_goal_call`](App::mirror_goal_call)), and the
+    /// boundary leaves the tool answering from the turn's goal until the turn
+    /// ends (`Session::sync_goal_registry`).
+    #[must_use]
+    pub fn goal_set_mid_turn(&self) -> bool {
+        self.goal_owed
+            .iter()
+            .any(|note| matches!(note.event, GoalEvent::Set { .. }))
+    }
+
     /// Is the composer's draft a `/goal …` command — what Enter and Tab run
     /// as one ([`goal_from_composer`](App::goal_from_composer))? Never in
     /// shell mode, where it is a command line.
@@ -314,8 +327,13 @@ impl App {
     /// Mirror the agent's `updategoal` call once it resolves green: the tool
     /// thread applied it to the shared registry already, and the app applies
     /// the same transition ([`apply_update`]) so the footer sees it at once —
-    /// its note owed to the turn's end, after the turn's own rows.
+    /// its note owed to the turn's end, after the turn's own rows. Not after
+    /// a goal was set mid-turn: the turn was started for the goal before it,
+    /// or none, and what it reports is about that one.
     pub(super) fn mirror_goal_call(&mut self, tool: &ToolCall) {
+        if self.goal_set_mid_turn() {
+            return;
+        }
         if let Some(update) = green_goal_update(tool)
             && let Ok(event) = apply_update(&mut self.goal, update)
         {
