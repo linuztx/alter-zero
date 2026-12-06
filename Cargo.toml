@@ -267,16 +267,86 @@ incremental = false
 # 4 min 26 s instead of 2 min 17 s on 4 cores and ~1.9 GB of peak memory
 # (`docs/performance/binary-size.md`). It is a profile of its own because a fat-LTO link
 # re-optimises the whole program on every build: in `release` it would turn
-# the ~10 s rebuild after an edit back into minutes. The symbol table stays,
-# as in every release profile: it is what turns a `RUST_BACKTRACE=1` report
-# into function names (`docs/distribution/release.md`), and after LTO it is ~1.8 MB of the
-# binary and ~0.4 MB of the archive. `panic = "abort"` and `opt-level = "s"`
-# were measured and refused (`docs/performance/binary-size.md`).
+# the ~10 s rebuild after an edit back into minutes.
+#
+# It is optimised for size, `opt-level = "s"`, but for the crates under
+# `[profile.dist.package]` below: on x86_64 Linux 20.6 → 16.6 MB, the archive
+# 9.5 → 7.8 MB. The symbol table stays, as in every release profile: it is
+# what turns a `RUST_BACKTRACE=1` report into function names
+# (`docs/distribution/release.md`), and it is ~2.2 MB of the binary and
+# ~0.55 MB of the archive. `panic = "abort"` was measured and refused
+# (`docs/performance/binary-size.md`).
 [profile.dist]
 inherits = "release"
 incremental = false
 lto = "fat"
 codegen-units = 1
+opt-level = "s"
+
+# The crates a reply's render, a streamed turn and a picture's decode spend
+# their time in, kept at opt-level 3 inside the size-optimised `dist`. With
+# them at 3 the render path measures what it did with everything at 3
+# (`perf_probe`); with them at `"s"` too it was 18% slower. They keep their
+# own inlining, not vectorised loops: under fat LTO loops are vectorised in
+# the whole-program pass, which runs at this crate's level and at `"s"`
+# vectorises nothing. And a generic is compiled at the opt-level of the crate
+# that uses it, so what this crate instantiates — the picture decoders over
+# its one reader type, serde's derives — is optimised for size whatever is
+# listed here (`docs/performance/binary-size.md`, *Optimised for size, but
+# where the time goes*).
+[profile.dist.package]
+# Highlighting: the grammar engine, its regex engine, the syntax dump's loader.
+syntect = { opt-level = 3 }
+onig = { opt-level = 3 }
+onig_sys = { opt-level = 3 }
+two-face = { opt-level = 3 }
+bincode = { opt-level = 3 }
+flate2 = { opt-level = 3 }
+miniz_oxide = { opt-level = 3 }
+fnv = { opt-level = 3 }
+# Drawing: the widgets, the layout solver, measuring text.
+ratatui = { opt-level = 3 }
+ratatui-core = { opt-level = 3 }
+ratatui-widgets = { opt-level = 3 }
+ratatui-crossterm = { opt-level = 3 }
+kasuari = { opt-level = 3 }
+unicode-width = { opt-level = 3 }
+unicode-segmentation = { opt-level = 3 }
+unicode-truncate = { opt-level = 3 }
+compact_str = { opt-level = 3 }
+lru = { opt-level = 3 }
+# The terminal: its input and output, the event loop, a command's screen.
+crossterm = { opt-level = 3 }
+tokio = { opt-level = 3 }
+mio = { opt-level = 3 }
+vt100 = { opt-level = 3 }
+vte = { opt-level = 3 }
+memchr = { opt-level = 3 }
+# A streamed reply's JSON.
+serde_json = { opt-level = 3 }
+ryu = { opt-level = 3 }
+itoa = { opt-level = 3 }
+zmij = { opt-level = 3 }
+# Pictures: the codecs, colour management, the terminal graphics encoders.
+image = { opt-level = 3 }
+png = { opt-level = 3 }
+fdeflate = { opt-level = 3 }
+crc32fast = { opt-level = 3 }
+simd-adler32 = { opt-level = 3 }
+adler2 = { opt-level = 3 }
+zune-jpeg = { opt-level = 3 }
+zune-core = { opt-level = 3 }
+image-webp = { opt-level = 3 }
+gif = { opt-level = 3 }
+weezl = { opt-level = 3 }
+moxcms = { opt-level = 3 }
+pxfm = { opt-level = 3 }
+ratatui-image = { opt-level = 3 }
+icy_sixel = { opt-level = 3 }
+quantette = { opt-level = 3 }
+palette = { opt-level = 3 }
+base64-simd = { opt-level = 3 }
+vsimd = { opt-level = 3 }
 
 # syntect 5.3.0's parser can loop forever on a line where the grammar keeps
 # matching without consuming anything, in a way its own loop check (a

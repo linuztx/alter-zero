@@ -321,6 +321,124 @@ the unwind tables and symbol names that went with it make up the rest:
 (`clipboard_raw_image`), decodes through `image` over two `Cursor` types of its
 own, inside the dependency.
 
+### Optimised for size, but where the time goes: −3.9 MB
+
+```toml
+[profile.dist]
+opt-level = "s"
+
+[profile.dist.package]
+syntect = { opt-level = 3 }
+# … and 46 more: the crates a render, a streamed turn and a picture spend their time in
+```
+
+The first pass refused `opt-level = "s"` for what it cost the render path
+(*Measured and refused*, below), and named the lever it left: a per-crate
+opt-level, for the dependencies nowhere near the render path. It judged that
+lever a guess about which paths are cold, over a minority of the code. The
+second pass pulled it the other way round: the whole program at `"s"`, and
+the crates the hot paths run in at 3. A profile can name those; nothing
+names the cold ones. A `callgrind` profile of one long code reply's render
+put two thirds of its instructions in `syntect` and its regex engine, `onig`,
+a tenth in the C library's allocator, which no opt-level reaches, and 11% in
+this crate's own highlighting loop. The rest of the list is the other paths
+a session spends time in, each crate picked by the path it serves:
+highlighting (`syntect`, `onig`, the syntax dump's loaders), drawing
+(`ratatui`, its layout solver, Unicode width and segmentation), the terminal
+(`crossterm`, `tokio`, `mio`, `vt100` for a command's screen), a streamed
+reply's JSON (`serde_json`), and pictures (the codecs, colour management, the
+sixel encoder, base64). `Cargo.toml` lists them, grouped.
+
+A per-crate opt-level survives fat LTO only in part. Each crate is optimised
+at its own level before the link, and each function carries that level into
+it as an attribute — a size-optimised one is marked `optsize` — so a crate
+kept at 3 keeps the inlining it did on its own. But the whole-program pass
+runs at the level of the crate being linked, this one, and in a fat-LTO
+build that pass is where loops are vectorised. At `"s"` rustc turns the
+vectorisers off, so no loop in the binary is vectorised any more, whatever
+crate it is in: `png`'s row filters, kept at 3, carry 271 vector
+instructions at opt-level 3 and none here, and the disassembly's lines that
+touch a vector register fall from 181,000 to 106,000. SIMD written by hand —
+`memchr`, `base64-simd`, `crc32fast`, `zune-jpeg`'s transforms, chosen at run
+time — is untouched. And a generic function is compiled in the crate that
+instantiates it, at that crate's level: what this crate instantiates — the
+picture decoders over its one reader type, the PNG encoder over its writers,
+serde's derives — is optimised for size whatever the list says.
+
+**20,561,072 → 16,612,872 bytes** (−3,948,200, −19.2%), the archive
+9,529,041 → 7,822,982 (−17.9%). The code is 29% smaller — by the symbol
+table, half of that in this crate's own functions and half in its
+dependencies', the hot ones included, since the whole-program pass inlines
+less into everything — and the symbol table 188 KB larger, since fewer
+functions are inlined into their callers. What it costs, against the same
+tree at opt-level 3 throughout, each probe built both ways and run in
+rotation, the median:
+
+**The render path** (`perf_probe`, seven rounds) — nothing:
+
+| code lines | opt-level 3 | split |
+| --- | --- | --- |
+| 50 | 19.7 ms | 16.6 ms (−15.8%) |
+| 100 | 31.1 ms | 30.9 ms (−0.7%) |
+| 200 | 63.7 ms | 63.1 ms (−0.9%) |
+| 400 | 128.8 ms | 131.2 ms (+1.9%) |
+| 800 | 256.0 ms | 263.9 ms (+3.1%) |
+| 1200 | 399.1 ms | 395.7 ms (−0.9%) |
+| 1600 | 525.9 ms | 511.9 ms (−2.7%) |
+
+**A streamed turn** (`latency_probe`, seven rounds): a 300 KB reply streamed
+with no pause between events, more than any model sends, and a key typed
+under it, timed from its write to the frame that shows it:
+
+| reply | loop CPU | process CPU | key, median | key, p99 |
+| --- | --- | --- | --- | --- |
+| prose | 654 → 762 ms (+16.4%) | 679 → 783 ms (+15.3%) | 1.22 → 1.42 ms | 1.68 → 1.92 ms |
+| code | 744 → 783 ms (+5.1%) | 1,015 → 1,078 ms (+6.2%) | 1.77 → 1.61 ms | 2.51 → 2.61 ms |
+| table | 307 → 319 ms (+3.9%) | 357 → 377 ms (+5.7%) | 3.23 → 3.53 ms | 4.11 → 3.89 ms |
+| mixed | 606 → 615 ms (+1.6%) | 785 → 819 ms (+4.4%) | 1.47 → 1.51 ms | 3.52 → 3.77 ms |
+
+Prose is where the split shows. It is laid out by this crate's own code —
+the markdown, the wrap — now optimised for size, where a code reply's time is
+`syntect`'s. At the probe's own pace (a 16 KB reply, four rounds) a key's
+median and 99th percentile moved by less than 0.1 ms either way: 0.25 →
+0.24 ms and 0.49 → 0.55 ms under prose, 0.29 → 0.28 ms and 0.55 → 0.58 ms
+under code. Resident memory under a stream stayed within 2%. At rest a
+session held 2 MB more (11.1 → 13.0 MB): the idle layout's list names the
+functions of a build that inlined differently (`docs/performance/text-layout.md`).
+
+**The picture paths** — where the split costs most, since what this crate
+instantiates is optimised for size and no loop is vectorised. The reader
+change's probe (above), and `examples/image_encode_cost.rs` — the 1920×1080
+screenshot fitted into 120×35 cells and encoded for each graphics protocol —
+run alternately, seven times each:
+
+| | opt-level 3 | split |
+| --- | --- | --- |
+| fitted PNG | 29.19 ms | 32.64 ms (+11.8%) |
+| fitted JPEG | 32.72 ms | 32.85 ms (+0.4%) |
+| fitted WebP | 37.36 ms | 46.02 ms (+23.2%) |
+| fitted GIF (640×400) | 1.43 ms | 1.27 ms (−11.2%) |
+| downscaled PNG | 94.37 ms | 167.39 ms (+77.4%) |
+| downscaled JPEG | 111.42 ms | 117.99 ms (+5.9%) |
+| encoded for kitty | 48.22 ms | 53.79 ms (+11.6%) |
+| encoded for sixel | 71.08 ms | 70.48 ms (−0.9%) |
+| encoded for iTerm2 | 36.14 ms | 54.18 ms (+49.9%) |
+| encoded as half blocks | 47.73 ms | 50.81 ms (+6.4%) |
+
+The two outliers write a PNG — the downscale re-encodes the shrunk picture,
+and iTerm2's protocol carries one — and a profile of the downscale names
+why: PNG's row filters, the loops that lost their vectors, ran 4.5 billion
+instructions more over the probe's runs (`callgrind`). Each cost is paid
+once per picture, not per frame: a downscale is kept by the payload cache
+for the session, and runs on the turn's thread before a request that takes
+seconds; an encoding is kept per screen, and made again on a resize
+(`docs/rendering/images.md`).
+
+That is the trade: 3.9 MB of the binary, a fifth of it, for a render path
+that measures the same, keys that answer the same at a model's pace, and
+somewhat more CPU where pictures are shrunk or encoded and where prose
+streams faster than any model sends it.
+
 ## Measured and refused
 
 ### Stripping the symbol table: −1.77 MB, −0.44 MB of the archive
@@ -352,11 +470,11 @@ of them ends the process and the session with it (the terminal would still be
 restored — the panic hook runs before the abort — but the turn in flight is
 gone). A smaller file is not worth a crash where there was an error row.
 
-### `opt-level = "s"`: −3.7 MB more, and a slower render path
+### The whole program at `"s"`, or `"z"`: a slower render path
 
-With fat LTO and one unit, optimising for size took the binary to
-15,455,168 bytes (the `gzip -9` to 7,154,710) — the code alone 12.3 →
-8.6 MB. It is also the `lto = "off"` trade again, against `release` and
+The first pass measured the whole program optimised for size, with fat LTO
+and one unit: 15,455,168 bytes (the `gzip -9` 7,154,710), the code 12.3 →
+8.6 MB. It was also the `lto = "off"` trade again, against `release` and
 worse against `dist`:
 
 | code lines | `release` | `opt-level = "s"` |
@@ -371,12 +489,22 @@ worse against `dist`:
 
 For a TUI whose promise is to be light and fast the render path is the wrong
 side of that trade, as it was for the compile time `lto = "off"` would have
-saved. `"z"` goes further the same way. A per-crate `opt-level = "s"` for the
-dependencies nowhere near the render path (the clipboard and Wayland stacks,
-`toml`, `url`) is the lever left if size ever matters more than that; it was
-not taken because the dependencies are a minority of the code, each override
-is a guess about which paths are cold, and several (image decoding, the sixel
-encoder, TLS) have costs `perf_probe` cannot see.
+saved. The second pass measured it again beside the split it took instead
+(*Optimised for size, but where the time goes*), on an earlier tree of the
+pass whose differences the render does not reach: everything at `"s"` came
+to 257 KB less than the split, and in the split's rotation its render path
+was 18% slower than at opt-level 3 (2–25% per size). `"z"` was 100 KB
+smaller again, and 34% slower in a rotation of its own. The split keeps 94%
+of what `"s"` saves; the other 6% is the price of keeping the hot crates at
+3, and it buys the render path back.
+
+The lever as the first pass pictured it — this crate at 3 and only the cold
+dependencies at `"s"` — was measured too, on the split's tree: it keeps the
+whole-program pass at 3, vectorising and all, and saved 652,960 bytes, a
+sixth of the split's 3.9 MB. Most of what `"s"` saves is that pass's —
+its inlining thresholds, its unrolling and vectorising, applied to everything
+— not any one crate's own optimisation. It would give the picture paths and
+a streamed prose reply back their speed for 3.3 MB of the binary.
 
 ### Linker settings
 
@@ -431,6 +559,9 @@ ls -l "$B" dist/*.tar.gz && gzip -n -9 -c "$B" | wc -c      # the file and its d
 readelf -S -W "$B"                                          # where the bytes are
 CARGO_PROFILE_RELEASE_INCREMENTAL=false cargo bloat --release --crates -n 30   # whose code
 cargo run --profile dist --example perf_probe               # the render path, against --release
+cargo run --release --example latency_probe -- --bin "$B" \
+  --scenario prose,code,table,mixed --rate 0 --bytes 300000   # a streamed turn's CPU and memory
+cargo build --profile dist --config 'profile.dist.opt-level=3'   # the same build without the size split
 ```
 
 `cargo bloat` is `cargo install cargo-bloat`; it builds the profile it is

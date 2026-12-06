@@ -96,13 +96,14 @@ The binary is the one Cargo.toml documents for a packaged release —
 `cargo build --profile dist --locked --target T`. `--locked` refuses a build
 whose Cargo.lock is stale (a bumped Cargo.toml without its lock entry), and
 `dist` is the release profile with fat LTO over a single codegen unit and no
-incremental cache: on x86_64 Linux an 18.6 MB binary instead of 25.6 MB, and
-a faster render path, for a build about two minutes longer
-(`docs/performance/binary-size.md`). The `release` profile itself stays a developer's
+incremental cache, optimised for size outside the crates a render, a streamed
+reply and a picture spend their time in: on x86_64 Linux a 16.6 MB binary,
+and a render path as fast as at opt-level 3, for a build about two minutes
+longer (`docs/performance/binary-size.md`). The `release` profile itself stays a developer's
 quick incremental rebuild (`docs/performance/build-time.md`). The binary is **not
 stripped**: the profile already drops debuginfo, and the symbol table that
 remains is what turns a user's `RUST_BACKTRACE=1` report into function names.
-After LTO it costs ~1.8 MB of the binary and ~0.4 MB of its ~8.6 MB archive;
+It costs ~2.2 MB of the binary and ~0.55 MB of its ~7.8 MB archive;
 `--config profile.dist.strip=true` on the build line is the knob if that ever
 matters more.
 

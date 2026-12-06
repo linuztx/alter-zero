@@ -34,12 +34,17 @@ release heading when a version is cut.
 
 ### Changed
 
-- **A smaller release binary.** Hook matchers no longer carry the Unicode
-  property tables behind `\p{Greek}` and its kin, which a tool name has no
-  use for, and the Linux x86_64 binary is 0.25 MB smaller. `\w`, `\d`, `\s`,
-  `\b` and `(?i)` still cover all of Unicode; a matcher that uses a property
-  class is skipped with a warning, like one that does not compile
-  (`docs/performance/binary-size.md`).
+- **A smaller release binary: on Linux x86_64 it is 16.6 MB instead of
+  21.0 MB, and its download 7.8 MB instead of 9.7 MB.** The release build is
+  optimised for size outside the crates that drawing, streaming and pictures
+  spend their time in, so a reply renders as fast as before; streaming prose
+  and shrinking or drawing a picture cost somewhat more CPU. Code that was
+  compiled several times over, the agent loop and the image decoders, is
+  compiled once. Hook matchers no longer carry the Unicode property tables
+  behind `\p{Greek}` and its kin, which a tool name has no use for: `\w`,
+  `\d`, `\s`, `\b` and `(?i)` still cover all of Unicode, and a matcher
+  that uses a property class is skipped with a warning, like one that does
+  not compile (`docs/performance/binary-size.md`).
 
 ### Fixed
 
