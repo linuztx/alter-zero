@@ -101,7 +101,10 @@
 //!   `docs/tools/scratchpad.md`).
 //! - [`session`]     — the `/resume` rollout-file format: serialize/parse the
 //!   JSONL session record, the picker preview + humanized age.
-//! - [`settings`]    — the `/settings` menu's pure model: the knob inventory,
+//! - [`session_lock`] — one writer per conversation: the advisory lock a
+//!   process holds on the conversation it records, so another process opens
+//!   it read-only (see `docs/sessions/session-lock.md`).
+//! - [`settings`]   — the `/settings` menu's pure model: the knob inventory,
 //!   each one's value cycle, and the `settings.json` format they persist in
 //!   (see `docs/config/settings.md`).
 //! - [`skills`]      — the `Skill` tool's pure model: the `SKILL.md`
@@ -198,6 +201,7 @@ pub mod reminder;
 pub mod scratchpad;
 pub mod secrets;
 pub mod session;
+pub mod session_lock;
 pub mod settings;
 pub mod skills;
 pub mod steer;

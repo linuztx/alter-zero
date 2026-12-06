@@ -9,6 +9,7 @@ the model a conversation remembers.
 | --- | --- | --- |
 | [resume.md](resume.md) | Rollout files and the `/resume` picker | `src/session.rs`, `src/tui/recorder.rs`, `src/app/resume.rs`, `src/ui/resume_view.rs` |
 | [rollout-records.md](rollout-records.md) | What each rollout line records about a call and a request: exit codes, durations, usage | `src/session.rs`, `src/tui/recorder.rs` |
+| [session-lock.md](session-lock.md) | One writer per conversation: the lock a recording process holds, and the read-only view another process gets — the `This conversation is open in another app` notice, retry, fork | `src/session_lock.rs`, `src/tui/recorder.rs`, `src/app/open_elsewhere.rs`, `src/ui/open_elsewhere_view.rs` |
 | [checkpoint.md](checkpoint.md) | Filesystem checkpoints: a rewind or `/resume` resets the code, not just the transcript | `src/checkpoint.rs` |
 | [session-model.md](session-model.md) | A conversation remembers the model it ran on across `/resume` | `src/llm/settings.rs`, `src/session.rs`, `src/tui/models.rs` |
 
