@@ -271,17 +271,19 @@ incremental = false
 #
 # It is optimised for size, `opt-level = "s"`, but for the crates under
 # `[profile.dist.package]` below: on x86_64 Linux 20.6 → 16.6 MB, the archive
-# 9.5 → 7.8 MB. The symbol table stays, as in every release profile: it is
-# what turns a `RUST_BACKTRACE=1` report into function names
-# (`docs/distribution/release.md`), and it is ~2.2 MB of the binary and
-# ~0.55 MB of the archive. `panic = "abort"` was measured and refused
-# (`docs/performance/binary-size.md`).
+# 9.5 → 7.8 MB. And it is stripped, another 2.2 MB and 0.55 MB: the symbol
+# table's one use was naming the functions of a `RUST_BACKTRACE=1` report,
+# and a panic's message still says where it happened, file and line
+# (`docs/distribution/release.md`). `scripts/text_layout.sh profile` reads the
+# names, so it builds its `dist` with them. `panic = "abort"` was measured
+# and refused (`docs/performance/binary-size.md`).
 [profile.dist]
 inherits = "release"
 incremental = false
 lto = "fat"
 codegen-units = 1
 opt-level = "s"
+strip = true
 
 # The crates a reply's render, a streamed turn and a picture's decode spend
 # their time in, kept at opt-level 3 inside the size-optimised `dist`. With

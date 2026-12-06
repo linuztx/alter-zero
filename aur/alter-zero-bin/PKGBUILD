@@ -12,8 +12,8 @@ depends=('glibc' 'libgcc')
 optdepends=('git: filesystem checkpoints and the /diff review')
 provides=("$_pkgname=$pkgver")
 conflicts=("$_pkgname")
-# The release binary keeps its symbol table on purpose, so a RUST_BACKTRACE
-# report names functions; stripping it would undo that.
+# The binary goes in as the release built it: whether it keeps a symbol
+# table is the release profile's call, and it has no debug info to split.
 options=('!strip' '!debug')
 source_x86_64=("$url/releases/download/v$pkgver/$_pkgname-v$pkgver-x86_64-unknown-linux-gnu.tar.gz")
 source_aarch64=("$url/releases/download/v$pkgver/$_pkgname-v$pkgver-aarch64-unknown-linux-gnu.tar.gz")

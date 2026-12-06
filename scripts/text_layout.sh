@@ -3,7 +3,8 @@
 #
 #   scripts/text_layout.sh profile [--idle SECS] [--no-build] [--names DIR]
 #       Rewrite layout/idle-functions.txt from what an idle session runs:
-#       build the release and the dist binary, run each idle under
+#       build the release and the dist binary — the dist with the symbol
+#       table the shipped one is stripped of — run each idle under
 #       valgrind's callgrind in every scenario below, and list what each
 #       executed, one group a scenario. Build again afterwards and the
 #       linker gathers the new list. --names keeps the raw lists of
@@ -424,15 +425,32 @@ cmd_profile() {
 	else
 		names="$(mktemp -d)"
 	fi
-	local profile bin name secs runs=()
+	local profile bin name secs runs=() keep_names shown binaries=()
 	for profile in release dist; do
 		bin="$target/$profile/alter-zero"
+		# What ran is read off the symbol table, which the shipped `dist`
+		# binary is stripped of (Cargo.toml), so that one is built with it
+		# here — the same code, but a build of its own: Cargo compiles every
+		# crate again when `strip` changes.
+		keep_names=() shown=""
+		if [ "$profile" = dist ]; then
+			keep_names=(--config 'profile.dist.strip="debuginfo"')
+			shown=" --config 'profile.dist.strip=\"debuginfo\"'"
+		fi
 		if [ "$build" = 1 ]; then
 			printf 'building the %s binary\n' "$profile" >&2
-			(cd "$ROOT" && cargo build --profile "$profile" --bin alter-zero)
+			(cd "$ROOT" && cargo build --profile "$profile" --bin alter-zero "${keep_names[@]}")
 		fi
 		[ -x "$bin" ] || die "$bin is not built (drop --no-build)"
-		bin="$(readlink -f "$bin")"
+		# Both binaries are checked before either is profiled, a quarter of
+		# an hour that a stripped one would waste.
+		[ "$(nm --defined-only "$bin" 2>/dev/null | wc -l)" -gt 0 ] ||
+			die "$bin has no symbol table to read what ran from: build it with cargo build --profile $profile --bin alter-zero$shown"
+		binaries+=("$profile:$(readlink -f "$bin")")
+	done
+	for bin in "${binaries[@]}"; do
+		profile="${bin%%:*}"
+		bin="${bin#*:}"
 		# The configured session is watched the longest: long enough for the
 		# banner mascot's nap, which every scenario would run the same.
 		for name in configured first-run plugins; do

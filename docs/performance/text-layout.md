@@ -256,9 +256,7 @@ instance): half of `.text.idle` and more is code that did not run and is
 resident anyway. The `v0` mangling names an instance by its type arguments,
 which would let the list name exactly what ran. It was weighed and left: it
 is a compiler flag for every crate (a `.cargo/config.toml` that any
-`RUSTFLAGS` in the environment silently replaces — the AUR build sets one),
-and its names are longer, in a symbol table this binary deliberately keeps
-(`docs/performance/binary-size.md`).
+`RUSTFLAGS` in the environment silently replaces — the AUR build sets one).
 
 **It is one profile of three states.** A session with MCP servers running,
 with hooks of its own, or signed in to a provider whose wire format has a
@@ -318,4 +316,8 @@ ALTER_ZERO_TEXT_LAYOUT=1 cargo test --test text_layout   # the binary check, on 
 
 `profile` needs valgrind; everything needs tmux, python3 and binutils. A
 `profile` is six sessions under callgrind, about a quarter of an hour once
-the two binaries are built.
+the two binaries are built. It reads what ran off each binary's symbol
+table, so it builds `dist` with one, which the shipped binary is stripped
+of (`docs/performance/binary-size.md`, *Stripped*): a build of its own, since
+Cargo compiles every crate again when `strip` changes; with `--no-build` it
+refuses a stripped binary before profiling anything.

@@ -97,15 +97,16 @@ The binary is the one Cargo.toml documents for a packaged release —
 whose Cargo.lock is stale (a bumped Cargo.toml without its lock entry), and
 `dist` is the release profile with fat LTO over a single codegen unit and no
 incremental cache, optimised for size outside the crates a render, a streamed
-reply and a picture spend their time in: on x86_64 Linux a 16.6 MB binary,
-and a render path as fast as at opt-level 3, for a build about two minutes
-longer (`docs/performance/binary-size.md`). The `release` profile itself stays a developer's
-quick incremental rebuild (`docs/performance/build-time.md`). The binary is **not
-stripped**: the profile already drops debuginfo, and the symbol table that
-remains is what turns a user's `RUST_BACKTRACE=1` report into function names.
-It costs ~2.2 MB of the binary and ~0.55 MB of its ~7.8 MB archive;
-`--config profile.dist.strip=true` on the build line is the knob if that ever
-matters more.
+reply and a picture spend their time in, and stripped: on x86_64 Linux a
+14.4 MB binary in a ~7.3 MB archive, and a render path as fast as at
+opt-level 3, for a build about two minutes longer
+(`docs/performance/binary-size.md`). The `release` profile itself stays a developer's
+quick incremental rebuild (`docs/performance/build-time.md`). Being
+**stripped**, the binary still says where a crash happened — the panic
+message names the file and line, which are compiled into its data — but a
+`RUST_BACKTRACE=1` backtrace has no function names to print. A reported
+crash is debugged on a build that has them: `cargo build --release`, or this
+profile with its symbol table, `--config 'profile.dist.strip="debuginfo"'`.
 
 ### The notes
 

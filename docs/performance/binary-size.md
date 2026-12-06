@@ -439,32 +439,70 @@ that measures the same, keys that answer the same at a model's pace, and
 somewhat more CPU where pictures are shrunk or encoded and where prose
 streams faster than any model sends it.
 
+### Stripped: −2.2 MB
+
+```toml
+[profile.dist]
+strip = true
+```
+
+The first pass refused this. The symbol table does one thing for a user —
+it names the functions of a `RUST_BACKTRACE=1` report — and fat LTO had
+already cut it to 1.77 MB of the binary and 442 KB of the download, a price
+names in a backtrace were worth then. Since then the code has grown and
+optimising for size inlines less, so it was 2.19 MB, an eighth of the file,
+and a goal of the smallest binary the code allows weighs it the other way.
+
+What a crash tells a user does not change. The panic hook puts the terminal
+back, and the message names the file and line — `thread 'main' panicked at
+src/…:L:C` — from a location compiled into the read-only data, never looked
+up in the symbol table. What goes is the backtrace's names:
+`RUST_BACKTRACE=1` prints no frames at all, since its short form starts
+printing at a frame it finds by name, and `RUST_BACKTRACE=full` prints each
+frame's address beside `<unknown>`. A reported crash is debugged as before,
+on a build that has names: `cargo build --release`, or this profile with its
+symbol table, `--config 'profile.dist.strip="debuginfo"'`. The table was
+never mapped into memory, so stripping it saves disk and download, never
+RSS.
+
+`scripts/text_layout.sh profile` reads what an idle session ran off the
+symbol table, so it builds its `dist` that way, and refuses a stripped one
+before spending a quarter of an hour profiling it. That is a build of its
+own: Cargo compiles every crate again when `strip` changes.
+
+**16,612,872 → 14,414,248 bytes** (−2,198,624, −13.2%), the archive
+7,822,982 → 7,275,311 (−547,671, −7.0%): names compress well, so the
+download loses a quarter of what the file does.
+
+### Where the second pass leaves the release
+
+| | before | after | |
+| --- | --- | --- | --- |
+| the binary | 21,013,352 | 14,414,248 | −31.4% |
+| code | 13,680,533 | 9,534,779 | −30.3% |
+| read-only data | 2,895,196 | 2,592,092 | −10.5% |
+| unwind tables | 1,520,148 | 1,459,800 | −4.0% |
+| relocated data | 866,552 | 786,768 | −9.2% |
+| symbol table | 2,007,824 | — | −100% |
+| the release archive | 9,670,842 | 7,275,311 | −24.8% |
+
+Two thirds of what is left is code. What else could still go was measured
+and is below, each with the reason it stays.
+
 ## Measured and refused
-
-### Stripping the symbol table: −1.77 MB, −0.44 MB of the archive
-
-The release keeps its symbol table on purpose: it is what turns a user's
-`RUST_BACKTRACE=1` report into function names (`docs/distribution/release.md`), and
-`alter-zero-bin` keeps it for the same reason (`docs/distribution/aur.md`). Stripping was
-the cheapest saving before this change — 4.8 MB, a fifth of the file — and
-fat LTO took most of it without losing a name: what is left is 1.77 MB of the
-binary and 442 KB of the download (16,829,912 bytes stripped, 8,089,697
-gzipped). Names in a backtrace are worth that. `--config
-profile.dist.strip=true` on the build line is the knob if it ever matters
-more. The symbol table is never mapped into memory, so it costs disk and
-download only, never RSS.
 
 ### `panic = "abort"`: −2.4 MB, and a crash where there was an error
 
-Measured on top of fat LTO it is the next largest saving: 16,792,288 bytes
-(−2.38 MB, its `gzip -9` −0.98 MB), mostly landing pads and the
-`.gcc_except_table` that describes them. But the app catches panics on
-purpose. The hook-notification lane runs each dispatch under `catch_unwind`
-so one panicking handler cannot strand every notification after it
-(`src/llm/hooks.rs`); the backend's forwarder thread, the held `SessionStart`
-run and an MCP server's sign-in probe are joined with `unwrap_or_default` and
-`unwrap_or(false)`, a panic in them costing that one result; and the Git diff
-loader turns a reader thread that died into a message on the `/diff` page.
+Measured on top of the first pass's fat LTO it saved more than stripping
+did: 16,792,288 bytes (−2.38 MB, its `gzip -9` −0.98 MB), mostly landing
+pads and the `.gcc_except_table` that describes them. But the app catches
+panics on purpose. The hook-notification lane runs each dispatch under
+`catch_unwind` so one panicking handler cannot strand every notification
+after it (`src/llm/hooks.rs`); the backend's forwarder thread, the held
+`SessionStart` run and an MCP server's sign-in probe are joined with
+`unwrap_or_default` and `unwrap_or(false)`, a panic in them costing that one
+result; and the Git diff loader turns a reader thread that died into a
+message on the `/diff` page.
 Each turns a bug in a worker into a degraded feature. Under `abort` every one
 of them ends the process and the session with it (the terminal would still be
 restored — the panic hook runs before the abort — but the turn in flight is
@@ -548,7 +586,9 @@ before; `cargo install --path . --profile dist` installs the shipped build.
 The AUR source package builds `release` with its own flags (`docs/distribution/aur.md`),
 and makepkg strips its binary anyway; it can move to `--profile dist` from
 the first release that has the profile, since it builds a tagged release's
-source and never leads one.
+source and never leads one — setting `CARGO_PROFILE_DIST_STRIP=false` in
+place of its `release` one, so that makepkg still finds the debug info it
+moves into `alter-zero-debug`.
 
 ## Re-measuring
 
@@ -557,6 +597,8 @@ scripts/release.sh build                                    # the shipped binary
 B=target/$(rustc -vV | sed -n 's/^host: //p')/dist/alter-zero
 ls -l "$B" dist/*.tar.gz && gzip -n -9 -c "$B" | wc -c      # the file and its download
 readelf -S -W "$B"                                          # where the bytes are
+cargo build --profile dist --config 'profile.dist.strip="debuginfo"'   # the same with its symbol table,
+nm -S --size-sort -C target/dist/alter-zero | tail -40                  # to name the largest functions
 CARGO_PROFILE_RELEASE_INCREMENTAL=false cargo bloat --release --crates -n 30   # whose code
 cargo run --profile dist --example perf_probe               # the render path, against --release
 cargo run --release --example latency_probe -- --bin "$B" \
@@ -565,5 +607,5 @@ cargo build --profile dist --config 'profile.dist.opt-level=3'   # the same buil
 ```
 
 `cargo bloat` is `cargo install cargo-bloat`; it builds the profile it is
-given, and `--profile dist` works there too, though under fat LTO its
-attribution is coarser still.
+given, and `--profile dist` works there too given its symbol table (the
+`--config` above), though under fat LTO its attribution is coarser still.
