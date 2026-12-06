@@ -805,6 +805,7 @@ an installer.
   every key:
   - `r` takes the conversation once it is free, re-read from disk;
   - `f` forks it into a file of its own;
+  - `n` leaves it to its holder for a new conversation, as `/clear` does;
   - Esc opens the `/resume` picker;
   - `q` quits.
 

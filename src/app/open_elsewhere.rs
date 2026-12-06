@@ -5,14 +5,16 @@
 //! A port of codex's `ReadOnlyThread::ExternalWriter` view. The page has **no
 //! text entry** and owns every key once the startup review has had its say:
 //! `r` asks the boundary to try the lock again, `f` to fork the conversation
-//! into a copy of its own, Esc opens the `/resume` picker (codex's command
+//! into a copy of its own, `n` leaves it to its holder for a new
+//! conversation (`/clear`'s), Esc opens the `/resume` picker (codex's command
 //! center), `q` and Ctrl+C quit, and Ctrl+O / Ctrl+D still open the
 //! transcript and the context — reading is what the view is for. Every other
 //! key is swallowed, so nothing typed reaches the draft behind it.
 //!
 //! The lock is the boundary's (`src/tui/session_lock.rs`), so the boundary
-//! shows the notice; nothing here takes it down but a load: every way out of
-//! the read-only view loads a conversation this process now owns.
+//! shows the notice; nothing here takes it down but the conversation going —
+//! a load, or `n`'s fresh slate: every way out of the read-only view leaves
+//! this process a conversation it owns.
 
 use super::*;
 
@@ -61,10 +63,11 @@ impl App {
 
     /// Keys while the notice is open — owns **every** key (routed in
     /// [`on_key`] right after the startup review): `r` retries, `f` forks,
-    /// Esc opens the `/resume` picker over it, `q` and Ctrl+C quit (no draft
-    /// to clear first: it is out of sight), Ctrl+O and Ctrl+D open the two
-    /// read-only views, and the rest — a chord on a letter included — do
-    /// nothing.
+    /// `n` clears to a new conversation as `/clear` does (the draft stays,
+    /// the composer's again), Esc opens the `/resume` picker over it, `q` and
+    /// Ctrl+C quit (no draft to clear first: it is out of sight), Ctrl+O and
+    /// Ctrl+D open the two read-only views, and the rest — a chord on a
+    /// letter included — do nothing.
     ///
     /// [`on_key`]: App::on_key
     pub(super) fn on_key_open_elsewhere(&mut self, key: KeyEvent) -> Action {
@@ -83,6 +86,10 @@ impl App {
         match key.code {
             KeyCode::Char('r' | 'R') => Action::RetrySession,
             KeyCode::Char('f' | 'F') => Action::ForkSession,
+            KeyCode::Char('n' | 'N') => {
+                self.clear_conversation();
+                Action::Clear
+            }
             KeyCode::Char('q' | 'Q') => Action::Quit,
             KeyCode::Esc => Action::OpenResumePicker,
             _ => Action::None,

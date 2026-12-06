@@ -22,7 +22,7 @@ composer was:
   🔒  This conversation is open in another app                      r to retry
       Close it there and press R to continue here.
 
-  r retry · f fork · esc other chats · q quit
+  r retry · f fork · n new chat · esc other chats · q quit
 ────────────────────────────────────────────────────────────────────────────────
 ```
 
@@ -141,19 +141,26 @@ painted the same way, and then:
   replaces for the hooks (`SessionEnd(resume)`, as a `/resume` does). The
   read-only one has not begun in this process, so nothing that leaves it
   fires a `SessionEnd` for it (`Session::end_shown_conversation`): not a pick,
-  a retry that takes it, a fork, or a quit. Its `SessionStart(resume)` fires
-  when a retry takes the lock, a fork's when the fork begins, and never if
-  neither happens (`docs/extensions/hooks.md`).
+  a retry that takes it, a fork, `n`, or a quit. Its `SessionStart(resume)`
+  fires when a retry takes the lock, a fork's when the fork begins, `n`'s
+  new conversation's `SessionStart(clear)` when it begins, and nothing
+  begins while the notice stays (`docs/extensions/hooks.md`). `n` runs
+  `/clear`'s Clear arm, which asks the recorder rather than
+  `end_shown_conversation`: the App has closed the notice by then, but the
+  recorder is read-only until its `start_new`, and during the loop it is
+  read-only only while a conversation is shown (`let_go` runs at the quit).
 - **herdr** shows the pane blocked on `This conversation is open in another app`
   (`docs/cli/herdr.md`).
 
-The keys (`App::on_key_open_elsewhere`), codex's set with `/resume` standing in
-for its command center:
+The keys (`App::on_key_open_elsewhere`): codex's set, with `/resume` standing
+in for its command center and `n` added, since the `/resume` picker has no way
+to a new conversation as codex's command center does:
 
 | Key | Does |
 | --- | --- |
 | `r` | `Action::RetrySession`: take the lock again. Taken, the conversation is resumed as a `/resume` pick resumes it, **re-read from disk** (the other process may have added turns since it was shown), with its checkpoint restore, its model and its `SessionStart`; the composer returns with any draft in it. Still taken elsewhere, the transcript is re-read and repainted (it may have grown) under a `Still open in another app` toast |
 | `f` | `Action::ForkSession`: continue in a copy. The file is re-read, the conversation reloaded on its own model, and the recorder starts a new conversation whose first `sync` writes the whole history to a new file under a new id. The original keeps its owner. The working tree is left as it is (it is the other process's), and a checkpoint at the fork point lets a backtrack in the fork come back to it. A `Forked into a new conversation` toast confirms it |
+| `n` | `Action::Clear`: leave the conversation to its holder and start a new one here, as `/clear` does (`App::clear_conversation` closes the notice with the slate). The transcript goes with a purge rebuild, the composer comes back with any held draft or `[PROMPT]` in it, and the next turn records a file of its own. No `SessionEnd` for the conversation shown; `SessionStart(clear)` for the new one |
 | Esc | `Action::OpenResumePicker`: the `/resume` picker, to pick another conversation. Dismissed, it returns to the notice |
 | `q`, Ctrl+C | `Action::Quit`. No resume hint is printed: this process recorded nothing |
 | Ctrl+O, Ctrl+D | The transcript and context views, as from the modals (`App::on_key_overlay_toggle`) |
@@ -226,8 +233,10 @@ refused without one.
   the retry.
 - **Type-ahead goes to the notice.** Keys typed before the notice is painted
   (a prompt typed straight after `alter-zero -c`) reach the notice, not a
-  composer. Letters are swallowed, and an `f`, `r` or `q` among them forks,
-  retries or quits, as on codex's card. None of those can lose a
+  composer. Letters are swallowed, and an `f`, `r`, `n` or `q` among them
+  forks, retries, starts a new conversation or quits, as codex's card does
+  with its keys. What is typed after a fork, a retry that takes it, or `n`
+  reaches the composer that comes back. None of those can lose a
   conversation: this one is another process's, and quitting it leaves
   nothing behind.
 - **A quit lets go when its records are written, not when its window
@@ -252,10 +261,11 @@ refused without one.
   history to a new file and leaves the original alone; a quit lets its
   conversation go once its last record is written, writes nothing after, and
   keeps its id for the exit hint.
-- `app` (`app::tests::open_elsewhere`): the notice owns every key; `r`, `f`, Esc,
-  `q` and Ctrl+C map to their actions; Ctrl+O and Ctrl+D get through; typing
-  never reaches the hidden draft; a held prompt waits in the composer; no
-  background compaction starts while it is open.
+- `app` (`app::tests::open_elsewhere`): the notice owns every key; `r`, `f`,
+  `n`, Esc, `q` and Ctrl+C map to their actions, and `n` clears to a new
+  conversation that keeps the held draft; Ctrl+O and Ctrl+D get through;
+  typing never reaches the hidden draft; a held prompt waits in the composer;
+  no background compaction starts while it is open.
 - `ui` (`ui::tests::open_elsewhere_view`): the title, the retry flush right
   two columns in at every width where it fits beside the title, and on its own
   hung row where it does not; the hung message; the hint row and its breaks
@@ -277,7 +287,14 @@ refused without one.
   and `r` takes the conversation, whose next turn appends to the same file. A
   third instance forks with `f` and records a file of its own. A fourth goes
   from the notice to the picker and back with Esc, and quits with `q`,
-  printing no resume hint.
+  printing no resume hint. A fifth leaves with `n`: the notice and the
+  transcript go, the composer comes back, and its turn records a file that
+  neither other file sees.
+- `scripts/smoke.sh` Phase 133 (the hooks, through a stub provider): a holder
+  resumes a conversation; a second instance opens it read-only and quits from
+  the notice, firing nothing; a third leaves it with `n`, firing
+  `SessionStart(clear)` under a new id and no `SessionEnd` for the
+  conversation it showed.
 
 Phases that run more than one instance give each a conversation of its own
 (107e's six runs each resume their own copy), and a phase that relaunches on

@@ -86,20 +86,22 @@ was:
   🔒  This conversation is open in another app                      r to retry
       Close it there and press R to continue here.
 
-  r retry · f fork · esc other chats · q quit
+  r retry · f fork · n new chat · esc other chats · q quit
 ```
 
 | Key | What it does |
 | --- | --- |
 | **r** | Try again. Once you've closed the conversation in the other terminal, it opens here, with any turns added there since. Until then the notice stays and says *Still open in another app* |
 | **f** | Fork it: continue here in a new conversation that starts as a copy. The other terminal keeps the original |
+| **n** | Leave it to the other terminal and start a new, empty conversation here, as `/clear` does |
 | **Esc** | Pick another conversation from `/resume` |
 | **q**, **Ctrl+C** | Quit |
 
 Nothing is sent, changed or saved while the notice is up. A message given on
 the command line (`alter-zero -c "now update the changelog"`) waits in the
-composer until the conversation opens here. A headless run (`-p`) can't wait,
-so it stops with an error naming the conversation instead.
+composer until the conversation opens here, or until **n** starts a new one
+to send it in. A headless run (`-p`) can't wait, so it stops with an error
+naming the conversation instead.
 
 ## Rewind to an earlier message
 

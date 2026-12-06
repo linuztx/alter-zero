@@ -67,6 +67,29 @@ fn r_retries_and_f_forks_leaving_the_notice_to_the_boundary() {
 }
 
 #[test]
+fn n_leaves_the_conversation_to_its_holder_and_starts_a_new_one_as_clear_does() {
+    // The way out to a conversation of this process's own when the one on
+    // screen is not coming free: `/clear`'s fresh slate, so the boundary
+    // runs its Clear arm. Nothing is lost — the transcript is its holder's
+    // — and a prompt held from the command line is the composer's again, to
+    // send into the new conversation.
+    for code in [KeyCode::Char('n'), KeyCode::Char('N')] {
+        let mut app = read_only_app();
+        app.history.push(HistoryItem::Message(Message {
+            role: Role::User,
+            text: "the other app's turn".to_string(),
+            timestamp: String::new(),
+            images: Vec::new(),
+        }));
+        app.hold_in_composer("fix the bug");
+        assert_eq!(app.on_key(key(code)), Action::Clear, "{code:?}");
+        assert!(app.open_elsewhere.is_none(), "{code:?} left the notice up");
+        assert!(app.history.is_empty(), "{code:?} kept the transcript");
+        assert_eq!(app.input.text(), "fix the bug", "{code:?} lost the draft");
+    }
+}
+
+#[test]
 fn esc_opens_the_resume_picker_over_the_notice() {
     // Codex's Esc opens its command center; here the conversations to go
     // to are the `/resume` picker's, and dismissing it comes back here.
@@ -117,6 +140,7 @@ fn the_notice_owns_every_other_key_and_nothing_reaches_the_draft() {
     // A chord on a letter is not that letter.
     assert_eq!(app.on_key(ctrl('r')), Action::None, "Ctrl+R is not r");
     assert_eq!(app.on_key(ctrl('f')), Action::None, "Ctrl+F is not f");
+    assert_eq!(app.on_key(ctrl('n')), Action::None, "Ctrl+N is not n");
     assert_eq!(app.on_key(alt(KeyCode::Char('q'))), Action::None);
     assert!(app.input.is_empty(), "nothing leaked into the composer");
     assert!(app.command_menu.is_none());

@@ -42,7 +42,7 @@ fn rule(width: usize) -> String {
 const MESSAGE: &str = "      Close it there and press R to continue here.";
 
 /// The hint row on a page wide enough for it.
-const HINT: &str = "  r retry · f fork · esc other chats · q quit";
+const HINT: &str = "  r retry · f fork · n new chat · esc other chats · q quit";
 
 /// The title's own spans on its row: those after the `🔒` that spell it.
 fn title_spans(line: &Line<'static>) -> Vec<Span<'static>> {
@@ -115,8 +115,8 @@ fn a_narrow_page_hangs_its_text_under_the_title_and_breaks_the_hint_between_keys
             "      Close it there and press R to".to_string(),
             "      continue here.".to_string(),
             String::new(),
-            "  r retry · f fork · esc other chats".to_string(),
-            "  q quit".to_string(),
+            "  r retry · f fork · n new chat".to_string(),
+            "  esc other chats · q quit".to_string(),
             rule(40),
         ]
     );
@@ -150,7 +150,7 @@ fn the_title_wears_the_page_title_dress_and_the_keys_light_in_the_accent() {
         .iter()
         .filter(|s| !s.content.trim().is_empty())
     {
-        let key = ["r", "f", "esc", "q"].contains(&span.content.as_ref());
+        let key = ["r", "f", "n", "esc", "q"].contains(&span.content.as_ref());
         let ink = if key {
             model_selected_color()
         } else {
@@ -284,7 +284,8 @@ fn render_paints_the_notice_over_the_draft_and_hides_the_cursor_after_the_hint()
     let hint = (0..height)
         .find(|&y| row(&buf, y, 80).contains("q quit"))
         .expect("the hint is painted");
-    assert_eq!(cursor_position(area, &app), (45, hint), "after the hint");
+    let after = u16::try_from(cols(HINT)).unwrap();
+    assert_eq!(cursor_position(area, &app), (after, hint), "after the hint");
 }
 
 #[test]

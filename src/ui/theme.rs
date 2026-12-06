@@ -1971,6 +1971,7 @@ pub(super) const OPEN_ELSEWHERE_RETRY_GAP: usize = 2;
 pub(super) const OPEN_ELSEWHERE_HINTS: &[(&str, &str)] = &[
     ("r", " retry"),
     ("f", " fork"),
+    ("n", " new chat"),
     ("esc", " other chats"),
     ("q", " quit"),
 ];

@@ -268,8 +268,8 @@ never existed:
   conversation shown read-only, because another alter-zero has it open
   (`docs/sessions/session-lock.md`), has not begun here. Nothing fires
   for it, and a boot's queued source goes with the conversation it named.
-  Its `resume` fires when `r` takes it, and a fork's `resume` when `f`
-  begins one.
+  Its `resume` fires when `r` takes it, a fork's `resume` when `f`
+  begins one, and `clear` when `n` leaves it for a new conversation.
 - **`UserPromptSubmit`** fires right after that wait, before the first
   request. A **block** streams `StreamEvent::PromptBlocked` instead of
   anything else: the loop rolls the just-recorded submission back out of
@@ -318,8 +318,9 @@ never existed:
   its start. A `/login` mid-session makes the pair real: the next turn
   runs the queued `startup`, and the end fires at quit. A conversation
   shown read-only never started either, so leaving it (a pick, a retry
-  that takes it, a fork, a quit) fires no `SessionEnd` for it
-  (`Session::end_shown_conversation`).
+  that takes it, a fork, `n`, a quit) fires no `SessionEnd` for it
+  (`Session::end_shown_conversation`, and for `n`, `/clear`'s arm asking
+  the recorder).
 - **`PostToolUseFailure`** is `PostToolUse`'s twin for a call that ran and
   **failed** (`ok: false` — a non-zero exit, an edit whose text was not
   found), with the same answers: a block is feedback the model must read,

@@ -23,7 +23,11 @@ smoke_begin
 #   - a bare --resume fires nothing while its picker is up: dismissed, the
 #     fresh conversation begins (`startup`); picked, the resumed one does
 #     (`resume`, under its own id) and the fresh one, never begun, gets no
-#     SessionEnd.
+#     SessionEnd;
+#   - a conversation another alter-zero holds is only shown, read-only, so it
+#     never begins here: opening it fires nothing, a quit from its notice ends
+#     nothing, and its `n` begins a new conversation as /clear does, with no
+#     SessionEnd for the one it never began (docs/sessions/session-lock.md).
 HS_PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
 HS_BODIES="$SMOKE_TMP/bodies133.jsonl"
 python3 - "$HS_PORT" "$HS_BODIES" <<'PY' &
@@ -215,3 +219,32 @@ sleep 3
 submit "$S133D" "/quit"
 wait_gone 5 "$S133D" || fail "the offline app did not exit on /quit"
 expect_eq "$(hs_events | wc -l | tr -d ' ')" "0" "session events the offline demo fired"
+
+# A conversation another alter-zero holds (docs/sessions/session-lock.md).
+# The holder resumes it; a second instance opens it read-only and quits from
+# the notice; a third opens it and leaves it with `n`. The third stays up for
+# the 2 s its SessionStart(clear) sleeps, so an event its read-only open
+# wrongly fired would be logged by then; a SessionEnd fires before its quit
+# or its clear goes on.
+rm -f "$HS_LOG"
+S133H="${S}_hooksession_holder"
+S133Q="${S}_hooksession_shown_quit"
+S133N="${S}_hooksession_shown_new"
+launch "$S133H" 100 30 "$HS_REAL --resume $hs_second_id"
+poll 8 hs_has "SessionStart:resume:$hs_second_id" || fail "the holder's resume fired no SessionStart(resume)"
+launch -w "open in another app" "$S133Q" 100 30 "$HS_REAL --resume $hs_second_id"
+keys "$S133Q" q
+wait_gone 5 "$S133Q" || fail "q on the open-elsewhere notice did not quit"
+launch -w "open in another app" "$S133N" 100 30 "$HS_REAL --resume $hs_second_id"
+keys "$S133N" n
+poll 8 hs_has "SessionStart:clear" || fail "n on the open-elsewhere notice fired no SessionStart(clear)"
+hs_new="$(hs_events | grep '^SessionStart:clear:' | head -1)"
+hs_new_id="${hs_new##*:}"
+submit "$S133N" "/quit"
+wait_gone 5 "$S133N" || fail "the app did not exit on /quit after n"
+submit "$S133H" "/quit"
+wait_gone 5 "$S133H" || fail "the holder did not exit on /quit"
+note "events: a holder, a read-only open quit with q, another left with n"
+hs_events
+expect_ne "$hs_new_id" "$hs_second_id" "n's new conversation took the held one's id"
+expect_eq "$(hs_events | tr '\n' ' ')" "SessionStart:resume:$hs_second_id SessionStart:clear:$hs_new_id SessionEnd:prompt_input_exit:$hs_new_id SessionEnd:prompt_input_exit:$hs_second_id " "a conversation shown read-only began and ended nothing here, and n began a new one as /clear does"

@@ -184,6 +184,7 @@ A conversation another Alter Zero has open is shown read-only, with the
 | --- | --- |
 | **r** | Try again: the conversation opens here once it's closed in the other terminal |
 | **f** | Fork it into a new conversation of your own |
+| **n** | Start a new, empty conversation instead, as `/clear` does |
 | **Esc** | Open `/resume` to pick another conversation |
 | **q**, **Ctrl+C** | Quit |
 | **Ctrl+O**, **Ctrl+D** | The transcript and context views |

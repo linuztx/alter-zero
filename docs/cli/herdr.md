@@ -29,7 +29,7 @@ into what herdr is told — first match wins:
 
 | herdr state | while |
 |---|---|
-| `blocked` | A permission prompt or an `AskUserQuestion` modal is open (`App::modal_open`) — whoever raised it, a background subagent included — or the startup review of hooks and project MCP servers waits for an answer ([config-review.md](../config/config-review.md)): nothing it asks about runs until then. Or the conversation on screen is open in another alter-zero, shown read-only under the open-elsewhere notice ([session-lock.md](../sessions/session-lock.md)): nothing is sent until R takes it. |
+| `blocked` | A permission prompt or an `AskUserQuestion` modal is open (`App::modal_open`) — whoever raised it, a background subagent included — or the startup review of hooks and project MCP servers waits for an answer ([config-review.md](../config/config-review.md)): nothing it asks about runs until then. Or the conversation on screen is open in another alter-zero, shown read-only under the open-elsewhere notice ([session-lock.md](../sessions/session-lock.md)): nothing is sent until R takes it, f forks it or n leaves it for a new conversation. |
 | `working` | A turn is in flight — a reply, a `!` command, a `/compact` or `/init`. |
 | `blocked` | The last turn failed on a backend error — until a turn starts again, or the conversation is replaced or rewound (`/clear`, `/resume`, a backtrack). |
 | `working` | A subagent is at work — running, or settled with a message or a Tab follow-up queued for it. |

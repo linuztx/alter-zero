@@ -38,10 +38,11 @@ release heading when a version is cut.
   turns, and both restored its checkpoint into the same files. Now it opens
   read-only, with *This conversation is open in another app* in the
   composer's place. Press **r** to take it over once it is closed there,
-  **f** to fork it into a conversation of your own, **Esc** to pick another,
-  or **q** to quit. A message given with `-c` waits in the composer until the
-  conversation is yours, and a headless `-p` run exits 1 instead, naming the
-  conversation's id (`docs/sessions/session-lock.md`).
+  **f** to fork it into a conversation of your own, **n** to start a new one,
+  **Esc** to pick another, or **q** to quit. A message given with `-c` waits
+  in the composer until the conversation is yours, and a headless `-p` run
+  exits 1 instead, naming the conversation's id
+  (`docs/sessions/session-lock.md`).
 
 ### Fixed
 

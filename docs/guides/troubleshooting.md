@@ -233,7 +233,7 @@ tmux or screen window, or an SSH session. Quit it there, or move it to another
 conversation with `/clear` or `/resume`, then press **r**. Only a running
 Alter Zero holds a conversation, so if you can't find it, `pgrep -l alter-zero`
 lists the running ones (`Get-Process alter-zero` in PowerShell). To carry on
-without it, press **f** to fork the conversation
+without it, press **f** to fork the conversation, or **n** to start a new one
 ([more](saving-and-resuming.md#a-conversation-open-in-another-terminal)).
 
 A headless run (`-p`) stops with `This conversation is open in another app

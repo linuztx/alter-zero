@@ -17,7 +17,10 @@
 #   4. instance C, opening it while B holds it, forks with `f`: its next turn
 #      records a file of its own, which the original never sees;
 #   5. instance D's Esc opens the /resume picker and Esc again comes back to
-#      the notice; `q` quits printing no resume hint, as it recorded nothing.
+#      the notice; `q` quits printing no resume hint, as it recorded nothing;
+#   6. instance E's `n` leaves the conversation to its holder for a new one:
+#      the transcript goes with the notice, the composer comes back, and E's
+#      next turn records a file of its own, which neither other file sees.
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
@@ -26,9 +29,10 @@ S180A="${S}_heldA"
 S180B="${S}_heldB"
 S180C="${S}_heldC"
 S180D="${S}_heldD"
+S180E="${S}_heldE"
 O180_TITLE="This conversation is open in another app"
 O180_MESSAGE="Close it there and press R to continue here."
-O180_HINT="r retry · f fork · esc other chats · q quit"
+O180_HINT="r retry · f fork · n new chat · esc other chats · q quit"
 O180_STILL="Still open in another app"
 O180_FORKED="Forked into a new conversation"
 
@@ -36,8 +40,8 @@ O180_FORKED="Forked into a new conversation"
 o180_notice_gone() { ! pane_has "$1" -F "$O180_TITLE"; }
 # The rollout files recorded so far.
 o180_rollouts() { find "$SMOKE_SESSIONS" -type f -name 'rollout-*.jsonl' | sort; }
-# Exactly two rollout files exist.
-o180_two_rollouts() { [ "$(o180_rollouts | wc -l | tr -d ' ')" = "2" ]; }
+# Exactly $1 rollout files exist.
+o180_rollouts_are() { [ "$(o180_rollouts | wc -l | tr -d ' ')" = "$1" ]; }
 
 # A: a conversation of its own, held from its first record.
 launch "$S180A" 80 24
@@ -92,7 +96,7 @@ note "C's f (a fork of B's conversation)"
 printf '%s\n' "$o180_forked"
 submit "$S180C" "a fork of its own"
 wait_summaries 20.1 "$S180C" 3 -S -80 >/dev/null
-poll 5 o180_two_rollouts || fail "the fork never recorded a file of its own"
+poll 5 o180_rollouts_are 2 || fail "the fork never recorded a file of its own"
 o180_fork_file="$(o180_rollouts | grep -vxF "$o180_rollout" | head -1)"
 wait_file 5 "${o180_fork_file:-/nonexistent}" -F "a fork of its own" ||
 	fail "C's turn after the fork never reached the fork's file"
@@ -109,6 +113,20 @@ wait_for 5 "$S180D" -F "D180_EXITED" || fail "q on the notice never quit"
 o180_quit="$(pane "$S180D" -S -60)"
 note "D: the picker from the notice, back, and q"
 printf '%s\n' "$o180_quit"
+
+# 6. E opens it while B holds it, and starts a new conversation with n.
+launch -w "$O180_TITLE" "$S180E" 80 24 "$APP --continue"
+keys "$S180E" n
+poll 5 o180_notice_gone "$S180E" || fail "E's n never left the notice"
+o180_new="$(pane "$S180E" -S -60)"
+note "E's n (a new conversation, the transcript gone)"
+printf '%s\n' "$o180_new"
+submit "$S180E" "a new one here"
+poll 20 o180_rollouts_are 3 || fail "E's new conversation never recorded a file of its own"
+o180_new_file="$(o180_rollouts | grep -vxF -e "$o180_rollout" -e "${o180_fork_file:-/nonexistent}" | head -1)"
+wait_file 5 "${o180_new_file:-/nonexistent}" -F "a new one here" ||
+	fail "E's turn after n never reached its own file"
+wait_summaries 20.1 "$S180E" 1 -S -60 >/dev/null
 
 # Phase 180: the session lock and the open-elsewhere notice.
 expect_has "$o180_held" -F "$O180_TITLE" "B's --continue on a conversation A holds showed no open-elsewhere notice"
@@ -131,3 +149,9 @@ expect_file_lacks "$o180_rollout" -F "a fork of its own" "the fork's turn reache
 expect_has "$o180_picker" -F "R E S U M E" "Esc on the notice did not open the /resume picker"
 expect_has "$o180_back" -F "$O180_TITLE" "dismissing the picker did not come back to the notice"
 expect_lacks "$o180_quit" -F "Resume this session with:" "quitting a read-only conversation printed a resume hint"
+expect_lacks "$o180_new" -F "$O180_TITLE" "n left the notice up"
+expect_lacks "$o180_new" -F "❯ $USER_MSG" "n left the read-only transcript on screen or in scrollback"
+expect_ne "$(count_bare_prompts "$o180_new")" "0" "the composer never came back after n"
+expect_file_lacks "${o180_new_file:-/nonexistent}" -F "$USER_MSG" "the new conversation's file carried the read-only transcript"
+expect_file_lacks "$o180_rollout" -F "a new one here" "the new conversation's turn reached the held file"
+expect_file_lacks "${o180_fork_file:-/nonexistent}" -F "a new one here" "the new conversation's turn reached the fork's file"
