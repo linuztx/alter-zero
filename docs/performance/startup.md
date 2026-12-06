@@ -116,7 +116,8 @@ trace, 1.4 ms by the probe.
 
 Availability now *looks*: `checkpoint::git_on_path` walks `PATH` and asks
 whether each directory holds an executable `git`, a `stat` apiece and no
-process. Whether the git found actually runs is asked only of a store that is
+process, through `subprocess::find_on_path`, the lookup the tool shell's
+`bash`, MCP server commands and herdr already use (absolute entries only). Whether the git found actually runs is asked only of a store that is
 on, once, before its first use: `CheckpointStore::confirm_git` at the top of
 `seed_checkpoints`, or when the `/settings` knob turns checkpoints on in a
 session that started with them off. A git that is there but does not run

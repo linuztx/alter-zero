@@ -640,7 +640,7 @@ impl<'t> Session<'t> {
             && refusal.is_none()
             && checkpoint::git_on_path(
                 std::env::var_os("PATH").as_deref(),
-                checkpoint::is_executable_file,
+                alter_zero::subprocess::is_executable_file,
             );
         let mut checkpoints =
             CheckpointStore::new(store_root.as_deref(), &cwd, checkpoints_capable);

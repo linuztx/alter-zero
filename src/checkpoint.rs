@@ -557,40 +557,21 @@ pub fn enabled_by_env(value: Option<&str>) -> bool {
 pub const GIT_BINARY: &str = if cfg!(windows) { "git.exe" } else { "git" };
 
 /// Whether a `git` is on `path` (a `PATH` value), found by **looking**: each
-/// directory in order, asking `is_executable` of the candidate in it, without
-/// running anything. The `/settings` **Checkpoints** row's availability is
-/// decided at every launch, checkpoints on or off, and spawning
-/// `git --version` for it put a process ahead of every first frame
+/// absolute directory in order, asking `is_executable` of the candidate in it
+/// (the boundary passes [`subprocess::is_executable_file`]), without running
+/// anything — [`subprocess::find_on_path`], the lookup every program the app
+/// finds on `PATH` goes through. The `/settings` **Checkpoints** row's
+/// availability is decided at every launch, checkpoints on or off, and
+/// spawning `git --version` for it put a process ahead of every first frame
 /// (`docs/performance/startup.md`). Whether the git found really runs is asked
 /// later, only of a store that is on ([`CheckpointStore::confirm_git`]). No
 /// `PATH`, or an empty one, names nowhere to look.
+///
+/// [`subprocess::is_executable_file`]: crate::subprocess::is_executable_file
+/// [`subprocess::find_on_path`]: crate::subprocess::find_on_path
 #[must_use]
 pub fn git_on_path(path: Option<&std::ffi::OsStr>, is_executable: impl Fn(&Path) -> bool) -> bool {
-    path.is_some_and(|path| {
-        std::env::split_paths(path)
-            .filter(|dir| !dir.as_os_str().is_empty())
-            .any(|dir| is_executable(&dir.join(GIT_BINARY)))
-    })
-}
-
-/// Whether `path` is a file this user could run — [`git_on_path`]'s question
-/// at the boundary. Follows symlinks (a package manager's `bin/git` is often
-/// one); on Unix the file needs an execute bit, elsewhere being a file is all
-/// that can be checked without running it.
-#[must_use]
-pub fn is_executable_file(path: &Path) -> bool {
-    let Ok(meta) = std::fs::metadata(path) else {
-        return false;
-    };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        meta.is_file() && meta.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        meta.is_file()
-    }
+    crate::subprocess::find_on_path(GIT_BINARY, path, is_executable).is_some()
 }
 
 /// Whether `git --version` runs and succeeds — a process spawn, so it is
@@ -1020,6 +1001,23 @@ mod tests {
     }
 
     #[test]
+    fn a_relative_path_entry_is_never_searched() {
+        // One lookup rule for every program the app finds on `PATH` (the tool
+        // shell's bash, an MCP server's command, herdr): a relative entry
+        // names a directory under whatever the cwd is, so it is skipped.
+        let path = std::env::join_paths(["bin", "/usr/bin"]).unwrap();
+        let looked = std::cell::RefCell::new(Vec::new());
+        assert!(git_on_path(Some(&path), |candidate| {
+            looked.borrow_mut().push(candidate.to_path_buf());
+            true
+        }));
+        assert_eq!(
+            looked.into_inner(),
+            [Path::new("/usr/bin").join(GIT_BINARY)]
+        );
+    }
+
+    #[test]
     fn no_git_in_any_directory_or_no_path_at_all_is_no_git() {
         let path = std::env::join_paths(["/a", "/b"]).unwrap();
         assert!(!git_on_path(Some(&path), |_| false));
@@ -1028,26 +1026,6 @@ mod tests {
             !git_on_path(Some(std::ffi::OsStr::new("")), |_| true),
             "an empty PATH names no directory"
         );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn only_a_file_with_an_execute_bit_counts_as_runnable() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        let git = dir.path().join("git");
-        assert!(!is_executable_file(&git), "missing");
-        std::fs::write(&git, "#!/bin/sh\n").unwrap();
-        std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o644)).unwrap();
-        assert!(!is_executable_file(&git), "no execute bit");
-        std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert!(is_executable_file(&git));
-        let link = dir.path().join("linked-git");
-        std::os::unix::fs::symlink(&git, &link).unwrap();
-        assert!(is_executable_file(&link), "a symlink to one, followed");
-        let sub = dir.path().join("bin");
-        std::fs::create_dir(&sub).unwrap();
-        assert!(!is_executable_file(&sub), "a directory, though searchable");
     }
 
     /// A store the boundary found a `git` for on `PATH` — capable, and on.
