@@ -174,6 +174,38 @@ work gets a checklist under it: `◼` marks the step in progress, `◻` the step
 waiting, and `✔` the finished ones. A tip may appear after a few seconds; turn
 those off with **Show tips** in `/settings`.
 
+## Keep it working toward a goal
+
+A turn ends when the agent stops to answer you. For work that takes many
+turns, such as getting a test suite to pass, give it a goal instead:
+
+```
+/goal make cargo test pass on this branch
+```
+
+The agent starts at once. Whenever a turn ends with the goal unfinished, the
+next one starts on its own (`↻ Continuing toward the goal (turn 2/20)`), and
+the footer counts the turns: `goal 2/20`. The goal stops when:
+
+- the agent checks the result and reports it met: `✔ Goal achieved in 3 turns`;
+- the agent needs you, for a decision, a credential or access, and says so
+  (`Goal blocked`);
+- three turns in a row run no tool, which blocks it too;
+- its turn budget runs out, which pauses it. The budget is 20 turns; change it
+  with **Goal turns** in `/settings`, where `0` means no limit;
+- you press **Esc**, or a turn fails, which pauses it.
+
+`/goal` alone shows where the goal stands. `/goal pause` stops it once the
+running turn ends, `/goal resume` picks a paused or blocked goal up again with
+a fresh turn budget, and `/goal clear` drops it; so does `/clear`. A new goal
+replaces the old one, and can't be set while a turn runs. Messages you send
+while it works behave as usual, and one you queue with **Tab** runs before the
+goal's next turn. To set a goal that is just one of those words, put `--`
+first: `/goal -- clear`.
+
+A conversation you resume brings its goal back paused, so nothing runs until
+you type `/goal resume`.
+
 ## Review and share the work
 
 - `/diff` opens your Git changes, staged, unstaged and untracked, in a

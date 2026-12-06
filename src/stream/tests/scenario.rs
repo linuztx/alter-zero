@@ -19,6 +19,8 @@ const EXAMPLES: &[&str] = &[
     "staggered permission demo",
     "permission demo",
     crate::context::SUMMARIZATION_PROMPT,
+    "<system-reminder>\nThe user set a goal with /goal. Work toward it.\n</system-reminder>",
+    "<system-reminder>\nContinue working toward the goal (turn 2 of 20).\n</system-reminder>",
     "hook demo: block my prompt",
     "show me the hooks demo",
     "send an agent a follow-up",
@@ -51,6 +53,61 @@ fn gated(prompt: &str) -> &'static str {
 /// unreachable.
 fn ungated(prompt: &str) -> &'static str {
     select(&Cue::new(prompt, 0), false, false, false).name
+}
+
+/// The script of the scenario named `name`.
+fn script_named(name: &str) -> fn(&Cue) -> Vec<StreamEvent> {
+    let scenario = SCENARIOS
+        .iter()
+        .find(|s| s.name == name)
+        .expect("the scenario exists");
+    let Play::Script(script) = scenario.play else {
+        panic!("{name} is scripted")
+    };
+    script
+}
+
+#[test]
+fn a_goal_runs_one_turn_of_work_then_reports_it_met() {
+    // The offline `/goal` demo (docs/slash-commands/goal.md): the notes the
+    // loop records are the prompts — the set or resumed note plays a turn
+    // that works, the continuation one that checks and reports the goal met
+    // through the real tool's result text.
+    use crate::goal::{Goal, GoalEvent, GoalStatus, note_text};
+    let goal = Goal::new("make the demo pass", 20);
+    let first = note_text(GoalEvent::Set, Some(&goal));
+    assert_eq!(gated(&first), "goal");
+    assert_eq!(gated(&note_text(GoalEvent::Resumed, Some(&goal))), "goal");
+    let second = Goal { turns: 2, ..goal };
+    let next = note_text(GoalEvent::Continued, Some(&second));
+    assert_eq!(gated(&next), "goal-continue");
+    assert_ne!(gated("what does the /goal command do?"), "goal");
+
+    let work = script_named("goal")(&Cue::new(&first, 0));
+    assert!(
+        work.iter()
+            .any(|e| matches!(e, StreamEvent::ToolStart { name, .. } if name == "Bash")),
+        "the first turn runs a tool, or the stall count would grow"
+    );
+    assert!(
+        !work
+            .iter()
+            .any(|e| matches!(e, StreamEvent::GoalReported(_)))
+    );
+
+    let done = script_named("goal-continue")(&Cue::new(&next, 0));
+    let end = done
+        .iter()
+        .position(|e| {
+            matches!(e, StreamEvent::ToolEnd { output, ok: true, .. }
+                if output == crate::goal::tool_result(GoalStatus::Complete))
+        })
+        .expect("the real executor's result text");
+    let report = done
+        .iter()
+        .position(|e| matches!(e, StreamEvent::GoalReported(GoalStatus::Complete)))
+        .expect("the report");
+    assert!(end < report, "the cell resolves before the goal changes");
 }
 
 #[test]

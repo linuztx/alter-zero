@@ -15,6 +15,7 @@ is listed in is `app::COMMANDS` (`src/app/commands.rs`).
 | [export.md](export.md) | `/export`: the whole conversation as plain text, to the clipboard or a file | `src/app/export.rs`, `src/ui/export_view.rs`, `src/tui/export.rs` |
 | [diff.md](diff.md) | `/diff`: a full-screen, read-only review of the Git worktree's changes | `src/git_diff.rs`, `src/app/diff.rs`, `src/ui/diff_view.rs`, `src/tui/diff.rs`, `src/tui/git_diff_loader.rs` |
 | [init.md](init.md) | `/init`: generate an `AGENTS.md` contributor guide as an ordinary turn | `prompts/init.md`, `src/app/commands.rs` |
+| [goal.md](goal.md) | `/goal`: keep the agent working toward an objective across turns, until it reports the goal met, blocked or out of budget | `src/goal.rs`, `src/app/goal.rs`, `src/ui/goal_cell.rs`, `src/llm/goal.rs`, `src/tui/turn.rs` |
 | [usage.md](usage.md) | `/usage`: what is left of each signed-in subscription | `src/llm/usage.rs`, `src/app/usage.rs`, `src/ui/usage_view.rs`, `src/tui/usage.rs` |
 | [effort.md](effort.md) | `/effort`: the thinking-effort slider over the active model's levels | `src/app/effort.rs`, `src/ui/effort_view.rs` |
 | [secrets.md](secrets.md) | `/secrets`: credentials the agent uses by placeholder but never sees | `src/secrets.rs`, `src/app/secrets.rs`, `src/ui/secrets_view.rs`, `src/llm/secret_exec.rs`, `src/tui/secrets.rs` |

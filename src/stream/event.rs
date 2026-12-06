@@ -445,6 +445,12 @@ pub enum StreamEvent {
         ok: bool,
         tasks: TaskStore,
     },
+    /// The model reported on the user's `/goal` with `updategoal`
+    /// (`docs/slash-commands/goal.md` *The tool*): sent right after the
+    /// call's own result event, so the cell resolves first. The loop applies
+    /// it at once ([`crate::app::App::report_goal`]), which is what keeps the
+    /// next goal turn from starting; its note waits for the turn end.
+    GoalReported(crate::goal::GoalStatus),
     /// A lifecycle hook injected **conversation text** mid-turn
     /// (`docs/extensions/hooks.md`): a `Stop`/`SubagentStop` block's continuation
     /// feedback, or a `UserPromptSubmit`/`SessionStart` hook's additional
@@ -671,6 +677,7 @@ impl StreamEvent {
             | Self::ToolScreen { .. }
             | Self::ToolTitle(_)
             | Self::TaskCall { .. }
+            | Self::GoalReported(_)
             | Self::HookNote { .. }
             | Self::Steered { .. }
             | Self::NoticeDelivered { .. }

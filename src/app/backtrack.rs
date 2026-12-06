@@ -177,6 +177,9 @@ impl App {
         // before the cut holds the state it had there (docs/tools/task-tools.md);
         // the boundary syncs the shared registry after the rewind.
         self.reset_tasks_from_history();
+        // The goal rewinds the same way, and a goal that was being
+        // worked on waits for `/goal resume` (docs/slash-commands/goal.md).
+        self.reset_goal_from_history();
         // The rewound history's tail can be an older batch-sibling user
         // message — fence it off from the interrupt-undo like a resumed tail.
         self.undo_floor = self.history.len();

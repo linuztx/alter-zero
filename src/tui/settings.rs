@@ -284,6 +284,10 @@ impl Session<'_> {
             SettingKey::Temperature => self.models.set_temperature(settings.temperature),
             // The tool-round ceiling a turn runs under (0 = none).
             SettingKey::MaxToolCalls => self.models.set_max_tool_calls(settings.max_tool_calls),
+            // Read when a `/goal` is set or resumed, never by the backend:
+            // the row reaches the next goal and leaves a running one's
+            // limit where it was (docs/slash-commands/goal.md).
+            SettingKey::GoalTurns => {}
             // The store keeps its own enabled flag (it can only ever turn a
             // *capable* store on or off — docs/sessions/checkpoint.md).
             SettingKey::Checkpoints => {

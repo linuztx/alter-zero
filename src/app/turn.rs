@@ -553,6 +553,9 @@ impl App {
     pub fn fail_stream(&mut self, error: &str) -> Option<StreamError> {
         self.tool_drafts.clear();
         let streamed = self.streaming.take()?;
+        // A goal stops on a failed turn rather than retrying blind
+        // (docs/slash-commands/goal.md).
+        self.pause_goal_for(crate::goal::GoalEvent::Failed);
         // A /compact turn's half summary dies with the request — the marker
         // lands only at StreamDone, so the old context stands (docs/context/compact.md).
         self.compact_buffer = None;
@@ -711,6 +714,9 @@ impl App {
         if !self.is_streaming() && !self.turn_active() {
             return None;
         }
+        // Esc is the user's stop: no goal turn starts after this one
+        // (docs/slash-commands/goal.md).
+        self.pause_goal_for(crate::goal::GoalEvent::Interrupted);
         // A /compact turn: drop the half-streamed summary — the swap happens
         // only at StreamDone (codex replaces history at the very end), so an
         // interrupt leaves the old context standing. Taking the buffer also

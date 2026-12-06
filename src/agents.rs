@@ -999,6 +999,12 @@ impl AgentRun {
             // on the agent's own transcript so the mapping stays total and
             // honest if that ever changes. The snapshot is ignored — the
             // checklist is the main session's.
+            // A subagent is never offered `updategoal` — the goal is the
+            // user's, set in the main conversation — so a report here can
+            // only be a stray: its call's cell already recorded it, and the
+            // goal is not this transcript's to change
+            // (docs/slash-commands/goal.md *The tool*).
+            StreamEvent::GoalReported(_) => {}
             StreamEvent::TaskCall {
                 name,
                 args,

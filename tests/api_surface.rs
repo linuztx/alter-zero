@@ -176,6 +176,10 @@ use alter_zero::app::{
     COPY_OK_NOTICE,
     ERROR_TOOL_OUTPUT,
     INIT_BUSY_NOTICE,
+    GOAL_BUSY_NOTICE,
+    GOAL_CLEARED_NOTICE,
+    GOAL_PAUSED_NOTICE,
+    GoalNote,
     INIT_PROMPT,
     INTERRUPT_NOTICE,
     INTERRUPT_TOOL_OUTPUT,
@@ -385,6 +389,30 @@ use alter_zero::frontmatter::{
     unreported,
 };
 
+// --- `goal` — the `/goal` command's pure model (docs/slash-commands/goal.md) ---
+#[rustfmt::skip]
+#[allow(unused_imports)]
+use alter_zero::goal::{
+    Goal,
+    GoalCommand,
+    GoalEvent,
+    GoalStatus,
+    Next,
+    CONTINUE_OPENING,
+    DEFAULT_TURN_LIMIT,
+    GOAL_TOOL,
+    RESUME_OPENING,
+    SET_OPENING,
+    STALL_TURNS,
+    is_command,
+    next_step,
+    note_text,
+    parse_command,
+    parse_tool_status,
+    status_line as goal_status_line,
+    tool_result,
+};
+
 // --- `tasks` — the task tools' pure model (docs/tools/task-tools.md) ---
 #[rustfmt::skip]
 #[allow(unused_imports)]
@@ -483,6 +511,8 @@ use alter_zero::ui::{
     frame,
     header_lines,
     hook_report_lines,
+    goal_note_lines,
+    goal_note_text,
     hooks_menu_height,
     mcp_menu_height,
     hooks_view_lines,

@@ -23,6 +23,14 @@ pub enum Action {
     /// Ctrl+V-attached images travel separately — the loop drains
     /// [`App::take_submission_images`] for their paths. See `docs/input/image-paste.md`.
     Submit(String),
+    /// Start a `/goal` turn on this prompt — the text of the note that set,
+    /// resumed or continued the goal, which the boundary records first
+    /// (`App::settle_goal`) so the derived context ends on it. See
+    /// `docs/slash-commands/goal.md`.
+    StartGoalTurn(String),
+    /// Record the goal notes a `/goal pause` or `clear` left between turns,
+    /// and commit their cells.
+    CommitGoalNotes,
     /// The user pressed Ctrl+V (or Ctrl+Alt+V) to paste an image. The decision is
     /// pure; the loop does the clipboard I/O ([`crate::clipboard`]) and calls
     /// [`App::attach_image`] on success (or commits a red notice on failure). See

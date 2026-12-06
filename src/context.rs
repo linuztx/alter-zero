@@ -119,6 +119,11 @@ fn kept_texts(items: &[HistoryItem], budget: usize, reminders: bool) -> Vec<(Str
             {
                 Some((note.text.as_str(), TextOrigin::Notice))
             }
+            // What a goal note told the model rides the compaction the same
+            // way (docs/slash-commands/goal.md *State and history*).
+            HistoryItem::Goal(note) if reminders && crate::reminder::is_reminder(&note.text) => {
+                Some((note.text.as_str(), TextOrigin::Notice))
+            }
             _ => None,
         }),
         budget,
@@ -557,6 +562,8 @@ pub fn derives_conversation(history: &[HistoryItem]) -> bool {
         // A hook cell with no text gave the model nothing (docs/extensions/hooks.md
         // *The hook-run cell*).
         HistoryItem::HookNote(note) => !note.text.is_empty(),
+        // A goal note derives what it told the model, if anything.
+        HistoryItem::Goal(note) => !note.text.is_empty(),
         // One `agent` call per entry — an entryless group derives nothing.
         HistoryItem::AgentGroup(group) => !group.agents.is_empty(),
         // TUI chrome / private chain-of-thought — never conversation.
@@ -1007,6 +1014,15 @@ fn derive_item(out: &mut Derived, history: &[HistoryItem], position: usize) {
                 push_user_text(out, note.text.clone(), vec![], TextOrigin::Notice);
             }
         }
+        // A goal note is a hook note's twin: the prompt a goal turn started
+        // on, or why the goal stopped, as the model read it
+        // (docs/slash-commands/goal.md).
+        HistoryItem::Goal(note) => {
+            let replayed = out.reminders || !crate::reminder::is_reminder(&note.text);
+            if !note.text.is_empty() && replayed {
+                push_user_text(out, note.text.clone(), vec![], TextOrigin::Notice);
+            }
+        }
         HistoryItem::Message(message) => match message.role {
             // A pasted picture's placeholder names the file it was saved
             // at *here*, not in the request builder: the derived context
@@ -1256,6 +1272,51 @@ mod tests {
         assert!(
             !derives_conversation(&[cell]),
             "a cell alone is no conversation"
+        );
+    }
+
+    #[test]
+    fn a_goal_note_replays_as_the_user_message_its_turn_started_on() {
+        // A goal turn records no user message: the note that set or
+        // continued the goal is its prompt, replayed in place; a note with
+        // nothing for the model derives nothing (docs/slash-commands/goal.md).
+        use crate::goal::{Goal, GoalEvent, GoalStatus, note_text};
+        let goal = Goal::new("make the tests pass", 20);
+        let set = note_text(GoalEvent::Set, Some(&goal));
+        let note = |event, goal: Option<Goal>, text: &str| {
+            HistoryItem::Goal(crate::app::GoalNote {
+                event,
+                goal,
+                text: text.to_string(),
+                timestamp: String::new(),
+            })
+        };
+        let done = Goal {
+            status: GoalStatus::Complete,
+            ..goal.clone()
+        };
+        let history = vec![
+            note(GoalEvent::Set, Some(goal), &set),
+            message(Role::Assistant, "all green"),
+            note(GoalEvent::Reported, Some(done), ""),
+        ];
+        let context = context_messages(&history);
+        let roles_texts: Vec<(ContextRole, &str)> =
+            context.iter().map(|m| (m.role, m.text.as_str())).collect();
+        assert_eq!(
+            roles_texts,
+            vec![
+                (ContextRole::User, set.as_str()),
+                (ContextRole::Assistant, "all green")
+            ]
+        );
+        assert!(derives_conversation(&history[..1]));
+        assert!(!derives_conversation(&history[2..]));
+        // The summarizer reads the conversation alone, never a reminder.
+        assert!(
+            conversation_messages(&history)
+                .iter()
+                .all(|m| !m.text.contains("/goal"))
         );
     }
 

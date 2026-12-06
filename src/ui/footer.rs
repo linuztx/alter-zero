@@ -6,6 +6,7 @@
 use super::theme::*;
 use super::wrap::{cols, truncate_cols};
 use super::*;
+use crate::goal::GoalStatus;
 use std::cell::{Cell, RefCell};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -362,6 +363,23 @@ pub fn footer_line(app: &App, width: u16) -> Line<'static> {
         };
         segments.push(Span::styled(FOOTER_SEPARATOR.to_string(), dim));
         segments.push(Span::styled(format!("{shells} shell{plural}"), style));
+    }
+    // A `/goal` that is being worked on counts its turns — `goal 3/20` in
+    // purple — and one that waits for the user says so in amber; an
+    // achieved goal has nothing left to say here (docs/slash-commands/goal.md).
+    if let Some(goal) = app.goal() {
+        let segment = match goal.status {
+            GoalStatus::Active => Some((format!("goal {}", goal.turn_label()), goal_color())),
+            GoalStatus::Paused | GoalStatus::Blocked => Some((
+                format!("goal {}", goal.status.as_str()),
+                goal_stopped_color(),
+            )),
+            GoalStatus::Complete => None,
+        };
+        if let Some((text, color)) = segment {
+            segments.push(Span::styled(FOOTER_SEPARATOR.to_string(), dim));
+            segments.push(Span::styled(text, Style::new().fg(color)));
+        }
     }
     let mut budget = (width as usize).saturating_sub(cols(FOOTER_INDENT) + reserved);
     let mut spans = vec![Span::raw(FOOTER_INDENT)];

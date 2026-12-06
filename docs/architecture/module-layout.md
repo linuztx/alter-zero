@@ -82,6 +82,7 @@ widened for the split.
 | `permission.rs` | The inline tool-permission prompt: the stashed draft, the option/amend key map (`docs/tools/permissions.md`). |
 | `ask.rs` | The inline `AskUserQuestion` modal: the tab/row state, answers under construction, the Other/notes entries, the queue against the permission prompt (`docs/tools/ask.md`). |
 | `tasks.rs` | The task tools' hidden `HistoryItem::TaskCall` record, the live checklist snapshot, and the restores that keep both in step with every rewind (`docs/tools/task-tools.md`). |
+| `goal.rs` | `/goal` in the conversation: the typed command, the turn-end decision (`continue_goal`), the model's report, the `HistoryItem::Goal` notes that wait in `goal_pending` for a turn end, and the re-derive a resume or rewind runs (`docs/slash-commands/goal.md`). The goal's own model is the top-level `crate::goal`. |
 | `background.rs` | Background shells and the ↓ manager band. |
 | `agent.rs` | The `Agent` tool's roster, groups, and notices. |
 | `reasoning.rs` | The thinking stream: the live reasoning buffer, the `Reasoning` cell it settles into, and the provider's reasoning-token snap (`docs/rendering/thinking-stream.md`). |
@@ -103,6 +104,7 @@ widened for the split.
 | `conversation.rs` | The whole-history walk and the tail a purge rebuild (resize, `/clear`, a rewind) repaints. |
 | `tool.rs` | Tool cells: the `● name(args)` header, the `⎿` output block, a running command's live tail. |
 | `hook_cell.rs` | The hook-run cell: `● Ran 1 Stop hook` collapsed inline, each hook that ran expanded in Ctrl+O (`docs/extensions/hooks.md`). |
+| `goal_cell.rs` | The `/goal` cells — `● Goal set: …`, the dim `↻ Continuing toward the goal (turn 3/20)`, the amber stops, `✔ Goal achieved` — their plain text for the headless log, and the Ctrl+O form with the text the model read (`docs/slash-commands/goal.md`). |
 | `file_cell.rs` | The `read`/`write`/`edit` numbered-diff cell. |
 | `tool_group.rs` | The collapsed group's two looks — the live `● Reading 2 files…` cell (or a described command's own description) with its `⎿` hint (a path, a command, a session step, an MCP call as its prompt names it) and its tail, and the settled dim `Ran 1 shell command, called Deepwiki, read 2 files` line a closed group commits (`docs/tools/tool-groups.md`). |
 | `inline_diff.rs` | Character-level refinement of a diff cell's `-`/`+` pairs — which bytes of a line actually changed (`docs/rendering/inline-diff.md`). |
@@ -166,7 +168,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `mod.rs` | The `Session` struct and `StatusClocks` — the loop's state. |
 | `event_loop.rs` | `run`: the `select!` over every source that wakes the loop — input first, then a due frame, then one event off any data channel (`next_wake`) — one handler call per branch (`docs/performance/input-latency.md`). |
 | `actions.rs` | The `Action` dispatch — one arm per key-press outcome — plus `Flow`, `/clear`, `/copy`, the resize and paste routing. |
-| `turn.rs` | Turn lifecycle: `start_turn`, `run_shell`, the background follow-up, `/compact`, `dispatch_after_turn`, `abandon_inflight`. |
+| `turn.rs` | Turn lifecycle: `start_turn`, `run_shell`, the background follow-up, a `/goal`'s next turn (`start_goal_turn`, `docs/slash-commands/goal.md`), `/compact`, `dispatch_after_turn`, `abandon_inflight`. |
 | `compaction.rs` | Background compaction at the boundary: the summary's own worker, the hold until the turn's ceiling, the swap at a round top, and the same between turns (`docs/context/background-compaction.md`). |
 | `stream.rs` | `on_stream_event`: folding one reply event into `App` + scrollback. |
 | `agent.rs` | Subagent events, the roster's clocks, the linger sweep, the session view's arms (`docs/agents/agent-tool.md`). |

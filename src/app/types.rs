@@ -98,6 +98,25 @@ pub enum HistoryItem {
     /// [`crate::context::context_messages`] replays a non-empty `text`
     /// verbatim as the user-role message the model actually read.
     HookNote(HookNote),
+    /// What happened to the `/goal` goal (`docs/slash-commands/goal.md`) — a
+    /// one-line cell inline, and, when the event tells the model something,
+    /// the user-role `<system-reminder>` the derived context replays.
+    Goal(GoalNote),
+}
+
+/// One `/goal` event — see [`HistoryItem::Goal`] and
+/// `docs/slash-commands/goal.md`. The newest note's `goal` is the goal's
+/// state whenever it is derived again (a `/resume`, a rewind).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GoalNote {
+    pub event: crate::goal::GoalEvent,
+    /// The goal after the event; `None` once it is cleared.
+    pub goal: Option<crate::goal::Goal>,
+    /// Verbatim what the model reads as a user-role message; empty when the
+    /// event tells it nothing (the tool's result or the error already did).
+    pub text: String,
+    /// Wall-clock stamp (recorded like every item's; never displayed).
+    pub timestamp: String,
 }
 
 /// One hook-injected conversation entry — see

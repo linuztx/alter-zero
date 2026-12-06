@@ -82,6 +82,11 @@ pub enum CommandEffect {
     /// guide (`docs/slash-commands/init.md`) — or reject with an [`INIT_BUSY_NOTICE`] toast
     /// while a turn is active (codex's `available_during_task` is `false`).
     Init,
+    /// Write `/goal ` into the composer for the objective or control word
+    /// to follow — the one command that takes arguments; Enter on the
+    /// finished line runs it (`App::run_goal_command`,
+    /// `docs/slash-commands/goal.md`).
+    Goal,
     /// Run codex's `/compact`: a summarization turn whose reply becomes the
     /// context bridge (`docs/context/compact.md`) — or reject with a
     /// [`COMPACT_BUSY_NOTICE`] toast while a turn is active (codex disables
@@ -292,6 +297,14 @@ pub const COMMANDS: &[SlashCommand] = &[
         "usage",
         "Show your subscriptions' usage limits",
         CommandEffect::Usage,
+    ),
+    // Hermes' and codex's `/goal`: an objective worked toward across turns,
+    // after the commands about the window and the plan those turns spend
+    // (`/init` keeps its place right before `/compact`).
+    SlashCommand::builtin(
+        "goal",
+        "Work toward an objective across turns",
+        CommandEffect::Goal,
     ),
     SlashCommand::builtin("resume", "Resume a saved chat", CommandEffect::Resume),
     // The active model's speed tiers list right after this row
@@ -528,6 +541,13 @@ impl App {
                 // over them and reads each one — or toasts that none is
                 // (docs/slash-commands/usage.md).
                 Action::OpenUsagePage
+            }
+            CommandEffect::Goal => {
+                // The palette closes on the space, so Enter on the finished
+                // line reaches the composer's `/goal` arm in `on_key`
+                // (docs/slash-commands/goal.md).
+                self.input.set_text("/goal ");
+                Action::None
             }
             CommandEffect::Init => {
                 // Codex's /init is submit_user_message(INIT_PROMPT): the canned

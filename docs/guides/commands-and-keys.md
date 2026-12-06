@@ -8,8 +8,9 @@ on an empty composer shows the most-used keys.
 
 Type `/` on an empty composer to open the command palette. Keep typing to
 filter it; **Enter** or **Tab** runs the highlighted command, so a unique
-start is enough: `/co` and **Enter** runs `/copy`. Commands take no arguments.
-Once you type a space, the line is an ordinary message to the agent. A word
+start is enough: `/co` and **Enter** runs `/copy`. Commands take no arguments,
+except `/goal`, which takes an objective. After any other command, a space
+makes the line an ordinary message to the agent. A word
 after `/` that matches no command shows `No matching commands`, and **Enter**
 does nothing; add a space and more text to send it as a message instead.
 
@@ -22,6 +23,7 @@ does nothing; add a space and more text to send it as a message instead.
 | `/compact` | Summarize the conversation to free up context. Not while a turn runs | [Sessions](saving-and-resuming.md#keep-a-long-conversation-going) |
 | `/context` | Show what fills the context window | [Sessions](saving-and-resuming.md#see-what-fills-the-context) |
 | `/usage` | Show your subscriptions' usage limits | [Connect a model](connecting-models.md#see-how-much-of-your-plan-is-left) |
+| `/goal` | Keep the agent working toward an objective across turns: `/goal <objective>` sets it, `/goal pause`, `/goal resume` and `/goal clear` control it, and `/goal` alone shows it | [Everyday use](everyday-use.md#keep-it-working-toward-a-goal) |
 | `/resume` | Resume a saved chat. Not while a turn runs | [Sessions](saving-and-resuming.md#resume-a-conversation) |
 | `/model` | Switch the active model | [Connect a model](connecting-models.md#choose-a-model) |
 | `/fast`, `/ultrafast`, … | Switch to that speed tier, or back to standard. Listed only when the active model offers the tier | [Connect a model](connecting-models.md#use-a-faster-speed-tier) |
@@ -78,7 +80,7 @@ does nothing; add a space and more text to send it as a message instead.
 | **Ctrl+B** | Move the running command, or the running group of subagents, to the background |
 | **↓** | On an empty composer, highlight the background shells in the footer, then the agents; **Enter** opens them |
 | **Alt+↑** | On an empty composer, pull the last queued message back to edit |
-| **Esc** | Interrupt the running turn; see below for the rest |
+| **Esc** | Interrupt the running turn, pausing a running `/goal`; see below for the rest |
 
 **Esc** does the first of these that applies:
 

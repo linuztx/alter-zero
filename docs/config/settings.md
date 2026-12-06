@@ -24,7 +24,7 @@ per change.
   Permission mode         auto
   ...
   Max tool calls          0
-  (1/21)
+  (1/23)
 
   Hide the model's chain-of-thought…
 
@@ -34,7 +34,7 @@ per change.
 
 ## The settings
 
-Twenty-one rows, each one a knob the running session actually reads. Every value
+Twenty-three rows, each one a knob the running session actually reads. Every value
 **cycles** — there is no free-text field anywhere, so Enter and Space mean the
 same thing on every row and the menu never needs an edit mode.
 
@@ -57,6 +57,7 @@ same thing on every row and the menu never needs an edit mode.
 | **MCP** | **`true`** / `false` | Whether the MCP servers connect and the model is offered their tools and instructions (`docs/extensions/mcp.md` *MCP off for the session*). **On until a directory turns it off**, the Hooks posture. Off stops every server, and each keeps its own `/mcp` enabled or disabled state, so turning the row back on brings back exactly the servers that were enabled; `/mcp` still opens and says MCP is off. Seeded from `ALTER_ZERO_MCP`; **unavailable** when no server is declared in the user's `mcp.json` or a project's. |
 | **Image generation** | **`true`** / `false` | Whether the `imagegen` tool — images made with the ChatGPT Codex sign-in, whatever provider the chat runs on — and the built-in `imagegen` skill that teaches it are offered (`docs/tools/imagegen.md`). **On until a directory turns it off**, the MCP posture; it rides **Tools** like **Skills** does. Seeded from `ALTER_ZERO_IMAGEGEN`; **unavailable** without a ChatGPT Codex sign-in, and the only unavailable row whose toast says how to make it available (`SettingKey::unavailable_reason`: sign in with `/login`). |
 | **Temperature** | `default` / `0.0` / `0.3` / `0.5` / `0.7` / `1.0` | The sampling temperature every request carries; `default` sends none and leaves it to the provider. Seeded from `ALTER_ZERO_TEMPERATURE`. |
+| **Goal turns** | `0` / `5` / `10` / **`20`** / `50` / `100` | How many turns a `/goal` runs, its first counted, before it pauses for the user (`docs/slash-commands/goal.md`). **`0` is no limit.** Read when a goal is set or resumed and kept in the goal, so a change reaches the next goal and leaves a running one's limit where it was. Needs nothing from the host, so it is never unavailable. |
 | **Max tool calls** | **`0`** / `5` / `10` / `20` / `50` / `100` | How many tool **calls** one turn may run before it gives up (`llm::agent::run_agent`'s cap). **`0` is no limit, and the default** — see below. |
 | **Ask timeout** | `5m` / **`10m`** / `20m` / `30m` / `1h` / `never` | How long an `AskUserQuestion` question waits on an **idle** user before it resolves unanswered and the agent keeps working on its own judgment (`docs/tools/ask.md`) — any key press or paste starts the wait over, and the modal's closing rule counts it down. `never` stops the clock. Seeded from `ALTER_ZERO_ASK_TIMEOUT_SECS` (seconds, `0` = never), whose odd values still read whole (`1m 30s`). Read where it is used: the draw tick reads it on every reading of the idle clock, so a new value applies to a wait already running and `never` stops it at once. |
 | **Show tips** | `true` / `false` | Whether a dim `⎿  Tip: …` row hangs off the status line once a turn has run three seconds — a key or command worth knowing, the next in the catalog each turn (`docs/screen/tips.md`; Claude Code's `spinnerTipsEnabled`). **Per user, not per directory**: persisted in `tips.json` beside the walk's position, never in `settings.json`. Seeded from `ALTER_ZERO_TIPS`, which — not being a privacy switch — never withdraws the row. Needs nothing from the host, so it is never unavailable. |
@@ -168,7 +169,7 @@ page (`docs/architecture/view-flow.md` *A picker's page*):
     Show images          true
     Image width          120
     Auto-resize images   true
-    (1/21)
+    (1/23)
 
     Hide the model's chain-of-thought instead of streaming it above the composer
 
@@ -286,6 +287,8 @@ docs`.
     same budgets).
   - **Checkpoints** flips `CheckpointStore::set_enabled`, which can only ever
     turn a *capable* store on or off.
+  - **Goal turns** does nothing at once: `/goal` reads it when a goal is set
+    or resumed (`docs/slash-commands/goal.md`).
   - **Hooks** rebuilds too: the sink is attached per backend build, so
     flipping the row genuinely stops (or starts) the next turn consulting the
     user's commands rather than leaving a second flag to drift

@@ -267,6 +267,15 @@ impl Session<'_> {
                     .record_task_call(&name, &args, &arguments, &output, ok, tasks);
                 false
             }
+            StreamEvent::GoalReported(status) => {
+                // The model reported on the goal (docs/slash-commands/goal.md
+                // *The tool*): the goal changes now — the footer shows it on
+                // the scheduled frame, and the turn end starts no goal turn —
+                // while its note waits for that turn end. The call's own
+                // cell already committed with its ToolEnd.
+                self.app.report_goal(status);
+                false
+            }
             StreamEvent::ToolOutput(chunk) => {
                 // Live tool output: append it to the running call so the live cell
                 // tails it (docs/tools/tool-streaming.md). No scrollback commit — the

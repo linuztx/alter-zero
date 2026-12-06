@@ -138,6 +138,12 @@ enum ItemRecord {
     /// own so a build from before the cell skips it, rather than replaying an
     /// empty message as a `hook_note` it understands.
     HookReport(HookNoteRecord),
+    /// A `/goal` note (`docs/slash-commands/goal.md`) — persists so a
+    /// `/resume` derives the goal from the newest one and replays what each
+    /// told the model. Old builds skip the unknown record type (the
+    /// forward-compatibility contract), and this one skips a note whose
+    /// event or status a later build named.
+    Goal(GoalRecord),
     /// The session's own model selection (`docs/sessions/session-model.md`) — not a
     /// [`HistoryItem`] but recorded in the same file, so a resume brings the
     /// conversation back on the model it ran on. The payload is the
@@ -226,6 +232,67 @@ impl UsageRecord {
             agent: self.agent,
             compact: self.compact,
         }
+    }
+}
+
+/// A [`crate::app::GoalNote`] on disk: the event and the status by the names
+/// [`crate::goal`] spells them, the goal after the event (absent once it is
+/// cleared), and the text the model read.
+#[derive(Serialize, Deserialize)]
+struct GoalRecord {
+    event: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    goal: Option<GoalStateRecord>,
+    #[serde(default)]
+    text: String,
+    #[serde(default)]
+    timestamp: String,
+}
+
+/// A [`crate::goal::Goal`] on disk.
+#[derive(Serialize, Deserialize)]
+struct GoalStateRecord {
+    objective: String,
+    status: String,
+    turns: u32,
+    #[serde(default)]
+    limit: u32,
+}
+
+impl GoalRecord {
+    fn from_note(note: &crate::app::GoalNote) -> Self {
+        Self {
+            event: note.event.as_str().to_string(),
+            goal: note.goal.as_ref().map(|goal| GoalStateRecord {
+                objective: goal.objective.clone(),
+                status: goal.status.as_str().to_string(),
+                turns: goal.turns,
+                limit: goal.limit,
+            }),
+            text: note.text.clone(),
+            timestamp: note.timestamp.clone(),
+        }
+    }
+
+    /// The note, or `None` when it names an event or a status this build
+    /// does not know — a later build's, read whole or not at all.
+    fn into_note(self) -> Option<crate::app::GoalNote> {
+        let event = crate::goal::GoalEvent::parse(&self.event)?;
+        let goal = match self.goal {
+            None => None,
+            Some(state) => Some(crate::goal::Goal {
+                status: crate::goal::GoalStatus::parse(&state.status)?,
+                objective: state.objective,
+                turns: state.turns,
+                limit: state.limit,
+            }),
+        };
+        Some(crate::app::GoalNote {
+            event,
+            goal,
+            text: self.text,
+            timestamp: self.timestamp,
+        })
     }
 }
 
@@ -838,6 +905,7 @@ fn item_record(item: &HistoryItem) -> ItemRecord {
             waiting: notice.waiting,
             timestamp: notice.timestamp.clone(),
         }),
+        HistoryItem::Goal(note) => ItemRecord::Goal(GoalRecord::from_note(note)),
         HistoryItem::HookNote(note) => {
             let record = HookNoteRecord {
                 label: note.label.clone(),
@@ -1187,7 +1255,7 @@ fn parse_line(line: &str) -> Option<ItemRecord> {
 }
 
 /// The `/resume` listing's read of a rollout's head (`docs/sessions/resume.md`): the
-/// meta line and the first-user-message preview ([`preview_of`]'s) within
+/// meta line and the first-user-input preview ([`preview_of`]'s) within
 /// `max_lines` lines and `cap` bytes of `reader` — `None` unless both are
 /// there, codex's eligibility. The head is read a line at a time as it always
 /// was: a line the ceiling cuts fails to parse and is skipped, and the scan
@@ -1218,7 +1286,7 @@ pub fn scan_head(
         if let Some(kind) = record_kind(line.trim()) {
             let wanted = match kind.as_str() {
                 "session_meta" => meta.is_none(),
-                "message" => preview.is_none(),
+                "message" | "goal" => preview.is_none(),
                 _ => false,
             };
             if !wanted {
@@ -1232,6 +1300,9 @@ pub fn scan_head(
             Some(ItemRecord::Message(message)) if preview.is_none() => {
                 preview =
                     role_from(&message.role).and_then(|role| message_preview(role, &message.text));
+            }
+            Some(ItemRecord::Goal(record)) if preview.is_none() => {
+                preview = record.into_note().as_ref().and_then(goal_preview);
             }
             _ => {}
         }
@@ -1411,6 +1482,11 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
                 resumed: notice.resumed,
             }));
         }
+        ItemRecord::Goal(record) => {
+            if let Some(note) = record.into_note() {
+                items.push(HistoryItem::Goal(note));
+            }
+        }
         ItemRecord::HookNote(note) | ItemRecord::HookReport(note) => {
             items.push(HistoryItem::HookNote(crate::app::HookNote {
                 label: note.label,
@@ -1481,8 +1557,9 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
 }
 
 /// The picker preview: the first user input in `items` — a [`Role::User`]
-/// message, or a [`Role::Shell`] header shown as `! {command}` (our `!` cells
-/// are user input too; see `docs/sessions/resume.md`'s divergences) — with all
+/// message, a [`Role::Shell`] header shown as `! {command}` (our `!` cells
+/// are user input too; see `docs/sessions/resume.md`'s divergences), or the
+/// note a `/goal` set, shown as `/goal {objective}` — with all
 /// whitespace runs flattened to single spaces so a multiline message stays one
 /// row. A whitespace-only message (a pasted blank can reach the record) is
 /// skipped rather than claiming the preview as an empty — and unsearchable —
@@ -1492,8 +1569,21 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
 pub fn preview_of(items: &[HistoryItem]) -> Option<String> {
     items.iter().find_map(|item| match item {
         HistoryItem::Message(message) => message_preview(message.role, &message.text),
+        HistoryItem::Goal(note) => goal_preview(note),
         _ => None,
     })
+}
+
+/// The preview a goal note gives the picker: the `/goal …` line that set
+/// the goal — setting one is user input, as a `!` command is, and a session
+/// that only ever set a goal must still list — and `None` for any other
+/// note, which the loop or a control word made (`docs/slash-commands/goal.md`).
+fn goal_preview(note: &crate::app::GoalNote) -> Option<String> {
+    if note.event != crate::goal::GoalEvent::Set {
+        return None;
+    }
+    let objective = note.goal.as_ref()?.objective_line();
+    (!objective.is_empty()).then(|| format!("{} {objective}", crate::goal::COMMAND))
 }
 
 /// The preview one message gives the picker ([`preview_of`], [`scan_head`]):
@@ -1665,6 +1755,61 @@ mod tests {
         });
         let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&item))).expect("parses");
         assert_eq!(parsed, vec![item]);
+    }
+
+    #[test]
+    fn a_goal_note_round_trips() {
+        // The goal is derived from its newest note on /resume, and the
+        // derived context replays what each note told the model
+        // (docs/slash-commands/goal.md).
+        use crate::goal::{Goal, GoalEvent, GoalStatus};
+        let items = vec![
+            HistoryItem::Goal(crate::app::GoalNote {
+                event: GoalEvent::Continued,
+                goal: Some(Goal {
+                    objective: "make the tests pass".into(),
+                    status: GoalStatus::Active,
+                    turns: 3,
+                    limit: 20,
+                }),
+                text: "<system-reminder>\nContinue.\n</system-reminder>".into(),
+                timestamp: "03:20 PM".into(),
+            }),
+            HistoryItem::Goal(crate::app::GoalNote {
+                event: GoalEvent::Cleared,
+                goal: None,
+                text: String::new(),
+                timestamp: String::new(),
+            }),
+        ];
+        let line = item_line(&items[0], "t");
+        let value: serde_json::Value = serde_json::from_str(&line).expect("valid JSON");
+        assert_eq!(value["type"], "goal");
+        assert_eq!(value["payload"]["event"], "continued");
+        assert_eq!(value["payload"]["goal"]["status"], "active");
+        assert_eq!(value["payload"]["goal"]["turns"], 3);
+        let cleared = item_line(&items[1], "t");
+        assert!(
+            !cleared.contains("\"goal\":{"),
+            "no goal, no object: {cleared}"
+        );
+        let (_, parsed) = parse_session(&file_of(&items)).expect("parses");
+        assert_eq!(parsed, items);
+    }
+
+    #[test]
+    fn a_goal_note_a_later_build_wrote_is_skipped_whole() {
+        // An event or status this build has no name for: the note is
+        // dropped rather than read as something else.
+        for payload in [
+            r#"{"event":"edited","text":""}"#,
+            r#"{"event":"set","goal":{"objective":"x","status":"waiting","turns":1,"limit":20},"text":""}"#,
+        ] {
+            let line = format!(r#"{{"timestamp":"t","type":"goal","payload":{payload}}}"#);
+            let (_, parsed) =
+                parse_session(&format!("{}\n{line}\n", meta_line(&meta(), "t0"))).expect("parses");
+            assert!(parsed.is_empty(), "{payload}: {parsed:?}");
+        }
     }
 
     #[test]
@@ -2928,6 +3073,63 @@ mod tests {
         // (the session never lists, same as no user input).
         assert_eq!(preview_of(&[message(Role::User, "  ")]), None);
         assert_eq!(preview_of(&[message(Role::Shell, " \n")]), None);
+    }
+
+    /// A goal note of `event` over an active goal toward `objective`.
+    fn goal_note(event: crate::goal::GoalEvent, objective: &str) -> HistoryItem {
+        HistoryItem::Goal(crate::app::GoalNote {
+            event,
+            goal: Some(crate::goal::Goal::new(objective, 20)),
+            text: String::new(),
+            timestamp: String::new(),
+        })
+    }
+
+    #[test]
+    fn setting_a_goal_previews_as_the_command_that_set_it() {
+        // A session whose only input was `/goal …` must still list in
+        // /resume and `--continue` (docs/slash-commands/goal.md): setting a
+        // goal is user input, shown as typed, the way a shell header shows
+        // its `! command`.
+        use crate::goal::GoalEvent;
+        let set = goal_note(GoalEvent::Set, "make  the\ntests pass");
+        assert_eq!(
+            preview_of(std::slice::from_ref(&set)).as_deref(),
+            Some("/goal make the tests pass")
+        );
+        // Only the set: every other note is the loop's or a control word's.
+        for event in GoalEvent::ALL {
+            if event != GoalEvent::Set {
+                assert_eq!(preview_of(&[goal_note(event, "x")]), None, "{event:?}");
+            }
+        }
+        // The first user input wins, whichever kind it is.
+        let items = vec![message(Role::User, "hello"), set];
+        assert_eq!(preview_of(&items).as_deref(), Some("hello"));
+    }
+
+    #[test]
+    fn the_head_scan_lists_a_session_whose_first_input_set_a_goal() {
+        use crate::goal::GoalEvent;
+        let head = |items: &[HistoryItem]| {
+            let mut text = format!("{}\n", meta_line(&meta(), "t0"));
+            for item in items {
+                text.push_str(&item_line(item, "t"));
+                text.push('\n');
+            }
+            scan_head(text.as_bytes(), 210, u64::MAX).map(|(_, preview)| preview)
+        };
+        let set = goal_note(GoalEvent::Set, "port the parser");
+        let continued = goal_note(GoalEvent::Continued, "port the parser");
+        assert_eq!(
+            head(&[set.clone(), continued.clone()]).as_deref(),
+            Some("/goal port the parser")
+        );
+        assert_eq!(head(&[continued]), None, "the loop's notes are not input");
+        assert_eq!(
+            head(&[message(Role::User, "first"), set]).as_deref(),
+            Some("first")
+        );
     }
 
     // ===== relative_age (codex's format_relative_time) =====

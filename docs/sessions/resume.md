@@ -152,8 +152,9 @@ overlay machinery.
   `parse_model` and `parse_usage` are views of the same pass over a whole
   text.
 - Listing helpers: `scan_head` (the listing's head scan, below),
-  `preview_of` (the first non-blank `user` — or `shell`, see divergences —
-  message's text, whitespace flattened, `! ` prefix for shell) and
+  `preview_of` (the first non-blank `user` — or `shell`, or a `/goal`'s set
+  note, see divergences — message's text, whitespace flattened, `! ` prefix
+  for shell, `/goal ` and the objective for a goal) and
   `relative_age(secs)` (codex's `now`/`Ns ago`/`Nm ago`/`Nh ago`/`Nd ago`
   buckets). `SessionSummary { path, updated_secs, created_secs, cwd,
   preview }` is what the picker holds: both sort keys as scan-frozen
@@ -342,6 +343,10 @@ the highlight back up the rows already on screen without scrolling at all.
   message*; our `Role::Shell` header is user input in every sense, so it
   counts (previewed as `! {command}`). A session that's only ever run shell
   commands is still worth resuming.
+- **So do `/goal` sessions**: setting a goal is user input too, recorded as
+  the goal's `set` note rather than a message, so that note counts and
+  previews as `/goal {objective}` (`docs/slash-commands/goal.md`). The loop's
+  own notes — a continuation, a stop — do not: they are not input.
 - **The active session is excluded from the list** instead of codex's
   select-time "Already viewing" guard — codex's picker is thread-based with
   ids/names; ours is file-based, and the file you're writing is noise in a
@@ -390,8 +395,9 @@ the highlight back up the rows already on screen without scrolling at all.
   legacy static — unknown verb falls back to `Done`);
   malformed and unknown lines are skipped; a file without a meta line (or
   empty) parses to `None`; `preview_of` finds the first non-blank user/shell
-  message (flattening whitespace, `! ` for shell, whitespace-only messages
-  skipped) and `None` without one;
+  message or goal set (flattening whitespace, `! ` for shell, `/goal ` for a
+  goal, whitespace-only messages skipped) and `None` without one, and
+  `scan_head` lists a session whose first input set a goal;
   `relative_age` buckets (`now`, `59s ago`, `1m`, `59m`, `1h`, `23h`, `1d`);
   `rollout_rel_path` zero-pads and swaps `:` for `-`. `parse_rollout` reads
   what the four whole-text readers it replaced (kept verbatim as the oracle)

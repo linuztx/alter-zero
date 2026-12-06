@@ -86,6 +86,11 @@ pub struct ToolOutcome {
     /// so the live checklist under the status line tracks every change.
     /// `None` for every other tool.
     pub tasks: Option<crate::tasks::TaskStore>,
+    /// The goal status an `updategoal` call reported
+    /// (`docs/slash-commands/goal.md` *The tool*) — `run_agent` sends it on
+    /// as `StreamEvent::GoalReported` after the call's own result. `None` for
+    /// every other tool.
+    pub goal: Option<crate::goal::GoalStatus>,
     /// `Some(text)` when the **model-facing result differs from the displayed
     /// cell text**. Three tools split this way: `write`/`edit`, whose cell
     /// keeps the numbered content or diff hunks while the model reads a
@@ -134,6 +139,7 @@ impl ToolOutcome {
             image: None,
             image_withheld: false,
             tasks: None,
+            goal: None,
             context: None,
             exit_code: None,
             error_kind: None,
@@ -153,6 +159,7 @@ impl ToolOutcome {
             image: None,
             image_withheld: false,
             tasks: None,
+            goal: None,
             context: None,
             exit_code: None,
             error_kind: None,
@@ -173,6 +180,7 @@ impl ToolOutcome {
             image: None,
             image_withheld: false,
             tasks: None,
+            goal: None,
             context: None,
             exit_code: None,
             error_kind: None,
@@ -181,6 +189,14 @@ impl ToolOutcome {
     }
 
     /// Say how the call ran on its cell's dim row ([`Self::note`]).
+    /// Carry the goal status an `updategoal` call reported (see
+    /// [`ToolOutcome::goal`]).
+    #[must_use]
+    pub const fn with_goal(mut self, status: crate::goal::GoalStatus) -> Self {
+        self.goal = Some(status);
+        self
+    }
+
     #[must_use]
     pub fn with_note(mut self, note: impl Into<String>) -> Self {
         self.note = Some(note.into());
@@ -652,6 +668,32 @@ pub fn skill_spec() -> Value {
                 }
             },
             "required": ["skill"],
+            "additionalProperties": false
+        }),
+    )
+}
+
+/// The `updategoal` tool (`docs/slash-commands/goal.md` *The tool*): how the
+/// model reports the user's `/goal` met, blocked or paused. Offered to the
+/// lead agent whenever tools are, goal or none (`LlmBackend::with_goal_tool`),
+/// so the spec never comes and goes with the goal and the prompt cache holds.
+#[must_use]
+pub fn goal_spec() -> Value {
+    function_spec(
+        crate::goal::GOAL_TOOL,
+        "Report on the goal the user set with /goal. Call it only while a goal is set.",
+        json!({
+            "type": "object",
+            "properties": {
+                "status": {
+                    "type": "string",
+                    "enum": ["complete", "blocked", "paused"],
+                    "description": "\"complete\" once every requirement is met and \
+                        verified, \"blocked\" when you can't go on without the user, \
+                        \"paused\" when the user asks you to stop."
+                }
+            },
+            "required": ["status"],
             "additionalProperties": false
         }),
     )
@@ -1725,6 +1767,7 @@ pub fn display_name(name: &str) -> String {
         "edit" => "Edit".to_string(),
         AGENT_TOOL_NAME => "Agent".to_string(),
         ASK_TOOL_NAME => ASK_TOOL_DISPLAY.to_string(),
+        crate::goal::GOAL_TOOL => "UpdateGoal".to_string(),
         crate::skills::SKILL_TOOL_NAME => crate::skills::SKILL_TOOL_DISPLAY.to_string(),
         crate::llm::imagegen::IMAGEGEN_TOOL_NAME => {
             crate::llm::imagegen::IMAGEGEN_TOOL_DISPLAY.to_string()
@@ -1846,6 +1889,9 @@ pub fn summarize_call(name: &str, arguments: &str) -> String {
         // `● ImageGen(a red fox at dawn)` — the prompt, on one line
         // (`docs/tools/imagegen.md`).
         crate::llm::imagegen::IMAGEGEN_TOOL_NAME => field("prompt"),
+        // `● UpdateGoal(complete)` — the status the model reported
+        // (docs/slash-commands/goal.md *The tool*).
+        crate::goal::GOAL_TOOL => field("status"),
         // The task tools' headers (Ctrl+O only — inline they render nothing,
         // docs/tools/task-tools.md): a create shows its subject, a get/update the
         // `#id` (an update's status change appended — `#1 → completed`), a
@@ -3693,6 +3739,24 @@ mod tests {
     }
 
     #[test]
+    fn the_goal_spec_offers_the_three_statuses_the_model_may_report() {
+        let spec = goal_spec();
+        assert_eq!(spec["function"]["name"], crate::goal::GOAL_TOOL);
+        let status = &spec["function"]["parameters"]["properties"]["status"];
+        assert_eq!(status["enum"], json!(["complete", "blocked", "paused"]));
+        assert_eq!(
+            spec["function"]["parameters"]["required"],
+            json!(["status"])
+        );
+        assert_eq!(display_name(crate::goal::GOAL_TOOL), "UpdateGoal");
+        // The cell reads `UpdateGoal(complete)`, not the JSON.
+        assert_eq!(
+            summarize_call(crate::goal::GOAL_TOOL, r#"{"status":"complete"}"#),
+            "complete"
+        );
+    }
+
+    #[test]
     fn descriptions_carry_no_ui_chrome_or_dead_ids() {
         // The model can act on none of it — where the harness renders a
         // value, or ids nothing model-facing takes back. Chrome like that
@@ -3703,6 +3767,7 @@ mod tests {
         specs.push(ask_spec());
         specs.push(skill_spec());
         specs.extend(task_specs());
+        specs.push(goal_spec());
         // No "task ID" entry: the task tools legitimately take ids back
         // (`taskget`/`taskupdate` require one), so that ban lives in the
         // bash-specific test alone.

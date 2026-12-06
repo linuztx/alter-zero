@@ -228,6 +228,25 @@ pub(in crate::stream) const SCENARIOS: &[Scenario] = &[
         selects: |cue| cue.starts_with(turns::COMPACT_PROMPT_MARKER),
         play: Play::Script(turns::compact_turn),
     },
+    // A `/goal`'s turns (docs/slash-commands/goal.md): the loop's own notes
+    // are the prompts, so — like `/compact` — they match on how the note
+    // opens, never on a word a user might type. The set or resumed note
+    // plays a turn that works; a continuation checks and reports it met.
+    Scenario {
+        #[cfg(test)]
+        name: "goal",
+        selects: |cue| {
+            turns::opens_goal_note(cue, crate::goal::SET_OPENING)
+                || turns::opens_goal_note(cue, crate::goal::RESUME_OPENING)
+        },
+        play: Play::Script(turns::goal_turn),
+    },
+    Scenario {
+        #[cfg(test)]
+        name: "goal-continue",
+        selects: |cue| turns::opens_goal_note(cue, crate::goal::CONTINUE_OPENING),
+        play: Play::Script(turns::goal_continue_turn),
+    },
     // A UserPromptSubmit hook refusing the submission (docs/extensions/hooks.md) — the
     // more specific cue, so it outranks the general hooks demo below.
     Scenario {

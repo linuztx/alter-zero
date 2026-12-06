@@ -178,6 +178,7 @@ pub mod file_search;
 pub mod frame;
 pub mod frontmatter;
 pub mod git_diff;
+pub mod goal;
 pub mod headless;
 pub mod herdr;
 pub mod highlight;

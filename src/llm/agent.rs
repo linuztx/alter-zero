@@ -1093,6 +1093,12 @@ pub fn run_agent(
                             });
                         }
                     }
+                    // An `updategoal` report follows its call's own result,
+                    // so the cell resolves before the goal changes
+                    // (docs/slash-commands/goal.md *The tool*).
+                    if let Some(status) = outcome.goal {
+                        let _ = tx.send(StreamEvent::GoalReported(status));
+                    }
                     // The model reads the context text when the outcome split
                     // the two (it equals the display for every ordinary call).
                     results.push((call.id.clone(), outcome.context_text().to_string()));
@@ -3625,6 +3631,7 @@ mod tests {
                         image: None,
                         image_withheld: false,
                         tasks: None,
+                        goal: None,
                         context: None,
                         exit_code: None,
                         error_kind: None,
@@ -5242,6 +5249,65 @@ mod tests {
         );
         drain(&mut rx);
         assert_eq!(*log.borrow(), vec!["approve", "execute"]);
+    }
+
+    #[test]
+    fn a_goal_report_follows_its_calls_own_result() {
+        // docs/slash-commands/goal.md *The tool*: `updategoal` is an ordinary
+        // visible call — its cell resolves first — and the status it
+        // reported rides one GoalReported event after it.
+        let (tx, mut rx) = unbounded_channel();
+        let cancel = CancelToken::new();
+        let rounds = RefCell::new(0);
+        let calls = vec![call(
+            "c1",
+            crate::goal::GOAL_TOOL,
+            r#"{"status":"complete"}"#,
+        )];
+        let mut messages = vec![ChatMessage::user("ship it")];
+        run_agent(
+            &tx,
+            &cancel,
+            MAX_TOOL_ITERATIONS,
+            &mut messages,
+            |_msgs| {
+                let mut n = rounds.borrow_mut();
+                *n += 1;
+                if *n == 1 {
+                    RoundOutcome::ToolCalls {
+                        assistant: assistant_with(&calls),
+                        calls: calls.clone(),
+                        cut_off: false,
+                    }
+                } else {
+                    answered()
+                }
+            },
+            |c, _sink| crate::llm::goal::run_goal_tool(c),
+            Vec::new,
+            |_calls| Vec::new(),
+            |_call, _force| Approval::Allow,
+            &NoHooks,
+            &no_sessions,
+        );
+        let events = drain(&mut rx);
+        let end = events
+            .iter()
+            .position(|e| matches!(e, StreamEvent::ToolEnd { ok: true, .. }))
+            .expect("the call's own result");
+        let reports: Vec<usize> = events
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| {
+                matches!(
+                    e,
+                    StreamEvent::GoalReported(crate::goal::GoalStatus::Complete)
+                )
+            })
+            .map(|(at, _)| at)
+            .collect();
+        assert_eq!(reports.len(), 1, "{events:?}");
+        assert!(end < reports[0], "{events:?}");
     }
 
     #[test]

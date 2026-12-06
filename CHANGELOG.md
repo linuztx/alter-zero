@@ -32,6 +32,16 @@ release heading when a version is cut.
   command, key and command-line option and a troubleshooting page. The
   README links each one from where it is relevant (`docs/guides/README.md`).
 
+- **`/goal` keeps the agent working until the job is done.** Type
+  `/goal make cargo test pass` and the agent starts. Each time a turn ends
+  with the goal unfinished, the next turn starts on its own. It stops when
+  the agent checks its work and reports the goal met, says it needs you, or
+  runs three turns without using a tool. The footer counts the turns
+  (`goal 3/20`). After 20 turns the goal pauses; change the budget with
+  **Goal turns** in `/settings`. `/goal pause`, `/goal resume` and
+  `/goal clear` work even mid-turn, and Esc pauses the goal. A resumed
+  conversation brings its goal back paused (`docs/slash-commands/goal.md`).
+
 ### Fixed
 
 - **Much less CPU while the app waits on you.** Left at a permission prompt

@@ -807,6 +807,69 @@ pub(in crate::stream) fn tasks_finished_turn(cue: &Cue) -> Vec<StreamEvent> {
     events
 }
 
+/// Does `cue` open as the goal note that begins with `opening` — the
+/// `<system-reminder>` the loop records, never anything a user types?
+pub(in crate::stream) fn opens_goal_note(cue: &Cue, opening: &str) -> bool {
+    cue.starts_with(&format!("{}\n{opening}", crate::reminder::REMINDER_OPEN))
+}
+
+/// The narration of the `/goal` demo's two turns: the first works, the
+/// next checks the work and reports the goal met.
+const GOAL_REPLIES: [&str; 2] = [
+    concat!(
+        "Working toward the goal. A real model would take its first step here; \
+         this one runs the demo's checks to see where things stand.\n\n",
+        "That is one turn's work. When a turn ends with the goal still active, \
+         the loop starts the next one on its own — the footer counts them \
+         against the turn budget, and `/goal pause` or Esc stops it. ",
+        handoff!(),
+    ),
+    concat!(
+        "Checking the goal against the evidence before calling it done.\n\n",
+        "Every requirement holds, so the goal is reported met with `UpdateGoal` \
+         and no more goal turns start. ",
+        handoff!(),
+    ),
+];
+
+/// A `/goal`'s first turn, or the one a `/goal resume` starts
+/// (`docs/slash-commands/goal.md`): it runs a command, so the stall count
+/// stays at zero and the loop continues.
+pub(in crate::stream) fn goal_turn(cue: &Cue) -> Vec<StreamEvent> {
+    let (first, second) = reply_parts(GOAL_REPLIES[0]);
+    let call = ScriptedCall::command("cargo test", "test result: ok. 3 passed; 0 failed", 0);
+    let mut events = opening(cue);
+    events.extend(say(&first));
+    events.push(StreamEvent::ToolBatch(vec![call.summary()]));
+    events.push(call.start());
+    events.push(call.end());
+    events.extend(say(&second));
+    events.push(StreamEvent::StreamDone);
+    events
+}
+
+/// A `/goal`'s continuation: the model reports the goal met through
+/// `updategoal` — the real executor's result text, then the report that
+/// follows its call — so the loop records `✔ Goal achieved`.
+pub(in crate::stream) fn goal_continue_turn(cue: &Cue) -> Vec<StreamEvent> {
+    use crate::goal::GoalStatus;
+    let (first, second) = reply_parts(GOAL_REPLIES[1]);
+    let call = ScriptedCall::step(
+        "UpdateGoal",
+        serde_json::json!({ "status": GoalStatus::Complete.as_str() }),
+        crate::goal::tool_result(GoalStatus::Complete).to_string(),
+    );
+    let mut events = opening(cue);
+    events.extend(say(&first));
+    events.push(StreamEvent::ToolBatch(vec![call.summary()]));
+    events.push(call.start());
+    events.push(call.end());
+    events.push(StreamEvent::GoalReported(GoalStatus::Complete));
+    events.extend(say(&second));
+    events.push(StreamEvent::StreamDone);
+    events
+}
+
 /// `/compact`'s summarization request plays a **text-only** canned summary —
 /// no thinking phase, no tool batch (codex sends the summarize request with no
 /// tools) — so the offline dummy path (and `smoke.sh`) can drive the whole

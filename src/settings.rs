@@ -27,6 +27,12 @@ pub const RETRY_CHOICES: &[u32] = &[0, 1, 2, 3, 5, 10];
 /// library's own backstop) is among them.
 pub const TOOL_CALL_CHOICES: &[usize] = &[0, 5, 10, 20, 50, 100];
 
+/// The turn budgets **Goal turns** cycles through: how many turns a `/goal`
+/// runs, its first counted, before it pauses for the user
+/// (`docs/slash-commands/goal.md`). **`0` is no limit**; the default is
+/// [`crate::goal::DEFAULT_TURN_LIMIT`].
+pub const GOAL_TURN_CHOICES: &[u32] = &[0, 5, 10, 20, 50, 100];
+
 /// The waits **Ask timeout** cycles through, in seconds: how long a question
 /// waits on an idle user before the agent goes on without an answer
 /// (`docs/tools/ask.md`). Ascending, with `0` — never — as the far end of them;
@@ -97,6 +103,9 @@ pub enum SettingKey {
     ImageGen,
     /// The sampling temperature every request carries.
     Temperature,
+    /// How many turns a `/goal` runs before it pauses (`0` = no limit;
+    /// `docs/slash-commands/goal.md`).
+    GoalTurns,
     /// How many rounds of tool calls one turn may run (`0` = no limit).
     MaxToolCalls,
     /// How long a question waits on an idle user before the agent goes on
@@ -134,6 +143,7 @@ impl SettingKey {
         Self::Mcp,
         Self::ImageGen,
         Self::Temperature,
+        Self::GoalTurns,
         Self::MaxToolCalls,
         Self::AskTimeout,
         Self::Tips,
@@ -162,6 +172,7 @@ impl SettingKey {
             Self::Mcp => "MCP",
             Self::ImageGen => "Image generation",
             Self::Temperature => "Temperature",
+            Self::GoalTurns => "Goal turns",
             Self::MaxToolCalls => "Max tool calls",
             Self::AskTimeout => "Ask timeout",
             Self::Tips => "Show tips",
@@ -217,6 +228,9 @@ impl SettingKey {
                 "Offer the imagegen tool, which makes and edits images with your ChatGPT sign-in"
             }
             Self::Temperature => "The sampling temperature sent with every request",
+            Self::GoalTurns => {
+                "How many turns a /goal runs before it pauses for you — 0 is no limit"
+            }
             Self::MaxToolCalls => {
                 "How many rounds of tool calls one turn may run before it gives up — 0 is no limit"
             }
@@ -394,6 +408,11 @@ pub struct SessionSettings {
     /// The sampling temperature, or `None` for the provider's default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub temperature: Option<f32>,
+    /// The turns a `/goal` runs before it pauses (default
+    /// [`crate::goal::DEFAULT_TURN_LIMIT`]); `0` is no limit. Read when a
+    /// goal is set or resumed (`docs/slash-commands/goal.md`).
+    #[serde(skip_serializing_if = "is_default_goal_turns")]
+    pub goal_turns: u32,
     /// Tool rounds allowed per turn; `0` (the default) is no limit.
     #[serde(skip_serializing_if = "is_zero")]
     pub max_tool_calls: usize,
@@ -447,6 +466,7 @@ impl Default for SessionSettings {
             mcp: true,
             imagegen: true,
             temperature: None,
+            goal_turns: crate::goal::DEFAULT_TURN_LIMIT,
             max_tool_calls: 0,
             ask_timeout_secs: crate::ask::DEFAULT_ASK_TIMEOUT.as_secs(),
             telemetry: true,
@@ -613,6 +633,7 @@ impl SessionSettings {
             SettingKey::Mcp => bool_text(self.mcp_active()),
             SettingKey::ImageGen => bool_text(self.imagegen_active()),
             SettingKey::Temperature => temperature_text(self.temperature),
+            SettingKey::GoalTurns => self.goal_turns.to_string(),
             SettingKey::MaxToolCalls => self.max_tool_calls.to_string(),
             SettingKey::AskTimeout => ask_timeout_text(self.ask_timeout_secs),
             SettingKey::Tips => bool_text(self.tips),
@@ -656,6 +677,9 @@ impl SessionSettings {
             SettingKey::Temperature => {
                 self.temperature = next_temperature(self.temperature);
             }
+            SettingKey::GoalTurns => {
+                self.goal_turns = next_in(GOAL_TURN_CHOICES, &self.goal_turns);
+            }
             SettingKey::MaxToolCalls => {
                 self.max_tool_calls = next_in(TOOL_CALL_CHOICES, &self.max_tool_calls);
             }
@@ -696,6 +720,7 @@ impl SessionSettings {
             SettingKey::Mcp => self.mcp = live.mcp,
             SettingKey::ImageGen => self.imagegen = live.imagegen,
             SettingKey::Temperature => self.temperature = live.temperature,
+            SettingKey::GoalTurns => self.goal_turns = live.goal_turns,
             SettingKey::MaxToolCalls => self.max_tool_calls = live.max_tool_calls,
             SettingKey::AskTimeout => self.ask_timeout_secs = live.ask_timeout_secs,
             // Not ours — the posture persists per project in permissions.json.
@@ -822,6 +847,10 @@ fn is_zero(v: &usize) -> bool {
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_default_goal_turns(v: &u32) -> bool {
+    *v == crate::goal::DEFAULT_TURN_LIMIT
+}
+
 fn is_default_ask_timeout(v: &u64) -> bool {
     *v == crate::ask::DEFAULT_ASK_TIMEOUT.as_secs()
 }

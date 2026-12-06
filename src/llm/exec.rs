@@ -589,6 +589,7 @@ fn run_piped(
         image: None,
         image_withheld: false,
         tasks: None,
+        goal: None,
         context,
         // The status the frame above names, as data (docs/sessions/rollout-records.md).
         exit_code,

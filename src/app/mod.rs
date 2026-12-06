@@ -41,6 +41,7 @@ mod drafts;
 mod effort;
 mod export;
 mod file_picker;
+mod goal;
 mod hooks_menu;
 mod input_history;
 mod keys;
@@ -96,6 +97,7 @@ pub use self::drafts::{ArgField, ArgsScanner, ToolDraft, ToolDrafts, previewed_d
 pub use self::effort::{EffortPicker, EffortStop};
 pub use self::export::{EXPORT_EMPTY_NOTICE, ExportPicker, ExportTarget, export_file_name};
 pub use self::file_picker::FileSearch;
+pub use self::goal::{GOAL_BUSY_NOTICE, GOAL_CLEARED_NOTICE, GOAL_PAUSED_NOTICE};
 pub use self::hooks_menu::{HooksLevel, HooksMenu};
 pub use self::input_history::{HistorySearch, InputHistory, SearchState};
 pub use self::login::{
@@ -154,8 +156,8 @@ pub use self::turn::{
     StatusVerb, StreamError, VERB_ROTATION, Withdrawn, format_elapsed, format_timeout,
 };
 pub use self::types::{
-    DebugPage, EntryJump, HistoryItem, HookNote, Message, PagerMove, Role, SessionInfo, Toast,
-    ToastKind, View,
+    DebugPage, EntryJump, GoalNote, HistoryItem, HookNote, Message, PagerMove, Role, SessionInfo,
+    Toast, ToastKind, View,
 };
 pub(crate) use self::types::{IMAGE_INPUT_TOKENS, count_tokens};
 pub use self::usage::{
@@ -402,6 +404,13 @@ pub struct App {
     /// ([`reset_tasks_from_history`](Self::reset_tasks_from_history)). See
     /// `docs/tools/task-tools.md`.
     tasks: crate::tasks::TaskStore,
+    /// The goal set with `/goal`, re-derived from history on every rewind
+    /// ([`reset_goal_from_history`](Self::reset_goal_from_history)). See
+    /// `docs/slash-commands/goal.md`.
+    goal: Option<crate::goal::Goal>,
+    /// Goal notes waiting to be recorded: a change made mid-turn is noted
+    /// at the turn end ([`settle_goal`](Self::settle_goal)).
+    goal_pending: Vec<GoalNote>,
     /// Bumped by every **non-append** [`history`](Self::history) mutation — a
     /// `/clear`, a `/resume` load, a backtrack truncation, an interrupt-undo
     /// pop. Committed items are immutable and otherwise only ever appended, so
@@ -1399,6 +1408,10 @@ impl App {
         // A cleared slate holds no tasks — the boundary resets the shared
         // registry beside this (docs/tools/task-tools.md).
         self.tasks = crate::tasks::TaskStore::default();
+        // The goal goes with the conversation it was pursued in, notes
+        // still waiting included (docs/slash-commands/goal.md).
+        self.goal = None;
+        self.goal_pending.clear();
         self.streaming = None;
         self.compact_buffer = None;
         // An open thinking phase goes with the rest of the in-flight turn —

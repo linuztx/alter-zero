@@ -351,6 +351,11 @@ impl App {
                 self.queue_agent_draft();
                 Action::None
             }
+            // …but a `/goal` line is a command, never a queued message: Tab
+            // runs it as Enter does (docs/slash-commands/goal.md).
+            KeyCode::Tab if self.is_streaming() && self.holds_goal_command() => {
+                self.submit_goal_line()
+            }
             // Tab while a turn streams queues the draft as a *new* follow-up
             // batch — a separate turn that runs after the batches already queued,
             // instead of merging into the current one like Enter (codex's
@@ -400,6 +405,12 @@ impl App {
                 }
                 if self.input.text().trim().is_empty() {
                     Action::None
+                } else if self.holds_goal_command() {
+                    // `/goal …` is the one command that takes arguments, so
+                    // the palette has closed on its space. It is a command
+                    // mid-turn too — `/goal pause` must stop the loop, not
+                    // steer the turn with the words (docs/slash-commands/goal.md).
+                    self.submit_goal_line()
                 } else if let Some(id) = self.agent_view.clone() {
                     // Inside an agent session view the draft goes to *that
                     // agent*. How it lands is the registry's call, not ours —

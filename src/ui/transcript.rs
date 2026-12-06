@@ -392,6 +392,13 @@ fn transcript_item_into<R: RowSink>(
                 ItemCells::One { header: 1 }
             }
         },
+        // A goal note's cell over what it told the model
+        // (docs/slash-commands/goal.md *On screen*).
+        HistoryItem::Goal(note) => {
+            let (cell, header) = super::goal_cell::goal_note_full_cell(note, width);
+            page.push_rows(cell);
+            ItemCells::One { header }
+        }
     };
     close_item(page, top, item, width, user_rows, cells)
 }

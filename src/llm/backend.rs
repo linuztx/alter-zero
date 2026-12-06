@@ -113,6 +113,11 @@ pub struct LlmBackend {
     /// Without it the tools aren't offered (nobody holds the list). Subagents
     /// never carry it — the lead agent plans, subagents execute.
     tasks: Option<crate::tasks::TaskRegistry>,
+    /// Whether the boundary enabled the **`updategoal` tool**
+    /// (`docs/slash-commands/goal.md` *The tool*): the model reports the
+    /// user's `/goal` met, blocked or paused. Subagents never carry it — the
+    /// goal is the user's, set in the main conversation.
+    goal_tool: bool,
     /// The discovered skills, when the boundary attached them — **enables the
     /// `skill` tool** (`docs/extensions/skills.md`): the model can pull an authored
     /// `SKILL.md` body into the conversation on demand. Attached only when
@@ -264,6 +269,7 @@ impl LlmBackend {
             permissions: None,
             ask: None,
             tasks: None,
+            goal_tool: false,
             skills: None,
             mcp: None,
             imagegen: None,
@@ -383,6 +389,19 @@ impl LlmBackend {
         self
     }
 
+    /// Enable the **`updategoal` tool** (`docs/slash-commands/goal.md` *The
+    /// tool*), tools permitting: the boundary calls this on every main
+    /// backend it builds with an ask gate (every one but a headless run's),
+    /// goal or none, so the spec is as stable as the rest of the tool set.
+    #[must_use]
+    pub fn with_goal_tool(mut self) -> Self {
+        if self.tools_enabled {
+            self.goal_tool = true;
+            self.sync_tool_specs();
+        }
+        self
+    }
+
     /// Attach the session's mid-turn message queue (`docs/input/queue.md`): what
     /// the user submits while a turn runs is folded into **that turn's**
     /// context at its next round boundary. Unlike the tool attachments this
@@ -454,10 +473,11 @@ impl LlmBackend {
 
     /// Rebuild the client's tool set from what is attached — the `agent` spec
     /// when a subagent registry is, the ask spec when an ask gate is, the
-    /// task specs when a task registry is, the MCP specs when a manager is —
-    /// so [`with_agents`](Self::with_agents)/[`with_ask`](Self::with_ask)/
-    /// [`with_tasks`](Self::with_tasks)/[`with_mcp`](Self::with_mcp) compose
-    /// in any order.
+    /// task specs when a task registry is, the goal spec when
+    /// [`with_goal_tool`](Self::with_goal_tool) asked for it, the MCP specs
+    /// when a manager is — so [`with_agents`](Self::with_agents)/
+    /// [`with_ask`](Self::with_ask)/[`with_tasks`](Self::with_tasks)/
+    /// [`with_mcp`](Self::with_mcp) compose in any order.
     fn sync_tool_specs(&mut self) {
         let mut specs = if self.agents.is_some() {
             tools::tool_specs_with_agents()
@@ -469,6 +489,9 @@ impl LlmBackend {
         }
         if self.tasks.is_some() {
             specs.extend(tools::task_specs());
+        }
+        if self.goal_tool {
+            specs.push(tools::goal_spec());
         }
         if self.skills.is_some() {
             specs.push(tools::skill_spec());
@@ -923,6 +946,7 @@ impl ReplySource for LlmBackend {
         let permissions = self.permissions.clone();
         let ask = self.ask.clone();
         let task_list = self.tasks.clone();
+        let goal_tool = self.goal_tool;
         let skills = self.skills.clone();
         let mcp = self.mcp.clone();
         let imagegen = self.imagegen.clone();
@@ -1153,6 +1177,11 @@ impl ReplySource for LlmBackend {
                                 .filter(|_| crate::tasks::is_task_tool(&call.name))
                             {
                                 return super::task::run_task_tool(registry, call);
+                            }
+                            // An `updategoal` call reports on the user's goal
+                            // (docs/slash-commands/goal.md *The tool*).
+                            if goal_tool && call.name == crate::goal::GOAL_TOOL {
+                                return super::goal::run_goal_tool(call);
                             }
                             // A `skill` call (docs/extensions/skills.md): read the named
                             // `SKILL.md` and hand its body back as the
@@ -3438,6 +3467,28 @@ mod tests {
             .iter()
             .map(|definition| definition.name.clone())
             .collect()
+    }
+
+    #[test]
+    fn the_goal_tool_attaches_only_when_tools_are_enabled() {
+        // The `with_ask`/`with_tasks` rule (docs/slash-commands/goal.md *The
+        // tool*): offered to the lead agent whenever tools are, and to a
+        // tools-off backend not at all.
+        let on = LlmBackend::configure(ModelConfig::fallback(), None, true).with_goal_tool();
+        assert!(tool_names(&on).contains(&crate::goal::GOAL_TOOL.to_string()));
+        let off = LlmBackend::configure(ModelConfig::fallback(), None, false).with_goal_tool();
+        assert!(tool_names(&off).is_empty());
+        let both = LlmBackend::configure(ModelConfig::fallback(), None, true)
+            .with_goal_tool()
+            .with_ask(AskGate::new());
+        let names = tool_names(&both);
+        assert!(
+            names.contains(&crate::goal::GOAL_TOOL.to_string()),
+            "{names:?}"
+        );
+        assert!(names.contains(&"askuserquestion".to_string()), "{names:?}");
+        let plain = LlmBackend::configure(ModelConfig::fallback(), None, true);
+        assert!(!tool_names(&plain).contains(&crate::goal::GOAL_TOOL.to_string()));
     }
 
     #[test]

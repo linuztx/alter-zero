@@ -254,6 +254,29 @@ impl Session<'_> {
         self.spawn_reply(prompt, Vec::new(), context);
     }
 
+    /// Start a `/goal` turn on `prompt` — the text of the note that set,
+    /// resumed or continued the goal, already recorded, so the derived
+    /// context ends on it (`docs/slash-commands/goal.md` *The loop*). A
+    /// loop-initiated turn like [`Session::start_background_turn`]: no
+    /// `UserPromptSubmit` hook, no user message.
+    pub(crate) fn start_goal_turn(&mut self, prompt: String) {
+        self.models.mark_synthetic_turn();
+        self.app.begin_stream();
+        self.app.count_user_input(&prompt);
+        self.render.reset();
+        self.clocks.start_turn();
+        // A real model turn re-walks the skills and agent types like any
+        // other (docs/extensions/skills.md).
+        self.rescan_skills();
+        self.rescan_agents();
+        let context = context::context_messages_full(
+            self.app.user_instructions.as_deref(),
+            self.app.listings.as_deref(),
+            &self.app.history,
+        );
+        self.spawn_reply(prompt, Vec::new(), context);
+    }
+
     /// Start the `/compact` summarization turn (`docs/context/compact.md`,
     /// `Action::Compact`) — compaction by hand; compaction on its own runs in
     /// the background (`docs/context/background-compaction.md`), and a summary being
@@ -359,6 +382,11 @@ impl Session<'_> {
         if self.app.retire_finished_tasks() {
             self.sync_task_registry();
         }
+        // What happened to the goal during the turn — a pause, a clear, the
+        // model's report, the interrupt or failure that ended it — is noted
+        // now that the turn is settled, ahead of anything that starts next
+        // (docs/slash-commands/goal.md *State and history*).
+        self.commit_goal_notes();
         let unheard = self.registry.take_pending_notices();
         // A message the turn never reached a round boundary to read — it
         // simply answered — becomes the next turn instead of being dropped
@@ -370,8 +398,20 @@ impl Session<'_> {
         // The finished turn's handle is spent; whatever dispatches below takes
         // its place (and nothing dispatching leaves the loop idle).
         self.inflight = None;
-        if !self.flush_next_queued() && unheard.iter().any(|note| note.from_model) {
+        if self.flush_next_queued() {
+            return;
+        }
+        if unheard.iter().any(|note| note.from_model) {
             self.start_background_turn(&unheard);
+        } else if let Some(prompt) = self.app.continue_goal() {
+            // Nothing else waits: an active goal starts its next turn, on
+            // the continuation note recorded here (docs/slash-commands/goal.md
+            // *The loop*).
+            self.commit_goal_notes();
+            self.start_goal_turn(prompt);
+        } else {
+            // A stalled goal, or one whose budget ran out, stopped instead.
+            self.commit_goal_notes();
         }
     }
 

@@ -182,6 +182,32 @@ impl Session<'_> {
         }
     }
 
+    /// Record the goal notes waiting to be ([`App::settle_goal`]) and commit
+    /// their cells (`docs/slash-commands/goal.md` *On screen*). Called between
+    /// turns only, where nothing streams: a cell is no part of an open
+    /// collapsed group, so the group's line commits above it, and the
+    /// viewport is reseated first (invariant 3).
+    ///
+    /// [`App::settle_goal`]: alter_zero::app::App::settle_goal
+    pub(crate) fn commit_goal_notes(&mut self) {
+        let notes = self.app.settle_goal();
+        if notes.is_empty() {
+            return;
+        }
+        let width = self.term.screen().width;
+        let committing = self.commits_allowed();
+        self.close_tool_group(committing, width);
+        if !committing {
+            return;
+        }
+        let height = self.live_region_height();
+        self.term.set_view_height(height);
+        for note in &notes {
+            self.term.insert_before(ui::goal_note_lines(note, width));
+            self.term.insert_before(vec![Line::default()]);
+        }
+    }
+
     /// Commit a one-off notice to scrollback + history, finalising any in-flight
     /// streamed segment first so the notice slots in order — the same flush
     /// trick a tool call uses. The shared body of [`Session::commit_error_notice`]

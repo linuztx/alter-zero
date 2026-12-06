@@ -133,7 +133,12 @@ fn main() {
             StreamEvent::PromptBlocked { reason } => {
                 println!("\n\x1b[90m[prompt blocked by hook: {reason}]\x1b[0m");
             }
-            // …and no ask gate, so the ask tool is not offered (docs/tools/ask.md).
+            // …and no ask gate, so neither the goal tool, which rides it, nor
+            // a report from it can arrive (docs/slash-commands/goal.md).
+            StreamEvent::GoalReported(status) => {
+                println!("\n\x1b[90m[goal reported {}]\x1b[0m", status.as_str());
+            }
+            // …nor the ask tool (docs/tools/ask.md).
             StreamEvent::AskUser(request) => {
                 println!(
                     "\n\x1b[90m[user asked {} question(s)]\x1b[0m",

@@ -917,6 +917,59 @@ fn the_ask_timeout_persists_per_directory_and_its_override_never_sticks() {
 }
 
 #[test]
+fn goal_turns_default_to_twenty_and_cycle_the_offered_budgets() {
+    // Hermes' `goals.max_turns`: a /goal pauses after this many turns, the
+    // first counted, and 0 lets it run until it is done or stopped
+    // (docs/slash-commands/goal.md).
+    let s = SessionSettings::default();
+    assert_eq!(s.goal_turns, crate::goal::DEFAULT_TURN_LIMIT);
+    assert_eq!(s.value_text(SettingKey::GoalTurns, MANUAL), "20");
+    let seen = cycle_values(
+        SessionSettings::default(),
+        SettingKey::GoalTurns,
+        GOAL_TURN_CHOICES.len(),
+    );
+    assert_eq!(seen.first().unwrap(), "20");
+    assert_eq!(seen.last().unwrap(), "20", "the cycle wraps back");
+    for choice in GOAL_TURN_CHOICES {
+        assert!(
+            seen.contains(&choice.to_string()),
+            "{choice} never appeared in {seen:?}"
+        );
+    }
+    assert!(GOAL_TURN_CHOICES.contains(&0), "no limit is on offer");
+}
+
+#[test]
+fn goal_turns_persist_per_directory_as_a_diff_from_the_default() {
+    assert!(
+        !SessionSettings::default().to_json().contains("goal_turns"),
+        "the default is not written"
+    );
+    let live = SessionSettings {
+        goal_turns: 50,
+        ..SessionSettings::default()
+    };
+    let mut file = SessionSettings::default();
+    file.copy_value(SettingKey::GoalTurns, &live);
+    let json = file.to_json();
+    assert!(json.contains("\"goal_turns\": 50"), "{json}");
+    assert_eq!(SessionSettings::parse(&json), file);
+}
+
+#[test]
+fn the_goal_turns_row_comes_before_max_tool_calls() {
+    // How far the agent runs by itself: the turns a goal takes, then the
+    // tool rounds one turn takes.
+    let all = SettingKey::ALL;
+    let at = all
+        .iter()
+        .position(|k| *k == SettingKey::GoalTurns)
+        .expect("listed");
+    assert_eq!(all[at + 1], SettingKey::MaxToolCalls);
+}
+
+#[test]
 fn the_ask_timeout_row_follows_max_tool_calls() {
     // Both say how a turn runs while nobody watches it — and the per-user
     // rows keep the foot of the menu.

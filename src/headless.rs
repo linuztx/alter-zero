@@ -204,6 +204,9 @@ fn trails_an_answer(item: &HistoryItem) -> bool {
         // A hook's cell with nothing for the model; one whose text the
         // model read is a turn of its own (a Stop hook's continuation).
         HistoryItem::HookNote(note) => note.text.is_empty(),
+        // A goal note the model read starts a goal turn; one with nothing
+        // for it (a report, a failure) only closes the turn before it.
+        HistoryItem::Goal(note) => note.text.is_empty(),
         HistoryItem::Message(_)
         | HistoryItem::Tool(_)
         | HistoryItem::TaskCall(_)
@@ -808,6 +811,7 @@ impl Reporter {
                 })
                 .collect(),
             HistoryItem::HookNote(note) => vec![format!("● {}", note.label)],
+            HistoryItem::Goal(note) => vec![crate::ui::goal_note_text(note)],
             HistoryItem::Message(message) => match message.role {
                 Role::Error => vec![format!("Error: {}", message.text.trim())],
                 Role::System => vec![message.text.trim().to_string()],
@@ -948,7 +952,8 @@ fn item_body(item: &HistoryItem) -> Option<ItemBody<'_>> {
             label: &note.label,
             text: &note.text,
         },
-        HistoryItem::Tool(_) | HistoryItem::Summary(_) => return None,
+        // A goal is set at the keyboard, never in a headless run.
+        HistoryItem::Tool(_) | HistoryItem::Summary(_) | HistoryItem::Goal(_) => return None,
     })
 }
 

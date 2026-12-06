@@ -97,6 +97,15 @@ impl Session<'_> {
                 self.cancel_device_login();
                 return Ok(Flow::Quit);
             }
+            Action::StartGoalTurn(prompt) => {
+                // `/goal <objective>` or `/goal resume` between turns
+                // (docs/slash-commands/goal.md): record the note — the turn's
+                // prompt — with its cell, then run the turn on it.
+                self.commit_goal_notes();
+                self.start_goal_turn(prompt);
+            }
+            // `/goal pause` or `clear` between turns: their notes land now.
+            Action::CommitGoalNotes => self.commit_goal_notes(),
             Action::Submit(text) => {
                 // Drain any Ctrl+V-attached images staged by the submit
                 // (docs/input/image-paste.md) to deliver them on the turn's typed

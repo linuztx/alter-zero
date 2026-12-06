@@ -2042,6 +2042,12 @@ fn session_backend(
     // The ask gate (docs/tools/ask.md): enables the `askuserquestion` tool —
     // attached wherever somebody can answer (asking is not a permission),
     // which is everywhere but a headless run (docs/cli/headless.md).
+    // The goal tool (docs/slash-commands/goal.md *The tool*): a goal is set at
+    // the keyboard, so the tool rides wherever the ask gate does — everywhere
+    // but a headless run — goal or none, for a stable tool set.
+    if ask.is_some() {
+        backend = backend.with_goal_tool();
+    }
     if let Some(ask) = ask {
         backend = backend.with_ask(ask.clone());
     }

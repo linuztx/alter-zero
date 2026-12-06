@@ -3316,6 +3316,32 @@ pub(super) fn footer_qualifier_color() -> Color {
     status_thinking_color()
 }
 
+/// The `/goal` cells' glyphs (`docs/slash-commands/goal.md` *On screen*):
+/// the turn the loop starts by itself, and the goal the model reported met.
+/// The other cells take the tool bullet in the goal's colours.
+pub(super) const GOAL_CONTINUE_GLYPH: &str = "↻ ";
+pub(super) const GOAL_ACHIEVED_GLYPH: &str = "✔ ";
+
+/// What a stopped goal's cell ends on: the command that picks it up again.
+pub(super) const GOAL_RESUME_HINT: &str = " · /goal resume to continue";
+
+/// A goal being worked on — its set and resumed cells' bullet, the footer's
+/// `goal 3/20` — in purple, the colour of what runs by itself.
+pub(super) fn goal_color() -> Color {
+    palette().purple
+}
+
+/// A goal that waits for the user — paused or blocked — in the caution
+/// amber, the cells' bullet and the footer's `goal paused` alike.
+pub(super) fn goal_stopped_color() -> Color {
+    palette().warning
+}
+
+/// A goal the model reported met: the success green of its `✔` cell.
+pub(super) fn goal_achieved_color() -> Color {
+    palette().success
+}
+
 /// The working directory — green, codex's path colour. The banner's cwd row
 /// wears it too ([`header_cwd_color`]), so the path is one colour wherever
 /// the app names it.

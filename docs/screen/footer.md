@@ -81,13 +81,17 @@ footer-mode multiplexing: the Ctrl+R `reverse-i-search: {query}` line
   and the ` · ` separators dim (`footer_color()`/`FOOTER_SEPARATOR`; see
   *Colour* below); the content is truncated with a trailing `…` when it
   overflows the width (codex's `truncate_line_with_ellipsis_if_overflow`),
-  each cut segment keeping its colour. Two later segments append to the
+  each cut segment keeping its colour. Three later segments append to the
   same dim ` · ` chain when they apply — the **context gauge**
   `{used}/{window} ({pct}%)` whenever the model's context window is known
   (`1.3k/160k (0.8%)`, both counts through `format_token_count`, the share one
-  decimal — `docs/context/compact.md`) and the running **background shell** count
-  (`docs/tools/background.md`) — and one segment sits *outside* the chain, pinned
-  flush at the row's **right edge**: the **permission mode**
+  decimal — `docs/context/compact.md`), the running **background shell** count
+  (`docs/tools/background.md`), and the **goal**: `goal 3/20` in purple while
+  a `/goal` is worked on (`goal 3` with no turn limit), `goal paused` or
+  `goal blocked` in amber while it waits for the user, nothing once it is
+  achieved or cleared (`docs/slash-commands/goal.md`) — and one segment sits
+  *outside* the chain, pinned flush at the row's **right edge**: the
+  **permission mode**
   (`auto`/`manual`/`edit`/`master` — `App::permission_mode`, injected by the
   boundary and `None` while permissions are disabled, which drops it;
   `docs/tools/permissions.md`). Its
@@ -108,7 +112,7 @@ footer-mode multiplexing: the Ctrl+R `reverse-i-search: {query}` line
   type whose definition pins another model names it in place of the session's,
   mode-less (`App::viewed_agent_model`); the lead's pair is back with the main
   view, and it alone drives auto-compact.
-  That last segment is the one **focusable** one: ↓ from an idle composer
+  The shell count is the one **focusable** segment: ↓ from an idle composer
   lights it on the palette cyan (`footer_focus_bg()`/`footer_focus_fg()`) and
   Enter opens the ↓ manager band, Claude-Code-style. Only that span's style
   changes — the row keeps every other segment in its own colour — and the

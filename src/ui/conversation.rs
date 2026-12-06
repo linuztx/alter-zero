@@ -138,6 +138,8 @@ fn push_step(
             None => return,
         },
         HistoryItem::Message(m) => lines.extend(message_lines(m.role, &m.text, width)),
+        // A goal note's one-line cell (docs/slash-commands/goal.md *On screen*).
+        HistoryItem::Goal(note) => lines.extend(goal_note_lines(note, width)),
         HistoryItem::Tool(t) => lines.extend(tool_lines(t, width, paths)),
         HistoryItem::Summary(s) => lines.extend(summary_lines(s, width)),
         HistoryItem::Background(n) => lines.extend(background_notice_lines(n, width)),
