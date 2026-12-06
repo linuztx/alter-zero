@@ -984,19 +984,29 @@ pub fn history_lines(
 /// the recorder's writer, so neither a rewrite of the whole file nor an
 /// append builds its text whole first (`docs/performance/memory.md`). The same bytes.
 /// Only a failing `out` can fail.
-pub fn write_history_lines(
+///
+/// `items` is anything that lends history items one at a time: a slice of
+/// the history, or a fork's original with only its pictured messages
+/// changed (`Cow`s, `docs/sessions/fork.md`) — so no copy of the whole
+/// history is made to write one that differs in a few messages.
+pub fn write_history_lines<I>(
     out: &mut impl io::Write,
-    items: &[HistoryItem],
+    items: I,
     first: usize,
     usage: &[RequestUsage],
     stamp: &str,
-) -> io::Result<()> {
+) -> io::Result<()>
+where
+    I: IntoIterator,
+    I::Item: std::borrow::Borrow<HistoryItem>,
+{
+    use std::borrow::Borrow;
     let mut usage = usage.iter().peekable();
-    for (offset, item) in items.iter().enumerate() {
+    for (offset, item) in items.into_iter().enumerate() {
         while let Some(record) = usage.next_if(|record| record.after <= first + offset) {
             write_line(out, stamp, ItemRecord::Usage(UsageRecord::from(record)))?;
         }
-        write_line(out, stamp, item_record(item))?;
+        write_line(out, stamp, item_record(item.borrow()))?;
     }
     for record in usage {
         write_line(out, stamp, ItemRecord::Usage(UsageRecord::from(record)))?;
@@ -4237,7 +4247,7 @@ mod tests {
                 Ok(())
             }
         }
-        let error = write_history_lines(&mut Full, &tool_round(), 0, &[], "t")
+        let error = write_history_lines(&mut Full, tool_round(), 0, &[], "t")
             .expect_err("the write failed");
         assert_eq!(error.to_string(), "no space left");
     }

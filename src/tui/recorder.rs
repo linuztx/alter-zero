@@ -1,5 +1,7 @@
 //! Recording the conversation to a rollout file as it happens — codex's
-//! `RolloutRecorder`, sized down to this loop (`docs/sessions/resume.md`).
+//! `RolloutRecorder`, sized down to this loop (`docs/sessions/resume.md`),
+//! and moving it on to a file of its own at a `/fork`
+//! (`docs/sessions/fork.md`).
 //!
 //! The pure format lives in the library's `session` module; this owns the
 //! impurities and one invariant: **the file mirrors `App::history`**. That
@@ -22,6 +24,7 @@
 //!   conversation or a quit's last record lets it go. A conversation another
 //!   process holds is shown read-only, and nothing is written while it is.
 
+use std::borrow::{Borrow, Cow};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
@@ -540,22 +543,105 @@ impl SessionRecorder {
         Some((path, meta))
     }
 
+    /// `/fork` (`docs/sessions/fork.md`): leave the conversation's file whole,
+    /// as it stands at the fork, and go on recording the conversation to a
+    /// file of its own under a new id. The original is synced first, its
+    /// pictures given files of its own (`own`, [`Self::part_pictures`]),
+    /// and its lock let go, so a `/resume` can take it back. Call it after
+    /// the hooks' `SessionEnd`, which names the original.
+    ///
+    /// The fork carries what the conversation carries: its checkpoint chain
+    /// — history indices are unchanged, so a backtrack in the fork still
+    /// restores the tree to a turn before it — and a model record the session
+    /// could not honour ([`keep_record`](Self::keep_record)): it is the same
+    /// conversation. The usage lines stay the original's, whose requests they
+    /// were (`docs/sessions/rollout-records.md`); copied, each would count
+    /// twice. The fork's file is written at once, not at the next turn, so the
+    /// `SessionStart` that announces it names its transcript.
+    pub(crate) fn fork(
+        &mut self,
+        history: &[HistoryItem],
+        generation: u64,
+        own: impl FnMut(&Path) -> Option<PathBuf>,
+    ) {
+        self.sync(history, generation);
+        self.part_pictures(history, own);
+        let checkpoints = std::mem::take(&mut self.checkpoints);
+        let kept = if self.keep_record {
+            self.written.take()
+        } else {
+            None
+        };
+        self.start_new();
+        self.checkpoints = checkpoints;
+        self.keep_record = kept.is_some();
+        self.written = kept;
+        self.sync(history, generation);
+    }
+
+    /// Point the conversation's file at pictures of its own, before a fork
+    /// carries the conversation on (`docs/sessions/fork.md`). Each conversation
+    /// deletes the pasted pictures its rewinds and edits let go of
+    /// (`docs/input/image-paste.md`), so the two must not share a file. The
+    /// history on screen — the fork — keeps the files it names: their paths
+    /// ride in the model's prompt (`paste::annotate_image_placeholders`), and
+    /// renaming them would cost the fork its cached prefix. So each picture
+    /// the file names is given a new name by `own` (`clipboard::own_image`'s
+    /// hard link), and the file is rewritten to name it; one `own` can't
+    /// place keeps its path. Only the messages that carry a picture are
+    /// copied for the rewrite, and a conversation with none isn't rewritten.
+    fn part_pictures(
+        &mut self,
+        history: &[HistoryItem],
+        mut own: impl FnMut(&Path) -> Option<PathBuf>,
+    ) {
+        let pictured = |item: &HistoryItem| matches!(item, HistoryItem::Message(message) if !message.images.is_empty());
+        if self.read_only.is_some() || self.active.is_none() || !history.iter().any(pictured) {
+            return;
+        }
+        let parted = history.iter().map(|item| match item {
+            HistoryItem::Message(message) if !message.images.is_empty() => {
+                let mut message = message.clone();
+                for path in &mut message.images {
+                    if let Some(owned) = own(path) {
+                        *path = owned;
+                    }
+                }
+                Cow::Owned(HistoryItem::Message(message))
+            }
+            item => Cow::Borrowed(item),
+        });
+        self.rewrite_items(history.len(), parted);
+    }
+
     /// Rewrite the whole file (meta + every item) — the truncation path: the
     /// Esc-Esc backtrack rewound history, and the file must follow. (This
     /// normalizes the file to what this build parsed — lines a future build
     /// wrote and this one skipped are dropped; see `docs/sessions/resume.md`.)
     fn rewrite(&mut self, history: &[HistoryItem]) {
-        self.recorded = history.len();
+        self.rewrite_items(history.len(), history);
+    }
+
+    /// [`rewrite`](Self::rewrite) the file from `items`: the `len` items of
+    /// history as the file should record them — the history itself, or a
+    /// fork's original with its pictures renamed
+    /// ([`part_pictures`](Self::part_pictures)).
+    fn rewrite_items<I>(&mut self, len: usize, items: I)
+    where
+        I: IntoIterator,
+        I::Item: Borrow<HistoryItem>,
+    {
+        self.recorded = len;
         self.repair_newline = false;
         // A truncation (backtrack) drops the checkpoints describing the
         // rewound-away future, so the file mirrors the survivors
         // (docs/sessions/checkpoint.md), in lockstep with the in-memory list.
-        checkpoint::retain_surviving(&mut self.checkpoints, history.len());
+        checkpoint::retain_surviving(&mut self.checkpoints, len);
         self.checkpoints_written = self.checkpoints.len();
         // …and the requests of the turns it cut go with them, as those turns'
         // own lines do, while a subagent's billed request stays; every
         // survivor is re-placed where it sat (docs/sessions/rollout-records.md).
-        session::retain_usage(&mut self.usage, history.len());
+        session::retain_usage(&mut self.usage, len);
         self.usage_written = self.usage.len();
         let Some((path, meta)) = self.active.clone() else {
             return;
@@ -573,7 +659,7 @@ impl SessionRecorder {
             if let Some(selection) = &selection {
                 write_line(out, &session::model_line(selection, &stamp))?;
             }
-            session::write_history_lines(out, history, 0, &self.usage, &stamp)?;
+            session::write_history_lines(out, items, 0, &self.usage, &stamp)?;
             for checkpoint in &self.checkpoints {
                 write_line(out, &session::checkpoint_line(checkpoint, &stamp))?;
             }
@@ -836,6 +922,153 @@ mod tests {
             .expect("a rollout");
         assert_eq!(rollout.items.len(), 2, "the whole history shown");
         assert!(held(&fork), "the fork is this process's");
+    }
+
+    /// Read the rollout at `path` back as a resume would.
+    fn read_back(path: &Path) -> session::Rollout {
+        let file = std::fs::File::open(path).expect("open");
+        session::parse_rollout(std::io::BufReader::new(file))
+            .expect("read")
+            .expect("a rollout")
+    }
+
+    fn picture_message(text: &str, picture: &str) -> HistoryItem {
+        HistoryItem::Message(Message {
+            role: Role::User,
+            text: text.into(),
+            timestamp: String::new(),
+            images: vec![PathBuf::from(picture)],
+        })
+    }
+
+    /// `/fork` (`docs/sessions/fork.md`): the original is left whole, as it
+    /// stood at the fork, and let go, so `/resume` can bring it back; the
+    /// conversation goes on in a file of its own under a new id, written at
+    /// once so the hooks that announce it name it, with the checkpoint chain
+    /// a backtrack in it restores against. The requests already paid for stay
+    /// the original's.
+    #[test]
+    fn a_fork_leaves_the_original_whole_and_goes_on_in_a_file_of_its_own() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        recorder.sync(&[message("one")], 0);
+        let original = recorder.active_path().expect("created").to_path_buf();
+        recorder.record_checkpoint(checkpoint::Checkpoint {
+            after: 1,
+            commit: "c1".into(),
+        });
+        recorder.record_usage(RequestUsage {
+            after: 1,
+            usage: alter_zero::stream::TokenUsage::default(),
+            agent: None,
+            compact: false,
+        });
+        let history = [message("one"), message("two")];
+        recorder.fork(&history, 0, |_| None);
+
+        assert!(!held(&original), "the original is let go");
+        let left = read_back(&original);
+        assert_eq!(left.items.len(), 2, "the original, whole at the fork");
+        assert_eq!(left.usage.len(), 1, "its requests stay with it");
+
+        let fork = recorder.active_path().expect("written now").to_path_buf();
+        assert_ne!(fork, original);
+        assert!(held(&fork), "the fork is this process's");
+        assert_ne!(recorder.session_id(), Some("id-1"), "an id of its own");
+        let carried = read_back(&fork);
+        assert_eq!(carried.items, left.items, "the conversation, carried on");
+        assert_eq!(carried.checkpoints, left.checkpoints, "the chain, too");
+        assert_eq!(recorder.checkpoints().len(), 1);
+        assert!(carried.usage.is_empty(), "no request billed twice");
+        assert_eq!(rollouts(dir.path()).len(), 2);
+    }
+
+    /// Each conversation deletes the pictures its rewinds and edits let go
+    /// of (`docs/input/image-paste.md`), so a fork's two must not share a
+    /// file. The original's file is pointed at files of its own; the fork
+    /// keeps the ones the history on screen names, which ride in the model's
+    /// cached prompt. A picture that can't be given a file keeps its path.
+    #[test]
+    fn a_forks_original_names_pictures_of_its_own_and_the_fork_keeps_the_shown_ones() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        let history = [
+            picture_message("[Image #1]", "/paste/1.png"),
+            picture_message("[Image #1]", "/paste/gone.png"),
+            message("no picture"),
+        ];
+        recorder.sync(&history, 0);
+        let original = recorder.active_path().expect("created").to_path_buf();
+        recorder.fork(&history, 0, |path| {
+            (path != Path::new("/paste/gone.png")).then(|| PathBuf::from("/paste/2.png"))
+        });
+        let images = |rollout: &session::Rollout| -> Vec<Vec<PathBuf>> {
+            rollout
+                .items
+                .iter()
+                .map(|item| match item {
+                    HistoryItem::Message(message) => message.images.clone(),
+                    _ => Vec::new(),
+                })
+                .collect()
+        };
+        assert_eq!(
+            images(&read_back(&original)),
+            [
+                vec![PathBuf::from("/paste/2.png")],
+                vec![PathBuf::from("/paste/gone.png")],
+                Vec::new(),
+            ],
+        );
+        let fork = recorder.active_path().expect("the fork").to_path_buf();
+        assert_eq!(
+            images(&read_back(&fork)),
+            [
+                vec![PathBuf::from("/paste/1.png")],
+                vec![PathBuf::from("/paste/gone.png")],
+                Vec::new(),
+            ],
+        );
+    }
+
+    /// A conversation resumed on a fallback keeps naming the model it was
+    /// on (`keep_record`, `docs/sessions/session-model.md`); its fork is the
+    /// same conversation, so it names that model too, not the fallback.
+    #[test]
+    fn a_fork_keeps_the_model_record_its_conversation_kept() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("rollout-a.jsonl");
+        std::fs::write(&path, "").expect("write");
+        let chosen = ModelSelection {
+            provider: "openrouter".into(),
+            model: "chosen".into(),
+            thinking: None,
+            vision: None,
+            context: None,
+            speed: None,
+        };
+        let fallback = ModelSelection {
+            model: "fallback".into(),
+            ..chosen.clone()
+        };
+        let mut recorder = recorder(dir.path());
+        recorder.set_model("fallback", Some(fallback));
+        let lock = session_lock::acquire(&path).expect("free");
+        recorder.adopt(
+            path,
+            meta("a"),
+            0,
+            false,
+            Vec::new(),
+            Vec::new(),
+            0,
+            Some(chosen.clone()),
+            false,
+            lock,
+        );
+        recorder.fork(&[message("one")], 0, |_| None);
+        let fork = recorder.active_path().expect("the fork").to_path_buf();
+        assert_eq!(read_back(&fork).model, Some(chosen));
     }
 
     /// A rewrite that fails part way leaves the file as it was: the new

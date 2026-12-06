@@ -44,7 +44,7 @@ use and extending the agent. Every other folder here is design notes.
 | [agents/](agents/) | Subagents: the `Agent` tool, its companion tools, progress, the session view, `agents/*.md` definitions |
 | [extensions/](extensions/) | Hooks, MCP servers, skills, plugins, and built-ins kept current |
 | [config/](config/) | `/settings`, per-directory state, the project `.alter-zero/` layer, the trust review, `.agents/` |
-| [sessions/](sessions/) | Rollout files and `/resume`, rollout records, filesystem checkpoints, the per-session model |
+| [sessions/](sessions/) | Rollout files and `/resume`, `/fork`, rollout records, filesystem checkpoints, the per-session model |
 | [cli/](cli/) | Flags, `--help`, `--continue`/`--resume`, `[PROMPT]`, headless `-p`, the `mcp` subcommand, running inside herdr |
 | [distribution/](distribution/) | Releases and install scripts, npm, AUR, Docker, the update check, telemetry |
 | [performance/](performance/) | Measured budgets: memory, idle CPU, the idle text layout, input latency, startup, binary size, build time |
@@ -119,6 +119,7 @@ For a whole area:
 | `/model` | [llm/llm](llm/llm.md), [llm/model-cache](llm/model-cache.md) |
 | `/effort` | [slash-commands/effort](slash-commands/effort.md), [llm/reasoning](llm/reasoning.md) |
 | `/fast` and other speed tiers | [llm/fast-mode](llm/fast-mode.md) |
+| `/fork` | [sessions/fork](sessions/fork.md) |
 | `/diff` | [slash-commands/diff](slash-commands/diff.md) |
 | `/login` | [providers/copilot](providers/copilot.md) (the fork), then the provider's own page |
 | `/settings` | [config/settings](config/settings.md) |
@@ -206,6 +207,7 @@ message — is the page of that name below.
 | [file-search](input/file-search.md) | input |
 | [flicker](architecture/flicker.md) | architecture |
 | [footer](screen/footer.md) | screen |
+| [fork](sessions/fork.md) | sessions |
 | [header](screen/header.md) | screen |
 | [headless](cli/headless.md) | cli |
 | [herdr](cli/herdr.md) | cli |

@@ -292,6 +292,7 @@ The essentials are always one keystroke away: `/` opens commands, and `?` in an 
 | `/model` | Switch the active model |
 | `/fast`, `/ultrafast`, … | Switch the model's speed tier — one command per tier its listing names, shown only on a model that lists it |
 | `/effort` | Choose how much the model thinks: its levels on a slider, each one described, the model's default marked |
+| `/fork` | Continue in a copy of the current chat, the original kept to resume |
 | `/login` | Sign in, add an API key, or connect a local model |
 | `/settings` | Open the settings menu |
 | `/theme` | Choose the colour theme |

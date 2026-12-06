@@ -465,7 +465,9 @@ open-elsewhere notice, `docs/sessions/session-lock.md`) gives each picture of
 the conversation it copies a file of its own in its paste folder
 (`clipboard::own_image`): a hard link where the filesystem allows one, so no
 byte is copied and removing either name leaves the other whole, else a
-verbatim copy.
+verbatim copy. `/fork` (`docs/sessions/fork.md`) parts them the other way
+round: the conversation on screen keeps its files, whose paths ride in the
+model's cached prompt, and the original's file is rewritten to name new ones.
 
 `Cargo.toml` gains `arboard` (with `wayland-data-control`), `image`
 (`jpeg,png,gif,webp`, default features off), and `tempfile` — plus, on Linux

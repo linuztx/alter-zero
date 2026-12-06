@@ -122,6 +122,12 @@ pub enum Action {
     /// a new file under a new id, the original left to its owner. See
     /// `docs/sessions/session-lock.md`.
     ForkSession,
+    /// `/fork` from an idle composer: continue in a copy of the conversation
+    /// on screen. Nothing shown changes — the copy *is* the conversation
+    /// carried on; the loop records it on to a new file under a new id,
+    /// leaving the original as it was at the fork, to `/resume`. See
+    /// `docs/sessions/fork.md`.
+    ForkConversation,
     /// Raise a transient info [`Toast`](crate::app::Toast) above the box — a
     /// confirmation or soft rejection that self-clears (e.g. `/resume` or
     /// `/compact` run while a turn is active). The loop calls

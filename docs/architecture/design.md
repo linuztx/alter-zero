@@ -292,7 +292,7 @@ an installer.
   a space/newline — a scrollable command **palette opens below the input box** (a
   third band in the live region). It lists a registry of `SlashCommand`s
   (`app::COMMANDS`: name + description + effect — currently `/clear`,
-  `/copy`, `/export`, `/diff`, `/init`, `/compact`, `/context`, `/usage`, `/resume`, `/model`, `/effort`, `/login`, `/settings`,
+  `/copy`, `/export`, `/diff`, `/init`, `/compact`, `/context`, `/usage`, `/resume`, `/model`, `/effort`, `/fork`, `/login`, `/settings`,
   `/theme`, `/mascot`, `/spinner`, `/hooks`, `/skills`, `/mcp`, `/plugins`, `/donate`, `/sponsor`, `/discord`, `/secrets`, and `/quit`),
   filtered by name-prefix as you type after the `/`; `/` alone matches everything.
   ↑/↓ move the highlight, and the list shows at most `MENU_MAX_COMMANDS` (5)
@@ -301,7 +301,7 @@ an installer.
   (`docs/architecture/view-flow.md` *A picker's page*), left out only on a terminal too narrow
   to hold it whole, since a count cut at the edge would misread. The registry
   has outgrown the window, so a bare `/` shows `/clear` through `/compact` over
-  `(1/25)`, and the window keeps the highlight **centered** the way the `/model` and
+  `(1/26)`, and the window keeps the highlight **centered** the way the `/model` and
   `/resume` lists do (`centered_window`): ↓ walks it down to the middle row, then
   the list scrolls under it, so the commands above *and* below it stay in view
   and each step scrolls the next one in, sliding to an edge only where the list
@@ -794,6 +794,17 @@ an installer.
   and `--append-system-prompt`/`--append-system-prompt-file` add text after
   it, ahead of the environment block, in the TUI and with `-p` alike
   (`docs/context/system-prompt.md`).
+- **`/fork` continues in a copy** (codex's `/fork` — see
+  `docs/sessions/fork.md`). Idle and with something said, it hands the loop
+  `Action::ForkConversation` and changes nothing in the App: the conversation
+  on screen *is* the copy, so neither the screen nor the request prefix the
+  prompt cache holds moves. The recorder (`SessionRecorder::fork`) syncs the
+  original, gives its file pictures of its own (a hard link each, so a rewind
+  in either conversation deletes only its own), lets it go, and writes the
+  fork's whole file at once under a new id, carrying the checkpoint chain
+  over and leaving the usage lines with the original. `SessionEnd(resume)`
+  names the original and `SessionStart(resume)` the fork. It lists after
+  `/effort`, behind the speed tiers, so `/f` + Enter still toggles `/fast`.
 - **One conversation, one alter-zero** (`docs/sessions/session-lock.md`,
   codex's writer lock). The process that records a conversation holds an OS
   lock on a hidden file beside its rollout (`tui::session_lock`). It takes
