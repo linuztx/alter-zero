@@ -42,6 +42,11 @@ pub(super) const ERROR_BULLET: &str = "● ";
 /// cyan (see [`system_color`]) so it reads as meta rather than an AI reply.
 pub(super) const SYSTEM_BULLET: &str = "● ";
 
+/// Bullet prefixing a `/goal` note's line (`docs/slash-commands/goal.md`
+/// *Notes*) — a target, so a goal's events read apart from the agent's
+/// replies and the app's notices.
+pub(super) const GOAL_BULLET: &str = "◎ ";
+
 /// Indent for wrapped continuation lines (matches a bullet's width).
 pub(super) const INDENT: &str = "  ";
 

@@ -138,6 +138,11 @@ enum ItemRecord {
     /// own so a build from before the cell skips it, rather than replaying an
     /// empty message as a `hook_note` it understands.
     HookReport(HookNoteRecord),
+    /// A goal note (`docs/slash-commands/goal.md`) — persists so a `/resume`
+    /// brings the goal back with the conversation, and the derived context
+    /// still carries what each goal turn was told. Old builds skip the
+    /// unknown record type (the forward-compatibility contract).
+    Goal(GoalRecord),
     /// The session's own model selection (`docs/sessions/session-model.md`) — not a
     /// [`HistoryItem`] but recorded in the same file, so a resume brings the
     /// conversation back on the model it ran on. The payload is the
@@ -530,6 +535,151 @@ const fn is_zero_usize(count: &usize) -> bool {
     *count == 0
 }
 
+/// [`is_zero`] for the `u32` counts (a goal's turns).
+#[allow(clippy::trivially_copy_pass_by_ref)] // the signature serde requires
+const fn is_zero_u32(count: &u32) -> bool {
+    *count == 0
+}
+
+/// A [`crate::app::GoalNote`] on disk (`docs/slash-commands/goal.md`):
+/// the event by name with its one detail, the goal after it, and the text
+/// the agent read. A record naming an event, reason or status this build
+/// doesn't know — a later build's — is skipped whole.
+#[derive(Serialize, Deserialize)]
+struct GoalRecord {
+    event: String,
+    /// A pause's or a block's reason.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reason: Option<String>,
+    /// A set that replaced another goal.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    replaced: bool,
+    /// A goal turn that read the full prompt.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    full: bool,
+    /// The turns a resume granted.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    granted: u32,
+    /// The goal after the event; absent once cleared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    goal: Option<GoalStateRecord>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    text: String,
+    #[serde(default)]
+    timestamp: String,
+}
+
+/// A [`crate::goal::Goal`] on disk: the status by its wire name, the budget
+/// always written, the running sums only once they count.
+#[derive(Serialize, Deserialize)]
+struct GoalStateRecord {
+    objective: String,
+    status: String,
+    #[serde(default)]
+    turns: u32,
+    #[serde(default)]
+    max_turns: u32,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    idle_turns: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    secs: u64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    tokens: u64,
+}
+
+impl From<&crate::app::GoalNote> for GoalRecord {
+    fn from(note: &crate::app::GoalNote) -> Self {
+        use crate::goal::GoalEvent;
+        let mut record = Self {
+            event: String::new(),
+            reason: None,
+            replaced: false,
+            full: false,
+            granted: 0,
+            goal: note.goal.as_ref().map(|goal| GoalStateRecord {
+                objective: goal.objective.clone(),
+                status: goal.status.wire().to_string(),
+                turns: goal.turns,
+                max_turns: goal.max_turns,
+                idle_turns: goal.idle_turns,
+                secs: goal.secs,
+                tokens: goal.tokens,
+            }),
+            text: note.text.clone(),
+            timestamp: note.timestamp.clone(),
+        };
+        let event = match note.event {
+            GoalEvent::Set { replaced } => {
+                record.replaced = replaced;
+                "set"
+            }
+            GoalEvent::Turn { full } => {
+                record.full = full;
+                "turn"
+            }
+            GoalEvent::Resumed { granted } => {
+                record.granted = granted;
+                "resumed"
+            }
+            GoalEvent::Paused(reason) => {
+                record.reason = Some(reason.wire().to_string());
+                "paused"
+            }
+            GoalEvent::Cleared => "cleared",
+            GoalEvent::Achieved => "achieved",
+            GoalEvent::Blocked(reason) => {
+                record.reason = Some(reason.wire().to_string());
+                "blocked"
+            }
+            GoalEvent::Limited => "limited",
+        };
+        record.event = event.to_string();
+        record
+    }
+}
+
+impl GoalRecord {
+    /// The note back, or `None` when the record names an event, reason or
+    /// status this build doesn't know.
+    fn into_note(self) -> Option<crate::app::GoalNote> {
+        use crate::goal::{BlockReason, Goal, GoalEvent, GoalStatus, PauseReason};
+        let reason = self.reason.as_deref().unwrap_or_default();
+        let event = match self.event.as_str() {
+            "set" => GoalEvent::Set {
+                replaced: self.replaced,
+            },
+            "turn" => GoalEvent::Turn { full: self.full },
+            "resumed" => GoalEvent::Resumed {
+                granted: self.granted,
+            },
+            "paused" => GoalEvent::Paused(PauseReason::from_wire(reason)?),
+            "cleared" => GoalEvent::Cleared,
+            "achieved" => GoalEvent::Achieved,
+            "blocked" => GoalEvent::Blocked(BlockReason::from_wire(reason)?),
+            "limited" => GoalEvent::Limited,
+            _ => return None,
+        };
+        let goal = match self.goal {
+            Some(goal) => Some(Goal {
+                status: GoalStatus::from_wire(&goal.status)?,
+                objective: goal.objective,
+                turns: goal.turns,
+                max_turns: goal.max_turns,
+                idle_turns: goal.idle_turns,
+                secs: goal.secs,
+                tokens: goal.tokens,
+            }),
+            None => None,
+        };
+        Some(crate::app::GoalNote {
+            event,
+            goal,
+            text: self.text,
+            timestamp: self.timestamp,
+        })
+    }
+}
+
 /// A [`Message`] on disk. `role` is the lowercase role name; an unknown role
 /// (a future variant) skips the line on parse instead of failing the file.
 #[derive(Serialize, Deserialize)]
@@ -853,6 +1003,7 @@ fn item_record(item: &HistoryItem) -> ItemRecord {
                 ItemRecord::HookNote(record)
             }
         }
+        HistoryItem::Goal(note) => ItemRecord::Goal(GoalRecord::from(note)),
         HistoryItem::Compaction(compaction) => ItemRecord::Compaction(CompactionRecord {
             summary: compaction.summary.clone(),
             timestamp: compaction.timestamp.clone(),
@@ -1419,6 +1570,12 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
                 timestamp: note.timestamp,
             }));
         }
+        ItemRecord::Goal(record) => {
+            // A later build's event, reason or status: skipped whole.
+            if let Some(note) = record.into_note() {
+                items.push(HistoryItem::Goal(note));
+            }
+        }
         ItemRecord::Compaction(compaction) => {
             items.push(HistoryItem::Compaction(crate::app::Compaction {
                 summary: compaction.summary,
@@ -1687,6 +1844,93 @@ mod tests {
         );
         let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&item))).expect("parses");
         assert_eq!(parsed, vec![item]);
+    }
+
+    #[test]
+    fn a_goal_note_round_trips() {
+        // The goal comes back with the conversation: the snapshot a note
+        // keeps is what `/resume` restores it from (docs/slash-commands/goal.md).
+        use crate::goal::{Goal, GoalEvent, GoalStatus, PauseReason};
+        let mut goal = Goal::new("Fix the importer\n- keep the flags", 20);
+        goal.status = GoalStatus::Paused;
+        goal.turns = 4;
+        goal.idle_turns = 1;
+        goal.secs = 95;
+        goal.tokens = 12_345;
+        let item = HistoryItem::Goal(crate::app::GoalNote {
+            event: GoalEvent::Paused(PauseReason::Interrupted),
+            goal: Some(goal),
+            text: "[Goal paused] The user interrupted the turn.".into(),
+            timestamp: "03:20 PM".into(),
+        });
+        let line = item_line(&item, "t");
+        let value: serde_json::Value = serde_json::from_str(&line).expect("valid JSON");
+        assert_eq!(value["type"], "goal");
+        assert_eq!(value["payload"]["event"], "paused");
+        assert_eq!(value["payload"]["reason"], "interrupted");
+        assert_eq!(value["payload"]["goal"]["status"], "paused");
+        let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&item))).expect("parses");
+        assert_eq!(parsed, vec![item]);
+    }
+
+    #[test]
+    fn every_goal_event_round_trips() {
+        use crate::goal::{BlockReason, Goal, GoalEvent, PauseReason};
+        let events = [
+            GoalEvent::Set { replaced: false },
+            GoalEvent::Set { replaced: true },
+            GoalEvent::Turn { full: true },
+            GoalEvent::Turn { full: false },
+            GoalEvent::Resumed { granted: 0 },
+            GoalEvent::Resumed { granted: 20 },
+            GoalEvent::Paused(PauseReason::User),
+            GoalEvent::Paused(PauseReason::Failed),
+            GoalEvent::Paused(PauseReason::Agent),
+            GoalEvent::Achieved,
+            GoalEvent::Blocked(BlockReason::Agent),
+            GoalEvent::Blocked(BlockReason::Stalled),
+            GoalEvent::Limited,
+        ];
+        let items: Vec<HistoryItem> = events
+            .into_iter()
+            .map(|event| {
+                HistoryItem::Goal(crate::app::GoalNote {
+                    event,
+                    goal: Some(Goal::new("x", 20)),
+                    text: String::new(),
+                    timestamp: String::new(),
+                })
+            })
+            .chain(std::iter::once(HistoryItem::Goal(crate::app::GoalNote {
+                event: GoalEvent::Cleared,
+                goal: None,
+                text: "[Goal cleared] The user cleared the goal.".into(),
+                timestamp: String::new(),
+            })))
+            .collect();
+        let (_, parsed) = parse_session(&file_of(&items)).expect("parses");
+        assert_eq!(parsed, items);
+    }
+
+    #[test]
+    fn a_goal_record_a_later_build_wrote_is_skipped() {
+        // An event, reason or status this build does not know is the
+        // forward-compatibility case: skipped, and the rest of the file still
+        // reads.
+        let later = [
+            r#"{"timestamp":"t","type":"goal","payload":{"event":"deferred","goal":{"objective":"x","status":"active"}}}"#,
+            r#"{"timestamp":"t","type":"goal","payload":{"event":"set","goal":{"objective":"x","status":"waiting"}}}"#,
+            r#"{"timestamp":"t","type":"goal","payload":{"event":"paused","reason":"budget","goal":{"objective":"x","status":"paused"}}}"#,
+        ];
+        let text = format!(
+            "{}\n{}\n{}\n",
+            meta_line(&meta(), "t0"),
+            later.join("\n"),
+            item_line(&message(Role::User, "hi"), "t")
+        );
+        let (_, parsed) = parse_session(&text).expect("parses");
+        assert_eq!(parsed.len(), 1, "{parsed:?}");
+        assert!(matches!(parsed[0], HistoryItem::Message(_)));
     }
 
     /// A Stop hook's cell: one hook that blocked, one that broke beside it.

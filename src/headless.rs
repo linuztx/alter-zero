@@ -204,6 +204,9 @@ fn trails_an_answer(item: &HistoryItem) -> bool {
         // A hook's cell with nothing for the model; one whose text the
         // model read is a turn of its own (a Stop hook's continuation).
         HistoryItem::HookNote(note) => note.text.is_empty(),
+        // The same for a goal note: one that told the agent something opens
+        // or stopped a turn of its own (docs/slash-commands/goal.md).
+        HistoryItem::Goal(note) => note.text.is_empty(),
         HistoryItem::Message(_)
         | HistoryItem::Tool(_)
         | HistoryItem::TaskCall(_)
@@ -808,6 +811,9 @@ impl Reporter {
                 })
                 .collect(),
             HistoryItem::HookNote(note) => vec![format!("● {}", note.label)],
+            // A headless run sets no goal (docs/slash-commands/goal.md), so
+            // a goal note is never one of its own items.
+            HistoryItem::Goal(_) => Vec::new(),
             HistoryItem::Message(message) => match message.role {
                 Role::Error => vec![format!("Error: {}", message.text.trim())],
                 Role::System => vec![message.text.trim().to_string()],
@@ -883,7 +889,8 @@ fn wire_name(label: &str) -> std::borrow::Cow<'static, str> {
 }
 
 /// The stream item for everything but a tool call, a turn's end and a `!`
-/// command (`None`) — those take [`Reporter::stream_item`]'s own arms.
+/// command (`None`) — those take [`Reporter::stream_item`]'s own arms — and a
+/// goal note, which a headless run never records.
 fn item_body(item: &HistoryItem) -> Option<ItemBody<'_>> {
     Some(match item {
         HistoryItem::Message(message) => match message.role {
@@ -948,7 +955,7 @@ fn item_body(item: &HistoryItem) -> Option<ItemBody<'_>> {
             label: &note.label,
             text: &note.text,
         },
-        HistoryItem::Tool(_) | HistoryItem::Summary(_) => return None,
+        HistoryItem::Tool(_) | HistoryItem::Summary(_) | HistoryItem::Goal(_) => return None,
     })
 }
 

@@ -76,7 +76,8 @@ impl GoalStatus {
         }
     }
 
-    /// The rollout's spelling (`docs/sessions/rollout-records.md`).
+    /// The rollout's spelling (`docs/slash-commands/goal.md` *State, rewinds and
+    /// `/resume`*).
     #[must_use]
     pub const fn wire(self) -> &'static str {
         match self {

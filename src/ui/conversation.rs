@@ -137,6 +137,16 @@ fn push_step(
             Some(report) => lines.extend(hook_report_lines(report, width)),
             None => return,
         },
+        // A goal's event is its one `◎` line; a goal's first turn has none —
+        // the `Goal set` line said it — and is cell-less inline, the Ctrl+O
+        // transcript showing its prompt (docs/slash-commands/goal.md *Notes*).
+        HistoryItem::Goal(note) => {
+            let rows = super::goal::goal_note_lines(note, width);
+            if rows.is_empty() {
+                return;
+            }
+            lines.extend(rows);
+        }
         HistoryItem::Message(m) => lines.extend(message_lines(m.role, &m.text, width)),
         HistoryItem::Tool(t) => lines.extend(tool_lines(t, width, paths)),
         HistoryItem::Summary(s) => lines.extend(summary_lines(s, width)),

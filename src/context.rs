@@ -119,6 +119,12 @@ fn kept_texts(items: &[HistoryItem], budget: usize, reminders: bool) -> Vec<(Str
             {
                 Some((note.text.as_str(), TextOrigin::Notice))
             }
+            // What a goal told the agent — its turns' prompts, a stop — so
+            // the objective survives a compaction that lands mid-goal, for
+            // either reader (docs/slash-commands/goal.md *Notes*).
+            HistoryItem::Goal(note) if !note.text.is_empty() => {
+                Some((note.text.as_str(), TextOrigin::Notice))
+            }
             _ => None,
         }),
         budget,
@@ -557,6 +563,9 @@ pub fn derives_conversation(history: &[HistoryItem]) -> bool {
         // A hook cell with no text gave the model nothing (docs/extensions/hooks.md
         // *The hook-run cell*).
         HistoryItem::HookNote(note) => !note.text.is_empty(),
+        // A goal note's line alone tells the model nothing
+        // (docs/slash-commands/goal.md *Notes*).
+        HistoryItem::Goal(note) => !note.text.is_empty(),
         // One `agent` call per entry — an entryless group derives nothing.
         HistoryItem::AgentGroup(group) => !group.agents.is_empty(),
         // TUI chrome / private chain-of-thought — never conversation.
@@ -1007,6 +1016,15 @@ fn derive_item(out: &mut Derived, history: &[HistoryItem], position: usize) {
                 push_user_text(out, note.text.clone(), vec![], TextOrigin::Notice);
             }
         }
+        // What a goal told the agent — a goal turn's prompt, a stop's
+        // notice — replayed in place as the user-role message it read; plain
+        // text rather than a reminder, so the summarizer reads it too
+        // (docs/slash-commands/goal.md *Notes*).
+        HistoryItem::Goal(note) => {
+            if !note.text.is_empty() {
+                push_user_text(out, note.text.clone(), vec![], TextOrigin::Notice);
+            }
+        }
         HistoryItem::Message(message) => match message.role {
             // A pasted picture's placeholder names the file it was saved
             // at *here*, not in the request builder: the derived context
@@ -1286,6 +1304,88 @@ mod tests {
                 (ContextRole::User, "Stop hook feedback:\ntests are red"),
                 (ContextRole::Assistant, "fixed for real"),
             ]
+        );
+    }
+
+    /// A goal note (`docs/slash-commands/goal.md` *Notes*) whose agent-facing
+    /// text is `text`.
+    fn goal_note(event: crate::goal::GoalEvent, text: &str) -> HistoryItem {
+        HistoryItem::Goal(crate::app::GoalNote {
+            event,
+            goal: Some(crate::goal::Goal::new("fix the parser", 20)),
+            text: text.to_string(),
+            timestamp: String::new(),
+        })
+    }
+
+    #[test]
+    fn a_goal_note_replays_its_text_as_a_user_message() {
+        // A goal turn's prompt is what opened the turn: every later request
+        // replays it in place, as the user-role message it was.
+        let history = vec![
+            message(Role::User, "fix it"),
+            message(Role::Assistant, "done"),
+            goal_note(
+                crate::goal::GoalEvent::Turn { full: false },
+                "[Goal turn 2 of 20] Continue working toward the goal.",
+            ),
+            message(Role::Assistant, "more"),
+        ];
+        let context = context_messages(&history);
+        let roles_texts: Vec<(ContextRole, &str)> =
+            context.iter().map(|m| (m.role, m.text.as_str())).collect();
+        assert_eq!(
+            roles_texts,
+            vec![
+                (ContextRole::User, "fix it"),
+                (ContextRole::Assistant, "done"),
+                (
+                    ContextRole::User,
+                    "[Goal turn 2 of 20] Continue working toward the goal."
+                ),
+                (ContextRole::Assistant, "more"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_goal_note_without_text_changes_nothing_the_model_reads() {
+        let note = goal_note(crate::goal::GoalEvent::Set { replaced: false }, "");
+        let without = vec![
+            message(Role::User, "fix it"),
+            message(Role::Assistant, "done"),
+        ];
+        let mut with = without.clone();
+        with.push(note.clone());
+        with.push(message(Role::User, "and the docs"));
+        let mut expected = without;
+        expected.push(message(Role::User, "and the docs"));
+        assert_eq!(context_messages(&with), context_messages(&expected));
+        assert!(
+            !derives_conversation(&[note]),
+            "a bare line is no conversation"
+        );
+        assert!(derives_conversation(&[goal_note(
+            crate::goal::GoalEvent::Turn { full: true },
+            "[Goal turn 1 of 20] The user set a goal with /goal."
+        )]));
+    }
+
+    #[test]
+    fn the_summarizer_reads_what_the_goal_told_the_agent() {
+        // Plain text, not a reminder: the summary must know the agent was
+        // working toward a goal (docs/context/background-compaction.md).
+        let history = vec![
+            message(Role::User, "fix it"),
+            goal_note(
+                crate::goal::GoalEvent::Turn { full: true },
+                "[Goal turn 1 of 20] The user set a goal with /goal.",
+            ),
+        ];
+        let read = conversation_messages(&history);
+        assert!(
+            read.iter().any(|m| m.text.contains("[Goal turn 1 of 20]")),
+            "{read:?}"
         );
     }
 
@@ -2863,6 +2963,22 @@ mod tests {
             vec!["keep me".to_string(), context]
         );
         assert_eq!(kept(&items, 20_000, false), vec!["keep me"]);
+    }
+
+    #[test]
+    fn a_compaction_keeps_what_the_goal_told_the_agent() {
+        // The objective survives a compaction that lands mid-goal, for the
+        // request and the summarizer alike (docs/slash-commands/goal.md).
+        let prompt = "[Goal turn 1 of 20] The user set a goal with /goal.";
+        let items = vec![
+            message(Role::User, "keep me"),
+            goal_note(crate::goal::GoalEvent::Set { replaced: false }, ""),
+            goal_note(crate::goal::GoalEvent::Turn { full: true }, prompt),
+            message(Role::Assistant, "reply"),
+        ];
+        let expected = vec!["keep me".to_string(), prompt.to_string()];
+        assert_eq!(kept(&items, 20_000, true), expected);
+        assert_eq!(kept(&items, 20_000, false), expected);
     }
 
     #[test]

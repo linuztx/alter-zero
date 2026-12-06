@@ -392,6 +392,12 @@ fn transcript_item_into<R: RowSink>(
                 ItemCells::One { header: 1 }
             }
         },
+        // A goal note expanded: its line — a first turn's too — over what
+        // the agent read (docs/slash-commands/goal.md *Notes*).
+        HistoryItem::Goal(note) => {
+            page.push_rows(super::goal::goal_note_full_lines(note, width));
+            ItemCells::One { header: 1 }
+        }
     };
     close_item(page, top, item, width, user_rows, cells)
 }

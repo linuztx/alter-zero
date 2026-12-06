@@ -263,9 +263,19 @@ it for the tool thread, and the notes record it.
   **`Paused`** — nothing starts a turn on its own after a resume or a rewind
   (Codex pauses on exit for the same reason) — and the footer shows it; a
   `/resume` toasts `Paused goal restored — /goal resume continues it`.
-- **The rollout** records each note as a `goal` item (`docs/sessions/rollout-records.md`);
-  every field but the event is optional, so a later field never breaks an old
-  rollout.
+- **The rollout** records each note as a `goal` line (`session::GoalRecord`):
+  the event by name with its one detail (`reason` for a pause or a block,
+  `replaced`, `full`, `granted`), the goal after it with its status by name
+  (`active`, `paused`, `blocked`, `limited`, `complete`), the agent's text and
+  the timestamp. Every field but the event is optional and omitted when it
+  says nothing, so a later field never breaks an old rollout, and an old
+  build skips the unknown record type. A line naming an event, reason or
+  status this build does not know — a later build's — is skipped whole,
+  and the goal comes back from the note before it.
+
+  ```json
+  {"timestamp":"…","type":"goal","payload":{"event":"paused","reason":"interrupted","goal":{"objective":"Fix the importer","status":"paused","turns":4,"max_turns":20,"secs":95},"text":"[Goal paused] …","timestamp":"03:20 PM"}}
+  ```
 
 ### The footer
 

@@ -41,6 +41,7 @@ mod drafts;
 mod effort;
 mod export;
 mod file_picker;
+mod goal;
 mod hooks_menu;
 mod input_history;
 mod keys;
@@ -121,6 +122,7 @@ pub use self::config_review::{
     ConfigReview, ItemChange, ReviewAnswer, ReviewChoice, ReviewItem, ReviewKey, ReviewKind,
     ReviewPage, ReviewSection,
 };
+pub use self::goal::GoalNote;
 pub use self::plugins_menu::{
     AddRow, PLUGINS_JOB_DELAY, PluginAction, PluginDone, PluginJob, PluginOp, PluginsConfirm,
     PluginsMenu, PluginsPage, PluginsTab, plugin_actions,

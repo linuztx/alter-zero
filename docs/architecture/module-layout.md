@@ -48,6 +48,7 @@ widened for the split.
 | `composer.rs` | Paste placeholders, Ctrl+V image attachments, the `!` shell mode. |
 | `commands.rs` | The `COMMANDS` registry, the `/token` filter, and running the highlighted command. |
 | `file_picker.rs` | The `@` picker's query round-trip and path insertion. |
+| `goal.rs` | `GoalNote`, the goal event history keeps: its line, the goal after it, and the text the agent read (`docs/slash-commands/goal.md`). |
 | `skill_picker.rs` | The `$` skill picker's query and the Tab/Enter accept that completes a mention in place (`docs/input/skill-mentions.md`). |
 | `input_history.rs` | `InputHistory` (↑/↓ recall) and `HistorySearch` (Ctrl+R). |
 | `queue.rs` | `QueuedTurn`, the mid-turn queue, and the messages handed to the running turn (`docs/input/queue.md`). |
@@ -116,6 +117,7 @@ widened for the split.
 | `agent.rs` | Subagent trees, cells, and the footer roster. |
 | `menu.rs` | The palette / `@` picker / `?` shortcuts bands. |
 | `footer.rs` | The footer row, the toast, the queued rows, and what displaces the footer. |
+| `goal.rs` | A goal note's `◎` line and its Ctrl+O expansion over the text the agent read (`docs/slash-commands/goal.md`). |
 | `header.rs` | The startup banner — the gradient mascot beside the metadata column (`docs/screen/mascot.md`) — at rest for everything committed, and in the mascot's current pose, sweep of light included, for the live block the boundary repaints (`docs/screen/mascot-animation.md`). |
 | `mascot_view.rs` | The inline `/mascot` picker with its live, moving banner preview (`docs/screen/mascot.md`). |
 | `spinner_view.rs` | The inline `/spinner` picker — live spinner rows over a sample status-line preview (`docs/screen/spinner.md`). |

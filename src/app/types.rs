@@ -98,6 +98,12 @@ pub enum HistoryItem {
     /// [`crate::context::context_messages`] replays a non-empty `text`
     /// verbatim as the user-role message the model actually read.
     HookNote(HookNote),
+    /// A `/goal` event (`docs/slash-commands/goal.md` *Notes*): its one `◎`
+    /// line — none for a goal's first turn, which the `Goal set` line
+    /// already announced — and the text the agent read, which
+    /// [`crate::context::context_messages`] replays as a user-role message
+    /// where it sits. Recorded only between turns.
+    Goal(GoalNote),
 }
 
 /// One hook-injected conversation entry — see

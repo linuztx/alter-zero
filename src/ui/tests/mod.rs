@@ -30,6 +30,7 @@ mod effort_view;
 mod export_view;
 mod file_cell;
 mod footer;
+mod goal;
 mod header;
 mod hook_cell;
 mod hooks_view;
