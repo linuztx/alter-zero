@@ -300,14 +300,15 @@ store-local file), no prompts, all stdio detached.
   `checkpoint::cwd_scope(cwd, env)` — the categorical guard above, fed `$HOME`,
   `config::config_home()`, `config::checkpoints_root()` and `config::tmp_dir()`
   — **and** a `git` on `PATH`, found by looking rather than running
-  (`checkpoint::git_on_path`: a spawned `git --version` cost every launch a
-  process, checkpoints on or off; `docs/performance/startup.md`). Whether that
-  git runs is asked once, of a store that is on, before its first use
-  (`CheckpointStore::confirm_git` with `git_available`, at the top of
-  `seed_checkpoints` or when the `/settings` knob turns checkpoints on); one
-  that does not retires the store as `disable()` does. Root: `ALTER_ZERO_CHECKPOINTS_DIR`, else
-  `~/.alter-zero/checkpoints` (the `ALTER_ZERO_SESSIONS_DIR` pattern; the smoke
-  test points it at a temp dir).
+  (`checkpoint::git_available`, through `git_on_path`: a spawned
+  `git --version` cost every launch a process, checkpoints on or off;
+  `docs/performance/startup.md`). Whether that git runs is asked once, of a
+  store that is on, before its first use (`CheckpointStore::confirm_git` with
+  `git_runs`, at the top of `seed_checkpoints` or when the `/settings` knob
+  turns checkpoints on); one that does not retires the store as `disable()`
+  does. Root: `ALTER_ZERO_CHECKPOINTS_DIR`, else `~/.alter-zero/checkpoints`
+  (the `ALTER_ZERO_SESSIONS_DIR` pattern; the smoke test points it at a temp
+  dir).
 - **The pre-flight probe** then runs in `seed_checkpoints`, between `init` and
   the pristine snapshot — the last moment before the first frame at which the
   feature can still decide not to run. Over budget it calls `disable()`,

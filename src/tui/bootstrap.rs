@@ -637,12 +637,8 @@ impl<'t> Session<'t> {
             },
         )
         .err();
-        let checkpoints_capable = store_root.is_some()
-            && refusal.is_none()
-            && checkpoint::git_on_path(
-                std::env::var_os("PATH").as_deref(),
-                alter_zero::subprocess::is_executable_file,
-            );
+        let checkpoints_capable =
+            store_root.is_some() && refusal.is_none() && checkpoint::git_available();
         let mut checkpoints =
             CheckpointStore::new(store_root.as_deref(), &cwd, checkpoints_capable);
         checkpoints.set_enabled(settings.checkpoints_active());
@@ -945,8 +941,7 @@ impl<'t> Session<'t> {
         // it once before its first use, and one that is off spawns nothing
         // (docs/performance/startup.md). A git that does not run takes the
         // row away as quietly as a missing one does.
-        if self.checkpoints.is_enabled() && !self.checkpoints.confirm_git(checkpoint::git_available)
-        {
+        if self.checkpoints.is_enabled() && !self.checkpoints.confirm_git(checkpoint::git_runs) {
             self.sync_setting_availability();
             return Ok(());
         }

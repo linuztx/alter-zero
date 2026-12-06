@@ -296,7 +296,7 @@ impl Session<'_> {
                 // now; one that does not run makes the row unavailable
                 // (docs/performance/startup.md).
                 if self.checkpoints.is_enabled()
-                    && !self.checkpoints.confirm_git(checkpoint::git_available)
+                    && !self.checkpoints.confirm_git(checkpoint::git_runs)
                 {
                     self.sync_setting_availability();
                     refused = true;

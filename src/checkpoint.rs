@@ -29,7 +29,7 @@
 //! most likely and least wanted.
 //!
 //! Whether there is a `git` at all is answered by *looking* on `PATH`
-//! ([`git_on_path`]), because the `/settings` row needs the answer at every
+//! ([`git_available`]), because the `/settings` row needs the answer at every
 //! launch and a spawned `git --version` put a process ahead of every first
 //! frame; a store that is on runs git once before its first use
 //! ([`CheckpointStore::confirm_git`], `docs/performance/startup.md`).
@@ -574,19 +574,39 @@ pub fn git_on_path(path: Option<&std::ffi::OsStr>, is_executable: impl Fn(&Path)
     crate::subprocess::find_on_path(GIT_BINARY, path, is_executable).is_some()
 }
 
+/// Whether a `git` is on this process's `PATH`: [`git_on_path`] over it,
+/// asking [`subprocess::is_executable_file`] of each candidate. A lookup,
+/// never a spawn — what the boundary asks at every launch to decide the
+/// `/settings` **Checkpoints** row's availability (`docs/performance/startup.md`).
+///
+/// [`subprocess::is_executable_file`]: crate::subprocess::is_executable_file
+#[must_use]
+pub fn git_available() -> bool {
+    git_on_path(
+        std::env::var_os("PATH").as_deref(),
+        crate::subprocess::is_executable_file,
+    )
+}
+
 /// Whether `git --version` runs and succeeds — a process spawn, so it is
 /// asked only where checkpoints are about to be used
 /// ([`CheckpointStore::confirm_git`]), never to decide availability at launch
-/// ([`git_on_path`] does that by looking).
+/// ([`git_available`] does that by looking).
 #[must_use]
-pub fn git_available() -> bool {
-    std::process::Command::new("git")
+pub fn git_runs() -> bool {
+    version_runs(std::ffi::OsStr::new(GIT_BINARY))
+}
+
+/// Whether `program --version` runs and exits successfully, its output
+/// discarded: [`git_runs`], over any program.
+fn version_runs(program: &std::ffi::OsStr) -> bool {
+    std::process::Command::new(program)
         .arg("--version")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status()
-        .is_ok_and(|s| s.success())
+        .is_ok_and(|status| status.success())
 }
 
 /// The isolated git object store behind the checkpoint feature — the I/O
@@ -693,9 +713,9 @@ impl CheckpointStore {
     }
 
     /// Make sure, once, that git really runs before this store is used.
-    /// Capability only *looked* for a `git` on `PATH` ([`git_on_path`]); a
+    /// Capability only *looked* for a `git` on `PATH` ([`git_available`]); a
     /// store that is on asks `git_runs` the first time (the boundary passes
-    /// [`git_available`]), and a store that is off is never asked, so a launch
+    /// [`git_runs`]), and a store that is off is never asked, so a launch
     /// with checkpoints off spawns nothing (`docs/performance/startup.md`).
     /// A git that does not run retires the store like a refused probe
     /// ([`disable`]). Returns whether the store is on.
@@ -998,6 +1018,17 @@ mod tests {
             ],
             "stops at the first directory that has one"
         );
+    }
+
+    #[test]
+    fn a_program_runs_when_its_version_flag_succeeds() {
+        // What `git_runs` asks of git, asked of programs every Unix has:
+        // `false` fails even given `--version`, and a missing one never runs.
+        assert!(version_runs(std::ffi::OsStr::new("true")));
+        assert!(!version_runs(std::ffi::OsStr::new("false")));
+        assert!(!version_runs(std::ffi::OsStr::new(
+            "alter-zero-no-such-program"
+        )));
     }
 
     #[test]
