@@ -43,8 +43,9 @@ release heading when a version is cut.
   makes `/model` switches and `/settings` changes that rebuild the backend
   quicker. The built-in skills and agent types on disk are compared with this
   release's copies before anything is hashed, so a relaunch hashes none of
-  them. Together the first frame comes about 3 ms sooner
-  (`docs/performance/startup.md`).
+  them, and `providers.toml` and the `/login` key store are read once per
+  launch instead of three times. Together the first frame comes about 3 ms
+  sooner (`docs/performance/startup.md`).
 
 ### Fixed
 

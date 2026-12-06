@@ -310,16 +310,18 @@ impl<'t> Session<'t> {
                     .as_deref(),
             ),
         });
+        // The provider table and the `/login` key store, read once for the
+        // launch: the walk below, the MCP servers' protected variables and
+        // the model session all start from these (docs/performance/startup.md).
+        let launch_providers = config::LaunchProviders::read(home.as_deref());
         // The walk runs before the settings and the backend are known, so it
-        // judges the seeded `imagegen` skill by the sign-in alone — read the
-        // way `ModelSession::resolve` reads it — and is walked again below
-        // where the session's own verdict differs (the Image generation or
-        // Tools row off, the offline dummy).
-        let imagegen_provisional = imagegen_setup.is_some() && {
-            let (providers, _) = config::startup_providers(home.as_deref());
-            let env_file = config::load_env_file(config::env_file_path().as_deref());
-            config::chatgpt_signin_id(&providers, &env_file).is_some()
-        };
+        // judges the seeded `imagegen` skill by the sign-in alone — from the
+        // very table and store `ModelSession::resolve` is handed — and is
+        // walked again below where the session's own verdict differs (the
+        // Image generation or Tools row off, the offline dummy).
+        let imagegen_provisional = imagegen_setup.is_some()
+            && config::chatgpt_signin_id(&launch_providers.providers, &launch_providers.env_file)
+                .is_some();
         let (mut found_skills, walk_errors) = alter_zero::llm::skill::load_skills(
             &cwd,
             config::config_home().as_deref(),
@@ -450,7 +452,7 @@ impl<'t> Session<'t> {
         let (mcp_tx, mcp_rx) = tokio::sync::mpsc::unbounded_channel();
         let mcp_manager = alter_zero::llm::mcp::McpManager::new(
             mcp_tx,
-            super::mcp::load_mcp_sources(&cwd, &trust, &plugins),
+            super::mcp::load_mcp_sources(&cwd, &trust, &plugins, &launch_providers.providers),
         );
         if settings.mcp {
             mcp_manager.start_connections();
@@ -538,6 +540,7 @@ impl<'t> Session<'t> {
             round_budget.as_ref(),
             &system_prompt,
             imagegen_setup,
+            launch_providers,
         );
         // The walk above judged the `imagegen` built-in by the sign-in alone;
         // where the session does not offer the tool after all, the skill goes

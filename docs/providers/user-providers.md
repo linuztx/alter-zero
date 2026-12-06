@@ -377,7 +377,9 @@ goes too, at the next re-read, and a restart leaves the file alone to decide.
   the file `~`-relative; `startup_providers` falls back to the built-ins, and
   `ModelSession::reload_providers`, run whenever `/login` or `/model` opens,
   to the session's own table, handing in the provider in use;
-  `Session::report_provider_issues` raises the toast.
+  `Session::report_provider_issues` raises the toast. A launch reads the file
+  once, with the key store (`LaunchProviders`), for the skills walk, the MCP
+  servers and the model session alike (`docs/performance/startup.md`).
 
 ## Testing
 

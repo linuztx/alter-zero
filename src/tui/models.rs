@@ -287,13 +287,17 @@ impl ModelSession {
         round_budget: Option<&alter_zero::llm::agent::RoundBudget>,
         system_prompt_flags: &super::startup::SystemPromptFlags,
         imagegen: Option<alter_zero::llm::imagegen::ImagegenSetup>,
+        launch: config::LaunchProviders,
     ) -> Self {
-        let (providers, provider_issues) = config::startup_providers(home);
-        // The persistent API-key store: `.env` in the config home (or
-        // `ALTER_ZERO_ENV_FILE`), written by the `/login` flow and consulted
-        // during key resolution (a real process env var still wins).
-        let env_file_path = config::env_file_path();
-        let env_file = config::load_env_file(env_file_path.as_deref());
+        // The provider table and the persistent API-key store — `.env` in
+        // the config home, or `ALTER_ZERO_ENV_FILE` — as bootstrap read them
+        // for the whole launch.
+        let config::LaunchProviders {
+            providers,
+            issues: provider_issues,
+            env_file_path,
+            env_file,
+        } = launch;
         // OpenAI rotates a refresh token as it is used, and the rotation
         // happens deep on a backend thread with no path in hand — so tell the
         // module where the store is, once. Without this the retired token

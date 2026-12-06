@@ -17,7 +17,8 @@
 //! must never kill the TUI, so [`save_selection`] / [`save_setting`] /
 //! [`save_permissions`] swallow their errors.
 //!
-//! See `docs/llm/llm.md`, `docs/tools/permissions.md`, `docs/sessions/checkpoint.md`.
+//! See `docs/llm/llm.md`, `docs/tools/permissions.md`, `docs/sessions/checkpoint.md`,
+//! `docs/performance/startup.md`.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -133,6 +134,38 @@ pub(crate) fn startup_providers(home: Option<&Path>) -> (ProvidersFile, Vec<Stri
         let issue = format!("{reason} — using the built-in providers");
         (ProvidersFile::builtin(), vec![issue])
     })
+}
+
+/// The provider table and the `/login` key store as a launch reads them:
+/// once, before the skills walk, whose `imagegen` verdict needs the sign-in,
+/// and handed on to the MCP sources and the model session rather than read
+/// again by each — every read parses the built-in table
+/// (`docs/performance/startup.md`).
+pub(crate) struct LaunchProviders {
+    /// [`startup_providers`]' table.
+    pub(crate) providers: ProvidersFile,
+    /// …and what was wrong with the file, for the model session's toast.
+    pub(crate) issues: Vec<String>,
+    /// Where the key store lives ([`env_file_path`]), if anywhere.
+    pub(crate) env_file_path: Option<PathBuf>,
+    /// The key store, written by the `/login` flow and consulted during key
+    /// resolution (a real process env var still wins).
+    pub(crate) env_file: EnvFile,
+}
+
+impl LaunchProviders {
+    /// Read both, as this launch finds them.
+    pub(crate) fn read(home: Option<&Path>) -> Self {
+        let (providers, issues) = startup_providers(home);
+        let env_file_path = env_file_path();
+        let env_file = load_env_file(env_file_path.as_deref());
+        Self {
+            providers,
+            issues,
+            env_file_path,
+            env_file,
+        }
+    }
 }
 
 /// The environment variable a provider's API key is read from (its `api_key_env`

@@ -18,13 +18,15 @@ use super::{config, host};
 /// merged approval-aware (`docs/config/config-review.md`) — an enabled project
 /// server shadows the user's, one waiting for the review or declined is
 /// listed but held — plus this project's disabled set, the token-store path,
-/// and the timeout knobs. Pure parse/merge over boundary reads. Without a
+/// the timeout knobs, and every key variable of the launch's `providers`.
+/// Pure parse/merge over boundary reads. Without a
 /// project layer (`ALTER_ZERO_PROJECT_CONFIG` off) no project file
 /// contributes at all.
 pub(crate) fn load_mcp_sources(
     cwd: &Path,
     trust: &super::trust::TrustState,
     plugins: &alter_zero::plugins::LoadedPlugins,
+    providers: &alter_zero::llm::ProvidersFile,
 ) -> McpSources {
     let project = cwd.display().to_string();
     let user_path = config::mcp_user_file_path();
@@ -132,11 +134,10 @@ pub(crate) fn load_mcp_sources(
     config::remove_retired_mcp_era_cache();
     // Every provider's key variable — what a project's remote server may not
     // have expanded into its URL or headers.
-    let (providers, _) = config::startup_providers(home.as_deref());
     let protected_env = providers
         .providers
         .keys()
-        .map(|id| config::key_env_name(&providers, id))
+        .map(|id| config::key_env_name(providers, id))
         .collect();
     McpSources {
         entries,

@@ -65,7 +65,8 @@ x86-64 Linux container (glibc 2.39) whose `PATH` has 16 entries, `git` in the
 
 Before this work the app's own time was **5.7 ms**: 0.7 ms to its query and
 5.0 ms from the answer to its first frame, with a provider configured and
-checkpoints off (the default).
+checkpoints off (the default). It is **2.8 ms** now, measured in the same
+sitting.
 
 The part from `main` to the first frame was taken apart with timing marks put
 in `tui::bootstrap` for the investigation (not kept). Of 6.0 ms there:
@@ -101,6 +102,7 @@ Every change is in the work after the terminal's answer.
 | [Looking for git instead of running it](#looking-for-git-instead-of-running-it) | 1.4 ms |
 | [Assembling the tool set once](#assembling-the-tool-set-once) | 1.0 ms |
 | [Comparing the built-ins before hashing them](#comparing-the-built-ins-before-hashing-them) | 0.1–0.2 ms |
+| [Reading the provider files once](#reading-the-provider-files-once) | 0.4 ms |
 
 ### Looking for git instead of running it
 
@@ -178,3 +180,19 @@ hashes could be made at build time, but only with a second build of `sha2`
 for the build script in every release build, and a build script that does a
 second, unrelated job (`build.rs` lays out the idle text and nothing else).
 Not taken.
+
+### Reading the provider files once
+
+`providers.toml` and the `/login` key store, `.env`, were read at three
+points of every launch — for the skills walk's verdict on the `imagegen`
+skill, which needs the ChatGPT sign-in; for the MCP servers' protected
+variables; and by the model session — and each read parsed the built-in
+provider table, 35 providers in 21 KB of TOML, before laying the user's file
+over it: 0.16 ms a parse by a micro-measure.
+
+Now bootstrap reads both once, before the walk (`tui::config::LaunchProviders`),
+and hands them on: the walk, `load_mcp_sources` and `ModelSession::resolve`
+start from the very same table, so they can no longer disagree about a file
+that changed on disk mid-launch either. A re-read mid-session
+(`ModelSession::reload_providers`, when `/login` or `/model` opens) reads the
+file afresh, as before. The probe puts the first frame 0.4 ms sooner.
