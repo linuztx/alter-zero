@@ -76,3 +76,35 @@ refused for reasons that have not changed: packed relative relocations need a
 newer glibc than the release promises, and a fixed-address executable gives
 up address-space randomisation (`docs/performance/binary-size.md`
 *Linker settings*, `docs/performance/text-layout.md`).
+
+## What each change bought
+
+Each row is the probe's own-time median before and after the change, measured
+back to back.
+
+| Change | Before | After |
+| --- | --- | --- |
+| [Looking for git instead of running it](#looking-for-git-instead-of-running-it) | 5.7 ms | 3.8 ms |
+
+### Looking for git instead of running it
+
+The `/settings` **Checkpoints** row says *unavailable* where checkpoints can't
+run, and one reason is a missing `git`. That was decided by spawning
+`git --version` at every launch — checkpoints on or off, and off is the
+default — so the first frame waited on a fork, an `exec` that searched `PATH`
+(13 failed tries before `/usr/bin` here), and git's own startup: 1.5 ms by the
+trace, 1.9 ms by the probe.
+
+Availability now *looks*: `checkpoint::git_on_path` walks `PATH` and asks
+whether each directory holds an executable `git`, a `stat` apiece and no
+process. Whether the git found actually runs is asked only of a store that is
+on, once, before its first use: `CheckpointStore::confirm_git` at the top of
+`seed_checkpoints`, or when the `/settings` knob turns checkpoints on in a
+session that started with them off. A git that is there but does not run
+retires the store as the pre-flight probe does, and the row goes unavailable;
+a launch with checkpoints off starts no process at all. With checkpoints on
+nothing changes: the one `git --version` moved from availability to first use
+(`docs/sessions/checkpoint.md` *Wiring*).
+
+The check that the gap was the spawn: with a `PATH` that holds no git, so that
+neither build starts one, the two measured 4.1 and 3.9 ms.

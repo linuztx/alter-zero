@@ -16,6 +16,7 @@
 use std::io;
 
 use alter_zero::app::ToastKind;
+use alter_zero::checkpoint;
 use alter_zero::images::{self, DEFAULT_FONT_SIZE, ImagePolicy};
 use alter_zero::project_doc;
 use alter_zero::settings::{SettingAvailability, SettingKey};
@@ -264,6 +265,8 @@ impl Session<'_> {
         // the same purge a resize runs. The encoded pictures go with it: the
         // new width is a different placement (`docs/rendering/images.md`).
         let mut rebuild = false;
+        // Set when turning checkpoints on found a git that does not run.
+        let mut refused = false;
         match key {
             // Offering (or withholding) the tools changes the request's shape,
             // so the backend is rebuilt around the new tool set — and the
@@ -288,6 +291,16 @@ impl Session<'_> {
             // *capable* store on or off — docs/sessions/checkpoint.md).
             SettingKey::Checkpoints => {
                 self.checkpoints.set_enabled(settings.checkpoints_active());
+                // A session launched with checkpoints off never ran git (its
+                // capability only looked on `PATH`), so turning them on asks
+                // now; one that does not run makes the row unavailable
+                // (docs/performance/startup.md).
+                if self.checkpoints.is_enabled()
+                    && !self.checkpoints.confirm_git(checkpoint::git_available)
+                {
+                    self.sync_setting_availability();
+                    refused = true;
+                }
             }
             // Reload (or drop) the project's AGENTS.md right away, so Ctrl+D
             // shows the change before the next turn re-reads it.
@@ -379,7 +392,9 @@ impl Session<'_> {
         // (`docs/config/settings.md`, `docs/config/per-directory-state.md`). The Telemetry
         // and Show tips rows were written above, to their own files: a
         // user's choice, not a directory's.
-        if !matches!(key, SettingKey::Telemetry | SettingKey::Tips) {
+        // A row that went unavailable under the cycle is not written, like
+        // any unavailable row (`docs/config/settings.md`).
+        if !refused && !matches!(key, SettingKey::Telemetry | SettingKey::Tips) {
             config::save_setting(
                 self.settings_path.as_deref(),
                 &self.cwd.display().to_string(),
@@ -387,7 +402,12 @@ impl Session<'_> {
                 &settings,
             );
         }
-        let value = settings.value_text(key, self.app.permission_mode());
+        // Read back after the arm: what the row shows now, which a refusal
+        // above has changed.
+        let value = self
+            .app
+            .settings()
+            .value_text(key, self.app.permission_mode());
         self.toast(format!("{}: {value}", key.label()), ToastKind::Info);
         // Turned on, a config problem MCP kept quiet about while it was off
         // is said now — after the row's own toast, which it outranks.

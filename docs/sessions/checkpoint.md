@@ -296,8 +296,13 @@ store-local file), no prompts, all stdio detached.
   `checkpoint::enabled_by_env(ALTER_ZERO_CHECKPOINTS)` **and**
   `checkpoint::cwd_scope(cwd, env)` — the categorical guard above, fed `$HOME`,
   `config::config_home()`, `config::checkpoints_root()` and `config::tmp_dir()`
-  — **and** a `git` binary being present (probed last, so a refused cwd never
-  even spawns git). Root: `ALTER_ZERO_CHECKPOINTS_DIR`, else
+  — **and** a `git` on `PATH`, found by looking rather than running
+  (`checkpoint::git_on_path`: a spawned `git --version` cost every launch a
+  process, checkpoints on or off; `docs/performance/startup.md`). Whether that
+  git runs is asked once, of a store that is on, before its first use
+  (`CheckpointStore::confirm_git` with `git_available`, at the top of
+  `seed_checkpoints` or when the `/settings` knob turns checkpoints on); one
+  that does not retires the store as `disable()` does. Root: `ALTER_ZERO_CHECKPOINTS_DIR`, else
   `~/.alter-zero/checkpoints` (the `ALTER_ZERO_SESSIONS_DIR` pattern; the smoke
   test points it at a temp dir).
 - **The pre-flight probe** then runs in `seed_checkpoints`, between `init` and
@@ -345,9 +350,11 @@ per working directory (`docs/config/per-directory-state.md`) and defaults to `fa
 frame, which is not something to run in a tree you did not choose it for.
 Cycling the knob on in a directory records `"checkpoints": true` there;
 `ALTER_ZERO_CHECKPOINTS=1` turns it on for a run without saving anything (and
-`=0`, or `false`/`no`/`off`, off). Either way it runs only when a `git` binary
-is present **and the cwd is a project worth snapshotting** (both halves of the
-guard above); a missing git or no writable root disables it silently.
+`=0`, or `false`/`no`/`off`, off). Either way it runs only when a `git` on
+`PATH` runs **and the cwd is a project worth snapshotting** (both halves of the
+guard above); a missing git or no writable root disables it silently, and so
+does a git that is found but fails `git --version` at first use. Turning the
+knob on mid-session in that case leaves the row unavailable and unsaved.
 
 Both guards are **unconditional** — an explicit `ALTER_ZERO_CHECKPOINTS=1`
 doesn't override either, because they are answers to "can this run without

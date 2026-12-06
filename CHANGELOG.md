@@ -32,6 +32,15 @@ release heading when a version is cut.
   command, key and command-line option and a troubleshooting page. The
   README links each one from where it is relevant (`docs/guides/README.md`).
 
+### Changed
+
+- **Faster startup.** The first frame no longer waits for a `git --version`
+  run that only decided whether the `/settings` **Checkpoints** row is
+  available: the launch looks for `git` on `PATH` instead, and runs it only
+  when checkpoints are on. With checkpoints off, the default, starting Alter
+  Zero no longer starts any other process, and its first frame comes about
+  2 ms sooner (`docs/performance/startup.md`).
+
 ### Fixed
 
 - **Much less CPU while the app waits on you.** Left at a permission prompt

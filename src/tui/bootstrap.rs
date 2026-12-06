@@ -608,7 +608,10 @@ impl<'t> Session<'t> {
         // object store — never the user's real .git — that snapshots the whole cwd
         // per turn so a /resume or Esc-Esc backtrack can reset the code, not just
         // the transcript. Whether this host *can* snapshot at all is a `git`
-        // binary being present and the cwd being a project in the first place
+        // binary on `PATH` — looked for, not run: spawning it here cost every
+        // launch a process, checkpoints on or off, and `seed_checkpoints` runs
+        // it only for a store that is on (docs/performance/startup.md) — and
+        // the cwd being a project in the first place
         // (`cwd_scope` — never a filesystem root, the home dir or an ancestor of
         // it, alter-zero's own state dir, a pseudo-filesystem, or a shared
         // scratch parent like `/tmp`): the session-start snapshot below runs before the
@@ -630,8 +633,12 @@ impl<'t> Session<'t> {
             },
         )
         .err();
-        let checkpoints_capable =
-            store_root.is_some() && refusal.is_none() && checkpoint::git_available();
+        let checkpoints_capable = store_root.is_some()
+            && refusal.is_none()
+            && checkpoint::git_on_path(
+                std::env::var_os("PATH").as_deref(),
+                checkpoint::is_executable_file,
+            );
         let mut checkpoints =
             CheckpointStore::new(store_root.as_deref(), &cwd, checkpoints_capable);
         checkpoints.set_enabled(settings.checkpoints_active());
@@ -929,6 +936,15 @@ impl<'t> Session<'t> {
         scoped_out: Option<CheckpointRefusal>,
         wanted: bool,
     ) -> io::Result<()> {
+        // Capability only looked for git on `PATH`; a store that is on runs
+        // it once before its first use, and one that is off spawns nothing
+        // (docs/performance/startup.md). A git that does not run takes the
+        // row away as quietly as a missing one does.
+        if self.checkpoints.is_enabled() && !self.checkpoints.confirm_git(checkpoint::git_available)
+        {
+            self.sync_setting_availability();
+            return Ok(());
+        }
         if self.checkpoints.init().is_err() {
             return Ok(());
         }
