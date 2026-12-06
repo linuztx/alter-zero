@@ -103,6 +103,7 @@ Every change is in the work after the terminal's answer.
 | [Assembling the tool set once](#assembling-the-tool-set-once) | 1.0 ms |
 | [Comparing the built-ins before hashing them](#comparing-the-built-ins-before-hashing-them) | 0.1–0.2 ms |
 | [Reading the provider files once](#reading-the-provider-files-once) | 0.4 ms |
+| [Checkpoints on: no git maintenance after a snapshot](#checkpoints-on) | 2.0 ms, with checkpoints on |
 
 ### Looking for git instead of running it
 
@@ -196,3 +197,27 @@ start from the very same table, so they can no longer disagree about a file
 that changed on disk mid-launch either. A re-read mid-session
 (`ModelSession::reload_providers`, when `/login` or `/model` opens) reads the
 file afresh, as before. The probe puts the first frame 0.4 ms sooner.
+
+### Checkpoints on
+
+With checkpoints on, a launch takes the session-start snapshot before its
+first frame (`docs/sessions/checkpoint.md`): on a warm store that is five git
+processes — `git --version` to confirm git runs, `git ls-files` for the size
+probe, `git add -A`, `git commit` and `git rev-parse HEAD` — about 2 ms each.
+`git commit` started a sixth, `git maintenance run --auto`, which has nothing
+to do in a store that never collects garbage (`gc.auto=0`): the store's
+commit now passes `-c maintenance.auto=false`, and git's own trace shows no
+child (`a_snapshot_starts_no_git_maintenance`). The first frame comes 2.0 ms
+sooner with checkpoints on (1.9 and 2.1 ms in two runs), and every turn's
+end-of-turn snapshot is 2 ms cheaper too.
+
+The app's own time with checkpoints on is 11.9 ms. What is left is the
+snapshot itself, and it sits before the first frame on purpose: it records
+the tree as it was before anything this session does, and nothing may write
+the tree before it has. Taking it on a worker after the first frame would
+leave the first frame at its checkpoints-off time, but every path that can
+write the tree — a turn's tools, a `!` shell command, a restore on `/resume`
+or a backtrack, `/clear`'s fresh snapshot — would have to wait for it. That
+is a change to the feature's design rather than to its cost, and is not made
+here.
+

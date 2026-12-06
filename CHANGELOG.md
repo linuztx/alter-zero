@@ -45,7 +45,9 @@ release heading when a version is cut.
   release's copies before anything is hashed, so a relaunch hashes none of
   them, and `providers.toml` and the `/login` key store are read once per
   launch instead of three times. Together the first frame comes about 3 ms
-  sooner (`docs/performance/startup.md`).
+  sooner (`docs/performance/startup.md`). With checkpoints on, every snapshot,
+  at startup and at each turn's end, starts one git process fewer: 2 ms
+  saved each time.
 
 ### Fixed
 

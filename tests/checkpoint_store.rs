@@ -416,3 +416,50 @@ fn probe_reports_running_out_of_time_as_its_own_verdict() {
     assert_eq!(cost.outcome, ProbeOutcome::OutOfTime);
     assert_eq!(cost.refusal(), Some(CheckpointRefusal::TooSlow));
 }
+
+// ===== what a snapshot costs (docs/performance/startup.md) =====
+
+/// Every process git starts while the store works, as git's own trace logs
+/// it: trace2 is read from the global config alone, and the store keeps its
+/// own (`GIT_CONFIG_GLOBAL`), so the log needs nothing from the store but a
+/// line in that file.
+fn trace_children(root: &Path, work: &Path, log: &Path) {
+    fs::write(
+        store_git_dir(root, work).join("config.global"),
+        format!("[trace2]\n\tnormalTarget = {}\n", log.display()),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_snapshot_starts_no_git_maintenance() {
+    if !git_available() {
+        return;
+    }
+    // `git commit` starts `git maintenance run --auto` after every commit,
+    // and in a store that never collects garbage (`gc.auto=0`) it has
+    // nothing to do: a process for nothing, before the first frame and at
+    // every turn's end.
+    let root = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let work = work.path();
+    let store = store(root.path(), work);
+    let log = root.path().join("trace2.log");
+    trace_children(root.path(), work, &log);
+    write(work, "a.txt", "one\n");
+    store.snapshot("first").expect("snapshot");
+    // A git that reads no global config of the store's (before 2.32, which
+    // brought `GIT_CONFIG_GLOBAL`) writes no trace to read the children from.
+    let Ok(trace) = fs::read_to_string(&log) else {
+        eprintln!("git wrote no trace; skipping");
+        return;
+    };
+    assert!(
+        trace.contains("cmd_name commit"),
+        "the commit is in the trace:\n{trace}"
+    );
+    assert!(
+        !trace.contains("cmd_name maintenance"),
+        "no maintenance ran:\n{trace}"
+    );
+}
