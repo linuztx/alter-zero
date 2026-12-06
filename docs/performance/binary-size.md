@@ -403,8 +403,12 @@ the markdown, the wrap — now optimised for size, where a code reply's time is
 median and 99th percentile moved by less than 0.1 ms either way: 0.25 →
 0.24 ms and 0.49 → 0.55 ms under prose, 0.29 → 0.28 ms and 0.55 → 0.58 ms
 under code. Resident memory under a stream stayed within 2%. At rest a
-session held 2 MB more (11.1 → 13.0 MB): the idle layout's list names the
-functions of a build that inlined differently (`docs/performance/text-layout.md`).
+configured session held 4.7 MB more read from disk, 8.77 → 13.46 MB
+(`scripts/text_layout.sh measure`), and that was the idle layout's list,
+which names the functions of the build it was taken from: 350 of those this
+one runs at rest were not on it. Taken again, 8.22 MB — half a megabyte
+under opt-level 3, since the code a session runs is smaller too
+(`docs/performance/text-layout.md`).
 
 **The picture paths** — where the split costs most, since what this crate
 instantiates is optimised for size and no loop is vectorised. The reader

@@ -272,8 +272,12 @@ costs — a 64 kB window — until the list is taken again, so the figure creeps
 back toward the old one a window at a time rather than falling off a cliff.
 A change to how `dist` is optimised stales the whole list at once: it moves
 what is inlined where, so a session at rest runs other functions than the
-ones listed. Take the list again at each release, after a toolchain bump and
-after a change to `[profile.dist]`:
+ones listed. Optimising it for size (`docs/performance/binary-size.md`) left
+350 of the 1,379 functions a configured session ran off the list — 92 kB of
+code, and scattered through the rest of it they brought nearly every window
+back: 13.46 MB read from disk, where the opt-level 3 build held 8.77 MB under
+the list taken from it. Taken again, 8.22 MB. Take the list again at each
+release, after a toolchain bump and after a change to `[profile.dist]`:
 
 ```bash
 scripts/text_layout.sh profile            # builds release and dist, profiles both, rewrites the list

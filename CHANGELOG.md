@@ -38,15 +38,17 @@ release heading when a version is cut.
   21.0 MB, and its download 7.3 MB instead of 9.6 MB.** The release build is
   optimised for size outside the crates that drawing, streaming and pictures
   spend their time in, so a reply renders as fast as before; streaming prose
-  and shrinking or drawing a picture cost somewhat more CPU. Code that was
-  compiled several times over, the agent loop and the image decoders, is
-  compiled once. The binary is stripped of its symbol table: a crash still
-  says which file and line it happened at, but a `RUST_BACKTRACE=1`
-  backtrace no longer names functions. Hook matchers no longer carry the
-  Unicode property tables behind `\p{Greek}` and its kin, which a tool name
-  has no use for: `\w`, `\d`, `\s`, `\b` and `(?i)` still cover all of
-  Unicode, and a matcher that uses a property class is skipped with a
-  warning, like one that does not compile
+  and shrinking or drawing a picture cost somewhat more CPU. A session at
+  rest holds less memory too, since the code it runs is smaller: signed in
+  and idle, 7.6 MB instead of 8.8 MB, or 8.1 MB instead of 9.7 MB once read
+  back from disk. Code that was compiled several times over, the agent loop
+  and the image decoders, is compiled once. The binary is stripped of its
+  symbol table: a crash still says which file and line it happened at, but
+  a `RUST_BACKTRACE=1` backtrace no longer names functions. Hook matchers no
+  longer carry the Unicode property tables behind `\p{Greek}` and its kin,
+  which a tool name has no use for: `\w`, `\d`, `\s`, `\b` and `(?i)` still
+  cover all of Unicode, and a matcher that uses a property class is skipped
+  with a warning, like one that does not compile
   (`docs/performance/binary-size.md`).
 
 ### Fixed
