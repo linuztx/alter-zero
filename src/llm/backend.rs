@@ -3514,6 +3514,55 @@ mod tests {
     }
 
     #[test]
+    fn the_tool_set_is_the_same_whatever_order_its_tools_attach_in() {
+        // The set leads every request, and a provider's prompt cache keys on
+        // that prefix (docs/llm/prompt-caching.md): a rebuild that attached
+        // the same tools in another order must offer the same set, in the
+        // same order, serialized the same.
+        let skills = || {
+            crate::skills::SkillRegistry::new(vec![crate::skills::SkillMetadata {
+                name: "commit".to_string(),
+                description: "d".to_string(),
+                dir: std::path::PathBuf::from("/s/commit"),
+                path: std::path::PathBuf::from("/s/commit/SKILL.md"),
+                plugin: None,
+            }])
+        };
+        let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let agents = AgentRegistry::new(events);
+        let one_way = LlmBackend::configure(ModelConfig::fallback(), None, true)
+            .with_agents(agents.clone())
+            .with_ask(AskGate::new())
+            .with_tasks(crate::tasks::TaskRegistry::new())
+            .with_skills(skills())
+            .with_imagegen(imagegen_setup());
+        let other_way = LlmBackend::configure(ModelConfig::fallback(), None, true)
+            .with_imagegen(imagegen_setup())
+            .with_skills(skills())
+            .with_tasks(crate::tasks::TaskRegistry::new())
+            .with_ask(AskGate::new())
+            .with_agents(agents);
+        assert_eq!(one_way.tool_set().specs, other_way.tool_set().specs);
+        assert_eq!(
+            ReplySource::tool_definitions(&one_way),
+            ReplySource::tool_definitions(&other_way)
+        );
+        let names = tool_names(&one_way);
+        for offered in [
+            "agent",
+            "askuserquestion",
+            "taskcreate",
+            "skill",
+            "imagegen",
+        ] {
+            assert!(
+                names.contains(&offered.to_string()),
+                "{offered} missing from {names:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_backend_assembles_its_tool_set_once_when_first_read() {
         // docs/performance/startup.md: the boundary builds a backend before
         // the first frame and nothing reads its tools until after it, so a

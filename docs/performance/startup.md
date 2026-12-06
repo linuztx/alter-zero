@@ -200,7 +200,8 @@ frame, or a `[PROMPT]`'s turn, which needs it sooner. An attachment after
 that read empties it, and the next read assembles it again. A unit test
 counts the assemblies. The set is built in one fixed order whatever order
 the handles came in, so it is the same request prefix a provider's prompt
-cache keys on (`docs/llm/prompt-caching.md`).
+cache keys on (`docs/llm/prompt-caching.md`), and
+`the_tool_set_is_the_same_whatever_order_its_tools_attach_in` holds it there.
 
 A backend with agents, tasks, ask and a skill took 560 µs to build one
 attachment at a time. It now takes 7 µs to build and 95 µs more to
