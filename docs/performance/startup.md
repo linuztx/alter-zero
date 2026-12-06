@@ -65,10 +65,14 @@ x86-64 Linux container (glibc 2.39) whose `PATH` has 16 entries, `git` in the
 
 ## Where the time went
 
-Before this work the app's own time was **5.7 ms**: 0.7 ms to its query and
-5.0 ms from the answer to its first frame, with a provider configured and
-checkpoints off (the default). It is **2.8 ms** now, measured in the same
-sitting.
+Before this work the app's own time was **5.7 ms**, with a provider
+configured and checkpoints off (the default): 0.6 ms to its query and the
+rest from the answer to its first frame. It is **2.4 ms** now: the same
+0.6 ms to the query, then 1.8 ms. Separate runs against the stand-in wander
+— five over three sittings put this build at 2.3 to 3.0 ms and the one
+before it at 5.7 to 6.3 ms — so the change itself is measured in turns
+(`--against`): the build with this work paints its first frame **3.4 ms**
+sooner, over 41 pairs and again over 101.
 
 The part from `main` to the first frame was taken apart with timing marks put
 in `tui::bootstrap` for the investigation (not kept). Of 6.0 ms there:
@@ -85,7 +89,7 @@ in `tui::bootstrap` for the investigation (not kept). Of 6.0 ms there:
 | The first draw | 0.21 ms | |
 | Some forty other steps | 1.2 ms | none above 0.17 ms |
 
-The 0.7 ms before the query is the loader and the runtime: mapping the
+The 0.6 ms before the query is the loader and the runtime: mapping the
 binary, the relocations a position-independent executable needs, tokio, the
 CLI. The two ways to make the loader's share smaller were already weighed and
 refused for reasons that have not changed: packed relative relocations need a
@@ -275,7 +279,7 @@ cost, and is not made here.
 
 ## What is left
 
-Of the 2.8 ms the app now takes of its own, about 0.7 ms comes before the
+Of the 2.4 ms the app now takes of its own, about 0.6 ms comes before the
 query: the loader and the runtime (above). After the answer, by the trace
 above, the largest steps are each a fraction of a millisecond, and none of
 them starts a process or reads a file twice: the backend's info for the

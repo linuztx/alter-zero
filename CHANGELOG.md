@@ -45,7 +45,7 @@ release heading when a version is cut.
   release's copies before anything is hashed, and this release's own hashes
   are taken when it is built, so a relaunch hashes nothing at all, and
   `providers.toml` and the `/login` key store are read once per
-  launch instead of three times. Together the first frame comes about 3 ms
+  launch instead of three times. Together the first frame comes 3.4 ms
   sooner (`docs/performance/startup.md`). A long input history no longer holds
   up the first frame either: it is read on a thread while the rest of the
   launch runs, which takes another 3.5 ms off a launch whose history is at its
