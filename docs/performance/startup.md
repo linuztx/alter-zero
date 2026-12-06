@@ -144,6 +144,23 @@ A configured launch's first frame came 13.97 ms after the spawn before
 these and 10.22 ms after, and one with a full input history 18.79 ms
 before and 11.62 ms after.
 
+Three more followed, each a build on the one before, compared in a second
+run with the baseline and the last build above, a hundred launches of each:
+
+| After | `demo` | `configured` | `history` | `checkpoints` |
+| --- | --- | --- | --- | --- |
+| Nothing: the baseline | 5.07 | 6.76 | 10.79 | 20.29 |
+| The fixes above | 2.58 | 3.40 | 4.00 | 16.92 |
+| No `git maintenance` after a checkpoint commit | 2.33 | 3.27 | 3.62 | 14.68 |
+| `git` run once before a store's first use | 2.35 | 3.30 | 3.59 | 16.43 |
+| The backend's tool set assembled when first read | 2.37 | 2.71 | 2.99 | 15.76 |
+
+The first two change only a launch with checkpoints on: in the other
+columns they moved by up to 0.4 ms, which is this run's noise. Against the
+baseline in the same run, a configured launch's first frame now comes
+9.92 ms after the spawn instead of 13.69, and one with checkpoints on
+22.86 ms after instead of 27.72.
+
 ### `git` is looked up on `PATH`, not run
 
 Whether checkpoints can work at all depends on a `git` being there
@@ -162,8 +179,9 @@ runs. A store that is on asks that once, before its first use
 `/settings` row turns checkpoints on), so a `git` that is there but broken,
 such as macOS's `/usr/bin/git` before the command line tools are installed,
 still makes the **Checkpoints** row unavailable instead of leaving snapshots
-that record nothing. A launch with checkpoints off, which is most of them,
-starts no process to ask.
+that record nothing. That puts the process back in a launch with
+checkpoints on, 1.75 ms in the second run above; a launch with them off,
+which is most of them, starts no process to ask.
 
 ### The backend's tool set is assembled once, when first read
 
@@ -186,9 +204,10 @@ cache keys on (`docs/llm/prompt-caching.md`).
 
 A backend with agents, tasks, ask and a skill took 560 µs to build one
 attachment at a time. It now takes 7 µs to build and 95 µs more to
-assemble its set when first read. A launch runs that code cold, so the
-set built once rather than once per attachment took more than that off
-`configured` in the run above, 0.57 ms. The demo builds no backend.
+assemble its set when first read. A launch runs that code cold, so it
+bought more than that: the set built once rather than once per attachment
+took 0.57 ms off `configured` in the first run, and assembling it after
+the first frame 0.59 ms more in the second. The demo builds no backend.
 
 ### `providers.toml` is read once per launch
 
@@ -245,6 +264,19 @@ sync hashes nothing, which a unit test counts.
 That took 0.34 ms off a configured launch and 0.45 ms off the demo. What is
 left of the sync, reading the copies and the record, takes about 0.1 ms.
 
+### A checkpoint commit starts no maintenance
+
+After a commit, git starts `git maintenance run --auto`, a second process
+that decides whether the repository needs housekeeping, and a launch with
+checkpoints on waited for it in the session-start snapshot, as every turn's
+snapshot did after it. The checkpoint store never collects garbage
+(`gc.auto=0`, so every snapshot stays reachable across a restore's reset),
+which leaves that process nothing to do. The snapshot's commit now runs
+with `-c maintenance.auto=false`, and a test traces the commit's children
+to hold it (`a_snapshot_starts_no_git_maintenance`,
+`docs/sessions/checkpoint.md`). That took 2.24 ms off a launch with
+checkpoints on, more than the `git --version` above puts back.
+
 ## Considered and refused
 
 - **The dynamic loader.** The binary is position-independent and starts with
@@ -259,13 +291,15 @@ left of the sync, reading the copies and the record, takes about 0.1 ms.
   every session, including the many that never show code
   (`docs/performance/memory.md`).
 - **The checkpoint snapshot on a worker.** With checkpoints on, the
-  session-start snapshot is 13.4 ms of the 16.7 a launch spends in-process
-  once the store holds the tree: `git ls-files` to price it, then `add -A`,
-  `commit` and `rev-parse`. On a worker it would overlap the first frame,
+  session-start snapshot is most of what a launch spends in-process once the
+  store holds the tree, 13.4 ms of 16.7 before its commit stopped starting
+  maintenance: `git ls-files` to price it, then `add -A`, `commit` and
+  `rev-parse`. On a worker it would overlap the first frame,
   but it is the record of the tree before the session touched it, so
   everything that can write to the tree would have to wait for it first: the
   first turn's tools, a `!` command, and the SessionStart hooks, which start
   as soon as the first frame is queued. A wait missed in any of them records
   the session's own edit as part of the tree it started from, and a rewind to
   the first message then keeps that edit. Checkpoints are off unless a
-  directory turns them on, and a launch with them off runs no `git` at all.
+  directory turns them on, and a launch with them off runs no `git` at all,
+  not even `git --version`.
