@@ -45,6 +45,8 @@ loopback port that nothing on the way to the first frame calls. (A file
 standing alone, `ALTER_ZERO_PROVIDERS_FILE`, would skip the built-in table
 and time a launch nobody has.) `--offline` times the offline demo, `--cwd
 DIR` starts somewhere else and `--env KEY=VALUE` adds to the environment.
+The input history starts empty; `--history N` gives every launch N entries
+of it, as a long-time user's has (the app keeps the newest 10,000).
 Telemetry and the update check are off, so nothing leaves the machine.
 
 A change is measured with `--against PATH`, which puts the build before it

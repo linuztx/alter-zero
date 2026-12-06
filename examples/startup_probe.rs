@@ -33,8 +33,9 @@
 //! the first frame calls; `--offline`
 //! times the offline demo instead. `--cwd DIR` launches in `DIR` rather than
 //! a small generated project, and `--env KEY=VALUE` (repeatable) adds to the
-//! environment. Telemetry and the update check are off, so nothing leaves
-//! the machine.
+//! environment. `--history N` starts every launch with N entries of input
+//! history, a long-time user's (the app keeps the newest 10,000). Telemetry
+//! and the update check are off, so nothing leaves the machine.
 
 #[cfg(unix)]
 mod probe {
@@ -61,12 +62,13 @@ mod probe {
         offline: bool,
         cwd: Option<PathBuf>,
         env: Vec<(String, String)>,
+        history: usize,
     }
 
     fn usage() -> ! {
         eprintln!(
             "usage: startup_probe [--bin PATH] [--against PATH] [--runs N] [--warmup N] \
-             [--offline] [--cwd DIR] [--env KEY=VALUE]..."
+             [--offline] [--cwd DIR] [--env KEY=VALUE]... [--history N]"
         );
         std::process::exit(2);
     }
@@ -80,6 +82,7 @@ mod probe {
             offline: false,
             cwd: None,
             env: Vec::new(),
+            history: 0,
         };
         let mut args = std::env::args().skip(1);
         while let Some(arg) = args.next() {
@@ -91,6 +94,7 @@ mod probe {
                 "--warmup" => options.warmup = value().parse().unwrap_or_else(|_| usage()),
                 "--offline" => options.offline = true,
                 "--cwd" => options.cwd = Some(PathBuf::from(value())),
+                "--history" => options.history = value().parse().unwrap_or_else(|_| usage()),
                 "--env" => {
                     let pair = value();
                     let (key, val) = pair.split_once('=').unwrap_or_else(|| usage());
@@ -215,6 +219,9 @@ mod probe {
         for (path, contents) in project {
             std::fs::write(root.join(path), contents).expect("write the project");
         }
+        if options.history > 0 {
+            write_history(&root.join("cfg/history.jsonl"), options.history);
+        }
         let dir = |name: &str| root.join(name).display().to_string();
         let mut env: Vec<(String, String)> = vec![
             ("PATH".into(), std::env::var("PATH").unwrap_or_default()),
@@ -253,6 +260,38 @@ mod probe {
         }
         env.extend(options.env.iter().cloned());
         env
+    }
+
+    /// `entries` lines of input history in the app's own format, each a
+    /// prompt of a dozen words as a person types them, oldest first.
+    fn write_history(path: &Path, entries: usize) {
+        const WORDS: [&str; 16] = [
+            "fix", "the", "failing", "test", "in", "parser", "why", "does", "cargo", "build",
+            "refactor", "module", "add", "a", "flag", "for",
+        ];
+        let mut body = String::new();
+        let mut seed = 0x2545_f491_u64;
+        for index in 0..entries {
+            let mut text = String::new();
+            for _ in 0..12 {
+                // xorshift: the same history every run, with no dependency.
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                if !text.is_empty() {
+                    text.push(' ');
+                }
+                text.push_str(WORDS[usize::try_from(seed % 16).unwrap_or(0)]);
+            }
+            let ts = 1_790_000_000 + u64::try_from(index).unwrap_or(0);
+            body.push_str(&alter_zero::history::history_line(
+                "startup-probe",
+                ts,
+                &text,
+            ));
+            body.push('\n');
+        }
+        std::fs::write(path, body).expect("write the input history");
     }
 
     fn command(cwd: &Path, env: &[(String, String)], program: &[String]) -> String {
