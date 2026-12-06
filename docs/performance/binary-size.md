@@ -265,6 +265,23 @@ tables came back through it. `vendor/syntect/Cargo.toml` now asks for none
 (`vendor/README.md`). Together: **20,759,248 bytes** (−254,104, nearly all of
 it `.rodata`), the archive 9,616,146.
 
+### The agent loop, compiled once: −54 KB
+
+`llm::agent::run_agent` drives a turn's tool loop, and it takes its five
+seams — a round's request, a tool call, the inputs that arrived meanwhile, a
+batch of subagents, the permission gate — as `impl FnMut` closures, so its
+tests can hand it fakes. A function generic over its closures is compiled
+once for every set of closure types it is called with, and three places run
+the loop with closures of their own: the lead's turn, a subagent's run and a
+subagent's background summary. Three copies of a 62 KB function.
+
+`run_agent` now only turns its closures into trait objects and hands them to
+the loop under it, which is generic over nothing (`Seams` in
+`src/llm/agent.rs`). The callers and the tests are unchanged, and a dynamic
+call per seam per round is nothing beside the request each round makes.
+**20,705,528 bytes** (−53,720: the two copies, less what the dynamic calls
+cost), the archive 9,593,591.
+
 ## Measured and refused
 
 ### Stripping the symbol table: −1.77 MB, −0.44 MB of the archive
