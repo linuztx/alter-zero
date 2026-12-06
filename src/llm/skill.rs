@@ -1967,6 +1967,43 @@ mod tests {
     }
 
     #[test]
+    fn a_launch_over_the_built_ins_as_written_hashes_nothing() {
+        // A returning user's launch finds every built-in as this release
+        // wrote it: each copy is compared with the binary's own, whose hash
+        // the build took, so a launch with nothing to sync hashes nothing
+        // (docs/performance/startup.md).
+        let root = tempfile::tempdir().expect("tempdir");
+        let seeded = sync_builtin_skills(root.path(), true);
+        assert!(seeded.errors.is_empty(), "{:?}", seeded.errors);
+
+        let before = crate::builtins::hashed_bytes();
+        let again = sync_builtin_skills(root.path(), true);
+
+        assert!(again.errors.is_empty(), "{:?}", again.errors);
+        assert!(again.updated.is_empty() && again.removed.is_empty() && again.offered.is_empty());
+        assert_eq!(
+            crate::builtins::hashed_bytes() - before,
+            0,
+            "the bytes a launch with nothing to sync hashed"
+        );
+    }
+
+    #[test]
+    fn the_build_hashed_every_built_in_skill_file_as_embedded() {
+        // The sync takes this release's hashes from `build.rs`, so they must
+        // be the hashes of exactly the bytes this binary carries: an edit the
+        // build missed would make every copy read as the user's own.
+        for (relative, contents) in BUILTIN_SKILL_FILES {
+            let key = crate::builtins::BuiltinKind::Skills.history_key(relative);
+            assert_eq!(
+                crate::builtins::built_hash(&key, contents),
+                Some(crate::builtins::sha256_hex(contents.as_bytes()).as_str()),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
     fn every_built_in_file_is_in_the_shipped_history() {
         // An install an older release made is recognised — and so updated —
         // only while the version it holds is listed, so a change to a

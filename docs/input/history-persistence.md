@@ -157,6 +157,15 @@ and `save_settings`):
   buffer (`history::write_history_line`), never built in memory first. Done once
   at startup; the tiny race with a concurrent instance's append is accepted
   (codex accepts eventual consistency here too).
+- **On a thread**: `load()` runs on a thread of its own
+  (`load_in_background`), started early in `Session::bootstrap`, so the first
+  frame never waits on a long history (`docs/performance/startup.md`). The
+  entries are seeded by `Session::settle_input_history` the first time
+  anything may read or add to them: a terminal event (↑, Ctrl+R, a send), a
+  `[PROMPT]` recorded after them, or the shutdown, which so never cuts a
+  compaction off part way. Each waits for whatever of the read is left, and
+  nothing at all once it is seeded. A thread that cannot start loads where
+  it was asked; one that panicked is no history, like an unreadable file.
 - **`append(texts)`**: build every `history_line(session_id, now, text)` + `\n`
   into one buffer and write it with a single `O_APPEND` `write_all` (atomic up to
   `PIPE_BUF`), creating the parent dir + a `0o600` file on first write. An input

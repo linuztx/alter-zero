@@ -133,12 +133,15 @@ ceilings are there for anyone who wants a hard one. `0` renders in the dim
 ### Unavailable settings
 
 A knob can be **unavailable** rather than merely off: checkpoints are not
-supported on native Windows. On Unix they need a `git` binary, a config home,
-a cwd the feature will snapshot (`checkpoint::cwd_scope`
+supported on native Windows. On Unix they need a `git` on `PATH` that runs, a
+config home, a cwd the feature will snapshot (`checkpoint::cwd_scope`
 — not `/tmp`, `~`, `~/.alter-zero`, or a system tree), and a working tree small
 enough for the per-turn cost budget (the pre-flight probe, which retires the
-store with `CheckpointStore::disable` when it isn't). None of that changes
-mid-session. Such a row renders its value dim as `false (unavailable)`, cycling
+store with `CheckpointStore::disable` when it isn't). Only one of those can
+change mid-session: the launch looks for git without running it
+(`docs/performance/startup.md`), so a session started with checkpoints off asks
+whether it runs when the row is turned on, and a git that does not run takes
+the row away then. Such a row renders its value dim as `false (unavailable)`, cycling
 it raises an explanatory toast, and it is never written to the settings file —
 so a session in `~` doesn't persist "checkpoints off" into every later project.
 [`SessionSettings::availability`] carries the boundary's verdict, injected at

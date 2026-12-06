@@ -6,7 +6,9 @@
 //! the backend attaches a gate that already knows this project's rules), the
 //! banner is committed before the startup directive's transcript, and the
 //! `/resume` picker opens last so it covers a screen that already has its first
-//! frame scheduled.
+//! frame scheduled. Everything here runs before that first frame, so it is
+//! also what a launch waits on: what each step costs, and what was moved out
+//! of the way, is `docs/performance/startup.md`.
 //!
 //! Two things it deliberately does **not** do: create the `EventStream` before
 //! the viewport's cursor query (invariant 1 — `main.rs` has already run `init`,
@@ -91,16 +93,16 @@ impl<'t> Session<'t> {
         // How the local clock reads an instant — the /usage page's reset
         // times (docs/slash-commands/usage.md), the set_clock pattern.
         app.set_local_offset(host::local_offset);
-        // The persistent input history (docs/input/history-persistence.md): load the
-        // JSONL file and seed `App::input_history` before the first paint, so ↑/↓
-        // recall and Ctrl+R search span past sessions. New submissions are
-        // appended per loop iteration (`take_unpersisted_inputs`).
+        // The persistent input history (docs/input/history-persistence.md): the
+        // JSONL file is read on a thread, and seeds `App::input_history` when
+        // something first may need it (`Session::settle_input_history`), so
+        // ↑/↓ recall and Ctrl+R search span past sessions and the first frame
+        // does not wait on a long one (docs/performance/startup.md). New
+        // submissions are appended per loop iteration (`take_unpersisted_inputs`).
         let hist_store = InputHistoryStore::new();
         // A headless prompt is no recall entry (docs/cli/headless.md), so its
         // session has none to seed either.
-        if !headless {
-            app.seed_input_history(hist_store.load());
-        }
+        let history_load = (!headless).then(|| hist_store.load_in_background());
         // The working directory keys every per-directory file below
         // (docs/config/per-directory-state.md) — the two looks here, the `/model`
         // selection and `/settings` knobs further down, the permission rules.
@@ -306,16 +308,20 @@ impl<'t> Session<'t> {
                     .as_deref(),
             ),
         });
+        // `providers.toml` and the key store, read once for the launch
+        // (docs/performance/startup.md): the walk below judges the `imagegen`
+        // skill by the sign-in they hold, the MCP sources keep every
+        // provider's key variable out of a project server's config, and
+        // `ModelSession::resolve` takes both over to pick the model.
+        let startup_providers = config::startup_providers(home.as_deref());
+        let env_file = config::load_env_file(config::env_file_path().as_deref());
         // The walk runs before the settings and the backend are known, so it
         // judges the seeded `imagegen` skill by the sign-in alone — read the
         // way `ModelSession::resolve` reads it — and is walked again below
         // where the session's own verdict differs (the Image generation or
         // Tools row off, the offline dummy).
-        let imagegen_provisional = imagegen_setup.is_some() && {
-            let (providers, _) = config::startup_providers(home.as_deref());
-            let env_file = config::load_env_file(config::env_file_path().as_deref());
-            config::chatgpt_signin_id(&providers, &env_file).is_some()
-        };
+        let imagegen_provisional = imagegen_setup.is_some()
+            && config::chatgpt_signin_id(&startup_providers.0, &env_file).is_some();
         let (mut found_skills, walk_errors) = alter_zero::llm::skill::load_skills(
             &cwd,
             config::config_home().as_deref(),
@@ -446,7 +452,7 @@ impl<'t> Session<'t> {
         let (mcp_tx, mcp_rx) = tokio::sync::mpsc::unbounded_channel();
         let mcp_manager = alter_zero::llm::mcp::McpManager::new(
             mcp_tx,
-            super::mcp::load_mcp_sources(&cwd, &trust, &plugins),
+            super::mcp::load_mcp_sources(&cwd, &trust, &plugins, &startup_providers.0),
         );
         if settings.mcp {
             mcp_manager.start_connections();
@@ -516,6 +522,8 @@ impl<'t> Session<'t> {
         let mut models = ModelSession::resolve(
             &cwd,
             home.as_deref(),
+            startup_providers,
+            env_file,
             scratchpad_dir.as_deref(),
             &registry,
             &agent_registry,
@@ -603,8 +611,8 @@ impl<'t> Session<'t> {
         // The filesystem checkpoint store (docs/sessions/checkpoint.md): an isolated git
         // object store — never the user's real .git — that snapshots the whole cwd
         // per turn so a /resume or Esc-Esc backtrack can reset the code, not just
-        // the transcript. Whether this host *can* snapshot at all is a `git`
-        // binary being present and the cwd being a project in the first place
+        // the transcript. Whether this host *can* snapshot at all is a `git` on
+        // `PATH` (looked up, never run) and the cwd being a project in the first place
         // (`cwd_scope` — never a filesystem root, the home dir or an ancestor of
         // it, alter-zero's own state dir, a pseudo-filesystem, or a shared
         // scratch parent like `/tmp`): the session-start snapshot below runs before the
@@ -743,6 +751,7 @@ impl<'t> Session<'t> {
                 .collect(),
             recorder,
             hist_store,
+            history_load,
             checkpoints,
             settings_path,
             tips_saved: Some(tips_file.next),
@@ -925,6 +934,14 @@ impl<'t> Session<'t> {
         scoped_out: Option<CheckpointRefusal>,
         wanted: bool,
     ) -> io::Result<()> {
+        // The launch only looked for git on `PATH`; a store that is on runs
+        // it once before its first use, and one that is off starts nothing
+        // (docs/performance/startup.md). A git that does not run takes the
+        // row away as quietly as a missing one does.
+        if self.checkpoints.is_enabled() && !self.checkpoints.confirm_git(checkpoint::git_runs) {
+            self.sync_setting_availability();
+            return Ok(());
+        }
         if self.checkpoints.init().is_err() {
             return Ok(());
         }
@@ -1174,6 +1191,17 @@ impl<'t> Session<'t> {
         }
     }
 
+    /// Seed the input history read on its thread at startup, waiting for
+    /// what is left of the read: called by whatever may first read or add to
+    /// it — a terminal event, the [PROMPT], the shutdown — so none of them
+    /// meets it unseeded, and the first frame never waits on it
+    /// (`docs/performance/startup.md`). Nothing once it is seeded.
+    pub(crate) fn settle_input_history(&mut self) {
+        if let Some(load) = self.history_load.take() {
+            self.app.seed_input_history(load.wait());
+        }
+    }
+
     /// Commit the startup banner (and a `--continue`/`--resume` load's
     /// transcript) and schedule the first paint — then, for a bare `--resume`,
     /// open the session picker over it.
@@ -1227,6 +1255,9 @@ impl<'t> Session<'t> {
     /// when the run recorded a conversation — the exit hint `main` prints after
     /// the terminal is restored (`docs/cli/cli.md`).
     pub(crate) fn shutdown(mut self) -> Option<String> {
+        // A history still being read finishes, so a compaction the read
+        // started is never cut off part way.
+        self.settle_input_history();
         // The quit arms break before the loop-bottom sync — catch the last
         // change.
         self.recorder

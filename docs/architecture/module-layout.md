@@ -191,7 +191,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `recorder.rs` | `SessionRecorder`: mirroring history to a rollout file (`docs/sessions/resume.md`), holding the conversation's lock exactly while it may write it, and never writing one shown read-only (`docs/sessions/session-lock.md`). |
 | `resume.rs` | Finding recorded sessions on disk, the `/resume` + backtrack arms, and the read-only view's open, retry and fork (`docs/sessions/session-lock.md`). |
 | `session_lock.rs` | The conversation's lock: an exclusive OS lock on a hidden `.{rollout}.lock` beside the rollout, held by the one process that writes it (`docs/sessions/session-lock.md`). |
-| `history_store.rs` | `InputHistoryStore` (`docs/input/history-persistence.md`). |
+| `history_store.rs` | `InputHistoryStore`, and `HistoryLoad`, its startup read on a thread of its own (`docs/input/history-persistence.md`, `docs/performance/startup.md`). |
 | `mascot.rs` | Applying a `/mascot` selection: the per-directory `mascot.json` write + banner repaint (`docs/screen/mascot.md`). |
 | `spinner.rs` | Applying a `/spinner` selection: the per-directory `spinner.json` write + toast (`docs/screen/spinner.md`). |
 | `theme.rs` | Applying a `/theme` selection: the `theme.json` write, the palette switch, the recolouring rebuild (`docs/rendering/theme.md`). |
