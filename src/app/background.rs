@@ -504,8 +504,8 @@ impl App {
     /// companion waiting on its session (the wait ends, the session runs on
     /// — `docs/tools/interactive-shell.md`) or a `!`
     /// shell turn — the only runners that poll the registry's background
-    /// request — **or while a foreground agent group runs** (its wait loop
-    /// polls the same latch and hands the rest of the group over,
+    /// request — **or while a foreground agent group runs** (its wait reads
+    /// the same latch, which wakes it, and hands the rest of the group over,
     /// `docs/agents/agent-tool.md`) **or while an `agentoutput` waits** on an agent
     /// (the wait ends, the agent runs on — `docs/agents/agent-tools.md`). See
     /// `docs/tools/background.md`.

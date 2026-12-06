@@ -9,18 +9,18 @@
 //! produces, and the two texts every resolution needs (the cell display and
 //! the model-facing result) — plus the one piece of cross-thread coordination,
 //! [`AskGate`], the `Arc<Mutex<…>> + Condvar` sibling of
-//! [`crate::permission::PermissionGate`].
+//! [`crate::permission::PermissionGate`], asleep until it is answered or
+//! cancelled (`docs/performance/idle-cpu.md`).
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::task::Waker;
 use std::time::Duration;
 
 use serde::Deserialize;
 
-/// How often [`AskGate::wait`] re-checks its cancel predicate while blocked,
-/// so an Esc/quit reaps the waiting tool thread promptly.
-const WAIT_POLL: Duration = Duration::from_millis(50);
+use crate::stream::CancelToken;
 
 /// How long a question waits on an **idle** user before it resolves
 /// unanswered and the agent carries on without them (`docs/tools/ask.md`). The
@@ -446,9 +446,30 @@ struct GateInner {
 /// decision board. See `docs/tools/ask.md`.
 #[derive(Debug, Clone, Default)]
 pub struct AskGate {
-    inner: Arc<Mutex<GateInner>>,
-    posted: Arc<Condvar>,
+    shared: Arc<GateShared>,
     next: Arc<AtomicU64>,
+}
+
+/// The gate's state and the condvar its waiting threads sleep on — which a
+/// cancelled [`CancelToken`] wakes ([`AskGate::wait`]).
+#[derive(Debug, Default)]
+struct GateShared {
+    inner: Mutex<GateInner>,
+    posted: Condvar,
+}
+
+impl std::task::Wake for GateShared {
+    fn wake(self: Arc<Self>) {
+        self.wake_by_ref();
+    }
+
+    /// A waiting thread's token was cancelled: every waiter looks again.
+    /// Through the lock, which a waiter holds from its look until it sleeps,
+    /// so the notice cannot fall between the two.
+    fn wake_by_ref(self: &Arc<Self>) {
+        drop(self.inner.lock().unwrap_or_else(PoisonError::into_inner));
+        self.posted.notify_all();
+    }
 }
 
 impl AskGate {
@@ -466,28 +487,32 @@ impl AskGate {
     /// Post the user's decision for `id`, waking the thread waiting on it.
     pub fn resolve(&self, id: &str, decision: AskDecision) {
         self.lock().decisions.insert(id.to_string(), decision);
-        self.posted.notify_all();
+        self.shared.posted.notify_all();
     }
 
-    /// Block until `id` is resolved, giving up (with `None`) as soon as
-    /// `cancelled` returns true — so an Esc/quit reaps the waiting tool
-    /// thread. The wait is a condvar with a short timeout, which is what lets
-    /// the predicate be re-checked without the canceller knowing about us.
+    /// Block until `id` is resolved, giving up (with `None`) the moment
+    /// `cancel` trips — so an Esc/quit reaps the waiting tool thread. Asleep
+    /// until one or the other: the token wakes the gate when it is cancelled
+    /// ([`CancelToken::wake_on_cancel`]), so a question left open costs
+    /// nothing while it waits (`docs/performance/idle-cpu.md`).
     #[must_use]
-    pub fn wait(&self, id: &str, cancelled: &dyn Fn() -> bool) -> Option<AskDecision> {
+    pub fn wait(&self, id: &str, cancel: &CancelToken) -> Option<AskDecision> {
+        // Armed before the board's lock is taken, so it is disarmed after
+        // that lock is let go: the token's wake takes the board's lock.
+        let _cancel = cancel.wake_on_cancel(&Waker::from(Arc::clone(&self.shared)));
         let mut guard = self.lock();
         loop {
             if let Some(decision) = guard.decisions.remove(id) {
                 return Some(decision);
             }
-            if cancelled() {
+            if cancel.is_cancelled() {
                 return None;
             }
-            let (next, _) = self
+            guard = self
+                .shared
                 .posted
-                .wait_timeout(guard, WAIT_POLL)
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            guard = next;
+                .wait(guard)
+                .unwrap_or_else(PoisonError::into_inner);
         }
     }
 
@@ -502,9 +527,10 @@ impl AskGate {
     /// leaves the data structurally fine — dropping a decision is better than
     /// wedging the tool thread).
     fn lock(&self) -> std::sync::MutexGuard<'_, GateInner> {
-        self.inner
+        self.shared
+            .inner
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -937,27 +963,37 @@ mod tests {
         let waiter = {
             let gate = gate.clone();
             let id = id.clone();
-            std::thread::spawn(move || gate.wait(&id, &|| false))
+            std::thread::spawn(move || gate.wait(&id, &CancelToken::new()))
         };
         std::thread::sleep(Duration::from_millis(30));
         gate.resolve(&id, AskDecision::Declined);
         assert_eq!(waiter.join().unwrap(), Some(AskDecision::Declined));
     }
 
+    /// A token already cancelled: a wait on it takes only what was posted.
+    fn cancelled() -> CancelToken {
+        let token = CancelToken::new();
+        token.cancel();
+        token
+    }
+
     #[test]
     fn a_cancelled_wait_gives_up_instead_of_wedging_the_thread() {
         let gate = AskGate::new();
         let id = gate.next_id();
-        let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let waiter = {
-            let gate = gate.clone();
-            let id = id.clone();
-            let flag = cancelled.clone();
-            std::thread::spawn(move || gate.wait(&id, &|| flag.load(Ordering::Relaxed)))
-        };
+        let cancel = CancelToken::new();
+        let (done, outcome) = std::sync::mpsc::channel();
+        {
+            let (gate, id, cancel) = (gate.clone(), id.clone(), cancel.clone());
+            std::thread::spawn(move || done.send(gate.wait(&id, &cancel)));
+        }
         std::thread::sleep(Duration::from_millis(30));
-        cancelled.store(true, Ordering::Relaxed);
-        assert_eq!(waiter.join().unwrap(), None, "the wait is not a deadlock");
+        cancel.cancel();
+        assert_eq!(
+            outcome.recv_timeout(Duration::from_secs(10)),
+            Ok(None),
+            "the cancel wakes the wait: it is not a deadlock"
+        );
     }
 
     #[test]
@@ -965,9 +1001,9 @@ mod tests {
         let gate = AskGate::new();
         let id = gate.next_id();
         gate.resolve(&id, AskDecision::Chat);
-        assert_eq!(gate.wait(&id, &|| true), Some(AskDecision::Chat));
+        assert_eq!(gate.wait(&id, &cancelled()), Some(AskDecision::Chat));
         // …and each decision is taken by exactly one waiter.
-        assert_eq!(gate.wait(&id, &|| true), None);
+        assert_eq!(gate.wait(&id, &cancelled()), None);
     }
 
     #[test]
@@ -976,6 +1012,6 @@ mod tests {
         let id = gate.next_id();
         gate.resolve(&id, AskDecision::Declined);
         gate.clear();
-        assert_eq!(gate.wait(&id, &|| true), None);
+        assert_eq!(gate.wait(&id, &cancelled()), None);
     }
 }

@@ -2,22 +2,21 @@
 //! prompt, and the gate the backend thread blocks on. See `docs/tools/permissions.md`.
 //!
 //! Everything here is pure data plus one small piece of cross-thread
-//! coordination ([`PermissionGate`], the `Arc<Mutex<…>> + Condvar` sibling of
-//! [`crate::background::BackgroundRegistry`]). Nothing reads the filesystem or
-//! the environment — the boundary builds a [`PermissionRequest`] and the event
-//! loop resolves it.
+//! coordination: [`PermissionGate`], the `Arc<Mutex<…>> + Condvar` sibling of
+//! [`crate::background::BackgroundRegistry`], whose waiter sleeps until it is
+//! answered or cancelled (`docs/performance/idle-cpu.md`). Nothing reads the
+//! filesystem or the environment — the boundary builds a [`PermissionRequest`]
+//! and the event loop resolves it.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::task::Waker;
 
 use serde::{Deserialize, Serialize};
 
-/// How often [`PermissionGate::wait`] re-checks its cancel predicate while
-/// blocked, so an Esc/quit reaps the waiting tool thread promptly.
-const WAIT_POLL: Duration = Duration::from_millis(50);
+use crate::stream::CancelToken;
 
 /// The session's permission posture — which tool calls ask before running.
 /// Pinned at the footer's right edge (`{model} · {cwd}      auto`), cycled
@@ -1277,9 +1276,30 @@ impl std::fmt::Debug for ShownJobs {
 /// one decision board. See `docs/tools/permissions.md`.
 #[derive(Debug, Clone, Default)]
 pub struct PermissionGate {
-    inner: Arc<Mutex<GateInner>>,
-    posted: Arc<Condvar>,
+    shared: Arc<GateShared>,
     next: Arc<AtomicU64>,
+}
+
+/// The gate's state and the condvar its waiting threads sleep on — which a
+/// cancelled [`CancelToken`] wakes ([`PermissionGate::wait`]).
+#[derive(Debug, Default)]
+struct GateShared {
+    inner: Mutex<GateInner>,
+    posted: Condvar,
+}
+
+impl std::task::Wake for GateShared {
+    fn wake(self: Arc<Self>) {
+        self.wake_by_ref();
+    }
+
+    /// A waiting thread's token was cancelled: every waiter looks again.
+    /// Through the lock, which a waiter holds from its look until it sleeps,
+    /// so the notice cannot fall between the two.
+    fn wake_by_ref(self: &Arc<Self>) {
+        drop(self.inner.lock().unwrap_or_else(PoisonError::into_inner));
+        self.posted.notify_all();
+    }
 }
 
 impl PermissionGate {
@@ -1375,28 +1395,32 @@ impl PermissionGate {
     /// Post the user's decision for `id`, waking the thread waiting on it.
     pub fn resolve(&self, id: &str, decision: PermissionDecision) {
         self.lock().decisions.insert(id.to_string(), decision);
-        self.posted.notify_all();
+        self.shared.posted.notify_all();
     }
 
-    /// Block until `id` is resolved, giving up (with `None`) as soon as
-    /// `cancelled` returns true — so an Esc/quit reaps a waiting tool thread.
-    /// The wait is a condvar with a short timeout, which is what lets
-    /// the predicate be re-checked without the canceller knowing about us.
+    /// Block until `id` is resolved, giving up (with `None`) the moment
+    /// `cancel` trips — so an Esc/quit reaps a waiting tool thread. Asleep
+    /// until one or the other: the token wakes the gate when it is cancelled
+    /// ([`CancelToken::wake_on_cancel`]), so a prompt left open all day
+    /// costs nothing while it waits (`docs/performance/idle-cpu.md`).
     #[must_use]
-    pub fn wait(&self, id: &str, cancelled: &dyn Fn() -> bool) -> Option<PermissionDecision> {
+    pub fn wait(&self, id: &str, cancel: &CancelToken) -> Option<PermissionDecision> {
+        // Armed before the board's lock is taken, so it is disarmed after
+        // that lock is let go: the token's wake takes the board's lock.
+        let _cancel = cancel.wake_on_cancel(&Waker::from(Arc::clone(&self.shared)));
         let mut guard = self.lock();
         loop {
             if let Some(decision) = guard.decisions.remove(id) {
                 return Some(decision);
             }
-            if cancelled() {
+            if cancel.is_cancelled() {
                 return None;
             }
-            let (next, _) = self
+            guard = self
+                .shared
                 .posted
-                .wait_timeout(guard, WAIT_POLL)
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            guard = next;
+                .wait(guard)
+                .unwrap_or_else(PoisonError::into_inner);
         }
     }
 
@@ -1487,15 +1511,17 @@ impl PermissionGate {
     /// leaves the data structurally fine — dropping a decision is better than
     /// wedging every tool thread).
     fn lock(&self) -> std::sync::MutexGuard<'_, GateInner> {
-        self.inner
+        self.shared
+            .inner
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap_or_else(PoisonError::into_inner)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     fn request(kind: PermissionKind, target: &str) -> PermissionRequest {
         PermissionRequest {
@@ -2270,7 +2296,7 @@ mod tests {
         let waiter = {
             let gate = gate.clone();
             let id = id.clone();
-            std::thread::spawn(move || gate.wait(&id, &|| false))
+            std::thread::spawn(move || gate.wait(&id, &CancelToken::new()))
         };
         // Post from "the event loop" once the waiter is surely parked.
         std::thread::sleep(Duration::from_millis(30));
@@ -2281,20 +2307,30 @@ mod tests {
         );
     }
 
+    /// A token already cancelled: a wait on it takes only what was posted.
+    fn cancelled() -> CancelToken {
+        let token = CancelToken::new();
+        token.cancel();
+        token
+    }
+
     #[test]
     fn a_cancelled_wait_gives_up_instead_of_wedging_the_thread() {
         let gate = PermissionGate::new();
         let id = gate.next_id();
-        let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let waiter = {
-            let gate = gate.clone();
-            let id = id.clone();
-            let flag = cancelled.clone();
-            std::thread::spawn(move || gate.wait(&id, &|| flag.load(Ordering::Relaxed)))
-        };
+        let cancel = CancelToken::new();
+        let (done, outcome) = std::sync::mpsc::channel();
+        {
+            let (gate, id, cancel) = (gate.clone(), id.clone(), cancel.clone());
+            std::thread::spawn(move || done.send(gate.wait(&id, &cancel)));
+        }
         std::thread::sleep(Duration::from_millis(30));
-        cancelled.store(true, Ordering::Relaxed);
-        assert_eq!(waiter.join().unwrap(), None, "the wait is not a deadlock");
+        cancel.cancel();
+        assert_eq!(
+            outcome.recv_timeout(Duration::from_secs(10)),
+            Ok(None),
+            "the cancel wakes the wait: it is not a deadlock"
+        );
     }
 
     #[test]
@@ -2304,7 +2340,10 @@ mod tests {
         let gate = PermissionGate::new();
         let id = gate.next_id();
         gate.resolve(&id, PermissionDecision::Approve);
-        assert_eq!(gate.wait(&id, &|| true), Some(PermissionDecision::Approve));
+        assert_eq!(
+            gate.wait(&id, &cancelled()),
+            Some(PermissionDecision::Approve)
+        );
     }
 
     #[test]
@@ -2312,8 +2351,12 @@ mod tests {
         let gate = PermissionGate::new();
         let id = gate.next_id();
         gate.resolve(&id, PermissionDecision::Approve);
-        assert!(gate.wait(&id, &|| false).is_some());
-        assert_eq!(gate.wait(&id, &|| true), None, "the decision was consumed");
+        assert!(gate.wait(&id, &CancelToken::new()).is_some());
+        assert_eq!(
+            gate.wait(&id, &cancelled()),
+            None,
+            "the decision was consumed"
+        );
     }
 
     #[test]
@@ -2322,7 +2365,7 @@ mod tests {
         let id = gate.next_id();
         gate.resolve(&id, PermissionDecision::Approve);
         gate.clear();
-        assert_eq!(gate.wait(&id, &|| true), None);
+        assert_eq!(gate.wait(&id, &cancelled()), None);
     }
 
     /// A job for [`PermissionGate::on_shown`] that counts its runs.

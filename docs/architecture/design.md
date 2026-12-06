@@ -95,10 +95,13 @@ an installer.
   codex); the preview appears only once the reply streams (or a tool runs — a
   running backend tool previews its whole `header + ⎿ Running…` cell, so a long
   command isn't clipped, `docs/tools/tools.md`), and the first chunk flips the arrow
-  `↓`. While a
-  turn is active the draw branch re-arms an animation frame every 32 ms (codex's
-  cadence), so the spinner runs, the shimmer waves, and the timer moves even
-  with no events. On
+  `↓`. While the
+  turn's status line is on screen the draw branch re-arms an animation frame
+  every 32 ms (codex's cadence), so the spinner runs, the shimmer waves, and
+  the timer moves even with no events; anything else that moves with the clock
+  alone — a blinking bullet, a roster counter — books one frame for its next
+  change, and a still screen books none (`ui::animation_frame_in`,
+  `docs/performance/idle-cpu.md`). On
   finish the line is replaced by a dim, committed **`{done verb} for Ns`** summary
   — the past tense of the verb the line wore last (`Hatched for 12s`), the verb
   moving on every 30 s of a turn (`docs/screen/status-indicator.md`) —

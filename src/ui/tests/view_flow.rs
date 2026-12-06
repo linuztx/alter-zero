@@ -402,9 +402,9 @@ fn the_background_managers_details_page_flows_its_top() {
 #[test]
 fn the_details_pages_flowed_top_freezes_while_the_shell_ticks() {
     // The details page live-tails: its runtime advances every second and its
-    // output box grows, at the 32ms animation cadence the open band keeps
-    // running (`App::wants_animation_frames`). Signing those rows would
-    // purge-rebuild the whole screen thirty times a second, so this one page
+    // output box grows with each piece of output, each on a frame of its own
+    // (`ui::animation_frame_in`). Signing those rows would purge-rebuild the
+    // whole screen on every one of those frames, so this one page
     // signs the **shell it describes** instead: the rows committed above the
     // region freeze there, which is what scrollback holds anyway.
     let mut app = tall_background_app();

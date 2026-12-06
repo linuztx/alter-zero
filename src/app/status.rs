@@ -432,7 +432,8 @@ impl App {
     /// [`set_status_times`](App::set_status_times) pattern): time since the loop
     /// started, monotonically increasing. It is a *phase*, not a measurement —
     /// nothing displays it — so its epoch is arbitrary; what matters is that it
-    /// advances with the loop's 32 ms re-arm.
+    /// advances, read at each frame — and the draw tick books one for a
+    /// bullet's next edge ([`crate::ui::animation_frame_in`]).
     ///
     /// One clock for every blinking bullet, so a round's tool cells and its agent
     /// tree blink in unison rather than each on its own timer. Unlike the

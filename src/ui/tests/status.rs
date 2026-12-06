@@ -137,6 +137,36 @@ fn format_elapsed_combines_hours_and_minutes_past_an_hour() {
 }
 
 #[test]
+fn an_elapsed_reading_next_changes_on_its_own_unit() {
+    // The frame a still region books for a counter (`docs/performance/idle-cpu.md`):
+    // a second away while the reading shows seconds, a minute's edge once it
+    // reads `{h}h {m}m`.
+    use crate::app::elapsed_change_in;
+    let ms = std::time::Duration::from_millis;
+    assert_eq!(elapsed_change_in(ms(0)), ms(1000));
+    assert_eq!(elapsed_change_in(ms(4300)), ms(700));
+    assert_eq!(elapsed_change_in(ms(362_250)), ms(750), "6m 2s");
+    assert_eq!(
+        elapsed_change_in(ms(3_599_500)),
+        ms(500),
+        "59m 59s, then 1h 0m"
+    );
+    assert_eq!(elapsed_change_in(ms(3_600_000)), ms(60_000), "1h 0m");
+    assert_eq!(elapsed_change_in(ms(3_725_500)), ms(54_500), "1h 2m");
+    // …each one exactly where the reading turns: still the same a
+    // millisecond short of it, another reading at it.
+    for at in [
+        0, 4300, 59_999, 362_250, 3_599_500, 3_600_000, 3_725_500, 90_061_001,
+    ] {
+        let at = ms(at);
+        let wait = elapsed_change_in(at);
+        let reading = |elapsed: std::time::Duration| format_elapsed(elapsed.as_secs());
+        assert_eq!(reading(at + wait - ms(1)), reading(at), "at {at:?}");
+        assert_ne!(reading(at + wait), reading(at), "at {at:?}");
+    }
+}
+
+#[test]
 fn format_timeout_drops_the_zero_parts_a_limit_has_no_use_for() {
     // The running `bash` cell's `(22s · wait 1m 50s)` clause names the
     // command's timeout beside its ticking elapsed (docs/tools/tool-streaming.md).

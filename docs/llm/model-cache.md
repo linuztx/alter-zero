@@ -226,11 +226,14 @@ unchanged. In order:
 
 **An open picker keeps that true as it sits.** The page is drawn on the
 injected clock (`App::set_model_picker_now`), and nothing else redraws a
-picker no key is pressed in, so an open picker asks for a frame every ten
-seconds (`tui::view`'s `MODEL_PICKER_TICK_INTERVAL`): a list that passes a
-minute while the user reads it gains its `updated 1m ago` and the
-`ctrl+r to refresh` that goes with it within ten seconds. The tick runs
-only while the picker is open, and its frames change nothing else.
+picker no key is pressed in, so an open picker books a frame for the second
+its note next reads differently (`ui::model_view::model_age_change_in`, which
+`ui::animation_frame_in` asks): a list that passes a minute while the user
+reads it gains its `updated 1m ago` and the `ctrl+r to refresh` that goes
+with it in that second, and an `updated 2h ago` is redrawn when it turns
+`3h`, not before. It was a frame every ten seconds, most of them for nothing
+(`docs/performance/idle-cpu.md`). The frame is booked only while the picker
+is open, and never under an overlay.
 
 A search that matches nothing in a kept list carries the same notes after
 `No matching models`, since the model being searched for may have been

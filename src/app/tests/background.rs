@@ -764,7 +764,7 @@ fn a_live_foreground_group_enables_ctrl_b() {
     app.start_agent_group(false, &agent_specs(false));
     assert!(
         app.can_move_to_background(),
-        "a foreground group polls the latch"
+        "a foreground group's wait reads the latch"
     );
     app.finish_agent_group(
         false,

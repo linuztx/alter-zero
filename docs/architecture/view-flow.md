@@ -52,10 +52,10 @@ signs its **rows** — any edit to them re-signs, and the rebuild re-flows the
 new ones. That is every page but the two that move on their own: the
 **streaming strip** (`docs/architecture/strip-flow.md`) and the ↓ manager's **details** page
 live-tails a running shell, so its runtime, its output box and its `Showing N
-lines` caption all move between keystrokes, at the 32 ms cadence an open band
-keeps running (`App::wants_animation_frames`) — the strip moves at the same
-cadence for the same reason. Signing such rows would purge-rebuild the whole
-screen thirty times a second, so each signs **what it is of**
+lines` caption all move between keystrokes — a frame a second for the
+runtime, one for each piece of output (`ui::animation_frame_in`) — and the
+strip moves at a turn's 32 ms cadence. Signing such rows would purge-rebuild
+the whole screen on every one of those frames, so each signs **what it is of**
 (`FlowSign::Frozen`) — the shell the page describes, the call the strip shows —
 and the flowed top **freezes**
 where it was committed — a resize, a walk back to the list or a different

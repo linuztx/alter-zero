@@ -91,8 +91,8 @@ real backend's own latency plays the same role.
   distinct from `session::relative_age`'s single-unit static age label (`2m`,
   `1h`); the same helper formats the `Thinking for {m}` clause and the
   `{done verb} for {n}` summary so all three read alike. The value advances even
-  when no events arrive (the draw branch re-arms an animation frame while a turn
-  is active — see the shimmer section).
+  when no events arrive (the draw branch re-arms an animation frame while the
+  status line is on screen — see the shimmer section).
 - **tokens** — a single cumulative tally for the whole turn (the **user's input**
   message, the reply text, **reasoning deltas**, the **tool-call the model
   generates** (its streamed `name`/`arguments` fragments — counted like reasoning
@@ -172,11 +172,13 @@ outgrew it.
 Time is impure, so — exactly like `docs/rendering/timestamps.md` — it stays in `main.rs`:
 
 - the loop owns `turn_start` / `thinking_start` `Instant`s;
-- while a turn is active the draw branch **re-arms** the next animation frame
-  (`schedule_frame_in(32ms)` — codex's status-widget cadence), so the timer
-  advances and the shimmer sweeps even through event-less pauses (a tool run, a
-  thinking pause); the chain seeds from the Submit keypress's frame and stops by
-  itself on the first draw after the turn ends;
+- while the status line is on screen the draw branch **re-arms** the next
+  animation frame 32 ms out (`ui::animation_frame_in`'s `STATUS_FRAME_INTERVAL`
+  — codex's status-widget cadence), so the timer advances and the shimmer
+  sweeps even through event-less pauses (a tool run, a thinking pause); the
+  chain seeds from the Submit keypress's frame and stops by itself on the first
+  draw after the turn ends, or that a permission prompt or a question takes
+  the region, status line and all (`docs/performance/idle-cpu.md`);
 - before each draw the loop writes the computed `elapsed` / `thinking`
   `Duration`s onto the live status via `App::set_status_times`.
 

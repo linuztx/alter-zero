@@ -1208,9 +1208,11 @@ run_agent (backend thread)          event loop                     user
    Reject → ToolStart + red ToolRejected{display, result}
 ```
 
-`wait` polls its condvar on a short timeout and gives up the moment the turn's
-`CancelToken` trips, so Esc / `/clear` / quit reap a blocked tool thread
-promptly instead of wedging it.
+`wait` sleeps on its condvar until the decision is posted or the turn's
+`CancelToken` trips — a cancelled token wakes the gates its threads wait in
+(`CancelToken::wake_on_cancel`) — so Esc / `/clear` / quit reap a blocked tool
+thread at once instead of wedging it, and a prompt left open all day costs
+nothing while it waits (`docs/performance/idle-cpu.md`).
 
 `run_agent` gained one seam for this — `approve: FnMut(&ToolCallRequest) ->
 Approval` — called immediately **before** each ordinary call's `ToolStart`, so

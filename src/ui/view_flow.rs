@@ -21,8 +21,8 @@
 //! What that signature is computed from is the one per-view choice
 //! ([`FlowSign`]): a page that changes only on a keystroke signs its **rows**,
 //! so any edit to them re-flows; the ↓ manager's details page, which
-//! live-tails a running shell at the open band's 32 ms animation cadence,
-//! signs the **shell it describes** instead and its flowed top freezes in
+//! live-tails a running shell — a frame for each piece of its output, one a
+//! second for its runtime — signs the **shell it describes** instead and its flowed top freezes in
 //! scrollback — frozen text being what scrollback holds anyway, and far
 //! better than the rows landing in no buffer at all (the reported bug).
 
@@ -203,7 +203,7 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
         // The `/spinner` picker is the other page that ticks between
         // keystrokes — every row's spinner and the preview line animate at
         // the 32 ms cadence an open picker keeps running
-        // (`App::wants_animation_frames`) — so, like the manager's details
+        // (`animation_frame_in`) — so, like the manager's details
         // page, it signs the **selection and the query** rather than its
         // rows: were its page ever to flow, a frame would never churn a
         // purge rebuild, while a keystroke that moves the highlight or edits
@@ -316,9 +316,9 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
     }
     if let Some(view) = &app.background_view {
         // The ↓ manager band, last in the render precedence. Its **details**
-        // page live-tails: the runtime advances, the output box fills and the
-        // `Showing N lines` caption follows it, all at the 32 ms cadence an
-        // open band keeps running (`App::wants_animation_frames`). So it is
+        // page live-tails: the runtime advances a second at a time
+        // (`animation_frame_in`), the output box fills and the `Showing N
+        // lines` caption follows it as each piece of output lands. So it is
         // signed on the shell it describes and its flowed top freezes —
         // where before it was skipped into no buffer at all, leaving the
         // conversation running straight into a headless box

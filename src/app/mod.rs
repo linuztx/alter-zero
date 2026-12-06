@@ -148,6 +148,7 @@ pub use self::tools::{
     ERROR_TOOL_OUTPUT, INTERRUPT_TOOL_OUTPUT, LIVE_ACTIVE_SPAN, LiveTail, PathDisplay,
     SettledLines, ToolCall, ToolStatus, apply_tool_screen,
 };
+pub(crate) use self::turn::elapsed_change_in;
 pub use self::turn::{
     CONNECTION_LOST_NOTICE, INTERRUPT_NOTICE, InterruptedTurn, SHELL_VERB, STATUS_VERBS,
     StatusVerb, StreamError, VERB_ROTATION, Withdrawn, format_elapsed, format_timeout,

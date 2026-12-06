@@ -118,7 +118,12 @@ executor (`llm::exec`), and the `!` shell runner:
   arrives at the exit) — tees every byte, as written, to
   `{tasks_dir}/{id}.output` (so the model can `read` interim output), and
   sends `BgEvent::Exited {code, killed}` when the child dies. `BgEvent::Started {id, command, description,
-  from_model}` is sent up front.
+  from_model}` is sent up front. Between chunks the monitor polls what nothing
+  announces — an exit behind a process still holding the output, a terminal
+  session's line mode — every 20 ms while a call waits on the session or
+  output has just arrived, and otherwise every eighth of the quiet so far, a
+  second at most: a server left running all day costs a wakeup a second
+  (`docs/performance/idle-cpu.md`).
 - `adopt(child, chunk_rx, prior, …)` is the **Ctrl+B transfer**: a
   foreground `bash` (or `!` shell) run hands its child + pipe channel +
   already-read output — the bytes as read — to a fresh monitor thread
@@ -127,7 +132,10 @@ executor (`llm::exec`), and the `!` shell runner:
 - `request_background()` / `take_background_request()` is the Ctrl+B flag: the
   loop sets it when a running `bash`/`!` command is on screen; the runner's
   poll loop consumes it (and clears any stale request when a new command
-  starts). At most one command ever runs at a time, so one flag suffices.
+  starts). At most one command ever runs at a time, so one flag suffices. A
+  wait that sleeps instead of polling (a foreground agent group's, a waiting
+  `agentoutput`'s) arms its waker with `on_background_request`, which the
+  raise wakes (`docs/performance/idle-cpu.md`).
 - `kill(id)` / `kill_all()` send `SIGKILL` to the process **group** directly
   (synchronously — quit must not depend on monitor-thread scheduling) after
   marking the task killed, so the monitor reports `killed: true`.
@@ -360,8 +368,8 @@ inside the band.
   box (rounded `╭─╮` border) tailing the last rows of the live output,
   `Showing N lines`, hints `← to go back · Esc/Enter/Space to close · x to
   stop`. The shell keeps streaming into the box (the bg channel schedules
-  frames; the draw tick re-arms ~30fps while the band is open so `Runtime`
-  ticks).
+  frames), and the draw tick books a frame for each second `Runtime` turns
+  (`ui::animation_frame_in`, `docs/performance/idle-cpu.md`).
 - **A page taller than the terminal flows its top into real scrollback**
   (`docs/architecture/view-flow.md`). The band is bottom-anchored like every framed view,
   so its interactive tail — the hints, the closing rule — always stays on
@@ -374,8 +382,9 @@ inside the band.
   keystrokes — `Runtime` ticks, the output box fills — so its flow is signed
   on the shell's id (`ui::view_flow`'s `FlowSign::Frozen`) rather than on its
   rows: the flowed top **freezes** in scrollback where it was committed,
-  instead of re-signing the flow and purge-rebuilding the screen at the
-  band's own ~30 fps. A resize, `←` back to the list, or a different shell
+  instead of re-signing the flow and purge-rebuilding the screen on every
+  frame that moves it — one a second for `Runtime`, one for each piece of
+  output (`ui::animation_frame_in`, `docs/performance/idle-cpu.md`). A resize, `←` back to the list, or a different shell
   re-signs it and the rebuild re-flows the page. Nothing about what the band
   *draws* changes — the anchor, the fields, the box and the hints are exactly
   as they were; the fix is only where the skipped rows go. The list page

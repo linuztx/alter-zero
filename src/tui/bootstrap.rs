@@ -656,6 +656,7 @@ impl<'t> Session<'t> {
             agent_thinking_clocks: HashMap::new(),
             agent_command_clocks: HashMap::new(),
             agent_expiry: HashMap::new(),
+            swept_agent_view: None,
             // Invariant 1: the `EventStream` is created HERE — after
             // `InlineViewport::init` (in `main`) queried the cursor position over
             // stdin, synchronously — so it is the sole stdin reader from now on.

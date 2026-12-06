@@ -722,8 +722,10 @@ prompt stands, with the report's note about the missing Enter. And when the
 probe sees the whole tree at work, the mode asks nothing: a script that turns
 echo off to swallow type-ahead while it works is busy. The monitor reads the
 mode after each chunk of output and on every idle poll (`refresh_line_mode`),
-so a mode switched after the prompt was printed is seen within 20 ms. It is
-detection only: what is typed shows as typed (*Compared with the
+so a mode switched after the prompt was printed is seen within 20 ms while a
+call waits on the session — a call that begins to wait wakes the monitor —
+and within an eighth of its quiet, a second at most, while none does
+(`docs/performance/idle-cpu.md`). It is detection only: what is typed shows as typed (*Compared with the
 terminal-sessions design*).
 
 **A password handed over is answered in the same call.** sudo breaks the line

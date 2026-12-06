@@ -32,6 +32,20 @@ release heading when a version is cut.
   command, key and command-line option and a troubleshooting page. The
   README links each one from where it is relevant (`docs/guides/README.md`).
 
+### Fixed
+
+- **Much less CPU while the app waits on you.** Left at a permission prompt
+  it took 7% of a core for as long as the prompt stayed open; at a question,
+  with finished agents on the roster, in an agent's session view or in the ↓
+  shell manager it redrew an unchanged screen about thirty times a second; a
+  silent background shell was checked fifty times a second; while a
+  subagent's permission prompt waited, the lead checked on its agents thirty
+  times a second; and an open `/model` picker redrew every ten seconds. A
+  still screen now draws nothing and wakes nothing until something on it
+  changes, a thread waiting on you or on its agents sleeps until there is
+  news, and a background shell that has been quiet for a while is checked
+  once a second (`docs/performance/idle-cpu.md`).
+
 ## [0.21.0] - 2026-11-30
 
 ### Added

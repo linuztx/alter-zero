@@ -202,6 +202,11 @@ pub(crate) struct Session<'t> {
     /// When each finished subagent's row should sweep off the roster
     /// (`docs/agents/agent-tool.md`).
     agent_expiry: HashMap<String, Instant>,
+    /// The agent whose session view was open at the last roster sweep. Its
+    /// linger is held while the view is up, and the sweep that first finds
+    /// the view gone starts the full linger over — however long ago the last
+    /// frame came, since a still view books none (`docs/performance/idle-cpu.md`).
+    swept_agent_view: Option<String>,
 
     // ----- the loop's own channels: what wakes it, and what it sends on -----
     //

@@ -877,17 +877,26 @@ impl Session<'_> {
         // chat continuation) is dropped. Only the **row** goes: the registry
         // keeps the agent's conversation and the roster retires its entry, so
         // the lead can still resume it (docs/agents/agent-tools.md *Retention*).
+        //
+        // The view just left counts as still open for this one sweep: a still
+        // session view books no frames (`docs/performance/idle-cpu.md`), so
+        // the last push can be minutes old by the key that leaves it, and
+        // that sweep is what restarts the linger.
         let Session {
             agent_expiry,
             app,
             agent_thinking_clocks,
+            swept_agent_view,
             ..
         } = self;
+        let left = std::mem::replace(swept_agent_view, app.agent_view.clone());
         agent_expiry.retain(|id, deadline| {
             if app.agent(id).is_none_or(|run| !run.status.is_final()) {
                 return false;
             }
-            if app.agent_view.as_deref() == Some(id.as_str()) {
+            if app.agent_view.as_deref() == Some(id.as_str())
+                || left.as_deref() == Some(id.as_str())
+            {
                 *deadline = now + app.agent(id).map_or(AGENT_LINGER, |run| run.linger());
                 return true;
             }
@@ -919,6 +928,35 @@ impl Session<'_> {
         });
         for (id, started) in &self.agent_command_clocks {
             self.app.set_agent_command_elapsed(id, started.elapsed());
+        }
+    }
+
+    /// Book the frames the roster's own work waits on, which nothing on
+    /// screen books (`ui::animation_frame_in` books what moves there,
+    /// `docs/performance/idle-cpu.md`): the sweep at the soonest linger
+    /// deadline of a row not in view, and — while a Tab follow-up waits for
+    /// its agent to settle — the next ask at the status cadence, since the
+    /// registry turning ready sends no event ([`Self::dispatch_agent_followups`]).
+    /// Neither under an overlay, where the chain stops too
+    /// (`docs/architecture/overlay-repaint.md`): the return's first draw
+    /// sweeps and dispatches whatever came due meanwhile.
+    pub(crate) fn schedule_roster_frames(&self) {
+        if self.app.view.is_overlay() {
+            return;
+        }
+        let viewed = self.app.agent_view.as_deref();
+        if let Some(deadline) = self
+            .agent_expiry
+            .iter()
+            .filter(|(id, _)| Some(id.as_str()) != viewed)
+            .map(|(_, deadline)| *deadline)
+            .min()
+        {
+            self.frame
+                .schedule_frame_in(deadline.saturating_duration_since(Instant::now()));
+        }
+        if !self.app.agents_awaiting_followup().is_empty() {
+            self.frame.schedule_frame_in(ui::STATUS_FRAME_INTERVAL);
         }
     }
 }

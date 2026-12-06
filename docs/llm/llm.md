@@ -371,8 +371,8 @@ Enter does to the session and to the directory (`docs/sessions/session-model.md`
   rides the row it is on. **Ctrl+R** asks every provider again whatever the
   cache says (not a plain `r`, which has to keep typing into the search), the
   rows on screen staying put until each answer replaces its own, and an open
-  picker redraws every ten seconds with no key pressed, so a list that ages
-  past a minute while it is read says so (`updated 1m ago`).
+  picker redraws with no key pressed the second its lists read older, so a
+  list that ages past a minute while it is read says so (`updated 1m ago`).
   A **search that matches nothing in the partial list keeps saying
   `Loading models…`** until every provider has answered: a list that is still
   arriving cannot prove a query has no match, and `No matching models` shown

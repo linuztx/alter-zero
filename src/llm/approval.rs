@@ -400,7 +400,7 @@ pub fn approve_call(
         gate.on_shown(&request.id, notify);
     }
     let _ = tx.send(StreamEvent::Permission(request.clone()));
-    let decision = gate.wait(&request.id, &|| cancel.is_cancelled());
+    let decision = gate.wait(&request.id, cancel);
     // Whatever the prompt never showed for is dropped with it.
     gate.forget_shown(&request.id);
     match decision {

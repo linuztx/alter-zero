@@ -96,10 +96,14 @@ Two layers, mirroring background shells (`docs/tools/background.md`):
 Vec<(call_id, output)>`: a round's calls are partitioned (`agent` vs the
 rest); agent calls are handed to the closure (which launches them all
 concurrently, emits the events above, waits for foreground completion —
-polling the parent cancel and the registry's Ctrl+B latch — and returns each
-call's tool result); the rest execute exactly as before; results append in the
-original call order. The closure is a no-op fake in the unit tests and
-`llm::backend`'s real launcher in production.
+`AgentRegistry::wait_for_group`, which ends on the group settling, the parent
+cancel or the Ctrl+B latch, and sleeps until one of the three rings it — and
+returns each call's tool result); the rest execute exactly as before; results
+append in the original call order. The wait used to poll all three every
+30 ms, which kept the lead's thread waking 33 times a second for as long as a
+subagent's permission prompt waited on the user
+(`docs/performance/idle-cpu.md`). The closure is a no-op fake in the unit tests
+and `llm::backend`'s real launcher in production.
 
 ## The registry (`agents::AgentRegistry` — boundary, like `background`)
 
@@ -138,7 +142,12 @@ again (`docs/agents/agent-tools.md` *A resume is news when it starts*).
   (create) and the agent channel (update). A finished agent **lingers** with a
   coloured `◯` (green done / red stopped/failed), then the boundary sweeps it
   (timed in `main.rs` like the toast) — deferred while the user is inside that
-  agent's session. A swept entry **retires** rather than going — the newest
+  agent's session, and re-armed in full by the first sweep after they leave
+  it (`Session::swept_agent_view`), so a row read for minutes still lingers
+  its whole time once left. The sweep runs on a frame booked for the soonest
+  deadline (`Session::schedule_roster_frames`): finished rows on the roster,
+  or a finished agent's view left open, cost no frames until one is due
+  (`docs/performance/idle-cpu.md`). A swept entry **retires** rather than going — the newest
   16 kept with their transcripts, so an agent the lead resumes with
   `agentsend` comes back to the roster whole (`docs/agents/agent-tools.md`). How long
   is the entry's own

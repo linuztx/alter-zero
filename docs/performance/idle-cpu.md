@@ -1,0 +1,232 @@
+# Idle CPU — an app waiting on its user costs nothing
+
+## What is held
+
+The app idles in a terminal all day, so an idle app must cost nothing: while
+nothing on screen moves, no frame is drawn and no thread wakes. A screen
+that moves with the clock alone — a turn's status line, a blinking bullet, a
+counter, a countdown — costs a frame for each change it shows, and no more.
+
+It did not hold. Leaving the app at a permission prompt cost 7% of a core
+for as long as the prompt stayed open, and every other state that could ever
+animate — a question, finished agents on the roster, an agent's session view,
+the ↓ shell manager — repainted an unchanged screen thirty to forty times a
+second. The thread waiting on a permission or a question looked at its cancel
+flag twenty times a second, a background shell's monitor looked at its child
+fifty times a second, however long it sat silent, the lead's thread looked at
+its agents thirty times a second while a subagent's prompt waited on the
+user, and an open `/model` picker redrew every ten seconds for a note that
+changes by the minute. This page is what was measured, what each cost, and
+what guards the fix.
+
+## How it is measured
+
+On Linux, from `/proc`: each thread's on-CPU time
+(`/proc/PID/task/TID/schedstat`, the first field, in nanoseconds) and its
+voluntary context switches (`voluntary_ctxt_switches` in its `status` — every
+time it blocked and was woken again: a wakeup), read at both ends of a window
+in which nothing touches the app. And the bytes it wrote to its terminal over
+the window, through `tmux pipe-pane`: a still screen writes none. `strace -tt
+-p PID` shows what one wakeup is, which is how the timer-wheel steps below
+were found.
+
+**Phase 179** (`scripts/smoke/phases/179-idlecpu.sh`) is the gate: eight
+sessions left in the states below, one window over all of them. The window
+opens once every still screen has gone a second without writing, so the last
+frames a state's own arrival draws are waited out however long a loaded
+machine takes, not guessed at; a screen that never goes quiet opens it at a
+cap and fails in it. A still screen writes no bytes at all. A screen that
+moves with the clock — a question's countdown, the ↓ details page, the agent
+tree blinking over a subagent's prompt — draws a frame each time it changes,
+counted as synchronized updates: too many is waste, and too few is a frame
+the app never booked, which is also the meter's own control (a blind pipe
+would pass every still screen). And, where there is a `/proc`, each state
+has a wakeup budget.
+
+## What it cost, and what it costs now
+
+The release binary on Linux, the offline demo, a 10-second window — wakeups
+summed over every thread, then their CPU:
+
+| The app left… | Before | Now |
+| --- | --- | --- |
+| at the composer, after a turn | 0 · 0 ms | 0 · 0 ms |
+| at a fresh start, the banner still | 0 · 0 ms | 0 · 0 ms |
+| under Ctrl+O or Ctrl+D | 0 · 0 ms | 0 · 0 ms |
+| at a permission prompt | 627 · 727 ms | 0 · 0 ms |
+| at a subagent's permission prompt, its agent tree blinking | 1,327 · 140 ms | 43 · 8.6 ms |
+| at a question, its countdown running | 647 · 124 ms | 22 · 4.7 ms |
+| with finished agents lingering on the roster | 450 · 89 ms | 0 · 0 ms |
+| in a finished agent's session view, for as long as it is open | 452 · 84 ms | 0 · 0 ms |
+| in the `/model` picker | 3 · 0.6 ms | 0 · 0 ms |
+| with a silent shell in the background, from a second after Ctrl+B | 497 · 33 ms | 20 · 1.7 ms |
+| …once it has been quiet ten seconds | 497 · 37 ms | 10 · 0.7 ms |
+| in the ↓ shell manager, over a silent shell | 947 · 153 ms | 18 · 1.4 ms |
+| as a toast fades, its one frame | 3 · 0.3 ms | 3 · 0.5 ms |
+| in the `/spinner` picker, which animates on purpose | 446 · 180 ms | the same |
+
+Four causes, four fixes.
+
+### Frames are booked for the next change, not thirty times a second
+
+The draw tick re-armed a 32 ms frame whenever anything on screen *could*
+animate (`App::wants_animation_frames`): a turn, the ↓ band, the spinner
+picker, any agent on the roster. Only the status line moves all the time — its
+spinner, the verb's shimmer, its timer. Everything else moves rarely, and a
+permission prompt or a finished agent's view not at all, yet each was redrawn
+whole at the status line's rate; a permission prompt's context alone cost
+70 ms of CPU a second to repaint unchanged.
+
+`ui::animation_frame_in` answers the one question the tick needs answered:
+how long until the live region next changes with the clock alone.
+
+- **The status cadence**, `STATUS_FRAME_INTERVAL` (32 ms), while a turn's
+  status line is on screen, and for the `/spinner` picker's preview of it.
+- **Otherwise the soonest change on screen**: a bullet's next blink edge
+  (`tool_pulse_edge_in`, every half period), the next turn of a running
+  command's `(Ns)`, of a running agent's roster counter or of the watched
+  shell's `Runtime` (`app::elapsed_change_in` — the next whole second, the
+  next minute past an hour), the moment the Ctrl+B hint joins a running
+  command, the open group's `⎿` row stepping on through the calls it holds
+  (`App::group_hint_step_in`), and the second an open `/model` picker's
+  `updated 2h ago` reads older (`model_view::model_age_change_in`: the minute
+  a list is old enough to date, then by the minute under an hour, by the
+  hour under a day, by the day after; it kept a frame every ten seconds of
+  its own, `docs/llm/model-cache.md`).
+- **None for a still screen**: a permission prompt over still cells, a
+  finished agent's view, the manager's list, a picker whose lists are not
+  dated, nothing at all. The question modal books none either: its countdown
+  books its own frame a second (`docs/tools/ask.md`).
+
+The boundary adds what only it knows (`Session::schedule_roster_frames`): a
+finished row's linger deadline, the soonest of them, and a 32 ms poll while a
+Tab follow-up waits for its agent to become ready — a flag that flips with no
+event to announce it. Under an alternate-screen overlay none of it is booked,
+as before (`docs/architecture/overlay-repaint.md`). Leaving an agent's view
+restarts its full linger as it always did, which once came free with a sweep
+every frame: the first sweep after the view closes counts it as still open
+(`Session::swept_agent_view`).
+
+What makes the rule trustworthy is a property, not a list: for every state
+`src/ui/tests/animation.rs` builds, the region painted a millisecond before
+the booked frame is the region painted now, and the region painted at the
+frame is not — the frame is never early, never late, never for nothing — and
+a state that books none paints the same an hour later.
+
+### The gates sleep until they are answered or cancelled
+
+A tool thread waiting on the user — `PermissionGate::wait`, `AskGate::wait`
+— slept on its gate's condvar in 50 ms slices, waking to look at its turn's
+`CancelToken`, since nothing told it the token had tripped. Now something
+does: `CancelToken::wake_on_cancel` arms a `Waker` on the token, and `cancel`
+wakes every waker armed. A gate is its own `Wake` — the notice takes the
+gate's lock before it notifies, so it cannot fall between a waiter's look at
+the token and its sleep. The waker is armed for as long as the wait lasts and
+no longer: `wake_on_cancel` hands back a guard (`wake::Armed`) that takes it
+back when the wait ends, however it ends, so a turn that raises a hundred
+prompts leaves nothing on its token. The wait has no timeout left: it ends
+with the decision or the cancel, and Esc reaps the thread at once rather than
+within 50 ms.
+
+### The lead's waits on its agents sleep until something changes
+
+The lead's tool thread waits on its agents in three places: a foreground
+group of them (`run_agent_calls`, and the offline demo's copy of it), a
+waiting `agentoutput`, and an `agentsend` to an agent still letting go of
+its run. Each slept 30 to 50 ms between looks at the agent registry, the
+turn's cancel and the Ctrl+B latch — and a subagent's permission prompt
+holds its group for as long as nobody answers it, so the lead's thread woke
+33 times a second for an unanswered prompt (66 in the offline demo, whose
+copy slept its 30 ms in 20 ms slices).
+
+Each wait now sleeps on a `wake::Bell` of its own: a wake flag that keeps a
+ring that comes before the wait, so a change that lands between a look and
+the sleep is never lost. It arms the bell's waker on the three things it
+reads, each with a guard that takes it back when the wait ends: the
+registry's `Wakes`, woken at every change a wait reads — a call, an update,
+a message read or sent, a settle, a stop, a slot let go
+(`AgentRegistry::on_change`) — the turn's cancel, and the latch
+(`BackgroundRegistry::on_background_request`). `AgentRegistry::wait_for_group`
+is the foreground wait, shared by the backend and the demo. A `Wakes` wakes
+its wakers with its own list unlocked, so a waker that takes a lock of its
+own — a gate's — can never deadlock with a waiter arming or disarming on the
+same source. The cancel token is a `Wakes` too, woken once, when it trips.
+
+### A quiet background shell's monitor backs off
+
+A background shell's monitor thread (`background::MonitorHandle::run`)
+blocked on its output channel for 20 ms at a time, then polled what nothing
+announces: the child's exit while a process it started still holds its
+output, the terminal's line mode, the probe a waiting call needs, the notice
+of a question nobody is waiting on. Fifty wakeups a second, for as long as
+the shell ran.
+
+`monitor_poll_interval` keeps the 20 ms poll while a call waits on the session
+(`SessionIo::unwatched_quiet` is `None` then) and right after output or
+input, and otherwise sleeps an eighth of the quiet so far, at most
+`MONITOR_POLL_MAX` (one second). Whatever comes due at a quiet of T — a
+question's notice at three seconds — is seen by 9T/8, and a server left
+running all day costs a wakeup a second.
+
+Output wakes the monitor as it always did: it blocks on the channel the
+output arrives on. A call that begins to wait wakes it too
+(`SessionIo::begin_wait` → `SessionIo::wake_monitor`), so a wait's probe and
+line mode are as fresh as before however long the session sat quiet: a
+terminal session's monitor is knocked through its own output channel, with
+an empty chunk no reader sends (`monitor_knock`). The knock goes through a
+`Weak` handle on the reader's one sender, so the channel still closes when
+the reader lets go — the monitor's sign that the output is over. A pipe
+task's monitor is not knocked: nothing a call waits for on a pipe depends on
+the poll but an exit behind a process holding the pipes. Once the output is
+over and the command runs on, its exit is polled the same way, the quiet
+counted from the close, so an exit right behind it is still seen within
+20 ms.
+
+## What is left, and why
+
+- **A turn's status line**, and the `/spinner` picker's preview of it: 32 ms
+  frames, because they move continuously. The mascot's animation, when it is
+  on, books its own (`docs/screen/mascot-animation.md`).
+- **A question's countdown**: a frame a second, which costs two wakeups —
+  tokio's timer wheel files a deadline a second away in a 64 ms slot of its
+  second level and wakes at the slot's start to move it down a level, then at
+  the deadline. Every deadline past 64 ms takes those two steps, which is
+  why a toast's one frame costs three wakeups.
+- **The pages that keep a clock of their own**, each only while it is open:
+  the `/login` device page's frame a second for its `mm:ss` countdown
+  (`docs/providers/copilot.md`), the `/plugins` page's second-by-second
+  count while a job runs (`docs/extensions/plugins.md`), and the `/usage`
+  page's frame every five seconds, which also starts the minute re-read
+  that page does over the network by design (`docs/slash-commands/usage.md`).
+- **A background shell**: a look a second once it has been quiet eight
+  seconds — the price of noticing an exit that nothing announces, and a
+  terminal mode switched without a word, within a second.
+- **A subagent's permission prompt**: the lead's live agent tree stays on
+  screen above it, and its bullet blinks — a frame at each turn of the
+  blink, two a second. Its counters move only when the agent does, and the
+  threads under it sleep.
+- **Each wakeup of the loop** also pays crossterm's `EventStream` a burst of
+  `sched_yield`s: polled for input, it tries its global reader lock, which
+  its own helper thread holds while it blocks on stdin, and spins on it
+  before reporting nothing ready. That is per wakeup, not per idle second,
+  and it sits on the one stdin reader (`AGENTS.md` invariant 1); left as it
+  is.
+
+## Considered and refused
+
+- **A slower cadence for everything** (100 ms, 250 ms): still wakes a still
+  screen, and makes the status line stutter. Booking the next change needs
+  no cadence at all.
+- **A longer gate poll**: trades Esc's latency for wakeups, and still wakes a
+  prompt left open overnight. The token's waker costs neither.
+- **The thread's own park token** (`thread::park`) in place of a bell: it
+  keeps an early unpark the way a bell keeps an early ring, but anything
+  else the thread runs may take it. A bell belongs to its one wait.
+- **A wake channel of its own for the monitor**: `std::sync::mpsc` cannot
+  wait on two receivers, and a second sender on the output channel held
+  anywhere but the reader would keep it from ever closing — which is how the
+  monitor learns the output is over. The weak handle keeps both.
+- **Exit notification instead of a poll** (`pidfd`, `SIGCHLD`): no poll at
+  all for an exit, but a platform-specific path for the one case the poll
+  still covers, an exit behind a process holding the output; a second's
+  delay there is the cheaper price.

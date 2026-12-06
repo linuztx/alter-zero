@@ -9,7 +9,9 @@
 //! would show them ([`crate::pty::fold`]) — as [`BgEvent::Output`], tees
 //! every byte to the task's `{id}.output` file under the session's `tasks`
 //! directory ([`crate::scratchpad::tasks_dir`], so the model can `read` interim
-//! output), and reports [`BgEvent::Exited`] when the child dies.
+//! output), and reports [`BgEvent::Exited`] when the child dies. A monitor
+//! looks less often the longer its shell stays quiet
+//! (`docs/performance/idle-cpu.md`).
 //! Events ride their own tokio channel — a dedicated `select!` source —
 //! because background shells outlive turns: the reply channel is swapped on
 //! every interrupt/`/clear`, and these events must survive that.
@@ -26,6 +28,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
+use std::task::Waker;
 use std::time::Duration;
 
 use tokio::sync::mpsc::UnboundedSender;
@@ -34,6 +37,7 @@ use crate::pty::keys::InputChunk;
 use crate::pty::session::{Finish, SessionIo};
 use crate::stream::CancelToken;
 use crate::subprocess::ShellChild;
+use crate::wake::{Armed, Wakes};
 
 /// Where a background shell was launched from, when not the main
 /// conversation: the launching **subagent**'s registry id (so the boundary
@@ -326,8 +330,47 @@ fn splitmix64(seed: u64) -> u64 {
 }
 
 /// How often a monitor thread wakes to poll its child / kill flag when no
-/// output is arriving — short enough that exits and kills surface promptly.
+/// output is arriving, while a call waits on the session or it has just been
+/// busy — short enough that exits and kills surface promptly, and that the
+/// waiting call's probe and line mode are fresh ([`monitor_poll_interval`]).
 const MONITOR_POLL_INTERVAL: Duration = Duration::from_millis(20);
+
+/// The longest a monitor sleeps between polls of a session left quiet
+/// ([`monitor_poll_interval`]): how late, at worst, it sees what nothing
+/// announces — an exit behind a process that still holds the command's
+/// output, a terminal mode switched without a word.
+const MONITOR_POLL_MAX: Duration = Duration::from_secs(1);
+
+/// How long a monitor sleeps before it next polls a session that has been
+/// quiet for `quiet` — `None` while a call waits on it
+/// ([`SessionIo::unwatched_quiet`]): [`MONITOR_POLL_INTERVAL`] while a call
+/// waits or right after output or input, then an eighth of the quiet so far,
+/// at most [`MONITOR_POLL_MAX`]. Whatever comes due at a quiet of T — a
+/// question's notice ([`WAITING_NOTICE_QUIET`]) — is seen by 9T/8, and a
+/// server left running all day costs a wakeup a second, not fifty
+/// (`docs/performance/idle-cpu.md`). Output and a call that begins to wait
+/// wake the monitor whatever it last chose.
+fn monitor_poll_interval(quiet: Option<Duration>) -> Duration {
+    quiet.map_or(MONITOR_POLL_INTERVAL, |quiet| {
+        (quiet / 8).clamp(MONITOR_POLL_INTERVAL, MONITOR_POLL_MAX)
+    })
+}
+
+/// What wakes a monitor blocked on `chunks`, its session's output channel
+/// ([`SessionIo::wake_monitor`]): an empty chunk, which no reader sends —
+/// a knock, not output. Through a weak handle, so the channel still ends
+/// with the reader holding the one sender; a knock that finds the reader
+/// gone, or the monitor with output queued to fold (the channel full), is
+/// not needed. Only a terminal session is knocked, so only Unix has one.
+#[cfg(unix)]
+fn monitor_knock(chunks: &Arc<mpsc::SyncSender<Vec<u8>>>) -> Box<dyn Fn() + Send + Sync> {
+    let chunks = Arc::downgrade(chunks);
+    Box::new(move || {
+        if let Some(chunks) = chunks.upgrade() {
+            let _ = chunks.try_send(Vec::new());
+        }
+    })
+}
 
 /// How long a background session must sit quiet at a prompt before the
 /// model is told it waits ([`BgEvent::Waiting`]) — a pure wait's own
@@ -579,6 +622,9 @@ pub struct BackgroundRegistry {
     /// call claims it ([`claim_exit`](BackgroundRegistry::claim_exit),
     /// [`with_agents`](BackgroundRegistry::with_agents)).
     agents: Option<crate::agents::AgentRegistry>,
+    /// The wakers of the waits that end on the Ctrl+B latch, woken when it
+    /// is raised ([`on_background_request`](BackgroundRegistry::on_background_request)).
+    requests: Wakes,
 }
 
 impl std::fmt::Debug for BackgroundRegistry {
@@ -609,6 +655,7 @@ impl BackgroundRegistry {
             terminals: true,
             secrets: None,
             agents: None,
+            requests: Wakes::default(),
         }
     }
 
@@ -800,8 +847,11 @@ impl BackgroundRegistry {
                 crate::pty::spawn::spawn(self.detach.as_deref(), command).map_err(no_terminal)?;
             let reader = session.master.try_clone().map_err(no_terminal)?;
             // The terminal's output: one stream (stdout and stderr share the
-            // terminal), read until the session lets go of it (`EIO`).
+            // terminal), read until the session lets go of it (`EIO`). A call
+            // that begins to wait knocks on it ([`monitor_knock`]).
             let (chunk_tx, chunk_rx) = mpsc::sync_channel::<Vec<u8>>(OUTPUT_QUEUE_CHUNKS);
+            let chunk_tx = Arc::new(chunk_tx);
+            let knock = monitor_knock(&chunk_tx);
             std::thread::spawn(move || drain_pipe(reader, &chunk_tx));
             // Its input: a writer thread, since a terminal write blocks while
             // the program is not reading, and no call may block holding state.
@@ -822,6 +872,7 @@ impl BackgroundRegistry {
                 Terminal::Tty {
                     input: input_tx,
                     terminal: probe,
+                    knock,
                 },
                 announce,
             );
@@ -916,13 +967,22 @@ impl BackgroundRegistry {
         launch.description = launch.description.map(|text| self.redact(text));
         let kill = CancelToken::new();
         #[cfg(unix)]
-        let (input, terminal, tty) = match terminal {
-            Terminal::Pipe => (None, None, false),
+        let (input, terminal, knock, tty) = match terminal {
+            Terminal::Pipe => (None, None, None, false),
             #[cfg(unix)]
-            Terminal::Tty { input, terminal } => (Some(input), Some(terminal), true),
+            Terminal::Tty {
+                input,
+                terminal,
+                knock,
+            } => (Some(input), Some(terminal), Some(knock), true),
         };
         #[cfg(windows)]
-        let (Terminal::Pipe, input, tty) = (terminal, None::<mpsc::Sender<WriteOp>>, false);
+        let (Terminal::Pipe, input, knock, tty) = (
+            terminal,
+            None::<mpsc::Sender<WriteOp>>,
+            None::<Box<dyn Fn() + Send + Sync>>,
+            false,
+        );
         // The monitor reads the terminal's line mode as output arrives; a
         // handle of its own, so it never takes the registry lock to do it.
         #[cfg(unix)]
@@ -935,6 +995,11 @@ impl BackgroundRegistry {
         } else {
             SessionIo::new(tty)
         });
+        // A pipe's monitor needs no knock: nothing a call waits for on a pipe
+        // depends on its poll but an exit its pipes did not announce.
+        if let Some(knock) = knock {
+            io.set_monitor_wake(knock);
+        }
         // An adopted command's output so far is in the session before anyone
         // can look at it: the call that handed it over reports it as what the
         // model has seen, and a look after that is only what is new
@@ -1373,11 +1438,22 @@ impl BackgroundRegistry {
     }
 
     /// Raise the Ctrl+B latch: the running foreground command's poll loop
-    /// consumes it via [`take_background_request`] and hands itself off.
+    /// consumes it via [`take_background_request`] and hands itself off. A
+    /// wait that sleeps instead is woken
+    /// ([`on_background_request`](Self::on_background_request)).
     ///
     /// [`take_background_request`]: BackgroundRegistry::take_background_request
     pub fn request_background(&self) {
         self.inner.lock().expect("registry lock").background_request = true;
+        self.requests.ring();
+    }
+
+    /// Wake `waker` whenever the Ctrl+B latch is raised, until the guard
+    /// drops: what lets a wait that ends on the key sleep rather than poll
+    /// the latch (`docs/performance/idle-cpu.md`).
+    #[must_use = "the waker is disarmed as soon as the guard drops"]
+    pub fn on_background_request(&self, waker: &Waker) -> Armed {
+        self.requests.arm(waker)
     }
 
     /// Consume the Ctrl+B latch (returns whether one was pending).
@@ -1749,6 +1825,8 @@ enum Terminal {
     Tty {
         input: mpsc::Sender<WriteOp>,
         terminal: File,
+        /// Wakes the monitor ([`monitor_knock`]).
+        knock: Box<dyn Fn() + Send + Sync>,
     },
 }
 
@@ -1784,6 +1862,8 @@ impl MonitorHandle {
         if !prior.is_empty() {
             self.replay(&prior, &mut fold, file.as_mut());
         }
+        // When the readers let go of the output while the command ran on.
+        let mut closed: Option<std::time::Instant> = None;
         let status = loop {
             // A few chunks at a time: a printer faster than the fold would
             // keep the channel from ever emptying, and the kill and the exit
@@ -1807,7 +1887,9 @@ impl MonitorHandle {
                     }
                     break Some(status);
                 }
-                Ok(None) => match chunk_rx.recv_timeout(MONITOR_POLL_INTERVAL) {
+                Ok(None) => match chunk_rx
+                    .recv_timeout(monitor_poll_interval(self.io.unwatched_quiet()))
+                {
                     Ok(chunk) => self.absorb(&chunk, &mut fold, file.as_mut(), &mut screen),
                     Err(mpsc::RecvTimeoutError::Timeout) => {
                         self.refresh_line_mode();
@@ -1824,8 +1906,18 @@ impl MonitorHandle {
                             });
                         }
                     }
+                    // The output is over and the command runs on: about to
+                    // exit, or a daemon that shut its output. Its exit is
+                    // polled as a quiet session's is, the quiet counted from
+                    // the close, so an exit right behind it is still seen
+                    // at once.
                     Err(mpsc::RecvTimeoutError::Disconnected) => {
-                        std::thread::sleep(MONITOR_POLL_INTERVAL);
+                        let closed = *closed.get_or_insert_with(std::time::Instant::now);
+                        let quiet = self
+                            .io
+                            .unwatched_quiet()
+                            .map(|quiet| quiet.min(closed.elapsed()));
+                        std::thread::sleep(monitor_poll_interval(quiet));
                     }
                 },
                 Err(_) => break None,
@@ -1930,6 +2022,11 @@ impl MonitorHandle {
         file: Option<&mut File>,
         screen: &mut ScreenPacer,
     ) {
+        // A knock ([`monitor_knock`]): the loop looks at the session again,
+        // and the session has not printed a thing.
+        if chunk.is_empty() {
+            return;
+        }
         let (replies, committed) = self.io.absorb(chunk);
         let Some(input) = &self.input else {
             // A pipe task: the raw bytes to the file (the stream as written,
@@ -1968,7 +2065,8 @@ impl MonitorHandle {
     /// here even when the program runs as root and the probe is blind,
     /// `pty::session`). Read after each chunk of output and on every idle
     /// poll, so a mode switched without printing is seen within
-    /// [`MONITOR_POLL_INTERVAL`].
+    /// [`MONITOR_POLL_INTERVAL`] while a call waits on the session, and within
+    /// an eighth of its quiet while none does ([`monitor_poll_interval`]).
     fn refresh_line_mode(&self) {
         #[cfg(unix)]
         if let Some(mode) = self
@@ -2394,6 +2492,30 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         panic!("no BgEvent arrived in time");
+    }
+
+    #[test]
+    fn a_quiet_sessions_monitor_polls_an_eighth_of_its_quiet_at_most_a_second_apart() {
+        let ms = Duration::from_millis;
+        // A call waits on the session, or it has just been busy: the brisk
+        // poll.
+        assert_eq!(monitor_poll_interval(None), MONITOR_POLL_INTERVAL);
+        assert_eq!(
+            monitor_poll_interval(Some(Duration::ZERO)),
+            MONITOR_POLL_INTERVAL
+        );
+        assert_eq!(monitor_poll_interval(Some(ms(100))), MONITOR_POLL_INTERVAL);
+        // Then an eighth of the quiet so far, so what comes due at a quiet
+        // of T is seen by 9T/8…
+        assert_eq!(monitor_poll_interval(Some(ms(1_000))), ms(125));
+        assert_eq!(monitor_poll_interval(Some(ms(4_000))), ms(500));
+        // …and a session quiet for minutes is looked in on once a second.
+        assert_eq!(MONITOR_POLL_MAX, Duration::from_secs(1));
+        assert_eq!(monitor_poll_interval(Some(ms(8_000))), MONITOR_POLL_MAX);
+        assert_eq!(
+            monitor_poll_interval(Some(Duration::from_secs(3_600))),
+            MONITOR_POLL_MAX
+        );
     }
 
     #[test]
@@ -3085,6 +3207,19 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_raised_latch_wakes_what_waits_on_it() {
+        // The waits that sleep rather than poll — a foreground agent
+        // group's, a waiting `agentoutput`'s — hear the key from the latch
+        // itself (docs/performance/idle-cpu.md).
+        let (reg, _rx) = registry();
+        let bell = crate::wake::Bell::new();
+        let _armed = reg.on_background_request(&bell.waker());
+        assert!(!bell.wait(Some(Duration::ZERO)), "not before the key");
+        reg.request_background();
+        assert!(bell.wait(Some(Duration::ZERO)));
+    }
+
     #[cfg(unix)]
     #[test]
     fn adopt_replays_prior_output_then_keeps_streaming() {
@@ -3263,6 +3398,62 @@ mod tests {
             }
         }
         events
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_knock_that_wakes_a_quiet_sessions_monitor_is_not_output() {
+        // A call that begins to wait knocks the monitor out of its backed-off
+        // poll (`SessionIo::begin_wait`) with an empty chunk on the session's
+        // output channel: a knock, not output, so the session stays exactly
+        // as quiet as it was.
+        let (chunk_tx, chunk_rx) = mpsc::sync_channel::<Vec<u8>>(OUTPUT_QUEUE_CHUNKS);
+        let chunk_tx = Arc::new(chunk_tx);
+        monitor_knock(&chunk_tx)();
+        let knock = chunk_rx.try_recv().expect("the knock reaches the monitor");
+        assert!(knock.is_empty(), "a knock carries no output");
+
+        let (reg, _rx) = registry();
+        let io = Arc::new(SessionIo::new(true));
+        io.quiet_for(Duration::from_secs(5));
+        let monitor = MonitorHandle {
+            registry: reg,
+            id: "knocked".into(),
+            io: Arc::clone(&io),
+            input: None,
+            terminal: None,
+        };
+        let mut fold = crate::pty::fold::Fold::new();
+        let mut screen = ScreenPacer::default();
+        monitor.absorb(&knock, &mut fold, None, &mut screen);
+        let quiet = io.unwatched_quiet().expect("nobody waits");
+        assert!(
+            quiet >= Duration::from_secs(5),
+            "the knock ended the quiet: {quiet:?}"
+        );
+
+        // What does end it: output.
+        monitor.absorb(b"done\r\n", &mut fold, None, &mut screen);
+        let quiet = io.unwatched_quiet().expect("nobody waits");
+        assert!(quiet < Duration::from_secs(5), "output ends the quiet");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_knock_on_a_session_whose_reader_let_go_is_not_needed() {
+        // The knock holds the reader's sender weakly: once the reader lets go,
+        // the channel closes as it always did — the monitor's sign that the
+        // output is over — and a knock finds nothing to knock on.
+        let (chunk_tx, chunk_rx) = mpsc::sync_channel::<Vec<u8>>(OUTPUT_QUEUE_CHUNKS);
+        let chunk_tx = Arc::new(chunk_tx);
+        let knock = monitor_knock(&chunk_tx);
+        drop(chunk_tx);
+        knock();
+        assert_eq!(
+            chunk_rx.try_recv(),
+            Err(mpsc::TryRecvError::Disconnected),
+            "the reader's sender was the channel's last"
+        );
     }
 
     #[cfg(unix)]

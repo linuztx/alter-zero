@@ -27,6 +27,7 @@ model implements was about 250 and the offline demo backend was 1,100. See
 | Module | Holds |
 | --- | --- |
 | `src/subprocess/windows.rs` | Captured PowerShell and Job Object ownership on Windows (`docs/architecture/windows.md`). |
+| `src/wake.rs` | What a waiting thread sleeps on instead of polling: its own `Bell`, and the `Wakes` a source (the agent registry, the Ctrl+B latch, a cancel token) wakes when it changes (`docs/performance/idle-cpu.md`). |
 
 ### `src/app/` — conversation state and the pure update logic
 
@@ -135,6 +136,7 @@ widened for the split.
 | `config_review_view.rs` | The startup review's checkbox pages (`docs/config/config-review.md`). |
 | `view_flow.rs` | The bottom anchor and the scrollback flow for a framed page taller than its region (`docs/architecture/view-flow.md`). |
 | `live.rs` | `render_live` — the streaming strip, the box, the band. |
+| `animation.rs` | `animation_frame_in` — when the live region next changes with the clock alone, the frame the draw tick re-arms: the status cadence, a bullet's blink edge, a counter's next turn, a list's age reading older, or none for a still screen (`docs/performance/idle-cpu.md`). |
 | `transcript.rs` | The Ctrl+O overlay and `TranscriptCache`: the transcript's entries, the header pinned over a window inside a cell, and the chrome both overlays share (`overlay_header`, `view_title`; `docs/rendering/transcript-navigation.md`). |
 | `cached_lines.rs` | Compact storage for the transcript's already-rendered rows — one text slab, interned styles (`docs/rendering/tool-view-performance.md`). |
 | `classifier_view.rs` | The Ctrl+D view's classifier page body (`docs/tools/permissions.md`). |
@@ -220,7 +222,7 @@ can drive). Reading the seam meant scrolling past canned `ping` output.
 | `mod.rs` | The facade (`mod` + `pub use`). |
 | `event.rs` | `StreamEvent` and its payloads (`ToolCallSummary`, `AgentSpec`, `AgentCallDone`, `TokenUsage`) — the whole wire format. |
 | `source.rs` | `ReplySource`: the one trait the event loop depends on, plus `AgentChatDelivery` — how a message sent into a subagent's session landed (`docs/input/queue.md`). |
-| `cancel.rs` | `CancelToken`. |
+| `cancel.rs` | `CancelToken` — and the wakers a cancel wakes, each armed for as long as its wait lasts, so a thread blocked on the user sleeps until it is answered or cancelled (`docs/performance/idle-cpu.md`). |
 | `stall.rs` | `StallAi`, the wedged-backend double (`docs/input/interrupt.md`). |
 | `dummy/mod.rs` | `DummyAi` — the `ReplySource` impl, `turn_events`, the playback pacing. |
 | `dummy/scenario.rs` | The scenario registry: which demo a prompt selects. |
@@ -350,7 +352,7 @@ cores carry no process and are unit-tested alone; `spawn` is the I/O.
 | `probe.rs` | Linux's `/proc` answer to *is the program waiting for input*: the system call each of the session's threads is blocked in (`docs/tools/interactive-shell.md`). |
 | `pace.rs` | When the running cell is sent its next update — every interval, in a pause between two frames of the output. |
 | `report.rs` | What the model reads: the `Running`/`Stopped` frames over the output or the screen, and the model-only notes. |
-| `session.rs` | `SessionIo` — the two views, the wait, the look, and the exit handshake the monitor and the calls share. |
+| `session.rs` | `SessionIo` — the two views, the wait, the look, the exit handshake the monitor and the calls share, and the knock that wakes a backed-off monitor when a call begins to wait. |
 | `spawn.rs` | The boundary: the pseudo-terminal, the controlling-terminal tiers, the session environment, the line mode. |
 
 ### `src/plugins/` — the plugin system's pure half and its store

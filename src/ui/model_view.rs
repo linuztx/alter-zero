@@ -816,12 +816,7 @@ fn model_counter_line(picker: &ModelPicker, width: u16) -> Line<'static> {
 /// And last, whether the page offers Ctrl+R — nothing is out, and the lists
 /// are old enough to be worth asking for again or a provider failed.
 fn list_notes(picker: &ModelPicker, progress: bool) -> (Vec<(String, Color)>, bool) {
-    // Checked: a hand-edited cache can date a list anywhere an i64 reaches,
-    // and an age that cannot be told is not shown.
-    let age = picker
-        .listed_at()
-        .and_then(|at| picker.now.checked_sub(at))
-        .filter(|age| *age >= MODEL_AGE_SHOWN_SECS);
+    let age = list_age(picker).filter(|age| *age >= MODEL_AGE_SHOWN_SECS);
     let mut notes = Vec::new();
     if let Some(age) = age {
         notes.push((
@@ -846,6 +841,43 @@ fn list_notes(picker: &ModelPicker, progress: bool) -> (Vec<(String, Color)>, bo
     let offers_refresh =
         !picker.fetching() && (age.is_some() || !lost.is_empty() || !kept.is_empty());
     (notes, offers_refresh)
+}
+
+/// How old the oldest list on screen is, in seconds of the injected clock —
+/// `None` while no list is dated, and for a date no age can be counted from:
+/// a hand-edited cache can date a list anywhere an i64 reaches, and an age
+/// that cannot be told is not shown.
+fn list_age(picker: &ModelPicker) -> Option<i64> {
+    picker.listed_at().and_then(|at| picker.now.checked_sub(at))
+}
+
+/// How long until the page's age note reads differently with the clock
+/// alone — the second the oldest list on screen is old enough to date
+/// ([`MODEL_AGE_SHOWN_SECS`]), then each turn of its [`age_text`] — or `None`
+/// while no list is dated, the frame the draw tick books for an open picker
+/// (`docs/performance/idle-cpu.md`). The clock counts whole seconds, so a
+/// frame booked this long after a draw lands in the second the note changes,
+/// never short of it; and it is at most a day out, the age's largest unit,
+/// however far ahead of the clock a list is dated.
+pub(super) fn model_age_change_in(picker: &ModelPicker) -> Option<Duration> {
+    let age = list_age(picker)?;
+    let next = if age < MODEL_AGE_SHOWN_SECS {
+        MODEL_AGE_SHOWN_SECS.saturating_sub(age)
+    } else {
+        age_text_change_in(age)
+    };
+    Some(Duration::from_secs(next.clamp(1, 86_400).unsigned_abs()))
+}
+
+/// Seconds until [`age_text`] of `seconds` next reads differently: the
+/// moment `just now` turns `1m ago`, then the turn of the unit it counts in.
+fn age_text_change_in(seconds: i64) -> i64 {
+    match seconds {
+        s if s < 60 => 60_i64.saturating_sub(s),
+        s if s < 3_600 => 60 - s % 60,
+        s if s < 86_400 => 3_600 - s % 3_600,
+        s => 86_400 - s % 86_400,
+    }
 }
 
 /// `{provider} {what}` for one failed provider, `{n} providers {what}` for
