@@ -56,10 +56,14 @@ The scenarios:
 | `history` | `configured`, with 10,000 entries of input history: the app's cap |
 | `checkpoints` | `configured`, with checkpoints on, so the session-start snapshot runs |
 
-Each launch's environment holds `PATH`, `TERM`, `LANG` and the app's own
-directory variables, nothing of the user's. What would leave the machine, and
-what changes from one launch to the next, is off: the daily ping, the update
-check, the tips and the mascot's moves.
+Each launch's environment holds `PATH`, `TERM`, `LANG`, the config home and
+the sessions directory, nothing of the user's. The built-in skills and agent
+types are synced into that config home's own folders, as a real launch's
+are: an `ALTER_ZERO_SKILLS_DIR` or `ALTER_ZERO_AGENTS_DIR` stands in for
+them, and a launch keeps neither up to date, which kept the sync out of the
+probe's numbers until it stopped setting them. What would leave the machine,
+and what changes from one launch to the next, is off: the daily ping, the
+update check, the tips and the mascot's moves.
 
 The probe answers whether a change helped. Where the time goes inside a
 launch was found with temporary `Instant` marks along `main`,
@@ -80,13 +84,13 @@ frame, which no spawn noise reaches.
 
 | Scenario | Query | Frame (median) | Frame (p90) | In-process |
 | --- | --- | --- | --- | --- |
-| `floor` | | 5.30 | 6.49 | |
-| `demo` | 7.73 | 12.53 | 13.87 | 4.77 |
-| `configured` | 7.68 | 13.65 | 14.73 | 6.03 |
-| `history` | 8.05 | 18.65 | 21.20 | 10.55 |
-| `checkpoints` | 7.44 | 26.91 | 29.28 | 19.58 |
+| `floor` | | 5.70 | 6.71 | |
+| `demo` | 6.93 | 12.44 | 14.73 | 5.64 |
+| `configured` | 7.00 | 13.97 | 15.85 | 6.78 |
+| `history` | 6.97 | 18.79 | 21.88 | 11.30 |
+| `checkpoints` | 7.23 | 27.76 | 31.03 | 20.52 |
 
-Net of the floor, a configured launch took 8.4 ms to its first frame: 2.4 ms
+Net of the floor, a configured launch took 8.3 ms to its first frame: 1.3 ms
 to the cursor query, the rest in the session's bootstrap. The time to the
 query is the part a busy machine moves most, from one run to the next by
 a millisecond or more; the in-process span moves least.
@@ -98,7 +102,7 @@ used for a while (a provider signed in, skills, an MCP config):
 | --- | --- |
 | `main` to the runtime up | 0.1 |
 | `InlineViewport::init`: raw mode and the cursor query's round trip | 0.5 |
-| The built-in skills checked against the binary's own copies | 0.65 |
+| The built-in skills synced, each file hashed twice | 0.65 |
 | `providers.toml` and the env file, read for the `imagegen` tool | 0.3 |
 | Skills, agents, plugins, hooks and the settings files loaded | 0.3 |
 | The MCP manager made, its config sources read | 0.2 |
@@ -116,7 +120,7 @@ probe's: its in-process figure is the probe's `configured` one plus the
 difference.
 
 The two scenarios that stand out are not in the table: an input history at
-its cap took 4.5 ms more to load, and checkpoints, when on, took 13.5 ms more
+its cap took 4.5 ms more to load, and checkpoints, when on, took 13.7 ms more
 for a session-start snapshot of a store that already held the tree (a cold
 store, the first launch in a directory, took about a third of a second for
 the same 40 files).
@@ -129,15 +133,15 @@ query-to-frame span), median:
 
 | After | `demo` | `configured` | `history` | `checkpoints` |
 | --- | --- | --- | --- | --- |
-| Nothing: the baseline | 4.77 | 6.03 | 10.55 | 19.58 |
-| `git` looked up on `PATH`, not run | 2.88 | 4.07 | 7.85 | 17.64 |
-| The backend's tool set built once | 3.01 | 3.78 | 7.82 | 17.18 |
-| `providers.toml` read once | 2.41 | 3.25 | 8.06 | 16.76 |
-| The input history read on a thread | 2.37 | 3.28 | 3.51 | 16.79 |
+| Nothing: the baseline | 5.64 | 6.78 | 11.30 | 20.52 |
+| `git` looked up on `PATH`, not run | 3.73 | 4.68 | 8.67 | 18.43 |
+| The backend's tool set built once | 3.62 | 4.11 | 8.60 | 17.85 |
+| `providers.toml` read once | 3.14 | 3.88 | 8.13 | 17.22 |
+| The input history read on a thread | 3.24 | 3.71 | 4.10 | 17.44 |
 
-A configured launch's first frame came 13.65 ms after the spawn before
-these and 10.93 ms after, and one with a full input history 18.65 ms
-before and 11.65 ms after.
+A configured launch's first frame came 13.97 ms after the spawn before
+these and 10.76 ms after, and one with a full input history 18.79 ms
+before and 11.40 ms after.
 
 ### `git` is looked up on `PATH`, not run
 
@@ -176,8 +180,9 @@ prompt cache keys on (`docs/llm/prompt-caching.md`).
 
 A backend with agents, tasks, ask and a skill took 560 µs to build one
 attachment at a time and takes 185 µs now, `configure`'s own set and the
-attachments' together. A step that small is inside one run's noise: the
-demo, which builds no `LlmBackend`, moved 0.13 ms the wrong way.
+attachments' together. A step that small is inside one run's noise: in the
+run above it took 0.57 ms off `configured` and 0.07 ms off `history`, which
+build the same backend, and 0.11 ms off the demo, which builds none.
 
 ### `providers.toml` is read once per launch
 
@@ -211,13 +216,13 @@ event, a `[PROMPT]`, which is so recorded after them and never ahead, or
 the shutdown, which so never cuts a compaction off part way. Each waits for
 whatever of the read is left (`docs/input/history-persistence.md`).
 
-A launch with a full history now reaches its first frame as soon as one
-without: 3.51 ms in-process, against 3.28 for `configured` and 8.06 before.
-Even a ↑ sent the moment the composer is up comes back sooner, 14.20 ms
-from the spawn instead of 16.87, since the read overlapped the bootstrap
-instead of preceding it. A launch with no history file pays only the
-thread's start, too small to show, and a session idling with ten thousand
-entries holds 20 to 30 KB more (`docs/performance/memory.md`).
+A launch with a full history now reaches its first frame almost as soon as
+one without: 4.10 ms in-process, against 3.71 for `configured` and 8.13
+before. Even a ↑ sent the moment the composer is up comes back sooner,
+13.49 ms from the spawn instead of 16.64, since the read overlapped the
+bootstrap instead of preceding it. A launch with no history file pays only
+the thread's start, too small to show, and a session idling with ten
+thousand entries holds 20 to 30 KB more (`docs/performance/memory.md`).
 
 ## Considered and refused
 

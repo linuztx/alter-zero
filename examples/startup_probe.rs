@@ -292,7 +292,7 @@ mod probe {
 
     fn prepare(scenario: &str, root: &Path, port: u16, extra: &[(String, String)]) -> Launch {
         let dir = |name: &str| root.join(name);
-        for name in ["cfg", "sessions", "skills", "agents", "home", "work", "tmp"] {
+        for name in ["cfg", "sessions", "home", "work", "tmp"] {
             std::fs::create_dir_all(dir(name)).expect("create the run's directories");
         }
         let show = |path: PathBuf| path.display().to_string();
@@ -304,8 +304,9 @@ mod probe {
             ("TMPDIR".into(), show(dir("tmp"))),
             ("ALTER_ZERO_CONFIG_DIR".into(), show(dir("cfg"))),
             ("ALTER_ZERO_SESSIONS_DIR".into(), show(dir("sessions"))),
-            ("ALTER_ZERO_SKILLS_DIR".into(), show(dir("skills"))),
-            ("ALTER_ZERO_AGENTS_DIR".into(), show(dir("agents"))),
+            // No `ALTER_ZERO_SKILLS_DIR` or `ALTER_ZERO_AGENTS_DIR`: either
+            // would stand in for the config home's own directories, and a
+            // launch syncs the built-ins only into those.
             // What would leave the machine, and what changes from launch to
             // launch, stays off: the day's ping and update check, the tips,
             // the mascot's moves.
