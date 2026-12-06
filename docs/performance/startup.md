@@ -263,10 +263,13 @@ snapshot itself, and it sits before the first frame on purpose: it records
 the tree as it was before anything this session does, and nothing may write
 the tree before it has. Taking it on a worker after the first frame would
 leave the first frame at its checkpoints-off time, but every path that can
-write the tree — a turn's tools, a `!` shell command, a restore on `/resume`
-or a backtrack, `/clear`'s fresh snapshot — would have to wait for it. That
-is a change to the feature's design rather than to its cost, and is not made
-here.
+write the tree — a turn's tools, a `!` shell command, the SessionStart hooks
+(which start in the background as soon as the first frame is queued), a
+restore on `/resume` or a backtrack, `/clear`'s fresh snapshot — would have
+to wait for it. A wait missed in any of them records the session's own edit
+as part of the tree it started from, and a rewind to the first message then
+keeps that edit. That is a change to the feature's design rather than to its
+cost, and is not made here.
 
 ## What is left
 
