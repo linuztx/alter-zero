@@ -109,24 +109,33 @@ fn truncate_middle_to_tokens(text: &str, max_tokens: usize) -> String {
 /// One walk over both, so a note stays after the prompt it came with and the
 /// compacted part is no larger than the user's texts alone could make it.
 fn kept_texts(items: &[HistoryItem], budget: usize, reminders: bool) -> Vec<(String, TextOrigin)> {
+    let last_goal = items
+        .iter()
+        .rposition(|item| matches!(item, HistoryItem::Goal(_)));
     budget_walk(
-        items.iter().filter_map(|item| match item {
-            HistoryItem::Message(message) if message.role == Role::User => {
-                Some((message.text.as_str(), TextOrigin::Typed))
-            }
-            HistoryItem::HookNote(note)
-                if reminders && crate::reminder::is_reminder(&note.text) =>
-            {
-                Some((note.text.as_str(), TextOrigin::Notice))
-            }
-            // What a goal told the agent — its turns' prompts, a stop — so
-            // the objective survives a compaction that lands mid-goal, for
-            // either reader (docs/slash-commands/goal.md *Notes*).
-            HistoryItem::Goal(note) if !note.text.is_empty() => {
-                Some((note.text.as_str(), TextOrigin::Notice))
-            }
-            _ => None,
-        }),
+        items
+            .iter()
+            .enumerate()
+            .filter_map(|(at, item)| match item {
+                HistoryItem::Message(message) if message.role == Role::User => {
+                    Some((message.text.as_str(), TextOrigin::Typed))
+                }
+                HistoryItem::HookNote(note)
+                    if reminders && crate::reminder::is_reminder(&note.text) =>
+                {
+                    Some((note.text.as_str(), TextOrigin::Notice))
+                }
+                // The goal's last word to the agent — the running turn's prompt,
+                // or a stop's notice — so the objective survives a compaction
+                // that lands mid-goal, for either reader. Only the last: every
+                // turn's prompt repeats the objective, and the next goal turn
+                // opens on the full prompt after a compaction
+                // (docs/slash-commands/goal.md *Notes*).
+                HistoryItem::Goal(note) if Some(at) == last_goal && !note.text.is_empty() => {
+                    Some((note.text.as_str(), TextOrigin::Notice))
+                }
+                _ => None,
+            }),
         budget,
     )
 }
@@ -2979,6 +2988,42 @@ mod tests {
         let expected = vec!["keep me".to_string(), prompt.to_string()];
         assert_eq!(kept(&items, 20_000, true), expected);
         assert_eq!(kept(&items, 20_000, false), expected);
+    }
+
+    #[test]
+    fn a_compaction_keeps_only_the_goals_latest_word() {
+        // Every goal turn's prompt repeats the objective, up to 4,000
+        // characters of it: kept alike, thirty turns of them would push the
+        // user's own messages out of the budget. Only the goal's last word
+        // to the agent stays — the next goal turn opens on the full prompt
+        // after a compaction anyway.
+        let objective = "o".repeat(4_000);
+        let mut items = vec![
+            message(Role::User, "keep me"),
+            goal_note(crate::goal::GoalEvent::Set { replaced: false }, ""),
+        ];
+        for turn in 1..=30 {
+            items.push(goal_note(
+                crate::goal::GoalEvent::Turn { full: turn == 1 },
+                &format!("[Goal turn {turn} of 30] {objective}"),
+            ));
+            items.push(message(Role::Assistant, "reply"));
+        }
+        let last = format!("[Goal turn 30 of 30] {objective}");
+        let expected = vec!["keep me".to_string(), last];
+        assert_eq!(kept(&items, 20_000, true), expected);
+        assert_eq!(kept(&items, 20_000, false), expected);
+        // A stop that told the agent something is the goal's last word.
+        let stop = crate::goal::GoalEvent::Paused(crate::goal::PauseReason::User);
+        items.push(goal_note(stop, "[Goal paused] The user paused the goal."));
+        assert_eq!(
+            kept(&items, 20_000, false),
+            ["keep me", "[Goal paused] The user paused the goal."]
+        );
+        // One that told it nothing leaves nothing of the goal to keep: the
+        // agent's own call ended it, and the summary covers that.
+        items.push(goal_note(crate::goal::GoalEvent::Achieved, ""));
+        assert_eq!(kept(&items, 20_000, false), ["keep me"]);
     }
 
     #[test]

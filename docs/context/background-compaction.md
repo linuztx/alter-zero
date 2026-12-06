@@ -180,13 +180,14 @@ no index in the turn's own list has to be mapped onto history.
 - **`background: bool`** — the cell's `· background` tag in place of `· auto`.
 
 What a compaction keeps of what its summary covers is one walk, codex's: the
-user's own messages and **the hooks' added context** — every hook note wrapped
-in a `<system-reminder>`, the SessionStart and UserPromptSubmit
-`additionalContext` the summarizer is never sent — newest first within the 20k
-budget, the first that overflows cut in the middle, then back in the order
-they were recorded, so a note stays after the prompt it came with
-(`context::kept_texts`). Without it the note was in neither the summary nor
-the request after it, and a summary started right after the turn's opening
+user's own messages, the goal's last word to the agent
+(`docs/slash-commands/goal.md` *Notes*) and **the hooks' added context** —
+every hook note wrapped in a `<system-reminder>`, the SessionStart and
+UserPromptSubmit `additionalContext` the summarizer is never sent — newest
+first within the 20k budget, the first that overflows cut in the middle, then
+back in the order they were recorded, so a note stays after the prompt it came
+with (`context::kept_texts`). Without it the note was in neither the summary
+nor the request after it, and a summary started right after the turn's opening
 hooks dropped their context before the agent had read it. One budget for both
 keeps the compacted part no larger than the user's texts alone could make it:
 a hook that adds context to every prompt gives way, oldest first, rather than

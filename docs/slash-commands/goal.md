@@ -188,9 +188,13 @@ the turn's end. An item recorded mid-turn would split the round it landed in
 A note's text replays as a **user-role** message in place
 (`context::derive_item`, the hook-note rule), plain rather than in a
 `<system-reminder>`: the summarizer must see a goal's prompt, and it is never
-sent reminders (`docs/context/background-compaction.md`). The texts also count
-among the user texts a compaction keeps (`context::kept_texts`), so the
-objective survives a compaction that lands mid-goal.
+sent reminders (`docs/context/background-compaction.md`). The last note's
+text also counts among the user texts a compaction keeps
+(`context::kept_texts`), so the objective survives a compaction that lands
+mid-goal. Only the last — the running turn's prompt, or a stop's notice: every
+turn's prompt repeats the objective, thirty of them would push the user's own
+messages out of the kept budget, and the next goal turn opens on the full
+prompt after a compaction anyway.
 
 ### The prompts
 
