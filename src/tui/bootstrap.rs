@@ -1093,7 +1093,21 @@ impl<'t> Session<'t> {
     fn apply_startup(&mut self, startup: Option<StartupSession>) -> bool {
         match startup {
             Some(StartupSession::Load(loaded)) => {
-                let LoadedSession { path, rollout } = *loaded;
+                let LoadedSession {
+                    path,
+                    rollout,
+                    lock,
+                } = *loaded;
+                // Another alter-zero holds the conversation: it is shown
+                // read-only under the open-elsewhere notice, with nothing
+                // restored and nothing begun for the hooks
+                // (docs/sessions/session-lock.md). A headless run never gets
+                // here: it refused the conversation before reading it.
+                let Ok(lock) = lock else {
+                    self.show_read_only(path, rollout.items);
+                    super::view::recheck_pictures(&self.app.history);
+                    return false;
+                };
                 // Everything the file holds came out of the one pass that
                 // read it (docs/performance/memory.md).
                 let session::Rollout {
@@ -1139,6 +1153,7 @@ impl<'t> Session<'t> {
                     self.app.history_generation(),
                     recorded_model,
                     model.honoured,
+                    lock,
                 );
                 self.record_session_model(false);
                 // A --continue/--resume boot is a *resume* boundary, not a
@@ -1216,6 +1231,10 @@ impl<'t> Session<'t> {
         // change.
         self.recorder
             .sync(&self.app.history, self.app.history_generation());
+        // …and let the conversation go, its last record written: another
+        // alter-zero's R takes it now, not after the hooks and teardown below
+        // (docs/sessions/session-lock.md).
+        self.recorder.let_go();
         let inputs = self.app.take_unpersisted_inputs();
         self.hist_store.append(&inputs);
         // …and the tip walk's position, for a quit that drew a tip on its way
@@ -1265,8 +1284,10 @@ impl<'t> Session<'t> {
         // cancelled above, so none of their hooks can land after the
         // session's end — and under the sink's own 2 s budget, so a quit
         // never hangs on a hook. Claude Code's reason for an interactive
-        // quit is `prompt_input_exit`; a headless run's end is `other`.
-        self.models.end_conversation(if self.headless {
+        // quit is `prompt_input_exit`; a headless run's end is `other`. A
+        // conversation shown read-only never began here, so it does not end
+        // (docs/sessions/session-lock.md).
+        self.end_shown_conversation(if self.headless {
             "other"
         } else {
             "prompt_input_exit"

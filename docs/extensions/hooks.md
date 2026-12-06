@@ -264,7 +264,12 @@ never existed:
   and kills, one no turn read, since its context belonged to the
   conversation that ended. A source the boundary could not fire — hooks
   off, or no real backend yet (the dummy runs no hooks) — stays queued
-  and runs at the first turn that has both, the old codex drain.
+  and runs at the first turn that has both, the old codex drain. A
+  conversation shown read-only, because another alter-zero has it open
+  (`docs/sessions/session-lock.md`), has not begun here. Nothing fires
+  for it, and a boot's queued source goes with the conversation it named.
+  Its `resume` fires when `r` takes it, and a fork's `resume` when `f`
+  begins one.
 - **`UserPromptSubmit`** fires right after that wait, before the first
   request. A **block** streams `StreamEvent::PromptBlocked` instead of
   anything else: the loop rolls the just-recorded submission back out of
@@ -311,7 +316,10 @@ never existed:
   never started for the hooks, so no `SessionEnd` fires and the pending
   source goes with it. A session-logging hook never sees an end without
   its start. A `/login` mid-session makes the pair real: the next turn
-  runs the queued `startup`, and the end fires at quit.
+  runs the queued `startup`, and the end fires at quit. A conversation
+  shown read-only never started either, so leaving it (a pick, a retry
+  that takes it, a fork, a quit) fires no `SessionEnd` for it
+  (`Session::end_shown_conversation`).
 - **`PostToolUseFailure`** is `PostToolUse`'s twin for a call that ran and
   **failed** (`ok: false` — a non-zero exit, an edit whose text was not
   found), with the same answers: a block is feedback the model must read,

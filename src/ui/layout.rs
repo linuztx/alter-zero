@@ -884,6 +884,7 @@ pub fn cursor_visible(app: &App) -> bool {
     // exception again.
     if app.hooks_menu.is_some()
         || app.config_review.is_some()
+        || app.open_elsewhere.is_some()
         || app.donate_picker.is_some()
         || app.sponsor_page.is_some()
         || app.discord_page.is_some()
@@ -1142,6 +1143,14 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
     // (`docs/config/config-review.md`).
     if app.config_review.is_some() {
         let lines = super::config_review_view::config_review_lines(app, area.width, area.height);
+        return menu_marker_seat(&lines, area);
+    }
+    // The open-elsewhere notice, next in the render order, has no `❯` row:
+    // the hidden cursor seats after its last text row, the hint, so its
+    // return when the composer comes back starts from there
+    // (`docs/sessions/session-lock.md`).
+    if app.open_elsewhere.is_some() {
+        let lines = super::open_elsewhere_view::open_elsewhere_lines(app, area.width, area.height);
         return menu_marker_seat(&lines, area);
     }
     // The search-line pickers park the cursor at the end of their `❯` search

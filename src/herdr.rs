@@ -34,7 +34,7 @@ use std::time::{Duration, Instant, SystemTime};
 use serde::{Deserialize, Serialize};
 
 use crate::agents::AgentRun;
-use crate::app::{App, PathDisplay, ReviewKey, ReviewKind, ReviewPage};
+use crate::app::{App, OPEN_ELSEWHERE_TITLE, PathDisplay, ReviewKey, ReviewKind, ReviewPage};
 use crate::ask::AskQuestion;
 use crate::permission::{self, PermissionKind, PermissionRequest};
 
@@ -190,9 +190,11 @@ pub fn activity(app: &App) -> Activity {
 }
 
 /// What the session waits on, in one line: a permission prompt's
-/// [`permission_message`], a question modal's [`question_message`], else
-/// the startup review's page ([`review_message`]) — nothing it asks about
-/// runs until it is answered.
+/// [`permission_message`], a question modal's [`question_message`], the
+/// startup review's page ([`review_message`]) — nothing it asks about runs
+/// until it is answered — else the open-elsewhere notice's title: a
+/// conversation shown read-only does nothing until the user retries, forks
+/// or leaves (`docs/sessions/session-lock.md`).
 fn waiting_message(app: &App) -> Option<String> {
     if let Some(prompt) = app.permission() {
         return Some(one_line(&permission_message(
@@ -203,8 +205,16 @@ fn waiting_message(app: &App) -> Option<String> {
     if let Some(prompt) = app.ask() {
         return Some(one_line(&question_message(&prompt.request.questions)));
     }
-    let page = app.config_review.as_ref()?.pages.first()?;
-    Some(one_line(&review_message(page)))
+    if let Some(page) = app
+        .config_review
+        .as_ref()
+        .and_then(|review| review.pages.first())
+    {
+        return Some(one_line(&review_message(page)));
+    }
+    app.open_elsewhere
+        .is_some()
+        .then(|| OPEN_ELSEWHERE_TITLE.to_string())
 }
 
 /// A review page in a line: what it asks to trust or to enable — each hook
@@ -1245,6 +1255,49 @@ mod tests {
         );
         app.on_key(enter);
         assert_eq!(waiting(&app), None);
+    }
+
+    #[test]
+    fn a_conversation_open_in_another_app_is_what_the_session_waits_on() {
+        // Shown read-only, the session does nothing until the user retries,
+        // forks or leaves (`docs/sessions/session-lock.md`), so the pane is
+        // blocked on the notice — after the startup review, which owns the
+        // keys while it asks.
+        use crate::app::{
+            OPEN_ELSEWHERE_TITLE, ReviewItem, ReviewKey, ReviewKind, ReviewPage, ReviewSection,
+        };
+        use crate::trust::HookIdentity;
+        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let mut app = App::new();
+        app.show_open_elsewhere();
+        assert_eq!(waiting(&app).as_deref(), Some(OPEN_ELSEWHERE_TITLE));
+        let identity = HookIdentity {
+            event: "Stop".to_string(),
+            matcher: String::new(),
+            command: "./x.sh".to_string(),
+        };
+        app.open_config_review(vec![ReviewPage::new(
+            ReviewKind::Hooks,
+            vec![ReviewSection {
+                scope: None,
+                path: "~/x".to_string(),
+                items: vec![ReviewItem {
+                    title: identity.label(),
+                    detail: vec!["./x.sh".to_string()],
+                    change: None,
+                    checked: true,
+                    key: ReviewKey::Hook {
+                        source: "/h/hooks.json".to_string(),
+                        identity,
+                    },
+                }],
+            }],
+        )]);
+        assert_eq!(waiting(&app).as_deref(), Some("Trust hooks: Stop"));
+        app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(waiting(&app).as_deref(), Some(OPEN_ELSEWHERE_TITLE));
+        app.load_session(Vec::new());
+        assert_eq!(waiting(&app), None, "a load takes the notice down");
     }
 
     #[test]

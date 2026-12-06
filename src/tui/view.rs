@@ -828,6 +828,11 @@ fn live_region_height(app: &App, screen: ratatui::layout::Rect) -> u16 {
     if let Some(height) = ui::config_review_height(app, screen.width, screen.height) {
         return height;
     }
+    // The open-elsewhere notice next, its render branch's order too
+    // (docs/sessions/session-lock.md).
+    if let Some(height) = ui::open_elsewhere_height(app, screen.width, screen.height) {
+        return height;
+    }
     // The inline `/model` picker, `/login` flow, `/settings` menu and ↓
     // background manager each replace the **composer** with their own framed
     // body — never the streaming strip, whose rows they reserve above

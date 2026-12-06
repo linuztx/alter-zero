@@ -747,6 +747,18 @@ pub fn render_live_with_preview(
         render_config_review(body, buf, app);
         return;
     }
+    // The open-elsewhere notice next — the key routing's order again: it
+    // owns every key the startup review leaves it (`docs/sessions/session-lock.md`).
+    // The strip keeps its rows above it, so a retry's toast shows over it.
+    if app.open_elsewhere.is_some() {
+        let [strip, body] = view_split(
+            area,
+            super::open_elsewhere_view::open_elsewhere_rows(app, area.width, area.height),
+        );
+        render_strip_above(strip, buf, app, stream_preview);
+        render_open_elsewhere(body, buf, app);
+        return;
+    }
     // The inline `/model` picker replaces the **composer** — its own framed
     // body takes the composer's rows plus the band's and the footer's — but
     // never the streaming strip: a running tool's live cell, the status line,

@@ -88,6 +88,7 @@ For a whole area:
 | `src/builtins.rs`, `prompts/skills/`, `prompts/agents/`, `prompts/shipped.sha256` | [extensions/builtin-updates](extensions/builtin-updates.md), [extensions/skills](extensions/skills.md), [agents/subagents](agents/subagents.md) |
 | `src/context.rs`, `src/reminder.rs`, `src/project_doc.rs`, `src/compaction.rs`, `src/context_usage.rs`, `src/tokens.rs` | [context/](context/) |
 | `src/session.rs`, `src/checkpoint.rs` | [sessions/](sessions/) |
+| `src/tui/session_lock.rs`, `src/app/open_elsewhere.rs`, `src/ui/open_elsewhere_view.rs` | [sessions/session-lock](sessions/session-lock.md) |
 | `src/settings.rs`, `src/trust.rs` | [config/](config/) |
 | `src/cli.rs`, `src/headless.rs` | [cli/](cli/) |
 | `src/secrets.rs`, `src/git_diff.rs` | [slash-commands/secrets](slash-commands/secrets.md), [slash-commands/diff](slash-commands/diff.md) |
@@ -148,6 +149,7 @@ For a whole area:
 | Ctrl+T | [llm/reasoning](llm/reasoning.md) |
 | Ctrl+B, ↓ to the shells | [tools/background](tools/background.md) |
 | Shift+Tab | [tools/permissions](tools/permissions.md) |
+| `r`, `f`, Esc, `q` on *This conversation is open in another app* | [sessions/session-lock](sessions/session-lock.md) |
 
 ## All pages, A–Z
 
@@ -257,6 +259,7 @@ message — is the page of that name below.
 | [scratchpad](tools/scratchpad.md) | tools |
 | [scripting-and-ci](guides/scripting-and-ci.md) | guides |
 | [secrets](slash-commands/secrets.md) | slash-commands |
+| [session-lock](sessions/session-lock.md) | sessions |
 | [session-model](sessions/session-model.md) | sessions |
 | [settings](config/settings.md) | config |
 | [shell-command](input/shell-command.md) | input |

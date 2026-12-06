@@ -129,11 +129,14 @@ Instance A on `x`, instance B on `y`, same cwd:
    `y`; B's rollout records `y`. A's rollout still records `x`; A keeps
    running `x`.
 2. A quits. `alter-zero --resume {A}` comes back on `x`. `alter-zero
-   --continue` reopens the newest conversation here — B's — on `y`. A plain
-   `alter-zero` starts a new session on `y`, the directory's entry.
+   --continue` reopens the newest conversation here, B's. Once B has quit,
+   it opens on `y`; while B runs, it shows B's conversation read-only
+   (`docs/sessions/session-lock.md`). A plain `alter-zero` starts a new
+   session on `y`, the directory's entry.
 3. Resuming A while B still runs interleaves nothing: they are two files.
-   (Resuming the *same* file from two instances is still the documented
-   `docs/sessions/resume.md` limitation.)
+   Resuming the *same* file while its instance runs shows it read-only under
+   the open-elsewhere notice, and nothing is restored or written until
+   `r` takes it.
 
 ## Testing
 

@@ -345,10 +345,14 @@ page's grammar errors take the same shape over its six usage lines, the
     `cwd.display()` — the same verbatim string the recorder writes and the
     picker's `Cwd` filter compares. No match → stderr + exit 1.
   - `--resume {id}`: the finder above. No match → stderr + exit 1.
+  - The chosen conversation's lock is taken **before** its file is read
+    (`docs/sessions/session-lock.md`). Held by another alter-zero, a headless
+    run fails here: `This conversation is open in another app. Close it there
+    and try again.`, exit 1. The TUI goes on, to show it read-only.
   - The chosen file is read + parsed **here**; an unreadable/foreign file is
-    the same fail-fast error. `StartupSession::Load` carries the parsed
-    `(path, text, meta, items)` into `run()`, so the in-TUI path cannot
-    fail.
+    the same fail-fast error. `StartupSession::Load` carries a
+    `LoadedSession { path, rollout, lock }` into `run()`, so the in-TUI path
+    cannot fail.
   - bare `--resume` → `StartupSession::Picker`.
   - the prompt rides along untouched; the grammar already refused the one
     combination (`Picker` + prompt) that has no sound meaning.
@@ -369,7 +373,10 @@ page's grammar errors take the same shape over its six usage lines, the
     terminal scrollback (the picker's mid-session purge exists to drop the
     *previous conversation's* rows; at startup there is none), and
     `insert_before` is exactly how the header already lands. A restore
-    that actually moved files raises the usual toast.
+    that actually moved files raises the usual toast. With the lock held
+    elsewhere, `show_read_only` loads the transcript instead, with nothing
+    restored or adopted, and opens the open-elsewhere notice; a `[PROMPT]`
+    waits in the composer until `r` takes the conversation.
   - `Picker`: the `OpenResumePicker` arm verbatim (scan → open →
     `enter_overlay` → paint) before the loop. The header banner is *not*
     pre-committed on this path — every overlay return re-emits it via
@@ -455,7 +462,10 @@ page's grammar errors take the same shape over its six usage lines, the
   trailer and exits 2. **Phase 162**: launched with `--system-prompt-file`
   and `--append-system-prompt` against a stub provider, the request opens
   on the file's text, then the appended line, then `## Environment`
-  (`docs/context/system-prompt.md`).
+  (`docs/context/system-prompt.md`). **Phase 180**: `--continue` on a
+  conversation another instance runs shows it read-only under the
+  open-elsewhere notice, and a headless `-p -c` on it exits 1 with the
+  refusal (`docs/sessions/session-lock.md`).
 - `scripts/live_smoke.sh` Phase L4: against a real provider, the prompt
   shortcut's turn streams and settles, and `--resume {id} "…"` continues
   it.

@@ -792,6 +792,23 @@ an installer.
   and `--append-system-prompt`/`--append-system-prompt-file` add text after
   it, ahead of the environment block, in the TUI and with `-p` alike
   (`docs/context/system-prompt.md`).
+- **One conversation, one alter-zero** (`docs/sessions/session-lock.md`,
+  codex's writer lock). The process that records a conversation holds an OS
+  lock on a hidden file beside its rollout (`tui::session_lock`). It takes
+  the lock before the file is read or created, and lets it go at `/clear`,
+  at another resume, or once a quit's last record is written. A second
+  alter-zero that opens the conversation (`--continue`, `--resume {id}`, a
+  picker pick) shows it **read-only**: the transcript is repainted, and
+  nothing is written, restored, sent or started. The open-elsewhere notice
+  takes the composer's seat (`🔒 This conversation is open in another app`,
+  `r to retry`, `Close it there and press R to continue here.`) and owns
+  every key:
+  - `r` takes the conversation once it is free, re-read from disk;
+  - `f` forks it into a file of its own;
+  - Esc opens the `/resume` picker;
+  - `q` quits.
+
+  A headless `-p` run refuses a held conversation with exit 1.
 - **Quit:** Ctrl+C, the `/quit` command, or Esc in the conversation while
   **idle, with an empty composer and no previous user message to edit** —
   mid-turn Esc interrupts, once a user message exists idle Esc arms the
@@ -1781,6 +1798,17 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   selected row lit on the full-width `resume_selected_bg()` tint; the
   `{selected+1}/{total}` count on the bottom rule; both empty states;
   narrow-width truncation; the row window following the selection.
+- The session lock (`docs/sessions/session-lock.md`):
+  - `tui::session_lock`: a second hold is refused until the first lets go;
+    the lock file is hidden; a rewrite keeps the conversation held.
+  - `tui::recorder`: a conversation is held from its first record and let go
+    at `/clear` or once a quit's last record is written; a read-only one is
+    never written; a fork is recorded apart.
+  - `app::tests::open_elsewhere`: the notice owns every key.
+  - `ui::tests::open_elsewhere_view`: the page, its flush-right retry and its
+    shed ladder; it never flows.
+  - `tests/headless.rs`: `-p` refuses a held conversation.
+  - Smoke Phase 180: two instances on one conversation.
 
 ## The custom inline viewport (`term.rs`)
 
@@ -2100,10 +2128,7 @@ stream for their own reasons).
 - `/resume` (`docs/sessions/resume.md`) has no pagination, sort/filter toolbar, density
   toggle, or per-row transcript preview (the scan is capped and loaded whole
   at open, always mtime-descending, always dense rows); no `/resume <id>`
-  args or CLI subcommands; no cwd prompt on a cross-directory resume; and
-  resuming the *same* saved session from two instances interleaves appends
-  unguarded (each new session's file is unique per pid, but there is no
-  codex-style state-db arbitration).
+  args or CLI subcommands; and no cwd prompt on a cross-directory resume.
 - No markdown rendering or scrollback nav keys (YAGNI).
 - **Telemetry** (`docs/distribution/telemetry.md`) counts *installs whose ping reached the
   collector*: a launch with no network is uncounted until a later launch that

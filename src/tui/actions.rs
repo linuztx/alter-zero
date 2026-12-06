@@ -175,6 +175,9 @@ impl Session<'_> {
             Action::OpenResumePicker => self.open_resume_picker()?,
             Action::CloseResumePicker => self.close_resume_picker()?,
             Action::ResumeSession(path) => self.resume_session(path)?,
+            // The open-elsewhere notice's keys (docs/sessions/session-lock.md).
+            Action::RetrySession => self.retry_session()?,
+            Action::ForkSession => self.fork_session()?,
             Action::ResolvePermission { request, decision } => {
                 self.resolve_permission(&request, decision);
             }
@@ -631,6 +634,10 @@ impl Session<'_> {
             View::Conversation if self.app.ask().is_some() => {
                 self.app.paste_into_ask(pasted);
             }
+            // The open-elsewhere notice owns every key, so it swallows pastes
+            // too: nothing reaches the draft out of sight under it
+            // (docs/sessions/session-lock.md).
+            View::Conversation if self.app.open_elsewhere.is_some() => {}
             View::Conversation if self.app.key_onboarding.is_some() => {
                 self.app.paste_into_key_onboarding(pasted);
             }

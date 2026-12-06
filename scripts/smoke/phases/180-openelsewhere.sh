@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# Phase 180 — one conversation, one alter-zero: a second one shows it read-only under the open-elsewhere notice
+#
+# A conversation is recorded to one rollout file, and only one process may
+# write it (docs/sessions/session-lock.md). Before the lock, a second
+# alter-zero's `--continue` opened the conversation a first one was running
+# and both appended to the same file. Instance A runs a conversation;
+# instance B's `--continue` opens the same one and must show it READ-ONLY:
+# the transcript repainted, the open-elsewhere notice in the composer's seat.
+# Then:
+#   1. keys and a bracketed paste on the notice never reach the draft under
+#      it, and `r` while A still runs keeps the notice up under a toast;
+#   2. a headless `-p -c` is refused, exit 1, and leaves the file alone;
+#   3. A quits, and B's `r` takes the conversation: the composer comes back
+#      empty, and B's next turn appends to the SAME file;
+#   4. instance C, opening it while B holds it, forks with `f`: its next turn
+#      records a file of its own, which the original never sees;
+#   5. instance D's Esc opens the /resume picker and Esc again comes back to
+#      the notice; `q` quits printing no resume hint, as it recorded nothing.
+
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+smoke_begin
+
+S180A="${S}_heldA"
+S180B="${S}_heldB"
+S180C="${S}_heldC"
+S180D="${S}_heldD"
+O180_TITLE="This conversation is open in another app"
+O180_MESSAGE="Close it there and press R to continue here."
+O180_HINT="r retry · f fork · esc other chats · q quit"
+O180_STILL="Still open in another app"
+O180_FORKED="Forked into a new conversation"
+O180_REFUSAL="This conversation is open in another app. Close it there and try again."
+
+# The notice is gone from the screen.
+o180_notice_gone() { ! pane_has "$1" -F "$O180_TITLE"; }
+# The rollout files recorded so far.
+o180_rollouts() { find "$SMOKE_SESSIONS" -type f -name 'rollout-*.jsonl' | sort; }
+# Exactly two rollout files exist.
+o180_two_rollouts() { [ "$(o180_rollouts | wc -l | tr -d ' ')" = "2" ]; }
+
+# A: a conversation of its own, held from its first record.
+launch "$S180A" 80 24
+submit "$S180A" "$USER_MSG"
+wait_summaries 20.1 "$S180A" 1 -S -40 >/dev/null
+o180_rollout="$(o180_rollouts | head -1)"
+
+# B: --continue opens A's conversation, read-only.
+launch -w "$O180_TITLE" "$S180B" 80 24 "$APP --continue"
+o180_held="$(wait_pane 5 "$S180B" -S -40 -- -F "$O180_HINT")"
+note "B's --continue on the conversation A runs (read-only, the notice)"
+printf '%s\n' "$o180_held"
+
+# 1. What is typed or pasted goes nowhere, and r while A runs keeps it.
+type_text "$S180B" "zzz typed"
+tmux set-buffer -- "pasted on the notice"
+tmux paste-buffer -p -t "$S180B"
+keys "$S180B" r
+o180_still="$(wait_pane 5 "$S180B" -S -40 -- -F "$O180_STILL")"
+note "B's r while A still holds the conversation"
+printf '%s\n' "$o180_still"
+
+# 2. A headless run has no one to press R: refused, the file untouched.
+o180_sum_before="$(cksum <"$o180_rollout")"
+o180_headless="$(env $CFG_ENV_NOHIST ALTER_ZERO_DUMMY=1 "$BIN" -p -c "sneaking in" 2>&1 </dev/null)"
+o180_headless_exit=$?
+o180_sum_after="$(cksum <"$o180_rollout")"
+note "headless -p -c on the held conversation → '$o180_headless' (exit $o180_headless_exit)"
+
+# 3. A quits; B's r takes the conversation and extends the same file.
+keys "$S180A" C-c
+wait_gone 5 "$S180A" || fail "instance A never quit"
+keys "$S180B" r
+poll 5 o180_notice_gone "$S180B" || fail "B's r never took the conversation once A quit"
+o180_taken="$(pane "$S180B" -S -40)"
+note "B's r after A quit (the composer back)"
+printf '%s\n' "$o180_taken"
+submit "$S180B" "again please"
+wait_summaries 20.1 "$S180B" 2 -S -60 >/dev/null
+wait_file 5 "$o180_rollout" -F "again please" ||
+	fail "B's turn after taking the conversation never reached its rollout"
+o180_files_after_take="$(o180_rollouts | wc -l | tr -d ' ')"
+
+# 4. C opens it while B holds it, and forks.
+launch -w "$O180_TITLE" "$S180C" 80 24 "$APP --continue"
+keys "$S180C" f
+o180_forked="$(wait_pane 5 "$S180C" -S -60 -- -F "$O180_FORKED")"
+note "C's f (a fork of B's conversation)"
+printf '%s\n' "$o180_forked"
+submit "$S180C" "a fork of its own"
+wait_summaries 20.1 "$S180C" 3 -S -80 >/dev/null
+poll 5 o180_two_rollouts || fail "the fork never recorded a file of its own"
+o180_fork_file="$(o180_rollouts | grep -vxF "$o180_rollout" | head -1)"
+wait_file 5 "${o180_fork_file:-/nonexistent}" -F "a fork of its own" ||
+	fail "C's turn after the fork never reached the fork's file"
+
+# 5. D: Esc opens the picker over the notice, Esc comes back, q quits.
+tmux new-session -d -s "$S180D" -x 80 -y 24 "$APP --continue; echo D180_EXITED; sleep 60"
+wait_for 10 "$S180D" -F "$O180_TITLE" || fail "D never showed the notice"
+keys "$S180D" Escape
+o180_picker="$(wait_pane 5 "$S180D" -F "R E S U M E")"
+keys "$S180D" Escape
+o180_back="$(wait_pane 5 "$S180D" -F "$O180_TITLE")"
+keys "$S180D" q
+wait_for 5 "$S180D" -F "D180_EXITED" || fail "q on the notice never quit"
+o180_quit="$(pane "$S180D" -S -60)"
+note "D: the picker from the notice, back, and q"
+printf '%s\n' "$o180_quit"
+
+# Phase 180: the session lock and the open-elsewhere notice.
+expect_has "$o180_held" -F "$O180_TITLE" "B's --continue on a conversation A holds showed no open-elsewhere notice"
+expect_has "$o180_held" -F "r to retry" "the notice's title row lacks 'r to retry'"
+expect_has "$o180_held" -F "$O180_MESSAGE" "the notice lacks its message"
+expect_has "$o180_held" -F "$O180_HINT" "the notice lacks its key hint"
+expect_has "$o180_held" -F "❯ $USER_MSG" "the read-only conversation's user message was not repainted"
+expect_has "$o180_held" -F "$EXPECT_REPLY" "the read-only conversation's reply was not repainted"
+expect_eq "$(count_bare_prompts "$o180_held")" "0" "the composer showed under the open-elsewhere notice"
+expect_has "$o180_still" -F "$O180_TITLE" "r while A still runs took the notice down"
+expect_eq "$o180_headless_exit" "1" "a headless -p -c on a held conversation did not exit 1"
+expect_has "$o180_headless" -F "$O180_REFUSAL" "the headless refusal did not say why"
+expect_eq "$o180_sum_after" "$o180_sum_before" "the refused headless run changed the rollout"
+expect_lacks "$o180_taken" -F "zzz typed" "keys typed on the notice reached the draft"
+expect_lacks "$o180_taken" -F "pasted on the notice" "a paste on the notice reached the draft"
+expect_ne "$(count_bare_prompts "$o180_taken")" "0" "the composer never came back after B took the conversation"
+expect_eq "$o180_files_after_take" "1" "B's turn after taking the conversation started another rollout file"
+expect_file_has "${o180_fork_file:-/nonexistent}" -F "$USER_MSG" "the fork's file lacks the conversation it forked"
+expect_file_lacks "$o180_rollout" -F "a fork of its own" "the fork's turn reached the original's file"
+expect_has "$o180_picker" -F "R E S U M E" "Esc on the notice did not open the /resume picker"
+expect_has "$o180_back" -F "$O180_TITLE" "dismissing the picker did not come back to the notice"
+expect_lacks "$o180_quit" -F "Resume this session with:" "quitting a read-only conversation printed a resume hint"

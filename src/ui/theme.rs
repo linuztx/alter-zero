@@ -1943,6 +1943,40 @@ pub(super) const DISCORD_NOTE: &str = "invite to the community server";
 /// navigate, so it names no arrows.
 pub(super) const DISCORD_HINT: &str = "enter/c copy invite link  esc close";
 
+// --- the open-elsewhere notice (docs/sessions/session-lock.md): the page in
+// the composer's seat while the conversation on screen is another
+// alter-zero's — codex's read-only card in the house frame. The title's
+// words are `app::OPEN_ELSEWHERE_TITLE`, which herdr reports too; only the
+// page's own words and geometry live here, its colours being the family's. ---
+
+/// The glyph before the title, and the gap after it: the title's wrapped
+/// rows, the message and a retry on its own row hang under the title's text,
+/// this far in from the frame's inset.
+pub(super) const OPEN_ELSEWHERE_MARK: &str = "🔒  ";
+
+/// The dim row under the title.
+pub(super) const OPEN_ELSEWHERE_MESSAGE: &str = "Close it there and press R to continue here.";
+
+/// The key (in the accent) and its dim label, flush right on the title's row,
+/// the frame's inset in from the edge.
+pub(super) const OPEN_ELSEWHERE_RETRY: (&str, &str) = ("r", " to retry");
+
+/// The fewest columns between the title and its retry: with less, the retry
+/// takes a row of its own under the title.
+pub(super) const OPEN_ELSEWHERE_RETRY_GAP: usize = 2;
+
+/// The key hint: each key in the accent beside its dim label, joined by
+/// [`OPEN_ELSEWHERE_HINT_SEPARATOR`] and broken between entries where the
+/// row is too narrow for them all.
+pub(super) const OPEN_ELSEWHERE_HINTS: &[(&str, &str)] = &[
+    ("r", " retry"),
+    ("f", " fork"),
+    ("esc", " other chats"),
+    ("q", " quit"),
+];
+
+pub(super) const OPEN_ELSEWHERE_HINT_SEPARATOR: &str = " · ";
+
 // --- the /secrets page (docs/slash-commands/secrets.md). The /donate page's frame — the
 // family's indent, its `❯` marker, the dim meta ink, the banner-gradient
 // title — over the user's secrets, and a three-field form under the same

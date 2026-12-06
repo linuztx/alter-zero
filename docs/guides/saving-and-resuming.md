@@ -73,8 +73,33 @@ What a resumed conversation brings back:
   first.
 
 Resuming doesn't change directory. Start Alter Zero in the project the
-conversation belongs to, and don't resume the same conversation in two
-terminals at once.
+conversation belongs to.
+
+### A conversation open in another terminal
+
+A conversation is open in one Alter Zero at a time. If you resume one that is
+still running in another terminal (`-c` picks the newest conversation, which
+is often that one), you see it read-only, with this notice where the composer
+was:
+
+```
+  🔒  This conversation is open in another app                      r to retry
+      Close it there and press R to continue here.
+
+  r retry · f fork · esc other chats · q quit
+```
+
+| Key | What it does |
+| --- | --- |
+| **r** | Try again. Once you've closed the conversation in the other terminal, it opens here, with any turns added there since. Until then the notice stays and says *Still open in another app* |
+| **f** | Fork it: continue here in a new conversation that starts as a copy. The other terminal keeps the original |
+| **Esc** | Pick another conversation from `/resume` |
+| **q**, **Ctrl+C** | Quit |
+
+Nothing is sent, changed or saved while the notice is up. A message given on
+the command line (`alter-zero -c "now update the changelog"`) waits in the
+composer until the conversation opens here. A headless run (`-p`) can't wait,
+so it stops with an error instead.
 
 ## Rewind to an earlier message
 
