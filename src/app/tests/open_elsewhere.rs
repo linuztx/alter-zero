@@ -161,6 +161,54 @@ fn ctrl_o_and_ctrl_d_still_open_the_transcript_and_the_context() {
 }
 
 #[test]
+fn the_transcript_over_the_notice_is_a_look_and_its_esc_edits_nothing() {
+    // Esc in the Ctrl+O transcript begins the edit-previous preview when
+    // idle with a message to edit, and Enter rewinds to it. Over the notice
+    // that would cut the holder's conversation on screen, recall its message
+    // over the held draft, and queue the later messages' pictures — files
+    // the holder's conversation still sends — for deletion. Esc closes the
+    // look instead, back to the notice (docs/sessions/session-lock.md).
+    let said = |role, text: &str, images: Vec<PathBuf>| {
+        HistoryItem::Message(Message {
+            role,
+            text: text.to_string(),
+            timestamp: String::new(),
+            images,
+        })
+    };
+    let mut app = App::new();
+    app.load_session(vec![
+        said(Role::User, "first", Vec::new()),
+        said(Role::Assistant, "a", Vec::new()),
+        said(Role::User, "[Image #1] second", vec!["/t/1.png".into()]),
+        said(Role::Assistant, "b", Vec::new()),
+    ]);
+    app.show_open_elsewhere();
+    app.hold_in_composer("fix the bug");
+
+    assert_eq!(app.on_key(ctrl('o')), Action::ToggleToolView);
+    let offers_an_edit = app.overlay_esc_backtracks();
+    // The rewind's keys: Esc to the newest message, ← to an older one,
+    // Enter to rewind to it.
+    let actions: Vec<Action> = [KeyCode::Esc, KeyCode::Left, KeyCode::Enter]
+        .into_iter()
+        .map(|code| app.on_key(key(code)))
+        .collect();
+
+    assert_eq!(app.history.len(), 4, "the holder's conversation is whole");
+    assert_eq!(app.input.text(), "fix the bug", "the held draft is kept");
+    assert!(app.take_discarded_images().is_empty(), "no picture let go");
+    assert!(!offers_an_edit, "the transcript's hint offers no edit");
+    assert_eq!(
+        actions,
+        [Action::ToggleToolView, Action::None, Action::None],
+        "Esc closed the look, and the notice took the rest"
+    );
+    assert_eq!(app.view, View::Conversation);
+    assert!(app.open_elsewhere.is_some());
+}
+
+#[test]
 fn the_startup_review_owns_the_keys_while_it_asks() {
     // Nothing may be decided around it (docs/config/config-review.md), and
     // a `--continue` boot can open both.

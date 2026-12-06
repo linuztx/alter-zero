@@ -82,6 +82,12 @@ impl App {
     /// open over the draft it recalled (`docs/context/context-usage.md`,
     /// `docs/slash-commands/usage.md`): the overlay opened from it is a look, so its Esc
     /// goes back to the page.
+    ///
+    /// So is the overlay opened over the open-elsewhere notice: the
+    /// conversation is another process's (`docs/sessions/session-lock.md`),
+    /// and a rewind would cut it on screen, recall its message over the held
+    /// draft, and delete the pictures of the messages after it — files the
+    /// holder's conversation still sends.
     #[must_use]
     pub fn overlay_esc_backtracks(&self) -> bool {
         !self.turn_active()
@@ -89,6 +95,7 @@ impl App {
             && self.agent_view.is_none()
             && self.context_usage.is_none()
             && self.usage_page.is_none()
+            && self.open_elsewhere.is_none()
             && self.has_backtrack_target()
     }
 

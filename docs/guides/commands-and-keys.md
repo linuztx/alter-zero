@@ -187,7 +187,7 @@ A conversation another Alter Zero has open is shown read-only, with the
 | **n** | Start a new, empty conversation instead, as `/clear` does |
 | **Esc** | Open `/resume` to pick another conversation |
 | **q**, **Ctrl+C** | Quit |
-| **Ctrl+O**, **Ctrl+D** | The transcript and context views |
+| **Ctrl+O**, **Ctrl+D** | Read the transcript or the context. **Esc** there comes back to the notice; there is no rewind from it |
 
 Other keys and pastes do nothing while the notice is up.
 

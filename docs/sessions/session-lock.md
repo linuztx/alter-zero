@@ -163,7 +163,7 @@ to a new conversation as codex's command center does:
 | `n` | `Action::Clear`: leave the conversation to its holder and start a new one here, as `/clear` does (`App::clear_conversation` closes the notice with the slate). The transcript goes with a purge rebuild, the composer comes back with any held draft or `[PROMPT]` in it, and the next turn records a file of its own. No `SessionEnd` for the conversation shown; `SessionStart(clear)` for the new one |
 | Esc | `Action::OpenResumePicker`: the `/resume` picker, to pick another conversation. Dismissed, it returns to the notice |
 | `q`, Ctrl+C | `Action::Quit`. No resume hint is printed: this process recorded nothing |
-| Ctrl+O, Ctrl+D | The transcript and context views, as from the modals (`App::on_key_overlay_toggle`) |
+| Ctrl+O, Ctrl+D | The transcript and context views, as from the modals (`App::on_key_overlay_toggle`). They are a look: the transcript's Esc closes it rather than beginning the edit-previous rewind (`App::overlay_esc_backtracks`), which would cut the holder's conversation on screen, recall one of its messages over the held draft and delete the pictures of the messages after it, files the holder still sends |
 
 A paste is swallowed (`Session::on_paste`), and so is every other key. Retry is
 only ever a key press: no timer polls the lock, so a read-only session costs no
@@ -263,9 +263,10 @@ refused without one.
   keeps its id for the exit hint.
 - `app` (`app::tests::open_elsewhere`): the notice owns every key; `r`, `f`,
   `n`, Esc, `q` and Ctrl+C map to their actions, and `n` clears to a new
-  conversation that keeps the held draft; Ctrl+O and Ctrl+D get through;
-  typing never reaches the hidden draft; a held prompt waits in the composer;
-  no background compaction starts while it is open.
+  conversation that keeps the held draft; Ctrl+O and Ctrl+D get through,
+  and the transcript's Esc, ← and Enter rewind nothing; typing never
+  reaches the hidden draft; a held prompt waits in the composer; no
+  background compaction starts while it is open.
 - `ui` (`ui::tests::open_elsewhere_view`): the title, the retry flush right
   two columns in at every width where it fits beside the title, and on its own
   hung row where it does not; the hung message; the hint row and its breaks
