@@ -304,9 +304,12 @@ store-local file), no prompts, all stdio detached.
   last check is a lookup, never a spawn: every launch in a project directory
   asks it, checkpoints on or off, and the `git --version` it replaced cost a
   process (about 2 ms) before the first frame (`docs/performance/startup.md`).
-  A `git` that is present but broken (macOS's `/usr/bin/git` without the
-  command line tools) is found out by the first snapshot instead, which only a
-  session with checkpoints on takes: it records nothing. Root:
+  Whether that `git` runs is asked once, of a store that is on, before its
+  first use (`CheckpointStore::confirm_git` with `checkpoint::git_runs`, at the
+  top of `seed_checkpoints` or when the `/settings` knob turns checkpoints on):
+  one that is present but broken, such as macOS's `/usr/bin/git` without the
+  command line tools, retires the store as `disable()` does, so the row goes
+  unavailable as it does for a missing git. Root:
   `ALTER_ZERO_CHECKPOINTS_DIR`, else
   `~/.alter-zero/checkpoints` (the `ALTER_ZERO_SESSIONS_DIR` pattern; the smoke
   test points it at a temp dir).
@@ -355,9 +358,11 @@ per working directory (`docs/config/per-directory-state.md`) and defaults to `fa
 frame, which is not something to run in a tree you did not choose it for.
 Cycling the knob on in a directory records `"checkpoints": true` there;
 `ALTER_ZERO_CHECKPOINTS=1` turns it on for a run without saving anything (and
-`=0`, or `false`/`no`/`off`, off). Either way it runs only when a `git` binary
-is present **and the cwd is a project worth snapshotting** (both halves of the
-guard above); a missing git or no writable root disables it silently.
+`=0`, or `false`/`no`/`off`, off). Either way it runs only when a `git` on
+`PATH` runs **and the cwd is a project worth snapshotting** (both halves of the
+guard above); a missing git or no writable root disables it silently, and so
+does a git that is found but fails `git --version` at first use. Turning the
+knob on mid-session in that case leaves the row unavailable and unsaved.
 
 Both guards are **unconditional** — an explicit `ALTER_ZERO_CHECKPOINTS=1`
 doesn't override either, because they are answers to "can this run without

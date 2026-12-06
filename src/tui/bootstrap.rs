@@ -934,6 +934,14 @@ impl<'t> Session<'t> {
         scoped_out: Option<CheckpointRefusal>,
         wanted: bool,
     ) -> io::Result<()> {
+        // The launch only looked for git on `PATH`; a store that is on runs
+        // it once before its first use, and one that is off starts nothing
+        // (docs/performance/startup.md). A git that does not run takes the
+        // row away as quietly as a missing one does.
+        if self.checkpoints.is_enabled() && !self.checkpoints.confirm_git(checkpoint::git_runs) {
+            self.sync_setting_availability();
+            return Ok(());
+        }
         if self.checkpoints.init().is_err() {
             return Ok(());
         }

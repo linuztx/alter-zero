@@ -157,13 +157,13 @@ finds `bash` (`subprocess::find_on_path`), and a launch never starts a
 process to ask.
 
 The spawn also told one thing the lookup does not: that the `git` it found
-runs. The first snapshot tells that now, and only a session with
-checkpoints on takes one. A `git` that is there but broken, such as macOS's
-`/usr/bin/git` before the command line tools are installed, used to make
-the **Checkpoints** row unavailable; now the row can be turned on and the
-snapshots record nothing, the way they do when git fails for any other
-reason. A launch with checkpoints off, which is most of them, no longer runs
-that stand-in at all.
+runs. A store that is on asks that once, before its first use
+(`CheckpointStore::confirm_git`, at the top of `seed_checkpoints` or when the
+`/settings` row turns checkpoints on), so a `git` that is there but broken,
+such as macOS's `/usr/bin/git` before the command line tools are installed,
+still makes the **Checkpoints** row unavailable instead of leaving snapshots
+that record nothing. A launch with checkpoints off, which is most of them,
+starts no process to ask.
 
 ### The backend's tool set is built once per build
 
