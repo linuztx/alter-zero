@@ -385,6 +385,33 @@ use alter_zero::frontmatter::{
     unreported,
 };
 
+// --- `goal` — `/goal`'s pure core (docs/slash-commands/goal.md) ---
+#[rustfmt::skip]
+#[allow(unused_imports)]
+use alter_zero::goal::{
+    BlockReason,
+    Goal,
+    GoalCommand,
+    GoalEvent,
+    GoalRegistry,
+    GoalStatus,
+    GoalUpdate,
+    Opening,
+    PauseReason,
+    TurnPrompt,
+    DEFAULT_GOAL_TURNS,
+    GOAL_TOOL,
+    GOAL_TOOL_DISPLAY,
+    MAX_OBJECTIVE_CHARS,
+    NO_GOAL,
+    STALL_TURNS,
+    apply_update,
+    command_args,
+    is_goal_tool,
+    turn_prompt,
+    update_answer,
+};
+
 // --- `tasks` — the task tools' pure model (docs/tools/task-tools.md) ---
 #[rustfmt::skip]
 #[allow(unused_imports)]

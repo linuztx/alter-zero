@@ -26,6 +26,7 @@ model implements was about 250 and the offline demo backend was 1,100. See
 
 | Module | Holds |
 | --- | --- |
+| `src/goal.rs` | `/goal`'s pure core: the command's parse, the goal's state machine and turn budget, the `updategoal` tool's answers, the goal-turn prompts, and the `GoalRegistry` the tool thread reads (`docs/slash-commands/goal.md`). |
 | `src/subprocess/windows.rs` | Captured PowerShell and Job Object ownership on Windows (`docs/architecture/windows.md`). |
 | `src/wake.rs` | What a waiting thread sleeps on instead of polling: its own `Bell`, and the `Wakes` a source (the agent registry, the Ctrl+B latch, a cancel token) wakes when it changes (`docs/performance/idle-cpu.md`). |
 

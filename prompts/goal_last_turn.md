@@ -1,0 +1,1 @@
+This is the goal's last turn: its {max} turns run out when it ends. Do not start new substantive work. Wrap up instead: summarize what is done, list what remains and any blockers, and give the user a clear next step. Call {tool} with status "complete" only if the goal is actually complete.

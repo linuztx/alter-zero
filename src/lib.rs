@@ -42,6 +42,10 @@
 //! - [`frontmatter`] — the `---` YAML frontmatter parse a `SKILL.md` and an
 //!   agent definition share: the block split, its scalars, the listing trim
 //!   (pure; see `docs/extensions/skills.md`, `docs/agents/subagents.md`).
+//! - [`goal`]        — `/goal`'s pure core: the command's parse, the goal's
+//!   state machine and turn budget, the `updategoal` tool's answers, the
+//!   prompts each goal turn opens with, and the registry the tool thread
+//!   reads (see `docs/slash-commands/goal.md`).
 //! - [`images`]      — inline terminal images: the cell footprint a picture
 //!   takes, the per-cell carrier that reserves its rows, and the boundary
 //!   store that encodes it for whatever the terminal can draw
@@ -178,6 +182,7 @@ pub mod file_search;
 pub mod frame;
 pub mod frontmatter;
 pub mod git_diff;
+pub mod goal;
 pub mod headless;
 pub mod herdr;
 pub mod highlight;
