@@ -3707,6 +3707,7 @@ mod tests {
         specs.push(ask_spec());
         specs.push(skill_spec());
         specs.extend(task_specs());
+        specs.push(crate::llm::goal::goal_spec());
         // No "task ID" entry: the task tools legitimately take ids back
         // (`taskget`/`taskupdate` require one), so that ban lives in the
         // bash-specific test alone.
