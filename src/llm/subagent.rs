@@ -469,6 +469,20 @@ mod tests {
     }
 
     #[test]
+    fn the_build_hashed_every_built_in_definition_as_embedded() {
+        // The skills' rule: the sync takes this release's hashes from
+        // `build.rs`, so they must be those of the bytes the binary carries.
+        for (relative, contents) in BUILTIN_FILES {
+            let key = crate::builtins::BuiltinKind::Agents.history_key(relative);
+            assert_eq!(
+                crate::builtins::built_hash(&key, contents),
+                Some(crate::builtins::sha256_hex(contents.as_bytes()).as_str()),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
     fn every_built_in_file_is_in_the_shipped_history() {
         // The skills' rule (docs/extensions/builtin-updates.md): a seeded definition
         // an older release wrote is recognised only by its version being

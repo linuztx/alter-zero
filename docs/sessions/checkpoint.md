@@ -277,7 +277,11 @@ store-local file), no prompts, all stdio detached.
   tree's `.gitignore` and our `info/exclude`) then `git commit --allow-empty
   --no-verify` (empty allowed, so a no-change turn still maps to a distinct
   restorable SHA), returning `HEAD`. `None` on disable/failure — the TUI never
-  dies for a checkpoint.
+  dies for a checkpoint. The commit runs with `-c maintenance.auto=false`:
+  otherwise git starts `git maintenance run --auto` after it, a process with
+  nothing to do in a store with `gc.auto=0`, which every snapshot paid for
+  (`docs/performance/startup.md`); `a_snapshot_starts_no_git_maintenance`
+  reads git's own trace to keep it so.
 - **`restore(commit) -> io::Result<bool>`** — verify the commit exists in this
   store (`cat-file -e`; a session recorded in a *different* cwd is unknown → the
   restore is a graceful `Ok(false)`), then `git reset --hard <commit>` (tracked
@@ -296,8 +300,17 @@ store-local file), no prompts, all stdio detached.
   `checkpoint::enabled_by_env(ALTER_ZERO_CHECKPOINTS)` **and**
   `checkpoint::cwd_scope(cwd, env)` — the categorical guard above, fed `$HOME`,
   `config::config_home()`, `config::checkpoints_root()` and `config::tmp_dir()`
-  — **and** a `git` binary being present (probed last, so a refused cwd never
-  even spawns git). Root: `ALTER_ZERO_CHECKPOINTS_DIR`, else
+  — **and** a `git` on `PATH` (`checkpoint::git_on_path`, asked last). That
+  last check is a lookup, never a spawn: every launch in a project directory
+  asks it, checkpoints on or off, and the `git --version` it replaced cost a
+  process (about 2 ms) before the first frame (`docs/performance/startup.md`).
+  Whether that `git` runs is asked once, of a store that is on, before its
+  first use (`CheckpointStore::confirm_git` with `checkpoint::git_runs`, at the
+  top of `seed_checkpoints` or when the `/settings` knob turns checkpoints on):
+  one that is present but broken, such as macOS's `/usr/bin/git` without the
+  command line tools, retires the store as `disable()` does, so the row goes
+  unavailable as it does for a missing git. Root:
+  `ALTER_ZERO_CHECKPOINTS_DIR`, else
   `~/.alter-zero/checkpoints` (the `ALTER_ZERO_SESSIONS_DIR` pattern; the smoke
   test points it at a temp dir).
 - **The pre-flight probe** then runs in `seed_checkpoints`, between `init` and
@@ -345,9 +358,11 @@ per working directory (`docs/config/per-directory-state.md`) and defaults to `fa
 frame, which is not something to run in a tree you did not choose it for.
 Cycling the knob on in a directory records `"checkpoints": true` there;
 `ALTER_ZERO_CHECKPOINTS=1` turns it on for a run without saving anything (and
-`=0`, or `false`/`no`/`off`, off). Either way it runs only when a `git` binary
-is present **and the cwd is a project worth snapshotting** (both halves of the
-guard above); a missing git or no writable root disables it silently.
+`=0`, or `false`/`no`/`off`, off). Either way it runs only when a `git` on
+`PATH` runs **and the cwd is a project worth snapshotting** (both halves of the
+guard above); a missing git or no writable root disables it silently, and so
+does a git that is found but fails `git --version` at first use. Turning the
+knob on mid-session in that case leaves the row unavailable and unsaved.
 
 Both guards are **unconditional** — an explicit `ALTER_ZERO_CHECKPOINTS=1`
 doesn't override either, because they are answers to "can this run without

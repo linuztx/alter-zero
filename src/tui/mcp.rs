@@ -25,6 +25,7 @@ pub(crate) fn load_mcp_sources(
     cwd: &Path,
     trust: &super::trust::TrustState,
     plugins: &alter_zero::plugins::LoadedPlugins,
+    providers: &alter_zero::llm::ProvidersFile,
 ) -> McpSources {
     let project = cwd.display().to_string();
     let user_path = config::mcp_user_file_path();
@@ -131,12 +132,12 @@ pub(crate) fn load_mcp_sources(
     // time now, so the file only ever misleads (`docs/extensions/mcp.md`).
     config::remove_retired_mcp_era_cache();
     // Every provider's key variable — what a project's remote server may not
-    // have expanded into its URL or headers.
-    let (providers, _) = config::startup_providers(home.as_deref());
+    // have expanded into its URL or headers. The launch's own read of
+    // `providers.toml`, handed in (docs/performance/startup.md).
     let protected_env = providers
         .providers
         .keys()
-        .map(|id| config::key_env_name(&providers, id))
+        .map(|id| config::key_env_name(providers, id))
         .collect();
     McpSources {
         entries,

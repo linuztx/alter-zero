@@ -547,18 +547,49 @@ pub fn enabled_by_env(value: Option<&str>) -> bool {
     }
 }
 
-/// Whether a `git` binary is on `PATH` — the boundary probes this once to
+/// Whether a `git` binary is on `PATH` — the boundary asks this once to
 /// decide whether checkpoints can run at all (a missing git disables the
-/// feature rather than erroring every turn).
+/// feature rather than erroring every turn). [`git_on_path`] over this
+/// process's `PATH`.
 #[must_use]
 pub fn git_available() -> bool {
-    std::process::Command::new("git")
+    git_on_path(std::env::var_os("PATH").as_deref())
+}
+
+/// The name `git` goes by on this platform's `PATH`.
+const GIT_PROGRAM: &str = if cfg!(windows) { "git.exe" } else { "git" };
+
+/// Whether `git --version` runs and succeeds — a process, so it is asked
+/// only of a store about to be used ([`CheckpointStore::confirm_git`]), never
+/// to decide at launch whether checkpoints could work ([`git_available`]
+/// looks instead).
+#[must_use]
+pub fn git_runs() -> bool {
+    version_runs(std::ffi::OsStr::new(GIT_PROGRAM))
+}
+
+/// Whether `program --version` runs and succeeds, its output dropped.
+fn version_runs(program: &std::ffi::OsStr) -> bool {
+    std::process::Command::new(program)
         .arg("--version")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status()
-        .is_ok_and(|s| s.success())
+        .is_ok_and(|status| status.success())
+}
+
+/// Whether `path` (a `PATH` value) holds a `git` this process may run: an
+/// executable file in one of its absolute entries. A lookup, never a spawn —
+/// every launch in a project directory asks, checkpoints on or off, and
+/// running `git --version` cost a process before the first frame where this
+/// costs a few `stat`s (`docs/performance/startup.md`). Whether the `git`
+/// found runs is asked later, once, of a store that is on
+/// ([`CheckpointStore::confirm_git`] with [`git_runs`]).
+#[must_use]
+pub fn git_on_path(path: Option<&std::ffi::OsStr>) -> bool {
+    crate::subprocess::find_on_path(GIT_PROGRAM, path, crate::subprocess::is_executable_file)
+        .is_some()
 }
 
 /// The isolated git object store behind the checkpoint feature — the I/O
@@ -575,14 +606,22 @@ pub struct CheckpointStore {
     work_tree: PathBuf,
     /// Whether operations do anything (capable **and** switched on).
     enabled: bool,
-    /// Whether this host could snapshot at all — root present, git available,
-    /// cwd project-scoped. Fixed at construction: [`set_enabled`] can only
-    /// ever turn a *capable* store on or off, so the `/settings` knob can't
-    /// conjure checkpoints where they were never possible
+    /// Whether this host could snapshot at all — root present, git on
+    /// `PATH`, cwd project-scoped. Set at construction and only ever lowered
+    /// (by [`disable`], directly or through [`confirm_git`]): [`set_enabled`]
+    /// can only ever turn a *capable* store on or off, so the `/settings`
+    /// knob can't conjure checkpoints where they were never possible
     /// (`docs/config/settings.md`).
     ///
+    /// [`disable`]: CheckpointStore::disable
+    /// [`confirm_git`]: CheckpointStore::confirm_git
     /// [`set_enabled`]: CheckpointStore::set_enabled
     capable: bool,
+    /// Whether the `git` found on `PATH` has been seen to run — the answer
+    /// [`confirm_git`] keeps, so a session asks at most once.
+    ///
+    /// [`confirm_git`]: CheckpointStore::confirm_git
+    git_confirmed: bool,
     /// The [`store_exclude_line`] keeping the store out of its own snapshots
     /// when the checkpoints root lands inside the work tree; `None` for the
     /// ordinary layout, where the store is elsewhere.
@@ -610,6 +649,7 @@ impl CheckpointStore {
         Self {
             enabled: capable,
             capable,
+            git_confirmed: false,
             git_dir,
             work_tree: cwd.to_path_buf(),
             self_exclude,
@@ -625,7 +665,11 @@ impl CheckpointStore {
     /// Whether this host *could* snapshot — what the `/settings` menu reports
     /// as the **Checkpoints** row's availability (`docs/config/settings.md`). Note
     /// this only covers what `new` was given; the boundary ANDs in the `git`
-    /// probe and the cwd check before constructing.
+    /// lookup ([`git_available`]) and the cwd check before constructing, and
+    /// [`confirm_git`] or [`disable`] can take it away later.
+    ///
+    /// [`confirm_git`]: CheckpointStore::confirm_git
+    /// [`disable`]: CheckpointStore::disable
     #[must_use]
     pub fn is_capable(&self) -> bool {
         self.capable
@@ -649,6 +693,26 @@ impl CheckpointStore {
     pub fn disable(&mut self) {
         self.capable = false;
         self.enabled = false;
+    }
+
+    /// Make sure, once, that git really runs before this store is used. The
+    /// launch only looked for a `git` on `PATH` ([`git_available`]); a store
+    /// that is on asks `git_runs` the first time (the boundary passes
+    /// [`git_runs`]), and one that is off is never asked, so a launch with
+    /// checkpoints off starts no process (`docs/performance/startup.md`). A
+    /// git that does not run retires the store as a refused probe does
+    /// ([`disable`]). Returns whether the store is on.
+    ///
+    /// [`disable`]: CheckpointStore::disable
+    pub fn confirm_git(&mut self, git_runs: impl FnOnce() -> bool) -> bool {
+        if self.enabled && !self.git_confirmed {
+            if git_runs() {
+                self.git_confirmed = true;
+            } else {
+                self.disable();
+            }
+        }
+        self.enabled
     }
 
     /// A `git` [`Command`] wired to the isolated store: the private `GIT_DIR`,
@@ -829,6 +893,11 @@ impl CheckpointStore {
         let committed = self
             .git()
             .args([
+                // No `git maintenance run --auto` after the commit: in a
+                // store that never collects garbage (`gc.auto=0`) it is a
+                // process with nothing to do (docs/performance/startup.md).
+                "-c",
+                "maintenance.auto=false",
                 "commit",
                 "--quiet",
                 "--allow-empty",
@@ -910,6 +979,68 @@ mod tests {
         }
     }
 
+    /// A store the boundary found a `git` for on `PATH`: capable, and on.
+    fn armed_store() -> CheckpointStore {
+        CheckpointStore::new(
+            Some(Path::new("/state/checkpoints")),
+            Path::new("/work"),
+            true,
+        )
+    }
+
+    #[test]
+    fn an_enabled_store_asks_once_whether_git_runs() {
+        // The launch only looked for git on PATH: the first use runs it to
+        // be sure, and the answer holds for the session
+        // (docs/performance/startup.md).
+        let mut store = armed_store();
+        let asked = std::cell::Cell::new(0);
+        let runs = || {
+            asked.set(asked.get() + 1);
+            true
+        };
+        assert!(store.confirm_git(runs));
+        assert!(store.confirm_git(runs));
+        assert_eq!(asked.get(), 1, "a confirmed git is never asked again");
+        assert!(store.is_enabled() && store.is_capable());
+    }
+
+    #[test]
+    fn a_store_that_is_off_never_runs_git() {
+        // Checkpoints are off by default, and a launch that won't snapshot
+        // must not pay a process to learn what it won't use.
+        let mut store = armed_store();
+        store.set_enabled(false);
+        assert!(!store.confirm_git(|| panic!("git spawned for a store that is off")));
+        assert!(store.is_capable(), "still offered: turning it on asks then");
+        store.set_enabled(true);
+        assert!(store.confirm_git(|| true));
+    }
+
+    #[test]
+    fn a_program_runs_when_its_version_flag_succeeds() {
+        // What `git_runs` asks of git, asked of programs every Unix has:
+        // `false` fails even given `--version`, on GNU and BSD alike.
+        assert!(version_runs(std::ffi::OsStr::new("true")));
+        assert!(!version_runs(std::ffi::OsStr::new("false")));
+        assert!(!version_runs(std::ffi::OsStr::new(
+            "alter-zero-no-such-program"
+        )));
+    }
+
+    #[test]
+    fn a_git_that_does_not_run_retires_the_store() {
+        // Found on PATH but broken, like macOS's stub before the command
+        // line tools are installed: the row goes unavailable, as a missing
+        // git makes it, and the knob cannot re-arm it.
+        let mut store = armed_store();
+        assert!(!store.confirm_git(|| false));
+        assert!(!store.is_enabled());
+        assert!(!store.is_capable());
+        store.set_enabled(true);
+        assert!(!store.is_enabled(), "the knob cannot re-arm it");
+    }
+
     #[test]
     fn restore_target_picks_the_latest_snapshot_at_or_before_the_rewind() {
         let cps = [cp(0, "pristine"), cp(2, "after-one"), cp(4, "after-two")];
@@ -979,6 +1110,43 @@ mod tests {
         for off in ["0", "false", "no", "off", "OFF", " False "] {
             assert!(!enabled_by_env(Some(off)), "{off:?} should disable");
         }
+    }
+
+    /// A `git` in `dir` that leaves `dir/ran` behind if anything runs it.
+    #[cfg(unix)]
+    fn plant_git(dir: &Path, mode: u32) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let ran = dir.join("ran");
+        let git = dir.join("git");
+        std::fs::write(&git, format!("#!/bin/sh\n: > '{}'\n", ran.display())).unwrap();
+        std::fs::set_permissions(&git, std::fs::Permissions::from_mode(mode)).unwrap();
+        ran
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn git_on_path_finds_git_without_running_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let ran = plant_git(dir.path(), 0o755);
+        let path = std::env::join_paths([Path::new("/nonexistent"), dir.path()]).unwrap();
+        assert!(git_on_path(Some(&path)));
+        // Every launch in a project directory asks, checkpoints on or off: a
+        // lookup costs a few `stat`s where running `git --version` cost a
+        // process (docs/performance/startup.md).
+        assert!(!ran.exists(), "the probe ran git");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn git_on_path_wants_an_executable_git_in_an_absolute_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!git_on_path(Some(dir.path().as_os_str())), "no git there");
+        assert!(!git_on_path(None), "no PATH at all");
+        plant_git(dir.path(), 0o644);
+        assert!(!git_on_path(Some(dir.path().as_os_str())), "not executable");
+        plant_git(dir.path(), 0o755);
+        let relative = dir.path().strip_prefix("/").unwrap();
+        assert!(!git_on_path(Some(relative.as_os_str())), "a relative entry");
     }
 
     // ===== cwd_scope (the "alter-zero hangs in a huge directory" guard) =====

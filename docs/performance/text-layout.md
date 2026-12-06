@@ -123,7 +123,8 @@ layout that hands out a megabyte at random.
 rustc gives every function an input section of its own —
 `.text.{mangled name}`, `.text.unlikely.{mangled name}` for one marked cold
 — so a linker script can gather functions by name. The one `build.rs`
-writes (`layout/script.rs` is the generator) is short:
+writes (`layout/script.rs` is the generator; `build.rs`'s other job, the
+built-ins' hashes, is in `docs/extensions/builtin-updates.md`) is short:
 
 ```
 SECTIONS
@@ -163,9 +164,9 @@ names is renamed.
 **The list is in groups, and a group is one run of code.** A linker places
 the sections one input statement matches together, so each `[group]` of the
 list is a statement of its own, in the list's order: `[a configured
-session]` first — everything such a session runs, 1,431 functions — then
+session]` first — everything such a session runs, 1,406 functions — then
 `[a first run]`, the 18 only the offline demo adds, then `[with plugins]`,
-the 128 a session with a plugin on adds. A session keeps resident the
+the 126 a session with a plugin on adds. A session keeps resident the
 groups it runs: a configured one the first, one with plugins the first and
 the last, and neither pays for the other's. That is also how a new
 always-on feature should join the list — as a group, profiled in a scenario
