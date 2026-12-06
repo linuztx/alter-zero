@@ -628,10 +628,22 @@ pub enum GoalCommand {
 
 impl GoalCommand {
     /// Read the argument after `/goal` (see [`command_args`]). An objective
-    /// is trimmed but otherwise kept as typed, line breaks included.
+    /// is trimmed but otherwise kept as typed, line breaks included; `--`
+    /// before it makes it one even when it is a control word (Hermes'
+    /// escape).
     #[must_use]
     pub fn parse(args: &str) -> Self {
         let args = args.trim();
+        if let Some(objective) = args.strip_prefix("--")
+            && (objective.is_empty() || objective.starts_with(char::is_whitespace))
+        {
+            let objective = objective.trim();
+            return if objective.is_empty() {
+                Self::Show
+            } else {
+                Self::Set(objective.to_string())
+            };
+        }
         match args.to_ascii_lowercase().as_str() {
             "" | "status" => Self::Show,
             "pause" => Self::Pause,
@@ -690,6 +702,31 @@ mod tests {
         assert_eq!(
             GoalCommand::parse("Fix the importer\n\n- keep the CLI flags"),
             GoalCommand::Set("Fix the importer\n\n- keep the CLI flags".to_string())
+        );
+    }
+
+    #[test]
+    fn a_double_dash_sets_an_objective_that_is_a_control_word() {
+        // Hermes' escape: what follows `--` is the objective, even a lone
+        // control word.
+        assert_eq!(
+            GoalCommand::parse("-- pause"),
+            GoalCommand::Set("pause".to_string())
+        );
+        assert_eq!(
+            GoalCommand::parse(" --  Clear the cache "),
+            GoalCommand::Set("Clear the cache".to_string())
+        );
+        assert_eq!(
+            GoalCommand::parse("--\nstatus"),
+            GoalCommand::Set("status".to_string())
+        );
+        // With nothing after it, it is the bare command; dashes that start a
+        // word are the objective's own.
+        assert_eq!(GoalCommand::parse("--"), GoalCommand::Show);
+        assert_eq!(
+            GoalCommand::parse("--verbose is gone"),
+            GoalCommand::Set("--verbose is gone".to_string())
         );
     }
 

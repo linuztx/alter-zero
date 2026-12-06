@@ -134,7 +134,9 @@ turn is the bug this avoids — every way the loop stops leaves a note.
 
 - **Control words match the whole argument, case-insensitively** (Codex and
   Hermes alike): `/goal Pause` pauses, `/goal pause the cron job` is an
-  objective. `status` is an alias of the bare `/goal`.
+  objective. `status` is an alias of the bare `/goal`. **`--`** before the
+  objective sets exactly what follows, even a lone control word (`/goal --
+  clear`; Hermes' escape), and `--` alone is the bare command.
 - **Replacing** an unfinished goal needs no confirmation (Hermes): the new
   `◎ Goal set` note says it replaced one, the old objective stays in
   scrollback, and the first turn's prompt tells the agent the new objective
