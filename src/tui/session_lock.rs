@@ -46,12 +46,41 @@ impl Drop for SessionLock {
     }
 }
 
+/// The most links [`rollout_file`] follows: Linux's own limit. A loop of
+/// links stops there, and the open that follows fails on it as it would on
+/// any path it cannot read.
+const MAX_LINKS: usize = 40;
+
+/// The file the conversation at `rollout` is recorded in: `rollout` itself,
+/// or the file a symlink there leads to. `--resume` takes any path to a
+/// rollout, a symlink's included, and the lock and the recorder must both
+/// mean the file: a rewrite renames a new file over the path it writes, and
+/// over a link that would put a file no lock guards in the link's place and
+/// leave the conversation's own file behind. Only the last component is
+/// followed. A symlinked directory on the way leads the lock and the rename
+/// to the same file as any other spelling does, so the path keeps the one
+/// the `/resume` listing compares it by.
+pub(crate) fn rollout_file(rollout: &Path) -> PathBuf {
+    let mut path = rollout.to_path_buf();
+    for _ in 0..MAX_LINKS {
+        let Ok(target) = std::fs::read_link(&path) else {
+            break;
+        };
+        // A relative target starts at the link's directory; an absolute one
+        // replaces the path whole.
+        path = match path.parent() {
+            Some(dir) => dir.join(target),
+            None => target,
+        };
+    }
+    path
+}
+
 /// The lock file of the conversation recorded at `rollout`: hidden, beside
-/// the file the path resolves to — `--resume` takes any path to a rollout,
-/// a symlink's included, and each must find the same lock — and never named
-/// `rollout-*`, so no listing takes it for one.
+/// [`rollout_file`], so every path to the conversation finds the same lock,
+/// and never named `rollout-*`, so no listing takes it for one.
 pub(crate) fn lock_path(rollout: &Path) -> PathBuf {
-    let rollout = std::fs::canonicalize(rollout).unwrap_or_else(|_| rollout.to_path_buf());
+    let rollout = rollout_file(rollout);
     let name = rollout
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -136,10 +165,7 @@ mod tests {
         let rollout = dir.path().join(ROLLOUT);
         std::fs::write(&rollout, "{}\n").expect("rollout");
         let lock = lock_path(&rollout);
-        assert_eq!(
-            lock.parent(),
-            std::fs::canonicalize(dir.path()).ok().as_deref()
-        );
+        assert_eq!(lock.parent(), Some(dir.path()));
         let name = lock
             .file_name()
             .expect("a name")
@@ -196,6 +222,42 @@ mod tests {
         std::os::unix::fs::symlink(&rollout, &link).expect("symlink");
         let _lock = acquire(&rollout).expect("free").expect("lockable");
         assert!(held(&link), "the same file through another path");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_is_followed_from_its_own_directory_to_the_file_at_its_end() {
+        // A relative target starts at the link's directory, never at the
+        // working directory, and a link to a link is followed to the file.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let rollout = dir.path().join(ROLLOUT);
+        std::fs::write(&rollout, "{}\n").expect("rollout");
+        let elsewhere = dir.path().join("elsewhere");
+        std::fs::create_dir(&elsewhere).expect("dir");
+        let link = elsewhere.join("link.jsonl");
+        std::os::unix::fs::symlink(Path::new("..").join(ROLLOUT), &link).expect("symlink");
+        let hop = elsewhere.join("hop.jsonl");
+        std::os::unix::fs::symlink("link.jsonl", &hop).expect("symlink");
+        let file = rollout_file(&hop);
+        assert!(!file.is_symlink(), "followed to the end: {file:?}");
+        assert_eq!(
+            std::fs::canonicalize(&file).ok(),
+            std::fs::canonicalize(&rollout).ok()
+        );
+        let _lock = acquire(&rollout).expect("free").expect("lockable");
+        assert!(held(&hop), "the same conversation through both links");
+    }
+
+    #[test]
+    fn a_path_that_is_no_link_is_its_own_file() {
+        // The common case, and a new conversation's file before it exists:
+        // the path is kept as it is spelled, which the `/resume` listing
+        // compares the active file by.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let rollout = dir.path().join(ROLLOUT);
+        assert_eq!(rollout_file(&rollout), rollout, "not there yet");
+        std::fs::write(&rollout, "{}\n").expect("rollout");
+        assert_eq!(rollout_file(&rollout), rollout);
     }
 
     #[test]

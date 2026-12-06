@@ -74,9 +74,19 @@ Why this shape — the alternatives, and what each would have cost:
 
 Details that matter:
 
-- `lock_path` resolves the rollout first (`fs::canonicalize`), so a symlink
-  to a rollout finds the same lock as the file itself. A file that does not
-  exist yet — a new conversation's — keeps its path as given.
+- `rollout_file` follows a symlink at the end of the path to the file it
+  leads to: a relative target from the link's directory, a link to a link to
+  the end. `lock_path` puts the lock beside that file, so every path to a
+  rollout finds the same lock, and `SessionRecorder::adopt` records that file
+  rather than the link. A rewrite renames a new file over the path it writes:
+  over a link it would put a file no lock guards in the link's place, a file a
+  second process could take while this one still writes, and leave the
+  conversation's own file behind. Directories on the way are not resolved, as
+  they need not be: the lock and the rename reach the same file through any
+  spelling. The path keeps the spelling the `/resume` listing compares the
+  active file by, which full resolution would break wherever the sessions root
+  sits under a symlinked directory (macOS's `/var` and `/tmp`). A path that is
+  no link, a new conversation's included, is kept as given.
 - The name starts with a dot and is never `rollout-*`, so neither the `/resume`
   listing nor `--resume {id}` takes it for a session.
 - `Drop` calls `unlock()` before the file closes: a concurrent fork can
@@ -222,7 +232,7 @@ refused without one.
 
 - **Keyed by the file, not the conversation id.** A copy of a rollout made by
   hand is a file of its own and gets a lock of its own. A hard link to a rollout
-  gets one too (`canonicalize` resolves symlinks only).
+  gets one too (`rollout_file` follows symlinks only).
 - **Network filesystems** lock as well as their `flock` does: Linux NFS emulates
   it with byte-range locks, which work across machines; a mount with
   `local_lock` keeps them on one machine.
@@ -252,12 +262,16 @@ refused without one.
   lock file is hidden beside the rollout and never named `rollout-*`; a rewrite
   renamed over the rollout keeps it held; a new conversation is held before its
   file exists and the lock creates no rollout; two conversations are held apart;
-  a symlink reaches the same lock; a directory with no room for the lock file
-  goes on unguarded; a copy of the descriptor (a forked child's, until its
-  exec) does not keep the lock past the drop.
+  a symlink reaches the same lock; a link is followed from its own directory
+  to the file at the end of a chain, and a path that is no link is kept as
+  given; a directory with no room for the lock file goes on unguarded; a copy
+  of the descriptor (a forked child's, until its exec) does not keep the lock
+  past the drop.
 - `tui::recorder`: a new conversation holds its file from its first record; a
   `/clear` lets it go; adopting a conversation holds it and lets the last one
-  go; a read-only conversation is never written; a fork writes the shown
+  go; a conversation resumed through a symlink is rewritten in the file its
+  lock guards, the link left a link and still held; a read-only conversation
+  is never written; a fork writes the shown
   history to a new file and leaves the original alone; a quit lets its
   conversation go once its last record is written, writes nothing after, and
   keeps its id for the exit hint.

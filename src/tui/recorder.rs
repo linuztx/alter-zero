@@ -425,7 +425,9 @@ impl SessionRecorder {
         honoured: bool,
         lock: Option<SessionLock>,
     ) {
-        self.active = Some((path, meta));
+        // The file the lock guards, never a symlink to it: a rewrite renames
+        // over the path it writes (docs/sessions/session-lock.md).
+        self.active = Some((session_lock::rollout_file(&path), meta));
         // Taken before the file was read; the conversation left is let go
         // only now that the new one is held.
         self.lock = lock;
@@ -741,6 +743,50 @@ mod tests {
             assert!(held(path), "{id} is held");
         }
         assert!(!held(&a), "the conversation it left is let go");
+    }
+
+    /// `--resume` takes any path to a rollout, a symlink's included. The
+    /// conversation is recorded in the file the link leads to, the one its
+    /// lock guards: a rewrite renames a new file over the path it writes,
+    /// and over the link it would put a file no lock guards in the link's
+    /// place, and leave the conversation's own file behind.
+    #[cfg(unix)]
+    #[test]
+    fn a_conversation_resumed_through_a_symlink_is_rewritten_where_its_lock_is() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("rollout-x.jsonl");
+        std::fs::write(&file, "").expect("write");
+        let link = dir.path().join("pinned.jsonl");
+        std::os::unix::fs::symlink(&file, &link).expect("symlink");
+        let lock = session_lock::acquire(&link).expect("free");
+        assert!(lock.is_some(), "this filesystem locks");
+        let mut recorder = recorder(dir.path());
+        recorder.adopt(
+            link.clone(),
+            meta("x"),
+            0,
+            false,
+            Vec::new(),
+            Vec::new(),
+            0,
+            None,
+            true,
+            lock,
+        );
+        recorder.sync(&[message("one"), message("two")], 0);
+        // A backtrack: the history shrinks, and the file is rewritten.
+        recorder.sync(&[message("one")], 1);
+
+        assert!(held(&link), "the path it was resumed by is still held");
+        let link_meta = std::fs::symlink_metadata(&link).expect("the link");
+        assert!(link_meta.file_type().is_symlink(), "the link is a link");
+        let rollout = session::parse_rollout(std::io::BufReader::new(
+            std::fs::File::open(&file).expect("open"),
+        ))
+        .expect("read")
+        .expect("a rollout");
+        assert_eq!(rollout.items.len(), 1, "the rewrite reached the file");
+        assert_eq!(recorder.active_path(), Some(file.as_path()));
     }
 
     /// A conversation another process holds is shown, never written: no

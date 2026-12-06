@@ -305,10 +305,9 @@ fn load_session(path: PathBuf, headless: bool) -> Result<StartupSession, String>
 /// alter-zero holds. Nothing of the file is read, so the conversation is named
 /// by the id in its file name (the one `--resume` takes, and the holder's
 /// exit hint prints), through a symlink as the lock is found
-/// ([`session_lock::lock_path`]).
+/// ([`session_lock::rollout_file`]).
 fn open_elsewhere_refusal(path: &Path) -> String {
-    let real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    match real
+    match session_lock::rollout_file(path)
         .file_name()
         .and_then(|name| name.to_str())
         .and_then(session::rollout_file_id)
