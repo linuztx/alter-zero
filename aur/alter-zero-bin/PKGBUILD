@@ -12,8 +12,8 @@ depends=('glibc' 'libgcc')
 optdepends=('git: filesystem checkpoints and the /diff review')
 provides=("$_pkgname=$pkgver")
 conflicts=("$_pkgname")
-# The release binary keeps its symbol table on purpose, so a RUST_BACKTRACE
-# report names functions; stripping it would undo that.
+# The binary stays the file the release's archive holds, the one install.sh
+# installs, and it has no debug info to split off (docs/distribution/aur.md).
 options=('!strip' '!debug')
 source_x86_64=("$url/releases/download/v$pkgver/$_pkgname-v$pkgver-x86_64-unknown-linux-gnu.tar.gz")
 source_aarch64=("$url/releases/download/v$pkgver/$_pkgname-v$pkgver-aarch64-unknown-linux-gnu.tar.gz")

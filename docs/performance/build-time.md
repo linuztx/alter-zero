@@ -226,13 +226,19 @@ has to measure it twice.
 
 The release archives are no longer built in `release`. `scripts/release.sh
 build` compiles them in a profile of its own — `release` plus `lto = "fat"`
-and `codegen-units = 1`, never incremental — which `docs/performance/binary-size.md`
-measured for what it ships: a binary 27% smaller and a render path 4–13%
-*faster*, the same cross-unit inlining `lto = "off"` above took away, given
-the whole program. It costs exactly what this page is about. A cold build
-took **4 min 26 s** against 2 min 17 s for `release` on the same 4-core
-machine, its largest process at ~1.9 GB, the whole program's LTO running as
-one job on one core once the dependencies are done. And it cannot be
+and `codegen-units = 1`, never incremental, optimised for size but for its
+hot crates and stripped — which `docs/performance/binary-size.md` measured
+for what it ships. Whole-program LTO made the binary 27% smaller and the
+render path 4–13% *faster*, the same cross-unit inlining `lto = "off"` above
+took away, given the whole program; the second round, which optimised it for
+size, took it from 21.0 MB to 12.9 MB with the render path within noise. It
+costs exactly what this page is about. With every crate at `opt-level = 3`,
+a cold build took **4 min 26 s** against 2 min 17 s for `release` on the
+same 4-core machine, its largest process at ~1.9 GB, the whole program's LTO
+running as one job on one core once the dependencies are done. Optimised for
+size it is shorter. Back to back on one 4-core machine a cold build took
+**3 min 7 s**, its largest process at 1.94 GB, where the same profile at `3`
+took 4 min 54 s and 2.17 GB and `release` 2 min 34 s. And it cannot be
 incremental: fat LTO re-optimises the whole program on every link, so as
 `release`'s setting it would turn the ~10 s rebuild after an edit back into
 minutes. That is the reason for two profiles rather than one: `release` is

@@ -227,11 +227,14 @@ release's rather than one Arch built:
   compiles `onig_sys`'s bundled copy in, so the binary's `NEEDED` list is
   `libc`, `libm`, `libgcc_s` and the loader. Its newest glibc symbol is
   `GLIBC_2.34` (it is built on Ubuntu 22.04), far below any Arch install.
-- **`options=('!strip' '!debug')`.** The release binary keeps its symbol
-  table deliberately, so a user's `RUST_BACKTRACE=1` report names functions
-  (`docs/distribution/release.md`, *What a release carries*); makepkg's default strip
-  would throw that away, and there is no debug info to split into a debug
-  package. namcap's `ELF file … is unstripped` warning is that decision.
+- **`options=('!strip' '!debug')`.** The binary stays the file the release
+  published — the one `install.sh` installs, byte for byte, from the archive
+  whose SHA-256 the release lists — and it carries no debug info to split
+  into a debug package. A release whose `dist` profile strips its binary
+  (`docs/distribution/release.md`, *What a release carries*) leaves makepkg nothing to
+  strip anyway. An older one, such as the 0.10.0 archive pinned today, kept
+  its symbol table so a `RUST_BACKTRACE=1` report would name functions, and
+  namcap's `ELF file … is unstripped` warning on it is that decision.
 - **No `build()` or `check()`.** Nothing is compiled; the release workflow
   ran the gate and `verify` on the archive before publishing it.
 

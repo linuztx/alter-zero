@@ -28,7 +28,7 @@ Each platform package holds one release archive's binary at
 `bin/alter-zero` (mode 755), the LICENSE and a README pointing at the
 launcher. npm reads the `os`/`cpu`/`libc` of every optional dependency and
 installs only the one that matches, so an install downloads the launcher
-(a few kilobytes) and one binary package of ~9 MB (`docs/performance/binary-size.md`);
+(a few kilobytes) and one binary package of ~6.5 MB (`docs/performance/binary-size.md`);
 an optional dependency that
 does not match is skipped rather than failed. The launcher's own `os`/`cpu`
 make npm refuse an unsupported platform (Windows, a 32-bit CPU) at install

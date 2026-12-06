@@ -96,15 +96,17 @@ The binary is the one Cargo.toml documents for a packaged release —
 `cargo build --profile dist --locked --target T`. `--locked` refuses a build
 whose Cargo.lock is stale (a bumped Cargo.toml without its lock entry), and
 `dist` is the release profile with fat LTO over a single codegen unit and no
-incremental cache: on x86_64 Linux an 18.6 MB binary instead of 25.6 MB, and
-a faster render path, for a build about two minutes longer
-(`docs/performance/binary-size.md`). The `release` profile itself stays a developer's
-quick incremental rebuild (`docs/performance/build-time.md`). The binary is **not
-stripped**: the profile already drops debuginfo, and the symbol table that
-remains is what turns a user's `RUST_BACKTRACE=1` report into function names.
-After LTO it costs ~1.8 MB of the binary and ~0.4 MB of its ~8.6 MB archive;
-`--config profile.dist.strip=true` on the build line is the knob if that ever
-matters more.
+incremental cache, optimised for size (`opt-level = "z"`) except for the
+crates that highlight, draw, decode pictures and run the event loop, which
+keep `opt-level = 3`: on x86_64 Linux a 12.9 MB binary in a 6.6 MB archive,
+its render path within noise of an all-`3` build and its loop up to a fifth
+busier while a reply streams, for a cold build about half a minute longer
+than `release`'s (`docs/performance/binary-size.md`). The `release` profile itself stays a developer's
+quick incremental rebuild (`docs/performance/build-time.md`). The binary is
+**stripped**: a panic still prints its message and the source line it
+happened on, but a `RUST_BACKTRACE=1` backtrace no longer names functions —
+the symbol table that names them was 2.65 MB of the binary and 0.66 MB of
+the download. `--config profile.dist.strip=false` on the build line keeps it.
 
 ### The notes
 

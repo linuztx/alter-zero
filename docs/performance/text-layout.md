@@ -68,7 +68,9 @@ again:
   seconds, long enough for the banner mascot's nap
   (`docs/screen/mascot-animation.md`) — and lists every function that executed.
 - **Whose pages are resident.** The present bit of every page of the
-  executable mapping (`/proc/{pid}/pagemap`), joined to the symbol table.
+  executable mapping (`/proc/{pid}/pagemap`), joined to the symbol table —
+  of a build that keeps one, since the shipped binary is stripped
+  (`docs/performance/binary-size.md`).
 
 ## Where an idle session's memory is
 
@@ -163,9 +165,9 @@ names is renamed.
 **The list is in groups, and a group is one run of code.** A linker places
 the sections one input statement matches together, so each `[group]` of the
 list is a statement of its own, in the list's order: `[a configured
-session]` first — everything such a session runs, 1,431 functions — then
-`[a first run]`, the 18 only the offline demo adds, then `[with plugins]`,
-the 128 a session with a plugin on adds. A session keeps resident the
+session]` first — everything such a session runs, 2,128 functions — then
+`[a first run]`, the 23 only the offline demo adds, then `[with plugins]`,
+the 175 a session with a plugin on adds. A session keeps resident the
 groups it runs: a configured one the first, one with plugins the first and
 the last, and neither pays for the other's. That is also how a new
 always-on feature should join the list — as a group, profiled in a scenario
@@ -231,6 +233,22 @@ The "default order" rows are what the plugin system would have shipped as:
 its code is in them, unlaid, and the figure is above `main`'s by whatever
 the linker's order happened to cost that day.
 
+**Since `dist` is optimised for size** but for its hot crates
+(`docs/performance/binary-size.md`), its code is 7.6 MB where it was 13.0 MB, and a
+configured session runs 0.99 MB of it in 2,134 functions — more of them than
+before, each inlined into fewer callers. The list was taken again from that
+build, and `.text.idle` is 2.1 MB where it was 3.3 MB. A configured session
+of the `dist` binary just before the change and after, each laid out with
+its own list:
+
+| | Just written | Read from disk | Of which its code |
+|---|---|---|---|
+| `dist` at `opt-level = 3` | 8.54 | 9.29 | 3.38 / 3.58 |
+| `dist`, optimised for size | **7.26** | **7.95** | 2.41 / 3.06 |
+
+The anonymous part is 0.09 MB smaller too: there are fewer relocations for
+the loader to write into pages of its own.
+
 ## What it costs
 
 - **Link time.** Rebuilding the `release` binary after an edit to
@@ -250,15 +268,15 @@ the linker's order happened to cost that day.
 generic function the same but for the hash — `RawVec<T,A>::grow_one` is one
 name for hundreds of functions — so the pattern for the instance an idle
 session runs takes the rest with it. In the `dist` binary the functions a
-configured session ran are 1.43 MB and their patterns take 2.73 MB (1.25 MB
-and 3.71 MB in `release`, where every crate keeps its own copy of each
+configured session ran are 0.99 MB and their patterns take 1.86 MB (1.37 MB
+and 3.98 MB in `release`, where every crate keeps its own copy of each
 instance): half of `.text.idle` and more is code that did not run and is
 resident anyway. The `v0` mangling names an instance by its type arguments,
 which would let the list name exactly what ran. It was weighed and left: it
 is a compiler flag for every crate (a `.cargo/config.toml` that any
-`RUSTFLAGS` in the environment silently replaces — the AUR build sets one),
-and its names are longer, in a symbol table this binary deliberately keeps
-(`docs/performance/binary-size.md`).
+`RUSTFLAGS` in the environment silently replaces — the AUR build sets one).
+Its longer names no longer weigh against it: the shipped binary's symbol
+table is stripped (`docs/performance/binary-size.md`).
 
 **It is one profile of three states.** A session with MCP servers running,
 with hooks of its own, or signed in to a provider whose wire format has a
@@ -290,13 +308,13 @@ the way a shipped one is. A toolchain that mangled names another way would
 show up there as a near-empty section.
 
 **The rest of what is resident stays.** After the layout a configured
-session of the `dist` binary is, read from disk, 3.30 MB
-of code, 4.49 MB of other file-backed pages and
-1.11 MB anonymous. Two parts of the binary's file were
+session of the `dist` binary is, read from disk, 3.06 MB
+of code, 3.84 MB of other file-backed pages and
+1.05 MB anonymous. Two parts of the binary's file were
 looked at:
 
-- `.rela.dyn` (0.47 MB; 0.78 MB in `release`) is read whole by the dynamic
-  loader at startup, and `.data.rel.ro` (0.35 MB; 0.53 MB) is written by it
+- `.rela.dyn` (0.31 MB; 0.58 MB in `release`) is read whole by the dynamic
+  loader at startup, and `.data.rel.ro` (0.24 MB; 0.35 MB) is written by it
   — the price of a position-independent executable. Packed relative
   relocations (`-z pack-relative-relocs`) would shrink the first to a few
   tens of kilobytes, but a binary linked with them needs glibc 2.36 and the
@@ -318,4 +336,6 @@ ALTER_ZERO_TEXT_LAYOUT=1 cargo test --test text_layout   # the binary check, on 
 
 `profile` needs valgrind; everything needs tmux, python3 and binutils. A
 `profile` is six sessions under callgrind, about a quarter of an hour once
-the two binaries are built.
+the two binaries are built. It builds `dist` with `--config
+profile.dist.strip=false`, since what ran is named by the symbol table the
+shipped build strips, and with `--no-build` it refuses a binary without one.

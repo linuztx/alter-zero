@@ -7,34 +7,52 @@ is a download for every install and a disk cost for every machine, so it was
 measured before anything changed, the way `docs/performance/build-time.md` measures
 compile time and `docs/performance/memory.md` measures RSS: what the bytes are, which
 knobs move them, and what each knob costs at runtime. This page is that
-measurement, what it changed, and what it refused.
+measurement, taken twice — the second time on the code as it had grown since
+the first — what each round changed, and what each refused.
+
+| x86_64 Linux | the binary | the release archive |
+| --- | --- | --- |
+| before the first round (`release`) | 25,560,432 | 10,081,762 |
+| after it (`dist`: whole-program LTO) | 18,599,080 | 8,601,400 |
+| before the second round, the code grown since | 21,013,352 | 9,670,918 |
+| **after it (`dist`: optimised for size but for the hot crates, stripped)** | **12,877,032** | **6,560,594** |
 
 ## The measurement
 
 Everything here ran on one x86_64 Linux machine (4 cores, 15 GB, rustc
-1.94.1, the pinned toolchain, linking with its bundled `rust-lld`). The
-baseline is what `scripts/release.sh build` used to build:
+1.94.1, the pinned toolchain, linking with its bundled `rust-lld`). The first
+round's baseline is what `scripts/release.sh build` built then:
 `cargo build --release --locked --config profile.release.incremental=false`.
+The second round's is the `dist` profile the first one made, at commit
+`e1f4da9`.
 
 - **The file and its download.** The binary's bytes, `gzip -n -9` of it (what
   `package_dist` compresses an asset with) and, for the before and after, the
   release archive itself, packaged by `package_dist` with its `LICENSE`,
   `README.md` and `CHANGELOG.md`.
-- **Where the bytes are.** `readelf -S`, grouped: code (`.text`), read-only
-  data (`.rodata`), unwind tables (`.eh_frame`, `.eh_frame_hdr`,
-  `.gcc_except_table`), relocated data (`.data.rel.ro` and the `.rela.dyn`
-  relocations a position-independent executable needs to fix it up at load)
-  and the symbol table (`.symtab`, `.strtab`).
-- **Whose code it is.** `cargo bloat --release --crates`, which attributes by
-  symbol name, so code inlined into another crate counts toward that crate.
+- **Where the bytes are.** `readelf -S`, grouped: code (`.text`,
+  `.text.idle`), read-only data (`.rodata`), unwind tables (`.eh_frame`,
+  `.eh_frame_hdr`, `.gcc_except_table`), relocated data (`.data.rel.ro` and
+  the `.rela.dyn` relocations a position-independent executable needs to fix
+  it up at load) and the symbol table (`.symtab`, `.strtab`).
+- **Whose code it is.** The first round used `cargo bloat --release
+  --crates`, which attributes by symbol name, so code inlined into another
+  crate counts toward that crate. The second summed the size `nm -S` gives
+  each function by the crate its name starts with, on builds that keep their
+  symbol table: coarser still after fat LTO, but the same reading on both
+  sides of a change.
 - **What a knob costs at runtime.** `perf_probe`'s whole-render column
   (`ui::message_lines` over a 50- to 1600-line code reply, five runs averaged
   per size), the proxy `docs/performance/build-time.md` judged `lto = "off"` by. Each
-  build's probe ran in rotation with the others on an otherwise idle machine,
-  seven rounds, and the tables give the median per size.
+  build's probe ran in rotation with the others on an otherwise idle machine
+  — seven rounds in the first measurement, five in the second — and the
+  tables give the median per size. The second round also timed keystrokes
+  under a streaming reply with `latency_probe` (`docs/performance/input-latency.md`)
+  and an idle session's resident memory with `scripts/text_layout.sh measure`
+  (`docs/performance/text-layout.md`).
 
 Every knob was tried as a profile defined on the command line, so Cargo.toml
-did not change until the numbers were in:
+did not change until the numbers were in (the second round's inherit `dist`):
 
 ```bash
 cargo build --locked --profile x --bin alter-zero \
@@ -42,7 +60,9 @@ cargo build --locked --profile x --bin alter-zero \
   --config 'profile.x.lto="fat"' --config 'profile.x.codegen-units=1'
 ```
 
-## Where the bytes were
+## The first round: whole-program LTO
+
+### Where the bytes were
 
 The baseline binary, 25,560,432 bytes:
 
@@ -77,7 +97,7 @@ The code by crate (`cargo bloat`, of 13.4 MiB of `.text`):
 | `tokio` | 132 KiB | 1.0% |
 | `toml_edit` | 131 KiB | 1.0% |
 
-Three things fall out of it.
+Three things fell out of it.
 
 **Half the code is the app's own.** No single dependency is the problem: the
 largest, `reqwest` and `rustls`, are about 3% of the code each. So the lever
@@ -105,8 +125,6 @@ prompts, the built-in skills, `providers.toml`) are 146 KB together, and of
 `two-face`'s two 0.98 MB syntax dumps only the newline-mode one the
 highlighter loads is linked — nothing calls `extra_no_newlines`, so the
 linker already drops its dump.
-
-## What changed
 
 ### `[profile.dist]`: the release build gets fat LTO over one codegen unit
 
@@ -184,24 +202,14 @@ profile is the same on every target.
 
 ### `regex` without `perf`
 
-```toml
-regex = { version = "1", default-features = false, features = ["std", "unicode"] }
-```
+The matchers' `regex` was built without its `perf` features — the lazy and
+one-pass DFAs, the bounded backtracker, the literal prefilters — each of
+which only makes a search faster; the PikeVM every build keeps finds the same
+matches. On the `dist` build that took 19,167,696 → **18,599,080 bytes**
+(−0.57 MB, 403 KB of it code). The second round went further and dropped the
+crate.
 
-`perf` is six features — the lazy DFA, the one-pass DFA, the bounded
-backtracker, the literal prefilters (`aho-corasick` and `memchr`), the cache
-and the inlining — and every one of them only makes a search faster. The
-PikeVM, which every build keeps, finds the same matches: that is the `regex`
-crate's own guarantee for its features, and a matcher is tried against a tool
-name a few bytes long, where the PikeVM answers in microseconds. `unicode`
-stays, so `\w`, `\d` and `(?i)` mean exactly what they meant. Nothing else in
-the dependency graph turned `perf` on, so the trim is real: on the `dist`
-build, 19,167,696 → **18,599,080 bytes** (−0.57 MB, 403 KB of it code), the
-`gzip -9` 8,750,011 → 8,532,140. `hooks::matcher`'s tests are the check that
-the matchers still select what they selected. The matchers have since left
-`regex` altogether (below).
-
-### Where that leaves the release
+### Where that left the release
 
 | | before | after | |
 | --- | --- | --- | --- |
@@ -218,90 +226,269 @@ The archive shrinks less than the binary because what went first is what
 compressed best: symbol names and unwind tables are repetitive text, the code
 that remains is not.
 
-### Since then: hook matchers on oniguruma
+## The second round: optimised for size but for the hot crates
 
-The `perf` trim was the first step. Measured again at `e1f4da9`, when the
-`dist` binary had grown to 21,013,352 bytes, what was left of `regex` — a
-second regex engine and its Unicode tables, for a pattern tried against a
-tool name — was still 0.96 MB of it, while syntect's grammars already run on
-oniguruma. So `src/hooks/matcher.rs` compiles a matcher with `onig`, the
-crate syntect already builds, with the same features, in oniguruma's Perl
-syntax, and `regex` and `regex-automata` left the build; nothing new is
+### Where the bytes were
+
+The `dist` binary at `e1f4da9`, 21,013,352 bytes — 2.4 MB more than the
+first round left, what the app had gained since:
+
+| | bytes | share |
+| --- | --- | --- |
+| code | 13,680,533 | 65.1% |
+| read-only data | 2,895,196 | 13.8% |
+| unwind tables | 1,520,148 | 7.2% |
+| relocated data | 866,912 | 4.1% |
+| symbol table | 2,007,824 | 9.6% |
+| everything else | 37,223 | 0.2% |
+| `gzip -9` | 9,577,036 | |
+| the release archive | 9,670,918 | |
+
+The code by crate (`nm -S`, of 13.6 MB of named functions; `core` and
+`alloc` are mostly their generics, instantiated for this program's types):
+
+| crate | size | share |
+| --- | --- | --- |
+| `alter_zero` | 6.00 MB | 44.2% |
+| `core` | 1.95 MB | 14.4% |
+| `std` | 0.76 MB | 5.6% |
+| C (oniguruma, `ring`) and unattributed | 0.63 MB | 4.7% |
+| `alloc` | 0.46 MB | 3.4% |
+| `rustls` | 0.37 MB | 2.7% |
+| `image_webp` | 0.32 MB | 2.4% |
+| `image` | 0.31 MB | 2.3% |
+| `zune_jpeg` | 0.25 MB | 1.8% |
+| `regex_syntax`, `regex_automata`, `regex` | 0.25 MB | 1.8% |
+
+Three things fell out of it.
+
+**Two thirds of the file is code, all of it optimised for speed.**
+`opt-level = 3` inlines, unrolls and vectorises every function alike. What a
+person waits on — a frame drawn, a keystroke echoed, a picture decoded —
+spends most of its time in a small part of it: the highlighter, the drawing
+crates, the codecs. The rest — turn plumbing, providers, pickers, the config
+and session files — runs once per thing a person does. The app's own crate,
+6.0 MB of it, is both: mostly that plumbing, but the markdown and the
+viewport every frame goes through are in it too.
+
+**A second regex engine.** The hook matchers' `regex`, trimmed in the first
+round, was still 0.96 MB of the file with its Unicode tables, while the
+highlighter already links oniguruma.
+
+**The symbol table was a tenth of the file**, 2.0 MB, kept so a backtrace
+would name functions.
+
+### Hook matchers on oniguruma: −0.96 MB
+
+`src/hooks/matcher.rs` compiles a matcher with `onig`, the crate syntect
+already builds for highlighting, with the same features, in oniguruma's Perl
+syntax — so `regex` and `regex-automata` leave the build and nothing new is
 compiled. The syntax, the backtracking cap that replaces `regex`'s
 linear-time guarantee, and the one spelling lost (`(?P<name>…)`) are in
-`docs/extensions/hooks.md`. On `dist`, 21,013,352 → **20,051,424 bytes**: 0.33 MB
-of code, 0.26 MB of read-only data and 0.27 MB of relocated data — 6,130
-relocations fewer for the loader to apply at every start.
+`docs/extensions/hooks.md`; `hooks::matcher`'s tests pin that matchers
+select what they selected, and that the lookaround a Claude Code matcher may
+use now compiles. On `dist`, 21,013,352 → 20,051,424 bytes: 0.33 MB of code,
+0.26 MB of read-only data and 0.27 MB of relocated data — 6,130 relocations
+fewer for the loader to apply at every start.
+
+### `opt-level = "z"`, the hot crates at `3`: −4.5 MB
+
+The first round refused `opt-level = "s"` for slowing the render path, and
+named a per-crate `"s"` for the dependencies far from it as the lever left if
+size ever mattered more. Measured on this code that lever is small — 0.50 MB
+for nearly sixty crates (the clipboard, HTTP and TLS stacks, `url` and its ICU
+tables, `toml`, `chrono`) — because the dependencies are a minority of the
+code. Inverted, it is not: `"z"` for everything, and `3` kept for the crates
+a frame, a highlight or a decode spends its time in.
+
+| `dist` with | binary | `gzip -9` | code | the render path, against `3` |
+| --- | --- | --- | --- | --- |
+| `opt-level = 3` | 20,051,424 | 9,275,057 | 13,347,941 | |
+| `"s"` for the cold dependencies ¹ | 20,515,344 | 9,361,481 | 13,117,788 | not measured |
+| `"s"` everywhere ¹ | 16,806,680 | 7,756,781 | 9,443,952 | +13.5% to +23.3% |
+| `"z"` everywhere | 15,397,608 | 7,032,378 | 7,632,479 | +28.6% to +44.4% |
+| **`"z"`, the hot crates at `3`** | **15,533,480** | **7,131,608** | **7,931,752** | **−0.8% to +3.3%** |
+
+¹ Built before the matchers moved, so `regex`'s 0.96 MB is in it: set it
+against 21,013,352.
+
+The render path, the median of five rounds:
+
+| code lines | `3` | `"z"`, hot at `3` | `"s"` | `"z"` |
+| --- | --- | --- | --- | --- |
+| 50 | 17.1 ms | 17.3 ms (+1.1%) | 20.1 ms (+17.3%) | 24.7 ms (+44.4%) |
+| 100 | 32.9 ms | 32.6 ms (−0.8%) | 38.1 ms (+15.9%) | 42.3 ms (+28.6%) |
+| 200 | 65.2 ms | 64.9 ms (−0.4%) | 74.0 ms (+13.5%) | 85.1 ms (+30.5%) |
+| 400 | 128.9 ms | 133.0 ms (+3.2%) | 153.4 ms (+19.1%) | 169.7 ms (+31.7%) |
+| 800 | 258.0 ms | 262.4 ms (+1.7%) | 313.0 ms (+21.3%) | 349.7 ms (+35.5%) |
+| 1200 | 395.5 ms | 393.3 ms (−0.6%) | 473.3 ms (+19.7%) | 514.5 ms (+30.1%) |
+| 1600 | 507.9 ms | 524.8 ms (+3.3%) | 626.0 ms (+23.3%) | 699.8 ms (+37.8%) |
+
+`"z"` everywhere is the smallest, and draws a long code reply a third slower:
+it is the level that trades the most speed for size — it inlines least of
+all — and the render path is exactly the code that pays for that. Keeping
+the hot crates at `3` gives back 0.14 MB of the saving and all of that
+speed. The crates are `[profile.dist.package]` in Cargo.toml:
+
+- **Highlighting** — `onig_sys` (oniguruma's C) and `onig`, `syntect`, and
+  `two-face`, whose loader reads the grammar dump on first use.
+- **Drawing** — `ratatui` and its three parts, `crossterm`, `unicode-width`,
+  `unicode-segmentation`, `unicode-truncate` and `memchr`.
+- **Pictures** — the decoders a Ctrl+V paste, a `read` of a picture and an
+  inline image go through (`image`, `png`, `fdeflate`, `miniz_oxide`,
+  `crc32fast`, `simd-adler32`, `adler2`, `zune-jpeg`, `zune-core`,
+  `image-webp`, `gif`, `weezl`) and the sixel encoder with its quantiser
+  (`icy_sixel`, `quantette`, `palette`, `wide`). `perf_probe` cannot see
+  these; a decode is a wait whatever it says.
+- **The event loop and the interactive shell's screen** — `tokio`, and
+  `vt100` and `vte`, which parse a full-screen program's output onto the
+  screen the model reads.
+
+Two rules shape the list. A crate's build script is handed its level too, so
+the `onig_sys` entry is what compiles oniguruma's C at `-O3` rather than
+`-Os`. And generic code is compiled at the level of the crate that
+instantiates it: `ratatui`'s generics used from this crate, and this crate's
+own render code, are `"z"`. So the list is the crates whose own concrete code
+does the work, and the measurement, not the list, is what says the render
+path kept its speed.
+
+`perf_probe` times a render, and its code reply spends that time in the
+highlighter. `latency_probe` (`docs/performance/input-latency.md`) times the
+whole app while a reply streams in and keys are typed into it. Three rounds
+in rotation, the `dist` binary before both of this round's changes and after
+them, at the probe's model's pace (120×40, 400 events a second, a 60 KB
+reply, a key every 60 ms), medians:
+
+| streaming | key to paint, p50 / p99 | the loop thread's CPU | resident at the end |
+| --- | --- | --- | --- |
+| nothing (idle) | 0.47 / 0.94 → 0.50 / 1.02 ms | 28 → 33 ms | 15.1 → 10.4 MB |
+| prose | 0.28 / 0.54 → 0.29 / 0.63 ms | 1.20 → 1.39 s (+16%) | 18.2 → 12.7 MB |
+| code | 0.34 / 0.70 → 0.35 / 0.69 ms | 1.49 → 1.74 s (+17%) | 21.8 → 16.4 MB |
+| a table | 0.78 / 1.75 → 0.95 / 2.38 ms | 3.42 → 4.14 s (+21%) | 19.0 → 13.6 MB |
+
+A key still paints in under a millisecond at the median, and in 2.4 ms at
+the 99th percentile while a table forms, where a frame at 120 fps is 8.3 ms.
+What it costs is CPU: the loop thread spends 16–21% more of it while a reply
+streams, and the whole process 13–19% more. What a streamed frame does
+besides highlighting — taking the stream's events, laying out the markdown
+and the forming table's preview, painting the viewport — is this crate's own
+code, at `"z"`, and a table, whose preview is laid out whole on every frame
+(`docs/rendering/table-streaming.md`), pays the most. Memory goes the other
+way: fewer of the binary's pages are resident, and every run ends 4.7–5.5 MB
+lower. If the CPU ever matters more than the bytes, the lever is this
+crate's own entry in `[profile.dist.package]`: its code is 3.2 MB at `"z"`
+and 6.0 MB at `3`. Neither that build's CPU nor an `"s"` between the two was
+measured.
+
+What `"z"` did elsewhere: inlining less leaves more functions behind, so the
+unwind tables grew from 1.48 to 1.79 MB and the symbol table from 1.96 to
+2.65 MB — which made the next change worth more. Not measured: the TLS stack
+is at `"z"` (`rustls`, and `ring`'s C; its AES-GCM and ChaCha20 are assembly,
+which no opt-level touches), and so is `serde_json`, which a resumed
+session's rollout is parsed with.
+
+### Stripping the symbol table: −2.65 MB
+
+```toml
+strip = "symbols"
+```
+
+The first round kept the table so that a `RUST_BACKTRACE=1` report would name
+functions. After `"z"` it was 2.65 MB, 17% of the file and 0.66 MB of the
+download, and a report loses less without it than the name suggests: a panic
+still prints its message and where it happened (`panicked at
+src/….rs:L:C:`), which are the binary's data, not its symbol table — only the
+stack backtrace under them goes blank. The Windows build had no names to
+lose: its symbols go to a `.pdb` the archive never carried. A build that
+keeps them is one flag away, `--config profile.dist.strip=false`, and
+`scripts/text_layout.sh profile` builds that way, since callgrind names what
+ran by them. The symbol table is never mapped into memory, so stripping
+changes the download and the disk, not RSS.
+
+### Where that leaves the release
+
+| | before | after | |
+| --- | --- | --- | --- |
+| the binary | 21,013,352 | 12,877,032 | −38.7% |
+| code | 13,680,533 | 7,923,091 | −42.1% |
+| read-only data | 2,895,196 | 2,542,940 | −12.2% |
+| unwind tables | 1,520,148 | 1,787,812 | +17.6% |
+| relocated data | 866,912 | 580,568 | −33.0% |
+| symbol table | 2,007,824 | 0 | |
+| `gzip -9` | 9,577,036 | 6,466,637 | −32.5% |
+| the release archive | 9,670,918 | 6,560,594 | −32.2% |
+| a configured session at rest ² | 8.54 MB | 7.26 MB | −15.0% |
+| …read from disk ² | 9.29 MB | 7.95 MB | −14.4% |
+| cold build, 4 cores ³ | 4 min 54 s | 3 min 7 s | −1 min 47 s |
+
+² Resident, each binary laid out with its own list of idle functions
+(`docs/performance/text-layout.md`).
+
+³ Back to back; the before is this round's code at `opt-level = 3`, and
+`release` took 2 min 34 s beside them (`docs/performance/build-time.md`).
 
 ## Measured and refused
 
-### Stripping the symbol table: −1.77 MB, −0.44 MB of the archive
+### `panic = "abort"`: −1.65 MB, and a crash where there was an error
 
-The release keeps its symbol table on purpose: it is what turns a user's
-`RUST_BACKTRACE=1` report into function names (`docs/distribution/release.md`), and
-`alter-zero-bin` keeps it for the same reason (`docs/distribution/aur.md`). Stripping was
-the cheapest saving before this change — 4.8 MB, a fifth of the file — and
-fat LTO took most of it without losing a name: what is left is 1.77 MB of the
-binary and 442 KB of the download (16,829,912 bytes stripped, 8,089,697
-gzipped). Names in a backtrace are worth that. `--config
-profile.dist.strip=true` on the build line is the knob if it ever matters
-more. The symbol table is never mapped into memory, so it costs disk and
-download only, never RSS.
+It is the largest saving left: −2.82 MB on the `dist` binary at `3`, and on
+the size-optimised, stripped one 12,888,008 → 11,241,288 bytes (−1.65 MB),
+mostly landing pads and the `.gcc_except_table` that describes them. But the
+app catches panics on purpose. The hook-notification lane runs each dispatch
+under `catch_unwind` so one panicking handler cannot strand every
+notification after it (`src/llm/hooks.rs`); the backend's forwarder thread,
+the held `SessionStart` run and an MCP server's sign-in probe are joined with
+`unwrap_or_default` and `unwrap_or(false)`, a panic in them costing that one
+result; and the Git diff loader turns a reader thread that died into a
+message on the `/diff` page. Each turns a bug in a worker into a degraded
+feature. Under `abort` every one of them ends the process and the session
+with it (the terminal would still be restored — the panic hook runs before
+the abort — but the turn in flight is gone). A smaller file is not worth a
+crash where there was an error row.
 
-### `panic = "abort"`: −2.4 MB, and a crash where there was an error
+### `opt-level = "s"` or `"z"` everywhere
 
-Measured on top of fat LTO it is the next largest saving: 16,792,288 bytes
-(−2.38 MB, its `gzip -9` −0.98 MB), mostly landing pads and the
-`.gcc_except_table` that describes them. But the app catches panics on
-purpose. The hook-notification lane runs each dispatch under `catch_unwind`
-so one panicking handler cannot strand every notification after it
-(`src/llm/hooks.rs`); the backend's forwarder thread, the held `SessionStart`
-run and an MCP server's sign-in probe are joined with `unwrap_or_default` and
-`unwrap_or(false)`, a panic in them costing that one result; and the Git diff
-loader turns a reader thread that died into a message on the `/diff` page.
-Each turns a bug in a worker into a degraded feature. Under `abort` every one
-of them ends the process and the session with it (the terminal would still be
-restored — the panic hook runs before the abort — but the turn in flight is
-gone). A smaller file is not worth a crash where there was an error row.
-
-### `opt-level = "s"`: −3.7 MB more, and a slower render path
-
-With fat LTO and one unit, optimising for size took the binary to
-15,455,168 bytes (the `gzip -9` to 7,154,710) — the code alone 12.3 →
-8.6 MB. It is also the `lto = "off"` trade again, against `release` and
-worse against `dist`:
-
-| code lines | `release` | `opt-level = "s"` |
-| --- | --- | --- |
-| 50 | 19.1 ms | 21.3 ms (+11.4%) |
-| 100 | 35.3 ms | 38.3 ms (+8.4%) |
-| 200 | 74.8 ms | 79.4 ms (+6.3%) |
-| 400 | 146.0 ms | 158.4 ms (+8.5%) |
-| 800 | 305.6 ms | 320.3 ms (+4.8%) |
-| 1200 | 447.1 ms | 490.2 ms (+9.7%) |
-| 1600 | 580.9 ms | 661.0 ms (+13.8%) |
-
-For a TUI whose promise is to be light and fast the render path is the wrong
-side of that trade, as it was for the compile time `lto = "off"` would have
-saved. `"z"` goes further the same way. A per-crate `opt-level = "s"` for the
-dependencies nowhere near the render path (the clipboard and Wayland stacks,
-`toml`, `url`) is the lever left if size ever matters more than that; it was
-not taken because the dependencies are a minority of the code, each override
-is a guess about which paths are cold, and several (image decoding, the sixel
-encoder, TLS) have costs `perf_probe` cannot see.
+The tables above: `"z"` everywhere is 0.14 MB smaller than the hybrid and
+`"s"` everywhere larger, for a render path 13–44% slower. For a TUI whose
+promise is to be light and fast that is the wrong side of the trade, as it
+was for the compile time `lto = "off"` would have saved.
 
 ### Linker settings
 
-- **`-z pack-relative-relocs`** (`DT_RELR`) would pack `.rela.dyn` — 0.48 MB
-  of relocations after LTO — into a few kilobytes, but glibc understands
+- **`-z pack-relative-relocs`** (`DT_RELR`) would pack `.rela.dyn` — 0.33 MB
+  of relocations now — into a few kilobytes, but glibc understands
   `DT_RELR` only from 2.36, and the Linux release promises glibc ≥ 2.35: it
   is built on Ubuntu 22.04 for exactly that floor (`docs/distribution/release.md`).
 - **A non-PIE executable** (`-C relocation-model=static`) needs no load-time
   relocations at all, and gets no address-space randomisation for its own
-  code — a hardening a security tool should not trade for 0.48 MB.
+  code — a hardening a security tool should not trade for a third of a
+  megabyte.
 - **`--icf=all`** folds identical functions, which after fat LTO LLVM's own
   function merging has already done with the whole program in view; only
   `lld` has it, and the aarch64 cross-build links through GNU `ld`.
+- **`--remap-path-prefix`** would shorten the build machine's paths in panic
+  locations, about 26 KB, and change nothing else; it is a `RUSTFLAGS`
+  setting that any `RUSTFLAGS` in the environment silently replaces.
+
+### Code that could shrink and was left
+
+Each of these was found in the second round's symbol table and is a change
+of its own, not a build setting:
+
+- **Sorting** — `sort_by` and its kin are instantiated per element type and
+  closure: 540 KB in 411 functions at `3`, from 75 call sites. Routing them
+  through a few shared comparators would take most of it, against a lint to
+  keep new call sites from undoing it.
+- **Picture readers** — the paste, the `read` tool and the inline-image path
+  each decode through their own instantiation of `image`'s readers: about
+  130 KB.
+- **`llm::agent::run_agent`**, generic over its callbacks and instantiated
+  three times: about 72 KB.
+- **`reqwest` for a smaller HTTP client** — perhaps 200 KB, for a rewrite of
+  every provider's transport and its streaming.
+- **`url`'s internationalised domain names** — `idna` and its ICU
+  normaliser, 25 KB of code and their tables; a stub would take them out and
+  refuse a host spelled in Unicode.
 
 ### What a stable toolchain cannot do
 
@@ -312,15 +499,15 @@ toolchain is pinned to a stable release (`rust-toolchain.toml`), and a
 
 ### The dependencies that stay
 
-- **`image-webp` (386 KiB)** — the Ctrl+V paste and the `read` tool accept
-  WebP (`docs/input/image-paste.md`).
+- **`image-webp`** — the Ctrl+V paste and the `read` tool accept WebP
+  (`docs/input/image-paste.md`).
 - **`rustls` + `ring` + `webpki-roots`** — the pure-Rust TLS stance
   (`Cargo.toml`); a system OpenSSL is a smaller binary and a runtime
   dependency the release does not have.
 - **`arboard`, `x11rb`, the Wayland stack** — the clipboard, both ways.
-- **`toml_edit` (131 KiB)** — `providers.toml`'s parser. `toml` 0.9 parses
-  without it, but with a new parser whose error messages the startup toasts
-  quote word for word (`docs/providers/user-providers.md`); that upgrade is a change of
+- **`toml_edit`** — `providers.toml`'s parser. `toml` 0.9 parses without it,
+  but with a new parser whose error messages the startup toasts quote word
+  for word (`docs/providers/user-providers.md`); that upgrade is a change of
   its own.
 - **`two-face`'s syntax dump (0.98 MB of read-only data)** — ~250 grammars,
   already compressed; fewer would mean fewer highlighted languages.
@@ -328,11 +515,13 @@ toolchain is pinned to a stable release (`rust-toolchain.toml`), and a
 ## What it does not reach
 
 `cargo build --release` and `cargo install --path .` build `release`, as
-before; `cargo install --path . --profile dist` installs the shipped build.
-The AUR source package builds `release` with its own flags (`docs/distribution/aur.md`),
-and makepkg strips its binary anyway; it can move to `--profile dist` from
-the first release that has the profile, since it builds a tagged release's
-source and never leads one.
+before: optimised for speed throughout, keeping its symbol table, and what
+the `--release` probes build in. `cargo install --path .
+--profile dist` installs the shipped build. The AUR source package builds
+`release` with its own flags (`docs/distribution/aur.md`), and makepkg strips its
+binary anyway; it can move to `--profile dist` from the first release that
+has the profile, since it builds a tagged release's source and never leads
+one.
 
 ## Re-measuring
 
@@ -341,10 +530,12 @@ scripts/release.sh build                                    # the shipped binary
 B=target/$(rustc -vV | sed -n 's/^host: //p')/dist/alter-zero
 ls -l "$B" dist/*.tar.gz && gzip -n -9 -c "$B" | wc -c      # the file and its download
 readelf -S -W "$B"                                          # where the bytes are
-CARGO_PROFILE_RELEASE_INCREMENTAL=false cargo bloat --release --crates -n 30   # whose code
+cargo build --profile dist --config profile.dist.strip=false   # the same build, named
+nm -S --size-sort -C target/dist/alter-zero | tail -40         # its largest functions
 cargo run --profile dist --example perf_probe               # the render path, against --release
 ```
 
-`cargo bloat` is `cargo install cargo-bloat`; it builds the profile it is
-given, and `--profile dist` works there too, though under fat LTO its
+A stripped binary has no names to attribute by, so whose code it is comes
+from the `strip=false` build, whose code is the same. `cargo bloat`
+(`cargo install cargo-bloat`) reads that build too, though under fat LTO its
 attribution is coarser still.

@@ -257,23 +257,82 @@ incremental = false
 # `./target/dist/alter-zero`. Fat LTO over one codegen unit hands LLVM the
 # whole program as a single module: code no caller reaches goes whatever crate
 # it is in, a generic stops being copied into every unit that uses it, and
-# inlining crosses every crate boundary. On x86_64 Linux the binary went from
-# 25.6 MB to 18.6 MB (with a trim of the `regex` crate the hook matchers then
-# used; the archive 10.1 → 8.6 MB)
-# and the render path got 4–13% *faster* (`perf_probe`), for a cold build of
-# 4 min 26 s instead of 2 min 17 s on 4 cores and ~1.9 GB of peak memory
-# (`docs/performance/binary-size.md`). It is a profile of its own because a fat-LTO link
-# re-optimises the whole program on every build: in `release` it would turn
-# the ~10 s rebuild after an edit back into minutes. The symbol table stays,
-# as in every release profile: it is what turns a `RUST_BACKTRACE=1` report
-# into function names (`docs/distribution/release.md`), and after LTO it is ~1.8 MB of the
-# binary and ~0.4 MB of the archive. `panic = "abort"` and `opt-level = "s"`
-# were measured and refused (`docs/performance/binary-size.md`).
+# inlining crosses every crate boundary. It is a profile of its own because a
+# fat-LTO link re-optimises the whole program on every build: in `release` it
+# would turn the ~10 s rebuild after an edit back into minutes. A cold build
+# takes 3 min 7 s on 4 cores where `release` takes 2 min 34 s, and peaks at
+# ~1.9 GB (`docs/performance/build-time.md`).
+#
+# It is optimised for size, `opt-level = "z"`, except for the crates that
+# highlight, draw, decode pictures and run the event loop, which keep
+# `opt-level = 3` (the `[profile.dist.package]` table below), and its symbol
+# table is stripped. On x86_64 Linux that took the binary from 20.1 MB to
+# 12.9 MB. The render path stays within noise of an all-`3` build
+# (`perf_probe`) and a key still paints in about a millisecond while a reply
+# streams, but the loop spends 16–21% more CPU streaming one (`latency_probe`).
+# `"z"` everywhere saves 0.14 MB more and draws a long code reply 29–44%
+# slower, `"s"` 13–23% slower (`docs/performance/binary-size.md`). Stripping
+# costs a `RUST_BACKTRACE=1` report its function names on Linux and macOS (the
+# Windows build ships without symbols either way):
+# `--config profile.dist.strip=false` on the build line keeps them, and
+# `scripts/text_layout.sh profile` builds that way, since callgrind names
+# functions by them. `panic = "abort"` was measured and refused: the app
+# catches a worker's panic on purpose (`docs/performance/binary-size.md`).
 [profile.dist]
 inherits = "release"
 incremental = false
 lto = "fat"
 codegen-units = 1
+opt-level = "z"
+strip = "symbols"
+
+# The `dist` packages that keep `opt-level = 3`. With them the render path is
+# within noise of an all-`3` build, for 0.14 MB over `"z"` everywhere
+# (`docs/performance/binary-size.md`). A package's build script is handed its
+# level too, so this is also what compiles oniguruma's C `-O3` rather than
+# `-Os`. Generic code is compiled at the level of the crate that instantiates
+# it — ratatui's and the codecs' generics used from this crate are `"z"` — so
+# the list is the crates whose own concrete code does the work. This crate is
+# not on it: its code is 3.2 MB at `"z"` and 6.0 MB at `3`, and entering it is
+# the lever if the CPU a streamed reply costs ever matters more than the bytes.
+[profile.dist.package]
+# Highlighting: oniguruma and its wrapper, syntect, and the grammar dump's loader.
+onig_sys = { opt-level = 3 }
+onig = { opt-level = 3 }
+syntect = { opt-level = 3 }
+two-face = { opt-level = 3 }
+# Drawing: ratatui, the terminal backend, display widths and graphemes.
+ratatui = { opt-level = 3 }
+ratatui-core = { opt-level = 3 }
+ratatui-widgets = { opt-level = 3 }
+ratatui-crossterm = { opt-level = 3 }
+crossterm = { opt-level = 3 }
+unicode-width = { opt-level = 3 }
+unicode-segmentation = { opt-level = 3 }
+unicode-truncate = { opt-level = 3 }
+memchr = { opt-level = 3 }
+# Pictures: the codecs a paste, a `read` and an inline image decode through,
+# and the sixel encoder's quantiser.
+image = { opt-level = 3 }
+png = { opt-level = 3 }
+fdeflate = { opt-level = 3 }
+miniz_oxide = { opt-level = 3 }
+crc32fast = { opt-level = 3 }
+simd-adler32 = { opt-level = 3 }
+adler2 = { opt-level = 3 }
+zune-jpeg = { opt-level = 3 }
+zune-core = { opt-level = 3 }
+image-webp = { opt-level = 3 }
+gif = { opt-level = 3 }
+weezl = { opt-level = 3 }
+icy_sixel = { opt-level = 3 }
+quantette = { opt-level = 3 }
+palette = { opt-level = 3 }
+wide = { opt-level = 3 }
+# The event loop, and the screen an interactive shell's output is parsed onto.
+tokio = { opt-level = 3 }
+vt100 = { opt-level = 3 }
+vte = { opt-level = 3 }
 
 # syntect 5.3.0's parser can loop forever on a line where the grammar keeps
 # matching without consuming anything, in a way its own loop check (a

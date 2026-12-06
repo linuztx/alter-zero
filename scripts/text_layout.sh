@@ -3,10 +3,11 @@
 #
 #   scripts/text_layout.sh profile [--idle SECS] [--no-build] [--names DIR]
 #       Rewrite layout/idle-functions.txt from what an idle session runs:
-#       build the release and the dist binary, run each idle under
-#       valgrind's callgrind in every scenario below, and list what each
-#       executed, one group a scenario. Build again afterwards and the
-#       linker gathers the new list. --names keeps the raw lists of
+#       build the release and the dist binary (the dist one keeping the
+#       symbol table it ships without, which what ran is named by), run each
+#       idle under valgrind's callgrind in every scenario below, and list
+#       what each executed, one group a scenario. Build again afterwards and
+#       the linker gathers the new list. --names keeps the raw lists of
 #       executed symbols in DIR.
 #   scripts/text_layout.sh measure [--runs N] [--settle SECS] [--first-run | --plugins |
 #                                  --config-home DIR [--env KEY=VALUE]...] BINARY...
@@ -396,6 +397,9 @@ print("\n".join(sorted(names)))
 	[ -s "$out" ] || die "callgrind recorded nothing for $bin"
 }
 
+# has_symbols BINARY — whether BINARY kept its symbol table (`.symtab`).
+has_symbols() { readelf -SW "$1" | grep -q '[.]symtab'; }
+
 cmd_profile() {
 	local idle=150 build=1 keep=""
 	while [ $# -gt 0 ]; do
@@ -415,7 +419,7 @@ cmd_profile() {
 		*) die "profile: unknown argument '$1'" ;;
 		esac
 	done
-	need tmux python3 nm valgrind callgrind_control
+	need tmux python3 nm readelf valgrind callgrind_control
 	local target="${CARGO_TARGET_DIR:-$ROOT/target}"
 	local names
 	if [ -n "$keep" ]; then
@@ -429,9 +433,13 @@ cmd_profile() {
 		bin="$target/$profile/alter-zero"
 		if [ "$build" = 1 ]; then
 			printf 'building the %s binary\n' "$profile" >&2
-			(cd "$ROOT" && cargo build --profile "$profile" --bin alter-zero)
+			# `dist` strips its symbol table, and what ran is named by it —
+			# callgrind's names and the sizes below — so the dist binary
+			# profiled keeps it. Its code is the same either way.
+			(cd "$ROOT" && cargo build --profile "$profile" --config 'profile.dist.strip=false' --bin alter-zero)
 		fi
 		[ -x "$bin" ] || die "$bin is not built (drop --no-build)"
+		has_symbols "$bin" || die "$bin has no symbol table to name what ran by — build it with --config profile.dist.strip=false, or drop --no-build"
 		bin="$(readlink -f "$bin")"
 		# The configured session is watched the longest: long enough for the
 		# banner mascot's nap, which every scenario would run the same.
