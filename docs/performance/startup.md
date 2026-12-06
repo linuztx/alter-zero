@@ -165,7 +165,7 @@ still makes the **Checkpoints** row unavailable instead of leaving snapshots
 that record nothing. A launch with checkpoints off, which is most of them,
 starts no process to ask.
 
-### The backend's tool set is built once per build
+### The backend's tool set is assembled once, when first read
 
 Every attachment that enables a tool, `with_agents`, `with_tasks`,
 `with_ask`, `with_skills`, `with_imagegen` and `with_mcp`, rebuilt the
@@ -173,17 +173,22 @@ backend's whole tool set: each schema made again, serialized again for the
 `/context` page's definitions, and the client cloned with its old copy. The
 boundary attaches four to six of them on every build, at startup before the
 first frame and again at every `/model` switch, every `/settings` change
-that rebuilds and every MCP flip. `LlmBackend::with_tool_attachments` takes
-them in one call and builds the set once; a unit test counts the builds.
-The set it builds is the one the single attachments build, in the same
-order and serialized the same, which is the request prefix a provider's
-prompt cache keys on (`docs/llm/prompt-caching.md`).
+that rebuilds and every MCP flip, and nothing reads the set until later.
+An attachment now records its handle and nothing more, and the set is
+assembled the first time something reads it
+(`LlmBackend::assemble_tool_set`, kept in a `OnceLock`): in a launch, the
+`/context` gauge the loop refreshes at its first bottom, after the first
+frame, or a `[PROMPT]`'s turn, which needs it sooner. An attachment after
+that read empties it, and the next read assembles it again. A unit test
+counts the assemblies. The set is built in one fixed order whatever order
+the handles came in, so it is the same request prefix a provider's prompt
+cache keys on (`docs/llm/prompt-caching.md`).
 
 A backend with agents, tasks, ask and a skill took 560 µs to build one
-attachment at a time and takes 185 µs now, `configure`'s own set and the
-attachments' together. A step that small is inside one run's noise: in the
-run above it took 0.57 ms off `configured` and 0.07 ms off `history`, which
-build the same backend, and 0.11 ms off the demo, which builds none.
+attachment at a time. It now takes 7 µs to build and 95 µs more to
+assemble its set when first read. A launch runs that code cold, so the
+set built once rather than once per attachment took more than that off
+`configured` in the run above, 0.57 ms. The demo builds no backend.
 
 ### `providers.toml` is read once per launch
 

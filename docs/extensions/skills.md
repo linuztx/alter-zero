@@ -988,7 +988,7 @@ here unchanged (`hooks::claude_code_alias`, `docs/extensions/hooks.md`).
 | `src/llm/backend.rs` | `with_skills` — the `with_tasks` pattern |
 | `src/context.rs` | the leading listing fragment |
 | `src/tui/bootstrap.rs` | the built-in sync, then discovery at startup, and the failure toast |
-| `src/tui/models.rs` | the skills in `with_tool_attachments` on every backend rebuild, `sync_skill_listing` |
+| `src/tui/models.rs` | `with_skills` on every backend rebuild, `sync_skill_listing` |
 | `src/app/skills_menu.rs` | the `/skills` picker's state, rows and key map |
 | `src/ui/skills_view.rs` | the `/skills` picker's rendering and geometry |
 | `src/tui/settings.rs` | opening the menu, and applying a toggle |

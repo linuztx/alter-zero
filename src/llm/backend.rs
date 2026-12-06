@@ -3,10 +3,12 @@
 //!
 //! Boundary code (it spawns the streaming thread), but the message assembly is
 //! factored into the pure [`build_messages`] so it's unit-tested. See
-//! `docs/llm/llm.md`.
+//! `docs/llm/llm.md`. The tool set is assembled once per backend, when first
+//! read, however many `with_*` steps attached to it
+//! (`docs/performance/startup.md`).
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
 
 use tokio::sync::mpsc::UnboundedSender;
@@ -45,12 +47,26 @@ use crate::stream::{
 /// ([`compose_persona`], `docs/context/system-prompt.md`).
 pub const DEFAULT_SYSTEM_PROMPT: &str = include_str!("../../prompts/alter_zero.md");
 
-/// A real OpenAI-compatible backend. Holds the streaming client (carrying the
-/// tool definitions when tools are enabled) plus the model id it answers as
-/// (for the session footer), whether tools are enabled, and an optional system
-/// prompt.
+/// The `tools` array a turn sends and the same array as the `/context` page
+/// counts it — each tool's wire name and its schema serialized as sent
+/// (`docs/context/context-usage.md`). Built together, by
+/// [`LlmBackend::assemble_tool_set`] alone, so the two cannot drift; the
+/// definitions are shared by handle so the page's per-iteration pull costs a
+/// pointer copy.
+#[derive(Debug, Clone, Default)]
+struct ToolSet {
+    specs: Vec<serde_json::Value>,
+    definitions: Arc<[ToolDefinition]>,
+}
+
+/// A real OpenAI-compatible backend. Holds the streaming client plus the
+/// model id it answers as (for the session footer), whether tools are
+/// enabled, the tool set assembled from what is attached, and an optional
+/// system prompt.
 #[derive(Debug, Clone)]
 pub struct LlmBackend {
+    /// The streaming client, without tools: a turn sends it with the
+    /// [`ToolSet`]'s, a subagent with its own.
     client: OpenAiClient,
     /// The last request's exact prefix, reused only when the next turn's
     /// reconstructed context is semantically identical. Backend rebuilds
@@ -59,12 +75,12 @@ pub struct LlmBackend {
     model: String,
     system_prompt: Option<String>,
     tools_enabled: bool,
-    /// The client's `tools` array as the `/context` page counts it — each
-    /// tool's wire name and its schema serialized as sent
-    /// (`docs/context/context-usage.md`). Rebuilt with the array itself, at the two
-    /// places that set it, so the two cannot drift; shared by handle so the
-    /// page's per-iteration pull costs a pointer copy.
-    tool_definitions: Arc<[ToolDefinition]>,
+    /// The tools a turn offers, assembled from what the `with_*` steps
+    /// attached the first time anything reads them — once per backend,
+    /// however long the builder chain that made it
+    /// (`docs/performance/startup.md`). A step that changes what is attached
+    /// empties it ([`tools_changed`](Self::tools_changed)).
+    tool_set: OnceLock<ToolSet>,
     /// The last subagent tool set `agent_tool_definitions` built, kept with
     /// the type and the allowlist it was built from — the one input a
     /// rescan rewrites in place. The skills verdict and the MCP set are this
@@ -200,50 +216,19 @@ pub struct LlmBackend {
     secrets: Option<crate::secrets::SecretRegistry>,
 }
 
-/// The handles that **enable tools** on a main backend, for
-/// [`LlmBackend::with_tool_attachments`]: each is what the single attachment
-/// of the same name takes ([`with_agents`](LlmBackend::with_agents),
-/// [`with_ask`](LlmBackend::with_ask), [`with_tasks`](LlmBackend::with_tasks),
-/// [`with_skills`](LlmBackend::with_skills),
-/// [`with_imagegen`](LlmBackend::with_imagegen),
-/// [`with_mcp`](LlmBackend::with_mcp)), and `None` attaches nothing.
-#[derive(Clone, Default)]
-pub struct ToolAttachments {
-    /// The subagent registry: the `agent` tool and its companions.
-    pub agents: Option<AgentRegistry>,
-    /// The ask gate: the `askuserquestion` tool.
-    pub ask: Option<AskGate>,
-    /// The task list: the four task tools.
-    pub tasks: Option<crate::tasks::TaskRegistry>,
-    /// The discovered skills: the `skill` tool, when any is enabled.
-    pub skills: Option<crate::skills::SkillRegistry>,
-    /// The `imagegen` tool's setup.
-    pub imagegen: Option<super::imagegen::ImagegenSetup>,
-    /// The MCP manager: its servers' tools, when any is offered.
-    pub mcp: Option<super::mcp::McpManager>,
-}
-
 thread_local! {
-    /// How many tool sets were built on this thread: the test hook that
-    /// keeps a backend build to one (`docs/performance/startup.md`).
+    /// How many tool sets were assembled on this thread: the test hook that
+    /// keeps a backend to one assembly, when its tools are first read
+    /// (`docs/performance/startup.md`).
     static TOOL_SET_BUILDS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// Put `handle` in `slot` when there is one; whether there was.
-fn attach<T>(slot: &mut Option<T>, handle: Option<T>) -> bool {
-    let attached = handle.is_some();
-    if attached {
-        *slot = handle;
-    }
-    attached
-}
-
-/// Count one tool set built on this thread.
+/// Count one tool set assembled on this thread.
 fn count_tool_set_build() {
     TOOL_SET_BUILDS.with(|builds| builds.set(builds.get().saturating_add(1)));
 }
 
-/// How many tool sets were built on this thread.
+/// How many tool sets were assembled on this thread.
 #[cfg(test)]
 fn tool_set_builds() -> u64 {
     TOOL_SET_BUILDS.with(std::cell::Cell::get)
@@ -277,29 +262,19 @@ impl LlmBackend {
         let model = cfg.model.clone();
         let vision = cfg.vision;
         let classifier = SafetyClassifier::new(&cfg);
-        let mut client = OpenAiClient::new(cfg);
+        let client = OpenAiClient::new(cfg);
         // Trim so the prompt-file trailing newline (or a whitespace-only
         // override) normalizes away; a now-empty prompt sends no system message.
         let system_prompt = system_prompt
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
-        let mut tool_definitions = Arc::default();
-        if tools_enabled {
-            // The schemas carry the whole capability story — no prose note
-            // rides the system prompt, so enabling tools costs no prompt
-            // tokens.
-            count_tool_set_build();
-            let specs = tools::tool_specs();
-            tool_definitions = ToolDefinition::from_specs(&specs);
-            client = client.with_tools(specs);
-        }
         Self {
             client,
             wire_history: Arc::new(Mutex::new(super::wire_history::WireHistory::default())),
             model,
             system_prompt,
             tools_enabled,
-            tool_definitions,
+            tool_set: OnceLock::new(),
             agent_tools: Arc::default(),
             background: None,
             vision,
@@ -347,7 +322,7 @@ impl LlmBackend {
     pub fn with_agents(mut self, registry: AgentRegistry) -> Self {
         if self.tools_enabled {
             self.agents = Some(registry);
-            self.sync_tool_specs();
+            self.tools_changed();
         }
         self
     }
@@ -414,7 +389,7 @@ impl LlmBackend {
     pub fn with_ask(mut self, gate: AskGate) -> Self {
         if self.tools_enabled {
             self.ask = Some(gate);
-            self.sync_tool_specs();
+            self.tools_changed();
         }
         self
     }
@@ -428,7 +403,7 @@ impl LlmBackend {
     pub fn with_tasks(mut self, registry: crate::tasks::TaskRegistry) -> Self {
         if self.tools_enabled {
             self.tasks = Some(registry);
-            self.sync_tool_specs();
+            self.tools_changed();
         }
         self
     }
@@ -468,7 +443,7 @@ impl LlmBackend {
     pub fn with_skills(mut self, registry: crate::skills::SkillRegistry) -> Self {
         if self.tools_enabled && registry.has_enabled() {
             self.skills = Some(registry);
-            self.sync_tool_specs();
+            self.tools_changed();
         }
         self
     }
@@ -483,7 +458,7 @@ impl LlmBackend {
     pub fn with_mcp(mut self, manager: super::mcp::McpManager) -> Self {
         if self.tools_enabled && manager.has_tools() {
             self.mcp = Some(manager);
-            self.sync_tool_specs();
+            self.tools_changed();
         }
         self
     }
@@ -497,57 +472,43 @@ impl LlmBackend {
     pub fn with_imagegen(mut self, setup: super::imagegen::ImagegenSetup) -> Self {
         if self.tools_enabled {
             self.imagegen = Some(setup);
-            self.sync_tool_specs();
+            self.tools_changed();
         }
         self
     }
 
-    /// Attach every tool-enabling handle in [`ToolAttachments`] and build the
-    /// tool set **once** — what the boundary does on every build. Each single
-    /// attachment ([`with_agents`](Self::with_agents) and its siblings)
-    /// rebuilds and re-serializes the whole set, which is right for one and
-    /// five times too many for six, before the first frame
-    /// (`docs/performance/startup.md`). Their rules hold here too: a
-    /// tools-off backend attaches nothing, a skill registry with nothing
-    /// enabled and an MCP manager offering no tool are left off, and `None`
-    /// leaves whatever an earlier attachment set.
-    #[must_use]
-    pub fn with_tool_attachments(mut self, attachments: ToolAttachments) -> Self {
-        if !self.tools_enabled {
-            return self;
-        }
-        let ToolAttachments {
-            agents,
-            ask,
-            tasks,
-            skills,
-            imagegen,
-            mcp,
-        } = attachments;
-        let attached = [
-            attach(&mut self.agents, agents),
-            attach(&mut self.ask, ask),
-            attach(&mut self.tasks, tasks),
-            attach(
-                &mut self.skills,
-                skills.filter(crate::skills::SkillRegistry::has_enabled),
-            ),
-            attach(&mut self.imagegen, imagegen),
-            attach(&mut self.mcp, mcp.filter(super::mcp::McpManager::has_tools)),
-        ];
-        if attached.contains(&true) {
-            self.sync_tool_specs();
-        }
-        self
+    /// What is attached changed: the tool set is assembled afresh when next
+    /// read, and the subagent sets and the request prefix kept under the old
+    /// one go with it.
+    fn tools_changed(&mut self) {
+        self.tool_set = OnceLock::new();
+        self.agent_tools = Arc::default();
+        self.wire_history = Arc::new(Mutex::new(super::wire_history::WireHistory::default()));
     }
 
-    /// Rebuild the client's tool set from what is attached — the `agent` spec
-    /// when a subagent registry is, the ask spec when an ask gate is, the
-    /// task specs when a task registry is, the MCP specs when a manager is —
-    /// so [`with_agents`](Self::with_agents)/[`with_ask`](Self::with_ask)/
+    /// The tool set, assembled on first use ([`assemble_tool_set`]).
+    ///
+    /// [`assemble_tool_set`]: Self::assemble_tool_set
+    fn tool_set(&self) -> &ToolSet {
+        self.tool_set.get_or_init(|| self.assemble_tool_set())
+    }
+
+    /// Build the tool set from what is attached — the `agent` spec when a
+    /// subagent registry is, the ask spec when an ask gate is, the task specs
+    /// when a task registry is, the MCP specs when a manager is — in one
+    /// fixed order, so [`with_agents`](Self::with_agents)/[`with_ask`](Self::with_ask)/
     /// [`with_tasks`](Self::with_tasks)/[`with_mcp`](Self::with_mcp) compose
-    /// in any order.
-    fn sync_tool_specs(&mut self) {
+    /// in any order. The schemas carry the whole capability story — no prose
+    /// note rides the system prompt, so enabling tools costs no prompt tokens.
+    ///
+    /// The MCP specs are the manager's as it stands at that first read. One
+    /// that moved after the boundary took its fingerprint, right before the
+    /// build, rebuilds the backend at the next refresh
+    /// (`docs/extensions/mcp.md`), so the set is never left stale.
+    fn assemble_tool_set(&self) -> ToolSet {
+        if !self.tools_enabled {
+            return ToolSet::default();
+        }
         count_tool_set_build();
         let mut specs = if self.agents.is_some() {
             tools::tool_specs_with_agents()
@@ -569,10 +530,8 @@ impl LlmBackend {
         if let Some(manager) = &self.mcp {
             specs.extend(manager.tool_specs());
         }
-        self.tool_definitions = ToolDefinition::from_specs(&specs);
-        self.agent_tools = Arc::default();
-        self.client = self.client.clone().with_tools(specs);
-        self.wire_history = Arc::new(Mutex::new(super::wire_history::WireHistory::default()));
+        let definitions = ToolDefinition::from_specs(&specs);
+        ToolSet { specs, definitions }
     }
 
     /// Set how many times a failed request is retried before the error is
@@ -1003,7 +962,10 @@ impl ReplySource for LlmBackend {
         tx: UnboundedSender<StreamEvent>,
         cancel: CancelToken,
     ) -> JoinHandle<()> {
-        let client = self.client.clone();
+        let client = self
+            .client
+            .clone()
+            .with_tools(self.tool_set().specs.clone());
         let wire_history = Arc::clone(&self.wire_history);
         let system = self.system_prompt.clone();
         let background = self.background.clone();
@@ -1457,10 +1419,10 @@ impl ReplySource for LlmBackend {
         self.subagent_config().briefing_for(agent_type)
     }
 
-    /// The tools the next request offers — the set `sync_tool_specs` last
-    /// handed the client, shared by handle (`docs/context/context-usage.md`).
+    /// The tools the next request offers — the very set `spawn` hands the
+    /// client, shared by handle (`docs/context/context-usage.md`).
     fn tool_definitions(&self) -> Arc<[ToolDefinition]> {
-        Arc::clone(&self.tool_definitions)
+        Arc::clone(&self.tool_set().definitions)
     }
 
     /// The tools a subagent of `agent_type` is launched with — built by the
@@ -3551,85 +3513,42 @@ mod tests {
         assert!(!tool_names(&plain).contains(&"imagegen".to_string()));
     }
 
-    /// Every tool-enabling handle the boundary attaches but MCP's, which
-    /// needs servers to offer anything.
-    fn every_attachment() -> ToolAttachments {
-        let (agent_tx, _agent_rx) = tokio::sync::mpsc::unbounded_channel();
-        ToolAttachments {
-            agents: Some(AgentRegistry::new(agent_tx)),
-            ask: Some(AskGate::new()),
-            tasks: Some(crate::tasks::TaskRegistry::new()),
-            skills: Some(crate::skills::SkillRegistry::new(vec![
-                crate::skills::SkillMetadata {
-                    name: "commit".to_string(),
-                    description: "d".to_string(),
-                    dir: std::path::PathBuf::from("/s/commit"),
-                    path: std::path::PathBuf::from("/s/commit/SKILL.md"),
-                    plugin: None,
-                },
-            ])),
-            imagegen: Some(imagegen_setup()),
-            mcp: None,
-        }
-    }
-
     #[test]
-    fn attaching_every_tool_handle_at_once_builds_the_tool_set_once() {
-        // Each single attachment rebuilds and re-serializes the whole set,
-        // and the boundary attaches five or six on every build — at
-        // startup, before the first frame (docs/performance/startup.md).
+    fn a_backend_assembles_its_tool_set_once_when_first_read() {
+        // docs/performance/startup.md: the boundary builds a backend before
+        // the first frame and nothing reads its tools until after it, so a
+        // set assembled as the handles attach (every schema, its definition
+        // string, the client's copy) is work the first frame waits behind.
+        let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let skills = crate::skills::SkillRegistry::new(vec![crate::skills::SkillMetadata {
+            name: "commit".to_string(),
+            description: "d".to_string(),
+            dir: std::path::PathBuf::from("/s/commit"),
+            path: std::path::PathBuf::from("/s/commit/SKILL.md"),
+            plugin: None,
+        }]);
         let before = tool_set_builds();
         let backend = LlmBackend::configure(ModelConfig::fallback(), None, true)
-            .with_tool_attachments(every_attachment());
-        assert_eq!(
-            tool_set_builds() - before,
-            2,
-            "`configure`'s set, then the attachments' one"
-        );
-        assert!(tool_names(&backend).contains(&"imagegen".to_string()));
-    }
-
-    #[test]
-    fn attaching_at_once_offers_what_attaching_one_by_one_does() {
-        // The same set, in the same order and serialized the same: the
-        // request prefix a provider's prompt cache keys on
-        // (docs/llm/prompt-caching.md).
-        let attachments = every_attachment();
-        let one_by_one = LlmBackend::configure(ModelConfig::fallback(), None, true)
-            .with_imagegen(attachments.imagegen.clone().expect("set"))
-            .with_skills(attachments.skills.clone().expect("set"))
-            .with_ask(attachments.ask.clone().expect("set"))
-            .with_tasks(attachments.tasks.clone().expect("set"))
-            .with_agents(attachments.agents.clone().expect("set"));
-        let at_once = LlmBackend::configure(ModelConfig::fallback(), None, true)
-            .with_tool_attachments(attachments);
-        // The client's `tools` array is built from the very specs these
-        // definitions serialize, in one place (`sync_tool_specs`).
-        assert_eq!(
-            ReplySource::tool_definitions(&at_once),
-            ReplySource::tool_definitions(&one_by_one)
-        );
-    }
-
-    #[test]
-    fn attaching_at_once_keeps_the_single_attachments_rules() {
-        // A tools-off backend attaches nothing, and a skill registry with
-        // nothing enabled is left off, as `with_skills` leaves it.
-        let off = LlmBackend::configure(ModelConfig::fallback(), None, false)
-            .with_tool_attachments(every_attachment());
-        assert!(tool_names(&off).is_empty());
-        assert!(off.agents.is_none() && off.ask.is_none() && off.imagegen.is_none());
-        let empty_skills = LlmBackend::configure(ModelConfig::fallback(), None, true)
-            .with_tool_attachments(ToolAttachments {
-                skills: Some(crate::skills::SkillRegistry::new(Vec::new())),
-                ..ToolAttachments::default()
-            });
-        assert!(empty_skills.skills.is_none());
-        // `None` leaves what an earlier attachment set.
-        let kept = LlmBackend::configure(ModelConfig::fallback(), None, true)
+            .with_agents(AgentRegistry::new(events))
+            .with_tasks(crate::tasks::TaskRegistry::new())
             .with_ask(AskGate::new())
-            .with_tool_attachments(ToolAttachments::default());
-        assert!(tool_names(&kept).contains(&"askuserquestion".to_string()));
+            .with_skills(skills)
+            .with_imagegen(imagegen_setup());
+        assert_eq!(tool_set_builds() - before, 0, "nothing assembled yet");
+        let first = ReplySource::tool_definitions(&backend);
+        let again = ReplySource::tool_definitions(&backend);
+        assert_eq!(tool_set_builds() - before, 1, "assembled once, when read");
+        assert!(Arc::ptr_eq(&first, &again), "and kept");
+        let names: Vec<&str> = first.iter().map(|tool| tool.name.as_str()).collect();
+        for offered in [
+            "agent",
+            "taskcreate",
+            "askuserquestion",
+            "skill",
+            "imagegen",
+        ] {
+            assert!(names.contains(&offered), "{offered} missing from {names:?}");
+        }
     }
 
     fn agent_types(specs: &[(&str, &str)]) -> crate::subagents::SubagentRegistry {

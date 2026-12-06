@@ -265,11 +265,11 @@ keywords.
   `auth::request_auth` is crate-private.
 - **`llm::exec`**: `RealToolExecutor::with_imagegen` and a dispatch arm, so
   the lead and a subagent run the call through one path.
-- **`llm::backend`**: `with_imagegen(setup)` attaches the spec through
-  `sync_tool_specs`, beside `skill`. A subagent gets it too, through its
-  type's `tools:` allowlist (`ImageGen`). A type whose allowlist leaves it
-  out is not briefed on the `imagegen` skill either, since the tool and the
-  listing travel together (`docs/agents/subagents.md`).
+- **`llm::backend`**: `with_imagegen(setup)` attaches it, and the tool set
+  (`assemble_tool_set`) carries its spec beside `skill`. A subagent gets it
+  too, through its type's `tools:` allowlist (`ImageGen`). A type whose
+  allowlist leaves it out is not briefed on the `imagegen` skill either,
+  since the tool and the listing travel together (`docs/agents/subagents.md`).
 - **The replay and the picture.** Three places used to recognise only
   `read`, and each now knows a generated image by its fact line
   (`imagegen::generated_image`):

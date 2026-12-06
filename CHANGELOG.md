@@ -35,20 +35,21 @@ release heading when a version is cut.
 ### Fixed
 
 - **Faster startup.** Every launch in a project directory ran `git
-  --version` to learn whether checkpoints could work, with checkpoints on
-  or off. It now looks for `git` on `PATH` instead, and runs it only when
+  --version` to learn whether checkpoints could work, with checkpoints on or
+  off. It now looks for `git` on `PATH` instead, and runs it only when
   checkpoints are on, which brings the first frame about 2 ms sooner. The
-  model's backend now builds its tool set once instead of once for every
-  kind of tool attached to it, which takes another 0.4 ms off each launch
-  and off every `/model` switch, and a launch reads `providers.toml` once
-  instead of three times. The input history is
-  read on a thread while the session starts instead of before it, so a long
-  one, ten thousand entries, no longer holds the first frame back by about
-  4 ms. The built-in skills and agent types each launch keeps current are
-  compared with the binary's own copies instead of hashed, another 0.4 ms.
-  And a checkpoint snapshot no longer starts a `git maintenance` process
-  that has nothing to do, about 2 ms off each launch with checkpoints on
-  and off every turn's snapshot (`docs/performance/startup.md`).
+  model's backend now builds its tool set once, the first time it is needed,
+  instead of once for every kind of tool attached to it before the first
+  frame: about 1 ms off each launch with a model configured, and 0.4 ms off
+  every `/model` switch. A launch reads `providers.toml` once instead of
+  three times. The input history is read on a thread while the session
+  starts instead of before it, so a long one, ten thousand entries, no
+  longer holds the first frame back by about 4 ms. The built-in skills and
+  agent types each launch keeps current are compared with the binary's own
+  copies instead of hashed, another 0.4 ms. And a checkpoint snapshot no
+  longer starts a `git maintenance` process that has nothing to do, about
+  2 ms off each launch with checkpoints on and off every turn's snapshot
+  (`docs/performance/startup.md`).
 
 - **Much less CPU while the app waits on you.** Left at a permission prompt
   it took 7% of a core for as long as the prompt stayed open; at a question,

@@ -49,7 +49,6 @@ use alter_zero::llm::model_cache::{CachedListing, FetchLedger, FetchPlan, Freshn
 use alter_zero::llm::{
     self, AuthScheme, EnvFile, LlmBackend, ModelConfig, ModelEntry, ModelSelection, ProvidersFile,
     ReasoningSupport, STANDARD_LABEL, ServiceTier, SpeedSettings, SpeedState, ThinkingMode,
-    ToolAttachments,
 };
 use alter_zero::permission::PermissionGate;
 use alter_zero::settings::SessionSettings;
@@ -2026,6 +2025,7 @@ fn session_backend(
         // body replaces the persona (docs/agents/subagents.md).
         .with_prompt_context(prompt_context)
         .with_background(registry.clone())
+        .with_agents(agents.clone())
         // The subagent definitions the `agent` tool's types come from
         // (docs/agents/subagents.md) — the shared handle, so the per-turn rescan
         // reaches this backend without a rebuild.
@@ -2038,41 +2038,38 @@ fn session_backend(
         // turn checks it at every round top — the main session's alone, a
         // subagent's loop never sees it.
         .with_compaction(compaction.clone())
-        // Everything that enables a tool, in one call, so the tool set is
-        // built once rather than once per attachment
-        // (docs/performance/startup.md).
-        .with_tool_attachments(ToolAttachments {
-            // The `agent` tool and its companions (docs/agents/agent-tool.md).
-            agents: Some(agents.clone()),
-            // The ask gate (docs/tools/ask.md): enables the `askuserquestion`
-            // tool — attached wherever somebody can answer (asking is not a
-            // permission), which is everywhere but a headless run
-            // (docs/cli/headless.md).
-            ask: ask.cloned(),
-            // The shared task list (docs/tools/task-tools.md): enables the four
-            // task tools — always attached; the checklist is the session's, so
-            // every rebuild re-binds the same registry.
-            tasks: Some(tasks.clone()),
-            // The discovered skills (docs/extensions/skills.md): enables the
-            // `skill` tool, and rides every rebuild so a `/model` switch keeps
-            // them. `None` is the `/settings` **Skills** row off; an empty
-            // registry attaches nothing.
-            skills: skills.cloned(),
-            // The `imagegen` tool (docs/tools/imagegen.md): images made with the
-            // ChatGPT Codex sign-in, whatever provider answers — attached while
-            // it is stored, and `refresh_imagegen` re-runs this build when that
-            // changes.
-            imagegen: imagegen.cloned(),
-            // The MCP servers' tools (docs/extensions/mcp.md): one
-            // `mcp__server__tool` spec per connected server's tool — a manager
-            // with nothing connected attaches nothing, and `refresh_mcp` re-runs
-            // this build when that changes.
-            mcp: mcp.cloned(),
-        });
+        // The shared task list (docs/tools/task-tools.md): enables the four task
+        // tools — always attached; the checklist is the session's, so every
+        // rebuild re-binds the same registry.
+        .with_tasks(tasks.clone());
+    // The ask gate (docs/tools/ask.md): enables the `askuserquestion` tool —
+    // attached wherever somebody can answer (asking is not a permission),
+    // which is everywhere but a headless run (docs/cli/headless.md).
+    if let Some(ask) = ask {
+        backend = backend.with_ask(ask.clone());
+    }
     // A headless run's reply budget (`--max-turns`, docs/cli/headless.md): every
     // request the lead sends counts against it, over every rebuild.
     if let Some(budget) = round_budget {
         backend = backend.with_round_budget(budget.clone());
+    }
+    // The discovered skills (docs/extensions/skills.md): enables the `skill` tool, and
+    // rides every rebuild so a `/model` switch keeps them. `None` is the
+    // `/settings` **Skills** row off; an empty registry attaches nothing.
+    if let Some(skills) = skills {
+        backend = backend.with_skills(skills.clone());
+    }
+    // The `imagegen` tool (docs/tools/imagegen.md): images made with the ChatGPT
+    // Codex sign-in, whatever provider answers — attached while it is stored,
+    // and `refresh_imagegen` re-runs this build when that changes.
+    if let Some(setup) = imagegen {
+        backend = backend.with_imagegen(setup.clone());
+    }
+    // The MCP servers' tools (docs/extensions/mcp.md): one `mcp__server__tool` spec per
+    // connected server's tool — a manager with nothing connected attaches
+    // nothing, and `refresh_mcp` re-runs this build when that changes.
+    if let Some(manager) = mcp {
+        backend = backend.with_mcp(manager.clone());
     }
     // The tool-permission gate (docs/tools/permissions.md) — absent when
     // `ALTER_ZERO_PERMISSIONS` is falsy, and every tool then runs unasked.
