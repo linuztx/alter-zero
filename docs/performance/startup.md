@@ -253,3 +253,14 @@ left of the sync, reading the copies and the record, takes about 0.1 ms.
   launch would save the first of those once, and keep 3.8 MB more resident in
   every session, including the many that never show code
   (`docs/performance/memory.md`).
+- **The checkpoint snapshot on a worker.** With checkpoints on, the
+  session-start snapshot is 13.4 ms of the 16.7 a launch spends in-process
+  once the store holds the tree: `git ls-files` to price it, then `add -A`,
+  `commit` and `rev-parse`. On a worker it would overlap the first frame,
+  but it is the record of the tree before the session touched it, so
+  everything that can write to the tree would have to wait for it first: the
+  first turn's tools, a `!` command, and the SessionStart hooks, which start
+  as soon as the first frame is queued. A wait missed in any of them records
+  the session's own edit as part of the tree it started from, and a rewind to
+  the first message then keeps that edit. Checkpoints are off unless a
+  directory turns them on, and a launch with them off runs no `git` at all.
