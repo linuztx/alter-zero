@@ -36,7 +36,7 @@ use and extending the agent. Every other folder here is design notes.
 | [rendering/](rendering/) | How content is drawn: markdown, streaming tables, links, inline images, diff marking, long output, themes, the thinking stream, the Ctrl+O transcript |
 | [input/](input/) | The composer and the keys around it: textarea, pastes, history and Ctrl+R, the `@`/`$`/`?` bands, `!` shell mode, the mid-turn queue, Esc and Esc-Esc |
 | [screen/](screen/) | The startup banner and mascot, the status line and spinner, tips, toasts, the footer |
-| [slash-commands/](slash-commands/) | Slash commands that are a page of their own: `/copy`, `/export`, `/diff`, `/init`, `/usage`, `/effort`, `/secrets`, `/donate`, `/sponsor`, `/discord` |
+| [slash-commands/](slash-commands/) | Slash commands that are a page of their own: `/copy`, `/export`, `/diff`, `/init`, `/goal`, `/usage`, `/effort`, `/secrets`, `/donate`, `/sponsor`, `/discord` |
 | [llm/](llm/) | The model backend: `/model`, the model-list cache, thinking modes, fast mode, prompt caching, the lost-connection wait, replies that answer nothing |
 | [providers/](providers/) | Each provider and its sign-in: the `/login` fork and Copilot, ChatGPT, Anthropic, Cline, Antigravity, xAI, Venice, Ollama, local servers, your own `providers.toml` |
 | [context/](context/) | What the model sees: the derived context and Ctrl+D, compaction, `/context`, `AGENTS.md`, the system prompt's blocks, token estimates |
@@ -91,6 +91,7 @@ For a whole area:
 | `src/settings.rs`, `src/trust.rs` | [config/](config/) |
 | `src/cli.rs`, `src/headless.rs` | [cli/](cli/) |
 | `src/secrets.rs`, `src/git_diff.rs` | [slash-commands/secrets](slash-commands/secrets.md), [slash-commands/diff](slash-commands/diff.md) |
+| `src/goal.rs`, `src/llm/goal.rs` | [slash-commands/goal](slash-commands/goal.md) |
 | `src/tips.rs` | [screen/tips](screen/tips.md) |
 | `src/herdr.rs` | [cli/herdr](cli/herdr.md) |
 | `src/update.rs`, `src/telemetry.rs` | [distribution/update](distribution/update.md), [distribution/telemetry](distribution/telemetry.md) |
@@ -111,6 +112,7 @@ For a whole area:
 | `/copy` | [slash-commands/copy](slash-commands/copy.md) |
 | `/export` | [slash-commands/export](slash-commands/export.md) |
 | `/init` | [slash-commands/init](slash-commands/init.md) |
+| `/goal` | [slash-commands/goal](slash-commands/goal.md) |
 | `/compact` | [context/compact](context/compact.md), [context/background-compaction](context/background-compaction.md) |
 | `/context` | [context/context-usage](context/context-usage.md) |
 | `/usage` | [slash-commands/usage](slash-commands/usage.md) |
@@ -204,6 +206,7 @@ message — is the page of that name below.
 | [file-search](input/file-search.md) | input |
 | [flicker](architecture/flicker.md) | architecture |
 | [footer](screen/footer.md) | screen |
+| [goal](slash-commands/goal.md) | slash-commands |
 | [header](screen/header.md) | screen |
 | [headless](cli/headless.md) | cli |
 | [herdr](cli/herdr.md) | cli |
