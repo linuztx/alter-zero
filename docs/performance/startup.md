@@ -105,6 +105,7 @@ Every change is in the work after the terminal's answer.
 | [Assembling the tool set once](#assembling-the-tool-set-once) | 1.0 ms |
 | [Comparing the built-ins before hashing them](#comparing-the-built-ins-before-hashing-them) | 0.1–0.2 ms |
 | [Reading the provider files once](#reading-the-provider-files-once) | 0.4 ms |
+| [Reading the input history on a thread](#reading-the-input-history-on-a-thread) | 3.5 ms, with a full input history |
 | [Checkpoints on: no git maintenance after a snapshot](#checkpoints-on) | 2.0 ms, with checkpoints on |
 
 ### Looking for git instead of running it
@@ -200,6 +201,33 @@ start from the very same table, so they can no longer disagree about a file
 that changed on disk mid-launch either. A re-read mid-session
 (`ModelSession::reload_providers`, when `/login` or `/model` opens) reads the
 file afresh, as before. The probe puts the first frame 0.4 ms sooner.
+
+### Reading the input history on a thread
+
+The trace above is of a launch with an empty input history, which is a first
+run's. ↑ recall and Ctrl+R span every past session because bootstrap read
+`history.jsonl` and seeded them before the first frame
+(`docs/input/history-persistence.md`), and a long-time user's file sits at the
+cap of 10,000 entries. Reading it — a line at a time, the UTF-8 checks, one
+allocation per entry — is the largest step of such a launch: with
+`--history 10000` the app's own time was 6.0 ms against 2.4 ms with none,
+in one sitting.
+
+Nothing on the first frame shows the history, so the read now runs on a
+thread started at the top of bootstrap
+(`InputHistoryStore::load_in_background`), and `Session::settle_input_history`
+seeds the entries the first time anything may read or add to them: a
+terminal event (↑, Ctrl+R and a send each start with one), the `[PROMPT]`
+argument, recorded after the entries and never ahead of them, and the
+shutdown, so the read and any compaction it started finish before the run's
+own entries are appended. Each waits for whatever is left of the read, and
+nothing once it is seeded. With 10,000 entries the first frame comes 3.5 ms
+sooner (3.45 by the probe); with an empty history the two builds are within
+the probe's noise (+0.06 ms).
+
+The thread's malloc arena keeps what it touched beside the entries: a
+session idling with 10,000 entries holds about 30 KB more anonymous memory,
+44 KB with a 4.9 MB history of pasted logs (`docs/performance/memory.md`).
 
 ### Checkpoints on
 

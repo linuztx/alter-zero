@@ -40,6 +40,9 @@ impl Session<'_> {
     /// action it returns), a resize, or a bracketed paste. Anything else — key
     /// releases, focus, mouse — is ignored.
     pub(crate) fn on_terminal_event(&mut self, event: Event) -> std::io::Result<Flow> {
+        // ↑, Ctrl+R and a send read or add to the input history: no event
+        // meets it before the startup read has seeded it.
+        self.settle_input_history();
         match event {
             Event::Key(key) if key.kind == KeyEventKind::Press => {
                 // A key says the user is here: a waiting question's idle

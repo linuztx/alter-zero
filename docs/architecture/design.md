@@ -553,7 +553,9 @@ an installer.
   normal cursor movement, and the open palette still intercepts ↑/↓ first.
   Adjacent duplicate submissions collapse; the history survives `/clear` and now
   **spans sessions** — `App::input_history` is seeded from a persistent
-  `history.jsonl` at startup and each sent input is appended at the boundary, so
+  `history.jsonl` at startup (read on a thread, so the first frame does not
+  wait on it, and seeded before the first key is handled) and each sent input
+  is appended at the boundary, so
   ↑/↓ (and Ctrl+R below) reach inputs typed in previous runs
   (`docs/input/history-persistence.md`); recalling a bare `/token` re-derives the
   palette like typing it.

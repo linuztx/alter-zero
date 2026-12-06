@@ -76,7 +76,7 @@ use alter_zero::stream::{CancelToken, StreamEvent};
 use alter_zero::term::InlineViewport;
 use alter_zero::ui;
 
-use self::history_store::InputHistoryStore;
+use self::history_store::{HistoryLoad, InputHistoryStore};
 use self::models::ModelSession;
 use self::permission::PermissionStore;
 use self::recorder::SessionRecorder;
@@ -439,6 +439,10 @@ pub(crate) struct Session<'t> {
     recorder: SessionRecorder,
     /// The cross-session input history (`docs/input/history-persistence.md`).
     hist_store: InputHistoryStore,
+    /// The input history still being read on its thread at startup, until the
+    /// first thing that may need it seeds it (`docs/performance/startup.md`,
+    /// [`settle_input_history`](Self::settle_input_history)).
+    history_load: Option<HistoryLoad>,
     /// Per-turn working-directory snapshots (`docs/sessions/checkpoint.md`).
     checkpoints: CheckpointStore,
     /// Where the `/settings` knobs persist (`settings.json`, this directory's

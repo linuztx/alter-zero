@@ -45,7 +45,11 @@ release heading when a version is cut.
   release's copies before anything is hashed, so a relaunch hashes none of
   them, and `providers.toml` and the `/login` key store are read once per
   launch instead of three times. Together the first frame comes about 3 ms
-  sooner (`docs/performance/startup.md`). With checkpoints on, every snapshot,
+  sooner (`docs/performance/startup.md`). A long input history no longer holds
+  up the first frame either: it is read on a thread while the rest of the
+  launch runs, which takes another 3.5 ms off a launch whose history is at its
+  cap of 10,000 entries, and ↑ and Ctrl+R still see all of it from the first
+  key. With checkpoints on, every snapshot,
   at startup and at each turn's end, starts one git process fewer: 2 ms
   saved each time.
 

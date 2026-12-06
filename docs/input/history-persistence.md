@@ -148,6 +148,15 @@ and `save_settings`):
   lossy decode turns only the bad bytes into U+FFFD so the parse skips just
   that one line. Decoding line by line is decoding the file: no UTF-8
   sequence, valid or not, spans a newline byte. Missing/unreadable → empty.
+- **On a thread**: bootstrap runs `load()` on a thread of its own
+  (`load_in_background`, `HistoryLoad`), so the first frame never waits on a
+  long history (`docs/performance/startup.md`). `Session::settle_input_history`
+  seeds the entries the first time anything may read or add to them — a
+  terminal event (↑, Ctrl+R, a send), the `[PROMPT]` argument, recorded after
+  them, or the shutdown, which so never cuts a compaction off part way — each
+  waiting for whatever of the read is left, and nothing once it is seeded. A
+  thread that cannot start loads where it was asked; one that panicked is no
+  history, like an unreadable file.
 - **Compaction**: when the file holds more than `HISTORY_MAX_ENTRIES * 5/4`
   entries, `load()` rewrites it down to the newest `HISTORY_MAX_ENTRIES`
   (codex's hard-cap → soft-cap idea, count-based instead of byte-based). Rewritten

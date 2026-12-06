@@ -2,9 +2,11 @@
 //! `history.jsonl`, sized down to this loop (`docs/input/history-persistence.md`).
 //!
 //! The ↑/↓ recall and the Ctrl+R search read `App::input_history`, which this
-//! store seeds at startup ([`InputHistoryStore::load`]) and grows once per
-//! loop iteration ([`InputHistoryStore::append`]) — so history spans past
-//! runs without the pure core ever knowing there is a file.
+//! store seeds at startup ([`InputHistoryStore::load`], read on a thread of
+//! its own so the first frame does not wait on it —
+//! `docs/performance/startup.md`) and grows once per loop iteration
+//! ([`InputHistoryStore::append`]) — so history spans past runs without the
+//! pure core ever knowing there is a file.
 //!
 //! Three bounds keep it honest, since this file outlives every session:
 //! entries are capped at [`HISTORY_MAX_ENTRIES`] (recall and search are
@@ -110,6 +112,21 @@ impl InputHistoryStore {
         tail.texts
     }
 
+    /// [`load`](Self::load) on a thread of its own, so the first frame does
+    /// not wait on it (`docs/performance/startup.md`): a long-time user's
+    /// file, at the cap, takes milliseconds to read. [`HistoryLoad::wait`]
+    /// gives the entries; where no thread can be started, the load runs here.
+    pub(crate) fn load_in_background(&self) -> HistoryLoad {
+        let store = Self {
+            path: self.path.clone(),
+            session_id: self.session_id.clone(),
+        };
+        std::thread::Builder::new()
+            .name("history-load".into())
+            .spawn(move || store.load())
+            .map_or_else(|_| HistoryLoad::Done(self.load()), HistoryLoad::Running)
+    }
+
     /// Append newly-recorded inputs as JSONL lines in a **single** `O_APPEND`
     /// `write_all` (atomic up to `PIPE_BUF`, so concurrent instances don't
     /// interleave), materializing the parent dir + a `0o600` file on the first
@@ -155,6 +172,25 @@ impl InputHistoryStore {
             }
             Ok(())
         });
+    }
+}
+
+/// The input history on its way in ([`InputHistoryStore::load_in_background`]).
+pub(crate) enum HistoryLoad {
+    /// Loading on its thread.
+    Running(std::thread::JoinHandle<Vec<String>>),
+    /// Loaded already: no thread could be started.
+    Done(Vec<String>),
+}
+
+impl HistoryLoad {
+    /// The entries, oldest first, waiting for whatever is left of the read.
+    /// A read that panicked is no history, as an unreadable file is.
+    pub(crate) fn wait(self) -> Vec<String> {
+        match self {
+            Self::Running(thread) => thread.join().unwrap_or_default(),
+            Self::Done(entries) => entries,
+        }
     }
 }
 
@@ -243,5 +279,42 @@ mod tests {
             let mode = std::fs::metadata(&path).expect("stat").permissions().mode();
             assert_eq!(mode & 0o777, 0o600);
         }
+    }
+
+    /// The history read on its thread is the one `load` reads, compaction
+    /// and all: the newest entries, oldest first, with the file trimmed to
+    /// them by the time they are handed over (docs/performance/startup.md).
+    #[test]
+    fn a_history_read_on_its_thread_is_the_one_load_reads() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("history.jsonl");
+        let mut body = String::new();
+        for n in 0..=HISTORY_COMPACT_AT {
+            body.push_str(&history::history_line("earlier", 1, &format!("entry {n}")));
+            body.push('\n');
+        }
+        std::fs::write(&path, body).expect("write");
+        let store = InputHistoryStore {
+            path: Some(path.clone()),
+            session_id: "this".to_string(),
+        };
+
+        let entries = store.load_in_background().wait();
+
+        let oldest = HISTORY_COMPACT_AT + 1 - HISTORY_MAX_ENTRIES;
+        assert_eq!(entries.len(), HISTORY_MAX_ENTRIES);
+        assert_eq!(entries[0], format!("entry {oldest}"));
+        assert_eq!(
+            entries[HISTORY_MAX_ENTRIES - 1],
+            format!("entry {HISTORY_COMPACT_AT}")
+        );
+        let file = std::fs::read_to_string(&path).expect("read");
+        assert_eq!(history::parse_history(&file), entries, "compacted already");
+
+        let nowhere = InputHistoryStore {
+            path: None,
+            session_id: "this".to_string(),
+        };
+        assert!(nowhere.load_in_background().wait().is_empty());
     }
 }

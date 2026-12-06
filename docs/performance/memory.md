@@ -924,6 +924,12 @@ of 12,500 entries, keeping 10,000 (733 KB of text): the peak rises by
 1.25 MB (1.71× the kept text), where the whole-file load raised it by
 3.28 MB.
 
+The read has since moved to a thread of its own, so the first frame does
+not wait on it (`docs/performance/startup.md`). The entries come from that
+thread's malloc arena, and what the read touched beside them stays there: a
+session idling with 10,000 entries holds about 30 KB more anonymous memory,
+and 44 KB with a 4.9 MB history of pasted logs.
+
 ## A resume read the rollout four times
 
 `/resume`, `--resume` and `--continue` read the rollout file whole into a
