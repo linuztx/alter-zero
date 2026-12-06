@@ -196,3 +196,9 @@ the footer gauge measures the fork's requests, which include what it inherited
 - `src/llm/tools.rs`: the `agent` description still fits its budget and says
   which type sees the conversation.
 - Smoke phase 100 seeds `fork.md` with its `context: fork` line.
+- Smoke phase `182-forkagent.sh` drives the real backend against a loopback
+  stub: the lead launches a `fork` with a directive that leaves out a codeword
+  said a turn earlier, and the fork's answer names it. The fork's request
+  opens with the lead's last one, message for message, on the same model and
+  tools in the same order, then the launching message with its call
+  answered, the fork note in a `<system-reminder>`, and the directive.
