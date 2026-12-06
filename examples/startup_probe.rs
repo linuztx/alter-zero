@@ -18,15 +18,21 @@
 //! returning user's is in (the built-in skills written, the checkpoint store
 //! made) before `--runs` timed ones.
 //!
+//! Give `--bin` more than once to compare builds: each gets config homes of
+//! its own, and their launches alternate, one of each in turn, so every build
+//! meets the same noise.
+//!
 //! ```bash
 //! cargo build --release && cargo run --release --example startup_probe
 //! cargo run --release --example startup_probe -- --scenario all --runs 50
-//! cargo run --release --example startup_probe -- --bin /path/to/old/alter-zero
+//! cargo run --release --example startup_probe -- \
+//!     --bin /path/to/old/alter-zero --bin target/release/alter-zero
 //! ```
 //!
 //! The scenarios: `demo` (no provider, the offline demo), `configured` (a
-//! stub provider on the loopback with a key and a model, in a git checkout
-//! with an `AGENTS.md`), `history` (that, with 10,000 entries of input
+//! stub provider on the loopback with a key and a model, added in the user's
+//! own `providers.toml` beside the built-ins, in a git checkout with an
+//! `AGENTS.md`), `history` (that, with 10,000 entries of input
 //! history), `checkpoints` (that, with checkpoints on, so the session-start
 //! snapshot runs) and `floor`: the probe's own cost, the same spawn running
 //! `true` to its exit, to read the others net of.
@@ -69,7 +75,8 @@ mod probe {
     const SCENARIOS: [&str; 5] = ["floor", "demo", "configured", "history", "checkpoints"];
 
     struct Options {
-        bin: PathBuf,
+        /// The builds to launch; more than one are compared, launch by launch.
+        bins: Vec<PathBuf>,
         scenarios: Vec<String>,
         runs: usize,
         warmup: usize,
@@ -80,7 +87,7 @@ mod probe {
 
     fn usage() -> ! {
         eprintln!(
-            "usage: startup_probe [--bin PATH] [--scenario NAME[,NAME…]|all] [--runs N] \
+            "usage: startup_probe [--bin PATH]… [--scenario NAME[,NAME…]|all] [--runs N] \
              [--warmup N] [--env K=V] [--json PATH] [--keep]\n\
              scenarios: {}",
             SCENARIOS.join(" ")
@@ -90,7 +97,7 @@ mod probe {
 
     fn parse_options() -> Options {
         let mut options = Options {
-            bin: PathBuf::from("target/release/alter-zero"),
+            bins: Vec::new(),
             scenarios: ["floor", "demo", "configured"]
                 .iter()
                 .map(|name| (*name).to_string())
@@ -105,7 +112,7 @@ mod probe {
         while let Some(flag) = args.next() {
             let mut value = || args.next().unwrap_or_else(|| usage());
             match flag.as_str() {
-                "--bin" => options.bin = PathBuf::from(value()),
+                "--bin" => options.bins.push(PathBuf::from(value())),
                 "--scenario" => {
                     let names = value();
                     options.scenarios = if names == "all" {
@@ -136,6 +143,11 @@ mod probe {
         }
         if options.runs == 0 {
             usage();
+        }
+        if options.bins.is_empty() {
+            options
+                .bins
+                .push(PathBuf::from("target/release/alter-zero"));
         }
         options
     }
@@ -298,15 +310,15 @@ mod probe {
             "demo" => ready = Some(alter_zero::APP_NAME.to_string()),
             _ => {
                 make_project(&dir("work"));
-                let providers = root.join("providers.toml");
+                // The user's own layer over the built-ins, as a real launch
+                // reads it, not `ALTER_ZERO_PROVIDERS_FILE`'s table alone.
                 write(
-                    &providers,
+                    &dir("cfg").join("providers.toml"),
                     &format!(
                         "[providers.stub]\nname = \"Stub\"\n\n[providers.stub.kwargs]\napi_base = \"http://127.0.0.1:{port}/v1\"\n"
                     ),
                 );
                 env.extend([
-                    ("ALTER_ZERO_PROVIDERS_FILE".into(), show(providers)),
                     ("ALTER_ZERO_PROVIDER".into(), "stub".into()),
                     ("ALTER_ZERO_MODEL".into(), MODEL.into()),
                     ("STUB_API_KEY".into(), "stand-in".into()),
@@ -498,68 +510,148 @@ mod probe {
         }
     }
 
+    /// What each build is called in the table: its file name, or its place
+    /// in the command line when two share one.
+    fn labels(bins: &[PathBuf]) -> Vec<String> {
+        let names: Vec<String> = bins
+            .iter()
+            .map(|bin| {
+                bin.file_name().map_or_else(
+                    || bin.display().to_string(),
+                    |name| name.to_string_lossy().into(),
+                )
+            })
+            .collect();
+        let unique = names
+            .iter()
+            .enumerate()
+            .all(|(index, name)| !names[..index].contains(name));
+        if unique {
+            names
+        } else {
+            (1..=bins.len()).map(|place| format!("#{place}")).collect()
+        }
+    }
+
     pub(super) fn main() {
         let options = parse_options();
-        let bin = std::fs::canonicalize(&options.bin).unwrap_or_else(|err| {
-            eprintln!(
-                "{}: {err} (run: cargo build --release)",
-                options.bin.display()
-            );
-            std::process::exit(2);
-        });
+        let bins: Vec<PathBuf> = options
+            .bins
+            .iter()
+            .map(|bin| {
+                std::fs::canonicalize(bin).unwrap_or_else(|err| {
+                    eprintln!("{}: {err} (run: cargo build --release)", bin.display());
+                    std::process::exit(2);
+                })
+            })
+            .collect();
+        let labels = labels(&bins);
         let port = start_stub();
         println!(
-            "startup_probe: {} · {COLUMNS}x{ROWS} · {} runs after {} warmup launches",
-            bin.display(),
+            "startup_probe: {COLUMNS}x{ROWS} · {} runs after {} warmup launches{}",
             options.runs,
-            options.warmup
+            options.warmup,
+            if bins.len() > 1 {
+                ", the builds' launches alternating"
+            } else {
+                ""
+            }
         );
+        for (label, bin) in labels.iter().zip(&bins) {
+            println!("  {label}: {}", bin.display());
+        }
+        let width = labels.iter().map(String::len).max().unwrap_or(0).max(5);
         println!(
-            "{:<12} {:>5} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9}",
-            "scenario", "runs", "query_ms", "frame_ms", "p90_ms", "min_ms", "ready_ms", "inproc_ms"
+            "{:<12} {:<width$} {:>5} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9}",
+            "scenario",
+            "build",
+            "runs",
+            "query_ms",
+            "frame_ms",
+            "p90_ms",
+            "min_ms",
+            "ready_ms",
+            "inproc_ms"
         );
         let mut report: Vec<BTreeMap<String, serde_json::Value>> = Vec::new();
         for scenario in &options.scenarios {
-            let root = tempfile::Builder::new()
-                .prefix("startup-probe-")
-                .tempdir()
-                .expect("make the run's directory");
-            let launch = prepare(scenario, root.path(), port, &options.env);
-            for _ in 0..options.warmup {
-                if launch_once(&bin, &launch).is_err() {
-                    std::process::exit(1);
+            // `floor` launches no build, so one round of it serves them all.
+            let builds = if scenario == "floor" { 1 } else { bins.len() };
+            let roots: Vec<tempfile::TempDir> = (0..builds)
+                .map(|_| {
+                    tempfile::Builder::new()
+                        .prefix("startup-probe-")
+                        .tempdir()
+                        .expect("make the run's directory")
+                })
+                .collect();
+            let launches: Vec<Launch> = roots
+                .iter()
+                .map(|root| prepare(scenario, root.path(), port, &options.env))
+                .collect();
+            // One launch of each build in turn, the first of them moving on
+            // a place each round, so a slow spell lands on every build alike.
+            let mut runs: Vec<Vec<Times>> = vec![Vec::with_capacity(options.runs); builds];
+            for round in 0..options.warmup + options.runs {
+                for turn in 0..builds {
+                    let build = (round + turn) % builds;
+                    let Ok(times) = launch_once(&bins[build], &launches[build]) else {
+                        std::process::exit(1);
+                    };
+                    if round >= options.warmup {
+                        runs[build].push(times);
+                    }
                 }
             }
-            let mut runs: Vec<Times> = Vec::with_capacity(options.runs);
-            for _ in 0..options.runs {
-                match launch_once(&bin, &launch) {
-                    Ok(times) => runs.push(times),
-                    Err(_) => std::process::exit(1),
+            for (build, runs) in runs.iter().enumerate() {
+                let label = if scenario == "floor" {
+                    "-"
+                } else {
+                    &labels[build]
+                };
+                let query = sorted(runs.iter().filter_map(|t| t.query).map(ms));
+                let frame = sorted(runs.iter().filter_map(|t| t.frame).map(ms));
+                let ready = sorted(runs.iter().filter_map(|t| t.ready).map(ms));
+                let inproc = sorted(runs.iter().filter_map(|t| Some(ms(t.frame? - t.query?))));
+                println!(
+                    "{:<12} {:<width$} {:>5} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9}",
+                    scenario,
+                    label,
+                    runs.len(),
+                    cell(percentile(&query, 50.0)),
+                    cell(percentile(&frame, 50.0)),
+                    cell(percentile(&frame, 90.0)),
+                    cell(frame.first().copied().unwrap_or(f64::NAN)),
+                    cell(percentile(&ready, 50.0)),
+                    cell(percentile(&inproc, 50.0)),
+                );
+                // Each launch's moments together, in the order they ran, so
+                // the runs of several probes can be pooled and paired again.
+                let launches: Vec<serde_json::Value> = runs
+                    .iter()
+                    .map(|times| {
+                        serde_json::json!({
+                            "query_ms": times.query.map(ms),
+                            "frame_ms": times.frame.map(ms),
+                            "ready_ms": times.ready.map(ms),
+                        })
+                    })
+                    .collect();
+                let mut entry = BTreeMap::new();
+                entry.insert("scenario".to_string(), serde_json::json!(scenario));
+                if scenario != "floor" {
+                    entry.insert(
+                        "bin".to_string(),
+                        serde_json::json!(bins[build].display().to_string()),
+                    );
                 }
+                entry.insert("launches".to_string(), serde_json::json!(launches));
+                report.push(entry);
             }
-            let query = sorted(runs.iter().filter_map(|t| t.query).map(ms));
-            let frame = sorted(runs.iter().filter_map(|t| t.frame).map(ms));
-            let ready = sorted(runs.iter().filter_map(|t| t.ready).map(ms));
-            let inproc = sorted(runs.iter().filter_map(|t| Some(ms(t.frame? - t.query?))));
-            println!(
-                "{:<12} {:>5} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9}",
-                scenario,
-                runs.len(),
-                cell(percentile(&query, 50.0)),
-                cell(percentile(&frame, 50.0)),
-                cell(percentile(&frame, 90.0)),
-                cell(frame.first().copied().unwrap_or(f64::NAN)),
-                cell(percentile(&ready, 50.0)),
-                cell(percentile(&inproc, 50.0)),
-            );
-            let mut entry = BTreeMap::new();
-            entry.insert("scenario".to_string(), serde_json::json!(scenario));
-            entry.insert("query_ms".to_string(), serde_json::json!(query));
-            entry.insert("frame_ms".to_string(), serde_json::json!(frame));
-            entry.insert("ready_ms".to_string(), serde_json::json!(ready));
-            report.push(entry);
             if options.keep {
-                println!("  kept {}", root.keep().display());
+                for root in roots {
+                    println!("  kept {}", root.keep().display());
+                }
             }
         }
         if let Some(path) = &options.json {

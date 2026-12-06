@@ -31,9 +31,16 @@ of its own, which untimed launches (`--warmup`, two by default) bring to the
 state a returning user's is in, the built-in skills written and the
 checkpoint store made, before the timed ones (`--runs`, twenty by default).
 
+Given `--bin` more than once, the probe compares builds: each has config
+homes of its own, and their launches alternate, one of each in turn, so a
+slow spell of the machine lands on every build alike. Compare builds that
+way to read a step under a millisecond: two runs of the same build minutes
+apart can differ by half of one.
+
 ```bash
 cargo build --release && cargo run --release --example startup_probe -- --scenario all --runs 40
-cargo run --release --example startup_probe -- --bin /path/to/another/alter-zero
+cargo run --release --example startup_probe -- \
+    --bin /path/to/old/alter-zero --bin target/release/alter-zero
 ```
 
 The scenarios:
@@ -42,7 +49,7 @@ The scenarios:
 | --- | --- |
 | `floor` | Not the app: the same spawn running `true` to its exit. The probe's own cost (a pseudo-terminal, `setsid`, a shell and `env`), to read the others net of |
 | `demo` | No provider: the offline demo |
-| `configured` | A stub provider on the loopback with a key and a model, in a git checkout of 40 small files with an `AGENTS.md` |
+| `configured` | A stub provider on the loopback, added in the user's `providers.toml` beside the built-ins, with a key and a model, in a git checkout of 40 small files with an `AGENTS.md` |
 | `history` | `configured`, with 10,000 entries of input history: the app's cap |
 | `checkpoints` | `configured`, with checkpoints on, so the session-start snapshot runs |
 
@@ -63,21 +70,21 @@ Everything here ran on one x86_64 Linux machine (an Intel Xeon at 2.1 GHz,
 
 ## Where a launch's time went
 
-Forty launches of each scenario, before any of the fixes below, in
+A hundred launches of each scenario, before any of the fixes below, in
 milliseconds from the spawn. **In-process** is the median of each launch's
 query-to-frame span: the work between the terminal's answer and the first
 frame, which no spawn noise reaches.
 
 | Scenario | Query | Frame (median) | Frame (p90) | In-process |
 | --- | --- | --- | --- | --- |
-| `floor` | | 4.92 | 6.09 | |
-| `demo` | 6.31 | 10.45 | 12.20 | 4.16 |
-| `configured` | 5.91 | 9.98 | 11.62 | 4.00 |
-| `history` | 5.88 | 13.72 | 17.01 | 7.73 |
-| `checkpoints` | 6.24 | 25.05 | 30.35 | 17.85 |
+| `floor` | | 5.62 | 6.53 | |
+| `demo` | 7.16 | 11.74 | 14.29 | 4.66 |
+| `configured` | 6.61 | 12.26 | 14.62 | 5.59 |
+| `history` | 6.74 | 16.75 | 20.28 | 9.49 |
+| `checkpoints` | 6.88 | 26.02 | 30.70 | 19.14 |
 
-Net of the floor, a configured launch took about 5 ms to its first frame:
-about a millisecond to the cursor query, the rest in the session's bootstrap.
+Net of the floor, a configured launch took 6.6 ms to its first frame: a
+millisecond to the cursor query, the rest in the session's bootstrap.
 
 One configured launch traced step by step, on a config home that had been
 used for a while (a provider signed in, skills, an MCP config):
@@ -104,21 +111,22 @@ probe's: its in-process figure is the probe's `configured` one plus the
 difference.
 
 The two scenarios that stand out are not in the table: an input history at
-its cap took 3.7 ms more to load, and checkpoints, when on, took 14 ms more
+its cap took 3.9 ms more to load, and checkpoints, when on, took 13.5 ms more
 for a session-start snapshot of a store that already held the tree (a cold
 store, the first launch in a directory, took about a third of a second for
 the same 40 files).
 
 ## What each fix bought
 
-The same forty launches of each scenario after each fix, in-process
-milliseconds (the query-to-frame span), median:
+A build after each fix, all of them compared in one run of the probe, a
+hundred launches of each per scenario; in-process milliseconds (the
+query-to-frame span), median:
 
 | After | `demo` | `configured` | `history` | `checkpoints` |
 | --- | --- | --- | --- | --- |
-| Nothing: the baseline | 4.16 | 4.00 | 7.73 | 17.85 |
-| `git` looked up on `PATH`, not run | 2.40 | 2.44 | 6.66 | 14.80 |
-| The backend's tool set built once | 2.37 | 2.12 | 5.57 | 14.71 |
+| Nothing: the baseline | 4.66 | 5.59 | 9.49 | 19.14 |
+| `git` looked up on `PATH`, not run | 2.73 | 3.60 | 7.15 | 17.44 |
+| The backend's tool set built once | 2.78 | 3.39 | 7.42 | 17.57 |
 
 ### `git` is looked up on `PATH`, not run
 
@@ -157,8 +165,9 @@ prompt cache keys on (`docs/llm/prompt-caching.md`).
 
 A backend with agents, tasks, ask and a skill took 560 µs to build one
 attachment at a time and takes 185 µs now, `configure`'s own set and the
-attachments' together. The demo builds no `LlmBackend`; its column moves
-only with the noise, which is about 0.3 ms either way.
+attachments' together. A step that small is inside one run's noise: the
+demo, which builds no `LlmBackend`, moved 0.05 ms the wrong way, and
+`history` 0.3 ms.
 
 ## Considered and refused
 
