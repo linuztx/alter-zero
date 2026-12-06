@@ -1176,9 +1176,6 @@ impl<'t> Session<'t> {
         }
     }
 
-    /// Commit the startup banner (and a `--continue`/`--resume` load's
-    /// transcript) and schedule the first paint — then, for a bare `--resume`,
-    /// open the session picker over it.
     /// Seed the input history read on its thread at startup, waiting for
     /// what is left of the read: called by whatever may first read or add to
     /// it — a terminal event, the [PROMPT], the shutdown — so none of them
@@ -1190,6 +1187,9 @@ impl<'t> Session<'t> {
         }
     }
 
+    /// Commit the startup banner (and a `--continue`/`--resume` load's
+    /// transcript) and schedule the first paint — then, for a bare `--resume`,
+    /// open the session picker over it.
     fn paint_first_frame(&mut self, picker: bool) -> io::Result<()> {
         // The startup header banner (docs/screen/header.md): the gradient mascot +
         // version + cwd, committed to scrollback once here and re-emitted atop

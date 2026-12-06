@@ -1274,10 +1274,11 @@ impl ModelSession {
     /// Re-attach the MCP manager after its connections moved — a server
     /// connected, failed, was disabled or re-authenticated (`docs/extensions/mcp.md`).
     /// The handle is shared (the executor already routes through the live
-    /// connections); this is only about the **tool set**, decided when
-    /// `with_mcp` ran — so it rebuilds only when the offered wire-name set
-    /// actually changed (`refresh_skills`'s exact posture, fingerprinted
-    /// because the set is a list rather than a bool).
+    /// connections); this is only about the **tool set**, which the backend
+    /// takes from the manager when it assembles it, at the build's first read
+    /// (`docs/performance/startup.md`) — so it rebuilds only when the offered
+    /// wire-name set actually changed (`refresh_skills`'s exact posture,
+    /// fingerprinted because the set is a list rather than a bool).
     pub(crate) fn refresh_mcp(&mut self) {
         let Some(manager) = &self.mcp else { return };
         if manager.fingerprint() != self.mcp_fingerprint {
