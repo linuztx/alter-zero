@@ -16,7 +16,7 @@ blocked), the user pauses or clears it, or its turn budget runs out.
 ◎ Goal turn 2 of 20
 ● Continuing: the second run duplicates rows because…
 ● UpdateGoal(complete)
-  ⎿  Goal marked complete after 2 turns.
+  ⎿  Goal marked complete. No more goal turns will start: end this turn by…
 ● The importer is idempotent now; …
   Done for 1m 5s
 
@@ -211,7 +211,7 @@ the objective inside `<objective>` tags, quoted as data.
 The objective is not escaped (code reads badly as `Vec&lt;u8&gt;`); only a
 literal `</objective>` inside it is neutralized.
 
-### The agent's tool: `update_goal`
+### The agent's tool: `updategoal`
 
 ```json
 {"status": "complete" | "blocked" | "paused"}
@@ -220,20 +220,25 @@ literal `</objective>` inside it is neutralized.
 One tool, Codex's asymmetry: the agent can say *done*, *stuck* or *paused at
 the user's request*; it cannot set, resume, re-budget or edit a goal.
 `get_goal` is unneeded — every prompt restates the objective — and
-`create_goal` would let the agent start a loop the user never asked for. The
-schema prose is two sentences (AGENTS.md *Tool schema prose*).
+`create_goal` would let the agent start a loop the user never asked for. Its
+wire name follows the task tools' (`updategoal`, shown as
+`● UpdateGoal(complete)`), and its schema prose is one sentence and one
+parameter line (`llm::goal::goal_spec`, AGENTS.md *Tool schema prose*): the
+goal turn's prompt carries the rules for each status.
 
 - **Offered to the main agent whenever tools are on**, like the task tools
   (`LlmBackend::with_goal`, attached beside `with_tasks`): a tool list that
   changed when a goal was set would rebuild the backend and break the prompt
   cache at the moment a long run starts. Subagents, `/compact` and headless
-  runs never get it — none can own a goal.
+  runs never get it — none can own a goal. It never asks permission: it
+  changes nothing outside the session.
 - **The executor** (`llm::goal::run_goal_tool`) answers from the shared
   `goal::GoalRegistry`, which the boundary keeps in step with the app's state
-  (`Session::sync_goal_registry`). It applies the same pure transition
-  (`goal::Goal::apply_update`) and answers `Goal marked complete after 2
-  turns.`, or why not (`No goal is set; only the user can set one, with
-  /goal.`).
+  (`Session::sync_goal_registry`). It applies the same pure transition the
+  app does (`goal::apply_update`) and answers what happens next (`Goal marked
+  complete. No more goal turns will start: end this turn by telling the user
+  what was achieved.`), or why nothing changed (`No goal is set. Only the
+  user can set one, with /goal.`).
 - **The call is an ordinary tool call** — a cell, a record, a context pair —
   so nothing downstream needs a special case. When it resolves green the app
   mirrors it onto its own state (`App::mirror_goal_call`) and owes the note

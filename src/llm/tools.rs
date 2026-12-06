@@ -1726,6 +1726,7 @@ pub fn display_name(name: &str) -> String {
         AGENT_TOOL_NAME => "Agent".to_string(),
         ASK_TOOL_NAME => ASK_TOOL_DISPLAY.to_string(),
         crate::skills::SKILL_TOOL_NAME => crate::skills::SKILL_TOOL_DISPLAY.to_string(),
+        crate::goal::GOAL_TOOL => crate::goal::GOAL_TOOL_DISPLAY.to_string(),
         crate::llm::imagegen::IMAGEGEN_TOOL_NAME => {
             crate::llm::imagegen::IMAGEGEN_TOOL_DISPLAY.to_string()
         }
@@ -1846,6 +1847,9 @@ pub fn summarize_call(name: &str, arguments: &str) -> String {
         // `● ImageGen(a red fox at dawn)` — the prompt, on one line
         // (`docs/tools/imagegen.md`).
         crate::llm::imagegen::IMAGEGEN_TOOL_NAME => field("prompt"),
+        // `● UpdateGoal(complete)` — the status the agent reported
+        // (docs/slash-commands/goal.md).
+        crate::goal::GOAL_TOOL => field("status"),
         // The task tools' headers (Ctrl+O only — inline they render nothing,
         // docs/tools/task-tools.md): a create shows its subject, a get/update the
         // `#id` (an update's status change appended — `#1 → completed`), a
@@ -3983,6 +3987,16 @@ mod tests {
         assert_eq!(display_name("write"), "Write");
         assert_eq!(display_name("edit"), "Edit");
         assert_eq!(display_name("mystery"), "mystery");
+    }
+
+    #[test]
+    fn the_goal_header_names_the_tool_and_the_status() {
+        // `● UpdateGoal(complete)`, and the display name lowercases back to
+        // the wire name (`context::wire_tool_name`, docs/slash-commands/goal.md).
+        let name = crate::goal::GOAL_TOOL;
+        assert_eq!(display_name(name), crate::goal::GOAL_TOOL_DISPLAY);
+        assert_eq!(display_name(name).to_ascii_lowercase(), name);
+        assert_eq!(summarize_call(name, r#"{"status":"complete"}"#), "complete");
     }
 
     #[test]

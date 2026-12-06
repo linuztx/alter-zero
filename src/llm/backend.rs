@@ -113,6 +113,13 @@ pub struct LlmBackend {
     /// Without it the tools aren't offered (nobody holds the list). Subagents
     /// never carry it — the lead agent plans, subagents execute.
     tasks: Option<crate::tasks::TaskRegistry>,
+    /// The session's goal, when the boundary attached it — **enables the
+    /// `updategoal` tool** (`docs/slash-commands/goal.md` *The agent's tool*):
+    /// the agent reports a goal achieved, blocked or paused. Attached whether
+    /// or not a goal is set, so setting one never changes the tool list a
+    /// long run's prompt cache sits on. Subagents never carry it — only the
+    /// lead agent's turns are goal turns.
+    goal: Option<crate::goal::GoalRegistry>,
     /// The discovered skills, when the boundary attached them — **enables the
     /// `skill` tool** (`docs/extensions/skills.md`): the model can pull an authored
     /// `SKILL.md` body into the conversation on demand. Attached only when
@@ -264,6 +271,7 @@ impl LlmBackend {
             permissions: None,
             ask: None,
             tasks: None,
+            goal: None,
             skills: None,
             mcp: None,
             imagegen: None,
@@ -383,6 +391,19 @@ impl LlmBackend {
         self
     }
 
+    /// Attach the session's goal, **enabling the `updategoal` tool**
+    /// (`docs/slash-commands/goal.md` *The agent's tool*; tools must already be
+    /// enabled). The boundary calls this on every main backend the TUI builds;
+    /// a headless run, the one-off `/compact` backend and subagents never do.
+    #[must_use]
+    pub fn with_goal(mut self, registry: crate::goal::GoalRegistry) -> Self {
+        if self.tools_enabled {
+            self.goal = Some(registry);
+            self.sync_tool_specs();
+        }
+        self
+    }
+
     /// Attach the session's mid-turn message queue (`docs/input/queue.md`): what
     /// the user submits while a turn runs is folded into **that turn's**
     /// context at its next round boundary. Unlike the tool attachments this
@@ -454,10 +475,11 @@ impl LlmBackend {
 
     /// Rebuild the client's tool set from what is attached — the `agent` spec
     /// when a subagent registry is, the ask spec when an ask gate is, the
-    /// task specs when a task registry is, the MCP specs when a manager is —
-    /// so [`with_agents`](Self::with_agents)/[`with_ask`](Self::with_ask)/
-    /// [`with_tasks`](Self::with_tasks)/[`with_mcp`](Self::with_mcp) compose
-    /// in any order.
+    /// task specs when a task registry is, the goal spec when a goal registry
+    /// is, the MCP specs when a manager is — so
+    /// [`with_agents`](Self::with_agents)/[`with_ask`](Self::with_ask)/
+    /// [`with_tasks`](Self::with_tasks)/[`with_goal`](Self::with_goal)/
+    /// [`with_mcp`](Self::with_mcp) compose in any order.
     fn sync_tool_specs(&mut self) {
         let mut specs = if self.agents.is_some() {
             tools::tool_specs_with_agents()
@@ -469,6 +491,9 @@ impl LlmBackend {
         }
         if self.tasks.is_some() {
             specs.extend(tools::task_specs());
+        }
+        if self.goal.is_some() {
+            specs.push(super::goal::goal_spec());
         }
         if self.skills.is_some() {
             specs.push(tools::skill_spec());
@@ -923,6 +948,7 @@ impl ReplySource for LlmBackend {
         let permissions = self.permissions.clone();
         let ask = self.ask.clone();
         let task_list = self.tasks.clone();
+        let goal_registry = self.goal.clone();
         let skills = self.skills.clone();
         let mcp = self.mcp.clone();
         let imagegen = self.imagegen.clone();
@@ -1153,6 +1179,16 @@ impl ReplySource for LlmBackend {
                                 .filter(|_| crate::tasks::is_task_tool(&call.name))
                             {
                                 return super::task::run_task_tool(registry, call);
+                            }
+                            // An `updategoal` call (docs/slash-commands/goal.md):
+                            // the agent's report on the session's goal,
+                            // answered from the shared registry. Nothing runs,
+                            // so there is no gate to pass.
+                            if let Some(registry) = goal_registry
+                                .as_ref()
+                                .filter(|_| crate::goal::is_goal_tool(&call.name))
+                            {
+                                return super::goal::run_goal_tool(registry, call);
                             }
                             // A `skill` call (docs/extensions/skills.md): read the named
                             // `SKILL.md` and hand its body back as the
@@ -3459,6 +3495,99 @@ mod tests {
         assert!(names.contains(&"askuserquestion".to_string()), "{names:?}");
         let plain = LlmBackend::configure(ModelConfig::fallback(), None, true);
         assert!(!tool_names(&plain).contains(&"imagegen".to_string()));
+    }
+
+    #[test]
+    fn the_goal_tool_rides_every_tools_on_backend_it_is_attached_to() {
+        // Attached whether or not a goal is set, like the task tools
+        // (docs/slash-commands/goal.md *The agent's tool*): setting a goal
+        // never changes the tool list a long run's prompt cache sits on.
+        let goal = crate::goal::GOAL_TOOL.to_string();
+        let registry = crate::goal::GoalRegistry::new();
+        let on =
+            LlmBackend::configure(ModelConfig::fallback(), None, true).with_goal(registry.clone());
+        assert!(tool_names(&on).contains(&goal));
+        let off =
+            LlmBackend::configure(ModelConfig::fallback(), None, false).with_goal(registry.clone());
+        assert!(tool_names(&off).is_empty());
+        // It composes with the other attachments in any order.
+        let first = LlmBackend::configure(ModelConfig::fallback(), None, true)
+            .with_goal(registry.clone())
+            .with_tasks(crate::tasks::TaskRegistry::new());
+        let last = LlmBackend::configure(ModelConfig::fallback(), None, true)
+            .with_tasks(crate::tasks::TaskRegistry::new())
+            .with_goal(registry);
+        assert_eq!(tool_names(&first), tool_names(&last));
+        let plain = LlmBackend::configure(ModelConfig::fallback(), None, true);
+        assert!(!tool_names(&plain).contains(&goal));
+    }
+
+    #[test]
+    fn a_goal_call_runs_against_the_shared_goal() {
+        use crate::goal::{GOAL_TOOL, GOAL_TOOL_DISPLAY, Goal, GoalStatus, GoalUpdate};
+        let finish = |reason: &str| {
+            serde_json::json!({
+                "choices": [{"index": 0, "delta": {}, "finish_reason": reason}]
+            })
+            .to_string()
+        };
+        let call = serde_json::json!({"choices": [{"index": 0, "delta": {"tool_calls": [{
+            "index": 0,
+            "id": "call_1",
+            "type": "function",
+            "function": {"name": GOAL_TOOL, "arguments": "{\"status\":\"complete\"}"}
+        }]}}]})
+        .to_string();
+        let port = sse_server(vec![
+            SseAnswer {
+                frames: vec![call, finish("tool_calls")],
+                cut: false,
+            },
+            SseAnswer {
+                frames: vec![delta_frame("content", "Done."), finish("stop")],
+                cut: false,
+            },
+        ]);
+        let mut cfg = ModelConfig::fallback();
+        cfg.api_base = format!("http://127.0.0.1:{port}/v1");
+        cfg.api_key = Some("not-a-real-key".into());
+        let registry = crate::goal::GoalRegistry::new();
+        registry.replace(Some(Goal::new("Fix the importer", 20)));
+        let backend = LlmBackend::configure(cfg, None, true).with_goal(registry.clone());
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        backend
+            .spawn(
+                "finish it".to_string(),
+                Vec::new(),
+                Vec::new(),
+                tx,
+                CancelToken::new(),
+            )
+            .join()
+            .expect("the turn's thread");
+        let mut events = Vec::new();
+        while let Ok(event) = rx.try_recv() {
+            events.push(event);
+        }
+        let start = events
+            .iter()
+            .position(|event| {
+                matches!(event, StreamEvent::ToolStart { name, args, .. }
+                    if name == GOAL_TOOL_DISPLAY && args == "complete")
+            })
+            .unwrap_or_else(|| panic!("the call's cell: {events:?}"));
+        assert!(
+            events[start..].iter().any(|event| matches!(
+                event,
+                StreamEvent::ToolEnd { output, ok: true, .. }
+                    if output == crate::goal::update_answer(GoalUpdate::Complete)
+            )),
+            "it resolves green with the goal's answer: {events:?}"
+        );
+        assert_eq!(
+            registry.snapshot().map(|goal| goal.status),
+            Some(GoalStatus::Complete)
+        );
     }
 
     fn agent_types(specs: &[(&str, &str)]) -> crate::subagents::SubagentRegistry {
