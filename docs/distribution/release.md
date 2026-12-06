@@ -99,7 +99,7 @@ whose Cargo.lock is stale (a bumped Cargo.toml without its lock entry), and
 incremental cache, optimised for size outside the crates a render, a streamed
 reply and a picture spend their time in, and stripped: on x86_64 Linux a
 14.4 MB binary in a ~7.3 MB archive, and a render path as fast as at
-opt-level 3, for a build about two minutes longer
+opt-level 3, for a build about a minute longer
 (`docs/performance/binary-size.md`). The `release` profile itself stays a developer's
 quick incremental rebuild (`docs/performance/build-time.md`). Being
 **stripped**, the binary still says where a crash happened — the panic

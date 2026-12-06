@@ -230,8 +230,10 @@ and `codegen-units = 1`, never incremental — which `docs/performance/binary-si
 measured for what it ships: a binary 27% smaller and a render path 4–13%
 *faster*, the same cross-unit inlining `lto = "off"` above took away, given
 the whole program. (Its second pass also optimised the profile for size
-outside the crates the hot paths run in; the build times here are the first
-pass's.) It costs exactly what this page is about. A cold build
+outside the crates the hot paths run in, and a cold build got quicker:
+3 min 44 s where opt-level 3 took 4 min 55 s, against 2 min 33 s for
+`release`, on more code than the first pass built. The build times here are
+the first pass's.) It costs exactly what this page is about. A cold build
 took **4 min 26 s** against 2 min 17 s for `release` on the same 4-core
 machine, its largest process at ~1.9 GB, the whole program's LTO running as
 one job on one core once the dependencies are done. And it cannot be

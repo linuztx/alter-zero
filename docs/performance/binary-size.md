@@ -489,9 +489,13 @@ download loses a quarter of what the file does.
 | relocated data | 866,552 | 786,768 | −9.2% |
 | symbol table | 2,007,824 | — | −100% |
 | the release archive | 9,670,842 | 7,275,311 | −24.8% |
+| cold build, 4 cores | 4 min 55 s | 3 min 44 s | −1 min 11 s |
 
-Two thirds of what is left is code. What else could still go was measured
-and is below, each with the reason it stays.
+The build got quicker too: optimising for size is less work than optimising
+for speed, and a cold `dist` build is now a minute longer than `release`'s
+2 min 33 s where it was over two. Two thirds of what is left is code. What
+else could still go was measured and is below, each with the reason it
+stays.
 
 ## Measured and refused
 
