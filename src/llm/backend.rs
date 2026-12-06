@@ -1447,14 +1447,15 @@ impl ReplySource for LlmBackend {
         if !self.tools_enabled {
             return Arc::default();
         }
+        let definition = self.subagents.find(agent_type);
         // A fork is offered the lead's very set (docs/agents/fork-agent.md).
-        if crate::subagents::is_fork(agent_type) {
+        if definition
+            .as_ref()
+            .is_some_and(crate::subagents::AgentDefinition::forks)
+        {
             return Arc::clone(&self.tool_set().definitions);
         }
-        let allowed = self
-            .subagents
-            .find(agent_type)
-            .map_or(crate::subagents::AgentTools::All, |def| def.tools);
+        let allowed = definition.map_or(crate::subagents::AgentTools::All, |def| def.tools);
         let Ok(mut memo) = self.agent_tools.lock() else {
             return ToolDefinition::from_specs(&subagent_tool_specs(
                 self.skills.is_some(),
@@ -1673,15 +1674,17 @@ impl SubagentConfig {
     /// **shows** it (`ReplySource::agent_system_reminder`). A second copy of
     /// the rule is how a view comes to claim a briefing the agent never got.
     ///
-    /// A fork's is the fork note ([`fork_reminder`]): the lead's reminder is
-    /// in the conversation it inherits, and the note tells it what it is.
+    /// A fork's is the fork note with its type's directive after it
+    /// ([`fork_reminder`]): the lead's reminder is in the conversation it
+    /// inherits, and the note tells it what it is.
     fn briefing_for(&self, agent_type: &str) -> Option<String> {
-        if crate::subagents::is_fork(agent_type) {
-            return Some(fork_reminder());
+        let definition = self.definition(agent_type);
+        if let Some(crate::subagents::AgentContext::Fork { directive }) =
+            definition.as_ref().map(|def| &def.context)
+        {
+            return Some(fork_reminder(directive.as_deref()));
         }
-        let allowed = self
-            .definition(agent_type)
-            .map_or(crate::subagents::AgentTools::All, |def| def.tools);
+        let allowed = definition.map_or(crate::subagents::AgentTools::All, |def| def.tools);
         // The instructions of the servers whose tools this type may call —
         // the lead's own reminder never reaches a subagent's fresh context.
         let mcp_instructions = self
@@ -1728,11 +1731,15 @@ impl SubagentConfig {
     /// the first message of the conversation it inherits, with no subagent
     /// note: the fork note says what that would (`docs/agents/fork-agent.md`).
     fn system_prompt_for(&self, agent_type: &str) -> Option<String> {
-        if crate::subagents::is_fork(agent_type) {
+        let definition = self.definition(agent_type);
+        if definition
+            .as_ref()
+            .is_some_and(crate::subagents::AgentDefinition::forks)
+        {
             return self.base_system_prompt.clone();
         }
         crate::subagents::system_prompt_for(
-            self.definition(agent_type).as_ref(),
+            definition.as_ref(),
             self.base_system_prompt.as_deref(),
             self.prompt_context.as_deref(),
             SUBAGENT_SYSTEM_SUFFIX,
@@ -1824,9 +1831,11 @@ const FORK_NOTE: &str = include_str!("../../prompts/fork.md");
 const FORK_UNRUN_RESULT: &str =
     "[Not run in this fork: the agent that forked you gets its result.]";
 
-/// The fork note as the `<system-reminder>` a fork reads it in.
-fn fork_reminder() -> String {
-    crate::reminder::reminder_message(&[FORK_NOTE])
+/// The fork note as the `<system-reminder>` a fork reads it in, with its
+/// type's standing `directive` after it when the type's file has one
+/// (`docs/agents/fork-agent.md`).
+fn fork_reminder(directive: Option<&str>) -> String {
+    crate::reminder::reminder_message(&[FORK_NOTE, directive.unwrap_or_default()])
 }
 
 /// The message list a fork launches with (`docs/agents/fork-agent.md`): the
@@ -2001,7 +2010,7 @@ fn run_agent_calls(
         // An unknown `subagent_type` is a recoverable error naming the types
         // that exist, not a silent general-purpose agent the model never
         // asked for (`docs/agents/subagents.md`).
-        if config.definition(args.agent_type()).is_none() {
+        let Some(definition) = config.definition(args.agent_type()) else {
             results.push((
                 call.id.clone(),
                 crate::subagents::unknown_agent_message(
@@ -2010,7 +2019,7 @@ fn run_agent_calls(
                 ),
             ));
             continue;
-        }
+        };
         let (id, agent_cancel) =
             registry.register_agent(args.agent_type(), &args.description, &args.prompt);
         let spec = agent_spec(&id, call, &args);
@@ -2025,9 +2034,10 @@ fn run_agent_calls(
         // continuation, which resumes a message list that already carries it,
         // never pushes a second copy (`docs/agents/subagents.md`).
         //
-        // A fork starts from the lead's conversation instead, its note and
-        // its directive after it (`docs/agents/fork-agent.md`).
-        let messages = if crate::subagents::is_fork(args.agent_type()) {
+        // A type that forks starts from the lead's conversation instead, then
+        // its note (its type's standing directive with it) and the call's
+        // directive (`docs/agents/fork-agent.md`).
+        let messages = if definition.forks() {
             let note = config.briefing_for(args.agent_type()).unwrap_or_default();
             fork_messages(conversation, &note, &args.prompt)
         } else {
@@ -2163,7 +2173,9 @@ fn spawn_subagent_run(
     // A fork is offered the lead's very tool set: the tools are part of the
     // prefix a provider caches, and the fork's requests share the lead's
     // (docs/agents/fork-agent.md). What stays the lead's is refused below.
-    let fork = crate::subagents::is_fork(&agent_type);
+    let fork = definition
+        .as_ref()
+        .is_some_and(crate::subagents::AgentDefinition::forks);
     let specs = if fork {
         config.lead_specs.to_vec()
     } else {
@@ -3287,8 +3299,7 @@ mod tests {
         // A backend the boundary never handed definitions to — an embedder, a
         // live test — still resolves the built-ins: the `agent` tool's
         // schema names `general-purpose` as its default, so a launch must not
-        // depend on a file having been found (`docs/agents/subagents.md`), and
-        // the fork has no file to find (`docs/agents/fork-agent.md`).
+        // depend on a file having been found (`docs/agents/subagents.md`).
         let backend = LlmBackend::configure(ModelConfig::fallback(), Some("be nice".into()), false);
         let config = backend.subagent_config();
         assert!(config.definition(crate::agents::GENERAL_PURPOSE).is_some());
@@ -3299,7 +3310,7 @@ mod tests {
             vec![
                 crate::agents::GENERAL_PURPOSE.to_string(),
                 "explore".to_string(),
-                crate::subagents::FORK_AGENT_TYPE.to_string(),
+                "fork".to_string(),
             ]
         );
     }
@@ -3309,13 +3320,19 @@ mod tests {
     /// The `agent` call that launches a fork on `directive`, in the
     /// foreground so the launch returns its report.
     fn fork_call(id: &str, directive: &str) -> ToolCallRequest {
+        launch_call(id, "fork", directive)
+    }
+
+    /// The `agent` call that launches an agent of `agent_type` on `prompt`,
+    /// in the foreground so the launch returns its report.
+    fn launch_call(id: &str, agent_type: &str, prompt: &str) -> ToolCallRequest {
         ToolCallRequest {
             id: id.to_string(),
             name: tools::AGENT_TOOL_NAME.to_string(),
             arguments: serde_json::json!({
                 "description": "Fix a caller",
-                "prompt": directive,
-                "subagent_type": crate::subagents::FORK_AGENT_TYPE,
+                "prompt": prompt,
+                "subagent_type": agent_type,
                 "run_in_background": false,
             })
             .to_string(),
@@ -3355,7 +3372,7 @@ mod tests {
     #[test]
     fn a_fork_starts_from_the_leads_conversation_and_ends_on_its_directive() {
         let parent = forking_round();
-        let note = fork_reminder();
+        let note = fork_reminder(None);
         let first = fork_messages(&parent, &note, "Fix the first caller.");
         assert_eq!(first[..3], parent[..], "the lead's conversation, as sent");
         // Every call of the round answered, in order and with one text: a
@@ -3391,7 +3408,7 @@ mod tests {
         // a result already there must not be answered twice.
         let mut parent = forking_round();
         parent.push(ChatMessage::tool_result("c1", "test result: ok"));
-        let messages = fork_messages(&parent, &fork_reminder(), "Fix the first caller.");
+        let messages = fork_messages(&parent, &fork_reminder(None), "Fix the first caller.");
         let results: Vec<Option<&str>> = messages
             .iter()
             .filter(|m| m.role == "tool")
@@ -3410,7 +3427,7 @@ mod tests {
                 .with_agents(AgentRegistry::new(events))
                 .with_tasks(crate::tasks::TaskRegistry::new())
                 .with_ask(AskGate::new());
-        let fork = crate::subagents::FORK_AGENT_TYPE;
+        let fork = "fork";
         assert_eq!(
             ReplySource::agent_system_prompt(&backend, fork),
             ReplySource::system_prompt(&backend),
@@ -3418,7 +3435,7 @@ mod tests {
         );
         assert_eq!(
             ReplySource::agent_system_reminder(&backend, fork),
-            Some(fork_reminder())
+            Some(fork_reminder(None))
         );
         assert!(
             Arc::ptr_eq(
@@ -3570,6 +3587,126 @@ mod tests {
             answer("q1")
         );
         assert!(answer("t1").contains("task list"), "{}", answer("t1"));
+    }
+
+    #[test]
+    fn a_type_forks_by_its_context_not_its_name() {
+        // `context: fork` makes any type a fork, with its body as a standing
+        // directive after the note; a file named `fork` that drops the key
+        // starts fresh (docs/agents/fork-agent.md).
+        let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let types = crate::subagents::SubagentRegistry::new(vec![
+            crate::subagents::parse_agent(
+                "---\ndescription: d\ncontext: fork\n---\n\nReview only; change nothing.\n",
+                "reviewer",
+            )
+            .expect("parses"),
+            crate::subagents::parse_agent("---\ndescription: d\n---\n", "fork").expect("parses"),
+        ]);
+        let backend =
+            LlmBackend::configure(ModelConfig::fallback(), Some("lead prompt".into()), true)
+                .with_agents(AgentRegistry::new(events))
+                .with_subagents(types);
+        assert_eq!(
+            ReplySource::agent_system_prompt(&backend, "reviewer"),
+            ReplySource::system_prompt(&backend),
+            "the lead's own prompt"
+        );
+        let reminder = ReplySource::agent_system_reminder(&backend, "reviewer").unwrap_or_default();
+        let note = reminder.find("You are a fork");
+        let directive = reminder.find("Review only; change nothing.");
+        assert!(
+            note.is_some() && directive.is_some() && note < directive,
+            "the note, then the type's directive: {reminder:?}"
+        );
+        assert!(Arc::ptr_eq(
+            &ReplySource::agent_tool_definitions(&backend, "reviewer"),
+            &ReplySource::tool_definitions(&backend)
+        ));
+
+        assert_ne!(
+            ReplySource::agent_system_prompt(&backend, "fork"),
+            ReplySource::system_prompt(&backend),
+            "a fresh type's prompt carries the subagent note"
+        );
+        assert!(
+            !ReplySource::agent_system_reminder(&backend, "fork")
+                .unwrap_or_default()
+                .contains("You are a fork")
+        );
+        assert!(!Arc::ptr_eq(
+            &ReplySource::agent_tool_definitions(&backend, "fork"),
+            &ReplySource::tool_definitions(&backend)
+        ));
+    }
+
+    #[test]
+    fn a_fork_types_tools_limit_what_it_runs_not_what_it_is_offered() {
+        // Offered the lead's whole set for its cached prefix, a fork of a
+        // type with `tools: Read` is still refused `bash` where the call runs.
+        let call = serde_json::json!({"choices": [{"index": 0, "delta": {"tool_calls": [
+            {"index": 0, "id": "b1", "type": "function",
+             "function": {"name": "bash", "arguments": "{\"command\":\"true\"}"}}
+        ]}}]})
+        .to_string();
+        let finished = serde_json::json!({
+            "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]
+        })
+        .to_string();
+        let (port, bodies) = sse_server_recording(vec![
+            SseAnswer {
+                frames: vec![call, finished],
+                cut: false,
+            },
+            SseAnswer {
+                frames: vec![delta_frame("content", "Read it instead.")],
+                cut: false,
+            },
+        ]);
+        let types = crate::subagents::SubagentRegistry::new(vec![
+            crate::subagents::parse_agent(
+                "---\ndescription: d\ncontext: fork\ntools: Read\n---\n",
+                "reader",
+            )
+            .expect("parses"),
+        ]);
+        let backend = forking_backend(port).with_subagents(types);
+        let registry = backend.agents.clone().expect("agents attached");
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let results = run_agent_calls(
+            &backend.subagent_config(),
+            &registry,
+            None,
+            &tx,
+            &CancelToken::new(),
+            &forking_round(),
+            &[launch_call("c2", "reader", "Check the first caller.")],
+        );
+        assert!(
+            results[0].1.starts_with("Read it instead."),
+            "{}",
+            results[0].1
+        );
+        let first: serde_json::Value =
+            serde_json::from_str(&bodies.recv().expect("the first round")).expect("json");
+        assert_eq!(
+            first["tools"],
+            serde_json::Value::from(backend.tool_set().specs.to_vec()),
+            "offered the lead's whole set"
+        );
+        let second: serde_json::Value =
+            serde_json::from_str(&bodies.recv().expect("the second round")).expect("json");
+        let answer = second["messages"]
+            .as_array()
+            .expect("messages")
+            .iter()
+            .find(|m| m["tool_call_id"] == "b1")
+            .map(body_text)
+            .unwrap_or_default();
+        assert!(
+            answer.contains("not available to the reader agent"),
+            "{answer}"
+        );
     }
 
     #[test]
@@ -4020,10 +4157,7 @@ mod tests {
             .with_agents(AgentRegistry::new(events))
             .with_tasks(crate::tasks::TaskRegistry::new());
         let before = tool_set_builds();
-        for agent_type in [
-            crate::agents::GENERAL_PURPOSE,
-            crate::subagents::FORK_AGENT_TYPE,
-        ] {
+        for agent_type in [crate::agents::GENERAL_PURPOSE, "fork"] {
             let _ = ReplySource::agent_system_prompt(&backend, agent_type);
             let _ = ReplySource::agent_system_reminder(&backend, agent_type);
             let _ = ReplySource::agent_model(&backend, agent_type);

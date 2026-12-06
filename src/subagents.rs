@@ -12,9 +12,9 @@
 //! ([`agent_section`], [`listing_sections`]), the system-prompt composition
 //! ([`system_prompt_for`]) and the shared [`SubagentRegistry`] handle. The
 //! filesystem walk and the seeding of the built-in defaults live in
-//! [`crate::llm::subagent`]. One built-in type has no file: the fork
-//! ([`fork_definition`], `docs/agents/fork-agent.md`), whose name no file may
-//! take.
+//! [`crate::llm::subagent`]. A type whose frontmatter says `context: fork`
+//! starts its agents from a copy of the conversation that launched them
+//! ([`AgentContext::Fork`], `docs/agents/fork-agent.md`).
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -44,41 +44,10 @@ pub const ALL_TOOLS: &str = "*";
 /// sibling ([`crate::skills::SKILL_LISTING_HEADER`]).
 pub const AGENT_LISTING_HEADER: &str = "Available agent types for the Agent tool:";
 
-/// The `subagent_type` of a **fork**: a copy of the lead that starts with its
-/// whole conversation, on its model, prompt and tools, and carries out one
-/// directive (`docs/agents/fork-agent.md`). Built in, with no file
-/// ([`fork_definition`]), and reserved: no file may claim the name.
-pub const FORK_AGENT_TYPE: &str = "fork";
-
-/// The fork's pitch in the listing: what sets it apart from every other type,
-/// and how a directive to it differs from a briefing.
-const FORK_DESCRIPTION: &str = "A copy of you that starts with this whole conversation and \
-     carries out one directive on its own, returning a concise report. Use it for side work \
-     that needs what you already know; give it a short directive, not a full briefing.";
-
-/// The fork type's definition (`docs/agents/fork-agent.md`): every tool, the
-/// session's model, and no body. A fork runs on the lead's own system prompt
-/// and tool set whatever its definition says, so there is nothing a file
-/// could change about it that would still be a fork: it has none, and
-/// [`parse_agent`] refuses a file that claims its name.
-#[must_use]
-pub fn fork_definition() -> AgentDefinition {
-    AgentDefinition {
-        name: FORK_AGENT_TYPE.to_string(),
-        description: FORK_DESCRIPTION.to_string(),
-        model: AgentModel::Inherit,
-        tools: AgentTools::All,
-        system_prompt: None,
-        path: None,
-    }
-}
-
-/// Does `name` select the fork type? Trimmed and case-folded, as
-/// [`SubagentRegistry::find`] matches it.
-#[must_use]
-pub fn is_fork(name: &str) -> bool {
-    name.trim().eq_ignore_ascii_case(FORK_AGENT_TYPE)
-}
+/// The `context:` value of a type whose agents start from a copy of the
+/// conversation that launched them ([`AgentContext::Fork`],
+/// `docs/agents/fork-agent.md`).
+pub const FORK_CONTEXT: &str = "fork";
 
 /// A definition file that could not be read or parsed. Collected rather than
 /// thrown: one bad agent file must not cost a session the rest.
@@ -123,6 +92,40 @@ impl AgentModel {
         match self {
             Self::Inherit => None,
             Self::Named(model) => Some(model),
+        }
+    }
+}
+
+/// What a launched agent of a type starts from — the `context:` key
+/// (`docs/agents/fork-agent.md`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum AgentContext {
+    /// A context of its own — no `context:` key, or one we do not model: its
+    /// system prompt, its briefing and its task. It cannot see the
+    /// conversation that launched it, so the task has to say everything.
+    #[default]
+    Fresh,
+    /// A copy of the launching conversation ([`FORK_CONTEXT`]): the lead's
+    /// system prompt, tools and messages up to the launch, then the fork
+    /// note, this `directive` and the task. The directive is the file's
+    /// body, `None` when it has none: a fork has no system prompt of its
+    /// own, since the lead's heads the prefix the provider has cached.
+    Fork {
+        /// The type's standing instruction, read after the fork note.
+        directive: Option<String>,
+    },
+}
+
+impl AgentContext {
+    /// Read a `context:` value: [`FORK_CONTEXT`] in any case forks, and
+    /// anything else starts fresh — a value another tool defines is ignored,
+    /// not refused (the unknown-key rule, [`parse_agent`]).
+    #[must_use]
+    pub fn parse(value: &str, body: Option<String>) -> Self {
+        if value.trim().eq_ignore_ascii_case(FORK_CONTEXT) {
+            Self::Fork { directive: body }
+        } else {
+            Self::Fresh
         }
     }
 }
@@ -242,12 +245,18 @@ pub struct AgentDefinition {
     pub name: String,
     /// The one-line pitch in the listing (already capped).
     pub description: String,
-    /// The model this type runs on ([`AgentModel::Inherit`] by default).
+    /// The model this type runs on ([`AgentModel::Inherit`] by default, and
+    /// always for a fork, which runs on the model that cached its copy).
     pub model: AgentModel,
-    /// The tools this type is offered ([`AgentTools::All`] by default).
+    /// The tools this type is offered ([`AgentTools::All`] by default). A
+    /// fork is offered the lead's whole set whatever this says, and this is
+    /// what it may run of it.
     pub tools: AgentTools,
+    /// What its agents start from ([`AgentContext::Fresh`] by default).
+    pub context: AgentContext,
     /// The body: this type's own system prompt, replacing the persona.
-    /// `None` when the file is frontmatter only.
+    /// `None` when the file is frontmatter only, and for a fork, whose body
+    /// is its [`AgentContext::Fork`] directive instead.
     pub system_prompt: Option<String>,
     /// The file it was read from — what an error names, and what a later
     /// browser would open. `None` for a compiled-in fallback, which has no
@@ -263,6 +272,13 @@ impl AgentDefinition {
     pub const fn is_builtin(&self) -> bool {
         self.path.is_none()
     }
+
+    /// Does an agent of this type start from a copy of the conversation that
+    /// launched it ([`AgentContext::Fork`])?
+    #[must_use]
+    pub const fn forks(&self) -> bool {
+        matches!(self.context, AgentContext::Fork { .. })
+    }
 }
 
 /// Why an agent file was refused.
@@ -276,9 +292,6 @@ pub enum AgentParseError {
     /// A name that could not be printed, matched, or passed as a
     /// `subagent_type`.
     InvalidName(String),
-    /// The name of a built-in type no file may define — [`FORK_AGENT_TYPE`],
-    /// as the file spelled it.
-    ReservedName(String),
 }
 
 impl std::fmt::Display for AgentParseError {
@@ -287,9 +300,6 @@ impl std::fmt::Display for AgentParseError {
             Self::MissingFrontmatter => write!(f, "missing YAML frontmatter delimited by ---"),
             Self::MissingDescription => write!(f, "missing field `description`"),
             Self::InvalidName(reason) => write!(f, "invalid name: {reason}"),
-            Self::ReservedName(name) => {
-                write!(f, "the name `{name}` is taken by a built-in agent type")
-            }
         }
     }
 }
@@ -346,26 +356,31 @@ pub fn parse_agent(contents: &str, default_name: &str) -> Result<AgentDefinition
         .map(str::to_string)
         .unwrap_or_else(|| default_name.to_string());
     validate_agent_name(&name).map_err(AgentParseError::InvalidName)?;
-    // The fork is a copy of the lead, not a definition (docs/agents/fork-agent.md):
-    // a file claiming its name would shadow it with an ordinary agent.
-    if is_fork(&name) {
-        return Err(AgentParseError::ReservedName(name));
-    }
 
     let description = frontmatter::field(&fields, "description")
         .map(str::to_string)
         .ok_or(AgentParseError::MissingDescription)?;
 
     let body = body.trim_matches(['\n', '\r']).trim_end().to_string();
+    let body = (!body.is_empty()).then_some(body);
+    let context = frontmatter::field(&fields, "context").map_or(AgentContext::Fresh, |value| {
+        AgentContext::parse(value, body.clone())
+    });
+    // A fork's body is its directive, and its model the session's: the copy
+    // is cheap because that model has read it already.
+    let forks = matches!(context, AgentContext::Fork { .. });
     Ok(AgentDefinition {
         name,
         description: frontmatter::truncate_chars(
             &description,
             crate::skills::MAX_LISTING_DESC_CHARS,
         ),
-        model: frontmatter::field(&fields, "model").map_or(AgentModel::Inherit, AgentModel::parse),
+        model: frontmatter::field(&fields, "model")
+            .filter(|_| !forks)
+            .map_or(AgentModel::Inherit, AgentModel::parse),
         tools: frontmatter::field(&fields, "tools").map_or(AgentTools::All, AgentTools::parse),
-        system_prompt: (!body.is_empty()).then_some(body),
+        context,
+        system_prompt: body.filter(|_| !forks),
         // The walk stamps the file it read this from; a built-in keeps
         // `None`, which is what `is_builtin` reads.
         path: None,
@@ -1082,58 +1097,69 @@ mod tests {
         );
     }
 
-    // ===== the fork type =====
+    // ===== `context: fork` (docs/agents/fork-agent.md) =====
 
     #[test]
-    fn the_fork_type_is_built_in_and_inherits_the_leads_model_tools_and_prompt() {
-        // A fork is a copy of the lead (docs/agents/fork-agent.md): it runs on
-        // the lead's model, tools and prompt by definition, so nothing a file
-        // could say about it would still describe a fork.
-        let fork = fork_definition();
-        assert_eq!(fork.name, FORK_AGENT_TYPE);
-        assert!(fork.is_builtin(), "no file backs it");
-        assert_eq!(fork.model, AgentModel::Inherit);
-        assert_eq!(fork.tools, AgentTools::All);
-        assert_eq!(fork.system_prompt, None, "no persona of its own");
-        assert!(validate_agent_name(&fork.name).is_ok());
-        assert!(
-            fork.description.chars().count() <= crate::skills::MAX_LISTING_DESC_CHARS,
-            "{}",
-            fork.description
+    fn a_type_starts_fresh_unless_its_file_says_fork() {
+        assert_eq!(
+            parse("---\ndescription: d\n---\n").context,
+            AgentContext::Fresh
         );
-        assert!(
-            fork.description.contains("whole conversation"),
-            "the listing says what sets it apart: {}",
-            fork.description
+        assert_eq!(
+            parse("---\ndescription: d\ncontext: something-new\n---\n").context,
+            AgentContext::Fresh,
+            "a value we do not model is ignored, not refused"
         );
-    }
-
-    #[test]
-    fn a_type_is_the_fork_however_the_model_spells_it() {
-        // The registry's lookup folds case and trims (`SubagentRegistry::find`),
-        // so whatever selects the fork's definition is a fork.
-        assert!(is_fork(FORK_AGENT_TYPE));
-        assert!(is_fork(" Fork "));
-        assert!(!is_fork(crate::agents::GENERAL_PURPOSE));
-        assert!(!is_fork("forked"));
-    }
-
-    #[test]
-    fn a_file_cannot_define_the_fork_type() {
-        // The name is reserved: a file claiming it by its stem or its
-        // frontmatter, in any case, is refused, and the walk raises the error
-        // in the startup toast rather than shadowing the built-in.
-        for (contents, stem, claimed) in [
-            ("---\ndescription: Mine.\n---\n", "fork", "fork"),
-            (
-                "---\nname: Fork\ndescription: Mine.\n---\n",
-                "helper",
-                "Fork",
-            ),
-        ] {
-            let error = parse_agent(contents, stem).expect_err("reserved");
-            assert_eq!(error, AgentParseError::ReservedName(claimed.to_string()));
-            assert!(error.to_string().contains("built-in"), "{error}");
+        for spelling in ["fork", "Fork", " FORK "] {
+            let def = parse(&format!("---\ndescription: d\ncontext: {spelling}\n---\n"));
+            assert!(def.forks(), "{spelling:?}");
         }
+        assert!(!parse("---\ndescription: d\n---\n").forks());
+    }
+
+    #[test]
+    fn a_file_named_fork_is_what_its_context_says() {
+        // No name is reserved: the built-in `fork` is a seeded file like the
+        // others, and a file of that name forks only if it says so.
+        let fresh = parse_agent("---\ndescription: Mine.\n---\n", "fork").expect("parses");
+        assert_eq!(fresh.name, "fork");
+        assert!(!fresh.forks());
+    }
+
+    #[test]
+    fn a_forks_body_is_its_directive_not_a_system_prompt() {
+        // A fork carries the lead's own system prompt, the head of the prefix
+        // the provider has cached, so its body is read with the fork note
+        // instead.
+        let def =
+            parse("---\ndescription: d\ncontext: fork\n---\n\nReview what was just changed.\n");
+        assert_eq!(
+            def.context,
+            AgentContext::Fork {
+                directive: Some("Review what was just changed.".to_string())
+            }
+        );
+        assert_eq!(def.system_prompt, None);
+        assert_eq!(
+            parse("---\ndescription: d\ncontext: fork\n---\n").context,
+            AgentContext::Fork { directive: None },
+            "a frontmatter-only fork has nothing to add"
+        );
+    }
+
+    #[test]
+    fn a_fork_runs_on_the_sessions_model_whatever_model_says() {
+        // The copy is cheap because the session's model has read it already:
+        // on another model the whole conversation would be read afresh.
+        let def = parse("---\ndescription: d\ncontext: fork\nmodel: kimi-k3\n---\n");
+        assert_eq!(def.model, AgentModel::Inherit);
+    }
+
+    #[test]
+    fn a_fork_keeps_its_tools_allowlist() {
+        // What it may run; it is still offered the lead's whole set
+        // (docs/agents/fork-agent.md).
+        let def = parse("---\ndescription: d\ncontext: fork\ntools: Read, Bash\n---\n");
+        assert_eq!(def.tools, AgentTools::parse("Read, Bash"));
     }
 }

@@ -5740,10 +5740,7 @@ mod tests {
             .as_str()
             .unwrap()
             .to_string();
-        assert!(
-            desc.contains(&format!("A {} starts", crate::subagents::FORK_AGENT_TYPE)),
-            "{desc}"
-        );
+        assert!(desc.contains("A fork starts"), "{desc}");
         assert!(desc.contains("whole conversation"), "{desc}");
         assert!(desc.contains("self-contained"), "{desc}");
         assert!(!desc.contains("fresh context in this directory"), "{desc}");

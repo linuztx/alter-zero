@@ -50,8 +50,9 @@ release heading when a version is cut.
   enough, and its report comes back like any agent's. Because its requests
   begin with the ones the main agent already sent, the provider's prompt cache
   covers what it inherits. A fork can't ask you questions, change the task
-  list or launch agents of its own, and no agent file can take the name `fork`
-  (`docs/agents/fork-agent.md`).
+  list or launch agents of its own. `fork` is an agent file you can edit like
+  the others, and an agent file of your own forks with `context: fork` in its
+  header (`docs/agents/fork-agent.md`).
 
 - **A conversation is open in one Alter Zero at a time.** Resuming one that
   was still running in another terminal (`-c`, `-r`, `/resume`) let both

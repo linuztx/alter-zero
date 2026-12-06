@@ -28,8 +28,7 @@ main agent writes for them: they don't see your conversation or the project's
 A `fork` is the exception: a copy of the main agent that starts with the whole
 conversation, on the same model, instructions and tools, so a one-line
 direction is enough. It can't ask you questions, change the task list or
-launch agents of its own; it decides what it can and reports back. It isn't a
-file you can edit, and no agent file can take the name `fork`.
+launch agents of its own; it decides what it can and reports back.
 
 ## Follow what they do
 
@@ -112,10 +111,13 @@ touches, and report concrete problems with file and line. Never edit files.
 | `name` | Optional; defaults to the file name. Letters, digits, `_` and single hyphens, at most 64 characters |
 | `tools` | Optional. The tools it may use, such as `Bash, Read`; leave out `Write` and `Edit` for a read-only agent. `mcp__github__*` allows every tool from one MCP server. Leave the field out, or use `*`, for every tool |
 | `model` | Optional. `inherit` (the default) uses your current model; a model id runs this agent on another model from the same provider |
+| `context` | Optional. `fork` makes the agent a copy of the main agent that starts with the whole conversation, like the built-in `fork`. It then always runs on your current model, and its `tools` limit what it may run |
 
 The text under the header becomes the agent's instructions, in place of Alter
 Zero's own. Without text, the agent uses the same instructions as the main
-agent.
+agent. In an agent with `context: fork`, the text is read after the note
+every fork gets, as a standing instruction such as `Review only; never edit
+files.`
 
 A definition nearest your working directory wins over one with the same name
 further out, and a project's definition overrides yours, including a built-in.
@@ -124,9 +126,9 @@ away. A file that can't be read shows a red message naming it. Agent files
 under `.claude/agents/` aren't read, since their tools and models are meant
 for another app.
 
-The built-in agents, apart from `fork`, are files in `~/.alter-zero/agents/`
-that you can edit. Like the built-in skills, an edited one is kept when a
-release updates it, with the new version saved beside it as `<name>.md.new`.
+The built-in agents are files in `~/.alter-zero/agents/` that you can edit.
+Like the built-in skills, an edited one is kept when a release updates it,
+with the new version saved beside it as `<name>.md.new`.
 
 ## Related
 

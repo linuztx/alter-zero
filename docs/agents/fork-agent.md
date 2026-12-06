@@ -42,25 +42,43 @@ Checked against `openai/codex` `codex-rs`:
 - **One level.** Only the child's final message reaches the parent, and V1's
   `max_depth` of 1 keeps a child from spawning.
 
-## The type
+## The type: `context: fork`
 
-`fork` is built in and has no file (`subagents::fork_definition`): `tools: *`,
-`model: inherit`, no body. A fork runs on the lead's prompt, model and tools
-by definition, so a file could change nothing about it that would still be a
-fork. It is therefore never seeded into `agents/`, and the name is reserved:
-`subagents::parse_agent` refuses a file whose name is `fork` in any case,
-from its `name:` or, lacking one, its stem (`AgentParseError::ReservedName`;
-a `fork.md` that names itself otherwise is that agent), and the walk
-collects the error for the startup toast and carries on
-(`llm::subagent::discover_agents`). `subagents::is_fork` answers whether a
-`subagent_type` selects it, trimmed and case-folded as the registry's lookup
-is. `llm::subagent::with_builtins` appends it after the embedded defaults, so
-the bootstrap, the per-turn rescan and a backend the boundary never handed
-definitions to all list it:
+What makes an agent a fork is its type's `context: fork` key
+(`subagents::AgentContext::Fork`, read by `AgentDefinition::forks`), not its
+name. The built-in `fork` is a seeded file like `general-purpose` and
+`explore` (`prompts/agents/fork.md`, `docs/agents/subagents.md`): a
+description, comments that teach the keys, and the key itself:
+
+```markdown
+---
+name: fork
+description: A copy of you that starts with this whole conversation and carries out one directive on its own, returning a concise report. …
+context: fork
+---
+```
 
 ```text
 - fork: A copy of you that starts with this whole conversation … (Tools: *)
 ```
+
+Any type may say it, and a `fork.md` edited to drop it starts fresh: the user's
+file wins over the binary's copy, as for every built-in. Of a forking type's
+other keys:
+
+- **`model:`** is read as `inherit` (`subagents::parse_agent`). A fork runs on
+  the model that has already read the conversation it copies; on another one
+  the copy would be read afresh, at full price.
+- **`tools:`** limits what the fork may **run**, not what it is offered: it is
+  offered the lead's whole set whatever the key says, for the cached prefix
+  (*The run* below), and the executor refuses the rest as it does for every
+  type (`docs/agents/subagents.md`).
+- **The body** is a standing directive rather than a system prompt (`Fork {
+  directive }`): the lead's prompt heads the copy, so the body rides in the
+  fork's reminder after the note (*The launch*). The built-in has none.
+
+`context:` is ignored on a plugin's agent, which keeps starting fresh: the key
+is this app's, not one a plugin's agent files define.
 
 ## The launch (`llm::backend::run_agent_calls`)
 
@@ -76,10 +94,13 @@ list is built from it by `fork_messages`:
    its result.]` A provider rejects a call left without a result, and one text
    for all keeps the forks launched by one round identical up to their
    directives.
-3. **The fork note** (`prompts/fork.md`) as a `<system-reminder>`: the agent
-   is a fork, the conversation above is inherited, the calls above are
-   history whose shells and agents are the lead's, and its final message is
-   its report. It is the fork's briefing (`SubagentConfig::briefing_for`),
+3. **The fork note** (`prompts/fork.md`) as a `<system-reminder>`, with the
+   type's directive, when its file has one, as a second section: the agent
+   is a fork, the conversation above is inherited context whose requests and
+   approvals were the lead's, the calls above are history whose shells and
+   agents are the lead's, messages that arrive while it works steer the same
+   directive, and its final message is its report, as is its answer to a
+   follow-up. It is the fork's briefing (`SubagentConfig::briefing_for`),
    so the launch that sends it and the session view that shows it read one
    answer.
 4. **The directive**, the call's `prompt`.
@@ -105,11 +126,13 @@ A fork runs like any agent, with these differences:
   companions (as for every agent), and, through `fork_refusal`,
   `askuserquestion` (a fork can't stop to ask the user; it decides, or says
   in its report what needs deciding) and the task tools (the checklist is
-  the lead's).
-- **The lead's model and prompt.** The definition inherits, so the client is
-  the lead's, with its thinking level, speed tier and cache-affinity key. The
-  system message is the lead's own, the first of the inherited messages, with
-  no subagent note: the fork note says what the subagent note would.
+  the lead's). Whatever its type's `tools:` leaves out is refused too, by
+  the allowlist check every agent's calls go through.
+- **The lead's model and prompt.** The definition inherits (a forking type's
+  `model:` is read as `inherit`), so the client is the lead's, with its
+  thinking level, speed tier and cache-affinity key. The system message is
+  the lead's own, the first of the inherited messages, with no subagent note:
+  the fork note says what the subagent note would.
 
 A follow-up through `agentsend` continues a fork over its own list with the
 same tools, because the continuation resolves the type again. Only a launch
@@ -117,7 +140,8 @@ reads the lead's tool set (`LlmBackend::subagent_config`): what the session
 view reads of a type, which the boundary does before the first frame, goes
 through `subagent_brief`, which carries none, so the set is still assembled
 when a turn first needs it (`docs/performance/startup.md`).
-`SubagentStart` and `SubagentStop` fire with `agent_type: fork`.
+`SubagentStart` and `SubagentStop` fire with the type's name as `agent_type`
+(`fork` for the built-in).
 
 ## Prompt caching
 
@@ -132,9 +156,10 @@ everything up to their directives.
 ## The session view
 
 The view's Ctrl+D shows what the fork was sent that the lead's view does not:
-the lead's system prompt (`ReplySource::agent_system_prompt`) and the fork note
-as its reminder (`agent_system_reminder`), then the fork's own run from its
-directive on. The inherited conversation is the lead's, on the lead's Ctrl+D.
+the lead's system prompt (`ReplySource::agent_system_prompt`) and the fork
+note, with its type's directive, as its reminder (`agent_system_reminder`),
+then the fork's own run from its directive on. The inherited conversation is
+the lead's, on the lead's Ctrl+D.
 The `/context` page counts the lead's tools (`agent_tool_definitions`), and
 the footer gauge measures the fork's requests, which include what it inherited
 (`docs/agents/agent-context-gauge.md`).
@@ -148,18 +173,26 @@ the footer gauge measures the fork's requests, which include what it inherited
 
 ## Testing
 
-- `src/subagents.rs`: the definition's shape and its description's cap, the
-  name matched however it is spelled, and a file refused the name.
-- `src/llm/subagent.rs`: the fork is never seeded, a file claiming it is an
-  error, and the built-ins list it last.
+- `src/subagents.rs`: `context: fork` in any case forks and any other value
+  starts fresh, a file named `fork` is what its context says, a fork's body
+  is its directive and not a prompt, its `model:` is ignored and its
+  `tools:` kept.
+- `src/llm/subagent.rs`: `fork.md` is seeded and recorded with the other
+  defaults, the embedded copy parses as a fork with every tool, and a user's
+  `fork.md` that drops the key is an ordinary type the built-in does not join
+  beside.
 - `src/llm/agent.rs`: the launcher is handed everything sent, then the round's
   assistant message, with no result yet.
 - `src/llm/backend.rs`: `fork_messages` (the parent kept as it was, one
   result per open call with one text, the note and the directive last,
   siblings differing only in the directive, a call already answered not
-  answered again), the view's prompt, reminder, tools and model, and two
-  launches against a loopback provider: the request a fork sends (the lead's
-  tools and conversation, the note, the directive) and the refusals of
-  `askuserquestion` and a task tool.
+  answered again), the view's prompt, reminder, tools and model, a type that
+  forks under another name (the lead's prompt and tools, its directive after
+  the note) beside a `fork.md` that starts fresh, and three launches against
+  a loopback provider: the request a fork sends (the lead's tools and
+  conversation, the note, the directive), the refusals of `askuserquestion`
+  and a task tool, and a type's `tools:` refusing `bash` to a fork offered
+  the lead's whole set.
 - `src/llm/tools.rs`: the `agent` description still fits its budget and says
   which type sees the conversation.
+- Smoke phase 100 seeds `fork.md` with its `context: fork` line.

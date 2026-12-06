@@ -39,7 +39,7 @@ it (`docs/agents/fork-agent.md`), so agents can't nest:
 | --- | --- | --- |
 | `description` | required | a short (3-5 word) task label — the tree rows / footer list show it |
 | `prompt` | required | the full task for the agent to perform |
-| `subagent_type` | optional | which **agent definition** to launch — `general-purpose` (the default) and `explore` ship as `agents/*.md` files, and a project or the user can add more; the built-in `fork` has no file and starts with the whole conversation (`docs/agents/fork-agent.md`); the available types and their tools are named in the `<system-reminder>` listing (`docs/agents/subagents.md`). An unknown type resolves as a recoverable error listing the real ones |
+| `subagent_type` | optional | which **agent definition** to launch — `general-purpose` (the default), `explore` and `fork` ship as `agents/*.md` files, and a project or the user can add more; a type whose file says `context: fork`, as `fork`'s does, starts with the whole conversation (`docs/agents/fork-agent.md`); the available types and their tools are named in the `<system-reminder>` listing (`docs/agents/subagents.md`). An unknown type resolves as a recoverable error listing the real ones |
 | `run_in_background` | optional | **default `true`** — the call returns at once with the launch acknowledgement (the agent named by its description and its id, which the companion tools take back — `docs/agents/agent-tools.md`); `false` blocks the turn until the agent finishes and returns its final response, closed by the line naming the agent `agentsend` continues |
 
 (The reference schema's `isolation` param is deliberately not implemented —

@@ -3,10 +3,10 @@
 Claude Code's agent files, ported: the subagent types the `agent` tool can
 launch are **markdown files on disk** — YAML frontmatter over an optional
 system-prompt body — instead of two names hard-coded in a `match`. The
-built-in `general-purpose` and `explore` agents are seeded into
+built-in `general-purpose`, `explore` and `fork` agents are seeded into
 `~/.alter-zero/agents/` on first run, so the defaults are editable and a new
-type is one new file. The third built-in, `fork`, has no file
-(`docs/agents/fork-agent.md`).
+type is one new file. A type whose file says `context: fork` starts from a
+copy of the conversation that launches it (`docs/agents/fork-agent.md`).
 
 `docs/agents/agent-tool.md` is the tool itself (the launch, the roster, the session
 view); this is only where a type's **definition** comes from and what it
@@ -15,6 +15,7 @@ changes about the run.
 ```
 ~/.alter-zero/agents/general-purpose.md   ← seeded, user-wide
 ~/.alter-zero/agents/explore.md           ← seeded, user-wide
+~/.alter-zero/agents/fork.md              ← seeded, user-wide
 {project}/.alter-zero/agents/reviewer.md  ← per project, wins over the above
 ```
 
@@ -37,7 +38,8 @@ You are Alter Zero's explore subagent. …
 | `description` | **required** | the one-line pitch the model chooses from — it is the whole basis for picking a type, so a file without one is refused |
 | `model` | optional | a provider model id (`kimi-k3`) run this type on, or `inherit` for the session's own model. The seeded files say `inherit` rather than omitting it: the key is then *there* to edit |
 | `tools` | optional | comma-separated allowlist. **Omit for every tool.** Built-ins are Capitalized (`Bash`, `Read`, `Write`, `Edit`, `Skill`); MCP tools keep their wire spelling (`mcp__deepwiki__ask_question`), and a trailing `*` globs (`mcp__deepwiki__*`, `mcp__*`) |
-| body | optional | **the subagent's system prompt**, replacing the `prompts/alter_zero.md` persona for this type. Omit it and the type runs the session's own persona |
+| `context` | optional | `fork` (in any case) starts this type's agents from a copy of the conversation that launches them, on the session's model and the lead's tools (`docs/agents/fork-agent.md`). Omitted, or any other value, the agent starts fresh |
+| body | optional | **the subagent's system prompt**, replacing the `prompts/alter_zero.md` persona for this type. Omit it and the type runs the session's own persona. A fork has no prompt of its own: its body is a standing directive, read after the fork note |
 
 Unknown keys are ignored, not rejected (the `SKILL.md` rule): an agent file
 written for another tool — `color:`, `allowed-tools:`, `version:` — loads
@@ -80,7 +82,7 @@ which is also what makes a test run hermetic.
 
 ### Seeding, and the built-in fallback
 
-The two defaults ship embedded in the binary (`prompts/agents/*.md` in the
+The three defaults ship embedded in the binary (`prompts/agents/*.md` in the
 repo, `include_str!`'d beside every other markdown this crate carries). At startup each is
 **written into the user root when that file is absent** — so a fresh install
 finds them on disk and can edit them, and a release that adds a default gets
@@ -99,15 +101,16 @@ definition is appended as the lowest-precedence entry. The `agent` tool's own
 schema names `general-purpose` as its default, so that type existing is a
 property the tool depends on, not a convenience.
 
-### The `fork` type, which has no file
+### The `fork` type, and `context: fork`
 
-The third built-in is not a file. A **fork** starts with the lead's whole
-conversation and runs on the lead's own prompt, model and tools
-(`docs/agents/fork-agent.md`), so nothing a definition could say about it would
-still describe a fork. `with_builtins` appends it after the two defaults,
-it is never seeded, and its name is reserved: `parse_agent` refuses a file
-that claims `fork`, by its stem or its `name:` and in any case, and the walk
-raises the error in the startup toast.
+The third default, `fork.md`, is frontmatter only: a description and
+`context: fork`. What makes an agent a **fork** is that key, not the name
+(`AgentDefinition::forks`): any type may say it, and a `fork.md` edited to
+drop it starts fresh like any other. A fork starts with the lead's whole
+conversation and runs on the lead's prompt, model and tools
+(`docs/agents/fork-agent.md`), so of the other keys only `description`,
+`tools` (what it may run, not what it is offered) and the body (a standing
+directive) change anything; `parse_agent` reads its `model:` as `inherit`.
 
 ## What a definition changes about the run
 
@@ -238,7 +241,7 @@ re-broken reports again).
 | | |
 | --- | --- |
 | `src/frontmatter.rs` | the shared `---` frontmatter parse (skills + agents) |
-| `src/subagents.rs` | pure: `AgentDefinition`, the parse, `AgentTools::allows`, the listing, the reminder wrapper, `SubagentRegistry`, the file-less `fork_definition` |
+| `src/subagents.rs` | pure: `AgentDefinition`, the parse (`AgentContext` included), `AgentTools::allows`, the listing, the reminder wrapper, `SubagentRegistry` |
 | `src/llm/subagent.rs` | boundary: the root walk, the discovery, the sync of the embedded defaults (`sync_builtin_agents`, `docs/extensions/builtin-updates.md`) |
 | `prompts/agents/*.md` | the embedded defaults themselves |
 

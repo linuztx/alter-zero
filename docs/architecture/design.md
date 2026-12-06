@@ -877,15 +877,17 @@ an installer.
   `<system-reminder>` that carries the skill listing beside it, under one
   shared budget.
 - **The `fork` agent type** (`docs/agents/fork-agent.md`, codex's forked
-  spawn): a built-in type with no file, its name reserved, whose agent starts
-  with the lead's whole conversation instead of a fresh one. `run_agent` hands
+  spawn): a type whose file says `context: fork` (the seeded `fork.md` does)
+  starts its agent from the lead's whole conversation instead of a fresh one,
+  its body a standing directive and its model the session's. `run_agent` hands
   its launcher the message list as the round's calls find it, and
   `fork_messages` copies it (shared handles, no text copied), answers every
   call the round left open with one placeholder, and closes with the fork
   note (`prompts/fork.md`) and the directive. The fork runs on the lead's
   model, prompt and exact tool set, so its requests share the lead's cached
-  prefix; the executor refuses what stays the lead's: launching or working
-  agents, `askuserquestion` and the task tools.
+  prefix; the executor refuses what stays the lead's (launching or working
+  agents, `askuserquestion` and the task tools) and what its type's `tools:`
+  leaves out.
 - **Mid-turn questions** (`docs/tools/ask.md`): Claude Code's `AskUserQuestion` —
   the model asks one to four multiple-choice questions in an inline modal
   (the permission prompt's sibling) and its turn blocks on the answers. A

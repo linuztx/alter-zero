@@ -5,7 +5,7 @@
 smoke_begin
 
 # the built-in AGENT DEFINITIONS are seeded as real, editable
-# files (docs/agents/subagents.md). `general-purpose` and `explore` are `agents/*.md`
+# files (docs/agents/subagents.md). `general-purpose`, `explore` and `fork` are `agents/*.md`
 # under the user config home now, not a `match` in the binary — so the first
 # launch has to WRITE them (with the comments that teach the `tools:`/`model:`
 # keys), a later launch must never clobber one the user edited (seeding that
@@ -34,15 +34,11 @@ submit "$S100" "/quit"
 sleep 0.6
 echo "==== Phase 100: seeded agent definitions ===="
 ls -1 "$AG_CFG/agents" 2>&1
-for seeded in general-purpose explore; do
+for seeded in general-purpose explore fork; do
 	if [ ! -f "$AG_CFG/agents/$seeded.md" ]; then
 		fail "the first launch did not seed $seeded.md"
 	fi
 done
-# The third built-in, `fork`, has no file to seed (docs/agents/fork-agent.md).
-if [ -e "$AG_CFG/agents/fork.md" ]; then
-	fail "the first launch seeded a fork.md, but the fork type has no file"
-fi
 # The frontmatter the model reads, and the comments the *user* reads: a file
 # that documents neither key is a file nobody can edit with confidence.
 if ! grep -q "^name: general-purpose" "$AG_CFG/agents/general-purpose.md" 2>/dev/null; then
@@ -55,23 +51,22 @@ fi
 if ! grep -q "^tools: Bash, Read, Skill, mcp__\*" "$AG_CFG/agents/explore.md" 2>/dev/null; then
 	fail "explore.md is not the read-only allowlist"
 fi
+# fork is what its context key says: drop the key and it starts fresh
+# (docs/agents/fork-agent.md).
+if ! grep -q "^context: fork$" "$AG_CFG/agents/fork.md" 2>/dev/null; then
+	fail "fork.md does not say context: fork"
+fi
 
 if ! grep -qF "no frontmatter at all" "$AG_CFG/agents/broken.md" 2>/dev/null; then
 	fail "the seed overwrote a file that was already there"
 fi
 # Edit one, delete the other, relaunch: the edit survives and the deletion is
-# repaired. A file claiming the fork type's name is refused, naming itself,
-# rather than shadowing the built-in (docs/agents/fork-agent.md); broken.md
-# goes first, so the toast's first error is the fork file's.
+# repaired.
 printf '%s\n' "---" "name: explore" "description: MINE-NOT-YOURS." "---" >"$AG_CFG/agents/explore.md"
-rm -f "$AG_CFG/agents/general-purpose.md" "$AG_CFG/agents/broken.md"
-printf '%s\n' "---" "description: Mine." "---" >"$AG_CFG/agents/fork.md"
+rm -f "$AG_CFG/agents/general-purpose.md"
 tmux kill-session -t "$S100" 2>/dev/null
 tmux new-session -d -s "$S100" -x 100 -y 24 "$APP_AG"
-fork_toast="$(wait_pane 10 "$S100" -F "fork.md")" || fail "a file claiming the fork type raised no toast"
-note "a file claiming the built-in fork type is refused"
-printf '%s\n' "$fork_toast"
-expect_has "$fork_toast" -F 'the name `fork` is taken' "the toast does not say the fork name is taken"
+sleep 1.2
 submit "$S100" "/quit"
 sleep 0.6
 tmux kill-session -t "$S100" 2>/dev/null
