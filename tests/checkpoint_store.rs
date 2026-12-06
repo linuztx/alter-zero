@@ -423,16 +423,21 @@ fn probe_reports_running_out_of_time_as_its_own_verdict() {
 
 // ===== what a snapshot costs (docs/performance/startup.md) =====
 
-/// Every process git starts while the store works, as git's own trace logs
-/// it: trace2 is read from the global config alone, and the store keeps its
-/// own (`GIT_CONFIG_GLOBAL`), so the log needs nothing from the store but a
-/// line in that file.
+/// Enable tracing in the store's private global config (`GIT_CONFIG_GLOBAL`).
+/// Let Git write the value so Windows path separators aren't parsed as escapes.
 fn trace_children(root: &Path, work: &Path, log: &Path) {
-    fs::write(
-        store_git_dir(root, work).join("config.global"),
-        format!("[trace2]\n\tnormalTarget = {}\n", log.display()),
-    )
-    .unwrap();
+    let out = std::process::Command::new("git")
+        .args(["config", "--file"])
+        .arg(store_git_dir(root, work).join("config.global"))
+        .arg("trace2.normalTarget")
+        .arg(log)
+        .output()
+        .expect("configure the store's Git trace");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 #[test]
