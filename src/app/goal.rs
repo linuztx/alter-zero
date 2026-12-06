@@ -110,7 +110,7 @@ impl App {
     /// Was a goal set while the running turn runs — its Set note owed to the
     /// turn's end? That turn was started for the goal before it, or none, so
     /// what it reports with `updategoal` is about that one: the app does not
-    /// mirror the call ([`mirror_goal_call`](App::mirror_goal_call)), and the
+    /// mirror the call (`App::mirror_goal_call`), and the
     /// boundary leaves the tool answering from the turn's goal until the turn
     /// ends (`Session::sync_goal_registry`).
     #[must_use]
