@@ -265,9 +265,11 @@ app needs, so they are documented here rather than trimmed:
 - **The regex engines (41 s CPU)** — measured while the token counter's
   o200k split pattern still needed `fancy-regex` with the full Unicode tables
   (`\p{L}`, `\p{N}`). The counter is a vocabulary-free estimate now
-  (`docs/context/token-estimate.md`) and `fancy-regex` is gone, but every `unicode-*`
-  feature is still a table `regex-automata` compiles for the hook matchers'
-  `regex`, a thin wrapper over the same engine.
+  (`docs/context/token-estimate.md`) and `fancy-regex` is gone, and the hook
+  matchers compile on oniguruma, which the highlighter builds anyway
+  (`docs/extensions/hooks.md`), so `regex` and `regex-automata` are no
+  longer compiled at all. `regex-syntax` still is, for the one function
+  syntect's `parsing` feature calls from it (`escape`).
 - **`x11rb-protocol` (12 s)** — the core X11 protocol as generated code;
   no extension feature is on.
 - **`onig_sys` (10 s, a C build)** — the deliberate oniguruma choice

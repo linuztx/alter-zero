@@ -198,7 +198,8 @@ stays, so `\w`, `\d` and `(?i)` mean exactly what they meant. Nothing else in
 the dependency graph turned `perf` on, so the trim is real: on the `dist`
 build, 19,167,696 → **18,599,080 bytes** (−0.57 MB, 403 KB of it code), the
 `gzip -9` 8,750,011 → 8,532,140. `hooks::matcher`'s tests are the check that
-the matchers still select what they selected.
+the matchers still select what they selected. The matchers have since left
+`regex` altogether (below).
 
 ### Where that leaves the release
 
@@ -216,6 +217,21 @@ the matchers still select what they selected.
 The archive shrinks less than the binary because what went first is what
 compressed best: symbol names and unwind tables are repetitive text, the code
 that remains is not.
+
+### Since then: hook matchers on oniguruma
+
+The `perf` trim was the first step. Measured again at `e1f4da9`, when the
+`dist` binary had grown to 21,013,352 bytes, what was left of `regex` — a
+second regex engine and its Unicode tables, for a pattern tried against a
+tool name — was still 0.96 MB of it, while syntect's grammars already run on
+oniguruma. So `src/hooks/matcher.rs` compiles a matcher with `onig`, the
+crate syntect already builds, with the same features, in oniguruma's Perl
+syntax, and `regex` and `regex-automata` left the build; nothing new is
+compiled. The syntax, the backtracking cap that replaces `regex`'s
+linear-time guarantee, and the one spelling lost (`(?P<name>…)`) are in
+`docs/extensions/hooks.md`. On `dist`, 21,013,352 → **20,051,424 bytes**: 0.33 MB
+of code, 0.26 MB of read-only data and 0.27 MB of relocated data — 6,130
+relocations fewer for the loader to apply at every start.
 
 ## Measured and refused
 

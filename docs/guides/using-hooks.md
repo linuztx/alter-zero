@@ -99,7 +99,9 @@ events.
 - Names separated by `|`, such as `write|edit`, match any of them exactly.
   Don't put spaces around the `|`.
 - Anything else is a regular expression, matched anywhere in the name:
-  `^mcp__github__` matches every tool of the `github` MCP server.
+  `^mcp__github__` matches every tool of the `github` MCP server. It uses
+  Perl syntax, which Claude Code's JavaScript regexes share, lookahead
+  included: `^(?!bash$)` matches every tool except `bash`.
 
 Tool names are Alter Zero's own: `bash`, `read`, `write`, `edit`, `agent`,
 `skill`, and `mcp__<server>__<tool>`. Claude Code's spellings, such as `Bash`,

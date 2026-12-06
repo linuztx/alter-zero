@@ -8,6 +8,40 @@
 //! The fast path is not an optimization we invented, it is the contract:
 //! exact equality means `bash` deliberately does **not** match a hypothetical
 //! `bashoutput`, which a substring or prefix rule would.
+//!
+//! A regex is compiled by oniguruma, the engine the highlighter already links
+//! (`docs/performance/binary-size.md`), in its Perl syntax: the classes, flags
+//! and anchors of both references, plus the lookaround Claude Code's
+//! JavaScript regexes have. It backtracks, so a search is capped
+//! ([`BACKTRACK_LIMIT`]) and one that hits the cap selects nothing.
+
+/// How many times one match attempt may backtrack before the search gives up
+/// and the matcher selects nothing. A real matcher against a tool name needs
+/// far fewer; a pattern that backtracks exponentially (`(a|a)+$`) is stopped
+/// within a millisecond rather than stalling the tool call, where
+/// oniguruma's own default (10 million) let it run for 70–100 ms.
+const BACKTRACK_LIMIT: u32 = 100_000;
+
+/// `pattern` compiled as a matcher regex, or `None` when it does not compile.
+fn compile(pattern: &str) -> Option<onig::Regex> {
+    onig::Regex::with_options(
+        pattern,
+        onig::RegexOptions::REGEX_OPTION_NONE,
+        onig::Syntax::perl_ng(),
+    )
+    .ok()
+}
+
+/// Does `regex` match anywhere in `query`, within [`BACKTRACK_LIMIT`]?
+fn search(regex: &onig::Regex, query: &str) -> bool {
+    let mut param = onig::MatchParam::default();
+    param.set_retry_limit_in_match(BACKTRACK_LIMIT);
+    let options = onig::SearchOptions::SEARCH_OPTION_NONE;
+    matches!(
+        regex.search_with_param(query, 0, query.len(), options, None, param),
+        Ok(Some(_))
+    )
+}
 
 /// Does `matcher` select `query`?
 ///
@@ -26,7 +60,7 @@ pub fn matches(matcher: Option<&str>, query: &str) -> bool {
         // as a regex, in both references and here.
         return pattern.split('|').any(|alternative| alternative == query);
     }
-    regex::Regex::new(pattern).is_ok_and(|re| re.is_match(query))
+    compile(pattern).is_some_and(|regex| search(&regex, query))
 }
 
 /// Is `matcher` a regex that will not compile? Selection warns about these
@@ -35,7 +69,7 @@ pub fn matches(matcher: Option<&str>, query: &str) -> bool {
 #[must_use]
 pub fn invalid_regex(matcher: Option<&str>) -> bool {
     wildcard_free(matcher)
-        .is_some_and(|pattern| !is_fast_path(pattern) && regex::Regex::new(pattern).is_err())
+        .is_some_and(|pattern| !is_fast_path(pattern) && compile(pattern).is_none())
 }
 
 /// Match a tool event by wire name, display alias, or the equivalent Bash
@@ -188,5 +222,55 @@ mod tests {
         for matcher in [None, Some(""), Some("*"), Some("bash"), Some("^bash$")] {
             assert!(!invalid_regex(matcher), "{matcher:?} is valid");
         }
+    }
+
+    #[test]
+    fn a_lookaround_matcher_compiles_as_claude_codes_javascript_regexes_do() {
+        // Claude Code tests a matcher with a JavaScript `RegExp`, which has
+        // lookaround: "every tool but bash" is written this way there, and a
+        // hooks file that works in the reference must not be skipped here.
+        let all_but_bash = Some("^(?!bash$)");
+        assert!(!invalid_regex(all_but_bash));
+        assert!(matches(all_but_bash, "write"));
+        assert!(!matches(all_but_bash, "bash"));
+        assert!(matches(Some("(?<=mcp__)github"), "mcp__github__issue"));
+    }
+
+    #[test]
+    fn the_perl_spellings_of_flags_and_classes_keep_their_meaning() {
+        // `(?i)` folds case, `\w` `\d` `\s` are the usual classes, and `$`
+        // anchors at the end of the name, as in both references.
+        assert!(matches(Some("(?i)^BASH$"), "bash"));
+        assert!(matches(Some(r"^mcp__\w+__\w+$"), "mcp__github__get_issue"));
+        assert!(!matches(Some(r"^mcp__\w+__\w+$"), "mcp__github__get issue"));
+        assert!(matches(Some(r"v\d"), "tool_v2"));
+        assert!(!matches(Some(r"\s"), "bash"));
+        assert!(matches(Some("^(write|edit)$"), "edit"));
+        assert!(!matches(Some("^(write|edit)$"), "editor"));
+    }
+
+    #[test]
+    fn a_runaway_backtracking_matcher_gives_up_rather_than_hangs() {
+        // A nested quantifier that can never match backtracks exponentially
+        // in the input's length; the search is capped, and a search that hits
+        // the cap selects nothing rather than stalling the tool call.
+        let runaway = Some("^(a|a)+$");
+        assert!(!invalid_regex(runaway));
+        assert!(!matches(runaway, &format!("{}!", "a".repeat(64))));
+        assert!(matches(runaway, "aaaa"));
+    }
+
+    #[test]
+    fn the_search_gives_up_at_a_hundred_thousand_backtracks_not_ten_million() {
+        // The first alternative fails only after about four million
+        // backtracks on twenty `a`s; under oniguruma's own cap the search
+        // would go on to the second alternative and match. Ours gives up
+        // first, and a search that gives up selects nothing.
+        let slow_then_matching = Some("^(?:(a|a)+$|a+!)");
+        assert!(!matches(
+            slow_then_matching,
+            &format!("{}!", "a".repeat(20))
+        ));
+        assert!(matches(slow_then_matching, "aaaa!"));
     }
 }

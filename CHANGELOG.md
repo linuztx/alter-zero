@@ -32,6 +32,15 @@ release heading when a version is cut.
   command, key and command-line option and a troubleshooting page. The
   README links each one from where it is relevant (`docs/guides/README.md`).
 
+### Changed
+
+- **Hook matchers read regular expressions the way Claude Code does,
+  lookahead included.** A matcher such as `^(?!bash$)`, every tool except
+  `bash`, used to be warned about and skipped; it now selects what it says.
+  A pattern that would backtrack without end gives up within a millisecond
+  and selects nothing. The Python-style named group `(?P<name>…)` is no
+  longer accepted; `(?<name>…)` is (`docs/extensions/hooks.md`).
+
 ### Fixed
 
 - **Much less CPU while the app waits on you.** Left at a permission prompt

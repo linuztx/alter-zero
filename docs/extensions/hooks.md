@@ -119,25 +119,43 @@ Both references share one implementation, and so do we
 - every character in `[A-Za-z0-9_|]` — the **fast path**: split on `|`, trim,
   and compare for **exact equality**. No regex is compiled. Note this means
   `bash` deliberately does *not* match a hypothetical `bashoutput`.
-- anything else — compiled as a regex.
+- anything else — compiled as a regex and searched for anywhere in the
+  query, as JavaScript's `RegExp.test` and Rust's `Regex::is_match` both do.
 
 The original design proposed warn-and-skipping real regexes to avoid taking a
-`regex` dependency. That turned out to be a cost that barely exists: `regex`
-is a thin wrapper over the `regex-automata` engine, which `fancy-regex` (the
-token counter's split pattern, since replaced by a vocabulary-free estimate —
-`docs/context/token-estimate.md`) already pulled into every build, and `regex` is now
-the crate's one regex engine. Since `^Bash$` is a common
-matcher in real Claude Code configs, silently skipping it would be a footgun
-with no offsetting saving, and we compile it instead. A matcher that fails to
-compile is warned about and skipped.
+regex dependency. Since `^Bash$` is a common matcher in real Claude Code
+configs, silently skipping it would be a footgun, and we compile it instead.
+A matcher that fails to compile is warned about and skipped.
 
-Once `regex` was this crate's alone, its `perf` features were dropped
-(`default-features = false`, `std` + `unicode`): the lazy and one-pass DFAs,
-the backtracker and the `aho-corasick` prefilters speed up searches through
-long texts, and a matcher is only ever tried against a tool name. The crate
-promises the same matches with or without them, `unicode` keeps `\w`, `\d`
-and `(?i)` as they were, and the binary is 0.57 MB smaller
-(`docs/performance/binary-size.md`).
+**The engine is the one the highlighter already links.** Matchers were
+compiled by the `regex` crate for a while; once it was this crate's alone it
+was 0.96 MB of the shipped binary — a second regex engine and its Unicode
+tables, for a pattern tried against a tool name — while syntect's grammars
+already run on oniguruma (`docs/rendering/markdown.md`). So a matcher is
+compiled by oniguruma, in its **Perl syntax**
+(`onig::Syntax::perl_ng`), and `regex` left the build
+(`docs/performance/binary-size.md`). The Perl syntax is the one whose
+spellings mean what they mean in both references: `(?i)` folds case, `\w`,
+`\d` and `\s` are the Unicode classes, `^` and `$` anchor the start and end
+of the name (oniguruma's default Ruby syntax would make them line anchors and
+`(?m)` dot-all). It also has the lookaround a Claude Code matcher, a
+JavaScript regex, may use — `^(?!bash$)` for "every tool but bash" compiles
+here, where `regex` refused it and the hook was skipped. Codex's Rust regexes
+have no lookaround, so the one spelling of theirs lost is the Python-style
+named group `(?P<name>…)` — `(?<name>…)`, the spelling JavaScript and Rust
+share, still compiles — and a matcher that used it is now warned about and
+skipped like any other that does not compile.
+
+Oniguruma backtracks, where `regex` guaranteed linear time, so a search is
+capped: one match attempt may backtrack 100,000 times
+(`hooks::matcher::BACKTRACK_LIMIT`), far more than a real matcher against a
+tool name needs, and a search that reaches the cap selects nothing. A pattern
+that backtracks exponentially, such as `(a|a)+$` against 64 `a`s and a `!`,
+is stopped within a millisecond (0.7–1.0 ms measured, anchored or not:
+oniguruma ends the whole search at the first attempt that reaches the cap)
+instead of stalling the tool call; oniguruma's own default cap, 10 million,
+would have let it run for 70–100 ms. A real matcher such as
+`^mcp__\w+__\w+$` answers in about two microseconds.
 
 **Tool names answer to both spellings.** The match query for the tool events
 is this app's own tool name — `bash`, `read`, `write`, `edit`, `agent` —

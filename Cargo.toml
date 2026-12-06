@@ -110,15 +110,14 @@ url = "2"
 # Hook matchers (docs/extensions/hooks.md). Both Claude Code and codex take a non-regex
 # fast path for `Bash`-style names and compile anything else as a regex; we
 # match that contract — warn-and-skipping real regexes would silently break
-# any hooks file either reference accepts. It is the crate's one regex engine
-# (syntect's grammars run on oniguruma, below), compiled once per matcher.
-# Default features off drops `perf` — the lazy and one-pass DFAs, the bounded
-# backtracker and the literal prefilters (the whole of `aho-corasick`) — which
-# only ever make a search faster: a matcher is tried against a tool name a few
-# bytes long, so the PikeVM every build keeps answers in microseconds, and the
-# regex crate promises the same matches with or without them. `unicode` stays,
-# so `\w`, `\d` and `(?i)` mean exactly what they meant (docs/performance/binary-size.md).
-regex = { version = "1", default-features = false, features = ["std", "unicode"] }
+# any hooks file either reference accepts. The regex is compiled by
+# oniguruma, the engine syntect's grammars already run on (below), in its Perl
+# syntax: the same crate and features syntect builds, so nothing new is
+# compiled, where the `regex` crate it replaced carried a second engine and
+# its Unicode tables — 0.96 MB of the shipped binary for a pattern tried
+# against a tool name (docs/performance/binary-size.md). Default features off
+# as syntect has them: `generate` would run bindgen at build time.
+onig = { version = "6.5", default-features = false }
 # The model's interactive shells (`bash` with `tty`, `bash_session` —
 # docs/tools/interactive-shell.md) read a pseudo-terminal's byte stream two ways.
 # `vt100` is the screen: an emulator at the pty's size (no scrollback, ~150 KB
@@ -259,7 +258,8 @@ incremental = false
 # whole program as a single module: code no caller reaches goes whatever crate
 # it is in, a generic stops being copied into every unit that uses it, and
 # inlining crosses every crate boundary. On x86_64 Linux the binary went from
-# 25.6 MB to 18.6 MB (with the `regex` trim above; the archive 10.1 → 8.6 MB)
+# 25.6 MB to 18.6 MB (with a trim of the `regex` crate the hook matchers then
+# used; the archive 10.1 → 8.6 MB)
 # and the render path got 4–13% *faster* (`perf_probe`), for a cold build of
 # 4 min 26 s instead of 2 min 17 s on 4 cores and ~1.9 GB of peak memory
 # (`docs/performance/binary-size.md`). It is a profile of its own because a fat-LTO link
