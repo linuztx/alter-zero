@@ -118,6 +118,11 @@ pub enum PauseReason {
     /// A turn ended with the goal active and the tools turned off: the agent
     /// could never report it done.
     ToolsOff,
+    /// The conversation was reloaded (`/resume`, `--continue`) with the goal
+    /// running.
+    Reloaded,
+    /// The user rewound the conversation to where the goal was running.
+    Rewound,
 }
 
 impl PauseReason {
@@ -130,6 +135,8 @@ impl PauseReason {
             Self::Failed => "failed",
             Self::Agent => "agent",
             Self::ToolsOff => "tools_off",
+            Self::Reloaded => "reloaded",
+            Self::Rewound => "rewound",
         }
     }
 
@@ -142,6 +149,8 @@ impl PauseReason {
             Self::Failed,
             Self::Agent,
             Self::ToolsOff,
+            Self::Reloaded,
+            Self::Rewound,
         ]
         .into_iter()
         .find(|reason| reason.wire() == s)
@@ -219,6 +228,14 @@ impl GoalEvent {
             ),
             Self::Paused(PauseReason::ToolsOff) => format!(
                 "[Goal paused] Tools were turned off, which paused the goal: {UNTIL_RESUMED}"
+            ),
+            Self::Paused(PauseReason::Reloaded) => format!(
+                "[Goal paused] The conversation was reloaded, which paused the goal: \
+                 {UNTIL_RESUMED}"
+            ),
+            Self::Paused(PauseReason::Rewound) => format!(
+                "[Goal paused] The user rewound the conversation, which paused the goal: \
+                 {UNTIL_RESUMED}"
             ),
             Self::Cleared => "[Goal cleared] The user cleared the goal. Do not keep working \
                               toward it unless they ask."
@@ -1168,6 +1185,14 @@ mod tests {
                 "[Goal paused] Tools were turned off",
             ),
             (
+                GoalEvent::Paused(PauseReason::Reloaded),
+                "[Goal paused] The conversation was reloaded",
+            ),
+            (
+                GoalEvent::Paused(PauseReason::Rewound),
+                "[Goal paused] The user rewound the conversation",
+            ),
+            (
                 GoalEvent::Cleared,
                 "[Goal cleared] The user cleared the goal.",
             ),
@@ -1210,6 +1235,8 @@ mod tests {
             PauseReason::Failed,
             PauseReason::Agent,
             PauseReason::ToolsOff,
+            PauseReason::Reloaded,
+            PauseReason::Rewound,
         ] {
             assert_eq!(PauseReason::from_wire(reason.wire()), Some(reason));
         }

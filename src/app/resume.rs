@@ -144,7 +144,7 @@ impl App {
         // …and so does the goal, paused if it was running: a resume starts
         // nothing on its own (docs/slash-commands/goal.md); the boundary
         // syncs its registry and toasts `goal_restored_notice`.
-        self.reset_goal_from_history();
+        self.reset_goal_from_history(crate::goal::PauseReason::Reloaded);
         // A rollout cut short mid-turn ends with its user message; that tail
         // belongs to the resumed conversation, not to any new turn — fence it
         // off from the interrupt-undo (docs/input/interrupt.md).

@@ -150,6 +150,16 @@ fn each_stop_says_why_and_how_to_go_on() {
             "◎ Goal paused · tools are off — turn Tools on in /settings, then /goal resume",
         ),
         (
+            GoalEvent::Paused(PauseReason::Reloaded),
+            GoalStatus::Paused,
+            "◎ Goal paused · the conversation was reloaded — /goal resume continues it",
+        ),
+        (
+            GoalEvent::Paused(PauseReason::Rewound),
+            GoalStatus::Paused,
+            "◎ Goal paused · the conversation was rewound — /goal resume continues it",
+        ),
+        (
             GoalEvent::Blocked(BlockReason::Agent),
             GoalStatus::Blocked,
             "◎ Goal blocked · needs your input — /goal resume retries it",

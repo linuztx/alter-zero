@@ -848,6 +848,55 @@ fn a_resumed_conversation_brings_its_goal_back_paused() {
 }
 
 #[test]
+fn a_reload_notes_the_pause_it_puts_on_a_running_goal() {
+    // The session quit mid goal turn: the goal comes back paused, and the
+    // agent reads that it no longer runs — its context still ends on a goal
+    // turn's prompt saying the next would start on its own.
+    let mut app = with_goal("Fix it");
+    goal_turn(&mut app, "One.", 5);
+    app.begin_goal_turn().expect("due");
+    let mut resumed = App::new();
+    resumed.load_session(app.history.clone());
+    let Some(HistoryItem::Goal(note)) = resumed.history.last() else {
+        panic!("no note: {:?}", resumed.history.last());
+    };
+    assert_eq!(note.event, GoalEvent::Paused(PauseReason::Reloaded));
+    assert!(note.text.starts_with("[Goal paused]"), "{}", note.text);
+    assert_eq!(
+        note.goal.as_ref().map(|goal| (goal.status, goal.turns)),
+        Some((GoalStatus::Paused, 2))
+    );
+    // A goal that was stopped already comes back as it was, with no note.
+    let mut paused = with_goal("Fix it");
+    press_on(&mut paused, "/goal pause", KeyCode::Enter);
+    let mut again = App::new();
+    again.load_session(paused.history.clone());
+    assert_eq!(events(&again), events(&paused));
+}
+
+#[test]
+fn a_second_reload_starts_from_the_pause_the_first_noted() {
+    // The session quit with the goal running, between its turns.
+    let mut app = with_goal("Fix it");
+    goal_turn(&mut app, "One.", 5);
+    let mut resumed = App::new();
+    resumed.load_session(app.history.clone());
+    assert_eq!(status(&resumed), Some(GoalStatus::Paused));
+    // The user's own turn after it is not the old goal turn's: a later
+    // reload charges it nothing.
+    resumed.record_user_message("what now?");
+    resumed.begin_stream();
+    finish_turn(&mut resumed, "Your call.", 100);
+    let mut again = App::new();
+    again.load_session(resumed.history.clone());
+    let goal = again.goal().expect("restored");
+    assert_eq!(
+        (goal.status, goal.turns, goal.secs),
+        (GoalStatus::Paused, 1, 5)
+    );
+}
+
+#[test]
 fn a_green_call_after_the_last_note_still_counts_on_a_resume() {
     // The session quit before the turn's end recorded the Achieved note.
     let mut app = with_goal("Fix it");
@@ -889,4 +938,10 @@ fn a_backtrack_restores_the_goal_as_it_was_there() {
     assert_eq!(goal.objective, "Fix it");
     assert_eq!(goal.status, GoalStatus::Paused, "and stays put");
     assert_eq!(goal.secs, 1, "the turn after its last note counts");
+    // …and the pause is noted where the rewound conversation now ends, so
+    // the agent reads it before the message the user sends again.
+    assert_eq!(
+        events(&app).last(),
+        Some(&GoalEvent::Paused(PauseReason::Rewound))
+    );
 }

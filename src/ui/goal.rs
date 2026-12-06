@@ -77,6 +77,8 @@ fn goal_note_headline(note: &GoalNote) -> Option<String> {
                 PauseReason::Failed => " · the request failed",
                 PauseReason::Agent => " · at your request",
                 PauseReason::ToolsOff => " · tools are off",
+                PauseReason::Reloaded => " · the conversation was reloaded",
+                PauseReason::Rewound => " · the conversation was rewound",
             };
             // `/goal resume` refuses while the tools are off: say what comes
             // first.

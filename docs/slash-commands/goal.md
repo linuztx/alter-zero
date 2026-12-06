@@ -190,7 +190,7 @@ the turn's end. An item recorded mid-turn would split the round it landed in
 | Set | `◎ Goal set · 20 turns: <objective>` (`replaced` when it was) | nothing — the first turn's prompt carries it |
 | Turn | `◎ Goal turn 2 of 20` (turn 1 has no line: Set just said it) | the turn's prompt |
 | Resumed | `◎ Goal resumed` (`· 20 more turns` once the budget was spent) | nothing — the next turn's prompt says it |
-| Paused | `◎ Goal paused` `· interrupted` / `· the request failed` / `· at your request` / `· tools are off` | `[Goal paused] …`, except when the agent paused it |
+| Paused | `◎ Goal paused` `· interrupted` / `· the request failed` / `· at your request` / `· tools are off` / `· the conversation was reloaded` / `· … rewound` | `[Goal paused] …`, except when the agent paused it |
 | Cleared | `◎ Goal cleared` | `[Goal cleared] …` |
 | Achieved | `◎ Goal achieved · 2 turns · 1m 46s` | nothing — its own call said it |
 | Blocked | `◎ Goal blocked · needs your input` / `· 3 turns in a row did nothing` | `[Goal blocked] …` for the breaker only |
@@ -298,8 +298,14 @@ it for the tool thread, and the notes record it.
   the green `updategoal` calls, and the close of the goal turn the note
   opened. A goal that comes back `Active` comes back **`Paused`** — nothing
   starts a turn on its own after a resume or a rewind (Codex pauses on exit
-  for the same reason) — and the footer shows it; a `/resume` that brings a
-  paused goal back toasts `Paused goal restored — /goal resume continues it`.
+  for the same reason) — with a Paused note of its own where the conversation
+  now ends (`· the conversation was reloaded`, `· the conversation was
+  rewound`): the agent reads that the goal no longer runs, where its context
+  would otherwise end on a goal turn's prompt saying the next starts on its
+  own, and a later restore starts from that note instead of charging the
+  turns after it to the goal turn before. The footer shows it too, and a
+  `/resume` that brings a paused goal back toasts `Paused goal restored —
+  /goal resume continues it`.
   A note still owed when the session quits mid-turn is lost with the turn,
   and the goal comes back from the note before it.
 - **The `/resume` picker and `--continue`** list a conversation `/goal`

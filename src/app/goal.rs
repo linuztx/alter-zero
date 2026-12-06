@@ -362,9 +362,11 @@ impl App {
     /// (`docs/slash-commands/goal.md` *State, rewinds and `/resume`*): the
     /// last goal note's snapshot, then what came after it as the turn's end
     /// would have settled it — the agent's green calls, and the close of the
-    /// goal turn the note opened. A goal that was running comes back paused:
-    /// nothing starts on its own after a rewind.
-    pub(super) fn reset_goal_from_history(&mut self) {
+    /// goal turn the note opened. A goal that was running comes back paused —
+    /// nothing starts on its own after a rewind — with a note of `why`, so
+    /// the agent reads that it no longer runs and a later restore starts
+    /// from here.
+    pub(super) fn reset_goal_from_history(&mut self, why: PauseReason) {
         self.goal_owed.clear();
         self.goal_turn = None;
         let last = self
@@ -396,12 +398,13 @@ impl App {
             let (active, secs, tokens) = goal_turn_record(rows);
             goal.end_turn(active, secs, tokens);
         }
-        if let Some(goal) = goal.as_mut()
-            && goal.status == GoalStatus::Active
-        {
-            goal.status = GoalStatus::Paused;
-        }
         self.goal = goal;
+        if let Some(goal) = self.goal.as_mut()
+            && let Ok(event) = goal.pause(why)
+        {
+            let note = self.goal_note(event);
+            self.history.push(HistoryItem::Goal(note));
+        }
     }
 
     /// A note of `event`, snapshotting the goal as it now stands.
