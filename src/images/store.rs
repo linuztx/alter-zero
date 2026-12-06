@@ -713,32 +713,24 @@ impl ImageStore {
 /// image, or refused.
 #[must_use]
 pub fn load_fitted(path: &str, box_px: (u32, u32)) -> Option<image::DynamicImage> {
-    let reader = image::ImageReader::open(path)
-        .ok()?
-        .with_guessed_format()
-        .ok()?;
+    let reader = super::reader::open(path).ok()?.with_guessed_format().ok()?;
     if reader.format() == Some(image::ImageFormat::Png) {
         // The sniff seeks back to the start, so the same handle serves the
         // streaming decode.
-        let mut file = reader.into_inner();
-        if let Ok(image) =
-            super::fitted::decode_png_fitted(&mut file, |px| super::fitted::fit_box(px, box_px))
-        {
+        if let Ok(image) = super::fitted::decode_fitted(
+            reader.into_inner(),
+            Box::new(|px| super::fitted::fit_box(px, box_px)),
+        ) {
             return Some(image);
         }
     }
     // The header first, so an absurd picture is refused before a single
     // pixel of it is materialised.
-    let px = image::ImageReader::open(path)
-        .ok()?
-        .with_guessed_format()
-        .ok()?
-        .into_dimensions()
-        .ok()?;
+    let px = super::reader::dimensions(path)?;
     if !super::fitted::whole_decode_fits(px) {
         return None;
     }
-    let image = image::ImageReader::open(path)
+    let image = super::reader::open(path)
         .ok()?
         .with_guessed_format()
         .ok()?

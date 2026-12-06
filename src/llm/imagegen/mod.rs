@@ -773,7 +773,7 @@ fn save_answer(
         ));
     };
     // Reopened by path: the staging handle sits at the end of what it wrote.
-    let mut reader = image::ImageReader::open(staging.path())
+    let mut reader = crate::images::reader::open(staging.path())
         .map_err(|e| ImagegenError::Save(format!("could not read the image back: {e}")))?;
     reader.set_format(format);
     let size = reader

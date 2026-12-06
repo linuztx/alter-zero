@@ -440,7 +440,9 @@ pub(crate) fn store_image(
         out.flush()
             .map_err(|e| StreamError::Failed(format!("could not write the image: {e}")))?;
     }
-    image::image_dimensions(tmp.path())
+    crate::images::reader::open(tmp.path())
+        .map_err(image::ImageError::IoError)
+        .and_then(|reader| reader.into_dimensions())
         .map_err(|e| StreamError::Failed(format!("the clipboard image did not parse: {e}")))?;
     keep_numbered(tmp, dir, ext)
         .map(Some)
@@ -606,17 +608,19 @@ fn store_png_without_metadata(dir: &Path, path: &Path, max: u64) -> Result<PathB
 /// path).
 ///
 /// A file already in a format the backend accepts ([`accepted_image_extension`])
-/// whose header parses (`image::image_dimensions` reads only the header) is
-/// **copied verbatim** — no decode, no re-encode: the fast path that makes a
-/// file paste effectively instant. Anything else `image::open` can read (it
-/// sniffs content, not just the extension) is transcoded to a PNG as before.
+/// whose header parses as that format (read as the extension says, and only
+/// the header) is **copied verbatim** — no decode, no re-encode: the fast path
+/// that makes a file paste effectively instant. Anything else the decoders can
+/// read (its content sniffed, not just its extension) is transcoded to a PNG
+/// as before.
 /// Either way the result is **our own copy** in the folder, never the user's
 /// path — the composer's discard cleanup deletes what this returns
 /// (docs/input/image-paste.md).
 fn image_from_files(dir: &Path, files: &[PathBuf]) -> Option<Result<PathBuf, String>> {
     for path in files {
         if let Some(ext) = accepted_image_extension(path)
-            && image::image_dimensions(path).is_ok()
+            && crate::images::reader::open(path)
+                .is_ok_and(|reader| reader.into_dimensions().is_ok())
         {
             return Some(copy_file_into(dir, path, &ext));
         }
@@ -624,7 +628,7 @@ fn image_from_files(dir: &Path, files: &[PathBuf]) -> Option<Result<PathBuf, Str
     let image = files.iter().find_map(|path| {
         // Sniff the content, not just the extension (`image::open` trusts the
         // extension alone) — a mislabelled image file still decodes.
-        image::ImageReader::open(path)
+        crate::images::reader::open(path)
             .ok()?
             .with_guessed_format()
             .ok()?

@@ -405,10 +405,7 @@ pub fn fitted_attachment_data_url(path: &Path, cap: usize) -> Option<FittedAttac
             return Some(FittedAttachment { url, sent: None });
         }
     }
-    let reader = image::ImageReader::open(path)
-        .ok()?
-        .with_guessed_format()
-        .ok()?;
+    let reader = super::reader::open(path).ok()?.with_guessed_format().ok()?;
     let format = reader.format()?;
     let (width, height) = reader.into_dimensions().ok()?;
     let longest = width.max(height);
@@ -480,11 +477,7 @@ fn write_copy(copy: &Path, bytes: &[u8]) -> io::Result<()> {
 /// its header alone. A header that can't be read answers `false`: the file
 /// goes up as it is, which is what the downscale would have decided too.
 fn needs_shrink(path: &Path, max: u32) -> bool {
-    image::ImageReader::open(path)
-        .ok()
-        .and_then(|reader| reader.with_guessed_format().ok())
-        .and_then(|reader| reader.into_dimensions().ok())
-        .is_some_and(|px| resize_target(px, max).is_some())
+    super::reader::dimensions(path).is_some_and(|px| resize_target(px, max).is_some())
 }
 
 /// The `data:` URL for bytes already in hand — the prefix first, the base64

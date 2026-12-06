@@ -995,12 +995,7 @@ impl Session<'_> {
 /// The pixel size of the image at `path`, read from its header — no full
 /// decode, so a 12-megapixel screenshot costs a few hundred bytes of I/O.
 pub(crate) fn image_dimensions(path: &std::path::Path) -> Option<(u32, u32)> {
-    image::ImageReader::open(path)
-        .ok()?
-        .with_guessed_format()
-        .ok()?
-        .into_dimensions()
-        .ok()
+    alter_zero::images::reader::dimensions(path)
 }
 
 #[cfg(test)]

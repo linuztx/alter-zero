@@ -15,7 +15,7 @@ the first — what each round changed, and what each refused.
 | before the first round (`release`) | 25,560,432 | 10,081,762 |
 | after it (`dist`: whole-program LTO) | 18,599,080 | 8,601,400 |
 | before the second round, the code grown since | 21,013,352 | 9,670,918 |
-| **after it (`dist`: optimised for size but for the hot crates, stripped)** | **12,852,584** | **6,549,969** |
+| **after it (`dist`: optimised for size but for the hot crates, stripped)** | **12,695,432** | **6,484,349** |
 
 ## The measurement
 
@@ -422,18 +422,43 @@ call per seam per round is nothing beside the request each round makes.
 12,877,032 → **12,852,584 bytes** (−24,448: 26.6 KB less code, 1.5 KB more
 relocated data for the trait objects' vtables), the archive 6,549,969.
 
+### One reader type for every picture: −157 KB
+
+`image::ImageReader<R>` and every decoder under it — PNG, JPEG, GIF, WebP —
+are generic over the reader `R` they read from, and the app read pictures
+through several: a file behind a `BufReader` (`ImageReader::open`,
+`image::image_dimensions`), bytes behind a `Cursor<&[u8]>` (the `read` tool's
+header, `load_from_memory_with_format`) or a `Cursor<&Vec<u8>>` (the payload
+cache), and the fitted PNG decoder (`images::fitted`) over each of those. Each
+type was a copy of every decoder it reached.
+
+Every decode now starts at `images::reader`: its `Source` is anything
+`Read + Seek`, boxed as a trait object behind a `BufReader`, so a decoder sees
+one type whatever is under it and is compiled once. The buffer has to be in
+front of the trait object, not behind it. WebP's lossless decoder asks its
+reader for bytes every few bytes, and behind a bare trait object each ask
+would be a dynamic call. In front, an ask is a read of the buffer, inlined,
+and the source is reached once a buffer, which a test pins
+(`a_decoder_reaches_its_source_once_a_buffer_not_once_a_few_bytes`).
+12,852,584 → **12,695,432 bytes** (−157,152, 134 KB of it code), the archive
+6,484,349. Timed on the app's own picture paths in that build, five runs in
+rotation, one type moved every path less than 3% but two: a WebP decode 12%
+faster, the fitted PNG 7% slower. The copies left are `arboard`'s:
+`get_image`, the paste's raw-pixels fallback (`clipboard_raw_image`), decodes
+through `image` over two `Cursor` types of its own, inside the dependency.
+
 ### Where that leaves the release
 
 | | before | after | |
 | --- | --- | --- | --- |
-| the binary | 21,013,352 | 12,852,584 | −38.8% |
-| code | 13,680,533 | 7,896,531 | −42.3% |
+| the binary | 21,013,352 | 12,695,432 | −39.6% |
+| code | 13,680,533 | 7,762,675 | −43.3% |
 | read-only data | 2,895,196 | 2,542,940 | −12.2% |
-| unwind tables | 1,520,148 | 1,787,132 | +17.6% |
-| relocated data | 866,912 | 582,024 | −32.9% |
+| unwind tables | 1,520,148 | 1,768,892 | +16.4% |
+| relocated data | 866,912 | 579,456 | −33.2% |
 | symbol table | 2,007,824 | 0 | |
-| `gzip -9` | 9,577,036 | 6,453,444 | −32.6% |
-| the release archive | 9,670,918 | 6,549,969 | −32.3% |
+| `gzip -9` | 9,577,036 | 6,389,133 | −33.3% |
+| the release archive | 9,670,918 | 6,484,349 | −33.0% |
 | a configured session at rest ² | 8.54 MB | 7.26 MB | −15.0% |
 | …read from disk ² | 9.29 MB | 7.95 MB | −14.4% |
 | cold build, 4 cores ³ | 4 min 54 s | 3 min 7 s | −1 min 47 s |
@@ -496,9 +521,6 @@ of its own, not a build setting:
   closure: 540 KB in 411 functions at `3`, from 75 call sites. Routing them
   through a few shared comparators would take most of it, against a lint to
   keep new call sites from undoing it.
-- **Picture readers** — the paste, the `read` tool and the inline-image path
-  each decode through their own instantiation of `image`'s readers: about
-  130 KB.
 - **`reqwest` for a smaller HTTP client** — perhaps 200 KB, for a rewrite of
   every provider's transport and its streaming.
 - **`url`'s internationalised domain names** — `idna` and its ICU

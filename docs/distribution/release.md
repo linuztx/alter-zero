@@ -98,7 +98,7 @@ whose Cargo.lock is stale (a bumped Cargo.toml without its lock entry), and
 `dist` is the release profile with fat LTO over a single codegen unit and no
 incremental cache, optimised for size (`opt-level = "z"`) except for the
 crates that highlight, draw, decode pictures and run the event loop, which
-keep `opt-level = 3`: on x86_64 Linux a 12.9 MB binary in a 6.5 MB archive,
+keep `opt-level = 3`: on x86_64 Linux a 12.7 MB binary in a 6.5 MB archive,
 its render path within noise of an all-`3` build and its loop up to a fifth
 busier while a reply streams, for a cold build about half a minute longer
 than `release`'s (`docs/performance/binary-size.md`). The `release` profile itself stays a developer's

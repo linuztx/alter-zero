@@ -35,7 +35,7 @@ release heading when a version is cut.
 ### Changed
 
 - **The release binary is almost 40% smaller.** The Linux x86_64 binary went
-  from 21.0 MB to 12.9 MB and its download from 9.7 MB to 6.5 MB. Releases
+  from 21.0 MB to 12.7 MB and its download from 9.7 MB to 6.5 MB. Releases
   are now optimised for size, except for highlighting, drawing, pictures and
   the event loop, and ship without a symbol table. A long code reply draws as
   fast as before and a typed key shows about as quickly, though the app

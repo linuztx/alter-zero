@@ -231,7 +231,7 @@ hot crates and stripped — which `docs/performance/binary-size.md` measured
 for what it ships. Whole-program LTO made the binary 27% smaller and the
 render path 4–13% *faster*, the same cross-unit inlining `lto = "off"` above
 took away, given the whole program; the second round, which optimised it for
-size, took it from 21.0 MB to 12.9 MB with the render path within noise. It
+size, took it from 21.0 MB to 12.7 MB with the render path within noise. It
 costs exactly what this page is about. With every crate at `opt-level = 3`,
 a cold build took **4 min 26 s** against 2 min 17 s for `release` on the
 same 4-core machine, its largest process at ~1.9 GB, the whole program's LTO

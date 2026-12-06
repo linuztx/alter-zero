@@ -266,8 +266,8 @@ incremental = false
 # It is optimised for size, `opt-level = "z"`, except for the crates that
 # highlight, draw, decode pictures and run the event loop, which keep
 # `opt-level = 3` (the `[profile.dist.package]` table below), and its symbol
-# table is stripped. On x86_64 Linux that took the binary from 20.1 MB to
-# 12.9 MB. The render path stays within noise of an all-`3` build
+# table is stripped. On x86_64 Linux that took the binary from 21.0 MB to
+# 12.7 MB. The render path stays within noise of an all-`3` build
 # (`perf_probe`) and a key still paints in about a millisecond while a reply
 # streams, but the loop spends 16–21% more CPU streaming one (`latency_probe`).
 # `"z"` everywhere saves 0.14 MB more and draws a long code reply 29–44%
