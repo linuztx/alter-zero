@@ -8,7 +8,7 @@
 #      nothing;
 #   2. after a turn, /fork confirms with a toast, the transcript stays on
 #      screen, and the fork's file is written at once, beside the original,
-#      with the same conversation;
+#      with the same conversation and a meta that names the original by id;
 #   3. the next turn lands in the fork's file only;
 #   4. /resume lists the original (the fork is the file being written, so it
 #      is left out) and brings it back without the fork's turn.
@@ -79,6 +79,9 @@ expect_ne "${f181_fork:-}" "" "no file of the fork's own"
 expect_file_has "${f181_fork:-/nonexistent}" -F "\"text\":\"$USER_MSG\"" "the fork's file lacks the conversation it forked"
 expect_file_has "${f181_fork:-/nonexistent}" -F "$EXPECT_REPLY" "the fork's file lacks the reply it forked"
 expect_file_has "${f181_original:-/nonexistent}" -F "\"text\":\"$USER_MSG\"" "the original lost its conversation"
+f181_name="$(basename "${f181_original:-/nonexistent}" .jsonl)"
+expect_file_has "${f181_fork:-/nonexistent}" -F "\"forked_from\":\"${f181_name:28}\"" "the fork's meta does not name the conversation it forked"
+expect_file_lacks "${f181_original:-/nonexistent}" -F '"forked_from"' "the original's meta names a conversation it was forked from"
 expect_file_lacks "${f181_original:-/nonexistent}" -F "$F181_TURN" "the fork's turn reached the original's file"
 expect_eq "$(printf '%s\n' "$f181_picker" | grep -cF "$USER_MSG")" "1" "/resume should list the original once, and not the fork it is writing"
 expect_lacks "$f181_back" -F "$F181_TURN" "the resumed original shows the fork's turn"

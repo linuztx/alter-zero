@@ -15,7 +15,8 @@
 #   3. A quits, and B's `r` takes the conversation: the composer comes back
 #      empty, and B's next turn appends to the SAME file;
 #   4. instance C, opening it while B holds it, forks with `f`: its next turn
-#      records a file of its own, which the original never sees;
+#      records a file of its own, which the original never sees, and whose
+#      meta names the original by id (docs/sessions/fork.md);
 #   5. instance D's Esc opens the /resume picker and Esc again comes back to
 #      the notice; `q` quits printing no resume hint, as it recorded nothing;
 #   6. instance E's `n` leaves the conversation to its holder for a new one:
@@ -188,6 +189,8 @@ expect_ne "$(count_bare_prompts "$o180_taken")" "0" "the composer never came bac
 expect_eq "$o180_files_after_take" "1" "B's turn after taking the conversation started another rollout file"
 expect_file_has "${o180_fork_file:-/nonexistent}" -F "$USER_MSG" "the fork's file lacks the conversation it forked"
 expect_file_lacks "$o180_rollout" -F "a fork of its own" "the fork's turn reached the original's file"
+expect_file_has "${o180_fork_file:-/nonexistent}" -F "\"forked_from\":\"${o180_name:28}\"" "the fork's meta does not name the conversation it forked"
+expect_file_lacks "$o180_rollout" -F '"forked_from"' "the original's meta names a conversation it was forked from"
 expect_has "$o180_picker" -F "R E S U M E" "Esc on the notice did not open the /resume picker"
 expect_has "$o180_back" -F "$O180_TITLE" "dismissing the picker did not come back to the notice"
 expect_lacks "$o180_quit" -F "Resume this session with:" "quitting a read-only conversation printed a resume hint"
@@ -195,6 +198,7 @@ expect_lacks "$o180_new" -F "$O180_TITLE" "n left the notice up"
 expect_lacks "$o180_new" -F "❯ $USER_MSG" "n left the read-only transcript on screen or in scrollback"
 expect_ne "$(count_bare_prompts "$o180_new")" "0" "the composer never came back after n"
 expect_file_lacks "${o180_new_file:-/nonexistent}" -F "$USER_MSG" "the new conversation's file carried the read-only transcript"
+expect_file_lacks "${o180_new_file:-/nonexistent}" -F '"forked_from"' "n's new conversation names a conversation it was forked from"
 expect_file_lacks "$o180_rollout" -F "a new one here" "the new conversation's turn reached the held file"
 expect_file_lacks "${o180_fork_file:-/nonexistent}" -F "a new one here" "the new conversation's turn reached the fork's file"
 expect_ne "$o180_pic_owned" "" "the fork's file names no picture"

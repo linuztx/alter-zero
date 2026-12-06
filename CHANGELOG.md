@@ -39,7 +39,9 @@ release heading when a version is cut.
   task list and any shells or agents still running, and, with checkpoints on,
   a rewind in it can still restore your files to a turn before the fork. Each
   conversation gets its own copy of every pasted picture, so a rewind in one
-  can't delete a picture the other still uses (`docs/sessions/fork.md`).
+  can't delete a picture the other still uses. The copy's session file names
+  the conversation it was copied from, as a fork made from the open-elsewhere
+  notice's `f` now does too (`docs/sessions/fork.md`).
 
 - **A `fork` subagent starts with the whole conversation.** Every other agent
   starts fresh, so the main agent has to write out everything it needs. A fork

@@ -135,6 +135,12 @@ pub(crate) struct SessionRecorder {
     /// bug an independent review caught). Any generation change forces a
     /// full rewrite.
     generation: u64,
+    /// The id of the conversation the next file is a copy of
+    /// (`SessionMeta::forked_from`, `docs/sessions/fork.md`): set as a fork
+    /// starts its conversation, written into the meta of the file it
+    /// creates, and cleared by [`start_new`](Self::start_new), since a
+    /// `/clear`'s fresh conversation is no copy.
+    forked_from: Option<String>,
 }
 
 impl SessionRecorder {
@@ -166,6 +172,7 @@ impl SessionRecorder {
             next_id: id,
             conversation: alter_zero::llm::hooks::ConversationCell::default(),
             generation: 0,
+            forked_from: None,
         }
     }
 
@@ -366,11 +373,21 @@ impl SessionRecorder {
         // records that at creation, a kept record belonging to the old file.
         self.written = None;
         self.keep_record = false;
+        // It is no copy of anything, unless the fork starting it says so.
+        self.forked_from = None;
         // …and has an id of its own from this moment, so the
         // `SessionStart(clear)` that announces it already names the id its
         // file will carry (docs/extensions/hooks.md).
         self.next_id = session_id();
         self.publish_conversation();
+    }
+
+    /// A fork starts its conversation (`docs/sessions/fork.md`): a new one,
+    /// as [`start_new`](Self::start_new) starts it, whose file names
+    /// `forked_from`, the conversation it is a copy of, in its meta.
+    pub(crate) fn start_fork(&mut self, forked_from: Option<String>) {
+        self.start_new();
+        self.forked_from = forked_from;
     }
 
     /// Show the conversation at `path` — held by another alter-zero —
@@ -532,6 +549,7 @@ impl SessionRecorder {
             model: self.model.clone(),
             originator: "alter-zero".to_string(),
             version: env!("CARGO_PKG_VERSION").to_string(),
+            forked_from: self.forked_from.clone(),
         };
         let mut head = format!("{}\n", session::meta_line(&meta, &meta.timestamp));
         // The session's model, right after the meta (docs/sessions/session-model.md).
@@ -557,7 +575,8 @@ impl SessionRecorder {
     /// conversation. The usage lines stay the original's, whose requests they
     /// were (`docs/sessions/rollout-records.md`); copied, each would count
     /// twice. The fork's file is written at once, not at the next turn, so the
-    /// `SessionStart` that announces it names its transcript.
+    /// `SessionStart` that announces it names its transcript, and its meta
+    /// names the original ([`start_fork`](Self::start_fork)).
     pub(crate) fn fork(
         &mut self,
         history: &[HistoryItem],
@@ -566,13 +585,14 @@ impl SessionRecorder {
     ) {
         self.sync(history, generation);
         self.part_pictures(history, own);
+        let original = self.session_id().map(str::to_string);
         let checkpoints = std::mem::take(&mut self.checkpoints);
         let kept = if self.keep_record {
             self.written.take()
         } else {
             None
         };
-        self.start_new();
+        self.start_fork(original);
         self.checkpoints = checkpoints;
         self.keep_record = kept.is_some();
         self.written = kept;
@@ -739,6 +759,7 @@ mod tests {
             model: "dummy".into(),
             originator: "alter-zero".into(),
             version: "0.1.0".into(),
+            forked_from: None,
         }
     }
 
@@ -953,6 +974,7 @@ mod tests {
         let mut recorder = recorder(dir.path());
         recorder.sync(&[message("one")], 0);
         let original = recorder.active_path().expect("created").to_path_buf();
+        let original_id = recorder.session_id().expect("its id").to_string();
         recorder.record_checkpoint(checkpoint::Checkpoint {
             after: 1,
             commit: "c1".into(),
@@ -970,6 +992,7 @@ mod tests {
         let left = read_back(&original);
         assert_eq!(left.items.len(), 2, "the original, whole at the fork");
         assert_eq!(left.usage.len(), 1, "its requests stay with it");
+        assert_eq!(left.meta.forked_from, None, "the original is no copy");
 
         let fork = recorder.active_path().expect("written now").to_path_buf();
         assert_ne!(fork, original);
@@ -980,7 +1003,40 @@ mod tests {
         assert_eq!(carried.checkpoints, left.checkpoints, "the chain, too");
         assert_eq!(recorder.checkpoints().len(), 1);
         assert!(carried.usage.is_empty(), "no request billed twice");
+        assert_eq!(
+            carried.meta.forked_from,
+            Some(original_id),
+            "the fork names the conversation it copies"
+        );
         assert_eq!(rollouts(dir.path()).len(), 2);
+    }
+
+    /// `f`'s fork names the conversation it copies too
+    /// (`docs/sessions/fork.md`), and the `/clear` after it starts a
+    /// conversation that is no copy of anything.
+    #[test]
+    fn a_forks_file_names_the_conversation_it_copies() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        recorder.start_fork(Some("original-id".into()));
+        recorder.sync(&[message("one")], 0);
+        let fork = recorder
+            .active_path()
+            .expect("the fork's file")
+            .to_path_buf();
+        assert_eq!(
+            read_back(&fork).meta.forked_from.as_deref(),
+            Some("original-id")
+        );
+        recorder.start_new();
+        recorder.sync(&[message("fresh")], 1);
+        let fresh = recorder.active_path().expect("the new file").to_path_buf();
+        assert_ne!(fresh, fork);
+        assert_eq!(
+            read_back(&fresh).meta.forked_from,
+            None,
+            "a /clear is no fork"
+        );
     }
 
     /// Each conversation deletes the pictures its rewinds and edits let go

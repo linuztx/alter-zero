@@ -77,9 +77,10 @@ would take the `/f` + Enter that toggles `/fast`.
 2. `SessionRecorder::fork` records the fork:
    1. It **syncs** the original, so its file holds every item up to the fork.
    2. It **gives the original pictures of its own** (below).
-   3. It **moves on** as `/clear` does (`start_new`): the original's lock is
-      let go, so another alter-zero, or this one's `/resume`, can take it. The
-      fork gets a new id.
+   3. It **moves on** as `/clear` does (`start_fork`, which is `start_new`
+      plus one field): the original's lock is let go, so another
+      alter-zero, or this one's `/resume`, can take it. The fork gets a new
+      id, and its meta line names the original (`forked_from`, below).
    4. It **carries the conversation over.** The checkpoint chain comes along,
       so a backtrack in the fork still restores the working tree to a turn
       before the fork (`docs/sessions/checkpoint.md`). History indices are
@@ -127,13 +128,27 @@ The rewrite clones only the messages that carry a picture; every other item is
 serialized from the history as it is. A picture already gone keeps its path,
 and a conversation with no pictures is not rewritten at all.
 
+### The record of what a fork copied
+
+A fork's `session_meta` line carries `forked_from`, the id of the
+conversation it is a copy of, as codex's carries `forked_from_id`. Without
+it, nothing on disk says how two files that open on the same history are
+related, or which of them is the original. Both forks write it: `/fork`
+names the conversation it leaves behind, and the open-elsewhere `f` names
+the one another alter-zero holds (`docs/sessions/session-lock.md`).
+
+`SessionRecorder::start_fork` sets it and `start_new` clears it, so a `/clear`
+in the fork starts a conversation that names nothing. The field is optional
+and omitted when absent (`session::SessionMeta`): every other file is written
+exactly as before, and an older build reads a fork's file as any other.
+Nothing in alter-zero reads it back yet; it is there for whoever reads the
+rollouts.
+
 ## Known divergences from codex
 
 - **No name argument.** Commands here take no arguments (`command_query`), and
   conversations have no names. The `/resume` picker lists the fork and the
   original under the same first message, the most recently updated first.
-- **No `forked_from_id`.** Nothing would read it yet. The rollout format
-  allows adding it later as an optional field (`docs/sessions/resume.md`).
 - **No transcript line.** Codex writes two info cells. Here a toast says it,
   because a committed line would either be lost on the next purge rebuild or,
   recorded as a `system` history item, reach the model as a `[system]` note.
@@ -145,9 +160,13 @@ and a conversation with no pictures is not rewritten at all.
   unchanged. `src/app/tests/commands.rs`
   (`slash_f_still_reaches_the_first_tier_ahead_of_fork`) pins the palette
   order.
+- `src/session.rs`: a meta line's `forked_from` round-trips, and a
+  conversation no fork made carries none.
 - `src/tui/recorder.rs`: the original left whole and let go, the fork's file
-  written at once with the checkpoints and without the usage, the pictures
-  parted, and a kept model record carried over.
+  written at once with the checkpoints and without the usage, naming the
+  original, the pictures parted, and a kept model record carried over;
+  `start_fork` names the original and the `/clear` after it names nothing.
 - Smoke phase `181-fork.sh`: a `/fork` in the offline demo leaves two
-  rollouts with the same transcript, both listed by `/resume`, and the next
-  turn lands only in the fork.
+  rollouts with the same transcript, the fork's meta naming the original,
+  both listed by `/resume`, and the next turn lands only in the fork. Phase
+  `180-openelsewhere.sh` checks that `f`'s fork names the original too.
