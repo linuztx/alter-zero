@@ -189,4 +189,27 @@ mod tests {
             assert!(!invalid_regex(matcher), "{matcher:?} is valid");
         }
     }
+
+    #[test]
+    fn perl_classes_and_case_folding_cover_all_of_unicode() {
+        // `\w`, `\d`, `\s`, `\b` and `(?i)` mean what they always meant: the
+        // regex keeps the tables behind them (docs/extensions/hooks.md).
+        assert!(matches(Some(r"^\w+$"), "créer"));
+        assert!(matches(Some(r"^\d+$"), "٣٤"));
+        assert!(matches(Some(r"^a\sb$"), "a\u{2003}b"));
+        assert!(matches(Some(r"\bécrire\b"), "un écrire"));
+        assert!(matches(Some("(?i)^ÉCRIRE$"), "écrire"));
+    }
+
+    #[test]
+    fn a_unicode_property_class_is_an_invalid_matcher() {
+        // The regex is built without the Unicode property tables, which a
+        // tool name has no use for (docs/performance/binary-size.md): such a
+        // matcher is reported and matches nothing, like any other that does
+        // not compile.
+        for matcher in [r"^\p{Greek}+$", r"\pL", r"\p{Lu}", r"\p{Alphabetic}"] {
+            assert!(invalid_regex(Some(matcher)), "{matcher:?}");
+            assert!(!matches(Some(matcher), "bash"), "{matcher:?}");
+        }
+    }
 }

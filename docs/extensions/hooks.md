@@ -132,11 +132,15 @@ with no offsetting saving, and we compile it instead. A matcher that fails to
 compile is warned about and skipped.
 
 Once `regex` was this crate's alone, its `perf` features were dropped
-(`default-features = false`, `std` + `unicode`): the lazy and one-pass DFAs,
-the backtracker and the `aho-corasick` prefilters speed up searches through
-long texts, and a matcher is only ever tried against a tool name. The crate
-promises the same matches with or without them, `unicode` keeps `\w`, `\d`
-and `(?i)` as they were, and the binary is 0.57 MB smaller
+(`default-features = false`): the lazy and one-pass DFAs, the backtracker and
+the `aho-corasick` prefilters speed up searches through long texts, and a
+matcher is only ever tried against a tool name. The crate promises the same
+matches with or without them, and the binary is 0.57 MB smaller. Of the
+Unicode data, `unicode-perl` and `unicode-case` stay, so `\w`, `\d`, `\s`,
+`\b` and `(?i)` cover all of Unicode as they always did; the property
+classes — `\p{Greek}`, `\pL`, `\p{Alphabetic}` — do not compile, and such a
+matcher is warned about and skipped like any other that does not. A tool
+name has no use for them, and their tables were another 0.25 MB
 (`docs/performance/binary-size.md`).
 
 **Tool names answer to both spellings.** The match query for the tool events

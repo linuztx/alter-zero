@@ -7,7 +7,9 @@ is a download for every install and a disk cost for every machine, so it was
 measured before anything changed, the way `docs/performance/build-time.md` measures
 compile time and `docs/performance/memory.md` measures RSS: what the bytes are, which
 knobs move them, and what each knob costs at runtime. This page is that
-measurement, what it changed, and what it refused.
+measurement, what it changed, and what it refused — twice: a first pass that
+gave the release its own profile, and a second, when the goal became the
+smallest binary the code allows (*The second pass*, below).
 
 ## The measurement
 
@@ -194,7 +196,8 @@ and the inlining — and every one of them only makes a search faster. The
 PikeVM, which every build keeps, finds the same matches: that is the `regex`
 crate's own guarantee for its features, and a matcher is tried against a tool
 name a few bytes long, where the PikeVM answers in microseconds. `unicode`
-stays, so `\w`, `\d` and `(?i)` mean exactly what they meant. Nothing else in
+stayed, so `\w`, `\d` and `(?i)` meant exactly what they meant (the second
+pass kept those and dropped the rest of it, below). Nothing else in
 the dependency graph turned `perf` on, so the trim is real: on the `dist`
 build, 19,167,696 → **18,599,080 bytes** (−0.57 MB, 403 KB of it code), the
 `gzip -9` 8,750,011 → 8,532,140. `hooks::matcher`'s tests are the check that
@@ -216,6 +219,51 @@ the matchers still select what they selected.
 The archive shrinks less than the binary because what went first is what
 compressed best: symbol names and unwind tables are repetitive text, the code
 that remains is not.
+
+## The second pass: as small as it goes
+
+Measured again once the code had grown — on the same kind of machine (4
+cores, 15 GB, rustc 1.94.1) — the `dist` binary was **21,013,352 bytes**,
+2.4 MB more than the first pass left it, and its release archive 9,670,842. Where those bytes were (`readelf -S`, as above; the code includes
+the 3.4 MB `.text.idle` of `docs/performance/text-layout.md`):
+
+| | bytes | share |
+| --- | --- | --- |
+| code | 13,680,533 | 65.1% |
+| read-only data | 2,895,196 | 13.8% |
+| unwind tables | 1,520,148 | 7.2% |
+| relocated data | 866,552 | 4.1% |
+| symbol table | 2,007,824 | 9.6% |
+| everything else | 37,783 | 0.2% |
+
+Under fat LTO `cargo bloat` attributes poorly, so the code was read off the
+symbol table instead (`nm -S`), function by function: 44% of it is the
+app's own, and the rest no one crate dominates. What the first pass could not
+see from crate totals was **the same function compiled more than once** —
+a generic built once per type it is used with — and data no caller needs.
+Each change below is one of those, or a knob the first pass refused and the
+new goal reweighed. The sizes are cumulative, each on top of the one before.
+
+### `regex` without its Unicode property tables: −254 KB
+
+```toml
+regex = { version = "1", default-features = false, features = ["std", "unicode-perl", "unicode-case"] }
+```
+
+`unicode` is seven features of tables, and a matcher needs two: `unicode-perl`
+behind `\w`, `\d`, `\s` and `\b`, and `unicode-case` behind `(?i)`, so those
+cover all of Unicode as before (`hooks::matcher`'s tests hold both). The rest
+— general categories, scripts, ages, the boolean properties, the break
+properties — exist for `\p{Greek}` and its kin, which a tool name has no use
+for; a matcher using one now fails to compile, and is warned about and
+skipped like any other that does (`docs/extensions/hooks.md`).
+
+Dropping the feature alone moved nothing. The vendored `syntect` depends on
+`regex-syntax` with its default features — for one function, `escape`, that
+needs none of them — and Cargo unifies features across the graph, so the
+tables came back through it. `vendor/syntect/Cargo.toml` now asks for none
+(`vendor/README.md`). Together: **20,759,248 bytes** (−254,104, nearly all of
+it `.rodata`), the archive 9,616,146.
 
 ## Measured and refused
 

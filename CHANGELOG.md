@@ -32,6 +32,15 @@ release heading when a version is cut.
   command, key and command-line option and a troubleshooting page. The
   README links each one from where it is relevant (`docs/guides/README.md`).
 
+### Changed
+
+- **A smaller release binary.** Hook matchers no longer carry the Unicode
+  property tables behind `\p{Greek}` and its kin, which a tool name has no
+  use for, and the Linux x86_64 binary is 0.25 MB smaller. `\w`, `\d`, `\s`,
+  `\b` and `(?i)` still cover all of Unicode; a matcher that uses a property
+  class is skipped with a warning, like one that does not compile
+  (`docs/performance/binary-size.md`).
+
 ### Fixed
 
 - **Much less CPU while the app waits on you.** Left at a permission prompt

@@ -14,6 +14,12 @@
   context already on the include stack. No grammar two-face bundles has an
   include cycle, so this never fires today; it stays because #709 carries it
   and a grammar update could add one.
+- `Cargo.toml` — `default-features = false` on `regex-syntax`, nothing else.
+  syntect calls one function of it, `escape`, which needs none of its
+  features, but the published manifest takes the defaults, and Cargo's
+  feature unification then gave the app's own `regex` every Unicode property
+  table it had left out on purpose: 0.25 MB of the binary
+  (`docs/performance/binary-size.md`).
 
 ### Why
 
@@ -51,14 +57,15 @@ it. Review a change here like first-party code.
 
 ### Checking this copy
 
-Everything but the two files above is byte-identical to the published crate:
+Everything but the three files above is byte-identical to the published crate:
 
 ```sh
 curl -sSfL -o syntect-5.3.0.crate https://static.crates.io/crates/syntect/syntect-5.3.0.crate
 sha256sum syntect-5.3.0.crate  # 656b45c05d95a5704399aeef6bd0ddec7b2b3531b7c9e900abbf7c4d2190c925
 tar -xzf syntect-5.3.0.crate
 diff -rq syntect-5.3.0/src vendor/syntect/src  # only parser.rs and syntax_definition.rs
-for f in Cargo.toml LICENSE.txt Readme.md; do cmp syntect-5.3.0/$f vendor/syntect/$f; done
+diff syntect-5.3.0/Cargo.toml vendor/syntect/Cargo.toml  # only regex-syntax's default-features
+for f in LICENSE.txt Readme.md; do cmp syntect-5.3.0/$f vendor/syntect/$f; done
 ```
 
 The published crate also carries tests, examples, benches and assets that are

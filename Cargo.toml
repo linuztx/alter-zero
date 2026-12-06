@@ -116,9 +116,12 @@ url = "2"
 # backtracker and the literal prefilters (the whole of `aho-corasick`) — which
 # only ever make a search faster: a matcher is tried against a tool name a few
 # bytes long, so the PikeVM every build keeps answers in microseconds, and the
-# regex crate promises the same matches with or without them. `unicode` stays,
-# so `\w`, `\d` and `(?i)` mean exactly what they meant (docs/performance/binary-size.md).
-regex = { version = "1", default-features = false, features = ["std", "unicode"] }
+# regex crate promises the same matches with or without them. Of `unicode`,
+# `unicode-perl` and `unicode-case` stay, so `\w`, `\d`, `\s`, `\b` and `(?i)`
+# mean exactly what they meant; the property tables behind `\p{Greek}` and its
+# kin (0.25 MB) go, since a tool name has no use for them, and such a matcher
+# is reported as one that does not compile (docs/performance/binary-size.md).
+regex = { version = "1", default-features = false, features = ["std", "unicode-perl", "unicode-case"] }
 # The model's interactive shells (`bash` with `tty`, `bash_session` —
 # docs/tools/interactive-shell.md) read a pseudo-terminal's byte stream two ways.
 # `vt100` is the screen: an emulator at the pty's size (no scrollback, ~150 KB

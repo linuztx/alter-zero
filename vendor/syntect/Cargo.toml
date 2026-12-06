@@ -203,6 +203,7 @@ optional = true
 [dependencies.regex-syntax]
 version = "0.8"
 optional = true
+default-features = false
 
 [dependencies.serde]
 version = "1.0"
