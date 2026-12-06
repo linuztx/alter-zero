@@ -1,0 +1,78 @@
+# Startup — what runs before the first frame
+
+## What is held
+
+A relaunch paints its first frame a few milliseconds after the terminal
+answers its startup question. What runs before that frame is what the frame
+needs; work that only matters later waits for later, and nothing on the way
+starts another process unless a feature that is on needs one.
+
+The work before the first frame is not hidden by anything: the terminal sits
+in raw mode with a blank prompt row until it is done. Every launch pays it,
+and a launch is something people do dozens of times a day.
+
+## The probe
+
+`examples/startup_probe.rs` is the terminal. It starts the real binary in a
+pseudo-terminal, answers its startup query through the session emulator
+(`pty::screen::Screen`), and times two moments from the spawn: **query**, when
+the app's startup query arrives (the process is loaded, the runtime started,
+raw mode on), and **frame**, the end of the first synchronized update after
+the answer.
+
+```bash
+cargo build --release && cargo run --release --example startup_probe
+cargo run --release --example startup_probe -- --offline --runs 41
+cargo run --release --example startup_probe -- --env ALTER_ZERO_CHECKPOINTS=1
+```
+
+The spawn goes through `setsid`, a shell and `env`, which cost more than the
+app's own startup. So every app launch is paired with a launch of a
+**stand-in** just before it: the probe itself re-run as a program that puts
+the terminal in raw mode, asks the same question and paints one empty frame
+when it is answered. The report closes on the median of the per-pair
+differences — the app's own time to its query, from the answer to its first
+frame, and in all. Pairing is what makes the numbers repeatable: two separate
+batches, minutes apart on a busy machine, drifted far enough apart to report a
+negative time to the query.
+
+Every launch shares one throwaway home and config home and starts in a small
+generated project, after two warm-up launches that pay the first run's writes,
+so what is timed is an ordinary relaunch. By default a provider is configured
+(a stub on a closed loopback port; nothing on the way to the first frame calls
+it); `--offline` times the offline demo, `--cwd DIR` starts somewhere else and
+`--env KEY=VALUE` adds to the environment. Telemetry and the update check are
+off, so nothing leaves the machine.
+
+Everything below is the release binary on a 120×40 terminal, on a 4-core
+x86-64 Linux container (glibc 2.39) whose `PATH` has 16 entries, `git` in the
+14th. "Own" times are the probe's medians over 31 pairs.
+
+## Where the time went
+
+Before this work the app's own time was **5.7 ms**: 0.6 ms to its query and
+5.1 ms from the answer to its first frame, with a provider configured and
+checkpoints off (the default).
+
+The part from `main` to the first frame was taken apart with timing marks put
+in `tui::bootstrap` for the investigation (not kept). Of 5.9 ms there:
+
+| Step | Median | What it was |
+| --- | --- | --- |
+| The `/settings` **Checkpoints** row's availability | 1.53 ms | `git --version`, spawned at every launch, checkpoints on or off |
+| Building the backend | 0.87 ms | each of seven `LlmBackend::with_*` steps rebuilt the whole tool set: the schemas, their `ToolDefinition` strings, the client's copy |
+| The built-in sync | 0.65 ms | a SHA-256 of every built-in skill and agent file, on disk and embedded, to find the few that changed |
+| `providers.toml` and `.env` | 0.2 ms a read, three reads | read separately for image generation's provisional state, the MCP servers' protected environment, and the model session |
+| The startup query's round trip | 0.37 ms | the terminal's answer; the probe answers at once, a real terminal at its own pace |
+| MCP sources and manager | 0.27 ms | one of the three provider reads is in here |
+| The backend's info for the footer and agent views | 0.28 ms | |
+| The first draw | 0.24 ms | |
+| Some forty other steps | 1.4 ms | none above 0.14 ms |
+
+The 0.6 ms before the query is the loader and the runtime: mapping the
+binary, the relocations a position-independent executable needs, tokio, the
+CLI. The two ways to make the loader's share smaller were already weighed and
+refused for reasons that have not changed: packed relative relocations need a
+newer glibc than the release promises, and a fixed-address executable gives
+up address-space randomisation (`docs/performance/binary-size.md`
+*Linker settings*, `docs/performance/text-layout.md`).

@@ -47,7 +47,7 @@ use and extending the agent. Every other folder here is design notes.
 | [sessions/](sessions/) | Rollout files and `/resume`, rollout records, filesystem checkpoints, the per-session model |
 | [cli/](cli/) | Flags, `--help`, `--continue`/`--resume`, `[PROMPT]`, headless `-p`, the `mcp` subcommand, running inside herdr |
 | [distribution/](distribution/) | Releases and install scripts, npm, AUR, Docker, the update check, telemetry |
-| [performance/](performance/) | Measured budgets: memory, idle CPU, the idle text layout, input latency, binary size, build time |
+| [performance/](performance/) | Measured budgets: memory, idle CPU, the idle text layout, input latency, startup, binary size, build time |
 | [testing/](testing/) | The smoke suite and the dummy backend |
 
 [credits.md](credits.md) lists the protocols, libraries and resources the app
@@ -100,7 +100,7 @@ For a whole area:
 | `scripts/smoke.sh`, `scripts/smoke/` | [testing/smoke](testing/smoke.md) |
 | `scripts/release.sh`, `scripts/release/`, `install.sh`, `install.ps1`, `.github/workflows/` | [distribution/release](distribution/release.md) |
 | `npm/`, `aur/`, `docker/`, `telemetry/` | [distribution/npm](distribution/npm.md), [distribution/aur](distribution/aur.md), [distribution/docker](distribution/docker.md), [distribution/telemetry](distribution/telemetry.md) |
-| `tests/*_memory.rs`, `examples/*_probe.rs` | [performance/memory](performance/memory.md), [performance/input-latency](performance/input-latency.md) |
+| `tests/*_memory.rs`, `examples/*_probe.rs` | [performance/memory](performance/memory.md), [performance/input-latency](performance/input-latency.md), [performance/startup](performance/startup.md) |
 | `vendor/` | [`vendor/README.md`](../vendor/README.md), [performance/input-latency](performance/input-latency.md) |
 
 ## Find the page for a slash command
@@ -268,6 +268,7 @@ message — is the page of that name below.
 | [smoke](testing/smoke.md) | testing |
 | [spinner](screen/spinner.md) | screen |
 | [sponsor](slash-commands/sponsor.md) | slash-commands |
+| [startup](performance/startup.md) | performance |
 | [status-indicator](screen/status-indicator.md) | screen |
 | [strip-flow](architecture/strip-flow.md) | architecture |
 | [subagents](agents/subagents.md) | agents |

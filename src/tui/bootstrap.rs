@@ -15,6 +15,10 @@
 //! initialize yields no checkpoints, a session that can't be recorded is simply
 //! not recorded. The TUI always starts.
 //!
+//! Everything here runs before the first frame, with the terminal in raw mode
+//! and nothing painted: what a step costs and what was moved out of the way is
+//! in `docs/performance/startup.md`.
+//!
 //! [`Session::shutdown`] is the mirror image, and its rule is *bounded*: stop
 //! the backend without joining it (the interrupt-lag freeze), give a `!` shell
 //! runner a short window to reap its child so a reparented process can't outlive
