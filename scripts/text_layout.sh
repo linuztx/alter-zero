@@ -428,7 +428,10 @@ cmd_profile() {
 	else
 		names="$(mktemp -d)"
 	fi
-	local profile bin name secs runs=()
+	local profile bin name secs runs=() binaries=()
+	# Both binaries are built and checked before either is profiled, so a
+	# stripped dist binary is refused at once rather than after the release
+	# binary's minutes under callgrind.
 	for profile in release dist; do
 		bin="$target/$profile/alter-zero"
 		if [ "$build" = 1 ]; then
@@ -440,7 +443,11 @@ cmd_profile() {
 		fi
 		[ -x "$bin" ] || die "$bin is not built (drop --no-build)"
 		has_symbols "$bin" || die "$bin has no symbol table to name what ran by — build it with --config profile.dist.strip=false, or drop --no-build"
-		bin="$(readlink -f "$bin")"
+		binaries+=("$profile:$(readlink -f "$bin")")
+	done
+	for bin in "${binaries[@]}"; do
+		profile="${bin%%:*}"
+		bin="${bin#*:}"
 		# The configured session is watched the longest: long enough for the
 		# banner mascot's nap, which every scenario would run the same.
 		for name in configured first-run plugins; do
