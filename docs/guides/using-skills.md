@@ -45,10 +45,16 @@ command.
 
 ## Turn skills on or off
 
-`/skills` lists every skill it found, with `✔ enabled` or `◯ disabled`. Type to
-search, and press **Space** or **Enter** to switch the highlighted one. The
-choice is kept for the current directory, and a disabled skill isn't offered
-to the agent there.
+Open `/skills` and type part of a name or description. For example, search
+for `PDF` to find `jina-reader`. Use **↑** and **↓** to see each match's
+description and the `$name` you can use in a message. The preview sits
+beside the list in a wide terminal and below it in a narrow one. In a short
+terminal, the preview gives way to the search field and highlighted skill.
+
+Press **Space** or **Enter** to turn the highlighted skill on (✔) or off (◯).
+The change is saved immediately for the current directory. The agent can use
+the skills you leave enabled. **Esc** clears your search, then closes the
+menu when the search is empty.
 
 **Skills** in `/settings` turns them all off for a directory, and
 `ALTER_ZERO_SKILLS=0` for a single run.

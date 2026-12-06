@@ -1562,10 +1562,15 @@ pub(super) const SETTINGS_HINT: &str = "Type to search · Enter/Space to change 
 /// The list placeholder when the search matches no setting.
 pub(super) const SETTINGS_NO_MATCH: &str = "No matching settings";
 
-// --- the inline /skills menu (docs/extensions/skills.md). Deliberately the /settings
-// menu's twin rather than a new shape: it reuses that menu's frame, its
-// value column geometry (SETTINGS_VALUE_GAP) and its two-tone value colours
-// wholesale, so the only consts it needs of its own are the words. ---
+// --- the inline /skills menu (docs/extensions/skills.md) ---
+
+/// Name columns to preserve before a narrow list drops the status words.
+pub(super) const SKILLS_MIN_NAME_COLS: usize = 8;
+/// A long skill name may take this many columns beside the preview. Its
+/// complete composer mention wraps in the preview itself.
+pub(super) const SKILLS_PREVIEW_NAME_MAX: usize = 22;
+/// Room for a readable description alongside the list.
+pub(super) const SKILLS_PREVIEW_MIN_COLS: usize = 36;
 
 /// The page's title, in the pages' one title dress
 /// (`header::page_title_line`) — the headline `/hooks` and `/mcp` open on.
@@ -1584,9 +1589,16 @@ pub(super) const SKILLS_OFF_VALUE: &str = "disabled";
 pub(super) const SKILLS_ON_MARK: &str = LOGIN_CONFIGURED_MARK;
 pub(super) const SKILLS_OFF_MARK: &str = LOGIN_UNCONFIGURED_MARK;
 
-/// The key hint pinned under the description — the menu's whole grammar
-/// (Enter toggles too, the `/settings` menu's twin key).
-pub(super) const SKILLS_HINT: &str = "Type to search · Space to toggle · Esc to cancel";
+/// The empty search field advertises both searchable parts of a skill.
+pub(super) const SKILLS_SEARCH_PLACEHOLDER: &str = "Search by name or description";
+
+/// Actions offered in the footer, chosen for the search and available width.
+pub(super) const SKILLS_HINT_MOVE: &str = "↑↓ move";
+pub(super) const SKILLS_HINT_TOGGLE: &str = "Space/Enter toggle";
+pub(super) const SKILLS_HINT_TOGGLE_SHORT: &str = "Enter toggle";
+pub(super) const SKILLS_HINT_CLEAR: &str = "Esc clear search";
+pub(super) const SKILLS_HINT_CLOSE: &str = "Esc close";
+pub(super) const SKILLS_HINT_ESC: &str = "Esc";
 
 /// The list placeholder when the search matches no skill.
 pub(super) const SKILLS_NO_MATCH: &str = "No matching skills";
@@ -1594,6 +1606,7 @@ pub(super) const SKILLS_NO_MATCH: &str = "No matching skills";
 /// The list placeholder when **nothing was discovered** — an empty list's only
 /// real question is "where should I put one?", so the answer is the row.
 pub(super) const SKILLS_NONE_FOUND: &str = "No skills found. Add one at:";
+pub(super) const SKILLS_NO_ROOTS: &str = "No skills found";
 
 /// The note under the search line when skills are off for the whole session
 /// (the `/settings` **Skills** row): the rows still browse and toggle, but

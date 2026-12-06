@@ -731,154 +731,65 @@ name is completable there — and nothing here forecloses the palette half.
 
 ## Turning one skill off: the `/skills` menu
 
-`/skills` opens the **fifth composer-replacing inline picker**. Its list is
-deliberately the `/settings` menu's twin rather than a new shape — same frame,
-same `❯` type-to-search, same aligned `{label}  {value}` column with the same
-two-tone colouring, same `(n/total)` counter, same Enter/Space grammar — under
-the header the `/hooks` and `/mcp` pages open on, in the picker family's page
-(`docs/architecture/view-flow.md` *A picker's page*):
+`/skills` replaces the composer with a searchable list of the skills discovered
+for the current directory. Typing filters names and descriptions. Up and Down
+move the selection. Enter or Space toggles the selected skill immediately and
+keeps the menu open. Esc clears a search and closes the menu when the field is
+empty. The footer shows the actions available with the current results.
 
-```
+The whole page shows up to five skills. A `→` marks the selection, and the
+counter below the names gives its position among the search results. The
+header counts the whole catalog, so filtering down to one match still shows
+how many skills are enabled overall. `SkillsMenu::enabled_count` counts only
+discovered skills, since the saved disabled set can include skills installed
+on another machine. A catalog with no skills shows `0 skills` and lists the
+paths where a `<name>/SKILL.md` can go.
+
+Each row shows the skill's name and state (`✔ enabled` or `◯ disabled`).
+When space is tight, the state mark alone leaves more columns for the name.
+The preview shows the highlighted skill's composer mention, such as
+`$web-search`, and wraps its description. With room for two columns, the
+preview sits beside the list. The column widths are based on the catalog so
+the preview stays in place as the user navigates or filters. In a narrow
+window the preview sits below the counter.
+
+```text
   Skills
-  7 skills · 7 enabled
+  2 skills · 1 enabled
 
-  ❯
+  ❯ Search by name or description
 
-  → flaredantic      ✔ enabled
-    jina-reader      ✔ enabled
-    skill-creator    ✔ enabled
-    web-search       ✔ enabled
-    yt-dlp           ✔ enabled
-    (1/7)
+  → commit-helper   ✔ enabled     $commit-helper
+    dataviz         ◯ disabled    Write a commit message in house style
+    (1/2)
 
-    Share a local port on a public URL through Cloudflare…
-
-  Type to search · Space to toggle · Esc to cancel
+  ↑↓ move · Space/Enter toggle · Esc close
 ```
 
-Five rows at a time (`SETTINGS_MENU_MAX_ROWS`), their `→` under the `❯`,
-the counter and the highlighted skill's description hanging under the names.
-The hint names Space; Enter toggles too, the `/settings` menu's twin key.
-
-Only the rows differ: one per discovered skill instead of one per knob, with
-the skill's **own description** as the line under the list — so the picker
-doubles as the browser that answers "what is this skill actually for?", which
-is the `/hooks` menu's value in the shape of the `/settings` menu.
-
-The header and the value column answer "what is on?" before a row is read:
-
-- **The title** wears the pages' one title dress (`header::page_title_line` —
-  bold, in the active theme's banner gradient), so `/skills` reads as one of
-  the composer-replacing pages rather than a bare list.
-- **The count line** — `3 skills · 2 enabled`, dim — counts what is
-  *installed*, never what the search shows: the `(n/total)` counter already
-  follows the query, so a header that shrank with it would say the same thing
-  twice. The enabled count is taken over the discovered skills
-  (`SkillsMenu::enabled_count`), never as `skills - disabled`, because the
-  off-set keeps names that are not installed here (see *Where it persists*).
-  An empty catalog reads `0 skills` alone.
-- **Each value leads with a mark** — `✔ enabled`, `◯ disabled` — the `/login`
-  rows' own pair, so the two lists that answer "is this on?" answer it with
-  one glyph. Only the check is coloured (the `/model` picker's green), the
-  circle stays dim, and the word keeps the `/settings` two-tone. When a row is
-  too narrow for the whole value the word `…`-cuts and the mark keeps its
-  seat — the `/mcp` rows' rule, since the mark *is* the state.
-
-Two notes the `/settings` menu has no need of:
-
-- a **session-off note** in the header, under the count, when the `/settings`
-  **Skills** row is off, so browsing and toggling with the master switch down
-  never reads as "my toggles do nothing". It says what state the whole catalog
-  is in, so it belongs to the header rather than between the search line and
-  the rows it filters. It costs a row only when shown and it wraps, which is
-  why the search line has no fixed row: the caret's seat is found in the built
-  page (`model_view::view_prompt_row`, `/login`'s rule). It is never shown
-  over an empty catalog — with nothing installed that row is unavailable, so
-  the session always reads as off there, and "turn them on in /settings" is
-  advice the row refuses;
-- an empty list that **names the roots** rather than just saying "none" —
-  `No skills found. Add one at:` over `~/.claude/skills/<name>/SKILL.md` — since
-  "why isn't my skill here?" is the only question an empty list ever raises.
+If the session's **Skills** switch is off and skills are installed, the
+header points to `/settings` to turn it on. The per-skill choices can still
+be changed and saved. A search with no matches keeps the query visible and
+offers Esc to clear it.
 
 ### A terminal too short for the page
 
-The whole page is eleven rows of chrome plus the rows (five at most) and the
-description: seventeen for six skills. A shorter terminal gets a **compact** page instead —
-the `/theme` picker's (`docs/rendering/theme.md`), over this list — and codex's order of
-what yields: *"optional gaps and previews yield first"*, while a header stays
-for as long as it fits (`selection_picker_layout.rs`). Here the description
-yields first — cut to one row on a terminal just short of the wrapped one,
-then gone with the `(n/total)` counter:
+`skills_view_lines` builds the page for the available height. Beside the
+list, a long preview can use the rows the list already occupies. If the
+full description would push the list off screen, an ellipsis marks where
+the preview ends. In the stacked layout the description can shrink to a
+single line. On a shorter terminal the preview and counter yield to the
+compact picker. It keeps the search field, up to three skill rows and the
+key hint, with reserved rows for the counts above and below the visible
+window. The header stays while it fits, including the session-off note
+when applicable.
 
-```
-──────────────────────────────────────────────────────────
-  Skills
-  6 skills · 6 enabled
-
-  ❯
-  ↑ 1 more above
-    dataviz         ✔ enabled
-  → haiku-writer    ✔ enabled
-    jina-reader     ✔ enabled
-  ↓ 2 more below
-  Type to search · Space to toggle · Esc to cancel
-──────────────────────────────────────────────────────────
-```
-
-and on a terminal too short for that too, the header follows them — the
-title, the count and the session-off note together, since the note is part
-of the header:
-
-```
-──────────────────────────────────────────────────────────
-  ❯
-  ↑ 1 more above
-    dataviz         ✔ enabled
-  → haiku-writer    ✔ enabled
-    jina-reader     ✔ enabled
-  ↓ 2 more below
-  Type to search · Space to toggle · Esc to cancel
-──────────────────────────────────────────────────────────
-```
-
-The search line, `COMPACT_LIST_ROWS` (3, the whole family's compact window)
-rows and the hint always stay. Before this the page bottom-anchored on a short
-terminal like every framed view, which kept the description, the hint and the
-bottom of the list on screen and flowed the search line and the top of the
-list into scrollback — so the row Enter would toggle could be off screen
-(`a_short_terminal_keeps_the_skill_choices_on_screen`). The overflow rows are
-codex's reserved arrow slots, as on `/theme`: the `↑` directly under the
-search line, the `↓` directly over the hint, each blank when nothing is hidden
-that way, so the page is one height at every selection; and the value column
-is sized off **every** listed row rather than the three in view, so it holds
-still as ↑/↓ scroll the window
-(`the_compact_page_holds_still_across_selections`). A list with nothing to
-choose from — a search matching nothing, an empty catalog — has no window to
-compact, so only its header yields.
-
-The choice is the page builder's: `skills_view_lines` takes the rows the page
-may have and builds the first of four pages that fits them
-(`first_page_that_fits`) — whole, whole with the description cut to one row,
-compact with the header, compact without it. The cut step is there because
-descriptions wrap to different heights: the whole page's height moves with
-the selection, so a terminal at the edge, deciding on that height alone,
-flipped between the whole and the compact page as ↑/↓ crossed a long
-description. Cut to one row it is one height at every selection, and the
-list shrinks only on a terminal too short for that
-(`a_long_description_is_cut_to_one_row_before_the_list_shrinks`). Those rows
-are the terminal's (a
-composer-replacing view keeps its rows and the streaming strip above it gives
-way, `view_split`), and every reader of the page — the reserved height, the
-paint, the cursor seat, the flow — passes either that height or the region
-already reserved for the page, which always builds the same page. The cursor
-seat already finds the search line in the built page (`view_prompt_row`), so
-it follows the header away for free. On a terminal shorter still the compact
-page sheds what is left one row at a time and never its search line
-(`docs/architecture/view-flow.md` *Below the compact page*) — the `↑`/`↓` pair, the
-rules, the rows down to the highlighted skill, the hint — so the page
-fits at every height and nothing flows; an empty list puts its placeholder
-in the list's place and sheds the same way. `smoke.sh` Phase 77b drives all
-three pages and a toggle on the compact one, Phase 139 the menu on 7 rows.
+At smaller heights the shared compact layout gives up its overflow rows,
+rules, list rows and hint in steps. Two rows suffice for the query and
+highlighted skill. A single row keeps the search field. The caret follows
+the prompt in the built page, including when the session-off note wraps or
+the header gives way. The same page builder supplies the height, paint
+and cursor position. The shared rules are in
+`docs/architecture/view-flow.md` under *Below the compact page*.
 
 ### What a toggle changes
 

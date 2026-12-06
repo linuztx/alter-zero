@@ -44,6 +44,14 @@ release heading when a version is cut.
   exits 1 instead, naming the conversation's id
   (`docs/sessions/session-lock.md`).
 
+### Changed
+
+- **Browse skills by what they do.** The `/skills` menu shows the highlighted
+  skill's description and the `$name` to use in a message. Wide terminals
+  show the preview beside the list. Narrow ones stack it below. The search
+  field shows that you can filter by name or description, and the footer
+  tells you when Esc clears the search and when it closes the menu.
+
 ### Fixed
 
 - **Faster startup.** Every launch in a project directory ran `git

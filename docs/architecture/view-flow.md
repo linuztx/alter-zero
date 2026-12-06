@@ -161,7 +161,9 @@ the same thing in the same place on every one (`model_view`'s
   `(n/total)` counter, the highlighted row's description, `/model`'s
   `Model Name:` line and its failed providers' reasons. The title, the search
   line, a placeholder standing in the list's place and the hint keep the
-  frame's inset.
+  frame's inset. Where the terminal has room for a preview beside the list,
+  `/skills` shows the selected skill's `$name` and wrapped description in
+  that column. The preview moves below the list in a narrow terminal.
 - **A header names the page**: a title in the pages' title dress over one dim
   line — `/skills`' catalog count, or for the others what a choice changes and
   where it is kept (`Changes take effect at once and persist across
@@ -199,10 +201,10 @@ complete first, and what yields is what the choices don't need, in codex's
 order (`selection_picker_layout.rs`: *"optional gaps and previews yield
 first; headers, tabs, search, and at least one result remain visible"*):
 
-1. a long description is cut to one row (`Description::OneRow`), where the
-   page has one — a wrapped description moves the page's height with the
-   selection, and a page deciding on that height alone flipped between its
-   whole and its compact layout as ↑/↓ crossed a long one;
+1. a long description under the list is cut to one row
+   (`Description::OneRow`). A wide `/skills` preview beside the list can use
+   the full height of that column before cutting its text. This keeps the
+   list in view as ↑/↓ moves between descriptions of different lengths.
 2. the description, a preview and the `(n/total)` counter go, and the list
    becomes a `COMPACT_LIST_ROWS` (3) window between two reserved overflow
    slots (`model_compact_list`), under the header while the header still fits

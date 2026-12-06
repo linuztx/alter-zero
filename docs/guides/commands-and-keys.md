@@ -168,7 +168,7 @@ Some pages add their own:
 | `/model` | **Ctrl+R** fetches the model lists again |
 | `/resume` | **Tab** then **←/→** switches between this directory and all sessions, and between sorting by update and creation time |
 | `/settings` | **Enter** or **Space** changes the highlighted setting |
-| `/skills` | **Space** turns the highlighted skill on or off |
+| `/skills` | **Enter** or **Space** turns the highlighted skill on or off for this directory |
 | `/effort` | **←/→** move the slider, **d** goes back to the model's default |
 | `/usage` | **r** refreshes, **c** copies the link to the provider's usage page |
 | `/secrets` | **n** adds, **c** copies the placeholder, **d** twice deletes |

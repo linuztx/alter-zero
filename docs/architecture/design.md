@@ -642,6 +642,12 @@ an installer.
   the green `● Skill(name)` cell, the context replay and the
   rollout round-trip all come for free (deliberately not codex's eager
   `<skill>` injection, which exists because codex has no skill tool).
+- **The inline `/skills` browser** (`docs/extensions/skills.md`) puts the
+  highlighted skill's `$name` and description beside the list when both
+  columns fit. In a narrow terminal the preview sits below the list. On
+  short terminals it yields space to the search field and selected skill.
+  The search field names what can be searched. The footer follows the
+  current results and the action Esc takes. Per-skill toggles save immediately.
 - **`.agents/` is read where Codex reads it** (`docs/config/agents-dir.md`): skills
   from `~/.agents/skills` and from `.agents/skills` in every directory from
   the cwd up to the project root, between `.alter-zero/skills` and

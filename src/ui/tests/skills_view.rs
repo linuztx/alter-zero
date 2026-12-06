@@ -5,7 +5,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use super::*;
 use crate::skills::SkillMetadata;
 use crate::ui::theme::{
-    GAP_ROWS, SKILLS_HINT, SKILLS_NO_MATCH, SKILLS_NONE_FOUND, SKILLS_OFF_MARK, SKILLS_ON_MARK,
+    GAP_ROWS, SKILLS_NO_MATCH, SKILLS_NONE_FOUND, SKILLS_OFF_MARK, SKILLS_ON_MARK,
     SKILLS_SESSION_OFF, SKILLS_TITLE, STATUS_GAP_ROWS, STATUS_ROWS, model_active_color,
     model_meta_color, model_selected_color, settings_value_color, settings_value_off_color,
 };
@@ -18,12 +18,15 @@ const FIRST_ROW: u16 = 6;
 /// The page row the `❯` search line sits on when no note is shown.
 const SEARCH_ROW: u16 = 4;
 
+const EMPTY_SEARCH: &str = "  ❯ Search by name or description";
+const BROWSE_HINT: &str = "↑↓ move · Space/Enter toggle · Esc close";
+
 /// A terminal tall enough for any whole page here.
 const TALL: u16 = 200;
 
-/// A terminal too short for [`many_app`]'s whole page (17 rows) but tall
+/// A terminal too short for [`many_app`]'s wide page (15 rows) but tall
 /// enough for its compact page with the header kept (12 rows).
-const SHORT: u16 = 15;
+const SHORT: u16 = 14;
 
 fn meta(name: &str, description: &str) -> SkillMetadata {
     SkillMetadata {
@@ -62,6 +65,63 @@ fn render(app: &App, width: u16) -> Buffer {
 }
 
 #[test]
+fn search_controls_show_a_dim_placeholder_at_the_empty_caret() {
+    let app = skills_app();
+    let buf = render(&app, 78);
+    let (x, y) = cursor_position(buf.area, &app);
+    assert_eq!(
+        row(&buf, y, 78).trim_end(),
+        "  ❯ Search by name or description"
+    );
+    assert_eq!(x, 4);
+    assert_eq!(buf[(x, y)].fg, model_meta_color());
+}
+
+#[test]
+fn search_controls_follow_the_tail_of_a_long_unicode_query() {
+    let mut app = skills_app();
+    app.skills_menu.as_mut().expect("open").query = "too-long界界界".to_string();
+    // Four columns for the prompt, five for input, one for the caret.
+    // Only two whole double-width characters fit at the end of the query.
+    let width = 10;
+    let buf = render(&app, width);
+    let (x, y) = cursor_position(buf.area, &app);
+    let lines = crate::ui::skills_view::skills_view_lines(&app, width, buf.area.height);
+    assert_eq!(plain(&lines[usize::from(y)]), "  ❯ 界界");
+    assert_eq!(x, 8, "the caret is immediately after the shown graphemes");
+}
+
+#[test]
+fn search_controls_offer_applicable_actions_and_name_what_escape_does() {
+    let mut app = skills_app();
+    for (query, width, hint) in [
+        ("", 78, "↑↓ move · Space/Enter toggle · Esc close"),
+        ("", 26, "Enter toggle · Esc close"),
+        ("", 12, "Esc close"),
+        ("commit", 78, "Space/Enter toggle · Esc clear search"),
+        ("nothing", 78, "Esc clear search"),
+        ("nothing", 10, "Esc"),
+    ] {
+        app.skills_menu.as_mut().expect("open").query = query.to_string();
+        let lines = page(&app, width);
+        assert_eq!(
+            lines[lines.len() - 2].trim(),
+            hint,
+            "width {width}, query {query:?}"
+        );
+    }
+}
+
+#[test]
+fn search_controls_explain_an_empty_catalog_when_no_roots_are_available() {
+    let mut app = App::new();
+    app.open_skills_menu(Vec::new(), Default::default(), false, Vec::new());
+    let lines = page(&app, 78);
+    assert!(lines.iter().any(|line| line.trim() == "No skills found"));
+    assert_eq!(lines[lines.len() - 2].trim(), "Esc close");
+}
+
+#[test]
 fn every_skill_shows_its_state_and_the_first_is_marked() {
     let buf = render(&skills_app(), 78);
     let text = (0..buf.area.height)
@@ -82,7 +142,7 @@ fn every_skill_shows_its_state_and_the_first_is_marked() {
         text.contains("Write a commit message in house style"),
         "the description names the highlighted skill: {text}"
     );
-    assert!(text.contains(SKILLS_HINT), "{text}");
+    assert!(text.contains(BROWSE_HINT), "{text}");
 }
 
 /// The column `needle` starts at on row `y`, walked cell by cell: a
@@ -127,10 +187,6 @@ fn seven_app() -> App {
 
 #[test]
 fn the_whole_page_lists_five_skills_under_the_search_prompt() {
-    // The user's mock: the title over the count, a gap, the search line, a
-    // gap, five rows whose `→` sits under the `❯`, the counter and the
-    // highlighted skill's description hanging under the names, a gap, and
-    // the hint saying Space toggles.
     let rule = "─".repeat(78);
     assert_eq!(
         page(&seven_app(), 78),
@@ -139,18 +195,16 @@ fn the_whole_page_lists_five_skills_under_the_search_prompt() {
             "  Skills",
             "  7 skills · 7 enabled",
             "",
-            "  ❯",
+            "  ❯ Search by name or description",
             "",
-            "  → flaredantic     ✔ enabled",
-            "    jina-reader     ✔ enabled",
+            "  → flaredantic     ✔ enabled     $flaredantic",
+            "    jina-reader     ✔ enabled     Share a local port on a public URL",
             "    skill-creator   ✔ enabled",
             "    web-search      ✔ enabled",
             "    yt-dlp          ✔ enabled",
             "    (1/7)",
             "",
-            "    Share a local port on a public URL",
-            "",
-            "  Type to search · Space to toggle · Esc to cancel",
+            "  ↑↓ move · Space/Enter toggle · Esc close",
             rule.as_str(),
         ]
     );
@@ -242,14 +296,9 @@ fn every_value_leads_with_its_state_mark() {
     let buf = render(&skills_app(), 78);
     let on = row(&buf, FIRST_ROW, 78);
     let off = row(&buf, FIRST_ROW + 1, 78);
+    assert!(on.contains(&format!("{SKILLS_ON_MARK} enabled")), "{on:?}");
     assert!(
-        on.trim_end()
-            .ends_with(&format!("{SKILLS_ON_MARK} enabled")),
-        "{on:?}"
-    );
-    assert!(
-        off.trim_end()
-            .ends_with(&format!("{SKILLS_OFF_MARK} disabled")),
+        off.contains(&format!("{SKILLS_OFF_MARK} disabled")),
         "{off:?}"
     );
     assert_eq!(
@@ -393,7 +442,7 @@ fn an_unmatched_search_collapses_to_placeholder_and_hint() {
     assert_eq!(texts[5], "", "{texts:?}");
     assert!(texts[6].contains(SKILLS_NO_MATCH), "{texts:?}");
     assert_eq!(texts[7], "", "one gap under the placeholder: {texts:?}");
-    assert!(texts[8].contains("Type to search"), "{texts:?}");
+    assert!(texts[8].contains("Esc clear search"), "{texts:?}");
     assert!(is_rule(&texts[9]), "{texts:?}");
 }
 
@@ -607,26 +656,6 @@ fn a_long_skill_name_marks_its_cut_and_keeps_the_value_seated() {
     );
 }
 
-#[test]
-fn a_narrow_row_cuts_the_word_but_keeps_the_mark() {
-    // The `/mcp` rows' rule: when the value can't fit whole, the word `…`-cuts
-    // and the glyph survives — the mark IS the state, the word restates it.
-    let lines = crate::ui::skills_view::skills_view_lines(&skills_app(), 12, TALL);
-    let row = lines
-        .iter()
-        .map(plain)
-        .find(|l| l.trim_start().starts_with('→'))
-        .expect("the selected row");
-    assert!(
-        crate::ui::wrap::cols(row.trim_end()) <= 12,
-        "the row fits: {row:?}"
-    );
-    assert!(
-        row.contains(SKILLS_ON_MARK) && row.trim_end().ends_with('…'),
-        "the mark survives and the word marks its cut: {row:?}"
-    );
-}
-
 // --- the cursor seat (docs/architecture/view-flow.md) ---
 
 #[test]
@@ -722,19 +751,103 @@ fn is_rule(text: &str) -> bool {
 }
 
 #[test]
+fn the_skill_preview_follows_the_selection_and_holds_its_column_while_filtering() {
+    let mut app = skills_app();
+    let column = |app: &App, mention: &str| {
+        let lines = page(app, 88);
+        let first = &lines[usize::from(FIRST_ROW)];
+        let (list, _) = first
+            .split_once(mention)
+            .expect("preview beside the first row");
+        assert!(list.contains(SKILLS_ON_MARK) || list.contains(SKILLS_OFF_MARK));
+        crate::ui::wrap::cols(list)
+    };
+    let original = column(&app, "$commit-helper");
+    app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    assert_eq!(column(&app, "$dataviz"), original);
+    assert!(page(&app, 88)[usize::from(FIRST_ROW + 1)].contains("Charts and dashboards"));
+    for c in "charts".chars() {
+        app.on_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+    }
+    assert_eq!(column(&app, "$dataviz"), original);
+    assert!(page(&app, 88)[usize::from(FIRST_ROW)].contains("→ dataviz"));
+}
+
+#[test]
+fn the_stacked_preview_identifies_the_skill_even_when_its_list_name_is_cut() {
+    let mut app = App::new();
+    let name = "team:generate-accessible-release-dashboard-for-review";
+    app.open_skills_menu(
+        vec![meta(name, "Charts for release reviews")],
+        Default::default(),
+        true,
+        vec![],
+    );
+    let lines = page(&app, 34);
+    let counter = lines
+        .iter()
+        .position(|line| line.contains("(1/1)"))
+        .unwrap();
+    assert!(lines[usize::from(FIRST_ROW)].contains('…'));
+    let preview: String = lines[counter + 1..]
+        .iter()
+        .map(|line| line.trim())
+        .collect();
+    assert!(
+        preview.contains(&format!("${name}Charts for release reviews")),
+        "{lines:#?}"
+    );
+}
+
+#[test]
+fn cramped_skill_rows_keep_identifiable_names_and_both_status_marks() {
+    let lines = page(&skills_app(), 12);
+    let on = &lines[usize::from(FIRST_ROW)];
+    let off = &lines[usize::from(FIRST_ROW + 1)];
+    assert!(crate::ui::wrap::cols(on) <= 12 && crate::ui::wrap::cols(off) <= 12);
+    assert!(
+        on.contains("comm") && on.ends_with(SKILLS_ON_MARK),
+        "{on:?}"
+    );
+    assert!(
+        off.contains("data") && off.ends_with(SKILLS_OFF_MARK),
+        "{off:?}"
+    );
+}
+
+#[test]
+fn a_wide_preview_uses_the_height_of_the_list_before_cutting_its_description() {
+    let mut app = many_app();
+    let width = 88;
+    let short_height = u16::try_from(page(&app, width).len()).unwrap();
+    app.skills_menu.as_mut().unwrap().skills[0].description = "readable detail ".repeat(24);
+    let lines = page_at(&app, width, short_height);
+    let beside_list = &lines[usize::from(FIRST_ROW)..usize::from(FIRST_ROW) + 6];
+    assert!(
+        beside_list[0].contains("$commit-message-helper"),
+        "{lines:#?}"
+    );
+    assert!(
+        beside_list[1..].iter().all(|line| line.contains("detail")),
+        "{lines:#?}"
+    );
+    assert!(beside_list.last().unwrap().ends_with('…'), "{lines:#?}");
+}
+
+#[test]
 fn a_short_terminal_keeps_the_skill_choices_on_screen() {
-    // The whole page is 17 rows here. On 15, bottom-anchoring it used to
+    // The whole page is 15 rows here. On 14, bottom-anchoring it would
     // flow the search line and the highlighted row into scrollback, leaving
     // the description and the rows below the selection — nothing showed
     // what Enter would toggle. codex's short-panel rule instead: the
     // description yields first, so the search line, three skill rows and
     // the hint stay on screen.
     let app = many_app();
-    assert_eq!(page_at(&app, 78, TALL).len(), 17, "the whole page");
+    assert_eq!(page_at(&app, 78, TALL).len(), 15, "the whole page");
     let texts = page_at(&app, 78, SHORT);
     assert!(texts.len() <= usize::from(SHORT), "fits: {texts:#?}");
     assert!(
-        texts.iter().any(|t| t == "  ❯"),
+        texts.iter().any(|t| t == EMPTY_SEARCH),
         "the search line: {texts:#?}"
     );
     assert!(
@@ -749,7 +862,7 @@ fn a_short_terminal_keeps_the_skill_choices_on_screen() {
         "the rest named under them: {texts:#?}"
     );
     assert!(
-        texts.iter().any(|t| t.contains(SKILLS_HINT)),
+        texts.iter().any(|t| t.contains(BROWSE_HINT)),
         "the hint: {texts:#?}"
     );
     assert!(
@@ -778,7 +891,7 @@ fn the_compact_page_keeps_the_header_while_it_fits() {
     assert_eq!(texts[1], format!("  {SKILLS_TITLE}"), "{texts:#?}");
     assert_eq!(texts[2], "  8 skills · 7 enabled", "{texts:#?}");
     assert_eq!(texts[3], "", "{texts:#?}");
-    assert_eq!(texts[4], "  ❯", "the search line: {texts:#?}");
+    assert_eq!(texts[4], EMPTY_SEARCH, "the search line: {texts:#?}");
     assert_eq!(texts[5], "", "nothing above the first row: {texts:#?}");
     assert!(
         texts[6].starts_with("  → commit-message-helper"),
@@ -787,7 +900,7 @@ fn the_compact_page_keeps_the_header_while_it_fits() {
     assert!(texts[7].starts_with("    dataviz"), "{texts:#?}");
     assert!(texts[8].starts_with("    haiku-writer"), "{texts:#?}");
     assert_eq!(texts[9], "  ↓ 5 more below", "{texts:#?}");
-    assert_eq!(texts[10], format!("  {SKILLS_HINT}"), "{texts:#?}");
+    assert_eq!(texts[10], format!("  {BROWSE_HINT}"), "{texts:#?}");
     assert!(is_rule(&texts[11]), "{texts:#?}");
 }
 
@@ -799,7 +912,7 @@ fn a_terminal_too_short_for_the_header_drops_it_too() {
     let texts = page_at(&many_app(), 78, 11);
     assert_eq!(texts.len(), 9, "{texts:#?}");
     assert!(is_rule(&texts[0]), "{texts:#?}");
-    assert_eq!(texts[1], "  ❯", "the search line: {texts:#?}");
+    assert_eq!(texts[1], EMPTY_SEARCH, "the search line: {texts:#?}");
     assert_eq!(texts[2], "", "{texts:#?}");
     assert!(
         texts[3].starts_with("  → commit-message-helper"),
@@ -808,7 +921,7 @@ fn a_terminal_too_short_for_the_header_drops_it_too() {
     assert!(texts[4].starts_with("    dataviz"), "{texts:#?}");
     assert!(texts[5].starts_with("    haiku-writer"), "{texts:#?}");
     assert_eq!(texts[6], "  ↓ 5 more below", "{texts:#?}");
-    assert_eq!(texts[7], format!("  {SKILLS_HINT}"), "{texts:#?}");
+    assert_eq!(texts[7], format!("  {BROWSE_HINT}"), "{texts:#?}");
     assert!(is_rule(&texts[8]), "{texts:#?}");
     assert!(
         !texts.iter().any(|t| t.contains(SKILLS_TITLE)),
@@ -920,7 +1033,7 @@ fn a_page_with_nothing_to_choose_drops_only_its_header() {
     assert_eq!(texts[2], "", "{texts:#?}");
     assert!(texts[3].contains(SKILLS_NO_MATCH), "{texts:#?}");
     assert_eq!(texts[4], "", "{texts:#?}");
-    assert!(texts[5].contains(SKILLS_HINT), "{texts:#?}");
+    assert!(texts[5].contains("Esc clear search"), "{texts:#?}");
 }
 
 #[test]
@@ -1012,7 +1125,7 @@ fn the_menu_renders_the_page_its_height_reserves() {
         "the closing rule on the last row: {rows:#?}"
     );
     assert!(
-        rows.iter().any(|r| r.trim() == "❯"),
+        rows.iter().any(|r| r.trim_end() == EMPTY_SEARCH),
         "the search line: {rows:#?}"
     );
     assert!(
@@ -1021,31 +1134,23 @@ fn the_menu_renders_the_page_its_height_reserves() {
         "the highlighted skill: {rows:#?}"
     );
     assert!(
-        rows.iter().any(|r| r.contains(SKILLS_HINT)),
+        rows.iter().any(|r| r.contains(BROWSE_HINT)),
         "the hint: {rows:#?}"
     );
 }
 
 #[test]
-fn a_long_description_is_cut_to_one_row_before_the_list_shrinks() {
-    // Descriptions wrap to different heights, so the whole page's height
-    // moves with the selection; deciding whole-versus-compact on it alone
-    // flipped the page between the two as ↑/↓ crossed a long description.
-    // A terminal one row short of the wrapped description gets the whole
-    // list with the description cut to one row instead, which is one height
-    // at every selection.
+fn a_stacked_description_is_cut_to_one_row_before_the_list_shrinks() {
     let mut app = many_app();
+    let width = 54;
+    let height = u16::try_from(page(&app, width).len()).unwrap();
     let long = "Write a commit message in the house style, with a short subject and a body \
                 that explains what changed and why";
     app.skills_menu.as_mut().expect("open").skills[0].description = long.to_string();
-    let wrapped = page_at(&app, 78, TALL);
-    assert_eq!(
-        wrapped.len(),
-        18,
-        "the description wraps to two rows: {wrapped:#?}"
-    );
-    let texts = page_at(&app, 78, 17);
-    assert_eq!(texts.len(), 17, "{texts:#?}");
+    let wrapped = page(&app, width);
+    assert!(wrapped.len() > usize::from(height), "{wrapped:#?}");
+    let texts = page_at(&app, width, height);
+    assert_eq!(texts.len(), usize::from(height), "{texts:#?}");
     assert_eq!(skill_rows(&texts), 5, "the whole window stays: {texts:#?}");
     assert!(texts.iter().any(|t| t.contains("(1/8)")), "{texts:#?}");
     let description = texts
@@ -1058,7 +1163,7 @@ fn a_long_description_is_cut_to_one_row_before_the_list_shrinks() {
     );
     // A skill whose description fits one row looks the same either way.
     select(&mut app, 1);
-    assert_eq!(page_at(&app, 78, 17), page_at(&app, 78, TALL));
+    assert_eq!(page_at(&app, width, height), page(&app, width));
 }
 
 // --- a terminal shorter than the compact page keeps the search line ---
@@ -1075,12 +1180,16 @@ fn a_tiny_terminal_keeps_the_skills_search_line() {
     let app = skills_app();
     assert_sheds_to_its_search_line(
         |height| skills_page_at(&app, 78, height),
-        "",
+        "Search by name or description",
         "→ commit-helper",
-        "Space to toggle",
+        "Space/Enter toggle",
     );
     for height in 1..=10 {
-        assert_caret_on_search_line(&app, &skills_page_at(&app, 78, height), 78, "");
+        let page = skills_page_at(&app, 78, height);
+        let area = Rect::new(0, 0, 78, u16::try_from(page.len()).expect("rows"));
+        let (x, y) = cursor_position(area, &app);
+        assert_eq!(x, 4, "the caret starts before the placeholder");
+        assert_eq!(page[usize::from(y)], EMPTY_SEARCH);
     }
     let mut app = skills_app();
     app.skills_menu.as_mut().expect("open").query = "zzz".to_string();
@@ -1088,6 +1197,6 @@ fn a_tiny_terminal_keeps_the_skills_search_line() {
         |height| skills_page_at(&app, 78, height),
         "zzz",
         "No matching skills",
-        "Space to toggle",
+        "Esc clear search",
     );
 }

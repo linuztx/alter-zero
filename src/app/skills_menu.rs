@@ -1,13 +1,9 @@
 //! The inline `/skills` menu: browse the discovered skills and turn any one
 //! of them on or off.
 //!
-//! The fifth composer-replacing inline picker, and deliberately the
-//! [`super::settings`] menu's twin rather than a new shape — same frame, same
-//! `❯` type-to-search, same `{label}  {value}` column, same Enter/Space
-//! toggle. What differs is only what the rows *are*: one per discovered
-//! skill instead of one per knob, with the skill's own `description` as the
-//! line under the list, so the picker doubles as the browser that answers
-//! "what is this skill for?".
+//! The picker shares the [`super::settings`] menu's key map. Each row carries
+//! the skill's description for the preview and its enabled state for the
+//! switch. Search covers both names and descriptions.
 //!
 //! The rows are **derived, never stored** ([`App::skill_menu_rows`]) from the
 //! snapshot the boundary injects at open, so the value column can't drift
@@ -26,8 +22,7 @@ const SKILLS_PAGE: usize = TOOL_VIEW_PAGE;
 pub struct SkillMenuRow {
     /// The skill's invocable name — the left column, and what a toggle names.
     pub name: String,
-    /// The skill's own one-line description, shown under the list while this
-    /// row is highlighted.
+    /// The skill's description, previewed while this row is highlighted.
     pub description: String,
     /// Whether the model is currently offered this skill.
     pub enabled: bool,

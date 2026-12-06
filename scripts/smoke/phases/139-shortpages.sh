@@ -186,9 +186,9 @@ for skill in alpha beta; do
 done
 S139T="${S}_tiny"
 launch "$S139T" 90 7
-caret_on_search_line() { # $1 label, $2 the pane, $3 the query
-	local row cur
-	row="$(printf '%s\n' "$2" | grep -n -x -F "  ❯${3:+ $3}" | head -1 | cut -d: -f1)"
+caret_on_search_line() { # $1 label, $2 pane, $3 query, $4 optional placeholder
+	local row cur displayed="${3:-${4:-}}"
+	row="$(printf '%s\n' "$2" | grep -n -x -F "  ❯${displayed:+ $displayed}" | head -1 | cut -d: -f1)"
 	if [ -z "$row" ]; then
 		fail "$1: the search line is not on screen"
 		return
@@ -223,7 +223,7 @@ tmux send-keys -t "$S139T" Escape # clears the search
 sleep 0.3
 close_picker /theme
 for picker in "/settings:→ Hide thinking:Enter/Space to change" "/mascot:→ crest:Enter to choose" \
-	"/spinner:→ gravity:Enter to choose" "/skills:→ alpha:Space to toggle"; do
+	"/spinner:→ gravity:Enter to choose" "/skills:→ alpha:Space/Enter toggle"; do
 	cmd="${picker%%:*}"
 	rest="${picker#*:}"
 	row="${rest%%:*}"
@@ -233,7 +233,9 @@ for picker in "/settings:→ Hide thinking:Enter/Space to change" "/mascot:→ c
 	echo "==== Phase 139: $cmd on 7 rows ===="
 	printf '%s\n' "$tiny"
 	expect_has "$tiny" -F "$row" "$cmd on 7 rows lost its highlighted row"
-	caret_on_search_line "$cmd on 7 rows" "$tiny" ""
+	placeholder=""
+	if [ "$cmd" = "/skills" ]; then placeholder="Search by name or description"; fi
+	caret_on_search_line "$cmd on 7 rows" "$tiny" "" "$placeholder"
 	close_picker "$cmd"
 done
 # /login's root has no search line — three rows are a question — so on 7

@@ -1190,7 +1190,7 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
         app.skills_menu.as_ref().map(|menu| {
             (
                 super::skills_view::skills_view_lines(app, area.width, area.height),
-                menu.query.as_str(),
+                super::skills_view::visible_query(&menu.query, area.width),
             )
         })
     };

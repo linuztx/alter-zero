@@ -1,32 +1,17 @@
 //! The inline `/skills` menu. See `docs/extensions/skills.md`.
 //!
-//! The `/settings` menu's list under the pages' header: the header `/hooks`
-//! and `/mcp` open on — the title in the pages' title dress over a dim count
-//! line — then the `/settings` frame, reused rather than re-drawn: the same
-//! `❯` search line, the same aligned `{label}  {value}` column with the same
-//! two-tone colouring, the same `(n/total)` counter over the highlighted
-//! row's description, the same hint row. Only the rows differ — one per
-//! discovered skill, its value led by the `/login` rows' `✔`/`◯` status mark,
-//! its own `description` as the line beneath — plus two notes this menu has
-//! and that one doesn't: the session-off note in the header, and the
-//! where-to-put-one answer for an empty list.
-//!
-//! A terminal too short for that page gets a **compact** one instead — the
-//! `/theme` picker's, over this list: the description and the counter yield
-//! first, then the header, leaving the search line, three skill rows between
-//! codex's reserved `↑`/`↓` slots, and the hint — and a terminal shorter
-//! still sheds that panel's own rows one by one, down to the search line
-//! alone. Bottom-anchoring the whole page there flowed the search line and
-//! the top of the list into scrollback, so the row Enter would toggle could
-//! be off screen.
+//! A searchable list of skill switches and a preview of the highlighted
+//! skill's composer mention and description. The preview sits beside the
+//! list when both columns fit and below it otherwise. A short terminal
+//! keeps the shared compact picker's search, selection and controls.
 
 use super::model_view::{
-    Description, compact_page, compact_page_with_header, first_page_that_fits, list_counter_line,
-    list_window, marked_row_head, model_description_rows, model_placeholder_row,
-    model_wrapped_rows, picker_page, placeholder_window, row_head_cols, search_line,
+    PreviewLayout, compact_page, compact_page_with_header, first_page_that_fits, list_counter_line,
+    list_window, marked_row_head, model_placeholder_row, model_wrapped_rows, picker_page,
+    placeholder_window, row_head_cols, search_line,
 };
 use super::theme::*;
-use super::wrap::{cols, ellipsize};
+use super::wrap::{clamp_spans, cols, ellipsize, wrap_text};
 use super::*;
 
 use crate::app::{SkillMenuRow, SkillsMenu};
@@ -54,86 +39,108 @@ fn skills_value(enabled: bool) -> (&'static str, Color, &'static str, Color) {
     }
 }
 
-/// A value's whole width: the mark, the space after it, the word.
-fn value_cols(enabled: bool) -> usize {
-    let (mark, _, word, _) = skills_value(enabled);
-    cols(mark) + 1 + cols(word)
+/// Width to reserve for either state, so toggling never moves a column.
+fn status_width() -> usize {
+    cols(SKILLS_OFF_MARK) + 1 + cols(SKILLS_OFF_VALUE)
 }
 
-/// One skill row: `{indent}{marker}{name}{pad}{mark} {enabled|disabled}`
-/// ([`marked_row_head`]) — the `/settings` row's shape with a status mark
-/// leading the value, so the two menus read as one family. `name_width` is
-/// the (capped) widest listed name, so the value column lines up down the
-/// list; a name wider than it `…`-cuts rather than paint-clipping at the
-/// buffer edge and shoving the value off the row.
-fn skills_row(row: &SkillMenuRow, selected: bool, name_width: usize, width: u16) -> Line<'static> {
-    let name = ellipsize(&row.name, name_width.max(1));
-    let pad = name_width.saturating_sub(cols(&name)) + SETTINGS_VALUE_GAP;
-    let reserved = row_head_cols() + cols(&name) + pad;
-    let value_room = (width as usize).saturating_sub(reserved).max(1);
+/// Align status marks across the catalog. On a narrow terminal, keep a
+/// recognizable part of the name and use the mark alone for the state.
+fn skills_row(row: &SkillMenuRow, selected: bool, widest_name: usize, width: u16) -> Line<'static> {
+    let room = usize::from(width).saturating_sub(row_head_cols());
+    let show_word =
+        room >= widest_name.min(SKILLS_MIN_NAME_COLS) + SETTINGS_VALUE_GAP + status_width();
+    let (gap, status) = if show_word {
+        (SETTINGS_VALUE_GAP, status_width())
+    } else {
+        (1, cols(SKILLS_OFF_MARK))
+    };
+    let name_cols = widest_name.min(room.saturating_sub(gap + status));
+    let name = ellipsize(&row.name, name_cols);
+    let pad = name_cols - cols(&name) + gap;
     let (mark, mark_color, word, word_color) = skills_value(row.enabled);
     let mut spans = marked_row_head(&name, selected);
     spans.push(Span::raw(" ".repeat(pad)));
     spans.push(Span::styled(mark, Style::new().fg(mark_color)));
-    // The mark IS the state, so it keeps its seat however narrow the row; the
-    // word only restates it, so it is the half that `…`-cuts — the `/mcp`
-    // rows' rule, where the glyph survives a squeeze its words don't.
-    let word_room = value_room.saturating_sub(cols(mark) + 1);
-    if word_room > 0 {
+    if show_word {
         spans.push(Span::raw(" "));
-        spans.push(Span::styled(
-            ellipsize(word, word_room),
-            Style::new().fg(word_color),
-        ));
+        spans.push(Span::styled(word, Style::new().fg(word_color)));
     }
-    Line::from(spans)
+    clamp_spans(spans, usize::from(width))
 }
 
-/// The widest name among `rows` — capped so the value column always keeps a
-/// seat on the row (`width` minus the indent and the marker, the gap, and
-/// the widest value) — so [`skills_row`] can align the value column.
-fn name_column(rows: &[SkillMenuRow], width: u16) -> usize {
-    let widest_value = value_cols(true).max(value_cols(false));
-    let cap = (width as usize)
-        .saturating_sub(row_head_cols() + SETTINGS_VALUE_GAP + widest_value)
-        .max(1);
-    rows.iter()
-        .map(|r| cols(&r.name))
-        .max()
-        .unwrap_or(0)
-        .min(cap)
+/// The visible end of the search, leaving a cell after it for the caret.
+/// The paint and the cursor seat use the same slice on a narrow terminal.
+pub(super) fn visible_query(query: &str, width: u16) -> &str {
+    let room = usize::from(width).saturating_sub(cols(MODEL_INDENT) + cols(MODEL_PROMPT) + 1);
+    let (range, _) = super::mcp_view::field_window(query, query.len(), room);
+    &query[range]
+}
+
+fn skill_search_line(query: &str, width: u16) -> Line<'static> {
+    let mut line = search_line(visible_query(query, width));
+    if query.is_empty() {
+        let room = usize::from(width).saturating_sub(line.width());
+        line.push_span(Span::styled(
+            ellipsize(SKILLS_SEARCH_PLACEHOLDER, room),
+            Style::new().fg(model_meta_color()),
+        ));
+    }
+    line
+}
+
+/// Keep Esc's current action visible. Offer toggling when there is a match,
+/// and navigation when there is somewhere else to move.
+fn skills_hint(matches: usize, query: &str, width: u16) -> Line<'static> {
+    let room = usize::from(width).saturating_sub(cols(MODEL_INDENT));
+    let escape = if query.is_empty() {
+        SKILLS_HINT_CLOSE
+    } else {
+        SKILLS_HINT_CLEAR
+    };
+    let gap = cols(FOOTER_SEPARATOR);
+    let action_room = room.saturating_sub(cols(escape) + gap);
+    let mut clauses = Vec::with_capacity(3);
+    if matches > 0
+        && let Some(toggle) = [SKILLS_HINT_TOGGLE, SKILLS_HINT_TOGGLE_SHORT]
+            .into_iter()
+            .find(|toggle| cols(toggle) <= action_room)
+    {
+        if matches > 1 && cols(SKILLS_HINT_MOVE) + gap + cols(toggle) <= action_room {
+            clauses.push(SKILLS_HINT_MOVE);
+        }
+        clauses.push(toggle);
+    }
+    clauses.push(if cols(escape) <= room {
+        escape
+    } else {
+        SKILLS_HINT_ESC
+    });
+    model_placeholder_row(&clauses.join(FOOTER_SEPARATOR), model_meta_color(), width)
 }
 
 /// The placeholder lines shown in place of the list: one row saying nothing
 /// matched the search, or — when nothing was discovered at all — the roots
 /// skills are looked for in, since that is the only question an empty list
 /// raises. The middle of [`skills_placeholder_body`].
-fn skills_empty_lines(app: &App, width: u16) -> Vec<Line<'static>> {
-    let roots = app
-        .skills_menu
-        .as_ref()
-        .map(|menu| (menu.skills.is_empty(), menu.roots.clone()));
-    match roots {
-        // Nothing discovered: name where one would go — the path rows ARE
-        // the instruction, so they wrap rather than losing their tails.
-        Some((true, roots)) if !roots.is_empty() => {
-            let mut lines = vec![model_placeholder_row(
-                SKILLS_NONE_FOUND,
-                model_meta_color(),
-                width,
-            )];
-            lines.extend(roots.iter().flat_map(|root| {
-                model_wrapped_rows(&format!("{root}/<name>/SKILL.md"), model_id_color(), width)
-            }));
-            lines
-        }
-        // Skills exist, the search just matched none of them.
-        _ => vec![model_placeholder_row(
+fn skills_empty_lines(menu: &SkillsMenu, width: u16) -> Vec<Line<'static>> {
+    if !menu.skills.is_empty() {
+        return vec![model_placeholder_row(
             SKILLS_NO_MATCH,
             model_meta_color(),
             width,
-        )],
+        )];
     }
+    let message = if menu.roots.is_empty() {
+        SKILLS_NO_ROOTS
+    } else {
+        SKILLS_NONE_FOUND
+    };
+    let mut lines = vec![model_placeholder_row(message, model_meta_color(), width)];
+    lines.extend(menu.roots.iter().flat_map(|root| {
+        model_wrapped_rows(&format!("{root}/<name>/SKILL.md"), model_id_color(), width)
+    }));
+    lines
 }
 
 /// The window of `rows` that keeps the selection in view — `max` rows,
@@ -147,14 +154,14 @@ fn skills_window(
     rows: &[SkillMenuRow],
     selected: usize,
     max: usize,
+    widest_name: usize,
     width: u16,
 ) -> (usize, Vec<Line<'static>>, usize) {
     let (above, range, below) = list_window(rows.len(), selected, max);
-    let name_width = name_column(rows, width);
     let lines = rows[range.clone()]
         .iter()
         .zip(range)
-        .map(|(row, i)| skills_row(row, i == selected, name_width, width))
+        .map(|(row, i)| skills_row(row, i == selected, widest_name, width))
         .collect();
     (above, lines, below)
 }
@@ -217,30 +224,36 @@ fn skills_header_lines(menu: &SkillsMenu, width: u16) -> Vec<Line<'static>> {
     lines
 }
 
-/// The whole page's body — what sits between the search line and the hint:
-/// a gap, the rows ([`skills_window`] at [`SETTINGS_MENU_MAX_ROWS`]), the
-/// `(n/total)` counter, and the highlighted skill's description between
-/// gaps, laid out by `description` — the counter and the description hanging
-/// under the names. Wrapped whole when the terminal has the room, because
-/// this picker doubles as the browser that answers "what is this skill
-/// for?" and a SKILL.md description routinely outruns the terminal width.
-fn skills_whole_body(
-    rows: &[SkillMenuRow],
-    selected: usize,
-    description: Description,
+/// The mention identifies a skill even when its list row had to cut its
+/// name. Wrap it on the full page, and give it one row on the short preview.
+fn skills_preview(
+    row: &SkillMenuRow,
     width: u16,
+    description_limit: Option<usize>,
 ) -> Vec<Line<'static>> {
-    let (_, window, _) = skills_window(rows, selected, usize::from(SETTINGS_MENU_MAX_ROWS), width);
-    let mut lines = vec![Line::default()];
-    lines.extend(window);
-    lines.push(list_counter_line(selected, rows.len()));
-    lines.push(Line::default());
-    lines.extend(model_description_rows(
-        &rows[selected].description,
-        description,
-        width,
-    ));
-    lines.push(Line::default());
+    let mention = format!("${}", row.name);
+    let titles = if description_limit.is_some() {
+        vec![ellipsize(&mention, usize::from(width))]
+    } else {
+        wrap_text(&mention, width.max(1))
+    };
+    let mut lines: Vec<_> = titles
+        .into_iter()
+        .map(|title| Line::styled(title, Style::new().add_modifier(Modifier::BOLD)))
+        .collect();
+    let mut description = wrap_text(&row.description, width.max(1));
+    if let Some(limit) = description_limit.filter(|&limit| description.len() > limit) {
+        description.truncate(limit);
+        if let Some(last) = description.last_mut() {
+            last.push_str(STATUS_ELLIPSIS);
+            *last = ellipsize(last, usize::from(width));
+        }
+    }
+    lines.extend(
+        description
+            .into_iter()
+            .map(|line| Line::styled(line, Style::new().fg(model_id_color()))),
+    );
     lines
 }
 
@@ -248,47 +261,16 @@ fn skills_whole_body(
 /// gaps — one gap carries it to the hint (the `/settings` menu's collapse,
 /// so the two menus stay twins). There is no window to compact, so it is the
 /// same at every height.
-fn skills_placeholder_body(app: &App, width: u16) -> Vec<Line<'static>> {
+fn skills_placeholder_body(block: &[Line<'static>]) -> Vec<Line<'static>> {
     let mut lines = vec![Line::default()];
-    lines.extend(skills_empty_lines(app, width));
+    lines.extend_from_slice(block);
     lines.push(Line::default());
     lines
 }
 
-/// The framed page as lines — one blank row between each block, never two,
-/// and none hugging either rule (`docs/architecture/view-flow.md` *The frame hugs its
-/// content*) — the first of four pages that fits `height` rows
-/// ([`first_page_that_fits`]):
-///
-/// 1. the **whole** page: the header ([`skills_header_lines`]), the `❯`
-///    search line, the windowed skill rows, the `(n/total)` counter, the
-///    highlighted skill's description wrapped whole, and the key hint;
-/// 2. the whole page with the description **cut to one row**, which is one
-///    height at every selection, so a terminal at the edge never flips
-///    between the whole and the compact page as ↑/↓ cross a long one;
-/// 3. the **compact** page, the header kept: the description and the counter
-///    yield ([`compact_page_with_header`] — three rows between reserved
-///    `↑`/`↓` slots), codex's short-panel rule;
-/// 4. the compact page **without the header**, which yields next — the
-///    `/theme` picker's compact page, row for row — and below it the rungs
-///    every search-line picker sheds to ([`compact_page`]): the overflow
-///    slots, the rules and the rows one by one, never the search line.
-///
-/// So on a terminal too short for the whole page the search line, the
-/// highlighted row and the hint stay on screen, where bottom-anchoring it
-/// flowed the search line and the top of the list into scrollback
-/// (`docs/architecture/view-flow.md`). What [`render_skills_menu`] paints and
-/// [`skills_menu_rows`] counts, so the two can never disagree. Empty when
-/// the menu is closed.
-///
-/// `height` is the rows the page may take: the terminal's, since the view
-/// keeps its rows and the strip above it gives way (`view_split`), or the
-/// region already reserved for it — which holds the same page, because that
-/// region is at least the chosen page's height and at most the terminal's.
-///
-/// An empty list — a search matching nothing, or nothing installed — has no
-/// window to compact, so its header yields and then it sheds the same way,
-/// its placeholder in the list's place.
+/// Build the full picker with its responsive preview, then shed detail,
+/// the header and eventually unselected rows as height requires. Every
+/// reader (paint, height, flow and caret) uses this same page.
 pub(super) fn skills_view_lines(app: &App, width: u16, height: u16) -> Vec<Line<'static>> {
     let Some(menu) = app.skills_menu.as_ref() else {
         return Vec::new();
@@ -296,17 +278,17 @@ pub(super) fn skills_view_lines(app: &App, width: u16, height: u16) -> Vec<Line<
     let rows = app.skill_menu_rows();
     let selected = menu.selected.min(rows.len().saturating_sub(1));
     let header = skills_header_lines(menu, width);
-    let search = search_line(&menu.query);
-    let hint = model_placeholder_row(SKILLS_HINT, model_meta_color(), width);
+    let search = skill_search_line(&menu.query, width);
+    let hint = skills_hint(rows.len(), &menu.query, width);
     let page = |mut body: Vec<Line<'static>>| {
         body.push(hint.clone());
         picker_page(&header, &search, body, width)
     };
     if rows.is_empty() {
-        let block = skills_empty_lines(app, width);
+        let block = skills_empty_lines(menu, width);
         return first_page_that_fits(
             height,
-            &[&|| page(skills_placeholder_body(app, width)), &|| {
+            &[&|| page(skills_placeholder_body(&block)), &|| {
                 compact_page(
                     height,
                     &search,
@@ -317,14 +299,43 @@ pub(super) fn skills_view_lines(app: &App, width: u16, height: u16) -> Vec<Line<
             }],
         );
     }
-    let whole = |description| skills_whole_body(&rows, selected, description, width);
-    let window = |max| skills_window(&rows, selected, max, width);
+    let widest_name = menu
+        .skills
+        .iter()
+        .map(|skill| cols(&skill.name))
+        .max()
+        .unwrap_or(0);
+    let layout = PreviewLayout {
+        list_cols: row_head_cols()
+            + widest_name.min(SKILLS_PREVIEW_NAME_MAX)
+            + SETTINGS_VALUE_GAP
+            + status_width(),
+        gap: THEME_PREVIEW_GAP,
+        min_cols: SKILLS_PREVIEW_MIN_COLS,
+    };
+    let window = |max, width| skills_window(&rows, selected, max, widest_name, width);
+    let list = |width| {
+        let (_, mut lines, _) = window(usize::from(SETTINGS_MENU_MAX_ROWS), width);
+        lines.push(list_counter_line(selected, rows.len()));
+        lines
+    };
+    let whole =
+        |limit| page(layout.body(width, &list, &|w| skills_preview(&rows[selected], w, limit)));
+    // Beside the list, the mention shares the first list row and the
+    // counter supplies one more row for prose. Stacked, keep one summary
+    // row before falling back to the compact picker.
+    let short_description = if layout.fits_beside(width) {
+        rows.len().min(usize::from(SETTINGS_MENU_MAX_ROWS))
+    } else {
+        1
+    };
+    let window = |max| window(max, width);
     let tail = std::slice::from_ref(&hint);
     first_page_that_fits(
         height,
         &[
-            &|| page(whole(Description::Wrapped)),
-            &|| page(whole(Description::OneRow)),
+            &|| whole(None),
+            &|| whole(Some(short_description)),
             &|| compact_page_with_header(&header, &search, &window, tail, width),
             &|| compact_page(height, &search, &window, tail, width),
         ],
@@ -357,16 +368,8 @@ pub fn skills_menu_height(app: &App, width: u16, term_height: u16) -> Option<u16
     ))
 }
 
-/// Render the **inline** `/skills` menu into the live region, in place of the
-/// composer: a top rule, the `Skills` title over its count line (and the
-/// session-off note when it applies), the `❯` search line, the skill rows
-/// (`→ {name}  ✔ enabled`), a `(n/total)` counter, the highlighted skill's
-/// description, the key hint, and a bottom rule; or, in an area too short
-/// for that, the compact page of three rows, with the header while it fits,
-/// which sheds its own rows down to the search line in an area shorter
-/// still. The page is built for the area's height, so it always fits and
-/// nothing flows (`docs/architecture/view-flow.md`). Pure — `render_live` paints this.
-/// See `docs/extensions/skills.md`.
+/// Render the inline skills browser in the composer's place. Its preview,
+/// selection and controls adapt to the available region. See `docs/extensions/skills.md`.
 pub fn render_skills_menu(area: Rect, buf: &mut Buffer, app: &App) {
     super::view_flow::render_framed_tail(
         area,
