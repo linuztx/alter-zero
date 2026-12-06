@@ -44,6 +44,15 @@ release heading when a version is cut.
   exits 1 instead, naming the conversation's id
   (`docs/sessions/session-lock.md`).
 
+- **`/fork` continues in a copy of the conversation.** Try another direction
+  without losing the one you are on: nothing on screen changes, the
+  conversation carries on in a copy saved to a file of its own, and the
+  original stays in `/resume` as it was at the fork. Each one's rewinds and
+  pasted pictures are its own, so going back in one never touches the other.
+  A fork's file, from `/fork` or **f** on the open-elsewhere notice, names
+  the conversation it was copied from (`forked_from` in its `session_meta`
+  line, `docs/sessions/fork.md`).
+
 ### Fixed
 
 - **Faster startup.** Every launch in a project directory ran `git

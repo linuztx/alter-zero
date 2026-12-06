@@ -116,6 +116,7 @@ For a whole area:
 | `/context` | [context/context-usage](context/context-usage.md) |
 | `/usage` | [slash-commands/usage](slash-commands/usage.md) |
 | `/resume` | [sessions/resume](sessions/resume.md) |
+| `/fork` | [sessions/fork](sessions/fork.md) |
 | `/model` | [llm/llm](llm/llm.md), [llm/model-cache](llm/model-cache.md) |
 | `/effort` | [slash-commands/effort](slash-commands/effort.md), [llm/reasoning](llm/reasoning.md) |
 | `/fast` and other speed tiers | [llm/fast-mode](llm/fast-mode.md) |

@@ -492,14 +492,14 @@ impl Session<'_> {
         };
         let Rollout {
             meta,
-            mut items,
+            items,
             model: recorded_model,
             ..
         } = rollout;
+        self.app.load_session(items);
         // The original keeps its pictures, and the fork gets its own: either
         // one's rewind deletes only its own files.
-        own_pictures(&mut items, &self.paste_dir);
-        self.app.load_session(items);
+        own_pictures(&mut self.app, &self.paste_dir);
         self.sync_task_registry();
         let model = self.restore_session_model(recorded_model.as_ref());
         // The fork's file names the conversation it copies
@@ -521,6 +521,31 @@ impl Session<'_> {
             self.toast(failure, ToastKind::Error);
         }
         Ok(())
+    }
+
+    /// `/fork` (`docs/sessions/fork.md`): continue in a copy of the
+    /// conversation on screen. Nothing on screen changes — the copy is what
+    /// is shown. The original's file is brought up to date and let go as it
+    /// stands; the copy is recorded at once to a file of its own, its meta
+    /// naming the original, with pictures of its own.
+    pub(crate) fn fork_conversation(&mut self) {
+        // Everything said in the original is in its file before it goes.
+        self.recorder
+            .sync(&self.app.history, self.app.history_generation());
+        // It ends for the hooks as a conversation `/resume` switches away
+        // from ends, before the recorder moves on, so the event names it
+        // (docs/extensions/hooks.md).
+        self.end_shown_conversation("resume");
+        self.recorder.fork();
+        // The copy's pictures are its own: either conversation's rewind
+        // deletes only its own files (docs/input/image-paste.md).
+        own_pictures(&mut self.app, &self.paste_dir);
+        // Recorded now, so the copy has its file before its SessionStart
+        // names it.
+        self.recorder
+            .sync(&self.app.history, self.app.history_generation());
+        self.models.begin_conversation("resume");
+        self.toast(FORKED_NOTICE, ToastKind::Info);
     }
 
     /// Restore the working directory to the latest checkpoint at or before
@@ -559,23 +584,16 @@ impl Session<'_> {
     }
 }
 
-/// A fork's pictures, made its own (`docs/sessions/session-lock.md`): each
-/// picture its messages carry gets a file in this process's paste folder
-/// `dir` ([`alter_zero::clipboard::own_image`]), and the message is pointed
-/// at it. Each conversation deletes the pictures its rewinds and edits let
-/// go of (`docs/input/image-paste.md`), so with a file each, neither takes
-/// the other's. A picture already gone keeps its path: the model is told it
-/// is unavailable, as it would have been.
-fn own_pictures(items: &mut [HistoryItem], dir: &Path) {
-    for item in items {
-        if let HistoryItem::Message(message) = item {
-            for path in &mut message.images {
-                if let Ok(owned) = alter_zero::clipboard::own_image(dir, path) {
-                    *path = owned;
-                }
-            }
-        }
-    }
+/// A fork's pictures, made its own (`docs/sessions/fork.md`): each picture
+/// the conversation's messages carry gets a file in this process's paste
+/// folder `dir` ([`alter_zero::clipboard::own_image`]), and the message is
+/// pointed at it ([`App::own_pictures`](alter_zero::app::App::own_pictures)).
+/// Each conversation deletes the pictures its rewinds and edits let go of
+/// (`docs/input/image-paste.md`), so with a file each, neither takes the
+/// other's. A picture already gone keeps its path: the model is told it is
+/// unavailable, as it would have been.
+fn own_pictures(app: &mut alter_zero::app::App, dir: &Path) {
+    app.own_pictures(|path| alter_zero::clipboard::own_image(dir, path).ok());
 }
 
 #[cfg(test)]
@@ -611,13 +629,13 @@ mod tests {
         assert_eq!(sessions_root_from(None, None), None);
     }
 
-    /// `f` copies a conversation another alter-zero holds, and each of the
+    /// A fork — `f`, or `/fork` — copies a conversation, and each of the
     /// two deletes the pictures its rewinds and edits let go of
     /// (`docs/input/image-paste.md`): the fork's messages carry files of
     /// their own, so neither takes the other's.
     #[test]
     fn a_fork_carries_pictures_of_its_own() {
-        use alter_zero::app::{Message, Role};
+        use alter_zero::app::App;
 
         let dir = tempfile::tempdir().expect("tempdir");
         let holder = dir.path().join("image-cache").join("holder");
@@ -627,15 +645,14 @@ mod tests {
             .save(&pasted)
             .expect("a picture");
         let gone = holder.join("2.png");
-        let mut items = vec![HistoryItem::Message(Message {
-            role: Role::User,
-            text: "[Image #1] [Image #2]".to_string(),
-            timestamp: String::new(),
-            images: vec![pasted.clone(), gone.clone()],
-        })];
+        let mut app = App::new();
+        app.record_user_message_with_images(
+            "[Image #1] [Image #2]",
+            vec![pasted.clone(), gone.clone()],
+        );
         let fork = dir.path().join("image-cache").join("fork");
-        own_pictures(&mut items, &fork);
-        let HistoryItem::Message(message) = &items[0] else {
+        own_pictures(&mut app, &fork);
+        let HistoryItem::Message(message) = &app.history[0] else {
             unreachable!("a message stays a message");
         };
         assert!(message.images[0].starts_with(&fork), "{:?}", message.images);

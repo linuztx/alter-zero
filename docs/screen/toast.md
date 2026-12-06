@@ -35,6 +35,9 @@ there" and fades it after a few seconds.
 | `/init` run mid-turn | `/init is disabled while a task is in progress` | info |
 | `/compact` run mid-turn | `/compact is disabled while a task is in progress` | info |
 | `/compact` with an empty context | `Nothing to compact` | info |
+| `/fork` run mid-turn | `/fork is disabled while a task is in progress` | info |
+| `/fork` with nothing said | `Nothing to fork` | info |
+| `/fork`, or `f` on the open-elsewhere notice, forks | `Forked into a new conversation` | info |
 
 The original rows (`/copy`, `/model`, `/login`, `/resume`, and the retired
 `/help`) were all committed as scrollback messages before this design; the
@@ -93,10 +96,10 @@ pub struct Toast { pub text: String, pub kind: ToastKind }
 nothing lingering.
 
 The slash-command dispatch returns `Action::Toast(String)` for the palette's
-soft rejections — the mid-turn busy notices (`/resume`, `/init`, `/compact`)
-and the commands that find nothing to act on yet: `/compact`'s
-`Nothing to compact`, `/export`'s `Nothing to export` and `/copy`'s
-`No agent response to copy`. The boundary shows every `Action::Toast` as an
+soft rejections — the mid-turn busy notices (`/resume`, `/fork`, `/init`,
+`/compact`) and the commands that find nothing to act on yet: `/compact`'s
+`Nothing to compact`, `/fork`'s `Nothing to fork`, `/export`'s `Nothing to
+export` and `/copy`'s `No agent response to copy`. The boundary shows every `Action::Toast` as an
 info toast, so a pure-core rejection can never come out red. Every other
 toast is raised by the boundary directly (it already owns the clipboard /
 backend / `.env` I/O those confirm).
@@ -155,7 +158,7 @@ kind stays nearly as quiet while still saying *failure* at a glance.
 - **Info**: confirmations, and the soft rejections where nothing failed — a
   command that is disabled mid-turn or unavailable in this session, or one
   with nothing to act on yet (`No agent response to copy`, `Nothing to
-  export`, `Nothing to compact`).
+  export`, `Nothing to compact`, `Nothing to fork`).
 - **Error**: something the user asked for failed, or will not work the way
   they expect — a clipboard or file write, a key save, a sign-in, a refused
   model switch or resume, a message an agent cannot take, an image pasted for

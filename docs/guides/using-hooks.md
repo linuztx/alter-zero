@@ -79,7 +79,7 @@ trust it or stop trusting it. To add or change hooks, edit the file.
 | `PostToolUse` | After a call succeeds | Add feedback or context after the output |
 | `PostToolUseFailure` | After a call fails | The same |
 | `UserPromptSubmit` | When you send a message | Block it, putting your text back in the composer, or add context |
-| `SessionStart` | When a session starts (`startup`), resumes (`resume`) or is cleared (`clear`) | Add context |
+| `SessionStart` | When a session starts (`startup`), resumes or forks (`resume`) or is cleared (`clear`) | Add context |
 | `SessionEnd` | When a session ends | Nothing; it gets two seconds to clean up |
 | `Stop` | When the agent finishes an answer | Make it keep going, with your reason as feedback |
 | `StopFailure` | When a turn ends on an error | Nothing; useful for alerts |

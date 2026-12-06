@@ -270,6 +270,9 @@ never existed:
   for it, and a boot's queued source goes with the conversation it named.
   Its `resume` fires when `r` takes it, a fork's `resume` when `f`
   begins one, and `clear` when `n` leaves it for a new conversation.
+  `/fork` ends the conversation on screen with `SessionEnd(resume)` and
+  begins its copy with `SessionStart(resume)`, the copy's file already
+  written, so the payload names it (`docs/sessions/fork.md`).
 - **`UserPromptSubmit`** fires right after that wait, before the first
   request. A **block** streams `StreamEvent::PromptBlocked` instead of
   anything else: the loop rolls the just-recorded submission back out of
@@ -300,7 +303,7 @@ never existed:
   summarization; its notes stay out of the conversation record (they are
   ephemeral, like the compact chunks themselves).
 - **`SessionEnd`** fires as a conversation closes — `/clear` (`clear`),
-  a `/resume` switching away (`resume`), a quit (`prompt_input_exit`) and a
+  a `/resume` or `/fork` switching away (`resume`), a quit (`prompt_input_exit`) and a
   headless run's end (`other`, `docs/cli/headless.md`), Claude Code's reasons —
   **before** the recorder moves on, so it names the
   conversation that ended, and under a **2 s whole-event budget**: Claude

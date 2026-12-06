@@ -292,7 +292,7 @@ an installer.
   a space/newline — a scrollable command **palette opens below the input box** (a
   third band in the live region). It lists a registry of `SlashCommand`s
   (`app::COMMANDS`: name + description + effect — currently `/clear`,
-  `/copy`, `/export`, `/diff`, `/init`, `/compact`, `/context`, `/usage`, `/resume`, `/model`, `/effort`, `/login`, `/settings`,
+  `/copy`, `/export`, `/diff`, `/init`, `/compact`, `/context`, `/usage`, `/resume`, `/fork`, `/model`, `/effort`, `/login`, `/settings`,
   `/theme`, `/mascot`, `/spinner`, `/hooks`, `/skills`, `/mcp`, `/plugins`, `/donate`, `/sponsor`, `/discord`, `/secrets`, and `/quit`),
   filtered by name-prefix as you type after the `/`; `/` alone matches everything.
   ↑/↓ move the highlight, and the list shows at most `MENU_MAX_COMMANDS` (5)
@@ -349,7 +349,9 @@ an installer.
   `docs/slash-commands/copy.md`), and `/resume` →
   `OpenResumePicker` idle or `Toast(RESUME_BUSY_NOTICE)` mid-turn
   (codex blocks it while a task runs — see `docs/sessions/resume.md` and the /resume
-  bullet below), and `/init` → `Submit(INIT_PROMPT.trim_end())` idle
+  bullet below), `/fork` → `ForkConversation` idle, `Toast(FORK_BUSY_NOTICE)`
+  mid-turn and `Toast(FORK_EMPTY_NOTICE)` with nothing said
+  (`docs/sessions/fork.md`), and `/init` → `Submit(INIT_PROMPT.trim_end())` idle
   (codex's `/init`:
   the canned `prompts/init.md` prompt — generate an `AGENTS.md` contributor
   guide, never overwriting an existing one — submitted as a regular user
@@ -794,6 +796,15 @@ an installer.
   and `--append-system-prompt`/`--append-system-prompt-file` add text after
   it, ahead of the environment block, in the TUI and with `-p` alike
   (`docs/context/system-prompt.md`).
+- **`/fork` continues in a copy** (codex's `/fork`, `docs/sessions/fork.md`).
+  Refused mid-turn and with nothing said, it leaves the screen as it is: the
+  original's file is synced and let go as it stands, and the recorder starts
+  the copy under a new id (`SessionRecorder::fork`) whose file, written at
+  once, names the original in its meta (`forked_from`) and keeps its
+  checkpoint chain. The copy's pasted pictures get files of their own
+  (`App::own_pictures`), so a rewind in either conversation deletes only its
+  own. `SessionEnd(resume)` closes the original and `SessionStart(resume)`
+  opens the copy; a `Forked into a new conversation` toast confirms it.
 - **One conversation, one alter-zero** (`docs/sessions/session-lock.md`,
   codex's writer lock). The process that records a conversation holds an OS
   lock on a hidden file beside its rollout (`tui::session_lock`). It takes
@@ -1461,8 +1472,8 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   (Ctrl+O toggles the transcript; `/resume` opens the picker —
   `docs/sessions/resume.md`).
 - `SlashCommand { name, description, effect }` + `CommandEffect { Clear, Copy,
-  Init, Compact, Resume, Model, Login, Quit, … }` + the `COMMANDS` registry
-  (`/clear`, `/copy`, `/init`, `/compact`, `/resume`, `/model`, `/login`,
+  Init, Compact, Resume, Fork, Model, Login, Quit, … }` + the `COMMANDS` registry
+  (`/clear`, `/copy`, `/init`, `/compact`, `/resume`, `/fork`, `/model`, `/login`,
   `/quit`, …) — the slash-command palette's data; adding a command is one
   registry entry (+ an effect arm).
 - `KeyOnboarding { providers, subscriptions, locals, step, selected, query,
@@ -1795,6 +1806,13 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   reseating the selection; Enter yields `ResumeSession` with the selected
   *filtered* row's path (nothing on an empty list); `load_session` installs
   the history, returns to the conversation, and wipes dead-turn leftovers.
+- `app` (`/fork`, `docs/sessions/fork.md`): the palette lists `/fork` after
+  `/resume` and runs it to `ForkConversation` idle, a busy toast mid-turn and
+  `Nothing to fork` with nothing said; `own_pictures` points each picture at
+  the path given and moves the generation only when one moved. The recorder
+  (`tui::recorder`): a fork's file is the whole history and the checkpoints,
+  no usage, its meta naming the original, which is left as it stood and let
+  go. Smoke Phase 181 drives it end to end.
 - `ui` (`/resume` picker): the slash-tiled `R E S U M E` title; the search
   placeholder vs the `Search: {query}` echo; the right-aligned Filter/Sort
   toolbar (active values bracketed and following the toggles, compact at

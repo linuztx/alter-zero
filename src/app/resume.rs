@@ -1,5 +1,6 @@
 //! The `/resume` session picker: its filter/sort toolbar state, the search
-//! query, and loading a rollout file back into history. See `docs/sessions/resume.md`.
+//! query, and loading a rollout file back into history. See `docs/sessions/resume.md`,
+//! and `docs/sessions/fork.md` for the pictures a fork's copy takes.
 
 use super::views::TOOL_VIEW_PAGE;
 use super::*;
@@ -148,6 +149,34 @@ impl App {
         // The gauge re-seats on the loaded conversation (docs/context/compact.md).
         self.refresh_context_used();
         self.close_resume_picker();
+    }
+
+    /// A fork's copy takes pictures of its own (`docs/sessions/fork.md`):
+    /// each picture a message carries is pointed at the path `own` gives it —
+    /// a file the boundary made for the copy — and one `own` has none for (a
+    /// picture already gone) keeps its path. Each conversation deletes the
+    /// pictures its rewinds let go of (`docs/input/image-paste.md`), so the
+    /// copy must share none with the original. A moved path changes history
+    /// in place, which is no append, so the generation moves and every cache
+    /// keyed on it renders afresh; with nothing moved, nothing does.
+    pub fn own_pictures(&mut self, mut own: impl FnMut(&std::path::Path) -> Option<PathBuf>) {
+        let mut moved = false;
+        for item in &mut self.history {
+            let HistoryItem::Message(message) = item else {
+                continue;
+            };
+            for path in &mut message.images {
+                if let Some(owned) = own(path)
+                    && owned != *path
+                {
+                    *path = owned;
+                    moved = true;
+                }
+            }
+        }
+        if moved {
+            self.history_generation += 1;
+        }
     }
 
     /// Keys while the `/resume` session picker is showing — codex's picker

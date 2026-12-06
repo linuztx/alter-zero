@@ -3,7 +3,8 @@
 //! running the highlighted command.
 //!
 //! Each command's behaviour is documented where the feature lives —
-//! `docs/slash-commands/copy.md`, `docs/slash-commands/init.md`, `docs/context/compact.md`, `docs/sessions/resume.md` — and a
+//! `docs/slash-commands/copy.md`, `docs/slash-commands/init.md`, `docs/context/compact.md`, `docs/sessions/resume.md`,
+//! `docs/sessions/fork.md` — and a
 //! mid-turn rejection surfaces as a toast rather than a scrollback bullet
 //! (`docs/screen/toast.md`).
 //!
@@ -35,6 +36,18 @@ pub const COPY_EMPTY_NOTICE: &str = "No agent response to copy";
 /// an [`Action::Toast`] rather than a committed message — a soft rejection the
 /// user needn't keep. See `docs/sessions/resume.md` / `docs/screen/toast.md`.
 pub const RESUME_BUSY_NOTICE: &str = "/resume is disabled while a task is in progress";
+
+/// The transient toast shown when `/fork` is run while a turn is active —
+/// codex disables it during a task (`available_during_task`): the copy would
+/// be cut in the middle of a reply still streaming into the original. The
+/// `/resume` toast pattern. See `docs/sessions/fork.md` / `docs/screen/toast.md`.
+pub const FORK_BUSY_NOTICE: &str = "/fork is disabled while a task is in progress";
+
+/// The transient toast shown when `/fork` finds nothing said yet — codex
+/// wants a turn before a thread can be forked, and a copy of nothing is a new
+/// conversation, which `/clear` already starts. The `/compact` toast pattern.
+/// See `docs/sessions/fork.md`.
+pub const FORK_EMPTY_NOTICE: &str = "Nothing to fork";
 
 /// Codex's `/init` prompt (`prompts/init.md`, its `prompt_for_init_command.md`
 /// verbatim): generate an `AGENTS.md` contributor guide — never overwriting an
@@ -102,6 +115,12 @@ pub enum CommandEffect {
     /// [`RESUME_BUSY_NOTICE`] toast while a turn is active (codex blocks it
     /// mid-task; it swaps the whole conversation). See `docs/sessions/resume.md`.
     Resume,
+    /// Continue in a copy of the conversation (codex's `/fork`): what is on
+    /// screen goes on under a new id, recorded to a file of its own, and the
+    /// original keeps its file — or reject with a [`FORK_BUSY_NOTICE`] toast
+    /// while a turn is active / a [`FORK_EMPTY_NOTICE`] toast when nothing
+    /// was said yet. See `docs/sessions/fork.md`.
+    Fork,
     /// Review the working tree and index in a full-screen Git diff viewer.
     Diff,
     /// Open the inline `/model` picker. Works **mid-turn** — it only replaces the
@@ -294,6 +313,13 @@ pub const COMMANDS: &[SlashCommand] = &[
         CommandEffect::Usage,
     ),
     SlashCommand::builtin("resume", "Resume a saved chat", CommandEffect::Resume),
+    // …and its sibling, the other way to another conversation: a copy of
+    // this one (docs/sessions/fork.md).
+    SlashCommand::builtin(
+        "fork",
+        "Continue in a copy of this chat",
+        CommandEffect::Fork,
+    ),
     // The active model's speed tiers list right after this row
     // (`App::commands`).
     SlashCommand::builtin("model", "Switch the active model", CommandEffect::Model),
@@ -569,6 +595,19 @@ impl App {
                     Action::Toast(RESUME_BUSY_NOTICE.to_string())
                 } else {
                     Action::OpenResumePicker
+                }
+            }
+            CommandEffect::Fork => {
+                // Codex disables /fork while a task runs (the copy would be
+                // cut mid-reply) and wants a turn to copy; both rejections
+                // are transient toasts, /compact's pair. Idle, the *loop*
+                // moves the recorder on to the copy (docs/sessions/fork.md).
+                if self.turn_active() {
+                    Action::Toast(FORK_BUSY_NOTICE.to_string())
+                } else if !crate::context::derives_conversation(&self.history) {
+                    Action::Toast(FORK_EMPTY_NOTICE.to_string())
+                } else {
+                    Action::ForkConversation
                 }
             }
             CommandEffect::Model => {

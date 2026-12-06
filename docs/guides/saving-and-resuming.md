@@ -110,6 +110,20 @@ naming the conversation instead.
 the composer, the agent forgets the removed part, and the saved file is
 rewritten to match. Files on disk only go back with it when checkpoints are on.
 
+## Fork a conversation
+
+`/fork` continues in a copy of the conversation, to try another direction
+without losing the one you are on. Nothing on screen changes: you carry on
+in the copy, which is saved to a file of its own from that moment. The
+original stays in `/resume` exactly as it was at the fork, ready to go back
+to, here or in another terminal. Each one's rewinds and pasted pictures are
+its own, so going back in one never touches the other.
+
+`/fork` needs something to copy, and isn't available while a turn runs.
+To copy a conversation that is open in another terminal, open it there with
+`-c` or `/resume` and press **f** on the notice
+([below](#a-conversation-open-in-another-terminal)).
+
 ## Start fresh
 
 `/clear` starts a new conversation in a new file. The old one is kept and stays

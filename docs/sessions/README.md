@@ -13,7 +13,7 @@ alter-zero at a time, and the forks that continue one in a copy.
 | [checkpoint.md](checkpoint.md) | Filesystem checkpoints: a rewind or `/resume` resets the code, not just the transcript | `src/checkpoint.rs` |
 | [session-model.md](session-model.md) | A conversation remembers the model it ran on across `/resume` | `src/llm/settings.rs`, `src/session.rs`, `src/tui/models.rs` |
 | [session-lock.md](session-lock.md) | One alter-zero per conversation: the lock, and the read-only view under the open-elsewhere notice | `src/tui/session_lock.rs`, `src/tui/recorder.rs`, `src/tui/resume.rs`, `src/app/open_elsewhere.rs`, `src/ui/open_elsewhere_view.rs` |
-| [fork.md](fork.md) | Forks: a conversation that continues in a copy, and the `forked_from` its file records | `src/session.rs`, `src/tui/recorder.rs`, `src/tui/resume.rs` |
+| [fork.md](fork.md) | Forks: `/fork` and the open-elsewhere `f` continue in a copy of a conversation, and the `forked_from` the copy's file records | `src/app/commands.rs`, `src/app/resume.rs`, `src/session.rs`, `src/tui/recorder.rs`, `src/tui/resume.rs` |
 
 Related: the command-line ways in (`--continue`, `--resume`) are
 [cli/cli.md](../cli/cli.md).

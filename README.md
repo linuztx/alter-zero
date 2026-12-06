@@ -289,6 +289,7 @@ The essentials are always one keystroke away: `/` opens commands, and `?` in an 
 | `/context` | See what fills the context window: tokens per category, the free space and the cache hit rate |
 | `/usage` | See your subscriptions' usage limits: each window's share used and when it resets |
 | `/resume` | Resume a saved chat |
+| `/fork` | Continue in a copy of this chat |
 | `/model` | Switch the active model |
 | `/fast`, `/ultrafast`, … | Switch the model's speed tier — one command per tier its listing names, shown only on a model that lists it |
 | `/effort` | Choose how much the model thinks: its levels on a slider, each one described, the model's default marked |

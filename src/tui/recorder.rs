@@ -389,6 +389,21 @@ impl SessionRecorder {
         self.forked_from = forked_from;
     }
 
+    /// `/fork` (`docs/sessions/fork.md`): the conversation goes on in a copy
+    /// of itself. The original keeps its file as it stands — sync it first —
+    /// and is let go; the copy starts as [`start_fork`](Self::start_fork)
+    /// starts one, naming the original, and keeps its checkpoints: the
+    /// copy's history is the original's, so a backtrack in it restores the
+    /// code against the same chain. They are written with the copy's first
+    /// record, as a new file's are. Each request's usage stays with the file
+    /// that already counts it.
+    pub(crate) fn fork(&mut self) {
+        let original = self.session_id().map(str::to_string);
+        let checkpoints = std::mem::take(&mut self.checkpoints);
+        self.start_fork(original);
+        self.checkpoints = checkpoints;
+    }
+
     /// Show the conversation at `path` — held by another alter-zero —
     /// read-only (`docs/sessions/session-lock.md`): the conversation this
     /// recorder had is let go as a `/clear` lets it go, and nothing is written
@@ -887,6 +902,71 @@ mod tests {
         let fresh = recorder.active_path().expect("the new file").to_path_buf();
         assert_ne!(fresh, fork);
         assert_eq!(meta_of(&fresh).forked_from, None, "a /clear is no fork");
+    }
+
+    /// The rollout at `path`, read back.
+    fn rollout_of(path: &Path) -> session::Rollout {
+        let file = std::fs::File::open(path).expect("open");
+        session::parse_rollout(std::io::BufReader::new(file))
+            .expect("read")
+            .expect("a rollout")
+    }
+
+    /// `/fork` (`docs/sessions/fork.md`): the conversation goes on in a copy.
+    /// The original keeps its file as it stood and is let go; the copy's
+    /// first sync writes the whole history to a file of its own whose meta
+    /// names the original. The checkpoints come along — the copy's history
+    /// is the original's, so a backtrack in it restores the code against the
+    /// same chain — but no request's usage: the original's file counts those.
+    #[test]
+    fn a_fork_goes_on_in_a_file_of_its_own_naming_the_original() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        let history = [message("one"), message("two")];
+        let start = checkpoint::Checkpoint {
+            after: 0,
+            commit: "c0".into(),
+        };
+        recorder.record_checkpoint(start.clone());
+        recorder.record_usage(RequestUsage {
+            after: 1,
+            usage: alter_zero::stream::TokenUsage::default(),
+            agent: None,
+            compact: false,
+        });
+        recorder.sync(&history, 0);
+        let original = recorder.active_path().expect("the original").to_path_buf();
+        let original_id = recorder.session_id().expect("its id").to_string();
+        let as_it_stood = std::fs::read_to_string(&original).expect("read");
+
+        recorder.fork();
+        assert!(!held(&original), "the original is let go");
+        recorder.sync(&history, 0);
+        let copy = recorder.active_path().expect("the copy").to_path_buf();
+        assert_ne!(copy, original);
+        assert!(held(&copy), "the copy is held from its first record");
+        assert_ne!(recorder.session_id(), Some(original_id.as_str()));
+        let read = rollout_of(&copy);
+        assert_eq!(read.meta.forked_from, Some(original_id));
+        assert_eq!(read.items, history);
+        assert_eq!(read.checkpoints, [start]);
+        assert!(read.usage.is_empty(), "{:?}", read.usage);
+        assert_eq!(
+            std::fs::read_to_string(&original).expect("read"),
+            as_it_stood,
+            "the original is left as it stood"
+        );
+    }
+
+    /// A conversation never recorded has no file a meta could name.
+    #[test]
+    fn a_fork_of_a_conversation_never_recorded_names_none() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        recorder.fork();
+        recorder.sync(&[message("one")], 0);
+        let copy = recorder.active_path().expect("the copy").to_path_buf();
+        assert_eq!(meta_of(&copy).forked_from, None);
     }
 
     /// A rewrite that fails part way leaves the file as it was: the new
