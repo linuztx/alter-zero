@@ -23,8 +23,14 @@
 //! through can be told apart from the app's own time. The report closes on
 //! the median of the per-pair differences: a machine that slows down mid-run
 //! slows both sides of a pair, where two separate batches would drift apart.
-//! By default the app has a provider configured (a stub on a closed loopback
-//! port, which nothing on the way to the first frame calls); `--offline`
+//! `--against PATH` puts another build in the stand-in's place, the two
+//! taking turns to go first, and reports the difference between them: how
+//! much sooner (negative) or later this build paints its first frame. That
+//! is how each change in the page is measured.
+//! By default the app has a provider configured the way a user adds one — a
+//! block in the config home's `providers.toml`, laid over the built-in
+//! providers — a stub on a closed loopback port, which nothing on the way to
+//! the first frame calls; `--offline`
 //! times the offline demo instead. `--cwd DIR` launches in `DIR` rather than
 //! a small generated project, and `--env KEY=VALUE` (repeatable) adds to the
 //! environment. Telemetry and the update check are off, so nothing leaves
@@ -49,6 +55,7 @@ mod probe {
 
     struct Options {
         bin: PathBuf,
+        against: Option<PathBuf>,
         runs: usize,
         warmup: usize,
         offline: bool,
@@ -58,8 +65,8 @@ mod probe {
 
     fn usage() -> ! {
         eprintln!(
-            "usage: startup_probe [--bin PATH] [--runs N] [--warmup N] [--offline] \
-             [--cwd DIR] [--env KEY=VALUE]..."
+            "usage: startup_probe [--bin PATH] [--against PATH] [--runs N] [--warmup N] \
+             [--offline] [--cwd DIR] [--env KEY=VALUE]..."
         );
         std::process::exit(2);
     }
@@ -67,6 +74,7 @@ mod probe {
     fn parse_options() -> Options {
         let mut options = Options {
             bin: PathBuf::from("target/release/alter-zero"),
+            against: None,
             runs: 31,
             warmup: 2,
             offline: false,
@@ -78,6 +86,7 @@ mod probe {
             let mut value = || args.next().unwrap_or_else(|| usage());
             match arg.as_str() {
                 "--bin" => options.bin = PathBuf::from(value()),
+                "--against" => options.against = Some(PathBuf::from(value())),
                 "--runs" => options.runs = value().parse().unwrap_or_else(|_| usage()),
                 "--warmup" => options.warmup = value().parse().unwrap_or_else(|_| usage()),
                 "--offline" => options.offline = true,
@@ -224,9 +233,12 @@ mod probe {
                 .and_then(|listener| listener.local_addr())
                 .map(|addr| addr.port())
                 .expect("find a free loopback port");
-            let providers = root.join("providers.toml");
+            // In the config home, over the built-in table every launch reads,
+            // rather than standing alone (`ALTER_ZERO_PROVIDERS_FILE`), which
+            // would skip the table and time a launch nobody has.
+            std::fs::create_dir_all(root.join("cfg")).expect("make the config home");
             std::fs::write(
-                &providers,
+                root.join("cfg/providers.toml"),
                 format!(
                     "[providers.stub]\nname = \"Stub\"\n\n[providers.stub.kwargs]\n\
                      api_base = \"http://127.0.0.1:{port}/v1\"\n"
@@ -234,10 +246,6 @@ mod probe {
             )
             .expect("write the providers file");
             env.extend([
-                (
-                    "ALTER_ZERO_PROVIDERS_FILE".into(),
-                    providers.display().to_string(),
-                ),
                 ("ALTER_ZERO_PROVIDER".into(), "stub".into()),
                 ("ALTER_ZERO_MODEL".into(), "stub-model".into()),
                 ("STUB_API_KEY".into(), "stand-in".into()),
@@ -289,8 +297,8 @@ mod probe {
     }
 
     /// The median of one per-pair difference, in milliseconds: each app
-    /// launch against the stand-in launched just before it, so a machine
-    /// that slows down mid-run slows both sides of every pair.
+    /// launch against the reference launched beside it, so a machine that
+    /// slows down mid-run slows both sides of every pair.
     fn paired(pairs: &[(Launch, Launch)], gap: impl Fn(&Launch) -> Duration) -> f64 {
         let mut ms: Vec<f64> = pairs
             .iter()
@@ -321,15 +329,17 @@ mod probe {
         while input.read(&mut byte).is_ok_and(|n| n == 1) {}
     }
 
+    fn canonical(path: &Path) -> PathBuf {
+        std::fs::canonicalize(path).unwrap_or_else(|err| {
+            eprintln!("{}: {err} (run: cargo build --release)", path.display());
+            std::process::exit(2);
+        })
+    }
+
     pub fn main() {
         let options = parse_options();
-        let bin = std::fs::canonicalize(&options.bin).unwrap_or_else(|err| {
-            eprintln!(
-                "{}: {err} (run: cargo build --release)",
-                options.bin.display()
-            );
-            std::process::exit(2);
-        });
+        let bin = canonical(&options.bin);
+        let against = options.against.as_deref().map(canonical);
         let root = std::env::temp_dir().join(format!("startup-probe-{}", std::process::id()));
         let env = prepare(&root, &options);
         let cwd = options.cwd.clone().unwrap_or_else(|| root.join("work"));
@@ -345,26 +355,50 @@ mod probe {
             },
         );
         println!("                   median      min      max");
-        let stand_in = command(&cwd, &env, &[me.display().to_string(), "--stand-in".into()]);
+        // The stand-in, or the build this one is measured against.
+        let reference = match &against {
+            Some(other) => command(&cwd, &env, &[other.display().to_string()]),
+            None => command(&cwd, &env, &[me.display().to_string(), "--stand-in".into()]),
+        };
         let app = command(&cwd, &env, &[bin.display().to_string()]);
         for _ in 0..options.warmup {
-            launch(&stand_in);
+            launch(&reference);
             launch(&app);
         }
-        // Interleaved, so drift lands on both sides of every pair.
+        // Interleaved, so drift lands on both sides of every pair. Two
+        // builds take turns to go first; the stand-in always goes first.
         let pairs: Vec<(Launch, Launch)> = (0..options.runs)
-            .map(|_| (launch(&stand_in), launch(&app)))
+            .map(|run| {
+                if against.is_some() && run % 2 == 1 {
+                    let app = launch(&app);
+                    (launch(&reference), app)
+                } else {
+                    (launch(&reference), launch(&app))
+                }
+            })
             .collect();
         let (floors, apps): (Vec<Launch>, Vec<Launch>) = pairs.iter().copied().unzip();
-        report("stand-in", &floors);
+        let reference_label = if against.is_some() {
+            "against"
+        } else {
+            "stand-in"
+        };
+        report(reference_label, &floors);
         report("app", &apps);
-        println!(
-            "the app's own, median over pairs: {:.2} ms to its query, {:.2} ms from the \
-             answer to its first frame, {:.2} ms in all",
-            paired(&pairs, |launch| launch.query),
-            paired(&pairs, |launch| launch.frame - launch.query),
-            paired(&pairs, |launch| launch.frame),
-        );
+        let query = paired(&pairs, |launch| launch.query);
+        let answer = paired(&pairs, |launch| launch.frame - launch.query);
+        let frame = paired(&pairs, |launch| launch.frame);
+        match &against {
+            Some(other) => println!(
+                "against {}, median over pairs: {query:+.2} ms to its query, {answer:+.2} ms \
+                 from the answer to its first frame, {frame:+.2} ms in all",
+                other.display()
+            ),
+            None => println!(
+                "the app's own, median over pairs: {query:.2} ms to its query, {answer:.2} ms \
+                 from the answer to its first frame, {frame:.2} ms in all"
+            ),
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 }

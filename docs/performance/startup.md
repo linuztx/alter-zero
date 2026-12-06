@@ -39,37 +39,50 @@ negative time to the query.
 Every launch shares one throwaway home and config home and starts in a small
 generated project, after two warm-up launches that pay the first run's writes,
 so what is timed is an ordinary relaunch. By default a provider is configured
-(a stub on a closed loopback port; nothing on the way to the first frame calls
-it); `--offline` times the offline demo, `--cwd DIR` starts somewhere else and
-`--env KEY=VALUE` adds to the environment. Telemetry and the update check are
-off, so nothing leaves the machine.
+the way a user adds one: a block in the config home's `providers.toml`, laid
+over the built-in table every launch parses, naming a stub on a closed
+loopback port that nothing on the way to the first frame calls. (A file
+standing alone, `ALTER_ZERO_PROVIDERS_FILE`, would skip the built-in table
+and time a launch nobody has.) `--offline` times the offline demo, `--cwd
+DIR` starts somewhere else and `--env KEY=VALUE` adds to the environment.
+Telemetry and the update check are off, so nothing leaves the machine.
+
+A change is measured with `--against PATH`, which puts the build before it
+in the stand-in's place: the two builds take turns going first, and the
+report closes on the median difference between them. Two builds measured in
+separate runs, each against the stand-in, were up to a millisecond apart from
+one run to the next; in turns, within one run, they agree to a tenth.
+
+```bash
+cargo run --release --example startup_probe -- --bin new/alter-zero --against old/alter-zero
+```
 
 Everything below is the release binary on a 120×40 terminal, on a 4-core
 x86-64 Linux container (glibc 2.39) whose `PATH` has 16 entries, `git` in the
-14th. "Own" times are the probe's medians over 31 pairs.
+14th. Every figure from the probe is a median over 41 pairs.
 
 ## Where the time went
 
-Before this work the app's own time was **5.7 ms**: 0.6 ms to its query and
-5.1 ms from the answer to its first frame, with a provider configured and
+Before this work the app's own time was **5.7 ms**: 0.7 ms to its query and
+5.0 ms from the answer to its first frame, with a provider configured and
 checkpoints off (the default).
 
 The part from `main` to the first frame was taken apart with timing marks put
-in `tui::bootstrap` for the investigation (not kept). Of 5.9 ms there:
+in `tui::bootstrap` for the investigation (not kept). Of 6.0 ms there:
 
 | Step | Median | What it was |
 | --- | --- | --- |
-| The `/settings` **Checkpoints** row's availability | 1.53 ms | `git --version`, spawned at every launch, checkpoints on or off |
-| Building the backend | 0.87 ms | each of seven `LlmBackend::with_*` steps rebuilt the whole tool set: the schemas, their `ToolDefinition` strings, the client's copy |
+| The `/settings` **Checkpoints** row's availability | 1.59 ms | `git --version`, spawned at every launch, checkpoints on or off |
+| Building the backend | 0.89 ms | each of seven `LlmBackend::with_*` steps rebuilt the whole tool set: the schemas, their `ToolDefinition` strings, the client's copy |
 | The built-in sync | 0.65 ms | a SHA-256 of every built-in skill and agent file, on disk and embedded, to find the few that changed |
-| `providers.toml` and `.env` | 0.2 ms a read, three reads | read separately for image generation's provisional state, the MCP servers' protected environment, and the model session |
-| The startup query's round trip | 0.37 ms | the terminal's answer; the probe answers at once, a real terminal at its own pace |
-| MCP sources and manager | 0.27 ms | one of the three provider reads is in here |
-| The backend's info for the footer and agent views | 0.28 ms | |
-| The first draw | 0.24 ms | |
-| Some forty other steps | 1.4 ms | none above 0.14 ms |
+| `providers.toml` and `.env` | 0.2–0.3 ms a read, three reads | read separately for image generation's provisional state, the MCP servers' protected environment, and the model session, each read parsing the built-in provider table |
+| The startup query's round trip | 0.33 ms | the terminal's answer; the probe answers at once, a real terminal at its own pace |
+| The backend's info for the footer and agent views | 0.30 ms | |
+| MCP sources and manager | 0.29 ms | one of the three provider reads is in here |
+| The first draw | 0.21 ms | |
+| Some forty other steps | 1.2 ms | none above 0.17 ms |
 
-The 0.6 ms before the query is the loader and the runtime: mapping the
+The 0.7 ms before the query is the loader and the runtime: mapping the
 binary, the relocations a position-independent executable needs, tokio, the
 CLI. The two ways to make the loader's share smaller were already weighed and
 refused for reasons that have not changed: packed relative relocations need a
@@ -79,14 +92,15 @@ up address-space randomisation (`docs/performance/binary-size.md`
 
 ## What each change bought
 
-Each row is the probe's own-time median before and after the change, measured
-back to back.
+Each row is the probe's `--against` median: the build with the change
+against the build just before it, how much sooner it paints its first frame.
+Every change is in the work after the terminal's answer.
 
-| Change | Before | After |
-| --- | --- | --- |
-| [Looking for git instead of running it](#looking-for-git-instead-of-running-it) | 5.7 ms | 3.8 ms |
-| [Assembling the tool set once](#assembling-the-tool-set-once) | 3.5 ms | 2.5 ms |
-| [Comparing the built-ins before hashing them](#comparing-the-built-ins-before-hashing-them) | 2.6 ms | 2.4 ms |
+| Change | First frame sooner by |
+| --- | --- |
+| [Looking for git instead of running it](#looking-for-git-instead-of-running-it) | 1.4 ms |
+| [Assembling the tool set once](#assembling-the-tool-set-once) | 1.0 ms |
+| [Comparing the built-ins before hashing them](#comparing-the-built-ins-before-hashing-them) | 0.1–0.2 ms |
 
 ### Looking for git instead of running it
 
@@ -94,8 +108,8 @@ The `/settings` **Checkpoints** row says *unavailable* where checkpoints can't
 run, and one reason is a missing `git`. That was decided by spawning
 `git --version` at every launch — checkpoints on or off, and off is the
 default — so the first frame waited on a fork, an `exec` that searched `PATH`
-(13 failed tries before `/usr/bin` here), and git's own startup: 1.5 ms by the
-trace, 1.9 ms by the probe.
+(13 failed tries before `/usr/bin` here), and git's own startup: 1.6 ms by the
+trace, 1.4 ms by the probe.
 
 Availability now *looks*: `checkpoint::git_on_path` walks `PATH` and asks
 whether each directory holds an executable `git`, a `stat` apiece and no
@@ -109,7 +123,8 @@ nothing changes: the one `git --version` moved from availability to first use
 (`docs/sessions/checkpoint.md` *Wiring*).
 
 The check that the gap was the spawn: with a `PATH` that holds no git, so that
-neither build starts one, the two measured 4.1 and 3.9 ms.
+the old build's spawn fails at its first `exec`, the two builds are 0.04 ms
+apart.
 
 ### Assembling the tool set once
 
@@ -119,7 +134,7 @@ thing attached — and each step that offers a tool (`with_agents`,
 the whole tool set: every schema made again, every one serialized again for
 the `/context` page's `ToolDefinition`s, and the client cloned with its old
 `tools` array only to drop it. About 110 µs a step, and the boundary's chain
-took five steps: 0.87 ms of every build, at startup and at every rebuild
+took five steps: 0.9 ms of every build, at startup and at every rebuild
 after it (`/model`, a `/settings` knob, an MCP server connecting).
 
 Now a step records what it attaches and empties the set
@@ -152,7 +167,7 @@ those bytes is known by the hash it was handed, and only a file that parts
 from them is hashed, from the bytes the two shared. A relaunch hashes nothing
 on disk, which the tests count (`an_ordinary_launch_hashes_no_file_on_disk`).
 The skills' sync went from 0.50 ms to about 0.3 ms by a micro-measure, and
-the probe's time from the answer to the first frame from 2.0 to 1.7 ms.
+the probe puts the first frame 0.1–0.2 ms sooner (two runs).
 
 One pass is left, over this release's own copies, about 0.2 ms: the record
 keeps each file's hash, so this release's hash must be known to see that the
