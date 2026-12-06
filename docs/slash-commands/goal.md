@@ -387,4 +387,8 @@ overflow cuts.
   2/20`, the agent's call ending it (`goal achieved`) with no third turn, and
   the bare `/goal`'s toast; Esc on a goal turn pausing it and `/goal resume`
   running it to the end; an objective the agent cannot move reported
-  blocked.
+  blocked; `/goal pause` typed while a goal turn runs (a slower demo, so it
+  lands mid-turn) toasting and showing in the footer at once, its note
+  waiting for the turn's end and nothing starting behind it, then a quit and
+  `--continue` bringing the goal back paused — notes replayed, the restore
+  toast, no reload note, no turn of its own — and `/goal clear` dropping it.
