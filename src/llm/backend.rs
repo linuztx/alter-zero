@@ -500,9 +500,10 @@ impl LlmBackend {
     /// in any order. The schemas carry the whole capability story — no prose
     /// note rides the system prompt, so enabling tools costs no prompt tokens.
     ///
-    /// The MCP specs are the manager's as it stands now, which the boundary
-    /// reads right after a build; one that moved since the boundary's
-    /// fingerprint was taken rebuilds the backend at the next refresh
+    /// The MCP specs are the manager's as it stands at that first read — at
+    /// launch, the bottom of the loop's first pass, after the first frame. A
+    /// set that moved after the boundary took its fingerprint, right before
+    /// the build, rebuilds the backend at the next refresh
     /// (`docs/extensions/mcp.md`), so the set is never left stale.
     fn assemble_tool_set(&self) -> ToolSet {
         if !self.tools_enabled {
