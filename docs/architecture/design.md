@@ -878,11 +878,12 @@ an installer.
   `updategoal` tool (`complete`, `blocked`, or `paused` at the user's
   request) and mechanical stops back it up: a 20-turn budget whose last turn
   wraps up (Hermes'), three goal turns in a row that did nothing (blocked),
-  Esc and a failed request (paused). `/goal pause`, `resume`, `clear` and
-  the bare status work mid-turn too: the change applies at once and owes its
-  note to the turn's end, since no note is recorded mid-turn. Each note
-  snapshots the goal, so backtrack and `/resume` re-derive it, paused, so
-  nothing starts a turn on its own.
+  Esc and a failed request (paused). The footer ends in `goal 2/20`, then in
+  how the goal stopped. `/goal pause`, `resume`, `clear` and the bare status
+  work mid-turn too: the change applies at once and owes its note to the
+  turn's end, since no note is recorded mid-turn. Each note snapshots the
+  goal, so backtrack and `/resume` re-derive it, paused, so nothing starts a
+  turn on its own.
 - **Spinner tips** (`docs/screen/tips.md`): Claude Code's dim `⎿  Tip: …` row under
   the status line — not at once but once the turn has run three seconds, so a
   quick answer never flashes one; the next tip in a fixed catalog each turn

@@ -3328,6 +3328,19 @@ pub(super) fn footer_cwd_color() -> Color {
     tool_ok_color()
 }
 
+/// The goal segment (`docs/slash-commands/goal.md` *The footer*): the accent
+/// the model wears while the goal runs, the caution amber once it stops to
+/// wait for the user, green once achieved — its `◎` notes' colours for a
+/// stop and a success.
+pub(super) fn footer_goal_color(status: crate::goal::GoalStatus) -> Color {
+    use crate::goal::GoalStatus;
+    match status {
+        GoalStatus::Active => footer_model_color(),
+        GoalStatus::Paused | GoalStatus::Blocked | GoalStatus::Limited => palette().warning,
+        GoalStatus::Complete => tool_ok_color(),
+    }
+}
+
 /// The context gauge for `used` of a `window`-token window that compacts at
 /// `threshold` — the `/context` page's share rule ([`context_fill_color`]),
 /// resting on the row's dim while there is room.

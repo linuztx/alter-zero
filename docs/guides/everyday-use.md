@@ -121,9 +121,9 @@ message:
 
 The agent starts at once, and whenever a turn ends with the goal unfinished,
 the next one starts on its own. Each goal turn opens with a line such as
-`◎ Goal turn 2 of 20`. It stops when the agent has checked the work against
-every part of the objective and reports it done
-(`◎ Goal achieved · 2 turns · 1m 46s`), or reports that it needs you
+`◎ Goal turn 2 of 20`, and the footer counts them: `goal 2/20`. It stops when
+the agent has checked the work against every part of the objective and reports
+it done (`◎ Goal achieved · 2 turns · 1m 46s`), or reports that it needs you
 (`◎ Goal blocked · needs your input — /goal resume retries it`).
 
 - Your messages still come first: one you send or queue runs before the next

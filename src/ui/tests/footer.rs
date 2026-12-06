@@ -14,6 +14,7 @@ use crate::ui::theme::{
     status_thinking_color, toast_color, toast_error_color,
 };
 use crate::ui::wrap::cols;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 // --- live-region layout: single source of truth ---
 
@@ -1201,4 +1202,97 @@ fn footer_line_shows_the_speed_tier_beside_the_thinking_mode() {
         plain(&footer_line(&app, 60)),
         "  dummy_model_name ultrafast · ~/alter-zero"
     );
+}
+
+// --- the goal segment (docs/slash-commands/goal.md *The footer*) ---
+
+/// A footer whose goal comes back from a note of `goal` — a stopped goal is
+/// restored as it was; a running one would come back paused.
+fn footer_with_goal(goal: crate::goal::Goal) -> App {
+    let mut app = App::new();
+    app.set_session_info("some-model", "~/x");
+    app.load_session(vec![HistoryItem::Goal(crate::app::GoalNote {
+        event: crate::goal::GoalEvent::Set { replaced: false },
+        goal: Some(goal),
+        text: String::new(),
+        timestamp: String::new(),
+    })]);
+    app
+}
+
+/// The footer's last span — the goal segment, when there is a goal — as its
+/// text and colour.
+fn goal_span(app: &App) -> (String, Option<Color>) {
+    let line = footer_line(app, 120);
+    let last = line.spans.last().expect("a footer");
+    (last.content.to_string(), last.style.fg)
+}
+
+/// A goal at `status` with `turns` of `max_turns` run.
+fn goal_at(status: crate::goal::GoalStatus, turns: u32, max_turns: u32) -> crate::goal::Goal {
+    let mut goal = crate::goal::Goal::new("Fix the importer", max_turns);
+    goal.status = status;
+    goal.turns = turns;
+    goal
+}
+
+#[test]
+fn the_footer_ends_in_the_goal_segment_while_a_goal_runs() {
+    let mut app = App::new();
+    app.set_session_info("some-model", "~/x");
+    assert!(
+        !plain(&footer_line(&app, 120)).contains("goal"),
+        "no goal, no segment"
+    );
+    app.input = TextArea::from_text("/goal Fix the importer");
+    app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    let text = plain(&footer_line(&app, 120));
+    assert!(text.ends_with("some-model · ~/x · goal set"), "{text}");
+    assert_eq!(
+        goal_span(&app),
+        ("goal set".to_string(), Some(footer_model_color())),
+        "the accent while it runs"
+    );
+    app.begin_goal_turn();
+    assert_eq!(
+        goal_span(&app),
+        ("goal 1/20".to_string(), Some(footer_model_color()))
+    );
+}
+
+#[test]
+fn a_goal_with_no_turn_limit_counts_its_turns() {
+    let mut app = footer_with_goal(goal_at(crate::goal::GoalStatus::Paused, 3, 0));
+    app.input = TextArea::from_text("/goal resume");
+    app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert_eq!(goal_span(&app).0, "goal turn 3");
+}
+
+#[test]
+fn a_stopped_goal_waits_in_amber_and_an_achieved_one_is_green() {
+    use crate::goal::GoalStatus;
+    for (status, text, color) in [
+        (GoalStatus::Paused, "goal paused", palette().warning),
+        (GoalStatus::Blocked, "goal blocked", palette().warning),
+        (GoalStatus::Limited, "goal out of turns", palette().warning),
+        (GoalStatus::Complete, "goal achieved", footer_cwd_color()),
+    ] {
+        let app = footer_with_goal(goal_at(status, 4, 20));
+        assert_eq!(
+            goal_span(&app),
+            (text.to_string(), Some(color)),
+            "{status:?}"
+        );
+    }
+}
+
+#[test]
+fn an_overflow_cuts_the_goal_segment_first() {
+    let app = footer_with_goal(goal_at(crate::goal::GoalStatus::Paused, 4, 20));
+    let full = plain(&footer_line(&app, 120));
+    let width = u16::try_from(cols(&full) - 4).expect("narrow");
+    let cut = plain(&footer_line(&app, width));
+    assert!(cut.contains("some-model · ~/x · goal"), "{cut}");
+    assert!(!cut.contains("goal paused"), "{cut}");
+    assert!(cut.ends_with('…'), "{cut}");
 }

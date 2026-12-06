@@ -33,7 +33,8 @@ release heading when a version is cut.
   up; Esc or a failed request pauses it, and three turns in a row that do
   nothing stop it. Your own messages still go first. `/goal pause`,
   `/goal resume` and `/goal clear` work mid-turn, `/goal` alone shows where
-  it stands, and a resumed conversation brings its goal back paused.
+  it stands, the footer counts its turns (`goal 2/20`), and a resumed
+  conversation brings its goal back paused.
 
 - **Guides for using Alter Zero.** `docs/guides/` walks through installing
   and updating, a first session, connecting each provider, everyday use,

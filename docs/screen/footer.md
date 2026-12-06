@@ -81,12 +81,16 @@ footer-mode multiplexing: the Ctrl+R `reverse-i-search: {query}` line
   and the ` · ` separators dim (`footer_color()`/`FOOTER_SEPARATOR`; see
   *Colour* below); the content is truncated with a trailing `…` when it
   overflows the width (codex's `truncate_line_with_ellipsis_if_overflow`),
-  each cut segment keeping its colour. Two later segments append to the
+  each cut segment keeping its colour. Three later segments append to the
   same dim ` · ` chain when they apply — the **context gauge**
   `{used}/{window} ({pct}%)` whenever the model's context window is known
   (`1.3k/160k (0.8%)`, both counts through `format_token_count`, the share one
-  decimal — `docs/context/compact.md`) and the running **background shell** count
-  (`docs/tools/background.md`) — and one segment sits *outside* the chain, pinned
+  decimal — `docs/context/compact.md`), the running **background shell** count
+  (`docs/tools/background.md`) and, while a goal exists, the **goal**: `goal 3/20`
+  while it runs (`goal set` before its first turn, `goal turn 3` with no turn
+  limit), then `goal paused`, `goal blocked`, `goal out of turns` or
+  `goal achieved` (`docs/slash-commands/goal.md`). Last in the chain, it is the
+  first thing an overflow cuts — and one segment sits *outside* the chain, pinned
   flush at the row's **right edge**: the **permission mode**
   (`auto`/`manual`/`edit`/`master` — `App::permission_mode`, injected by the
   boundary and `None` while permissions are disabled, which drops it;
@@ -108,7 +112,7 @@ footer-mode multiplexing: the Ctrl+R `reverse-i-search: {query}` line
   type whose definition pins another model names it in place of the session's,
   mode-less (`App::viewed_agent_model`); the lead's pair is back with the main
   view, and it alone drives auto-compact.
-  That last segment is the one **focusable** one: ↓ from an idle composer
+  The shell count is the one **focusable** segment: ↓ from an idle composer
   lights it on the palette cyan (`footer_focus_bg()`/`footer_focus_fg()`) and
   Enter opens the ↓ manager band, Claude-Code-style. Only that span's style
   changes — the row keeps every other segment in its own colour — and the
@@ -160,6 +164,10 @@ punctuation between the names stays dim:
   on the same row's own colours: a purple `edit` (Claude Code's accept-edits
   colour) repeats the thinking mode's purple, a cyan one the model's accent,
   and a green one the path's.
+- **goal** — `footer_goal_color(status)`: the accent while the goal runs,
+  the model's colour, since it says what the session is working on; the
+  caution amber once it stops short — paused, blocked or out of turns, each
+  waiting on the user — and the success green once it is achieved.
 - the ` · ` separators, the `…` cut and an unfocused shell count stay
   `footer_color()`.
 
@@ -214,7 +222,11 @@ reseat, resizes) already accounts for the row.
   footer shows; inside an agent session view the gauge is the viewed agent's
   own context and a pinned model is named without the session's thinking mode
   (`docs/agents/agent-context-gauge.md`); a selected speed tier wears its name after
-  the thinking mode and standard adds nothing (`docs/llm/fast-mode.md`).
+  the thinking mode and standard adds nothing (`docs/llm/fast-mode.md`); a goal
+  ends the chain — `goal 1/20` in the accent while it runs, `goal turn 3`
+  with no limit, amber once paused, blocked or out of turns, green once
+  achieved — and is the first segment an overflow cuts
+  (`docs/slash-commands/goal.md`).
 - `scripts/smoke.sh`: the startup frame shows `dummy_model_name · ~` under the
   box; opening the palette (`/`) hides it; dismissing brings it back; Phase
   111 opens a subagent's session view under a forced window and reads that

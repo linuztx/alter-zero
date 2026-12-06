@@ -363,6 +363,16 @@ pub fn footer_line(app: &App, width: u16) -> Line<'static> {
         segments.push(Span::styled(FOOTER_SEPARATOR.to_string(), dim));
         segments.push(Span::styled(format!("{shells} shell{plural}"), style));
     }
+    // The goal ends the chain while one exists — how far it has run, or how
+    // it stopped — so an overflow cuts it first
+    // (docs/slash-commands/goal.md *The footer*).
+    if let Some(goal) = app.goal() {
+        segments.push(Span::styled(FOOTER_SEPARATOR.to_string(), dim));
+        segments.push(Span::styled(
+            goal_segment(goal),
+            Style::new().fg(footer_goal_color(goal.status)),
+        ));
+    }
     let mut budget = (width as usize).saturating_sub(cols(FOOTER_INDENT) + reserved);
     let mut spans = vec![Span::raw(FOOTER_INDENT)];
     if segments.iter().map(|s| cols(&s.content)).sum::<usize>() <= budget {
@@ -402,6 +412,19 @@ pub fn footer_line(app: &App, width: u16) -> Line<'static> {
         ));
     }
     Line::from(spans)
+}
+
+/// The footer's goal segment: `goal 3/20` while it runs (`goal set` before
+/// its first turn, `goal turn 3` with no turn limit), else its status —
+/// `goal paused`, `goal blocked`, `goal out of turns`, `goal achieved`.
+fn goal_segment(goal: &crate::goal::Goal) -> String {
+    use crate::goal::GoalStatus;
+    match goal.status {
+        GoalStatus::Active if goal.turns == 0 => "goal set".to_string(),
+        GoalStatus::Active if goal.max_turns == 0 => format!("goal turn {}", goal.turns),
+        GoalStatus::Active => format!("goal {}/{}", goal.turns, goal.max_turns),
+        status => format!("goal {}", status.label()),
+    }
 }
 
 /// How many rows the transient toast reserves above the box: 0 when none is
