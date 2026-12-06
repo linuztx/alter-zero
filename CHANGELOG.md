@@ -39,7 +39,8 @@ release heading when a version is cut.
   or off. It now looks for `git` on `PATH` instead, which brings the first
   frame about 1.5 ms sooner. The model's backend now builds its tool set
   once instead of once for every kind of tool attached to it, which takes
-  another 0.3 ms off each launch and off every `/model` switch
+  another 0.3 ms off each launch and off every `/model` switch, and a launch
+  reads `providers.toml` once instead of three times
   (`docs/performance/startup.md`).
 
 - **Much less CPU while the app waits on you.** Left at a permission prompt

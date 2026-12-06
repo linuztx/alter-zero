@@ -272,6 +272,11 @@ impl ModelSession {
     pub(crate) fn resolve(
         cwd: &Path,
         home: Option<&Path>,
+        // `providers.toml` (the table and what was wrong with the user's
+        // layer) and the key store, as bootstrap read them for the launch
+        // (docs/performance/startup.md).
+        (providers, provider_issues): (ProvidersFile, Vec<String>),
+        env_file: EnvFile,
         scratchpad: Option<&Path>,
         registry: &BackgroundRegistry,
         agents: &AgentRegistry,
@@ -289,12 +294,10 @@ impl ModelSession {
         system_prompt_flags: &super::startup::SystemPromptFlags,
         imagegen: Option<alter_zero::llm::imagegen::ImagegenSetup>,
     ) -> Self {
-        let (providers, provider_issues) = config::startup_providers(home);
-        // The persistent API-key store: `.env` in the config home (or
-        // `ALTER_ZERO_ENV_FILE`), written by the `/login` flow and consulted
-        // during key resolution (a real process env var still wins).
+        // The persistent API-key store, `env_file`: `.env` in the config home
+        // (or `ALTER_ZERO_ENV_FILE`), written by the `/login` flow and
+        // consulted during key resolution (a real process env var still wins).
         let env_file_path = config::env_file_path();
-        let env_file = config::load_env_file(env_file_path.as_deref());
         // OpenAI rotates a refresh token as it is used, and the rotation
         // happens deep on a backend thread with no path in hand — so tell the
         // module where the store is, once. Without this the retired token

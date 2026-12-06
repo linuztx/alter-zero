@@ -308,16 +308,20 @@ impl<'t> Session<'t> {
                     .as_deref(),
             ),
         });
+        // `providers.toml` and the key store, read once for the launch
+        // (docs/performance/startup.md): the walk below judges the `imagegen`
+        // skill by the sign-in they hold, the MCP sources keep every
+        // provider's key variable out of a project server's config, and
+        // `ModelSession::resolve` takes both over to pick the model.
+        let startup_providers = config::startup_providers(home.as_deref());
+        let env_file = config::load_env_file(config::env_file_path().as_deref());
         // The walk runs before the settings and the backend are known, so it
         // judges the seeded `imagegen` skill by the sign-in alone — read the
         // way `ModelSession::resolve` reads it — and is walked again below
         // where the session's own verdict differs (the Image generation or
         // Tools row off, the offline dummy).
-        let imagegen_provisional = imagegen_setup.is_some() && {
-            let (providers, _) = config::startup_providers(home.as_deref());
-            let env_file = config::load_env_file(config::env_file_path().as_deref());
-            config::chatgpt_signin_id(&providers, &env_file).is_some()
-        };
+        let imagegen_provisional = imagegen_setup.is_some()
+            && config::chatgpt_signin_id(&startup_providers.0, &env_file).is_some();
         let (mut found_skills, walk_errors) = alter_zero::llm::skill::load_skills(
             &cwd,
             config::config_home().as_deref(),
@@ -448,7 +452,7 @@ impl<'t> Session<'t> {
         let (mcp_tx, mcp_rx) = tokio::sync::mpsc::unbounded_channel();
         let mcp_manager = alter_zero::llm::mcp::McpManager::new(
             mcp_tx,
-            super::mcp::load_mcp_sources(&cwd, &trust, &plugins),
+            super::mcp::load_mcp_sources(&cwd, &trust, &plugins, &startup_providers.0),
         );
         if settings.mcp {
             mcp_manager.start_connections();
@@ -518,6 +522,8 @@ impl<'t> Session<'t> {
         let mut models = ModelSession::resolve(
             &cwd,
             home.as_deref(),
+            startup_providers,
+            env_file,
             scratchpad_dir.as_deref(),
             &registry,
             &agent_registry,

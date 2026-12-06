@@ -374,7 +374,9 @@ goes too, at the next re-read, and a restart leaves the file alone to decide.
 - **`llm::models`** (pure) — `parse_models` reads either listing shape, and
   `context_window_of` the window's spellings.
 - **`tui::config::load_providers`** (boundary) — which file, its rows led by
-  the file `~`-relative; `startup_providers` falls back to the built-ins, and
+  the file `~`-relative; `startup_providers` falls back to the built-ins, read
+  once per launch by `Session::bootstrap`, which hands the table to the MCP
+  sources and to `ModelSession::resolve` (`docs/performance/startup.md`), and
   `ModelSession::reload_providers`, run whenever `/login` or `/model` opens,
   to the session's own table, handing in the provider in use;
   `Session::report_provider_issues` raises the toast.

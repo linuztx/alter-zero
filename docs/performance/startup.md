@@ -127,6 +127,10 @@ query-to-frame span), median:
 | Nothing: the baseline | 4.66 | 5.59 | 9.49 | 19.14 |
 | `git` looked up on `PATH`, not run | 2.73 | 3.60 | 7.15 | 17.44 |
 | The backend's tool set built once | 2.78 | 3.39 | 7.42 | 17.57 |
+| `providers.toml` read once | 2.28 | 2.97 | 6.74 | 16.63 |
+
+A configured launch's first frame came 12.26 ms after the spawn before
+these and 9.72 ms after: 4.1 ms past the floor instead of 6.6.
 
 ### `git` is looked up on `PATH`, not run
 
@@ -168,6 +172,21 @@ attachment at a time and takes 185 µs now, `configure`'s own set and the
 attachments' together. A step that small is inside one run's noise: the
 demo, which builds no `LlmBackend`, moved 0.05 ms the wrong way, and
 `history` 0.3 ms.
+
+### `providers.toml` is read once per launch
+
+The provider table, built-ins and the user's layer, was parsed three times
+before the first frame: to learn whether the ChatGPT sign-in the `imagegen`
+tool uses is stored, to list every provider's key variable for the MCP
+sources (a project's server may not have one expanded into its config), and
+again to pick the model in `ModelSession::resolve`, which also read the key
+store a second time. The built-ins alone are 21 KB of TOML and take 135 µs to
+parse. `Session::bootstrap` now reads both once and hands them to the other
+two, which saves two parses and a read, about 0.3 ms, in every launch: the
+demo's too, which reads the table to learn that nothing is configured.
+Nothing writes either file between the
+reads, so the session sees the same table as before; a `/login` or a
+`/model` still reads the file afresh (`ModelSession::reload_providers`).
 
 ## Considered and refused
 
