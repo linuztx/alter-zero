@@ -114,8 +114,9 @@ budget, the no-progress breaker, Esc and errors.
 | `Complete` | `goal achieved` | no | the agent (`complete`) |
 
 `/goal resume` reactivates `Paused`, `Blocked` and `Limited`; from `Limited`
-it also grants another full budget (`turn 21 of 40`). `Complete` is final: a
-new `/goal <objective>` replaces it.
+— or from a stop on the budget's last turn, which never reached it — it also
+grants another full budget (`turn 21 of 40`). `Complete` is final: a new
+`/goal <objective>` replaces it.
 
 An error **pauses** rather than blocks (Codex blocks): the agent is not stuck,
 the request is, and the note says which. Hermes' silent stall after a failed
@@ -177,7 +178,7 @@ the turn's end. An item recorded mid-turn would split the round it landed in
 | --- | --- | --- |
 | Set | `◎ Goal set · 20 turns: <objective>` (`replaced` when it was) | nothing — the first turn's prompt carries it |
 | Turn | `◎ Goal turn 2 of 20` (turn 1 has no line: Set just said it) | the turn's prompt |
-| Resumed | `◎ Goal resumed` (`· 20 more turns` from `Limited`) | nothing — the next turn's prompt says it |
+| Resumed | `◎ Goal resumed` (`· 20 more turns` once the budget was spent) | nothing — the next turn's prompt says it |
 | Paused | `◎ Goal paused` `· interrupted` / `· the request failed` / `· at your request` | `[Goal paused] …`, except when the agent paused it |
 | Cleared | `◎ Goal cleared` | `[Goal cleared] …` |
 | Achieved | `◎ Goal achieved · 2 turns · 1m 46s` | nothing — its own call said it |
@@ -258,7 +259,10 @@ goal turn's prompt carries the rules for each status.
 - **Turns:** a goal gets **20** goal turns (Hermes' default,
   `goal::DEFAULT_GOAL_TURNS`). Only the goal's own turns count — a user's
   message in between is not charged (Hermes charged it). After the last one
-  ends with the goal still active it becomes `Limited`.
+  ends with the goal still active it becomes `Limited`. A goal stopped on
+  that last turn — an Esc, a failed request, the agent's `blocked` — never
+  gets there, but its budget is spent all the same: `/goal resume` grants it a
+  fresh one too, rather than running turn 21 of 20.
 - **No progress:** a goal turn with no tool call, no assistant text and no
   user message steered into it is empty; three in a row (`goal::STALL_TURNS`)
   block the goal (Codex's empty-turn breaker).

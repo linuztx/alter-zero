@@ -376,27 +376,32 @@ impl Goal {
     }
 
     /// Reactivate a stopped goal, counting idle turns afresh. One that ran
-    /// out of turns gets `budget` more (`0`: no limit from here).
+    /// out of turns gets `budget` more (`0`: no limit from here) — whether it
+    /// reached its limit or was stopped on the budget's last turn first.
     ///
     /// # Errors
     /// The goal is running already, or achieved.
     pub fn resume(&mut self, budget: u32) -> Result<GoalEvent, String> {
-        let granted = match self.status {
+        match self.status {
             GoalStatus::Active => return Err("The goal is already running.".to_string()),
             GoalStatus::Complete => {
                 return Err(
                     "The goal is already achieved — /goal <objective> sets a new one.".to_string(),
                 );
             }
-            GoalStatus::Paused | GoalStatus::Blocked => 0,
-            GoalStatus::Limited => {
-                self.max_turns = if budget == 0 {
-                    0
-                } else {
-                    self.turns.saturating_add(budget)
-                };
-                budget
-            }
+            GoalStatus::Paused | GoalStatus::Blocked | GoalStatus::Limited => {}
+        }
+        let spent = self.status == GoalStatus::Limited
+            || (self.max_turns != 0 && self.turns >= self.max_turns);
+        let granted = if spent {
+            self.max_turns = if budget == 0 {
+                0
+            } else {
+                self.turns.saturating_add(budget)
+            };
+            budget
+        } else {
+            0
         };
         self.status = GoalStatus::Active;
         self.idle_turns = 0;
@@ -736,6 +741,38 @@ mod tests {
         assert_eq!(goal.resume(20), Ok(GoalEvent::Resumed { granted: 20 }));
         assert_eq!(goal.status, GoalStatus::Active);
         assert_eq!(goal.max_turns, 40);
+    }
+
+    #[test]
+    fn resuming_a_goal_stopped_on_its_last_turn_grants_another_budget() {
+        // Stopped on the budget's last turn — an Esc, a failed request, the
+        // agent's blocked — the goal never reached Limited, but its budget is
+        // spent all the same: resuming it must not run turn 21 of 20.
+        for stop in [GoalUpdate::Paused, GoalUpdate::Blocked] {
+            let mut goal = Some(Goal::new("x", 2));
+            let running = goal.as_mut().expect("set");
+            running.begin_turn();
+            assert_eq!(running.end_turn(true, 1, 0), None);
+            running.begin_turn();
+            assert!(running.on_last_turn());
+            apply_update(&mut goal, stop).expect("stops an active goal");
+            let stopped = goal.as_mut().expect("set");
+            assert_eq!(stopped.end_turn(true, 1, 0), None, "{stop:?}");
+            assert_eq!(
+                stopped.resume(20),
+                Ok(GoalEvent::Resumed { granted: 20 }),
+                "{stop:?}"
+            );
+            assert_eq!(stopped.max_turns, 22, "{stop:?}");
+            assert_eq!(stopped.begin_turn(), 3);
+            assert!(!stopped.on_last_turn(), "{stop:?}");
+        }
+        // With turns left, a resume grants none.
+        let mut goal = Goal::new("x", 20);
+        goal.begin_turn();
+        goal.pause(PauseReason::User).expect("active");
+        assert_eq!(goal.resume(20), Ok(GoalEvent::Resumed { granted: 0 }));
+        assert_eq!(goal.max_turns, 20);
     }
 
     #[test]
