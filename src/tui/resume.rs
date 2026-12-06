@@ -491,6 +491,7 @@ impl Session<'_> {
             return Ok(());
         };
         let Rollout {
+            meta,
             mut items,
             model: recorded_model,
             ..
@@ -501,7 +502,9 @@ impl Session<'_> {
         self.app.load_session(items);
         self.sync_task_registry();
         let model = self.restore_session_model(recorded_model.as_ref());
-        self.recorder.start_new();
+        // The fork's file names the conversation it copies
+        // (docs/sessions/fork.md).
+        self.recorder.start_fork(Some(meta.id));
         self.record_session_model(false);
         if let Some(commit) = self.checkpoints.snapshot("fork") {
             self.recorder.record_checkpoint(checkpoint::Checkpoint {

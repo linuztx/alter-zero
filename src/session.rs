@@ -54,6 +54,11 @@ pub struct SessionMeta {
     pub originator: String,
     /// The recording crate version (`CARGO_PKG_VERSION`).
     pub version: String,
+    /// The id of the conversation this one is a copy of — set by a fork,
+    /// codex's `forked_from_id` (`docs/sessions/fork.md`). Omitted when
+    /// absent, so every other file reads as it always did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forked_from: Option<String>,
 }
 
 /// One row of the `/resume` picker: the rollout file to load, its two sort
@@ -1615,6 +1620,7 @@ mod tests {
             model: "dummy_model_name".into(),
             originator: "alter-zero".into(),
             version: "0.1.0".into(),
+            forked_from: None,
         }
     }
 
@@ -1640,6 +1646,38 @@ mod tests {
         assert_eq!(value["payload"]["model"], "dummy_model_name");
         // One line of JSONL: no embedded newline.
         assert!(!line.contains('\n'));
+    }
+
+    #[test]
+    fn a_forks_meta_names_the_conversation_it_was_copied_from() {
+        // docs/sessions/fork.md: a fork's file says which conversation it
+        // is a copy of (codex's `forked_from_id`), so two files that open on
+        // the same history are told apart and the original can be found.
+        let fork = SessionMeta {
+            id: "def456".into(),
+            forked_from: Some("abc123".into()),
+            ..meta()
+        };
+        let line = meta_line(&fork, "t");
+        let value: serde_json::Value = serde_json::from_str(&line).expect("valid JSON");
+        assert_eq!(value["payload"]["forked_from"], "abc123");
+        let Some(ItemRecord::SessionMeta(parsed)) = parse_line(&line) else {
+            panic!("a meta line parses back: {line}");
+        };
+        assert_eq!(parsed, fork);
+    }
+
+    #[test]
+    fn a_conversation_no_fork_made_carries_no_forked_from() {
+        // Omitted when absent, so every other file is byte-for-byte what it
+        // was, and an older build's meta line reads as no fork
+        // (docs/sessions/rollout-records.md).
+        let line = meta_line(&meta(), "t");
+        assert!(!line.contains("forked_from"), "{line}");
+        let Some(ItemRecord::SessionMeta(parsed)) = parse_line(&line) else {
+            panic!("a meta line parses back: {line}");
+        };
+        assert_eq!(parsed.forked_from, None);
     }
 
     #[test]

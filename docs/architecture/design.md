@@ -806,7 +806,8 @@ an installer.
   `r to retry`, `Close it there and press R to continue here.`) and owns
   every key:
   - `r` takes the conversation once it is free, re-read from disk;
-  - `f` forks it into a file of its own;
+  - `f` forks it into a file of its own, whose meta names the original
+    (`docs/sessions/fork.md`);
   - `n` leaves it to its holder for a new conversation, as `/clear` does;
   - Esc opens the `/resume` picker;
   - `q` quits.
@@ -1807,7 +1808,8 @@ file-search worker ► tokio mpsc ───┘                           draw ti
     the lock file is hidden; a rewrite keeps the conversation held.
   - `tui::recorder`: a conversation is held from its first record and let go
     at `/clear` or once a quit's last record is written; a read-only one is
-    never written; a fork is recorded apart.
+    never written; a fork is recorded apart, its meta naming the original
+    (`docs/sessions/fork.md`).
   - `app::tests::open_elsewhere`: the notice owns every key.
   - `ui::tests::open_elsewhere_view`: the page, its flush-right retry and its
     shed ladder; it never flows.

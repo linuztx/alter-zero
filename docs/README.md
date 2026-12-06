@@ -44,7 +44,7 @@ use and extending the agent. Every other folder here is design notes.
 | [agents/](agents/) | Subagents: the `Agent` tool, its companion tools, progress, the session view, `agents/*.md` definitions |
 | [extensions/](extensions/) | Hooks, MCP servers, skills, plugins, and built-ins kept current |
 | [config/](config/) | `/settings`, per-directory state, the project `.alter-zero/` layer, the trust review, `.agents/` |
-| [sessions/](sessions/) | Rollout files and `/resume`, rollout records, filesystem checkpoints, the per-session model |
+| [sessions/](sessions/) | Rollout files and `/resume`, rollout records, filesystem checkpoints, the per-session model, the lock, forks |
 | [cli/](cli/) | Flags, `--help`, `--continue`/`--resume`, `[PROMPT]`, headless `-p`, the `mcp` subcommand, running inside herdr |
 | [distribution/](distribution/) | Releases and install scripts, npm, AUR, Docker, the update check, telemetry |
 | [performance/](performance/) | Measured budgets: memory, idle CPU, the idle text layout, input latency, startup, binary size, build time |
@@ -205,6 +205,7 @@ message — is the page of that name below.
 | [fast-mode](llm/fast-mode.md) | llm |
 | [file-search](input/file-search.md) | input |
 | [flicker](architecture/flicker.md) | architecture |
+| [fork](sessions/fork.md) | sessions |
 | [footer](screen/footer.md) | screen |
 | [header](screen/header.md) | screen |
 | [headless](cli/headless.md) | cli |

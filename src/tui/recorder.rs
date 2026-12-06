@@ -132,6 +132,12 @@ pub(crate) struct SessionRecorder {
     /// bug an independent review caught). Any generation change forces a
     /// full rewrite.
     generation: u64,
+    /// The id of the conversation the next file is a copy of
+    /// (`SessionMeta::forked_from`, `docs/sessions/fork.md`): set as a fork
+    /// starts its conversation, written into the meta of the file it
+    /// creates, and cleared by [`start_new`](Self::start_new) — a `/clear`'s
+    /// fresh conversation is no fork.
+    forked_from: Option<String>,
 }
 
 impl SessionRecorder {
@@ -163,6 +169,7 @@ impl SessionRecorder {
             next_id: id,
             conversation: alter_zero::llm::hooks::ConversationCell::default(),
             generation: 0,
+            forked_from: None,
         }
     }
 
@@ -363,11 +370,23 @@ impl SessionRecorder {
         // records that at creation, a kept record belonging to the old file.
         self.written = None;
         self.keep_record = false;
+        // It is no copy of anything, unless the fork starting it says so.
+        self.forked_from = None;
         // …and has an id of its own from this moment, so the
         // `SessionStart(clear)` that announces it already names the id its
         // file will carry (docs/extensions/hooks.md).
         self.next_id = session_id();
         self.publish_conversation();
+    }
+
+    /// A fork starts its conversation (`docs/sessions/fork.md`): a new one,
+    /// as [`start_new`](Self::start_new) starts it, whose file names
+    /// `forked_from` — the conversation it is a copy of — in its meta.
+    /// `None` when the original was never recorded, so the meta names only
+    /// a conversation that has a file.
+    pub(crate) fn start_fork(&mut self, forked_from: Option<String>) {
+        self.start_new();
+        self.forked_from = forked_from;
     }
 
     /// Show the conversation at `path` — held by another alter-zero —
@@ -529,6 +548,7 @@ impl SessionRecorder {
             model: self.model.clone(),
             originator: "alter-zero".to_string(),
             version: env!("CARGO_PKG_VERSION").to_string(),
+            forked_from: self.forked_from.clone(),
         };
         let mut head = format!("{}\n", session::meta_line(&meta, &meta.timestamp));
         // The session's model, right after the meta (docs/sessions/session-model.md).
@@ -653,6 +673,7 @@ mod tests {
             model: "dummy".into(),
             originator: "alter-zero".into(),
             version: "0.1.0".into(),
+            forked_from: None,
         }
     }
 
@@ -836,6 +857,36 @@ mod tests {
             .expect("a rollout");
         assert_eq!(rollout.items.len(), 2, "the whole history shown");
         assert!(held(&fork), "the fork is this process's");
+    }
+
+    /// The meta line of the rollout at `path`.
+    fn meta_of(path: &Path) -> SessionMeta {
+        let file = std::fs::File::open(path).expect("open");
+        session::parse_rollout(std::io::BufReader::new(file))
+            .expect("read")
+            .expect("a rollout")
+            .meta
+    }
+
+    /// A fork's file names the conversation it is a copy of
+    /// (`docs/sessions/fork.md`), and the `/clear` after it starts a
+    /// conversation that is no fork.
+    #[test]
+    fn a_forks_file_names_the_conversation_it_copies() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        recorder.start_fork(Some("original-id".into()));
+        recorder.sync(&[message("one")], 0);
+        let fork = recorder
+            .active_path()
+            .expect("the fork's file")
+            .to_path_buf();
+        assert_eq!(meta_of(&fork).forked_from.as_deref(), Some("original-id"));
+        recorder.start_new();
+        recorder.sync(&[message("fresh")], 1);
+        let fresh = recorder.active_path().expect("the new file").to_path_buf();
+        assert_ne!(fresh, fork);
+        assert_eq!(meta_of(&fresh).forked_from, None, "a /clear is no fork");
     }
 
     /// A rewrite that fails part way leaves the file as it was: the new
