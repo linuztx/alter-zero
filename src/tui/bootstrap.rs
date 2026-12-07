@@ -625,12 +625,16 @@ impl<'t> Session<'t> {
         let store_root = config::checkpoints_root();
         let state_dir = config::config_home();
         let tmp_dir = config::tmp_dir();
+        // A `/worktree` checkout under the state dir is a project
+        // (docs/sessions/worktree.md).
+        let worktrees_dir = config::worktrees_root();
         let refusal = checkpoint::cwd_scope(
             &cwd,
             &checkpoint::CheckpointEnv {
                 home: home.as_deref(),
                 state_dir: state_dir.as_deref(),
                 tmp_dir: tmp_dir.as_deref(),
+                worktrees_dir: worktrees_dir.as_deref(),
             },
         )
         .err();

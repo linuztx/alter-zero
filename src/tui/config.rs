@@ -692,6 +692,18 @@ pub(crate) fn checkpoints_root() -> Option<PathBuf> {
     config_home().map(|dir| dir.join("checkpoints"))
 }
 
+/// Where `/worktree` makes its checkouts (`docs/sessions/worktree.md`):
+/// `ALTER_ZERO_WORKTREES_DIR`, else `{config_home}/worktrees`. Made absolute
+/// as it is read, since a switch moves the working directory a relative
+/// override would be read against.
+pub(crate) fn worktrees_root() -> Option<PathBuf> {
+    std::env::var_os("ALTER_ZERO_WORKTREES_DIR")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| config_home().map(|dir| dir.join("worktrees")))
+        .map(|dir| std::path::absolute(&dir).unwrap_or(dir))
+}
+
 /// The platform temp directory (`$TMPDIR`) — `/tmp` under another name, and
 /// on macOS a per-user path (`/var/folders/xx/yyy/T`) no fixed list can
 /// predict. Fed to [`checkpoint::cwd_scope`] so launching *in* it is refused
