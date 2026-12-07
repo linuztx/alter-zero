@@ -196,7 +196,9 @@ It goes to `<worktrees>/<bucket>/<name>`:
   two sessions never pick the same one.
 - `<name>` is the main checkout's directory name. Tools that name a project
   after its directory (a build's output names, an editor's title, a compose
-  project) then see the same name in every checkout.
+  project) then see the same name in every checkout. A bare repository's main
+  entry is its git directory, so its project's name is used: `app.git` gives
+  `app`, and so do `app/.bare` and `app/.git`.
 
 The session lands in the same subdirectory it was in (`git rev-parse
 --show-prefix`), when the commit has that directory, else at the checkout's
@@ -274,7 +276,8 @@ creation is rolled back.
 
 - `worktree::tests`: the porcelain parser (git's documented example,
   `-z` output, paths with spaces, unknown attributes), the layout and the
-  managed-checkout check, a conversation's checkout.
+  managed-checkout check, a checkout's name (a bare repository's included), a
+  conversation's checkout.
 - `app::tests::worktree`: the gates, every screen's keys, Esc stepping back,
   the dimmed actions, stale answers dropped.
 - `ui::tests::worktree_view`: each screen hugs its rules and sheds rows on a

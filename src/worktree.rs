@@ -136,12 +136,29 @@ pub fn managed_checkout_of(root: &Path, path: &Path) -> Option<PathBuf> {
 /// What a new worktree is named: the main checkout's directory name, so
 /// tools that name a project after its directory see the same name in
 /// every checkout — `repo` for a directory with no name (a filesystem root).
+/// A `bare` repository's main entry is its git directory, which names the
+/// project differently: `app.git` gives `app`, and a hidden one such as
+/// `app/.bare` gives the directory it sits in.
 #[must_use]
-pub fn checkout_name(main: &Path) -> String {
-    main.file_name().map_or_else(
-        || "repo".to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    )
+pub fn checkout_name(main: &Path, bare: bool) -> String {
+    let name = |path: &Path| {
+        path.file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+    };
+    let Some(own) = name(main) else {
+        return "repo".to_string();
+    };
+    if !bare {
+        return own;
+    }
+    match own.strip_suffix(".git") {
+        Some(stem) if !stem.is_empty() && !stem.starts_with('.') => stem.to_string(),
+        _ if own.starts_with('.') => main
+            .parent()
+            .and_then(name)
+            .unwrap_or_else(|| "repo".to_string()),
+        _ => own,
+    }
 }
 
 /// Which of `checkouts` holds `dir`: the deepest one that is `dir` or a
@@ -348,9 +365,40 @@ worktree /path/to/linked-worktree-prunable\nHEAD 1233def1234def1234def1234def123
 
     #[test]
     fn a_worktree_is_named_after_the_main_checkouts_directory() {
-        assert_eq!(checkout_name(Path::new("/home/me/app")), "app");
-        assert_eq!(checkout_name(Path::new("/home/me/my app/")), "my app");
-        assert_eq!(checkout_name(Path::new("/")), "repo");
+        assert_eq!(checkout_name(Path::new("/home/me/app"), false), "app");
+        assert_eq!(
+            checkout_name(Path::new("/home/me/my app/"), false),
+            "my app"
+        );
+        assert_eq!(checkout_name(Path::new("/"), false), "repo");
+    }
+
+    #[test]
+    fn a_checked_out_repository_keeps_its_directorys_name() {
+        // `~/.emacs.d` is a checkout, not a git directory: its worktrees
+        // are `.emacs.d` too, never the home directory's name.
+        assert_eq!(
+            checkout_name(Path::new("/home/me/.emacs.d"), false),
+            ".emacs.d"
+        );
+        assert_eq!(
+            checkout_name(Path::new("/home/me/site.git"), false),
+            "site.git"
+        );
+    }
+
+    #[test]
+    fn a_bare_repositorys_worktree_is_named_after_its_project() {
+        // A bare repository's first entry is its git directory, not a
+        // checkout: `app.git`, or `app/.bare` beside its worktrees.
+        assert_eq!(checkout_name(Path::new("/home/me/app.git"), true), "app");
+        assert_eq!(checkout_name(Path::new("/home/me/app/.bare"), true), "app");
+        assert_eq!(checkout_name(Path::new("/home/me/app/.git"), true), "app");
+        assert_eq!(checkout_name(Path::new("/.bare"), true), "repo");
+        assert_eq!(checkout_name(Path::new("/home/me/.git"), true), "me");
+        // A hidden name, `.git.git` included, gives its parent's.
+        assert_eq!(checkout_name(Path::new("/home/me/.git.git"), true), "me");
+        assert_eq!(checkout_name(Path::new("/home/me/x.git"), true), "x");
     }
 
     #[test]
