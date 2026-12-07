@@ -1034,8 +1034,9 @@ impl AgentRun {
             // the boundary lifts it out of the agent channel and raises the
             // shared inline prompt (docs/tools/permissions.md). Nothing about this
             // agent's own state changes while it waits. An ask request would
-            // be too (docs/tools/ask.md) — unreachable, since subagents never get
-            // the tool.
+            // be too (docs/tools/ask.md) — unreachable: a fresh subagent is
+            // never offered the tool, and a fork, offered the lead's whole set,
+            // is refused before its call raises one (docs/agents/fork-agent.md).
             // This agent's request failed and is being retried: its session
             // view's status line says so, exactly like the main turn's
             // (`docs/llm/llm.md`). The failed attempt is void — whatever it
