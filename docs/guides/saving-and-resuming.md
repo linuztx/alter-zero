@@ -50,6 +50,10 @@ directory it ran in.
 - **Ctrl+E** expands the highlighted conversation: its id, when it started and
   was last updated, its directory and branch, and the last few lines of the
   conversation. **Ctrl+E** again folds it.
+- **Ctrl+T** shows the highlighted conversation from start to finish, as
+  **Ctrl+O** shows the one you're in, opened where it left off. Scroll it with
+  **↑/↓**, **PgUp**/**PgDn** and **Home**/**End**, and jump between messages
+  with **←/→**. **Enter** resumes it; **Esc** goes back to the list.
 - **Tab** and then **←/→** switch between this directory, this repository
   (**Repo**) and **All** directories, between **Active** and **Archived**
   conversations, and between sorting by **Updated** and **Created**. **Repo**

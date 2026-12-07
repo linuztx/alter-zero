@@ -1105,10 +1105,11 @@ pub(super) fn context_tool_color() -> Color {
 }
 
 // --- /resume session picker (the other alternate-screen overlay,
-// docs/sessions/resume.md): the page title, the Filter/Sort toolbar on its own
-// row, the type-to-search line, two-line session rows (the title over its age,
-// directory and branch) in an inset list, and the bottom rule counting the
-// selection over two rows of key hints. ---
+// docs/sessions/resume.md): the page title, the Filter/Status/Sort toolbar on
+// its own row, the type-to-search line, two-line session rows (the title over
+// its age, directory and branch) in an inset list, and the bottom rule
+// counting the selection over two rows of key hints — or, in the same frame,
+// a session's whole transcript under its title (Ctrl+T). ---
 
 /// The picker's title, in the page-title dress.
 pub(super) const RESUME_TITLE: &str = "Resume a previous session";
@@ -1194,6 +1195,17 @@ pub(super) const RESUME_MAX_GAPS: u16 = 3;
 /// The page's rows that are never list: the title, toolbar and search rows,
 /// the rule, the two hint rows and the blank row closing the page.
 pub(super) const RESUME_CHROME_ROWS: u16 = 7;
+
+/// The transcript preview's rows that are never transcript: the title, the
+/// session's own line, the rule, the two hint rows and the closing blank.
+pub(super) const RESUME_PREVIEW_CHROME_ROWS: u16 = 6;
+
+/// The most blank rows the preview spends under its title and its session's
+/// line; a short screen gives them to the transcript first.
+pub(super) const RESUME_PREVIEW_MAX_GAPS: u16 = 2;
+
+/// The preview's body while the conversation is read and rendered.
+pub(super) const RESUME_PREVIEW_LOADING: &str = "Reading the conversation…";
 
 /// The fewest list rows the page keeps before it spends a row on a gap.
 pub(super) const RESUME_MIN_LIST_ROWS: u16 = 6;

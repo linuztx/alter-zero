@@ -37,8 +37,9 @@ fn step_target(jump: EntryJump, rows: &[usize], top: usize) -> usize {
 }
 
 /// The move a pager key makes — ←/→ and the scroll set, shared by the
-/// Ctrl+O transcript and both Ctrl+D pages — or `None` for any other key.
-fn pager_move(code: KeyCode) -> Option<PagerMove> {
+/// Ctrl+O transcript, both Ctrl+D pages and the `/resume` picker's
+/// transcript preview — or `None` for any other key.
+pub(super) fn pager_move(code: KeyCode) -> Option<PagerMove> {
     Some(match code {
         KeyCode::Left => PagerMove::Step(EntryJump::Previous),
         KeyCode::Right => PagerMove::Step(EntryJump::Next),
@@ -57,7 +58,7 @@ fn pager_move(code: KeyCode) -> Option<PagerMove> {
 /// is a fact about the page as built — and so does any move pressed behind
 /// moves already waiting, so the keys a frame receives land in the order
 /// they came (`docs/rendering/transcript-navigation.md`).
-fn waits(mv: PagerMove, waiting: &[PagerMove]) -> bool {
+pub(super) fn waits(mv: PagerMove, waiting: &[PagerMove]) -> bool {
     matches!(mv, PagerMove::Step(_)) || !waiting.is_empty()
 }
 
@@ -65,7 +66,13 @@ fn waits(mv: PagerMove, waiting: &[PagerMove]) -> bool {
 /// key's move, on a page whose entries start on `rows` (ascending) with
 /// scroll ceiling `max`. Only a step reads those two; a scroll that need not
 /// wait for the draw ([`waits`]) moves without them.
-fn move_window(mv: PagerMove, scroll: &mut usize, follow: &mut bool, rows: &[usize], max: usize) {
+pub(super) fn move_window(
+    mv: PagerMove,
+    scroll: &mut usize,
+    follow: &mut bool,
+    rows: &[usize],
+    max: usize,
+) {
     match mv {
         // The window's top row is the page's current end while it
         // tail-follows, so a page that grew since its last draw is stepped
@@ -94,7 +101,7 @@ fn move_window(mv: PagerMove, scroll: &mut usize, follow: &mut bool, rows: &[usi
 /// Settle a pager window for a draw whose scroll ceiling is `max`: at (or
 /// past) the bottom it sticks there, tail-following; otherwise it is capped
 /// to `max`.
-fn settle_window(scroll: &mut usize, follow: &mut bool, max: usize) {
+pub(super) fn settle_window(scroll: &mut usize, follow: &mut bool, max: usize) {
     if *scroll >= max {
         *follow = true; // at (or past) the bottom — stick to it
     }
@@ -105,7 +112,7 @@ fn settle_window(scroll: &mut usize, follow: &mut bool, max: usize) {
 /// whose entries start on `rows` (ascending) with scroll ceiling `max`: each
 /// lands where it would have had a draw come between them, since the window
 /// is settled after every one.
-fn replay_moves(
+pub(super) fn replay_moves(
     waiting: Vec<PagerMove>,
     scroll: &mut usize,
     follow: &mut bool,

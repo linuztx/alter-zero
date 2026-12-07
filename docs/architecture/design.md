@@ -782,8 +782,9 @@ an installer.
   user message over the active sort key's age, the directory where it tells
   sessions apart, and the branch the session began on (the selected row's
   lines tinted across an inset list), newest first by the active sort key —
-  a ` {n} / {total} · {pct}% ` bottom rule and two rows of key hints — and
-  Enter loads the
+  a ` {n} / {total} · {pct}% ` bottom rule and two rows of key hints; Ctrl+T
+  trades the list for the highlighted session's whole conversation, paged
+  like the Ctrl+O transcript (Esc goes back) — and Enter, on either, loads the
   chosen file's history into `App`, repaints it inline (the resize path), and
   **appends the turns that follow to the same file**; Esc clears the query
   first and cancels second, Ctrl+C cancels too (codex's from-a-session

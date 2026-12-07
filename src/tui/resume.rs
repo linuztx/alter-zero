@@ -1,5 +1,6 @@
 //! Finding recorded sessions on disk: the `/resume` picker's listing, its
-//! archiving and restoring, and the `--resume {id}` / `--continue` lookups
+//! archiving and restoring, the reads behind its expanded row and its
+//! transcript preview, and the `--resume {id}` / `--continue` lookups
 //! (`docs/sessions/resume.md`, `docs/cli/cli.md`).
 //!
 //! The sessions root is a dated tree of rollout files
@@ -27,11 +28,12 @@ use std::io::{Read, Seek, SeekFrom};
 
 use alter_zero::app::{
     CHECKPOINT_RESTORED_NOTICE, FORKED_NOTICE, HistoryItem, ResumeDensity, ResumeExcerpt,
-    ResumeRepo, STILL_OPEN_ELSEWHERE_NOTICE, ToastKind,
+    ResumePreviewState, ResumeRepo, STILL_OPEN_ELSEWHERE_NOTICE, ToastKind,
 };
 use alter_zero::checkpoint;
 use alter_zero::cli;
 use alter_zero::session::{self, Rollout, SessionSummary};
+use alter_zero::ui::{self, SessionTranscript, SessionTranscriptJob};
 
 use super::session_lock::{self, OpenElsewhere, SessionLock};
 use super::{Session, config};
@@ -68,6 +70,32 @@ pub(crate) const RESUME_TAIL_BYTES: u64 = 1024 * 1024;
 /// A worker's answer for the expanded row: the picker it was asked for (its
 /// round), the session file, and what was read of it.
 pub(crate) type ExcerptResult = (u64, PathBuf, ResumeExcerpt);
+
+/// A worker's answer for the transcript preview: the picker it was asked
+/// for (its round), the session file, the width it rendered at, and the
+/// transcript — `None` when the file could not be read.
+pub(crate) type PreviewResult = (u64, PathBuf, u16, Option<SessionTranscript>);
+
+/// What the boundary holds for the picker's transcript preview: the rows the
+/// app pages but never keeps, from Ctrl+T until the preview closes
+/// (`docs/sessions/resume.md`).
+pub(crate) struct PreviewPage {
+    /// The session file asked for.
+    path: PathBuf,
+    /// The width last asked for: the transcript's own, or the one a worker
+    /// is rendering it at since a resize.
+    asked: u16,
+    /// The transcript, once a worker has rendered one; an older width's
+    /// shows until the new one comes.
+    page: Option<SessionTranscript>,
+}
+
+impl PreviewPage {
+    /// The transcript held, if a worker has rendered one.
+    pub(crate) fn page(&self) -> Option<&SessionTranscript> {
+        self.page.as_ref()
+    }
+}
 
 /// The folder under the sessions root that Ctrl+A in the `/resume` picker
 /// puts sessions away in: not numeric, so neither the listing's date walk
@@ -389,6 +417,17 @@ fn read_excerpt_within(path: &Path, tail: u64) -> ResumeExcerpt {
     read().map_or(ResumeExcerpt::Unreadable, ResumeExcerpt::Read)
 }
 
+/// The whole conversation of the rollout at `path`, rendered by `job` — the
+/// transcript preview's read, run on a worker (`docs/sessions/resume.md`).
+/// A picture whose file is gone since reserves no rows
+/// (`docs/rendering/images.md`). `None` for a file [`read_rollout`] cannot
+/// read.
+fn read_transcript(path: &Path, job: &SessionTranscriptJob) -> Option<SessionTranscript> {
+    let rollout = read_rollout(path)?;
+    super::view::recheck_pictures(&rollout.items);
+    Some(job.render(&rollout.items))
+}
+
 /// Read + parse the rollout at `path` in one pass, a line at a time
 /// (docs/performance/memory.md): `None` for a file that cannot be read, is
 /// not UTF-8, or is not a session file.
@@ -431,6 +470,7 @@ impl Session<'_> {
         }
         // A new picker: an answer still out for an earlier one is dropped.
         self.resume_round = self.resume_round.wrapping_add(1);
+        self.resume_preview = None;
         self.term.enter_overlay()?;
         self.draw_resume_picker()
     }
@@ -459,6 +499,88 @@ impl Session<'_> {
             self.load_resume_excerpt(next);
         }
         self.frame.schedule_frame();
+    }
+
+    /// Ctrl+T in the picker: the preview of the session at `path` needs its
+    /// whole conversation, rendered at the preview's width on a worker.
+    pub(crate) fn load_resume_transcript(&mut self, path: PathBuf) {
+        let width = ui::resume_preview_width(self.term.screen().width);
+        self.resume_preview = Some(PreviewPage {
+            path: path.clone(),
+            asked: width,
+            page: None,
+        });
+        self.render_resume_transcript(path, width);
+    }
+
+    /// Read the rollout at `path` and render its transcript `width` columns
+    /// wide on a worker, which answers on the loop's channel with this
+    /// picker's round ([`Session::on_resume_preview`]). The theme and the
+    /// link display are this thread's, taken now.
+    fn render_resume_transcript(&self, path: PathBuf, width: u16) {
+        let round = self.resume_round;
+        let tx = self.preview_tx.clone();
+        let job = SessionTranscriptJob::new(width, self.app.path_display());
+        std::thread::spawn(move || {
+            let page = read_transcript(&path, &job);
+            let _ = tx.send((round, path, width, page));
+        });
+    }
+
+    /// A worker rendered a session's transcript: held, and shown, when it is
+    /// the session the open preview asked for at the width last asked —
+    /// any other answer (an older picker's, a preview closed or moved on
+    /// since, a width a resize has passed) is dropped.
+    pub(crate) fn on_resume_preview(&mut self, (round, path, width, page): PreviewResult) {
+        if round != self.resume_round {
+            return;
+        }
+        let Some(held) = self
+            .resume_preview
+            .as_mut()
+            .filter(|held| held.path == path && held.asked == width)
+        else {
+            return;
+        };
+        let state = if page.is_some() {
+            ResumePreviewState::Ready
+        } else {
+            ResumePreviewState::Unreadable
+        };
+        if self.app.set_resume_preview(&path, state) {
+            held.page = page;
+        } else {
+            self.resume_preview = None;
+        }
+        self.frame.schedule_frame();
+    }
+
+    /// Keep the held transcript in step with the picker, at its draw: let it
+    /// go once the preview no longer shows its session (Esc went back to the
+    /// list), and ask for it again when the screen's width has changed
+    /// under it (the old one shows until then).
+    pub(crate) fn follow_resume_preview(&mut self) {
+        let width = ui::resume_preview_width(self.term.screen().width);
+        let Some(held) = self.resume_preview.as_mut() else {
+            return;
+        };
+        let shown = self
+            .app
+            .resume_picker
+            .as_ref()
+            .and_then(|picker| picker.preview.as_ref())
+            .filter(|preview| preview.path == held.path);
+        match shown {
+            None => self.resume_preview = None,
+            Some(preview)
+                if held.asked != width && preview.state != ResumePreviewState::Unreadable =>
+            {
+                held.asked = width;
+                let path = held.path.clone();
+                self.render_resume_transcript(path, width);
+            }
+            Some(_) => {}
+        }
     }
 
     /// Ctrl+A in the picker: put the session at `path` away, or say in the
@@ -513,6 +635,7 @@ impl Session<'_> {
     /// Esc/Ctrl+C dismissed the picker: the view is already back on the
     /// conversation — leave the overlay and catch up, the Ctrl+O return.
     pub(crate) fn close_resume_picker(&mut self) -> std::io::Result<()> {
+        self.resume_preview = None;
         // A bare `--resume` boot held its `SessionStart` for the pick; with
         // none made, the fresh conversation it lands in is the one that
         // begins, so its `startup` fires now, in the background
@@ -530,6 +653,8 @@ impl Session<'_> {
     /// failed read leaves the current conversation unharmed under a red notice
     /// (codex). Either way the overlay closes and the inline view catches up.
     pub(crate) fn resume_session(&mut self, path: PathBuf) -> std::io::Result<()> {
+        // The picker closes either way, its preview with it.
+        self.resume_preview = None;
         // The lock before the read, so what is read is what this process will
         // extend: read first, and the holder could append and quit in between,
         // leaving a stale read whose next rewrite drops what it wrote.
@@ -1112,6 +1237,17 @@ mod tests {
             read_excerpt(&dir.path().join("gone.jsonl")),
             ResumeExcerpt::Unreadable
         );
+    }
+
+    #[test]
+    fn the_preview_renders_a_sessions_whole_conversation_or_says_it_cannot() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = write_rollout(dir.path(), &dated("12345678"), "12345678");
+        let job = SessionTranscriptJob::new(40, &alter_zero::app::PathDisplay::default());
+        let page = read_transcript(&path, &job).expect("a readable session");
+        assert_eq!(page.width(), 40);
+        assert_eq!(page.entry_starts(), [0], "one message, one entry");
+        assert!(read_transcript(&dir.path().join("gone.jsonl"), &job).is_none());
     }
 
     /// `f` copies a conversation another alter-zero holds, and each of the

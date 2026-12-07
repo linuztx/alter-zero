@@ -247,7 +247,7 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
 
 - `View::ResumePicker` — a third view. `ResumePicker { sessions, selected,
   query, cwd, repo, filter, status, sort, focus, density, expanded,
-  excerpts, reading, now, error }` state on `App` (`Some` while open); the
+  excerpts, reading, now, error, preview }` state on `App` (`Some` while open); the
   rows derive on demand (`ResumePicker::matches()` — the sessions of the
   active status, then the `Cwd`/`Repo`/`All` filter,
   then a case-insensitive substring of any field a session is remembered by:
@@ -307,6 +307,27 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   needs next is handed back. Or it answers with
   `set_resume_picker_error(message)`: `error`, shown in the search line's
   place until the next key, which clears it before doing its own work.
+- **The transcript preview** (Ctrl+T): the highlighted session's whole
+  conversation, in the picker's own frame. Ctrl+T sets `preview:
+  Some(ResumePreview { path, state: Loading, scroll, follow, moves })` and
+  returns `Action::LoadResumeTranscript(path)`; an empty list returns
+  nothing. The rendered rows stay at the boundary, which draws them: the app
+  keeps only which session it is and the window over it, `follow` opening
+  it on the end, where the conversation left off, for the draw's settle to
+  pin. `set_resume_preview(path, state)` takes the boundary's answer —
+  `ResumePreviewState::Ready`, or `Unreadable` — for the session previewed
+  and says whether it did; an answer for anything else (a preview or a
+  picker closed since) is dropped, and the boundary lets its rows go. While
+  the preview is up its keys are its own (`on_key_resume_preview`): once
+  its transcript is there, the transcript pager's scroll set and ←/→ entry
+  steps (`pager_move`/`move_window`, shared with `app/views.rs`; a step
+  waits for the draw, which knows where the entries start —
+  `resolve_resume_preview_moves`, then `settle_resume_preview_scroll`);
+  Enter resumes the session shown (`UnarchiveSession { resume: true }` for
+  an archived one, as from its row); Esc, `q` or Ctrl+T go back to the
+  list as it was, its search, highlight and expansion untouched. Typing,
+  pastes and the row keys (Ctrl+O, Ctrl+E, Ctrl+A) rest; Ctrl+C still
+  closes the picker.
 - `COMMANDS` gains `resume` ("Resume a saved chat") →
   `CommandEffect::Resume`. Running it while a turn is active returns
   `Action::Toast(RESUME_BUSY_NOTICE)` — a transient toast above the box (codex
@@ -331,12 +352,14 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   returns `Action::SaveResumeDensity` (the global Ctrl+O lets it through
   here, since the transcript pager can never open over the picker — both
   views share the alt screen); Ctrl+E expands or folds the highlighted
-  session, and Ctrl+A archives or restores it (above). Tab steps the
+  session, Ctrl+A archives or restores it, and Ctrl+T opens its transcript
+  (above). Tab steps the
   toolbar focus Filter → Status → Sort and round, BackTab back, and ←/→ on
   `Status` switch `Active`↔`Archived`. A bracketed paste joins the query via
   `paste_into_resume_search` (codex's `normalize_pasted_search_query` —
   whitespace runs collapse to single spaces, a separating space before a
-  non-empty append, whitespace-only pastes ignored).
+  non-empty append, whitespace-only pastes ignored). Under the transcript
+  preview a paste goes nowhere.
 - `App::load_session(items)` — the `/clear` reset shape (drain the queue into
   discarded images, drop streaming/tool/status state — defensive; a turn
   can't be active) but installing `items` as the new `history` and returning
@@ -367,6 +390,25 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   once, and a frame is booked — the overlay repaints on it. A tail that
   holds no message text, one vast tool output, shows `No messages to show`
   rather than reading further back.
+- `Action::LoadResumeTranscript(path)` → `Session::load_resume_transcript`
+  holds a `PreviewPage { path, asked, page }` for the preview, and a worker
+  reads the rollout (`read_rollout`), looks again for its pictures' files
+  (`recheck_pictures`) and renders its transcript `ui::resume_preview_width`
+  wide with a `ui::SessionTranscriptJob` — the theme and the link display
+  taken on the loop's thread, as the Ctrl+O pager's jobs take them —
+  answering `(round, path, width, transcript)` on a channel of its own.
+  `on_resume_preview` keeps the answer for the session and the width last
+  asked (anything else is dropped, an older picker's by its round) and tells
+  `App::set_resume_preview` — `Ready`, or `Unreadable` for a file it could
+  not read; a frame repaints. The draw (`draw_resume_picker`) follows the
+  preview first (`follow_resume_preview`): the page is let go once the
+  preview no longer shows its session — Esc went back to the list — and
+  asked for again when the screen's width has changed under it, the old one
+  showing until the new one comes (an unreadable file is not read again);
+  then pending ←/→ steps land against the page's entry starts and the
+  window settles against `ui::resume_preview_max_scroll`. Closing the picker
+  or resuming drops the page too: it lives only as long as the preview, so
+  a long conversation's rows are not kept once you go back.
 - `Action::ArchiveSession(path)` → `tui::resume::archive_session` moves the
   file into the sessions root's `archived/` folder (`RESUME_ARCHIVED_DIR`),
   and `Action::UnarchiveSession { path, resume }` →
@@ -434,7 +476,7 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   …                                          ← or an empty state
 ─────────────────────────────── 1 / 3 · 100% ─
   enter resume · esc start new · ctrl+a archive · tab focus · ←/→ change
-  ↑/↓ browse · ctrl+o dense · ctrl+e expand · pgup/pgdn page
+  ↑/↓ browse · ctrl+o dense · ctrl+e expand · ctrl+t transcript · pgup/pgdn page
 ```
 
 - **Geometry.** Top to bottom: the title (`page_title_line`, the pages'
@@ -527,12 +569,47 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   or `ctrl+a restore` under `Archived`, and neither over an empty list —
   `tab focus`, `←/→ change`) over how to move and look (`↑/↓ browse`, `ctrl+o dense` or
   `ctrl+o comfortable` — the density it switches to — `ctrl+e expand` or
-  `ctrl+e collapse`, `pgup/pgdn page`). The Esc
+  `ctrl+e collapse`, `ctrl+t transcript` while there is a row,
+  `pgup/pgdn page`). The Esc
   hint says what Esc will do — `clear search` while a query is typed,
   `start new` over a conversation that has not begun (a bare `--resume`
   boot, or `/resume` before anything was typed: `session::preview_of` finds
   nothing), `back` otherwise. A row too wide for the screen drops hints by
   rank, never Enter's or Esc's.
+- **Transcript preview** (Ctrl+T). The list's frame, the list traded for
+  the session's whole conversation:
+
+  ```
+    Resume a previous session
+
+    › fix the wrap bug in ui.rs              ← the session, as its row showed it
+
+    ❯ the wrap breaks on wide glyphs         ← its transcript, inset like the
+                                               list, as the Ctrl+O pager has it
+    ● It measures display columns now.
+    …
+  ─────────────────────────────────── 100% ─ ← where the window is
+    enter resume · esc back
+    ↑/↓ scroll · ←/→ entry · pgup/pgdn page · home/end jump
+  ```
+
+  The title, then the session's line — the marker and its title in the
+  accent, bold — where the toolbar was, then the transcript, the rule and
+  two hint rows over the closing blank (`RESUME_PREVIEW_CHROME_ROWS`, 6).
+  Up to `RESUME_PREVIEW_MAX_GAPS` (2) blank rows go under the title and the
+  session's line — the one over the transcript first — while the transcript
+  keeps `RESUME_MIN_LIST_ROWS`, the list's own rule. The transcript is the
+  Ctrl+O pager's walk of the session's items (tools expanded, the user's
+  stamps; no banner and no live tail — it is a file, not this session),
+  rendered at the list's inset (`ui::resume_preview_width`), the header of a
+  cell the window opens inside pinned over its top as the pager pins it,
+  and blank rows past its end. The rule carries ` {pct}% `
+  (`tool_view_separator`), bare while there is nothing to place: while the
+  conversation is read, `Reading the conversation…` stands in its place,
+  then `No messages to show` for one with none, or `Couldn't read this
+  session's file` in the error colour. The hints, `enter resume · esc back`
+  over `↑/↓ scroll · ←/→ entry · pgup/pgdn page · home/end jump`, give way
+  by rank like the list's.
 - **Empty.** `No sessions yet` (nothing saved), `No sessions in this
   directory` (sessions saved elsewhere, none here, nothing typed — the `Cwd`
   filter hid them), `No sessions in this repository` (the same under
@@ -550,9 +627,10 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   select-time "Already viewing" guard — codex's picker is thread-based with
   ids/names; ours is file-based, and the file you're writing is noise in a
   list of things to *return* to.
-- **No pagination or transcript preview**: the scan is
+- **No pagination**: the scan is
   capped and loaded whole at open (a local dir, not an app-server).
-  Type-to-search and the Filter/Sort toolbar re-derive from what was loaded.
+  Type-to-search and the Filter/Status/Sort toolbar re-derive from what was
+  loaded.
 - **The `Cwd` filter compares recorded cwd strings verbatim** (both sides are
   the recorder's `Path::display` formatting) — codex normalizes paths before
   comparing; a session recorded through a symlinked path won't match its
@@ -642,7 +720,14 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   resume it, and an empty list asks for nothing; a moved session changes
   lists under its new path, the highlight keeping its row, takes its read
   excerpt along, lets a read still out for it go and hands back the next
-  read; a refusal shows until the next key;
+  read; a refusal shows until the next key; Ctrl+T opens the highlighted
+  session's transcript preview and asks for it (an empty list asks for
+  nothing), the preview takes only the answer for its own session, scrolls
+  like the transcript pager once its transcript is there — a step waiting
+  for the draw, each press landing in turn — Esc, `q` and Ctrl+T go back to
+  the list as it was, Ctrl+C closes the picker, Enter resumes the session
+  shown (an archived one restored first), and typing, pastes and the row
+  keys rest under it;
   `load_session` installs history, returns to the conversation view, and
   clears queued/streaming leftovers into discarded images.
 - `ui`: `render_resume_picker` — the title, toolbar, search and list rows
@@ -669,7 +754,13 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   placeholder; the `Status` chips, chosen and compact and focused alone, a
   refusal in red in the search line's place, the archived list and its
   three empty states, and the `ctrl+a` hint following the status and
-  leaving an empty list. `wrap`: `ellipsize_start` keeps a tail by columns.
+  leaving an empty list; the transcript preview — the session's title over
+  its whole conversation, inset in the list's frame, a long output's
+  command pinned over a window deep in it, the window stopping at the end,
+  the rule's percentage, the reading, unreadable and empty states, its gaps
+  given up on a short screen, its hints narrowing, and where a session
+  transcript's entries start — and the `ctrl+t` hint, only over a list with
+  rows. `wrap`: `ellipsize_start` keeps a tail by columns.
 - `tui::resume`: a listed session carries its meta line's id, branch and
   repository; the picker reads the checkout it opened in — its repository
   as sessions record it and its top — and none outside one; the
@@ -679,8 +770,10 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   file being recorded left out; archiving moves a session into
   `archived/` and restoring moves it back to the folder its name dates it
   to, its text unchanged; neither moves a session whose lock another
-  holder has, nor onto a file already there; and a file named unlike a
-  session has no folder to go back to.
+  holder has, nor onto a file already there; a file named unlike a
+  session has no folder to go back to; and the preview's read renders a
+  session's whole conversation at the width asked, or none for a file it
+  can't read.
 - `scripts/smoke.sh` Phase 31 (the I/O boundary): with
   `ALTER_ZERO_SESSIONS_DIR` pointed at a temp dir — a turn writes a rollout
   file (meta + user + assistant lines); a second launch's `/resume` picker
@@ -705,6 +798,12 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   it, repainted inline; and a second instance's picker, while the first has
   that conversation open, refuses to archive it — the red line, the file in
   place — until the next key clears the line.
+  Phase 184 previews in the picker: a rollout written by hand — two
+  exchanges, the first answer one long line, the second forty list items —
+  opens under Ctrl+T at its end (the last item, `100%`, the first question
+  scrolled off) and Home brings its top (`0%`); the long answer wraps at 80
+  columns and, widened to 120, is rendered again on one row; Esc is the
+  list again, and Ctrl+T, Enter resume the session, repainted inline.
   Phase 118 drives the model side of a resume — a conversation comes back
   on the model its file records, not the directory's current entry
   (`docs/sessions/session-model.md`).

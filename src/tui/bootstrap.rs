@@ -577,6 +577,7 @@ impl<'t> Session<'t> {
         let (img_tx, img_rx) = tokio::sync::mpsc::unbounded_channel();
         let (diff_tx, diff_rx) = tokio::sync::mpsc::unbounded_channel();
         let (excerpt_tx, excerpt_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (preview_tx, preview_rx) = tokio::sync::mpsc::unbounded_channel();
         let (device_tx, device_rx) = tokio::sync::mpsc::unbounded_channel();
         let (model_tx, model_rx) = tokio::sync::mpsc::unbounded_channel::<ModelFetch>();
         // The `/usage` page's reads, one worker per subscription
@@ -690,6 +691,9 @@ impl<'t> Session<'t> {
             diff_generation: 0,
             excerpt_tx,
             excerpt_rx,
+            preview_tx,
+            preview_rx,
+            resume_preview: None,
             resume_round: 0,
             paste_dir,
             device_tx,

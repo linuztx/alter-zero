@@ -2,14 +2,15 @@
 
 use super::*;
 use crate::app::{
-    PathDisplay, ResumeControl, ResumeDensity, ResumeExcerpt, ResumeFilter, ResumeRepo, ResumeSort,
-    ResumeStatus,
+    PathDisplay, ResumeControl, ResumeDensity, ResumeExcerpt, ResumeFilter, ResumePreviewState,
+    ResumeRepo, ResumeSort, ResumeStatus,
 };
 use crate::session::{ExcerptLine, SessionSummary};
 use crate::ui::theme::{
     ai_color, error_color, menu_dim_color, menu_selected_color, model_id_color, resume_choice_bg,
     resume_focus_bg, resume_focus_fg, resume_selected_bg,
 };
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 // --- restore_cursor_row (where the shell prompt resumes on exit) ---
 
@@ -54,7 +55,7 @@ fn numbered_app(count: usize) -> App {
 
 fn render(app: &App, width: u16, height: u16) -> Buffer {
     let mut buf = buffer(width, height);
-    render_resume_picker(buf.area, &mut buf, app);
+    render_resume_picker(buf.area, &mut buf, app, None);
     buf
 }
 
@@ -477,7 +478,7 @@ fn resume_hints_name_the_keys_in_two_rows() {
     );
     assert_eq!(
         rows[22],
-        "  ↑/↓ browse · ctrl+o dense · ctrl+e expand · pgup/pgdn page"
+        "  ↑/↓ browse · ctrl+o dense · ctrl+e expand · ctrl+t transcript · pgup/pgdn page"
     );
     // Each key in the accent beside its dim label.
     assert_eq!(buf[(2, 21)].fg, menu_selected_color(), "enter");
@@ -495,6 +496,15 @@ fn the_archive_hint_says_what_ctrl_a_will_do() {
     assert_eq!(
         hint(&app),
         "  enter resume · esc start new · tab focus · ←/→ change"
+    );
+}
+
+#[test]
+fn the_transcript_hint_needs_a_session_to_show() {
+    let app = resume_app(&[]);
+    assert_eq!(
+        rows(&render(&app, 80, 24))[22],
+        "  ↑/↓ browse · ctrl+o dense · ctrl+e expand · pgup/pgdn page"
     );
 }
 
@@ -563,12 +573,12 @@ fn the_density_hint_names_the_other_view() {
     let hint = |app: &App| rows(&render(app, 80, 24))[22].clone();
     assert_eq!(
         hint(&app),
-        "  ↑/↓ browse · ctrl+o dense · ctrl+e expand · pgup/pgdn page"
+        "  ↑/↓ browse · ctrl+o dense · ctrl+e expand · ctrl+t transcript · pgup/pgdn page"
     );
     let app = dense(app);
     assert_eq!(
         hint(&app),
-        "  ↑/↓ browse · ctrl+o comfortable · ctrl+e expand · pgup/pgdn page"
+        "  ↑/↓ browse · ctrl+o comfortable · ctrl+e expand · ctrl+t transcript"
     );
 }
 
@@ -720,11 +730,188 @@ fn the_expand_hint_says_what_ctrl_e_will_do() {
     let hint = |app: &App| rows(&render(app, 80, 24))[22].clone();
     assert_eq!(
         hint(&app),
-        "  ↑/↓ browse · ctrl+o dense · ctrl+e expand · pgup/pgdn page"
+        "  ↑/↓ browse · ctrl+o dense · ctrl+e expand · ctrl+t transcript · pgup/pgdn page"
     );
     let app = expanded(app, None);
     assert_eq!(
         hint(&app),
-        "  ↑/↓ browse · ctrl+o dense · ctrl+e collapse · pgup/pgdn page"
+        "  ↑/↓ browse · ctrl+o dense · ctrl+e collapse · ctrl+t transcript"
+    );
+}
+
+// --- the transcript preview (Ctrl+T) ---
+
+/// A conversation to preview: a question, its answer, and a command whose
+/// thirty lines of output run past the screen.
+fn conversation() -> Vec<HistoryItem> {
+    let out: String = (0..30).map(|i| format!("line {i}\n")).collect();
+    vec![
+        msg(Role::User, "hello there"),
+        msg(Role::Assistant, "general kenobi"),
+        HistoryItem::Tool(tool(
+            "bash",
+            r#"{"command":"seq 30"}"#,
+            ToolStatus::Ok,
+            &out,
+        )),
+    ]
+}
+
+/// `app` with the transcript preview open on its highlighted session,
+/// `state` far.
+fn previewing(mut app: App, state: ResumePreviewState) -> App {
+    app.on_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL));
+    let path = app
+        .resume_picker
+        .as_ref()
+        .unwrap()
+        .preview
+        .as_ref()
+        .unwrap()
+        .path
+        .clone();
+    app.set_resume_preview(&path, state);
+    app
+}
+
+/// The preview's transcript of `items` for a screen `width` columns wide.
+fn page_of(items: &[HistoryItem], width: u16) -> SessionTranscript {
+    SessionTranscriptJob::new(resume_preview_width(width), &PathDisplay::VERBATIM).render(items)
+}
+
+/// The picker drawn with the preview's transcript `page`.
+fn render_preview(app: &App, page: &SessionTranscript, width: u16, height: u16) -> Buffer {
+    let mut buf = buffer(width, height);
+    render_resume_picker(buf.area, &mut buf, app, Some(page));
+    buf
+}
+
+/// Scroll the open preview to `scroll`.
+fn scrolled(mut app: App, scroll: usize) -> App {
+    let preview = app
+        .resume_picker
+        .as_mut()
+        .unwrap()
+        .preview
+        .as_mut()
+        .unwrap();
+    preview.scroll = scroll;
+    preview.follow = false;
+    app
+}
+
+#[test]
+fn the_preview_pages_the_whole_conversation_under_the_sessions_title() {
+    // The picker's frame — its title, rule and two hint rows where the
+    // list's were — round the transcript the Ctrl+O pager would show, inset
+    // like the list, under the title of the session it is.
+    let app = previewing(resume_app(&["hello there"]), ResumePreviewState::Ready);
+    let page = page_of(&conversation(), 80);
+    let buf = render_preview(&app, &page, 80, 24);
+    let rows = rows(&buf);
+    assert_eq!(rows[0], "  Resume a previous session", "{rows:#?}");
+    assert_eq!(rows[1], "", "{rows:#?}");
+    assert_eq!(rows[2], "  › hello there", "{rows:#?}");
+    assert_eq!(rows[3], "", "{rows:#?}");
+    assert_eq!(rows[4], "  ❯ hello there", "{rows:#?}");
+    assert_eq!(rows[6], "  ● general kenobi", "{rows:#?}");
+    assert_eq!(rows[8], r#"  ● bash({"command":"seq 30"})"#, "{rows:#?}");
+    assert_eq!(rows[9], "    ⎿  line 0", "{rows:#?}");
+    assert_eq!(rows[19], "       line 10", "{rows:#?}");
+    assert_eq!(rows[20], format!("{} 0% ─", "─".repeat(75)), "{rows:#?}");
+    assert_eq!(rows[21], "  enter resume · esc back", "{rows:#?}");
+    assert_eq!(
+        rows[22], "  ↑/↓ scroll · ←/→ entry · pgup/pgdn page · home/end jump",
+        "{rows:#?}"
+    );
+    assert_eq!(rows[23], "", "{rows:#?}");
+    // The session's title in the accent, as its row showed it.
+    assert_eq!(buf[(4, 2)].fg, menu_selected_color());
+    assert!(buf[(4, 2)].modifier.contains(Modifier::BOLD));
+}
+
+#[test]
+fn deep_in_a_long_output_the_preview_pins_the_command_that_printed_it() {
+    let app = scrolled(
+        previewing(resume_app(&["hello there"]), ResumePreviewState::Ready),
+        12,
+    );
+    let page = page_of(&conversation(), 80);
+    let deep = rows(&render_preview(&app, &page, 80, 24));
+    assert_eq!(deep[4], r#"  ● bash({"command":"seq 30"})"#, "{deep:#?}");
+    assert_eq!(deep[5], "       line 8", "{deep:#?}");
+    assert!(deep[20].ends_with(" 60% ─"), "{deep:#?}");
+    // Past the end, the window stops on the last rows.
+    let app = scrolled(app, 99);
+    let end = rows(&render_preview(&app, &page, 80, 24));
+    assert_eq!(end[18], "       line 29", "{end:#?}");
+    assert!(end[20].ends_with(" 100% ─"), "{end:#?}");
+}
+
+#[test]
+fn the_preview_says_while_it_reads_and_when_it_cannot() {
+    let app = previewing(resume_app(&["hello there"]), ResumePreviewState::Loading);
+    let buf = render(&app, 80, 24);
+    let reading = rows(&buf);
+    assert_eq!(reading[2], "  › hello there", "{reading:#?}");
+    assert_eq!(reading[4], "    Reading the conversation…", "{reading:#?}");
+    assert_eq!(buf[(4, 4)].fg, menu_dim_color());
+    assert_eq!(
+        reading[20],
+        "─".repeat(80),
+        "nothing to place: {reading:#?}"
+    );
+    assert_eq!(reading[21], "  enter resume · esc back", "{reading:#?}");
+    let app = previewing(resume_app(&["hello there"]), ResumePreviewState::Unreadable);
+    let buf = render(&app, 80, 24);
+    let unreadable = rows(&buf);
+    assert_eq!(
+        unreadable[4], "    Couldn't read this session's file",
+        "{unreadable:#?}"
+    );
+    assert_eq!(buf[(4, 4)].fg, error_color());
+    let app = previewing(resume_app(&["hello there"]), ResumePreviewState::Ready);
+    let page = page_of(&[], 80);
+    assert!(page.is_empty());
+    let empty = rows(&render_preview(&app, &page, 80, 24));
+    assert_eq!(empty[4], "    No messages to show", "{empty:#?}");
+}
+
+#[test]
+fn the_preview_records_where_each_entry_starts() {
+    // What ←/→ step between: the question, the answer, the command.
+    let page = page_of(&conversation(), 80);
+    assert_eq!(page.entry_starts(), [0, 2, 4]);
+    assert_eq!(page.width(), 76);
+    assert_eq!(page.len(), 36);
+    assert_eq!(resume_preview_max_scroll(page.len(), 24), 20);
+    assert_eq!(resume_preview_max_scroll(3, 24), 0);
+}
+
+#[test]
+fn a_short_screen_gives_the_transcript_the_gaps_first() {
+    // 12 rows: the six of chrome leave six, the fewest the list keeps
+    // before it spends a row on a gap, so all of them are transcript.
+    let app = previewing(resume_app(&["hello there"]), ResumePreviewState::Ready);
+    let page = page_of(&conversation(), 80);
+    let short = rows(&render_preview(&app, &page, 80, 12));
+    assert_eq!(short[1], "  › hello there", "{short:#?}");
+    assert_eq!(short[2], "  ❯ hello there", "{short:#?}");
+    assert!(short[8].starts_with('─'), "{short:#?}");
+    assert_eq!(resume_preview_max_scroll(page.len(), 12), 30);
+    // One more row is the gap over the transcript, as over the list.
+    let taller = rows(&render_preview(&app, &page, 80, 13));
+    assert_eq!(taller[1], "  › hello there", "{taller:#?}");
+    assert_eq!(taller[2], "", "{taller:#?}");
+}
+
+#[test]
+fn the_preview_hints_drop_the_least_needed_keys_on_a_narrow_screen() {
+    let app = previewing(resume_app(&["hello there"]), ResumePreviewState::Ready);
+    let page = page_of(&conversation(), 40);
+    let rows = rows(&render_preview(&app, &page, 40, 24));
+    assert_eq!(
+        rows[22], "  ↑/↓ scroll · ←/→ entry · home/end jump",
+        "{rows:#?}"
     );
 }

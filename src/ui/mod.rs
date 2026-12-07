@@ -27,8 +27,9 @@ use crate::app::{
     App, BackgroundShell, BackgroundView, DeviceLogin, DeviceStatus, HistoryItem, HistorySearch,
     KeyOnboarding, KeyStep, LiveTail, ModelLoad, ModelPicker, PathDisplay, ProviderList,
     QueuedTurn, ResumeControl, ResumeDensity, ResumeExcerpt, ResumeFilter, ResumePicker,
-    ResumeSort, ResumeStatus, Role, SearchState, SigninKind, SlashCommand, ToastKind, TokenArrow,
-    ToolCall, ToolStatus, TurnStatus, TurnSummary, command_query, matching_commands,
+    ResumePreview, ResumePreviewState, ResumeSort, ResumeStatus, Role, SearchState, SigninKind,
+    SlashCommand, ToastKind, TokenArrow, ToolCall, ToolStatus, TurnStatus, TurnSummary,
+    command_query, matching_commands,
 };
 use crate::file_search::FileMatch;
 use crate::highlight;
@@ -159,7 +160,9 @@ pub use self::palette::{activate_theme, active_theme, with_theme};
 pub use self::permission_view::{permission_lines, permission_remember_label, render_permission};
 pub use self::plugins_view::{plugins_menu_height, plugins_view_lines, render_plugins_menu};
 pub use self::reasoning::reasoning_lines;
-pub use self::resume_view::render_resume_picker;
+pub use self::resume_view::{
+    render_resume_picker, resume_preview_max_scroll, resume_preview_width,
+};
 pub use self::secrets_view::{render_secrets_picker, secrets_picker_height, secrets_view_lines};
 pub use self::settings_view::{render_settings, settings_height};
 pub use self::skills_view::{render_skills_menu, skills_menu_height};
@@ -179,10 +182,11 @@ pub use self::tips::{tip_lines, tip_rows};
 pub use self::tool::{held_run_len, resolved_tools_commit_lines, tool_commit_lines, tool_lines};
 pub use self::tool_group::tool_group_lines;
 pub use self::transcript::{
-    RenderedTranscriptItem, TRANSCRIPT_WARM_WINDOW, TranscriptCache, TranscriptEntry,
-    TranscriptJob, TranscriptPage, agent_transcript, agent_transcript_lines, backtrack_scroll,
-    backtrack_scroll_for, render_tool_view, tool_view_body_rows, tool_view_max_scroll,
-    tool_view_max_scroll_for, transcript_lines, transcript_page, transcript_selection,
+    RenderedTranscriptItem, SessionTranscript, SessionTranscriptJob, TRANSCRIPT_WARM_WINDOW,
+    TranscriptCache, TranscriptEntry, TranscriptJob, TranscriptPage, agent_transcript,
+    agent_transcript_lines, backtrack_scroll, backtrack_scroll_for, render_tool_view,
+    tool_view_body_rows, tool_view_max_scroll, tool_view_max_scroll_for, transcript_lines,
+    transcript_page, transcript_selection,
 };
 pub use self::usage_view::{render_usage_page, usage_page_height, usage_view_lines};
 pub use self::view_flow::{ViewFlow, view_body_skip, view_flow, view_flow_signature};

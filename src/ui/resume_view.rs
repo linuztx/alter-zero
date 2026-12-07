@@ -7,6 +7,9 @@
 //! began with, then its age, its directory (where that tells sessions apart)
 //! and the branch it began on. The selected one is tinted across the list,
 //! and Ctrl+E opens it: its details, then where its conversation left off.
+//! Ctrl+T trades the list for the whole conversation under its title, in the
+//! same frame: the transcript the Ctrl+O pager would show, inset like the
+//! list, over the rule placing the window and the preview's own hints.
 
 use std::path::Path;
 
@@ -16,7 +19,7 @@ use super::header::page_title_line;
 use super::menu::centered_window_rows;
 use super::model_view::{model_overflow_slot, model_placeholder_row};
 use super::theme::*;
-use super::transcript::rule_with_label;
+use super::transcript::{SessionTranscript, rule_with_label, tool_view_separator};
 use super::wrap::{clamp_spans, cols, ellipsize, ellipsize_start, spans_cols};
 use super::*;
 
@@ -550,7 +553,8 @@ fn rule_label(selected: usize, len: usize, window: (usize, usize), width: u16) -
 
 /// The two hint rows: what the picker's keys do now — Esc clears a search,
 /// else starts a new conversation over a fresh one, else goes back to it;
-/// Ctrl+A, offered while there is a row, archives or restores it.
+/// Ctrl+A, offered while there is a row, archives or restores it, and
+/// Ctrl+T shows its transcript.
 fn hint_lines(app: &App, picker: &ResumePicker, width: u16) -> Vec<Line<'static>> {
     let esc = if !picker.query.is_empty() {
         "clear search"
@@ -559,7 +563,8 @@ fn hint_lines(app: &App, picker: &ResumePicker, width: u16) -> Vec<Line<'static>
     } else {
         "back"
     };
-    let archive = (!picker.matches().is_empty()).then_some(Hint {
+    let has_rows = !picker.matches().is_empty();
+    let archive = has_rows.then_some(Hint {
         key: "ctrl+a",
         label: match picker.status {
             ResumeStatus::Active => "archive",
@@ -593,18 +598,18 @@ fn hint_lines(app: &App, picker: &ResumePicker, width: u16) -> Vec<Line<'static>
     .into_iter()
     .flatten()
     .collect();
-    let movement = [
-        Hint {
+    let movement: Vec<Hint> = [
+        Some(Hint {
             key: "↑/↓",
             label: "browse",
             rank: 1,
-        },
-        Hint {
+        }),
+        Some(Hint {
             key: "ctrl+o",
             label: picker.density.toggled().name(),
             rank: 3,
-        },
-        Hint {
+        }),
+        Some(Hint {
             key: "ctrl+e",
             label: if picker.expanded {
                 "collapse"
@@ -612,13 +617,21 @@ fn hint_lines(app: &App, picker: &ResumePicker, width: u16) -> Vec<Line<'static>
                 "expand"
             },
             rank: 3,
-        },
-        Hint {
+        }),
+        has_rows.then_some(Hint {
+            key: "ctrl+t",
+            label: "transcript",
+            rank: 3,
+        }),
+        Some(Hint {
             key: "pgup/pgdn",
             label: "page",
             rank: 4,
-        },
-    ];
+        }),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     vec![hint_line(&actions, width), hint_line(&movement, width)]
 }
 
@@ -661,10 +674,176 @@ fn hint_line(hints: &[Hint], width: u16) -> Line<'static> {
     Line::from(spans)
 }
 
+/// The width the transcript preview renders a conversation at on a screen
+/// `width` columns wide: the list's, inset from both edges.
+#[must_use]
+pub fn resume_preview_width(width: u16) -> u16 {
+    let inset = u16::try_from(cols(RESUME_INDENT)).unwrap_or(0);
+    width.saturating_sub(2 * inset)
+}
+
+/// How many blank rows the preview spends under its title and its
+/// session's line on a screen `height` rows tall: none until the transcript
+/// keeps [`RESUME_MIN_LIST_ROWS`], the list's own rule.
+fn preview_gaps(height: u16) -> u16 {
+    RESUME_PREVIEW_MAX_GAPS
+        .min(height.saturating_sub(RESUME_PREVIEW_CHROME_ROWS + RESUME_MIN_LIST_ROWS))
+}
+
+/// The largest scroll of the transcript preview over a transcript `len`
+/// rows long on a screen `height` rows tall — its last row at the bottom of
+/// the window.
+#[must_use]
+pub fn resume_preview_max_scroll(len: usize, height: u16) -> usize {
+    let body = height.saturating_sub(RESUME_PREVIEW_CHROME_ROWS + preview_gaps(height));
+    len.saturating_sub(usize::from(body))
+}
+
+/// The preview's line naming its session: the marker and the title, in the
+/// accent its row showed them in.
+fn preview_title_line(picker: &ResumePicker, preview: &ResumePreview, width: u16) -> Line<'static> {
+    let title = picker
+        .sessions
+        .iter()
+        .find(|session| session.path == preview.path)
+        .map_or("", |session| session.preview.as_str());
+    let room = usize::from(width).saturating_sub(cols(RESUME_INDENT) + cols(RESUME_MARKER));
+    Line::from(vec![
+        Span::raw(RESUME_INDENT),
+        Span::styled(RESUME_MARKER, Style::new().fg(menu_selected_color())),
+        Span::styled(
+            ellipsize(title, room),
+            Style::new()
+                .fg(menu_selected_color())
+                .add_modifier(Modifier::BOLD),
+        ),
+    ])
+}
+
+/// The preview's two hint rows: Enter resumes and Esc goes back, then the
+/// transcript pager's keys.
+fn preview_hint_lines(width: u16) -> Vec<Line<'static>> {
+    let actions = [
+        Hint {
+            key: "enter",
+            label: "resume",
+            rank: 0,
+        },
+        Hint {
+            key: "esc",
+            label: "back",
+            rank: 0,
+        },
+    ];
+    let movement = [
+        Hint {
+            key: "↑/↓",
+            label: "scroll",
+            rank: 1,
+        },
+        Hint {
+            key: "←/→",
+            label: "entry",
+            rank: 3,
+        },
+        Hint {
+            key: "pgup/pgdn",
+            label: "page",
+            rank: 4,
+        },
+        Hint {
+            key: "home/end",
+            label: "jump",
+            rank: 2,
+        },
+    ];
+    vec![hint_line(&actions, width), hint_line(&movement, width)]
+}
+
+/// The transcript preview (Ctrl+T), in the list page's frame: the title,
+/// the session's line, then its transcript `page` — windowed at the
+/// preview's scroll (the draw settled it), inset like the list, the header
+/// of a cell the window opens inside pinned over its top — or what stands
+/// in for it while it is read, when the file could not be, or when it shows
+/// nothing; the rule placing the window, and the preview's hints.
+fn render_preview(
+    area: Rect,
+    buf: &mut Buffer,
+    picker: &ResumePicker,
+    preview: &ResumePreview,
+    page: Option<&SessionTranscript>,
+) {
+    let gaps = preview_gaps(area.height);
+    let gap = |n: u16| Constraint::Length(u16::from(gaps >= n));
+    let [
+        title_area,
+        _,
+        session_area,
+        _,
+        body_area,
+        rule_area,
+        hint_area,
+        _,
+    ] = Layout::vertical([
+        Constraint::Length(1),
+        gap(2),
+        Constraint::Length(1),
+        gap(1),
+        Constraint::Min(0),
+        Constraint::Length(1),
+        Constraint::Length(2),
+        Constraint::Length(1),
+    ])
+    .areas(area);
+    Paragraph::new(page_title_line(RESUME_TITLE, area.width)).render(title_area, buf);
+    Paragraph::new(preview_title_line(picker, preview, area.width)).render(session_area, buf);
+    let inset = u16::try_from(cols(RESUME_INDENT)).unwrap_or(0);
+    let body_area = Rect {
+        x: body_area.x + inset,
+        width: body_area.width.saturating_sub(2 * inset),
+        ..body_area
+    };
+    let page = page.filter(|_| preview.state == ResumePreviewState::Ready);
+    let rule = match page {
+        Some(page) if !page.is_empty() => {
+            let rows = usize::from(body_area.height);
+            let max = page.len().saturating_sub(rows);
+            let scroll = preview.scroll.min(max);
+            Paragraph::new(page.window(scroll, rows)).render(body_area, buf);
+            tool_view_separator(area.width, scroll, max)
+        }
+        _ => {
+            let (text, color) = match (preview.state, page) {
+                (ResumePreviewState::Unreadable, _) => (RESUME_EXCERPT_UNREADABLE, error_color()),
+                (_, Some(_)) => (RESUME_EXCERPT_EMPTY, menu_dim_color()),
+                _ => (RESUME_PREVIEW_LOADING, menu_dim_color()),
+            };
+            Paragraph::new(model_placeholder_row(text, color, body_area.width))
+                .render(body_area, buf);
+            rule_with_label(area.width, "")
+        }
+    };
+    Paragraph::new(rule).render(rule_area, buf);
+    Paragraph::new(preview_hint_lines(area.width)).render(hint_area, buf);
+}
+
 /// Render the full-screen `/resume` session picker (`docs/sessions/resume.md`).
 /// Pure — `term.rs` paints this onto the alternate screen, like the
-/// transcript pager.
-pub fn render_resume_picker(area: Rect, buf: &mut Buffer, app: &App) {
+/// transcript pager. While the transcript preview is up it shows instead,
+/// paging `page`: the session's transcript once the boundary has rendered
+/// it at [`resume_preview_width`], `None` until then.
+pub fn render_resume_picker(
+    area: Rect,
+    buf: &mut Buffer,
+    app: &App,
+    page: Option<&SessionTranscript>,
+) {
+    if let Some(picker) = app.resume_picker.as_ref()
+        && let Some(preview) = picker.preview.as_ref()
+    {
+        render_preview(area, buf, picker, preview, page);
+        return;
+    }
     let gaps = RESUME_MAX_GAPS.min(
         area.height
             .saturating_sub(RESUME_CHROME_ROWS + RESUME_MIN_LIST_ROWS),

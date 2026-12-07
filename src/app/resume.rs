@@ -1,11 +1,11 @@
 //! The `/resume` session picker: its filter/status/sort toolbar state, the
-//! search query, archiving, and loading a rollout file back into history.
-//! See `docs/sessions/resume.md`.
+//! search query, archiving, the transcript preview, and loading a rollout
+//! file back into history. See `docs/sessions/resume.md`.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use super::views::TOOL_VIEW_PAGE;
+use super::views::{TOOL_VIEW_PAGE, move_window, pager_move, replay_moves, settle_window, waits};
 use super::*;
 use crate::session::ExcerptLine;
 
@@ -152,6 +152,39 @@ pub enum ResumeExcerpt {
     Unreadable,
 }
 
+/// How far the `/resume` picker's transcript preview has got with its
+/// session ([`App::set_resume_preview`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResumePreviewState {
+    /// The boundary is reading and rendering the conversation.
+    Loading,
+    /// The boundary holds the rendered transcript; the preview pages it.
+    Ready,
+    /// The file could not be read.
+    Unreadable,
+}
+
+/// The `/resume` picker's transcript preview (Ctrl+T): the whole
+/// conversation of one session, paged like the Ctrl+O transcript, over the
+/// list it returns to. The rendered rows stay at the boundary, which draws
+/// them; this is which session they are and the window over them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResumePreview {
+    /// The session file shown.
+    pub path: PathBuf,
+    /// Whether its transcript is there yet.
+    pub state: ResumePreviewState,
+    /// The window's top row.
+    pub scroll: usize,
+    /// Whether the window sits on the end — where it opens, on where the
+    /// conversation left off; the draw's settle pins it there.
+    pub follow: bool,
+    /// ←/→ steps (and the scrolls pressed behind them) waiting for the draw,
+    /// which knows where the entries start
+    /// ([`App::resolve_resume_preview_moves`]).
+    pub moves: Vec<PagerMove>,
+}
+
 /// The open `/resume` session picker ([`View::ResumePicker`]): the saved
 /// sessions the boundary scanned when it opened, the highlighted row, the
 /// type-to-search query, and the Filter/Sort toolbar (see
@@ -207,6 +240,8 @@ pub struct ResumePicker {
     /// Why the boundary could not archive or restore a session, shown in the
     /// search line's place until the next key.
     pub error: Option<String>,
+    /// The transcript preview Ctrl+T opened over the list, if any.
+    pub preview: Option<ResumePreview>,
 }
 
 impl ResumePicker {
@@ -347,7 +382,9 @@ impl App {
     /// keys. Ctrl+O switches the rows between two lines and one
     /// ([`ResumeDensity`]), Ctrl+E expands the highlighted session — whose
     /// latest messages, when it moves to one not read yet, are asked for
-    /// ([`Action::LoadResumeExcerpt`]); Ctrl+C is handled globally in
+    /// ([`Action::LoadResumeExcerpt`]) — and Ctrl+T opens its whole
+    /// conversation in the transcript preview, whose keys are its own
+    /// ([`Action::LoadResumeTranscript`]); Ctrl+C is handled globally in
     /// [`on_key`] (close).
     ///
     /// [`on_key`]: App::on_key
@@ -357,6 +394,9 @@ impl App {
         };
         // A refusal shows until the next key, which then does its own work.
         picker.error = None;
+        if picker.preview.is_some() {
+            return Self::on_key_resume_preview(picker, key);
+        }
         let len = picker.matches().len();
         let last = len.saturating_sub(1);
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
@@ -371,6 +411,21 @@ impl App {
                 return Action::SaveResumeDensity(picker.density);
             }
             KeyCode::Char('e') if ctrl => picker.expanded = !picker.expanded,
+            // Ctrl+T shows the highlighted session's whole conversation; the
+            // boundary reads and renders it.
+            KeyCode::Char('t') if ctrl => {
+                if let Some(selected) = picker.matches().get(picker.selected) {
+                    let path = selected.path.clone();
+                    picker.preview = Some(ResumePreview {
+                        path: path.clone(),
+                        state: ResumePreviewState::Loading,
+                        scroll: 0,
+                        follow: true,
+                        moves: Vec::new(),
+                    });
+                    return Action::LoadResumeTranscript(path);
+                }
+            }
             // Ctrl+A puts the highlighted session away, or, under Archived,
             // back; the boundary moves the file.
             KeyCode::Char('a') if ctrl => {
@@ -468,6 +523,94 @@ impl App {
             .map_or(Action::None, Action::LoadResumeExcerpt)
     }
 
+    /// Keys while the `/resume` picker's transcript preview is up: the
+    /// transcript pager's scroll set and ←/→ entry steps, once there is a
+    /// transcript to move over; Enter resumes the session shown (an archived
+    /// one put back first, as from its row); Esc, `q` or Ctrl+T go back to
+    /// the list as it was. Everything else — typing, the row keys — rests.
+    fn on_key_resume_preview(picker: &mut ResumePicker, key: KeyEvent) -> Action {
+        let Some(preview) = picker.preview.as_mut() else {
+            return Action::None;
+        };
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        match key.code {
+            KeyCode::Esc => picker.preview = None,
+            KeyCode::Char('q') if !ctrl => picker.preview = None,
+            KeyCode::Char('t') if ctrl => picker.preview = None,
+            KeyCode::Enter => {
+                let path = preview.path.clone();
+                let archived = picker
+                    .sessions
+                    .iter()
+                    .any(|session| session.path == path && session.archived);
+                return if archived {
+                    Action::UnarchiveSession { path, resume: true }
+                } else {
+                    Action::ResumeSession(path)
+                };
+            }
+            code if preview.state == ResumePreviewState::Ready => {
+                if let Some(mv) = pager_move(code) {
+                    if waits(mv, &preview.moves) {
+                        preview.moves.push(mv);
+                    } else {
+                        move_window(mv, &mut preview.scroll, &mut preview.follow, &[], 0);
+                    }
+                }
+            }
+            _ => {}
+        }
+        Action::None
+    }
+
+    /// The boundary read and rendered the session at `path` for the
+    /// transcript preview — or could not read it (`state`). Applied, and
+    /// `true`, when that is the session previewed: an answer for anything
+    /// else (a preview or picker closed since) is dropped, and the boundary
+    /// lets the rows it rendered go.
+    pub fn set_resume_preview(&mut self, path: &Path, state: ResumePreviewState) -> bool {
+        let Some(preview) = self
+            .resume_picker
+            .as_mut()
+            .and_then(|picker| picker.preview.as_mut())
+            .filter(|preview| preview.path == path)
+        else {
+            return false;
+        };
+        preview.state = state;
+        true
+    }
+
+    /// Resolve the transcript preview's waiting moves, oldest first, against
+    /// the rows its entries start on (`rows`, ascending) and its scroll
+    /// ceiling (`max`) — the draw's call, before
+    /// [`settle_resume_preview_scroll`](Self::settle_resume_preview_scroll),
+    /// with the transcript as built: the Ctrl+O pager's rule
+    /// ([`resolve_tool_moves`](Self::resolve_tool_moves)).
+    pub fn resolve_resume_preview_moves(&mut self, rows: &[usize], max: usize) {
+        if let Some(preview) = self
+            .resume_picker
+            .as_mut()
+            .and_then(|picker| picker.preview.as_mut())
+        {
+            let waiting = std::mem::take(&mut preview.moves);
+            replay_moves(waiting, &mut preview.scroll, &mut preview.follow, rows, max);
+        }
+    }
+
+    /// Settle the transcript preview's window for a draw whose scroll
+    /// ceiling is `max`: on (or past) the end it sits on the end, else it is
+    /// capped to `max` ([`settle_tool_scroll`](Self::settle_tool_scroll)).
+    pub fn settle_resume_preview_scroll(&mut self, max: usize) {
+        if let Some(preview) = self
+            .resume_picker
+            .as_mut()
+            .and_then(|picker| picker.preview.as_mut())
+        {
+            settle_window(&mut preview.scroll, &mut preview.follow, max);
+        }
+    }
+
     /// The session file the expanded `/resume` row needs read next, marked as
     /// being read: the highlighted one, when the row is expanded, nothing of
     /// it has been read yet and no other read is out — else `None`. The keys
@@ -546,13 +689,19 @@ impl App {
     /// type-to-search query, whitespace runs collapsed to single spaces (so a
     /// multiline paste stays one query), a non-empty query gaining a
     /// separating space, and a whitespace-only paste ignored. Reseats the
-    /// selection like typed input.
+    /// selection like typed input. Nothing while the transcript preview is
+    /// up: it has no search.
     pub fn paste_into_resume_search(&mut self, pasted: &str) {
         let flat = pasted.split_whitespace().collect::<Vec<_>>().join(" ");
         if flat.is_empty() {
             return;
         }
-        let Some(picker) = self.resume_picker.as_mut() else {
+        // The preview has no search: a paste there goes nowhere.
+        let Some(picker) = self
+            .resume_picker
+            .as_mut()
+            .filter(|picker| picker.preview.is_none())
+        else {
             return;
         };
         if !picker.query.is_empty() {

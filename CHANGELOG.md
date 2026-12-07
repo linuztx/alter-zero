@@ -20,6 +20,10 @@ release heading when a version is cut.
   lists the archived ones, where **Ctrl+A** puts one back and **Enter** puts
   it back and resumes it. A conversation that is open in another terminal
   stays where it is, and the picker says why.
+- **Read a conversation before you resume it.** **Ctrl+T** in `/resume` shows
+  the highlighted conversation from start to finish, the way **Ctrl+O** shows
+  the one you're in, opened where it left off. **Enter** resumes it, and
+  **Esc** goes back to the list.
 
 ### Changed
 

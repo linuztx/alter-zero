@@ -122,6 +122,11 @@ pub enum Action {
     /// [`App::set_resume_excerpt`]. One read is out at a time. See
     /// `docs/sessions/resume.md`.
     LoadResumeExcerpt(PathBuf),
+    /// Ctrl+T in the `/resume` picker: show the whole conversation of the
+    /// session at this path before resuming it. The loop reads the rollout
+    /// and renders its transcript on a worker, answering with
+    /// [`App::set_resume_preview`]. See `docs/sessions/resume.md`.
+    LoadResumeTranscript(PathBuf),
     /// Ctrl+A in the `/resume` picker: put the session at this path away in
     /// the sessions root's `archived/` folder. The loop moves the file,
     /// unless another alter-zero has it open, and answers with

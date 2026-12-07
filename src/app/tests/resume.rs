@@ -331,6 +331,148 @@ fn a_refused_move_shows_until_the_next_key() {
     assert!(app.resume_picker.is_none());
 }
 
+/// The open transcript preview of the picker.
+fn preview(app: &App) -> &ResumePreview {
+    app.resume_picker
+        .as_ref()
+        .and_then(|picker| picker.preview.as_ref())
+        .expect("a transcript preview is open")
+}
+
+#[test]
+fn ctrl_t_opens_the_highlighted_sessions_transcript_and_asks_for_it() {
+    // The preview shows at once, reading; the transcript needs the file, so
+    // the boundary is asked for it. The picker stays up under it.
+    let mut app = picker_app(&[("a", "one"), ("b", "two")]);
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(
+        app.on_key(ctrl('t')),
+        Action::LoadResumeTranscript(PathBuf::from("b"))
+    );
+    assert_eq!(app.view, View::ResumePicker);
+    let open = preview(&app);
+    assert_eq!(open.path, PathBuf::from("b"));
+    assert_eq!(open.state, ResumePreviewState::Loading);
+    assert!(open.follow, "it opens on where the conversation left off");
+    // An empty list has nothing to show.
+    let mut app = picker_app(&[]);
+    assert_eq!(app.on_key(ctrl('t')), Action::None);
+    assert!(app.resume_picker.as_ref().unwrap().preview.is_none());
+}
+
+#[test]
+fn the_preview_takes_only_the_transcript_it_asked_for() {
+    // The boundary's answer is kept when it is for the session previewed;
+    // an answer for anything else — a stray path, a preview closed since, a
+    // picker closed since — is dropped, and says so.
+    let mut app = picker_app(&[("a", "one"), ("b", "two")]);
+    app.on_key(ctrl('t'));
+    assert!(!app.set_resume_preview(Path::new("b"), ResumePreviewState::Ready));
+    assert_eq!(preview(&app).state, ResumePreviewState::Loading);
+    assert!(app.set_resume_preview(Path::new("a"), ResumePreviewState::Unreadable));
+    assert_eq!(preview(&app).state, ResumePreviewState::Unreadable);
+    app.on_key(key(KeyCode::Esc));
+    assert!(!app.set_resume_preview(Path::new("a"), ResumePreviewState::Ready));
+    app.close_resume_picker();
+    assert!(!app.set_resume_preview(Path::new("a"), ResumePreviewState::Ready));
+}
+
+#[test]
+fn the_preview_scrolls_like_the_transcript_pager() {
+    // ↑/↓, PageUp/PageDown, Home/End scroll it, from the end it opens on;
+    // ←/→ step between its entries, which only the draw knows, so they wait
+    // for it. Nothing scrolls before the transcript is there.
+    let mut app = picker_app(&[("a", "one")]);
+    app.on_key(ctrl('t'));
+    app.on_key(key(KeyCode::Up));
+    app.on_key(key(KeyCode::Left));
+    assert!(preview(&app).follow, "nothing to scroll while it is read");
+    assert!(preview(&app).moves.is_empty());
+    app.set_resume_preview(Path::new("a"), ResumePreviewState::Ready);
+    app.settle_resume_preview_scroll(20);
+    assert_eq!(preview(&app).scroll, 20);
+    app.on_key(key(KeyCode::Up));
+    assert_eq!((preview(&app).scroll, preview(&app).follow), (19, false));
+    app.on_key(key(KeyCode::PageUp));
+    assert_eq!(preview(&app).scroll, 9);
+    app.on_key(key(KeyCode::Home));
+    assert_eq!(preview(&app).scroll, 0);
+    app.on_key(key(KeyCode::Right));
+    assert_eq!(preview(&app).scroll, 0, "a step waits for the draw");
+    app.resolve_resume_preview_moves(&[0, 5, 12], 20);
+    app.settle_resume_preview_scroll(20);
+    assert_eq!(preview(&app).scroll, 5);
+    app.on_key(key(KeyCode::Right));
+    app.on_key(key(KeyCode::Left));
+    app.resolve_resume_preview_moves(&[0, 5, 12], 20);
+    assert_eq!(preview(&app).scroll, 5, "each press lands in turn");
+    app.on_key(key(KeyCode::End));
+    app.settle_resume_preview_scroll(20);
+    assert_eq!((preview(&app).scroll, preview(&app).follow), (20, true));
+    app.on_key(key(KeyCode::PageDown));
+    app.settle_resume_preview_scroll(20);
+    assert_eq!(preview(&app).scroll, 20);
+}
+
+#[test]
+fn esc_q_and_ctrl_t_go_back_to_the_list_as_it_was() {
+    // Back on the list, the search and the highlight are as they were.
+    for back in [key(KeyCode::Esc), key(KeyCode::Char('q')), ctrl('t')] {
+        let mut app = picker_app(&[("a", "one"), ("b", "two")]);
+        app.on_key(key(KeyCode::Char('o')));
+        app.on_key(ctrl('t'));
+        assert_eq!(app.on_key(back), Action::None);
+        let picker = app.resume_picker.as_ref().unwrap();
+        assert!(picker.preview.is_none(), "{back:?}");
+        assert_eq!(picker.query, "o");
+        assert_eq!(app.view, View::ResumePicker);
+    }
+    // Ctrl+C leaves the picker from the preview too.
+    let mut app = picker_app(&[("a", "one")]);
+    app.on_key(ctrl('t'));
+    assert_eq!(app.on_key(ctrl('c')), Action::CloseResumePicker);
+    assert_eq!(app.view, View::Conversation);
+}
+
+#[test]
+fn enter_in_the_preview_resumes_the_session_it_shows() {
+    // An archived one is put back first, as Enter on its row does.
+    let mut app = archive_app();
+    app.on_key(key(KeyCode::Down));
+    app.on_key(ctrl('t'));
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::ResumeSession(PathBuf::from("b"))
+    );
+    let mut app = archive_app();
+    app.resume_picker.as_mut().unwrap().status = ResumeStatus::Archived;
+    app.on_key(ctrl('t'));
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::UnarchiveSession {
+            path: PathBuf::from("z"),
+            resume: true,
+        }
+    );
+}
+
+#[test]
+fn the_lists_keys_rest_while_the_preview_is_up() {
+    // Typing and pasting search nothing, and the row keys — density,
+    // expansion, archiving — wait for the list.
+    let mut app = picker_app(&[("a", "one")]);
+    app.on_key(ctrl('t'));
+    for pressed in [key(KeyCode::Char('x')), ctrl('o'), ctrl('e'), ctrl('a')] {
+        assert_eq!(app.on_key(pressed), Action::None, "{pressed:?}");
+    }
+    app.paste_into_resume_search("pasted");
+    let picker = app.resume_picker.as_ref().unwrap();
+    assert!(picker.query.is_empty());
+    assert_eq!(picker.density, ResumeDensity::Comfortable);
+    assert!(!picker.expanded);
+    assert!(picker.preview.is_some());
+}
+
 #[test]
 fn the_search_also_matches_a_sessions_id_branch_and_directory() {
     // A session is found by more than its first message: its id (the one

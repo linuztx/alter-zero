@@ -55,7 +55,7 @@ widened for the split.
 | `turn.rs` | Turn lifecycle: begin/stream/interrupt/finish, the status tally, the summary. |
 | `compact.rs` | `/compact`, auto-compaction, and the context gauge. |
 | `backtrack.rs` | The Esc-Esc backtrack. |
-| `views.rs` | The Ctrl+O and Ctrl+D overlays' state. |
+| `views.rs` | The Ctrl+O and Ctrl+D overlays' state, and the pager moves the `/resume` preview shares. |
 | `diff.rs` | The `/diff` Git review's state and keyboard navigation (`docs/slash-commands/diff.md`). |
 | `resume.rs` | The `/resume` picker. |
 | `model_picker.rs` | The inline `/model` picker. |
@@ -139,7 +139,7 @@ widened for the split.
 | `view_flow.rs` | The bottom anchor and the scrollback flow for a framed page taller than its region (`docs/architecture/view-flow.md`). |
 | `live.rs` | `render_live` — the streaming strip, the box, the band. |
 | `animation.rs` | `animation_frame_in` — when the live region next changes with the clock alone, the frame the draw tick re-arms: the status cadence, a bullet's blink edge, a counter's next turn, a list's age reading older, or none for a still screen (`docs/performance/idle-cpu.md`). |
-| `transcript.rs` | The Ctrl+O overlay and `TranscriptCache`: the transcript's entries, the header pinned over a window inside a cell, and the chrome both overlays share (`overlay_header`, `view_title`; `docs/rendering/transcript-navigation.md`). |
+| `transcript.rs` | The Ctrl+O overlay and `TranscriptCache`: the transcript's entries, the header pinned over a window inside a cell, and the chrome both overlays share (`overlay_header`, `view_title`; `docs/rendering/transcript-navigation.md`); `SessionTranscript`, a saved session's transcript for the `/resume` preview (`docs/sessions/resume.md`). |
 | `cached_lines.rs` | Compact storage for the transcript's already-rendered rows — one text slab, interned styles (`docs/rendering/tool-view-performance.md`). |
 | `classifier_view.rs` | The Ctrl+D view's classifier page body (`docs/tools/permissions.md`). |
 | `context_view.rs` | The Ctrl+D context-debug overlay. |
@@ -190,7 +190,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `mcp_cli.rs` | The `alter-zero mcp` subcommands' file I/O and printing (`docs/cli/mcp-cli.md`). |
 | `headless.rs` | `alter-zero -p`: the prompt read from the argument and stdin before the runtime, the loop that runs the same `Session` with no screen, the signals, the streams, the exit status (`docs/cli/headless.md`). |
 | `recorder.rs` | `SessionRecorder`: mirroring history to a rollout file (`docs/sessions/resume.md`), holding the conversation's lock exactly while it may write it, never writing one shown read-only (`docs/sessions/session-lock.md`), and moving a `/fork` on to a file of its own (`docs/sessions/fork.md`). |
-| `resume.rs` | Finding recorded sessions on disk, archiving and restoring them, the `/resume` + backtrack arms, the read-only view's open, retry and fork (`docs/sessions/session-lock.md`), and `/fork` (`docs/sessions/fork.md`). |
+| `resume.rs` | Finding recorded sessions on disk, archiving and restoring them, the reads behind the `/resume` picker's expanded row and transcript preview, the `/resume` + backtrack arms, the read-only view's open, retry and fork (`docs/sessions/session-lock.md`), and `/fork` (`docs/sessions/fork.md`). |
 | `session_lock.rs` | The conversation's lock: an exclusive OS lock on a hidden `.{rollout}.lock` beside the rollout, held by the one process that writes it (`docs/sessions/session-lock.md`). |
 | `history_store.rs` | `InputHistoryStore`, and `HistoryLoad`, its startup read on a thread of its own (`docs/input/history-persistence.md`, `docs/performance/startup.md`). |
 | `mascot.rs` | Applying a `/mascot` selection: the per-directory `mascot.json` write + banner repaint (`docs/screen/mascot.md`). |

@@ -270,6 +270,12 @@ pub(crate) struct Session<'t> {
     /// every open, so a closed picker's late answer is dropped.
     excerpt_tx: tokio::sync::mpsc::UnboundedSender<resume::ExcerptResult>,
     excerpt_rx: tokio::sync::mpsc::UnboundedReceiver<resume::ExcerptResult>,
+    /// The `/resume` picker's transcript preview: its workers' answers, by
+    /// the same round, and the transcript they rendered, held while the
+    /// preview shows it ([`resume::PreviewPage`]).
+    preview_tx: tokio::sync::mpsc::UnboundedSender<resume::PreviewResult>,
+    preview_rx: tokio::sync::mpsc::UnboundedReceiver<resume::PreviewResult>,
+    resume_preview: Option<resume::PreviewPage>,
     resume_round: u64,
     /// The `/login` workers' channel — a sign-in's device flow
     /// (`docs/providers/copilot.md`) or a local server's connection test
