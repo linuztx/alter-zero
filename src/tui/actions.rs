@@ -179,6 +179,7 @@ impl Session<'_> {
             Action::CloseResumePicker => self.close_resume_picker()?,
             Action::ResumeSession(path) => self.resume_session(path)?,
             Action::SaveResumeDensity(density) => self.save_resume_density(density),
+            Action::LoadResumeExcerpt(path) => self.load_resume_excerpt(path),
             // The open-elsewhere notice's keys (docs/sessions/session-lock.md).
             Action::RetrySession => self.retry_session()?,
             Action::ForkSession => self.fork_session()?,
@@ -703,7 +704,14 @@ impl Session<'_> {
                 // The paste may have changed the active `@token`.
                 self.dispatch_file_search();
             }
-            View::ResumePicker => self.app.paste_into_resume_search(pasted),
+            View::ResumePicker => {
+                self.app.paste_into_resume_search(pasted);
+                // The paste can move the highlight onto a session the
+                // expanded row has not read yet.
+                if let Some(path) = self.app.resume_excerpt_request() {
+                    self.load_resume_excerpt(path);
+                }
+            }
             View::DiffReview => self.app.paste_into_diff_search(pasted),
             View::ToolOutput | View::ContextDebug => {}
         }

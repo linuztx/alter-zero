@@ -20,10 +20,12 @@ release heading when a version is cut.
   sort sit on their own row, the footer counts your place in the list, and
   the key hints say what **Esc** will do. **Ctrl+O** switches to one line
   per conversation to fit more on the screen, and the picker remembers that
-  per directory. The search also finds a conversation by its id, branch or
-  directory, **Ctrl+P**/**Ctrl+N** move like **↑**/**↓**, and **Esc** keeps
-  your place when it clears a search. Conversations recorded before this
-  release show no branch.
+  per directory. **Ctrl+E** expands the highlighted conversation: its id,
+  when it started and was last updated, its directory and branch, and the
+  last few lines of the conversation. The search also finds a conversation
+  by its id, branch or directory, **Ctrl+P**/**Ctrl+N** move like
+  **↑**/**↓**, and **Esc** keeps your place when it clears a search.
+  Conversations recorded before this release show no branch.
 
 ## [0.22.0] - 2026-12-07
 

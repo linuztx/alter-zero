@@ -9,8 +9,9 @@ smoke_begin
 # (created lazily on the first user message — the session_meta line first). A
 # second launch's /resume opens the full-screen session picker (the "Resume a
 # previous session" title, the Filter/Sort toolbar, a "Type to search" line,
-# the saved session's `› {preview}` row over its age); Enter loads the
-# conversation back inline — the old
+# the saved session's `› {preview}` row over its age; Ctrl+O makes the rows
+# one line, Ctrl+E opens the highlighted one on its details and latest
+# messages); Enter loads the conversation back inline — the old
 # exchange repainted from the file — and a follow-up turn APPENDS to the SAME
 # file (still exactly one rollout). /clear then starts a FRESH file: the next
 # message must land in a second rollout, the resumed one untouched.
@@ -45,6 +46,15 @@ printf '%s\n' "$resume_dense"
 resume_density_dense="$(cat "$SMOKE_CFG/resume.json" 2>/dev/null)"
 tmux send-keys -t "$S31" C-o
 wait_for 5 "$S31" -F "ctrl+o dense" || fail "a second Ctrl+O did not switch back to two-line rows"
+# Ctrl+E: the highlighted session opens on its details and where its
+# conversation left off, read from the file's tail on a worker — the reply's
+# closing hand-off is its last line. A second Ctrl+E folds it back.
+tmux send-keys -t "$S31" C-e
+resume_expanded="$(wait_pane 5 "$S31" -F "$SETTLED_REPLY")"
+echo "==== captured pane (Ctrl+E — the expanded session) ===="
+printf '%s\n' "$resume_expanded"
+tmux send-keys -t "$S31" C-e
+wait_for 5 "$S31" -F "ctrl+e expand" || fail "a second Ctrl+E did not fold the session back"
 tmux send-keys -t "$S31" Enter # resume the highlighted session
 sleep 0.8
 resume_loaded="$(tmux capture-pane -t "$S31" -p -S -60)"
@@ -83,6 +93,11 @@ expect_has "$resume_picker" -F "› $USER_MSG" "the saved session's row ('› $U
 expect_has "$resume_picker" -F "enter resume" "the picker's key hints are missing"
 expect_has "$resume_dense" -E "› (now|[0-9]+[smhd] ago) +$USER_MSG" "Ctrl+O did not switch the picker to one-line rows"
 expect_has "$resume_density_dense" -F '"density": "dense"' "Ctrl+O's density was not remembered in resume.json"
+expect_has "$resume_expanded" -F "⌄ $USER_MSG" "Ctrl+E did not expand the highlighted session"
+expect_has "$resume_expanded" -E "│ Session: +[0-9a-z]" "the expanded session shows no id"
+expect_has "$resume_expanded" -E "│ Updated: +(just now|[0-9]+ seconds? ago) · [0-9]{4}-[0-9]{2}-[0-9]{2} " "the expanded session's last change is not dated"
+expect_has "$resume_expanded" -F "│ ❯ $USER_MSG" "the expanded session did not show the user's message"
+expect_has "$resume_expanded" -F "└   $SETTLED_REPLY" "the expanded session did not show where its conversation left off"
 expect_has "$resume_loaded" -F "❯ $USER_MSG" "resuming did not repaint the saved user message inline"
 expect_has "$resume_loaded" -F "$EXPECT_REPLY" "resuming did not repaint the saved assistant reply inline"
 expect_has "$resume_appended" -F "❯ again please" "the follow-up turn on the resumed session never ran"

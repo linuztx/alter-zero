@@ -116,6 +116,12 @@ pub enum Action {
     /// `docs/config/per-directory-state.md`) so the next picker opens the same
     /// way. See `docs/sessions/resume.md`.
     SaveResumeDensity(ResumeDensity),
+    /// The `/resume` picker's expanded row needs the latest messages of the
+    /// session at this path (Ctrl+E, or the highlight moving while expanded):
+    /// the loop reads the rollout's tail on a worker and answers with
+    /// [`App::set_resume_excerpt`]. One read is out at a time. See
+    /// `docs/sessions/resume.md`.
+    LoadResumeExcerpt(PathBuf),
     /// `r` on the open-elsewhere notice ([`App::open_elsewhere`]): try again
     /// to take the conversation shown read-only. The loop owns the lock — it
     /// resumes the conversation, re-read, when the lock is free, and re-reads

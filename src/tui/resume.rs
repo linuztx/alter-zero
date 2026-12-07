@@ -22,8 +22,10 @@
 
 use std::path::{Path, PathBuf};
 
+use std::io::{Read, Seek, SeekFrom};
+
 use alter_zero::app::{
-    CHECKPOINT_RESTORED_NOTICE, FORKED_NOTICE, HistoryItem, ResumeDensity,
+    CHECKPOINT_RESTORED_NOTICE, FORKED_NOTICE, HistoryItem, ResumeDensity, ResumeExcerpt,
     STILL_OPEN_ELSEWHERE_NOTICE, ToastKind,
 };
 use alter_zero::checkpoint;
@@ -52,6 +54,19 @@ pub(crate) const RESUME_HEAD_LINES: usize = 210;
 /// full text on send) still yields its preview. A line cut at the ceiling
 /// fails to parse and is skipped — safe by construction.
 pub(crate) const RESUME_HEAD_BYTES: u64 = 2 * 1024 * 1024;
+
+/// How many of a session's newest message lines the expanded `/resume` row
+/// asks for — about what it has room to show.
+pub(crate) const RESUME_EXCERPT_LINES: usize = 6;
+
+/// How much of a rollout's end the expanded row reads for them: a long
+/// session's newest messages without the whole file. A tail that holds no
+/// message text, one vast tool output, shows none.
+pub(crate) const RESUME_TAIL_BYTES: u64 = 1024 * 1024;
+
+/// A worker's answer for the expanded row: the picker it was asked for (its
+/// round), the session file, and what was read of it.
+pub(crate) type ExcerptResult = (u64, PathBuf, ResumeExcerpt);
 
 /// Scan the sessions root for resumable rollout files, newest-modified first
 /// (codex's Updated sort): walk the `YYYY/MM/DD` date dirs newest-first,
@@ -260,6 +275,29 @@ struct Resumed {
     failure: Option<String>,
 }
 
+/// The newest message lines of the rollout at `path`, from its last
+/// [`RESUME_TAIL_BYTES`] — the expanded `/resume` row's read, run on a
+/// worker (`docs/sessions/resume.md`).
+pub(crate) fn read_excerpt(path: &Path) -> ResumeExcerpt {
+    read_excerpt_within(path, RESUME_TAIL_BYTES)
+}
+
+/// [`read_excerpt`] within the last `tail` bytes. The read starts a byte
+/// earlier, so a window that begins right at a line keeps it: the skip of
+/// the fragment it starts in ends at that byte's newline. Bounded to what
+/// the file held when it was opened, however much is appended meanwhile.
+fn read_excerpt_within(path: &Path, tail: u64) -> ResumeExcerpt {
+    let read = || -> std::io::Result<Vec<session::ExcerptLine>> {
+        let mut file = std::fs::File::open(path)?;
+        let len = file.metadata()?.len();
+        let start = len.saturating_sub(tail.saturating_add(1));
+        file.seek(SeekFrom::Start(start))?;
+        let reader = std::io::BufReader::new(file.take(len - start));
+        session::recent_lines(reader, start > 0, RESUME_EXCERPT_LINES)
+    };
+    read().map_or(ResumeExcerpt::Unreadable, ResumeExcerpt::Read)
+}
+
 /// Read + parse the rollout at `path` in one pass, a line at a time
 /// (docs/performance/memory.md): `None` for a file that cannot be read, is
 /// not UTF-8, or is not a session file.
@@ -288,9 +326,39 @@ impl Session<'_> {
         self.app.open_resume_picker(sessions, cwd);
         if let Some(picker) = self.app.resume_picker.as_mut() {
             picker.density = density;
+            // The scan's clock, which the expanded row dates the ages by.
+            picker.now = chrono::Utc::now().timestamp();
         }
+        // A new picker: an answer still out for an earlier one is dropped.
+        self.resume_round = self.resume_round.wrapping_add(1);
         self.term.enter_overlay()?;
         self.draw_resume_picker()
+    }
+
+    /// The expanded row needs the latest messages of the session at `path`:
+    /// read the rollout's tail on a worker, which answers on the loop's
+    /// channel with this picker's round ([`Session::on_resume_excerpt`]).
+    pub(crate) fn load_resume_excerpt(&self, path: PathBuf) {
+        let round = self.resume_round;
+        let tx = self.excerpt_tx.clone();
+        std::thread::spawn(move || {
+            let excerpt = read_excerpt(&path);
+            let _ = tx.send((round, path, excerpt));
+        });
+    }
+
+    /// A worker read a session's latest messages: applied when the picker
+    /// that asked is still the one open (an older round's answer is
+    /// dropped), and the next read — the highlight may have moved on — is
+    /// started. The overlay is repainted by the frame this books.
+    pub(crate) fn on_resume_excerpt(&mut self, (round, path, excerpt): ExcerptResult) {
+        if round != self.resume_round {
+            return;
+        }
+        if let Some(next) = self.app.set_resume_excerpt(&path, excerpt) {
+            self.load_resume_excerpt(next);
+        }
+        self.frame.schedule_frame();
     }
 
     /// Ctrl+O switched the picker's rows: remember the density as this
@@ -697,6 +765,64 @@ mod tests {
         assert_eq!(listed[0].id, "id-7");
         assert_eq!(listed[0].branch.as_deref(), Some("feat/picker"));
         assert_eq!(listed[0].preview, "hello");
+    }
+
+    /// A rollout of one message per line, each `{n}` an assistant line
+    /// `reply {n}` — what the tail reads are measured against.
+    fn replies(dir: &Path, count: usize) -> (PathBuf, Vec<String>) {
+        use alter_zero::app::{Message, Role};
+
+        let lines: Vec<String> = (1..=count)
+            .map(|n| {
+                session::item_line(
+                    &HistoryItem::Message(Message {
+                        role: Role::Assistant,
+                        text: format!("reply {n}"),
+                        timestamp: String::new(),
+                        images: Vec::new(),
+                    }),
+                    "t",
+                )
+            })
+            .collect();
+        let path = dir.join("rollout.jsonl");
+        std::fs::write(&path, lines.join("\n") + "\n").expect("rollout");
+        (path, lines)
+    }
+
+    /// The texts of a read excerpt.
+    fn texts(excerpt: &ResumeExcerpt) -> Vec<String> {
+        let ResumeExcerpt::Read(lines) = excerpt else {
+            panic!("unreadable: {excerpt:?}");
+        };
+        lines.iter().map(|line| line.text.clone()).collect()
+    }
+
+    #[test]
+    fn the_expanded_row_reads_only_a_rollouts_tail() {
+        // A window holding the last two lines and half the one before them
+        // reads those two: the cut line is a fragment, never a record.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (path, lines) = replies(dir.path(), 5);
+        let line = lines[0].len() as u64 + 1;
+        let excerpt = read_excerpt_within(&path, 2 * line + line / 2);
+        assert_eq!(texts(&excerpt), ["reply 4", "reply 5"]);
+        // A window starting right at a line keeps that line whole.
+        let excerpt = read_excerpt_within(&path, 3 * line);
+        assert_eq!(texts(&excerpt), ["reply 3", "reply 4", "reply 5"]);
+        // A window past the start reads the whole file.
+        let excerpt = read_excerpt_within(&path, 100 * line);
+        assert_eq!(texts(&excerpt).len(), RESUME_EXCERPT_LINES.min(5));
+        assert_eq!(texts(&excerpt)[0], "reply 1");
+    }
+
+    #[test]
+    fn a_rollout_that_cannot_be_read_says_so() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        assert_eq!(
+            read_excerpt(&dir.path().join("gone.jsonl")),
+            ResumeExcerpt::Unreadable
+        );
     }
 
     /// `f` copies a conversation another alter-zero holds, and each of the

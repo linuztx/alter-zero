@@ -1287,6 +1287,76 @@ pub fn scan_head(
     Some((meta?, preview?))
 }
 
+/// One line of a session's latest messages, as the expanded `/resume` row
+/// shows them (`docs/sessions/resume.md`): who wrote it, and its words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExcerptLine {
+    /// [`Role::User`] or [`Role::Assistant`].
+    pub role: Role,
+    /// The line, its whitespace runs flattened to single spaces.
+    pub text: String,
+    /// Whether the line opens its message — the rest of a message continue
+    /// it, so the row bullets only where one begins, as the transcript does.
+    pub first: bool,
+}
+
+/// The newest `limit` non-blank lines of the user's and the assistant's
+/// messages in `reader` — a rollout, or its tail — oldest first: the expanded
+/// `/resume` row's look at where a conversation left off
+/// (`docs/sessions/resume.md`). Read a line at a time, keeping only the
+/// newest `limit`; a record of any other type is stepped over without being
+/// built ([`scan_head`]'s peek), and so is a line that isn't UTF-8.
+/// `mid_file` says the reader starts inside the file: everything up to its
+/// first newline is a fragment, never a record.
+///
+/// # Errors
+///
+/// Whatever reading `reader` fails with.
+pub fn recent_lines(
+    mut reader: impl BufRead,
+    mid_file: bool,
+    limit: usize,
+) -> io::Result<Vec<ExcerptLine>> {
+    if mid_file {
+        reader.skip_until(b'\n')?;
+    }
+    let mut kept = std::collections::VecDeque::with_capacity(limit + 1);
+    let mut bytes = Vec::new();
+    loop {
+        bytes.clear();
+        if reader.read_until(b'\n', &mut bytes)? == 0 {
+            break;
+        }
+        let Ok(line) = std::str::from_utf8(&bytes) else {
+            continue;
+        };
+        if record_kind(line.trim()).is_some_and(|kind| kind != "message") {
+            continue;
+        }
+        let Some(ItemRecord::Message(message)) = parse_line(line) else {
+            continue;
+        };
+        let Some(role) =
+            role_from(&message.role).filter(|role| matches!(role, Role::User | Role::Assistant))
+        else {
+            continue;
+        };
+        // Only this message's own newest lines can still be among the
+        // newest overall, so a long one is never split whole.
+        let lines = message.text.lines().filter(|text| !text.trim().is_empty());
+        let newest = lines.clone().count().saturating_sub(limit);
+        for (index, text) in lines.enumerate().skip(newest) {
+            let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            let first = index == 0;
+            kept.push_back(ExcerptLine { role, text, first });
+            if kept.len() > limit {
+                kept.pop_front();
+            }
+        }
+    }
+    Ok(kept.into())
+}
+
 /// A rollout line's record type, read without building its payload: the
 /// object's `type` when the line is an object naming one, once, as a string
 /// — `None` for anything else (not an object, no `type`, a `type` repeated
@@ -1589,6 +1659,22 @@ pub fn relative_age(secs: u64) -> String {
         return format!("{hours}h ago");
     }
     format!("{}d ago", hours / 24)
+}
+
+/// [`relative_age`]'s buckets spelled out — `just now`, `1 second ago`,
+/// `5 minutes ago`, `2 days ago` — for the expanded `/resume` row, which has
+/// the room (`docs/sessions/resume.md`).
+#[must_use]
+pub fn relative_age_long(secs: u64) -> String {
+    let (count, unit) = match secs {
+        0 => return "just now".to_string(),
+        1..60 => (secs, "second"),
+        60..3_600 => (secs / 60, "minute"),
+        3_600..86_400 => (secs / 3_600, "hour"),
+        _ => (secs / 86_400, "day"),
+    };
+    let plural = if count == 1 { "" } else { "s" };
+    format!("{count} {unit}{plural} ago")
 }
 
 /// The `{id}` segment of a rollout file name — the inverse of
@@ -3075,6 +3161,113 @@ mod tests {
         assert_eq!(relative_age(86_399), "23h ago");
         assert_eq!(relative_age(86_400), "1d ago");
         assert_eq!(relative_age(864_000), "10d ago");
+    }
+
+    #[test]
+    fn the_long_age_spells_its_one_unit_out() {
+        // The expanded `/resume` row's wording of the same buckets.
+        assert_eq!(relative_age_long(0), "just now");
+        assert_eq!(relative_age_long(1), "1 second ago");
+        assert_eq!(relative_age_long(59), "59 seconds ago");
+        assert_eq!(relative_age_long(60), "1 minute ago");
+        assert_eq!(relative_age_long(3_599), "59 minutes ago");
+        assert_eq!(relative_age_long(3_600), "1 hour ago");
+        assert_eq!(relative_age_long(7_200), "2 hours ago");
+        assert_eq!(relative_age_long(86_400), "1 day ago");
+        assert_eq!(relative_age_long(864_000), "10 days ago");
+    }
+
+    // ===== the latest messages (the expanded /resume row) =====
+
+    /// Each recent line as `(role, text)`, for comparing.
+    fn recent(reader: &[u8], mid_file: bool, limit: usize) -> Vec<(Role, String)> {
+        recent_lines(reader, mid_file, limit)
+            .expect("an in-memory read")
+            .into_iter()
+            .map(|line| (line.role, line.text))
+            .collect()
+    }
+
+    #[test]
+    fn the_recent_lines_are_the_newest_message_lines_oldest_first() {
+        // What the user and the assistant last wrote, a line at a time in
+        // the order it was written: blank lines skipped, whitespace runs
+        // flattened, and anything that is not their message — a tool, an
+        // error, a notice, the meta — left out.
+        let text = [
+            meta_line(&meta(), "t0"),
+            item_line(&message(Role::User, "first question"), "t"),
+            item_line(&message(Role::Assistant, "one\n\ntwo   words\n"), "t"),
+            heavy_tool(1_000),
+            item_line(&message(Role::Error, "a failure"), "t"),
+            item_line(&message(Role::System, "a notice"), "t"),
+            item_line(&message(Role::User, "  follow-up\twith a tab "), "t"),
+            item_line(&message(Role::Assistant, "three\nfour\nfive"), "t"),
+        ]
+        .join("\n");
+        let line = |role, text: &str| (role, text.to_string());
+        assert_eq!(
+            recent(text.as_bytes(), false, 6),
+            [
+                line(Role::Assistant, "one"),
+                line(Role::Assistant, "two words"),
+                line(Role::User, "follow-up with a tab"),
+                line(Role::Assistant, "three"),
+                line(Role::Assistant, "four"),
+                line(Role::Assistant, "five"),
+            ]
+        );
+        assert_eq!(
+            recent(text.as_bytes(), false, 2),
+            [line(Role::Assistant, "four"), line(Role::Assistant, "five")]
+        );
+    }
+
+    #[test]
+    fn each_recent_line_says_whether_it_opens_its_message() {
+        // The row bullets where a message begins, as the transcript does; a
+        // message whose start fell out of the newest lines shows only its
+        // continuation.
+        let text = [
+            item_line(&message(Role::User, "ask\n\nmore"), "t"),
+            item_line(&message(Role::Assistant, "a\nb\nc"), "t"),
+        ]
+        .join("\n");
+        let firsts = |limit| -> Vec<bool> {
+            recent_lines(text.as_bytes(), false, limit)
+                .expect("an in-memory read")
+                .iter()
+                .map(|line| line.first)
+                .collect()
+        };
+        assert_eq!(firsts(5), [true, false, true, false, false]);
+        assert_eq!(firsts(2), [false, false]);
+    }
+
+    #[test]
+    fn a_read_from_inside_the_file_steps_over_the_line_it_starts_in() {
+        // The boundary reads a rollout's tail, which starts inside a line:
+        // everything up to the first newline is a fragment, never a record,
+        // even when what is left of it parses.
+        let whole = item_line(&message(Role::User, "kept"), "t");
+        let text = format!("{whole}\n{whole}\n");
+        assert_eq!(recent(text.as_bytes(), true, 6).len(), 1);
+        assert_eq!(recent(text.as_bytes(), false, 6).len(), 2);
+    }
+
+    #[test]
+    fn a_line_that_is_not_text_is_stepped_over() {
+        // A damaged line ends nothing: the lines after it still count.
+        let mut bytes = item_line(&message(Role::User, "before"), "t").into_bytes();
+        bytes.extend_from_slice(b"\n\xff\xfe broken\n");
+        bytes.extend_from_slice(item_line(&message(Role::Assistant, "after"), "t").as_bytes());
+        assert_eq!(
+            recent(&bytes, false, 6),
+            [
+                (Role::User, "before".to_string()),
+                (Role::Assistant, "after".to_string())
+            ]
+        );
     }
 
     // ===== the file path (codex's layout) =====

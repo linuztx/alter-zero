@@ -47,6 +47,9 @@ directory it ran in.
 - **↑/↓** (or **Ctrl+P**/**Ctrl+N**) move, and **PgUp**/**PgDn** move a page.
 - **Ctrl+O** switches to one line per conversation, to fit more on the screen,
   and back. The picker remembers your choice for the directory.
+- **Ctrl+E** expands the highlighted conversation: its id, when it started and
+  was last updated, its directory and branch, and the last few lines of the
+  conversation. **Ctrl+E** again folds it.
 - **Tab** and then **←/→** switch between this directory and **All** directories,
   and between sorting by **Updated** and **Created**.
 - **Enter** resumes. **Esc** clears the search and keeps your place, then closes

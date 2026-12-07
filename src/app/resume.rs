@@ -1,8 +1,12 @@
 //! The `/resume` session picker: its filter/sort toolbar state, the search
 //! query, and loading a rollout file back into history. See `docs/sessions/resume.md`.
 
+use std::collections::BTreeMap;
+use std::path::Path;
+
 use super::views::TOOL_VIEW_PAGE;
 use super::*;
+use crate::session::ExcerptLine;
 
 /// The `/resume` picker's sort key — the toolbar's `Sort:` control.
 /// `Updated` (the default) orders by file mtime, so a resumed old session
@@ -93,6 +97,18 @@ impl Look for ResumeDensity {
     }
 }
 
+/// What the expanded `/resume` row knows of a session's latest messages,
+/// once the boundary has read them ([`App::set_resume_excerpt`]); a session
+/// with no entry yet shows as loading.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ResumeExcerpt {
+    /// Its newest message lines, oldest first ([`crate::session::recent_lines`])
+    /// — none for a conversation whose tail holds no message text.
+    Read(Vec<ExcerptLine>),
+    /// The file could not be read.
+    Unreadable,
+}
+
 /// The open `/resume` session picker ([`View::ResumePicker`]): the saved
 /// sessions the boundary scanned when it opened, the highlighted row, the
 /// type-to-search query, and the Filter/Sort toolbar (see
@@ -126,6 +142,19 @@ pub struct ResumePicker {
     /// How much of each session the list shows (Ctrl+O switches it); the
     /// boundary seeds it from `resume.json` when the picker opens.
     pub density: ResumeDensity,
+    /// Whether the highlighted session shows its details and latest messages
+    /// under its title (Ctrl+E toggles it).
+    pub expanded: bool,
+    /// The latest messages read so far, by session file — kept while the
+    /// picker is open, so a session read once shows at once.
+    pub excerpts: BTreeMap<PathBuf, ResumeExcerpt>,
+    /// The session file being read for the expanded row, if any: one read is
+    /// out at a time, and only its answer is applied.
+    pub reading: Option<PathBuf>,
+    /// The wall clock (Unix seconds) when the boundary scanned the sessions —
+    /// what the frozen ages count back from, so the expanded row can date
+    /// them. Injected at open; `0` until then.
+    pub now: i64,
 }
 
 impl ResumePicker {
@@ -229,8 +258,10 @@ impl App {
     /// before it closes anything. Any plain printable character types into
     /// the search (Backspace pops): navigation lives on the non-printable
     /// keys. Ctrl+O switches the rows between two lines and one
-    /// ([`ResumeDensity`]); Ctrl+C is handled globally in [`on_key`]
-    /// (close).
+    /// ([`ResumeDensity`]), Ctrl+E expands the highlighted session — whose
+    /// latest messages, when it moves to one not read yet, are asked for
+    /// ([`Action::LoadResumeExcerpt`]); Ctrl+C is handled globally in
+    /// [`on_key`] (close).
     ///
     /// [`on_key`]: App::on_key
     pub(super) fn on_key_resume_picker(&mut self, key: KeyEvent) -> Action {
@@ -249,6 +280,7 @@ impl App {
                 picker.density = picker.density.toggled();
                 return Action::SaveResumeDensity(picker.density);
             }
+            KeyCode::Char('e') if ctrl => picker.expanded = !picker.expanded,
             KeyCode::PageUp => picker.selected = picker.selected.saturating_sub(RESUME_PAGE),
             KeyCode::PageDown => picker.selected = (picker.selected + RESUME_PAGE).min(last),
             KeyCode::Home => picker.selected = 0,
@@ -324,7 +356,43 @@ impl App {
             }
             _ => {}
         }
-        Action::None
+        self.resume_excerpt_request()
+            .map_or(Action::None, Action::LoadResumeExcerpt)
+    }
+
+    /// The session file the expanded `/resume` row needs read next, marked as
+    /// being read: the highlighted one, when the row is expanded, nothing of
+    /// it has been read yet and no other read is out — else `None`. The keys
+    /// ask this themselves ([`Action::LoadResumeExcerpt`]); the boundary asks
+    /// after a paste, which can move the highlight too.
+    pub fn resume_excerpt_request(&mut self) -> Option<PathBuf> {
+        let picker = self.resume_picker.as_mut()?;
+        if !picker.expanded || picker.reading.is_some() {
+            return None;
+        }
+        let path = picker.matches().get(picker.selected)?.path.clone();
+        if picker.excerpts.contains_key(&path) {
+            return None;
+        }
+        picker.reading = Some(path.clone());
+        Some(path)
+    }
+
+    /// The boundary read the latest messages of the session at `path`: kept
+    /// when that is the read out, then the next read to start handed back —
+    /// the highlight may have moved on meanwhile
+    /// ([`resume_excerpt_request`]). An answer for anything else, a stray
+    /// path or a picker closed since, is dropped.
+    ///
+    /// [`resume_excerpt_request`]: App::resume_excerpt_request
+    pub fn set_resume_excerpt(&mut self, path: &Path, excerpt: ResumeExcerpt) -> Option<PathBuf> {
+        let picker = self.resume_picker.as_mut()?;
+        if picker.reading.as_deref() != Some(path) {
+            return None;
+        }
+        picker.reading = None;
+        picker.excerpts.insert(path.to_path_buf(), excerpt);
+        self.resume_excerpt_request()
     }
 
     /// A bracketed paste while the `/resume` picker is up: the text joins the

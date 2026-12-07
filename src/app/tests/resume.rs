@@ -1,5 +1,7 @@
 //! The `/resume` session picker (`docs/sessions/resume.md`).
 
+use std::path::Path;
+
 use super::*;
 
 // --- session info (the footer under the box; see docs/screen/footer.md) ---
@@ -191,6 +193,108 @@ fn the_density_is_remembered_by_name() {
     let file = LookFile::<ResumeDensity>::parse(r#"{"density":"dense"}"#);
     assert_eq!(file.last, Some(ResumeDensity::Dense));
     assert_eq!(<ResumeDensity as Look>::KEY, "density");
+}
+
+/// A read excerpt of one assistant line.
+fn excerpt(text: &str) -> ResumeExcerpt {
+    ResumeExcerpt::Read(vec![crate::session::ExcerptLine {
+        role: Role::Assistant,
+        text: text.into(),
+        first: true,
+    }])
+}
+
+#[test]
+fn ctrl_e_expands_the_highlighted_session_and_asks_for_its_latest_messages() {
+    // Expanding shows the session's details at once; its latest messages
+    // need the file, so the boundary is asked to read them. Ctrl+E again
+    // folds the row back and asks for nothing.
+    let mut app = picker_app(&[("a", "one"), ("b", "two")]);
+    assert_eq!(
+        app.on_key(ctrl('e')),
+        Action::LoadResumeExcerpt(PathBuf::from("a"))
+    );
+    let picker = app.resume_picker.as_ref().unwrap();
+    assert!(picker.expanded);
+    assert_eq!(picker.reading, Some(PathBuf::from("a")));
+    assert_eq!(app.on_key(ctrl('e')), Action::None);
+    assert!(!app.resume_picker.as_ref().unwrap().expanded);
+    assert_eq!(app.view, View::ResumePicker, "the picker stays up");
+}
+
+#[test]
+fn the_expanded_row_reads_one_session_at_a_time_and_keeps_what_it_read() {
+    // Holding ↓ over an expanded list starts no pile of reads: while one is
+    // out, moving asks for nothing; its answer is kept, and the session
+    // highlighted by then is asked for next. A session read once shows at
+    // once when the highlight comes back to it.
+    let mut app = picker_app(&[("a", "one"), ("b", "two"), ("c", "three")]);
+    app.on_key(ctrl('e'));
+    assert_eq!(app.on_key(key(KeyCode::Down)), Action::None);
+    assert_eq!(
+        app.set_resume_excerpt(Path::new("a"), excerpt("done")),
+        Some(PathBuf::from("b"))
+    );
+    assert_eq!(
+        app.set_resume_excerpt(Path::new("b"), ResumeExcerpt::Unreadable),
+        None
+    );
+    assert_eq!(app.on_key(key(KeyCode::Up)), Action::None);
+    let picker = app.resume_picker.as_ref().unwrap();
+    assert_eq!(picker.reading, None);
+    assert_eq!(picker.excerpts.get(Path::new("a")), Some(&excerpt("done")));
+    assert_eq!(
+        picker.excerpts.get(Path::new("b")),
+        Some(&ResumeExcerpt::Unreadable)
+    );
+    assert_eq!(
+        app.on_key(key(KeyCode::Down)),
+        Action::None,
+        "b was read already"
+    );
+    assert_eq!(
+        app.on_key(key(KeyCode::Down)),
+        Action::LoadResumeExcerpt(PathBuf::from("c"))
+    );
+}
+
+#[test]
+fn an_answer_for_a_session_not_being_read_is_dropped() {
+    // Only the read in flight is answered: anything else — a stray path, or
+    // a picker that has closed since — is never applied.
+    let mut app = picker_app(&[("a", "one")]);
+    app.on_key(ctrl('e'));
+    assert_eq!(
+        app.set_resume_excerpt(Path::new("elsewhere"), excerpt("stray")),
+        None
+    );
+    let picker = app.resume_picker.as_ref().unwrap();
+    assert!(picker.excerpts.is_empty());
+    assert_eq!(picker.reading, Some(PathBuf::from("a")));
+    app.close_resume_picker();
+    assert_eq!(
+        app.set_resume_excerpt(Path::new("a"), excerpt("late")),
+        None
+    );
+}
+
+#[test]
+fn a_search_that_changes_the_highlight_asks_for_the_new_one() {
+    // Typing (or pasting) into the search reseats the highlight; expanded,
+    // the session it lands on is read like any other.
+    let mut app = picker_app(&[("a", "alpha"), ("b", "beta")]);
+    app.on_key(ctrl('e'));
+    app.set_resume_excerpt(Path::new("a"), excerpt("done"));
+    assert_eq!(
+        app.on_key(key(KeyCode::Char('b'))),
+        Action::LoadResumeExcerpt(PathBuf::from("b"))
+    );
+    let mut app = picker_app(&[("a", "alpha"), ("b", "beta")]);
+    app.on_key(ctrl('e'));
+    app.set_resume_excerpt(Path::new("a"), excerpt("done"));
+    app.paste_into_resume_search("beta");
+    assert_eq!(app.resume_excerpt_request(), Some(PathBuf::from("b")));
+    assert_eq!(app.resume_excerpt_request(), None, "already being read");
 }
 
 #[test]

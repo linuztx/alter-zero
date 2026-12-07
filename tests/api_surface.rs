@@ -108,6 +108,7 @@ use alter_zero::app::{
     Reasoning,
     ResumeControl,
     ResumeDensity,
+    ResumeExcerpt,
     ResumeFilter,
     ResumePicker,
     ResumeSort,

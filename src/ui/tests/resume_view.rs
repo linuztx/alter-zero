@@ -1,10 +1,12 @@
 //! The `/resume` picker (`docs/sessions/resume.md`).
 
 use super::*;
-use crate::app::{PathDisplay, ResumeControl, ResumeDensity, ResumeFilter, ResumeSort};
-use crate::session::SessionSummary;
+use crate::app::{
+    PathDisplay, ResumeControl, ResumeDensity, ResumeExcerpt, ResumeFilter, ResumeSort,
+};
+use crate::session::{ExcerptLine, SessionSummary};
 use crate::ui::theme::{
-    ai_color, menu_dim_color, menu_selected_color, model_id_color, resume_choice_bg,
+    ai_color, error_color, menu_dim_color, menu_selected_color, model_id_color, resume_choice_bg,
     resume_focus_bg, resume_focus_fg, resume_selected_bg,
 };
 
@@ -366,7 +368,10 @@ fn resume_hints_name_the_keys_in_two_rows() {
         rows[21],
         "  enter resume · esc start new · tab focus · ←/→ change"
     );
-    assert_eq!(rows[22], "  ↑/↓ browse · ctrl+o dense · pgup/pgdn page");
+    assert_eq!(
+        rows[22],
+        "  ↑/↓ browse · ctrl+o dense · ctrl+e expand · pgup/pgdn page"
+    );
     // Each key in the accent beside its dim label.
     assert_eq!(buf[(2, 21)].fg, menu_selected_color(), "enter");
     assert_eq!(buf[(8, 21)].fg, menu_dim_color(), "resume");
@@ -435,10 +440,170 @@ fn dense_rows_window_a_session_a_row() {
 fn the_density_hint_names_the_other_view() {
     let app = resume_app(&["hello"]);
     let hint = |app: &App| rows(&render(app, 80, 24))[22].clone();
-    assert_eq!(hint(&app), "  ↑/↓ browse · ctrl+o dense · pgup/pgdn page");
+    assert_eq!(
+        hint(&app),
+        "  ↑/↓ browse · ctrl+o dense · ctrl+e expand · pgup/pgdn page"
+    );
     let app = dense(app);
     assert_eq!(
         hint(&app),
-        "  ↑/↓ browse · ctrl+o comfortable · pgup/pgdn page"
+        "  ↑/↓ browse · ctrl+o comfortable · ctrl+e expand · pgup/pgdn page"
+    );
+}
+
+// --- the expanded row (Ctrl+E) ---
+
+/// 2026-12-07 10:00 UTC — the scan's clock in the expanded-row tests.
+const SCANNED_AT: i64 = 1_796_637_600;
+
+/// One excerpt line: who wrote it, whether it opens its message, the text.
+fn said(role: Role, first: bool, text: &str) -> ExcerptLine {
+    ExcerptLine {
+        role,
+        text: text.into(),
+        first,
+    }
+}
+
+/// The first session of `app` expanded, its latest messages as `excerpt`
+/// (`None`: still being read), the scan's clock at [`SCANNED_AT`].
+fn expanded(mut app: App, excerpt: Option<ResumeExcerpt>) -> App {
+    let picker = app.resume_picker.as_mut().unwrap();
+    picker.expanded = true;
+    picker.now = SCANNED_AT;
+    picker.sessions[0].id = "0f4c2a9e".into();
+    if let Some(excerpt) = excerpt {
+        picker
+            .excerpts
+            .insert(std::path::PathBuf::from("s0"), excerpt);
+    }
+    app
+}
+
+/// A short exchange: a two-line ask and a two-line answer.
+fn exchange() -> ResumeExcerpt {
+    ResumeExcerpt::Read(vec![
+        said(Role::User, true, "how do I fix the wrap"),
+        said(Role::User, false, "it breaks on wide glyphs"),
+        said(Role::Assistant, true, "The wrap measures columns now."),
+        said(Role::Assistant, false, "Every stream test passes."),
+    ])
+}
+
+#[test]
+fn an_expanded_session_shows_its_details_and_latest_messages() {
+    // Ctrl+E opens the highlighted session under its title: its id, when it
+    // began and last changed, where it ran, its branch, and where the
+    // conversation left off — each message bulleted where it begins, as the
+    // transcript does.
+    let mut app = expanded(resume_app(&["hello", "other"]), Some(exchange()));
+    app.resume_picker.as_mut().unwrap().sessions[0].branch = Some("main".into());
+    let rows = rows(&render(&app, 80, 40));
+    assert_eq!(
+        rows[6..20],
+        [
+            "  ⌄ hello",
+            "    │ Session:    0f4c2a9e",
+            "    │ Created:    2 hours ago · 2026-12-07 8:00 AM",
+            "    │ Updated:    5 minutes ago · 2026-12-07 9:55 AM",
+            "    │ Directory:  /repo",
+            "    │ Branch:     main",
+            "    │",
+            "    │ ❯ how do I fix the wrap",
+            "    │   it breaks on wide glyphs",
+            "    │ ● The wrap measures columns now.",
+            "    └   Every stream test passes.",
+            "",
+            "    other",
+            "    5m ago",
+        ],
+        "{rows:#?}"
+    );
+}
+
+#[test]
+fn the_expanded_row_tints_only_its_title() {
+    let app = expanded(resume_app(&["hello"]), Some(exchange()));
+    let buf = render(&app, 80, 40);
+    assert_eq!(buf[(2, 6)].bg, resume_selected_bg(), "the title row");
+    assert_eq!(buf[(2, 6)].fg, menu_selected_color(), "the accent marker");
+    assert_ne!(buf[(4, 7)].bg, resume_selected_bg(), "the details");
+    assert_eq!(buf[(4, 7)].fg, menu_dim_color(), "a dim gutter");
+    assert_eq!(buf[(6, 7)].fg, menu_dim_color(), "a dim label");
+    assert_eq!(buf[(18, 7)].fg, ai_color(), "a plain value");
+    assert_eq!(buf[(8, 13)].fg, ai_color(), "the user's words");
+    assert_eq!(buf[(8, 15)].fg, menu_dim_color(), "the assistant's");
+}
+
+#[test]
+fn the_expanded_row_says_while_it_reads_and_when_it_cannot() {
+    let last =
+        |excerpt| rows(&render(&expanded(resume_app(&["hello"]), excerpt), 80, 40))[13].clone();
+    assert_eq!(last(None), "    └ Reading the latest messages…");
+    assert_eq!(
+        last(Some(ResumeExcerpt::Read(Vec::new()))),
+        "    └ No messages to show"
+    );
+    assert_eq!(
+        last(Some(ResumeExcerpt::Unreadable)),
+        "    └ Couldn't read this session's file"
+    );
+    let buf = render(
+        &expanded(resume_app(&["hello"]), Some(ResumeExcerpt::Unreadable)),
+        80,
+        40,
+    );
+    assert_eq!(buf[(6, 13)].fg, error_color(), "a failure reads as one");
+}
+
+#[test]
+fn a_session_with_no_branch_says_none_was_recorded() {
+    let rows = rows(&render(
+        &expanded(resume_app(&["hello"]), Some(exchange())),
+        80,
+        40,
+    ));
+    assert_eq!(rows[11], "    │ Branch:     not recorded", "{rows:#?}");
+}
+
+#[test]
+fn an_expanded_session_taller_than_the_list_gives_up_its_oldest_lines() {
+    // 24 rows leave the list 14, two of them the overflow rows: the
+    // expanded session keeps its title and details whole and shows the
+    // newest of its messages that still fit.
+    let mut app = numbered_app(3);
+    let six = (1..=6)
+        .map(|n| said(Role::Assistant, n == 1, &format!("line {n}")))
+        .collect();
+    app = expanded(app, Some(ResumeExcerpt::Read(six)));
+    let rows = rows(&render(&app, 80, 24));
+    assert_eq!(rows[7], "  ⌄ message number 0", "{rows:#?}");
+    assert_eq!(rows[14], "    │   line 2", "{rows:#?}");
+    assert_eq!(rows[18], "    └   line 6", "{rows:#?}");
+    assert_eq!(rows[19], "    ↓ 2 more below", "{rows:#?}");
+}
+
+#[test]
+fn a_dense_row_expands_under_its_one_line() {
+    let app = expanded(dense(resume_app(&["hello", "other"])), Some(exchange()));
+    let rows = rows(&render(&app, 80, 40));
+    assert_eq!(rows[6], "  ⌄ 5m ago      hello", "{rows:#?}");
+    assert_eq!(rows[7], "    │ Session:    0f4c2a9e", "{rows:#?}");
+    assert_eq!(rows[16], "    └   Every stream test passes.", "{rows:#?}");
+    assert_eq!(rows[17], "    5m ago      other", "{rows:#?}");
+}
+
+#[test]
+fn the_expand_hint_says_what_ctrl_e_will_do() {
+    let app = resume_app(&["hello"]);
+    let hint = |app: &App| rows(&render(app, 80, 24))[22].clone();
+    assert_eq!(
+        hint(&app),
+        "  ↑/↓ browse · ctrl+o dense · ctrl+e expand · pgup/pgdn page"
+    );
+    let app = expanded(app, None);
+    assert_eq!(
+        hint(&app),
+        "  ↑/↓ browse · ctrl+o dense · ctrl+e collapse · pgup/pgdn page"
     );
 }

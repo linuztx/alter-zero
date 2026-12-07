@@ -170,9 +170,21 @@ overlay machinery.
   message's text, whitespace flattened, `! ` prefix for shell) and
   `relative_age(secs)` (codex's `now`/`Ns ago`/`Nm ago`/`Nh ago`/`Nd ago`
   buckets). `SessionSummary { path, updated_secs, created_secs, cwd,
-  preview }` is what the picker holds: both sort keys as scan-frozen
-  seconds-ago values (the displayed age is `relative_age` of the active key's
-  value), and the meta line's recorded cwd for the `Cwd` filter.
+  preview, id, branch }` is what the picker holds: both sort keys as
+  scan-frozen seconds-ago values (the displayed age is `relative_age` of the
+  active key's value), the meta line's recorded cwd for the `Cwd` filter, and
+  its id and branch.
+- The expanded row's read: `recent_lines(reader, mid_file, limit)` gives the
+  newest `limit` non-blank lines of the user's and the assistant's messages,
+  oldest first, each an `ExcerptLine { role, text, first }` — its whitespace
+  runs flattened, and `first` where its message begins, so the row bullets it
+  as the transcript does. It reads a line at a time keeping only the newest
+  `limit` (a long message contributes only its own newest lines), steps over
+  any other record without building it (`scan_head`'s peek) and over a line
+  that isn't UTF-8; with `mid_file` the reader starts inside the file, so
+  everything up to its first newline is a fragment, never a record.
+  `relative_age_long(secs)` spells the age buckets out for the room the
+  expanded row has: `just now`, `1 second ago`, `5 minutes ago`, `2 days ago`.
 
 ### Recording (main.rs, the I/O boundary)
 
@@ -228,7 +240,8 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
 ### State + keys (app/resume.rs)
 
 - `View::ResumePicker` — a third view. `ResumePicker { sessions, selected,
-  query, cwd, filter, sort, focus, density }` state on `App` (`Some` while open); the
+  query, cwd, filter, sort, focus, density, expanded, excerpts, reading, now }`
+  state on `App` (`Some` while open); the
   rows derive on demand (`ResumePicker::matches()` — the `Cwd`/`All` filter,
   then a case-insensitive substring of any field a session is remembered by:
   its preview, its id (what `--resume {id}` takes), the branch it began on,
@@ -247,6 +260,21 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   last made anywhere) when the picker opens, not at launch, and
   `Action::SaveResumeDensity` writes it back (`config::save_look`;
   `docs/config/per-directory-state.md`).
+- **The expanded row** (Ctrl+E toggles `expanded`): the highlighted session
+  shows its details under its title, and its latest messages, which need the
+  file. `resume_excerpt_request()` names the highlighted session's file when
+  the row is expanded, nothing of it is in `excerpts` yet and no read is out,
+  and marks it `reading`; the keys return it as
+  `Action::LoadResumeExcerpt(path)` — Ctrl+E itself, and any key that moves
+  the highlight — and the boundary asks after a paste. One read is out at a
+  time, so holding ↓ over an expanded list starts no pile of reads: the
+  session highlighted by the time the read out answers is asked for next.
+  `set_resume_excerpt(path, excerpt)` keeps the answer for the read out —
+  `ResumeExcerpt::Read(lines)` or `Unreadable` — in `excerpts` while the
+  picker is open (a session read once shows at once when the highlight comes
+  back), drops any other (a stray path, a picker closed since), and hands
+  back the next read to start. `now`, the wall clock the boundary injects at
+  open, dates the frozen ages.
 - `COMMANDS` gains `resume` ("Resume a saved chat") →
   `CommandEffect::Resume`. Running it while a turn is active returns
   `Action::Toast(RESUME_BUSY_NOTICE)` — a transient toast above the box (codex
@@ -269,7 +297,8 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   picker), overriding the global quit; Ctrl+O switches the density and
   returns `Action::SaveResumeDensity` (the global Ctrl+O lets it through
   here, since the transcript pager can never open over the picker — both
-  views share the alt screen). A bracketed paste joins the query via
+  views share the alt screen); Ctrl+E expands or folds the highlighted
+  session (above). A bracketed paste joins the query via
   `paste_into_resume_search` (codex's `normalize_pasted_search_query` —
   whitespace runs collapse to single spaces, a separating space before a
   non-empty append, whitespace-only pastes ignored).
@@ -286,6 +315,17 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
 - `Action::CloseResumePicker` → `term.exit_overlay()` + the ordinary
   overlay return (`overlay_return_repaint` — flush what queued, repaint the
   live region).
+- `Action::LoadResumeExcerpt(path)` → a worker thread reads the rollout's
+  last `RESUME_TAIL_BYTES` (1 MiB) through `session::recent_lines` for
+  `RESUME_EXCERPT_LINES` (6) and answers on the loop's channel with
+  `(round, path, excerpt)`. The read starts a byte before the window, so a
+  window that begins right at a line keeps it, and is bounded to the
+  length the file had when opened. `resume_round` is bumped at every picker
+  open, so an answer meant for a closed picker is dropped; the current one
+  goes to `App::set_resume_excerpt`, whose next read, if any, starts at
+  once, and a frame is booked — the overlay repaints on it. A tail that
+  holds no message text, one vast tool output, shows `No messages to show`
+  rather than reading further back.
 - `Action::ResumeSession(path)` → open the file and read it in one pass
   (`session::parse_rollout`) at the boundary — `--resume` and `--continue`
   run the same read in `tui::startup`, before the terminal boots, and hand
@@ -335,7 +375,7 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   …                                          ← or an empty state
 ─────────────────────────────── 1 / 3 · 100% ─
   enter resume · esc start new · tab focus · ←/→ change
-  ↑/↓ browse · pgup/pgdn page
+  ↑/↓ browse · ctrl+o dense · ctrl+e expand · pgup/pgdn page
 ```
 
 - **Geometry.** Top to bottom: the title (`page_title_line`, the pages'
@@ -372,6 +412,37 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
 - **Selection.** Both lines padded across the list on `resume_selected_bg()`,
   the marker and title in the accent, the title bold, the second line lifted
   from dim to `model_id_color`.
+- **Expanded** (Ctrl+E). The highlighted session trades its second line —
+  in dense rows, adds to its one — for its details, down a dim gutter that
+  closes on the last line; the marker turns to `⌄ ` and only the title stays
+  tinted:
+
+  ```
+  ⌄ fix the wrap bug in ui.rs
+    │ Session:    18ef01a3975ed58c-2599
+    │ Created:    2 hours ago · 2026-12-07 8:00 AM
+    │ Updated:    5 minutes ago · 2026-12-07 9:55 AM
+    │ Directory:  ~/alter-zero
+    │ Branch:     main
+    │
+    │ ❯ the wrap breaks on wide glyphs
+    │ ● It measures display columns now.
+    └   Every stream test passes.
+  ```
+
+  Dim labels in a `RESUME_DETAIL_LABEL_WIDTH` column, plain values `…`-cut
+  (the directory front-cut, like the row's). The times are the long age
+  (`relative_age_long`) and the local date — `now` less the frozen age, read
+  through the injected local offset (`App::local_offset`, the `/usage`
+  page's) — and a branchless session says `not recorded`. Under a blank
+  gutter line, where the conversation left off: the newest message lines
+  that fit, the user's plain behind `❯ ` and the assistant's dim behind
+  `● ` where each message begins, as the transcript bullets them; while they
+  are read, `Reading the latest messages…`, then `No messages to show` for
+  a tail with none, or `Couldn't read this session's file` in the error
+  colour. An expanded session taller than the list keeps its title and
+  details whole and gives up its oldest message lines first; the window
+  centers it like any row, with its height.
 - **Window.** The selection stays **centered** (`centered_window_rows` over
   three-row entries — two lines and the blank under them, with a row of
   budget to spare since the last blank may fall off — derived from
@@ -388,7 +459,8 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
 - **Hints.** Two rows, each key in the accent beside its dim label, joined
   by ` · `: what the keys do (`enter resume`, `esc …`, `tab focus`,
   `←/→ change`) over how to move and look (`↑/↓ browse`, `ctrl+o dense` or
-  `ctrl+o comfortable` — the density it switches to — `pgup/pgdn page`). The Esc
+  `ctrl+o comfortable` — the density it switches to — `ctrl+e expand` or
+  `ctrl+e collapse`, `pgup/pgdn page`). The Esc
   hint says what Esc will do — `clear search` while a query is typed,
   `start new` over a conversation that has not begun (a bare `--resume`
   boot, or `/resume` before anything was typed: `session::preview_of` finds
@@ -452,7 +524,12 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   empty) parses to `None`; `preview_of` finds the first non-blank user/shell
   message (flattening whitespace, `! ` for shell, whitespace-only messages
   skipped) and `None` without one;
-  `relative_age` buckets (`now`, `59s ago`, `1m`, `59m`, `1h`, `23h`, `1d`);
+  `relative_age` buckets (`now`, `59s ago`, `1m`, `59m`, `1h`, `23h`, `1d`)
+  and `relative_age_long`'s spelled-out ones;
+  `recent_lines` keeps the newest message lines oldest first (blank lines,
+  tools, errors, notices and the meta left out, whitespace flattened), marks
+  where each message begins, steps over the fragment a mid-file read starts
+  in and over a line that isn't UTF-8;
   `rollout_rel_path` zero-pads and swaps `:` for `-`. `parse_rollout` reads
   what the four whole-text readers it replaced (kept verbatim as the oracle)
   read, on every fixture shape and on mixed files, whole or a byte at a time,
@@ -474,7 +551,13 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   closes, Enter yields `ResumeSession` with the
   selected (filtered) path and `None` on an empty list, Ctrl+O switches the
   density (never opening the transcript) and asks for it to be saved, and
-  the density reads back by name from `resume.json`'s shape; the `Cwd` filter
+  the density reads back by name from `resume.json`'s shape; Ctrl+E expands
+  and asks for the highlighted session's latest messages, one read at a
+  time — moving while one is out asks for nothing, its answer is kept and
+  the session highlighted by then is asked for next, a session read once is
+  never asked for again, a search or paste that moves the highlight asks for
+  the new one — and an answer for a session not being read, or for a picker
+  closed since, is dropped; the `Cwd` filter
   hides other directories until → toggles `All`; Tab moves the toolbar
   focus and ←/→ toggle the focused control (`Created` re-orders by the
   start stamp);
@@ -495,9 +578,16 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   least-needed hints dropped on a narrow screen, the density hint naming
   the other view; the dense rows — a session a line, age then title, the
   selection still tinted across the list — and their window, a session a
-  row. `wrap`: `ellipsize_start`
-  keeps a tail by columns.
-- `tui::resume`: a listed session carries its meta line's id and branch.
+  row; the expanded row — its details dated by the scan's clock, its latest
+  messages bulleted where each begins, only its title tinted, the reading,
+  empty and unreadable states, `not recorded` for a missing branch, its
+  oldest message lines given up to fit a short list, a dense row expanding
+  under its one line — and the `ctrl+e` hint following it. `wrap`:
+  `ellipsize_start` keeps a tail by columns.
+- `tui::resume`: a listed session carries its meta line's id and branch; the
+  expanded row's read takes only a rollout's tail — a fragment it starts in
+  dropped, a line it starts right at kept — and calls a file it can't open
+  unreadable.
 - `scripts/smoke.sh` Phase 31 (the I/O boundary): with
   `ALTER_ZERO_SESSIONS_DIR` pointed at a temp dir — a turn writes a rollout
   file (meta + user + assistant lines); a second launch's `/resume` picker
@@ -505,7 +595,10 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   follow-up turn **appends to the same file** (no second file), and the
   relaunch after *that* shows both turns; `/clear` then starts a fresh file.
   In the picker, Ctrl+O switches to one-line rows and writes
-  `"density": "dense"` to `resume.json`, and a second Ctrl+O switches back.
+  `"density": "dense"` to `resume.json`, and a second Ctrl+O switches back;
+  Ctrl+E expands the session — its id, its dated last change, the user's
+  message and the reply's closing line read from the file's tail — and a
+  second Ctrl+E folds it.
   Phase 118 drives the model side of a resume — a conversation comes back
   on the model its file records, not the directory's current entry
   (`docs/sessions/session-model.md`).

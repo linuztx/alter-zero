@@ -1142,6 +1142,31 @@ pub(super) const RESUME_MARKER: &str = "› ";
 /// What a row's second line prints before the branch its session began on.
 pub(super) const RESUME_BRANCH_GLYPH: &str = "⎇ ";
 
+/// The marker of the highlighted session while Ctrl+E has it expanded.
+pub(super) const RESUME_EXPANDED_MARKER: &str = "⌄ ";
+
+/// The expanded session's gutter down its details and messages…
+pub(super) const RESUME_DETAIL_PIPE: &str = "│ ";
+
+/// …and on its last line.
+pub(super) const RESUME_DETAIL_LAST: &str = "└ ";
+
+/// How wide a detail's label column is (`Directory:` and two spaces), so the
+/// values line up.
+pub(super) const RESUME_DETAIL_LABEL_WIDTH: usize = 12;
+
+/// The expanded session's branch, when its file recorded none.
+pub(super) const RESUME_NO_BRANCH: &str = "not recorded";
+
+/// The expanded session's last line while its latest messages are read…
+pub(super) const RESUME_EXCERPT_LOADING: &str = "Reading the latest messages…";
+
+/// …when its tail holds no message to show…
+pub(super) const RESUME_EXCERPT_EMPTY: &str = "No messages to show";
+
+/// …and when its file could not be read.
+pub(super) const RESUME_EXCERPT_UNREADABLE: &str = "Couldn't read this session's file";
+
 /// The directory column's width bounds on a row's second line; between them
 /// it takes half of what the age leaves, so the branches line up after it.
 pub(super) const RESUME_CWD_MIN_WIDTH: usize = 16;

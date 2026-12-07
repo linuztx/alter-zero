@@ -5,9 +5,12 @@
 //! the session list, inset from both edges, and the bottom rule counting the
 //! selection over two rows of key hints. A session is two lines: what it
 //! began with, then its age, its directory (where that tells sessions apart)
-//! and the branch it began on. The selected one is tinted across the list.
+//! and the branch it began on. The selected one is tinted across the list,
+//! and Ctrl+E opens it: its details, then where its conversation left off.
 
 use std::path::Path;
+
+use chrono::{DateTime, FixedOffset};
 
 use super::header::page_title_line;
 use super::menu::centered_window_rows;
@@ -172,17 +175,26 @@ fn padded(mut text: String, width: usize) -> String {
 /// filter lets sessions from elsewhere in, or this one ran elsewhere — and
 /// the branch. Dense, one: the marker, the age and the title. The selected
 /// session's lines are padded across the list on the selection tint, its
-/// title in the accent.
+/// title in the accent. Expanded (Ctrl+E), the selected session trades its
+/// second line for its details ([`detail_lines`]), at most `room` lines in
+/// all, and only its title is tinted.
 fn session_lines(
     app: &App,
     picker: &ResumePicker,
     session: &crate::session::SessionSummary,
     selected: bool,
     width: usize,
+    room: usize,
 ) -> Vec<Line<'static>> {
+    let expanded = selected && picker.expanded;
     let (marker, title_style, meta_style) = if selected {
+        let marker = if expanded {
+            RESUME_EXPANDED_MARKER
+        } else {
+            RESUME_MARKER
+        };
         (
-            Span::styled(RESUME_MARKER, Style::new().fg(menu_selected_color())),
+            Span::styled(marker, Style::new().fg(menu_selected_color())),
             Style::new()
                 .fg(menu_selected_color())
                 .add_modifier(Modifier::BOLD),
@@ -215,13 +227,18 @@ fn session_lines(
                 marker,
                 Span::styled(ellipsize(&session.preview, title_room), title_style),
             ];
-            vec![
-                title,
-                comfortable_meta(app, picker, session, age, meta_style, width),
-            ]
+            if expanded {
+                vec![title]
+            } else {
+                vec![
+                    title,
+                    comfortable_meta(app, picker, session, age, meta_style, width),
+                ]
+            }
         }
     };
-    rows.into_iter()
+    let mut lines: Vec<Line<'static>> = rows
+        .into_iter()
         .map(|spans| {
             let line = clamp_spans(spans, width);
             if !selected {
@@ -231,6 +248,129 @@ fn session_lines(
             let pad = width.saturating_sub(spans_cols(&spans));
             spans.push(Span::raw(" ".repeat(pad)));
             Line::from(spans).style(Style::new().bg(resume_selected_bg()))
+        })
+        .collect();
+    if expanded {
+        let room = room.saturating_sub(lines.len());
+        lines.extend(detail_lines(app, picker, session, width, room));
+    }
+    lines
+}
+
+/// When something `secs` before the scan happened, on the local clock —
+/// `2026-12-07 9:55 AM` — or `None` until the boundary has said when the
+/// scan was ([`ResumePicker::now`]).
+fn local_stamp(app: &App, picker: &ResumePicker, secs: u64) -> Option<String> {
+    if picker.now == 0 {
+        return None;
+    }
+    let at = picker.now.checked_sub(i64::try_from(secs).ok()?)?;
+    let zone = FixedOffset::east_opt(app.local_offset(at)).or_else(|| FixedOffset::east_opt(0))?;
+    let local = DateTime::from_timestamp(at, 0)?.with_timezone(&zone);
+    Some(local.format("%Y-%m-%d %-I:%M %p").to_string())
+}
+
+/// The expanded session's lines under its title, at most `room` of them
+/// (never fewer than its details and one more): its id, when it began and
+/// last changed, where it ran and its branch, a blank, then where the
+/// conversation left off ([`excerpt_rows`]) — all down a dim gutter that
+/// closes on the last line.
+fn detail_lines(
+    app: &App,
+    picker: &ResumePicker,
+    session: &crate::session::SessionSummary,
+    width: usize,
+    room: usize,
+) -> Vec<Line<'static>> {
+    let dim = Style::new().fg(menu_dim_color());
+    let plain = Style::new().fg(ai_color());
+    let value_room = width
+        .saturating_sub(cols(RESUME_INDENT) + cols(RESUME_DETAIL_PIPE) + RESUME_DETAIL_LABEL_WIDTH);
+    let detail = |label: &str, value: Span<'static>| {
+        vec![
+            Span::styled(padded(label.to_string(), RESUME_DETAIL_LABEL_WIDTH), dim),
+            value,
+        ]
+    };
+    let value = |text: &str| Span::styled(ellipsize(text, value_room), plain);
+    let when = |secs: u64| {
+        let age = crate::session::relative_age_long(secs);
+        match local_stamp(app, picker, secs) {
+            Some(stamp) => format!("{age} · {stamp}"),
+            None => age,
+        }
+    };
+    let cwd = display_cwd(Path::new(&session.cwd), app.path_display().home());
+    let branch = session
+        .branch
+        .as_deref()
+        .map_or_else(|| Span::styled(RESUME_NO_BRANCH, dim), value);
+    let mut rows = vec![
+        detail("Session:", value(&session.id)),
+        detail("Created:", value(&when(session.created_secs))),
+        detail("Updated:", value(&when(session.updated_secs))),
+        detail(
+            "Directory:",
+            Span::styled(ellipsize_start(&cwd, value_room), plain),
+        ),
+        detail("Branch:", branch),
+        Vec::new(),
+    ];
+    let message_room = room.saturating_sub(rows.len()).max(1);
+    rows.extend(excerpt_rows(picker, session, width, message_room));
+    let last = rows.len() - 1;
+    rows.into_iter()
+        .enumerate()
+        .map(|(index, row)| {
+            let gutter = if index == last {
+                RESUME_DETAIL_LAST
+            } else {
+                RESUME_DETAIL_PIPE
+            };
+            let mut spans = vec![Span::raw(RESUME_INDENT), Span::styled(gutter, dim)];
+            spans.extend(row);
+            clamp_spans(spans, width)
+        })
+        .collect()
+}
+
+/// Where the expanded session's conversation left off, in at most `room`
+/// rows: the newest of its message lines — the user's plain, the
+/// assistant's dim, each message bulleted where it begins, as the
+/// transcript does — or what stands in for them while they are read, when
+/// there are none, or when the file could not be read.
+fn excerpt_rows(
+    picker: &ResumePicker,
+    session: &crate::session::SessionSummary,
+    width: usize,
+    room: usize,
+) -> Vec<Vec<Span<'static>>> {
+    let dim = Style::new().fg(menu_dim_color());
+    let state = |text: &'static str, style: Style| vec![vec![Span::styled(text, style)]];
+    let lines = match picker.excerpts.get(&session.path) {
+        None => return state(RESUME_EXCERPT_LOADING, dim),
+        Some(ResumeExcerpt::Unreadable) => {
+            return state(RESUME_EXCERPT_UNREADABLE, Style::new().fg(error_color()));
+        }
+        Some(ResumeExcerpt::Read(lines)) if lines.is_empty() => {
+            return state(RESUME_EXCERPT_EMPTY, dim);
+        }
+        Some(ResumeExcerpt::Read(lines)) => lines,
+    };
+    let text_room = width
+        .saturating_sub(cols(RESUME_INDENT) + cols(RESUME_DETAIL_PIPE) + usize::from(BULLET_WIDTH));
+    lines[lines.len().saturating_sub(room)..]
+        .iter()
+        .map(|line| {
+            let (bullet, style) = match line.role {
+                Role::User => (USER_BULLET, Style::new().fg(ai_color())),
+                _ => (AI_BULLET, dim),
+            };
+            let bullet = if line.first { bullet } else { INDENT };
+            vec![
+                Span::styled(bullet, dim),
+                Span::styled(ellipsize(&line.text, text_room), style),
+            ]
         })
         .collect()
 }
@@ -278,31 +418,47 @@ fn render_list(
     selected: usize,
 ) -> (usize, usize) {
     let rows = usize::from(area.height);
+    let width = area.width;
+    let columns = usize::from(width);
     // Each session takes its lines and the blank rows under it; the last
     // one's blank may fall off the bottom, hence the budget's spare rows.
+    // The selected one, expanded, is as tall as its details.
     let (lines_per, gap) = row_shape(picker.density);
-    let heights = vec![lines_per + gap; matches.len()];
-    let fits = matches.len() * (lines_per + gap) <= rows + gap;
+    let selected_lines = |room| session_lines(app, picker, matches[selected], true, columns, room);
+    let mut tall = selected_lines(usize::MAX);
+    let mut heights = vec![lines_per + gap; matches.len()];
+    heights[selected] = tall.len() + gap;
+    let fits = heights.iter().sum::<usize>() <= rows + gap;
     // The overflow rows only where a session still fits between them.
     let slots = !fits && rows >= lines_per + 2;
     let budget = if slots { rows - 2 } else { rows };
+    // Taller than the list, it gives up its oldest message lines first.
+    if tall.len() > budget {
+        tall = selected_lines(budget);
+        heights[selected] = tall.len() + gap;
+    }
     let (start, end) = centered_window_rows(&heights, selected, budget + gap, usize::MAX);
-    let width = area.width;
     let mut lines: Vec<Line<'static>> = Vec::new();
     if slots {
         lines.push(model_overflow_slot(HOOKS_UP_MARKER, start, "above", width));
     }
+    let mut tall = Some(tall);
     for (index, session) in matches.iter().enumerate().take(end).skip(start) {
         if index > start {
             lines.extend(std::iter::repeat_n(Line::default(), gap));
         }
-        lines.extend(session_lines(
-            app,
-            picker,
-            session,
-            index == selected,
-            usize::from(width),
-        ));
+        if index == selected {
+            lines.extend(tall.take().unwrap_or_default());
+        } else {
+            lines.extend(session_lines(
+                app,
+                picker,
+                session,
+                false,
+                columns,
+                usize::MAX,
+            ));
+        }
     }
     let list_rows = if slots { rows - 1 } else { rows };
     lines.truncate(list_rows);
@@ -382,6 +538,15 @@ fn hint_lines(app: &App, picker: &ResumePicker, width: u16) -> Vec<Line<'static>
         Hint {
             key: "ctrl+o",
             label: picker.density.toggled().name(),
+            rank: 3,
+        },
+        Hint {
+            key: "ctrl+e",
+            label: if picker.expanded {
+                "collapse"
+            } else {
+                "expand"
+            },
             rank: 3,
         },
         Hint {
