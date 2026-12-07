@@ -1,234 +1,456 @@
 //! The full-screen `/resume` session picker. See `docs/sessions/resume.md`.
+//!
+//! One page, top to bottom: the title, the Filter/Sort toolbar, the search
+//! line — each with a gap under it while the screen has rows to spare — then
+//! the session list, inset from both edges, and the bottom rule counting the
+//! selection over two rows of key hints. A session is two lines: what it
+//! began with, then its age, its directory (where that tells sessions apart)
+//! and the branch it began on. The selected one is tinted across the list.
 
+use std::path::Path;
+
+use super::header::page_title_line;
+use super::menu::centered_window_rows;
+use super::model_view::{model_overflow_slot, model_placeholder_row};
 use super::theme::*;
-use super::transcript::{overlay_header, rule_with_label};
-use super::wrap::{cols, ellipsize, spans_cols, truncate_cols};
+use super::transcript::rule_with_label;
+use super::wrap::{clamp_spans, cols, ellipsize, ellipsize_start, spans_cols};
 use super::*;
 
-/// One dense session row: the `❯ ` marker (spaces when unselected), the age
-/// padded to [`RESUME_AGE_WIDTH`] columns, and the preview truncated to the
-/// rest of the width — the whole row lit in the palette's selected colour or
-/// dimmed (the selection-by-colour convention). Codex's dense picker row.
-fn resume_row(
-    session: &crate::session::SessionSummary,
-    sort: ResumeSort,
-    selected: bool,
-    width: u16,
-) -> Line<'static> {
-    let marker = if selected {
-        RESUME_MARKER
-    } else {
-        RESUME_INDENT
-    };
-    let secs = match sort {
-        ResumeSort::Updated => session.updated_secs,
-        ResumeSort::Created => session.created_secs,
-    };
-    let mut age = truncate_cols(&crate::session::relative_age(secs), RESUME_AGE_WIDTH);
-    while cols(&age) < RESUME_AGE_WIDTH {
-        age.push(' ');
-    }
-    let room = (width as usize).saturating_sub(cols(marker) + RESUME_AGE_WIDTH);
-    // `…`-cut: the preview is how sessions are told apart in this dense
-    // one-row picker, so a cut one must say it was cut.
-    let preview = ellipsize(&session.preview, room);
-    let mut text = format!("{marker}{age}{preview}");
-    let style = if selected {
-        // Pad to the full width in *columns* so the tint spans the row even
-        // with wide CJK/emoji in the preview.
-        let pad = (width as usize).saturating_sub(cols(&text));
-        text.push_str(&" ".repeat(pad));
-        Style::new()
-            .fg(menu_selected_color())
-            .bg(resume_selected_bg())
-    } else {
-        Style::new().fg(menu_dim_color())
-    };
-    Line::from(Span::styled(text, style))
+/// A session row's lines: the title, then its age, directory and branch.
+const ROW_LINES: usize = 2;
+
+/// One key hint: the key, what it does, and how readily it gives way on a
+/// narrow screen (the highest rank first; `0` never).
+struct Hint {
+    key: &'static str,
+    label: &'static str,
+    rank: u8,
 }
 
-/// The toolbar's tab label for a filter mode.
-const fn resume_filter_label(filter: ResumeFilter) -> &'static str {
+/// The toolbar's label for a filter mode.
+const fn filter_label(filter: ResumeFilter) -> &'static str {
     match filter {
         ResumeFilter::Cwd => "Cwd",
         ResumeFilter::All => "All",
     }
 }
 
-/// The toolbar's tab label for a sort key.
-const fn resume_sort_label(sort: ResumeSort) -> &'static str {
+/// The toolbar's label for a sort key.
+const fn sort_label(sort: ResumeSort) -> &'static str {
     match sort {
         ResumeSort::Updated => "Updated",
         ResumeSort::Created => "Created",
     }
 }
 
-/// One toolbar tab value — codex's `toolbar_value`: the active one bracketed
-/// (`[Cwd]`, magenta when its control holds the Tab focus, plain otherwise),
-/// an inactive one space-padded and dim.
-fn resume_toolbar_value(label: &'static str, active: bool, focused: bool) -> Span<'static> {
-    if active {
-        let text = format!("[{label}]");
-        if focused {
-            Span::styled(text, Style::new().fg(resume_focus_color()))
-        } else {
-            Span::from(text)
-        }
-    } else {
-        Span::styled(format!(" {label} "), Style::new().fg(menu_dim_color()))
-    }
+/// One toolbar value as a chip, ` {label} `: the chosen value of the
+/// focused control in the accent chip, the other control's chosen value on
+/// a quieter ground, and a value not chosen as dim text.
+fn chip(label: &str, chosen: bool, focused: bool) -> Span<'static> {
+    let style = match (chosen, focused) {
+        (true, true) => Style::new()
+            .fg(resume_focus_fg())
+            .bg(resume_focus_bg())
+            .add_modifier(Modifier::BOLD),
+        (true, false) => Style::new()
+            .fg(resume_choice_fg())
+            .bg(resume_choice_bg())
+            .add_modifier(Modifier::BOLD),
+        (false, _) => Style::new().fg(menu_dim_color()),
+    };
+    Span::styled(format!(" {label} "), style)
 }
 
-/// The Filter/Sort toolbar spans — codex's `toolbar_line`: dim `Filter:` /
-/// `Sort:` labels with their tab pairs (`[Cwd] All`, `[Updated] Created`),
-/// or — `compact` — each label with just its active value (`Filter:[Cwd]`).
-fn resume_toolbar_spans(picker: &ResumePicker, compact: bool) -> Vec<Span<'static>> {
+/// The toolbar row: every value of both controls when they fit, else each
+/// control's chosen value, else only the focused control's.
+fn toolbar_line(picker: &ResumePicker, width: u16) -> Line<'static> {
     let dim = Style::new().fg(menu_dim_color());
     let filter_focused = picker.focus == ResumeControl::Filter;
     let sort_focused = picker.focus == ResumeControl::Sort;
-    if compact {
-        return vec![
-            Span::styled("Filter:", dim),
-            resume_toolbar_value(resume_filter_label(picker.filter), true, filter_focused),
-            Span::styled(RESUME_TOOLBAR_GAP, dim),
-            Span::styled("Sort:", dim),
-            resume_toolbar_value(resume_sort_label(picker.sort), true, sort_focused),
-        ];
-    }
-    vec![
+    let filter_chip = chip(filter_label(picker.filter), true, filter_focused);
+    let sort_chip = chip(sort_label(picker.sort), true, sort_focused);
+    let full = vec![
         Span::styled("Filter: ", dim),
-        resume_toolbar_value(
-            resume_filter_label(ResumeFilter::Cwd),
+        chip(
+            filter_label(ResumeFilter::Cwd),
             picker.filter == ResumeFilter::Cwd,
             filter_focused,
         ),
-        resume_toolbar_value(
-            resume_filter_label(ResumeFilter::All),
+        chip(
+            filter_label(ResumeFilter::All),
             picker.filter == ResumeFilter::All,
             filter_focused,
         ),
         Span::styled(RESUME_TOOLBAR_GAP, dim),
         Span::styled("Sort: ", dim),
-        resume_toolbar_value(
-            resume_sort_label(ResumeSort::Updated),
+        chip(
+            sort_label(ResumeSort::Updated),
             picker.sort == ResumeSort::Updated,
             sort_focused,
         ),
-        resume_toolbar_value(
-            resume_sort_label(ResumeSort::Created),
+        chip(
+            sort_label(ResumeSort::Created),
             picker.sort == ResumeSort::Created,
             sort_focused,
         ),
-    ]
+    ];
+    let compact = vec![
+        Span::styled("Filter:", dim),
+        filter_chip.clone(),
+        Span::styled(RESUME_TOOLBAR_COMPACT_GAP, dim),
+        Span::styled("Sort:", dim),
+        sort_chip.clone(),
+    ];
+    let focused = if filter_focused {
+        vec![Span::styled("Filter:", dim), filter_chip]
+    } else {
+        vec![Span::styled("Sort:", dim), sort_chip]
+    };
+    let room = usize::from(width).saturating_sub(cols(RESUME_INDENT));
+    let chosen = [full, compact]
+        .into_iter()
+        .find(|spans| spans_cols(spans) <= room)
+        .unwrap_or(focused);
+    let mut spans = vec![Span::raw(RESUME_INDENT)];
+    spans.extend(chosen);
+    Line::from(spans)
 }
 
-/// Render the full-screen `/resume` session picker — codex's resume picker,
-/// sized down (docs/sessions/resume.md): the slash-tiled title, the type-to-search
-/// line, the dense session rows (windowed to keep the selection **centered**
-/// — the `/model` list's [`centered_window`], so the sessions above *and*
-/// below the highlight stay in view and each ↑/↓ scrolls the next one in,
-/// where the edge-pinned `menu_window` it used before hid what came next), and
-/// the bottom rule carrying `{selected+1}/{total}` over the dim key hints.
+/// The search row: the dim placeholder, or the prompt and the query typed.
+fn search_line(query: &str) -> Line<'static> {
+    let dim = Style::new().fg(menu_dim_color());
+    let mut spans = vec![Span::raw(RESUME_INDENT)];
+    if query.is_empty() {
+        spans.push(Span::styled(RESUME_SEARCH_PLACEHOLDER, dim));
+    } else {
+        spans.push(Span::styled(RESUME_SEARCH_PROMPT, dim));
+        spans.push(Span::styled(
+            query.to_string(),
+            Style::new().fg(search_query_color()),
+        ));
+    }
+    Line::from(spans)
+}
+
+/// What the page shows where the list would be, when there is no row.
+fn empty_list_text(picker: &ResumePicker) -> &'static str {
+    if picker.sessions.is_empty() {
+        RESUME_NO_SESSIONS
+    } else if picker.query.is_empty() {
+        RESUME_NO_CWD_SESSIONS
+    } else {
+        RESUME_NO_MATCH
+    }
+}
+
+/// How wide a row's directory column is in a list `width` columns wide:
+/// half of what the indent and the age leave, less the gap after it, within
+/// [`RESUME_CWD_MIN_WIDTH`]..=[`RESUME_CWD_MAX_WIDTH`].
+fn cwd_width(width: usize) -> usize {
+    let after_age = width.saturating_sub(cols(RESUME_INDENT) + RESUME_AGE_WIDTH);
+    (after_age / 2)
+        .saturating_sub(RESUME_CWD_GAP)
+        .clamp(RESUME_CWD_MIN_WIDTH, RESUME_CWD_MAX_WIDTH)
+}
+
+/// `text` padded with spaces to `width` display columns.
+fn padded(mut text: String, width: usize) -> String {
+    let pad = width.saturating_sub(cols(&text));
+    text.push_str(&" ".repeat(pad));
+    text
+}
+
+/// A session's two lines, `width` columns wide: the marker and the title,
+/// then the age of the active sort key, the directory — when the filter
+/// lets sessions from elsewhere in, or this one ran elsewhere — and the
+/// branch. The selected session's lines are padded across the list on the
+/// selection tint, its title in the accent.
+fn session_lines(
+    app: &App,
+    picker: &ResumePicker,
+    session: &crate::session::SessionSummary,
+    selected: bool,
+    width: usize,
+) -> [Line<'static>; ROW_LINES] {
+    let (marker, title_style, meta_style) = if selected {
+        (
+            Span::styled(RESUME_MARKER, Style::new().fg(menu_selected_color())),
+            Style::new()
+                .fg(menu_selected_color())
+                .add_modifier(Modifier::BOLD),
+            Style::new().fg(model_id_color()),
+        )
+    } else {
+        (
+            Span::raw(RESUME_INDENT),
+            Style::new().fg(ai_color()),
+            Style::new().fg(menu_dim_color()),
+        )
+    };
+    let title_room = width.saturating_sub(cols(RESUME_MARKER));
+    let title = vec![
+        marker,
+        Span::styled(ellipsize(&session.preview, title_room), title_style),
+    ];
+
+    let secs = match picker.sort {
+        ResumeSort::Updated => session.updated_secs,
+        ResumeSort::Created => session.created_secs,
+    };
+    let age = padded(crate::session::relative_age(secs), RESUME_AGE_WIDTH);
+    let mut meta = vec![Span::raw(RESUME_INDENT), Span::styled(age, meta_style)];
+    if picker.filter == ResumeFilter::All || session.cwd != picker.cwd {
+        let column = cwd_width(width);
+        let cwd = display_cwd(Path::new(&session.cwd), app.path_display().home());
+        meta.push(Span::styled(
+            padded(ellipsize_start(&cwd, column), column + RESUME_CWD_GAP),
+            meta_style,
+        ));
+    }
+    if let Some(branch) = &session.branch {
+        let room = width.saturating_sub(spans_cols(&meta) + cols(RESUME_BRANCH_GLYPH));
+        meta.push(Span::styled(
+            format!("{RESUME_BRANCH_GLYPH}{}", ellipsize(branch, room)),
+            meta_style,
+        ));
+    }
+
+    [title, meta].map(|spans| {
+        let line = clamp_spans(spans, width);
+        if !selected {
+            return line;
+        }
+        let mut spans = line.spans;
+        let pad = width.saturating_sub(spans_cols(&spans));
+        spans.push(Span::raw(" ".repeat(pad)));
+        Line::from(spans).style(Style::new().bg(resume_selected_bg()))
+    })
+}
+
+/// The list: the window of sessions that keeps the selection centered, and
+/// — when not every session fits — an overflow row at each end counting
+/// what lies that way (blank when nothing does). Returns the window, for
+/// the rule's position.
+fn render_list(
+    area: Rect,
+    buf: &mut Buffer,
+    app: &App,
+    picker: &ResumePicker,
+    matches: &[&crate::session::SessionSummary],
+    selected: usize,
+) -> (usize, usize) {
+    let rows = usize::from(area.height);
+    // Each session takes its lines and the blank row under it; the last
+    // one's blank may fall off the bottom, hence the budget's extra row.
+    let heights = vec![ROW_LINES + 1; matches.len()];
+    let fits = matches.len() * (ROW_LINES + 1) <= rows + 1;
+    let slots = !fits && rows > ROW_LINES + 1;
+    let budget = if slots { rows - 2 } else { rows };
+    let (start, end) = centered_window_rows(&heights, selected, budget + 1, usize::MAX);
+    let width = area.width;
+    let mut lines: Vec<Line<'static>> = Vec::new();
+    if slots {
+        lines.push(model_overflow_slot(HOOKS_UP_MARKER, start, "above", width));
+    }
+    for (index, session) in matches.iter().enumerate().take(end).skip(start) {
+        if index > start {
+            lines.push(Line::default());
+        }
+        lines.extend(session_lines(
+            app,
+            picker,
+            session,
+            index == selected,
+            usize::from(width),
+        ));
+    }
+    let list_rows = if slots { rows - 1 } else { rows };
+    lines.truncate(list_rows);
+    if slots {
+        lines.resize(list_rows, Line::default());
+        lines.push(model_overflow_slot(
+            HOOKS_DOWN_MARKER,
+            matches.len() - end,
+            "below",
+            width,
+        ));
+    }
+    Paragraph::new(lines).render(area, buf);
+    (start, end)
+}
+
+/// The rule's label: the selection's place among the rows and how far down
+/// the window is (100% whenever every row is in it) — shortened, then cut to
+/// the position alone, to leave a dash at each end.
+fn rule_label(selected: usize, len: usize, window: (usize, usize), width: u16) -> String {
+    let (start, end) = window;
+    let hidden = len - (end - start);
+    let pct = if hidden == 0 {
+        100
+    } else {
+        (start * 100 + hidden / 2) / hidden
+    };
+    let n = selected + 1;
+    [
+        format!(" {n} / {len} · {pct}% "),
+        format!(" {n}/{len} · {pct}% "),
+        format!(" {pct}% "),
+    ]
+    .into_iter()
+    .find(|label| cols(label) + 2 <= usize::from(width))
+    .unwrap_or_default()
+}
+
+/// The two hint rows: what the picker's keys do now — Esc clears a search,
+/// else starts a new conversation over a fresh one, else goes back to it.
+fn hint_lines(app: &App, picker: &ResumePicker, width: u16) -> Vec<Line<'static>> {
+    let esc = if !picker.query.is_empty() {
+        "clear search"
+    } else if crate::session::preview_of(&app.history).is_none() {
+        "start new"
+    } else {
+        "back"
+    };
+    let actions = [
+        Hint {
+            key: "enter",
+            label: "resume",
+            rank: 0,
+        },
+        Hint {
+            key: "esc",
+            label: esc,
+            rank: 0,
+        },
+        Hint {
+            key: "tab",
+            label: "focus",
+            rank: 2,
+        },
+        Hint {
+            key: "←/→",
+            label: "change",
+            rank: 3,
+        },
+    ];
+    let movement = [
+        Hint {
+            key: "↑/↓",
+            label: "browse",
+            rank: 1,
+        },
+        Hint {
+            key: "pgup/pgdn",
+            label: "page",
+            rank: 4,
+        },
+    ];
+    vec![hint_line(&actions, width), hint_line(&movement, width)]
+}
+
+/// One hint row: every hint while they fit, else without the ones that give
+/// way first, each key in the accent beside its dim label.
+fn hint_line(hints: &[Hint], width: u16) -> Line<'static> {
+    let mut kept: Vec<&Hint> = hints.iter().collect();
+    let row_cols = |kept: &[&Hint]| {
+        cols(RESUME_INDENT)
+            + kept
+                .iter()
+                .map(|hint| cols(hint.key) + 1 + cols(hint.label))
+                .sum::<usize>()
+            + cols(RESUME_HINT_SEPARATOR) * kept.len().saturating_sub(1)
+    };
+    while row_cols(&kept) > usize::from(width) {
+        let Some(drop) = kept
+            .iter()
+            .enumerate()
+            .filter(|(_, hint)| hint.rank > 0)
+            .max_by_key(|(_, hint)| hint.rank)
+            .map(|(index, _)| index)
+        else {
+            break;
+        };
+        kept.remove(drop);
+    }
+    let dim = Style::new().fg(menu_dim_color());
+    let mut spans = vec![Span::raw(RESUME_INDENT)];
+    for (index, hint) in kept.iter().enumerate() {
+        if index > 0 {
+            spans.push(Span::styled(RESUME_HINT_SEPARATOR, dim));
+        }
+        spans.push(Span::styled(
+            hint.key,
+            Style::new().fg(menu_selected_color()),
+        ));
+        spans.push(Span::styled(format!(" {}", hint.label), dim));
+    }
+    Line::from(spans)
+}
+
+/// Render the full-screen `/resume` session picker (`docs/sessions/resume.md`).
 /// Pure — `term.rs` paints this onto the alternate screen, like the
 /// transcript pager.
 pub fn render_resume_picker(area: Rect, buf: &mut Buffer, app: &App) {
+    let gaps = RESUME_MAX_GAPS.min(
+        area.height
+            .saturating_sub(RESUME_CHROME_ROWS + RESUME_MIN_LIST_ROWS),
+    );
+    let gap = |n: u16| Constraint::Length(u16::from(gaps >= n));
     let [
         title_area,
         _,
+        toolbar_area,
+        _,
         search_area,
         _,
-        body_area,
-        sep_area,
+        list_area,
+        rule_area,
         hint_area,
         _,
     ] = Layout::vertical([
-        Constraint::Length(1), // slash-tiled title
-        Constraint::Length(1), // gap
-        Constraint::Length(1), // search line
-        Constraint::Length(1), // gap
-        Constraint::Min(0),    // session rows
-        Constraint::Length(1), // ─ rule + count
-        Constraint::Length(1), // key hints
-        Constraint::Length(1), // final blank
+        Constraint::Length(1),
+        gap(3),
+        Constraint::Length(1),
+        gap(2),
+        Constraint::Length(1),
+        gap(1),
+        Constraint::Min(0),
+        Constraint::Length(1),
+        Constraint::Length(2),
+        Constraint::Length(1),
     ])
     .areas(area);
 
-    Paragraph::new(overlay_header(RESUME_TITLE, area.width)).render(title_area, buf);
-
-    let picker = app.resume_picker.as_ref();
-    let query = picker.map_or("", |p| p.query.as_str());
-    let mut search_spans = if query.is_empty() {
-        vec![Span::styled(
-            format!("{RESUME_INDENT}{RESUME_SEARCH_PLACEHOLDER}"),
-            Style::new().fg(menu_dim_color()),
-        )]
-    } else {
-        vec![
-            Span::styled(
-                format!("{RESUME_INDENT}{RESUME_SEARCH_PROMPT}"),
-                Style::new().fg(menu_dim_color()),
-            ),
-            Span::styled(query.to_string(), Style::new().fg(search_query_color())),
-        ]
+    Paragraph::new(page_title_line(RESUME_TITLE, area.width)).render(title_area, buf);
+    let Some(picker) = app.resume_picker.as_ref() else {
+        return;
     };
-    // The Filter/Sort toolbar rides the search row's right edge (codex's):
-    // the full tab pairs when they fit, the compact active-value form next,
-    // dropped entirely on the narrowest screens.
-    if let Some(picker) = picker {
-        let left = spans_cols(&search_spans);
-        let width = area.width as usize;
-        let toolbar = [false, true].into_iter().find_map(|compact| {
-            let spans = resume_toolbar_spans(picker, compact);
-            let cols = spans_cols(&spans);
-            (left + RESUME_TOOLBAR_MIN_GAP + cols <= width).then_some((spans, cols))
-        });
-        if let Some((spans, cols)) = toolbar {
-            search_spans.push(Span::from(" ".repeat(width - left - cols)));
-            search_spans.extend(spans);
-        }
-    }
-    Paragraph::new(Line::from(search_spans)).render(search_area, buf);
+    Paragraph::new(toolbar_line(picker, area.width)).render(toolbar_area, buf);
+    Paragraph::new(search_line(&picker.query)).render(search_area, buf);
 
-    let matches = picker.map_or_else(Vec::new, |p| p.matches());
-    let sort = picker.map_or(ResumeSort::Updated, |p| p.sort);
-    let selected = picker
-        .map_or(0, |p| p.selected)
-        .min(matches.len().saturating_sub(1));
-    let rows: Vec<Line> = if matches.is_empty() {
-        // Two empty states (codex's): never saved anything, vs a query (or
-        // the Cwd filter) leaving nothing to show.
-        let placeholder = if picker.is_none_or(|p| p.sessions.is_empty()) {
-            RESUME_NO_SESSIONS
-        } else {
-            RESUME_NO_MATCH
-        };
-        vec![Line::from(Span::styled(
-            format!("{RESUME_INDENT}{placeholder}"),
-            Style::new().fg(menu_dim_color()),
-        ))]
-    } else {
-        let height = (body_area.height as usize).max(1);
-        let start = centered_window(matches.len(), selected, height);
-        matches
-            .iter()
-            .enumerate()
-            .skip(start)
-            .take(height)
-            .map(|(index, session)| resume_row(session, sort, index == selected, area.width))
-            .collect()
+    // The list sits in from both edges, so the selection tint reads as a
+    // card under the page's text rather than a band across the screen.
+    let inset = u16::try_from(cols(RESUME_INDENT)).unwrap_or(0);
+    let list_area = Rect {
+        x: list_area.x + inset,
+        width: list_area.width.saturating_sub(2 * inset),
+        ..list_area
     };
-    Paragraph::new(rows).render(body_area, buf);
-
-    // An empty list has no selection to count — the rule stays bare.
+    let matches = picker.matches();
     let label = if matches.is_empty() {
+        Paragraph::new(model_placeholder_row(
+            empty_list_text(picker),
+            menu_dim_color(),
+            list_area.width,
+        ))
+        .render(list_area, buf);
         String::new()
     } else {
-        format!(" {}/{} ", selected + 1, matches.len())
+        let selected = picker.selected.min(matches.len() - 1);
+        let window = render_list(list_area, buf, app, picker, &matches, selected);
+        rule_label(selected, matches.len(), window, area.width)
     };
-    Paragraph::new(rule_with_label(area.width, &label)).render(sep_area, buf);
-    Paragraph::new(Line::from(Span::styled(
-        RESUME_HINTS.to_string(),
-        Style::new().fg(tool_dim_color()),
-    )))
-    .render(hint_area, buf);
+    Paragraph::new(rule_with_label(area.width, &label)).render(rule_area, buf);
+    Paragraph::new(hint_lines(app, picker, area.width)).render(hint_area, buf);
 }

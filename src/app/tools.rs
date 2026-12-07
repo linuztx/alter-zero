@@ -1047,6 +1047,14 @@ impl PathDisplay {
             || crate::scratchpad::is_session_scratchpad(path)
     }
 
+    /// The user's home directory, when the policy knows one — what the
+    /// `/resume` picker folds a session's directory to `~` against
+    /// (`docs/sessions/resume.md`). `None` under [`VERBATIM`](Self::VERBATIM).
+    #[must_use]
+    pub fn home(&self) -> Option<&std::path::Path> {
+        self.home.as_deref()
+    }
+
     /// `path` as the screen shows it — [`header_path`](crate::llm::tools::header_path)
     /// against the session's cwd and home: relative under the cwd (`.` for
     /// the cwd itself), `~`-relative under home (`~` for home itself),

@@ -230,15 +230,17 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
 - `View::ResumePicker` — a third view. `ResumePicker { sessions, selected,
   query, cwd, filter, sort, focus }` state on `App` (`Some` while open); the
   rows derive on demand (`ResumePicker::matches()` — the `Cwd`/`All` filter,
-  then a case-insensitive substring over the preview (codex's client-side
-  `Row::matches_query`), then the active sort key's order), like the
-  palette's `matching_commands`. The **Filter/Sort toolbar** is codex's:
+  then a case-insensitive substring of any field a session is remembered by:
+  its preview, its id (what `--resume {id}` takes), the branch it began on,
+  its cwd — then the active sort key's order), like the palette's
+  `matching_commands`. Each `SessionSummary` carries the id and branch from
+  its meta line beside the cwd and preview. The **Filter/Sort toolbar**:
   `ResumeFilter { Cwd (default), All }` compares each session's recorded cwd
   to the picker's own (verbatim — both sides are the recorder's
   `Path::display` formatting), `ResumeSort { Updated (default), Created }`
   picks the key, and `ResumeControl { Filter (initial), Sort }` is the
-  Tab-cycled focus ←/→ act on; any toggle reseats the selection (codex
-  restarts its list the same way).
+  Tab-cycled focus ←/→ act on; any toggle reseats the selection, the list
+  restarting from its top.
 - `COMMANDS` gains `resume` ("Resume a saved chat") →
   `CommandEffect::Resume`. Running it while a turn is active returns
   `Action::Toast(RESUME_BUSY_NOTICE)` — a transient toast above the box (codex
@@ -247,12 +249,15 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   `docs/screen/toast.md`). Idle it returns `Action::OpenResumePicker` — the *loop* scans
   the disk and calls `App::open_resume_picker(sessions)` (sets the view, resets
   the backtrack prime, like `toggle_tool_view`).
-- `on_key_resume_picker`: ↑/↓ wrapping moves (`wrap_step`); PageUp/PageDown by
+- `on_key_resume_picker`: ↑/↓ (and the composer's Ctrl+P/Ctrl+N) wrapping
+  moves (`wrap_step`); PageUp/PageDown by
   `RESUME_PAGE` (10 — the tool view's page); Home/End; **Tab/BackTab swap the
   toolbar focus and ←/→ toggle the focused control's value** (Filter
   Cwd↔All, Sort Updated↔Created — reseating the selection); plain chars
   append to `query` + reset `selected`; Backspace pops; Esc clears a
-  non-empty query first, else closes (`Action::CloseResumePicker`); Enter
+  non-empty query first — the session it had highlighted stays highlighted
+  in the whole list, so clearing a search never loses the place — else
+  closes (`Action::CloseResumePicker`); Enter
   returns `Action::ResumeSession(path)` for the selected filtered row
   (`None` on an empty list); Ctrl+C closes too (codex's from-a-session
   picker), overriding the global quit; Ctrl+O is swallowed (both views share
@@ -305,50 +310,79 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
 
 ### Rendering (ui/resume_view.rs)
 
-`render_resume_picker` on the alternate screen, chrome matching the Ctrl+O
-transcript pager, styling in `RESUME_*` consts:
+`render_resume_picker` on the alternate screen, styling in `RESUME_*` consts:
 
 ```
-/ R E S U M E / R E S U M E / R E S U M E …          ← slash-tiled title row
-                                                      ← blank
-  Type to search     Filter: [Cwd] All   Sort: [Updated] Created
-                     └ the toolbar, right-aligned on the search line ┘
-                                                      ← blank
-  ❯ 5m ago       fix the wrap bug in ui.rs            ← rows: marker+age+preview
-    2h ago       ! cargo test                           (selected row on a
-    3d ago       hello there                            full-width bg tint)
-  …                                                   ← `No sessions yet` /
-                                                        `No results for your search`
-─────────────────────────────────────── 1/3 ─        ← separator + right count
-  ↑/↓ select · enter resume · esc cancel · tab + ←/→ filter/sort
+  Resume a previous session                  ← the page title (bold gradient)
+                                             ← gaps, while rows are spare
+  Filter:  Cwd  All    Sort:  Updated  Created
+                                             ← the toolbar: each value a chip
+  Type to search                             ← or `Search: {query}`
+
+  › fix the wrap bug in ui.rs                ← the selected session: both
+    5m ago      ⎇ main                         lines tinted across the list
+
+    ! cargo test
+    2h ago      ~/src/website          ⎇ feat/x
+  …                                          ← or an empty state
+─────────────────────────────── 1 / 3 · 100% ─
+  enter resume · esc start new · tab focus · ←/→ change
+  ↑/↓ browse · pgup/pgdn page
 ```
 
-The search line's left side is the dim `Type to search` placeholder (or
-`Search: {query}`); its right edge carries codex's **Filter/Sort toolbar**
-(`resume_toolbar_spans`): dim `Filter:`/`Sort:` labels, the active value
-bracketed (`[Cwd]` — `resume_focus_color()` magenta when its control holds the
-Tab focus, plain otherwise), inactive values dim. When the full tab pairs
-don't fit beside the search text the toolbar compacts to the active values
-(`Filter:[Cwd]   Sort:[Updated]`, codex's compact form), and on the
-narrowest screens it drops.
-
-Rows are codex's dense density: `❯ ` marker (spaces when unselected), the
-**active sort key's** age padded to `RESUME_AGE_WIDTH` (12 — codex shows only
-that timestamp per row), the preview ellipsis-truncated to the width
-(`cols()` math). The selected row lights up in the palette's selected colour
-**on a full-width `resume_selected_bg()` tint** (padded to the edge in columns
-— the user-message block pattern, codex's background blend); the rest dim.
-The row window keeps the selection **centered** (`ui::centered_window`, the
-`/model` list's rule — derived from `selected` and the body height, no stored
-scroll offset): on a list taller than the screen the highlight rides the
-middle row, so the sessions above *and* below it stay in view and every ↑/↓
-scrolls the next one in, sliding to an edge only when the list runs out on
-that side (the first rows anchor at the top, the last flush with the tail).
-The edge-pinned `menu_window` (the palette's window then, and the `@` and
-`$` pickers' until they were centered too) used to window it instead, which
-pinned the highlight to whichever edge it had crossed — ↓ from the bottom row
-scrolled exactly one new session in and hid everything beyond it, and ↑ walked
-the highlight back up the rows already on screen without scrolling at all.
+- **Geometry.** Top to bottom: the title (`page_title_line`, the pages'
+  gradient title), the toolbar, the search line, the list, the `─` rule, two
+  hint rows and a closing blank row (`RESUME_CHROME_ROWS`, 7). Up to
+  `RESUME_MAX_GAPS` (3) blank rows separate the first three — under the
+  search line first, then the toolbar, then the title — while the list keeps
+  `RESUME_MIN_LIST_ROWS` (6); a 12-row screen has none. The list sits two
+  columns in from each edge, so the selection tint reads as a card under the
+  page's text rather than a band across the screen.
+- **Toolbar.** Its own row: dim `Filter:` and `Sort:` labels, each value a
+  ` {label} ` chip — the focused control's chosen value the accent chip
+  (`resume_focus_bg`/`_fg`, the ↓-focused footer segment's pair), the other
+  control's chosen value a quieter, bold chip on the user bubble's ground
+  (`resume_choice_bg`/`_fg`), the values not chosen dim text. Too wide, it
+  keeps each control's chosen value (`Filter: Cwd   Sort: Updated`), then
+  only the focused control's.
+- **Rows.** Two lines a session, a blank row between sessions. The first is
+  the marker (`› `, spaces when unselected) and the preview, `…`-cut. The
+  second is the **active sort key's** age padded to `RESUME_AGE_WIDTH` (12),
+  the directory — when the filter is `All` or the session ran elsewhere; under
+  `Cwd` every row shares it — folded to `~` by `ui::display_cwd` against the
+  home `PathDisplay::home` carries, cut at the front (`ellipsize_start`: a
+  path's tail says the most) to a column of half what the age leaves
+  (`RESUME_CWD_MIN_WIDTH`..`RESUME_CWD_MAX_WIDTH`) so the branches line up,
+  and `⎇ {branch}` when the session recorded one (its meta line's `git`
+  record, *The session file* above). Titles are the reply ink, the second
+  line dim.
+- **Selection.** Both lines padded across the list on `resume_selected_bg()`,
+  the marker and title in the accent, the title bold, the second line lifted
+  from dim to `model_id_color`.
+- **Window.** The selection stays **centered** (`centered_window_rows` over
+  three-row entries — two lines and the blank under them, with a row of
+  budget to spare since the last blank may fall off — derived from
+  `selected` and the list's height, no stored scroll offset): on a long list
+  the highlight rides the middle, so the sessions above *and* below it stay
+  in view and every ↑/↓ scrolls the next one in, sliding to an edge only
+  when the list runs out on that side. When not every session fits, the
+  list's first and last rows are overflow slots — `↑ N more above`,
+  `↓ N more below`, blank when nothing lies that way.
+- **Rule.** ` {n} / {total} · {pct}% `: the selection's place, and how far
+  down the window is (100% whenever every row is in it, the transcript
+  pager's measure); ` {n}/{total} · {pct}% ` then ` {pct}% ` on a narrow
+  screen, so a dash stays at each end; bare over an empty list.
+- **Hints.** Two rows, each key in the accent beside its dim label, joined
+  by ` · `: what the keys do (`enter resume`, `esc …`, `tab focus`,
+  `←/→ change`) over how to move (`↑/↓ browse`, `pgup/pgdn page`). The Esc
+  hint says what Esc will do — `clear search` while a query is typed,
+  `start new` over a conversation that has not begun (a bare `--resume`
+  boot, or `/resume` before anything was typed: `session::preview_of` finds
+  nothing), `back` otherwise. A row too wide for the screen drops hints by
+  rank, never Enter's or Esc's.
+- **Empty.** `No sessions yet` (nothing saved), `No sessions in this
+  directory` (sessions saved elsewhere, none here, nothing typed — the `Cwd`
+  filter hid them), `No results for your search`.
 
 ## Known divergences from codex
 
@@ -361,12 +395,8 @@ the highlight back up the rows already on screen without scrolling at all.
   ids/names; ours is file-based, and the file you're writing is noise in a
   list of things to *return* to.
 - **No pagination, density toggle, or transcript preview**: the scan is
-  capped and loaded whole at open (a local dir, not an app-server), always
-  dense rows. Type-to-search and the Filter/Sort toolbar re-derive from what
-  was loaded. Codex's Ctrl+T full-transcript preview already exists here as
-  Ctrl+O once resumed. (The toolbar itself — `Filter: [Cwd] All`,
-  `Sort: [Updated] Created`, Tab focus + ←/→ — **is** ported; codex
-  additionally persists the density choice to config, which we don't have.)
+  capped and loaded whole at open (a local dir, not an app-server).
+  Type-to-search and the Filter/Sort toolbar re-derive from what was loaded.
 - **The `Cwd` filter compares recorded cwd strings verbatim** (both sides are
   the recorder's `Path::display` formatting) — codex normalizes paths before
   comparing; a session recorded through a symlinked path won't match its
@@ -421,24 +451,34 @@ the highlight back up the rows already on screen without scrolling at all.
 - `app`: the `/resume` palette entry runs to `OpenResumePicker` idle and a
   `Toast(RESUME_BUSY_NOTICE)` mid-turn (2026-07-08; was `ErrorNotice`);
   `open_resume_picker` enters the view (and resets a
-  primed backtrack) with codex's defaults (filter `Cwd`, sort `Updated`,
-  focus `Filter`); picker keys — ↑/↓ wrap, PageUp/PageDown/Home/End,
-  type-to-filter narrows and reseats the selection, Backspace pops, a paste
-  joins the query flattened, Esc clears-then-closes, Ctrl+C closes, Ctrl+O
-  is swallowed, Enter yields `ResumeSession` with the selected (filtered)
-  path and `None` on an empty list; the `Cwd` filter hides other
-  directories until → toggles `All`; Tab moves the toolbar focus and ←/→
-  toggle the focused control (`Created` re-orders by the start stamp);
+  primed backtrack) with the defaults (filter `Cwd`, sort `Updated`,
+  focus `Filter`); picker keys — ↑/↓ and Ctrl+P/Ctrl+N wrap,
+  PageUp/PageDown/Home/End, type-to-filter narrows and reseats the
+  selection, the search finding a session by its id, branch or cwd as well
+  as its preview, Backspace pops, a paste joins the query flattened, Esc
+  clears-then-closes (keeping the session it had highlighted), Ctrl+C
+  closes, Ctrl+O is swallowed, Enter yields `ResumeSession` with the
+  selected (filtered) path and `None` on an empty list; the `Cwd` filter
+  hides other directories until → toggles `All`; Tab moves the toolbar
+  focus and ←/→ toggle the focused control (`Created` re-orders by the
+  start stamp);
   `load_session` installs history, returns to the conversation view, and
   clears queued/streaming leftovers into discarded images.
-- `ui`: `render_resume_picker` — title row, search placeholder vs `Search:`
-  echo, the right-aligned toolbar (brackets following the toggles, the
-  compact form when narrow, dropped when narrower), marker + dim age +
-  preview rows with the selection lit **on the full-width background tint**,
-  the age column following the active sort key, the right-aligned
-  `{n}/{total}` count, both empty states, narrow-width truncation, the
-  selection kept visible in a short window, and — mid-list — kept
-  **centered** in it with the rows above and below in view (`/model`'s rule).
+- `ui`: `render_resume_picker` — the title, toolbar, search and list rows
+  with their gaps (and without them on a short screen), the search
+  placeholder vs `Search:` echo, the toolbar's chips (the focused control's
+  accent chip, the other's quieter one, following the toggles and the
+  focus) and its compact and focused-only forms, the two-line rows (title
+  over the active sort key's age and the branch; the directory under `All`,
+  folded to `~` and front-cut in its column with the branch surviving), the
+  selection's tint under both lines within the list's margins, its accent
+  bold title and lifted age, a cut title's `…`, the three empty states, the
+  rule's ` n / total · pct% ` and its narrow forms, the centered window with
+  its `↑ … more above` / `↓ … more below` slots, and the hint rows — keys in
+  the accent, the Esc hint following the query and the conversation, the
+  least-needed hints dropped on a narrow screen. `wrap`: `ellipsize_start`
+  keeps a tail by columns.
+- `tui::resume`: a listed session carries its meta line's id and branch.
 - `scripts/smoke.sh` Phase 31 (the I/O boundary): with
   `ALTER_ZERO_SESSIONS_DIR` pointed at a temp dir — a turn writes a rollout
   file (meta + user + assistant lines); a second launch's `/resume` picker

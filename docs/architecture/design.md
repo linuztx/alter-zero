@@ -771,13 +771,15 @@ an installer.
   failure, its `error_kind`, and each model request leaves a `usage` line
   with the provider's own counts where the request finished. `/resume`
   (rejected mid-task with a red notice, like codex) opens a **full-screen
-  picker** on the alternate screen — the transcript pager's chrome with dense
-  `❯ {age:12}{first-user-message}` rows (the selected one lit on a full-width
-  background tint, codex's blend), newest first by the active sort key,
-  type-to-search filtering, codex's **Filter/Sort toolbar** on the search
-  row's right edge (`Filter: [Cwd] All   Sort: [Updated] Created` — Tab moves
-  the focus, ←/→ toggle; `Cwd`/`Updated` default, the toolbar compacting then
-  dropping at narrow widths), `{selected+1}/{total}` on the bottom rule — and
+  picker** on the alternate screen — the `Resume a previous session` page
+  title over a **Filter/Sort toolbar** row (each value a chip, the focused
+  control's chosen one the accent chip; Tab moves the focus, ←/→ toggle;
+  `Cwd`/`Updated` default) and a type-to-search line (matching the preview,
+  the session id, the branch or the cwd), then two-line rows — the first
+  user message over the active sort key's age, the directory where it tells
+  sessions apart, and the branch the session began on (the selected row's
+  lines tinted across an inset list), newest first by the active sort key —
+  a ` {n} / {total} · {pct}% ` bottom rule and two rows of key hints — and
   Enter loads the
   chosen file's history into `App`, repaints it inline (the resize path), and
   **appends the turns that follow to the same file**; Esc clears the query
@@ -1812,25 +1814,28 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   dashes the stamp. See `docs/sessions/resume.md`.
 - `app` (`/resume` picker): the palette runs `/resume` to `OpenResumePicker`
   idle and the red busy notice mid-turn; opening disarms a primed backtrack
-  and seats codex's defaults (filter `Cwd`, sort `Updated`, focus `Filter`);
-  ↑/↓ move wrapping at the ends, PageUp/PageDown/Home/End jump with
-  clamping; typing filters
-  (case-insensitive) and reseats the selection, Backspace pops, a paste
-  joins the query flattened, Esc clears the query first and closes second,
+  and seats the defaults (filter `Cwd`, sort `Updated`, focus `Filter`);
+  ↑/↓ and Ctrl+P/Ctrl+N move wrapping at the ends,
+  PageUp/PageDown/Home/End jump with clamping; typing filters
+  (case-insensitive, over the preview, id, branch and cwd) and reseats the
+  selection, Backspace pops, a paste joins the query flattened, Esc clears
+  the query first — keeping the session it had highlighted — and closes
+  second,
   Ctrl+C closes (never quits), Ctrl+O is inert; the `Cwd` filter hides other
   directories until → toggles `All`; Tab/BackTab swap the toolbar focus and
   ←/→ toggle the focused control (`Created` re-orders by the start stamp),
   reseating the selection; Enter yields `ResumeSession` with the selected
   *filtered* row's path (nothing on an empty list); `load_session` installs
   the history, returns to the conversation, and wipes dead-turn leftovers.
-- `ui` (`/resume` picker): the slash-tiled `R E S U M E` title; the search
-  placeholder vs the `Search: {query}` echo; the right-aligned Filter/Sort
-  toolbar (active values bracketed and following the toggles, compact at
-  narrow widths, dropped at the narrowest); dense marker + padded-age +
-  preview rows — the age following the active sort key — with the whole
-  selected row lit on the full-width `resume_selected_bg()` tint; the
-  `{selected+1}/{total}` count on the bottom rule; both empty states;
-  narrow-width truncation; the row window following the selection.
+- `ui` (`/resume` picker): the page title, toolbar, search and list rows
+  with their gaps; the search placeholder vs the `Search: {query}` echo; the
+  toolbar's chips following the toggles and the focus, compact at narrow
+  widths, the focused control alone at the narrowest; two-line rows — the
+  title over the active sort key's age, the directory under `All` (folded
+  to `~`, front-cut in its column) and the branch — with both lines of the
+  selected row on the `resume_selected_bg()` tint; the rule's
+  ` n / total · pct% `; the three empty states; the centered window with
+  its overflow rows; the hint rows, the Esc hint saying what Esc will do.
 - The session lock (`docs/sessions/session-lock.md`):
   - `tui::session_lock`: a second hold is refused until the first lets go;
     the lock file is hidden; a rewrite keeps the conversation held.

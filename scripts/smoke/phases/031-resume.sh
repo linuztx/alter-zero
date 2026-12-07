@@ -7,9 +7,10 @@ smoke_begin
 # /resume SESSION RECORDING + PICKER (docs/sessions/resume.md). Every
 # conversation records to a rollout JSONL file under ALTER_ZERO_SESSIONS_DIR
 # (created lazily on the first user message — the session_meta line first). A
-# second launch's /resume opens the full-screen session picker (the
-# slash-tiled R E S U M E title, a "Type to search" line, the saved session's
-# `❯ {age} {preview}` row); Enter loads the conversation back inline — the old
+# second launch's /resume opens the full-screen session picker (the "Resume a
+# previous session" title, the Filter/Sort toolbar, a "Type to search" line,
+# the saved session's `› {preview}` row over its age); Enter loads the
+# conversation back inline — the old
 # exchange repainted from the file — and a follow-up turn APPENDS to the SAME
 # file (still exactly one rollout). /clear then starts a FRESH file: the next
 # message must land in a second rollout, the resumed one untouched.
@@ -64,14 +65,13 @@ if [ "$resume_files_after_one" != "1" ]; then
 	fail "instance 1 should have recorded exactly one rollout file, found $resume_files_after_one"
 fi
 expect_has "$resume_file_head" -F '"type":"session_meta"' "the rollout file does not open with a session_meta line"
-expect_has "$resume_picker" -F "R E S U M E" "/resume did not open the session picker (no slash-tiled R E S U M E title)"
+expect_has "$resume_picker" -F "Resume a previous session" "/resume did not open the session picker (no title)"
 expect_has "$resume_picker" -F "Type to search" "the picker's search line placeholder is missing"
-expect_has "$resume_picker" -F "Filter: [Cwd] All" "the picker's Filter toolbar tab pair is missing (or not defaulting to Cwd)"
-expect_has "$resume_picker" -F "Sort: [Updated] Created" "the picker's Sort toolbar tab pair is missing (or not defaulting to Updated)"
+expect_has "$resume_picker" -F "Filter:  Cwd  All" "the picker's Filter control is missing"
+expect_has "$resume_picker" -F "Sort:  Updated  Created" "the picker's Sort control is missing"
 expect_has "$resume_picker" -E "ago|now" "the picker shows no humanized session age (neither '…s ago' nor 'now')"
-if ! printf '%s' "$resume_picker" | grep -qF "❯" || ! printf '%s' "$resume_picker" | grep -qF "$USER_MSG"; then
-	fail "the saved session's preview row ('❯ {age} $USER_MSG') is not listed"
-fi
+expect_has "$resume_picker" -F "› $USER_MSG" "the saved session's row ('› $USER_MSG') is not listed"
+expect_has "$resume_picker" -F "enter resume" "the picker's key hints are missing"
 expect_has "$resume_loaded" -F "❯ $USER_MSG" "resuming did not repaint the saved user message inline"
 expect_has "$resume_loaded" -F "$EXPECT_REPLY" "resuming did not repaint the saved assistant reply inline"
 expect_has "$resume_appended" -F "❯ again please" "the follow-up turn on the resumed session never ran"

@@ -115,6 +115,8 @@ pub(crate) fn list_sessions(root: Option<&Path>, exclude: Option<&Path>) -> Vec<
             created_secs,
             cwd: meta.cwd,
             preview,
+            id: meta.id,
+            branch: meta.git.and_then(|git| git.branch),
         });
     }
     sessions
@@ -632,6 +634,50 @@ mod tests {
     #[test]
     fn sessions_root_is_none_without_an_override_or_a_config_home() {
         assert_eq!(sessions_root_from(None, None), None);
+    }
+
+    /// A listed session carries what its meta line recorded beyond the cwd:
+    /// the id the search matches, and the branch its row shows.
+    #[test]
+    fn a_listed_session_carries_its_id_and_the_branch_it_began_on() {
+        use alter_zero::app::{Message, Role};
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir
+            .path()
+            .join(session::rollout_rel_path((2026, 12, 7), (9, 5, 0), "id-7"));
+        std::fs::create_dir_all(path.parent().expect("a day folder")).expect("day folder");
+        let meta = session::SessionMeta {
+            id: "id-7".into(),
+            timestamp: "2026-12-07T09:05:00Z".into(),
+            cwd: "/repo".into(),
+            model: "dummy".into(),
+            originator: "alter-zero".into(),
+            version: "0.0.0".into(),
+            forked_from: None,
+            git: Some(session::SessionGit {
+                branch: Some("feat/picker".into()),
+                repo: Some("/repo/.git".into()),
+            }),
+        };
+        let message = HistoryItem::Message(Message {
+            role: Role::User,
+            text: "hello".into(),
+            timestamp: String::new(),
+            images: Vec::new(),
+        });
+        let stamp = "2026-12-07T09:05:00.000Z";
+        let text = format!(
+            "{}\n{}\n",
+            session::meta_line(&meta, stamp),
+            session::item_line(&message, stamp)
+        );
+        std::fs::write(&path, text).expect("rollout");
+        let listed = list_sessions(Some(dir.path()), None);
+        assert_eq!(listed.len(), 1, "{listed:?}");
+        assert_eq!(listed[0].id, "id-7");
+        assert_eq!(listed[0].branch.as_deref(), Some("feat/picker"));
+        assert_eq!(listed[0].preview, "hello");
     }
 
     /// `f` copies a conversation another alter-zero holds, and each of the

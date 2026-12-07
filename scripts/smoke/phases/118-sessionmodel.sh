@@ -149,8 +149,8 @@ expect_has "$sm_f" -F "model-c" "a fresh launch did not start on the directory's
 tmux send-keys -t "$S118" -l "/resume"
 sleep 0.3
 tmux send-keys -t "$S118" Enter
-sm_picker="$(wait_pane 5 "$S118" -F "R E S U M E")"
-expect_has "$sm_picker" -F "R E S U M E" "/resume did not open the session picker"
+sm_picker="$(wait_pane 5 "$S118" -F "Resume a previous session")"
+expect_has "$sm_picker" -F "Resume a previous session" "/resume did not open the session picker"
 tmux send-keys -t "$S118" -l "first"
 sleep 0.4
 tmux send-keys -t "$S118" Enter

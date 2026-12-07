@@ -12,6 +12,17 @@ release heading when a version is cut.
 
 ## [Unreleased]
 
+### Changed
+
+- **A clearer `/resume` picker.** Each conversation takes two lines: its
+  first message, then how long ago it was updated and the git branch it
+  began on, with the directory it ran in when you list **All**. Filter and
+  sort sit on their own row, the footer counts your place in the list, and
+  the key hints say what **Esc** will do. The search also finds a
+  conversation by its id, branch or directory, **Ctrl+P**/**Ctrl+N** move
+  like **↑**/**↓**, and **Esc** keeps your place when it clears a search.
+  Conversations recorded before this release show no branch.
+
 ## [0.22.0] - 2026-12-07
 
 ### Added

@@ -4,47 +4,47 @@
 use super::views::TOOL_VIEW_PAGE;
 use super::*;
 
-/// The `/resume` picker's sort key — codex's `Sort: [Updated] Created`
-/// toolbar tab. `Updated` (the default) orders by file mtime, so a resumed
-/// old session floats back up; `Created` by session start.
+/// The `/resume` picker's sort key — the toolbar's `Sort:` control.
+/// `Updated` (the default) orders by file mtime, so a resumed old session
+/// floats back up; `Created` by session start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ResumeSort {
-    /// Newest-modified first (codex's default).
+    /// Newest-modified first (the default).
     #[default]
     Updated,
     /// Newest-started first.
     Created,
 }
 
-/// The `/resume` picker's directory filter — codex's `Filter: [Cwd] All`
-/// toolbar tab. `Cwd` (the default) lists only sessions whose meta recorded
-/// the picker's own working directory.
+/// The `/resume` picker's directory filter — the toolbar's `Filter:`
+/// control. `Cwd` (the default) lists only sessions whose meta recorded the
+/// picker's own working directory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ResumeFilter {
-    /// Only sessions recorded in this working directory (codex's default).
+    /// Only sessions recorded in this working directory (the default).
     #[default]
     Cwd,
     /// Every saved session.
     All,
 }
 
-/// Which toolbar control ←/→ act on — codex's Tab-cycled `ToolbarControl`.
-/// Two controls, so Tab and BackTab both just swap.
+/// Which toolbar control ←/→ act on, moved by Tab. Two controls, so Tab
+/// and BackTab both just swap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ResumeControl {
-    /// The `Filter: [Cwd] All` tab pair (the initial focus, codex's).
+    /// The `Filter:` control (the initial focus).
     #[default]
     Filter,
-    /// The `Sort: [Updated] Created` tab pair.
+    /// The `Sort:` control.
     Sort,
 }
 
 /// The open `/resume` session picker ([`View::ResumePicker`]): the saved
 /// sessions the boundary scanned when it opened, the highlighted row, the
-/// type-to-search query, and the Filter/Sort toolbar — codex's
-/// `resume_picker.rs` picker state, sized down (see `docs/sessions/resume.md`). The
-/// filtered rows derive on demand ([`matches`], the palette's
-/// `matching_commands` pattern); `selected` indexes that filtered list.
+/// type-to-search query, and the Filter/Sort toolbar (see
+/// `docs/sessions/resume.md`). The filtered rows derive on demand
+/// ([`matches`], the palette's `matching_commands` pattern); `selected`
+/// indexes that filtered list.
 ///
 /// [`matches`]: ResumePicker::matches
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -58,14 +58,14 @@ pub struct ResumePicker {
     /// Index of the highlighted row within the current filtered matches.
     pub selected: usize,
     /// The type-to-search query — any plain printable key appends, Backspace
-    /// pops, Esc clears (codex's always-on picker search).
+    /// pops, Esc clears.
     pub query: String,
     /// The picker's own working directory, in the meta-line format — what
     /// the `Cwd` filter compares each session's recorded cwd against.
     pub cwd: String,
-    /// The active directory filter (`Cwd` default — codex's).
+    /// The active directory filter (`Cwd` by default).
     pub filter: ResumeFilter,
-    /// The active sort key (`Updated` default — codex's).
+    /// The active sort key (`Updated` by default).
     pub sort: ResumeSort,
     /// The toolbar control Tab focus is on (←/→ toggle its value).
     pub focus: ResumeControl,
@@ -73,8 +73,8 @@ pub struct ResumePicker {
 
 impl ResumePicker {
     /// The rows the picker shows: the [`filter`]-passing sessions matching
-    /// the query (a case-insensitive substring test on the preview — codex's
-    /// client-side `Row::matches_query`; every session for an empty query),
+    /// the query (a case-insensitive substring of the preview, the session
+    /// id, the branch or the cwd; every session for an empty query),
     /// ordered by the active [`sort`] key, newest first.
     ///
     /// [`filter`]: ResumePicker::filter
@@ -86,7 +86,7 @@ impl ResumePicker {
             .sessions
             .iter()
             .filter(|session| self.filter == ResumeFilter::All || session.cwd == self.cwd)
-            .filter(|session| session.preview.to_lowercase().contains(&query))
+            .filter(|session| query.is_empty() || matches_query(session, &query))
             .collect();
         // Seconds-ago ascending = newest first; the sort is stable, so
         // same-second ties keep the scan's mtime order.
@@ -96,6 +96,20 @@ impl ResumePicker {
         }
         rows
     }
+}
+
+/// Does `session` match the lowercased `query`: a substring of any field a
+/// user might remember it by — what was asked, the id, the branch, where.
+fn matches_query(session: &SessionSummary, query: &str) -> bool {
+    [
+        Some(session.preview.as_str()),
+        Some(session.id.as_str()),
+        session.branch.as_deref(),
+        Some(session.cwd.as_str()),
+    ]
+    .into_iter()
+    .flatten()
+    .any(|field| field.to_lowercase().contains(query))
 }
 
 /// How many rows PageUp/PageDown move the `/resume` picker (the tool view's
@@ -150,14 +164,15 @@ impl App {
         self.close_resume_picker();
     }
 
-    /// Keys while the `/resume` session picker is showing — codex's picker
-    /// key handling, sized down: ↑/↓ move the highlight (wrapping at the
-    /// ends), PageUp/PageDown jump by [`RESUME_PAGE`] (clamped), Home/End
-    /// jump to the ends, Enter resumes the highlighted session, and Esc
-    /// clears a non-empty search before it closes anything. Any plain printable character types
-    /// into the search (Backspace pops) — navigation lives on the
-    /// non-printable keys, codex's `allow_plain_char_navigation`. Ctrl+C and
-    /// Ctrl+O are handled globally in [`on_key`] (close / inert).
+    /// Keys while the `/resume` session picker is showing: ↑/↓ (or the
+    /// composer's Ctrl+P/Ctrl+N) move the highlight, wrapping at the ends,
+    /// PageUp/PageDown jump by [`RESUME_PAGE`] (clamped), Home/End jump to
+    /// the ends, Enter resumes the highlighted session, and Esc clears a
+    /// non-empty search — keeping the highlighted session highlighted —
+    /// before it closes anything. Any plain printable character types into
+    /// the search (Backspace pops): navigation lives on the non-printable
+    /// keys. Ctrl+C and Ctrl+O are handled globally in [`on_key`] (close /
+    /// inert).
     ///
     /// [`on_key`]: App::on_key
     pub(super) fn on_key_resume_picker(&mut self, key: KeyEvent) -> Action {
@@ -166,9 +181,12 @@ impl App {
         };
         let len = picker.matches().len();
         let last = len.saturating_sub(1);
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
             KeyCode::Up => picker.selected = wrap_step(picker.selected, len, -1),
             KeyCode::Down => picker.selected = wrap_step(picker.selected, len, 1),
+            KeyCode::Char('p') if ctrl => picker.selected = wrap_step(picker.selected, len, -1),
+            KeyCode::Char('n') if ctrl => picker.selected = wrap_step(picker.selected, len, 1),
             KeyCode::PageUp => picker.selected = picker.selected.saturating_sub(RESUME_PAGE),
             KeyCode::PageDown => picker.selected = (picker.selected + RESUME_PAGE).min(last),
             KeyCode::Home => picker.selected = 0,
@@ -185,18 +203,30 @@ impl App {
                     self.close_resume_picker();
                     return Action::CloseResumePicker;
                 }
-                // Esc clears the search first (codex); the next Esc closes.
+                // Esc clears the search first — the next Esc closes — and
+                // the session it had found stays the highlighted one.
+                let found = picker
+                    .matches()
+                    .get(picker.selected)
+                    .map(|session| session.path.clone());
                 picker.query.clear();
-                picker.selected = 0;
+                picker.selected = found
+                    .and_then(|path| {
+                        picker
+                            .matches()
+                            .iter()
+                            .position(|session| session.path == path)
+                    })
+                    .unwrap_or(0);
             }
             KeyCode::Backspace => {
                 picker.query.pop();
                 picker.selected = 0;
             }
-            // The Filter/Sort toolbar (codex's): Tab moves the focus between
-            // the two controls (BackTab too — prev == next with two), and
-            // ←/→ toggle the focused control's value, reseating the
-            // selection like a query edit (the rows re-derive).
+            // The Filter/Sort toolbar: Tab moves the focus between the two
+            // controls (BackTab too — prev == next with two), and ←/→ toggle
+            // the focused control's value, reseating the selection like a
+            // query edit (the rows re-derive).
             KeyCode::Tab | KeyCode::BackTab => {
                 picker.focus = match picker.focus {
                     ResumeControl::Filter => ResumeControl::Sort,
@@ -221,7 +251,7 @@ impl App {
                 picker.selected = 0;
             }
             // Plain printable characters are search input, never navigation
-            // (so `q`/`j`/`k` filter instead of closing/moving — codex).
+            // (so `q`/`j`/`k` filter instead of closing/moving).
             KeyCode::Char(c)
                 if !key
                     .modifiers
@@ -236,10 +266,10 @@ impl App {
     }
 
     /// A bracketed paste while the `/resume` picker is up: the text joins the
-    /// type-to-search query — codex's `normalize_pasted_search_query` —
-    /// whitespace runs collapsed to single spaces (so a multiline paste stays
-    /// one query), a non-empty query gaining a separating space, and a
-    /// whitespace-only paste ignored. Reseats the selection like typed input.
+    /// type-to-search query, whitespace runs collapsed to single spaces (so a
+    /// multiline paste stays one query), a non-empty query gaining a
+    /// separating space, and a whitespace-only paste ignored. Reseats the
+    /// selection like typed input.
     pub fn paste_into_resume_search(&mut self, pasted: &str) {
         let flat = pasted.split_whitespace().collect::<Vec<_>>().join(" ");
         if flat.is_empty() {

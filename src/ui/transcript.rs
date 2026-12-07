@@ -1576,7 +1576,7 @@ pub(super) fn view_title(app: &App, title: &str) -> String {
 /// A full-screen overlay's title row: `/ ` tiled across the width (a `/` on
 /// every even column) with the spaced-caps `title` overlaid from the left
 /// edge, all dim — codex's transcript overlay header, shared by the
-/// transcript pager, the `/resume` picker and both Ctrl+D pages.
+/// transcript pager and both Ctrl+D pages.
 pub(super) fn overlay_header(title: &str, width: u16) -> Line<'static> {
     // Cut by display columns, not characters: the Ctrl+D title can carry an
     // agent's description, whatever the model wrote — CJK included — and a
@@ -1625,7 +1625,8 @@ pub(super) fn labeled_separator(
 
 /// A dim full-width `─` rule with `label` embedded right-aligned one dash in
 /// from the edge — the bottom bar shared by the transcript pager (its scroll
-/// percentage) and the `/resume` picker (its selection count).
+/// percentage) and the `/resume` picker (its selection's place and window
+/// position).
 pub(super) fn rule_with_label(width: u16, label: &str) -> Line<'static> {
     rule_with_labels(width, None, label)
 }

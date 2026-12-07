@@ -1,7 +1,12 @@
 //! The `/resume` picker (`docs/sessions/resume.md`).
 
 use super::*;
-use crate::ui::theme::{RESUME_AGE_WIDTH, menu_dim_color, menu_selected_color, resume_selected_bg};
+use crate::app::{PathDisplay, ResumeControl, ResumeFilter, ResumeSort};
+use crate::session::SessionSummary;
+use crate::ui::theme::{
+    ai_color, menu_dim_color, menu_selected_color, model_id_color, resume_choice_bg,
+    resume_focus_bg, resume_focus_fg, resume_selected_bg,
+};
 
 // --- restore_cursor_row (where the shell prompt resumes on exit) ---
 
@@ -10,223 +15,6 @@ fn restore_cursor_row_lands_just_below_a_top_anchored_box() {
     // Box at rows 0..3 of a 24-row screen → prompt resumes on row 3, NOT at
     // the screen bottom (which would leave a 20-row blank gap).
     assert_eq!(restore_cursor_row(0, 3, 24), Some(3));
-}
-
-#[test]
-fn resume_picker_titles_with_the_slash_tiled_resume_header() {
-    let app = resume_app(&["hello"]);
-    let mut buf = buffer(40, 12);
-    render_resume_picker(buf.area, &mut buf, &app);
-    let title = row(&buf, 0, 40);
-    assert!(title.starts_with("/ R E S U M E"), "{title:?}");
-    // The tiling continues to the right edge (the transcript pager's
-    // slash-tiled header pattern).
-    assert!(title.trim_end().ends_with('/'), "{title:?}");
-}
-
-#[test]
-fn resume_picker_shows_the_search_placeholder_then_the_query_echo() {
-    let mut app = resume_app(&["hello"]);
-    let mut buf = buffer(40, 12);
-    render_resume_picker(buf.area, &mut buf, &app);
-    assert!(row(&buf, 2, 40).contains("Type to search"));
-    app.resume_picker.as_mut().unwrap().query = "wrap".into();
-    let mut buf = buffer(40, 12);
-    render_resume_picker(buf.area, &mut buf, &app);
-    assert!(row(&buf, 2, 40).contains("Search: wrap"));
-}
-
-#[test]
-fn resume_rows_show_marker_age_and_preview_with_the_selection_lit() {
-    let mut app = resume_app(&["first message", "second message"]);
-    app.resume_picker.as_mut().unwrap().selected = 1;
-    let mut buf = buffer(40, 12);
-    render_resume_picker(buf.area, &mut buf, &app);
-    let first = row(&buf, 4, 40);
-    let second = row(&buf, 5, 40);
-    assert!(first.starts_with("  5m ago"), "{first:?}");
-    assert!(first.contains("first message"), "{first:?}");
-    assert!(second.starts_with("❯ 5m ago"), "{second:?}");
-    assert!(second.contains("second message"), "{second:?}");
-    // The age column pads to a fixed width (codex's dense 12-col date) —
-    // measured on the ASCII-marker row (`find` is byte-indexed; `❯` is
-    // multi-byte).
-    assert_eq!(first.find("first message"), Some(2 + RESUME_AGE_WIDTH));
-    // The whole selected row lights up; the others dim — the palette's
-    // selection-by-colour convention.
-    assert_eq!(buf[(0, 5)].fg, menu_selected_color());
-    assert_eq!(buf[(4, 5)].fg, menu_selected_color(), "age too");
-    assert_eq!(buf[(4, 4)].fg, menu_dim_color(), "unselected rows dim");
-}
-
-#[test]
-fn resume_picker_counts_the_selection_in_the_separator() {
-    let mut app = resume_app(&["one", "two", "three"]);
-    app.resume_picker.as_mut().unwrap().selected = 1;
-    let mut buf = buffer(40, 12);
-    render_resume_picker(buf.area, &mut buf, &app);
-    // Bottom chrome: separator + hints + blank ⇒ separator at h-3.
-    let sep = row(&buf, 9, 40);
-    assert!(sep.contains("─"), "{sep:?}");
-    assert!(sep.contains(" 2/3 "), "{sep:?}");
-    assert!(row(&buf, 10, 40).contains("enter resume"));
-}
-
-#[test]
-fn resume_picker_shows_no_sessions_yet_when_nothing_is_saved() {
-    let app = resume_app(&[]);
-    let mut buf = buffer(40, 12);
-    render_resume_picker(buf.area, &mut buf, &app);
-    assert!(row(&buf, 4, 40).contains("No sessions yet"));
-}
-
-#[test]
-fn resume_picker_shows_no_results_for_a_query_matching_nothing() {
-    let mut app = resume_app(&["hello"]);
-    app.resume_picker.as_mut().unwrap().query = "zzz".into();
-    let mut buf = buffer(40, 12);
-    render_resume_picker(buf.area, &mut buf, &app);
-    assert!(row(&buf, 4, 40).contains("No results for your search"));
-    let sep = row(&buf, 9, 40);
-    assert!(
-        !sep.contains('/') || !sep.contains("1/"),
-        "no count: {sep:?}"
-    );
-}
-
-#[test]
-fn resume_rows_truncate_to_the_width() {
-    let app = resume_app(&["a very long preview that cannot possibly fit"]);
-    let mut buf = buffer(24, 12);
-    render_resume_picker(buf.area, &mut buf, &app);
-    let line = row(&buf, 4, 24);
-    assert!(line.starts_with("❯ 5m ago"), "{line:?}");
-    assert!(!line.contains("possibly"), "truncated: {line:?}");
-}
-
-#[test]
-fn resume_search_row_carries_the_filter_sort_toolbar_right_aligned() {
-    let app = resume_app(&["hello"]);
-    let mut buf = buffer(80, 12);
-    render_resume_picker(buf.area, &mut buf, &app);
-    let search = row(&buf, 2, 80);
-    assert!(search.contains("Type to search"), "{search:?}");
-    // Codex's toolbar: active values bracketed, both tab pairs shown.
-    assert!(search.contains("Filter: [Cwd] All"), "{search:?}");
-    assert!(search.contains("Sort: [Updated] Created"), "{search:?}");
-    assert!(search.trim_end().ends_with("Created"), "right-aligned");
-}
-
-#[test]
-fn resume_toolbar_brackets_follow_the_toggles() {
-    let mut app = resume_app(&["hello"]);
-    {
-        let picker = app.resume_picker.as_mut().unwrap();
-        picker.filter = crate::app::ResumeFilter::All;
-        picker.sort = crate::app::ResumeSort::Created;
-    }
-    let mut buf = buffer(80, 12);
-    render_resume_picker(buf.area, &mut buf, &app);
-    let search = row(&buf, 2, 80);
-    assert!(search.contains("Filter:  Cwd [All]"), "{search:?}");
-    assert!(search.contains("Sort:  Updated [Created]"), "{search:?}");
-}
-
-#[test]
-fn resume_toolbar_compacts_to_the_active_values_when_narrow() {
-    let app = resume_app(&["hello"]);
-    let mut buf = buffer(50, 12);
-    render_resume_picker(buf.area, &mut buf, &app);
-    let search = row(&buf, 2, 50);
-    // Codex's compact form: label + active value only.
-    assert!(search.contains("Filter:[Cwd]"), "{search:?}");
-    assert!(search.contains("Sort:[Updated]"), "{search:?}");
-    // Too narrow for even the compact form: the toolbar drops, the
-    // search line stays.
-    let mut buf = buffer(30, 12);
-    render_resume_picker(buf.area, &mut buf, &app);
-    let search = row(&buf, 2, 30);
-    assert!(search.contains("Type to search"), "{search:?}");
-    assert!(!search.contains("Filter:"), "{search:?}");
-}
-
-#[test]
-fn resume_selected_row_gets_a_full_width_background_tint() {
-    let mut app = resume_app(&["first message", "second message"]);
-    app.resume_picker.as_mut().unwrap().selected = 1;
-    let mut buf = buffer(40, 12);
-    render_resume_picker(buf.area, &mut buf, &app);
-    // The tint spans the whole selected row — marker cell through the
-    // padding past the text (codex's full-width background blend)…
-    assert_eq!(buf[(0, 5)].bg, resume_selected_bg());
-    assert_eq!(buf[(20, 5)].bg, resume_selected_bg());
-    assert_eq!(buf[(39, 5)].bg, resume_selected_bg());
-    // …and the unselected row keeps the plain background.
-    assert_ne!(buf[(0, 4)].bg, resume_selected_bg());
-}
-
-#[test]
-fn resume_rows_show_the_age_of_the_active_sort_key() {
-    // Codex shows only the active sort key's timestamp per row: the
-    // fixture's rows are updated 5m ago but created 2h ago.
-    let mut app = resume_app(&["hello"]);
-    let mut buf = buffer(40, 12);
-    render_resume_picker(buf.area, &mut buf, &app);
-    assert!(
-        row(&buf, 4, 40).contains("5m ago"),
-        "Updated sort: mtime age"
-    );
-    app.resume_picker.as_mut().unwrap().sort = crate::app::ResumeSort::Created;
-    let mut buf = buffer(40, 12);
-    render_resume_picker(buf.area, &mut buf, &app);
-    assert!(
-        row(&buf, 4, 40).contains("2h ago"),
-        "Created sort: start age"
-    );
-}
-
-#[test]
-fn resume_picker_scrolls_to_keep_the_selection_visible() {
-    let previews: Vec<String> = (0..30).map(|i| format!("message number {i}")).collect();
-    let refs: Vec<&str> = previews.iter().map(String::as_str).collect();
-    let mut app = resume_app(&refs);
-    app.resume_picker.as_mut().unwrap().selected = 29;
-    let mut buf = buffer(40, 12);
-    render_resume_picker(buf.area, &mut buf, &app);
-    let body: String = (4..9).map(|y| row(&buf, y, 40)).collect();
-    assert!(
-        body.contains("message number 29"),
-        "the window follows the selection: {body:?}"
-    );
-}
-
-#[test]
-fn resume_picker_keeps_the_selection_centered_like_the_model_list() {
-    // A 12-row screen leaves the picker a 5-row body (rows 4..9). Mid-list
-    // the highlight rides the middle row so the sessions above *and* below
-    // it stay in view, and each ↓ scrolls the next one in — the `/model`
-    // list's `centered_window`, not the edge-pinned `menu_window`, which
-    // parked the highlight on the bottom row and hid what came next.
-    let previews: Vec<String> = (0..30).map(|i| format!("message number {i}")).collect();
-    let refs: Vec<&str> = previews.iter().map(String::as_str).collect();
-    let mut app = resume_app(&refs);
-    for selected in [15, 16] {
-        app.resume_picker.as_mut().unwrap().selected = selected;
-        let mut buf = buffer(40, 12);
-        render_resume_picker(buf.area, &mut buf, &app);
-        let body: Vec<String> = (4..9).map(|y| row(&buf, y, 40)).collect();
-        assert!(
-            body[2].starts_with("❯ "),
-            "the selection rides the middle row: {body:?}"
-        );
-        for (offset, line) in body.iter().enumerate() {
-            let expected = format!("message number {}", selected + offset - 2);
-            assert!(
-                line.trim_end().ends_with(&expected),
-                "row {offset} shows session {expected:?}: {body:?}"
-            );
-        }
-    }
 }
 
 // ===== /resume session picker (docs/sessions/resume.md) =====
@@ -240,12 +28,13 @@ fn resume_app(previews: &[&str]) -> App {
         previews
             .iter()
             .enumerate()
-            .map(|(i, preview)| crate::session::SessionSummary {
+            .map(|(i, preview)| SessionSummary {
                 path: std::path::PathBuf::from(format!("s{i}")),
                 updated_secs: 300,
                 created_secs: 7_200,
                 cwd: "/repo".into(),
                 preview: (*preview).into(),
+                ..SessionSummary::default()
             })
             .collect(),
         "/repo".into(),
@@ -253,13 +42,353 @@ fn resume_app(previews: &[&str]) -> App {
     app
 }
 
+/// `count` sessions previewed `message number {i}`.
+fn numbered_app(count: usize) -> App {
+    let previews: Vec<String> = (0..count).map(|i| format!("message number {i}")).collect();
+    let refs: Vec<&str> = previews.iter().map(String::as_str).collect();
+    resume_app(&refs)
+}
+
+fn render(app: &App, width: u16, height: u16) -> Buffer {
+    let mut buf = buffer(width, height);
+    render_resume_picker(buf.area, &mut buf, app);
+    buf
+}
+
+/// Every row of `buf`, trailing blanks trimmed.
+fn rows(buf: &Buffer) -> Vec<String> {
+    (0..buf.area.height)
+        .map(|y| row(buf, y, buf.area.width).trim_end().to_string())
+        .collect()
+}
+
 #[test]
-fn a_cut_session_preview_ends_with_an_ellipsis() {
-    // The preview is how the user tells sessions apart in the dense one-row
-    // picker — a cut one must say it was cut instead of ending mid-word.
+fn resume_picker_titles_the_page_in_the_page_title_dress() {
+    let buf = render(&resume_app(&["hello"]), 80, 24);
+    assert_eq!(rows(&buf)[0], "  Resume a previous session");
+    assert!(buf[(2, 0)].modifier.contains(Modifier::BOLD), "bold title");
+}
+
+#[test]
+fn resume_picker_stacks_title_toolbar_search_list_and_footer() {
+    // 24 rows: each band of chrome gets a gap under it; the list takes the
+    // middle, the rule and two hint rows close the page over a blank row.
+    let buf = render(&resume_app(&["hello"]), 80, 24);
+    let rows = rows(&buf);
+    assert_eq!(rows[1], "", "{rows:#?}");
+    assert!(rows[2].starts_with("  Filter:"), "{rows:#?}");
+    assert_eq!(rows[3], "", "{rows:#?}");
+    assert_eq!(rows[4], "  Type to search", "{rows:#?}");
+    assert_eq!(rows[5], "", "{rows:#?}");
+    assert_eq!(rows[6], "  › hello", "{rows:#?}");
+    assert!(rows[20].starts_with('─'), "{rows:#?}");
+    assert!(rows[21].contains("enter resume"), "{rows:#?}");
+    assert!(rows[22].contains("↑/↓ browse"), "{rows:#?}");
+    assert_eq!(rows[23], "", "{rows:#?}");
+}
+
+#[test]
+fn a_short_screen_drops_the_gaps_before_the_list_rows() {
+    // 12 rows: no gaps, so the list keeps five rows.
+    let buf = render(&resume_app(&["hello"]), 80, 12);
+    let rows = rows(&buf);
+    assert_eq!(rows[0], "  Resume a previous session", "{rows:#?}");
+    assert!(rows[1].starts_with("  Filter:"), "{rows:#?}");
+    assert_eq!(rows[2], "  Type to search", "{rows:#?}");
+    assert_eq!(rows[3], "  › hello", "{rows:#?}");
+    assert!(rows[8].starts_with('─'), "{rows:#?}");
+}
+
+#[test]
+fn resume_search_line_shows_the_placeholder_then_the_query() {
+    let mut app = resume_app(&["hello wrap"]);
+    let buf = render(&app, 80, 24);
+    assert_eq!(rows(&buf)[4], "  Type to search");
+    assert_eq!(buf[(2, 4)].fg, menu_dim_color());
+    app.resume_picker.as_mut().unwrap().query = "wrap".into();
+    let buf = render(&app, 80, 24);
+    assert_eq!(rows(&buf)[4], "  Search: wrap");
+    assert_eq!(
+        buf[(10, 4)].fg,
+        menu_selected_color(),
+        "the query in the accent"
+    );
+}
+
+#[test]
+fn resume_toolbar_sits_on_its_own_row_with_every_value() {
+    let buf = render(&resume_app(&["hello"]), 80, 24);
+    assert_eq!(
+        rows(&buf)[2],
+        "  Filter:  Cwd  All    Sort:  Updated  Created"
+    );
+}
+
+#[test]
+fn the_focused_controls_value_is_the_accent_chip_and_the_others_choice_a_quiet_one() {
+    // Focus starts on Filter: its chosen `Cwd` is the accent chip; Sort's
+    // chosen `Updated` sits on the quieter ground; the values not chosen are
+    // dim text.
+    let buf = render(&resume_app(&["hello"]), 80, 24);
+    let cwd = 11; // `  Filter: ` then ` Cwd `
+    assert_eq!(buf[(cwd, 2)].symbol(), "C");
+    assert_eq!(buf[(cwd, 2)].bg, resume_focus_bg());
+    assert_eq!(buf[(cwd, 2)].fg, resume_focus_fg());
+    assert!(buf[(cwd, 2)].modifier.contains(Modifier::BOLD));
+    assert_eq!(buf[(cwd - 1, 2)].bg, resume_focus_bg(), "padded chip");
+    let all = 16;
+    assert_eq!(buf[(all, 2)].symbol(), "A");
+    assert_eq!(buf[(all, 2)].fg, menu_dim_color());
+    assert_ne!(buf[(all, 2)].bg, resume_focus_bg());
+    let updated = 30;
+    assert_eq!(buf[(updated, 2)].symbol(), "U");
+    assert_eq!(buf[(updated, 2)].bg, resume_choice_bg());
+    // Tab moves the focus, and the chips trade places.
+    let mut app = resume_app(&["hello"]);
+    app.resume_picker.as_mut().unwrap().focus = ResumeControl::Sort;
+    let buf = render(&app, 80, 24);
+    assert_eq!(buf[(updated, 2)].bg, resume_focus_bg());
+    assert_eq!(buf[(cwd, 2)].bg, resume_choice_bg());
+}
+
+#[test]
+fn resume_toolbar_chips_follow_the_chosen_values() {
+    let mut app = resume_app(&["hello"]);
+    {
+        let picker = app.resume_picker.as_mut().unwrap();
+        picker.filter = ResumeFilter::All;
+        picker.sort = ResumeSort::Created;
+    }
+    let buf = render(&app, 80, 24);
+    assert_eq!(buf[(16, 2)].symbol(), "A");
+    assert_eq!(buf[(16, 2)].bg, resume_focus_bg(), "All is chosen");
+    assert_eq!(buf[(11, 2)].fg, menu_dim_color(), "Cwd is not");
+    assert_eq!(buf[(39, 2)].symbol(), "C");
+    assert_eq!(buf[(39, 2)].bg, resume_choice_bg(), "Created is chosen");
+}
+
+#[test]
+fn resume_toolbar_compacts_to_the_chosen_values_then_to_the_focused_control() {
+    let app = resume_app(&["hello"]);
+    let buf = render(&app, 40, 24);
+    assert_eq!(rows(&buf)[2], "  Filter: Cwd   Sort: Updated");
+    let buf = render(&app, 24, 24);
+    assert_eq!(rows(&buf)[2], "  Filter: Cwd");
+}
+
+#[test]
+fn resume_rows_are_a_title_over_the_age_and_branch() {
+    let mut app = resume_app(&["first message", "second message"]);
+    app.resume_picker.as_mut().unwrap().sessions[1].branch = Some("feat/picker".into());
+    let rows = rows(&render(&app, 80, 24));
+    assert_eq!(rows[6], "  › first message", "{rows:#?}");
+    assert_eq!(rows[7], "    5m ago", "{rows:#?}");
+    assert_eq!(rows[8], "", "a blank row between sessions: {rows:#?}");
+    assert_eq!(rows[9], "    second message", "{rows:#?}");
+    assert_eq!(rows[10], "    5m ago      ⎇ feat/picker", "{rows:#?}");
+}
+
+#[test]
+fn resume_rows_show_the_age_of_the_active_sort_key() {
+    // The fixture's rows were updated 5m ago but created 2h ago.
+    let mut app = resume_app(&["hello"]);
+    assert_eq!(rows(&render(&app, 80, 24))[7], "    5m ago");
+    app.resume_picker.as_mut().unwrap().sort = ResumeSort::Created;
+    assert_eq!(rows(&render(&app, 80, 24))[7], "    2h ago");
+}
+
+#[test]
+fn every_row_names_its_directory_under_the_all_filter() {
+    // Under Cwd every row shares the picker's directory, so none says it;
+    // under All each does, home folded to `~`, in a column the branches
+    // line up after.
+    let mut app = resume_app(&["here", "there"]);
+    app.set_path_display(PathDisplay::new("/home/me/repo", Some("/home/me".into())));
+    {
+        let picker = app.resume_picker.as_mut().unwrap();
+        picker.filter = ResumeFilter::All;
+        picker.sessions[0].cwd = "/home/me/repo".into();
+        picker.sessions[1].cwd = "/srv/www".into();
+        picker.sessions[1].branch = Some("main".into());
+    }
+    let rows = rows(&render(&app, 80, 24));
+    assert!(rows[7].starts_with("    5m ago      ~/repo"), "{rows:#?}");
+    assert!(
+        rows[10].starts_with("    5m ago      /srv/www"),
+        "{rows:#?}"
+    );
+    let column = rows[10].find("⎇ main").expect("the branch");
+    assert!(column > "    5m ago      /srv/www".len() + 1, "{rows:#?}");
+}
+
+#[test]
+fn a_long_directory_keeps_its_tail_in_its_column() {
+    let mut app = resume_app(&["hello"]);
+    {
+        let picker = app.resume_picker.as_mut().unwrap();
+        picker.filter = ResumeFilter::All;
+        picker.sessions[0].cwd = format!("/{}project", "deep/".repeat(30));
+        picker.sessions[0].branch = Some("main".into());
+    }
+    let rows = rows(&render(&app, 80, 24));
+    assert!(rows[7].starts_with("    5m ago      …"), "{rows:#?}");
+    assert!(rows[7].contains("/deep/project  "), "{rows:#?}");
+    assert!(
+        rows[7].ends_with("⎇ main"),
+        "the branch survives: {rows:#?}"
+    );
+}
+
+#[test]
+fn resume_selected_row_tints_both_lines_across_the_list() {
+    let mut app = resume_app(&["first message", "second message"]);
+    app.resume_picker.as_mut().unwrap().selected = 1;
+    let buf = render(&app, 80, 24);
+    for y in [9, 10] {
+        for x in [2, 40, 77] {
+            assert_eq!(buf[(x, y)].bg, resume_selected_bg(), "({x}, {y})");
+        }
+        assert_ne!(buf[(1, y)].bg, resume_selected_bg(), "a margin left");
+        assert_ne!(buf[(78, y)].bg, resume_selected_bg(), "a margin right");
+    }
+    assert_ne!(buf[(40, 8)].bg, resume_selected_bg(), "the gap stays plain");
+    assert_ne!(buf[(40, 6)].bg, resume_selected_bg(), "the other row too");
+}
+
+#[test]
+fn the_selected_title_is_accent_and_bold_and_the_others_plain_text() {
+    let mut app = resume_app(&["first message", "second message"]);
+    app.resume_picker.as_mut().unwrap().selected = 1;
+    let buf = render(&app, 80, 24);
+    assert_eq!(buf[(2, 9)].symbol(), "›");
+    assert_eq!(buf[(2, 9)].fg, menu_selected_color());
+    assert_eq!(buf[(4, 9)].fg, menu_selected_color());
+    assert!(buf[(4, 9)].modifier.contains(Modifier::BOLD));
+    assert_eq!(buf[(4, 10)].fg, model_id_color(), "the age, lifted");
+    assert_eq!(buf[(4, 6)].fg, ai_color(), "an unselected title");
+    assert!(!buf[(4, 6)].modifier.contains(Modifier::BOLD));
+    assert_eq!(buf[(4, 7)].fg, menu_dim_color(), "an unselected age");
+}
+
+#[test]
+fn a_cut_session_title_ends_with_an_ellipsis() {
     let app = resume_app(&["a very long preview that cannot possibly fit"]);
-    let mut buf = buffer(24, 12);
-    render_resume_picker(buf.area, &mut buf, &app);
-    let line = row(&buf, 4, 24);
-    assert!(line.trim_end().ends_with('…'), "{line:?}");
+    let rows = rows(&render(&app, 30, 24));
+    assert!(rows[6].starts_with("  › a very"), "{rows:#?}");
+    assert!(rows[6].ends_with('…'), "{rows:#?}");
+}
+
+#[test]
+fn resume_picker_shows_no_sessions_yet_when_nothing_is_saved() {
+    let buf = render(&resume_app(&[]), 80, 24);
+    let rows = rows(&buf);
+    assert_eq!(rows[6], "    No sessions yet", "{rows:#?}");
+    assert_eq!(rows[20], "─".repeat(80), "nothing to count");
+}
+
+#[test]
+fn resume_picker_shows_no_results_for_a_query_matching_nothing() {
+    let mut app = resume_app(&["hello"]);
+    app.resume_picker.as_mut().unwrap().query = "zzz".into();
+    let rows = rows(&render(&app, 80, 24));
+    assert_eq!(rows[6], "    No results for your search", "{rows:#?}");
+}
+
+#[test]
+fn an_empty_directory_says_so_rather_than_blaming_the_search() {
+    // Sessions saved elsewhere, none here, nothing typed: the Cwd filter
+    // hid them, not a search.
+    let mut app = resume_app(&["hello"]);
+    app.resume_picker.as_mut().unwrap().sessions[0].cwd = "/elsewhere".into();
+    let rows = rows(&render(&app, 80, 24));
+    assert_eq!(rows[6], "    No sessions in this directory", "{rows:#?}");
+}
+
+#[test]
+fn resume_footer_counts_the_selection_and_where_the_window_is() {
+    let rule = |app: &App| rows(&render(app, 80, 24))[20].clone();
+    let mut app = resume_app(&["one", "two", "three"]);
+    app.resume_picker.as_mut().unwrap().selected = 1;
+    // Everything fits: the window is at both ends at once.
+    assert!(rule(&app).ends_with(" 2 / 3 · 100% ─"), "{:?}", rule(&app));
+    let mut app = numbered_app(30);
+    assert!(rule(&app).ends_with(" 1 / 30 · 0% ─"), "{:?}", rule(&app));
+    app.resume_picker.as_mut().unwrap().selected = 29;
+    assert!(
+        rule(&app).ends_with(" 30 / 30 · 100% ─"),
+        "{:?}",
+        rule(&app)
+    );
+}
+
+#[test]
+fn resume_footer_label_shortens_on_a_narrow_screen() {
+    let app = numbered_app(30);
+    let rule = |width| rows(&render(&app, width, 24))[20].clone();
+    assert!(rule(14).ends_with(" 1/30 · 0% ─"), "{:?}", rule(14));
+    assert!(rule(12).ends_with(" 0% ─"), "{:?}", rule(12));
+}
+
+#[test]
+fn resume_picker_keeps_the_selection_centered_and_counts_what_is_hidden() {
+    // 30 sessions in a 14-row list: the overflow rows take its first and
+    // last rows, and the highlight rides the middle of the four sessions
+    // between them.
+    let mut app = numbered_app(30);
+    app.resume_picker.as_mut().unwrap().selected = 15;
+    let rows = rows(&render(&app, 80, 24));
+    assert_eq!(rows[6], "    ↑ 13 more above", "{rows:#?}");
+    assert_eq!(rows[7], "    message number 13", "{rows:#?}");
+    assert_eq!(rows[10], "    message number 14", "{rows:#?}");
+    assert_eq!(rows[13], "  › message number 15", "{rows:#?}");
+    assert_eq!(rows[16], "    message number 16", "{rows:#?}");
+    assert_eq!(rows[19], "    ↓ 13 more below", "{rows:#?}");
+}
+
+#[test]
+fn the_overflow_rows_say_only_what_lies_their_way() {
+    let mut app = numbered_app(30);
+    let rows_at_top = rows(&render(&app, 80, 24));
+    assert_eq!(rows_at_top[6], "", "nothing above: {rows_at_top:#?}");
+    assert_eq!(rows_at_top[7], "  › message number 0", "{rows_at_top:#?}");
+    assert_eq!(rows_at_top[19], "    ↓ 26 more below", "{rows_at_top:#?}");
+    app.resume_picker.as_mut().unwrap().selected = 29;
+    let rows_at_end = rows(&render(&app, 80, 24));
+    assert_eq!(rows_at_end[6], "    ↑ 26 more above", "{rows_at_end:#?}");
+    assert_eq!(rows_at_end[19], "", "nothing below: {rows_at_end:#?}");
+}
+
+#[test]
+fn resume_hints_name_the_keys_in_two_rows() {
+    let buf = render(&resume_app(&["hello"]), 80, 24);
+    let rows = rows(&buf);
+    assert_eq!(
+        rows[21],
+        "  enter resume · esc start new · tab focus · ←/→ change"
+    );
+    assert_eq!(rows[22], "  ↑/↓ browse · pgup/pgdn page");
+    // Each key in the accent beside its dim label.
+    assert_eq!(buf[(2, 21)].fg, menu_selected_color(), "enter");
+    assert_eq!(buf[(8, 21)].fg, menu_dim_color(), "resume");
+}
+
+#[test]
+fn the_esc_hint_says_what_esc_will_do() {
+    let mut app = resume_app(&["hello"]);
+    let esc = |app: &App| rows(&render(app, 80, 24))[21].clone();
+    assert!(esc(&app).contains("esc start new"), "a fresh conversation");
+    app.record_user_message("an earlier prompt");
+    assert!(esc(&app).contains("esc back"), "{:?}", esc(&app));
+    app.resume_picker.as_mut().unwrap().query = "he".into();
+    assert!(esc(&app).contains("esc clear search"), "{:?}", esc(&app));
+}
+
+#[test]
+fn resume_hints_drop_the_least_needed_keys_on_a_narrow_screen() {
+    let app = resume_app(&["hello"]);
+    let at_40 = rows(&render(&app, 40, 24));
+    assert_eq!(at_40[21], "  enter resume · esc start new", "{at_40:#?}");
+    assert_eq!(at_40[22], "  ↑/↓ browse · pgup/pgdn page", "{at_40:#?}");
+    let at_26 = rows(&render(&app, 26, 24));
+    assert_eq!(at_26[22], "  ↑/↓ browse", "{at_26:#?}");
 }

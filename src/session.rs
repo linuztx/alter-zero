@@ -85,15 +85,15 @@ pub struct SessionGit {
 }
 
 /// One row of the `/resume` picker: the rollout file to load, its two sort
-/// keys as seconds-ago values (frozen when the picker opens — codex's
-/// `relative_time_reference`; the displayed age is [`relative_age`] of the
-/// active sort key's value), the cwd its meta recorded (the `Cwd` filter
-/// compares it to the picker's own), and the first-user-message preview.
+/// keys as seconds-ago values (frozen when the picker opens; the displayed
+/// age is [`relative_age`] of the active sort key's value), what its meta
+/// line recorded — the session id, the cwd (the `Cwd` filter compares it to
+/// the picker's own) and the branch — and the first-user-message preview.
 /// Built at the boundary from the head scan; held on [`App`] while the picker
 /// is up.
 ///
 /// [`App`]: crate::app::App
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SessionSummary {
     /// The rollout file this row resumes.
     pub path: PathBuf,
@@ -109,6 +109,13 @@ pub struct SessionSummary {
     pub cwd: String,
     /// The session's first user (or `!` shell) message, whitespace-flattened.
     pub preview: String,
+    /// The session id its meta line recorded — what `--resume {id}` takes,
+    /// and one of the fields the picker's search matches.
+    pub id: String,
+    /// The branch the session began on ([`SessionGit::branch`]); `None`
+    /// on a detached checkout, outside one, or in a file from before
+    /// sessions recorded it.
+    pub branch: Option<String>,
 }
 
 /// One JSONL line: the write-time stamp plus the tagged record — codex's
@@ -3128,6 +3135,7 @@ mod tests {
             created_secs: updated,
             cwd: cwd.into(),
             preview: "hi".into(),
+            ..SessionSummary::default()
         }
     }
 

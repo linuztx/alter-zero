@@ -52,15 +52,15 @@ chrome paints is one of these or derived from one:
 | `text_muted` | an unselected model id, a settings value, the comet's mid-tail, the thinking header's shimmer floor |
 | `dim` | the `⎿` corners and placeholders, the footer's separators and its gauge while there is room, the hints, the counters, a waiting or running bullet (the one grey it blinks in), timestamps |
 | `border` | the composer box's rules and every framed view's |
-| `user_fg` / `user_bg` | the `❯ …` user bubble (and a `!` command's header) — muted on purpose |
+| `user_fg` / `user_bg` | the `❯ …` user bubble (and a `!` command's header) — muted on purpose; `user_bg` is also the ground of the `/resume` toolbar's unfocused chosen value |
 | `selection_bg` | the `/resume` picker's selected row |
-| `accent` | what every picker selects with, the system bullet, inline code, the banner hint, a permission prompt's title, the Ctrl+R query, the ↓-focused footer chip's fill, the agent session view's composer label chip, the footer's model name — and the gradient's near end (the banner, every page title, the status verb) |
-| `on_accent` | ink over an `accent` fill (the footer chip, the current ask-question chip, the agent session view's composer label) |
+| `accent` | what every picker selects with, the system bullet, inline code, the banner hint, a permission prompt's title, the Ctrl+R query, the ↓-focused footer chip's fill and the `/resume` toolbar's focused chip, the agent session view's composer label chip, the footer's model name — and the gradient's near end (the banner, every page title, the status verb) |
+| `on_accent` | ink over an `accent` fill (the footer chip, the `/resume` toolbar's focused chip, the current ask-question chip, the agent session view's composer label) |
 | `link` | a link's URL, an ordered list's marker, the context view's user tag, the footer's `edit` mode — and the gradient's far end (the banner, every page title, the status verb) |
 | `success` | the finished tool bullet, a diff's `+`, the active model's ✓, a completed task, a background notice that went well, the path in the footer and the banner, a reply's blockquotes (codex's green) |
 | `error` | the error bullet, a failed tool, a diff's `-`, the `!` shell mode, the footer's `master` mode and a context gauge past the auto-compact threshold — and, mixed a third of the way to `dim`, an error toast |
 | `warning` | the `retrying n/m` clause, the context view's system tag, the ask review's unanswered warning, a context gauge past 75% (the footer's and `/context`'s), the footer's `auto` mode |
-| `purple` | the context view's tool tag, the `/resume` toolbar's focus — and *reasoning*: the status line's `Thinking for` clause and the footer's thinking mode and speed tier |
+| `purple` | the context view's tool tag — and *reasoning*: the status line's `Thinking for` clause and the footer's thinking mode and speed tier |
 | `diff_add_bg` / `diff_del_bg` | an added / removed numbered row's ground |
 | `diff_add_mark_bg` / `diff_del_mark_bg` | the brighter marks under the characters that actually changed (`docs/rendering/inline-diff.md`); a changed run's ink is held to 3:1 against them, lifted toward `text` where the code theme's colour won't read |
 | `pulse_dim` | the bottom of the `pulse` spinner style's breath |
@@ -532,8 +532,8 @@ the saved theme.
   the banner does. `/skills` is the one `❯`-filter picker with a title (its
   header counts the skills, `docs/extensions/skills.md`); the others that open on a
   `❯` filter (`/model`, `/settings`, `/theme`, `/mascot`, `/spinner`) have
-  no title to dress, and the full-screen views (`/resume`, Ctrl+O, Ctrl+D)
-  keep the pager's slash-tiled header.
+  no title to dress. The full-screen `/resume` picker wears the same title;
+  the full-screen pagers (Ctrl+O, Ctrl+D) keep their slash-tiled header.
 
 ## API
 

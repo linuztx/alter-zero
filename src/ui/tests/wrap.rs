@@ -8,7 +8,9 @@ use crate::ui::theme::{
     tool_diff_add_color, tool_diff_del_color, user_bg_color,
 };
 use crate::ui::tool::{running_command_lines, tool_full_lines};
-use crate::ui::wrap::{WrapMode, cols, ellipsize, truncate_cols, wrap_output, wrap_verbatim};
+use crate::ui::wrap::{
+    WrapMode, cols, ellipsize, ellipsize_start, truncate_cols, wrap_output, wrap_verbatim,
+};
 
 #[test]
 fn ellipsize_marks_a_cut_and_keeps_fitting_text_whole() {
@@ -29,6 +31,19 @@ fn ellipsize_marks_a_cut_and_keeps_fitting_text_whole() {
     // Degenerate budgets never panic and never overflow.
     assert_eq!(ellipsize("text", 0), "");
     assert_eq!(ellipsize("text", 1), "…");
+}
+
+#[test]
+fn ellipsize_start_keeps_the_tail_and_marks_the_cut_at_the_front() {
+    // A path's last components say the most about it, so a cut one keeps
+    // its tail behind a leading `…`.
+    assert_eq!(ellipsize_start("fits", 10), "fits");
+    assert_eq!(ellipsize_start("~/src/alter-zero", 12), "…/alter-zero");
+    assert_eq!(cols(&ellipsize_start("~/src/alter-zero", 12)), 12);
+    // Columns, not characters: the `…` takes the place of a whole wide cell.
+    assert_eq!(ellipsize_start("世界你好", 5), "…你好");
+    assert_eq!(ellipsize_start("text", 0), "");
+    assert_eq!(ellipsize_start("text", 1), "…");
 }
 
 #[test]

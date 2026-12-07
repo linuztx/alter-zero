@@ -38,12 +38,17 @@ sessions' images are removed first.
 | Starting up, with the id from the exit hint | `alter-zero -r 18ed75c49fd574ee-28d6` |
 
 The `/resume` picker lists the conversations recorded in this directory, most
-recently updated first.
+recently updated first. Each shows its first message over how long ago it was
+updated and the git branch it began on; under **All**, it also shows the
+directory it ran in.
 
-- Type to search; the search matches the first message of each conversation.
+- Type to search. The search matches each conversation's first message, its
+  id, its branch and its directory.
+- **↑/↓** (or **Ctrl+P**/**Ctrl+N**) move, and **PgUp**/**PgDn** move a page.
 - **Tab** and then **←/→** switch between this directory and **All** directories,
   and between sorting by **Updated** and **Created**.
-- **Enter** resumes and **Esc** clears the search, then closes the picker.
+- **Enter** resumes. **Esc** clears the search and keeps your place, then closes
+  the picker.
 
 `/resume` works between turns, not while one is running. The picker reads the
 200 most recent conversations, and can't delete one; to do that, delete its

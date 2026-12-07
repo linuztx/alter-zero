@@ -1104,60 +1104,96 @@ pub(super) fn context_tool_color() -> Color {
     palette().purple
 }
 
-// --- /resume session picker (the other alternate-screen overlay) — codex's
-// resume picker, sized down (docs/sessions/resume.md): the same slash-tiled title
-// chrome as the transcript pager, a type-to-search line, dense one-line
-// session rows (`❯ {age:12}{preview}`, the palette's selection-by-colour),
-// and a bottom rule carrying `{selected+1}/{total}` over a dim key-hint row. ---
+// --- /resume session picker (the other alternate-screen overlay,
+// docs/sessions/resume.md): the page title, the Filter/Sort toolbar on its own
+// row, the type-to-search line, two-line session rows (the title over its age,
+// directory and branch) in an inset list, and the bottom rule counting the
+// selection over two rows of key hints. ---
 
-/// The picker's spaced-caps title, overlaid on the slash tiling.
-pub(super) const RESUME_TITLE: &str = "R E S U M E";
+/// The picker's title, in the page-title dress.
+pub(super) const RESUME_TITLE: &str = "Resume a previous session";
 
-/// The dim search-line placeholder while the query is empty (codex's).
+/// The dim search-line placeholder while the query is empty.
 pub(super) const RESUME_SEARCH_PLACEHOLDER: &str = "Type to search";
 
 /// The search line's prefix once a query is typed.
 pub(super) const RESUME_SEARCH_PROMPT: &str = "Search: ";
 
-/// The picker's key-hint row (dim, under the separator). The search line's
-/// own placeholder carries the type-to-search hint.
-pub(super) const RESUME_HINTS: &str =
-    " ↑/↓ select   enter resume   esc cancel   tab + ←/→ filter/sort";
-
-/// The dim list placeholder when nothing was ever saved (codex's).
+/// The dim list placeholder when nothing was ever saved.
 pub(super) const RESUME_NO_SESSIONS: &str = "No sessions yet";
 
-/// The dim list placeholder when the query matches nothing (codex's).
+/// The dim list placeholder when the query matches nothing.
 pub(super) const RESUME_NO_MATCH: &str = "No results for your search";
 
-/// The age column's width in the dense rows — codex's 12-col relative date.
+/// The dim list placeholder when sessions were saved, just none in this
+/// directory, and nothing is typed: the `Cwd` filter hid them, not a search.
+pub(super) const RESUME_NO_CWD_SESSIONS: &str = "No sessions in this directory";
+
+/// The age column's width on a row's second line.
 pub(super) const RESUME_AGE_WIDTH: usize = 12;
 
-/// The two-space inset shared by the search line and the placeholder rows
-/// (the row marker is the same width, so everything lines up).
+/// The inset of the title, toolbar and search rows, and of the list on each
+/// side of the page.
 pub(super) const RESUME_INDENT: &str = "  ";
 
-/// The selected row's marker; unselected rows get spaces (codex's `❯ `).
-pub(super) const RESUME_MARKER: &str = "❯ ";
+/// The selected row's marker; unselected rows get spaces the same width.
+pub(super) const RESUME_MARKER: &str = "› ";
 
-/// The selected row's full-width background tint — codex blends white over
-/// the terminal background; a grey lift noticeably lighter than the
-/// user-message block plays that role here.
+/// What a row's second line prints before the branch its session began on.
+pub(super) const RESUME_BRANCH_GLYPH: &str = "⎇ ";
+
+/// The directory column's width bounds on a row's second line; between them
+/// it takes half of what the age leaves, so the branches line up after it.
+pub(super) const RESUME_CWD_MIN_WIDTH: usize = 16;
+pub(super) const RESUME_CWD_MAX_WIDTH: usize = 72;
+
+/// The gap after the directory column, before the branch.
+pub(super) const RESUME_CWD_GAP: usize = 2;
+
+/// The most blank rows the page spends between its title, toolbar, search
+/// line and list; a short screen gives them to the list first.
+pub(super) const RESUME_MAX_GAPS: u16 = 3;
+
+/// The page's rows that are never list: the title, toolbar and search rows,
+/// the rule, the two hint rows and the blank row closing the page.
+pub(super) const RESUME_CHROME_ROWS: u16 = 7;
+
+/// The fewest list rows the page keeps before it spends a row on a gap.
+pub(super) const RESUME_MIN_LIST_ROWS: u16 = 6;
+
+/// The gap between the toolbar's controls.
+pub(super) const RESUME_TOOLBAR_GAP: &str = "   ";
+
+/// The gap between the chosen values of the compact toolbar.
+pub(super) const RESUME_TOOLBAR_COMPACT_GAP: &str = "  ";
+
+/// What joins two key hints on a hint row.
+pub(super) const RESUME_HINT_SEPARATOR: &str = " · ";
+
+/// The selected row's background, under both its lines.
 pub(super) fn resume_selected_bg() -> Color {
     palette().selection_bg
 }
 
-/// The Tab-focused toolbar control's active value — codex's magenta.
-pub(super) fn resume_focus_color() -> Color {
-    palette().purple
+/// The Tab-focused toolbar control's chosen value: the accent chip, the
+/// ↓-focused footer segment's pair.
+pub(super) fn resume_focus_bg() -> Color {
+    footer_focus_bg()
 }
 
-/// The gap between the toolbar's Filter and Sort tab pairs (codex's).
-pub(super) const RESUME_TOOLBAR_GAP: &str = "   ";
+pub(super) fn resume_focus_fg() -> Color {
+    footer_focus_fg()
+}
 
-/// The smallest gap kept between the search text and the toolbar before the
-/// toolbar compacts (and then drops).
-pub(super) const RESUME_TOOLBAR_MIN_GAP: usize = 2;
+/// The other control's chosen value: a quieter chip on the user bubble's
+/// ground.
+pub(super) fn resume_choice_bg() -> Color {
+    user_bg_color()
+}
+
+pub(super) fn resume_choice_fg() -> Color {
+    ai_color()
+}
 
 // --- Inline `/model` picker (docs/llm/llm.md). Unlike `/resume`, this one is
 // **inline** — it replaces the composer in the bottom live region with its own

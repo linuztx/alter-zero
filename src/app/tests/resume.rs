@@ -48,7 +48,7 @@ fn open_resume_picker_enters_the_view_and_disarms_a_primed_backtrack() {
     let picker = app.resume_picker.as_ref().expect("picker state is open");
     assert_eq!(picker.selected, 0);
     assert!(picker.query.is_empty());
-    // Codex's defaults: filter Cwd, sort Updated, focus on the Filter tab.
+    // The defaults: filter Cwd, sort Updated, focus on the Filter control.
     assert_eq!(picker.filter, ResumeFilter::Cwd);
     assert_eq!(picker.sort, ResumeSort::Updated);
     assert_eq!(picker.focus, ResumeControl::Filter);
@@ -56,9 +56,9 @@ fn open_resume_picker_enters_the_view_and_disarms_a_primed_backtrack() {
 
 #[test]
 fn the_cwd_filter_hides_other_directories_until_toggled_to_all() {
-    // Codex's Filter: [Cwd] All — the default mode lists only sessions
-    // recorded in the picker's own cwd; → on the focused Filter control
-    // switches to All (and back), reseating the selection.
+    // The Filter control's default, Cwd, lists only sessions recorded in
+    // the picker's own cwd; → on the focused Filter control switches to All
+    // (and back), reseating the selection.
     let mut app = picker_app(&[("a", "here one"), ("b", "here two")]);
     {
         let picker = app.resume_picker.as_mut().unwrap();
@@ -68,6 +68,7 @@ fn the_cwd_filter_hides_other_directories_until_toggled_to_all() {
             created_secs: 10,
             cwd: "/elsewhere".into(),
             preview: "other repo".into(),
+            ..crate::session::SessionSummary::default()
         });
     }
     let picker = app.resume_picker.as_ref().unwrap();
@@ -83,6 +84,74 @@ fn the_cwd_filter_hides_other_directories_until_toggled_to_all() {
         app.resume_picker.as_ref().unwrap().filter,
         ResumeFilter::Cwd
     );
+}
+
+#[test]
+fn the_search_also_matches_a_sessions_id_branch_and_directory() {
+    // A session is found by more than its first message: its id (the one
+    // `--resume {id}` takes), the branch it began on, and where it ran —
+    // case-insensitively, like the preview.
+    let mut app = picker_app(&[("a", "fix the wrap"), ("b", "add a command")]);
+    {
+        let picker = app.resume_picker.as_mut().unwrap();
+        picker.filter = ResumeFilter::All;
+        picker.sessions[0].id = "0f4c2a9e-7b1d".into();
+        picker.sessions[1].branch = Some("feat/rename".into());
+        picker.sessions.push(crate::session::SessionSummary {
+            path: PathBuf::from("c"),
+            cwd: "/srv/website".into(),
+            preview: "deploy it".into(),
+            ..crate::session::SessionSummary::default()
+        });
+    }
+    let found = |app: &mut App, query: &str| -> Vec<PathBuf> {
+        let picker = app.resume_picker.as_mut().unwrap();
+        picker.query = query.into();
+        picker
+            .matches()
+            .iter()
+            .map(|session| session.path.clone())
+            .collect()
+    };
+    assert_eq!(found(&mut app, "0F4C2A"), [PathBuf::from("a")], "the id");
+    assert_eq!(
+        found(&mut app, "rename"),
+        [PathBuf::from("b")],
+        "the branch"
+    );
+    assert_eq!(found(&mut app, "website"), [PathBuf::from("c")], "the cwd");
+    assert_eq!(found(&mut app, "wrap"), [PathBuf::from("a")], "the preview");
+}
+
+#[test]
+fn esc_clears_the_search_and_keeps_the_highlighted_session() {
+    // Esc on a query hands back the whole list without losing the place:
+    // the session highlighted under the query stays highlighted.
+    let mut app = picker_app(&[("a", "alpha"), ("b", "beta one"), ("c", "beta two")]);
+    type_chars(&mut app, "beta");
+    app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Esc));
+    let picker = app.resume_picker.as_ref().unwrap();
+    assert!(picker.query.is_empty());
+    assert_eq!(
+        picker.matches()[picker.selected].path,
+        PathBuf::from("c"),
+        "{picker:?}"
+    );
+}
+
+#[test]
+fn ctrl_p_and_ctrl_n_move_the_highlight_like_the_arrows() {
+    // The composer's own Ctrl+P/Ctrl+N: they move, and never type into the
+    // search.
+    let mut app = picker_app(&[("a", "one"), ("b", "two"), ("c", "three")]);
+    app.on_key(ctrl('n'));
+    app.on_key(ctrl('n'));
+    assert_eq!(app.resume_picker.as_ref().unwrap().selected, 2);
+    app.on_key(ctrl('p'));
+    let picker = app.resume_picker.as_ref().unwrap();
+    assert_eq!(picker.selected, 1);
+    assert!(picker.query.is_empty());
 }
 
 #[test]
