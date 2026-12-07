@@ -216,65 +216,68 @@ fn styled(l: &Line) -> Vec<Row> {
 /// above it are on screen nowhere), and commits + `finish` reconstruct the
 /// whole reply. Panics name the seed/doc so failures repro.
 fn assert_stream_matches_batch(full: &str, width: u16, ctx: &str) {
-    let expected: Vec<Vec<Row>> = message_lines(Role::Assistant, full, width)
-        .iter()
-        .map(styled)
-        .collect();
-    let mut render = StreamRender::new();
-    let mut committed: Vec<Vec<Row>> = Vec::new();
-    let mut prev_preview_rows = 0usize;
-    for end in 1..=full.len() {
-        if !full.is_char_boundary(end) {
-            continue;
-        }
-        let prefix = &full[..end];
-        let committed_now = render.commit(prefix, width);
-        let committed_now_rows = committed_now.len();
-        committed.extend(committed_now.iter().map(styled));
-        assert!(
-            committed.len() <= expected.len() && committed[..] == expected[..committed.len()],
-            "{ctx}: a committed row diverged at {prefix:?} (w={width})\nfull doc: {full:?}\n got {committed:?}\nwant a prefix of {expected:?}"
-        );
-        let batch_prefix: Vec<Vec<Row>> = reply_so_far(prefix, width).iter().map(styled).collect();
-        let got_preview: Vec<Vec<Row>> = render
-            .preview(prefix, width, usize::MAX)
+    crate::links::with_test_interner(|| {
+        let expected: Vec<Vec<Row>> = message_lines(Role::Assistant, full, width)
             .iter()
             .map(styled)
             .collect();
-        // Not merely a *suffix* of the batch render: the committed rows plus
-        // the preview must be the batch render, exactly. A suffix check passes
-        // whenever the preview holds the last row — including when rows
-        // between scrollback and that row are on screen NOWHERE (the strip
-        // showing one row of a source line `commit` withholds whole) or when
-        // the preview repeats a row scrollback already has. Equality is what
-        // pins the shared frontier (docs/rendering/markdown.md, *Scrollback and the
-        // strip share one frontier*).
-        let mut on_screen = committed.clone();
-        on_screen.extend(got_preview.iter().cloned());
-        // The one tolerance (`matches_up_to_padding`): the strip pads with
-        // blank rows rather than shrink between two tokens
-        // (`docs/architecture/slow-stream.md`), rows the batch render — trimming a
-        // reply's trailing blanks — does not hold.
-        assert!(
-            matches_up_to_padding(&on_screen, &batch_prefix, |r| blank_row(r)),
-            "{ctx}: scrollback + strip must be the reply so far at {prefix:?} (w={width}):\n             committed {committed:?}\npreview {got_preview:?}"
+        let mut render = StreamRender::new();
+        let mut committed: Vec<Vec<Row>> = Vec::new();
+        let mut prev_preview_rows = 0usize;
+        for end in 1..=full.len() {
+            if !full.is_char_boundary(end) {
+                continue;
+            }
+            let prefix = &full[..end];
+            let committed_now = render.commit(prefix, width);
+            let committed_now_rows = committed_now.len();
+            committed.extend(committed_now.iter().map(styled));
+            assert!(
+                committed.len() <= expected.len() && committed[..] == expected[..committed.len()],
+                "{ctx}: a committed row diverged at {prefix:?} (w={width})\nfull doc: {full:?}\n got {committed:?}\nwant a prefix of {expected:?}"
+            );
+            let batch_prefix: Vec<Vec<Row>> =
+                reply_so_far(prefix, width).iter().map(styled).collect();
+            let got_preview: Vec<Vec<Row>> = render
+                .preview(prefix, width, usize::MAX)
+                .iter()
+                .map(styled)
+                .collect();
+            // Not merely a *suffix* of the batch render: the committed rows plus
+            // the preview must be the batch render, exactly. A suffix check passes
+            // whenever the preview holds the last row — including when rows
+            // between scrollback and that row are on screen NOWHERE (the strip
+            // showing one row of a source line `commit` withholds whole) or when
+            // the preview repeats a row scrollback already has. Equality is what
+            // pins the shared frontier (docs/rendering/markdown.md, *Scrollback and the
+            // strip share one frontier*).
+            let mut on_screen = committed.clone();
+            on_screen.extend(got_preview.iter().cloned());
+            // The one tolerance (`matches_up_to_padding`): the strip pads with
+            // blank rows rather than shrink between two tokens
+            // (`docs/architecture/slow-stream.md`), rows the batch render — trimming a
+            // reply's trailing blanks — does not hold.
+            assert!(
+                matches_up_to_padding(&on_screen, &batch_prefix, |r| blank_row(r)),
+                "{ctx}: scrollback + strip must be the reply so far at {prefix:?} (w={width}):\n             committed {committed:?}\npreview {got_preview:?}"
+            );
+            // …and the strip never SHRINKS without a commit: the region is
+            // content-anchored, so rows leaving the preview must be rows that
+            // moved to scrollback, or the box hops up (the bounce a slow model
+            // makes visible on every fence, `docs/architecture/slow-stream.md`).
+            assert!(
+                got_preview.len() + committed_now_rows >= prev_preview_rows,
+                "{ctx}: the strip shrank from {prev_preview_rows} to {} rows with only {committed_now_rows} row(s) committing at {prefix:?} (w={width}): the box would hop up",
+                got_preview.len()
+            );
+            prev_preview_rows = got_preview.len();
+        }
+        committed.extend(render.finish(full, width).iter().map(styled));
+        assert_eq!(
+            committed, expected,
+            "{ctx}: reconstruct {full:?} (w={width})"
         );
-        // …and the strip never SHRINKS without a commit: the region is
-        // content-anchored, so rows leaving the preview must be rows that
-        // moved to scrollback, or the box hops up (the bounce a slow model
-        // makes visible on every fence, `docs/architecture/slow-stream.md`).
-        assert!(
-            got_preview.len() + committed_now_rows >= prev_preview_rows,
-            "{ctx}: the strip shrank from {prev_preview_rows} to {} rows with only {committed_now_rows} row(s) committing at {prefix:?} (w={width}): the box would hop up",
-            got_preview.len()
-        );
-        prev_preview_rows = got_preview.len();
-    }
-    committed.extend(render.finish(full, width).iter().map(styled));
-    assert_eq!(
-        committed, expected,
-        "{ctx}: reconstruct {full:?} (w={width})"
-    );
+    });
 }
 
 #[test]
@@ -1027,49 +1030,75 @@ fn the_strip_redraw_stays_inside_a_frame_on_a_huge_prose_line() {
 /// through the real `preview_lines` dispatch (which routes on
 /// `App::viewed_agent`).
 fn assert_agent_view_matches_batch(full: &str, width: u16, ctx: &str) {
-    let mut app = App::new();
-    app.begin_stream();
-    app.start_agent_group(false, &[spec("a1", "Hostile soup", false)]);
-    app.open_agent_view("a1");
-    let mut render = StreamRender::new();
-    let mut committed: Vec<Vec<Row>> = Vec::new();
-    let mut sent = 0usize;
-    for end in 1..=full.len() {
-        if !full.is_char_boundary(end) {
-            continue;
+    crate::links::with_test_interner(|| {
+        let mut app = App::new();
+        app.begin_stream();
+        app.start_agent_group(false, &[spec("a1", "Hostile soup", false)]);
+        app.open_agent_view("a1");
+        let mut render = StreamRender::new();
+        let mut committed: Vec<Vec<Row>> = Vec::new();
+        let mut sent = 0usize;
+        for end in 1..=full.len() {
+            if !full.is_char_boundary(end) {
+                continue;
+            }
+            app.apply_agent_event(
+                "a1",
+                &crate::stream::StreamEvent::Chunk(full[sent..end].to_string()),
+            );
+            sent = end;
+            let prefix = &full[..end];
+            committed.extend(render.commit(prefix, width).iter().map(styled));
+            let preview = render.preview(prefix, width, usize::MAX);
+            // The boundary injects the frontier's height each frame; the strip
+            // reserves exactly that (`App::set_stream_preview_rows`).
+            app.set_stream_preview_rows(u16::try_from(preview.len()).unwrap());
+            let mut on_screen = committed.clone();
+            on_screen.extend(
+                preview_lines(&app, width, Some(&preview), preview_rows(&app, width))
+                    .iter()
+                    .map(styled),
+            );
+            let batch: Vec<Vec<Row>> = reply_so_far(prefix, width).iter().map(styled).collect();
+            assert!(
+                matches_up_to_padding(&on_screen, &batch, |r| blank_row(r)),
+                "{ctx}: the agent view's scrollback + strip must be its reply so far at {prefix:?} (w={width}): {on_screen:?} vs {batch:?}"
+            );
         }
-        app.apply_agent_event(
-            "a1",
-            &crate::stream::StreamEvent::Chunk(full[sent..end].to_string()),
+        committed.extend(render.finish(full, width).iter().map(styled));
+        let expected: Vec<Vec<Row>> = message_lines(Role::Assistant, full, width)
+            .iter()
+            .map(styled)
+            .collect();
+        assert_eq!(
+            committed, expected,
+            "{ctx}: reconstruct {full:?} (w={width})"
         );
-        sent = end;
-        let prefix = &full[..end];
-        committed.extend(render.commit(prefix, width).iter().map(styled));
-        let preview = render.preview(prefix, width, usize::MAX);
-        // The boundary injects the frontier's height each frame; the strip
-        // reserves exactly that (`App::set_stream_preview_rows`).
-        app.set_stream_preview_rows(u16::try_from(preview.len()).unwrap());
-        let mut on_screen = committed.clone();
-        on_screen.extend(
-            preview_lines(&app, width, Some(&preview), preview_rows(&app, width))
-                .iter()
-                .map(styled),
-        );
-        let batch: Vec<Vec<Row>> = reply_so_far(prefix, width).iter().map(styled).collect();
-        assert!(
-            matches_up_to_padding(&on_screen, &batch, |r| blank_row(r)),
-            "{ctx}: the agent view's scrollback + strip must be its reply so far at {prefix:?} (w={width}): {on_screen:?} vs {batch:?}"
-        );
-    }
-    committed.extend(render.finish(full, width).iter().map(styled));
-    let expected: Vec<Vec<Row>> = message_lines(Role::Assistant, full, width)
-        .iter()
-        .map(styled)
-        .collect();
-    assert_eq!(
-        committed, expected,
-        "{ctx}: reconstruct {full:?} (w={width})"
-    );
+    });
+}
+
+#[test]
+fn a_parallel_batch_render_cannot_change_the_agent_frontier_comparison() {
+    crate::links::with_test_interner(|| {
+        let url = "https://qx-agent-frontier-race.test/partial";
+        let prefix = format!("Read {url}");
+        let mut render = StreamRender::new();
+        let mut visible = render.commit(&prefix, 80);
+        visible.extend(render.preview(&prefix, 80, usize::MAX));
+
+        // A parallel test renders this exact URL as settled between our two
+        // renders. In the streaming fixture it is still growing.
+        std::thread::spawn(move || {
+            assert_eq!(
+                crate::links::style_link(&crate::links::linked(Style::default(), url)).as_deref(),
+                Some(url),
+            );
+        })
+        .join()
+        .expect("parallel batch render");
+
+        assert_eq!(visible, reply_so_far(&prefix, 80));
+    });
 }
 
 #[test]

@@ -93,55 +93,57 @@ fn a_streamed_url_in_a_code_block_is_interned_once() {
 
 #[test]
 fn wrapped_code_and_heading_links_never_commit_partial_targets() {
-    let url = format!(
-        "https://example.test/?token={}",
-        "0123456789abcdef".repeat(4)
-    );
-    for full in [
-        format!("Dashboard:\n`{url}`\nDone."),
-        format!("```rust\nlet url = \"{url}\";\n```\nDone."),
-        format!("```python\nrequests.get('{url}').json()\n```\nDone."),
-        format!("    {url}\nDone."),
-        format!("## Dashboard {url}\nDone."),
-    ] {
-        for width in [8, 26, 80] {
-            let mut render = StreamRender::new();
-            let mut committed = Vec::new();
-            let expected = message_lines(Role::Assistant, &full, width);
-            for end in 1..=full.len() {
-                let prefix = &full[..end];
-                committed.extend(render.commit(prefix, width));
-                assert_eq!(
-                    committed,
-                    expected[..committed.len()],
-                    "committed targets cannot change (w={width}): {prefix:?}"
-                );
-                let mut visible = committed.clone();
-                visible.extend(render.preview(prefix, width, usize::MAX));
-                assert!(
-                    matches_up_to_padding(
-                        &visible,
-                        &reply_so_far(prefix, width),
-                        crate::ui::assistant::row_is_blank,
-                    ),
-                    "live preview matches batch including link carriers: {prefix:?}"
-                );
-            }
-            committed.extend(render.finish(&full, width));
-            assert_eq!(committed, expected);
-            let linked: String = committed
-                .iter()
-                .flat_map(|row| &row.spans)
-                .filter_map(|span| {
-                    crate::links::style_link(&span.style).map(|target| {
-                        assert_eq!(target.as_ref(), url);
-                        span.content.as_ref()
+    crate::links::with_test_interner(|| {
+        let url = format!(
+            "https://example.test/?token={}",
+            "0123456789abcdef".repeat(4)
+        );
+        for full in [
+            format!("Dashboard:\n`{url}`\nDone."),
+            format!("```rust\nlet url = \"{url}\";\n```\nDone."),
+            format!("```python\nrequests.get('{url}').json()\n```\nDone."),
+            format!("    {url}\nDone."),
+            format!("## Dashboard {url}\nDone."),
+        ] {
+            for width in [8, 26, 80] {
+                let mut render = StreamRender::new();
+                let mut committed = Vec::new();
+                let expected = message_lines(Role::Assistant, &full, width);
+                for end in 1..=full.len() {
+                    let prefix = &full[..end];
+                    committed.extend(render.commit(prefix, width));
+                    assert_eq!(
+                        committed,
+                        expected[..committed.len()],
+                        "committed targets cannot change (w={width}): {prefix:?}"
+                    );
+                    let mut visible = committed.clone();
+                    visible.extend(render.preview(prefix, width, usize::MAX));
+                    assert!(
+                        matches_up_to_padding(
+                            &visible,
+                            &reply_so_far(prefix, width),
+                            crate::ui::assistant::row_is_blank,
+                        ),
+                        "live preview matches batch including link carriers: {prefix:?}"
+                    );
+                }
+                committed.extend(render.finish(&full, width));
+                assert_eq!(committed, expected);
+                let linked: String = committed
+                    .iter()
+                    .flat_map(|row| &row.spans)
+                    .filter_map(|span| {
+                        crate::links::style_link(&span.style).map(|target| {
+                            assert_eq!(target.as_ref(), url);
+                            span.content.as_ref()
+                        })
                     })
-                })
-                .collect();
-            assert_eq!(linked, url, "all URL characters retain the final target");
+                    .collect();
+                assert_eq!(linked, url, "all URL characters retain the final target");
+            }
         }
-    }
+    });
 }
 
 #[test]
