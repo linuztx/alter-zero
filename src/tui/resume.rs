@@ -23,14 +23,15 @@
 use std::path::{Path, PathBuf};
 
 use alter_zero::app::{
-    CHECKPOINT_RESTORED_NOTICE, FORKED_NOTICE, HistoryItem, STILL_OPEN_ELSEWHERE_NOTICE, ToastKind,
+    CHECKPOINT_RESTORED_NOTICE, FORKED_NOTICE, HistoryItem, ResumeDensity,
+    STILL_OPEN_ELSEWHERE_NOTICE, ToastKind,
 };
 use alter_zero::checkpoint;
 use alter_zero::cli;
 use alter_zero::session::{self, Rollout, SessionSummary};
 
-use super::Session;
 use super::session_lock::{self, OpenElsewhere, SessionLock};
+use super::{Session, config};
 
 /// How many candidate paths the `/resume` walk will collect before stopping —
 /// codex's `MAX_SCAN_FILES` runaway bound (readdir only; cheap).
@@ -279,9 +280,27 @@ impl Session<'_> {
         // The picker's cwd seeds its default Cwd filter — the same display
         // formatting the recorder writes into each session's meta line.
         let cwd = self.cwd.display().to_string();
+        // The density this directory last chose — read here, when a picker
+        // opens, rather than at every launch.
+        let density =
+            config::adopt_look::<ResumeDensity>(config::resume_json_path().as_deref(), &cwd)
+                .unwrap_or_default();
         self.app.open_resume_picker(sessions, cwd);
+        if let Some(picker) = self.app.resume_picker.as_mut() {
+            picker.density = density;
+        }
         self.term.enter_overlay()?;
         self.draw_resume_picker()
+    }
+
+    /// Ctrl+O switched the picker's rows: remember the density as this
+    /// directory's, and the last chosen anywhere (`config::save_look`).
+    pub(crate) fn save_resume_density(&self, density: ResumeDensity) {
+        config::save_look(
+            config::resume_json_path().as_deref(),
+            &self.cwd.display().to_string(),
+            density,
+        );
     }
 
     /// Esc/Ctrl+C dismissed the picker: the view is already back on the

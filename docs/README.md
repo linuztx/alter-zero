@@ -151,6 +151,7 @@ For a whole area:
 | Ctrl+B, ↓ to the shells | [tools/background](tools/background.md) |
 | Shift+Tab | [tools/permissions](tools/permissions.md) |
 | `r`, `f`, `n`, Esc, `q` on *This conversation is open in another app* | [sessions/session-lock](sessions/session-lock.md) |
+| Ctrl+O, Ctrl+P, Ctrl+N in the `/resume` picker | [sessions/resume](sessions/resume.md) |
 
 ## All pages, A–Z
 

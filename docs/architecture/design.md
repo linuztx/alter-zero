@@ -1821,7 +1821,8 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   selection, Backspace pops, a paste joins the query flattened, Esc clears
   the query first — keeping the session it had highlighted — and closes
   second,
-  Ctrl+C closes (never quits), Ctrl+O is inert; the `Cwd` filter hides other
+  Ctrl+C closes (never quits), Ctrl+O switches the rows between two lines
+  and one (asking for the density to be saved); the `Cwd` filter hides other
   directories until → toggles `All`; Tab/BackTab swap the toolbar focus and
   ←/→ toggle the focused control (`Created` re-orders by the start stamp),
   reseating the selection; Enter yields `ResumeSession` with the selected

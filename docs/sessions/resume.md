@@ -228,7 +228,7 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
 ### State + keys (app/resume.rs)
 
 - `View::ResumePicker` — a third view. `ResumePicker { sessions, selected,
-  query, cwd, filter, sort, focus }` state on `App` (`Some` while open); the
+  query, cwd, filter, sort, focus, density }` state on `App` (`Some` while open); the
   rows derive on demand (`ResumePicker::matches()` — the `Cwd`/`All` filter,
   then a case-insensitive substring of any field a session is remembered by:
   its preview, its id (what `--resume {id}` takes), the branch it began on,
@@ -240,7 +240,13 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   `Path::display` formatting), `ResumeSort { Updated (default), Created }`
   picks the key, and `ResumeControl { Filter (initial), Sort }` is the
   Tab-cycled focus ←/→ act on; any toggle reseats the selection, the list
-  restarting from its top.
+  restarting from its top. `ResumeDensity { Comfortable (default), Dense }`
+  is how much of each session the list shows — two lines or one — and an
+  `app::Look` like the mascot and the spinner style: the boundary seeds it
+  from `resume.json` (`config::adopt_look`, this directory's choice or the
+  last made anywhere) when the picker opens, not at launch, and
+  `Action::SaveResumeDensity` writes it back (`config::save_look`;
+  `docs/config/per-directory-state.md`).
 - `COMMANDS` gains `resume` ("Resume a saved chat") →
   `CommandEffect::Resume`. Running it while a turn is active returns
   `Action::Toast(RESUME_BUSY_NOTICE)` — a transient toast above the box (codex
@@ -260,8 +266,10 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   closes (`Action::CloseResumePicker`); Enter
   returns `Action::ResumeSession(path)` for the selected filtered row
   (`None` on an empty list); Ctrl+C closes too (codex's from-a-session
-  picker), overriding the global quit; Ctrl+O is swallowed (both views share
-  the alt screen). A bracketed paste joins the query via
+  picker), overriding the global quit; Ctrl+O switches the density and
+  returns `Action::SaveResumeDensity` (the global Ctrl+O lets it through
+  here, since the transcript pager can never open over the picker — both
+  views share the alt screen). A bracketed paste joins the query via
   `paste_into_resume_search` (codex's `normalize_pasted_search_query` —
   whitespace runs collapse to single spaces, a separating space before a
   non-empty append, whitespace-only pastes ignored).
@@ -356,6 +364,11 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   and `⎇ {branch}` when the session recorded one (its meta line's `git`
   record, *The session file* above). Titles are the reply ink, the second
   line dim.
+- **Dense rows** (Ctrl+O, `ResumeDensity::Dense`): one line a session — the
+  marker, the age padded to its column, the preview `…`-cut — with no blank
+  rows between them, so a screen holds about three times as many. The
+  window, the selection and the overflow rows work the same, a session a
+  row.
 - **Selection.** Both lines padded across the list on `resume_selected_bg()`,
   the marker and title in the accent, the title bold, the second line lifted
   from dim to `model_id_color`.
@@ -374,7 +387,8 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   screen, so a dash stays at each end; bare over an empty list.
 - **Hints.** Two rows, each key in the accent beside its dim label, joined
   by ` · `: what the keys do (`enter resume`, `esc …`, `tab focus`,
-  `←/→ change`) over how to move (`↑/↓ browse`, `pgup/pgdn page`). The Esc
+  `←/→ change`) over how to move and look (`↑/↓ browse`, `ctrl+o dense` or
+  `ctrl+o comfortable` — the density it switches to — `pgup/pgdn page`). The Esc
   hint says what Esc will do — `clear search` while a query is typed,
   `start new` over a conversation that has not begun (a bare `--resume`
   boot, or `/resume` before anything was typed: `session::preview_of` finds
@@ -394,7 +408,7 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   select-time "Already viewing" guard — codex's picker is thread-based with
   ids/names; ours is file-based, and the file you're writing is noise in a
   list of things to *return* to.
-- **No pagination, density toggle, or transcript preview**: the scan is
+- **No pagination or transcript preview**: the scan is
   capped and loaded whole at open (a local dir, not an app-server).
   Type-to-search and the Filter/Sort toolbar re-derive from what was loaded.
 - **The `Cwd` filter compares recorded cwd strings verbatim** (both sides are
@@ -457,8 +471,10 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   selection, the search finding a session by its id, branch or cwd as well
   as its preview, Backspace pops, a paste joins the query flattened, Esc
   clears-then-closes (keeping the session it had highlighted), Ctrl+C
-  closes, Ctrl+O is swallowed, Enter yields `ResumeSession` with the
-  selected (filtered) path and `None` on an empty list; the `Cwd` filter
+  closes, Enter yields `ResumeSession` with the
+  selected (filtered) path and `None` on an empty list, Ctrl+O switches the
+  density (never opening the transcript) and asks for it to be saved, and
+  the density reads back by name from `resume.json`'s shape; the `Cwd` filter
   hides other directories until → toggles `All`; Tab moves the toolbar
   focus and ←/→ toggle the focused control (`Created` re-orders by the
   start stamp);
@@ -476,7 +492,10 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   rule's ` n / total · pct% ` and its narrow forms, the centered window with
   its `↑ … more above` / `↓ … more below` slots, and the hint rows — keys in
   the accent, the Esc hint following the query and the conversation, the
-  least-needed hints dropped on a narrow screen. `wrap`: `ellipsize_start`
+  least-needed hints dropped on a narrow screen, the density hint naming
+  the other view; the dense rows — a session a line, age then title, the
+  selection still tinted across the list — and their window, a session a
+  row. `wrap`: `ellipsize_start`
   keeps a tail by columns.
 - `tui::resume`: a listed session carries its meta line's id and branch.
 - `scripts/smoke.sh` Phase 31 (the I/O boundary): with
@@ -485,6 +504,8 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   lists it (preview visible), Enter repaints the old conversation inline, a
   follow-up turn **appends to the same file** (no second file), and the
   relaunch after *that* shows both turns; `/clear` then starts a fresh file.
+  In the picker, Ctrl+O switches to one-line rows and writes
+  `"density": "dense"` to `resume.json`, and a second Ctrl+O switches back.
   Phase 118 drives the model side of a resume — a conversation comes back
   on the model its file records, not the directory's current entry
   (`docs/sessions/session-model.md`).

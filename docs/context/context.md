@@ -256,9 +256,10 @@ body with vi-style `~` filler, the `─` separator carrying the scroll
 percentage (and, on its left end, the window's summary), and two dim
 key-hint rows (`↑/↓`, `←/→` between messages, pgup/pgdn, home/end;
 q/esc/ctrl+d close). It opens with **Ctrl+D** from the conversation — mid-turn
-too, like Ctrl+O — and is inert where Ctrl+O is inert (the overlays share the
-alt screen and never stack: Ctrl+D does nothing under the pager or the
-`/resume` picker, Ctrl+O nothing under Ctrl+D). Scrolling is its own state
+too, like Ctrl+O — and never opens over another full-screen view (the
+overlays share the alt screen and never stack: Ctrl+D does nothing under the
+pager or the `/resume` picker, Ctrl+O nothing under Ctrl+D, and in the picker
+Ctrl+O is the picker's own key, switching its rows' density). Scrolling is its own state
 (`App::debug_scroll`/`debug_follow`, settled per-draw like the pager's), so
 flipping between overlays never clobbers the transcript's place.
 

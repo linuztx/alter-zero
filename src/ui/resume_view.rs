@@ -17,8 +17,14 @@ use super::transcript::rule_with_label;
 use super::wrap::{clamp_spans, cols, ellipsize, ellipsize_start, spans_cols};
 use super::*;
 
-/// A session row's lines: the title, then its age, directory and branch.
-const ROW_LINES: usize = 2;
+/// How many lines a session takes in the list at `density`, and how many
+/// blank rows separate two sessions.
+const fn row_shape(density: ResumeDensity) -> (usize, usize) {
+    match density {
+        ResumeDensity::Comfortable => (2, 1),
+        ResumeDensity::Dense => (1, 0),
+    }
+}
 
 /// One key hint: the key, what it does, and how readily it gives way on a
 /// narrow screen (the highest rank first; `0` never).
@@ -161,18 +167,19 @@ fn padded(mut text: String, width: usize) -> String {
     text
 }
 
-/// A session's two lines, `width` columns wide: the marker and the title,
-/// then the age of the active sort key, the directory — when the filter
-/// lets sessions from elsewhere in, or this one ran elsewhere — and the
-/// branch. The selected session's lines are padded across the list on the
-/// selection tint, its title in the accent.
+/// A session's lines, `width` columns wide. Comfortable, two: the marker and
+/// the title, then the age of the active sort key, the directory — when the
+/// filter lets sessions from elsewhere in, or this one ran elsewhere — and
+/// the branch. Dense, one: the marker, the age and the title. The selected
+/// session's lines are padded across the list on the selection tint, its
+/// title in the accent.
 fn session_lines(
     app: &App,
     picker: &ResumePicker,
     session: &crate::session::SessionSummary,
     selected: bool,
     width: usize,
-) -> [Line<'static>; ROW_LINES] {
+) -> Vec<Line<'static>> {
     let (marker, title_style, meta_style) = if selected {
         (
             Span::styled(RESUME_MARKER, Style::new().fg(menu_selected_color())),
@@ -188,17 +195,57 @@ fn session_lines(
             Style::new().fg(menu_dim_color()),
         )
     };
-    let title_room = width.saturating_sub(cols(RESUME_MARKER));
-    let title = vec![
-        marker,
-        Span::styled(ellipsize(&session.preview, title_room), title_style),
-    ];
-
     let secs = match picker.sort {
         ResumeSort::Updated => session.updated_secs,
         ResumeSort::Created => session.created_secs,
     };
     let age = padded(crate::session::relative_age(secs), RESUME_AGE_WIDTH);
+    let rows = match picker.density {
+        ResumeDensity::Dense => {
+            let room = width.saturating_sub(cols(RESUME_MARKER) + RESUME_AGE_WIDTH);
+            vec![vec![
+                marker,
+                Span::styled(age, meta_style),
+                Span::styled(ellipsize(&session.preview, room), title_style),
+            ]]
+        }
+        ResumeDensity::Comfortable => {
+            let title_room = width.saturating_sub(cols(RESUME_MARKER));
+            let title = vec![
+                marker,
+                Span::styled(ellipsize(&session.preview, title_room), title_style),
+            ];
+            vec![
+                title,
+                comfortable_meta(app, picker, session, age, meta_style, width),
+            ]
+        }
+    };
+    rows.into_iter()
+        .map(|spans| {
+            let line = clamp_spans(spans, width);
+            if !selected {
+                return line;
+            }
+            let mut spans = line.spans;
+            let pad = width.saturating_sub(spans_cols(&spans));
+            spans.push(Span::raw(" ".repeat(pad)));
+            Line::from(spans).style(Style::new().bg(resume_selected_bg()))
+        })
+        .collect()
+}
+
+/// A comfortable row's second line: the padded `age`, the directory when it
+/// tells sessions apart — folded to `~`, its front cut to its column — and
+/// the branch.
+fn comfortable_meta(
+    app: &App,
+    picker: &ResumePicker,
+    session: &crate::session::SessionSummary,
+    age: String,
+    meta_style: Style,
+    width: usize,
+) -> Vec<Span<'static>> {
     let mut meta = vec![Span::raw(RESUME_INDENT), Span::styled(age, meta_style)];
     if picker.filter == ResumeFilter::All || session.cwd != picker.cwd {
         let column = cwd_width(width);
@@ -215,17 +262,7 @@ fn session_lines(
             meta_style,
         ));
     }
-
-    [title, meta].map(|spans| {
-        let line = clamp_spans(spans, width);
-        if !selected {
-            return line;
-        }
-        let mut spans = line.spans;
-        let pad = width.saturating_sub(spans_cols(&spans));
-        spans.push(Span::raw(" ".repeat(pad)));
-        Line::from(spans).style(Style::new().bg(resume_selected_bg()))
-    })
+    meta
 }
 
 /// The list: the window of sessions that keeps the selection centered, and
@@ -241,13 +278,15 @@ fn render_list(
     selected: usize,
 ) -> (usize, usize) {
     let rows = usize::from(area.height);
-    // Each session takes its lines and the blank row under it; the last
-    // one's blank may fall off the bottom, hence the budget's extra row.
-    let heights = vec![ROW_LINES + 1; matches.len()];
-    let fits = matches.len() * (ROW_LINES + 1) <= rows + 1;
-    let slots = !fits && rows > ROW_LINES + 1;
+    // Each session takes its lines and the blank rows under it; the last
+    // one's blank may fall off the bottom, hence the budget's spare rows.
+    let (lines_per, gap) = row_shape(picker.density);
+    let heights = vec![lines_per + gap; matches.len()];
+    let fits = matches.len() * (lines_per + gap) <= rows + gap;
+    // The overflow rows only where a session still fits between them.
+    let slots = !fits && rows >= lines_per + 2;
     let budget = if slots { rows - 2 } else { rows };
-    let (start, end) = centered_window_rows(&heights, selected, budget + 1, usize::MAX);
+    let (start, end) = centered_window_rows(&heights, selected, budget + gap, usize::MAX);
     let width = area.width;
     let mut lines: Vec<Line<'static>> = Vec::new();
     if slots {
@@ -255,7 +294,7 @@ fn render_list(
     }
     for (index, session) in matches.iter().enumerate().take(end).skip(start) {
         if index > start {
-            lines.push(Line::default());
+            lines.extend(std::iter::repeat_n(Line::default(), gap));
         }
         lines.extend(session_lines(
             app,
@@ -339,6 +378,11 @@ fn hint_lines(app: &App, picker: &ResumePicker, width: u16) -> Vec<Line<'static>
             key: "↑/↓",
             label: "browse",
             rank: 1,
+        },
+        Hint {
+            key: "ctrl+o",
+            label: picker.density.toggled().name(),
+            rank: 3,
         },
         Hint {
             key: "pgup/pgdn",

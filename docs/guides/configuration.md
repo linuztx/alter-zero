@@ -26,6 +26,7 @@ or point `ALTER_ZERO_ENV_FILE` at an explicit credential file.
 | `permissions.json` | The permission mode and "don't ask again" rules, per directory |
 | `skills.json` | Skills turned off with `/skills`, per directory |
 | `theme.json`, `mascot.json`, `spinner.json` | Your appearance choices |
+| `resume.json` | Whether the `/resume` picker shows one line or two for each conversation, per directory |
 | `trust.json` | Which hooks you trust and which project MCP servers you enabled |
 | `secrets.json` | Values stored with `/secrets`, readable only by you |
 | `hooks.json`, `mcp.json`, `mcp-auth.json` | Your hooks, your MCP servers, and their sign-in tokens |

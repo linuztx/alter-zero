@@ -178,6 +178,7 @@ impl Session<'_> {
             Action::OpenResumePicker => self.open_resume_picker()?,
             Action::CloseResumePicker => self.close_resume_picker()?,
             Action::ResumeSession(path) => self.resume_session(path)?,
+            Action::SaveResumeDensity(density) => self.save_resume_density(density),
             // The open-elsewhere notice's keys (docs/sessions/session-lock.md).
             Action::RetrySession => self.retry_session()?,
             Action::ForkSession => self.fork_session()?,

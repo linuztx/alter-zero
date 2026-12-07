@@ -1,7 +1,7 @@
 //! The `/resume` picker (`docs/sessions/resume.md`).
 
 use super::*;
-use crate::app::{PathDisplay, ResumeControl, ResumeFilter, ResumeSort};
+use crate::app::{PathDisplay, ResumeControl, ResumeDensity, ResumeFilter, ResumeSort};
 use crate::session::SessionSummary;
 use crate::ui::theme::{
     ai_color, menu_dim_color, menu_selected_color, model_id_color, resume_choice_bg,
@@ -366,7 +366,7 @@ fn resume_hints_name_the_keys_in_two_rows() {
         rows[21],
         "  enter resume · esc start new · tab focus · ←/→ change"
     );
-    assert_eq!(rows[22], "  ↑/↓ browse · pgup/pgdn page");
+    assert_eq!(rows[22], "  ↑/↓ browse · ctrl+o dense · pgup/pgdn page");
     // Each key in the accent beside its dim label.
     assert_eq!(buf[(2, 21)].fg, menu_selected_color(), "enter");
     assert_eq!(buf[(8, 21)].fg, menu_dim_color(), "resume");
@@ -388,7 +388,57 @@ fn resume_hints_drop_the_least_needed_keys_on_a_narrow_screen() {
     let app = resume_app(&["hello"]);
     let at_40 = rows(&render(&app, 40, 24));
     assert_eq!(at_40[21], "  enter resume · esc start new", "{at_40:#?}");
-    assert_eq!(at_40[22], "  ↑/↓ browse · pgup/pgdn page", "{at_40:#?}");
+    assert_eq!(at_40[22], "  ↑/↓ browse · ctrl+o dense", "{at_40:#?}");
     let at_26 = rows(&render(&app, 26, 24));
     assert_eq!(at_26[22], "  ↑/↓ browse", "{at_26:#?}");
+}
+
+// --- the dense view (Ctrl+O) ---
+
+fn dense(mut app: App) -> App {
+    app.resume_picker.as_mut().unwrap().density = ResumeDensity::Dense;
+    app
+}
+
+#[test]
+fn dense_rows_are_one_line_each_the_age_before_the_title() {
+    let mut app = dense(resume_app(&["first message", "second message"]));
+    app.resume_picker.as_mut().unwrap().sessions[1].branch = Some("main".into());
+    let buf = render(&app, 80, 24);
+    let rows = rows(&buf);
+    assert_eq!(rows[6], "  › 5m ago      first message", "{rows:#?}");
+    assert_eq!(rows[7], "    5m ago      second message", "{rows:#?}");
+    assert_eq!(rows[8], "", "no branch, no gap: {rows:#?}");
+    // The selection still tints the row across the list.
+    assert_eq!(buf[(2, 6)].bg, resume_selected_bg());
+    assert_eq!(buf[(77, 6)].bg, resume_selected_bg());
+    assert_eq!(buf[(16, 6)].fg, menu_selected_color(), "the accent title");
+    assert_eq!(buf[(4, 7)].fg, menu_dim_color(), "a dim age");
+    assert_eq!(buf[(16, 7)].fg, ai_color(), "a plain title");
+}
+
+#[test]
+fn dense_rows_window_a_session_a_row() {
+    // 30 sessions in a 14-row list: twelve rows of sessions between the
+    // overflow rows, the highlight in the middle.
+    let mut app = dense(numbered_app(30));
+    app.resume_picker.as_mut().unwrap().selected = 15;
+    let rows = rows(&render(&app, 80, 24));
+    assert_eq!(rows[6], "    ↑ 9 more above", "{rows:#?}");
+    assert_eq!(rows[7], "    5m ago      message number 9", "{rows:#?}");
+    assert_eq!(rows[13], "  › 5m ago      message number 15", "{rows:#?}");
+    assert_eq!(rows[18], "    5m ago      message number 20", "{rows:#?}");
+    assert_eq!(rows[19], "    ↓ 9 more below", "{rows:#?}");
+}
+
+#[test]
+fn the_density_hint_names_the_other_view() {
+    let app = resume_app(&["hello"]);
+    let hint = |app: &App| rows(&render(app, 80, 24))[22].clone();
+    assert_eq!(hint(&app), "  ↑/↓ browse · ctrl+o dense · pgup/pgdn page");
+    let app = dense(app);
+    assert_eq!(
+        hint(&app),
+        "  ↑/↓ browse · ctrl+o comfortable · pgup/pgdn page"
+    );
 }

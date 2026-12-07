@@ -36,6 +36,15 @@ sleep 0.6
 resume_picker="$(tmux capture-pane -t "$S31" -p)"
 echo "==== captured pane (/resume — the session picker on the alt screen) ===="
 printf '%s\n' "$resume_picker"
+# Ctrl+O: the dense view, a session a line — remembered in resume.json — and
+# back to two lines before resuming.
+tmux send-keys -t "$S31" C-o
+resume_dense="$(wait_pane 5 "$S31" -E "› (now|[0-9]+[smhd] ago) +$USER_MSG")"
+echo "==== captured pane (Ctrl+O — the dense picker) ===="
+printf '%s\n' "$resume_dense"
+resume_density_dense="$(cat "$SMOKE_CFG/resume.json" 2>/dev/null)"
+tmux send-keys -t "$S31" C-o
+wait_for 5 "$S31" -F "ctrl+o dense" || fail "a second Ctrl+O did not switch back to two-line rows"
 tmux send-keys -t "$S31" Enter # resume the highlighted session
 sleep 0.8
 resume_loaded="$(tmux capture-pane -t "$S31" -p -S -60)"
@@ -72,6 +81,8 @@ expect_has "$resume_picker" -F "Sort:  Updated  Created" "the picker's Sort cont
 expect_has "$resume_picker" -E "ago|now" "the picker shows no humanized session age (neither '…s ago' nor 'now')"
 expect_has "$resume_picker" -F "› $USER_MSG" "the saved session's row ('› $USER_MSG') is not listed"
 expect_has "$resume_picker" -F "enter resume" "the picker's key hints are missing"
+expect_has "$resume_dense" -E "› (now|[0-9]+[smhd] ago) +$USER_MSG" "Ctrl+O did not switch the picker to one-line rows"
+expect_has "$resume_density_dense" -F '"density": "dense"' "Ctrl+O's density was not remembered in resume.json"
 expect_has "$resume_loaded" -F "❯ $USER_MSG" "resuming did not repaint the saved user message inline"
 expect_has "$resume_loaded" -F "$EXPECT_REPLY" "resuming did not repaint the saved assistant reply inline"
 expect_has "$resume_appended" -F "❯ again please" "the follow-up turn on the resumed session never ran"

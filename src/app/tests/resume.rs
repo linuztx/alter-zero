@@ -155,6 +155,45 @@ fn ctrl_p_and_ctrl_n_move_the_highlight_like_the_arrows() {
 }
 
 #[test]
+fn ctrl_o_switches_the_picker_between_two_line_and_one_line_rows() {
+    // The picker opens comfortable; Ctrl+O makes it dense and back, each
+    // switch handed to the boundary to remember, and the picker stays up.
+    let mut app = picker_app(&[("a", "hello")]);
+    assert_eq!(
+        app.resume_picker.as_ref().unwrap().density,
+        ResumeDensity::Comfortable
+    );
+    assert_eq!(
+        app.on_key(ctrl('o')),
+        Action::SaveResumeDensity(ResumeDensity::Dense)
+    );
+    assert_eq!(app.view, View::ResumePicker);
+    assert_eq!(
+        app.resume_picker.as_ref().unwrap().density,
+        ResumeDensity::Dense
+    );
+    assert_eq!(
+        app.on_key(ctrl('o')),
+        Action::SaveResumeDensity(ResumeDensity::Comfortable)
+    );
+}
+
+#[test]
+fn the_density_is_remembered_by_name() {
+    use crate::app::{Look, LookFile};
+    assert_eq!(ResumeDensity::Dense.name(), "dense");
+    assert_eq!(ResumeDensity::Comfortable.name(), "comfortable");
+    assert_eq!(
+        ResumeDensity::from_name("Dense"),
+        Some(ResumeDensity::Dense)
+    );
+    assert_eq!(ResumeDensity::from_name("tiny"), None);
+    let file = LookFile::<ResumeDensity>::parse(r#"{"density":"dense"}"#);
+    assert_eq!(file.last, Some(ResumeDensity::Dense));
+    assert_eq!(<ResumeDensity as Look>::KEY, "density");
+}
+
+#[test]
 fn interrupt_undo_stops_at_a_resumed_sessions_trailing_user_message() {
     // A rollout can end with a user message (quit mid-turn before any
     // reply); resuming installs it as the history tail. A NEW submission

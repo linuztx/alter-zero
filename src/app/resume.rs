@@ -39,6 +39,60 @@ pub enum ResumeControl {
     Sort,
 }
 
+/// How much of each session the `/resume` list shows — switched by Ctrl+O
+/// and remembered per directory like the other looks (`resume.json`,
+/// `docs/config/per-directory-state.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ResumeDensity {
+    /// Two lines a session: what it began with, then its age, directory and
+    /// branch (the default).
+    #[default]
+    Comfortable,
+    /// One line a session — its age, then what it began with — so a screen
+    /// holds about three times as many.
+    Dense,
+}
+
+impl ResumeDensity {
+    /// The lowercase name `resume.json` records.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Comfortable => "comfortable",
+            Self::Dense => "dense",
+        }
+    }
+
+    /// The density with this name (case-insensitive), if any.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        [Self::Comfortable, Self::Dense]
+            .into_iter()
+            .find(|density| density.name().eq_ignore_ascii_case(name))
+    }
+
+    /// The other density — what Ctrl+O switches to.
+    #[must_use]
+    pub const fn toggled(self) -> Self {
+        match self {
+            Self::Comfortable => Self::Dense,
+            Self::Dense => Self::Comfortable,
+        }
+    }
+}
+
+impl Look for ResumeDensity {
+    const KEY: &'static str = "density";
+
+    fn name(self) -> &'static str {
+        Self::name(self)
+    }
+
+    fn from_name(name: &str) -> Option<Self> {
+        Self::from_name(name)
+    }
+}
+
 /// The open `/resume` session picker ([`View::ResumePicker`]): the saved
 /// sessions the boundary scanned when it opened, the highlighted row, the
 /// type-to-search query, and the Filter/Sort toolbar (see
@@ -69,6 +123,9 @@ pub struct ResumePicker {
     pub sort: ResumeSort,
     /// The toolbar control Tab focus is on (←/→ toggle its value).
     pub focus: ResumeControl,
+    /// How much of each session the list shows (Ctrl+O switches it); the
+    /// boundary seeds it from `resume.json` when the picker opens.
+    pub density: ResumeDensity,
 }
 
 impl ResumePicker {
@@ -171,8 +228,9 @@ impl App {
     /// non-empty search — keeping the highlighted session highlighted —
     /// before it closes anything. Any plain printable character types into
     /// the search (Backspace pops): navigation lives on the non-printable
-    /// keys. Ctrl+C and Ctrl+O are handled globally in [`on_key`] (close /
-    /// inert).
+    /// keys. Ctrl+O switches the rows between two lines and one
+    /// ([`ResumeDensity`]); Ctrl+C is handled globally in [`on_key`]
+    /// (close).
     ///
     /// [`on_key`]: App::on_key
     pub(super) fn on_key_resume_picker(&mut self, key: KeyEvent) -> Action {
@@ -187,6 +245,10 @@ impl App {
             KeyCode::Down => picker.selected = wrap_step(picker.selected, len, 1),
             KeyCode::Char('p') if ctrl => picker.selected = wrap_step(picker.selected, len, -1),
             KeyCode::Char('n') if ctrl => picker.selected = wrap_step(picker.selected, len, 1),
+            KeyCode::Char('o') if ctrl => {
+                picker.density = picker.density.toggled();
+                return Action::SaveResumeDensity(picker.density);
+            }
             KeyCode::PageUp => picker.selected = picker.selected.saturating_sub(RESUME_PAGE),
             KeyCode::PageDown => picker.selected = (picker.selected + RESUME_PAGE).min(last),
             KeyCode::Home => picker.selected = 0,

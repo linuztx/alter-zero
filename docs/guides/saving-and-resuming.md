@@ -45,6 +45,8 @@ directory it ran in.
 - Type to search. The search matches each conversation's first message, its
   id, its branch and its directory.
 - **↑/↓** (or **Ctrl+P**/**Ctrl+N**) move, and **PgUp**/**PgDn** move a page.
+- **Ctrl+O** switches to one line per conversation, to fit more on the screen,
+  and back. The picker remembers your choice for the directory.
 - **Tab** and then **←/→** switch between this directory and **All** directories,
   and between sorting by **Updated** and **Created**.
 - **Enter** resumes. **Esc** clears the search and keeps your place, then closes

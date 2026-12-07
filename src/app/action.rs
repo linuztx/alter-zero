@@ -111,6 +111,11 @@ pub enum Action {
     /// or commits a red notice if the read fails, the current conversation
     /// unharmed (codex). See `docs/sessions/resume.md`.
     ResumeSession(PathBuf),
+    /// Ctrl+O in the `/resume` picker switched its rows to this density: the
+    /// loop remembers it for this directory (`resume.json`,
+    /// `docs/config/per-directory-state.md`) so the next picker opens the same
+    /// way. See `docs/sessions/resume.md`.
+    SaveResumeDensity(ResumeDensity),
     /// `r` on the open-elsewhere notice ([`App::open_elsewhere`]): try again
     /// to take the conversation shown read-only. The loop owns the lock — it
     /// resumes the conversation, re-read, when the lock is free, and re-reads

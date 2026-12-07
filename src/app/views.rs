@@ -215,7 +215,8 @@ impl App {
     ///
     /// Both keys work mid-stream, so the conversation keeps updating
     /// underneath them. Neither stacks on the other's view, nor on the
-    /// `/resume` picker: the full-screen views share the alternate screen. In
+    /// `/resume` picker: the full-screen views share the alternate screen
+    /// (there Ctrl+O is the picker's own key, switching its rows' density). In
     /// an agent session view they show the *viewed agent's* transcript and
     /// context (`docs/agents/agent-tool.md`).
     pub(super) fn on_key_overlay_toggle(&mut self, key: KeyEvent) -> Option<Action> {
@@ -224,7 +225,11 @@ impl App {
         }
         match key.code {
             KeyCode::Char('o') => {
-                if matches!(self.view, View::ResumePicker | View::ContextDebug) {
+                // The picker's own key: it switches the list's density.
+                if self.view == View::ResumePicker {
+                    return None;
+                }
+                if self.view == View::ContextDebug {
                     return Some(Action::None);
                 }
                 self.toggle_tool_view();

@@ -167,7 +167,7 @@ Some pages add their own:
 | Page | Keys |
 | --- | --- |
 | `/model` | **Ctrl+R** fetches the model lists again |
-| `/resume` | **Tab** then **←/→** switches between this directory and all sessions, and between sorting by update and creation time; **Ctrl+P**/**Ctrl+N** move like **↑**/**↓** |
+| `/resume` | **Tab** then **←/→** switches between this directory and all sessions, and between sorting by update and creation time; **Ctrl+O** shows one line per conversation, or two; **Ctrl+P**/**Ctrl+N** move like **↑**/**↓** |
 | `/settings` | **Enter** or **Space** changes the highlighted setting |
 | `/skills` | **Enter** or **Space** turns the highlighted skill on or off for this directory |
 | `/effort` | **←/→** move the slider, **d** goes back to the model's default |

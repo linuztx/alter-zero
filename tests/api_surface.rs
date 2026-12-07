@@ -107,6 +107,7 @@ use alter_zero::app::{
     QueuedTurn,
     Reasoning,
     ResumeControl,
+    ResumeDensity,
     ResumeFilter,
     ResumePicker,
     ResumeSort,
