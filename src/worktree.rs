@@ -1,9 +1,14 @@
 //! Git worktrees for `/worktree` (`docs/sessions/worktree.md`): the
-//! repository's checkouts as `git worktree list --porcelain` reports them.
+//! repository's checkouts as `git worktree list --porcelain` reports them,
+//! where the worktrees `/worktree` makes live (`<root>/<bucket>/<name>`),
+//! which checkout a recorded conversation belongs to, and how many paths
+//! `git status` says have changes.
 //!
 //! Pure — the git runs are the boundary's (`tui::worktree`).
 
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
+
+use crate::session::SessionSummary;
 
 /// One checkout of the repository, as `git worktree list --porcelain`
 /// reports it.
@@ -77,6 +82,122 @@ pub fn parse_worktree_list(output: &[u8]) -> Vec<Worktree> {
         }
     }
     list
+}
+
+impl Worktree {
+    /// What the checkout has checked out, as the page says it: the branch,
+    /// `detached at` the short commit, or `bare`.
+    #[must_use]
+    pub fn checked_out(&self) -> String {
+        match (&self.branch, &self.head) {
+            (Some(branch), _) => branch.clone(),
+            _ if self.bare => "bare".to_string(),
+            (None, Some(head)) => format!("detached at {}", short_commit(head)),
+            (None, None) => String::new(),
+        }
+    }
+}
+
+/// A commit as the page shows it: its first seven hex digits.
+#[must_use]
+pub fn short_commit(commit: &str) -> &str {
+    commit.get(..7).unwrap_or(commit)
+}
+
+/// The directory a new managed worktree gets: `<root>/<bucket>/<name>`, the
+/// bucket four lowercase hex digits (`docs/sessions/worktree.md`).
+#[must_use]
+pub fn managed_checkout(root: &Path, bucket: u16, name: &str) -> PathBuf {
+    root.join(format!("{bucket:04x}")).join(name)
+}
+
+/// The managed checkout `path` is in — `<root>/<bucket>/<name>` when `path`
+/// is that directory or one inside it — or `None`: `root` itself, a bucket,
+/// anything whose bucket is not four lowercase hex digits, and any path
+/// with a `..` in it.
+#[must_use]
+pub fn managed_checkout_of(root: &Path, path: &Path) -> Option<PathBuf> {
+    if path
+        .components()
+        .any(|component| component == Component::ParentDir)
+    {
+        return None;
+    }
+    let mut below = path.strip_prefix(root).ok()?.components();
+    let bucket = below.next()?.as_os_str().to_str()?;
+    let name = below.next()?;
+    let is_bucket = bucket.len() == 4
+        && bucket
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
+    is_bucket.then(|| root.join(bucket).join(name))
+}
+
+/// What a new worktree is named: the main checkout's directory name, so
+/// tools that name a project after its directory see the same name in
+/// every checkout — `repo` for a directory with no name (a filesystem root).
+#[must_use]
+pub fn checkout_name(main: &Path) -> String {
+    main.file_name().map_or_else(
+        || "repo".to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
+/// Which of `checkouts` holds `dir`: the deepest one that is `dir` or a
+/// parent of it, compared a path component at a time.
+#[must_use]
+pub fn owning_checkout(checkouts: &[PathBuf], dir: &Path) -> Option<usize> {
+    checkouts
+        .iter()
+        .enumerate()
+        .filter(|(_, checkout)| dir.starts_with(checkout))
+        .max_by_key(|(_, checkout)| checkout.components().count())
+        .map(|(index, _)| index)
+}
+
+/// The newest conversation recorded in each of `checkouts`, in their order —
+/// a conversation counts for the checkout [`owning_checkout`] gives its
+/// recorded directory.
+#[must_use]
+pub fn newest_conversations<'a>(
+    checkouts: &[PathBuf],
+    sessions: &'a [SessionSummary],
+) -> Vec<Option<&'a SessionSummary>> {
+    let mut newest: Vec<Option<&SessionSummary>> = vec![None; checkouts.len()];
+    for session in sessions {
+        let Some(index) = owning_checkout(checkouts, Path::new(&session.cwd)) else {
+            continue;
+        };
+        // `updated_secs` counts back from now: the smallest is the newest.
+        if newest[index].is_none_or(|kept| session.updated_secs < kept.updated_secs) {
+            newest[index] = Some(session);
+        }
+    }
+    newest
+}
+
+/// How many paths `git status --porcelain -z` lists: one entry each, a
+/// rename's or copy's source riding as a second field.
+#[must_use]
+pub fn changed_count(status: &[u8]) -> usize {
+    let mut count = 0;
+    let mut fields = status.split(|&byte| byte == 0);
+    while let Some(entry) = fields.next() {
+        if entry.is_empty() {
+            continue;
+        }
+        count += 1;
+        // `XY path`: a rename or a copy names its source in the next field.
+        if entry
+            .iter()
+            .take(2)
+            .any(|&code| matches!(code, b'R' | b'C'))
+        {
+            fields.next();
+        }
+    }
+    count
 }
 
 /// The path git printed, byte for byte where the platform allows it.
@@ -166,5 +287,128 @@ worktree /path/to/linked-worktree-prunable\nHEAD 1233def1234def1234def1234def123
         );
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].branch.as_deref(), Some("a"));
+    }
+    #[test]
+    fn a_checkout_says_what_it_has_checked_out() {
+        let list = parse_worktree_list(LIST.as_bytes());
+        assert_eq!(list[0].checked_out(), "bare");
+        assert_eq!(list[1].checked_out(), "master");
+        assert_eq!(list[2].checked_out(), "detached at 1234abc");
+        assert_eq!(short_commit("abcd1234abcd"), "abcd123");
+        assert_eq!(short_commit("abc"), "abc");
+    }
+
+    #[test]
+    fn a_managed_checkout_sits_in_its_bucket_under_the_root() {
+        let root = Path::new("/c/worktrees");
+        assert_eq!(
+            managed_checkout(root, 0x1a2b, "app"),
+            PathBuf::from("/c/worktrees/1a2b/app")
+        );
+        assert_eq!(
+            managed_checkout(root, 7, "my app"),
+            PathBuf::from("/c/worktrees/0007/my app")
+        );
+    }
+
+    #[test]
+    fn a_path_is_in_the_managed_checkout_its_bucket_and_name_spell() {
+        let root = Path::new("/c/worktrees");
+        let checkout = Some(PathBuf::from("/c/worktrees/1a2b/app"));
+        for inside in [
+            "/c/worktrees/1a2b/app",
+            "/c/worktrees/1a2b/app/",
+            "/c/worktrees/1a2b/app/src/ui",
+            "/c/worktrees/./1a2b/app",
+        ] {
+            assert_eq!(
+                managed_checkout_of(root, Path::new(inside)),
+                checkout,
+                "{inside}"
+            );
+        }
+        for outside in [
+            "/c/worktrees",
+            "/c/worktrees/1a2b",
+            "/c/worktrees/zz2b/app",
+            "/c/worktrees/1a2/app",
+            "/c/worktrees/1A2B/app",
+            "/c/worktrees/1a2b5/app",
+            "/c/worktreesx/1a2b/app",
+            "/c/worktrees/1a2b/app/../../elsewhere",
+            "/elsewhere/1a2b/app",
+        ] {
+            assert_eq!(
+                managed_checkout_of(root, Path::new(outside)),
+                None,
+                "{outside}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_worktree_is_named_after_the_main_checkouts_directory() {
+        assert_eq!(checkout_name(Path::new("/home/me/app")), "app");
+        assert_eq!(checkout_name(Path::new("/home/me/my app/")), "my app");
+        assert_eq!(checkout_name(Path::new("/")), "repo");
+    }
+
+    #[test]
+    fn a_directory_belongs_to_the_deepest_checkout_holding_it() {
+        let checkouts = [
+            PathBuf::from("/r"),
+            PathBuf::from("/r/nested"),
+            PathBuf::from("/w/1a2b/r"),
+        ];
+        assert_eq!(owning_checkout(&checkouts, Path::new("/r")), Some(0));
+        assert_eq!(owning_checkout(&checkouts, Path::new("/r/src")), Some(0));
+        assert_eq!(owning_checkout(&checkouts, Path::new("/r/nested")), Some(1));
+        assert_eq!(
+            owning_checkout(&checkouts, Path::new("/r/nested/x")),
+            Some(1)
+        );
+        assert_eq!(
+            owning_checkout(&checkouts, Path::new("/w/1a2b/r/a")),
+            Some(2)
+        );
+        assert_eq!(owning_checkout(&checkouts, Path::new("/rr")), None);
+        assert_eq!(owning_checkout(&checkouts, Path::new("/elsewhere")), None);
+    }
+
+    #[test]
+    fn each_checkout_gets_the_newest_conversation_recorded_in_it() {
+        let summary = |path: &str, cwd: &str, updated_secs| SessionSummary {
+            path: PathBuf::from(path),
+            updated_secs,
+            created_secs: updated_secs,
+            cwd: cwd.to_string(),
+            preview: String::new(),
+        };
+        let sessions = [
+            summary("old-top", "/r", 50),
+            summary("new-src", "/r/src", 10),
+            summary("nested", "/r/nested", 5),
+            summary("other", "/other", 1),
+        ];
+        let checkouts = [
+            PathBuf::from("/r"),
+            PathBuf::from("/r/nested"),
+            PathBuf::from("/w/1a2b/r"),
+        ];
+        let newest: Vec<Option<&str>> = newest_conversations(&checkouts, &sessions)
+            .into_iter()
+            .map(|session| session.and_then(|session| session.path.to_str()))
+            .collect();
+        assert_eq!(newest, [Some("new-src"), Some("nested"), None]);
+    }
+
+    #[test]
+    fn the_status_count_is_one_per_changed_path() {
+        assert_eq!(
+            changed_count(b" M src/a.rs\0?? new file.txt\0R  b.rs\0old b.rs\0D  gone\0"),
+            4
+        );
+        assert_eq!(changed_count(b"C  copy.rs\0source.rs\0"), 1);
+        assert_eq!(changed_count(b""), 0);
     }
 }
