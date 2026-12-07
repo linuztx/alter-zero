@@ -47,7 +47,7 @@
 //! ```
 
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio_stream::StreamExt;
@@ -74,19 +74,26 @@ use super::worktree::{NextSession, WorktreeResult};
 /// `startup` is the CLI's `--continue`/`--resume` directive plus the optional
 /// `[PROMPT]`, applied before the first frame (`docs/cli/cli.md`). Returns the
 /// active session's id when the run recorded a conversation — the exit hint
-/// `main` prints after the terminal is restored — else `None`.
+/// `main` prints after the terminal is restored — else `None`. `launch_dir`
+/// is where the launching shell stands, read before `-C` moved the process:
+/// herdr's resume command names the session's directory when it is not that
+/// one (`docs/cli/herdr.md`).
 ///
 /// A session that ends for a `/worktree` switch is taken apart and the next
 /// one built in the new directory, on the same terminal, with the same
 /// stdin reader (`docs/sessions/worktree.md`): everything the directory
 /// decides is decided again the way a launch decides it.
-pub(crate) async fn run(term: &mut InlineViewport, startup: Startup) -> io::Result<Option<String>> {
+pub(crate) async fn run(
+    term: &mut InlineViewport,
+    startup: Startup,
+    launch_dir: Option<&Path>,
+) -> io::Result<Option<String>> {
     // The run's system prompt flags, which every session it starts keeps.
     let system_prompt = startup.system_prompt.clone();
     let mut startup = startup;
     let mut carried = None;
     loop {
-        let mut session = Session::bootstrap(&mut *term, startup, carried.take())?;
+        let mut session = Session::bootstrap(&mut *term, startup, carried.take(), launch_dir)?;
         let Some(next) = drive(&mut session).await? else {
             return Ok(session.shutdown());
         };

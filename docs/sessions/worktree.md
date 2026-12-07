@@ -179,7 +179,8 @@ A few things carry across instead of being rebuilt:
 - **The terminal.** The same `InlineViewport`; the first paint is a purge
   rebuild, not a launch's `insert_before`, so the old session's rows go.
 - **The herdr pane** (`docs/cli/herdr.md`), which would otherwise be released
-  and claimed again.
+  and claimed again. Its resume command starts in the new directory from the
+  next session's first report on, as the exit hint does.
 - **The permission mode** the user had cycled to, as the next session's seed
   the way `--permission-mode` seeds a launch, and the system prompt flags the
   run was started with.

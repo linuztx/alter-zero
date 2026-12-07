@@ -173,6 +173,16 @@ struct Prepared {
     system_prompt: SystemPromptFlags,
 }
 
+/// The process's working directory when it is not `launch_dir`, where the
+/// launching shell stands: after `-C` or a `/worktree` switch. The commands
+/// that bring a session back, the exit hint's and herdr's, start there, since
+/// `--resume` resumes where it is run (`docs/sessions/worktree.md`).
+pub(crate) fn dir_if_moved(launch_dir: Option<&Path>) -> Option<PathBuf> {
+    std::env::current_dir()
+        .ok()
+        .filter(|dir| Some(dir.as_path()) != launch_dir)
+}
+
 /// The working directory, the system prompt flags' texts, the conversation
 /// and — for a headless run — the prompt, resolved in that order, in cooked
 /// mode, before anything starts.

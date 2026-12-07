@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 132 — herdr pane state: idle, working, blocked, a failed turn's hold, the resume command, the release
+# Phase 132 — herdr pane state: idle, working, blocked, a failed turn's hold, the resume command and its directory, the release
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
@@ -11,8 +11,9 @@ smoke_begin
 # — and after a turn that failed, until the user moves past it — `idle`
 # again when the turn ends, each carrying the command that resumes the
 # session (`alter-zero` alone until the conversation has a file, and again
-# after a `/clear`), and a `pane.release_agent` as the last request of a
-# quit. A `!` command runs without the pane's id, so nothing the session
+# after a `/clear`; started with `-C` in the session's directory when the
+# pane's shell is not in it), and a `pane.release_agent` as the last request
+# of a quit. A `!` command runs without the pane's id, so nothing the session
 # starts can claim the pane. A Python stub stands in for herdr's socket: one
 # request per connection, each line logged, answered `{"type":"ok"}` the way
 # herdr answers. The fixture unsets every HERDR_* variable, so only these
@@ -273,3 +274,29 @@ expect_eq "$(printf '%s' "$hd_cleared" | awk '{ print $2, $5 }')" "idle alter-ze
 submit "$S132" "/quit"
 wait_gone 5 "$S132" || fail "the real-backend app did not exit on /quit"
 poll 5 hd_last_is release || fail "the real-backend quit did not release the pane"
+
+# (h) A session away from the pane's shell, launched with `-C` as a
+# `/worktree` switch leaves one (phase 183), starts its resume command in its
+# own directory: herdr types the command where the pane's shell stands, and
+# `--resume` resumes where it is run. The fresh launch goes there too.
+HD_AWAY="$(work_dir away)"
+HD_AWAY_REAL="$(cd "$HD_AWAY" && pwd -P)"
+HD_BEFORE_AWAY="$(hd_count)"
+launch "$S132" 100 30 "env $CFG_ENV_NOHIST $HD_PANE ALTER_ZERO_STARTUP_DELAY_MS=200 $BIN_ABS -C $HD_AWAY"
+poll 10 hd_count_gt "$HD_BEFORE_AWAY" || fail "the -C launch reported nothing"
+hd_away_first="$(hd_rows "$((HD_BEFORE_AWAY + 1))" | head -1)"
+note "the -C launch's first report"
+printf '%s\n' "$hd_away_first"
+expect_eq "$(printf '%s' "$hd_away_first" | awk '{ print $2, $5 }')" "idle alter-zero+-C+$HD_AWAY_REAL" "a -C launch's first report: idle, a fresh launch in its directory"
+submit "$S132" "hello there"
+wait_summaries 15 "$S132" 1 >/dev/null || fail "the -C launch's turn never settled"
+poll 10 hd_last_is idle || fail "the -C launch's turn never reported idle"
+hd_away_last="$(hd_rows | tail -1)"
+note "the -C launch's report after its turn"
+printf '%s\n' "$hd_away_last"
+case "$(printf '%s' "$hd_away_last" | awk '{ print $5 }')" in
+"alter-zero+-C+$HD_AWAY_REAL+--resume+"?*) ;;
+*) fail "the -C session's resume command does not start in $HD_AWAY_REAL (got '$hd_away_last')" ;;
+esac
+submit "$S132" "/quit"
+wait_gone 5 "$S132" || fail "the -C launch did not exit on /quit"

@@ -31,6 +31,7 @@
 
 use std::collections::HashMap;
 use std::io;
+use std::path::Path;
 
 use ratatui::crossterm::event::EventStream;
 use ratatui::text::Line;
@@ -75,10 +76,15 @@ impl<'t> Session<'t> {
     /// session rebuilds the screen the last one left instead of adding a
     /// launch's rows under it, and skips what a launch does once per
     /// process (the telemetry ping, the update check).
+    ///
+    /// `launch_dir` is where the launching shell stands, read before `-C`
+    /// moved the process: herdr's resume command names the session's
+    /// directory when it is not that one (`docs/cli/herdr.md`).
     pub(crate) fn bootstrap(
         term: &'t mut InlineViewport,
         startup: Startup,
         carried: Option<Carried>,
+        launch_dir: Option<&Path>,
     ) -> io::Result<Self> {
         let Startup {
             session: startup,
@@ -891,12 +897,16 @@ impl<'t> Session<'t> {
         // starts after the first frame too, and the first report claims the
         // pane for this agent at once — idle, or working when a [PROMPT]
         // just started the first turn, with a resumed session's resume
-        // command already on it. A `/worktree` switch keeps the pane it had.
+        // command already on it. A `/worktree` switch keeps the pane it had,
+        // and that command now starts in the new directory.
         session.herdr = if switched {
             carried_herdr
         } else {
             super::herdr::HerdrReporter::start()
         };
+        if let Some(herdr) = session.herdr.as_mut() {
+            herdr.set_dir(super::startup::dir_if_moved(launch_dir).as_deref());
+        }
         session.sync_herdr();
 
         Ok(session)

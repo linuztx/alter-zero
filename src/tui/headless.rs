@@ -339,7 +339,7 @@ pub(crate) async fn run(mut startup: Startup) -> i32 {
     // takes them down with the run rather than orphaning them.
     let mut signals = Signals::install();
     let mut term = InlineViewport::headless();
-    let mut session = match Session::bootstrap(&mut term, startup, None) {
+    let mut session = match Session::bootstrap(&mut term, startup, None, None) {
         Ok(session) => session,
         Err(err) => {
             let error = format!("could not start the session: {err}");

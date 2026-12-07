@@ -34,6 +34,12 @@ release heading when a version is cut.
   command now includes `-C <dir>`, since `--resume` resumes wherever it is
   run and the shell is still where it was.
 
+- **herdr brings a session back in the directory it ran in.** After `-C` or a
+  `/worktree` switch, the resume command herdr keeps for the pane starts with
+  `-C <dir>` too. A restore no longer resumes the conversation where the
+  pane's shell is, where its edits would land in the wrong checkout
+  (`docs/cli/herdr.md`).
+
 ## [0.22.0] - 2026-12-07
 
 ### Added

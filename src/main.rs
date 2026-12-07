@@ -84,7 +84,7 @@ async fn tui_main(startup: Startup, launch_dir: Option<PathBuf>) -> io::Result<(
             std::process::exit(1);
         }
     };
-    let result = tui::event_loop::run(&mut term, startup).await;
+    let result = tui::event_loop::run(&mut term, startup, launch_dir.as_deref()).await;
     // Always restore the terminal (raw mode off, cursor below the box), even if
     // the loop bailed out with an I/O error — then surface the first error.
     let restored = term.restore();
@@ -96,9 +96,7 @@ async fn tui_main(startup: Startup, launch_dir: Option<PathBuf>) -> io::Result<(
     // `/worktree` switch (docs/sessions/worktree.md).
     if let Ok(Some(session_id)) = &result {
         let arg0 = std::env::args().next();
-        let dir = std::env::current_dir()
-            .ok()
-            .filter(|dir| Some(dir) != launch_dir.as_ref());
+        let dir = tui::startup::dir_if_moved(launch_dir.as_deref());
         println!(
             "\n{}",
             cli::resume_hint(
