@@ -8,7 +8,12 @@ shell ([`tui::shell::spawn_shell_command`](../../src/tui/shell.rs),
 `docs/tools/background.md`) — spawns through one shared boundary helper,
 [`subprocess::spawn_detached_shell`](../../src/subprocess.rs), which runs the
 command in a **new session with no controlling terminal**. This document is
-why, and how the crate's `forbid(unsafe)` shapes the mechanism.
+why, and how the crate's `forbid(unsafe)` shapes the mechanism. The runners
+that need their own stdio or environment take the same tiers through
+[`subprocess::spawn_shell_with`](../../src/subprocess.rs): the lifecycle hooks
+(`docs/extensions/hooks.md`), stdio MCP servers (`docs/extensions/mcp.md`),
+the plugin store's git (`docs/extensions/plugins.md`) and `/worktree`'s git
+(`docs/sessions/worktree.md`).
 
 ## The bug: `sudo` (and friends) hijack the TUI and hang
 

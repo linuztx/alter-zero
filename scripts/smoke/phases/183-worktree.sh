@@ -6,11 +6,12 @@
 #   1. after a turn, the menu names the checkout, the commit a new worktree
 #      checks out, and the uncommitted change that stays behind;
 #   2. Continue makes a detached checkout under the config home's
-#      worktrees/, lands in the same subdirectory, and carries the
-#      conversation on in a file of its own: a fork whose meta names the new
-#      directory and the original, and whose notice tells the model where it
-#      is now, where it was, that the uncommitted change was not copied and
-#      to make a branch before committing;
+#      worktrees/, its post-checkout hook run with no terminal to reach,
+#      lands in the same subdirectory, and carries the conversation on in a
+#      file of its own: a fork whose meta names the new directory and the
+#      original, and whose notice tells the model where it is now, where it
+#      was, that the uncommitted change was not copied and to make a branch
+#      before committing;
 #   3. Browse opens on the main checkout, and its Resume brings the first
 #      conversation back there, recording nothing new;
 #   4. Browse then opens on the worktree, and Remove (Cancel first) removes
@@ -33,6 +34,15 @@ git -C "$WT_REPO" add src/main.rs README.md
 git -C "$WT_REPO" commit -qm "Initial worktree fixture"
 git -C "$WT_REPO" branch -M main
 printf 'not committed\n' >>"$WT_REPO/README.md"
+# A post-checkout hook that reaches for the terminal, as a prompt would. git
+# runs it while a worktree is made, detached from the app's terminal, so it
+# must find none: one it found would draw over the screen and read the keys.
+WT_TTY_LOG="$SMOKE_TMP/hook-tty.log"
+cat >"$WT_REPO/.git/hooks/post-checkout" <<HOOK
+#!/bin/sh
+if (true </dev/tty) 2>/dev/null; then echo terminal; else echo none; fi >>'$WT_TTY_LOG'
+HOOK
+chmod +x "$WT_REPO/.git/hooks/post-checkout"
 WT_REAL="$(cd "$WT_REPO" && pwd -P)"
 WT_HEAD="$(git -C "$WT_REPO" rev-parse HEAD)"
 WT_SHORT="${WT_HEAD:0:7}"
@@ -177,6 +187,7 @@ expect_eq "$(printf '%s\n' "$wt_listed_after" | tail -1)" "${wt_checkout:-}" "gi
 expect_eq "$wt_detached" "detached" "the new checkout is on a branch"
 expect_eq "$wt_at" "$WT_HEAD" "the new checkout is not at HEAD"
 expect_eq "$wt_readme" "committed" "the uncommitted change was copied into the new checkout"
+expect_eq "$(head -1 "$WT_TTY_LOG" 2>/dev/null)" "none" "the post-checkout hook reached the app's terminal"
 expect_has "$wt_landed" -F "❯ $USER_MSG" "the conversation did not carry into the worktree"
 expect_has "$wt_landed" -F "$EXPECT_REPLY" "the reply did not carry into the worktree"
 expect_eq "$(wt_meta "${wt_fork:-/nonexistent}" cwd)" "${wt_checkout:-}/src" "the fork's meta does not name the subdirectory it landed in"

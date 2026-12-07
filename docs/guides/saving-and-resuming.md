@@ -147,7 +147,10 @@ there are. Run `git switch -c <name>` in the worktree when the work deserves a
 branch. New worktrees go under `~/.alter-zero/worktrees` (set
 `ALTER_ZERO_WORKTREES_DIR` to keep them elsewhere), and the session lands in
 the same subdirectory you were in. Making one runs your git hooks and filters,
-Git LFS included, as `git worktree add` would, and **Esc** cancels it.
+Git LFS included, as `git worktree add` would, and **Esc** cancels it. They run
+without your terminal, so one that would ask for something there, such as ssh
+wanting a key's passphrase for an LFS download, fails instead: load the key
+into your ssh agent first.
 
 After a switch the screen is redrawn with the new directory in the banner, and
 a note tells the agent where it is now. What you saved for a directory, such as

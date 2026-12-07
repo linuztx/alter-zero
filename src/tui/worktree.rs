@@ -4,10 +4,12 @@
 //!
 //! The git runs go to worker threads and answer on the loop's `worktree_rx`
 //! with the round they were asked under, which the page checks (AGENTS.md
-//! *Slow work runs on workers*). A creation can be stopped: its git is
-//! signalled and what it made is removed. One the page no longer waits for
-//! comes back as `Action::DiscardWorktree` and is removed the same way —
-//! only ever a checkout under the worktrees root, which this app made.
+//! *Slow work runs on workers*). Each starts detached from the terminal, as
+//! every shell child does ([`run`], `docs/tools/tty-detach.md`). A creation
+//! can be stopped: its git is signalled and what it made is removed. One the
+//! page no longer waits for comes back as `Action::DiscardWorktree` and is
+//! removed the same way — only ever a checkout under the worktrees root,
+//! which this app made.
 //!
 //! A switch is checked here — the gates again, the directory still there, a
 //! conversation to resume taken and read — and then ends the loop. The
@@ -16,6 +18,7 @@
 //! ([`Carried`]): the one stdin reader (AGENTS.md invariant 1), the herdr
 //! pane, and the conversation when it carries on.
 
+use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -183,9 +186,15 @@ impl Session<'_> {
         let sessions = self.recorder.root().map(Path::to_path_buf);
         // The conversation on screen is not one to resume.
         let shown = self.recorder.active_path().map(Path::to_path_buf);
+        let helper = self.registry.detach_helper();
         thread::spawn(move || {
-            let outcome =
-                read_repository(&cwd, home.as_deref(), sessions.as_deref(), shown.as_deref());
+            let outcome = read_repository(
+                helper.as_deref(),
+                &cwd,
+                home.as_deref(),
+                sessions.as_deref(),
+                shown.as_deref(),
+            );
             let _ = tx.send(WorktreeResult::Read { round, outcome });
         });
     }
@@ -198,8 +207,9 @@ impl Session<'_> {
         self.worktree_cancel = Some(cancel.clone());
         let tx = self.worktree_tx.clone();
         let root = config::worktrees_root();
+        let helper = self.registry.detach_helper();
         thread::spawn(move || {
-            let outcome = create(&source, root.as_deref(), &cancel);
+            let outcome = create(helper.as_deref(), &source, root.as_deref(), &cancel);
             let _ = tx.send(WorktreeResult::Created { round, outcome });
         });
     }
@@ -218,8 +228,9 @@ impl Session<'_> {
         let tx = self.worktree_tx.clone();
         let repo = self.cwd.clone();
         let root = config::worktrees_root();
+        let helper = self.registry.detach_helper();
         thread::spawn(move || {
-            let outcome = remove(&repo, &path, root.as_deref());
+            let outcome = remove(helper.as_deref(), &repo, &path, root.as_deref());
             let _ = tx.send(WorktreeResult::Removed {
                 round,
                 path,
@@ -235,7 +246,8 @@ impl Session<'_> {
             return;
         };
         let repo = self.cwd.clone();
-        thread::spawn(move || discard(&repo, &checkout, &root));
+        let helper = self.registry.detach_helper();
+        thread::spawn(move || discard(helper.as_deref(), &repo, &checkout, &root));
     }
 
     /// [`Action::CopyWorktreePath`]: the checkout's directory onto the
@@ -486,15 +498,21 @@ impl Session<'_> {
 
 /// Read the repository `cwd` is in, for the menu: its checkouts with what
 /// each has checked out and changed, the commits a detached one alone
-/// holds, and the newest conversation recorded in each.
+/// holds, and the newest conversation recorded in each. `helper` is the
+/// detach helper every git here starts through ([`run`]).
 fn read_repository(
+    helper: Option<&Path>,
     cwd: &Path,
     home: Option<&Path>,
     sessions: Option<&Path>,
     shown: Option<&Path>,
 ) -> Result<WorktreeRepo, String> {
-    let located = read(cwd, &["rev-parse", "--show-toplevel", "--show-prefix"])
-        .map_err(|error| refusal(&error))?;
+    let located = read(
+        helper,
+        cwd,
+        &["rev-parse", "--show-toplevel", "--show-prefix"],
+    )
+    .map_err(|error| refusal(&error))?;
     let mut lines = located.split(|&byte| byte == b'\n');
     let top = lines
         .next()
@@ -506,6 +524,7 @@ fn read_repository(
     // directory is: git prints them as they were given.
     let current = canonical(&top);
     let head = read(
+        helper,
         &current,
         &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
     )
@@ -514,8 +533,8 @@ fn read_repository(
     .filter(|head| !head.is_empty())
     .ok_or_else(|| NO_COMMIT.to_string())?;
     // `-z` is git 2.36's; an older git lists the same records a line each.
-    let listing = read(&current, &["worktree", "list", "--porcelain", "-z"])
-        .or_else(|_| read(&current, &["worktree", "list", "--porcelain"]))?;
+    let listing = read(helper, &current, &["worktree", "list", "--porcelain", "-z"])
+        .or_else(|_| read(helper, &current, &["worktree", "list", "--porcelain"]))?;
     let mut entries = worktree::parse_worktree_list(&listing);
     for entry in &mut entries {
         entry.path = canonical(&entry.path);
@@ -524,7 +543,7 @@ fn read_repository(
         || worktree::checkout_name(&current, false),
         |main| worktree::checkout_name(&main.path, main.bare),
     );
-    let changed = changed_in(&current).unwrap_or(0);
+    let changed = changed_in(helper, &current).unwrap_or(0);
     let paths: Vec<PathBuf> = entries.iter().map(|entry| entry.path.clone()).collect();
     let recorded = list_sessions(sessions, shown);
     let newest = worktree::newest_conversations(&paths, &recorded);
@@ -536,12 +555,12 @@ fn read_repository(
             let changed = if entry.path == current {
                 Some(changed)
             } else if present {
-                changed_in(&entry.path)
+                changed_in(helper, &entry.path)
             } else {
                 None
             };
             let unreachable = match &entry.head {
-                Some(head) if entry.detached => unreachable_from(&current, head),
+                Some(head) if entry.detached => unreachable_from(helper, &current, head),
                 _ => 0,
             };
             WorktreeCheckout {
@@ -570,8 +589,9 @@ fn read_repository(
 
 /// How many paths have changes in the checkout at `dir` — untracked files
 /// too, which a new worktree does not get either.
-fn changed_in(dir: &Path) -> Option<usize> {
+fn changed_in(helper: Option<&Path>, dir: &Path) -> Option<usize> {
     read(
+        helper,
         dir,
         &["status", "--porcelain", "-z", "--untracked-files=normal"],
     )
@@ -581,8 +601,9 @@ fn changed_in(dir: &Path) -> Option<usize> {
 
 /// How many commits `head` has that no branch, tag or remote branch
 /// reaches — what removing a checkout detached at it would lose.
-fn unreachable_from(repo: &Path, head: &str) -> usize {
+fn unreachable_from(helper: Option<&Path>, repo: &Path, head: &str) -> usize {
     read(
+        helper,
         repo,
         &[
             "rev-list",
@@ -615,6 +636,7 @@ fn refusal(error: &str) -> String {
 /// the worktrees root, then `git worktree add --detach` at the commit the
 /// page showed. Whatever a failed or stopped creation made is removed.
 fn create(
+    helper: Option<&Path>,
     source: &WorktreeSource,
     root: Option<&Path>,
     cancel: &CancelToken,
@@ -635,8 +657,8 @@ fn create(
         Some(locale) => command.env("LC_ALL", locale),
         None => command.env_remove("LC_ALL"),
     };
-    if let Err(error) = run(command, CREATE_TIMEOUT, Some(cancel)) {
-        roll_back(&source.repo, &checkout);
+    if let Err(error) = run(command, helper, CREATE_TIMEOUT, Some(cancel)) {
+        roll_back(helper, &source.repo, &checkout);
         return Err(error);
     }
     // The subdirectory the session was in, when the commit has it.
@@ -671,10 +693,15 @@ fn claim(root: &Path, name: &str) -> Result<PathBuf, String> {
 /// `git worktree remove` without `--force`, so git still refuses a
 /// checkout with changes and says why. A checkout this app made leaves an
 /// empty bucket behind, which goes too.
-fn remove(repo: &Path, path: &Path, root: Option<&Path>) -> Result<(), String> {
+fn remove(
+    helper: Option<&Path>,
+    repo: &Path,
+    path: &Path,
+    root: Option<&Path>,
+) -> Result<(), String> {
     let mut command = git(repo);
     command.args(["worktree", "remove"]).arg(path);
-    run(command, REMOVE_TIMEOUT, None)?;
+    run(command, helper, REMOVE_TIMEOUT, None)?;
     if let Some(root) = root.map(canonical)
         && worktree::managed_checkout_of(&root, path).as_deref() == Some(path)
         && let Some(bucket) = path.parent()
@@ -686,22 +713,22 @@ fn remove(repo: &Path, path: &Path, root: Option<&Path>) -> Result<(), String> {
 
 /// Remove a worktree this app made that nothing will use. Anything that is
 /// not a checkout under `root` is left alone.
-fn discard(repo: &Path, checkout: &Path, root: &Path) {
+fn discard(helper: Option<&Path>, repo: &Path, checkout: &Path, root: &Path) {
     let root = canonical(root);
     if worktree::managed_checkout_of(&root, checkout).as_deref() == Some(checkout) {
-        roll_back(repo, checkout);
+        roll_back(helper, repo, checkout);
     }
 }
 
 /// Undo a creation: git forgets the checkout — forced twice, past the lock
 /// a creation holds while it runs — and its bucket goes with whatever a
 /// stopped checkout left in it.
-fn roll_back(repo: &Path, checkout: &Path) {
+fn roll_back(helper: Option<&Path>, repo: &Path, checkout: &Path) {
     let mut command = git(repo);
     command
         .args(["worktree", "remove", "--force", "--force"])
         .arg(checkout);
-    let _ = run(command, REMOVE_TIMEOUT, None);
+    let _ = run(command, helper, REMOVE_TIMEOUT, None);
     if let Some(bucket) = checkout.parent() {
         let _ = fs::remove_dir_all(bucket);
     }
@@ -714,26 +741,25 @@ fn canonical(path: &Path) -> PathBuf {
 }
 
 /// One read: `git {args}` in `dir`.
-fn read(dir: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
+fn read(helper: Option<&Path>, dir: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     let mut command = git(dir);
     command.args(args);
-    run(command, READ_TIMEOUT, None)
+    run(command, helper, READ_TIMEOUT, None)
 }
 
 /// Run `command` to its end, or until `timeout` or `cancel` stops it: its
-/// stdout when it succeeds, else what it said on stderr. It runs in a
-/// process group of its own, so a stop reaches what it started too — a
-/// hook, a filter.
+/// stdout when it succeeds, else what it said on stderr. It starts detached
+/// from the terminal ([`spawn_detached`]), `helper` being the detach
+/// helper, and leads a process group of its own, so a stop reaches what it
+/// started too — a hook, a filter.
 fn run(
-    mut command: Command,
+    command: Command,
+    helper: Option<&Path>,
     timeout: Duration,
     cancel: Option<&CancelToken>,
 ) -> Result<Vec<u8>, String> {
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut command, 0);
-    let mut child = command
-        .spawn()
-        .map_err(|error| format!("{SPAWN_FAILED}: {error}"))?;
+    let mut child =
+        spawn_detached(&command, helper).map_err(|error| format!("{SPAWN_FAILED}: {error}"))?;
     let stdout = Drain::start(child.stdout.take(), OUTPUT_LIMIT);
     let stderr = Drain::start(child.stderr.take(), ERROR_LIMIT);
     let started = Instant::now();
@@ -765,6 +791,69 @@ fn run(
     } else {
         Err(git_words(&said).unwrap_or_else(|| format!("git failed ({status})")))
     }
+}
+
+/// Start `command` the way every shell child starts
+/// (`docs/tools/tty-detach.md`): in a session of its own with no
+/// controlling terminal, stdin empty and output piped. A hook, filter or
+/// helper git runs that reaches for `/dev/tty` — a passphrase prompt, an
+/// `exec < /dev/tty` — then fails at once, rather than drawing over the
+/// screen and reading the user's keys, or stopping the creation until Esc.
+///
+/// The detach tiers start a shell line, so the program and its arguments
+/// ride in the environment ([`exec_line`]): none needs quoting, and a path
+/// may be any bytes. The program is looked up on `PATH` here, its relative
+/// entries skipped as for every program the app runs
+/// ([`find_on_path`](alter_zero::subprocess::find_on_path)), so a missing
+/// one is a spawn error, as a direct spawn's is.
+fn spawn_detached(command: &Command, helper: Option<&Path>) -> io::Result<Child> {
+    let named = Path::new(command.get_program());
+    let program = if named.components().count() > 1 {
+        named.to_path_buf()
+    } else {
+        alter_zero::subprocess::find_on_path(
+            &named.to_string_lossy(),
+            std::env::var_os("PATH").as_deref(),
+            alter_zero::subprocess::is_executable_file,
+        )
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("{} is not on PATH", named.display()),
+            )
+        })?
+    };
+    let words: Vec<&OsStr> = std::iter::once(program.as_os_str())
+        .chain(command.get_args())
+        .collect();
+    alter_zero::subprocess::spawn_shell_with(helper, &exec_line(words.len()), |shell| {
+        if let Some(dir) = command.get_current_dir() {
+            shell.current_dir(dir);
+        }
+        for (name, value) in command.get_envs() {
+            match value {
+                Some(value) => shell.env(name, value),
+                None => shell.env_remove(name),
+            };
+        }
+        for (index, word) in words.iter().enumerate() {
+            shell.env(word_variable(index), word);
+        }
+    })
+}
+
+/// The shell line that runs the `count` words [`spawn_detached`] put in the
+/// environment: read back into `"$@"`, unset so that git and its hooks
+/// don't inherit them, then exec'd.
+fn exec_line(count: usize) -> String {
+    let names: Vec<String> = (0..count).map(word_variable).collect();
+    let words: String = names.iter().map(|name| format!(" \"${name}\"")).collect();
+    format!("set --{words}; unset {}; exec \"$@\"", names.join(" "))
+}
+
+/// The variable that carries word `index` of a detached command.
+fn word_variable(index: usize) -> String {
+    format!("ALTER_ZERO_WORKTREE_WORD_{index}")
 }
 
 /// What git said went wrong: its `fatal:` and `error:` lines without the
@@ -848,5 +937,50 @@ impl Drain {
             }
         }
         std::mem::take(&mut *self.kept.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::ffi::OsStr;
+    use std::fs;
+    use std::os::unix::ffi::OsStrExt;
+    use std::process::Command;
+
+    use super::{NO_GIT, READ_TIMEOUT, SPAWN_FAILED, refusal, run};
+
+    #[test]
+    fn a_detached_command_keeps_its_words_environment_and_directory() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let mut command = Command::new("sh");
+        command
+            .current_dir(dir.path())
+            .arg("-c")
+            .arg(
+                r#"printf '%s|' "$@" "$KEPT" "${HOME-removed}" "${ALTER_ZERO_WORKTREE_WORD_0-unset}"; pwd -P"#,
+            )
+            .arg("sh")
+            .args(["two words", "it's", "$HOME", "a\nb"])
+            .arg(OsStr::from_bytes(b"\xff"))
+            .env("KEPT", "kept")
+            .env_remove("HOME");
+        let output = run(command, None, READ_TIMEOUT, None).expect("it runs");
+        let mut expected = b"two words|it's|$HOME|a\nb|\xff|kept|removed|unset|".to_vec();
+        let real = fs::canonicalize(dir.path()).expect("the directory resolves");
+        expected.extend_from_slice(real.as_os_str().as_bytes());
+        expected.push(b'\n');
+        assert_eq!(
+            String::from_utf8_lossy(&output),
+            String::from_utf8_lossy(&expected)
+        );
+        assert_eq!(output, expected);
+    }
+
+    #[test]
+    fn a_program_missing_from_path_could_not_be_run() {
+        let command = Command::new("alter-zero-no-such-program");
+        let error = run(command, None, READ_TIMEOUT, None).expect_err("nothing to run");
+        assert!(error.starts_with(SPAWN_FAILED), "{error}");
+        assert_eq!(refusal(&error), NO_GIT);
     }
 }

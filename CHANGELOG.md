@@ -25,7 +25,8 @@ release heading when a version is cut.
   with its branch, its changes and its newest conversation, to switch to,
   resume there, copy its path or remove; removing asks first and leaves git to
   refuse a worktree with uncommitted work. Esc cancels a worktree being made,
-  hooks and all. The conversation you leave stays saved where it was
+  hooks and all, and nothing they run can take over the terminal. The
+  conversation you leave stays saved where it was
   (`docs/sessions/worktree.md`).
 
 ### Fixed

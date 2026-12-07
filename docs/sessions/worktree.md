@@ -269,9 +269,20 @@ run in the C locale so their output parses the same everywhere; the checkout
 runs in the user's, which their hooks and filters see. To leave LFS files as
 pointers, set `GIT_LFS_SKIP_SMUDGE=1` before launching.
 
+Every git starts detached from the terminal, in a session of its own, through
+the tiers every shell child goes through (`docs/tools/tty-detach.md`). A hook,
+filter or helper that opens `/dev/tty` to ask something (ssh wanting a
+passphrase for an LFS download, a hook's `exec < /dev/tty`) fails at once.
+In the terminal's session it would draw over the screen and read the user's
+keys, or be stopped by the terminal and hold the checkout until Esc. The tiers
+start a shell line, so git's arguments reach it through the environment,
+unquoted and any bytes, and are unset before git starts. `git` itself is the
+first one on `PATH`, skipping relative entries, so a `git` file in a
+repository is never what runs.
+
 Every run has a time limit (15 seconds for a read, 30 minutes for a
-checkout, 5 minutes for a removal) and its own process group. Stopping one,
-for Esc or the limit, sends SIGTERM to the whole group, hooks and filters
+checkout, 5 minutes for a removal) and leads its own process group. Stopping
+one, for Esc or the limit, sends SIGTERM to the whole group, hooks and filters
 included, and SIGKILL two seconds later. Its output is read on the side and
 kept to a bound, so a chatty hook can neither block git nor fill memory.
 
@@ -357,7 +368,12 @@ for a page that moved on is rolled back, but only when it is one
 - `checkpoint::tests`: the exemption, and the state dir still refused around
   it.
 - `cli::tests`: the exit hint with and without `-C`.
+- `tui::worktree::tests` (`cargo test --bin alter-zero`): a detached run
+  hands its program awkward words, its environment and its directory
+  unchanged and leaves no carrier variable behind; a missing git is the page's
+  "could not be run".
 - Smoke phase 183 (`scripts/smoke/phases/183-worktree.sh`) makes a
-  repository, continues a conversation in a new worktree, checks the notice,
-  the fork's file and where the checkout went, resumes the first conversation
+  repository whose `post-checkout` hook reaches for the terminal, continues a
+  conversation in a new worktree, checks the hook found none, the notice, the
+  fork's file and where the checkout went, resumes the first conversation
   back in the main checkout, and removes the worktree.
