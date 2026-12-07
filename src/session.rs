@@ -120,6 +120,10 @@ pub struct SessionSummary {
     /// the picker's `Repo` filter compares; `None` outside a checkout, or in
     /// a file from before sessions recorded it.
     pub repo: Option<String>,
+    /// Whether the session was put away in the sessions root's `archived/`
+    /// folder: the `/resume` picker lists it only under `Archived`, and
+    /// `--continue` and `--resume {id}` don't find it.
+    pub archived: bool,
 }
 
 /// One JSONL line: the write-time stamp plus the tagged record — codex's
@@ -1704,6 +1708,19 @@ pub fn rollout_file_id(file_name: &str) -> Option<&str> {
         _ => b.is_ascii_digit(),
     });
     (stamp_ok && rest.as_bytes()[19] == b'-' && !id.is_empty()).then_some(id)
+}
+
+/// The `YYYY/MM/DD` folder, relative to the sessions root, that the recorder
+/// files a rollout of this name in ([`rollout_rel_path`]): the date in its
+/// stamp. Where `/resume` puts an archived session back
+/// (`docs/sessions/resume.md`); `None` for a name [`rollout_file_id`] rejects.
+#[must_use]
+pub fn rollout_day_dir(file_name: &str) -> Option<PathBuf> {
+    rollout_file_id(file_name)?;
+    // The stamp's shape is checked, so its date fields are ASCII digits.
+    let stamp = file_name.strip_prefix("rollout-")?;
+    let (year, month, day) = (stamp.get(..4)?, stamp.get(5..7)?, stamp.get(8..10)?);
+    Some(PathBuf::from(year).join(month).join(day))
 }
 
 /// The newest-updated session recorded in `cwd` — the `--continue` pick
@@ -3321,6 +3338,22 @@ mod tests {
             None
         );
         assert_eq!(rollout_file_id("rollout-2026-07-31T09-05-0-a.jsonl"), None);
+    }
+
+    #[test]
+    fn a_rollout_name_says_which_day_folder_it_was_filed_in() {
+        // Restoring an archived session puts it back where the recorder filed
+        // it, and the stamp in its name is that folder's date.
+        let rel = rollout_rel_path((2026, 7, 31), (9, 5, 3), "18a9f2c33d41e5b6-1a2b");
+        let name = rel.file_name().and_then(|n| n.to_str()).expect("a name");
+        assert_eq!(rollout_day_dir(name).as_deref(), rel.parent());
+        assert_eq!(rollout_day_dir(name), Some(PathBuf::from("2026/07/31")));
+        // A name without the recorded stamp has no folder to go back to.
+        assert_eq!(rollout_day_dir("rollout-notes.jsonl"), None);
+        assert_eq!(
+            rollout_day_dir("rollout-2026-07-31X09-05-03-abc.jsonl"),
+            None
+        );
     }
 
     // ===== the --continue pick (docs/cli/cli.md) =====

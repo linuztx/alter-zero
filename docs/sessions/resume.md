@@ -170,11 +170,16 @@ overlay machinery.
   message's text, whitespace flattened, `! ` prefix for shell) and
   `relative_age(secs)` (codex's `now`/`Ns ago`/`Nm ago`/`Nh ago`/`Nd ago`
   buckets). `SessionSummary { path, updated_secs, created_secs, cwd,
-  preview, id, branch, repo }` is what the picker holds: both sort keys as
-  scan-frozen seconds-ago values (the displayed age is `relative_age` of the
-  active key's value), the meta line's recorded cwd for the `Cwd` filter, its
-  id and branch, and the repository its `git` record names for the `Repo`
-  filter.
+  preview, id, branch, repo, archived }` is what the picker holds: both sort
+  keys as scan-frozen seconds-ago values (the displayed age is
+  `relative_age` of the active key's value), the meta line's recorded cwd
+  for the `Cwd` filter, its id and branch, the repository its `git` record
+  names for the `Repo` filter, and whether it was put away in the
+  `archived/` folder (the `Status` control's lists).
+- `rollout_day_dir(name)` is the `YYYY/MM/DD` folder a rollout of that name
+  is filed in — the date in its stamp, the inverse of `rollout_rel_path`'s
+  folders, checked by `rollout_file_id`'s shape — where restoring an
+  archived session puts it back.
 - The expanded row's read: `recent_lines(reader, mid_file, limit)` gives the
   newest `limit` non-blank lines of the user's and the assistant's messages,
   oldest first, each an `ExcerptLine { role, text, first }` — its whitespace
@@ -241,9 +246,10 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
 ### State + keys (app/resume.rs)
 
 - `View::ResumePicker` — a third view. `ResumePicker { sessions, selected,
-  query, cwd, repo, filter, sort, focus, density, expanded, excerpts,
-  reading, now }` state on `App` (`Some` while open); the
-  rows derive on demand (`ResumePicker::matches()` — the `Cwd`/`Repo`/`All` filter,
+  query, cwd, repo, filter, status, sort, focus, density, expanded,
+  excerpts, reading, now, error }` state on `App` (`Some` while open); the
+  rows derive on demand (`ResumePicker::matches()` — the sessions of the
+  active status, then the `Cwd`/`Repo`/`All` filter,
   then a case-insensitive substring of any field a session is remembered by:
   its preview, its id (what `--resume {id}` takes), the branch it began on,
   its cwd — then the active sort key's order), like the palette's
@@ -259,10 +265,13 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   (`Path::starts_with`, by components). `repo: Option<ResumeRepo { repo,
   root }>` is that checkout, which the boundary reads when the picker opens;
   outside one it is `None` and the Filter control offers only `Cwd` and
-  `All`. `ResumeSort { Updated (default), Created }`
-  picks the key, and `ResumeControl { Filter (initial), Sort }` is the
-  Tab-cycled focus ←/→ act on; any toggle reseats the selection, the list
-  restarting from its top. `ResumeDensity { Comfortable (default), Dense }`
+  `All`. `ResumeStatus { Active (default), Archived }` lists the sessions in
+  the dated folders or the ones put away in the `archived/` folder
+  (`SessionSummary::archived`), each under the same filter, search and sort.
+  `ResumeSort { Updated (default), Created }` picks the key, and
+  `ResumeControl { Filter (initial), Status, Sort }` is the focus ←/→ act
+  on, Tab stepping it round in toolbar order and BackTab the other way; any
+  toggle reseats the selection, the list restarting from its top. `ResumeDensity { Comfortable (default), Dense }`
   is how much of each session the list shows — two lines or one — and an
   `app::Look` like the mascot and the spinner style: the boundary seeds it
   from `resume.json` (`config::adopt_look`, this directory's choice or the
@@ -284,6 +293,20 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   back), drops any other (a stray path, a picker closed since), and hands
   back the next read to start. `now`, the wall clock the boundary injects at
   open, dates the frozen ages.
+- **Archiving** (Ctrl+A): under `Active` it returns
+  `Action::ArchiveSession(path)` for the highlighted row, and under
+  `Archived` `Action::UnarchiveSession { path, resume: false }`; Enter
+  under `Archived` returns `UnarchiveSession { path, resume: true }` — put
+  back, then resumed — where under `Active` it returns `ResumeSession`. An
+  empty list returns nothing. The boundary moves the file and answers with
+  `session_moved(from, to, archived)`: the session takes its new path and
+  status, so it changes lists, its read excerpt is re-keyed to the new path,
+  a read still out for the old path is let go (its answer then matches no
+  `reading` and is dropped), the highlight keeps its row, clamped to the
+  list — the next session moves up under it — and the read the expanded row
+  needs next is handed back. Or it answers with
+  `set_resume_picker_error(message)`: `error`, shown in the search line's
+  place until the next key, which clears it before doing its own work.
 - `COMMANDS` gains `resume` ("Resume a saved chat") →
   `CommandEffect::Resume`. Running it while a turn is active returns
   `Action::Toast(RESUME_BUSY_NOTICE)` — a transient toast above the box (codex
@@ -294,10 +317,10 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   the backtrack prime, like `toggle_tool_view`).
 - `on_key_resume_picker`: ↑/↓ (and the composer's Ctrl+P/Ctrl+N) wrapping
   moves (`wrap_step`); PageUp/PageDown by
-  `RESUME_PAGE` (10 — the tool view's page); Home/End; **Tab/BackTab swap the
+  `RESUME_PAGE` (10 — the tool view's page); Home/End; **Tab/BackTab move the
   toolbar focus and ←/→ step the focused control's value** (Filter
-  Cwd → Repo → All, wrapping, `Repo` skipped outside a checkout; Sort
-  Updated↔Created — reseating the selection); plain chars
+  Cwd → Repo → All, wrapping, `Repo` skipped outside a checkout; Status
+  Active↔Archived; Sort Updated↔Created — reseating the selection); plain chars
   append to `query` + reset `selected`; Backspace pops; Esc clears a
   non-empty query first — the session it had highlighted stays highlighted
   in the whole list, so clearing a search never loses the place — else
@@ -308,7 +331,9 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   returns `Action::SaveResumeDensity` (the global Ctrl+O lets it through
   here, since the transcript pager can never open over the picker — both
   views share the alt screen); Ctrl+E expands or folds the highlighted
-  session (above). A bracketed paste joins the query via
+  session, and Ctrl+A archives or restores it (above). Tab steps the
+  toolbar focus Filter → Status → Sort and round, BackTab back, and ←/→ on
+  `Status` switch `Active`↔`Archived`. A bracketed paste joins the query via
   `paste_into_resume_search` (codex's `normalize_pasted_search_query` —
   whitespace runs collapse to single spaces, a separating space before a
   non-empty append, whitespace-only pastes ignored).
@@ -320,7 +345,10 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
 
 ### The loop (main.rs)
 
-- `Action::OpenResumePicker` → scan, `app.open_resume_picker(sessions)`,
+- `Action::OpenResumePicker` → scan the dated folders (`list_sessions`)
+  and the `archived/` folder (`list_archived`: the same mtime order, caps
+  and head reads, each summary marked archived, the file being recorded left
+  out of both), `app.open_resume_picker(sessions)`,
   seed the density, the checkout (`tui::resume::picker_repo` — `git_info`'s
   few small reads of the cwd's `.git`, the repository and the top formatted
   as the recorder writes them, so they compare as recorded) and the clock,
@@ -339,6 +367,23 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   once, and a frame is booked — the overlay repaints on it. A tail that
   holds no message text, one vast tool output, shows `No messages to show`
   rather than reading further back.
+- `Action::ArchiveSession(path)` → `tui::resume::archive_session` moves the
+  file into the sessions root's `archived/` folder (`RESUME_ARCHIVED_DIR`),
+  and `Action::UnarchiveSession { path, resume }` →
+  `tui::resume::restore_session` back into the dated folder its name gives
+  (`session::rollout_day_dir`), then, with `resume`, on to the resume below
+  from there. Both take the session's lock for the move
+  (`docs/sessions/session-lock.md`): a conversation another alter-zero has
+  open is refused — moved from under it, its recorder would go on writing
+  where the file no longer is — as is a move onto a file already there. The
+  move is a rename, so the file keeps its mtime and sorts where it did; the
+  lock's hidden sidecar stays where it was, as sidecars are never deleted.
+  `archived` isn't numeric, so neither the listing's date walk nor the CLI
+  id finder looks inside: `--continue` and `--resume {id}` don't find an
+  archived session (`--resume` with its file's path still opens it). The
+  answer goes to `App::session_moved` — whose next read, if any, starts —
+  or, as `Can't archive: …` / `Can't restore: …`, to
+  `App::set_resume_picker_error`; the key's own frame repaints the picker.
 - `Action::ResumeSession(path)` → open the file and read it in one pass
   (`session::parse_rollout`) at the boundary — `--resume` and `--continue`
   run the same read in `tui::startup`, before the terminal boots, and hand
@@ -376,9 +421,10 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
 ```
   Resume a previous session                  ← the page title (bold gradient)
                                              ← gaps, while rows are spare
-  Filter:  Cwd  Repo  All    Sort:  Updated  Created
+  Filter:  Cwd  Repo  All   Status:  Active  Archived   Sort:  Updated  Created
                                              ← the toolbar: each value a chip
-  Type to search                             ← or `Search: {query}`
+  Type to search                             ← or `Search: {query}`, or a
+                                               refusal in red
 
   › fix the wrap bug in ui.rs                ← the selected session: both
     5m ago      ⎇ main                         lines tinted across the list
@@ -387,7 +433,7 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
     2h ago      ~/src/website          ⎇ feat/x
   …                                          ← or an empty state
 ─────────────────────────────── 1 / 3 · 100% ─
-  enter resume · esc start new · tab focus · ←/→ change
+  enter resume · esc start new · ctrl+a archive · tab focus · ←/→ change
   ↑/↓ browse · ctrl+o dense · ctrl+e expand · pgup/pgdn page
 ```
 
@@ -399,14 +445,19 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   `RESUME_MIN_LIST_ROWS` (6); a 12-row screen has none. The list sits two
   columns in from each edge, so the selection tint reads as a card under the
   page's text rather than a band across the screen.
-- **Toolbar.** Its own row: dim `Filter:` and `Sort:` labels, each value a
-  ` {label} ` chip — `Repo` only inside a checkout — the focused control's
-  chosen value the accent chip
+- **Toolbar.** Its own row: dim `Filter:`, `Status:` and `Sort:` labels,
+  each value a ` {label} ` chip — `Repo` only inside a checkout — the
+  focused control's chosen value the accent chip
   (`resume_focus_bg`/`_fg`, the ↓-focused footer segment's pair), the other
-  control's chosen value a quieter, bold chip on the user bubble's ground
-  (`resume_choice_bg`/`_fg`), the values not chosen dim text. Too wide, it
-  keeps each control's chosen value (`Filter: Cwd   Sort: Updated`), then
-  only the focused control's.
+  controls' chosen values a quieter, bold chip on the user bubble's ground
+  (`resume_choice_bg`/`_fg`), the values not chosen dim text. The controls
+  are `RESUME_TOOLBAR_GAP` (two columns) apart, so all three, `Repo`
+  included, fit 80 columns. Too wide, it keeps each control's chosen value
+  (`Filter: Cwd   Status: Active   Sort: Updated`), then only the focused
+  control's.
+- **Search line.** The dim `Type to search`, or `Search: ` and the query in
+  the accent — or, until the next key, why a session could not be archived
+  or restored, in the error colour, `…`-cut to the width.
 - **Rows.** Two lines a session, a blank row between sessions. The first is
   the marker (`› `, spaces when unselected) and the preview, `…`-cut. The
   second is the **active sort key's** age padded to `RESUME_AGE_WIDTH` (12),
@@ -472,8 +523,9 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   pager's measure); ` {n}/{total} · {pct}% ` then ` {pct}% ` on a narrow
   screen, so a dash stays at each end; bare over an empty list.
 - **Hints.** Two rows, each key in the accent beside its dim label, joined
-  by ` · `: what the keys do (`enter resume`, `esc …`, `tab focus`,
-  `←/→ change`) over how to move and look (`↑/↓ browse`, `ctrl+o dense` or
+  by ` · `: what the keys do (`enter resume`, `esc …`, `ctrl+a archive` —
+  or `ctrl+a restore` under `Archived`, and neither over an empty list —
+  `tab focus`, `←/→ change`) over how to move and look (`↑/↓ browse`, `ctrl+o dense` or
   `ctrl+o comfortable` — the density it switches to — `ctrl+e expand` or
   `ctrl+e collapse`, `pgup/pgdn page`). The Esc
   hint says what Esc will do — `clear search` while a query is typed,
@@ -484,7 +536,9 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
 - **Empty.** `No sessions yet` (nothing saved), `No sessions in this
   directory` (sessions saved elsewhere, none here, nothing typed — the `Cwd`
   filter hid them), `No sessions in this repository` (the same under
-  `Repo`), `No results for your search`.
+  `Repo`), `No results for your search`; under `Archived`, `No archived
+  sessions`, `No archived sessions in this directory` and `No archived
+  sessions in this repository`.
 
 ## Known divergences from codex
 
@@ -546,7 +600,9 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   tools, errors, notices and the meta left out, whitespace flattened), marks
   where each message begins, steps over the fragment a mid-file read starts
   in and over a line that isn't UTF-8;
-  `rollout_rel_path` zero-pads and swaps `:` for `-`. `parse_rollout` reads
+  `rollout_rel_path` zero-pads and swaps `:` for `-`, and `rollout_day_dir`
+  gives back its folder from the name (none for a name without the
+  stamp). `parse_rollout` reads
   what the four whole-text readers it replaced (kept verbatim as the oracle)
   read, on every fixture shape and on mixed files, whole or a byte at a time,
   and fails where `read_to_string` failed; `scan_head` finds the meta and
@@ -579,8 +635,14 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   sessions that recorded the repository from any directory or worktree and
   older ones from under the checkout, but no other repository's; outside a
   checkout the control skips `Repo`; Tab moves the toolbar
-  focus and ←/→ toggle the focused control (`Created` re-orders by the
-  start stamp);
+  focus round its three controls and BackTab back, and ←/→ toggle the
+  focused control (`Created` re-orders by the start stamp, `Archived` lists
+  only the archived sessions); Ctrl+A asks to archive the highlighted
+  session, or under `Archived` to restore it, Enter there to restore and
+  resume it, and an empty list asks for nothing; a moved session changes
+  lists under its new path, the highlight keeping its row, takes its read
+  excerpt along, lets a read still out for it go and hands back the next
+  read; a refusal shows until the next key;
   `load_session` installs history, returns to the conversation view, and
   clears queued/streaming leftovers into discarded images.
 - `ui`: `render_resume_picker` — the title, toolbar, search and list rows
@@ -604,13 +666,21 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   oldest message lines given up to fit a short list, a dense row expanding
   under its one line — and the `ctrl+e` hint following it; the `Repo` chip
   inside a checkout, chosen and compact, and the empty repository's
-  placeholder. `wrap`: `ellipsize_start` keeps a tail by columns.
+  placeholder; the `Status` chips, chosen and compact and focused alone, a
+  refusal in red in the search line's place, the archived list and its
+  three empty states, and the `ctrl+a` hint following the status and
+  leaving an empty list. `wrap`: `ellipsize_start` keeps a tail by columns.
 - `tui::resume`: a listed session carries its meta line's id, branch and
   repository; the picker reads the checkout it opened in — its repository
   as sessions record it and its top — and none outside one; the
   expanded row's read takes only a rollout's tail — a fragment it starts in
   dropped, a line it starts right at kept — and calls a file it can't open
-  unreadable.
+  unreadable; the dated folders and the `archived/` folder list apart, the
+  file being recorded left out; archiving moves a session into
+  `archived/` and restoring moves it back to the folder its name dates it
+  to, its text unchanged; neither moves a session whose lock another
+  holder has, nor onto a file already there; and a file named unlike a
+  session has no folder to go back to.
 - `scripts/smoke.sh` Phase 31 (the I/O boundary): with
   `ALTER_ZERO_SESSIONS_DIR` pointed at a temp dir — a turn writes a rollout
   file (meta + user + assistant lines); a second launch's `/resume` picker
@@ -628,6 +698,13 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   Ctrl+E expands the session — its id, its dated last change, the user's
   message and the reply's closing line read from the file's tail — and a
   second Ctrl+E folds it.
+  Phase 183 archives in the picker: of two rollouts written by hand, Ctrl+A
+  moves the highlighted one's file to `archived/` and the list keeps the
+  other; Tab and → list it under `Archived`, where Ctrl+A moves it back to
+  its dated folder; archived again, Enter there moves it back and resumes
+  it, repainted inline; and a second instance's picker, while the first has
+  that conversation open, refuses to archive it — the red line, the file in
+  place — until the next key clears the line.
   Phase 118 drives the model side of a resume — a conversation comes back
   on the model its file records, not the directory's current entry
   (`docs/sessions/session-model.md`).

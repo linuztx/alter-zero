@@ -1,7 +1,7 @@
 //! The full-screen `/resume` session picker. See `docs/sessions/resume.md`.
 //!
-//! One page, top to bottom: the title, the Filter/Sort toolbar, the search
-//! line — each with a gap under it while the screen has rows to spare — then
+//! One page, top to bottom: the title, the Filter/Status/Sort toolbar, the
+//! search line — each with a gap under it while the screen has rows to spare — then
 //! the session list, inset from both edges, and the bottom rule counting the
 //! selection over two rows of key hints. A session is two lines: what it
 //! began with, then its age, its directory (where that tells sessions apart)
@@ -46,6 +46,14 @@ const fn filter_label(filter: ResumeFilter) -> &'static str {
     }
 }
 
+/// The toolbar's label for a status.
+const fn status_label(status: ResumeStatus) -> &'static str {
+    match status {
+        ResumeStatus::Active => "Active",
+        ResumeStatus::Archived => "Archived",
+    }
+}
+
 /// The toolbar's label for a sort key.
 const fn sort_label(sort: ResumeSort) -> &'static str {
     match sort {
@@ -72,14 +80,16 @@ fn chip(label: &str, chosen: bool, focused: bool) -> Span<'static> {
     Span::styled(format!(" {label} "), style)
 }
 
-/// The toolbar row: every value of both controls when they fit — the
+/// The toolbar row: every value of the three controls when they fit — the
 /// Filter's `Repo` only inside a checkout — else each control's chosen
 /// value, else only the focused control's.
 fn toolbar_line(picker: &ResumePicker, width: u16) -> Line<'static> {
     let dim = Style::new().fg(menu_dim_color());
     let filter_focused = picker.focus == ResumeControl::Filter;
+    let status_focused = picker.focus == ResumeControl::Status;
     let sort_focused = picker.focus == ResumeControl::Sort;
     let filter_chip = chip(filter_label(picker.filter), true, filter_focused);
+    let status_chip = chip(status_label(picker.status), true, status_focused);
     let sort_chip = chip(sort_label(picker.sort), true, sort_focused);
     let mut full = vec![Span::styled("Filter: ", dim)];
     for filter in [ResumeFilter::Cwd, ResumeFilter::Repo, ResumeFilter::All] {
@@ -93,6 +103,18 @@ fn toolbar_line(picker: &ResumePicker, width: u16) -> Line<'static> {
         ));
     }
     full.extend([
+        Span::styled(RESUME_TOOLBAR_GAP, dim),
+        Span::styled("Status: ", dim),
+        chip(
+            status_label(ResumeStatus::Active),
+            picker.status == ResumeStatus::Active,
+            status_focused,
+        ),
+        chip(
+            status_label(ResumeStatus::Archived),
+            picker.status == ResumeStatus::Archived,
+            status_focused,
+        ),
         Span::styled(RESUME_TOOLBAR_GAP, dim),
         Span::styled("Sort: ", dim),
         chip(
@@ -110,13 +132,16 @@ fn toolbar_line(picker: &ResumePicker, width: u16) -> Line<'static> {
         Span::styled("Filter:", dim),
         filter_chip.clone(),
         Span::styled(RESUME_TOOLBAR_COMPACT_GAP, dim),
+        Span::styled("Status:", dim),
+        status_chip.clone(),
+        Span::styled(RESUME_TOOLBAR_COMPACT_GAP, dim),
         Span::styled("Sort:", dim),
         sort_chip.clone(),
     ];
-    let focused = if filter_focused {
-        vec![Span::styled("Filter:", dim), filter_chip]
-    } else {
-        vec![Span::styled("Sort:", dim), sort_chip]
+    let focused = match picker.focus {
+        ResumeControl::Filter => vec![Span::styled("Filter:", dim), filter_chip],
+        ResumeControl::Status => vec![Span::styled("Status:", dim), status_chip],
+        ResumeControl::Sort => vec![Span::styled("Sort:", dim), sort_chip],
     };
     let room = usize::from(width).saturating_sub(cols(RESUME_INDENT));
     let chosen = [full, compact]
@@ -128,11 +153,20 @@ fn toolbar_line(picker: &ResumePicker, width: u16) -> Line<'static> {
     Line::from(spans)
 }
 
-/// The search row: the dim placeholder, or the prompt and the query typed.
-fn search_line(query: &str) -> Line<'static> {
+/// The search row: the dim placeholder, or the prompt and the query typed —
+/// or, in their place until the next key, in red, why a session could not be
+/// archived or restored, cut to the `width`.
+fn search_line(picker: &ResumePicker, width: u16) -> Line<'static> {
     let dim = Style::new().fg(menu_dim_color());
+    let query = picker.query.as_str();
     let mut spans = vec![Span::raw(RESUME_INDENT)];
-    if query.is_empty() {
+    if let Some(error) = &picker.error {
+        let room = usize::from(width).saturating_sub(cols(RESUME_INDENT));
+        spans.push(Span::styled(
+            ellipsize(error, room),
+            Style::new().fg(error_color()),
+        ));
+    } else if query.is_empty() {
         spans.push(Span::styled(RESUME_SEARCH_PLACEHOLDER, dim));
     } else {
         spans.push(Span::styled(RESUME_SEARCH_PROMPT, dim));
@@ -145,16 +179,28 @@ fn search_line(query: &str) -> Line<'static> {
 }
 
 /// What the page shows where the list would be, when there is no row: with
-/// nothing typed, the filter hid every session.
+/// nothing typed, the filter hid every session of the status listed.
 fn empty_list_text(picker: &ResumePicker) -> &'static str {
-    if picker.sessions.is_empty() {
-        RESUME_NO_SESSIONS
+    let archived = picker.status == ResumeStatus::Archived;
+    if !picker
+        .sessions
+        .iter()
+        .any(|session| session.archived == archived)
+    {
+        if archived {
+            RESUME_NO_ARCHIVED
+        } else {
+            RESUME_NO_SESSIONS
+        }
     } else if !picker.query.is_empty() {
         RESUME_NO_MATCH
-    } else if picker.filter == ResumeFilter::Repo {
-        RESUME_NO_REPO_SESSIONS
     } else {
-        RESUME_NO_CWD_SESSIONS
+        match (picker.filter == ResumeFilter::Repo, archived) {
+            (true, false) => RESUME_NO_REPO_SESSIONS,
+            (true, true) => RESUME_NO_ARCHIVED_REPO,
+            (false, false) => RESUME_NO_CWD_SESSIONS,
+            (false, true) => RESUME_NO_ARCHIVED_CWD,
+        }
     }
 }
 
@@ -503,7 +549,8 @@ fn rule_label(selected: usize, len: usize, window: (usize, usize), width: u16) -
 }
 
 /// The two hint rows: what the picker's keys do now — Esc clears a search,
-/// else starts a new conversation over a fresh one, else goes back to it.
+/// else starts a new conversation over a fresh one, else goes back to it;
+/// Ctrl+A, offered while there is a row, archives or restores it.
 fn hint_lines(app: &App, picker: &ResumePicker, width: u16) -> Vec<Line<'static>> {
     let esc = if !picker.query.is_empty() {
         "clear search"
@@ -512,28 +559,40 @@ fn hint_lines(app: &App, picker: &ResumePicker, width: u16) -> Vec<Line<'static>
     } else {
         "back"
     };
-    let actions = [
-        Hint {
+    let archive = (!picker.matches().is_empty()).then_some(Hint {
+        key: "ctrl+a",
+        label: match picker.status {
+            ResumeStatus::Active => "archive",
+            ResumeStatus::Archived => "restore",
+        },
+        rank: 3,
+    });
+    let actions: Vec<Hint> = [
+        Some(Hint {
             key: "enter",
             label: "resume",
             rank: 0,
-        },
-        Hint {
+        }),
+        Some(Hint {
             key: "esc",
             label: esc,
             rank: 0,
-        },
-        Hint {
+        }),
+        archive,
+        Some(Hint {
             key: "tab",
             label: "focus",
             rank: 2,
-        },
-        Hint {
+        }),
+        Some(Hint {
             key: "←/→",
             label: "change",
             rank: 3,
-        },
-    ];
+        }),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     let movement = [
         Hint {
             key: "↑/↓",
@@ -641,7 +700,7 @@ pub fn render_resume_picker(area: Rect, buf: &mut Buffer, app: &App) {
         return;
     };
     Paragraph::new(toolbar_line(picker, area.width)).render(toolbar_area, buf);
-    Paragraph::new(search_line(&picker.query)).render(search_area, buf);
+    Paragraph::new(search_line(picker, area.width)).render(search_area, buf);
 
     // The list sits in from both edges, so the selection tint reads as a
     // card under the page's text rather than a band across the screen.

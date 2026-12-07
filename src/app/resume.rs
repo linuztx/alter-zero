@@ -1,5 +1,6 @@
-//! The `/resume` session picker: its filter/sort toolbar state, the search
-//! query, and loading a rollout file back into history. See `docs/sessions/resume.md`.
+//! The `/resume` session picker: its filter/status/sort toolbar state, the
+//! search query, archiving, and loading a rollout file back into history.
+//! See `docs/sessions/resume.md`.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -47,15 +48,42 @@ pub struct ResumeRepo {
     pub root: String,
 }
 
-/// Which toolbar control ←/→ act on, moved by Tab. Two controls, so Tab
-/// and BackTab both just swap.
+/// Which sessions the `/resume` picker lists — the toolbar's `Status:`
+/// control: the ones in use, or the ones put away with Ctrl+A.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ResumeStatus {
+    /// Sessions in the dated folders (the default).
+    #[default]
+    Active,
+    /// Sessions in the sessions root's `archived/` folder.
+    Archived,
+}
+
+/// Which toolbar control ←/→ act on, moved by Tab (forward) and BackTab,
+/// round the toolbar's order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ResumeControl {
     /// The `Filter:` control (the initial focus).
     #[default]
     Filter,
+    /// The `Status:` control.
+    Status,
     /// The `Sort:` control.
     Sort,
+}
+
+impl ResumeControl {
+    /// The controls in toolbar order.
+    const ORDER: [Self; 3] = [Self::Filter, Self::Status, Self::Sort];
+
+    /// The control `delta` steps round from this one.
+    fn step(self, delta: isize) -> Self {
+        let at = Self::ORDER
+            .iter()
+            .position(|control| *control == self)
+            .unwrap_or(0);
+        Self::ORDER[wrap_step(at, Self::ORDER.len(), delta)]
+    }
 }
 
 /// How much of each session the `/resume` list shows — switched by Ctrl+O
@@ -153,6 +181,9 @@ pub struct ResumePicker {
     pub repo: Option<ResumeRepo>,
     /// The active directory filter (`Cwd` by default).
     pub filter: ResumeFilter,
+    /// Whether the active sessions are listed or the archived ones
+    /// (`Active` by default).
+    pub status: ResumeStatus,
     /// The active sort key (`Updated` by default).
     pub sort: ResumeSort,
     /// The toolbar control Tab focus is on (←/→ toggle its value).
@@ -173,22 +204,29 @@ pub struct ResumePicker {
     /// what the frozen ages count back from, so the expanded row can date
     /// them. Injected at open; `0` until then.
     pub now: i64,
+    /// Why the boundary could not archive or restore a session, shown in the
+    /// search line's place until the next key.
+    pub error: Option<String>,
 }
 
 impl ResumePicker {
-    /// The rows the picker shows: the [`filter`]-passing sessions matching
-    /// the query (a case-insensitive substring of the preview, the session
-    /// id, the branch or the cwd; every session for an empty query),
-    /// ordered by the active [`sort`] key, newest first.
+    /// The rows the picker shows: the sessions of the active [`status`]
+    /// that pass the [`filter`] and match the query (a case-insensitive
+    /// substring of the preview, the session id, the branch or the cwd; every
+    /// session for an empty query), ordered by the active [`sort`] key,
+    /// newest first.
     ///
+    /// [`status`]: ResumePicker::status
     /// [`filter`]: ResumePicker::filter
     /// [`sort`]: ResumePicker::sort
     #[must_use]
     pub fn matches(&self) -> Vec<&SessionSummary> {
         let query = self.query.to_lowercase();
+        let archived = self.status == ResumeStatus::Archived;
         let mut rows: Vec<&SessionSummary> = self
             .sessions
             .iter()
+            .filter(|session| session.archived == archived)
             .filter(|session| self.passes_filter(session))
             .filter(|session| query.is_empty() || matches_query(session, &query))
             .collect();
@@ -317,9 +355,12 @@ impl App {
         let Some(picker) = self.resume_picker.as_mut() else {
             return Action::None;
         };
+        // A refusal shows until the next key, which then does its own work.
+        picker.error = None;
         let len = picker.matches().len();
         let last = len.saturating_sub(1);
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let archived = picker.status == ResumeStatus::Archived;
         match key.code {
             KeyCode::Up => picker.selected = wrap_step(picker.selected, len, -1),
             KeyCode::Down => picker.selected = wrap_step(picker.selected, len, 1),
@@ -330,15 +371,36 @@ impl App {
                 return Action::SaveResumeDensity(picker.density);
             }
             KeyCode::Char('e') if ctrl => picker.expanded = !picker.expanded,
+            // Ctrl+A puts the highlighted session away, or, under Archived,
+            // back; the boundary moves the file.
+            KeyCode::Char('a') if ctrl => {
+                if let Some(selected) = picker.matches().get(picker.selected) {
+                    let path = selected.path.clone();
+                    return if archived {
+                        Action::UnarchiveSession {
+                            path,
+                            resume: false,
+                        }
+                    } else {
+                        Action::ArchiveSession(path)
+                    };
+                }
+            }
             KeyCode::PageUp => picker.selected = picker.selected.saturating_sub(RESUME_PAGE),
             KeyCode::PageDown => picker.selected = (picker.selected + RESUME_PAGE).min(last),
             KeyCode::Home => picker.selected = 0,
             KeyCode::End => picker.selected = last,
             KeyCode::Enter => {
-                // Resume the highlighted (filtered) row; an empty list has
-                // nothing to resume and the picker stays up.
+                // Resume the highlighted (filtered) row — an archived one
+                // once it is back; an empty list has nothing to resume and
+                // the picker stays up.
                 if let Some(selected) = picker.matches().get(picker.selected) {
-                    return Action::ResumeSession(selected.path.clone());
+                    let path = selected.path.clone();
+                    return if archived {
+                        Action::UnarchiveSession { path, resume: true }
+                    } else {
+                        Action::ResumeSession(path)
+                    };
                 }
             }
             KeyCode::Esc => {
@@ -366,19 +428,21 @@ impl App {
                 picker.query.pop();
                 picker.selected = 0;
             }
-            // The Filter/Sort toolbar: Tab moves the focus between the two
-            // controls (BackTab too — prev == next with two), and ←/→ step
-            // the focused control's value, reseating the selection like a
-            // query edit (the rows re-derive).
-            KeyCode::Tab | KeyCode::BackTab => {
-                picker.focus = match picker.focus {
-                    ResumeControl::Filter => ResumeControl::Sort,
-                    ResumeControl::Sort => ResumeControl::Filter,
-                };
-            }
+            // The Filter/Status/Sort toolbar: Tab moves the focus round the
+            // three controls (BackTab the other way), and ←/→ step the
+            // focused control's value, reseating the selection like a query
+            // edit (the rows re-derive).
+            KeyCode::Tab => picker.focus = picker.focus.step(1),
+            KeyCode::BackTab => picker.focus = picker.focus.step(-1),
             KeyCode::Left | KeyCode::Right => {
                 match picker.focus {
                     ResumeControl::Filter => picker.step_filter(key.code == KeyCode::Right),
+                    ResumeControl::Status => {
+                        picker.status = match picker.status {
+                            ResumeStatus::Active => ResumeStatus::Archived,
+                            ResumeStatus::Archived => ResumeStatus::Active,
+                        };
+                    }
                     ResumeControl::Sort => {
                         picker.sort = match picker.sort {
                             ResumeSort::Updated => ResumeSort::Created,
@@ -437,6 +501,45 @@ impl App {
         picker.reading = None;
         picker.excerpts.insert(path.to_path_buf(), excerpt);
         self.resume_excerpt_request()
+    }
+
+    /// The boundary moved the session file at `from` to `to`: put away in
+    /// the `archived/` folder (`archived`) or back in its dated one. The
+    /// session changes lists under its new path and takes what was read of
+    /// it along; the highlight keeps its row, clamped to the list, and the
+    /// read the expanded row needs next is handed back
+    /// ([`resume_excerpt_request`]). A read still out for the old path is
+    /// let go, its answer dropped. A path the picker doesn't list changes
+    /// nothing.
+    ///
+    /// [`resume_excerpt_request`]: App::resume_excerpt_request
+    pub fn session_moved(&mut self, from: &Path, to: PathBuf, archived: bool) -> Option<PathBuf> {
+        let picker = self.resume_picker.as_mut()?;
+        let session = picker
+            .sessions
+            .iter_mut()
+            .find(|session| session.path == from)?;
+        session.path.clone_from(&to);
+        session.archived = archived;
+        if let Some(excerpt) = picker.excerpts.remove(from) {
+            picker.excerpts.insert(to, excerpt);
+        }
+        if picker.reading.as_deref() == Some(from) {
+            picker.reading = None;
+        }
+        picker.selected = picker
+            .selected
+            .min(picker.matches().len().saturating_sub(1));
+        self.resume_excerpt_request()
+    }
+
+    /// The boundary could not archive or restore a session: say why in the
+    /// picker, in the search line's place, until the next key. Nothing when
+    /// the picker has closed.
+    pub fn set_resume_picker_error(&mut self, message: &str) {
+        if let Some(picker) = self.resume_picker.as_mut() {
+            picker.error = Some(message.to_string());
+        }
     }
 
     /// A bracketed paste while the `/resume` picker is up: the text joins the

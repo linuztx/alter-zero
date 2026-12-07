@@ -1132,6 +1132,15 @@ pub(super) const RESUME_NO_CWD_SESSIONS: &str = "No sessions in this directory";
 /// The `Repo` filter's empty list: sessions saved, none of this repository.
 pub(super) const RESUME_NO_REPO_SESSIONS: &str = "No sessions in this repository";
 
+/// The `Archived` list when no session was ever put away.
+pub(super) const RESUME_NO_ARCHIVED: &str = "No archived sessions";
+
+/// The `Archived` list when sessions were put away, none from this directory.
+pub(super) const RESUME_NO_ARCHIVED_CWD: &str = "No archived sessions in this directory";
+
+/// The `Archived` list when sessions were put away, none of this repository.
+pub(super) const RESUME_NO_ARCHIVED_REPO: &str = "No archived sessions in this repository";
+
 /// The age column's width on a row's second line.
 pub(super) const RESUME_AGE_WIDTH: usize = 12;
 
@@ -1189,8 +1198,9 @@ pub(super) const RESUME_CHROME_ROWS: u16 = 7;
 /// The fewest list rows the page keeps before it spends a row on a gap.
 pub(super) const RESUME_MIN_LIST_ROWS: u16 = 6;
 
-/// The gap between the toolbar's controls.
-pub(super) const RESUME_TOOLBAR_GAP: &str = "   ";
+/// The gap between the toolbar's controls: two columns, so all three, with
+/// the Filter's `Repo`, fit an 80-column screen.
+pub(super) const RESUME_TOOLBAR_GAP: &str = "  ";
 
 /// The gap between the chosen values of the compact toolbar.
 pub(super) const RESUME_TOOLBAR_COMPACT_GAP: &str = "  ";

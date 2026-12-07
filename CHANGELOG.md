@@ -12,6 +12,15 @@ release heading when a version is cut.
 
 ## [Unreleased]
 
+### Added
+
+- **Archive conversations in `/resume`.** **Ctrl+A** takes the highlighted
+  conversation out of the list by moving its file to
+  `~/.alter-zero/sessions/archived/`. The picker's new **Status** control
+  lists the archived ones, where **Ctrl+A** puts one back and **Enter** puts
+  it back and resumes it. A conversation that is open in another terminal
+  stays where it is, and the picker says why.
+
 ### Changed
 
 - **A clearer `/resume` picker.** Each conversation takes two lines: its first

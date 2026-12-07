@@ -122,6 +122,22 @@ pub enum Action {
     /// [`App::set_resume_excerpt`]. One read is out at a time. See
     /// `docs/sessions/resume.md`.
     LoadResumeExcerpt(PathBuf),
+    /// Ctrl+A in the `/resume` picker: put the session at this path away in
+    /// the sessions root's `archived/` folder. The loop moves the file,
+    /// unless another alter-zero has it open, and answers with
+    /// [`App::session_moved`] or [`App::set_resume_picker_error`]. See
+    /// `docs/sessions/resume.md`.
+    ArchiveSession(PathBuf),
+    /// Ctrl+A or Enter on an archived session in the `/resume` picker: move
+    /// it back to the dated folder it was recorded in, then, for Enter
+    /// (`resume`), resume it as [`Action::ResumeSession`] does. Answered like
+    /// [`Action::ArchiveSession`]. See `docs/sessions/resume.md`.
+    UnarchiveSession {
+        /// The archived session's file.
+        path: PathBuf,
+        /// Whether to resume it once it is back.
+        resume: bool,
+    },
     /// `r` on the open-elsewhere notice ([`App::open_elsewhere`]): try again
     /// to take the conversation shown read-only. The loop owns the lock — it
     /// resumes the conversation, re-read, when the lock is free, and re-reads

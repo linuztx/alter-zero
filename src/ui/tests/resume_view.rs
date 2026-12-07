@@ -3,6 +3,7 @@
 use super::*;
 use crate::app::{
     PathDisplay, ResumeControl, ResumeDensity, ResumeExcerpt, ResumeFilter, ResumeRepo, ResumeSort,
+    ResumeStatus,
 };
 use crate::session::{ExcerptLine, SessionSummary};
 use crate::ui::theme::{
@@ -122,7 +123,7 @@ fn resume_toolbar_sits_on_its_own_row_with_every_value() {
     let buf = render(&resume_app(&["hello"]), 80, 24);
     assert_eq!(
         rows(&buf)[2],
-        "  Filter:  Cwd  All    Sort:  Updated  Created"
+        "  Filter:  Cwd  All   Status:  Active  Archived   Sort:  Updated  Created"
     );
 }
 
@@ -142,7 +143,10 @@ fn the_focused_controls_value_is_the_accent_chip_and_the_others_choice_a_quiet_o
     assert_eq!(buf[(all, 2)].symbol(), "A");
     assert_eq!(buf[(all, 2)].fg, menu_dim_color());
     assert_ne!(buf[(all, 2)].bg, resume_focus_bg());
-    let updated = 30;
+    let active = 31; // after `   Status: `
+    assert_eq!(buf[(active, 2)].symbol(), "A");
+    assert_eq!(buf[(active, 2)].bg, resume_choice_bg());
+    let updated = 57;
     assert_eq!(buf[(updated, 2)].symbol(), "U");
     assert_eq!(buf[(updated, 2)].bg, resume_choice_bg());
     // Tab moves the focus, and the chips trade places.
@@ -159,14 +163,18 @@ fn resume_toolbar_chips_follow_the_chosen_values() {
     {
         let picker = app.resume_picker.as_mut().unwrap();
         picker.filter = ResumeFilter::All;
+        picker.status = ResumeStatus::Archived;
         picker.sort = ResumeSort::Created;
     }
     let buf = render(&app, 80, 24);
     assert_eq!(buf[(16, 2)].symbol(), "A");
     assert_eq!(buf[(16, 2)].bg, resume_focus_bg(), "All is chosen");
     assert_eq!(buf[(11, 2)].fg, menu_dim_color(), "Cwd is not");
-    assert_eq!(buf[(39, 2)].symbol(), "C");
-    assert_eq!(buf[(39, 2)].bg, resume_choice_bg(), "Created is chosen");
+    assert_eq!(buf[(39, 2)].symbol(), "A");
+    assert_eq!(buf[(39, 2)].bg, resume_choice_bg(), "Archived is chosen");
+    assert_eq!(buf[(31, 2)].fg, menu_dim_color(), "Active is not");
+    assert_eq!(buf[(66, 2)].symbol(), "C");
+    assert_eq!(buf[(66, 2)].bg, resume_choice_bg(), "Created is chosen");
 }
 
 /// `app` opened inside a checkout, so its Filter control offers `Repo`.
@@ -183,7 +191,7 @@ fn inside_a_checkout_the_filter_offers_the_repository() {
     let mut app = in_checkout(resume_app(&["hello"]));
     assert_eq!(
         rows(&render(&app, 80, 24))[2],
-        "  Filter:  Cwd  Repo  All    Sort:  Updated  Created"
+        "  Filter:  Cwd  Repo  All   Status:  Active  Archived   Sort:  Updated  Created"
     );
     app.resume_picker.as_mut().unwrap().filter = ResumeFilter::Repo;
     let buf = render(&app, 80, 24);
@@ -191,8 +199,8 @@ fn inside_a_checkout_the_filter_offers_the_repository() {
     assert_eq!(buf[(repo, 2)].symbol(), "R");
     assert_eq!(buf[(repo, 2)].bg, resume_focus_bg(), "Repo is chosen");
     assert_eq!(
-        rows(&render(&app, 40, 24))[2],
-        "  Filter: Repo   Sort: Updated"
+        rows(&render(&app, 50, 24))[2],
+        "  Filter: Repo   Status: Active   Sort: Updated"
     );
 }
 
@@ -210,11 +218,71 @@ fn an_empty_repository_says_so() {
 
 #[test]
 fn resume_toolbar_compacts_to_the_chosen_values_then_to_the_focused_control() {
-    let app = resume_app(&["hello"]);
-    let buf = render(&app, 40, 24);
-    assert_eq!(rows(&buf)[2], "  Filter: Cwd   Sort: Updated");
+    let mut app = resume_app(&["hello"]);
+    let buf = render(&app, 50, 24);
+    assert_eq!(
+        rows(&buf)[2],
+        "  Filter: Cwd   Status: Active   Sort: Updated"
+    );
     let buf = render(&app, 24, 24);
     assert_eq!(rows(&buf)[2], "  Filter: Cwd");
+    app.resume_picker.as_mut().unwrap().focus = ResumeControl::Status;
+    let buf = render(&app, 24, 24);
+    assert_eq!(rows(&buf)[2], "  Status: Active");
+    app.resume_picker.as_mut().unwrap().focus = ResumeControl::Sort;
+    let buf = render(&app, 24, 24);
+    assert_eq!(rows(&buf)[2], "  Sort: Updated");
+}
+
+#[test]
+fn a_refusal_takes_the_search_lines_place_in_red() {
+    // Why a session could not be archived or restored shows where the search
+    // was, cut to the width, until the next key clears it.
+    let mut app = resume_app(&["hello"]);
+    app.resume_picker.as_mut().unwrap().error =
+        Some("This conversation is open in another app".into());
+    let buf = render(&app, 80, 24);
+    assert_eq!(rows(&buf)[4], "  This conversation is open in another app");
+    assert_eq!(buf[(2, 4)].fg, error_color());
+    assert_eq!(rows(&render(&app, 24, 24))[4], "  This conversation is …");
+}
+
+/// `app` with its first session put away, listing the archived sessions.
+fn archived(mut app: App) -> App {
+    let picker = app.resume_picker.as_mut().unwrap();
+    picker.sessions[0].archived = true;
+    picker.status = ResumeStatus::Archived;
+    app
+}
+
+#[test]
+fn the_archived_list_shows_only_archived_sessions() {
+    let app = archived(resume_app(&["put away", "still here"]));
+    let rows = rows(&render(&app, 80, 24));
+    assert_eq!(rows[6], "  › put away", "{rows:#?}");
+    assert!(
+        !rows.iter().any(|row| row.contains("still here")),
+        "{rows:#?}"
+    );
+}
+
+#[test]
+fn an_empty_archive_says_so() {
+    let mut app = resume_app(&["hello"]);
+    app.resume_picker.as_mut().unwrap().status = ResumeStatus::Archived;
+    assert_eq!(rows(&render(&app, 80, 24))[6], "    No archived sessions");
+    let mut app = archived(resume_app(&["hello"]));
+    app.resume_picker.as_mut().unwrap().sessions[0].cwd = "/elsewhere".into();
+    assert_eq!(
+        rows(&render(&app, 80, 24))[6],
+        "    No archived sessions in this directory"
+    );
+    let mut app = in_checkout(app);
+    app.resume_picker.as_mut().unwrap().filter = ResumeFilter::Repo;
+    assert_eq!(
+        rows(&render(&app, 80, 24))[6],
+        "    No archived sessions in this repository"
+    );
 }
 
 #[test]
@@ -405,7 +473,7 @@ fn resume_hints_name_the_keys_in_two_rows() {
     let rows = rows(&buf);
     assert_eq!(
         rows[21],
-        "  enter resume · esc start new · tab focus · ←/→ change"
+        "  enter resume · esc start new · ctrl+a archive · tab focus · ←/→ change"
     );
     assert_eq!(
         rows[22],
@@ -414,6 +482,20 @@ fn resume_hints_name_the_keys_in_two_rows() {
     // Each key in the accent beside its dim label.
     assert_eq!(buf[(2, 21)].fg, menu_selected_color(), "enter");
     assert_eq!(buf[(8, 21)].fg, menu_dim_color(), "resume");
+}
+
+#[test]
+fn the_archive_hint_says_what_ctrl_a_will_do() {
+    // Ctrl+A puts a session away, or, among the archived, back; with no
+    // row it has nothing to do and isn't offered.
+    let hint = |app: &App| rows(&render(app, 80, 24))[21].clone();
+    let app = archived(resume_app(&["hello"]));
+    assert!(hint(&app).contains("ctrl+a restore"), "{:?}", hint(&app));
+    let app = resume_app(&[]);
+    assert_eq!(
+        hint(&app),
+        "  enter resume · esc start new · tab focus · ←/→ change"
+    );
 }
 
 #[test]

@@ -27,8 +27,8 @@ use crate::app::{
     App, BackgroundShell, BackgroundView, DeviceLogin, DeviceStatus, HistoryItem, HistorySearch,
     KeyOnboarding, KeyStep, LiveTail, ModelLoad, ModelPicker, PathDisplay, ProviderList,
     QueuedTurn, ResumeControl, ResumeDensity, ResumeExcerpt, ResumeFilter, ResumePicker,
-    ResumeSort, Role, SearchState, SigninKind, SlashCommand, ToastKind, TokenArrow, ToolCall,
-    ToolStatus, TurnStatus, TurnSummary, command_query, matching_commands,
+    ResumeSort, ResumeStatus, Role, SearchState, SigninKind, SlashCommand, ToastKind, TokenArrow,
+    ToolCall, ToolStatus, TurnStatus, TurnSummary, command_query, matching_commands,
 };
 use crate::file_search::FileMatch;
 use crate::highlight;

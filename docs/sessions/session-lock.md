@@ -67,8 +67,11 @@ Why this shape — the alternatives, and what each would have cost:
   compression, revert), and it deletes them on release, which needs a second,
   shared coordination lock: deleting a lock file races a process that has just
   opened it, and both end up holding locks on different files. A rollout path
-  here never changes, so the lock sits beside it, keyed by the path, and is
-  **never deleted**. The empty file stays beside the rollout it guards. Keying
+  here changes only when the `/resume` picker archives or restores the
+  session, and that move holds the lock at the old path and is refused while
+  anyone else holds it, so no holder ever sees its file move. So the lock
+  sits beside the path, keyed by it, and is **never deleted**. The empty file
+  stays beside the rollout it guards, and where a moved rollout was. Keying
   by path also works when two processes resolve their sessions directories
   differently, since `--resume` takes any path.
 
@@ -96,7 +99,8 @@ Details that matter:
 
 ## Who holds it, and when it is let go
 
-The recorder (`src/tui/recorder.rs`) holds the lock with the file it writes:
+The recorder (`src/tui/recorder.rs`) holds the lock with the file it writes,
+and the `/resume` picker holds it while it moves a file:
 
 | Moment | What happens |
 | --- | --- |
@@ -107,6 +111,7 @@ The recorder (`src/tui/recorder.rs`) holds the lock with the file it writes:
 | `/fork` | `fork` lets the original go once its last record and its own pictures are written, and takes the fork's lock as it creates the fork's file (`docs/sessions/fork.md`) |
 | A `/resume` of another conversation | The new lock is taken before the old one is dropped: `adopt` swaps them |
 | A pick of a conversation held elsewhere | `open_read_only` lets the conversation this process had go, as a `/clear` does, and holds nothing while it shows the other |
+| Ctrl+A in the `/resume` picker, or Enter on an archived session | `tui::resume::move_session` takes the lock at the file's path, renames the file into the `archived/` folder or back to its dated one, and lets the lock go: a conversation held elsewhere is refused and stays where it is (`docs/sessions/resume.md`) |
 | Quitting | `shutdown` writes the last records, then `let_go` lets the conversation go, before the `SessionEnd` hooks (a 2 s budget), the MCP teardown and the herdr release, so an R pressed elsewhere meanwhile takes it. The file is not written again (the recorder treats it as shown), and the exit hint still names it |
 | A crash, a `kill -9`, a closed terminal | The process ends and the OS releases the lock |
 

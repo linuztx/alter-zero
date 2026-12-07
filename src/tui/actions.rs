@@ -180,6 +180,10 @@ impl Session<'_> {
             Action::ResumeSession(path) => self.resume_session(path)?,
             Action::SaveResumeDensity(density) => self.save_resume_density(density),
             Action::LoadResumeExcerpt(path) => self.load_resume_excerpt(path),
+            Action::ArchiveSession(path) => self.archive_picked_session(&path),
+            Action::UnarchiveSession { path, resume } => {
+                self.unarchive_picked_session(&path, resume)?;
+            }
             // The open-elsewhere notice's keys (docs/sessions/session-lock.md).
             Action::RetrySession => self.retry_session()?,
             Action::ForkSession => self.fork_session()?,

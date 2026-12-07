@@ -51,16 +51,22 @@ directory it ran in.
   was last updated, its directory and branch, and the last few lines of the
   conversation. **Ctrl+E** again folds it.
 - **Tab** and then **←/→** switch between this directory, this repository
-  (**Repo**) and **All** directories, and between sorting by **Updated** and
-  **Created**. **Repo** is offered inside a git checkout: it lists the
-  conversations from any directory of the repository and any of its
-  worktrees.
+  (**Repo**) and **All** directories, between **Active** and **Archived**
+  conversations, and between sorting by **Updated** and **Created**. **Repo**
+  is offered inside a git checkout: it lists the conversations from any
+  directory of the repository and any of its worktrees.
+- **Ctrl+A** archives the highlighted conversation, to keep the list short:
+  its file moves to `~/.alter-zero/sessions/archived/`, and it's listed under
+  **Archived** instead. There, **Ctrl+A** puts it back, and **Enter** puts it
+  back and resumes it. A conversation that is open in another terminal can't
+  be archived or put back until it's closed there.
 - **Enter** resumes. **Esc** clears the search and keeps your place, then closes
   the picker.
 
 `/resume` works between turns, not while one is running. The picker reads the
-200 most recent conversations, and can't delete one; to do that, delete its
-file.
+200 most recent conversations, and as many archived ones. It can't delete
+one; to do that, delete its file. `-c` and `-r` with an id don't find an
+archived conversation; put it back first, or give `-r` its file's path.
 
 `-r` also accepts a unique start of an id, or a session file's path. To send a
 message straight into the conversation you reopen, add it after the id. `-r`

@@ -1,5 +1,6 @@
-//! Finding recorded sessions on disk: the `/resume` picker's listing and the
-//! `--resume {id}` / `--continue` lookups (`docs/sessions/resume.md`, `docs/cli/cli.md`).
+//! Finding recorded sessions on disk: the `/resume` picker's listing, its
+//! archiving and restoring, and the `--resume {id}` / `--continue` lookups
+//! (`docs/sessions/resume.md`, `docs/cli/cli.md`).
 //!
 //! The sessions root is a dated tree of rollout files
 //! (`{root}/YYYY/MM/DD/rollout-*.jsonl`), and the only hard problem here is
@@ -68,6 +69,11 @@ pub(crate) const RESUME_TAIL_BYTES: u64 = 1024 * 1024;
 /// round), the session file, and what was read of it.
 pub(crate) type ExcerptResult = (u64, PathBuf, ResumeExcerpt);
 
+/// The folder under the sessions root that Ctrl+A in the `/resume` picker
+/// puts sessions away in: not numeric, so neither the listing's date walk
+/// nor the CLI id finder looks inside (`docs/sessions/resume.md`).
+pub(crate) const RESUME_ARCHIVED_DIR: &str = "archived";
+
 /// Scan the sessions root for resumable rollout files, newest-modified first
 /// (codex's Updated sort): walk the `YYYY/MM/DD` date dirs newest-first,
 /// head-read each `rollout-*.jsonl` for its meta line and first-user-message
@@ -79,8 +85,25 @@ pub(crate) fn list_sessions(root: Option<&Path>, exclude: Option<&Path>) -> Vec<
     let Some(root) = root else {
         return Vec::new();
     };
-    let files = rollout_candidates(root);
+    summarize(rollout_candidates(root), exclude, false)
+}
 
+/// The sessions put away in the root's [`RESUME_ARCHIVED_DIR`], read the way
+/// [`list_sessions`] reads the dated folders, under the same caps, and
+/// marked archived — the `/resume` picker's `Archived` list.
+pub(crate) fn list_archived(root: Option<&Path>, exclude: Option<&Path>) -> Vec<SessionSummary> {
+    let Some(root) = root else {
+        return Vec::new();
+    };
+    let mut files = rollout_files_in(&root.join(RESUME_ARCHIVED_DIR));
+    files.truncate(RESUME_WALK_CAP);
+    summarize(files, exclude, true)
+}
+
+/// The listing's per-file work over candidate `files`, less `exclude`:
+/// newest-modified first, the newest [`RESUME_SCAN_CAP`] head-read for a
+/// meta line and a preview, each found one summarized as `archived` or not.
+fn summarize(files: Vec<PathBuf>, exclude: Option<&Path>, archived: bool) -> Vec<SessionSummary> {
     // Order by mtime (newest-modified first — a resumed old session floats
     // back to the top, codex's Updated sort) BEFORE capping the expensive
     // head reads, so the cap can't cut a recently-touched old file.
@@ -135,6 +158,7 @@ pub(crate) fn list_sessions(root: Option<&Path>, exclude: Option<&Path>) -> Vec<
             id: meta.id,
             branch,
             repo,
+            archived,
         });
     }
     sessions
@@ -150,22 +174,7 @@ fn rollout_candidates(root: &Path) -> Vec<PathBuf> {
     'walk: for year in numeric_dirs_desc(root) {
         for month in numeric_dirs_desc(&year) {
             for day in numeric_dirs_desc(&month) {
-                let mut names: Vec<PathBuf> = std::fs::read_dir(&day)
-                    .map(|entries| {
-                        entries
-                            .flatten()
-                            .map(|entry| entry.path())
-                            .filter(|path| {
-                                path.file_name().and_then(|name| name.to_str()).is_some_and(
-                                    |name| name.starts_with("rollout-") && name.ends_with(".jsonl"),
-                                )
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                names.sort();
-                names.reverse();
-                files.extend(names);
+                files.extend(rollout_files_in(&day));
                 if files.len() >= RESUME_WALK_CAP {
                     files.truncate(RESUME_WALK_CAP);
                     break 'walk;
@@ -174,6 +183,75 @@ fn rollout_candidates(root: &Path) -> Vec<PathBuf> {
         }
     }
     files
+}
+
+/// The `rollout-*.jsonl` files directly in `dir`, newest name (so newest
+/// stamp) first; none for a folder that can't be read. Readdir only.
+fn rollout_files_in(dir: &Path) -> Vec<PathBuf> {
+    let mut names: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| {
+                    path.file_name()
+                        .and_then(|name| name.to_str())
+                        .is_some_and(|name| {
+                            name.starts_with("rollout-") && name.ends_with(".jsonl")
+                        })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names.reverse();
+    names
+}
+
+/// Put the session at `path` away in the root's [`RESUME_ARCHIVED_DIR`]
+/// (`docs/sessions/resume.md`): its new path, or why it stayed.
+pub(crate) fn archive_session(root: &Path, path: &Path) -> Result<PathBuf, String> {
+    move_session(path, &root.join(RESUME_ARCHIVED_DIR), "archive")
+}
+
+/// Put the archived session at `path` back in the dated folder its name says
+/// the recorder filed it in ([`session::rollout_day_dir`]): its new path, or
+/// why it stayed.
+pub(crate) fn restore_session(root: &Path, path: &Path) -> Result<PathBuf, String> {
+    let day = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(session::rollout_day_dir)
+        .ok_or_else(|| {
+            format!(
+                "Can't restore: {} isn't named like a session",
+                path.display()
+            )
+        })?;
+    move_session(path, &root.join(day), "restore")
+}
+
+/// Move the session at `path` into `dir`, keeping its name — for `verb`,
+/// which a refusal names. Refused while another alter-zero has it open,
+/// whose recorder would go on writing where the file no longer is: its lock
+/// is taken for the move, so none can open it meanwhile. Never over a file
+/// already there. A rename, so the file keeps its mtime: it sorts where it
+/// did.
+fn move_session(path: &Path, dir: &Path, verb: &str) -> Result<PathBuf, String> {
+    let _lock = session_lock::acquire(path).map_err(|OpenElsewhere| {
+        format!("Can't {verb}: this conversation is open in another app")
+    })?;
+    let name = path
+        .file_name()
+        .ok_or_else(|| format!("Can't {verb}: {} isn't a file", path.display()))?;
+    let to = dir.join(name);
+    if to.symlink_metadata().is_ok() {
+        return Err(format!("Can't {verb}: {} is already there", to.display()));
+    }
+    std::fs::create_dir_all(dir)
+        .and_then(|()| std::fs::rename(path, &to))
+        .map_err(|err| format!("Can't {verb}: {err}"))?;
+    Ok(to)
 }
 
 /// Resolve `--resume {id}` to a rollout path (`docs/cli/cli.md`), or say why
@@ -327,7 +405,12 @@ impl Session<'_> {
     /// picker on the alternate screen, painted at once (the Ctrl+O
     /// no-black-flash pattern).
     pub(crate) fn open_resume_picker(&mut self) -> std::io::Result<()> {
-        let sessions = list_sessions(self.recorder.root(), self.recorder.active_path());
+        let mut sessions = list_sessions(self.recorder.root(), self.recorder.active_path());
+        // The archived ones too, for the Status control's other list.
+        sessions.extend(list_archived(
+            self.recorder.root(),
+            self.recorder.active_path(),
+        ));
         // The picker's cwd seeds its default Cwd filter — the same display
         // formatting the recorder writes into each session's meta line.
         let cwd = self.cwd.display().to_string();
@@ -376,6 +459,45 @@ impl Session<'_> {
             self.load_resume_excerpt(next);
         }
         self.frame.schedule_frame();
+    }
+
+    /// Ctrl+A in the picker: put the session at `path` away, or say in the
+    /// picker why it stayed. The frame the key books repaints the picker.
+    pub(crate) fn archive_picked_session(&mut self, path: &Path) {
+        let Some(root) = self.recorder.root().map(Path::to_path_buf) else {
+            return;
+        };
+        match archive_session(&root, path) {
+            Ok(to) => self.picked_session_moved(path, to, true),
+            Err(why) => self.app.set_resume_picker_error(&why),
+        }
+    }
+
+    /// Ctrl+A or Enter on an archived session: put it back in its dated
+    /// folder, then, for Enter (`resume`), resume it from there; or say in
+    /// the picker why it stayed.
+    pub(crate) fn unarchive_picked_session(
+        &mut self,
+        path: &Path,
+        resume: bool,
+    ) -> std::io::Result<()> {
+        let Some(root) = self.recorder.root().map(Path::to_path_buf) else {
+            return Ok(());
+        };
+        match restore_session(&root, path) {
+            Ok(to) if resume => return self.resume_session(to),
+            Ok(to) => self.picked_session_moved(path, to, false),
+            Err(why) => self.app.set_resume_picker_error(&why),
+        }
+        Ok(())
+    }
+
+    /// The picker follows a session it listed to `to`, and the expanded row
+    /// reads the one highlighted now if it needs to.
+    fn picked_session_moved(&mut self, from: &Path, to: PathBuf, archived: bool) {
+        if let Some(next) = self.app.session_moved(from, to, archived) {
+            self.load_resume_excerpt(next);
+        }
     }
 
     /// Ctrl+O switched the picker's rows: remember the density as this
@@ -783,6 +905,139 @@ mod tests {
         assert_eq!(listed[0].branch.as_deref(), Some("feat/picker"));
         assert_eq!(listed[0].repo.as_deref(), Some("/repo/.git"));
         assert_eq!(listed[0].preview, "hello");
+    }
+
+    /// A resumable rollout under `root` at `rel`: a meta line for `id` and a
+    /// user message to preview.
+    fn write_rollout(root: &Path, rel: &Path, id: &str) -> PathBuf {
+        use alter_zero::app::{Message, Role};
+
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("folder");
+        let meta = session::SessionMeta {
+            id: id.into(),
+            timestamp: "2026-12-07T09:05:00Z".into(),
+            cwd: "/repo".into(),
+            model: "dummy".into(),
+            originator: "alter-zero".into(),
+            version: "0.0.0".into(),
+            forked_from: None,
+            git: None,
+        };
+        let message = HistoryItem::Message(Message {
+            role: Role::User,
+            text: format!("hello from {id}"),
+            timestamp: String::new(),
+            images: Vec::new(),
+        });
+        let stamp = "2026-12-07T09:05:00.000Z";
+        let text = format!(
+            "{}\n{}\n",
+            session::meta_line(&meta, stamp),
+            session::item_line(&message, stamp)
+        );
+        std::fs::write(&path, text).expect("rollout");
+        path
+    }
+
+    /// The dated path the recorder gives the session `id`.
+    fn dated(id: &str) -> PathBuf {
+        session::rollout_rel_path((2026, 12, 7), (9, 5, 0), id)
+    }
+
+    /// The same session's name in the `archived/` folder.
+    fn archived(id: &str) -> PathBuf {
+        Path::new(RESUME_ARCHIVED_DIR).join(dated(id).file_name().expect("a name"))
+    }
+
+    #[test]
+    fn archived_sessions_list_apart_from_the_dated_ones() {
+        // `--continue` and the Active list see the dated folders; the
+        // Archived list sees the `archived/` folder, less the file being
+        // recorded.
+        let dir = tempfile::tempdir().expect("tempdir");
+        write_rollout(dir.path(), &dated("in-use"), "in-use");
+        let put_away = write_rollout(dir.path(), &archived("put-away"), "put-away");
+        let listed = list_sessions(Some(dir.path()), None);
+        assert_eq!(listed.len(), 1, "{listed:?}");
+        assert_eq!(listed[0].id, "in-use");
+        assert!(!listed[0].archived);
+        let listed = list_archived(Some(dir.path()), None);
+        assert_eq!(listed.len(), 1, "{listed:?}");
+        assert_eq!(listed[0].id, "put-away");
+        assert!(listed[0].archived);
+        assert_eq!(listed[0].path, put_away);
+        assert!(list_archived(Some(dir.path()), Some(&put_away)).is_empty());
+        assert!(list_archived(None, None).is_empty());
+    }
+
+    #[test]
+    fn archiving_puts_a_session_away_and_restoring_puts_it_back_where_it_was() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = write_rollout(dir.path(), &dated("s1"), "s1");
+        let text = std::fs::read_to_string(&path).expect("the rollout");
+        let away = archive_session(dir.path(), &path).expect("archived");
+        assert_eq!(away, dir.path().join(archived("s1")));
+        assert!(!path.exists(), "gone from its dated folder");
+        assert_eq!(std::fs::read_to_string(&away).expect("moved"), text);
+        let back = restore_session(dir.path(), &away).expect("restored");
+        assert_eq!(back, path, "the folder its name dates it to");
+        assert!(!away.exists());
+        assert_eq!(std::fs::read_to_string(&back).expect("moved"), text);
+    }
+
+    #[test]
+    fn a_session_open_in_another_app_stays_where_it_is() {
+        // Moved from under an alter-zero that has it open, the conversation
+        // would go on being written where it no longer is.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = write_rollout(dir.path(), &dated("held"), "held");
+        let lock = session_lock::acquire(&path)
+            .expect("nobody holds it yet")
+            .expect("this filesystem has locks");
+        let refused = archive_session(dir.path(), &path).expect_err("held elsewhere");
+        assert!(refused.contains("open in another app"), "{refused}");
+        assert!(path.exists());
+        drop(lock);
+        let away = archive_session(dir.path(), &path).expect("free once let go");
+        let lock = session_lock::acquire(&away)
+            .expect("nobody holds it yet")
+            .expect("this filesystem has locks");
+        let refused = restore_session(dir.path(), &away).expect_err("held elsewhere");
+        assert!(refused.contains("open in another app"), "{refused}");
+        assert!(away.exists());
+        drop(lock);
+    }
+
+    #[test]
+    fn a_move_never_replaces_a_file_already_there() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = write_rollout(dir.path(), &dated("twin"), "twin");
+        let other = write_rollout(dir.path(), &archived("twin"), "other");
+        let refused = archive_session(dir.path(), &path).expect_err("taken");
+        assert!(refused.contains("already"), "{refused}");
+        assert!(path.exists());
+        assert!(
+            std::fs::read_to_string(&other)
+                .expect("kept")
+                .contains("hello from other")
+        );
+        let refused = restore_session(dir.path(), &other).expect_err("taken");
+        assert!(refused.contains("already"), "{refused}");
+        assert!(other.exists());
+    }
+
+    #[test]
+    fn a_file_named_unlike_a_session_has_no_folder_to_go_back_to() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir
+            .path()
+            .join(RESUME_ARCHIVED_DIR)
+            .join("rollout-notes.jsonl");
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("folder");
+        std::fs::write(&path, "{}\n").expect("a file");
+        assert!(restore_session(dir.path(), &path).is_err());
+        assert!(path.exists());
     }
 
     #[test]

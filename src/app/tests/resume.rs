@@ -182,6 +182,155 @@ fn outside_a_checkout_the_filter_offers_no_repo() {
     );
 }
 
+/// A picker over two sessions, `a` and `b`, and one archived, `z`.
+fn archive_app() -> App {
+    let mut app = picker_app(&[("a", "one"), ("b", "two"), ("z", "put away")]);
+    app.resume_picker.as_mut().unwrap().sessions[2].archived = true;
+    app
+}
+
+/// The toolbar control the picker's Tab focus is on.
+fn focus(app: &App) -> ResumeControl {
+    app.resume_picker.as_ref().unwrap().focus
+}
+
+#[test]
+fn the_status_control_switches_between_the_active_and_the_archived_sessions() {
+    // Archived sessions stay out of the list until the Status control,
+    // which Tab reaches between Filter and Sort, switches to them.
+    let mut app = archive_app();
+    assert_eq!(
+        app.resume_picker.as_ref().unwrap().status,
+        ResumeStatus::Active
+    );
+    assert_eq!(listed(&app), ["a", "b"]);
+    app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(focus(&app), ResumeControl::Status);
+    app.on_key(key(KeyCode::Right));
+    let picker = app.resume_picker.as_ref().unwrap();
+    assert_eq!(picker.status, ResumeStatus::Archived);
+    assert_eq!(picker.selected, 0, "a switch reseats the selection");
+    assert_eq!(listed(&app), ["z"]);
+    app.on_key(key(KeyCode::Left));
+    assert_eq!(listed(&app), ["a", "b"]);
+    // Three controls: Tab goes round them, and BackTab the other way.
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(focus(&app), ResumeControl::Sort);
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(focus(&app), ResumeControl::Filter);
+    app.on_key(key(KeyCode::BackTab));
+    assert_eq!(focus(&app), ResumeControl::Sort);
+}
+
+#[test]
+fn ctrl_a_archives_the_highlighted_session_and_restores_an_archived_one() {
+    // The boundary moves the file; the picker says which. Under Archived,
+    // Ctrl+A puts the session back, and Enter puts it back and resumes it.
+    let mut app = archive_app();
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(
+        app.on_key(ctrl('a')),
+        Action::ArchiveSession(PathBuf::from("b"))
+    );
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::ResumeSession(PathBuf::from("b"))
+    );
+    app.resume_picker.as_mut().unwrap().status = ResumeStatus::Archived;
+    app.resume_picker.as_mut().unwrap().selected = 0;
+    assert_eq!(
+        app.on_key(ctrl('a')),
+        Action::UnarchiveSession {
+            path: PathBuf::from("z"),
+            resume: false,
+        }
+    );
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::UnarchiveSession {
+            path: PathBuf::from("z"),
+            resume: true,
+        }
+    );
+    assert_eq!(app.view, View::ResumePicker, "the picker stays up");
+    // An empty list has nothing to archive.
+    let mut app = picker_app(&[]);
+    assert_eq!(app.on_key(ctrl('a')), Action::None);
+    assert!(app.resume_picker.as_ref().unwrap().query.is_empty());
+}
+
+#[test]
+fn a_moved_session_leaves_its_list_and_the_highlight_keeps_its_row() {
+    // Archived, a session moves to the other list under its new path. The
+    // highlight stays on its row, where the next session now is, or on the
+    // new last row.
+    let mut app = archive_app();
+    app.session_moved(Path::new("a"), PathBuf::from("archived/a"), true);
+    assert_eq!(listed(&app), ["b"]);
+    assert_eq!(app.resume_picker.as_ref().unwrap().selected, 0);
+    app.resume_picker.as_mut().unwrap().status = ResumeStatus::Archived;
+    assert_eq!(listed(&app), ["archived/a", "z"]);
+    app.on_key(key(KeyCode::Down));
+    app.session_moved(Path::new("z"), PathBuf::from("2026/z"), false);
+    assert_eq!(listed(&app), ["archived/a"]);
+    assert_eq!(app.resume_picker.as_ref().unwrap().selected, 0);
+    // A path the picker doesn't list changes nothing.
+    app.session_moved(Path::new("gone"), PathBuf::from("x"), false);
+    assert_eq!(listed(&app), ["archived/a"]);
+}
+
+#[test]
+fn a_moved_session_keeps_what_was_read_of_it_and_the_next_one_is_read() {
+    // The latest messages read for the expanded row follow the session to
+    // its new path, and the session highlighted after the move is read in
+    // turn. A read still out for the moved file is let go: its answer, for
+    // a path that is gone, is dropped.
+    let mut app = archive_app();
+    app.on_key(ctrl('e'));
+    app.set_resume_excerpt(Path::new("a"), excerpt("done"));
+    assert_eq!(
+        app.session_moved(Path::new("a"), PathBuf::from("archived/a"), true),
+        Some(PathBuf::from("b"))
+    );
+    let picker = app.resume_picker.as_ref().unwrap();
+    assert_eq!(
+        picker.excerpts.get(Path::new("archived/a")),
+        Some(&excerpt("done"))
+    );
+    assert!(!picker.excerpts.contains_key(Path::new("a")));
+    assert_eq!(
+        app.session_moved(Path::new("b"), PathBuf::from("archived/b"), true),
+        None,
+        "nothing is left to read"
+    );
+    assert_eq!(app.resume_picker.as_ref().unwrap().reading, None);
+    assert_eq!(
+        app.set_resume_excerpt(Path::new("b"), excerpt("late")),
+        None
+    );
+    assert!(app.resume_picker.as_ref().unwrap().excerpts.len() == 1);
+}
+
+#[test]
+fn a_refused_move_shows_until_the_next_key() {
+    // The boundary's reason for not moving a session takes the search
+    // line's place until the next key, which then does what it always does.
+    let mut app = archive_app();
+    app.set_resume_picker_error("This conversation is open in another app");
+    assert_eq!(
+        app.resume_picker.as_ref().unwrap().error.as_deref(),
+        Some("This conversation is open in another app")
+    );
+    app.on_key(key(KeyCode::Char('t')));
+    let picker = app.resume_picker.as_ref().unwrap();
+    assert_eq!(picker.error, None);
+    assert_eq!(picker.query, "t");
+    app.close_resume_picker();
+    app.set_resume_picker_error("too late");
+    assert!(app.resume_picker.is_none());
+}
+
 #[test]
 fn the_search_also_matches_a_sessions_id_branch_and_directory() {
     // A session is found by more than its first message: its id (the one

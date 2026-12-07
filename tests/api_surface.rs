@@ -113,6 +113,7 @@ use alter_zero::app::{
     ResumePicker,
     ResumeRepo,
     ResumeSort,
+    ResumeStatus,
     RetryInfo,
     Role,
     SigninKind,
