@@ -12,6 +12,13 @@ release heading when a version is cut.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The exit hint resumes in the directory the session ran in.** After a
+  `-C` launch, the `Resume this session with:` command now includes
+  `-C <dir>`, since `--resume` resumes wherever it is run and the shell is
+  still where it was.
+
 ## [0.22.0] - 2026-12-07
 
 ### Added
