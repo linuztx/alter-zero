@@ -16,15 +16,16 @@ release heading when a version is cut.
 
 - **`/worktree` works in a separate git worktree of the repository.** Carry
   the conversation on in a new worktree, or start a new one there, while your
-  own checkout stays exactly as it was: the new worktree checks out the
-  commit you're on with a detached HEAD, under `~/.alter-zero/worktrees`
+  own checkout stays exactly as it was: the new worktree checks out the commit
+  you're on with a detached HEAD, under `~/.alter-zero/worktrees`
   (`ALTER_ZERO_WORKTREES_DIR` moves it), and the session lands in the same
-  subdirectory, with a note telling the model where it is now. **Browse
-  worktrees** lists every checkout of the repository with its branch, its
-  changes and its newest conversation, to switch to, resume there, copy its
-  path or remove; removing asks first and leaves git to refuse a worktree
-  with uncommitted work. Esc cancels a worktree being made, hooks and all.
-  The conversation you leave stays saved where it was
+  subdirectory, with a note telling the model where it is now, which directory
+  the conversation so far refers to, and to make a branch before committing on
+  a detached HEAD. **Browse worktrees** lists every checkout of the repository
+  with its branch, its changes and its newest conversation, to switch to,
+  resume there, copy its path or remove; removing asks first and leaves git to
+  refuse a worktree with uncommitted work. Esc cancels a worktree being made,
+  hooks and all. The conversation you leave stays saved where it was
   (`docs/sessions/worktree.md`).
 
 ### Fixed

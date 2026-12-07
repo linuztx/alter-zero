@@ -312,7 +312,7 @@ impl Session<'_> {
             );
             return Flow::Continue;
         };
-        let notice = switch.notice(&dir);
+        let notice = switch.notice(&self.cwd, &dir);
         let opening = match switch.conversation {
             SwitchConversation::Carry => Opening::Carry,
             SwitchConversation::New => Opening::New,

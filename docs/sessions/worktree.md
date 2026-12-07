@@ -139,15 +139,19 @@ it, with a cyan notice at its end that the model reads too:
 ```text
 Working directory changed to /home/me/.alter-zero/worktrees/1a2b/app/src: a
 new worktree of this repository at 3f2c1d9 (detached HEAD). Changes not
-committed in /home/me/dev/app were not copied.
+committed in /home/me/dev/app were not copied. Paths and command output above
+refer to the previous working directory, /home/me/dev/app/src. Create a branch
+(git switch -c <name>) before committing work you want to keep.
 ```
 
 Its paths are absolute, because the model resolves paths against them. The
-last sentence is there only when the checkout left behind had changes. A switch
-to a checkout that exists says `another checkout of this repository (main).`
-after the colon. A new conversation opens on an empty screen with a toast
-instead (`Working directory changed to ~/.alter-zero/worktrees/1a2b/app/src`),
-and a resumed one with the notices any resume shows.
+sentence about changes is there only when the checkout left behind had some,
+and the advice to make a branch only when the new directory is on none. A
+switch to a checkout that exists says `another checkout of this repository
+(main).` after the colon. A new conversation opens on an empty screen with a
+toast instead (`Working directory changed to
+~/.alter-zero/worktrees/1a2b/app/src`), and a resumed one with the notices any
+resume shows.
 
 The way back is the same page: **Browse worktrees** lists the main checkout
 first.
@@ -205,9 +209,13 @@ Three things differ from `/fork`:
   snapshot every session takes of its directory as it starts is recorded as
   the point the conversation arrived, so a rewind there can return to it.
 - **The model is told.** The notice goes into the conversation as a `[system]`
-  note: the new directory, what it is, and, when the old checkout had changes,
-  that they were not copied from it. The history is full of the old
-  checkout's paths, and without the note the model keeps using them.
+  note: the new directory, what it is, when the old checkout had changes that
+  they were not copied from it, and that the paths and output so far belong to
+  the directory it names as the previous one. The history is full of the old
+  checkout's paths, and without the note the model keeps using them, editing
+  the checkout the user left. On a detached HEAD it also says to make a branch
+  before committing: a commit on no branch is reachable from nothing once the
+  checkout moves on.
 - **The prompt cache misses once.** The system prompt's `CWD` line changes, so
   the first request after the switch rewrites the cached prefix. That is the
   cost of the directory changing, paid once.

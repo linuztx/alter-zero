@@ -9,7 +9,8 @@
 #      worktrees/, lands in the same subdirectory, and carries the
 #      conversation on in a file of its own: a fork whose meta names the new
 #      directory and the original, and whose notice tells the model where it
-#      is now and that the uncommitted change was not copied;
+#      is now, where it was, that the uncommitted change was not copied and
+#      to make a branch before committing;
 #   3. Browse opens on the main checkout, and its Resume brings the first
 #      conversation back there, recording nothing new;
 #   4. Browse then opens on the worktree, and Remove (Cancel first) removes
@@ -182,7 +183,7 @@ expect_eq "$(wt_meta "${wt_fork:-/nonexistent}" cwd)" "${wt_checkout:-}/src" "th
 expect_eq "$(wt_meta "${wt_fork:-/nonexistent}" forked_from)" "$(wt_id "$wt_original")" "the fork's meta does not name the conversation it continues"
 expect_eq "$(wt_meta "$wt_original" cwd)" "$WT_REAL/src" "the original's meta moved"
 expect_file_has "${wt_fork:-/nonexistent}" -F "\"text\":\"$USER_MSG\"" "the fork's file lacks the conversation"
-expect_eq "$(wt_notes "${wt_fork:-/nonexistent}")" "Working directory changed to ${wt_checkout:-}/src: a new worktree of this repository at $WT_SHORT (detached HEAD). Changes not committed in $WT_REAL were not copied." "the model's notice"
+expect_eq "$(wt_notes "${wt_fork:-/nonexistent}")" "Working directory changed to ${wt_checkout:-}/src: a new worktree of this repository at $WT_SHORT (detached HEAD). Changes not committed in $WT_REAL were not copied. Paths and command output above refer to the previous working directory, $WT_REAL/src. Create a branch (git switch -c <name>) before committing work you want to keep." "the model's notice"
 expect_file_lacks "$wt_original" -F "Working directory changed to" "the notice reached the original's file"
 expect_has "$wt_list" -F "The 2 checkouts of this repository, the main one first." "Browse does not count the checkouts"
 expect_has "$wt_list" -E "❯ ~/app +main · 1 changed" "Browse does not open on the main checkout, with its change"

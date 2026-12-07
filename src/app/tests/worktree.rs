@@ -2,7 +2,7 @@
 //! screens and keys, what it asks of the loop, and the answers it takes — an
 //! answer from an older round dropped, never applied.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::*;
 use crate::worktree::Worktree;
@@ -372,10 +372,12 @@ fn the_made_worktree_takes_the_session_with_this_conversation() {
     assert_eq!(switch.fallback, created().checkout);
     assert_eq!(switch.conversation, SwitchConversation::Carry);
     assert_eq!(
-        switch.notice(&switch.dir),
+        switch.notice(Path::new("/home/me/dev/app/src"), &switch.dir),
         "Working directory changed to /home/me/.alter-zero/worktrees/9e0f/app/src: a new \
          worktree of this repository at 3f2c1d9 (detached HEAD). Changes not committed in \
-         /home/me/dev/app were not copied."
+         /home/me/dev/app were not copied. Paths and command output above refer to the \
+         previous working directory, /home/me/dev/app/src. Create a branch (git switch -c \
+         <name>) before committing work you want to keep."
     );
 }
 
@@ -394,9 +396,11 @@ fn a_new_conversation_in_a_clean_repository_says_nothing_of_changes() {
     assert_eq!(switch.conversation, SwitchConversation::New);
     // The notice names the directory the session landed in.
     assert_eq!(
-        switch.notice(&created().checkout),
+        switch.notice(Path::new("/home/me/dev/app/src"), &created().checkout),
         "Working directory changed to /home/me/.alter-zero/worktrees/9e0f/app: a new worktree \
-         of this repository at 3f2c1d9 (detached HEAD)."
+         of this repository at 3f2c1d9 (detached HEAD). Paths and command output above refer \
+         to the previous working directory, /home/me/dev/app/src. Create a branch (git switch \
+         -c <name>) before committing work you want to keep."
     );
 }
 
@@ -629,10 +633,12 @@ fn continuing_there_lands_in_the_same_subdirectory() {
     assert_eq!(switch.dir, PathBuf::from(RELEASE).join("src"));
     assert_eq!(switch.fallback, PathBuf::from(RELEASE));
     assert_eq!(switch.conversation, SwitchConversation::Carry);
+    // On a branch, there is nothing to advise.
     assert_eq!(
-        switch.notice(&switch.dir),
+        switch.notice(Path::new("/home/me/dev/app/src"), &switch.dir),
         "Working directory changed to /home/me/dev/app-release/src: another checkout of this \
-         repository (release/2.0)."
+         repository (release/2.0). Paths and command output above refer to the previous \
+         working directory, /home/me/dev/app/src."
     );
 }
 
@@ -650,9 +656,11 @@ fn from_the_top_of_a_checkout_the_switch_lands_at_the_top() {
     assert_eq!(switch.dir, PathBuf::from(LINKED));
     assert_eq!(switch.conversation, SwitchConversation::New);
     assert_eq!(
-        switch.notice(&switch.dir),
+        switch.notice(Path::new(MAIN), &switch.dir),
         "Working directory changed to /home/me/.alter-zero/worktrees/1a2b/app: another \
-         checkout of this repository (detached at 3f2c1d9)."
+         checkout of this repository (detached at 3f2c1d9). Paths and command output above \
+         refer to the previous working directory, /home/me/dev/app. Create a branch (git \
+         switch -c <name>) before committing work you want to keep."
     );
 }
 

@@ -128,20 +128,32 @@ pub struct WorktreeSwitch {
     /// worktree of this repository at 3f2c1d9 (detached HEAD).` or `another
     /// checkout of this repository (main).`
     pub about: String,
+    /// Whether the checkout is on no branch, so that commits made there are
+    /// reachable from nothing once it moves on: the notice says to make one.
+    pub detached: bool,
 }
 
 impl WorktreeSwitch {
-    /// The notice the next session opens with, naming `landed` — the
-    /// directory it runs in, [`dir`](Self::dir) or the
-    /// [`fallback`](Self::fallback): shown in cyan, and a `[system]` note the
-    /// model reads too, so it stops using the old checkout's paths.
+    /// The notice a carried conversation records on arriving, naming
+    /// `landed` — the directory the next session runs in, [`dir`](Self::dir)
+    /// or the [`fallback`](Self::fallback) — and `from`, the one this
+    /// session ran in: shown in cyan, and a `[system]` note the model reads
+    /// too, so it stops using the paths the conversation used so far.
     #[must_use]
-    pub fn notice(&self, landed: &Path) -> String {
-        format!(
-            "Working directory changed to {}: {}",
+    pub fn notice(&self, from: &Path, landed: &Path) -> String {
+        let mut notice = format!(
+            "Working directory changed to {}: {} Paths and command output above refer to the \
+             previous working directory, {}.",
             landed.display(),
-            self.about
-        )
+            self.about,
+            from.display()
+        );
+        if self.detached {
+            notice.push_str(
+                " Create a branch (git switch -c <name>) before committing work you want to keep.",
+            );
+        }
+        notice
     }
 }
 
@@ -477,6 +489,7 @@ impl App {
                         SwitchConversation::New
                     },
                     about,
+                    detached: true,
                 })
             }
             Err(error) => {
@@ -705,12 +718,14 @@ impl App {
         } else {
             format!("another checkout of this repository ({checked_out}).")
         };
+        let detached = checkout.worktree.detached;
         self.close_worktree_page();
         Action::SwitchWorktree(WorktreeSwitch {
             dir,
             fallback: top,
             conversation,
             about,
+            detached,
         })
     }
 
