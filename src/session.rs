@@ -54,6 +54,11 @@ pub struct SessionMeta {
     pub originator: String,
     /// The recording crate version (`CARGO_PKG_VERSION`).
     pub version: String,
+    /// The id of the conversation this one is a copy of, set by a fork
+    /// (codex's `forked_from_id`, `docs/sessions/fork.md`). Omitted when
+    /// absent, so every other file reads as it always did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forked_from: Option<String>,
 }
 
 /// One row of the `/resume` picker: the rollout file to load, its two sort
@@ -984,19 +989,29 @@ pub fn history_lines(
 /// the recorder's writer, so neither a rewrite of the whole file nor an
 /// append builds its text whole first (`docs/performance/memory.md`). The same bytes.
 /// Only a failing `out` can fail.
-pub fn write_history_lines(
+///
+/// `items` is anything that lends history items one at a time: a slice of
+/// the history, or a fork's original with only its pictured messages
+/// changed (`Cow`s, `docs/sessions/fork.md`) — so no copy of the whole
+/// history is made to write one that differs in a few messages.
+pub fn write_history_lines<I>(
     out: &mut impl io::Write,
-    items: &[HistoryItem],
+    items: I,
     first: usize,
     usage: &[RequestUsage],
     stamp: &str,
-) -> io::Result<()> {
+) -> io::Result<()>
+where
+    I: IntoIterator,
+    I::Item: std::borrow::Borrow<HistoryItem>,
+{
+    use std::borrow::Borrow;
     let mut usage = usage.iter().peekable();
-    for (offset, item) in items.iter().enumerate() {
+    for (offset, item) in items.into_iter().enumerate() {
         while let Some(record) = usage.next_if(|record| record.after <= first + offset) {
             write_line(out, stamp, ItemRecord::Usage(UsageRecord::from(record)))?;
         }
-        write_line(out, stamp, item_record(item))?;
+        write_line(out, stamp, item_record(item.borrow()))?;
     }
     for record in usage {
         write_line(out, stamp, ItemRecord::Usage(UsageRecord::from(record)))?;
@@ -1615,6 +1630,7 @@ mod tests {
             model: "dummy_model_name".into(),
             originator: "alter-zero".into(),
             version: "0.1.0".into(),
+            forked_from: None,
         }
     }
 
@@ -1640,6 +1656,38 @@ mod tests {
         assert_eq!(value["payload"]["model"], "dummy_model_name");
         // One line of JSONL: no embedded newline.
         assert!(!line.contains('\n'));
+    }
+
+    #[test]
+    fn a_forks_meta_names_the_conversation_it_was_copied_from() {
+        // docs/sessions/fork.md: a fork's file says which conversation it is
+        // a copy of (codex's `forked_from_id`), so two files that open on the
+        // same history are told apart and the original can be found.
+        let fork = SessionMeta {
+            id: "def456".into(),
+            forked_from: Some("abc123".into()),
+            ..meta()
+        };
+        let line = meta_line(&fork, "t");
+        let value: serde_json::Value = serde_json::from_str(&line).expect("valid JSON");
+        assert_eq!(value["payload"]["forked_from"], "abc123");
+        let Some(ItemRecord::SessionMeta(parsed)) = parse_line(&line) else {
+            panic!("a meta line parses back: {line}");
+        };
+        assert_eq!(parsed, fork);
+    }
+
+    #[test]
+    fn a_conversation_no_fork_made_carries_no_forked_from() {
+        // Omitted when absent, so every other file is byte-for-byte what it
+        // was, and an older build's meta line reads as no fork
+        // (docs/sessions/rollout-records.md).
+        let line = meta_line(&meta(), "t");
+        assert!(!line.contains("forked_from"), "{line}");
+        let Some(ItemRecord::SessionMeta(parsed)) = parse_line(&line) else {
+            panic!("a meta line parses back: {line}");
+        };
+        assert_eq!(parsed.forked_from, None);
     }
 
     #[test]
@@ -4237,7 +4285,7 @@ mod tests {
                 Ok(())
             }
         }
-        let error = write_history_lines(&mut Full, &tool_round(), 0, &[], "t")
+        let error = write_history_lines(&mut Full, tool_round(), 0, &[], "t")
             .expect_err("the write failed");
         assert_eq!(error.to_string(), "no space left");
     }

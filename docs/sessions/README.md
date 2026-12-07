@@ -1,14 +1,15 @@
 # Sessions
 
 Conversations on disk: every session is recorded to a rollout JSONL file that
-`/resume`, `--resume` and `--continue` load back, the records an analysis can
-read from it, the filesystem checkpoints that let a rewind reset the code, the
-model a conversation remembers, and the lock that keeps a conversation to one
-alter-zero at a time.
+`/resume`, `--resume` and `--continue` load back and `/fork` copies, the
+records an analysis can read from it, the filesystem checkpoints that let a
+rewind reset the code, the model a conversation remembers, and the lock that
+keeps a conversation to one alter-zero at a time.
 
 | Page | What it covers | Code |
 | --- | --- | --- |
 | [resume.md](resume.md) | Rollout files and the `/resume` picker | `src/session.rs`, `src/tui/recorder.rs`, `src/app/resume.rs`, `src/ui/resume_view.rs` |
+| [fork.md](fork.md) | `/fork`: continue in a copy of the conversation, the original kept to resume | `src/app/commands.rs`, `src/tui/recorder.rs`, `src/tui/resume.rs` |
 | [rollout-records.md](rollout-records.md) | What each rollout line records about a call and a request: exit codes, durations, usage | `src/session.rs`, `src/tui/recorder.rs` |
 | [checkpoint.md](checkpoint.md) | Filesystem checkpoints: a rewind or `/resume` resets the code, not just the transcript | `src/checkpoint.rs` |
 | [session-model.md](session-model.md) | A conversation remembers the model it ran on across `/resume` | `src/llm/settings.rs`, `src/session.rs`, `src/tui/models.rs` |

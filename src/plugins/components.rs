@@ -20,7 +20,9 @@ use std::path::{Path, PathBuf};
 use crate::frontmatter;
 use crate::hooks::{HookEvent, HooksFile};
 use crate::skills::{MAX_LISTING_DESC_CHARS, SKILL_FILE_NAME, SkillMetadata, SkillPlugin};
-use crate::subagents::{AgentDefinition, AgentModel, AgentTools, validate_agent_name};
+use crate::subagents::{
+    AgentContext, AgentDefinition, AgentModel, AgentTools, validate_agent_name,
+};
 
 use super::agents::translate_tools;
 use super::id::{PluginId, is_component_segment, namespaced, validate_name};
@@ -901,6 +903,10 @@ impl Reader<'_> {
             // `model:` names nothing here: it runs on the session's.
             model: AgentModel::Inherit,
             tools: frontmatter::field(&fields, "tools").map_or(AgentTools::All, translate_tools),
+            // A plugin's agent starts fresh: `context:` is this app's key
+            // (docs/agents/fork-agent.md), not one a plugin's agent files
+            // define, so a value there was written for something else.
+            context: AgentContext::Fresh,
             system_prompt: (!body.is_empty()).then_some(body),
             path: Some(file.to_path_buf()),
         });

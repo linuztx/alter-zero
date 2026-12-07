@@ -993,12 +993,13 @@ impl AgentRun {
                     self.history.push(HistoryItem::Tool(front));
                 }
             }
-            // Subagents are never offered the task tools (the lead agent
-            // plans, subagents execute — docs/tools/task-tools.md), so this is
-            // unreachable today: recorded as an ordinary resolved tool cell
-            // on the agent's own transcript so the mapping stays total and
-            // honest if that ever changes. The snapshot is ignored — the
-            // checklist is the main session's.
+            // Subagents never use the task tools (the lead agent plans,
+            // subagents execute — docs/tools/task-tools.md): a fork is offered
+            // them in the lead's set and its calls are refused
+            // (docs/agents/fork-agent.md), so this is that refusal, recorded
+            // as an ordinary resolved tool cell on the agent's own
+            // transcript. The snapshot is ignored — the checklist is the main
+            // session's.
             StreamEvent::TaskCall {
                 name,
                 args,
@@ -1033,8 +1034,9 @@ impl AgentRun {
             // the boundary lifts it out of the agent channel and raises the
             // shared inline prompt (docs/tools/permissions.md). Nothing about this
             // agent's own state changes while it waits. An ask request would
-            // be too (docs/tools/ask.md) — unreachable, since subagents never get
-            // the tool.
+            // be too (docs/tools/ask.md) — unreachable: a fresh subagent is
+            // never offered the tool, and a fork, offered the lead's whole set,
+            // is refused before its call raises one (docs/agents/fork-agent.md).
             // This agent's request failed and is being retried: its session
             // view's status line says so, exactly like the main turn's
             // (`docs/llm/llm.md`). The failed attempt is void — whatever it

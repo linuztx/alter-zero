@@ -83,8 +83,8 @@ pub use self::background::{BackgroundNotice, BackgroundShell, BackgroundView, Bg
 pub use self::backtrack::{Backtrack, CHECKPOINT_RESTORED_NOTICE, CHECKPOINT_REWOUND_NOTICE};
 pub use self::commands::{
     COMMANDS, COMPACT_BUSY_NOTICE, COMPACT_EMPTY_NOTICE, COPY_EMPTY_NOTICE, COPY_OK_NOTICE,
-    CommandEffect, CommandMenu, INIT_BUSY_NOTICE, INIT_PROMPT, RESUME_BUSY_NOTICE, SlashCommand,
-    command_query, matching_commands,
+    CommandEffect, CommandMenu, FORK_BUSY_NOTICE, FORK_EMPTY_NOTICE, INIT_BUSY_NOTICE, INIT_PROMPT,
+    RESUME_BUSY_NOTICE, SlashCommand, command_query, matching_commands,
 };
 pub use self::compact::{BackgroundCompaction, COMPACT_VERB, Compaction, CompactionRow};
 pub(crate) use self::compact::{estimate_messages_tokens, message_tokens};

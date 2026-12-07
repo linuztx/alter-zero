@@ -188,8 +188,8 @@ opening the viewport, running the loop — and everything else lives here:
 | `startup.rs` | The `--continue`/`--resume`/`[PROMPT]` argument resolution (the conversation's lock taken before its file is read, a held one refused under `-p`), `-C`'s `chdir`, the styled `--help` / usage-error printing, and the `mcp` / `plugin` / `update` subcommand dispatch (`docs/cli/cli.md`). |
 | `mcp_cli.rs` | The `alter-zero mcp` subcommands' file I/O and printing (`docs/cli/mcp-cli.md`). |
 | `headless.rs` | `alter-zero -p`: the prompt read from the argument and stdin before the runtime, the loop that runs the same `Session` with no screen, the signals, the streams, the exit status (`docs/cli/headless.md`). |
-| `recorder.rs` | `SessionRecorder`: mirroring history to a rollout file (`docs/sessions/resume.md`), holding the conversation's lock exactly while it may write it, and never writing one shown read-only (`docs/sessions/session-lock.md`). |
-| `resume.rs` | Finding recorded sessions on disk, the `/resume` + backtrack arms, and the read-only view's open, retry and fork (`docs/sessions/session-lock.md`). |
+| `recorder.rs` | `SessionRecorder`: mirroring history to a rollout file (`docs/sessions/resume.md`), holding the conversation's lock exactly while it may write it, never writing one shown read-only (`docs/sessions/session-lock.md`), and moving a `/fork` on to a file of its own (`docs/sessions/fork.md`). |
+| `resume.rs` | Finding recorded sessions on disk, the `/resume` + backtrack arms, the read-only view's open, retry and fork (`docs/sessions/session-lock.md`), and `/fork` (`docs/sessions/fork.md`). |
 | `session_lock.rs` | The conversation's lock: an exclusive OS lock on a hidden `.{rollout}.lock` beside the rollout, held by the one process that writes it (`docs/sessions/session-lock.md`). |
 | `history_store.rs` | `InputHistoryStore`, and `HistoryLoad`, its startup read on a thread of its own (`docs/input/history-persistence.md`, `docs/performance/startup.md`). |
 | `mascot.rs` | Applying a `/mascot` selection: the per-directory `mascot.json` write + banner repaint (`docs/screen/mascot.md`). |

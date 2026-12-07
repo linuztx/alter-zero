@@ -5,7 +5,7 @@
 smoke_begin
 
 # the built-in AGENT DEFINITIONS are seeded as real, editable
-# files (docs/agents/subagents.md). `general-purpose` and `explore` are `agents/*.md`
+# files (docs/agents/subagents.md). `general-purpose`, `explore` and `fork` are `agents/*.md`
 # under the user config home now, not a `match` in the binary — so the first
 # launch has to WRITE them (with the comments that teach the `tools:`/`model:`
 # keys), a later launch must never clobber one the user edited (seeding that
@@ -34,7 +34,7 @@ submit "$S100" "/quit"
 sleep 0.6
 echo "==== Phase 100: seeded agent definitions ===="
 ls -1 "$AG_CFG/agents" 2>&1
-for seeded in general-purpose explore; do
+for seeded in general-purpose explore fork; do
 	if [ ! -f "$AG_CFG/agents/$seeded.md" ]; then
 		fail "the first launch did not seed $seeded.md"
 	fi
@@ -50,6 +50,11 @@ fi
 # explore is the read-only one: its allowlist leaves Write and Edit out.
 if ! grep -q "^tools: Bash, Read, Skill, mcp__\*" "$AG_CFG/agents/explore.md" 2>/dev/null; then
 	fail "explore.md is not the read-only allowlist"
+fi
+# fork is what its context key says: drop the key and it starts fresh
+# (docs/agents/fork-agent.md).
+if ! grep -q "^context: fork$" "$AG_CFG/agents/fork.md" 2>/dev/null; then
+	fail "fork.md does not say context: fork"
 fi
 
 if ! grep -qF "no frontmatter at all" "$AG_CFG/agents/broken.md" 2>/dev/null; then

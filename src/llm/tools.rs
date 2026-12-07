@@ -541,7 +541,9 @@ pub const ASK_TOOL_DISPLAY: &str = "AskUserQuestion";
 /// The `AskUserQuestion` tool definition (`docs/tools/ask.md`) — offered only when
 /// an [`crate::ask::AskGate`] is attached (`LlmBackend::with_ask`): without
 /// one nobody could answer, so the tool isn't there to call. Subagents never
-/// get it (they cannot talk to the user). The description and schema follow
+/// use it (they cannot talk to the user): a fork is offered it in the lead's
+/// set, and its call is refused (`docs/agents/fork-agent.md`). The
+/// description and schema follow
 /// Claude Code's tool of the same purpose.
 #[must_use]
 pub fn ask_spec() -> Value {
@@ -660,7 +662,9 @@ pub fn skill_spec() -> Value {
 /// The four task-list tool definitions (`docs/tools/task-tools.md`) — offered only
 /// when a [`crate::tasks::TaskRegistry`] is attached
 /// (`LlmBackend::with_tasks`): without one nobody holds the list. Subagents
-/// never get them (the lead agent plans; subagents execute). The
+/// never use them (the lead agent plans; subagents execute): a fork is
+/// offered them in the lead's set, and its calls are refused
+/// (`docs/agents/fork-agent.md`). The
 /// descriptions and schemas follow Claude Code's tools of the same names,
 /// **minus** the `owner` and `metadata` parameters — multi-agent-swarm and
 /// arbitrary-blob concepts this single-agent TUI doesn't support.
@@ -800,10 +804,11 @@ fn agent_spec() -> Value {
     function_spec(
         AGENT_TOOL_NAME,
         "Launch a subagent to handle a task autonomously. It runs its own tool \
-         loop over a fresh context in this directory; its final message comes \
-         back as this tool's result. Pick the subagent_type whose description \
-         fits the task — the type decides which tools the agent has. It cannot \
-         see this conversation, so give it a complete, self-contained prompt \
+         loop in this directory; its final message comes back as this tool's \
+         result. Pick the subagent_type whose description fits the task — the \
+         type decides which tools the agent has. A fork starts with this whole \
+         conversation, so a short directive is enough; every other type starts \
+         fresh and cannot see it, so give it a complete, self-contained prompt \
          and say what to return. Several calls in one message run \
          concurrently. Agents run in the background by default — the call \
          returns at once with the agent's id and you are notified when one \
@@ -5724,6 +5729,21 @@ mod tests {
         assert!(desc.contains("id"), "{desc}");
         assert!(desc.contains(AGENT_SEND_TOOL), "{desc}");
         assert!(desc.len() < 1000, "{} chars: {desc}", desc.len());
+    }
+
+    #[test]
+    fn the_agent_description_says_which_type_sees_the_conversation() {
+        // A fork starts with the whole conversation, so a short directive is
+        // its whole prompt; every other type starts fresh and still needs a
+        // complete one (docs/agents/fork-agent.md).
+        let desc = agent_spec()["function"]["description"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(desc.contains("A fork starts"), "{desc}");
+        assert!(desc.contains("whole conversation"), "{desc}");
+        assert!(desc.contains("self-contained"), "{desc}");
+        assert!(!desc.contains("fresh context in this directory"), "{desc}");
     }
 
     #[test]

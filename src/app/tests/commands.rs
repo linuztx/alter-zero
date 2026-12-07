@@ -487,3 +487,22 @@ fn a_tier_command_works_mid_turn_for_the_next_turn() {
     );
     assert!(app.turn_active(), "the turn keeps running underneath");
 }
+
+#[test]
+fn slash_f_still_reaches_the_first_tier_ahead_of_fork() {
+    // `/fork` lists behind the tiers (after `/effort`), so the `/f` + Enter a
+    // fast-mode user already types keeps toggling `/fast`
+    // (docs/sessions/fork.md).
+    let mut app = App::new();
+    app.set_speed(two_tiers());
+    let commands = app.commands();
+    let names: Vec<&str> = commands.iter().map(|c| c.name.as_ref()).collect();
+    let fast = names.iter().position(|n| *n == "fast").expect("/fast");
+    let fork = names.iter().position(|n| *n == "fork").expect("/fork");
+    assert!(fast < fork, "{names:?}");
+    type_chars(&mut app, "/f");
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::SetSpeed(Some(fast_tier()))
+    );
+}

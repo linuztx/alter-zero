@@ -26,6 +26,7 @@ does nothing; add a space and more text to send it as a message instead.
 | `/model` | Switch the active model | [Connect a model](connecting-models.md#choose-a-model) |
 | `/fast`, `/ultrafast`, … | Switch to that speed tier, or back to standard. Listed only when the active model offers the tier | [Connect a model](connecting-models.md#use-a-faster-speed-tier) |
 | `/effort` | Choose the thinking effort | [Connect a model](connecting-models.md#set-how-hard-it-thinks) |
+| `/fork` | Continue in a copy of the current chat; the original stays in `/resume` as it was. Not while a turn runs | [Sessions](saving-and-resuming.md#fork-a-conversation) |
 | `/diff` | Review Git changes | [Everyday use](everyday-use.md#review-and-share-the-work) |
 | `/login` | Sign in, add an API key, or connect a local model | [Connect a model](connecting-models.md) |
 | `/settings` | Open settings menu | [Configure Alter Zero](configuration.md#change-settings) |

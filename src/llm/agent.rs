@@ -10,7 +10,9 @@
 //! with plain text (`StreamDone`), fails (`Error`), is cancelled (silent), or
 //! the tool-call cap trips. A round that answers *nothing* — an empty reply, or
 //! one the provider cut off at its output cap — is asked to continue instead of
-//! ending the turn (`docs/llm/unfinished-replies.md`).
+//! ending the turn (`docs/llm/unfinished-replies.md`). A round's `agent` calls
+//! go to the `run_agents` launcher with the conversation they were made in,
+//! which a fork starts from (`docs/agents/fork-agent.md`).
 
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -465,6 +467,11 @@ pub enum PendingInput {
 /// automatic follow-up turn — nor a queued message the boundary is about to
 /// re-dispatch as the next turn.
 ///
+/// `run_agents` launches the round's `agent` calls (`docs/agents/agent-tool.md`)
+/// and answers each one. It is handed the conversation as those calls find it,
+/// the round's own assistant message last and none of its calls answered
+/// yet: what a fork starts from (`docs/agents/fork-agent.md`).
+///
 /// `approve` is the permission gate (`docs/tools/permissions.md`), consulted for
 /// every ordinary call **before** its `ToolStart` — so nothing has run, and
 /// nothing shows as running, while the user decides. An
@@ -502,7 +509,7 @@ pub fn run_agent(
     mut round: impl FnMut(&[ChatMessage]) -> RoundOutcome,
     mut execute: impl FnMut(&ToolCallRequest, &mut dyn FnMut(ToolProgress<'_>)) -> ToolOutcome,
     mut pending_inputs: impl FnMut() -> Vec<PendingInput>,
-    mut run_agents: impl FnMut(&[ToolCallRequest]) -> Vec<(String, String)>,
+    mut run_agents: impl FnMut(&[ChatMessage], &[ToolCallRequest]) -> Vec<(String, String)>,
     mut approve: impl FnMut(&ToolCallRequest, bool) -> Approval,
     hooks: &dyn HookSink,
     session_command: &dyn Fn(&str) -> Option<String>,
@@ -800,7 +807,7 @@ pub fn run_agent(
                         });
                     }
                     if !launchable.is_empty() {
-                        results.extend(run_agents(&launchable));
+                        results.extend(run_agents(messages, &launchable));
                     }
                 }
                 // Announce the ordinary batch up front — before any tool runs
@@ -1358,7 +1365,7 @@ mod tests {
             },
             |_, _| ToolOutcome::ok(""),
             Vec::new,
-            |_| Vec::new(),
+            |_, _| Vec::new(),
             |_, _| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -1400,7 +1407,7 @@ mod tests {
             },
             execute,
             Vec::new,
-            |_| Vec::new(),
+            |_, _| Vec::new(),
             approve,
             &NoHooks,
             &no_sessions,
@@ -1638,7 +1645,7 @@ mod tests {
             },
             |_, _| ToolOutcome::ok(String::new()),
             Vec::new,
-            |_| Vec::new(),
+            |_, _| Vec::new(),
             |_, _| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -1675,7 +1682,7 @@ mod tests {
             },
             |call, _| super::super::skill::run_skill_tool(registry, &mut loaded, call),
             Vec::new,
-            |_| Vec::new(),
+            |_, _| Vec::new(),
             |_, _| Approval::Allow,
             hooks,
             &no_sessions,
@@ -1815,7 +1822,7 @@ mod tests {
             |_msgs| answered(),
             |_call, _sink| panic!("no tools should run"),
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -1848,7 +1855,7 @@ mod tests {
             },
             |c, _sink| ToolOutcome::ok(format!("ran {}", c.arguments)),
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             hooks,
             &no_sessions,
@@ -2191,7 +2198,7 @@ mod tests {
             },
             |_c, _sink| panic!("no tools"),
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -2403,7 +2410,7 @@ mod tests {
             },
             |c, _sink| ToolOutcome::ok(format!("ran {}", c.arguments)),
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             hooks,
             &no_sessions,
@@ -2452,7 +2459,7 @@ mod tests {
             },
             |_c, _sink| outcome.clone(),
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| approval.clone(),
             hooks,
             &no_sessions,
@@ -2512,7 +2519,7 @@ mod tests {
             },
             |_c, _sink| panic!("no ordinary tools requested"),
             Vec::new,
-            |_calls| panic!("a blocked launch must never reach the launcher"),
+            |_, _calls| panic!("a blocked launch must never reach the launcher"),
             |_call, _force| Approval::Allow,
             &hooks,
             &no_sessions,
@@ -2584,7 +2591,7 @@ mod tests {
             },
             |_c, _sink| panic!("no tools in this turn"),
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &hooks,
             &no_sessions,
@@ -2673,7 +2680,7 @@ mod tests {
                 |_msgs| outcome.borrow_mut().take().expect("one round"),
                 |_c, _sink| panic!("no tools"),
                 Vec::new,
-                |_calls| Vec::new(),
+                |_, _calls| Vec::new(),
                 |_call, _force| Approval::Allow,
                 &hooks,
                 &no_sessions,
@@ -2763,7 +2770,7 @@ mod tests {
             },
             |_c, _sink| panic!("no tools"),
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &hooks,
             &no_sessions,
@@ -2819,7 +2826,7 @@ mod tests {
             },
             |_c, _sink| panic!("no tools in this turn"),
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             hooks,
             &no_sessions,
@@ -2912,7 +2919,7 @@ mod tests {
             |_msgs| reply("done"),
             |_c, _sink| panic!("no tools"),
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &Interrupted(cancel.clone()),
             &no_sessions,
@@ -2960,7 +2967,7 @@ mod tests {
                 },
                 |_c, _sink| panic!("no tools"),
                 Vec::new,
-                |_calls| Vec::new(),
+                |_, _calls| Vec::new(),
                 |_call, _force| Approval::Allow,
                 &Interrupted(cancel.clone(), block.clone()),
                 &no_sessions,
@@ -3001,7 +3008,7 @@ mod tests {
             },
             |_c, _sink| panic!("no tools"),
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &hooks,
             &no_sessions,
@@ -3032,7 +3039,7 @@ mod tests {
             },
             |_c, _sink| ToolOutcome::ok("ran"),
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &hooks,
             &no_sessions,
@@ -3054,7 +3061,7 @@ mod tests {
             |_msgs| RoundOutcome::Cancelled,
             |_c, _sink| panic!("no tools"),
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &hooks,
             &no_sessions,
@@ -3446,7 +3453,7 @@ mod tests {
                     ..ToolOutcome::ok("a very long output".to_string()).with_truncated(true)
                 },
                 Vec::new,
-                |_calls| Vec::new(),
+                |_, _calls| Vec::new(),
                 |_call, _force| Approval::Allow,
                 &hooks,
                 &no_sessions,
@@ -3516,7 +3523,7 @@ mod tests {
             },
             |c, _sink| ToolOutcome::ok(format!("ran {}", c.name)),
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -3633,7 +3640,7 @@ mod tests {
                     outcome.with_context(r#"{"answers":{"Q":"A"}}"#)
                 },
                 Vec::new,
-                |_calls| Vec::new(),
+                |_, _calls| Vec::new(),
                 |_call, _force| Approval::Allow,
                 &NoHooks,
                 &no_sessions,
@@ -3702,7 +3709,7 @@ mod tests {
                 ToolOutcome::ok("Exit code: 0\na\nb")
             },
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -3774,7 +3781,7 @@ mod tests {
                 ToolOutcome::ok("Exit code: 0\n extra 100%")
             },
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -3840,7 +3847,7 @@ mod tests {
             },
             |c, _sink| ToolOutcome::ok(format!("ran {}", c.arguments)),
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -3928,7 +3935,7 @@ mod tests {
             },
             |_c, _sink| ToolOutcome::ok("file contents"),
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -3950,7 +3957,7 @@ mod tests {
             |_msgs| RoundOutcome::Failed(LlmError::Http("boom".to_string())),
             |_c, _sink| panic!("no tools"),
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -3972,7 +3979,7 @@ mod tests {
             |_msgs| RoundOutcome::Cancelled,
             |_c, _sink| panic!("no tools"),
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -3993,7 +4000,7 @@ mod tests {
             |_msgs| panic!("round should not run once cancelled"),
             |_c, _sink| panic!("no tools"),
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -4027,7 +4034,7 @@ mod tests {
                 ToolOutcome::ok(format!("ran {}", c.arguments))
             },
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -4076,7 +4083,7 @@ mod tests {
                 ToolOutcome::error(crate::app::INTERRUPT_TOOL_OUTPUT)
             },
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -4109,7 +4116,7 @@ mod tests {
             },
             |_c, _sink| ToolOutcome::ok("again"),
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -4198,7 +4205,7 @@ mod tests {
             },
             |_c, _sink| ToolOutcome::ok("again"),
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -4264,7 +4271,7 @@ mod tests {
             },
             |_c, _sink| ToolOutcome::ok("done"),
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -4315,7 +4322,7 @@ mod tests {
             },
             |_c, _sink| ToolOutcome::ok("done"),
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -4388,7 +4395,7 @@ mod tests {
                     Vec::new()
                 }
             },
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -4453,7 +4460,7 @@ mod tests {
                     Vec::new()
                 }
             },
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -4505,7 +4512,7 @@ mod tests {
                     .into_iter()
                     .collect()
             },
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -4562,7 +4569,7 @@ mod tests {
                     Vec::new()
                 }
             },
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -4616,7 +4623,7 @@ mod tests {
                     },
                 ]
             },
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -4661,7 +4668,7 @@ mod tests {
             |_msgs| panic!("no round once cancelled"),
             |_c, _sink| panic!("no tools"),
             || panic!("no notice take once cancelled"),
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -4718,7 +4725,7 @@ mod tests {
                 }
             },
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -4793,7 +4800,7 @@ mod tests {
                     .with_image_withheld()
             },
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -4862,7 +4869,7 @@ mod tests {
             },
             |_c, _sink| ToolOutcome::ok("1 alpha"),
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -4912,7 +4919,7 @@ mod tests {
             },
             |_c, _sink| ToolOutcome::backgrounded("bash_1", "Command running with ID: bash_1"),
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -4967,7 +4974,7 @@ mod tests {
             },
             |_c, _sink| panic!("a rejected call must never execute"),
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Reject {
                 display: "User rejected write to hello.py".to_string(),
                 result: "The user doesn't want to proceed…".to_string(),
@@ -5049,7 +5056,7 @@ mod tests {
             },
             |_c, _sink| panic!("a rejected call must never execute"),
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Reject {
                 display: "User rejected input".to_string(),
                 result: "The user doesn't want to proceed…".to_string(),
@@ -5108,7 +5115,7 @@ mod tests {
                     .with_note("Made with gpt-image-2 (Images 2.6 not available)")
             },
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::AllowNoted {
                 note: "Allowed by auto mode classifier".to_string(),
             },
@@ -5174,7 +5181,7 @@ mod tests {
             },
             |_c, _sink| ToolOutcome::ok("Exit code: 0\ntotal 40"),
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::AllowNoted {
                 note: "Allowed by auto mode classifier".to_string(),
             },
@@ -5232,7 +5239,7 @@ mod tests {
                 ToolOutcome::ok("files")
             },
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| {
                 log.borrow_mut().push("approve");
                 Approval::Allow
@@ -5283,7 +5290,7 @@ mod tests {
                 ToolOutcome::ok(text).with_tasks(store)
             },
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| panic!("task calls never consult the permission gate"),
             &NoHooks,
             &no_sessions,
@@ -5384,7 +5391,7 @@ mod tests {
                 }
             },
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -5443,7 +5450,7 @@ mod tests {
                 }
             },
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -5506,7 +5513,7 @@ mod tests {
                 ToolOutcome::ok(text).with_tasks(store)
             },
             Vec::new,
-            |_calls| Vec::new(),
+            |_, _calls| Vec::new(),
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
@@ -5569,7 +5576,7 @@ mod tests {
                 ToolOutcome::ok("listing")
             },
             Vec::new,
-            |agent_calls| {
+            |_, agent_calls| {
                 assert_eq!(agent_calls.len(), 1);
                 assert_eq!(agent_calls[0].id, "c1");
                 vec![("c1".to_string(), "agent result".to_string())]
@@ -5604,6 +5611,66 @@ mod tests {
                 ("c1".to_string(), "agent result".to_string()),
                 ("c2".to_string(), "listing".to_string()),
             ]
+        );
+    }
+
+    #[test]
+    fn the_launcher_is_handed_the_conversation_its_calls_were_made_in() {
+        // A fork starts with the lead's conversation (docs/agents/fork-agent.md),
+        // so the launcher gets the message list as the round's agent calls
+        // find it: everything sent, then the round's own assistant message,
+        // and no result yet for any of its calls.
+        let (tx, _rx) = unbounded_channel();
+        let cancel = CancelToken::new();
+        let rounds = RefCell::new(0);
+        let calls = vec![
+            call("c1", "bash", r#"{"command":"ls"}"#),
+            call(
+                "c2",
+                "agent",
+                r#"{"description":"d","prompt":"p","subagent_type":"fork"}"#,
+            ),
+        ];
+        let mut messages = vec![ChatMessage::system("sys"), ChatMessage::user("go")];
+        let sent = messages.clone();
+        let handed: RefCell<Vec<ChatMessage>> = RefCell::new(Vec::new());
+        run_agent(
+            &tx,
+            &cancel,
+            MAX_TOOL_ITERATIONS,
+            &mut messages,
+            |_msgs| {
+                let mut n = rounds.borrow_mut();
+                *n += 1;
+                if *n == 1 {
+                    RoundOutcome::ToolCalls {
+                        assistant: assistant_with(&calls),
+                        calls: calls.clone(),
+                        cut_off: false,
+                    }
+                } else {
+                    answered()
+                }
+            },
+            |_c, _sink| ToolOutcome::ok("listing"),
+            Vec::new,
+            |conversation, agent_calls| {
+                handed.borrow_mut().extend_from_slice(conversation);
+                agent_calls
+                    .iter()
+                    .map(|c| (c.id.clone(), "report".to_string()))
+                    .collect()
+            },
+            |_call, _force| Approval::Allow,
+            &NoHooks,
+            &no_sessions,
+        );
+        let handed = handed.into_inner();
+        assert_eq!(handed[..2], sent[..], "everything sent before the round");
+        assert_eq!(
+            handed[2..],
+            [assistant_with(&calls)],
+            "then the round's calls"
         );
     }
 }

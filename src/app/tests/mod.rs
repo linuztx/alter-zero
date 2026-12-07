@@ -28,6 +28,7 @@ mod drafts;
 mod effort;
 mod export;
 mod file_picker;
+mod fork;
 mod hooks_menu;
 mod input_history;
 mod keys;

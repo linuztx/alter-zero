@@ -2,7 +2,9 @@
 //! and `agentlist` — run against the shared [`AgentRegistry`]
 //! (`docs/agents/agent-tools.md`).
 //!
-//! The lead's tools alone: a subagent is never offered them. A continuation
+//! The lead's tools alone: a fresh subagent is never offered them, and a
+//! fork, offered the lead's whole set, is refused when it calls one
+//! (`docs/agents/fork-agent.md`). A continuation
 //! of a settled agent is spawned through an injected launcher
 //! ([`AgentToolContext::resume`]) — the backend's `spawn_subagent_run` in
 //! production, a recorder in the tests — so everything here runs with no

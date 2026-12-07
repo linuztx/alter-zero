@@ -181,6 +181,7 @@ impl Session<'_> {
             // The open-elsewhere notice's keys (docs/sessions/session-lock.md).
             Action::RetrySession => self.retry_session()?,
             Action::ForkSession => self.fork_session()?,
+            Action::ForkConversation => self.fork_conversation(),
             Action::ResolvePermission { request, decision } => {
                 self.resolve_permission(&request, decision);
             }

@@ -1,8 +1,9 @@
 # Agents
 
 Subagents: the `Agent` tool that launches them, the tools the lead works them
-with, how their progress and their own session view look, and the
-`agents/*.md` definitions that name their types. Subagents report on their own
+with, how their progress and their own session view look, the
+`agents/*.md` definitions that name their types, and the built-in `fork` type
+that starts with the whole conversation. Subagents report on their own
 channel (`agents::AgentEvent`), separate from the turn's stream.
 
 | Page | What it covers | Code |
@@ -13,3 +14,4 @@ channel (`agents::AgentEvent`), separate from the turn's stream.
 | [agent-view-streaming.md](agent-view-streaming.md) | An agent's session view streams exactly as the main view does | `src/tui/agent.rs`, `src/stream/dummy/agent.rs` |
 | [agent-context-gauge.md](agent-context-gauge.md) | Inside an agent's session view, the footer gauge measures that agent's context | `src/agents.rs` (`context_used`), `src/app/agent.rs` (`context_gauge`) |
 | [subagents.md](subagents.md) | Subagent types as `agents/*.md` definitions: frontmatter, tool allowlists, discovery | `src/subagents.rs`, `src/frontmatter.rs`, `prompts/agents/` |
+| [fork-agent.md](fork-agent.md) | The `fork` type and `context: fork`: a subagent that starts with the lead's whole conversation, model, prompt and tools | `src/subagents.rs`, `src/llm/subagent.rs`, `src/llm/backend.rs`, `src/llm/agent.rs`, `prompts/fork.md`, `prompts/agents/fork.md` |

@@ -106,7 +106,9 @@ overlay machinery.
   deferred create (`docs/extensions/hooks.md`).
 - Lines are codex's shape: `{"timestamp": <UTC millis Z>, "type": …,
   "payload": …}`. Line 1 is `session_meta`
-  (`{id, timestamp, cwd, model, originator: "alter-zero", version}`); then one
+  (`{id, timestamp, cwd, model, originator: "alter-zero", version}`, plus
+  `forked_from`, the id of the conversation a fork copied, on a fork's file
+  only: `docs/sessions/fork.md`); then one
   line per finished [`HistoryItem`] as it lands in `App::history`:
   - `"message"` → `{role: "user"|"assistant"|"system"|"error"|"shell", text,
     timestamp}` (the display stamp the item already carries),

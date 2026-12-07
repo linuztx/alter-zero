@@ -32,6 +32,28 @@ release heading when a version is cut.
   command, key and command-line option and a troubleshooting page. The
   README links each one from where it is relevant (`docs/guides/README.md`).
 
+- **`/fork` continues in a copy of the conversation.** Try another direction
+  without losing the one you're in: the conversation carries on under a new
+  session id, with nothing on screen changing, and the original stays as it
+  was at the fork, for `/resume` to bring back. The fork keeps the model, the
+  task list and any shells or agents still running, and, with checkpoints on,
+  a rewind in it can still restore your files to a turn before the fork. Each
+  conversation gets its own copy of every pasted picture, so a rewind in one
+  can't delete a picture the other still uses. The copy's session file names
+  the conversation it was copied from, as a fork made from the open-elsewhere
+  notice's `f` now does too (`docs/sessions/fork.md`).
+
+- **A `fork` subagent starts with the whole conversation.** Every other agent
+  starts fresh, so the main agent has to write out everything it needs. A fork
+  is a copy of the main agent instead: it starts with the conversation so far,
+  on the same model, instructions and tools, so a one-line direction is
+  enough, and its report comes back like any agent's. Because its requests
+  begin with the ones the main agent already sent, the provider's prompt cache
+  covers what it inherits. A fork can't ask you questions, change the task
+  list or launch agents of its own. `fork` is an agent file you can edit like
+  the others, and an agent file of your own forks with `context: fork` in its
+  header (`docs/agents/fork-agent.md`).
+
 - **A conversation is open in one Alter Zero at a time.** Resuming one that
   was still running in another terminal (`-c`, `-r`, `/resume`) let both
   write the same session file, so a rewind in one could drop the other's

@@ -2,8 +2,8 @@
 
 Every conversation is saved as you go, so you can close the terminal and pick
 up where you stopped. This page covers resuming, rewinding to an earlier
-message, starting fresh, and keeping a long conversation within the model's
-context window.
+message, forking, starting fresh, and keeping a long conversation within the
+model's context window.
 
 ## Every conversation is saved
 
@@ -109,6 +109,22 @@ naming the conversation instead.
 ([how](everyday-use.md#rewind-to-an-earlier-message)). The message returns to
 the composer, the agent forgets the removed part, and the saved file is
 rewritten to match. Files on disk only go back with it when checkpoints are on.
+
+## Fork a conversation
+
+`/fork` lets you try another direction without losing the one you're in. You
+carry on in a copy: a new conversation, with a session id of its own, that
+starts with everything said so far. Nothing on screen changes, and *Forked into
+a new conversation* confirms it. The original stays as it was when you forked,
+and `/resume` brings it back.
+
+The fork keeps what the conversation had: its model, its task list, and any
+shells or agents still running, which report to the fork. With checkpoints on,
+rewinding in the fork can still take your files back to a turn before it.
+
+`/fork` works between turns, once you've sent a message. The two conversations
+start with the same message, so the `/resume` picker shows the same preview for
+both; the one you used last is listed first.
 
 ## Start fresh
 

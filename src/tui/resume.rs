@@ -15,7 +15,10 @@
 //! never typed into never shows up.
 //!
 //! The format and the picker's own display logic are pure and live in the
-//! library's `session` module; this is the filesystem half.
+//! library's `session` module; this is the filesystem half. The handlers
+//! that swap the conversation live here too: a pick, the open-elsewhere
+//! notice's keys (`docs/sessions/session-lock.md`), and `/fork`'s
+//! (`docs/sessions/fork.md`).
 
 use std::path::{Path, PathBuf};
 
@@ -491,6 +494,7 @@ impl Session<'_> {
             return Ok(());
         };
         let Rollout {
+            meta,
             mut items,
             model: recorded_model,
             ..
@@ -501,7 +505,9 @@ impl Session<'_> {
         self.app.load_session(items);
         self.sync_task_registry();
         let model = self.restore_session_model(recorded_model.as_ref());
-        self.recorder.start_new();
+        // The fork's file names the conversation it copies
+        // (docs/sessions/fork.md).
+        self.recorder.start_fork(Some(meta.id));
         self.record_session_model(false);
         if let Some(commit) = self.checkpoints.snapshot("fork") {
             self.recorder.record_checkpoint(checkpoint::Checkpoint {
@@ -518,6 +524,26 @@ impl Session<'_> {
             self.toast(failure, ToastKind::Error);
         }
         Ok(())
+    }
+
+    /// `/fork` (`docs/sessions/fork.md`): continue in a copy of the
+    /// conversation on screen. The screen *is* the copy, so nothing on it
+    /// changes — no repaint, and the request prefix the prompt cache holds
+    /// stays byte-identical. The original is left on disk as it stood at the
+    /// fork, with pictures of its own and its lock let go, for `/resume`
+    /// ([`SessionRecorder::fork`](super::recorder::SessionRecorder::fork)).
+    /// For the hooks the original ends and the fork begins, as a `/resume`
+    /// switch and `f`'s fork do. Shells, agents and the task list carry on
+    /// in the fork, which is the conversation they belong to.
+    pub(crate) fn fork_conversation(&mut self) {
+        self.end_shown_conversation("resume");
+        self.recorder.fork(
+            &self.app.history,
+            self.app.history_generation(),
+            |picture| alter_zero::clipboard::own_image(&self.paste_dir, picture).ok(),
+        );
+        self.models.begin_conversation("resume");
+        self.toast(FORKED_NOTICE, ToastKind::Info);
     }
 
     /// Restore the working directory to the latest checkpoint at or before
