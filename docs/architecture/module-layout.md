@@ -178,6 +178,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `view.rs` | Drawing: the draw tick, the overlays, the repaints, `live_region_height`, the injected clocks. |
 | `diff.rs` | The `/diff` review's off-thread Git reads and its alternate-screen lifecycle (`docs/slash-commands/diff.md`). |
 | `git_diff_loader.rs` | The read-only Git and file I/O behind that worker (`docs/slash-commands/diff.md`). |
+| `git_info.rs` | The checkout a directory lies in — its branch and shared repository — read from its `.git` files without running `git`, for a session's meta line and the `/resume` picker (`docs/sessions/resume.md`). |
 | `commit.rs` | Scrollback commits — the one place invariant 4 is enforced — and the toast. |
 | `models.rs` | `ModelSession`: the backend and every knob that selects it, plus the `/model`, Ctrl+T and probe arms (`docs/llm/llm.md`) — and the `/model` fetches still out (its `FetchLedger`), each answer kept as it settles, a `/login` save retiring the fetch its key replaced (`docs/llm/model-cache.md`). |
 | `login.rs` | The `/login` flow's boundary half: opening it, running a subscription's sign-in — a device code or a browser PKCE flow, per provider — and persisting what it mints (`docs/providers/copilot.md`, `docs/providers/chatgpt.md`). |

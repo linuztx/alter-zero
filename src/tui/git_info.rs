@@ -1,0 +1,173 @@
+//! The git checkout a working directory belongs to, read from the
+//! checkout's own files — never by running `git` — for the session record
+//! and the `/resume` picker (`docs/sessions/resume.md`): the branch a
+//! conversation began on, and the repository it belongs to, which every
+//! worktree of one repository shares.
+//!
+//! A few small reads, so a recorder can take them when it creates a
+//! session's file and the picker when it opens: one `stat` per ancestor to
+//! find the `.git` entry, then `HEAD` (and, in a linked worktree, its
+//! `.git` file and `commondir`).
+
+use std::path::{Path, PathBuf};
+
+/// A working directory's git checkout, as its files describe it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Checkout {
+    /// The directory holding the `.git` entry: the top of the checkout.
+    pub(crate) root: PathBuf,
+    /// The repository's shared git directory — the main checkout's `.git`,
+    /// which a linked worktree's `commondir` leads back to — canonical where
+    /// it can be made so. One value for every worktree of a repository.
+    pub(crate) repo: PathBuf,
+    /// The branch `HEAD` names; `None` on a detached or unreadable `HEAD`.
+    pub(crate) branch: Option<String>,
+}
+
+/// The checkout `cwd` lies in: the nearest ancestor-or-self holding a `.git`
+/// entry — a directory, or a linked worktree's file naming its own git
+/// directory (`gitdir: …`, relative to the checkout when not absolute).
+/// `None` outside any checkout, or where a `.git` file names nothing.
+pub(crate) fn checkout(cwd: &Path) -> Option<Checkout> {
+    let (root, dot_git) = cwd
+        .ancestors()
+        .map(|dir| (dir, dir.join(".git")))
+        .find(|(_, dot_git)| dot_git.exists())?;
+    let git_dir = if dot_git.is_dir() {
+        dot_git
+    } else {
+        let text = std::fs::read_to_string(&dot_git).ok()?;
+        let named = text.lines().next()?.strip_prefix("gitdir:")?.trim();
+        if named.is_empty() {
+            return None;
+        }
+        root.join(named)
+    };
+    // A linked worktree's git directory says where the shared one is; the
+    // main checkout's is the shared one.
+    let common = std::fs::read_to_string(git_dir.join("commondir"))
+        .ok()
+        .map(|common| git_dir.join(common.trim()))
+        .unwrap_or_else(|| git_dir.clone());
+    let branch = std::fs::read_to_string(git_dir.join("HEAD"))
+        .ok()
+        .and_then(|head| branch_of(&head));
+    Some(Checkout {
+        root: root.to_path_buf(),
+        repo: common.canonicalize().unwrap_or(common),
+        branch,
+    })
+}
+
+/// The branch a `HEAD` file's text names: `ref: refs/heads/{branch}`. A
+/// detached `HEAD` holds a commit id and names none.
+fn branch_of(head: &str) -> Option<String> {
+    let branch = head
+        .trim()
+        .strip_prefix("ref:")?
+        .trim_start()
+        .strip_prefix("refs/heads/")?;
+    (!branch.is_empty()).then(|| branch.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A git directory at `dir` whose `HEAD` holds `head`.
+    fn git_dir(dir: &Path, head: &str) {
+        std::fs::create_dir_all(dir).expect("git dir");
+        std::fs::write(dir.join("HEAD"), head).expect("HEAD");
+    }
+
+    fn canonical(path: &Path) -> PathBuf {
+        path.canonicalize().expect("canonical")
+    }
+
+    #[test]
+    fn a_plain_checkout_names_its_branch_and_git_directory_from_any_depth() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let repo = dir.path().join("repo");
+        git_dir(&repo.join(".git"), "ref: refs/heads/feature/picker\n");
+        let deep = repo.join("src").join("deep");
+        std::fs::create_dir_all(&deep).expect("subdir");
+        for cwd in [&repo, &deep] {
+            assert_eq!(
+                checkout(cwd),
+                Some(Checkout {
+                    root: repo.clone(),
+                    repo: canonical(&repo.join(".git")),
+                    branch: Some("feature/picker".into()),
+                }),
+                "{}",
+                cwd.display()
+            );
+        }
+    }
+
+    #[test]
+    fn a_detached_head_names_no_branch() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        git_dir(
+            &dir.path().join(".git"),
+            "8d2f0c4e9a1b7c3d5e6f708192a3b4c5d6e7f809\n",
+        );
+        let found = checkout(dir.path()).expect("a checkout");
+        assert_eq!(found.branch, None);
+        assert_eq!(found.repo, canonical(&dir.path().join(".git")));
+    }
+
+    #[test]
+    fn a_linked_worktree_shares_the_repository_of_its_main_checkout() {
+        // `git worktree add ../linked feature`: the worktree's `.git` is a
+        // file naming its own git directory inside the main one, whose
+        // `commondir` leads back to the shared directory.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let main = dir.path().join("main");
+        git_dir(&main.join(".git"), "ref: refs/heads/main\n");
+        let admin = main.join(".git").join("worktrees").join("linked");
+        git_dir(&admin, "ref: refs/heads/feature\n");
+        std::fs::write(admin.join("commondir"), "../..\n").expect("commondir");
+        let linked = dir.path().join("linked");
+        std::fs::create_dir_all(&linked).expect("worktree");
+        for gitdir in [
+            admin.display().to_string(),
+            "../main/.git/worktrees/linked".to_string(),
+        ] {
+            std::fs::write(linked.join(".git"), format!("gitdir: {gitdir}\n")).expect(".git");
+            assert_eq!(
+                checkout(&linked),
+                Some(Checkout {
+                    root: linked.clone(),
+                    repo: canonical(&main.join(".git")),
+                    branch: Some("feature".into()),
+                }),
+                "gitdir: {gitdir}"
+            );
+        }
+        assert_eq!(
+            checkout(&main).map(|main| main.repo),
+            Some(canonical(&main.join(".git"))),
+            "one repository for both checkouts"
+        );
+    }
+
+    #[test]
+    fn outside_a_checkout_there_is_none() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        assert_eq!(checkout(dir.path()), None);
+        // A `.git` file that names no git directory is no checkout either.
+        std::fs::write(dir.path().join(".git"), "not a gitfile\n").expect(".git");
+        assert_eq!(checkout(dir.path()), None);
+    }
+
+    #[test]
+    fn head_names_a_branch_only_through_a_heads_ref() {
+        assert_eq!(branch_of("ref: refs/heads/main\n"), Some("main".into()));
+        assert_eq!(branch_of("ref: refs/heads/a/b/c"), Some("a/b/c".into()));
+        assert_eq!(branch_of("ref:refs/heads/tight\n"), Some("tight".into()));
+        assert_eq!(branch_of("8d2f0c4e9a1b7c3d5e6f708192a3b4c5d6e7f809"), None);
+        assert_eq!(branch_of("ref: refs/heads/\n"), None);
+        assert_eq!(branch_of(""), None);
+    }
+}

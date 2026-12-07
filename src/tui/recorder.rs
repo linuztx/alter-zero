@@ -550,6 +550,14 @@ impl SessionRecorder {
             originator: "alter-zero".to_string(),
             version: env!("CARGO_PKG_VERSION").to_string(),
             forked_from: self.forked_from.clone(),
+            // The checkout the conversation begins in, read now that it
+            // does (docs/sessions/resume.md): a few small reads, once a file.
+            git: super::git_info::checkout(Path::new(&self.cwd)).map(|checkout| {
+                session::SessionGit {
+                    branch: checkout.branch,
+                    repo: Some(checkout.repo.display().to_string()),
+                }
+            }),
         };
         let mut head = format!("{}\n", session::meta_line(&meta, &meta.timestamp));
         // The session's model, right after the meta (docs/sessions/session-model.md).
@@ -760,6 +768,7 @@ mod tests {
             originator: "alter-zero".into(),
             version: "0.1.0".into(),
             forked_from: None,
+            git: None,
         }
     }
 
@@ -784,6 +793,31 @@ mod tests {
         }
         found.sort();
         found
+    }
+
+    /// The picker shows a conversation's branch and keeps to one repository
+    /// with what its first line says of the checkout it began in
+    /// (`docs/sessions/resume.md`).
+    #[test]
+    fn a_conversation_records_the_git_checkout_it_began_in() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let repo = dir.path().join("repo");
+        std::fs::create_dir_all(repo.join(".git")).expect("git dir");
+        std::fs::write(repo.join(".git").join("HEAD"), "ref: refs/heads/main\n").expect("HEAD");
+        let mut recorder = SessionRecorder::new("dummy", None, &repo, "id-1".into());
+        recorder.root = Some(dir.path().join("sessions"));
+        recorder.sync(&[message("hi")], 0);
+        let path = recorder.active_path().expect("created").to_path_buf();
+        let text = std::fs::read_to_string(path).expect("read");
+        let (meta, _) = session::parse_session(&text).expect("a session file");
+        let repo_dir = repo.join(".git").canonicalize().expect("canonical");
+        assert_eq!(
+            meta.git,
+            Some(session::SessionGit {
+                branch: Some("main".into()),
+                repo: Some(repo_dir.display().to_string()),
+            })
+        );
     }
 
     /// A conversation is held from its first record, before anything could

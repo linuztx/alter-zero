@@ -59,6 +59,29 @@ pub struct SessionMeta {
     /// absent, so every other file reads as it always did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forked_from: Option<String>,
+    /// The git checkout the session began in — its branch and repository,
+    /// read when the file was created (`docs/sessions/resume.md`). The
+    /// `/resume` picker shows the branch and keeps to one repository with
+    /// it. Omitted outside a checkout, so every other file reads as it
+    /// always did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git: Option<SessionGit>,
+}
+
+/// What a session's [`SessionMeta`] records of the git checkout it began in.
+/// Read from the checkout's own files when the rollout is created, never
+/// updated afterwards: a branch switched mid-conversation leaves the one the
+/// conversation started on.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct SessionGit {
+    /// The branch `HEAD` named; `None` on a detached `HEAD`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// The repository: the path of its shared git directory, the same for
+    /// every worktree of one repository, which is what the picker's `Repo`
+    /// filter compares.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
 }
 
 /// One row of the `/resume` picker: the rollout file to load, its two sort
@@ -1631,6 +1654,7 @@ mod tests {
             originator: "alter-zero".into(),
             version: "0.1.0".into(),
             forked_from: None,
+            git: None,
         }
     }
 
@@ -1688,6 +1712,59 @@ mod tests {
             panic!("a meta line parses back: {line}");
         };
         assert_eq!(parsed.forked_from, None);
+    }
+
+    #[test]
+    fn a_meta_line_records_the_git_checkout_the_session_began_in() {
+        // The picker shows each conversation's branch and can keep to one
+        // repository (docs/sessions/resume.md): both are read where the
+        // session began, so the file says them, whatever the checkout does
+        // afterwards.
+        let recorded = SessionMeta {
+            git: Some(SessionGit {
+                branch: Some("feature/picker".into()),
+                repo: Some("/home/user/repo/.git".into()),
+            }),
+            ..meta()
+        };
+        let line = meta_line(&recorded, "t");
+        let value: serde_json::Value = serde_json::from_str(&line).expect("valid JSON");
+        assert_eq!(value["payload"]["git"]["branch"], "feature/picker");
+        assert_eq!(value["payload"]["git"]["repo"], "/home/user/repo/.git");
+        let Some(ItemRecord::SessionMeta(parsed)) = parse_line(&line) else {
+            panic!("a meta line parses back: {line}");
+        };
+        assert_eq!(parsed, recorded);
+    }
+
+    #[test]
+    fn a_detached_checkout_records_its_repository_without_a_branch() {
+        let detached = SessionMeta {
+            git: Some(SessionGit {
+                branch: None,
+                repo: Some("/home/user/repo/.git".into()),
+            }),
+            ..meta()
+        };
+        let line = meta_line(&detached, "t");
+        assert!(!line.contains("branch"), "{line}");
+        let Some(ItemRecord::SessionMeta(parsed)) = parse_line(&line) else {
+            panic!("a meta line parses back: {line}");
+        };
+        assert_eq!(parsed, detached);
+    }
+
+    #[test]
+    fn a_session_outside_git_and_an_older_meta_line_carry_no_git_record() {
+        // Omitted when absent, so a file recorded outside a checkout reads as
+        // it always did, and so does a meta line from before the field.
+        let line = meta_line(&meta(), "t");
+        assert!(!line.contains("\"git\""), "{line}");
+        let older = r#"{"timestamp":"t","type":"session_meta","payload":{"id":"abc123","timestamp":"t","cwd":"/w","model":"m","originator":"alter-zero","version":"0.22.0"}}"#;
+        let Some(ItemRecord::SessionMeta(parsed)) = parse_line(older) else {
+            panic!("an older meta line still parses");
+        };
+        assert_eq!(parsed.git, None);
     }
 
     #[test]
