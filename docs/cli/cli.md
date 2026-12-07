@@ -379,10 +379,13 @@ page's grammar errors take the same shape over its six usage lines, the
     restored or adopted, and opens the open-elsewhere notice; a `[PROMPT]`
     waits in the composer until `r` takes the conversation.
   - `Picker`: the `OpenResumePicker` arm verbatim (scan → open →
-    `enter_overlay` → paint) before the loop. The header banner is *not*
-    pre-committed on this path — every overlay return re-emits it via
-    `ui::banner_tail`, so the close repaints it (and quitting straight from
-    the picker exits through the same return).
+    `enter_overlay` → paint) before the loop. The header banner is queued
+    first, as on every launch (`paint_first_frame`), and waits under the
+    overlay: closing the picker flushes it through the ordinary overlay
+    return, so it lands once (and quitting straight from the picker exits
+    through the same return), while resuming a session purge-rebuilds —
+    the reflow drops the queue and re-emits the banner itself
+    (`ui::banner_tail`).
   - then the prompt, if any: `submit_startup_prompt` as described above —
     the last thing `bootstrap` does, after the first frame is scheduled.
 - **The exit hint:** `run()` returns `Option<String>` — the recorder's
