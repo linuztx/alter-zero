@@ -153,6 +153,9 @@
 //!   own `Bell`, woken through the `Wakes` of whatever it waits for — an
 //!   agent settling, the Ctrl+B latch, a cancel (see
 //!   `docs/performance/idle-cpu.md`).
+//! - [`worktree`]    — `/worktree`'s pure core: the repository's checkouts
+//!   as `git worktree list --porcelain` reports them (the git runs are the
+//!   boundary's; see `docs/sessions/worktree.md`).
 
 /// The product's own name — what the agent is called wherever the app speaks
 /// about itself to the user: the startup banner's title
@@ -214,3 +217,4 @@ pub mod trust;
 pub mod ui;
 pub mod update;
 pub mod wake;
+pub mod worktree;
