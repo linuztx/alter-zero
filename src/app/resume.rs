@@ -28,8 +28,23 @@ pub enum ResumeFilter {
     /// Only sessions recorded in this working directory (the default).
     #[default]
     Cwd,
+    /// Every session of this repository, from any of its directories and
+    /// worktrees — offered only inside a checkout ([`ResumePicker::repo`]).
+    Repo,
     /// Every saved session.
     All,
+}
+
+/// The git checkout the `/resume` picker opened in, for its `Repo` filter.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ResumeRepo {
+    /// The repository, as sessions record it ([`crate::session::SessionGit::repo`]):
+    /// the path of its shared git directory, one for all its worktrees.
+    pub repo: String,
+    /// The top directory of the checkout, in the meta-line format: a session
+    /// from before sessions recorded a repository counts as this one's when
+    /// it ran under it.
+    pub root: String,
 }
 
 /// Which toolbar control ←/→ act on, moved by Tab. Two controls, so Tab
@@ -133,6 +148,9 @@ pub struct ResumePicker {
     /// The picker's own working directory, in the meta-line format — what
     /// the `Cwd` filter compares each session's recorded cwd against.
     pub cwd: String,
+    /// The git checkout the picker opened in, which the boundary reads at
+    /// open — `None` outside one, where the Filter control offers no `Repo`.
+    pub repo: Option<ResumeRepo>,
     /// The active directory filter (`Cwd` by default).
     pub filter: ResumeFilter,
     /// The active sort key (`Updated` by default).
@@ -171,7 +189,7 @@ impl ResumePicker {
         let mut rows: Vec<&SessionSummary> = self
             .sessions
             .iter()
-            .filter(|session| self.filter == ResumeFilter::All || session.cwd == self.cwd)
+            .filter(|session| self.passes_filter(session))
             .filter(|session| query.is_empty() || matches_query(session, &query))
             .collect();
         // Seconds-ago ascending = newest first; the sort is stable, so
@@ -181,6 +199,37 @@ impl ResumePicker {
             ResumeSort::Created => rows.sort_by_key(|session| session.created_secs),
         }
         rows
+    }
+}
+
+impl ResumePicker {
+    /// Does `session` pass the active filter: recorded right here (`Cwd`),
+    /// in this repository (`Repo` — the one it recorded, or, from before
+    /// sessions recorded one, a directory under this checkout), or at all.
+    fn passes_filter(&self, session: &SessionSummary) -> bool {
+        match (self.filter, &self.repo) {
+            (ResumeFilter::All, _) => true,
+            (ResumeFilter::Repo, Some(here)) => match &session.repo {
+                Some(repo) => *repo == here.repo,
+                None => Path::new(&session.cwd).starts_with(&here.root),
+            },
+            (ResumeFilter::Cwd | ResumeFilter::Repo, _) => session.cwd == self.cwd,
+        }
+    }
+
+    /// Move the Filter control one value along (`forward`: →), wrapping,
+    /// over the values it offers: `Repo` only inside a checkout.
+    fn step_filter(&mut self, forward: bool) {
+        let offered: &[ResumeFilter] = if self.repo.is_some() {
+            &[ResumeFilter::Cwd, ResumeFilter::Repo, ResumeFilter::All]
+        } else {
+            &[ResumeFilter::Cwd, ResumeFilter::All]
+        };
+        let at = offered
+            .iter()
+            .position(|filter| *filter == self.filter)
+            .unwrap_or(0);
+        self.filter = offered[wrap_step(at, offered.len(), if forward { 1 } else { -1 })];
     }
 }
 
@@ -318,7 +367,7 @@ impl App {
                 picker.selected = 0;
             }
             // The Filter/Sort toolbar: Tab moves the focus between the two
-            // controls (BackTab too — prev == next with two), and ←/→ toggle
+            // controls (BackTab too — prev == next with two), and ←/→ step
             // the focused control's value, reseating the selection like a
             // query edit (the rows re-derive).
             KeyCode::Tab | KeyCode::BackTab => {
@@ -329,12 +378,7 @@ impl App {
             }
             KeyCode::Left | KeyCode::Right => {
                 match picker.focus {
-                    ResumeControl::Filter => {
-                        picker.filter = match picker.filter {
-                            ResumeFilter::Cwd => ResumeFilter::All,
-                            ResumeFilter::All => ResumeFilter::Cwd,
-                        };
-                    }
+                    ResumeControl::Filter => picker.step_filter(key.code == KeyCode::Right),
                     ResumeControl::Sort => {
                         picker.sort = match picker.sort {
                             ResumeSort::Updated => ResumeSort::Created,

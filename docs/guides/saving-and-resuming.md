@@ -50,8 +50,11 @@ directory it ran in.
 - **Ctrl+E** expands the highlighted conversation: its id, when it started and
   was last updated, its directory and branch, and the last few lines of the
   conversation. **Ctrl+E** again folds it.
-- **Tab** and then **←/→** switch between this directory and **All** directories,
-  and between sorting by **Updated** and **Created**.
+- **Tab** and then **←/→** switch between this directory, this repository
+  (**Repo**) and **All** directories, and between sorting by **Updated** and
+  **Created**. **Repo** is offered inside a git checkout: it lists the
+  conversations from any directory of the repository and any of its
+  worktrees.
 - **Enter** resumes. **Esc** clears the search and keeps your place, then closes
   the picker.
 

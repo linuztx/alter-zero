@@ -170,10 +170,11 @@ overlay machinery.
   message's text, whitespace flattened, `! ` prefix for shell) and
   `relative_age(secs)` (codex's `now`/`Ns ago`/`Nm ago`/`Nh ago`/`Nd ago`
   buckets). `SessionSummary { path, updated_secs, created_secs, cwd,
-  preview, id, branch }` is what the picker holds: both sort keys as
+  preview, id, branch, repo }` is what the picker holds: both sort keys as
   scan-frozen seconds-ago values (the displayed age is `relative_age` of the
-  active key's value), the meta line's recorded cwd for the `Cwd` filter, and
-  its id and branch.
+  active key's value), the meta line's recorded cwd for the `Cwd` filter, its
+  id and branch, and the repository its `git` record names for the `Repo`
+  filter.
 - The expanded row's read: `recent_lines(reader, mid_file, limit)` gives the
   newest `limit` non-blank lines of the user's and the assistant's messages,
   oldest first, each an `ExcerptLine { role, text, first }` — its whitespace
@@ -240,17 +241,25 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
 ### State + keys (app/resume.rs)
 
 - `View::ResumePicker` — a third view. `ResumePicker { sessions, selected,
-  query, cwd, filter, sort, focus, density, expanded, excerpts, reading, now }`
-  state on `App` (`Some` while open); the
-  rows derive on demand (`ResumePicker::matches()` — the `Cwd`/`All` filter,
+  query, cwd, repo, filter, sort, focus, density, expanded, excerpts,
+  reading, now }` state on `App` (`Some` while open); the
+  rows derive on demand (`ResumePicker::matches()` — the `Cwd`/`Repo`/`All` filter,
   then a case-insensitive substring of any field a session is remembered by:
   its preview, its id (what `--resume {id}` takes), the branch it began on,
   its cwd — then the active sort key's order), like the palette's
-  `matching_commands`. Each `SessionSummary` carries the id and branch from
-  its meta line beside the cwd and preview. The **Filter/Sort toolbar**:
-  `ResumeFilter { Cwd (default), All }` compares each session's recorded cwd
-  to the picker's own (verbatim — both sides are the recorder's
-  `Path::display` formatting), `ResumeSort { Updated (default), Created }`
+  `matching_commands`. Each `SessionSummary` carries the id, branch and
+  repository from its meta line beside the cwd and preview. The
+  **Filter/Sort toolbar**: `ResumeFilter { Cwd (default), Repo, All }` —
+  `Cwd` compares each session's recorded cwd to the picker's own (verbatim —
+  both sides are the recorder's `Path::display` formatting); `Repo` lists
+  every session of the repository the picker opened in, from any directory
+  of any of its worktrees: one whose `git` record names that repository (the
+  shared git directory, one path for all the worktrees), or — from before
+  sessions recorded one — one whose cwd lies under the checkout's top
+  (`Path::starts_with`, by components). `repo: Option<ResumeRepo { repo,
+  root }>` is that checkout, which the boundary reads when the picker opens;
+  outside one it is `None` and the Filter control offers only `Cwd` and
+  `All`. `ResumeSort { Updated (default), Created }`
   picks the key, and `ResumeControl { Filter (initial), Sort }` is the
   Tab-cycled focus ←/→ act on; any toggle reseats the selection, the list
   restarting from its top. `ResumeDensity { Comfortable (default), Dense }`
@@ -286,8 +295,9 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
 - `on_key_resume_picker`: ↑/↓ (and the composer's Ctrl+P/Ctrl+N) wrapping
   moves (`wrap_step`); PageUp/PageDown by
   `RESUME_PAGE` (10 — the tool view's page); Home/End; **Tab/BackTab swap the
-  toolbar focus and ←/→ toggle the focused control's value** (Filter
-  Cwd↔All, Sort Updated↔Created — reseating the selection); plain chars
+  toolbar focus and ←/→ step the focused control's value** (Filter
+  Cwd → Repo → All, wrapping, `Repo` skipped outside a checkout; Sort
+  Updated↔Created — reseating the selection); plain chars
   append to `query` + reset `selected`; Backspace pops; Esc clears a
   non-empty query first — the session it had highlighted stays highlighted
   in the whole list, so clearing a search never loses the place — else
@@ -311,6 +321,9 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
 ### The loop (main.rs)
 
 - `Action::OpenResumePicker` → scan, `app.open_resume_picker(sessions)`,
+  seed the density, the checkout (`tui::resume::picker_repo` — `git_info`'s
+  few small reads of the cwd's `.git`, the repository and the top formatted
+  as the recorder writes them, so they compare as recorded) and the clock,
   `term.enter_overlay()`, paint at once (the Ctrl+O no-black-flash pattern).
 - `Action::CloseResumePicker` → `term.exit_overlay()` + the ordinary
   overlay return (`overlay_return_repaint` — flush what queued, repaint the
@@ -363,7 +376,7 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
 ```
   Resume a previous session                  ← the page title (bold gradient)
                                              ← gaps, while rows are spare
-  Filter:  Cwd  All    Sort:  Updated  Created
+  Filter:  Cwd  Repo  All    Sort:  Updated  Created
                                              ← the toolbar: each value a chip
   Type to search                             ← or `Search: {query}`
 
@@ -387,7 +400,8 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   columns in from each edge, so the selection tint reads as a card under the
   page's text rather than a band across the screen.
 - **Toolbar.** Its own row: dim `Filter:` and `Sort:` labels, each value a
-  ` {label} ` chip — the focused control's chosen value the accent chip
+  ` {label} ` chip — `Repo` only inside a checkout — the focused control's
+  chosen value the accent chip
   (`resume_focus_bg`/`_fg`, the ↓-focused footer segment's pair), the other
   control's chosen value a quieter, bold chip on the user bubble's ground
   (`resume_choice_bg`/`_fg`), the values not chosen dim text. Too wide, it
@@ -396,7 +410,8 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
 - **Rows.** Two lines a session, a blank row between sessions. The first is
   the marker (`› `, spaces when unselected) and the preview, `…`-cut. The
   second is the **active sort key's** age padded to `RESUME_AGE_WIDTH` (12),
-  the directory — when the filter is `All` or the session ran elsewhere; under
+  the directory — when the filter is `All` or the session ran elsewhere, as
+  the repository's sessions from other directories do under `Repo`; under
   `Cwd` every row shares it — folded to `~` by `ui::display_cwd` against the
   home `PathDisplay::home` carries, cut at the front (`ellipsize_start`: a
   path's tail says the most) to a column of half what the age leaves
@@ -468,7 +483,8 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   rank, never Enter's or Esc's.
 - **Empty.** `No sessions yet` (nothing saved), `No sessions in this
   directory` (sessions saved elsewhere, none here, nothing typed — the `Cwd`
-  filter hid them), `No results for your search`.
+  filter hid them), `No sessions in this repository` (the same under
+  `Repo`), `No results for your search`.
 
 ## Known divergences from codex
 
@@ -558,7 +574,11 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   never asked for again, a search or paste that moves the highlight asks for
   the new one — and an answer for a session not being read, or for a picker
   closed since, is dropped; the `Cwd` filter
-  hides other directories until → toggles `All`; Tab moves the toolbar
+  hides other directories until → toggles `All`; inside a checkout →
+  steps Cwd → Repo → All and wraps, ← the other way, `Repo` listing the
+  sessions that recorded the repository from any directory or worktree and
+  older ones from under the checkout, but no other repository's; outside a
+  checkout the control skips `Repo`; Tab moves the toolbar
   focus and ←/→ toggle the focused control (`Created` re-orders by the
   start stamp);
   `load_session` installs history, returns to the conversation view, and
@@ -582,9 +602,12 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   messages bulleted where each begins, only its title tinted, the reading,
   empty and unreadable states, `not recorded` for a missing branch, its
   oldest message lines given up to fit a short list, a dense row expanding
-  under its one line — and the `ctrl+e` hint following it. `wrap`:
-  `ellipsize_start` keeps a tail by columns.
-- `tui::resume`: a listed session carries its meta line's id and branch; the
+  under its one line — and the `ctrl+e` hint following it; the `Repo` chip
+  inside a checkout, chosen and compact, and the empty repository's
+  placeholder. `wrap`: `ellipsize_start` keeps a tail by columns.
+- `tui::resume`: a listed session carries its meta line's id, branch and
+  repository; the picker reads the checkout it opened in — its repository
+  as sessions record it and its top — and none outside one; the
   expanded row's read takes only a rollout's tail — a fragment it starts in
   dropped, a line it starts right at kept — and calls a file it can't open
   unreadable.
@@ -594,6 +617,12 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   lists it (preview visible), Enter repaints the old conversation inline, a
   follow-up turn **appends to the same file** (no second file), and the
   relaunch after *that* shows both turns; `/clear` then starts a fresh file.
+  The phase runs in a checkout of its own (a `.git` whose `HEAD` names
+  `main`), so the rollout records the branch and repository, and the picker
+  offers `Repo`: two rollouts written by hand — one from the checkout's
+  `sub` directory with the repository and a branch, one older without a
+  `git` record from its `old` directory — are hidden under `Cwd` and listed
+  under `Repo`, the first naming its directory and branch.
   In the picker, Ctrl+O switches to one-line rows and writes
   `"density": "dense"` to `resume.json`, and a second Ctrl+O switches back;
   Ctrl+E expands the session — its id, its dated last change, the user's

@@ -1129,6 +1129,9 @@ pub(super) const RESUME_NO_MATCH: &str = "No results for your search";
 /// directory, and nothing is typed: the `Cwd` filter hid them, not a search.
 pub(super) const RESUME_NO_CWD_SESSIONS: &str = "No sessions in this directory";
 
+/// The `Repo` filter's empty list: sessions saved, none of this repository.
+pub(super) const RESUME_NO_REPO_SESSIONS: &str = "No sessions in this repository";
+
 /// The age column's width on a row's second line.
 pub(super) const RESUME_AGE_WIDTH: usize = 12;
 

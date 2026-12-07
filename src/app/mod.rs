@@ -131,7 +131,7 @@ pub use self::plugins_menu::{
 };
 pub(crate) use self::reasoning::snap_reasoning_tokens;
 pub use self::resume::{
-    ResumeControl, ResumeDensity, ResumeExcerpt, ResumeFilter, ResumePicker, ResumeSort,
+    ResumeControl, ResumeDensity, ResumeExcerpt, ResumeFilter, ResumePicker, ResumeRepo, ResumeSort,
 };
 pub use self::secrets::{SecretField, SecretForm, SecretsPage};
 pub use self::settings::{SettingRow, SettingsPicker};

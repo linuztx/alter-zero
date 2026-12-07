@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::app::{
-    PathDisplay, ResumeControl, ResumeDensity, ResumeExcerpt, ResumeFilter, ResumeSort,
+    PathDisplay, ResumeControl, ResumeDensity, ResumeExcerpt, ResumeFilter, ResumeRepo, ResumeSort,
 };
 use crate::session::{ExcerptLine, SessionSummary};
 use crate::ui::theme::{
@@ -167,6 +167,45 @@ fn resume_toolbar_chips_follow_the_chosen_values() {
     assert_eq!(buf[(11, 2)].fg, menu_dim_color(), "Cwd is not");
     assert_eq!(buf[(39, 2)].symbol(), "C");
     assert_eq!(buf[(39, 2)].bg, resume_choice_bg(), "Created is chosen");
+}
+
+/// `app` opened inside a checkout, so its Filter control offers `Repo`.
+fn in_checkout(mut app: App) -> App {
+    app.resume_picker.as_mut().unwrap().repo = Some(ResumeRepo {
+        repo: "/repo/.git".into(),
+        root: "/repo".into(),
+    });
+    app
+}
+
+#[test]
+fn inside_a_checkout_the_filter_offers_the_repository() {
+    let mut app = in_checkout(resume_app(&["hello"]));
+    assert_eq!(
+        rows(&render(&app, 80, 24))[2],
+        "  Filter:  Cwd  Repo  All    Sort:  Updated  Created"
+    );
+    app.resume_picker.as_mut().unwrap().filter = ResumeFilter::Repo;
+    let buf = render(&app, 80, 24);
+    let repo = 16; // `  Filter: ` then ` Cwd ` and ` Repo `
+    assert_eq!(buf[(repo, 2)].symbol(), "R");
+    assert_eq!(buf[(repo, 2)].bg, resume_focus_bg(), "Repo is chosen");
+    assert_eq!(
+        rows(&render(&app, 40, 24))[2],
+        "  Filter: Repo   Sort: Updated"
+    );
+}
+
+#[test]
+fn an_empty_repository_says_so() {
+    let mut app = in_checkout(resume_app(&["hello"]));
+    {
+        let picker = app.resume_picker.as_mut().unwrap();
+        picker.filter = ResumeFilter::Repo;
+        picker.sessions[0].cwd = "/elsewhere".into();
+    }
+    let rows = rows(&render(&app, 80, 24));
+    assert_eq!(rows[6], "    No sessions in this repository", "{rows:#?}");
 }
 
 #[test]

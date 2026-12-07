@@ -88,6 +88,100 @@ fn the_cwd_filter_hides_other_directories_until_toggled_to_all() {
     );
 }
 
+/// A session at `path` recorded in `cwd`, in the repository `repo` (`None`:
+/// a file from before sessions recorded one).
+fn recorded(path: &str, cwd: &str, repo: Option<&str>) -> crate::session::SessionSummary {
+    crate::session::SessionSummary {
+        path: PathBuf::from(path),
+        cwd: cwd.into(),
+        preview: path.into(),
+        repo: repo.map(Into::into),
+        ..crate::session::SessionSummary::default()
+    }
+}
+
+/// A picker opened in `/repo/app`, inside the checkout at `/repo` whose
+/// repository is `/repo/.git`, over sessions from here, a subdirectory of
+/// the checkout, another worktree of the repository, another repository, an
+/// older file from inside the checkout and one from outside it.
+fn checkout_app() -> App {
+    let mut app = App::new();
+    app.open_resume_picker(
+        vec![
+            recorded("here", "/repo/app", Some("/repo/.git")),
+            recorded("sub", "/repo/app/src", Some("/repo/.git")),
+            recorded("worktree", "/work/repo-fix", Some("/repo/.git")),
+            recorded("other", "/elsewhere", Some("/elsewhere/.git")),
+            recorded("old-inside", "/repo/docs", None),
+            recorded("old-outside", "/repository", None),
+        ],
+        "/repo/app".into(),
+    );
+    app.resume_picker.as_mut().unwrap().repo = Some(ResumeRepo {
+        repo: "/repo/.git".into(),
+        root: "/repo".into(),
+    });
+    app
+}
+
+/// The paths the picker lists, in order.
+fn listed(app: &App) -> Vec<String> {
+    app.resume_picker
+        .as_ref()
+        .unwrap()
+        .matches()
+        .iter()
+        .map(|session| session.path.display().to_string())
+        .collect()
+}
+
+#[test]
+fn the_repo_filter_lists_every_session_of_this_repository() {
+    // Between Cwd and All: every session that recorded this repository —
+    // from any directory of any of its worktrees — and, from before
+    // sessions recorded one, those that ran inside this checkout.
+    let mut app = checkout_app();
+    assert_eq!(listed(&app), ["here"], "Cwd, the default");
+    app.on_key(key(KeyCode::Right));
+    assert_eq!(
+        app.resume_picker.as_ref().unwrap().filter,
+        ResumeFilter::Repo
+    );
+    assert_eq!(listed(&app), ["here", "sub", "worktree", "old-inside"]);
+    app.on_key(key(KeyCode::Right));
+    assert_eq!(listed(&app).len(), 6, "All");
+    app.on_key(key(KeyCode::Right));
+    assert_eq!(
+        app.resume_picker.as_ref().unwrap().filter,
+        ResumeFilter::Cwd,
+        "→ wraps around"
+    );
+    app.on_key(key(KeyCode::Left));
+    assert_eq!(
+        app.resume_picker.as_ref().unwrap().filter,
+        ResumeFilter::All,
+        "← goes back the other way"
+    );
+}
+
+#[test]
+fn outside_a_checkout_the_filter_offers_no_repo() {
+    // With no repository to compare, the Filter control is Cwd and All.
+    let mut app = checkout_app();
+    app.resume_picker.as_mut().unwrap().repo = None;
+    app.on_key(key(KeyCode::Right));
+    assert_eq!(
+        app.resume_picker.as_ref().unwrap().filter,
+        ResumeFilter::All
+    );
+    app.on_key(key(KeyCode::Left));
+    app.on_key(key(KeyCode::Left));
+    assert_eq!(
+        app.resume_picker.as_ref().unwrap().filter,
+        ResumeFilter::All
+    );
+}
+
 #[test]
 fn the_search_also_matches_a_sessions_id_branch_and_directory() {
     // A session is found by more than its first message: its id (the one

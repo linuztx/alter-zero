@@ -116,6 +116,10 @@ pub struct SessionSummary {
     /// on a detached checkout, outside one, or in a file from before
     /// sessions recorded it.
     pub branch: Option<String>,
+    /// The repository the session began in ([`SessionGit::repo`]) — what
+    /// the picker's `Repo` filter compares; `None` outside a checkout, or in
+    /// a file from before sessions recorded it.
+    pub repo: Option<String>,
 }
 
 /// One JSONL line: the write-time stamp plus the tagged record — codex's

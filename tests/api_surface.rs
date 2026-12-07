@@ -111,6 +111,7 @@ use alter_zero::app::{
     ResumeExcerpt,
     ResumeFilter,
     ResumePicker,
+    ResumeRepo,
     ResumeSort,
     RetryInfo,
     Role,

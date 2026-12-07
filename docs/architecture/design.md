@@ -1828,15 +1828,18 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   and one (asking for the density to be saved), Ctrl+E expands the
   highlighted session and asks for its latest messages — one read out at a
   time, an answer for anything but that read dropped; the `Cwd` filter hides other
-  directories until → toggles `All`; Tab/BackTab swap the toolbar focus and
-  ←/→ toggle the focused control (`Created` re-orders by the start stamp),
+  directories until → steps on, inside a checkout to `Repo` (the sessions
+  that recorded this repository, from any directory or worktree, and older
+  ones from under the checkout), then `All`; Tab/BackTab swap the toolbar
+  focus and ←/→ step the focused control (`Created` re-orders by the start stamp),
   reseating the selection; Enter yields `ResumeSession` with the selected
   *filtered* row's path (nothing on an empty list); `load_session` installs
   the history, returns to the conversation, and wipes dead-turn leftovers.
 - `ui` (`/resume` picker): the page title, toolbar, search and list rows
   with their gaps; the search placeholder vs the `Search: {query}` echo; the
-  toolbar's chips following the toggles and the focus, compact at narrow
-  widths, the focused control alone at the narrowest; two-line rows — the
+  toolbar's chips following the toggles and the focus — `Repo` only inside
+  a checkout — compact at narrow widths, the focused control alone at the
+  narrowest; two-line rows — the
   title over the active sort key's age, the directory under `All` (folded
   to `~`, front-cut in its column) and the branch — with both lines of the
   selected row on the `resume_selected_bg()` tint; the rule's

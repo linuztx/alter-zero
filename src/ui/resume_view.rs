@@ -41,6 +41,7 @@ struct Hint {
 const fn filter_label(filter: ResumeFilter) -> &'static str {
     match filter {
         ResumeFilter::Cwd => "Cwd",
+        ResumeFilter::Repo => "Repo",
         ResumeFilter::All => "All",
     }
 }
@@ -71,26 +72,27 @@ fn chip(label: &str, chosen: bool, focused: bool) -> Span<'static> {
     Span::styled(format!(" {label} "), style)
 }
 
-/// The toolbar row: every value of both controls when they fit, else each
-/// control's chosen value, else only the focused control's.
+/// The toolbar row: every value of both controls when they fit — the
+/// Filter's `Repo` only inside a checkout — else each control's chosen
+/// value, else only the focused control's.
 fn toolbar_line(picker: &ResumePicker, width: u16) -> Line<'static> {
     let dim = Style::new().fg(menu_dim_color());
     let filter_focused = picker.focus == ResumeControl::Filter;
     let sort_focused = picker.focus == ResumeControl::Sort;
     let filter_chip = chip(filter_label(picker.filter), true, filter_focused);
     let sort_chip = chip(sort_label(picker.sort), true, sort_focused);
-    let full = vec![
-        Span::styled("Filter: ", dim),
-        chip(
-            filter_label(ResumeFilter::Cwd),
-            picker.filter == ResumeFilter::Cwd,
+    let mut full = vec![Span::styled("Filter: ", dim)];
+    for filter in [ResumeFilter::Cwd, ResumeFilter::Repo, ResumeFilter::All] {
+        if filter == ResumeFilter::Repo && picker.repo.is_none() {
+            continue;
+        }
+        full.push(chip(
+            filter_label(filter),
+            picker.filter == filter,
             filter_focused,
-        ),
-        chip(
-            filter_label(ResumeFilter::All),
-            picker.filter == ResumeFilter::All,
-            filter_focused,
-        ),
+        ));
+    }
+    full.extend([
         Span::styled(RESUME_TOOLBAR_GAP, dim),
         Span::styled("Sort: ", dim),
         chip(
@@ -103,7 +105,7 @@ fn toolbar_line(picker: &ResumePicker, width: u16) -> Line<'static> {
             picker.sort == ResumeSort::Created,
             sort_focused,
         ),
-    ];
+    ]);
     let compact = vec![
         Span::styled("Filter:", dim),
         filter_chip.clone(),
@@ -142,14 +144,17 @@ fn search_line(query: &str) -> Line<'static> {
     Line::from(spans)
 }
 
-/// What the page shows where the list would be, when there is no row.
+/// What the page shows where the list would be, when there is no row: with
+/// nothing typed, the filter hid every session.
 fn empty_list_text(picker: &ResumePicker) -> &'static str {
     if picker.sessions.is_empty() {
         RESUME_NO_SESSIONS
-    } else if picker.query.is_empty() {
-        RESUME_NO_CWD_SESSIONS
-    } else {
+    } else if !picker.query.is_empty() {
         RESUME_NO_MATCH
+    } else if picker.filter == ResumeFilter::Repo {
+        RESUME_NO_REPO_SESSIONS
+    } else {
+        RESUME_NO_CWD_SESSIONS
     }
 }
 

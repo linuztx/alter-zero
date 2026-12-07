@@ -14,18 +14,20 @@ release heading when a version is cut.
 
 ### Changed
 
-- **A clearer `/resume` picker.** Each conversation takes two lines: its
-  first message, then how long ago it was updated and the git branch it
-  began on, with the directory it ran in when you list **All**. Filter and
-  sort sit on their own row, the footer counts your place in the list, and
-  the key hints say what **Esc** will do. **Ctrl+O** switches to one line
-  per conversation to fit more on the screen, and the picker remembers that
-  per directory. **Ctrl+E** expands the highlighted conversation: its id,
-  when it started and was last updated, its directory and branch, and the
-  last few lines of the conversation. The search also finds a conversation
-  by its id, branch or directory, **Ctrl+P**/**Ctrl+N** move like
-  **↑**/**↓**, and **Esc** keeps your place when it clears a search.
-  Conversations recorded before this release show no branch.
+- **A clearer `/resume` picker.** Each conversation takes two lines: its first
+  message, then how long ago it was updated and the git branch it began on,
+  with the directory it ran in when you list **All**. Inside a git checkout,
+  the filter also offers **Repo**: the conversations from any directory of the
+  repository and any of its worktrees. Filter and sort sit on their own row,
+  the footer counts your place in the list, and the key hints say what **Esc**
+  will do. **Ctrl+O** switches to one line per conversation to fit more on the
+  screen, and the picker remembers that per directory. **Ctrl+E** expands the
+  highlighted conversation: its id, when it started and was last updated, its
+  directory and branch, and the last few lines of the conversation. The search
+  also finds a conversation by its id, branch or directory,
+  **Ctrl+P**/**Ctrl+N** move like **↑**/**↓**, and **Esc** keeps your place
+  when it clears a search. Conversations recorded before this release show no
+  branch.
 
 ## [0.22.0] - 2026-12-07
 

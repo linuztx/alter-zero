@@ -26,7 +26,7 @@ use std::io::{Read, Seek, SeekFrom};
 
 use alter_zero::app::{
     CHECKPOINT_RESTORED_NOTICE, FORKED_NOTICE, HistoryItem, ResumeDensity, ResumeExcerpt,
-    STILL_OPEN_ELSEWHERE_NOTICE, ToastKind,
+    ResumeRepo, STILL_OPEN_ELSEWHERE_NOTICE, ToastKind,
 };
 use alter_zero::checkpoint;
 use alter_zero::cli;
@@ -125,6 +125,7 @@ pub(crate) fn list_sessions(root: Option<&Path>, exclude: Option<&Path>) -> Vec<
                 let age = chrono::Utc::now() - created.with_timezone(&chrono::Utc);
                 u64::try_from(age.num_seconds()).unwrap_or(0)
             });
+        let (branch, repo) = meta.git.map_or((None, None), |git| (git.branch, git.repo));
         sessions.push(SessionSummary {
             path,
             updated_secs,
@@ -132,7 +133,8 @@ pub(crate) fn list_sessions(root: Option<&Path>, exclude: Option<&Path>) -> Vec<
             cwd: meta.cwd,
             preview,
             id: meta.id,
-            branch: meta.git.and_then(|git| git.branch),
+            branch,
+            repo,
         });
     }
     sessions
@@ -275,6 +277,17 @@ struct Resumed {
     failure: Option<String>,
 }
 
+/// The checkout a picker opened in `cwd` belongs to, for its `Repo` filter
+/// (`docs/sessions/resume.md`): the repository in the form the recorder
+/// writes into each session's meta line, and the checkout's top in the form
+/// it writes the cwd — so both compare as recorded. `None` outside one.
+pub(crate) fn picker_repo(cwd: &Path) -> Option<ResumeRepo> {
+    super::git_info::checkout(cwd).map(|checkout| ResumeRepo {
+        repo: checkout.repo.display().to_string(),
+        root: checkout.root.display().to_string(),
+    })
+}
+
 /// The newest message lines of the rollout at `path`, from its last
 /// [`RESUME_TAIL_BYTES`] — the expanded `/resume` row's read, run on a
 /// worker (`docs/sessions/resume.md`).
@@ -323,9 +336,13 @@ impl Session<'_> {
         let density =
             config::adopt_look::<ResumeDensity>(config::resume_json_path().as_deref(), &cwd)
                 .unwrap_or_default();
+        let repo = picker_repo(&self.cwd);
         self.app.open_resume_picker(sessions, cwd);
         if let Some(picker) = self.app.resume_picker.as_mut() {
             picker.density = density;
+            // The checkout the picker opened in, which its Repo filter
+            // compares sessions against: read now, a few small reads.
+            picker.repo = repo;
             // The scan's clock, which the expanded row dates the ages by.
             picker.now = chrono::Utc::now().timestamp();
         }
@@ -726,7 +743,7 @@ mod tests {
     /// A listed session carries what its meta line recorded beyond the cwd:
     /// the id the search matches, and the branch its row shows.
     #[test]
-    fn a_listed_session_carries_its_id_and_the_branch_it_began_on() {
+    fn a_listed_session_carries_its_id_and_the_checkout_it_began_in() {
         use alter_zero::app::{Message, Role};
 
         let dir = tempfile::tempdir().expect("tempdir");
@@ -764,7 +781,24 @@ mod tests {
         assert_eq!(listed.len(), 1, "{listed:?}");
         assert_eq!(listed[0].id, "id-7");
         assert_eq!(listed[0].branch.as_deref(), Some("feat/picker"));
+        assert_eq!(listed[0].repo.as_deref(), Some("/repo/.git"));
         assert_eq!(listed[0].preview, "hello");
+    }
+
+    #[test]
+    fn the_picker_knows_the_checkout_it_opened_in() {
+        // Its repository as sessions record it, and the checkout's top in
+        // the meta-line format; outside a checkout, none.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().join("project");
+        std::fs::create_dir_all(root.join(".git")).expect("git dir");
+        std::fs::write(root.join(".git/HEAD"), "ref: refs/heads/main\n").expect("HEAD");
+        std::fs::create_dir_all(root.join("src")).expect("a subdirectory");
+        let repo = picker_repo(&root.join("src")).expect("inside a checkout");
+        let git = root.join(".git").canonicalize().expect("the git dir");
+        assert_eq!(repo.repo, git.display().to_string());
+        assert_eq!(repo.root, root.display().to_string());
+        assert_eq!(picker_repo(dir.path()), None);
     }
 
     /// A rollout of one message per line, each `{n}` an assistant line
