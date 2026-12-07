@@ -20,95 +20,134 @@ reads the repository first. That takes a few milliseconds, and the page says
 `Reading the repository…` while it does. Then:
 
 ```text
- Worktrees  ~/dev/app · main at 3f2c1d9
- ❯ 1. Continue this conversation  in a new worktree at 3f2c1d9
-   2. Start a new conversation    in a new worktree at 3f2c1d9
-   3. Browse worktrees            2 checkouts of this repository
- A new worktree starts at HEAD; the 2 uncommitted changes here stay here.
- ↑↓ select · enter choose · esc close
+ Worktrees
+ ~/dev/app · main at 3f2c1d9
+ A new worktree checks out 3f2c1d9 with a detached HEAD. The uncommitted
+ changes here (2 files) stay here.
+ ❯ 1. Continue this conversation
+   2. Start a new conversation
+   3. Browse worktrees
+ Makes the worktree and carries this conversation into it. It stays saved here too.
+ ↑↓ navigate  enter select  esc close
 ```
 
 - **Continue this conversation** makes a new worktree and carries on with this
-  conversation there.
+  conversation there. Before the first message there is nothing to carry: the
+  row is dimmed (`nothing to continue yet`) and the highlight starts on the
+  next one.
 - **Start a new conversation** makes a new worktree and starts empty there.
-- **Browse worktrees** lists every checkout of the repository: the main one
-  first, then the linked ones in git's order.
+- **Browse worktrees** lists every checkout of the repository.
 
-The last line spells out the one thing that surprises people: a new worktree
-is checked out at the commit HEAD names, so changes that are not committed
-stay in the checkout they were made in. With nothing uncommitted it says so
-instead (`A new worktree starts at HEAD.`).
+The line under the header spells out the one thing that surprises people: a
+new worktree is checked out at the commit HEAD names, so changes that are not
+committed stay in the checkout they were made in. With nothing uncommitted only
+its first sentence is shown. The line under the rows describes the highlighted
+one.
 
 While git makes the checkout the page shows `Creating a worktree at 3f2c1d9…`.
-Esc cancels it: the page closes, and the half-made checkout is removed once git
-stops.
+Esc cancels it: git is stopped, the half-made checkout is removed, and the page
+goes back to the menu. A creation that fails goes back to the menu too, with
+git's own words in red under the rows until the next key.
 
 ### Browsing
 
 ```text
- Worktrees of app
- ❯ ~/dev/app                                main · this checkout
-   ~/.alter-zero/worktrees/1a2b/app         detached at 3f2c1d9 · 2 changed · "Fix the login form" 2h ago
-   ~/dev/app-release                        release/2.0 · locked
- ↑↓ select · enter open · esc back
+ Worktrees
+ The 2 checkouts of this repository, the main one first.
+   ~/dev/app  main · this checkout · 2 changed
+ ❯ ~/.alter-zero/worktrees/1a2b/app  detached at 3f2c1d9
+ Latest conversation: "Fix the login form", 2h ago.
+ ↑↓ navigate  enter open  esc back
 ```
 
 Each row is a checkout: its directory, then what it has checked out (a branch,
-or `detached at` a commit), how many files have changes, and the newest
-conversation recorded in it, with its age. A checkout git can no longer find
-shows `missing`, and one locked with `git worktree lock` shows `locked`.
+`detached at` a commit, or `bare`), `this checkout` for the session's own,
+`missing` for one git can no longer find, `locked` for one locked with
+`git worktree lock`, and how many files have changes. The highlight starts on
+the first checkout the session is not in. The line under the rows gives the
+highlighted checkout's details: why it is missing or locked when git recorded a
+reason, the newest conversation recorded in it with its age, and how many
+commits only its detached HEAD reaches.
 
 Enter opens the checkout's actions:
 
 ```text
- ~/.alter-zero/worktrees/1a2b/app
+ Worktrees
+ ~/.alter-zero/worktrees/1a2b/app · detached at 3f2c1d9
  ❯ 1. Continue this conversation there
-   2. Resume "Fix the login form"     2h ago
+   2. Resume its latest conversation
    3. Start a new conversation there
    4. Copy its path
    5. Remove this worktree
- ↑↓ select · enter choose · esc back
+ Moves the session to this checkout and carries this conversation on there.
+ ↑↓ navigate  enter select  esc back
 ```
 
-An action that can't apply to the row is shown dimmed, with the reason, and
-Enter and its digit do nothing:
+An action that can't apply is dimmed, with the reason in brackets after it,
+and Enter and its digit do nothing:
 
 - the checkout the session is in can't be switched to or removed (`this
   checkout`);
 - the main checkout can't be removed (`it holds the repository`);
-- a locked checkout can't be removed (`locked`), and a missing one can't be
-  switched to (`missing`);
-- **Resume** is there only when a conversation was recorded in that checkout.
+- a locked checkout can't be removed (`locked`), a missing one can't be
+  switched to (`missing`), and a bare repository has nothing to switch to (`no
+  files checked out`);
+- **Continue** needs something said (`nothing to continue yet`);
+- **Resume** is listed only when a conversation other than the one on screen
+  was recorded in that checkout.
+
+**Copy its path** puts the checkout's directory on the clipboard, says so in a
+toast, and leaves the page open.
 
 **Remove** asks first, and Cancel is the default answer:
 
 ```text
- Remove ~/.alter-zero/worktrees/1a2b/app?
+ Remove this worktree?
+ ~/.alter-zero/worktrees/1a2b/app
  Its ignored files, such as build output and .env files, go with it.
  2 commits on no branch would be lost.
  ❯ 1. Cancel
    2. Remove this worktree
+ ↑↓ navigate  enter select  esc cancel
 ```
 
 The line about lost commits appears only when the checkout's detached HEAD
-has commits no branch, tag or remote branch reaches. Removal runs
-`git worktree remove` without `--force`, so git still refuses a checkout with
-modified or untracked files, and its own words say why. A removed checkout
-leaves the list at once; a missing one is forgotten with `git worktree prune`.
+has commits no branch, tag or remote branch reaches. For a missing checkout
+the warning reads `Its directory is gone already: git forgets the checkout.`
+Removal runs `git worktree remove` without `--force`, so git still refuses a
+checkout with modified or untracked files, and its own words say why, in red
+under the actions. For a missing checkout the same command only forgets it.
+A removed checkout leaves the list at once, and the bucket directory
+`/worktree` made it in goes with it. While a removal runs only Ctrl+C does
+anything: the page closes, the removal finishes on its own, and a toast says
+how it went.
 
 Esc steps back one screen: from the actions to the list, from the list to the
 menu, and from the menu out. Ctrl+C closes the page from anywhere. Digits pick
-a numbered row.
+a numbered row on the menu, the actions and the confirmation.
+
+When the repository can't be read (the directory is not in a git repository,
+git can't be run, or the repository has no commit yet) the page closes again
+and a toast says why.
 
 ### After a switch
 
 The screen is rebuilt in place (a purge rebuild, `term::reflow`) with the
-banner on top, now naming the new directory, and a cyan notice:
+banner on top, now naming the new directory. A continued conversation follows
+it, with a cyan notice at its end that the model reads too:
 
 ```text
-Working directory changed to ~/.alter-zero/worktrees/1a2b/app: a new worktree
-at 3f2c1d9 (detached HEAD). Changes not committed in ~/dev/app were not copied.
+Working directory changed to /home/me/.alter-zero/worktrees/1a2b/app/src: a
+new worktree of this repository at 3f2c1d9 (detached HEAD). Changes not
+committed in /home/me/dev/app were not copied.
 ```
+
+Its paths are absolute, because the model resolves paths against them. The
+last sentence is there only when the checkout left behind had changes. A switch
+to a checkout that exists says `another checkout of this repository (main).`
+after the colon. A new conversation opens on an empty screen with a toast
+instead (`Working directory changed to ~/.alter-zero/worktrees/1a2b/app/src`),
+and a resumed one with the notices any resume shows.
 
 The way back is the same page: **Browse worktrees** lists the main checkout
 first.
@@ -127,7 +166,8 @@ fifteen chances to miss one, and every new feature would add another.
 So a switch **ends the session and starts it again** in the new directory,
 inside the same process and on the same screen. `event_loop::run` drives a
 session to its end, and when that end is a switch, it takes the session apart
-the way a quit does, changes the process's working directory, and builds the
+the way a quit does (`Session::wind_down`, which a quit's `shutdown` runs too),
+changes the process's working directory (`Session::hand_over`), and builds the
 next session with `Session::bootstrap`, the same function a launch uses.
 Everything the directory decides is therefore decided the way a launch decides
 it, with no second code path to keep in step.
@@ -140,8 +180,9 @@ A few things carry across instead of being rebuilt:
   rebuild, not a launch's `insert_before`, so the old session's rows go.
 - **The herdr pane** (`docs/cli/herdr.md`), which would otherwise be released
   and claimed again.
-- **The permission mode** the user had cycled to, and the system prompt flags
-  the run was started with.
+- **The permission mode** the user had cycled to, as the next session's seed
+  the way `--permission-mode` seeds a launch, and the system prompt flags the
+  run was started with.
 
 The startup work that is about the process and not the directory is skipped:
 the telemetry ping and the update check already ran.
@@ -159,19 +200,22 @@ changed directory part way would be lost to both.
 Three things differ from `/fork`:
 
 - **Checkpoints don't carry.** The chain belongs to the old directory's store
-  (`docs/sessions/checkpoint.md`), so the fork's file starts without it. A
-  snapshot of the new checkout is taken at the switch, so a rewind there can
-  return to the point the conversation arrived.
-- **The model is told.** A `[system]` note goes into the conversation: the old
-  and new directories, the commit, and that uncommitted changes were not
-  copied. The history is full of the old checkout's paths, and without the
-  note the model keeps using them.
+  (`docs/sessions/checkpoint.md`), so the fork's file starts without it. The
+  snapshot every session takes of its directory as it starts is recorded as
+  the point the conversation arrived, so a rewind there can return to it.
+- **The model is told.** The notice goes into the conversation as a `[system]`
+  note: the new directory, what it is, and, when the old checkout had changes,
+  that they were not copied from it. The history is full of the old
+  checkout's paths, and without the note the model keeps using them.
 - **The prompt cache misses once.** The system prompt's `CWD` line changes, so
   the first request after the switch rewrites the cached prefix. That is the
   cost of the directory changing, paid once.
 
+The conversation keeps the model it was on, as a resumed one does.
+
 **Resume** in the browser loads the newest conversation recorded in that
-checkout, as `--resume` would. A conversation counts as the checkout's when
+checkout, as `--resume` would, and the session lands in the directory it was
+recorded in. A conversation counts as the checkout's when
 the directory it was recorded in is the checkout or one inside it; where
 checkouts nest, the deepest one claims it.
 
@@ -202,14 +246,25 @@ It goes to `<worktrees>/<bucket>/<name>`:
 
 The session lands in the same subdirectory it was in (`git rev-parse
 --show-prefix`), when the commit has that directory, else at the checkout's
-top. A creation that fails part way removes what it made.
+top. A creation that fails part way removes what it made
+(`git worktree remove --force --force`, then the bucket). Nothing runs
+`git worktree prune`: it would also forget the user's own checkouts on a disk
+that is not mounted.
 
 Git runs the checkout as it would for the user: their filters (Git LFS
 included) and their `post-checkout` hook run. Nothing can prompt
 (`GIT_TERMINAL_PROMPT=0`, stdin closed), a git that inherited `GIT_DIR` or
 `GIT_WORK_TREE` from whatever launched the app is not misled by it, and
-`core.fsmonitor` is off so no daemon starts in the new directory. To leave
-LFS files as pointers, set `GIT_LFS_SKIP_SMUDGE=1` before launching.
+`core.fsmonitor` is off so no daemon starts in the new directory. The reads
+run in the C locale so their output parses the same everywhere; the checkout
+runs in the user's, which their hooks and filters see. To leave LFS files as
+pointers, set `GIT_LFS_SKIP_SMUDGE=1` before launching.
+
+Every run has a time limit (15 seconds for a read, 30 minutes for a
+checkout, 5 minutes for a removal) and its own process group. Stopping one,
+for Esc or the limit, sends SIGTERM to the whole group, hooks and filters
+included, and SIGKILL two seconds later. Its output is read on the side and
+kept to a bound, so a chatty hook can neither block git nor fill memory.
 
 Checkpoints refuse the config home and everything under it
 (`checkpoint::cwd_scope`), because a restore's `git clean` there would delete
@@ -232,8 +287,12 @@ The working directory is shared by the whole process, so these gates are what
 make the change safe: nothing that resolves a relative path is running when
 it moves.
 
-The page also refuses, in its place of the menu, when the directory is not in
-a git repository, when git is missing, and when the repository has no commit
+The switch checks both again as it happens, since a shell can start while
+the page is open. When the directory a switch would land in has gone since
+the page read it, the switch is refused with an error toast.
+
+The page closes with a toast in place of the menu when the directory is not in
+a git repository, when git can't be run, and when the repository has no commit
 yet (`git worktree add` needs one).
 
 ### Per-directory state starts fresh
@@ -244,7 +303,8 @@ MCP servers a user turned off are kept per working directory
 So a new worktree starts on the defaults, and the project's `.alter-zero/`
 hooks and MCP servers go through the startup review again
 (`docs/config/config-review.md`). The mode the user cycled to with Shift+Tab
-carries, since that is the run's, not the directory's.
+carries, since that is the run's, not the directory's, and so does a continued
+conversation's model.
 
 ### The exit hint names the directory
 
@@ -258,33 +318,37 @@ gets the same, since it had the same problem.
 
 | Piece | Where |
 | --- | --- |
-| `git worktree list --porcelain` parsing, the layout under `<worktrees>`, the rows' text, a conversation's checkout | `src/worktree.rs` (pure) |
+| `git worktree list --porcelain` parsing, the layout under `<worktrees>`, a checkout's name, a conversation's checkout, the status count | `src/worktree.rs` (pure) |
 | The page: screens, keys, the actions it emits, the answers it takes | `src/app/worktree.rs` (pure) |
-| Its rendering | `src/ui/worktree_view.rs` (pure) |
-| The git runs on a worker, the round-checked answers, the switch | `src/tui/worktree.rs` |
-| Ending one session and starting the next | `src/tui/event_loop.rs`, `src/tui/bootstrap.rs` |
+| Its rendering | `src/ui/worktree_view.rs` (pure), its strings in `src/ui/theme.rs` |
+| The git runs on workers, the round-checked answers, the switch, the landing | `src/tui/worktree.rs` |
+| Ending one session and starting the next | `src/tui/event_loop.rs` (`run`, `drive`), `src/tui/bootstrap.rs` (`bootstrap`, `wind_down`) |
+| Where new checkouts go | `src/tui/config.rs` (`worktrees_root`) |
 | The checkpoint exemption | `src/checkpoint.rs` (`cwd_scope`) |
 | The exit hint's `-C` | `src/cli.rs` (`resume_hint`), `src/main.rs` |
 
 The git work runs on a worker thread and answers on the loop's
 `worktree_rx` with the round it was asked under. The page bumps its round
 whenever it moves on, so an answer that arrives after Esc, or after a newer
-request, is dropped (AGENTS.md *Slow work runs on workers*). A dropped
-creation is rolled back.
+request, is dropped (AGENTS.md *Slow work runs on workers*). A checkout made
+for a page that moved on is rolled back, but only when it is one
+`/worktree` manages, in its own bucket.
 
 ## Tests
 
-- `worktree::tests`: the porcelain parser (git's documented example,
-  `-z` output, paths with spaces, unknown attributes), the layout and the
+- `worktree::tests`: the porcelain parser (git's documented example, `-z`
+  output, paths with spaces, unknown attributes), the layout and the
   managed-checkout check, a checkout's name (a bare repository's included), a
-  conversation's checkout.
+  conversation's checkout, the status count.
 - `app::tests::worktree`: the gates, every screen's keys, Esc stepping back,
-  the dimmed actions, stale answers dropped.
-- `ui::tests::worktree_view`: each screen hugs its rules and sheds rows on a
-  short terminal.
+  the dimmed actions, where a switch lands, stale answers dropped and a late
+  checkout discarded.
+- `ui::tests::worktree_view`: each screen hugs its rules, stacks no blank
+  rows and sheds rows on a short terminal; what each line says.
 - `checkpoint::tests`: the exemption, and the state dir still refused around
   it.
 - `cli::tests`: the exit hint with and without `-C`.
-- The smoke phase `worktree` makes a repository, creates a worktree from the
-  menu, checks the session moved and the notice, browses back to the main
-  checkout, and removes the worktree.
+- Smoke phase 183 (`scripts/smoke/phases/183-worktree.sh`) makes a
+  repository, continues a conversation in a new worktree, checks the notice,
+  the fork's file and where the checkout went, resumes the first conversation
+  back in the main checkout, and removes the worktree.

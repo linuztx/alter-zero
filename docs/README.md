@@ -120,6 +120,7 @@ For a whole area:
 | `/effort` | [slash-commands/effort](slash-commands/effort.md), [llm/reasoning](llm/reasoning.md) |
 | `/fast` and other speed tiers | [llm/fast-mode](llm/fast-mode.md) |
 | `/fork` | [sessions/fork](sessions/fork.md) |
+| `/worktree` | [sessions/worktree](sessions/worktree.md) |
 | `/diff` | [slash-commands/diff](slash-commands/diff.md) |
 | `/login` | [providers/copilot](providers/copilot.md) (the fork), then the provider's own page |
 | `/settings` | [config/settings](config/settings.md) |

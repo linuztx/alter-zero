@@ -1,0 +1,204 @@
+#!/usr/bin/env bash
+# Phase 183 — /worktree continues in a new checkout, resumes back, removes it, and the exit hint names it
+#
+# `/worktree` (docs/sessions/worktree.md) moves the session into another
+# checkout of the repository, on the same screen. In order:
+#   1. after a turn, the menu names the checkout, the commit a new worktree
+#      checks out, and the uncommitted change that stays behind;
+#   2. Continue makes a detached checkout under the config home's
+#      worktrees/, lands in the same subdirectory, and carries the
+#      conversation on in a file of its own: a fork whose meta names the new
+#      directory and the original, and whose notice tells the model where it
+#      is now and that the uncommitted change was not copied;
+#   3. Browse opens on the main checkout, and its Resume brings the first
+#      conversation back there, recording nothing new;
+#   4. Browse then opens on the worktree, and Remove (Cancel first) removes
+#      it, its bucket and git's record of it;
+#   5. a second Continue, then a quit: the exit hint starts with -C, since the
+#      shell is still where the app was launched.
+
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+smoke_begin
+
+S183="${S}_worktree"
+WT_REPO="$(work_dir app)"
+git -C "$WT_REPO" init -q
+git -C "$WT_REPO" config user.name "Smoke Test"
+git -C "$WT_REPO" config user.email "smoke@example.invalid"
+mkdir -p "$WT_REPO/src"
+printf 'fn main() {}\n' >"$WT_REPO/src/main.rs"
+printf 'committed\n' >"$WT_REPO/README.md"
+git -C "$WT_REPO" add src/main.rs README.md
+git -C "$WT_REPO" commit -qm "Initial worktree fixture"
+git -C "$WT_REPO" branch -M main
+printf 'not committed\n' >>"$WT_REPO/README.md"
+WT_REAL="$(cd "$WT_REPO" && pwd -P)"
+WT_HEAD="$(git -C "$WT_REPO" rev-parse HEAD)"
+WT_SHORT="${WT_HEAD:0:7}"
+WT_ROOT="$SMOKE_CFG/worktrees"
+
+# The rollout files recorded so far.
+wt_rollouts() { find "$SMOKE_SESSIONS" -type f -name 'rollout-*.jsonl' | sort; }
+# Exactly $1 rollout files exist.
+wt_rollouts_are() { [ "$(wt_rollouts | wc -l | tr -d ' ')" = "$1" ]; }
+# A rollout file's conversation id: its name after `rollout-{stamp}-`.
+wt_id() {
+	local name
+	name="$(basename "$1" .jsonl)"
+	printf '%s' "${name:28}"
+}
+# The managed checkouts, `<worktrees>/<bucket>/app`, resolved.
+wt_checkouts() {
+	local dir
+	find "$WT_ROOT" -mindepth 2 -maxdepth 2 -type d -name app 2>/dev/null | sort | while read -r dir; do
+		(cd "$dir" && pwd -P)
+	done
+}
+# How many buckets `<worktrees>` holds.
+wt_buckets() { find "$WT_ROOT" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l | tr -d ' '; }
+# git's checkouts of the fixture, one path per line.
+wt_listed() { git -C "$WT_REPO" worktree list --porcelain | sed -n 's/^worktree //p'; }
+# A rollout's meta field ($2), or nothing.
+wt_meta() {
+	head -1 "$1" | python3 -c 'import json, sys; print(json.load(sys.stdin)["payload"].get(sys.argv[1], ""))' "$2"
+}
+# A rollout's system notes, one per line.
+wt_notes() {
+	python3 - "$1" <<'PY'
+import json, sys
+for line in open(sys.argv[1]):
+    r = json.loads(line)
+    p = r.get("payload") or {}
+    if r.get("type") == "message" and p.get("role") == "system":
+        print(p["text"])
+PY
+}
+# Open the page from the palette and wait for its menu.
+wt_open() {
+	type_text "$S183" "/worktree"
+	wait_for 5 "$S183" -F "Work in a separate git worktree" || fail "the palette never listed /worktree"
+	keys "$S183" Enter
+	wait_for 10 "$S183" -F "Browse worktrees" || fail "/worktree never showed its menu"
+}
+# Open the page's checkout list.
+wt_browse() {
+	wt_open
+	keys "$S183" 3
+	wait_for 5 "$S183" -F "enter open" || fail "Browse never listed the checkouts"
+}
+
+# The pane outlives the app, for the exit hint it prints after restore.
+launch -c "$WT_REPO/src" "$S183" 160 32 "$APP_ABS; echo WT_EXITED; sleep 60"
+submit "$S183" "$USER_MSG"
+wait_summaries 20.1 "$S183" 1 -S -40 >/dev/null || fail "the first turn never settled"
+poll 5 wt_rollouts_are 1 || fail "the first turn recorded no file"
+wt_original="$(wt_rollouts | head -1)"
+
+# 1. The menu.
+wt_open
+wt_menu="$(pane "$S183")"
+note "the menu after a turn"
+printf '%s\n' "$wt_menu"
+
+# 2. Continue this conversation, in a new worktree.
+keys "$S183" Enter
+wt_landed="$(wait_pane 15 "$S183" -S -60 -- -F "Working directory changed to")" || fail "Continue never switched"
+note "after Continue"
+printf '%s\n' "$wt_landed"
+poll 5 wt_rollouts_are 2 || fail "the continued conversation got no file of its own"
+wt_fork="$(wt_rollouts | grep -vxF "$wt_original" | head -1)"
+wt_checkout="$(wt_checkouts | head -1)"
+wt_listed_after="$(wt_listed)"
+wt_readme="$(cat "${wt_checkout:-/nonexistent}/README.md" 2>/dev/null)"
+wt_detached="$(git -C "${wt_checkout:-/nonexistent}" symbolic-ref -q HEAD || echo detached)"
+wt_at="$(git -C "${wt_checkout:-/nonexistent}" rev-parse HEAD 2>/dev/null)"
+
+# 3. Browse: the main checkout first, its Resume brings the first
+#    conversation back.
+wt_browse
+wt_list="$(pane "$S183")"
+note "the checkouts, from the worktree"
+printf '%s\n' "$wt_list"
+keys "$S183" Enter
+wait_for 5 "$S183" -F "Copy its path" || fail "Enter on the main checkout opened no actions"
+wt_main_actions="$(pane "$S183")"
+note "the main checkout's actions"
+printf '%s\n' "$wt_main_actions"
+keys "$S183" 2
+wt_back="$(wait_pane 15 "$S183" -S -60 -- -F "~/app/src")" || fail "Resume never brought the session back to the main checkout"
+note "resumed in the main checkout"
+printf '%s\n' "$wt_back"
+wt_files_back="$(wt_rollouts | wc -l | tr -d ' ')"
+
+# 4. Browse: now on the worktree; Remove it.
+wt_browse
+keys "$S183" Enter
+wait_for 5 "$S183" -F "Remove this worktree" || fail "Enter on the worktree opened no actions"
+wt_worktree_actions="$(pane "$S183")"
+note "the worktree's actions, from the main checkout"
+printf '%s\n' "$wt_worktree_actions"
+keys "$S183" 5
+wt_confirm="$(wait_pane 5 "$S183" -F "Remove this worktree?")" || fail "Remove did not ask first"
+note "the removal's question"
+printf '%s\n' "$wt_confirm"
+keys "$S183" 2
+wt_removed="$(wait_pane 15 "$S183" -F "The one checkout of this repository")" || fail "the removed worktree never left the list"
+note "after the removal"
+printf '%s\n' "$wt_removed"
+wt_buckets_after="$(wt_buckets)"
+wt_listed_removed="$(wt_listed | wc -l | tr -d ' ')"
+keys "$S183" Escape
+wait_for 5 "$S183" -F "Browse worktrees" || fail "Esc did not step back to the menu"
+keys "$S183" Escape
+wait_for 5 "$S183" -E '^❯' || fail "Esc did not close the page"
+
+# 5. A second Continue, then a quit.
+wt_open
+keys "$S183" Enter
+wait_pane 15 "$S183" -S -60 -- -F "Working directory changed to" >/dev/null || fail "the second Continue never switched"
+poll 5 wt_rollouts_are 3 || fail "the second continued conversation got no file of its own"
+wt_second="$(wt_checkouts | head -1)"
+submit "$S183" "/quit"
+wait_for 5 "$S183" -F "WT_EXITED" || fail "the app did not exit on /quit"
+wt_hint="$(tmux capture-pane -t "$S183" -p -J -S -20)"
+note "the exit hint after a switch"
+printf '%s\n' "$wt_hint"
+wt_hint_id="$(printf '%s\n' "$wt_hint" | sed -n 's/.*--resume \([a-f0-9-]*\).*/\1/p' | tail -1)"
+tmux kill-session -t "$S183" 2>/dev/null
+
+# Phase 183: /worktree.
+expect_has "$wt_menu" -F "~/app · main at $WT_SHORT" "the menu does not name the checkout, its branch and HEAD"
+expect_has "$wt_menu" -F "A new worktree checks out $WT_SHORT with a detached HEAD." "the menu does not say what a new worktree checks out"
+expect_has "$wt_menu" -F "(1 file)" "the menu does not count the uncommitted change that stays"
+expect_has "$wt_menu" -E "❯ 1\. Continue this conversation" "Continue is not highlighted after a turn"
+expect_ne "${wt_checkout:-}" "" "Continue made no checkout under $WT_ROOT"
+expect_eq "$(printf '%s\n' "$wt_listed_after" | tail -1)" "${wt_checkout:-}" "git does not list the new checkout"
+expect_eq "$wt_detached" "detached" "the new checkout is on a branch"
+expect_eq "$wt_at" "$WT_HEAD" "the new checkout is not at HEAD"
+expect_eq "$wt_readme" "committed" "the uncommitted change was copied into the new checkout"
+expect_has "$wt_landed" -F "❯ $USER_MSG" "the conversation did not carry into the worktree"
+expect_has "$wt_landed" -F "$EXPECT_REPLY" "the reply did not carry into the worktree"
+expect_eq "$(wt_meta "${wt_fork:-/nonexistent}" cwd)" "${wt_checkout:-}/src" "the fork's meta does not name the subdirectory it landed in"
+expect_eq "$(wt_meta "${wt_fork:-/nonexistent}" forked_from)" "$(wt_id "$wt_original")" "the fork's meta does not name the conversation it continues"
+expect_eq "$(wt_meta "$wt_original" cwd)" "$WT_REAL/src" "the original's meta moved"
+expect_file_has "${wt_fork:-/nonexistent}" -F "\"text\":\"$USER_MSG\"" "the fork's file lacks the conversation"
+expect_eq "$(wt_notes "${wt_fork:-/nonexistent}")" "Working directory changed to ${wt_checkout:-}/src: a new worktree of this repository at $WT_SHORT (detached HEAD). Changes not committed in $WT_REAL were not copied." "the model's notice"
+expect_file_lacks "$wt_original" -F "Working directory changed to" "the notice reached the original's file"
+expect_has "$wt_list" -F "The 2 checkouts of this repository, the main one first." "Browse does not count the checkouts"
+expect_has "$wt_list" -E "❯ ~/app +main · 1 changed" "Browse does not open on the main checkout, with its change"
+expect_has "$wt_list" -F "detached at $WT_SHORT · this checkout" "Browse does not mark the worktree as this checkout"
+expect_has "$wt_main_actions" -F "Resume its latest conversation" "the main checkout offers no Resume"
+expect_has "$wt_main_actions" -F "Remove this worktree  (it holds the repository)" "the main checkout's Remove is not dimmed"
+expect_has "$wt_back" -F "❯ $USER_MSG" "the resumed conversation is not on screen"
+expect_lacks "$wt_back" -F "Working directory changed to" "the worktree's notice is still on screen after the resume"
+expect_eq "$wt_files_back" "2" "resuming recorded a file"
+expect_has "$wt_worktree_actions" -E "❯ 1\. Continue this conversation there" "the worktree's actions do not open on Continue"
+expect_has "$wt_confirm" -F "Its ignored files, such as build output and .env files, go with it." "the removal does not warn about ignored files"
+expect_has "$wt_confirm" -E "❯ 1\. Cancel" "Cancel is not the removal's default"
+expect_eq "$wt_buckets_after" "0" "the removed worktree's bucket is still there"
+expect_eq "$wt_listed_removed" "1" "git still lists the removed worktree"
+expect_ne "${wt_second:-}" "" "the second Continue made no checkout"
+expect_has "$wt_hint" -F "Resume this session with:" "the quit printed no exit hint"
+expect_has "$wt_hint" -F "alter-zero -C ${wt_second:-/nonexistent}/src --resume $wt_hint_id" "the exit hint does not start in the worktree"
+expect_ne "$wt_hint_id" "" "the exit hint names no session"
+expect_eq "$(wt_rollouts | grep -c -- "-$wt_hint_id.jsonl")" "1" "the exit hint's id names no rollout file"

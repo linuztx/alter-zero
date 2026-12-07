@@ -289,16 +289,24 @@ fn resolve_session(start: SessionStart, headless: bool) -> Result<Option<Startup
 /// TUI shows it read-only, while a headless run, with no one to press R,
 /// refuses it before reading a line (`docs/cli/headless.md`).
 fn load_session(path: PathBuf, headless: bool) -> Result<StartupSession, String> {
+    take_session(path, headless).map(|loaded| StartupSession::Load(Box::new(loaded)))
+}
+
+/// [`load_session`]'s lock and read, for whoever opens a conversation
+/// before its session exists: the launch, and a `/worktree` switch that
+/// resumes the conversation recorded in another checkout
+/// (`docs/sessions/worktree.md`).
+pub(crate) fn take_session(path: PathBuf, headless: bool) -> Result<LoadedSession, String> {
     let lock = session_lock::acquire(&path);
     if headless && lock.is_err() {
         return Err(open_elsewhere_refusal(&path));
     }
     let rollout = load_rollout(&path)?;
-    Ok(StartupSession::Load(Box::new(LoadedSession {
+    Ok(LoadedSession {
         path,
         rollout,
         lock,
-    })))
+    })
 }
 
 /// What a headless run says of the conversation at `path` that another

@@ -343,7 +343,7 @@ fn notice(text: impl Into<String>) -> DiffLine {
     }
 }
 
-fn path_from_bytes(bytes: &[u8]) -> PathBuf {
+pub(super) fn path_from_bytes(bytes: &[u8]) -> PathBuf {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStrExt;
@@ -355,7 +355,11 @@ fn path_from_bytes(bytes: &[u8]) -> PathBuf {
     }
 }
 
-fn git(cwd: &Path) -> Command {
+/// A `git` that can't prompt, page, refresh the index or start an fsmonitor,
+/// and that no `GIT_DIR`-style variable inherited from whatever launched the
+/// app can point at another repository — `/diff`'s, and `/worktree`'s too
+/// (`docs/sessions/worktree.md`).
+pub(super) fn git(cwd: &Path) -> Command {
     let mut command = Command::new("git");
     command
         .current_dir(cwd)

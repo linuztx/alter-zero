@@ -589,7 +589,7 @@ impl Session<'_> {
 /// go of (`docs/input/image-paste.md`), so with a file each, neither takes
 /// the other's. A picture already gone keeps its path: the model is told it
 /// is unavailable, as it would have been.
-fn own_pictures(items: &mut [HistoryItem], dir: &Path) {
+pub(crate) fn own_pictures(items: &mut [HistoryItem], dir: &Path) {
     for item in items {
         if let HistoryItem::Message(message) = item {
             for path in &mut message.images {

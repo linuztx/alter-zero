@@ -198,6 +198,7 @@ are turned off with `0`, `false`, `no` or `off`.
 | `ALTER_ZERO_SESSIONS_DIR` | Where conversations are saved |
 | `ALTER_ZERO_HISTORY_FILE` | The input history file |
 | `ALTER_ZERO_CHECKPOINTS_DIR` | Where checkpoint snapshots go |
+| `ALTER_ZERO_WORKTREES_DIR` | Where `/worktree` makes new worktrees ([Sessions](saving-and-resuming.md#work-in-a-separate-worktree)) |
 | `ALTER_ZERO_SKILLS_DIR` | The one folder skills are read from, replacing every other location |
 | `ALTER_ZERO_AGENTS_DIR` | The one folder agent definitions are read from |
 | `ALTER_ZERO_PLUGINS_DIR` | Where plugins are kept |

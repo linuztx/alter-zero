@@ -122,6 +122,12 @@ pub enum CommandEffect {
     /// [`FORK_EMPTY_NOTICE`] one before the user has said anything. See
     /// `docs/sessions/fork.md`.
     Fork,
+    /// Move the session into another checkout of the repository — a new git
+    /// worktree or one that exists — or browse and remove them (`/worktree`).
+    /// Rejected with a [`WORKTREE_BUSY_NOTICE`] toast while a turn is active
+    /// and a [`WORKTREE_BACKGROUND_NOTICE`] one while a background shell or
+    /// subagent runs. See `docs/sessions/worktree.md`.
+    Worktree,
     /// Review the working tree and index in a full-screen Git diff viewer.
     Diff,
     /// Open the inline `/model` picker. Works **mid-turn** — it only replaces the
@@ -330,6 +336,11 @@ pub const COMMANDS: &[SlashCommand] = &[
         "fork",
         "Continue in a copy of the current chat",
         CommandEffect::Fork,
+    ),
+    SlashCommand::builtin(
+        "worktree",
+        "Work in a separate git worktree of this repository",
+        CommandEffect::Worktree,
     ),
     SlashCommand::builtin("diff", "Review Git changes", CommandEffect::Diff),
     SlashCommand::builtin(
@@ -610,6 +621,15 @@ impl App {
                     Action::Toast(FORK_EMPTY_NOTICE.to_string())
                 } else {
                     Action::ForkConversation
+                }
+            }
+            CommandEffect::Worktree => {
+                // The session moves directory: refused while anything that
+                // resolves a path runs. Idle, the page opens and the *loop*
+                // reads the repository (docs/sessions/worktree.md).
+                match self.worktree_refusal() {
+                    Some(notice) => Action::Toast(notice.to_string()),
+                    None => self.open_worktree_page(),
                 }
             }
             CommandEffect::Model => {

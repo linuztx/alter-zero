@@ -57,6 +57,7 @@
 //! | [`plugin_cli`] | The `alter-zero plugin` subcommands: resolving a plugin's name, the store operation, the printout (`docs/extensions/plugins.md`). |
 //! | [`plugins`] | The plugins on in this directory, the `/plugins` page's worker, and the reload after a change (`docs/extensions/plugins.md`). |
 //! | [`workers`] | The off-thread file-search / clipboard / model-list / usage / transcript-render jobs. |
+//! | [`worktree`] | `/worktree`'s git runs on workers, and the switch that ends the session and starts the next one in another checkout (`docs/sessions/worktree.md`). |
 //! | [`host`] | Clocks, dates, the OS string, ids — the raw impurities. |
 
 use std::collections::HashMap;
@@ -129,6 +130,7 @@ pub(crate) mod update_cli;
 pub(crate) mod usage;
 pub(crate) mod view;
 pub(crate) mod workers;
+pub(crate) mod worktree;
 
 /// Everything the running app owns outside the pure library: the terminal, the
 /// conversation state, the renderers, the boundary's clocks, the registries and
@@ -291,6 +293,15 @@ pub(crate) struct Session<'t> {
     plugin_rx: tokio::sync::mpsc::UnboundedReceiver<plugins::PluginResult>,
     plugin_cancel: Option<CancelToken>,
     plugin_job_started: Option<Instant>,
+    /// `/worktree`'s git runs (`docs/sessions/worktree.md`): each worker
+    /// answers here with the round it was asked under; the token Esc or the
+    /// page's close stops a creation with.
+    worktree_tx: tokio::sync::mpsc::UnboundedSender<worktree::WorktreeResult>,
+    worktree_rx: tokio::sync::mpsc::UnboundedReceiver<worktree::WorktreeResult>,
+    worktree_cancel: Option<CancelToken>,
+    /// A `/worktree` switch, checked, that the loop ended for: the session
+    /// `event_loop::run` starts next.
+    next_session: Option<worktree::NextSession>,
     /// The probe's sender is kept because a probe is spawned more than
     /// once: at bootstrap, and by a resume whose recorded model has facts
     /// this session never learned (`docs/sessions/session-model.md`).
