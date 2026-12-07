@@ -501,11 +501,17 @@ pub(crate) struct Session<'t> {
     /// clears) the flow; while it is `Some`, scrollback commits pause
     /// ([`Session::commits_allowed`]) so nothing tears the flowed page.
     flowed_view: Option<u64>,
-    /// The working directory: the tasks root, the permissions project key, the
-    /// checkpoint store, the `/resume` filter, and the footer's `~`-relative
-    /// form all key off it.
+    /// The working directory: the tasks root, the checkpoint store, the
+    /// `/resume` filter, and the footer's `~`-relative form all key off it.
     cwd: PathBuf,
     cwd_display: String,
+    /// The directory this run started in, which every per-directory file is
+    /// keyed on (`docs/config/per-directory-state.md`): the permission rules,
+    /// the settings, the `/model` choice, the looks, and the skills, MCP
+    /// servers and plugins turned off. The [`cwd`](Self::cwd) until a
+    /// `/worktree` switch, which leaves it where it was
+    /// (`docs/sessions/worktree.md`).
+    started_in: PathBuf,
 }
 
 /// The live status indicator's clocks, bundled (the impurity kept at the

@@ -93,9 +93,14 @@ impl<'t> Session<'t> {
             print,
             system_prompt,
         } = startup;
-        let (carried_events, carried_herdr, landing) = match carried {
-            Some(carried) => (Some(carried.events), carried.herdr, Some(carried.landing)),
-            None => (None, None, None),
+        let (carried_events, carried_herdr, landing, carried_start) = match carried {
+            Some(carried) => (
+                Some(carried.events),
+                carried.herdr,
+                Some(carried.landing),
+                Some(carried.started_in),
+            ),
+            None => (None, None, None, None),
         };
         let switched = landing.is_some();
         // A headless run (docs/cli/headless.md): the same session, with nothing
@@ -132,11 +137,14 @@ impl<'t> Session<'t> {
         // A headless prompt is no recall entry (docs/cli/headless.md), so its
         // session has none to seed either.
         let history_load = (!headless).then(|| hist_store.load_in_background());
-        // The working directory keys every per-directory file below
+        // The directory the run started in keys every per-directory file below
         // (docs/config/per-directory-state.md) — the two looks here, the `/model`
         // selection and `/settings` knobs further down, the permission rules.
+        // It is the working directory, except after a `/worktree` switch, which
+        // carries it over (docs/sessions/worktree.md).
         let cwd = std::env::current_dir().unwrap_or_default();
-        let project = cwd.display().to_string();
+        let started_in = carried_start.unwrap_or_else(|| cwd.clone());
+        let project = started_in.display().to_string();
         // The banner mascot (docs/screen/mascot.md): this directory's saved `/mascot`
         // choice — or, launched in for the first time, the last choice made
         // anywhere, pinned as this directory's own right here — seeded before
@@ -207,6 +215,14 @@ impl<'t> Session<'t> {
             alter_zero::app::PathDisplay::new(cwd.clone(), home.clone())
                 .with_scratchpad(scratchpad_dir.clone()),
         );
+        // After a `/worktree` switch a rule the user saves is kept for the
+        // directory the run started in, so the prompt that offers one names
+        // that directory rather than the footer's (docs/sessions/worktree.md).
+        // Only a switched session has one to set: a launch runs nothing here
+        // that the idle layout does not list (docs/performance/text-layout.md).
+        if switched && started_in != cwd {
+            app.set_rules_dir(Some(ui::display_cwd(&started_in, home.as_deref())));
+        }
         // Where Ctrl+V pastes land (docs/input/image-paste.md): the config home,
         // not /tmp, so a resumed session still finds its pictures.
         let paste_dir = config::paste_store_dir(&session_id);
@@ -274,7 +290,7 @@ impl<'t> Session<'t> {
         // project's saved rules BEFORE the backend is built below — every
         // `write`/`edit`/`bash` call, the main turn's and its subagents', raises
         // the inline prompt and blocks its own thread on the answer.
-        let permissions = PermissionStore::open(&cwd, permission_mode);
+        let permissions = PermissionStore::open(&started_in, permission_mode);
         // …and pointed at the scratchpad, so a `write`/`edit` inside the
         // session's own temp directory resolves without a prompt
         // (`docs/tools/scratchpad.md`). Nothing to point at = no exemption.
@@ -362,15 +378,14 @@ impl<'t> Session<'t> {
         // `{plugin}:{name}`, so never one a root already has) join the walk's,
         // and their agents, hooks and MCP servers follow below.
         let plugin_store = config::plugin_store();
-        let plugins = super::plugins::load_plugins(plugin_store.as_ref(), &cwd);
+        let plugins = super::plugins::load_plugins(plugin_store.as_ref(), &started_in);
         found_skills.extend(plugins.skills());
         let skill_registry = alter_zero::skills::SkillRegistry::new(found_skills);
         // …and this project's saved on/off choices from `skills.json`, applied
         // BEFORE the backend is built so a session that starts with its last
         // skill turned off is never offered the tool (`docs/extensions/skills.md`).
         skill_registry.set_disabled(
-            config::load_skills_file(config::skills_json_path().as_deref())
-                .disabled_for(&cwd.display().to_string()),
+            config::load_skills_file(config::skills_json_path().as_deref()).disabled_for(&project),
         );
 
         // The subagent definitions on disk (docs/agents/subagents.md): the built-in
@@ -436,8 +451,8 @@ impl<'t> Session<'t> {
         // Resolved BEFORE the backend, which is built around three of them
         // (tools, retries, temperature).
         let settings_path = config::settings_json_path();
-        let mut settings = config::load_settings_file(settings_path.as_deref())
-            .settings_for(&cwd.display().to_string());
+        let mut settings =
+            config::load_settings_file(settings_path.as_deref()).settings_for(&project);
         // The Telemetry row's standing value is `telemetry.json`'s, not this
         // directory's entry — a user preference, not a project's
         // (`docs/distribution/telemetry.md`); the environment then overrides it for the
@@ -481,7 +496,7 @@ impl<'t> Session<'t> {
         let (mcp_tx, mcp_rx) = tokio::sync::mpsc::unbounded_channel();
         let mcp_manager = alter_zero::llm::mcp::McpManager::new(
             mcp_tx,
-            super::mcp::load_mcp_sources(&cwd, &trust, &plugins, &startup_providers.0),
+            super::mcp::load_mcp_sources(&cwd, &project, &trust, &plugins, &startup_providers.0),
         );
         if settings.mcp {
             mcp_manager.start_connections();
@@ -550,6 +565,7 @@ impl<'t> Session<'t> {
         // The reply backend and everything that selects it (docs/llm/llm.md).
         let mut models = ModelSession::resolve(
             &cwd,
+            &project,
             home.as_deref(),
             startup_providers,
             env_file,
@@ -802,6 +818,7 @@ impl<'t> Session<'t> {
             flowed_view: None,
             cwd,
             cwd_display,
+            started_in,
         };
         session.seed_app(settings);
         // First of the startup's toasts: an update is news, not a problem, so

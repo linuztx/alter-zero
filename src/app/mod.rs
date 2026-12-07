@@ -842,6 +842,9 @@ pub struct App {
     /// ([`App::set_session_info`]). `None` — the unit-test default — means no
     /// footer row. See `docs/screen/footer.md`.
     pub session: Option<SessionInfo>,
+    /// The directory the per-directory rules are kept for, `~`-relative, when
+    /// it is not the one the footer names ([`App::set_rules_dir`]).
+    rules_dir: Option<String>,
     /// How a file tool's path reads on screen — the cwd-relative /
     /// `~`-relative / absolute rule of [`PathDisplay`], injected once at the
     /// I/O boundary ([`App::set_path_display`]) beside the session info. The
@@ -1144,13 +1147,23 @@ impl App {
     /// the backend's model name and the display-ready working directory.
     ///
     /// [`set_clock`]: App::set_clock
-    /// The project directory the footer names — what a permission rule's
-    /// "don't ask again … in {dir}" clause points at, since the allowlist is
-    /// per project (`docs/tools/permissions.md`, `docs/extensions/mcp.md`). `None` until the
-    /// boundary injects the session info.
+    /// The project directory a permission rule's "don't ask again … in
+    /// {dir}" clause points at, since the allowlist is per project
+    /// (`docs/tools/permissions.md`, `docs/extensions/mcp.md`): the one the
+    /// rules are kept for ([`App::set_rules_dir`]), else the one the footer
+    /// names. `None` until the boundary injects the session info.
     #[must_use]
     pub fn project_dir(&self) -> Option<&str> {
-        self.session.as_ref().map(|info| info.cwd.as_str())
+        self.rules_dir
+            .as_deref()
+            .or_else(|| self.session.as_ref().map(|info| info.cwd.as_str()))
+    }
+
+    /// Name `dir` as the directory the permission rules are kept for, when
+    /// it is not the working directory: after a `/worktree` switch they stay
+    /// with the directory the run started in (`docs/sessions/worktree.md`).
+    pub fn set_rules_dir(&mut self, dir: Option<String>) {
+        self.rules_dir = dir;
     }
 
     pub fn set_session_info(&mut self, model: impl Into<String>, cwd: impl Into<String>) {

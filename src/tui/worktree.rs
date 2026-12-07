@@ -149,6 +149,9 @@ pub(crate) struct Carried {
     /// The herdr pane, kept rather than released and claimed again
     /// (`docs/cli/herdr.md`).
     pub(crate) herdr: Option<HerdrReporter>,
+    /// The directory the run started in, which per-directory state stays
+    /// keyed on (`Session::started_in`).
+    pub(crate) started_in: PathBuf,
     /// What the next session opens with and says.
     pub(crate) landing: Landing,
 }
@@ -400,6 +403,7 @@ impl Session<'_> {
         let carried = Carried {
             events: self.events.take(),
             herdr: self.herdr.take(),
+            started_in: self.started_in.clone(),
             landing: Landing {
                 conversation,
                 resumed,

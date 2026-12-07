@@ -821,12 +821,16 @@ an installer.
   session the way a quit does (`Session::wind_down`), and `event_loop::run`
   builds the next one in the new directory with `Session::bootstrap`, on the
   same terminal with the same `EventStream` and herdr pane: everything the
-  working directory decides is decided again, the way a launch decides it.
-  A continued conversation is a fork whose meta names the new directory, with
-  a `[system]` note that tells the model where it is now; the screen is a
-  purge rebuild. Every git run has a time limit and a process group of its
-  own, stopped with SIGTERM then SIGKILL on Esc, and a checkout made for a
-  page that has moved on is removed again.
+  working directory decides is decided again, the way a launch decides it,
+  except the key per-directory state is saved under, which stays the
+  directory the run started in (`Session::started_in`). A continued
+  conversation is a fork whose meta names the new directory, with a
+  `[system]` note that tells the model where it is now and which directory
+  the conversation so far refers to; the screen is a purge rebuild. Every git
+  run starts detached from the terminal (`docs/tools/tty-detach.md`), with a
+  time limit and a process group of its own, stopped with SIGTERM then
+  SIGKILL on Esc, and a checkout made for a page that has moved on is removed
+  again.
 - **One conversation, one alter-zero** (`docs/sessions/session-lock.md`,
   codex's writer lock). The process that records a conversation holds an OS
   lock on a hidden file beside its rollout (`tui::session_lock`). It takes

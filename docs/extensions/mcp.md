@@ -1276,7 +1276,8 @@ The backend follows the skills pattern:
   exact-command allowlist (`mcp__deepwiki__read_wiki_structure` — persisted
   in `permissions.json` like any exact rule) while *saying* the display
   label and the project the rule is kept for (`App::project_dir`, the
-  footer's cwd — the allowlist is per project). One asymmetry to know: a
+  footer's cwd, or after a `/worktree` switch the directory the run started
+  in — the allowlist is per project). One asymmetry to know: a
   rejection's `User rejected Deepwiki - … (MCP)` text is **recorded** into
   the cell's output (nothing parses it), so a session resumed from before
   the capitalization shows its old lowercase text while the re-derived

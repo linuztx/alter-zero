@@ -45,7 +45,9 @@ Alter Zero writes no log files. Temporary files for each session go to
 
 Many choices are kept for the directory you started Alter Zero in, so each
 project keeps its own. "Directory" means the exact folder: `~/app` and
-`~/app/src` are remembered separately.
+`~/app/src` are remembered separately. Moving into another checkout with
+`/worktree` keeps them: the session goes on with the choices of the directory
+you started in, and a change you make there is saved for it.
 
 | Remembered per directory | Remembered for you everywhere |
 | --- | --- |

@@ -153,12 +153,13 @@ wanting a key's passphrase for an LFS download, fails instead: load the key
 into your ssh agent first.
 
 After a switch the screen is redrawn with the new directory in the banner, and
-a note tells the agent where it is now. What you saved for a directory, such as
-settings and permission rules, starts fresh in a new checkout, and the
-project's hooks and MCP servers ask to be trusted again; the permission mode
-you picked with **Shift+Tab** carries over. When you quit, the resume command
-Alter Zero prints starts with `-C` and the worktree's path, since your shell is
-still where you started.
+a note tells the agent where it is now and where it was. What you saved for the
+directory you started in, such as settings, permission rules and the model,
+comes with you, along with the permission mode you picked with **Shift+Tab**.
+The checkout's own hooks and MCP servers ask to be trusted again, since they
+are other files. When you quit, the resume command Alter Zero prints starts
+with `-C` and the worktree's path, since your shell is still where you
+started.
 
 **Remove** asks first, with Cancel as the default. It runs
 `git worktree remove`, so git refuses a worktree with uncommitted or untracked

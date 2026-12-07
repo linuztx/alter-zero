@@ -188,6 +188,9 @@ A few things carry across instead of being rebuilt:
 - **The permission mode** the user had cycled to, as the next session's seed
   the way `--permission-mode` seeds a launch, and the system prompt flags the
   run was started with.
+- **The directory the run started in** (`Session::started_in`), which every
+  per-directory file stays keyed on (*Per-directory state stays with the
+  starting directory*, below).
 
 The startup work that is about the process and not the directory is skipped:
 the telemetry ping and the update check already ran.
@@ -315,16 +318,29 @@ The page closes with a toast in place of the menu when the directory is not in
 a git repository, when git can't be run, and when the repository has no commit
 yet (`git worktree add` needs one).
 
-### Per-directory state starts fresh
+### Per-directory state stays with the starting directory
 
-Settings, permission rules, the `/model` choice, and the skills, plugins and
-MCP servers a user turned off are kept per working directory
-(`docs/config/per-directory-state.md`), and a new checkout is a new directory.
-So a new worktree starts on the defaults, and the project's `.alter-zero/`
-hooks and MCP servers go through the startup review again
-(`docs/config/config-review.md`). The mode the user cycled to with Shift+Tab
-carries, since that is the run's, not the directory's, and so does a continued
-conversation's model.
+Settings, permission rules and mode, the `/model` choice, the mascot and
+spinner, and the skills, plugins and MCP servers a user turned off are kept per
+directory (`docs/config/per-directory-state.md`). They are the project's, and
+another checkout of the repository is the same project. Keyed on the new
+directory, every new worktree would start on the defaults, asking again for
+every command the user had allowed, and each file would gain an entry for a
+directory that is gone once the checkout is removed.
+
+So every session of a run reads and writes them under the directory the run
+started in (`Session::started_in`, handed across a switch in `Carried`), while
+everything read from disk comes from the new checkout: its `AGENTS.md`, its
+skills and agents, its `.alter-zero/` layer, its marketplaces. A setting
+changed in a worktree is the starting directory's, and a run started in a
+worktree keeps that worktree's choices even after a switch to the main
+checkout. A later launch keys on wherever it starts, as any launch does.
+
+Trust is not per-directory state. The startup review keys what the user
+decided by the absolute path of each file (`docs/config/config-review.md`), so
+the new checkout's `.alter-zero/` hooks and MCP servers, at paths of their
+own, go through the review again. The mode the user cycled to with Shift+Tab
+carries as the run's own, and a continued conversation keeps its model.
 
 ### The exit hint names the directory
 
@@ -343,6 +359,7 @@ gets the same, since it had the same problem.
 | Its rendering | `src/ui/worktree_view.rs` (pure), its strings in `src/ui/theme.rs` |
 | The git runs on workers, the round-checked answers, the switch, the landing | `src/tui/worktree.rs` |
 | Ending one session and starting the next | `src/tui/event_loop.rs` (`run`, `drive`), `src/tui/bootstrap.rs` (`bootstrap`, `wind_down`) |
+| The key per-directory state stays on | `src/tui/mod.rs` (`Session::started_in`), carried in `src/tui/worktree.rs` (`Carried`) |
 | Where new checkouts go | `src/tui/config.rs` (`worktrees_root`) |
 | The checkpoint exemption | `src/checkpoint.rs` (`cwd_scope`) |
 | The exit hint's `-C` | `src/cli.rs` (`resume_hint`), `src/main.rs` |
@@ -374,6 +391,8 @@ for a page that moved on is rolled back, but only when it is one
   "could not be run".
 - Smoke phase 183 (`scripts/smoke/phases/183-worktree.sh`) makes a
   repository whose `post-checkout` hook reaches for the terminal, continues a
-  conversation in a new worktree, checks the hook found none, the notice, the
-  fork's file and where the checkout went, resumes the first conversation
-  back in the main checkout, and removes the worktree.
+  conversation in a new worktree, checks the hook found none, that the
+  starting directory's `/settings` value holds there and that no config file
+  gained an entry for it, the notice, the fork's file and where the checkout
+  went, resumes the first conversation back in the main checkout, and removes
+  the worktree.

@@ -47,6 +47,15 @@ WT_REAL="$(cd "$WT_REPO" && pwd -P)"
 WT_HEAD="$(git -C "$WT_REPO" rev-parse HEAD)"
 WT_SHORT="${WT_HEAD:0:7}"
 WT_ROOT="$SMOKE_CFG/worktrees"
+# A knob this directory changed (docs/config/per-directory-state.md): the
+# worktree session must keep it, as all per-directory state stays with the
+# directory the run started in.
+cat >"$SMOKE_CFG/settings.json" <<SETTINGS
+{ "projects": { "$WT_REAL/src": { "error_retry": 5 } } }
+SETTINGS
+# …and a last mascot chosen anywhere, which a directory's first launch pins
+# as its own: the worktree session must not pin one for the worktree.
+printf '{ "mascot": "sprout" }\n' >"$SMOKE_CFG/mascot.json"
 
 # The rollout files recorded so far.
 wt_rollouts() { find "$SMOKE_SESSIONS" -type f -name 'rollout-*.jsonl' | sort; }
@@ -91,6 +100,22 @@ wt_open() {
 	keys "$S183" Enter
 	wait_for 10 "$S183" -F "Browse worktrees" || fail "/worktree never showed its menu"
 }
+# The value of the /settings row a search for $1 finds, then the page closed.
+wt_setting() {
+	local found
+	type_text "$S183" "/settings"
+	wait_for 5 "$S183" -F "Open settings menu" || fail "the palette never listed /settings"
+	keys "$S183" Enter
+	wait_for 5 "$S183" -F "Changes take effect at once" || fail "/settings never opened"
+	type_text "$S183" "$1"
+	found="$(wait_pane 5 "$S183" -E "Error retry +[0-9]")" || fail "/settings found no Error retry row"
+	printf '%s\n' "$found"
+	keys "$S183" Escape
+	keys "$S183" Escape
+	wait_for 5 "$S183" -E '^❯' || fail "Esc did not close /settings"
+}
+# The config home's own files that name $1.
+wt_state_naming() { grep -lF "$1" "$SMOKE_CFG"/*.json 2>/dev/null | xargs -r -n1 basename; }
 # Open the page's checkout list.
 wt_browse() {
 	wt_open
@@ -123,6 +148,10 @@ wt_listed_after="$(wt_listed)"
 wt_readme="$(cat "${wt_checkout:-/nonexistent}/README.md" 2>/dev/null)"
 wt_detached="$(git -C "${wt_checkout:-/nonexistent}" symbolic-ref -q HEAD || echo detached)"
 wt_at="$(git -C "${wt_checkout:-/nonexistent}" rev-parse HEAD 2>/dev/null)"
+wt_retry="$(wt_setting retry)"
+note "the worktree's Error retry row"
+printf '%s\n' "$wt_retry"
+wt_state_files="$(wt_state_naming "${wt_checkout:-/nonexistent}")"
 
 # 3. Browse: the main checkout first, its Resume brings the first
 #    conversation back.
@@ -188,6 +217,8 @@ expect_eq "$wt_detached" "detached" "the new checkout is on a branch"
 expect_eq "$wt_at" "$WT_HEAD" "the new checkout is not at HEAD"
 expect_eq "$wt_readme" "committed" "the uncommitted change was copied into the new checkout"
 expect_eq "$(head -1 "$WT_TTY_LOG" 2>/dev/null)" "none" "the post-checkout hook reached the app's terminal"
+expect_has "$wt_retry" -E "Error retry +5" "the worktree session lost the starting directory's settings"
+expect_eq "$wt_state_files" "" "the switch wrote per-directory state for the worktree"
 expect_has "$wt_landed" -F "❯ $USER_MSG" "the conversation did not carry into the worktree"
 expect_has "$wt_landed" -F "$EXPECT_REPLY" "the reply did not carry into the worktree"
 expect_eq "$(wt_meta "${wt_fork:-/nonexistent}" cwd)" "${wt_checkout:-}/src" "the fork's meta does not name the subdirectory it landed in"

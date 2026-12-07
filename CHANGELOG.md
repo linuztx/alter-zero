@@ -21,7 +21,9 @@ release heading when a version is cut.
   (`ALTER_ZERO_WORKTREES_DIR` moves it), and the session lands in the same
   subdirectory, with a note telling the model where it is now, which directory
   the conversation so far refers to, and to make a branch before committing on
-  a detached HEAD. **Browse worktrees** lists every checkout of the repository
+  a detached HEAD. Your settings, permission rules, model choice and the
+  skills, MCP servers and plugins you turned off stay those of the directory
+  you started in. **Browse worktrees** lists every checkout of the repository
   with its branch, its changes and its newest conversation, to switch to,
   resume there, copy its path or remove; removing asks first and leaves git to
   refuse a worktree with uncommitted work. Esc cancels a worktree being made,
