@@ -395,4 +395,6 @@ for a page that moved on is rolled back, but only when it is one
   starting directory's `/settings` value holds there and that no config file
   gained an entry for it, the notice, the fork's file and where the checkout
   went, resumes the first conversation back in the main checkout, and removes
-  the worktree.
+  the worktree. Outside a repository it checks the page closes with the
+  toast that says why, and with checkpoints on that a new worktree gets a
+  checkpoint store of its own.

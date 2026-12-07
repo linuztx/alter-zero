@@ -17,7 +17,11 @@
 #   4. Browse then opens on the worktree, and Remove (Cancel first) removes
 #      it, its bucket and git's record of it;
 #   5. a second Continue, then a quit: the exit hint starts with -C, since the
-#      shell is still where the app was launched.
+#      shell is still where the app was launched;
+#   6. outside a repository, the page closes again with a toast saying why;
+#   7. with checkpoints on, a new worktree, whose pool is under the config
+#      home, gets a checkpoint store of its own, not the state directory's
+#      refusal.
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
@@ -114,6 +118,12 @@ wt_setting() {
 	keys "$S183" Escape
 	wait_for 5 "$S183" -E '^❯' || fail "Esc did not close /settings"
 }
+# How many checkpoint stores snapshot a checkout in the pool: a store is
+# named after its dashed directory (docs/sessions/checkpoint.md).
+wt_pool_stores() {
+	find "$SMOKE_CFG/checkpoints" -mindepth 1 -maxdepth 1 -type d -name '*-worktrees-*' 2>/dev/null | wc -l | tr -d ' '
+}
+wt_pool_stores_are() { [ "$(wt_pool_stores)" = "$1" ]; }
 # The config home's own files that name $1.
 wt_state_naming() { grep -lF "$1" "$SMOKE_CFG"/*.json 2>/dev/null | xargs -r -n1 basename; }
 # Open the page's checkout list.
@@ -206,6 +216,34 @@ printf '%s\n' "$wt_hint"
 wt_hint_id="$(printf '%s\n' "$wt_hint" | sed -n 's/.*--resume \([a-f0-9-]*\).*/\1/p' | tail -1)"
 tmux kill-session -t "$S183" 2>/dev/null
 
+# 6. Outside a repository: the page closes again, and a toast says why.
+S183P="${S}_worktreeplain"
+WT_PLAIN="$(work_dir plain)"
+launch -c "$WT_PLAIN" "$S183P" 160 24 "$APP_ABS"
+type_text "$S183P" "/worktree"
+wait_for 5 "$S183P" -F "Work in a separate git worktree" || fail "the palette never listed /worktree outside a repository"
+keys "$S183P" Enter
+wt_plain="$(wait_pane 10 "$S183P" -F "/worktree needs a git repository, and this directory is not in one")" || fail "/worktree outside a repository did not say why"
+note "/worktree outside a repository"
+printf '%s\n' "$wt_plain"
+tmux kill-session -t "$S183P" 2>/dev/null
+
+# 7. Checkpoints on (the suite turns them off): a new conversation in a new
+#    worktree, whose checkout is under the config home.
+S183C="${S}_worktreecheckpoints"
+launch -c "$WT_REPO/src" "$S183C" 160 32 "env $CFG_ENV_NOHIST ALTER_ZERO_CHECKPOINTS=1 ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS $BIN_ABS"
+S183_FIRST="$S183"
+S183="$S183C"
+wt_open
+keys "$S183" 2
+wt_checkpointed="$(wait_pane 15 "$S183" -F "Working directory changed to")" || fail "the session never moved with checkpoints on"
+note "a new conversation in a new worktree, checkpoints on"
+printf '%s\n' "$wt_checkpointed"
+poll 10 wt_pool_stores_are 1
+wt_stores="$(wt_pool_stores)"
+S183="$S183_FIRST"
+tmux kill-session -t "$S183C" 2>/dev/null
+
 # Phase 183: /worktree.
 expect_has "$wt_menu" -F "~/app · main at $WT_SHORT" "the menu does not name the checkout, its branch and HEAD"
 expect_has "$wt_menu" -F "A new worktree checks out $WT_SHORT with a detached HEAD." "the menu does not say what a new worktree checks out"
@@ -245,3 +283,5 @@ expect_has "$wt_hint" -F "Resume this session with:" "the quit printed no exit h
 expect_has "$wt_hint" -F "alter-zero -C ${wt_second:-/nonexistent}/src --resume $wt_hint_id" "the exit hint does not start in the worktree"
 expect_ne "$wt_hint_id" "" "the exit hint names no session"
 expect_eq "$(wt_rollouts | grep -c -- "-$wt_hint_id.jsonl")" "1" "the exit hint's id names no rollout file"
+expect_lacks "$wt_plain" -F "Browse worktrees" "a page stayed open outside a repository"
+expect_eq "$wt_stores" "1" "a checkout in the pool got no checkpoint store of its own"
