@@ -91,12 +91,9 @@ pub(crate) fn load_providers(
     home: Option<&Path>,
     in_use: Option<(&str, &Provider)>,
 ) -> Result<(ProvidersFile, Vec<String>), String> {
-    let standalone = std::env::var_os("ALTER_ZERO_PROVIDERS_FILE").filter(|path| !path.is_empty());
-    let Some(path) = standalone
-        .clone()
-        .map(PathBuf::from)
-        .or_else(user_providers_path)
-    else {
+    let standalone = alter_zero::env_paths::var("ALTER_ZERO_PROVIDERS_FILE")
+        .filter(|path| !path.as_os_str().is_empty());
+    let Some(path) = standalone.clone().or_else(user_providers_path) else {
         // No config home: no file of the user's own to lay over the
         // built-ins.
         return ProvidersFile::with_user_layer("", in_use);
@@ -431,18 +428,16 @@ fn signin_kinds(auth: AuthScheme) -> Vec<SigninKind> {
 /// the sessions root (`resume::sessions_root`) alike — so moving it moves the
 /// whole state dir. See `docs/llm/llm.md`.
 pub(crate) fn config_home() -> Option<PathBuf> {
-    std::env::var_os("ALTER_ZERO_CONFIG_DIR")
-        .filter(|dir| !dir.is_empty())
-        .map(PathBuf::from)
+    alter_zero::env_paths::var("ALTER_ZERO_CONFIG_DIR")
+        .filter(|dir| !dir.as_os_str().is_empty())
         .or_else(|| host::home_dir().map(|home| home.join(".alter-zero")))
 }
 
 /// The `/login` store path: `ALTER_ZERO_ENV_FILE`, else `{config_home}/.env`.
 /// Without either, use the process environment only, never the project's `.env`.
 pub(crate) fn env_file_path() -> Option<PathBuf> {
-    std::env::var_os("ALTER_ZERO_ENV_FILE")
-        .filter(|path| !path.is_empty())
-        .map(PathBuf::from)
+    alter_zero::env_paths::var("ALTER_ZERO_ENV_FILE")
+        .filter(|path| !path.as_os_str().is_empty())
         .or_else(|| config_home().map(|dir| dir.join(".env")))
 }
 
@@ -686,20 +681,21 @@ pub(crate) fn checkpoints_root() -> Option<PathBuf> {
     if cfg!(windows) {
         return None;
     }
-    if let Some(dir) = std::env::var_os("ALTER_ZERO_CHECKPOINTS_DIR") {
-        return Some(PathBuf::from(dir));
+    if let Some(dir) = alter_zero::env_paths::var("ALTER_ZERO_CHECKPOINTS_DIR") {
+        return Some(dir);
     }
     config_home().map(|dir| dir.join("checkpoints"))
 }
 
 /// Where `/worktree` makes its checkouts (`docs/sessions/worktree.md`):
-/// `ALTER_ZERO_WORKTREES_DIR`, else `{config_home}/worktrees`. Made absolute
-/// as it is read, since a switch moves the working directory a relative
-/// override would be read against.
+/// `ALTER_ZERO_WORKTREES_DIR`, else `{config_home}/worktrees`. Absolute,
+/// since git makes a checkout from the repository's directory and the pool
+/// is compared with absolute paths. A relative override is read against the
+/// directory the run started in ([`alter_zero::env_paths`]), so a switch
+/// never moves it.
 pub(crate) fn worktrees_root() -> Option<PathBuf> {
-    std::env::var_os("ALTER_ZERO_WORKTREES_DIR")
-        .filter(|dir| !dir.is_empty())
-        .map(PathBuf::from)
+    alter_zero::env_paths::var("ALTER_ZERO_WORKTREES_DIR")
+        .filter(|dir| !dir.as_os_str().is_empty())
         .or_else(|| config_home().map(|dir| dir.join("worktrees")))
         .map(|dir| std::path::absolute(&dir).unwrap_or(dir))
 }
@@ -743,8 +739,8 @@ pub(crate) fn prepare_scratchpad(session_root: &Path) -> Option<PathBuf> {
     if !scratchpad_enabled() {
         return None;
     }
-    let dir = std::env::var_os("ALTER_ZERO_SCRATCHPAD_DIR")
-        .map_or_else(|| scratchpad::scratchpad_dir(session_root), PathBuf::from);
+    let dir = alter_zero::env_paths::var("ALTER_ZERO_SCRATCHPAD_DIR")
+        .unwrap_or_else(|| scratchpad::scratchpad_dir(session_root));
     std::fs::create_dir_all(&dir).ok().map(|()| dir)
 }
 
@@ -986,9 +982,10 @@ pub(crate) fn plugins_enabled() -> bool {
 /// config home's `plugins/` and `plugins.json`; `None` without either, when
 /// there is nowhere to install anything. Git's detach tier gets this binary.
 pub(crate) fn plugin_store() -> Option<alter_zero::plugins::PluginStore> {
-    let layout = match std::env::var_os("ALTER_ZERO_PLUGINS_DIR").filter(|dir| !dir.is_empty()) {
+    let layout = match alter_zero::env_paths::var("ALTER_ZERO_PLUGINS_DIR")
+        .filter(|dir| !dir.as_os_str().is_empty())
+    {
         Some(dir) => {
-            let dir = PathBuf::from(dir);
             alter_zero::plugins::PluginLayout::at(&std::path::absolute(&dir).unwrap_or(dir))
         }
         None => alter_zero::plugins::PluginLayout::under(&config_home()?),
@@ -1679,8 +1676,8 @@ pub(crate) fn prompt_context(cwd: &Path, scratchpad: Option<&Path>) -> Option<St
 /// run hermetic — the project `.mcp.json` is still discovered), else
 /// `{config_home}/mcp.json`.
 pub(crate) fn mcp_user_file_path() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("ALTER_ZERO_MCP_FILE") {
-        return Some(PathBuf::from(path));
+    if let Some(path) = alter_zero::env_paths::var("ALTER_ZERO_MCP_FILE") {
+        return Some(path);
     }
     config_home().map(|dir| dir.join("mcp.json"))
 }

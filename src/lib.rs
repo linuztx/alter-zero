@@ -36,6 +36,9 @@
 //!   into the categories a request carries (system prompt, tools, the
 //!   reminder's sections, messages) with each one's parts, and the
 //!   provider's usage frames summed (see `docs/context/context-usage.md`).
+//! - [`env_paths`]   — the path-valued environment variables, a relative one
+//!   read against the directory the run started in, so a `/worktree` switch
+//!   moves none of them (see `docs/sessions/worktree.md`).
 //! - [`file_search`] — the `@` picker's pure primitives (token detection,
 //!   fuzzy match, ranking).
 //! - [`frame`]       — frame scheduling: coalesce redraw requests, 120 fps cap.
@@ -177,6 +180,7 @@ pub mod clipboard;
 pub mod compaction;
 pub mod context;
 pub mod context_usage;
+pub mod env_paths;
 pub mod file_search;
 pub mod frame;
 pub mod frontmatter;

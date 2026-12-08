@@ -15,7 +15,7 @@ the session into another checkout of the repository.
 | [checkpoint.md](checkpoint.md) | Filesystem checkpoints: a rewind or `/resume` resets the code, not just the transcript | `src/checkpoint.rs` |
 | [session-model.md](session-model.md) | A conversation remembers the model it ran on across `/resume` | `src/llm/settings.rs`, `src/session.rs`, `src/tui/models.rs` |
 | [session-lock.md](session-lock.md) | One alter-zero per conversation: the lock, and the read-only view under the open-elsewhere notice | `src/tui/session_lock.rs`, `src/tui/recorder.rs`, `src/tui/resume.rs`, `src/app/open_elsewhere.rs`, `src/ui/open_elsewhere_view.rs` |
-| [worktree.md](worktree.md) | `/worktree`: continue or start a conversation in a separate git worktree, browse and remove checkouts | `src/worktree.rs`, `src/app/worktree.rs`, `src/ui/worktree_view.rs`, `src/tui/worktree.rs`, `src/tui/event_loop.rs` |
+| [worktree.md](worktree.md) | `/worktree`: continue or start a conversation in a separate git worktree, browse and remove checkouts | `src/worktree.rs`, `src/app/worktree.rs`, `src/ui/worktree_view.rs`, `src/tui/worktree.rs`, `src/tui/event_loop.rs`, `src/env_paths.rs` |
 
 Related: the command-line ways in (`--continue`, `--resume`) are
 [cli/cli.md](../cli/cli.md).

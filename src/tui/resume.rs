@@ -211,7 +211,7 @@ pub(crate) fn find_session_by_id(root: Option<&Path>, id: &str) -> Result<PathBu
 /// config dir landed in the developer's own `/resume` picker.
 pub(crate) fn sessions_root() -> Option<PathBuf> {
     sessions_root_from(
-        std::env::var_os("ALTER_ZERO_SESSIONS_DIR").map(PathBuf::from),
+        alter_zero::env_paths::var("ALTER_ZERO_SESSIONS_DIR"),
         super::config::config_home(),
     )
 }

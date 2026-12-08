@@ -345,6 +345,28 @@ the new checkout's `.alter-zero/` hooks and MCP servers, at paths of their
 own, go through the review again. The mode the user cycled to with Shift+Tab
 carries as the run's own, and a continued conversation keeps its model.
 
+### Path variables stay where the run started
+
+`ALTER_ZERO_CONFIG_DIR`, `ALTER_ZERO_SESSIONS_DIR` and the other path
+variables (`docs/guides/configuration.md` *Environment variables*) are read
+each time they are needed, and a relative value is a path from the working
+directory. Before `/worktree`, that was the directory the run started in for
+the whole run. A switch moves it, so a relative config home would be read
+again in the new checkout: a different, empty one, without the settings, the
+sign-ins or the pool, and the conversations would be recorded where no
+`/resume` looks. A worktree made from that worktree would go to a pool inside
+it.
+
+So the run pins the directory it starts in, after `-C`
+(`env_paths::anchor`, in `startup::prepare`), and every path variable is read
+through `env_paths::var`, which reads a relative value against that
+directory. An absolute value is used as it is, and an empty one is left to
+each reader to judge, as before. A `..` step is kept for the filesystem to
+resolve: read lexically, it would be wrong where the directory it leaves is a
+symbolic link. The `mcp`, `plugin` and `update` subcommands pin nothing: they
+never move, so the working directory they read against is already the one
+they started in.
+
 ### The exit hint names the directory
 
 After a switch, the shell the user launched from is still in the old
@@ -364,6 +386,7 @@ gets the same, since it had the same problem.
 | Ending one session and starting the next | `src/tui/event_loop.rs` (`run`, `drive`), `src/tui/bootstrap.rs` (`bootstrap`, `wind_down`) |
 | The key per-directory state stays on | `src/tui/mod.rs` (`Session::started_in`), carried in `src/tui/worktree.rs` (`Carried`) |
 | Where new checkouts go | `src/tui/config.rs` (`worktrees_root`) |
+| A relative path variable, read against the starting directory | `src/env_paths.rs` (`anchor`, `var`), pinned in `src/tui/startup.rs` (`prepare`) |
 | The checkpoint exemption | `src/checkpoint.rs` (`cwd_scope`) |
 | The exit hint's `-C` | `src/cli.rs` (`resume_hint`), `src/main.rs` |
 
@@ -387,6 +410,9 @@ for a page that moved on is rolled back, but only when it is one
   rows and sheds rows on a short terminal; what each line says.
 - `checkpoint::tests`: the exemption, and the state dir still refused around
   it.
+- `env_paths::tests`: a relative value read against the pinned directory,
+  its `.` steps dropped and its `..` steps kept; an absolute or empty value,
+  or one read with nothing pinned, left as it is.
 - `cli::tests`: the exit hint with and without `-C`.
 - `tui::worktree::tests` (`cargo test --bin alter-zero`): on Unix, a
   detached run hands its program awkward words, its environment and its
@@ -400,4 +426,8 @@ for a page that moved on is rolled back, but only when it is one
   went, resumes the first conversation back in the main checkout, and removes
   the worktree. Outside a repository it checks the page closes with the
   toast that says why, and with checkpoints on that a new worktree gets a
-  checkpoint store of its own.
+  checkpoint store of its own. Last, with the config home and the
+  conversations named relative to the starting directory, it switches twice
+  and checks the setting held, the second worktree joined the first in the
+  pool, its conversation was recorded with the others, and no second state
+  directory appeared.

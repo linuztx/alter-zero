@@ -21,7 +21,12 @@
 #   6. outside a repository, the page closes again with a toast saying why;
 #   7. with checkpoints on, a new worktree, whose pool is under the config
 #      home, gets a checkpoint store of its own, not the state directory's
-#      refusal.
+#      refusal;
+#   8. with the config home and the conversations named relative to the
+#      directory the run starts in, two switches leave both where they were:
+#      the worktree keeps the setting, the second worktree joins the first in
+#      the pool, its conversation is recorded with the others, and no second
+#      state directory appears.
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
@@ -112,7 +117,10 @@ wt_setting() {
 	keys "$S183" Enter
 	wait_for 5 "$S183" -F "Changes take effect at once" || fail "/settings never opened"
 	type_text "$S183" "$1"
-	found="$(wait_pane 5 "$S183" -E "Error retry +[0-9]")" || fail "/settings found no Error retry row"
+	found="$(wait_pane 5 "$S183" -E "Error retry +[0-9]")" || {
+		dump "captured pane (/settings, searched for $1)" "$(pane "$S183")" >&2
+		fail "/settings found no Error retry row"
+	}
 	printf '%s\n' "$found"
 	keys "$S183" Escape
 	keys "$S183" Escape
@@ -244,6 +252,55 @@ wt_stores="$(wt_pool_stores)"
 S183="$S183_FIRST"
 tmux kill-session -t "$S183C" 2>/dev/null
 
+# 8. The config home and the conversations named relative to the directory
+#    the run starts in: a switch moves the working directory, and they must
+#    stay where they were rather than be read again in the new checkout. The
+#    pool is the config home's, so a worktree made from the first one goes
+#    beside it.
+S183R="${S}_worktreerelative"
+WT_REL_CFG="$SMOKE_HOME/relcfg"
+WT_REL_SESSIONS="$SMOKE_HOME/relsessions"
+mkdir -p "$WT_REL_CFG"
+cat >"$WT_REL_CFG/settings.json" <<SETTINGS
+{ "projects": { "$WT_REAL/src": { "error_retry": 5 } } }
+SETTINGS
+# The checkouts in that pool, and the conversations recorded beside it.
+wt_rel_pool() { find "$WT_REL_CFG/worktrees" -mindepth 2 -maxdepth 2 -type d -name app 2>/dev/null | wc -l | tr -d ' '; }
+wt_rel_pool_is() { [ "$(wt_rel_pool)" = "$1" ]; }
+wt_rel_recorded() { find "$WT_REL_SESSIONS" -type f -name 'rollout-*.jsonl' 2>/dev/null | wc -l | tr -d ' '; }
+wt_rel_recorded_is() { [ "$(wt_rel_recorded)" = "$1" ]; }
+# The bucket of the checkout the screen last said the session moved to:
+# the last `worktrees/<bucket>/` of that path, wherever the pool is.
+wt_rel_landed() {
+	pane "$S183" | sed -n 's|.*Working directory changed to .*worktrees/\([0-9a-f]*\)/.*|\1|p' | tail -1
+}
+# The session moved to a checkout other than the first, and is ready for
+# text: until it is, what is typed goes to the page that makes the checkout.
+wt_rel_moved_on() {
+	local bucket
+	bucket="$(wt_rel_landed)"
+	[ -n "$bucket" ] && [ "$bucket" != "$wt_rel_first" ] && pane_has "$S183" -E '^❯'
+}
+launch -c "$WT_REPO/src" "$S183R" 160 32 "env $CFG_ENV_NOHIST ALTER_ZERO_CONFIG_DIR=../../relcfg ALTER_ZERO_SESSIONS_DIR=../../relsessions ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS $BIN_ABS"
+S183="$S183R"
+wt_open
+keys "$S183" 2
+wait_pane 15 "$S183" -F "Working directory changed to" >/dev/null || fail "the session never moved with relative state directories"
+wt_rel_first="$(wt_rel_landed)"
+wt_rel_retry="$(wt_setting retry)"
+wt_open
+keys "$S183" 2
+poll 15 wt_rel_moved_on || fail "the session never moved to a second worktree"
+wt_rel_checkouts="$(wt_rel_pool)"
+submit "$S183" "$USER_MSG"
+poll 20 wt_rel_recorded_is 1
+wt_rel_files="$(wt_rel_recorded)"
+wt_rel_dirs="$(find "$SMOKE_HOME" -type d \( -name relcfg -o -name relsessions \) | sort)"
+note "state directories named relative to the starting directory, after two switches"
+printf '%s\n' "$wt_rel_dirs"
+S183="$S183_FIRST"
+tmux kill-session -t "$S183R" 2>/dev/null
+
 # Phase 183: /worktree.
 expect_has "$wt_menu" -F "~/app · main at $WT_SHORT" "the menu does not name the checkout, its branch and HEAD"
 expect_has "$wt_menu" -F "A new worktree checks out $WT_SHORT with a detached HEAD." "the menu does not say what a new worktree checks out"
@@ -285,3 +342,7 @@ expect_ne "$wt_hint_id" "" "the exit hint names no session"
 expect_eq "$(wt_rollouts | grep -c -- "-$wt_hint_id.jsonl")" "1" "the exit hint's id names no rollout file"
 expect_lacks "$wt_plain" -F "Browse worktrees" "a page stayed open outside a repository"
 expect_eq "$wt_stores" "1" "a checkout in the pool got no checkpoint store of its own"
+expect_has "$wt_rel_retry" -E "Error retry +5" "a relative ALTER_ZERO_CONFIG_DIR was read again in the worktree"
+expect_eq "$wt_rel_checkouts" "2" "a worktree made from a worktree went to a pool read again there"
+expect_eq "$wt_rel_files" "1" "the worktree's conversation was not recorded where the run's conversations are"
+expect_eq "$wt_rel_dirs" "$WT_REL_CFG"$'\n'"$WT_REL_SESSIONS" "a switch made a second state directory"

@@ -110,9 +110,7 @@ pub fn user_agents_dir(config_home: Option<&Path>) -> Option<PathBuf> {
 
 /// `ALTER_ZERO_AGENTS_DIR`, empty read as unset.
 fn override_dir() -> Option<PathBuf> {
-    std::env::var_os("ALTER_ZERO_AGENTS_DIR")
-        .map(PathBuf::from)
-        .filter(|dir| !dir.as_os_str().is_empty())
+    crate::env_paths::var("ALTER_ZERO_AGENTS_DIR").filter(|dir| !dir.as_os_str().is_empty())
 }
 
 /// How far the sync may go in [`user_agents_dir`] (`docs/extensions/builtin-updates.md`):

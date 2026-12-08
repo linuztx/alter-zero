@@ -616,6 +616,14 @@ use alter_zero::ui::{
     wrap_text,
 };
 
+// --- `env_paths` — path variables read against the starting directory (docs/sessions/worktree.md) ---
+#[rustfmt::skip]
+#[allow(unused_imports)]
+use alter_zero::env_paths::{
+    anchor,
+    var,
+};
+
 // --- `worktree` — `/worktree`'s pure git core (docs/sessions/worktree.md) ---
 #[rustfmt::skip]
 #[allow(unused_imports)]

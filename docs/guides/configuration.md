@@ -189,7 +189,9 @@ servers for a run.
 ## Environment variables
 
 A variable applies to the run you start with it and is never saved. Switches
-are turned off with `0`, `false`, `no` or `off`.
+are turned off with `0`, `false`, `no` or `off`. A relative path is read from
+the folder the run started in (the `-C` folder, if you gave one), and stays
+there when `/worktree` moves the session to another checkout.
 
 **Where things are kept**
 

@@ -203,6 +203,13 @@ fn prepare(
             dir.display()
         )));
     }
+    // …and a relative `ALTER_ZERO_*_DIR` or `_FILE` path is read from here
+    // for the whole run, so a `/worktree` switch, which moves the working
+    // directory, leaves the config home, the conversations and the rest
+    // where they were (docs/sessions/worktree.md).
+    if let Ok(dir) = std::env::current_dir() {
+        alter_zero::env_paths::anchor(dir);
+    }
     // After `-C`, so a relative path is read where the run happens.
     let system_prompt = SystemPromptFlags {
         replace: system_text(replace, "--system-prompt-file").map_err(Halt::Failed)?,
