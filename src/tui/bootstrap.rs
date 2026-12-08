@@ -756,6 +756,7 @@ impl<'t> Session<'t> {
             worktree_tx,
             worktree_rx,
             worktree_cancel: None,
+            worktree_workers: Vec::new(),
             next_session: None,
             plugin_store,
             plugins,
@@ -1408,7 +1409,7 @@ impl<'t> Session<'t> {
         self.let_go_of_compaction();
         // …and a `/plugins` clone or fetch, whose git child is killed
         // (docs/extensions/plugins.md), and a `/worktree` checkout under way,
-        // whose half-made worktree goes (docs/sessions/worktree.md).
+        // whose half-made worktree goes before the end (below).
         self.cancel_plugin_job();
         self.cancel_worktree_job();
         // Kill every background shell on the way out — the sweep is synchronous
@@ -1428,6 +1429,12 @@ impl<'t> Session<'t> {
         // — killing the stdio children synchronously — and cancels a running
         // auth flow, so quitting can't orphan a server process.
         self.mcp.shutdown();
+        // Last, so the wait overlaps everything above: the `/worktree`
+        // creation stopped above, or a checkout being discarded, gets a
+        // bounded window to stop its git and remove what it made. git runs
+        // detached and would outlive the quit, finishing a checkout no one
+        // then removes (docs/sessions/worktree.md).
+        self.settle_worktree_jobs();
     }
 
     /// The loop-bottom bookkeeping, run after every event: the context gauge's

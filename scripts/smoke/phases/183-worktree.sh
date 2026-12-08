@@ -26,7 +26,10 @@
 #      directory the run starts in, two switches leave both where they were:
 #      the worktree keeps the setting, the second worktree joins the first in
 #      the pool, its conversation is recorded with the others, and no second
-#      state directory appears.
+#      state directory appears;
+#   9. two Ctrl+C in one read while a checkout's hook runs: the first closes
+#      the page, which stops the checkout, the second quits, and the app does
+#      not exit before git is stopped and what it made is removed.
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
@@ -301,6 +304,41 @@ printf '%s\n' "$wt_rel_dirs"
 S183="$S183_FIRST"
 tmux kill-session -t "$S183R" 2>/dev/null
 
+# 9. A quit right behind a stopped creation. git runs detached and outlives
+#    the app, so unless the app stops it and removes what it made before
+#    exiting, nothing will: the checkout finishes once its hook does, a
+#    worktree no session asked for.
+S183Q="${S}_worktreequit"
+WT_SLOW="$(work_dir slow)"
+WT_SLOW_POOL="$SMOKE_HOME/slowpool"
+WT_SLOW_LOG="$SMOKE_TMP/slow-hook.log"
+git -C "$WT_SLOW" init -q
+git -C "$WT_SLOW" -c user.name="Smoke Test" -c user.email=smoke@example.invalid commit -q --allow-empty -m "Slow worktree fixture"
+cat >"$WT_SLOW/.git/hooks/post-checkout" <<HOOK
+#!/bin/sh
+echo started >>'$WT_SLOW_LOG'
+sleep 5
+echo finished >>'$WT_SLOW_LOG'
+HOOK
+chmod +x "$WT_SLOW/.git/hooks/post-checkout"
+# The hook has begun: git has checked the files out and recorded the
+# worktree.
+wt_slow_started() { grep -qx started "$WT_SLOW_LOG" 2>/dev/null; }
+launch -c "$WT_SLOW" "$S183Q" 160 32 "env $CFG_ENV_NOHIST ALTER_ZERO_WORKTREES_DIR=$WT_SLOW_POOL ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS $BIN_ABS; echo WT_QUIT_EXITED; sleep 60"
+S183="$S183Q"
+wt_open
+keys "$S183" 2
+poll 10 wt_slow_started || fail "the slow checkout's hook never started"
+# One send, so both arrive in one read, as a quick double press does.
+keys "$S183" C-c C-c
+wait_for 10 "$S183" -F "WT_QUIT_EXITED" || fail "two Ctrl+C did not quit while a worktree was being made"
+wt_quit_left="$(find "$WT_SLOW_POOL" -mindepth 1 -maxdepth 2 2>/dev/null)"
+wt_quit_listed="$(git -C "$WT_SLOW" worktree list --porcelain | grep -c '^worktree ')"
+note "the pool and git's worktrees as the app exits, a creation stopped"
+printf 'pool: %s\nworktrees: %s\n' "${wt_quit_left:-empty}" "$wt_quit_listed"
+S183="$S183_FIRST"
+tmux kill-session -t "$S183Q" 2>/dev/null
+
 # Phase 183: /worktree.
 expect_has "$wt_menu" -F "~/app · main at $WT_SHORT" "the menu does not name the checkout, its branch and HEAD"
 expect_has "$wt_menu" -F "A new worktree checks out $WT_SHORT with a detached HEAD." "the menu does not say what a new worktree checks out"
@@ -346,3 +384,5 @@ expect_has "$wt_rel_retry" -E "Error retry +5" "a relative ALTER_ZERO_CONFIG_DIR
 expect_eq "$wt_rel_checkouts" "2" "a worktree made from a worktree went to a pool read again there"
 expect_eq "$wt_rel_files" "1" "the worktree's conversation was not recorded where the run's conversations are"
 expect_eq "$wt_rel_dirs" "$WT_REL_CFG"$'\n'"$WT_REL_SESSIONS" "a switch made a second state directory"
+expect_eq "$wt_quit_left" "" "a quit as a creation was stopped left its checkout in the pool"
+expect_eq "$wt_quit_listed" "1" "a quit as a creation was stopped left git recording the worktree"

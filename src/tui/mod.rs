@@ -295,10 +295,12 @@ pub(crate) struct Session<'t> {
     plugin_job_started: Option<Instant>,
     /// `/worktree`'s git runs (`docs/sessions/worktree.md`): each worker
     /// answers here with the round it was asked under; the token Esc or the
-    /// page's close stops a creation with.
+    /// page's close stops a creation with; and the workers that make or
+    /// discard a checkout, which the session's end waits for.
     worktree_tx: tokio::sync::mpsc::UnboundedSender<worktree::WorktreeResult>,
     worktree_rx: tokio::sync::mpsc::UnboundedReceiver<worktree::WorktreeResult>,
     worktree_cancel: Option<CancelToken>,
+    worktree_workers: Vec<JoinHandle<()>>,
     /// A `/worktree` switch, checked, that the loop ended for: the session
     /// `event_loop::run` starts next.
     next_session: Option<worktree::NextSession>,

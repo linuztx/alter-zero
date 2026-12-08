@@ -292,6 +292,12 @@ included, and SIGKILL two seconds later. On Windows it ends the job, which
 takes everything git started with it. Its output is read on the side and kept
 to a bound, so a chatty hook can neither block git nor fill memory.
 
+A session's end, a quit or a switch, waits up to three seconds for a stopped
+creation to finish stopping git and removing what it made, and for a discarded
+checkout to go (`Session::settle_worktree_jobs`). git runs detached and
+outlives the app, but the worker that stops it does not: a quit right behind a
+cancel would leave git to finish a checkout that nothing then removes.
+
 Checkpoints refuse the config home and everything under it
 (`checkpoint::cwd_scope`), because a restore's `git clean` there would delete
 other sessions' records. A checkout under `<worktrees>/<bucket>/<name>` is
@@ -426,8 +432,11 @@ for a page that moved on is rolled back, but only when it is one
   went, resumes the first conversation back in the main checkout, and removes
   the worktree. Outside a repository it checks the page closes with the
   toast that says why, and with checkpoints on that a new worktree gets a
-  checkpoint store of its own. Last, with the config home and the
-  conversations named relative to the starting directory, it switches twice
-  and checks the setting held, the second worktree joined the first in the
-  pool, its conversation was recorded with the others, and no second state
-  directory appeared.
+  checkpoint store of its own. With the config home and the conversations
+  named relative to the starting directory, it switches twice and checks the
+  setting held, the second worktree joined the first in the pool, its
+  conversation was recorded with the others, and no second state directory
+  appeared. Last, in a repository whose `post-checkout` hook sleeps, it sends
+  two Ctrl+C in one read while the hook runs, closing the page and quitting,
+  and checks that once the app has exited neither the pool nor git keeps the
+  checkout.

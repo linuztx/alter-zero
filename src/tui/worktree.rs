@@ -98,6 +98,12 @@ const STOP_GRACE: Duration = Duration::from_secs(2);
 /// a hook that left a process running holds them open.
 const DRAIN_WAIT: Duration = Duration::from_secs(1);
 
+/// How long the end of a session waits for a stopped creation to stop its
+/// git and remove what it made, and for a discard to finish: the stop's
+/// grace and a small checkout's removal, bounded so a git that hangs can't
+/// hold the quit.
+const SETTLE_WAIT: Duration = Duration::from_secs(3);
+
 /// How many buckets a creation tries before it gives up.
 const BUCKET_TRIES: usize = 32;
 
@@ -213,10 +219,10 @@ impl Session<'_> {
         let tx = self.worktree_tx.clone();
         let root = config::worktrees_root();
         let helper = self.registry.detach_helper();
-        thread::spawn(move || {
+        self.keep_worktree_worker(thread::spawn(move || {
             let outcome = create(helper.as_deref(), &source, root.as_deref(), &cancel);
             let _ = tx.send(WorktreeResult::Created { round, outcome });
-        });
+        }));
     }
 
     /// Stop the creation running, if one is: its git is signalled, what it
@@ -225,6 +231,30 @@ impl Session<'_> {
         if let Some(cancel) = self.worktree_cancel.take() {
             cancel.cancel();
         }
+    }
+
+    /// Keep a worker that makes or discards a checkout, for the session's
+    /// end to wait for ([`Session::settle_worktree_jobs`]); those that are
+    /// done go.
+    fn keep_worktree_worker(&mut self, worker: JoinHandle<()>) {
+        self.worktree_workers.retain(|kept| !kept.is_finished());
+        self.worktree_workers.push(worker);
+    }
+
+    /// At the end of a session, after [`Session::cancel_worktree_job`]: wait,
+    /// for [`SETTLE_WAIT`] at most, until a stopped creation has stopped its
+    /// git and removed what it made, and a discard has finished. git runs
+    /// detached and outlives this process, but its worker does not: left
+    /// behind by a quit, git would finish a checkout that nothing then
+    /// removes.
+    pub(crate) fn settle_worktree_jobs(&mut self) {
+        let deadline = Instant::now() + SETTLE_WAIT;
+        while self.worktree_workers.iter().any(|kept| !kept.is_finished())
+            && Instant::now() < deadline
+        {
+            thread::sleep(POLL);
+        }
+        self.worktree_workers.clear();
     }
 
     /// [`Action::RemoveWorktree`]: `git worktree remove` on a worker. Never
@@ -252,7 +282,9 @@ impl Session<'_> {
         };
         let repo = self.cwd.clone();
         let helper = self.registry.detach_helper();
-        thread::spawn(move || discard(helper.as_deref(), &repo, &checkout, &root));
+        self.keep_worktree_worker(thread::spawn(move || {
+            discard(helper.as_deref(), &repo, &checkout, &root);
+        }));
     }
 
     /// [`Action::CopyWorktreePath`]: the checkout's directory onto the
