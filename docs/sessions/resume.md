@@ -603,9 +603,11 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   `● ` where each message begins, as the transcript bullets them; while they
   are read, `Reading the latest messages…`, then `No messages to show` for
   a tail with none, or `Couldn't read this session's file` in the error
-  colour. An expanded session taller than the list keeps its title and
-  details whole and gives up its oldest message lines first; the window
-  centers it like any row, with its height.
+  colour. An expanded session taller than the list gives up its oldest
+  message lines first, down to the newest; on a list too short for its
+  details, the blank and that line, it shows the first details that fit,
+  the last closing the gutter, rather than running into the overflow row
+  under it. The window centers it like any row, with its height.
 - **Window.** The selection stays **centered** (`centered_window_rows` over
   three-row entries — two lines and the blank under them, with a row of
   budget to spare since the last blank may fall off — derived from

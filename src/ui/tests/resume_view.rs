@@ -841,6 +841,40 @@ fn an_expanded_session_taller_than_the_list_gives_up_its_oldest_lines() {
 }
 
 #[test]
+fn an_expanded_session_on_a_short_list_closes_its_gutter_on_what_fits() {
+    // 14 rows leave the list 7, two of them the overflow rows: too few for
+    // the details and a message line, so the session shows the details that
+    // fit, the last closing the gutter, rather than running into the row
+    // under it.
+    let app = expanded(numbered_app(3), Some(exchange()));
+    let rows = rows(&render(&app, 80, 14));
+    assert_eq!(
+        rows[5..11],
+        [
+            "  ⌄ message number 0",
+            "    │ Session:    0f4c2a9e",
+            "    │ Created:    2 hours ago · 2026-12-07 8:00 AM",
+            "    │ Updated:    5 minutes ago · 2026-12-07 9:55 AM",
+            "    └ Directory:  /repo",
+            "    ↓ 2 more below",
+        ],
+        "{rows:#?}"
+    );
+    // However short the screen, what is shown of the details ends the
+    // gutter.
+    for height in 6..14 {
+        let rows = self::rows(&render(&app, 80, height));
+        let gutter: Vec<&String> = rows
+            .iter()
+            .filter(|row| row.starts_with("    │") || row.starts_with("    └"))
+            .collect();
+        if let Some(last) = gutter.last() {
+            assert!(last.starts_with("    └"), "{height} rows: {rows:#?}");
+        }
+    }
+}
+
+#[test]
 fn a_dense_row_expands_under_its_one_line() {
     let app = expanded(dense(resume_app(&["hello", "other"])), Some(exchange()));
     let rows = rows(&render(&app, 80, 40));

@@ -373,11 +373,12 @@ fn local_stamp(app: &App, picker: &ResumePicker, secs: u64) -> Option<String> {
     Some(local.format("%Y-%m-%d %-I:%M %p").to_string())
 }
 
-/// The expanded session's lines under its title, at most `room` of them
-/// (never fewer than its details and one more): its id, when it began and
-/// last changed, where it ran and its branch, a blank, then where the
-/// conversation left off ([`excerpt_rows`]) — all down a dim gutter that
-/// closes on the last line.
+/// The expanded session's lines under its title, at most `room` of them:
+/// its id, when it began and last changed, where it ran and its branch, a
+/// blank, then where the conversation left off ([`excerpt_rows`]) — all
+/// down a dim gutter that closes on the last line. With less room than the
+/// details, the blank and a message line, only the first details that
+/// fit.
 fn detail_lines(
     app: &App,
     picker: &ResumePicker,
@@ -417,11 +418,14 @@ fn detail_lines(
             Span::styled(ellipsize_start(&cwd, value_room), plain),
         ),
         detail("Branch:", branch),
-        Vec::new(),
     ];
-    let message_room = room.saturating_sub(rows.len()).max(1);
-    rows.extend(excerpt_rows(picker, session, width, message_room));
-    let last = rows.len() - 1;
+    if room > rows.len() + 1 {
+        rows.push(Vec::new());
+        rows.extend(excerpt_rows(picker, session, width, room - rows.len()));
+    } else {
+        rows.truncate(room);
+    }
+    let last = rows.len().saturating_sub(1);
     rows.into_iter()
         .enumerate()
         .map(|(index, row)| {
