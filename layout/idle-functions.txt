@@ -202,6 +202,7 @@ _ZN10alter_zero3app10permission38_$LT$impl$u20$alter_zero..app..App$GT$26take_ab
 _ZN10alter_zero3app10tool_group38_$LT$impl$u20$alter_zero..app..App$GT$16group_hint_items17h*
 _ZN10alter_zero3app10tool_group38_$LT$impl$u20$alter_zero..app..App$GT$18advance_group_hint17h*
 _ZN10alter_zero3app12skill_picker38_$LT$impl$u20$alter_zero..app..App$GT$10set_skills17h*
+_ZN10alter_zero3app12thread_title38_$LT$impl$u20$alter_zero..app..App$GT$21recorded_thread_title17h*
 _ZN10alter_zero3app13config_review38_$LT$impl$u20$alter_zero..app..App$GT$11open_review17h*
 _ZN10alter_zero3app13config_review38_$LT$impl$u20$alter_zero..app..App$GT$18open_config_review17h*
 _ZN10alter_zero3app13context_usage38_$LT$impl$u20$alter_zero..app..App$GT$20set_tool_definitions17h*
@@ -411,6 +412,7 @@ _ZN10alter_zero3tui10event_loop3run28_$u7b$$u7b$closure$u7d$$u7d$17h*
 _ZN10alter_zero3tui10permission15PermissionStore10mark_shown17h*
 _ZN10alter_zero3tui10permission15PermissionStore17release_abandoned17h*
 _ZN10alter_zero3tui10permission15PermissionStore4open17h*
+_ZN10alter_zero3tui12thread_title42_$LT$impl$u20$alter_zero..tui..Session$GT$12sync_rollout17h*
 _ZN10alter_zero3tui13context_usage42_$LT$impl$u20$alter_zero..tui..Session$GT$18sync_context_usage17h*
 _ZN10alter_zero3tui13history_store17InputHistoryStore18load_in_background17h*
 _ZN10alter_zero3tui13history_store17InputHistoryStore3new17h*
@@ -518,6 +520,7 @@ _ZN10alter_zero3tui8recorder15SessionRecorder17selection_pending17h*
 _ZN10alter_zero3tui8recorder15SessionRecorder20publish_conversation17h*
 _ZN10alter_zero3tui8recorder15SessionRecorder3new17h*
 _ZN10alter_zero3tui8recorder15SessionRecorder4sync17h*
+_ZN10alter_zero3tui8recorder15SessionRecorder9set_title17h*
 _ZN10alter_zero3tui8settings42_$LT$impl$u20$alter_zero..tui..Session$GT$25sync_setting_availability17h*
 _ZN10alter_zero3tui9bootstrap42_$LT$impl$u20$alter_zero..tui..Session$GT$15after_iteration17h*
 _ZN10alter_zero3tui9bootstrap42_$LT$impl$u20$alter_zero..tui..Session$GT$15sync_tip_cursor17h*
