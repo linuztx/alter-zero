@@ -288,6 +288,7 @@ The essentials are always one keystroke away: `/` opens commands, and `?` in an 
 | `/compact` | Summarise the conversation to free up context |
 | `/context` | See what fills the context window: tokens per category, the free space and the cache hit rate |
 | `/usage` | See your subscriptions' usage limits: each window's share used and when it resets |
+| `/archive` | Archive the current chat and start a new one; `/resume` lists it under **Archived** |
 | `/resume` | Resume a saved chat |
 | `/model` | Switch the active model |
 | `/fast`, `/ultrafast`, … | Switch the model's speed tier — one command per tier its listing names, shown only on a model that lists it |
