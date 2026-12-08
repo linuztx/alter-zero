@@ -266,6 +266,8 @@ link_short() {
 
 # ---------------------------------------------------------------------------
 main() {
+	# Before the options: a bad one ends in `fail`, which needs the looks.
+	setup_looks
 	want="${ALTER_ZERO_VERSION:-}"
 	dir="${ALTER_ZERO_INSTALL_DIR:-$HOME/.local/bin}"
 	want_short="${ALTER_ZERO_INSTALL_AZ:-1}"
@@ -292,7 +294,6 @@ main() {
 		esac
 	done
 
-	setup_looks
 	banner
 	need_tools
 	detect_target

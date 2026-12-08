@@ -213,7 +213,10 @@ output says so), the `az` link — added, kept on a re-install, withheld
 beside another program's `az` on `PATH` but added beside another install's,
 never laid over a file or any other link in the directory, and taken back by
 `--no-az` — on a `PATH` of the installer's tools alone, `--help`, an unknown
-flag, and a byte-level scan for the
+flag or one missing its value (`main` sets the looks up before it reads an
+option, since `fail` prints in them: called first, it died under `set -u`
+on `red: parameter not set`, exit 2, instead of naming the option), and a
+byte-level scan for the
 one shape bash 3.2 misreads — a bare `$name` touching a non-ASCII byte:
 `$dim` against `·` asked macOS's `/bin/sh` for a variable named `dim` plus
 the first byte of `·`, and `set -u` aborted the install there.

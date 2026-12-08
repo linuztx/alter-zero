@@ -716,6 +716,13 @@ EOF
 			expect_contains "…naming the one-liner" "$OUT" "curl -fsSL"
 			expect_contains "…and the way to install without az" "$OUT" "--no-az"
 			expect_fail "install.sh refuses an unknown option" sh "$CHECKOUT/install.sh" --bogus
+			expect_contains "…naming it" "$OUT" "unknown option: --bogus"
+			expect_contains "…saying where to look" "$OUT" "Try --help."
+			expect_contains "…and that nothing changed" "$OUT" "Nothing was installed."
+			sh "$CHECKOUT/install.sh" --bogus >/dev/null 2>&1
+			expect_eq "…with the installer's own exit status" 1 "$?"
+			expect_fail "install.sh refuses --dir with nothing after it" sh "$CHECKOUT/install.sh" --dir
+			expect_contains "…saying what it needs" "$OUT" "--dir needs a directory"
 			expect_ok "release_server.py parses" python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$STEPS/release_server.py"
 		else
 			warn "no python3 — skipping the install.sh cases"

@@ -121,6 +121,11 @@ release heading when a version is cut.
   billed every one as a premium request, as if you had sent a message. They
   are now billed as the agent's own work, like its tool calls.
 
+- **The install script explains a mistyped option.** An unknown option, or
+  `--dir` or `--version` with nothing after it, stopped the script with
+  `red: parameter not set`. It now says which option was wrong, and that
+  nothing was installed.
+
 ## [0.22.0] - 2026-12-07
 
 ### Added
