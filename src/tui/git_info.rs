@@ -60,14 +60,19 @@ pub(crate) fn checkout(cwd: &Path) -> Option<Checkout> {
 }
 
 /// The branch a `HEAD` file's text names: `ref: refs/heads/{branch}`. A
-/// detached `HEAD` holds a commit id and names none.
+/// detached `HEAD` holds a commit id and names none, and so does a
+/// reftable repository's stub, `refs/heads/.invalid`: no component of a
+/// branch git allows begins with a dot (`git check-ref-format`).
 fn branch_of(head: &str) -> Option<String> {
     let branch = head
         .trim()
         .strip_prefix("ref:")?
         .trim_start()
         .strip_prefix("refs/heads/")?;
-    (!branch.is_empty()).then(|| branch.to_string())
+    let allowed = branch
+        .split('/')
+        .all(|part| !part.is_empty() && !part.starts_with('.'));
+    allowed.then(|| branch.to_string())
 }
 
 #[cfg(test)]
@@ -169,5 +174,15 @@ mod tests {
         assert_eq!(branch_of("8d2f0c4e9a1b7c3d5e6f708192a3b4c5d6e7f809"), None);
         assert_eq!(branch_of("ref: refs/heads/\n"), None);
         assert_eq!(branch_of(""), None);
+    }
+
+    #[test]
+    fn a_reftable_heads_stub_names_no_branch() {
+        // A reftable repository (`git init --ref-format=reftable`) keeps
+        // HEAD in its tables; the `HEAD` file is a stub naming a branch git
+        // never allows — a component that begins with a dot.
+        assert_eq!(branch_of("ref: refs/heads/.invalid\n"), None);
+        assert_eq!(branch_of("ref: refs/heads/feature/.hidden"), None);
+        assert_eq!(branch_of("ref: refs/heads/v1.2"), Some("v1.2".into()));
     }
 }

@@ -145,7 +145,8 @@ overlay machinery.
   files when the recorder creates the file (`src/tui/git_info.rs`, never by
   running `git`): the nearest ancestor-or-self holding a `.git` entry, the
   branch its `HEAD` names (`ref: refs/heads/…`; omitted on a detached
-  `HEAD`), and the repository — the path of the shared git directory, which a
+  `HEAD`, and on a reftable repository's stub `refs/heads/.invalid` — no
+  component of a branch git allows begins with a dot), and the repository — the path of the shared git directory, which a
   linked worktree's `.git` file and `commondir` lead back to, so every
   worktree of one repository records the same `repo`. Omitted outside a
   checkout, and on files from before it (`SessionGit`, both fields
