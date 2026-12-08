@@ -577,14 +577,15 @@ impl Session<'_> {
 
     /// `/archive`'s Yes (`docs/sessions/archive.md`): put the conversation
     /// away, then start a new one as `/clear` does. The file moves first —
-    /// synced, so it holds every item recorded — and only a move that
-    /// happened wipes anything: one refused or failed leaves the
-    /// conversation on screen, still recorded where it was, under an error
-    /// toast saying why. Mid-turn the turn is killed as `/clear` kills it, so
-    /// the archived file keeps what had been recorded.
+    /// synced the way every sync is (`sync_rollout`), so it holds every item
+    /// recorded and the conversation's title, which a restore brings back
+    /// (docs/screen/thread-title.md) — and only a move that happened wipes
+    /// anything: one refused or failed leaves the conversation on screen,
+    /// still recorded where it was, under an error toast saying why. Mid-turn
+    /// the turn is killed as `/clear` kills it, so the archived file keeps
+    /// what had been recorded.
     fn archive_conversation(&mut self) -> std::io::Result<()> {
-        self.recorder
-            .sync(&self.app.history, self.app.history_generation());
+        self.sync_rollout();
         if let Err(why) = self.recorder.archive() {
             self.toast(why, ToastKind::Error);
             return Ok(());

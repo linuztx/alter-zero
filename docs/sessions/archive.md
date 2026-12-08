@@ -86,7 +86,9 @@ swallow the Ctrl+B.
 `Session::archive_conversation` runs at the boundary on
 `Action::ArchiveConversation`:
 
-1. It **syncs** the recorder, so the file holds every item recorded so far.
+1. It **syncs** the recorder the way every sync goes (`Session::sync_rollout`),
+   so the file holds every item recorded so far and the conversation's
+   title, which a restore brings back (`docs/screen/thread-title.md`).
 2. `SessionRecorder::archive` **moves the file** into `{root}/archived/`
    (`tui::resume::archive_held_session`). The recorder holds the
    conversation's lock, so the move is made under it rather than taking it
