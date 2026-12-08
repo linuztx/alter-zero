@@ -157,6 +157,50 @@ rewinding in the fork can still take your files back to a turn before it.
 start with the same message, so the `/resume` picker shows the same preview for
 both; the one you used last is listed first.
 
+## Work in a separate worktree
+
+`/worktree` moves the session into another checkout of the same git
+repository, a git worktree, so two lines of work can go on side by side: the
+agent can try something in one while your own checkout stays exactly as it was.
+It opens a menu:
+
+- **Continue this conversation** makes a new worktree and carries the
+  conversation on there. The original stays saved where it was, and `/resume`
+  there brings it back.
+- **Start a new conversation** makes a new worktree and starts empty in it.
+- **Browse worktrees** lists every checkout of the repository. Pick one to
+  continue the conversation there, resume the latest conversation saved in it,
+  start a new one there, copy its path, or remove it.
+
+A new worktree checks out the commit you're on, with a detached HEAD, so
+changes you haven't committed stay in your checkout; the menu says how many
+there are. Run `git switch -c <name>` in the worktree when the work deserves a
+branch. New worktrees go under `~/.alter-zero/worktrees` (set
+`ALTER_ZERO_WORKTREES_DIR` to keep them elsewhere), and the session lands in
+the same subdirectory you were in. Making one runs your git hooks and filters,
+Git LFS included, as `git worktree add` would, and **Esc** or quitting cancels
+it and removes what it made. They run without your terminal, so one that would
+ask for something there, such as ssh wanting a key's passphrase for an LFS
+download, fails instead: load the key into your ssh agent first.
+
+After a switch the screen is redrawn with the new directory in the banner, and
+a note tells the agent where it is now and where it was. What you saved for the
+directory you started in, such as settings, permission rules and the model,
+comes with you, along with the permission mode you picked with **Shift+Tab**.
+The checkout's own hooks and MCP servers ask to be trusted again, since they
+are other files. When you quit, the resume command Alter Zero prints starts
+with `-C` and the worktree's path, since your shell is still where you
+started.
+
+**Remove** asks first, with Cancel as the default. It runs
+`git worktree remove`, so git refuses a worktree with uncommitted or untracked
+files and says so; ignored files, such as build output, go with it. The
+repository's main checkout, and the one the session is in, can't be removed.
+
+`/worktree` works between turns, but not while a background shell or a
+subagent is running, since those run in the current checkout: stop them, or
+let them finish, first.
+
 ## Start fresh
 
 `/clear` starts a new conversation in a new file. The old one is kept and stays

@@ -1136,7 +1136,9 @@ attribution and the completion notice for free; what the registry gains is:
 - **the screen for the UI** — for a TTY shell the monitor sends
   `BgEvent::Screen` (throttled to ten a second) instead of line output, and
   the ↓ manager's details page shows the rendered screen: the prompt it is
-  sitting at, the menu as drawn;
+  sitting at, the menu as drawn. The announcement sends the screen as it
+  stands, so the monitor sends only what changes after it, never that screen
+  a second time;
 - **a cap** — `MAX_TTY_SESSIONS` (16) running sessions; one more is refused
   with the list of the running ones, rather than letting forgotten REPLs pile
   up unseen;

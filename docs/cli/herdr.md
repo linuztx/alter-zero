@@ -112,6 +112,24 @@ and refuses an invalid one **together with the state it rode in with**, so
 one is left off, offering the fresh launch rather than losing the report.
 The command needs herdr ≥ 0.9.2; an older herdr ignores the unknown key.
 
+A session whose directory is not the one the pane's shell stands in, after
+`-C` or a `/worktree` switch (`docs/sessions/worktree.md`), starts its command
+there, as the exit hint does:
+
+```
+alter-zero -C /home/me/.alter-zero/worktrees/9378/app --resume 18dbf0f64f371a36-4473
+```
+
+herdr types the command in the pane's own directory, and `--resume` resumes
+where it is run: without the `-C`, a restore would carry on in the checkout
+the user left, and its edits would land there. The fresh launch, before the
+first message, goes there too. A directory herdr's rules refuse takes the
+session with it, offering the bare fresh launch rather than resuming the
+conversation in the wrong tree. Each session compares its working directory
+with where the launching shell stood (read in `main` before `-C` moves the
+process) once, as it starts, so a switch's first report carries the new
+command.
+
 `/resume` reports the new command at once (the report differs, so it is sent
 even though the state did not change), and a `--resume`/`--continue` launch
 carries it on its very first report. No `agent_session_id` is sent: herdr
@@ -286,9 +304,10 @@ open-elsewhere notice below them, a running, a
 settled and a follow-up-holding subagent, the history generation), the
 tracker's state machine (the ranking, the failure hold and both ways it ends,
 nothing sent while nothing changed, the resume command following the
-conversation), the pane detection with `HERDR_ENV` exactly `1` and the off
-switch, the request shapes field by field, `seq`, the resend schedule and
-herdr's resume-command rules. The worker is tested against real Unix sockets:
+conversation and the session's directory), the pane detection with
+`HERDR_ENV` exactly `1` and the off switch, the request shapes field by
+field, `seq`, the resend schedule and herdr's resume-command rules, a
+directory's included. The worker is tested against real Unix sockets:
 reports in order under climbing `seq`s with the release last, a burst behind
 a slow send collapsing to the newest, the release overtaking a waiting
 report, a drop releasing, a release that waits no longer than told, posting
@@ -311,6 +330,8 @@ provider that refuses every request, a failed turn reporting `blocked` with
 `Turn failed: …` and holding it until a `/clear`, whose report goes back to
 `idle` with the bare `alter-zero`. The fixture unsets every `HERDR_*`
 variable, so a suite run from a herdr pane never reports to the real one.
+Its last launch runs with `-C` elsewhere: `alter-zero -C {dir}` on its first
+report and `alter-zero -C {dir} --resume {id}` after a turn.
 
 ## Limits
 

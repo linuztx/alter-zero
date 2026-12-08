@@ -565,8 +565,8 @@ fn cached_client(op_timeout: Duration, kind: ClientKind) -> Result<reqwest::bloc
 /// unreadable or malformed file yields no extra roots (the built-in Mozilla
 /// roots still apply). Boundary code — reads the environment and the filesystem.
 fn extra_root_certificates() -> Vec<reqwest::Certificate> {
-    let Some(path) =
-        std::env::var_os("ALTER_ZERO_CA_FILE").or_else(|| std::env::var_os("SSL_CERT_FILE"))
+    let Some(path) = crate::env_paths::var("ALTER_ZERO_CA_FILE")
+        .or_else(|| crate::env_paths::var("SSL_CERT_FILE"))
     else {
         return Vec::new();
     };

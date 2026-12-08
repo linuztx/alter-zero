@@ -292,7 +292,7 @@ an installer.
   a space/newline — a scrollable command **palette opens below the input box** (a
   third band in the live region). It lists a registry of `SlashCommand`s
   (`app::COMMANDS`: name + description + effect — currently `/clear`,
-  `/copy`, `/export`, `/diff`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/model`, `/effort`, `/fork`, `/login`, `/settings`,
+  `/copy`, `/export`, `/diff`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/model`, `/effort`, `/fork`, `/worktree`, `/login`, `/settings`,
   `/theme`, `/mascot`, `/spinner`, `/hooks`, `/skills`, `/mcp`, `/plugins`, `/donate`, `/sponsor`, `/discord`, `/secrets`, and `/quit`),
   filtered by name-prefix as you type after the `/`; `/` alone matches everything.
   ↑/↓ move the highlight, and the list shows at most `MENU_MAX_COMMANDS` (5)
@@ -819,6 +819,26 @@ an installer.
   over and leaving the usage lines with the original. `SessionEnd(resume)`
   names the original and `SessionStart(resume)` the fork. It lists after
   `/effort`, behind the speed tiers, so `/f` + Enter still toggles `/fast`.
+- **`/worktree` moves the session into another checkout**
+  (`docs/sessions/worktree.md`). Idle, with no background shell or subagent
+  running, it opens a page in the composer's place that reads the repository
+  on a worker, then offers to continue this conversation or start a new one in
+  a new worktree (detached at HEAD, under `<config home>/worktrees/<bucket>/`),
+  or to browse the checkouts git lists, each with its branch, changes and
+  newest conversation, to switch to, copy or remove one. A switch ends the
+  session the way a quit does (`Session::wind_down`), and `event_loop::run`
+  builds the next one in the new directory with `Session::bootstrap`, on the
+  same terminal with the same `EventStream` and herdr pane: everything the
+  working directory decides is decided again, the way a launch decides it,
+  except the key per-directory state is saved under, which stays the
+  directory the run started in (`Session::started_in`). A continued
+  conversation is a fork whose meta names the new directory, with a
+  `[system]` note that tells the model where it is now and which directory
+  the conversation so far refers to; the screen is a purge rebuild. Every git
+  run starts detached from the terminal (`docs/tools/tty-detach.md`), with a
+  time limit and a process group of its own, stopped with SIGTERM then
+  SIGKILL on Esc, and a checkout made for a page that has moved on is removed
+  again.
 - **`/archive` puts the conversation away** (`docs/sessions/archive.md`).
   With something said, it opens a confirmation page — No highlighted, the
   warning saying a running turn will stop — and works mid-turn, as `/clear`
@@ -1386,6 +1406,8 @@ question for the terminal rides in that read (today the kitty graphics query and
 XTVERSION, written ahead of the cursor query; the keys typed while it waited are
 replayed before the loop's first `select!` — `docs/rendering/images.md`). The reply backend
 runs on a background thread that only *sends* on its channel — it never reads stdin.
+A `/worktree` switch hands the `EventStream` to the next session rather than
+making another (`docs/sessions/worktree.md`).
 A second stdin reader would steal the cursor-position (DSR) reply — the cause of the
 "cursor position could not be read" error. (`insert_before` tracks the viewport row
 itself and never queries the cursor.)

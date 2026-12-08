@@ -453,6 +453,34 @@ pub enum Action {
     /// `/clear` does — or, if the file stays, keeps the conversation under
     /// an error toast. See `docs/sessions/archive.md`.
     ArchiveConversation,
+    /// `/worktree` opened its page on `Reading the repository…`: the loop
+    /// reads the repository's checkouts on a worker and answers through
+    /// [`App::worktree_read`] under `round`. See `docs/sessions/worktree.md`.
+    ReadWorktrees { round: u64 },
+    /// A menu choice wants a new worktree: the loop runs `git worktree add`
+    /// on a worker and answers through [`App::worktree_created`] under
+    /// `round`.
+    CreateWorktree { round: u64, source: WorktreeSource },
+    /// Esc while a worktree is being made: the page is back on its menu, and
+    /// the loop stops git and removes what it made.
+    CancelWorktreeJob,
+    /// The removal of a checkout was confirmed: the loop runs
+    /// `git worktree remove` (never with `--force`) on a worker and answers
+    /// through [`App::worktree_removed`] under `round`.
+    RemoveWorktree { round: u64, path: PathBuf },
+    /// A worktree made for a page that had moved on by the time it was
+    /// ready: the loop removes it.
+    DiscardWorktree(PathBuf),
+    /// Copy a checkout's path to the clipboard; the page stays open.
+    CopyWorktreePath(PathBuf),
+    /// Move the session into another checkout: the page is closed, and the
+    /// loop ends this session and starts the next one in the switch's
+    /// directory.
+    SwitchWorktree(WorktreeSwitch),
+    /// The `/worktree` page closed (Esc on its menu, or Ctrl+C):
+    /// [`App::worktree_page`] is already cleared; the loop stops a creation
+    /// still running.
+    CloseWorktreePage,
     /// `/mcp`: open the inline MCP manager. Like `/hooks` it works mid-turn —
     /// it only replaces the composer. The *loop* snapshots the live
     /// [`crate::llm::mcp::McpManager`] and hands it to

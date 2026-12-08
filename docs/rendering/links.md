@@ -558,7 +558,10 @@ possible syntax-style boundary, preserve Unicode and spacing, and compare
 every streamed prefix including carriers against the batch render of the
 reply so far — its last line rendered the way the strip renders a line
 still growing — so no partial target commits, and a URL streamed a
-character at a time is interned once, not once per prefix.
+character at a time is interned once, not once per prefix. The streaming
+comparisons share a fresh test-local interner between both renders so a
+parallel test cannot settle their growing URL between the two renders.
+Production still shares one interner across threads.
 Quote-delimited code URLs, punctuation-ending
 literals, carrier-only diff repaints, and combining marks in painted
 headings have explicit regressions. The decoration parens have both halves

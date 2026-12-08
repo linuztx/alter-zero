@@ -27,6 +27,7 @@
 //! [`InlineViewport::init`]: alter_zero::term::InlineViewport::init
 
 use std::io;
+use std::path::PathBuf;
 
 use alter_zero::cli;
 use alter_zero::term::InlineViewport;
@@ -40,6 +41,10 @@ fn main() -> io::Result<()> {
     // The detached-exec helper hook FIRST (see the module doc): a helper re-exec
     // never returns from here, so nothing above it may touch the terminal.
     alter_zero::subprocess::run_detached_exec_if_requested();
+    // Where the launching shell stands, read before `-C` moves the process:
+    // a session that ends anywhere else names its directory in the exit hint
+    // (docs/sessions/worktree.md).
+    let launch_dir = std::env::current_dir().ok();
     // --continue/--resume resolve to a rollout *path* here — and a quoted
     // [PROMPT] rides along to become the first turn — before the tokio
     // runtime and the terminal boot (docs/cli/cli.md): --help/--version and every
@@ -55,7 +60,7 @@ fn main() -> io::Result<()> {
     if startup.print.is_some() {
         std::process::exit(headless_main(startup));
     }
-    tui_main(startup)
+    tui_main(startup, launch_dir)
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -64,7 +69,7 @@ async fn headless_main(startup: Startup) -> i32 {
 }
 
 #[tokio::main(flavor = "current_thread")]
-async fn tui_main(startup: Startup) -> io::Result<()> {
+async fn tui_main(startup: Startup, launch_dir: Option<PathBuf>) -> io::Result<()> {
     // No terminal behind us (cron, CI, a pipe), or one that never answered
     // the cursor query: say so and name print mode rather than end on the
     // io::Error's Debug form. init unwinds the modes it set before it fails.
@@ -79,19 +84,26 @@ async fn tui_main(startup: Startup) -> io::Result<()> {
             std::process::exit(1);
         }
     };
-    let result = tui::event_loop::run(&mut term, startup).await;
+    let result = tui::event_loop::run(&mut term, startup, launch_dir.as_deref()).await;
     // Always restore the terminal (raw mode off, cursor below the box), even if
     // the loop bailed out with an I/O error — then surface the first error.
     let restored = term.restore();
     // The exit hint (docs/cli/cli.md): printed AFTER restore so its two lines land
     // below the box in normal terminal flow — only when the session recorded a
     // conversation (`run` returns the active rollout's id then), echoing the
-    // bin name the user actually invoked (`argv[0]`'s basename).
+    // bin name the user actually invoked (`argv[0]`'s basename) — and the
+    // session's directory when the shell is not in it, after `-C` or a
+    // `/worktree` switch (docs/sessions/worktree.md).
     if let Ok(Some(session_id)) = &result {
         let arg0 = std::env::args().next();
+        let dir = tui::startup::dir_if_moved(launch_dir.as_deref());
         println!(
             "\n{}",
-            cli::resume_hint(&cli::bin_name(arg0.as_deref()), session_id)
+            cli::resume_hint(
+                &cli::bin_name(arg0.as_deref()),
+                session_id,
+                dir.as_deref().and_then(std::path::Path::to_str),
+            )
         );
     }
     result.map(|_| ()).and(restored)

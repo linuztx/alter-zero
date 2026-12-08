@@ -30,8 +30,8 @@ build; it does not use the Windows shell tools.
   separate per-project list. Existing `Bash` subagent grants can use the native
   shell family; stored tool names remain literal so cross-platform transcript
   and model history replay never reinterprets old Bash scripts.
-- MCP stdio servers and plugin Git operations launch with program and argument
-  boundaries intact, not by sending POSIX fragments to PowerShell. Use
+- MCP stdio servers, plugin Git operations and `/worktree`'s git launch with
+  program and argument boundaries intact, not by sending POSIX fragments to PowerShell. Use
   explicitly PowerShell-authored shell hooks on Windows; don't interpret an
   explicitly Bash-authored hook in a different dialect.
 

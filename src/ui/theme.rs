@@ -2233,6 +2233,43 @@ pub(super) const ARCHIVE_DESC: &str =
 /// The dim key hint — the `/export` page's grammar.
 pub(super) const ARCHIVE_HINT: &str = "↑↓ navigate  enter select  esc close";
 
+// --- the /worktree page (docs/sessions/worktree.md). The /export page's
+// frame — the family's indent, its `❯` marker, the dim meta ink — over each
+// of the page's screens: the read, the menu, the checkouts, a checkout's
+// actions, the removal's confirmation, and the waits while git works.
+
+/// The page's title.
+pub(super) const WORKTREE_TITLE: &str = "Worktrees";
+
+/// The wait while the loop reads the repository.
+pub(super) const WORKTREE_READING: &str = "Reading the repository…";
+
+/// The confirmation's title.
+pub(super) const WORKTREE_CONFIRM_TITLE: &str = "Remove this worktree?";
+
+/// What a removal takes with it besides the files git tracks.
+pub(super) const WORKTREE_REMOVE_WARNING: &str =
+    "Its ignored files, such as build output and .env files, go with it.";
+
+/// What removing a checkout whose directory is gone does.
+pub(super) const WORKTREE_FORGET_NOTE: &str =
+    "Its directory is gone already: git forgets the checkout.";
+
+/// The confirmation's two answers, Cancel first: the default.
+pub(super) const WORKTREE_CONFIRM_ROWS: [&str; 2] = ["Cancel", "Remove this worktree"];
+
+/// Between a checkout's facts on its row (`main · this checkout`).
+pub(super) const WORKTREE_FACT_SEPARATOR: &str = " · ";
+
+/// The hints, one per screen: each screen's whole grammar.
+pub(super) const WORKTREE_READING_HINT: &str = "esc close";
+pub(super) const WORKTREE_MENU_HINT: &str = "↑↓ navigate  enter select  esc close";
+pub(super) const WORKTREE_CREATING_HINT: &str = "esc cancel";
+pub(super) const WORKTREE_BROWSE_HINT: &str = "↑↓ navigate  enter open  esc back";
+pub(super) const WORKTREE_ACTIONS_HINT: &str = "↑↓ navigate  enter select  esc back";
+pub(super) const WORKTREE_CONFIRM_HINT: &str = "↑↓ navigate  enter select  esc cancel";
+pub(super) const WORKTREE_REMOVING_HINT: &str = "ctrl+c close";
+
 // --- the read-only /context page (docs/context/context-usage.md). The /donate
 // page's frame — the family's indent, its `❯` marker, the dim meta ink, the
 // pages' title dress — over the context window: a bar standing for the

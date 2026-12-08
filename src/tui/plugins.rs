@@ -137,11 +137,15 @@ fn counted(n: usize, noun: &str) -> String {
 }
 
 /// Run `op` against `store` — on the worker — and say what it did, and
-/// whether what the session loads may have changed.
+/// whether what the session loads may have changed. `project` is the
+/// session's directory, where found marketplaces and relative sources are
+/// read; `key` is the per-directory key a plugin is turned on or off under
+/// (`Session::started_in`).
 fn run_op(
     store: &PluginStore,
     op: &PluginOp,
     project: &Path,
+    key: &str,
     cancel: &CancelToken,
 ) -> (Result<PluginDone, String>, bool) {
     let now = host::unix_secs_signed();
@@ -187,12 +191,10 @@ fn run_op(
             (result, ok)
         }
         PluginOp::SetEnabled { id, enabled } => {
-            let result = store
-                .set_enabled(&project.display().to_string(), id, *enabled)
-                .map(|()| {
-                    let state = if *enabled { "Enabled" } else { "Disabled" };
-                    done(format!("{state} {} in this directory", id.name))
-                });
+            let result = store.set_enabled(key, id, *enabled).map(|()| {
+                let state = if *enabled { "Enabled" } else { "Disabled" };
+                done(format!("{state} {} in this directory", id.name))
+            });
             let ok = result.is_ok();
             (result, ok)
         }
@@ -265,7 +267,7 @@ impl Session<'_> {
         match &self.plugin_store {
             Some(store) => build_catalog(
                 store,
-                &self.cwd.display().to_string(),
+                &self.started_in.display().to_string(),
                 &found_marketplaces(&self.cwd),
             ),
             None => PluginCatalog {
@@ -309,8 +311,9 @@ impl Session<'_> {
         let cancel = CancelToken::new();
         self.plugin_cancel = Some(cancel.clone());
         let project = self.cwd.clone();
+        let key = self.started_in.display().to_string();
         std::thread::spawn(move || {
-            let (outcome, reload) = run_op(&store, &op, &project, &cancel);
+            let (outcome, reload) = run_op(&store, &op, &project, &key, &cancel);
             let _ = tx.send(PluginResult {
                 round,
                 outcome,
@@ -423,7 +426,7 @@ impl Session<'_> {
         let hooks_before = self.trust.untrusted_plugin_hooks();
         let servers_before: std::collections::BTreeSet<String> =
             self.mcp.awaiting_review().into_iter().collect();
-        self.plugins = load_plugins(self.plugin_store.as_ref(), &self.cwd);
+        self.plugins = load_plugins(self.plugin_store.as_ref(), &self.started_in);
         // An open page says it on the plugin's own row (`✘ not loaded`): a
         // toast over the page would move it.
         if self.app.plugins_menu.is_none() {

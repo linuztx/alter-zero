@@ -22,9 +22,16 @@
 //! runner a short window to reap its child so a reparented process can't outlive
 //! the TUI, kill every background shell and subagent, hand the herdr pane back
 //! (`docs/cli/herdr.md`), and hand back the session id for the exit hint.
+//!
+//! A `/worktree` switch (`docs/sessions/worktree.md`) takes a session apart
+//! the same way, through [`Session::wind_down`], which `shutdown` runs too,
+//! but keeps what the next session in the new directory is handed: the stdin
+//! reader and the herdr pane. That session is built here as a launch's is,
+//! and paints a purge rebuild of the screen in place of a first frame.
 
 use std::collections::HashMap;
 use std::io;
+use std::path::Path;
 
 use ratatui::crossterm::event::EventStream;
 use ratatui::text::Line;
@@ -50,6 +57,7 @@ use super::shell::{SHELL_POLL_INTERVAL, SHELL_QUIT_KILL_WINDOW};
 use super::startup::{LoadedSession, Startup, StartupSession};
 use super::view::RESIZE_REFLOW_MAX_ROWS;
 use super::workers::{ModelFetch, ProbeFetch, spawn_file_search_worker, spawn_transcript_worker};
+use super::worktree::Carried;
 use super::{Session, StatusClocks, config, host};
 
 impl<'t> Session<'t> {
@@ -61,7 +69,23 @@ impl<'t> Session<'t> {
     /// the transcript and adopts the file for further recording; a `Picker`
     /// boots straight into the `/resume` overlay — plus the `[PROMPT]`, which
     /// is submitted as the first turn once the frame is scheduled.
-    pub(crate) fn bootstrap(term: &'t mut InlineViewport, startup: Startup) -> io::Result<Self> {
+    ///
+    /// `carried` is what a `/worktree` switch hands the session it starts in
+    /// the new directory (`docs/sessions/worktree.md`): the stdin reader and
+    /// the herdr pane, never made twice, and what it opens with. Such a
+    /// session rebuilds the screen the last one left instead of adding a
+    /// launch's rows under it, and skips what a launch does once per
+    /// process (the telemetry ping, the update check).
+    ///
+    /// `launch_dir` is where the launching shell stands, read before `-C`
+    /// moved the process: herdr's resume command names the session's
+    /// directory when it is not that one (`docs/cli/herdr.md`).
+    pub(crate) fn bootstrap(
+        term: &'t mut InlineViewport,
+        startup: Startup,
+        carried: Option<Carried>,
+        launch_dir: Option<&Path>,
+    ) -> io::Result<Self> {
         let Startup {
             session: startup,
             prompt,
@@ -69,6 +93,16 @@ impl<'t> Session<'t> {
             print,
             system_prompt,
         } = startup;
+        let (carried_events, carried_herdr, landing, carried_start) = match carried {
+            Some(carried) => (
+                Some(carried.events),
+                carried.herdr,
+                Some(carried.landing),
+                Some(carried.started_in),
+            ),
+            None => (None, None, None, None),
+        };
+        let switched = landing.is_some();
         // A headless run (docs/cli/headless.md): the same session, with nothing
         // shown and nobody to ask. Its prompt is the headless loop's to
         // submit; what it changes here is what a screen alone needs.
@@ -103,11 +137,14 @@ impl<'t> Session<'t> {
         // A headless prompt is no recall entry (docs/cli/headless.md), so its
         // session has none to seed either.
         let history_load = (!headless).then(|| hist_store.load_in_background());
-        // The working directory keys every per-directory file below
+        // The directory the run started in keys every per-directory file below
         // (docs/config/per-directory-state.md) — the two looks here, the `/model`
         // selection and `/settings` knobs further down, the permission rules.
+        // It is the working directory, except after a `/worktree` switch, which
+        // carries it over (docs/sessions/worktree.md).
         let cwd = std::env::current_dir().unwrap_or_default();
-        let project = cwd.display().to_string();
+        let started_in = carried_start.unwrap_or_else(|| cwd.clone());
+        let project = started_in.display().to_string();
         // The banner mascot (docs/screen/mascot.md): this directory's saved `/mascot`
         // choice — or, launched in for the first time, the last choice made
         // anywhere, pinned as this directory's own right here — seeded before
@@ -178,6 +215,14 @@ impl<'t> Session<'t> {
             alter_zero::app::PathDisplay::new(cwd.clone(), home.clone())
                 .with_scratchpad(scratchpad_dir.clone()),
         );
+        // After a `/worktree` switch a rule the user saves is kept for the
+        // directory the run started in, so the prompt that offers one names
+        // that directory rather than the footer's (docs/sessions/worktree.md).
+        // Only a switched session has one to set: a launch runs nothing here
+        // that the idle layout does not list (docs/performance/text-layout.md).
+        if switched && started_in != cwd {
+            app.set_rules_dir(Some(ui::display_cwd(&started_in, home.as_deref())));
+        }
         // Where Ctrl+V pastes land (docs/input/image-paste.md): the config home,
         // not /tmp, so a resumed session still finds its pictures.
         let paste_dir = config::paste_store_dir(&session_id);
@@ -245,7 +290,7 @@ impl<'t> Session<'t> {
         // project's saved rules BEFORE the backend is built below — every
         // `write`/`edit`/`bash` call, the main turn's and its subagents', raises
         // the inline prompt and blocks its own thread on the answer.
-        let permissions = PermissionStore::open(&cwd, permission_mode);
+        let permissions = PermissionStore::open(&started_in, permission_mode);
         // …and pointed at the scratchpad, so a `write`/`edit` inside the
         // session's own temp directory resolves without a prompt
         // (`docs/tools/scratchpad.md`). Nothing to point at = no exemption.
@@ -333,15 +378,14 @@ impl<'t> Session<'t> {
         // `{plugin}:{name}`, so never one a root already has) join the walk's,
         // and their agents, hooks and MCP servers follow below.
         let plugin_store = config::plugin_store();
-        let plugins = super::plugins::load_plugins(plugin_store.as_ref(), &cwd);
+        let plugins = super::plugins::load_plugins(plugin_store.as_ref(), &started_in);
         found_skills.extend(plugins.skills());
         let skill_registry = alter_zero::skills::SkillRegistry::new(found_skills);
         // …and this project's saved on/off choices from `skills.json`, applied
         // BEFORE the backend is built so a session that starts with its last
         // skill turned off is never offered the tool (`docs/extensions/skills.md`).
         skill_registry.set_disabled(
-            config::load_skills_file(config::skills_json_path().as_deref())
-                .disabled_for(&cwd.display().to_string()),
+            config::load_skills_file(config::skills_json_path().as_deref()).disabled_for(&project),
         );
 
         // The subagent definitions on disk (docs/agents/subagents.md): the built-in
@@ -407,8 +451,8 @@ impl<'t> Session<'t> {
         // Resolved BEFORE the backend, which is built around three of them
         // (tools, retries, temperature).
         let settings_path = config::settings_json_path();
-        let mut settings = config::load_settings_file(settings_path.as_deref())
-            .settings_for(&cwd.display().to_string());
+        let mut settings =
+            config::load_settings_file(settings_path.as_deref()).settings_for(&project);
         // The Telemetry row's standing value is `telemetry.json`'s, not this
         // directory's entry — a user preference, not a project's
         // (`docs/distribution/telemetry.md`); the environment then overrides it for the
@@ -452,7 +496,7 @@ impl<'t> Session<'t> {
         let (mcp_tx, mcp_rx) = tokio::sync::mpsc::unbounded_channel();
         let mcp_manager = alter_zero::llm::mcp::McpManager::new(
             mcp_tx,
-            super::mcp::load_mcp_sources(&cwd, &trust, &plugins, &startup_providers.0),
+            super::mcp::load_mcp_sources(&cwd, &project, &trust, &plugins, &startup_providers.0),
         );
         if settings.mcp {
             mcp_manager.start_connections();
@@ -521,6 +565,7 @@ impl<'t> Session<'t> {
         // The reply backend and everything that selects it (docs/llm/llm.md).
         let mut models = ModelSession::resolve(
             &cwd,
+            &project,
             home.as_deref(),
             startup_providers,
             env_file,
@@ -584,6 +629,8 @@ impl<'t> Session<'t> {
         // (docs/slash-commands/usage.md).
         let (usage_tx, usage_rx) = tokio::sync::mpsc::unbounded_channel();
         let (plugin_tx, plugin_rx) = tokio::sync::mpsc::unbounded_channel();
+        // The `/worktree` page's git runs (docs/sessions/worktree.md).
+        let (worktree_tx, worktree_rx) = tokio::sync::mpsc::unbounded_channel();
         // The background summary's worker reports its summary here
         // (docs/context/background-compaction.md).
         let (compaction_tx, compaction_rx) = tokio::sync::mpsc::unbounded_channel();
@@ -627,12 +674,16 @@ impl<'t> Session<'t> {
         let store_root = config::checkpoints_root();
         let state_dir = config::config_home();
         let tmp_dir = config::tmp_dir();
+        // A `/worktree` checkout under the state dir is a project
+        // (docs/sessions/worktree.md).
+        let worktrees_dir = config::worktrees_root();
         let refusal = checkpoint::cwd_scope(
             &cwd,
             &checkpoint::CheckpointEnv {
                 home: home.as_deref(),
                 state_dir: state_dir.as_deref(),
                 tmp_dir: tmp_dir.as_deref(),
+                worktrees_dir: worktrees_dir.as_deref(),
             },
         )
         .err();
@@ -671,8 +722,9 @@ impl<'t> Session<'t> {
             // `InlineViewport::init` (in `main`) queried the cursor position over
             // stdin, synchronously — so it is the sole stdin reader from now on.
             // A headless run creates none: building one opens the controlling
-            // terminal, which a cron job or a CI step does not have.
-            events: (!headless).then(EventStream::new),
+            // terminal, which a cron job or a CI step does not have. A
+            // `/worktree` switch hands on the last session's, never a second.
+            events: carried_events.unwrap_or_else(|| (!headless).then(EventStream::new)),
             headless,
             headless_verbose,
             round_budget,
@@ -710,6 +762,11 @@ impl<'t> Session<'t> {
             plugin_rx,
             plugin_cancel: None,
             plugin_job_started: None,
+            worktree_tx,
+            worktree_rx,
+            worktree_cancel: None,
+            worktree_workers: Vec::new(),
+            next_session: None,
             plugin_store,
             plugins,
             probe_tx,
@@ -771,6 +828,7 @@ impl<'t> Session<'t> {
             flowed_view: None,
             cwd,
             cwd_display,
+            started_in,
         };
         session.seed_app(settings);
         // First of the startup's toasts: an update is news, not a problem, so
@@ -794,6 +852,9 @@ impl<'t> Session<'t> {
         let provider_issues = session.models.take_provider_issues();
         session.report_provider_issues(&provider_issues);
         let picker = session.apply_startup(startup);
+        // A `/worktree` switch's conversation carried on, recorded anew in
+        // this directory — before the probe, which may follow its model.
+        let landing_toast = landing.and_then(|landing| session.land(landing));
         // The capability probe for whatever model the session ended up on —
         // the directory's entry, or a resumed conversation's own.
         session.spawn_pending_probe();
@@ -811,7 +872,11 @@ impl<'t> Session<'t> {
         // it asks about runs until it is answered, and the SessionStart
         // fire below stays queued until then.
         let reviewing = session.open_startup_review();
-        session.paint_first_frame(picker)?;
+        if switched {
+            session.paint_landing(landing_toast)?;
+        } else {
+            session.paint_first_frame(picker)?;
+        }
         // An edited built-in whose release changed it (docs/extensions/builtin-updates.md):
         // the card goes under the banner — or, behind a bare --resume's
         // picker, at the loop bottom that finds the conversation back on
@@ -831,12 +896,15 @@ impl<'t> Session<'t> {
         // frame is queued so it can never delay it: the install id is minted
         // if this is the first launch, the one-time notice is committed under
         // the banner (before a [PROMPT]'s bubble below), and the send goes to
-        // a detached thread. Nothing here can fail the boot.
-        session.start_telemetry();
-        // The day's update check (docs/distribution/update.md), the same posture: after
-        // the first frame, a known newer release announced under the banner
-        // at once, the request itself on a detached thread.
-        session.start_update_check();
+        // a detached thread. Nothing here can fail the boot. Once a process:
+        // a `/worktree` switch's session has nothing to add.
+        if !switched {
+            session.start_telemetry();
+            // The day's update check (docs/distribution/update.md), the same
+            // posture: after the first frame, a known newer release announced
+            // under the banner at once, the request itself on a detached thread.
+            session.start_update_check();
+        }
         // The [PROMPT] shortcut (docs/cli/cli.md): the message given on the
         // command line becomes the first turn — after the loaded transcript
         // (if any) and the banner are queued, so its bubble lands under
@@ -856,8 +924,16 @@ impl<'t> Session<'t> {
         // starts after the first frame too, and the first report claims the
         // pane for this agent at once — idle, or working when a [PROMPT]
         // just started the first turn, with a resumed session's resume
-        // command already on it.
-        session.herdr = super::herdr::HerdrReporter::start();
+        // command already on it. A `/worktree` switch keeps the pane it had,
+        // and that command now starts in the new directory.
+        session.herdr = if switched {
+            carried_herdr
+        } else {
+            super::herdr::HerdrReporter::start()
+        };
+        if let Some(herdr) = session.herdr.as_mut() {
+            herdr.set_dir(super::startup::dir_if_moved(launch_dir).as_deref());
+        }
         session.sync_herdr();
 
         Ok(session)
@@ -1264,6 +1340,36 @@ impl<'t> Session<'t> {
     /// when the run recorded a conversation — the exit hint `main` prints after
     /// the terminal is restored (`docs/cli/cli.md`).
     pub(crate) fn shutdown(mut self) -> Option<String> {
+        // Claude Code's reason for an interactive quit is
+        // `prompt_input_exit`; a headless run's end is `other`.
+        self.wind_down(if self.headless {
+            "other"
+        } else {
+            "prompt_input_exit"
+        });
+        // Hand the herdr pane back (docs/cli/herdr.md) — last, once nothing of
+        // the session is left running: the release replaces any report not
+        // yet written, and the wait for it is bounded, so a wedged socket
+        // costs the quit a fraction of a second at most.
+        if let Some(herdr) = self.herdr.as_mut() {
+            herdr.release();
+        }
+        // The exit hint's handle (docs/cli/cli.md): the active rollout's id, only when
+        // this session holds a conversation — an empty session has no file and no
+        // id (deferred create), and a `/clear`ed-then-idle one no history, so
+        // neither prints a hint. Read after the final sync above, which is what
+        // materializes the file for a quit that raced the loop-bottom sync.
+        (!self.app.history.is_empty())
+            .then(|| self.recorder.session_id().map(str::to_string))
+            .flatten()
+    }
+
+    /// What every end of a session owes, a quit's and a `/worktree`
+    /// switch's alike (`docs/sessions/worktree.md`): the last records
+    /// written and the conversation let go, everything still running
+    /// stopped, and `SessionEnd` with `reason`. The terminal, the stdin
+    /// reader and the herdr pane are left to the caller.
+    pub(crate) fn wind_down(&mut self, reason: &str) {
         // A history still being read finishes, so a compaction the read
         // started is never cut off part way.
         self.settle_input_history();
@@ -1311,8 +1417,10 @@ impl<'t> Session<'t> {
         // (docs/context/background-compaction.md).
         self.let_go_of_compaction();
         // …and a `/plugins` clone or fetch, whose git child is killed
-        // (docs/extensions/plugins.md).
+        // (docs/extensions/plugins.md), and a `/worktree` checkout under way,
+        // whose half-made worktree goes before the end (below).
         self.cancel_plugin_job();
+        self.cancel_worktree_job();
         // Kill every background shell on the way out — the sweep is synchronous
         // (direct process-group kills), so quitting can't orphan a `ping`
         // (docs/tools/background.md) — and cancel every subagent (their threads observe
@@ -1323,34 +1431,19 @@ impl<'t> Session<'t> {
         // SessionEnd (docs/extensions/hooks.md): after the turn and the agents were
         // cancelled above, so none of their hooks can land after the
         // session's end — and under the sink's own 2 s budget, so a quit
-        // never hangs on a hook. Claude Code's reason for an interactive
-        // quit is `prompt_input_exit`; a headless run's end is `other`. A
-        // conversation shown read-only never began here, so it does not end
-        // (docs/sessions/session-lock.md).
-        self.end_shown_conversation(if self.headless {
-            "other"
-        } else {
-            "prompt_input_exit"
-        });
+        // never hangs on a hook. A conversation shown read-only never began
+        // here, so it does not end (docs/sessions/session-lock.md).
+        self.end_shown_conversation(reason);
         // Tear down the MCP connections (docs/extensions/mcp.md): drops every transport
         // — killing the stdio children synchronously — and cancels a running
         // auth flow, so quitting can't orphan a server process.
         self.mcp.shutdown();
-        // Hand the herdr pane back (docs/cli/herdr.md) — last, once nothing of
-        // the session is left running: the release replaces any report not
-        // yet written, and the wait for it is bounded, so a wedged socket
-        // costs the quit a fraction of a second at most.
-        if let Some(herdr) = self.herdr.as_mut() {
-            herdr.release();
-        }
-        // The exit hint's handle (docs/cli/cli.md): the active rollout's id, only when
-        // this session holds a conversation — an empty session has no file and no
-        // id (deferred create), and a `/clear`ed-then-idle one no history, so
-        // neither prints a hint. Read after the final sync above, which is what
-        // materializes the file for a quit that raced the loop-bottom sync.
-        (!self.app.history.is_empty())
-            .then(|| self.recorder.session_id().map(str::to_string))
-            .flatten()
+        // Last, so the wait overlaps everything above: the `/worktree`
+        // creation stopped above, or a checkout being discarded, gets a
+        // bounded window to stop its git and remove what it made. git runs
+        // detached and would outlive the quit, finishing a checkout no one
+        // then removes (docs/sessions/worktree.md).
+        self.settle_worktree_jobs();
     }
 
     /// The loop-bottom bookkeeping, run after every event: the context gauge's

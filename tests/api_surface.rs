@@ -169,6 +169,18 @@ use alter_zero::app::{
     TurnSummary,
     View,
     Withdrawn,
+    SwitchConversation,
+    WorktreeAction,
+    WorktreeCheckout,
+    WorktreeChoice,
+    WorktreeConversation,
+    WorktreeCreated,
+    WorktreePage,
+    WorktreeRepo,
+    WorktreeRow,
+    WorktreeScreen,
+    WorktreeSource,
+    WorktreeSwitch,
     DebugPage,
     AGENT_STOPPED_OUTPUT,
     CHECKPOINT_RESTORED_NOTICE,
@@ -208,6 +220,8 @@ use alter_zero::app::{
     STATUS_VERBS,
     STILL_OPEN_ELSEWHERE_NOTICE,
     VERB_ROTATION,
+    WORKTREE_BACKGROUND_NOTICE,
+    WORKTREE_BUSY_NOTICE,
     ask_row_number,
     ask_rows,
     command_query,
@@ -544,6 +558,7 @@ use alter_zero::ui::{
     render_effort_picker,
     render_export_picker,
     render_archive_confirm,
+    render_worktree_page,
     render_hooks_menu,
     render_mcp_menu,
     render_plugins_menu,
@@ -615,7 +630,32 @@ use alter_zero::ui::{
     view_flow,
     view_flow_signature,
     with_theme,
+    worktree_page_height,
+    worktree_view_lines,
     wrap_text,
+};
+
+// --- `env_paths` — path variables read against the starting directory (docs/sessions/worktree.md) ---
+#[rustfmt::skip]
+#[allow(unused_imports)]
+use alter_zero::env_paths::{
+    anchor,
+    var,
+};
+
+// --- `worktree` — `/worktree`'s pure git core (docs/sessions/worktree.md) ---
+#[rustfmt::skip]
+#[allow(unused_imports)]
+use alter_zero::worktree::{
+    Worktree,
+    changed_count,
+    checkout_name,
+    managed_checkout,
+    managed_checkout_of,
+    newest_conversations,
+    owning_checkout,
+    parse_worktree_list,
+    short_commit,
 };
 
 /// Bodyless on purpose: the `use` declarations above are the assertion, and this

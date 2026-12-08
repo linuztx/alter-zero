@@ -919,6 +919,10 @@ fn live_region_height(app: &App, screen: ratatui::layout::Rect) -> u16 {
     if let Some(height) = ui::archive_confirm_height(app, screen.width, screen.height) {
         return height;
     }
+    // The `/worktree` page, likewise (docs/sessions/worktree.md).
+    if let Some(height) = ui::worktree_page_height(app, screen.width, screen.height) {
+        return height;
+    }
     // The `/effort` slider, likewise (docs/slash-commands/effort.md).
     if let Some(height) = ui::effort_picker_height(app, screen.width, screen.height) {
         return height;

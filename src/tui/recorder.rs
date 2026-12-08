@@ -636,6 +636,14 @@ impl SessionRecorder {
         self.sync(history, generation);
     }
 
+    /// The model the conversation's file names — what a resume of it would
+    /// come back on (`docs/sessions/session-model.md`): the session's own,
+    /// or the record it could not honour and kept. A `/worktree` switch
+    /// carries the conversation on with it (`docs/sessions/worktree.md`).
+    pub(crate) fn conversation_model(&self) -> Option<ModelSelection> {
+        self.recorded_selection().cloned()
+    }
+
     /// Point the conversation's file at pictures of its own, before a fork
     /// carries the conversation on (`docs/sessions/fork.md`). Each conversation
     /// deletes the pasted pictures its rewinds and edits let go of

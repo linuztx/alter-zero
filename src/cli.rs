@@ -1460,9 +1460,35 @@ where
 /// Resume this session with:
 /// alter-zero --resume 18a9f2c33d41e5b6-1a2b
 /// ```
+///
+/// `dir` is the session's working directory when it is not the one the app
+/// was launched in — after `-C`, or a `/worktree` switch — since `--resume`
+/// resumes where it is run: the command then starts with `-C {dir}`
+/// (`docs/sessions/worktree.md`).
 #[must_use]
-pub fn resume_hint(bin: &str, session_id: &str) -> String {
-    format!("Resume this session with:\n{bin} --resume {session_id}")
+pub fn resume_hint(bin: &str, session_id: &str, dir: Option<&str>) -> String {
+    match dir {
+        Some(dir) => format!(
+            "Resume this session with:\n{bin} -C {} --resume {session_id}",
+            shell_word(dir)
+        ),
+        None => format!("Resume this session with:\n{bin} --resume {session_id}"),
+    }
+}
+
+/// `text` as one POSIX shell word: as it is when every character is one a
+/// shell leaves alone, else single-quoted, a `'` inside closed, escaped and
+/// reopened.
+fn shell_word(text: &str) -> String {
+    let plain = !text.is_empty()
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c));
+    if plain {
+        text.to_string()
+    } else {
+        format!("'{}'", text.replace('\'', r"'\''"))
+    }
 }
 
 /// What a launch of the interface prints when it cannot start: no terminal
@@ -2257,8 +2283,32 @@ mod tests {
     #[test]
     fn resume_hint_is_the_two_line_command() {
         assert_eq!(
-            resume_hint("alter-zero", "18a9f2c3-1a2b"),
+            resume_hint("alter-zero", "18a9f2c3-1a2b", None),
             "Resume this session with:\nalter-zero --resume 18a9f2c3-1a2b",
+        );
+    }
+
+    #[test]
+    fn resume_hint_names_a_directory_the_shell_is_not_in() {
+        // After `-C` or a `/worktree` switch the shell is still where the
+        // app was launched, and `--resume` resumes in place
+        // (docs/sessions/worktree.md *The exit hint names the directory*).
+        assert_eq!(
+            resume_hint(
+                "az",
+                "id-1",
+                Some("/home/me/.alter-zero/worktrees/1a2b/app")
+            ),
+            "Resume this session with:\naz -C /home/me/.alter-zero/worktrees/1a2b/app --resume id-1",
+        );
+        // Quoted for a POSIX shell when a character would split or expand it.
+        assert_eq!(
+            resume_hint("az", "id-1", Some("/home/me/my app")),
+            "Resume this session with:\naz -C '/home/me/my app' --resume id-1",
+        );
+        assert_eq!(
+            resume_hint("az", "id-1", Some("/tmp/it's $HOME")),
+            "Resume this session with:\naz -C '/tmp/it'\\''s $HOME' --resume id-1",
         );
     }
 

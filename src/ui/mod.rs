@@ -96,6 +96,7 @@ mod tool_group;
 mod transcript;
 mod usage_view;
 mod view_flow;
+mod worktree_view;
 mod wrap;
 
 pub use self::agent::{
@@ -192,6 +193,7 @@ pub use self::transcript::{
 };
 pub use self::usage_view::{render_usage_page, usage_page_height, usage_view_lines};
 pub use self::view_flow::{ViewFlow, view_body_skip, view_flow, view_flow_signature};
+pub use self::worktree_view::{render_worktree_page, worktree_page_height, worktree_view_lines};
 pub use self::wrap::wrap_text;
 
 #[cfg(test)]

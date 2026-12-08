@@ -73,6 +73,7 @@ mod turn;
 mod types;
 mod usage;
 mod views;
+mod worktree;
 
 pub use self::action::{Action, McpOp};
 pub use self::agent::{
@@ -169,6 +170,11 @@ pub use self::types::{
 pub(crate) use self::types::{IMAGE_INPUT_TOKENS, count_tokens};
 pub use self::usage::{
     USAGE_EMPTY_NOTICE, USAGE_REFRESH_SECS, UsagePage, UsageSection, UsageTarget,
+};
+pub use self::worktree::{
+    SwitchConversation, WORKTREE_BACKGROUND_NOTICE, WORKTREE_BUSY_NOTICE, WorktreeAction,
+    WorktreeCheckout, WorktreeChoice, WorktreeConversation, WorktreeCreated, WorktreePage,
+    WorktreeRepo, WorktreeRow, WorktreeScreen, WorktreeSource, WorktreeSwitch,
 };
 
 /// All mutable conversation state: the editable input line, the reply currently
@@ -713,6 +719,14 @@ pub struct App {
     /// conversation, or put it away and start a new one. See
     /// `docs/sessions/archive.md`.
     pub archive_confirm: Option<ArchiveConfirm>,
+    /// The open `/worktree` page; `None` when closed. A composer-replacing
+    /// page with no text entry that moves the session into another checkout
+    /// of the repository — a new git worktree or one that exists — and
+    /// browses, copies or removes them. See `docs/sessions/worktree.md`.
+    pub worktree_page: Option<WorktreePage>,
+    /// The round of the latest `/worktree` request: an answer the loop
+    /// brings back under any other round is dropped.
+    worktree_round: u64,
     /// The open `/effort` page; `None` when closed. A composer-replacing
     /// page with no text entry: the active model's thinking levels as a
     /// slider, its knob a preview until confirmed. See `docs/slash-commands/effort.md`.
@@ -838,6 +852,9 @@ pub struct App {
     /// ([`App::set_session_info`]). `None` — the unit-test default — means no
     /// footer row. See `docs/screen/footer.md`.
     pub session: Option<SessionInfo>,
+    /// The directory the per-directory rules are kept for, `~`-relative, when
+    /// it is not the one the footer names ([`App::set_rules_dir`]).
+    rules_dir: Option<String>,
     /// How a file tool's path reads on screen — the cwd-relative /
     /// `~`-relative / absolute rule of [`PathDisplay`], injected once at the
     /// I/O boundary ([`App::set_path_display`]) beside the session info. The
@@ -1140,13 +1157,23 @@ impl App {
     /// the backend's model name and the display-ready working directory.
     ///
     /// [`set_clock`]: App::set_clock
-    /// The project directory the footer names — what a permission rule's
-    /// "don't ask again … in {dir}" clause points at, since the allowlist is
-    /// per project (`docs/tools/permissions.md`, `docs/extensions/mcp.md`). `None` until the
-    /// boundary injects the session info.
+    /// The project directory a permission rule's "don't ask again … in
+    /// {dir}" clause points at, since the allowlist is per project
+    /// (`docs/tools/permissions.md`, `docs/extensions/mcp.md`): the one the
+    /// rules are kept for ([`App::set_rules_dir`]), else the one the footer
+    /// names. `None` until the boundary injects the session info.
     #[must_use]
     pub fn project_dir(&self) -> Option<&str> {
-        self.session.as_ref().map(|info| info.cwd.as_str())
+        self.rules_dir
+            .as_deref()
+            .or_else(|| self.session.as_ref().map(|info| info.cwd.as_str()))
+    }
+
+    /// Name `dir` as the directory the permission rules are kept for, when
+    /// it is not the working directory: after a `/worktree` switch they stay
+    /// with the directory the run started in (`docs/sessions/worktree.md`).
+    pub fn set_rules_dir(&mut self, dir: Option<String>) {
+        self.rules_dir = dir;
     }
 
     pub fn set_session_info(&mut self, model: impl Into<String>, cwd: impl Into<String>) {

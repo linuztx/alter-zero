@@ -2102,7 +2102,14 @@ impl MonitorHandle {
     /// session is announced, and (unless `now`) the last send was at least
     /// [`SCREEN_EVENT_INTERVAL`] ago.
     fn send_screen(&self, pacer: &mut ScreenPacer, now: bool) {
-        if !pacer.dirty || self.input.is_none() || !self.io.announced() {
+        if !pacer.dirty || self.input.is_none() {
+            return;
+        }
+        if !self.io.announced() {
+            // The announcement sends the screen as it stands
+            // ([`BackgroundRegistry::announce`]), so a change seen before it
+            // is not owed: sent again after it, it would be a second copy.
+            pacer.dirty = false;
             return;
         }
         if !now
@@ -3623,16 +3630,25 @@ mod tests {
         let _ = io.end_wait();
         assert!(drain(&mut rx, Duration::from_millis(100)).is_empty());
         reg.announce(&task.id);
-        let events = drain(&mut rx, Duration::from_millis(200));
+        // Past the monitor's next idle look (MONITOR_POLL_MAX at most): it saw
+        // the prompt arrive before the announcement and could not send it
+        // then, and the announcement has sent it since.
+        let events = drain(&mut rx, MONITOR_POLL_MAX + Duration::from_millis(300));
         assert!(
             matches!(&events[0], BgEvent::Started { id, from_model: true, .. } if *id == task.id),
             "{events:?}"
         );
-        assert!(
-            events
-                .iter()
-                .any(|e| matches!(e, BgEvent::Screen { text, .. } if text == "ready>")),
-            "the screen as it stands: {events:?}"
+        let screens: Vec<&str> = events
+            .iter()
+            .filter_map(|e| match e {
+                BgEvent::Screen { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            screens,
+            ["ready>"],
+            "the screen as it stands, once: {events:?}"
         );
         reg.announce(&task.id);
         assert!(

@@ -173,6 +173,16 @@ struct Prepared {
     system_prompt: SystemPromptFlags,
 }
 
+/// The process's working directory when it is not `launch_dir`, where the
+/// launching shell stands: after `-C` or a `/worktree` switch. The commands
+/// that bring a session back, the exit hint's and herdr's, start there, since
+/// `--resume` resumes where it is run (`docs/sessions/worktree.md`).
+pub(crate) fn dir_if_moved(launch_dir: Option<&Path>) -> Option<PathBuf> {
+    std::env::current_dir()
+        .ok()
+        .filter(|dir| Some(dir.as_path()) != launch_dir)
+}
+
 /// The working directory, the system prompt flags' texts, the conversation
 /// and — for a headless run — the prompt, resolved in that order, in cooked
 /// mode, before anything starts.
@@ -192,6 +202,13 @@ fn prepare(
             "Cannot run in {}: {err}",
             dir.display()
         )));
+    }
+    // …and a relative `ALTER_ZERO_*_DIR` or `_FILE` path is read from here
+    // for the whole run, so a `/worktree` switch, which moves the working
+    // directory, leaves the config home, the conversations and the rest
+    // where they were (docs/sessions/worktree.md).
+    if let Ok(dir) = std::env::current_dir() {
+        alter_zero::env_paths::anchor(dir);
     }
     // After `-C`, so a relative path is read where the run happens.
     let system_prompt = SystemPromptFlags {
@@ -289,16 +306,24 @@ fn resolve_session(start: SessionStart, headless: bool) -> Result<Option<Startup
 /// TUI shows it read-only, while a headless run, with no one to press R,
 /// refuses it before reading a line (`docs/cli/headless.md`).
 fn load_session(path: PathBuf, headless: bool) -> Result<StartupSession, String> {
+    take_session(path, headless).map(|loaded| StartupSession::Load(Box::new(loaded)))
+}
+
+/// [`load_session`]'s lock and read, for whoever opens a conversation
+/// before its session exists: the launch, and a `/worktree` switch that
+/// resumes the conversation recorded in another checkout
+/// (`docs/sessions/worktree.md`).
+pub(crate) fn take_session(path: PathBuf, headless: bool) -> Result<LoadedSession, String> {
     let lock = session_lock::acquire(&path);
     if headless && lock.is_err() {
         return Err(open_elsewhere_refusal(&path));
     }
     let rollout = load_rollout(&path)?;
-    Ok(StartupSession::Load(Box::new(LoadedSession {
+    Ok(LoadedSession {
         path,
         rollout,
         lock,
-    })))
+    })
 }
 
 /// What a headless run says of the conversation at `path` that another

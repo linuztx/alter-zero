@@ -267,19 +267,43 @@ const LINK_ID_MAX: u32 = 0x7F_FFFF;
 /// The process-global URL interner (append-only; render cache, not app
 /// state). `ids` and `urls` grow in lockstep: `urls[id - 1]` is the URL
 /// behind `id`.
+#[derive(Default)]
 struct Interner {
     ids: HashMap<Arc<str>, u32>,
     urls: Vec<Arc<str>>,
 }
 
-fn interner() -> &'static Mutex<Interner> {
+fn with_interner<T>(f: impl FnOnce(&mut Interner) -> T) -> Option<T> {
+    #[cfg(test)]
+    let f = match TEST_INTERNER.with_borrow_mut(|slot| match slot {
+        Some(interner) => Ok(f(interner)),
+        None => Err(f),
+    }) {
+        Ok(value) => return Some(value),
+        Err(f) => f,
+    };
     static INTERNER: OnceLock<Mutex<Interner>> = OnceLock::new();
-    INTERNER.get_or_init(|| {
-        Mutex::new(Interner {
-            ids: HashMap::new(),
-            urls: Vec::new(),
-        })
-    })
+    let mut guard = INTERNER.get_or_init(Mutex::default).lock().ok()?;
+    Some(f(&mut guard))
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_INTERNER: std::cell::RefCell<Option<Interner>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Give both sides of a differential render test the same fresh interner,
+/// isolated from other tests that may settle its still-forming URLs.
+#[cfg(test)]
+pub(crate) fn with_test_interner<T>(f: impl FnOnce() -> T) -> T {
+    struct Restore(Option<Interner>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            TEST_INTERNER.replace(self.0.take());
+        }
+    }
+    let _restore = Restore(TEST_INTERNER.replace(Some(Interner::default())));
+    f()
 }
 
 /// Intern `url`, returning its stable id — the same URL always gets the same
@@ -293,21 +317,22 @@ fn intern(url: &str) -> Option<u32> {
 /// `url`'s id — added to the interner when it is not in yet and `add` says
 /// so, else `None` for a URL never interned.
 fn id_of(url: &str, add: bool) -> Option<u32> {
-    let mut guard = interner().lock().ok()?;
-    if let Some(&id) = guard.ids.get(url) {
-        return Some(id);
-    }
-    if !add {
-        return None;
-    }
-    let next = u32::try_from(guard.urls.len()).ok()?.checked_add(1)?;
-    if next > LINK_ID_MAX {
-        return None;
-    }
-    let url: Arc<str> = Arc::from(url);
-    guard.urls.push(Arc::clone(&url));
-    guard.ids.insert(url, next);
-    Some(next)
+    with_interner(|interner| {
+        if let Some(&id) = interner.ids.get(url) {
+            return Some(id);
+        }
+        if !add {
+            return None;
+        }
+        let next = u32::try_from(interner.urls.len()).ok()?.checked_add(1)?;
+        if next > LINK_ID_MAX {
+            return None;
+        }
+        let url: Arc<str> = Arc::from(url);
+        interner.urls.push(Arc::clone(&url));
+        interner.ids.insert(url, next);
+        Some(next)
+    })?
 }
 
 /// Test-only: every URL interned so far that `url` starts with — `url`
@@ -317,18 +342,20 @@ fn id_of(url: &str, add: bool) -> Option<u32> {
 /// about the prefixes of a URL only it renders rather than counting entries.
 #[cfg(test)]
 pub(crate) fn interned_prefixes_of(url: &str) -> Vec<String> {
-    let guard = interner().lock().expect("the interner lock");
-    guard
-        .urls
-        .iter()
-        .filter(|entry| {
-            url.starts_with(&***entry)
-                && entry
-                    .find("://")
-                    .is_some_and(|scheme| entry.len() > scheme + "://".len())
-        })
-        .map(ToString::to_string)
-        .collect()
+    with_interner(|interner| {
+        interner
+            .urls
+            .iter()
+            .filter(|entry| {
+                url.starts_with(&***entry)
+                    && entry
+                        .find("://")
+                        .is_some_and(|scheme| entry.len() > scheme + "://".len())
+            })
+            .map(ToString::to_string)
+            .collect()
+    })
+    .expect("the interner lock")
 }
 
 /// The URL behind an interned id ([`carrier_id`]'s other half). `None` for an
@@ -339,8 +366,7 @@ pub fn link_url(id: u32) -> Option<Arc<str>> {
     if id == 0 {
         return None;
     }
-    let guard = interner().lock().ok()?;
-    guard.urls.get(id as usize - 1).cloned()
+    with_interner(|interner| interner.urls.get(id as usize - 1).cloned())?
 }
 
 /// `style` carrying `url` as its link target: the URL is interned and its id

@@ -304,8 +304,11 @@ page's grammar errors take the same shape over its six usage lines, the
 - `help(page, style)` / `usage_error(page, message, style)` — the two
   pages above, in either style; `colour_enabled(no_color, term)` the
   colour rule.
-- `resume_hint(bin, id)` — the exit hint exactly as shown above (two lines,
-  no indent). `bin_name(arg0)` derives the printed program name from how the
+- `resume_hint(bin, id, dir)` — the exit hint exactly as shown above (two
+  lines, no indent). `dir` is the session's directory when the shell is not
+  in it, and the command then reads `{bin} -C {dir} --resume {id}`, the
+  directory quoted for a POSIX shell when it needs it
+  (`docs/sessions/worktree.md`). `bin_name(arg0)` derives the printed program name from how the
   user actually invoked it (a renamed or symlinked install echoes the name
   that was run), falling back to `alter-zero`.
 
@@ -393,8 +396,11 @@ page's grammar errors take the same shape over its six usage lines, the
   create means an empty session has no file, no id, and prints nothing;
   a `/clear`ed-then-idle session likewise). `tui_main` prints it **after**
   `term.restore()` so the two lines land below the box in normal terminal
-  flow, through `cli::resume_hint` with the invoked bin name. A run that
-  errored out surfaces its error instead (no hint).
+  flow, through `cli::resume_hint` with the invoked bin name. `main` reads
+  the working directory before `-C` applies, and passes the directory the
+  session ended in when it differs: after `-C` or a `/worktree` switch the
+  shell is still where it was, and `--resume` resumes where it is run. A run
+  that errored out surfaces its error instead (no hint).
 
 ## Known divergences from Claude Code
 
