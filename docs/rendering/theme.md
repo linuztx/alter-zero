@@ -508,9 +508,10 @@ the saved theme.
   on a list a quarter as wide, and its split stacks the preview on every
   terminal narrower than 94 columns. The swatches and the ✓ stay, because
   codex's names carry no colour and ours compare palettes at a glance.
-  There is no title: `/theme` keeps the family's `❯`-filter frame, which has
-  none, and the caption over the preview is codex's header moved to where it
-  names what is shown. And ↑/↓ don't switch the theme live: codex re-themes
+  The page opens on the family's header (`Select theme` over its dim
+  subtitle, `picker_header`), and codex's header — a bold title over a dim
+  subtitle — moves to the caption over the preview, where it names what is
+  shown. And ↑/↓ don't switch the theme live: codex re-themes
   its whole screen per keystroke and restores it on Esc, but here a switch
   is a purge rebuild of the whole conversation, so the preview wears the
   highlighted theme and Enter applies it.
@@ -523,17 +524,17 @@ the saved theme.
   come from the palette), and `/mascot` and `/spinner` remain the pickers
   for the glyphs.
 - **Why do the page titles wear the banner's gradient?** Every titled
-  composer-replacing page — `/hooks`, `/mcp`, `/skills`, the startup review,
-  `/export`, the ↓ manager, `/login`'s titled pages, `/donate`, `/secrets`
-  — headlines in one dress, bold and washed accent → link across the
-  title's own width (`ui::header::page_title_line`, over
-  `page_title_spans`, which `/donate` uses beside its heart). A flat accent
+  composer-replacing page headlines in one dress, bold and washed accent →
+  link across the title's own width (`ui::header::page_title_line`, over
+  `page_title_spans`, which `/donate` uses beside its heart; the tests
+  check it with `wears_the_title_dress`). A flat accent
   was a colour the pages shared; the gradient is the banner's own look, so
   a page reads as part of the app it opened in and follows `/theme` the way
-  the banner does. `/skills` is the one `❯`-filter picker with a title (its
-  header counts the skills, `docs/extensions/skills.md`); the others that open on a
-  `❯` filter (`/model`, `/settings`, `/theme`, `/mascot`, `/spinner`) have
-  no title to dress. The full-screen `/resume` picker wears the same title;
+  the banner does. The pickers that open on a `❯` filter wear it too:
+  `picker_header` puts the title (`Select model`, `Settings`, `Select
+  theme`, `Select mascot`, `Select spinner`) over a dim subtitle saying what
+  a choice changes, and `/skills` puts its own over a count of the skills
+  (`docs/extensions/skills.md`). The full-screen `/resume` picker wears the same title;
   the full-screen pagers (Ctrl+O, Ctrl+D) keep their slash-tiled header.
 
 ## API
