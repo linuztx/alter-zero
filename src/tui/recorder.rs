@@ -480,7 +480,7 @@ impl SessionRecorder {
         // listed as the link, so the link moves, as Ctrl+A moves it, and the
         // file it leads to stays where it is.
         let entry = match &self.opened_through {
-            Some(link) if link.starts_with(root) => link.as_path(),
+            Some(link) if super::resume::in_sessions_root(root, link) => link.as_path(),
             _ => path.as_path(),
         };
         let to = super::resume::archive_held_session(root, entry)?;
@@ -1207,6 +1207,47 @@ mod tests {
         assert!(moved.file_type().is_symlink(), "the link moved");
         assert!(file.exists(), "the file stays where it is");
         assert_eq!(recorder.active_path(), Some(file.as_path()));
+    }
+
+    /// The link is known by where it sits, however its path was spelled:
+    /// opened through another name for the sessions folder (`--resume` with
+    /// a path through a linked folder), the link still moves.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_opened_by_another_spelling_of_its_folder_archives_the_link() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().join("sessions");
+        let rel = session::rollout_rel_path((2026, 12, 6), (10, 0, 0), "x");
+        let name = rel.file_name().expect("a name");
+        let file = dir.path().join("kept").join(name);
+        std::fs::create_dir_all(file.parent().expect("a folder")).expect("folder");
+        std::fs::write(&file, "").expect("write");
+        let link = root.join(&rel);
+        std::fs::create_dir_all(link.parent().expect("a folder")).expect("folder");
+        std::os::unix::fs::symlink(&file, &link).expect("symlink");
+        let alias = dir.path().join("alias");
+        std::os::unix::fs::symlink(&root, &alias).expect("symlink");
+        let opened = alias.join(&rel);
+        let lock = session_lock::acquire(&opened).expect("free");
+        let mut recorder = recorder(&root);
+        recorder.adopt(
+            opened,
+            meta("x"),
+            0,
+            false,
+            Vec::new(),
+            Vec::new(),
+            0,
+            None,
+            true,
+            None,
+            lock,
+        );
+        let to = recorder.archive().expect("archived");
+        assert_eq!(to, root.join("archived").join(name));
+        let moved = std::fs::symlink_metadata(&to).expect("moved");
+        assert!(moved.file_type().is_symlink(), "the link moved");
+        assert!(file.exists(), "the file stays where it is");
     }
 
     /// A link kept outside the sessions folders is the user's own, not what

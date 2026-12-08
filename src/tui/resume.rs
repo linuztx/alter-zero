@@ -309,6 +309,20 @@ fn same_dir(a: &Path, b: &Path) -> bool {
     }
 }
 
+/// Whether the entry at `path` sits in a folder under the sessions `root`,
+/// however either is spelled: the entry's folder and the root compared
+/// resolved where both resolve, as written otherwise. The entry itself is
+/// not resolved, since a link there leads out.
+pub(crate) fn in_sessions_root(root: &Path, path: &Path) -> bool {
+    let Some(dir) = path.parent() else {
+        return false;
+    };
+    match (std::fs::canonicalize(dir), std::fs::canonicalize(root)) {
+        (Ok(dir), Ok(root)) => dir.starts_with(root),
+        _ => dir.starts_with(root),
+    }
+}
+
 /// A file may be archived only if [`restore_session`] could put it back:
 /// restoring goes by the date in its name.
 fn restorable(path: &Path) -> Result<(), String> {

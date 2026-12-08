@@ -100,8 +100,11 @@ swallow the Ctrl+B.
    a link in the sessions folders is listed as that link
    (`docs/sessions/resume.md`), so the link moves, as Ctrl+A moves it, and
    the file it leads to stays where it is; a link kept anywhere else is the
-   user's own, and the file moves. The recorder then names the file where
-   it now is, so the `SessionEnd` below points at it.
+   user's own, and the file moves. Where the link sits is read from its
+   folder resolved (`tui::resume::in_sessions_root`), so a `--resume` path
+   that reaches it through another name for the folder still finds it. The
+   recorder then names the file where it now is, so the `SessionEnd` below
+   points at it.
 3. On success, the App is wiped as `/clear` wipes it
    (`App::conversation_archived`), and `/clear`'s boundary routine runs:
    the running turn is cancelled and detached, background shells and
@@ -161,7 +164,8 @@ succeeds and the new conversation starts.
   writes nothing more to it, refuses a read-only conversation or one never
   saved, and leaves a conversation whose move failed recording where it was;
   it moves the link a conversation was opened through in the sessions
-  folders, never a relative one, and the file for a link kept elsewhere.
+  folders, however its path was spelled, never a relative one, and the file
+  for a link kept elsewhere.
 - Smoke phase `186-archive.sh`: `/archive` with nothing said is refused and
   records nothing; after a turn, No keeps the conversation and its file; Yes
   clears the screen and its scrollback, confirms with the toast, and leaves
