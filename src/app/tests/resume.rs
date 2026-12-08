@@ -312,6 +312,11 @@ fn a_moved_session_keeps_what_was_read_of_it_and_the_next_one_is_read() {
     assert!(app.resume_picker.as_ref().unwrap().excerpts.len() == 1);
 }
 
+/// The notice in the picker's search line, if any.
+fn notice(app: &App) -> Option<&ResumeNotice> {
+    app.resume_picker.as_ref().unwrap().notice.as_ref()
+}
+
 #[test]
 fn a_refused_move_shows_until_the_next_key() {
     // The boundary's reason for not moving a session takes the search
@@ -319,16 +324,44 @@ fn a_refused_move_shows_until_the_next_key() {
     let mut app = archive_app();
     app.set_resume_picker_error("This conversation is open in another app");
     assert_eq!(
-        app.resume_picker.as_ref().unwrap().error.as_deref(),
-        Some("This conversation is open in another app")
+        notice(&app),
+        Some(&ResumeNotice {
+            text: "This conversation is open in another app".into(),
+            failed: true,
+        })
     );
     app.on_key(key(KeyCode::Char('t')));
-    let picker = app.resume_picker.as_ref().unwrap();
-    assert_eq!(picker.error, None);
-    assert_eq!(picker.query, "t");
+    assert_eq!(notice(&app), None);
+    assert_eq!(app.resume_picker.as_ref().unwrap().query, "t");
     app.close_resume_picker();
     app.set_resume_picker_error("too late");
     assert!(app.resume_picker.is_none());
+}
+
+#[test]
+fn a_move_says_what_it_did_until_the_next_key() {
+    // A moved session leaves the list it was in, so the search line says
+    // where it went, by its title, until the next key.
+    let mut app = archive_app();
+    app.session_moved(Path::new("a"), PathBuf::from("archived/a"), true);
+    assert_eq!(
+        notice(&app),
+        Some(&ResumeNotice {
+            text: "Archived “one”".into(),
+            failed: false,
+        })
+    );
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(notice(&app), None);
+    app.session_moved(Path::new("z"), PathBuf::from("2026/z"), false);
+    assert_eq!(
+        notice(&app).map(|notice| notice.text.as_str()),
+        Some("Restored “put away”")
+    );
+    // A path the picker doesn't list says nothing.
+    app.on_key(key(KeyCode::Down));
+    app.session_moved(Path::new("gone"), PathBuf::from("x"), false);
+    assert_eq!(notice(&app), None);
 }
 
 /// The open transcript preview of the picker.

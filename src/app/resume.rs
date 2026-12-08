@@ -164,6 +164,17 @@ pub enum ResumePreviewState {
     Unreadable,
 }
 
+/// The line that takes the `/resume` picker's search line until the next
+/// key: what a Ctrl+A did, or why the boundary could not do it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResumeNotice {
+    /// What happened, in a few words.
+    pub text: String,
+    /// Whether it says why a move failed (painted in the error colour)
+    /// rather than what was done.
+    pub failed: bool,
+}
+
 /// The `/resume` picker's transcript preview (Ctrl+T): the whole
 /// conversation of one session, paged like the Ctrl+O transcript, over the
 /// list it returns to. The rendered rows stay at the boundary, which draws
@@ -237,9 +248,9 @@ pub struct ResumePicker {
     /// what the frozen ages count back from, so the expanded row can date
     /// them. Injected at open; `0` until then.
     pub now: i64,
-    /// Why the boundary could not archive or restore a session, shown in the
-    /// search line's place until the next key.
-    pub error: Option<String>,
+    /// What Ctrl+A just did, or why the boundary could not do it, shown in
+    /// the search line's place until the next key.
+    pub notice: Option<ResumeNotice>,
     /// The transcript preview Ctrl+T opened over the list, if any.
     pub preview: Option<ResumePreview>,
 }
@@ -392,8 +403,8 @@ impl App {
         let Some(picker) = self.resume_picker.as_mut() else {
             return Action::None;
         };
-        // A refusal shows until the next key, which then does its own work.
-        picker.error = None;
+        // A notice shows until the next key, which then does its own work.
+        picker.notice = None;
         if picker.preview.is_some() {
             return Self::on_key_resume_preview(picker, key);
         }
@@ -649,7 +660,9 @@ impl App {
     /// The boundary moved the session file at `from` to `to`: put away in
     /// the `archived/` folder (`archived`) or back in its dated one. The
     /// session changes lists under its new path and takes what was read of
-    /// it along; the highlight keeps its row, clamped to the list, and the
+    /// it along, the search line says where it went, by its title, until the
+    /// next key ([`ResumePicker::notice`]); the highlight keeps its row,
+    /// clamped to the list, and the
     /// read the expanded row needs next is handed back
     /// ([`resume_excerpt_request`]). A read still out for the old path is
     /// let go, its answer dropped. A path the picker doesn't list changes
@@ -664,6 +677,11 @@ impl App {
             .find(|session| session.path == from)?;
         session.path.clone_from(&to);
         session.archived = archived;
+        let done = if archived { "Archived" } else { "Restored" };
+        picker.notice = Some(ResumeNotice {
+            text: format!("{done} “{}”", session.preview),
+            failed: false,
+        });
         if let Some(excerpt) = picker.excerpts.remove(from) {
             picker.excerpts.insert(to, excerpt);
         }
@@ -681,7 +699,10 @@ impl App {
     /// the picker has closed.
     pub fn set_resume_picker_error(&mut self, message: &str) {
         if let Some(picker) = self.resume_picker.as_mut() {
-            picker.error = Some(message.to_string());
+            picker.notice = Some(ResumeNotice {
+                text: message.to_string(),
+                failed: true,
+            });
         }
     }
 

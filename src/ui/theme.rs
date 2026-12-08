@@ -1225,6 +1225,11 @@ pub(super) fn resume_selected_bg() -> Color {
     palette().selection_bg
 }
 
+/// What Ctrl+A just did, in the search line's place: the success green.
+pub(super) fn resume_notice_color() -> Color {
+    palette().success
+}
+
 /// The Tab-focused toolbar control's chosen value: the accent chip, the
 /// ↓-focused footer segment's pair.
 pub(super) fn resume_focus_bg() -> Color {

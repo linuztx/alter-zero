@@ -5,13 +5,15 @@
 # sessions root's `archived/` folder (docs/sessions/resume.md): its row
 # leaves the list, and the toolbar's Status control lists it under Archived.
 # There, Ctrl+A moves it back to the dated folder its name dates it to, and
-# Enter moves it back and resumes it. A conversation another alter-zero has
-# open stays where it is, and the picker says why in red where the search
-# was. Two sessions are written by hand in a directory of the phase's own:
-#   1. Ctrl+A on the first moves its file to `archived/`, and only the
-#      second is listed;
+# Enter moves it back and resumes it. Each move is said where the search
+# was, until the next key. A conversation another alter-zero has open stays
+# where it is, and the picker says why in red where the search was. Two
+# sessions are written by hand in a directory of the phase's own:
+#   1. Ctrl+A on the first moves its file to `archived/`, only the second is
+#      listed, and the search line says which one went;
 #   2. Tab, → shows the Archived list with the first, whose hint is
-#      `ctrl+a restore`; Ctrl+A moves it back to its dated folder;
+#      `ctrl+a restore`; Ctrl+A moves it back to its dated folder, and the
+#      search line says so;
 #   3. ← back to Active, Ctrl+A puts it away again, → and Enter resume it:
 #      the conversation repainted inline, its file back in its dated folder;
 #   4. a second alter-zero's picker, while the first has that conversation
@@ -66,7 +68,8 @@ poll 5 a183_in_archive "$A183_FIRST" || fail "Ctrl+A did not move the session's 
 a183_archived="$(wait_pane 5 "$S183" -F "1 / 1 · 100%")"
 dump "Ctrl+A — the first session put away" "$a183_archived"
 expect_has "$a183_archived" -F "› the second conversation" "the next session is not highlighted"
-expect_lacks "$a183_archived" -F "the first conversation" "the archived session is still listed"
+expect_has "$a183_archived" -F "Archived “the first conversation”" "the search line does not say which session went"
+expect_lacks "$a183_archived" -E "^ +(› )?the first conversation" "the archived session is still listed"
 
 # 2. The Archived list, and Ctrl+A there puts it back.
 keys "$S183" Tab Right
@@ -78,6 +81,7 @@ keys "$S183" C-a
 poll 5 a183_in_day "$A183_FIRST" || fail "Ctrl+A under Archived did not move the file back to its dated folder"
 a183_empty="$(wait_pane 5 "$S183" -F "No archived sessions")"
 dump "Ctrl+A — restored, the archive empty" "$a183_empty"
+expect_has "$a183_empty" -F "Restored “the first conversation”" "the search line does not say which session came back"
 
 # 3. Away again, then Enter under Archived resumes it.
 keys "$S183" Left

@@ -16,7 +16,8 @@ release heading when a version is cut.
 
 - **Archive conversations in `/resume`.** **Ctrl+A** takes the highlighted
   conversation out of the list by moving its file to
-  `~/.alter-zero/sessions/archived/`. The picker's new **Status** control
+  `~/.alter-zero/sessions/archived/`, and the search line says which one
+  went until your next key. The picker's new **Status** control
   lists the archived ones, where **Ctrl+A** puts one back and **Enter** puts
   it back and resumes it. A conversation that is open in another terminal
   stays where it is, and the picker says why.

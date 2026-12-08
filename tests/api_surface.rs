@@ -110,6 +110,7 @@ use alter_zero::app::{
     ResumeDensity,
     ResumeExcerpt,
     ResumeFilter,
+    ResumeNotice,
     ResumePicker,
     ResumePreview,
     ResumePreviewState,

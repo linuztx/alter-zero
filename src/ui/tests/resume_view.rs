@@ -2,13 +2,13 @@
 
 use super::*;
 use crate::app::{
-    PathDisplay, ResumeControl, ResumeDensity, ResumeExcerpt, ResumeFilter, ResumePreviewState,
-    ResumeRepo, ResumeSort, ResumeStatus,
+    PathDisplay, ResumeControl, ResumeDensity, ResumeExcerpt, ResumeFilter, ResumeNotice,
+    ResumePreviewState, ResumeRepo, ResumeSort, ResumeStatus,
 };
 use crate::session::{ExcerptLine, SessionSummary};
 use crate::ui::theme::{
     ai_color, error_color, menu_dim_color, menu_selected_color, model_id_color, resume_choice_bg,
-    resume_focus_bg, resume_focus_fg, resume_selected_bg,
+    resume_focus_bg, resume_focus_fg, resume_notice_color, resume_selected_bg,
 };
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -240,12 +240,29 @@ fn a_refusal_takes_the_search_lines_place_in_red() {
     // Why a session could not be archived or restored shows where the search
     // was, cut to the width, until the next key clears it.
     let mut app = resume_app(&["hello"]);
-    app.resume_picker.as_mut().unwrap().error =
-        Some("This conversation is open in another app".into());
+    app.resume_picker.as_mut().unwrap().notice = Some(ResumeNotice {
+        text: "This conversation is open in another app".into(),
+        failed: true,
+    });
     let buf = render(&app, 80, 24);
     assert_eq!(rows(&buf)[4], "  This conversation is open in another app");
     assert_eq!(buf[(2, 4)].fg, error_color());
     assert_eq!(rows(&render(&app, 24, 24))[4], "  This conversation is …");
+}
+
+#[test]
+fn what_ctrl_a_did_takes_the_search_lines_place_in_green() {
+    // A session archived or restored leaves the list it was in; the search
+    // line says where it went, in the notice colour, until the next key.
+    let mut app = resume_app(&["hello"]);
+    app.resume_picker.as_mut().unwrap().notice = Some(ResumeNotice {
+        text: "Archived “hello”".into(),
+        failed: false,
+    });
+    let buf = render(&app, 80, 24);
+    assert_eq!(rows(&buf)[4], "  Archived “hello”");
+    assert_eq!(buf[(2, 4)].fg, resume_notice_color());
+    assert_ne!(resume_notice_color(), error_color());
 }
 
 /// `app` with its first session put away, listing the archived sessions.

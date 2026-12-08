@@ -60,8 +60,9 @@ directory it ran in.
   is offered inside a git checkout: it lists the conversations from any
   directory of the repository and any of its worktrees.
 - **Ctrl+A** archives the highlighted conversation, to keep the list short:
-  its file moves to `~/.alter-zero/sessions/archived/`, and it's listed under
-  **Archived** instead. There, **Ctrl+A** puts it back, and **Enter** puts it
+  its file moves to `~/.alter-zero/sessions/archived/`, the search line says
+  which one went, and it's listed under **Archived** instead. There,
+  **Ctrl+A** puts it back, and **Enter** puts it
   back and resumes it. A conversation that is open in another terminal can't
   be archived or put back until it's closed there.
 - **Enter** resumes. **Esc** clears the search and keeps your place, then closes

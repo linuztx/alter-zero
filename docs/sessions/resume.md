@@ -304,9 +304,12 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   a read still out for the old path is let go (its answer then matches no
   `reading` and is dropped), the highlight keeps its row, clamped to the
   list — the next session moves up under it — and the read the expanded row
-  needs next is handed back. Or it answers with
-  `set_resume_picker_error(message)`: `error`, shown in the search line's
-  place until the next key, which clears it before doing its own work.
+  needs next is handed back, and the search line says where it went —
+  `Archived “{title}”` or `Restored “{title}”` — since the row has left the
+  list it was in. Or it answers with `set_resume_picker_error(message)`, a
+  failed notice. Either is `notice` (`ResumeNotice { text, failed }`),
+  shown in the search line's place until the next key, which clears it
+  before doing its own work.
 - **The transcript preview** (Ctrl+T): the highlighted session's whole
   conversation, in the picker's own frame. Ctrl+T sets `preview:
   Some(ResumePreview { path, state: Loading, scroll, follow, moves })` and
@@ -498,8 +501,9 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   (`Filter: Cwd   Status: Active   Sort: Updated`), then only the focused
   control's.
 - **Search line.** The dim `Type to search`, or `Search: ` and the query in
-  the accent — or, until the next key, why a session could not be archived
-  or restored, in the error colour, `…`-cut to the width.
+  the accent — or, until the next key, what Ctrl+A did (`Archived
+  “{title}”`, `Restored “{title}”`) in the success green, or why it could
+  not, in the error colour, `…`-cut to the width.
 - **Rows.** Two lines a session, a blank row between sessions. The first is
   the marker (`› `, spaces when unselected) and the preview, `…`-cut. The
   second is the **active sort key's** age padded to `RESUME_AGE_WIDTH` (12),
@@ -720,7 +724,8 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   resume it, and an empty list asks for nothing; a moved session changes
   lists under its new path, the highlight keeping its row, takes its read
   excerpt along, lets a read still out for it go and hands back the next
-  read; a refusal shows until the next key; Ctrl+T opens the highlighted
+  read, and says where it went until the next key; a refusal shows until the
+  next key; Ctrl+T opens the highlighted
   session's transcript preview and asks for it (an empty list asks for
   nothing), the preview takes only the answer for its own session, scrolls
   like the transcript pager once its transcript is there — a step waiting
@@ -752,7 +757,8 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   under its one line — and the `ctrl+e` hint following it; the `Repo` chip
   inside a checkout, chosen and compact, and the empty repository's
   placeholder; the `Status` chips, chosen and compact and focused alone, a
-  refusal in red in the search line's place, the archived list and its
+  refusal in red and what Ctrl+A did in green in the search line's place,
+  the archived list and its
   three empty states, and the `ctrl+a` hint following the status and
   leaving an empty list; the transcript preview — the session's title over
   its whole conversation, inset in the list's frame, a long output's
@@ -792,9 +798,10 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   message and the reply's closing line read from the file's tail — and a
   second Ctrl+E folds it.
   Phase 183 archives in the picker: of two rollouts written by hand, Ctrl+A
-  moves the highlighted one's file to `archived/` and the list keeps the
-  other; Tab and → list it under `Archived`, where Ctrl+A moves it back to
-  its dated folder; archived again, Enter there moves it back and resumes
+  moves the highlighted one's file to `archived/`, the list keeps the other
+  and the search line names the one that went; Tab and → list it under
+  `Archived`, where Ctrl+A moves it back to its dated folder, the search
+  line saying so; archived again, Enter there moves it back and resumes
   it, repainted inline; and a second instance's picker, while the first has
   that conversation open, refuses to archive it — the red line, the file in
   place — until the next key clears the line.

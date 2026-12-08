@@ -157,17 +157,22 @@ fn toolbar_line(picker: &ResumePicker, width: u16) -> Line<'static> {
 }
 
 /// The search row: the dim placeholder, or the prompt and the query typed —
-/// or, in their place until the next key, in red, why a session could not be
-/// archived or restored, cut to the `width`.
+/// or, in their place until the next key, what Ctrl+A just did, or in red
+/// why it could not, cut to the `width`.
 fn search_line(picker: &ResumePicker, width: u16) -> Line<'static> {
     let dim = Style::new().fg(menu_dim_color());
     let query = picker.query.as_str();
     let mut spans = vec![Span::raw(RESUME_INDENT)];
-    if let Some(error) = &picker.error {
+    if let Some(notice) = &picker.notice {
         let room = usize::from(width).saturating_sub(cols(RESUME_INDENT));
+        let color = if notice.failed {
+            error_color()
+        } else {
+            resume_notice_color()
+        };
         spans.push(Span::styled(
-            ellipsize(error, room),
-            Style::new().fg(error_color()),
+            ellipsize(&notice.text, room),
+            Style::new().fg(color),
         ));
     } else if query.is_empty() {
         spans.push(Span::styled(RESUME_SEARCH_PLACEHOLDER, dim));
