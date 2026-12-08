@@ -181,6 +181,7 @@ impl Session<'_> {
             Action::SaveResumeDensity(density) => self.save_resume_density(density),
             Action::LoadResumeExcerpt(path) => self.load_resume_excerpt(path),
             Action::LoadResumeTranscript(path) => self.load_resume_transcript(path),
+            Action::ListArchivedSessions => self.list_archived_sessions(),
             Action::ArchiveSession(path) => self.archive_picked_session(&path),
             Action::UnarchiveSession { path, resume } => {
                 self.unarchive_picked_session(&path, resume)?;

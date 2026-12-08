@@ -127,6 +127,13 @@ pub enum Action {
     /// and renders its transcript on a worker, answering with
     /// [`App::set_resume_preview`]. See `docs/sessions/resume.md`.
     LoadResumeTranscript(PathBuf),
+    /// The `/resume` picker's Status control turned to `Archived` for the
+    /// first time: the loop lists the sessions root's `archived/` folder, as
+    /// an open lists the dated ones, and hands them to
+    /// [`App::set_archived_sessions`]. Asked once a picker, so an open that
+    /// never looks at the archive never reads it. See
+    /// `docs/sessions/resume.md`.
+    ListArchivedSessions,
     /// Ctrl+A in the `/resume` picker: put the session at this path away in
     /// the sessions root's `archived/` folder. The loop moves the file,
     /// unless another alter-zero has it open, and answers with

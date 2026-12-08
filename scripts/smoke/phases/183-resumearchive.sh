@@ -11,9 +11,10 @@
 # sessions are written by hand in a directory of the phase's own:
 #   1. Ctrl+A on the first moves its file to `archived/`, only the second is
 #      listed, and the search line says which one went;
-#   2. Tab, → shows the Archived list with the first, whose hint is
-#      `ctrl+a restore`; Ctrl+A moves it back to its dated folder, and the
-#      search line says so;
+#   2. Tab, → shows the Archived list, read from the folder the first time
+#      it shows: the first, once, and one archived before the picker opened;
+#      the hint is `ctrl+a restore`; Ctrl+A moves the first back to its
+#      dated folder, and the search line says so;
 #   3. ← back to Active, Ctrl+A puts it away again, → and Enter resume it:
 #      the conversation repainted inline, its file back in its dated folder;
 #   4. a second alter-zero's picker, while the first has that conversation
@@ -32,6 +33,7 @@ A183_DAY="$SMOKE_SESSIONS/2020/01/02"
 A183_ARCHIVE="$SMOKE_SESSIONS/archived"
 A183_FIRST="rollout-2020-01-02T09-00-00-18318301.jsonl"
 A183_SECOND="rollout-2020-01-02T10-00-00-18318302.jsonl"
+A183_OLD="rollout-2020-01-02T08-00-00-18318303.jsonl"
 
 # a183_rollout FILE ID TEXT REPLY — a session from W183: its meta line, a
 # user message and a reply.
@@ -50,6 +52,11 @@ a183_in_day() { [ -f "$A183_DAY/$1" ] && [ ! -e "$A183_ARCHIVE/$1" ]; }
 mkdir -p "$A183_DAY"
 a183_rollout "$A183_FIRST" "18318301" "the first conversation" "the first reply"
 a183_rollout "$A183_SECOND" "18318302" "the second conversation" "the second reply"
+# One put away before the picker opens, which only the archive's read finds.
+a183_rollout "$A183_OLD" "18318303" "an older conversation" "an older reply"
+mkdir -p "$A183_ARCHIVE"
+mv "$A183_DAY/$A183_OLD" "$A183_ARCHIVE/$A183_OLD"
+touch -t 202001020900 "$A183_ARCHIVE/$A183_OLD"
 # The first was updated last, so it leads the list.
 touch -t 202001021100 "$A183_DAY/$A183_FIRST"
 touch -t 202001021000 "$A183_DAY/$A183_SECOND"
@@ -71,17 +78,21 @@ expect_has "$a183_archived" -F "› the second conversation" "the next session i
 expect_has "$a183_archived" -F "Archived “the first conversation”" "the search line does not say which session went"
 expect_lacks "$a183_archived" -E "^ +(› )?the first conversation" "the archived session is still listed"
 
-# 2. The Archived list, and Ctrl+A there puts it back.
+# 2. The Archived list, read the first time it shows — the session put
+# away, once, and the older one — and Ctrl+A there puts the first back.
 keys "$S183" Tab Right
-a183_list="$(wait_pane 5 "$S183" -F "› the first conversation")"
+a183_list="$(wait_pane 5 "$S183" -F "1 / 2 · 100%")"
 dump "Tab, → — the Archived list" "$a183_list"
+expect_has "$a183_list" -F "› the first conversation" "the session put away does not lead the Archived list"
+expect_has "$a183_list" -F "an older conversation" "the Archived list did not read the archive"
 expect_lacks "$a183_list" -F "the second conversation" "the Archived list shows an active session"
 expect_has "$a183_list" -F "ctrl+a restore" "the Archived list does not offer Ctrl+A to restore"
 keys "$S183" C-a
 poll 5 a183_in_day "$A183_FIRST" || fail "Ctrl+A under Archived did not move the file back to its dated folder"
-a183_empty="$(wait_pane 5 "$S183" -F "No archived sessions")"
-dump "Ctrl+A — restored, the archive empty" "$a183_empty"
-expect_has "$a183_empty" -F "Restored “the first conversation”" "the search line does not say which session came back"
+a183_restored="$(wait_pane 5 "$S183" -F "Restored “the first conversation”")"
+dump "Ctrl+A — restored, the older one left" "$a183_restored"
+expect_has "$a183_restored" -F "1 / 1 · 100%" "the restored session is still in the Archived list"
+expect_has "$a183_restored" -F "› an older conversation" "the older archived session is not highlighted"
 
 # 3. Away again, then Enter under Archived resumes it.
 keys "$S183" Left

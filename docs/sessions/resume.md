@@ -371,10 +371,8 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
 
 ### The loop (main.rs)
 
-- `Action::OpenResumePicker` → scan the dated folders (`list_sessions`)
-  and the `archived/` folder (`list_archived`: the same mtime order, caps
-  and head reads, each summary marked archived, the file being recorded left
-  out of both), `app.open_resume_picker(sessions)`,
+- `Action::OpenResumePicker` → scan the dated folders (`list_sessions`, the
+  file being recorded left out), `app.open_resume_picker(sessions)`,
   seed the density, the checkout (`tui::resume::picker_repo` — `git_info`'s
   few small reads of the cwd's `.git`, the repository and the top formatted
   as the recorder writes them, so they compare as recorded) and the clock,
@@ -412,6 +410,17 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   window settles against `ui::resume_preview_max_scroll`. Closing the picker
   or resuming drops the page too: it lives only as long as the preview, so
   a long conversation's rows are not kept once you go back.
+- `Action::ListArchivedSessions` — the Status control's first turn to
+  `Archived`, once a picker (`ResumePicker::archive_asked`), so an open
+  that never shows the archive never reads it → scan the `archived/`
+  folder (`list_archived`: the same mtime order, caps and head reads, each
+  summary marked archived, the file being recorded left out) and hand it
+  to `App::set_archived_sessions` with the listing's clock. Their ages move
+  back to the open's scan (`ResumePicker::now`), which the other rows' ages
+  and the expanded row's dates count from; one the picker already has —
+  put away from it before the archive was listed — is not listed twice; and
+  the expanded row's read, if the first archived session needs one,
+  starts.
 - `Action::ArchiveSession(path)` → `tui::resume::archive_session` moves the
   file into the sessions root's `archived/` folder (`RESUME_ARCHIVED_DIR`),
   and `Action::UnarchiveSession { path, resume }` →
@@ -647,7 +656,8 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   ids/names; ours is file-based, and the file you're writing is noise in a
   list of things to *return* to.
 - **No pagination**: the scan is
-  capped and loaded whole at open (a local dir, not an app-server).
+  capped and loaded whole at open — the archive at its first showing — (a
+  local dir, not an app-server).
   Type-to-search and the Filter/Status/Sort toolbar re-derive from what was
   loaded.
 - **The `Cwd` filter compares recorded cwd strings verbatim** (both sides are
@@ -734,7 +744,10 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   checkout the control skips `Repo`; Tab moves the toolbar
   focus round its three controls and BackTab back, and ←/→ toggle the
   focused control (`Created` re-orders by the start stamp, `Archived` lists
-  only the archived sessions); Ctrl+A asks to archive the highlighted
+  only the archived sessions, asking for them the first time, once a
+  picker; they join aged by the open's clock, one already moved there from
+  the picker listed once, and an expanded row asks for the first one's
+  read); Ctrl+A asks to archive the highlighted
   session, or under `Archived` to restore it, Enter there to restore and
   resume it, and an empty list asks for nothing; a moved session changes
   lists under its new path, the highlight keeping its row, takes its read
@@ -819,7 +832,9 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   Phase 183 archives in the picker: of two rollouts written by hand, Ctrl+A
   moves the highlighted one's file to `archived/`, the list keeps the other
   and the search line names the one that went; Tab and → list it under
-  `Archived`, where Ctrl+A moves it back to its dated folder, the search
+  `Archived` — the folder read then, the moved one listed once beside a
+  third put away before the picker opened — where Ctrl+A moves it back to
+  its dated folder, the search
   line saying so; archived again, Enter there moves it back and resumes
   it, repainted inline; and a second instance's picker, while the first has
   that conversation open, refuses to archive it — the red line, the file in

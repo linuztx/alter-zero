@@ -223,6 +223,119 @@ fn the_status_control_switches_between_the_active_and_the_archived_sessions() {
     assert_eq!(focus(&app), ResumeControl::Sort);
 }
 
+/// An archived session at `path` as the boundary lists it, aged `secs`
+/// (updated) and `secs + 7_000` (created) at the listing's clock.
+fn archived_summary(path: &str, preview: &str, secs: u64) -> crate::session::SessionSummary {
+    crate::session::SessionSummary {
+        updated_secs: secs,
+        created_secs: secs + 7_000,
+        archived: true,
+        ..summary(path, preview)
+    }
+}
+
+#[test]
+fn the_archive_is_listed_on_the_first_switch_to_archived() {
+    // An open lists the active sessions only: the archived ones are asked
+    // for when the Status control first turns to them, once a picker.
+    let mut app = picker_app(&[("a", "one"), ("b", "two")]);
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(
+        app.on_key(key(KeyCode::Right)),
+        Action::ListArchivedSessions
+    );
+    assert_eq!(
+        app.resume_picker.as_ref().unwrap().status,
+        ResumeStatus::Archived
+    );
+    assert!(listed(&app).is_empty(), "nothing listed until the answer");
+    assert_eq!(app.on_key(key(KeyCode::Left)), Action::None);
+    assert_eq!(
+        app.on_key(key(KeyCode::Right)),
+        Action::None,
+        "asked once a picker"
+    );
+}
+
+#[test]
+fn the_archive_joins_the_picker_aged_by_the_open_scans_clock() {
+    // Listed later than the open's scan, the archived sessions' ages are
+    // moved back to that scan's clock, which every row's age counts from
+    // and the expanded row dates them by.
+    let mut app = picker_app(&[("a", "one")]);
+    app.resume_picker.as_mut().unwrap().now = 1_000_000;
+    app.on_key(key(KeyCode::Tab));
+    app.on_key(key(KeyCode::Right));
+    app.set_archived_sessions(
+        vec![
+            archived_summary("archived/z", "put away", 400),
+            archived_summary("archived/y", "just now", 30),
+        ],
+        1_000_100,
+    );
+    assert_eq!(listed(&app), ["archived/y", "archived/z"]);
+    let picker = app.resume_picker.as_ref().unwrap();
+    let z = picker
+        .sessions
+        .iter()
+        .find(|session| session.path == Path::new("archived/z"))
+        .unwrap();
+    assert_eq!((z.updated_secs, z.created_secs), (300, 7_300));
+    let y = picker
+        .sessions
+        .iter()
+        .find(|session| session.path == Path::new("archived/y"))
+        .unwrap();
+    assert_eq!(y.updated_secs, 0, "touched since the open: now");
+    app.on_key(key(KeyCode::Left));
+    assert_eq!(listed(&app), ["a"], "the active list as it was");
+}
+
+#[test]
+fn a_session_archived_before_the_archive_is_listed_lists_once() {
+    // Put away from this picker before its archive was listed, a session
+    // is in the listing too: it shows once, as the picker already has it.
+    let mut app = picker_app(&[("a", "one"), ("b", "two")]);
+    app.session_moved(Path::new("a"), PathBuf::from("archived/a"), true);
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(
+        app.on_key(key(KeyCode::Right)),
+        Action::ListArchivedSessions
+    );
+    app.set_archived_sessions(
+        vec![
+            archived_summary("archived/a", "one", 300),
+            archived_summary("archived/old", "older", 9_000),
+        ],
+        0,
+    );
+    assert_eq!(listed(&app), ["archived/a", "archived/old"]);
+}
+
+#[test]
+fn an_expanded_row_reads_the_first_archived_session_once_it_is_listed() {
+    // Expanded, the highlighted row needs its latest messages: under an
+    // Archived list just arrived, that is the first archived session.
+    let mut app = picker_app(&[("a", "one")]);
+    app.on_key(ctrl('e'));
+    app.set_resume_excerpt(Path::new("a"), excerpt("done"));
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(
+        app.on_key(key(KeyCode::Right)),
+        Action::ListArchivedSessions
+    );
+    assert_eq!(
+        app.set_archived_sessions(vec![archived_summary("archived/z", "put away", 300)], 0),
+        Some(PathBuf::from("archived/z"))
+    );
+    // With no picker open, an answer changes nothing.
+    app.close_resume_picker();
+    assert_eq!(
+        app.set_archived_sessions(vec![archived_summary("archived/z", "put away", 300)], 0),
+        None
+    );
+}
+
 #[test]
 fn ctrl_a_archives_the_highlighted_session_and_restores_an_archived_one() {
     // The boundary moves the file; the picker says which. Under Archived,

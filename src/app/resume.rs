@@ -251,6 +251,10 @@ pub struct ResumePicker {
     /// What Ctrl+A just did, or why the boundary could not do it, shown in
     /// the search line's place until the next key.
     pub notice: Option<ResumeNotice>,
+    /// Whether the boundary was asked for the archived sessions, which an
+    /// open does not list: on the Status control's first turn to
+    /// `Archived` ([`Action::ListArchivedSessions`]), once a picker.
+    pub archive_asked: bool,
     /// The transcript preview Ctrl+T opened over the list, if any.
     pub preview: Option<ResumePreview>,
 }
@@ -508,6 +512,12 @@ impl App {
                             ResumeStatus::Active => ResumeStatus::Archived,
                             ResumeStatus::Archived => ResumeStatus::Active,
                         };
+                        // The archive is read the first time it is shown.
+                        if picker.status == ResumeStatus::Archived && !picker.archive_asked {
+                            picker.archive_asked = true;
+                            picker.selected = 0;
+                            return Action::ListArchivedSessions;
+                        }
                     }
                     ResumeControl::Sort => {
                         picker.sort = match picker.sort {
@@ -691,6 +701,36 @@ impl App {
         picker.selected = picker
             .selected
             .min(picker.matches().len().saturating_sub(1));
+        self.resume_excerpt_request()
+    }
+
+    /// The boundary listed the sessions root's archive
+    /// ([`Action::ListArchivedSessions`]) at `scanned_at` (Unix seconds):
+    /// the sessions join the picker, their ages moved back to the open's
+    /// scan ([`ResumePicker::now`]), which every other age counts from — one
+    /// touched since is `now` — and one the picker already has, put away
+    /// from it before the archive was listed, is not listed twice. Returns
+    /// the session the expanded row needs read next, if any. Nothing when
+    /// the picker has closed.
+    pub fn set_archived_sessions(
+        &mut self,
+        sessions: Vec<SessionSummary>,
+        scanned_at: i64,
+    ) -> Option<PathBuf> {
+        let picker = self.resume_picker.as_mut()?;
+        let later = u64::try_from(scanned_at.saturating_sub(picker.now)).unwrap_or(0);
+        for mut session in sessions {
+            if picker
+                .sessions
+                .iter()
+                .any(|known| known.path == session.path)
+            {
+                continue;
+            }
+            session.updated_secs = session.updated_secs.saturating_sub(later);
+            session.created_secs = session.created_secs.saturating_sub(later);
+            picker.sessions.push(session);
+        }
         self.resume_excerpt_request()
     }
 

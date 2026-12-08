@@ -444,12 +444,9 @@ impl Session<'_> {
     /// picker on the alternate screen, painted at once (the Ctrl+O
     /// no-black-flash pattern).
     pub(crate) fn open_resume_picker(&mut self) -> std::io::Result<()> {
-        let mut sessions = list_sessions(self.recorder.root(), self.recorder.active_path());
-        // The archived ones too, for the Status control's other list.
-        sessions.extend(list_archived(
-            self.recorder.root(),
-            self.recorder.active_path(),
-        ));
+        // The archived ones wait for the Status control's first turn to them
+        // (`list_archived_sessions`).
+        let sessions = list_sessions(self.recorder.root(), self.recorder.active_path());
         // The picker's cwd seeds its default Cwd filter — the same display
         // formatting the recorder writes into each session's meta line.
         let cwd = self.cwd.display().to_string();
@@ -473,6 +470,18 @@ impl Session<'_> {
         self.resume_preview = None;
         self.term.enter_overlay()?;
         self.draw_resume_picker()
+    }
+
+    /// The picker's Status control turned to Archived for the first time:
+    /// list the archive here, as an open lists the dated folders, and hand
+    /// it to the picker — whose expanded row may then need a read.
+    pub(crate) fn list_archived_sessions(&mut self) {
+        let sessions = list_archived(self.recorder.root(), self.recorder.active_path());
+        // The listing's clock, which its ages count back from.
+        let scanned_at = chrono::Utc::now().timestamp();
+        if let Some(next) = self.app.set_archived_sessions(sessions, scanned_at) {
+            self.load_resume_excerpt(next);
+        }
     }
 
     /// The expanded row needs the latest messages of the session at `path`:
