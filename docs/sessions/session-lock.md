@@ -105,6 +105,7 @@ The recorder (`src/tui/recorder.rs`) holds the lock with the file it writes:
 | A `/resume` pick, the startup picker's pick | `Session::resume_session` takes it before reading the file, so what is read is what this process will extend |
 | `/clear` | `start_new` lets the old conversation go |
 | `/fork` | `fork` lets the original go once its last record and its own pictures are written, and takes the fork's lock as it creates the fork's file (`docs/sessions/fork.md`) |
+| A `/worktree` switch | The session's end lets the conversation go, as a quit does. A conversation the switch resumes is locked as it is read, before the switch (`startup::take_session`, the read a `--resume` launch makes), and the lock rides `LoadedSession` into the next session; a carried or new conversation is locked by its first record (`docs/sessions/worktree.md`) |
 | A `/resume` of another conversation | The new lock is taken before the old one is dropped: `adopt` swaps them |
 | A pick of a conversation held elsewhere | `open_read_only` lets the conversation this process had go, as a `/clear` does, and holds nothing while it shows the other |
 | Quitting | `shutdown` writes the last records, then `let_go` lets the conversation go, before the `SessionEnd` hooks (a 2 s budget), the MCP teardown and the herdr release, so an R pressed elsewhere meanwhile takes it. The file is not written again (the recorder treats it as shown), and the exit hint still names it |

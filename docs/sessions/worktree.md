@@ -205,7 +205,7 @@ A conversation file records one directory, and `--continue` and the
 `/resume` picker's directory filter find a conversation by it; a file that
 changed directory part way would be lost to both.
 
-Three things differ from `/fork`:
+Four things differ from `/fork`:
 
 - **Checkpoints don't carry.** The chain belongs to the old directory's store
   (`docs/sessions/checkpoint.md`), so the fork's file starts without it. The
@@ -222,6 +222,11 @@ Three things differ from `/fork`:
 - **The prompt cache misses once.** The system prompt's `CWD` line changes, so
   the first request after the switch rewrites the cached prefix. That is the
   cost of the directory changing, paid once.
+- **The copy gets pictures of its own.** `/fork` gives the original new files
+  for its pasted pictures, because the copy's paths ride in its cached prompt.
+  With that cache missed anyway, the carried copy is the one given files of its
+  own (`own_pictures`, as `f` on the open-elsewhere notice does), and the
+  original's file is left as it was (`docs/input/image-paste.md`).
 
 The conversation keeps the model it was on, as a resumed one does.
 
