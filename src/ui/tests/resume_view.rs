@@ -971,6 +971,30 @@ fn the_preview_pages_the_whole_conversation_under_the_sessions_title() {
 }
 
 #[test]
+fn a_refused_restore_takes_the_previews_session_line_in_red() {
+    // Enter on an archived session's preview restores it first: refused,
+    // the reason shows where the preview names its session — the search
+    // line it would go to is not on screen — until the next key.
+    let mut app = previewing(resume_app(&["hello there"]), ResumePreviewState::Ready);
+    app.set_resume_picker_error("Can't restore: this conversation is open in another app");
+    let page = page_of(&conversation(), 80);
+    let buf = render_preview(&app, &page, 80, 24);
+    let refused = rows(&buf);
+    assert_eq!(
+        refused[2], "  Can't restore: this conversation is open in another app",
+        "{refused:#?}"
+    );
+    assert_eq!(buf[(2, 2)].fg, error_color());
+    assert_eq!(
+        refused[4], "  ❯ hello there",
+        "the transcript stays: {refused:#?}"
+    );
+    app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    let next = rows(&render_preview(&app, &page, 80, 24));
+    assert_eq!(next[2], "  › hello there", "the next key: {next:#?}");
+}
+
+#[test]
 fn deep_in_a_long_output_the_preview_pins_the_command_that_printed_it() {
     let app = scrolled(
         previewing(resume_app(&["hello there"]), ResumePreviewState::Ready),

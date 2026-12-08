@@ -450,7 +450,9 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   archived session (`--resume` with its file's path still opens it). The
   answer goes to `App::session_moved` — whose next read, if any, starts —
   or, as `Can't archive: …` / `Can't restore: …`, to
-  `App::set_resume_picker_error`; the key's own frame repaints the picker.
+  `App::set_resume_picker_error` — shown in the search line's place, or,
+  under the preview, in its session line's; the key's own frame repaints
+  the picker.
 - `Action::ResumeSession(path)` → open the file and read it in one pass
   (`session::parse_rollout`) at the boundary — `--resume` and `--continue`
   run the same read in `tui::startup`, before the terminal boots, and hand
@@ -635,7 +637,10 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   ```
 
   The title, then the session's line — the marker and its title in the
-  accent, bold — where the toolbar was, then the transcript, the rule and
+  accent, bold — where the toolbar was (a refused restore's reason in its
+  place, in the error colour, until the next key: Enter on an archived
+  session's preview restores it first, and the search line that reason
+  would take is not on screen), then the transcript, the rule and
   two hint rows over the closing blank (`RESUME_PREVIEW_CHROME_ROWS`, 6).
   Up to `RESUME_PREVIEW_MAX_GAPS` (2) blank rows go under the title and the
   session's line — the one over the transcript first — while the transcript
@@ -810,8 +815,9 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   command pinned over a window deep in it, the window stopping at the end,
   the rule's percentage, the reading, unreadable and empty states, its gaps
   given up on a short screen, its hints narrowing, where a session
-  transcript's entries start, and a render stopped by its token giving up
-  its transcript — and the `ctrl+t` hint, only over a list with rows. `wrap`: `ellipsize_start` keeps a tail by columns.
+  transcript's entries start, a render stopped by its token giving up
+  its transcript, and a refused restore's reason in its session line, red,
+  until the next key — and the `ctrl+t` hint, only over a list with rows. `wrap`: `ellipsize_start` keeps a tail by columns.
 - `tui::resume`: a listed session carries its meta line's id, branch and
   repository; the picker reads the checkout it opened in — its repository
   as sessions record it and its top — and none outside one; the

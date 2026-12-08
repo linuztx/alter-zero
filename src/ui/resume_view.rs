@@ -160,21 +160,13 @@ fn toolbar_line(picker: &ResumePicker, width: u16) -> Line<'static> {
 /// or, in their place until the next key, what Ctrl+A just did, or in red
 /// why it could not, cut to the `width`.
 fn search_line(picker: &ResumePicker, width: u16) -> Line<'static> {
+    if let Some(notice) = &picker.notice {
+        return notice_line(notice, width);
+    }
     let dim = Style::new().fg(menu_dim_color());
     let query = picker.query.as_str();
     let mut spans = vec![Span::raw(RESUME_INDENT)];
-    if let Some(notice) = &picker.notice {
-        let room = usize::from(width).saturating_sub(cols(RESUME_INDENT));
-        let color = if notice.failed {
-            error_color()
-        } else {
-            resume_notice_color()
-        };
-        spans.push(Span::styled(
-            ellipsize(&notice.text, room),
-            Style::new().fg(color),
-        ));
-    } else if query.is_empty() {
+    if query.is_empty() {
         spans.push(Span::styled(RESUME_SEARCH_PLACEHOLDER, dim));
     } else {
         spans.push(Span::styled(RESUME_SEARCH_PROMPT, dim));
@@ -184,6 +176,21 @@ fn search_line(picker: &ResumePicker, width: u16) -> Line<'static> {
         ));
     }
     Line::from(spans)
+}
+
+/// A [`ResumeNotice`] on a line of its own, cut to `width`: what was done
+/// in the notice colour, why it could not be in the error colour.
+fn notice_line(notice: &ResumeNotice, width: u16) -> Line<'static> {
+    let room = usize::from(width).saturating_sub(cols(RESUME_INDENT));
+    let color = if notice.failed {
+        error_color()
+    } else {
+        resume_notice_color()
+    };
+    Line::from(vec![
+        Span::raw(RESUME_INDENT),
+        Span::styled(ellipsize(&notice.text, room), Style::new().fg(color)),
+    ])
 }
 
 /// What the page shows where the list would be, when there is no row: with
@@ -844,7 +851,13 @@ fn render_preview(
     ])
     .areas(area);
     Paragraph::new(page_title_line(RESUME_TITLE, area.width)).render(title_area, buf);
-    Paragraph::new(preview_title_line(picker, preview, area.width)).render(session_area, buf);
+    // A refused restore says why in the line naming the session, as the
+    // list's search line would, until the next key.
+    let session_line = picker.notice.as_ref().map_or_else(
+        || preview_title_line(picker, preview, area.width),
+        |notice| notice_line(notice, area.width),
+    );
+    Paragraph::new(session_line).render(session_area, buf);
     let inset = u16::try_from(cols(RESUME_INDENT)).unwrap_or(0);
     let body_area = Rect {
         x: body_area.x + inset,
