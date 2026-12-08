@@ -3,9 +3,10 @@
 //! One page, top to bottom: the title, the Filter/Status/Sort toolbar, the
 //! search line — each with a gap under it while the screen has rows to spare — then
 //! the session list, inset from both edges, and the bottom rule counting the
-//! selection over two rows of key hints. A session is two lines: what it
-//! began with, then its age, its directory (where that tells sessions apart)
-//! and the branch it began on. The selected one is tinted across the list,
+//! selection over two rows of key hints. A session is one line, its age and
+//! then what it began with (its directory between them where that tells
+//! sessions apart); Ctrl+O makes it two, what it began with over its age,
+//! directory and branch. The selected one is tinted across the list,
 //! and Ctrl+E opens it: its details, then where its conversation left off.
 //! Ctrl+T trades the list for the whole conversation under its title, in the
 //! same frame: the transcript the Ctrl+O pager would show, inset like the
@@ -898,7 +899,7 @@ pub fn resume_page(app: &App, area: Rect) -> usize {
     let density = app
         .resume_picker
         .as_ref()
-        .map_or(ResumeDensity::Comfortable, |picker| picker.density);
+        .map_or(ResumeDensity::default(), |picker| picker.density);
     let (lines_per, gap) = row_shape(density);
     let [_, _, _, _, _, _, list_area, ..] = picker_layout(area);
     // A page is only needed when the list overflows, so its overflow rows

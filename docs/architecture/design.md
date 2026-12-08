@@ -778,10 +778,12 @@ an installer.
   Ctrl+A put away in the sessions root's `archived/` folder, where Ctrl+A
   puts one back and Enter puts it back and resumes it, neither while another
   alter-zero has it open) and a type-to-search line (matching the preview,
-  the session id, the branch or the cwd), then two-line rows — the first
-  user message over the active sort key's age, the directory where it tells
-  sessions apart, and the branch the session began on (the selected row's
-  lines tinted across an inset list), newest first by the active sort key —
+  the branch, the start of the session id, or the part of the cwd the
+  listed rows don't all share), then a row a session — the active sort
+  key's age, the directory where it tells sessions apart, then the first
+  user message; Ctrl+O makes it two lines, the first user message over the
+  age, the directory and the branch the session began on (the selected
+  row tinted across an inset list), newest first by the active sort key —
   a ` {n} / {total} · {pct}% ` bottom rule and two rows of key hints; Ctrl+T
   trades the list for the highlighted session's whole conversation, paged
   like the Ctrl+O transcript (Esc goes back) — and Enter, on either, loads the

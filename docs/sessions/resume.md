@@ -2,9 +2,10 @@
 
 A port of openai/codex's `/resume`: every conversation is recorded to a
 JSONL "rollout" file as it happens, and the `/resume` slash command opens a
-full-screen picker of those saved sessions — two-line rows, the first user
-message over its age, directory and branch, type-to-search — whose Enter
-loads the chosen conversation back into the
+full-screen picker of those saved sessions — a row each, its age then its
+first user message (two lines under Ctrl+O, the message over its age,
+directory and branch), type-to-search — whose Enter loads the chosen
+conversation back into the
 app (repainted inline, exactly as a resize repaints it) and appends the turns
 that follow to the *same* file. Codex sources: the `codex-rs/rollout` crate
 (`recorder.rs`, `list.rs`, `policy.rs` — the file format, the lazy-create
@@ -281,8 +282,10 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   `ResumeSort { Updated (default), Created }` picks the key, and
   `ResumeControl { Filter (initial), Status, Sort }` is the focus ←/→ act
   on, Tab stepping it round in toolbar order and BackTab the other way; any
-  toggle reseats the selection, the list restarting from its top. `ResumeDensity { Comfortable (default), Dense }`
-  is how much of each session the list shows — two lines or one — and an
+  toggle reseats the selection, the list restarting from its top.
+  `ResumeDensity { Comfortable, Dense (default) }` is how much of each
+  session the list shows — two lines or one, one until a directory chooses
+  otherwise, as the list always was — and an
   `app::Look` like the mascot and the spinner style: the boundary seeds it
   from `resume.json` (`config::adopt_look`, this directory's choice or the
   last made anywhere) when the picker opens, not at launch, and
@@ -353,9 +356,10 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   moves (`wrap_step`); PageUp/PageDown by a page, `ResumePicker::page`:
   the sessions the list shows at once, which the boundary measures at each
   draw (`ui::resume_page`, over the layout the picker draws with, its
-  overflow rows taken), so a page skips none unseen — two-line rows hold
-  four sessions on a 24-row screen, where the tool view's fixed ten
-  (`RESUME_PAGE`, until the first draw) would pass six; Home/End;
+  overflow rows taken), so a page skips none unseen — a 24-row screen holds
+  twelve one-line sessions or four two-line ones, and the tool view's fixed
+  ten (`RESUME_PAGE`, until the first draw) would pass six two-line
+  sessions never shown; Home/End;
   **Tab/BackTab move the
   toolbar focus and ←/→ step the focused control's value** (Filter
   Cwd → Repo → All, wrapping, `Repo` skipped outside a checkout; Status
@@ -515,15 +519,23 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   Type to search                             ← or `Search: {query}`, or a
                                                refusal in red
 
+  › 5m ago      fix the wrap bug in ui.rs    ← a line a session, its age
+    2h ago      ! cargo test                   first, the selected one
+                                               tinted across the list
+  …                                          ← or an empty state
+─────────────────────────────── 1 / 3 · 100% ─
+  enter resume · esc start new · ctrl+a archive · tab focus · ←/→ change
+  ↑/↓ browse · ctrl+o comfortable · ctrl+e expand · ctrl+t transcript
+```
+
+Ctrl+O's two-line rows, in place of those:
+
+```
   › fix the wrap bug in ui.rs                ← the selected session: both
     5m ago      ⎇ main                         lines tinted across the list
 
     ! cargo test
     2h ago      ~/src/website          ⎇ feat/x
-  …                                          ← or an empty state
-─────────────────────────────── 1 / 3 · 100% ─
-  enter resume · esc start new · ctrl+a archive · tab focus · ←/→ change
-  ↑/↓ browse · ctrl+o dense · ctrl+e expand · ctrl+t transcript · pgup/pgdn page
 ```
 
 - **Geometry.** Top to bottom: the title (`page_title_line`, the pages'
@@ -557,39 +569,40 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   the accent — or, until the next key, what Ctrl+A did (`Archived
   “{title}”`, `Restored “{title}”`) in the success green, or why it could
   not, in the error colour, `…`-cut to the width.
-- **Rows.** Two lines a session, a blank row between sessions. The first is
-  the marker (`› `, spaces when unselected) and the preview, `…`-cut. The
-  second is the **active sort key's** age padded to `RESUME_AGE_WIDTH` (12),
-  the directory — when the filter is `All` or the session ran elsewhere, as
-  the repository's sessions from other directories do under `Repo`; under
-  `Cwd` every row shares it — folded to `~` by `ui::display_cwd` against the
-  home `PathDisplay::home` carries, cut at the front (`ellipsize_start`: a
-  path's tail says the most) to a column of half what the age leaves
-  (`RESUME_CWD_MIN_WIDTH`..`RESUME_CWD_MAX_WIDTH`) so the branches line up,
-  and `⎇ {branch}` when the session recorded one (its meta line's `git`
-  record, *The session file* above). Titles are the reply ink, the second
-  line dim.
-- **Dense rows** (Ctrl+O, `ResumeDensity::Dense`): one line a session — the
-  marker, the age padded to its column, the preview `…`-cut — with no blank
-  rows between them, so a screen holds about three times as many. Where the
-  listed sessions ran in more than one directory, and a row is at least
-  `RESUME_DENSE_CWD_MIN_ROW` (60) columns wide, a dim directory column
-  (home folded to `~`, cut from the start) sits between the age and the
-  title: as wide as the longest directory listed, at most a third of what
-  the marker and the age leave, one width for the whole list so the titles
-  line up (`dense_cwd_column`). A list from one directory — the usual Cwd
-  view — keeps every column for the title. The window, the selection and
-  the overflow rows work the same, a session a row.
-- **Selection.** Both lines padded across the list on `resume_selected_bg()`,
-  the marker and title in the accent, the title bold, the second line lifted
-  from dim to `model_id_color`.
-- **Expanded** (Ctrl+E). The highlighted session trades its second line —
-  in dense rows, adds to its one — for its details, down a dim gutter that
-  closes on the last line; the marker turns to `⌄ ` and only the title stays
-  tinted:
+- **Rows** (`ResumeDensity::Dense`, the default). One line a session — the
+  marker (`› `, spaces when unselected), the **active sort key's** age
+  padded to `RESUME_AGE_WIDTH` (12), the preview `…`-cut — with no blank
+  rows between them, so the ages read down one column, a timeline of a
+  list sorted by them, and a screen holds about three times as many as in
+  two-line rows. Where the listed sessions ran in more than one directory,
+  and a row is at least `RESUME_DENSE_CWD_MIN_ROW` (60) columns wide, a dim
+  directory column (home folded to `~` by `ui::display_cwd` against the
+  home `PathDisplay::home` carries, cut at the front — `ellipsize_start`: a
+  path's tail says the most) sits between the age and the title: as wide
+  as the longest directory listed, at most a third of what the marker and
+  the age leave, one width for the whole list so the titles line up
+  (`dense_cwd_column`). A list from one directory — the usual Cwd view —
+  keeps every column for the title. Titles are the reply ink, the age dim.
+- **Two-line rows** (Ctrl+O, `ResumeDensity::Comfortable`): a blank row
+  between sessions. The first line is the marker and the preview, `…`-cut,
+  with every column to itself. The second is the age, the directory — when
+  the filter is `All` or the session ran elsewhere, as the repository's
+  sessions from other directories do under `Repo`; under `Cwd` every row
+  shares it — folded and front-cut the same way to a column of half what
+  the age leaves (`RESUME_CWD_MIN_WIDTH`..`RESUME_CWD_MAX_WIDTH`) so the
+  branches line up, and `⎇ {branch}` when the session recorded one (its
+  meta line's `git` record, *The session file* above), dim. The window, the
+  selection and the overflow rows work the same, three rows a session.
+- **Selection.** Its line — both, in two-line rows — padded across the list
+  on `resume_selected_bg()`, the marker and title in the accent, the title
+  bold, the age lifted from dim to `model_id_color`.
+- **Expanded** (Ctrl+E). The highlighted session adds its details under its
+  one line — in two-line rows, trades its second line for them — down a dim
+  gutter that closes on the last line; the marker turns to `⌄ ` and only
+  its first line stays tinted:
 
   ```
-  ⌄ fix the wrap bug in ui.rs
+  ⌄ 5m ago      fix the wrap bug in ui.rs
     │ Session:    18ef01a3975ed58c-2599
     │ Created:    2 hours ago · 2026-12-07 8:00 AM
     │ Updated:    5 minutes ago · 2026-12-07 9:55 AM
@@ -617,8 +630,9 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   the last closing the gutter, rather than running into the overflow row
   under it. The window centers it like any row, with its height.
 - **Window.** The selection stays **centered** (`centered_window_rows` over
-  three-row entries — two lines and the blank under them, with a row of
-  budget to spare since the last blank may fall off — derived from
+  one-row entries — or, in two-line rows, three-row ones: two lines and the
+  blank under them, with a row of budget to spare since the last blank may
+  fall off — derived from
   `selected` and the list's height, no stored scroll offset): on a long list
   the highlight rides the middle, so the sessions above *and* below it stay
   in view and every ↑/↓ scrolls the next one in, sliding to an edge only
@@ -632,8 +646,10 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
 - **Hints.** Two rows, each key in the accent beside its dim label, joined
   by ` · `: what the keys do (`enter resume`, `esc …`, `ctrl+a archive` —
   or `ctrl+a restore` under `Archived`, and neither over an empty list —
-  `tab focus`, `←/→ change`) over how to move and look (`↑/↓ browse`, `ctrl+o dense` or
-  `ctrl+o comfortable` — the density it switches to — `ctrl+e expand` or
+  `tab focus`, `←/→ change`) over how to move and look (`↑/↓ browse`,
+  `ctrl+o comfortable` or `ctrl+o dense` — the density it switches to; at
+  80 columns the default's longer label leaves no room for the page key,
+  the first to give way — `ctrl+e expand` or
   `ctrl+e collapse`, `ctrl+t transcript` while there is a row,
   `pgup/pgdn page`). The Esc
   hint says what Esc will do — `clear search` while a query is typed,
@@ -810,24 +826,27 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   most needed keys), the list never shorter on a taller screen; the search
   placeholder vs `Search:` echo, the toolbar's chips (the focused control's
   accent chip, the other's quieter one, following the toggles and the
-  focus) and its compact and focused-only forms, the two-line rows (title
-  over the active sort key's age and the branch; the directory under `All`,
-  folded to `~` and front-cut in its column with the branch surviving), the
-  selection's tint under both lines within the list's margins, its accent
-  bold title and lifted age, a cut title's `…`, the three empty states, the
+  focus) and its compact and focused-only forms, the one-line rows of the
+  default (age then title, the active sort key's age), the two-line rows
+  (title over the active sort key's age and the branch; the directory under
+  `All`, folded to `~` and front-cut in its column with the branch
+  surviving), the selection's tint under both lines within the list's
+  margins, its accent bold title and lifted age, a cut title's `…`, the
+  three empty states, the
   rule's ` n / total · pct% ` and its narrow forms, the centered window with
   its `↑ … more above` / `↓ … more below` slots, and the hint rows — keys in
   the accent, the Esc hint following the query and the conversation, the
   least-needed hints dropped on a narrow screen, the density hint naming
-  the other view; the dense rows — a session a line, age then title, the
+  the other view; the one-line rows — a session a line, age then title, the
   selection still tinted across the list — their directory column where the
   list spans several directories (a third of the row at most, none on a
   narrow row or a one-directory list), and their window, a session a row;
   the expanded row — its details dated by the scan's clock, its latest
   messages bulleted where each begins, only its title tinted, the reading,
   empty and unreadable states, `not recorded` for a missing branch, its
-  oldest message lines given up to fit a short list, a dense row expanding
-  under its one line — and the `ctrl+e` hint following it; the `Repo` chip
+  oldest message lines given up to fit a short list, its gutter closed on
+  what fits in either view, a one-line row expanding under its line — and
+  the `ctrl+e` hint following it; the `Repo` chip
   inside a checkout, chosen and compact, and the empty repository's
   placeholder; the `Status` chips, chosen and compact and focused alone, a
   refusal in red and what Ctrl+A did in green in the search line's place,
@@ -869,9 +888,10 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   offers `Repo`: two rollouts written by hand — one from the checkout's
   `sub` directory with the repository and a branch, one older without a
   `git` record from its `old` directory — are hidden under `Cwd` and listed
-  under `Repo`, the first naming its directory and branch.
-  In the picker, Ctrl+O switches to one-line rows and writes
-  `"density": "dense"` to `resume.json`, and a second Ctrl+O switches back;
+  under `Repo`, each one-line row naming its directory. There Ctrl+O
+  switches to two-line rows — the first naming its directory and branch
+  under its title — and writes `"density": "comfortable"` to
+  `resume.json`, and a second Ctrl+O switches back; back under `Cwd`,
   Ctrl+E expands the session — its id, its dated last change, the user's
   message and the reply's closing line read from the file's tail — and a
   second Ctrl+E folds it.
@@ -893,10 +913,11 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   Ctrl+T with a narrowing back to 80 at once — whether it lands while the
   first read is out or after — shows the 80-column render; Esc is the list
   again, and Ctrl+T, Enter resume the session, repainted inline.
-  Phase 185 pages the picker: of twelve rollouts written by hand, an 80×24
-  screen's list shows four, so PgDn highlights the fifth, then the ninth
-  (a fixed page of ten would reach the eleventh), PgUp the fifth again,
-  and under Ctrl+O, where all twelve fit, PgDn reaches the last.
+  Phase 185 pages the picker: of thirty rollouts written by hand, an
+  80×24 screen's list shows twelve, so PgDn highlights the 13th, then the
+  25th (a fixed page of ten would reach the 11th and the 21st), PgUp the
+  13th again, and under Ctrl+O, whose two-line rows show four, PgDn the
+  17th.
   Phase 118 drives the model side of a resume — a conversation comes back
   on the model its file records, not the directory's current entry
   (`docs/sessions/session-model.md`).

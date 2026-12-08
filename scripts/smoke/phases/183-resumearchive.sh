@@ -48,6 +48,8 @@ a183_rollout() {
 # the other way round.
 a183_in_archive() { [ -f "$A183_ARCHIVE/$1" ] && [ ! -e "$A183_DAY/$1" ]; }
 a183_in_day() { [ -f "$A183_DAY/$1" ] && [ ! -e "$A183_ARCHIVE/$1" ]; }
+# A listed row's age, which leads its one line (`2531d ago   the first …`).
+A183_AGE='(now|[0-9]+[smhd] ago)'
 
 mkdir -p "$A183_DAY"
 a183_rollout "$A183_FIRST" "18318301" "the first conversation" "the first reply"
@@ -66,7 +68,7 @@ submit "$S183" "/resume"
 a183_picker="$(wait_pane 5 "$S183" -F "1 / 2 · 100%")"
 dump "the picker over the two sessions" "$a183_picker"
 expect_has "$a183_picker" -F "Status:  Active  Archived" "the toolbar has no Status control"
-expect_has "$a183_picker" -F "› the first conversation" "the newest session is not highlighted"
+expect_has "$a183_picker" -E "› $A183_AGE +the first conversation" "the newest session is not highlighted"
 expect_has "$a183_picker" -F "ctrl+a archive" "the picker does not offer Ctrl+A"
 
 # 1. Ctrl+A puts the first away.
@@ -74,16 +76,16 @@ keys "$S183" C-a
 poll 5 a183_in_archive "$A183_FIRST" || fail "Ctrl+A did not move the session's file to archived/"
 a183_archived="$(wait_pane 5 "$S183" -F "1 / 1 · 100%")"
 dump "Ctrl+A — the first session put away" "$a183_archived"
-expect_has "$a183_archived" -F "› the second conversation" "the next session is not highlighted"
+expect_has "$a183_archived" -E "› $A183_AGE +the second conversation" "the next session is not highlighted"
 expect_has "$a183_archived" -F "Archived “the first conversation”" "the search line does not say which session went"
-expect_lacks "$a183_archived" -E "^ +(› )?the first conversation" "the archived session is still listed"
+expect_lacks "$a183_archived" -E "$A183_AGE +the first conversation" "the archived session is still listed"
 
 # 2. The Archived list, read the first time it shows — the session put
 # away, once, and the older one — and Ctrl+A there puts the first back.
 keys "$S183" Tab Right
 a183_list="$(wait_pane 5 "$S183" -F "1 / 2 · 100%")"
 dump "Tab, → — the Archived list" "$a183_list"
-expect_has "$a183_list" -F "› the first conversation" "the session put away does not lead the Archived list"
+expect_has "$a183_list" -E "› $A183_AGE +the first conversation" "the session put away does not lead the Archived list"
 expect_has "$a183_list" -F "an older conversation" "the Archived list did not read the archive"
 expect_lacks "$a183_list" -F "the second conversation" "the Archived list shows an active session"
 expect_has "$a183_list" -F "ctrl+a restore" "the Archived list does not offer Ctrl+A to restore"
@@ -92,7 +94,7 @@ poll 5 a183_in_day "$A183_FIRST" || fail "Ctrl+A under Archived did not move the
 a183_restored="$(wait_pane 5 "$S183" -F "Restored “the first conversation”")"
 dump "Ctrl+A — restored, the older one left" "$a183_restored"
 expect_has "$a183_restored" -F "1 / 1 · 100%" "the restored session is still in the Archived list"
-expect_has "$a183_restored" -F "› an older conversation" "the older archived session is not highlighted"
+expect_has "$a183_restored" -E "› $A183_AGE +an older conversation" "the older archived session is not highlighted"
 
 # 3. Away again, then Enter under Archived resumes it.
 keys "$S183" Left
@@ -101,7 +103,7 @@ keys "$S183" C-a
 poll 5 a183_in_archive "$A183_FIRST" || fail "a second Ctrl+A did not put the session away again"
 wait_for 5 "$S183" -F "1 / 1 · 100%" || fail "the session put away again is still listed"
 keys "$S183" Right
-wait_for 5 "$S183" -F "› the first conversation" || fail "the Archived list lost the session"
+wait_for 5 "$S183" -E "› $A183_AGE +the first conversation" || fail "the Archived list lost the session"
 keys "$S183" Enter
 a183_resumed="$(wait_pane 5 "$S183" -S -40 -- -F "❯ the first conversation")"
 dump "Enter — restored and resumed" "$a183_resumed"
@@ -112,7 +114,7 @@ poll 5 a183_in_day "$A183_FIRST" || fail "Enter under Archived did not move the 
 # picker can't put it away.
 launch -c "$W183" "$S183B" 80 24
 submit "$S183B" "/resume"
-wait_for 5 "$S183B" -F "› the first conversation" || fail "the second instance's picker does not list the held conversation first"
+wait_for 5 "$S183B" -E "› $A183_AGE +the first conversation" || fail "the second instance's picker does not list the held conversation first"
 keys "$S183B" C-a
 a183_refused="$(wait_pane 5 "$S183B" -F "Can't archive: this conversation is open in another app")"
 dump "Ctrl+A on a conversation open in another alter-zero" "$a183_refused"

@@ -28,16 +28,17 @@ release heading when a version is cut.
 
 ### Changed
 
-- **A clearer `/resume` picker.** Each conversation takes two lines: its first
-  message, then how long ago it was updated (or started, sorted by
-  **Created**), the directory it ran in when that isn't this one or you list
-  **All**, and the git branch it began on. Inside a git checkout,
+- **A clearer `/resume` picker.** Each conversation still takes one line, how
+  long ago it was updated (or started, sorted by **Created**) and then its
+  first message, and the line names its directory when the list holds
+  conversations from several. **Ctrl+O** switches to two lines per
+  conversation, with the directory it ran in when that isn't this one or you
+  list **All**, and the git branch it began on, under its first message; the
+  picker remembers that per directory. Inside a git checkout,
   the filter also offers **Repo**: the conversations from any directory of the
   repository and any of its worktrees. Filter and sort sit on their own row,
   the footer counts your place in the list, and the key hints say what **Esc**
-  will do. **Ctrl+O** switches to one line per conversation to fit more on the
-  screen, naming each one's directory when they come from several, and the
-  picker remembers that per directory. **Ctrl+E** expands the
+  will do. **Ctrl+E** expands the
   highlighted conversation: its id, when it started and was last updated, its
   directory and branch, and the last few lines of the conversation. The search
   also finds a conversation by its branch, the start of its id, or the part

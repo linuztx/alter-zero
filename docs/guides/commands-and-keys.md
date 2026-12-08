@@ -167,7 +167,7 @@ Some pages add their own:
 | Page | Keys |
 | --- | --- |
 | `/model` | **Ctrl+R** fetches the model lists again |
-| `/resume` | **Tab** then **←/→** switches between this directory, this repository (inside a git checkout) and all sessions, between active and archived conversations, and between sorting by update and creation time; **Ctrl+A** archives the highlighted conversation, or puts an archived one back; **Ctrl+O** shows one line per conversation, or two; **Ctrl+E** expands the highlighted conversation with its details and last lines; **Ctrl+T** shows the whole conversation before you resume it; **Ctrl+P**/**Ctrl+N** move like **↑**/**↓** |
+| `/resume` | **Tab** then **←/→** switches between this directory, this repository (inside a git checkout) and all sessions, between active and archived conversations, and between sorting by update and creation time; **Ctrl+A** archives the highlighted conversation, or puts an archived one back; **Ctrl+O** shows two lines per conversation, or one; **Ctrl+E** expands the highlighted conversation with its details and last lines; **Ctrl+T** shows the whole conversation before you resume it; **Ctrl+P**/**Ctrl+N** move like **↑**/**↓** |
 | `/settings` | **Enter** or **Space** changes the highlighted setting |
 | `/skills` | **Enter** or **Space** turns the highlighted skill on or off for this directory |
 | `/effort` | **←/→** move the slider, **d** goes back to the model's default |

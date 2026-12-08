@@ -38,18 +38,19 @@ sessions' images are removed first.
 | Starting up, with the id from the exit hint | `alter-zero -r 18ed75c49fd574ee-28d6` |
 
 The `/resume` picker lists the conversations recorded in this directory, most
-recently updated first. Each shows its first message over how long ago it was
-updated (or started, when you sort by **Created**), the directory it ran in
-if that isn't this one or you list **All**, and the git branch it began on.
+recently updated first, one line each: how long ago it was updated (or
+started, when you sort by **Created**), then its first message. When the list
+holds conversations from more than one directory, each line also names its
+directory before the message.
 
 - Type to search. The search matches each conversation's first message, its
   branch, the start of its id (from four characters), and the part of its
   directory that sets it apart from the others listed.
 - **↑/↓** (or **Ctrl+P**/**Ctrl+N**) move, and **PgUp**/**PgDn** move a page.
-- **Ctrl+O** switches to one line per conversation, to fit more on the screen,
-  and back. Where the list holds conversations from more than one directory,
-  each line names its directory before the title. The picker remembers your
-  choice for the directory.
+- **Ctrl+O** switches to two lines per conversation, and back: the first
+  message, with its age, the directory it ran in if that isn't this one or
+  you list **All**, and the git branch it began on underneath. The picker
+  remembers your choice for the directory.
 - **Ctrl+E** expands the highlighted conversation: its id, when it started and
   was last updated, its directory and branch, and the last few lines of the
   conversation. **Ctrl+E** again folds it.

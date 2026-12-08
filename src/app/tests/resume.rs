@@ -614,7 +614,7 @@ fn the_lists_keys_rest_while_the_preview_is_up() {
     app.paste_into_resume_search("pasted");
     let picker = app.resume_picker.as_ref().unwrap();
     assert!(picker.query.is_empty());
-    assert_eq!(picker.density, ResumeDensity::Comfortable);
+    assert_eq!(picker.density, ResumeDensity::default());
     assert!(!picker.expanded);
     assert!(picker.preview.is_some());
 }
@@ -731,19 +731,11 @@ fn ctrl_p_and_ctrl_n_move_the_highlight_like_the_arrows() {
 }
 
 #[test]
-fn ctrl_o_switches_the_picker_between_two_line_and_one_line_rows() {
-    // The picker opens comfortable; Ctrl+O makes it dense and back, each
-    // switch handed to the boundary to remember, and the picker stays up.
+fn ctrl_o_switches_the_picker_between_one_line_and_two_line_rows() {
+    // The picker opens dense, a line a session with its age first, as the
+    // list always was; Ctrl+O makes it comfortable and back, each switch
+    // handed to the boundary to remember, and the picker stays up.
     let mut app = picker_app(&[("a", "hello")]);
-    assert_eq!(
-        app.resume_picker.as_ref().unwrap().density,
-        ResumeDensity::Comfortable
-    );
-    assert_eq!(
-        app.on_key(ctrl('o')),
-        Action::SaveResumeDensity(ResumeDensity::Dense)
-    );
-    assert_eq!(app.view, View::ResumePicker);
     assert_eq!(
         app.resume_picker.as_ref().unwrap().density,
         ResumeDensity::Dense
@@ -751,6 +743,15 @@ fn ctrl_o_switches_the_picker_between_two_line_and_one_line_rows() {
     assert_eq!(
         app.on_key(ctrl('o')),
         Action::SaveResumeDensity(ResumeDensity::Comfortable)
+    );
+    assert_eq!(app.view, View::ResumePicker);
+    assert_eq!(
+        app.resume_picker.as_ref().unwrap().density,
+        ResumeDensity::Comfortable
+    );
+    assert_eq!(
+        app.on_key(ctrl('o')),
+        Action::SaveResumeDensity(ResumeDensity::Dense)
     );
 }
 

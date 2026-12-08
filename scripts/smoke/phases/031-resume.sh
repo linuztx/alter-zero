@@ -9,10 +9,11 @@ smoke_begin
 # (created lazily on the first user message — the session_meta line first). A
 # second launch's /resume opens the full-screen session picker (the "Resume a
 # previous session" title, the Filter/Sort toolbar, a "Type to search" line,
-# the saved session's `› {preview}` row over its age; Ctrl+O makes the rows
-# one line, Ctrl+E opens the highlighted one on its details and latest
-# messages; inside a checkout, → on the Filter control steps to Repo, which
-# lists the repository's sessions from other directories too); Enter loads
+# the saved session's `› {age}  {preview}` row; inside a checkout, → on the
+# Filter control steps to Repo, which lists the repository's sessions from
+# other directories too, each naming its directory; Ctrl+O makes the rows two
+# lines, the directory and branch under each title; Ctrl+E opens the
+# highlighted one on its details and latest messages); Enter loads
 # the conversation back inline — the old
 # exchange repainted from the file — and a follow-up turn APPENDS to the SAME
 # file (still exactly one rollout). /clear then starts a FRESH file: the next
@@ -71,17 +72,17 @@ tmux send-keys -t "$S31" Right
 resume_repo="$(wait_pane 5 "$S31" -F "1 / 3 · 100%")"
 echo "==== captured pane (→ — the Repo filter) ===="
 printf '%s\n' "$resume_repo"
+# Ctrl+O: two lines a session, the directory and branch under each title —
+# remembered in resume.json — and back to one line.
+tmux send-keys -t "$S31" C-o
+resume_comfortable="$(wait_pane 5 "$S31" -F "ctrl+o dense")"
+echo "==== captured pane (Ctrl+O — the two-line rows) ===="
+printf '%s\n' "$resume_comfortable"
+resume_density_saved="$(cat "$SMOKE_CFG/resume.json" 2>/dev/null)"
+tmux send-keys -t "$S31" C-o
+wait_for 5 "$S31" -F "ctrl+o comfortable" || fail "a second Ctrl+O did not switch back to one-line rows"
 tmux send-keys -t "$S31" Right Right
 wait_for 5 "$S31" -F "1 / 1 · 100%" || fail "two more → did not bring the Filter back to Cwd"
-# Ctrl+O: the dense view, a session a line — remembered in resume.json — and
-# back to two lines before resuming.
-tmux send-keys -t "$S31" C-o
-resume_dense="$(wait_pane 5 "$S31" -E "› (now|[0-9]+[smhd] ago) +$USER_MSG")"
-echo "==== captured pane (Ctrl+O — the dense picker) ===="
-printf '%s\n' "$resume_dense"
-resume_density_dense="$(cat "$SMOKE_CFG/resume.json" 2>/dev/null)"
-tmux send-keys -t "$S31" C-o
-wait_for 5 "$S31" -F "ctrl+o dense" || fail "a second Ctrl+O did not switch back to two-line rows"
 # Ctrl+E: the highlighted session opens on its details and where its
 # conversation left off, read from the file's tail on a worker — the reply's
 # closing hand-off is its last line. A second Ctrl+E folds it back.
@@ -126,16 +127,17 @@ expect_has "$resume_picker" -F "Type to search" "the picker's search line placeh
 expect_has "$resume_picker" -F "Filter:  Cwd  Repo  All" "the picker's Filter control is missing, or offers no Repo inside a checkout"
 expect_lacks "$resume_picker" -F "from the sub folder" "the Cwd filter listed a session from another directory"
 expect_has "$resume_repo" -F "from the sub folder" "the Repo filter did not list the repository's session from another directory"
-expect_has "$resume_repo" -E "/sub +⎇ feat/sub" "the Repo filter's row from another directory does not name it and its branch"
+expect_has "$resume_repo" -E "/sub +from the sub folder" "the Repo filter's row from another directory does not name it"
+expect_has "$resume_comfortable" -E "/sub +⎇ feat/sub" "the two-line row from another directory does not name it and its branch"
 expect_has "$resume_repo" -F "from before repositories" "the Repo filter did not list an older session from inside the checkout"
 expect_has "$resume_repo" -F "$USER_MSG" "the Repo filter dropped the session recorded here"
 expect_has "$resume_picker" -F "Sort:  Updated  Created" "the picker's Sort control is missing"
 expect_has "$resume_picker" -E "ago|now" "the picker shows no humanized session age (neither '…s ago' nor 'now')"
-expect_has "$resume_picker" -F "› $USER_MSG" "the saved session's row ('› $USER_MSG') is not listed"
+expect_has "$resume_picker" -E "› (now|[0-9]+[smhd] ago) +$USER_MSG" "the saved session's row ('› {age}  $USER_MSG') is not listed"
 expect_has "$resume_picker" -F "enter resume" "the picker's key hints are missing"
-expect_has "$resume_dense" -E "› (now|[0-9]+[smhd] ago) +$USER_MSG" "Ctrl+O did not switch the picker to one-line rows"
-expect_has "$resume_density_dense" -F '"density": "dense"' "Ctrl+O's density was not remembered in resume.json"
-expect_has "$resume_expanded" -F "⌄ $USER_MSG" "Ctrl+E did not expand the highlighted session"
+expect_has "$resume_comfortable" -F "› from the sub folder" "Ctrl+O did not switch the picker to two-line rows, the title first"
+expect_has "$resume_density_saved" -F '"density": "comfortable"' "Ctrl+O's density was not remembered in resume.json"
+expect_has "$resume_expanded" -E "⌄ (now|[0-9]+[smhd] ago) +$USER_MSG" "Ctrl+E did not expand the highlighted session"
 expect_has "$resume_expanded" -E "│ Session: +[0-9a-z]" "the expanded session shows no id"
 expect_has "$resume_expanded" -F "│ Branch:     main" "the expanded session does not name the branch it began on"
 expect_has "$resume_expanded" -E "│ Updated: +(just now|[0-9]+ seconds? ago) · [0-9]{4}-[0-9]{2}-[0-9]{2} " "the expanded session's last change is not dated"

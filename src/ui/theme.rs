@@ -1106,8 +1106,9 @@ pub(super) fn context_tool_color() -> Color {
 
 // --- /resume session picker (the other alternate-screen overlay,
 // docs/sessions/resume.md): the page title, the Filter/Status/Sort toolbar on
-// its own row, the type-to-search line, two-line session rows (the title over
-// its age, directory and branch) in an inset list, and the bottom rule
+// its own row, the type-to-search line, one-line session rows (the age, then
+// the title; Ctrl+O: the title over its age, directory and branch) in an
+// inset list, and the bottom rule
 // counting the selection over two rows of key hints — or, in the same frame,
 // a session's whole transcript under its title (Ctrl+T). ---
 

@@ -92,11 +92,12 @@ impl ResumeControl {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ResumeDensity {
     /// Two lines a session: what it began with, then its age, directory and
-    /// branch (the default).
-    #[default]
+    /// branch.
     Comfortable,
     /// One line a session — its age, then what it began with — so a screen
-    /// holds about three times as many.
+    /// holds about three times as many, and the ages read down one column
+    /// (the default).
+    #[default]
     Dense,
 }
 

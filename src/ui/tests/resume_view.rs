@@ -84,7 +84,7 @@ fn resume_picker_stacks_title_toolbar_search_list_and_footer() {
     assert_eq!(rows[3], "", "{rows:#?}");
     assert_eq!(rows[4], "  Type to search", "{rows:#?}");
     assert_eq!(rows[5], "", "{rows:#?}");
-    assert_eq!(rows[6], "  › hello", "{rows:#?}");
+    assert_eq!(rows[6], "  › 5m ago      hello", "{rows:#?}");
     assert!(rows[20].starts_with('─'), "{rows:#?}");
     assert!(rows[21].contains("enter resume"), "{rows:#?}");
     assert!(rows[22].contains("↑/↓ browse"), "{rows:#?}");
@@ -100,7 +100,7 @@ fn a_short_screen_gives_the_list_its_gaps_second_hint_row_and_closing_blank() {
     assert_eq!(rows[0], "  Resume a previous session", "{rows:#?}");
     assert!(rows[1].starts_with("  Filter:"), "{rows:#?}");
     assert_eq!(rows[2], "  Type to search", "{rows:#?}");
-    assert_eq!(rows[3], "  › hello", "{rows:#?}");
+    assert_eq!(rows[3], "  › 5m ago      hello", "{rows:#?}");
     assert!(rows[10].starts_with('─'), "{rows:#?}");
     assert_eq!(
         rows[11], "  enter resume · esc start new · ctrl+a archive · tab focus · ↑/↓ browse",
@@ -113,7 +113,7 @@ fn fourteen_rows_still_show_two_sessions_and_both_hint_rows() {
     // The list keeps two sessions and their overflow rows before the page
     // spends a row on anything else; the second hint row is the first
     // thing it gets back, then the gap over the list.
-    let buf = render(&numbered_app(6), 80, 14);
+    let buf = render(&comfortable(numbered_app(6)), 80, 14);
     let rows = rows(&buf);
     assert_eq!(rows[2], "  Type to search", "{rows:#?}");
     assert_eq!(rows[3], "", "the gap over the list: {rows:#?}");
@@ -333,7 +333,7 @@ fn archived(mut app: App) -> App {
 fn the_archived_list_shows_only_archived_sessions() {
     let app = archived(resume_app(&["put away", "still here"]));
     let rows = rows(&render(&app, 80, 24));
-    assert_eq!(rows[6], "  › put away", "{rows:#?}");
+    assert_eq!(rows[6], "  › 5m ago      put away", "{rows:#?}");
     assert!(
         !rows.iter().any(|row| row.contains("still here")),
         "{rows:#?}"
@@ -361,7 +361,7 @@ fn an_empty_archive_says_so() {
 
 #[test]
 fn resume_rows_are_a_title_over_the_age_and_branch() {
-    let mut app = resume_app(&["first message", "second message"]);
+    let mut app = comfortable(resume_app(&["first message", "second message"]));
     app.resume_picker.as_mut().unwrap().sessions[1].branch = Some("feat/picker".into());
     let rows = rows(&render(&app, 80, 24));
     assert_eq!(rows[6], "  › first message", "{rows:#?}");
@@ -373,10 +373,13 @@ fn resume_rows_are_a_title_over_the_age_and_branch() {
 
 #[test]
 fn resume_rows_show_the_age_of_the_active_sort_key() {
-    // The fixture's rows were updated 5m ago but created 2h ago.
+    // The fixture's rows were updated 5m ago but created 2h ago: a row's
+    // age, first on its one line or under its title, is the sort key's.
     let mut app = resume_app(&["hello"]);
-    assert_eq!(rows(&render(&app, 80, 24))[7], "    5m ago");
+    assert_eq!(rows(&render(&app, 80, 24))[6], "  › 5m ago      hello");
     app.resume_picker.as_mut().unwrap().sort = ResumeSort::Created;
+    assert_eq!(rows(&render(&app, 80, 24))[6], "  › 2h ago      hello");
+    let app = comfortable(app);
     assert_eq!(rows(&render(&app, 80, 24))[7], "    2h ago");
 }
 
@@ -385,7 +388,7 @@ fn every_row_names_its_directory_under_the_all_filter() {
     // Under Cwd every row shares the picker's directory, so none says it;
     // under All each does, home folded to `~`, in a column the branches
     // line up after.
-    let mut app = resume_app(&["here", "there"]);
+    let mut app = comfortable(resume_app(&["here", "there"]));
     app.set_path_display(PathDisplay::new("/home/me/repo", Some("/home/me".into())));
     {
         let picker = app.resume_picker.as_mut().unwrap();
@@ -406,7 +409,7 @@ fn every_row_names_its_directory_under_the_all_filter() {
 
 #[test]
 fn a_long_directory_keeps_its_tail_in_its_column() {
-    let mut app = resume_app(&["hello"]);
+    let mut app = comfortable(resume_app(&["hello"]));
     {
         let picker = app.resume_picker.as_mut().unwrap();
         picker.filter = ResumeFilter::All;
@@ -424,7 +427,7 @@ fn a_long_directory_keeps_its_tail_in_its_column() {
 
 #[test]
 fn resume_selected_row_tints_both_lines_across_the_list() {
-    let mut app = resume_app(&["first message", "second message"]);
+    let mut app = comfortable(resume_app(&["first message", "second message"]));
     app.resume_picker.as_mut().unwrap().selected = 1;
     let buf = render(&app, 80, 24);
     for y in [9, 10] {
@@ -440,7 +443,7 @@ fn resume_selected_row_tints_both_lines_across_the_list() {
 
 #[test]
 fn the_selected_title_is_accent_and_bold_and_the_others_plain_text() {
-    let mut app = resume_app(&["first message", "second message"]);
+    let mut app = comfortable(resume_app(&["first message", "second message"]));
     app.resume_picker.as_mut().unwrap().selected = 1;
     let buf = render(&app, 80, 24);
     assert_eq!(buf[(2, 9)].symbol(), "›");
@@ -457,7 +460,7 @@ fn the_selected_title_is_accent_and_bold_and_the_others_plain_text() {
 fn a_cut_session_title_ends_with_an_ellipsis() {
     let app = resume_app(&["a very long preview that cannot possibly fit"]);
     let rows = rows(&render(&app, 30, 24));
-    assert!(rows[6].starts_with("  › a very"), "{rows:#?}");
+    assert!(rows[6].starts_with("  › 5m ago      a very"), "{rows:#?}");
     assert!(rows[6].ends_with('…'), "{rows:#?}");
 }
 
@@ -517,7 +520,7 @@ fn resume_picker_keeps_the_selection_centered_and_counts_what_is_hidden() {
     // 30 sessions in a 14-row list: the overflow rows take its first and
     // last rows, and the highlight rides the middle of the four sessions
     // between them.
-    let mut app = numbered_app(30);
+    let mut app = comfortable(numbered_app(30));
     app.resume_picker.as_mut().unwrap().selected = 15;
     let rows = rows(&render(&app, 80, 24));
     assert_eq!(rows[6], "    ↑ 13 more above", "{rows:#?}");
@@ -532,13 +535,13 @@ fn resume_picker_keeps_the_selection_centered_and_counts_what_is_hidden() {
 fn a_page_is_the_sessions_the_list_shows_at_once() {
     // 24 rows leave the list 14, two of them the overflow rows: four
     // two-line sessions and the blanks between them, or twelve dense ones.
-    let app = numbered_app(30);
+    let app = comfortable(numbered_app(30));
     let screen = |height| Rect::new(0, 0, 80, height);
     assert_eq!(resume_page(&app, screen(24)), 4);
-    assert_eq!(resume_page(&dense(numbered_app(30)), screen(24)), 12);
+    assert_eq!(resume_page(&numbered_app(30), screen(24)), 12);
     assert_eq!(resume_page(&app, screen(8)), 1, "never less than one");
     // What the list shows, as drawn, at any height it overflows.
-    for app in [numbered_app(60), dense(numbered_app(60))] {
+    for app in [comfortable(numbered_app(60)), numbered_app(60)] {
         for height in [14, 24, 40] {
             let rows = rows(&render(&app, 80, height));
             let shown = rows
@@ -552,7 +555,7 @@ fn a_page_is_the_sessions_the_list_shows_at_once() {
 
 #[test]
 fn the_overflow_rows_say_only_what_lies_their_way() {
-    let mut app = numbered_app(30);
+    let mut app = comfortable(numbered_app(30));
     let rows_at_top = rows(&render(&app, 80, 24));
     assert_eq!(rows_at_top[6], "", "nothing above: {rows_at_top:#?}");
     assert_eq!(rows_at_top[7], "  › message number 0", "{rows_at_top:#?}");
@@ -571,9 +574,11 @@ fn resume_hints_name_the_keys_in_two_rows() {
         rows[21],
         "  enter resume · esc start new · ctrl+a archive · tab focus · ←/→ change"
     );
+    // At 80 columns the page key, the first to give way, has no room
+    // beside the default view's `ctrl+o comfortable`.
     assert_eq!(
         rows[22],
-        "  ↑/↓ browse · ctrl+o dense · ctrl+e expand · ctrl+t transcript · pgup/pgdn page"
+        "  ↑/↓ browse · ctrl+o comfortable · ctrl+e expand · ctrl+t transcript"
     );
     // Each key in the accent beside its dim label.
     assert_eq!(buf[(2, 21)].fg, menu_selected_color(), "enter");
@@ -599,7 +604,7 @@ fn the_transcript_hint_needs_a_session_to_show() {
     let app = resume_app(&[]);
     assert_eq!(
         rows(&render(&app, 80, 24))[22],
-        "  ↑/↓ browse · ctrl+o dense · ctrl+e expand · pgup/pgdn page"
+        "  ↑/↓ browse · ctrl+o comfortable · ctrl+e expand · pgup/pgdn page"
     );
 }
 
@@ -619,7 +624,7 @@ fn resume_hints_drop_the_least_needed_keys_on_a_narrow_screen() {
     let app = resume_app(&["hello"]);
     let at_40 = rows(&render(&app, 40, 24));
     assert_eq!(at_40[21], "  enter resume · esc start new", "{at_40:#?}");
-    assert_eq!(at_40[22], "  ↑/↓ browse · ctrl+o dense", "{at_40:#?}");
+    assert_eq!(at_40[22], "  ↑/↓ browse · ctrl+o comfortable", "{at_40:#?}");
     let at_26 = rows(&render(&app, 26, 24));
     assert_eq!(at_26[22], "  ↑/↓ browse", "{at_26:#?}");
 }
@@ -628,6 +633,12 @@ fn resume_hints_drop_the_least_needed_keys_on_a_narrow_screen() {
 
 fn dense(mut app: App) -> App {
     app.resume_picker.as_mut().unwrap().density = ResumeDensity::Dense;
+    app
+}
+
+/// `app`'s picker in two-line rows, as Ctrl+O switches it.
+fn comfortable(mut app: App) -> App {
+    app.resume_picker.as_mut().unwrap().density = ResumeDensity::Comfortable;
     app
 }
 
@@ -721,12 +732,12 @@ fn the_density_hint_names_the_other_view() {
     let hint = |app: &App| rows(&render(app, 80, 24))[22].clone();
     assert_eq!(
         hint(&app),
-        "  ↑/↓ browse · ctrl+o dense · ctrl+e expand · ctrl+t transcript · pgup/pgdn page"
+        "  ↑/↓ browse · ctrl+o comfortable · ctrl+e expand · ctrl+t transcript"
     );
-    let app = dense(app);
+    let app = comfortable(app);
     assert_eq!(
         hint(&app),
-        "  ↑/↓ browse · ctrl+o comfortable · ctrl+e expand · ctrl+t transcript"
+        "  ↑/↓ browse · ctrl+o dense · ctrl+e expand · ctrl+t transcript · pgup/pgdn page"
     );
 }
 
@@ -775,7 +786,10 @@ fn an_expanded_session_shows_its_details_and_latest_messages() {
     // began and last changed, where it ran, its branch, and where the
     // conversation left off — each message bulleted where it begins, as the
     // transcript does.
-    let mut app = expanded(resume_app(&["hello", "other"]), Some(exchange()));
+    let mut app = expanded(
+        comfortable(resume_app(&["hello", "other"])),
+        Some(exchange()),
+    );
     app.resume_picker.as_mut().unwrap().sessions[0].branch = Some("main".into());
     let rows = rows(&render(&app, 80, 40));
     assert_eq!(
@@ -850,7 +864,7 @@ fn an_expanded_session_taller_than_the_list_gives_up_its_oldest_lines() {
     // 24 rows leave the list 14, two of them the overflow rows: the
     // expanded session keeps its title and details whole and shows the
     // newest of its messages that still fit.
-    let mut app = numbered_app(3);
+    let mut app = comfortable(numbered_app(3));
     let six = (1..=6)
         .map(|n| said(Role::Assistant, n == 1, &format!("line {n}")))
         .collect();
@@ -868,7 +882,7 @@ fn an_expanded_session_on_a_short_list_closes_its_gutter_on_what_fits() {
     // the details and a message line, so the session shows the details that
     // fit, the last closing the gutter, rather than running into the row
     // under it.
-    let app = expanded(numbered_app(3), Some(exchange()));
+    let app = expanded(comfortable(numbered_app(3)), Some(exchange()));
     let rows = rows(&render(&app, 80, 14));
     assert_eq!(
         rows[5..11],
@@ -882,16 +896,18 @@ fn an_expanded_session_on_a_short_list_closes_its_gutter_on_what_fits() {
         ],
         "{rows:#?}"
     );
-    // However short the screen, what is shown of the details ends the
-    // gutter.
-    for height in 6..14 {
-        let rows = self::rows(&render(&app, 80, height));
-        let gutter: Vec<&String> = rows
-            .iter()
-            .filter(|row| row.starts_with("    │") || row.starts_with("    └"))
-            .collect();
-        if let Some(last) = gutter.last() {
-            assert!(last.starts_with("    └"), "{height} rows: {rows:#?}");
+    // However short the screen, in either view, what is shown of the
+    // details ends the gutter.
+    for app in [app, dense(expanded(numbered_app(3), Some(exchange())))] {
+        for height in 6..14 {
+            let rows = self::rows(&render(&app, 80, height));
+            let gutter: Vec<&String> = rows
+                .iter()
+                .filter(|row| row.starts_with("    │") || row.starts_with("    └"))
+                .collect();
+            if let Some(last) = gutter.last() {
+                assert!(last.starts_with("    └"), "{height} rows: {rows:#?}");
+            }
         }
     }
 }
@@ -912,12 +928,12 @@ fn the_expand_hint_says_what_ctrl_e_will_do() {
     let hint = |app: &App| rows(&render(app, 80, 24))[22].clone();
     assert_eq!(
         hint(&app),
-        "  ↑/↓ browse · ctrl+o dense · ctrl+e expand · ctrl+t transcript · pgup/pgdn page"
+        "  ↑/↓ browse · ctrl+o comfortable · ctrl+e expand · ctrl+t transcript"
     );
     let app = expanded(app, None);
     assert_eq!(
         hint(&app),
-        "  ↑/↓ browse · ctrl+o dense · ctrl+e collapse · ctrl+t transcript"
+        "  ↑/↓ browse · ctrl+o comfortable · ctrl+e collapse · ctrl+t transcript"
     );
 }
 
