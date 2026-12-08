@@ -158,6 +158,10 @@ impl Session<'_> {
         // marked (docs/extensions/hooks.md).
         self.models.clear_synthetic_turn();
         self.spawn_reply(prompt, paths, context);
+        // The conversation's title, asked beside the turn the moment it
+        // starts — after the spawn, so the backend's request waits on this
+        // turn's opening hooks (docs/screen/thread-title.md).
+        self.request_thread_title();
     }
 
     /// The `[PROMPT]` CLI shortcut (`docs/cli/cli.md`): the message given on the

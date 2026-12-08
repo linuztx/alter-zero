@@ -27,6 +27,8 @@ model implements was about 250 and the offline demo backend was 1,100. See
 | Module | Holds |
 | --- | --- |
 | `src/subprocess/windows.rs` | Captured PowerShell and Job Object ownership on Windows (`docs/architecture/windows.md`). |
+| `src/thread_title.rs` | The thread title's pure core: the request's window and escaping, the prompt, the lenient parse of `{"title": …}`, the cleaning, and `same_title` (`docs/screen/thread-title.md`). |
+| `src/llm/thread_title.rs` | The thread title's model call — `ThreadTitler`, its config and retries beside the classifier's — and `PromptClearance`, the wait on a turn's opening hooks before its prompt may be titled (`docs/screen/thread-title.md`). |
 | `src/wake.rs` | What a waiting thread sleeps on instead of polling: its own `Bell`, and the `Wakes` a source (the agent registry, the Ctrl+B latch, a cancel token) wakes when it changes (`docs/performance/idle-cpu.md`). |
 
 ### `src/app/` — conversation state and the pure update logic
@@ -88,6 +90,7 @@ widened for the split.
 | `reasoning.rs` | The thinking stream: the live reasoning buffer, the `Reasoning` cell it settles into, and the provider's reasoning-token snap (`docs/rendering/thinking-stream.md`). |
 | `tool_group.rs` | Collapsed tool groups: which calls join one — reads, shell commands, session steps, scratchpad edits, MCP calls (`group_kind`, `is_group_member`) — how far one runs through the history (`group_run`), what it counts (`group_counts`, a failed command once, the MCP servers each once), the headline a described command lends it (`group_description`, `App::group_headline`), and the open group the commit path holds (`place_resolved_tool`, `close_tool_group`) (`docs/tools/tool-groups.md`). |
 | `tips.rs` | The spinner tip's walk: the cursor the boundary seeds from `tips.json`, the draw `set_status_times` runs, and what hides the row (`docs/screen/tips.md`). The catalog and the file format are the top-level `crate::tips`. |
+| `thread_title.rs` | The conversation's title: the request after a message, the round and epoch an answer must match to apply, the recapitalized answer that keeps it, and the withdrawal when a message is taken back (`docs/screen/thread-title.md`). |
 
 ### `src/ui/` — pure rendering
 
@@ -137,7 +140,7 @@ widened for the split.
 | `config_review_view.rs` | The startup review's checkbox pages (`docs/config/config-review.md`). |
 | `open_elsewhere_view.rs` | The open-elsewhere notice's framed page (the `🔒` title with `r to retry` flush right, the message, the key hint) and its shed ladder, so it never flows (`docs/sessions/session-lock.md`). |
 | `view_flow.rs` | The bottom anchor and the scrollback flow for a framed page taller than its region (`docs/architecture/view-flow.md`). |
-| `live.rs` | `render_live` — the streaming strip, the box, the band. |
+| `live.rs` | `render_live` — the streaming strip, the box, the band; the box's top-rule label, an agent view's name or the conversation's title (`composer_rule_label`, `docs/screen/thread-title.md`). |
 | `animation.rs` | `animation_frame_in` — when the live region next changes with the clock alone, the frame the draw tick re-arms: the status cadence, a bullet's blink edge, a counter's next turn, a list's age reading older, or none for a still screen (`docs/performance/idle-cpu.md`). |
 | `transcript.rs` | The Ctrl+O overlay and `TranscriptCache`: the transcript's entries, the header pinned over a window inside a cell, and the chrome both overlays share (`overlay_header`, `view_title`; `docs/rendering/transcript-navigation.md`). |
 | `cached_lines.rs` | Compact storage for the transcript's already-rendered rows — one text slab, interned styles (`docs/rendering/tool-view-performance.md`). |
@@ -169,6 +172,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `event_loop.rs` | `run`: the `select!` over every source that wakes the loop — input first, then a due frame, then one event off any data channel (`next_wake`) — one handler call per branch (`docs/performance/input-latency.md`). |
 | `actions.rs` | The `Action` dispatch — one arm per key-press outcome — plus `Flow`, `/clear`, `/copy`, the resize and paste routing. |
 | `turn.rs` | Turn lifecycle: `start_turn`, `run_shell`, the background follow-up, `/compact`, `dispatch_after_turn`, `abandon_inflight`. |
+| `thread_title.rs` | The thread title at the boundary: asking the backend beside each user message, cancelling the request a newer one replaces, applying the answer off its own channel (`docs/screen/thread-title.md`). |
 | `compaction.rs` | Background compaction at the boundary: the summary's own worker, the hold until the turn's ceiling, the swap at a round top, and the same between turns (`docs/context/background-compaction.md`). |
 | `stream.rs` | `on_stream_event`: folding one reply event into `App` + scrollback. |
 | `agent.rs` | Subagent events, the roster's clocks, the linger sweep, the session view's arms (`docs/agents/agent-tool.md`). |
@@ -229,6 +233,7 @@ can drive). Reading the seam meant scrolling past canned `ping` output.
 | `stall.rs` | `StallAi`, the wedged-backend double (`docs/input/interrupt.md`). |
 | `dummy/mod.rs` | `DummyAi` — the `ReplySource` impl, `turn_events`, the playback pacing. |
 | `dummy/scenario.rs` | The scenario registry: which demo a prompt selects. |
+| `dummy/title.rs` | The demo's thread title: a few words of the latest message, kept while the conversation stays on them (`docs/screen/thread-title.md`). |
 | `dummy/script.rs` | Canned replies and the streaming primitives. |
 | `dummy/turns.rs` | The **pure** scripted turns, one `Cue -> Vec<StreamEvent>` each. |
 | `dummy/gated.rs` | The turns that block on a gate: the permission demos and the `AskUserQuestion` round trip (`docs/tools/ask.md`). |

@@ -312,6 +312,22 @@ only when it resolves. `ScriptedCall` mirrors that — `output` is the body it
 streams as `ToolOutput`, `result()` is the framed `ToolEnd` — so the live tail
 never shows an `Exit code:` line the real one wouldn't.
 
+## Beside the turn: the thread title
+
+The demo names its conversation the way a real backend does, beside the turn
+and on the title's own channel (`docs/screen/thread-title.md`):
+`DummyAi::spawn_thread_title` answers 400 ms after the request
+(`dummy::title::TITLE_DELAY`), inside the reply's startup pause, so the
+title is on the box's rule before the reply's first word. The words come
+from the latest message (`demo_title`): the asking and the filler dropped,
+the first five left, the first letter capitalized, and the answer read back
+through the real `parse_title`. A message that shares a word with the
+current title, or has fewer than two words of its own, keeps it; one about
+something else renames the conversation. The prompt the `prompt-block`
+scenario refuses is never titled (`scenario::blocks_prompt`, the same test
+the registry selects it by), as a real backend never sends a refused prompt
+for a title. `stream::tests::title` pins all of it.
+
 ## What did not change
 
 The event *shape*. Every scenario still emits the same sequence it did: the

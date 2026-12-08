@@ -54,6 +54,7 @@ pub mod skill;
 pub mod subagent;
 pub mod task;
 pub mod thinking;
+pub mod thread_title;
 mod tool_arguments;
 pub mod tools;
 pub mod usage;

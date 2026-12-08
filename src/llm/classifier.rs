@@ -532,8 +532,9 @@ pub const RETRY_WINDOW: Duration = Duration::from_secs(30);
 /// requests retry ([`retry::is_retryable`]) — but never a host that cannot
 /// be reached at all. A turn waits for the network, since it has nothing
 /// else to do; a verdict has the user, and asking them is the answer that
-/// still works offline.
-fn worth_retrying(error: &LlmError) -> bool {
+/// still works offline. The thread title's request retries by the same rule
+/// (`llm::thread_title`): a name is not worth waiting for the network either.
+pub(super) fn worth_retrying(error: &LlmError) -> bool {
     retry::is_retryable(error) && !matches!(error, LlmError::Unreachable { .. })
 }
 

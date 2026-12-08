@@ -290,7 +290,9 @@ never existed:
   already names its `transcript_path` instead of racing the loop-bottom
   sync that creates it. The backend consults its retained
   request prefix only past this check, so a block costs no prompt-cache
-  prefix (`docs/llm/prompt-caching.md`).
+  prefix (`docs/llm/prompt-caching.md`). The conversation's title waits for
+  the same verdict (`PromptClearance`, `docs/screen/thread-title.md`): a
+  refused prompt is never sent anywhere for a title either.
 - **`PreCompact`/`PostCompact`** ride the summarization spawn through the
   `CompactHooks` wrapper: its "prompt" hook is PreCompact (context/stdout →
   extra summarization instructions; **it cannot block — in either

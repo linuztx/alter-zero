@@ -70,6 +70,9 @@ pub enum SettingKey {
     /// Let the banner mascot blink, move and nap while the conversation is
     /// empty (`docs/screen/mascot-animation.md`).
     AnimateMascot,
+    /// Name the main conversation on the input box's rule, asking the model
+    /// after every message (`docs/screen/thread-title.md`).
+    ThreadTitle,
     /// How many times a failed request is retried (`llm::retry`); a lost
     /// connection is waited for instead, and `0` turns both off
     /// (`docs/llm/offline.md`).
@@ -123,6 +126,7 @@ impl SettingKey {
         Self::ImageWidth,
         Self::AutoResizeImages,
         Self::AnimateMascot,
+        Self::ThreadTitle,
         Self::ErrorRetry,
         Self::Tools,
         Self::PermissionMode,
@@ -151,6 +155,7 @@ impl SettingKey {
             Self::ImageWidth => "Image width",
             Self::AutoResizeImages => "Auto-resize images",
             Self::AnimateMascot => "Animate mascot",
+            Self::ThreadTitle => "Thread title",
             Self::ErrorRetry => "Error retry",
             Self::Tools => "Tools",
             Self::PermissionMode => "Permission mode",
@@ -189,6 +194,9 @@ impl SettingKey {
             }
             Self::AnimateMascot => {
                 "Let the banner mascot blink, move and nap while the conversation is empty"
+            }
+            Self::ThreadTitle => {
+                "Name the conversation above the input box, asking the model after each message"
             }
             Self::ErrorRetry => {
                 "Retries before a failed request gives up — a lost connection is waited for"
@@ -350,6 +358,11 @@ pub struct SessionSettings {
     /// `docs/screen/mascot-animation.md`).
     #[serde(skip_serializing_if = "is_true")]
     pub animate_mascot: bool,
+    /// Ask the model for the main conversation's title after every message
+    /// and show it on the input box's rule (default `true` — a directory
+    /// turning it off is what its entry records, `docs/screen/thread-title.md`).
+    #[serde(skip_serializing_if = "is_true")]
+    pub thread_title: bool,
     /// Retries per failed request (default 3).
     #[serde(skip_serializing_if = "is_default_retry")]
     pub error_retry: u32,
@@ -437,6 +450,7 @@ impl Default for SessionSettings {
             image_width: DEFAULT_IMAGE_WIDTH,
             auto_resize_images: true,
             animate_mascot: true,
+            thread_title: true,
             error_retry: crate::llm::retry::MAX_RETRIES,
             tools: true,
             checkpoints: false,
@@ -599,6 +613,7 @@ impl SessionSettings {
             SettingKey::ImageWidth => self.image_width.to_string(),
             SettingKey::AutoResizeImages => bool_text(self.auto_resize_images),
             SettingKey::AnimateMascot => bool_text(self.animate_mascot),
+            SettingKey::ThreadTitle => bool_text(self.thread_title),
             SettingKey::ErrorRetry => self.error_retry.to_string(),
             SettingKey::Tools => bool_text(self.tools),
             SettingKey::PermissionMode => mode.map_or_else(
@@ -643,6 +658,7 @@ impl SessionSettings {
             }
             SettingKey::AutoResizeImages => self.auto_resize_images = !self.auto_resize_images,
             SettingKey::AnimateMascot => self.animate_mascot = !self.animate_mascot,
+            SettingKey::ThreadTitle => self.thread_title = !self.thread_title,
             SettingKey::ErrorRetry => self.error_retry = next_in(RETRY_CHOICES, &self.error_retry),
             SettingKey::Tools => self.tools = !self.tools,
             SettingKey::PermissionMode => return false,
@@ -686,6 +702,7 @@ impl SessionSettings {
             SettingKey::ImageWidth => self.image_width = live.image_width,
             SettingKey::AutoResizeImages => self.auto_resize_images = live.auto_resize_images,
             SettingKey::AnimateMascot => self.animate_mascot = live.animate_mascot,
+            SettingKey::ThreadTitle => self.thread_title = live.thread_title,
             SettingKey::ErrorRetry => self.error_retry = live.error_retry,
             SettingKey::Tools => self.tools = live.tools,
             SettingKey::Checkpoints => self.checkpoints = live.checkpoints,

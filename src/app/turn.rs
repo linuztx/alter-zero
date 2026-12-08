@@ -882,6 +882,9 @@ impl App {
         }
         if !messages.is_empty() {
             self.history_generation += 1;
+            // What the conversation was named after them goes with them
+            // (docs/screen/thread-title.md *When it goes*).
+            self.withdraw_thread_title();
         }
         messages.reverse();
         let mut pairs = Vec::new();

@@ -10,7 +10,7 @@
 //! tool set (`docs/agents/fork-agent.md`).
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 
 use tokio::sync::mpsc::UnboundedSender;
@@ -23,6 +23,7 @@ use super::exec::{RealToolExecutor, ToolExecutor};
 use super::hooks::{HookSink, NoHooks};
 use super::openai::{Delta, OpenAiClient};
 use super::retry::{self, AttemptResult, MAX_RETRIES};
+use super::thread_title::{PromptClearance, ThreadTitler};
 use super::tools::{self, AgentArgs, ToolCallRequest};
 use super::{ChatMessage, ContentPart, LlmError, ToolCallSpec};
 use crate::agents::{AgentEvent, AgentRegistry};
@@ -36,6 +37,7 @@ use crate::steer::SteerQueue;
 use crate::stream::{
     AgentCallDone, AgentChatDelivery, AgentSpec, CancelToken, ReplySource, StreamEvent,
 };
+use crate::thread_title::{TitleAnswer, TitleRequest};
 
 /// The default system prompt for the real backend — the "Alter Zero" agent
 /// identity, authored in [`prompts/alter_zero.md`](../../prompts/alter_zero.md)
@@ -172,6 +174,17 @@ pub struct LlmBackend {
     /// [`spawn`]: ReplySource::spawn
     /// [`classifier_context`]: ReplySource::classifier_context
     turn_context: Arc<Mutex<ClassifierContext>>,
+    /// The main conversation's title writer, bound to this backend's provider
+    /// like the classifier (`docs/screen/thread-title.md`): asked by
+    /// [`spawn_thread_title`](ReplySource::spawn_thread_title) after every
+    /// user message, on a thread beside the turn.
+    titler: ThreadTitler,
+    /// Whether the newest turn's prompt has cleared its opening hooks —
+    /// replaced by every [`spawn`](ReplySource::spawn), resolved on its
+    /// thread once `SessionStart` and `UserPromptSubmit` have ruled — which
+    /// a title request waits on, so a prompt a hook refused is never sent
+    /// for a title (`docs/screen/thread-title.md`).
+    clearance: Arc<Mutex<PromptClearance>>,
     /// How many times a failed request is retried before the error surfaces —
     /// [`retry::MAX_RETRIES`] unless the `/settings` **Error retry** knob
     /// says otherwise ([`with_max_retries`](LlmBackend::with_max_retries)).
@@ -269,6 +282,7 @@ impl LlmBackend {
         let model = cfg.model.clone();
         let vision = cfg.vision;
         let classifier = SafetyClassifier::new(&cfg);
+        let titler = ThreadTitler::new(&cfg);
         let client = OpenAiClient::new(cfg);
         // Trim so the prompt-file trailing newline (or a whitespace-only
         // override) normalizes away; a now-empty prompt sends no system message.
@@ -303,6 +317,8 @@ impl LlmBackend {
             imagegen: None,
             classifier,
             turn_context: Arc::new(Mutex::new(ClassifierContext::new())),
+            titler,
+            clearance: Arc::default(),
             max_retries: MAX_RETRIES,
             max_tool_calls: agent::MAX_TOOL_ITERATIONS,
             round_budget: None,
@@ -551,11 +567,13 @@ impl LlmBackend {
     /// `0` never retries. Defaults to [`retry::MAX_RETRIES`]. Auto mode's
     /// classifier carries the same budget: a verdict is a request too, and
     /// one that gave up where the turn would have retried turned a
-    /// provider's hiccup into a prompt (`docs/tools/permissions.md`).
+    /// provider's hiccup into a prompt (`docs/tools/permissions.md`). The
+    /// thread title's request does too (`docs/screen/thread-title.md`).
     #[must_use]
     pub fn with_max_retries(mut self, max_retries: u32) -> Self {
         self.max_retries = max_retries;
         self.classifier = self.classifier.with_max_retries(max_retries);
+        self.titler = self.titler.with_max_retries(max_retries);
         self
     }
 
@@ -1004,6 +1022,12 @@ impl ReplySource for LlmBackend {
         // pushes onto it while the turn runs and the agent loop drains it at
         // every round boundary.
         let steer = self.steer.clone();
+        // This turn's prompt is the one a title asked from now on waits on.
+        let (clearance, verdict) = PromptClearance::pending();
+        *self
+            .clearance
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = clearance;
         thread::spawn(move || {
             // A new turn may compact again, whatever the last one found
             // futile (docs/context/background-compaction.md *Failures and edges*),
@@ -1061,7 +1085,16 @@ impl ReplySource for LlmBackend {
                 if !cancel.is_cancelled() {
                     let _ = tx.send(StreamEvent::PromptBlocked { reason });
                 }
+                // The verdict goes with the turn, refusing the title too.
                 return;
+            }
+            // The prompt goes out now, and a title may be asked for it
+            // (docs/screen/thread-title.md); one the user already stopped
+            // goes nowhere.
+            if cancel.is_cancelled() {
+                drop(verdict);
+            } else {
+                verdict.clear();
             }
             // The retained prefix (docs/llm/prompt-caching.md), spliced in only
             // once the turn is going out: a blocked prompt sends nothing, and
@@ -1409,6 +1442,39 @@ impl ReplySource for LlmBackend {
     /// (`docs/tools/permissions.md`).
     fn classifier_system_prompt(&self) -> Option<String> {
         Some(self.classifier.system_prompt().to_string())
+    }
+
+    /// Ask the session's provider for the conversation's title on a thread
+    /// of its own (`docs/screen/thread-title.md`), once the newest turn's
+    /// prompt has cleared its opening hooks — a prompt a hook refused is
+    /// never sent anywhere, and its title is never asked. A failure is no
+    /// title for the round, so the boundary hears the request is over; a
+    /// request a newer one cancelled sends nothing at all.
+    fn spawn_thread_title(
+        &self,
+        request: TitleRequest,
+        tx: UnboundedSender<TitleAnswer>,
+        cancel: CancelToken,
+    ) -> Option<JoinHandle<()>> {
+        let titler = self.titler.clone();
+        let clearance = self
+            .clearance
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        Some(thread::spawn(move || {
+            if !clearance.wait(&cancel) {
+                return;
+            }
+            let title = titler.title(&request, &cancel).ok().flatten();
+            if cancel.is_cancelled() {
+                return;
+            }
+            let _ = tx.send(TitleAnswer {
+                round: request.round(),
+                title,
+            });
+        }))
     }
 
     fn system_prompt(&self) -> Option<String> {
@@ -3965,9 +4031,13 @@ mod tests {
         // same budget as the turn it reviews for (docs/tools/permissions.md).
         assert_eq!(plain.classifier.max_retries(), MAX_RETRIES);
 
+        // …and so does the thread title (docs/screen/thread-title.md).
+        assert_eq!(plain.titler.max_retries(), MAX_RETRIES);
+
         let tuned = plain.with_max_retries(0).with_max_tool_calls(0);
         assert_eq!(tuned.max_retries, 0, "never retry");
         assert_eq!(tuned.classifier.max_retries(), 0, "nor a verdict");
+        assert_eq!(tuned.titler.max_retries(), 0, "nor a title");
         assert_eq!(tuned.max_tool_calls(), 0, "no tool-round limit");
         // …and a subagent runs under the same budgets, so a long side-task
         // isn't cut off by a ceiling the main turn doesn't have.
@@ -4772,6 +4842,202 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             }
         });
         (port, received)
+    }
+
+    // --- the thread title (docs/screen/thread-title.md) ------------------------
+
+    /// A backend on the loopback server at `port`, with tools on: what a title
+    /// request must leave out is the turn's furniture.
+    fn titling_backend(port: u16) -> LlmBackend {
+        let mut cfg = ModelConfig::fallback();
+        cfg.api_base = format!("http://127.0.0.1:{port}/v1");
+        cfg.api_key = Some("not-a-real-key".into());
+        LlmBackend::configure(cfg, Some("lead prompt".into()), true)
+    }
+
+    #[test]
+    fn a_conversation_is_titled_on_a_thread_and_a_channel_of_its_own() {
+        let (port, bodies) = sse_server_recording(vec![SseAnswer {
+            frames: vec![delta_frame(
+                "content",
+                r#"{"title": "Current world chess champion"}"#,
+            )],
+            cut: false,
+        }]);
+        let backend = titling_backend(port);
+        let request = TitleRequest::new(7, None, ["who is the current world chess champ"])
+            .expect("a request");
+        let (tx, mut answers) = tokio::sync::mpsc::unbounded_channel();
+        let handle = backend
+            .spawn_thread_title(request, tx, CancelToken::new())
+            .expect("a real backend names its conversations");
+        handle.join().expect("the title thread");
+        assert_eq!(
+            answers.try_recv().expect("an answer"),
+            TitleAnswer {
+                round: 7,
+                title: Some("Current world chess champion".into()),
+            }
+        );
+        assert!(answers.try_recv().is_err(), "one answer per request");
+        let body: serde_json::Value =
+            serde_json::from_str(&bodies.recv().expect("the request")).expect("json");
+        assert!(body.get("tools").is_none(), "tools-free: {body}");
+        let messages = body["messages"].as_array().expect("messages");
+        assert_eq!(messages.len(), 2, "[system, user]: {body}");
+        assert_eq!(
+            body_text(&messages[0]),
+            crate::thread_title::THREAD_TITLE_SYSTEM_PROMPT.trim(),
+            "the title's own prompt, never the lead's"
+        );
+        assert!(
+            body_text(&messages[1])
+                .contains("<message>who is the current world chess champ</message>"),
+            "{body}"
+        );
+    }
+
+    /// A `UserPromptSubmit` hook refusing every prompt.
+    #[derive(Debug)]
+    struct RefusingPrompts;
+
+    impl HookSink for RefusingPrompts {
+        fn user_prompt_submit(
+            &self,
+            _prompt: &str,
+            _cancel: &CancelToken,
+        ) -> super::super::hooks::PromptVerdict {
+            super::super::hooks::PromptVerdict {
+                blocked: Some("no secrets".into()),
+                ..Default::default()
+            }
+        }
+    }
+
+    #[test]
+    fn a_prompt_a_hook_refused_is_never_sent_for_a_title() {
+        // The title is asked beside the turn, but its request waits for the
+        // turn's opening hooks: a refused prompt never leaves the machine
+        // (docs/screen/thread-title.md *When it is asked for*).
+        let (port, bodies) = sse_server_recording(vec![SseAnswer {
+            frames: vec![delta_frame(
+                "content",
+                r#"{"title": "Production deploy key"}"#,
+            )],
+            cut: false,
+        }]);
+        let backend = titling_backend(port).with_hooks(Arc::new(RefusingPrompts));
+        let prompt = "the deploy key is in vault/prod";
+        let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let turn = backend.spawn(
+            prompt.into(),
+            Vec::new(),
+            Vec::new(),
+            tx,
+            CancelToken::new(),
+        );
+        let request = TitleRequest::new(1, None, [prompt]).expect("a request");
+        let (title_tx, mut answers) = tokio::sync::mpsc::unbounded_channel();
+        let title = backend
+            .spawn_thread_title(request, title_tx, CancelToken::new())
+            .expect("a thread");
+        turn.join().expect("the turn");
+        title.join().expect("the title thread");
+        let mut blocked = false;
+        while let Ok(event) = events.try_recv() {
+            blocked |= matches!(event, StreamEvent::PromptBlocked { .. });
+        }
+        assert!(blocked, "the hook refused the prompt");
+        assert!(answers.try_recv().is_err(), "no title for a refused prompt");
+        assert!(bodies.try_recv().is_err(), "nothing was sent anywhere");
+    }
+
+    #[test]
+    fn a_title_asked_beside_a_turn_goes_out_once_its_prompt_clears() {
+        // The same answer for both requests, whichever connects first.
+        let answer = || SseAnswer {
+            frames: vec![delta_frame(
+                "content",
+                r#"{"title": "Current world chess champion"}"#,
+            )],
+            cut: false,
+        };
+        let (port, bodies) = sse_server_recording(vec![answer(), answer()]);
+        let backend = titling_backend(port);
+        let prompt = "who is the current world chess champ";
+        let (tx, _events) = tokio::sync::mpsc::unbounded_channel();
+        let turn = backend.spawn(
+            prompt.into(),
+            Vec::new(),
+            Vec::new(),
+            tx,
+            CancelToken::new(),
+        );
+        let request = TitleRequest::new(2, None, [prompt]).expect("a request");
+        let (title_tx, mut answers) = tokio::sync::mpsc::unbounded_channel();
+        backend
+            .spawn_thread_title(request, title_tx, CancelToken::new())
+            .expect("a thread")
+            .join()
+            .expect("the title thread");
+        turn.join().expect("the turn");
+        assert_eq!(
+            answers.try_recv().expect("an answer"),
+            TitleAnswer {
+                round: 2,
+                title: Some("Current world chess champion".into()),
+            }
+        );
+        assert_eq!(
+            bodies.try_iter().count(),
+            2,
+            "the turn's request and the title's"
+        );
+    }
+
+    #[test]
+    fn a_failed_title_answers_no_title_for_its_round() {
+        // The boundary hears the request is over either way; App keeps the
+        // title it has (docs/screen/thread-title.md *When it goes*).
+        let port = sse_server(vec![SseAnswer {
+            frames: vec![delta_frame("content", "I cannot help with that.")],
+            cut: false,
+        }]);
+        let backend = titling_backend(port);
+        let request = TitleRequest::new(3, Some("Chess"), ["hi"]).expect("a request");
+        let (tx, mut answers) = tokio::sync::mpsc::unbounded_channel();
+        backend
+            .spawn_thread_title(request, tx, CancelToken::new())
+            .expect("a thread")
+            .join()
+            .expect("the title thread");
+        assert_eq!(
+            answers.try_recv().expect("an answer"),
+            TitleAnswer {
+                round: 3,
+                title: None,
+            }
+        );
+    }
+
+    #[test]
+    fn a_cancelled_title_request_answers_nothing() {
+        // A newer message's request replaced it: nothing of it may land.
+        let port = sse_server(vec![SseAnswer {
+            frames: vec![delta_frame("content", r#"{"title": "Stale"}"#)],
+            cut: false,
+        }]);
+        let backend = titling_backend(port);
+        let request = TitleRequest::new(1, None, ["hi"]).expect("a request");
+        let (tx, mut answers) = tokio::sync::mpsc::unbounded_channel();
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        backend
+            .spawn_thread_title(request, tx, cancel)
+            .expect("a thread")
+            .join()
+            .expect("the title thread");
+        assert!(answers.try_recv().is_err(), "nothing sent once cancelled");
     }
 
     /// A chat-completions frame whose delta carries `text` under `field`.

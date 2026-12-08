@@ -65,6 +65,7 @@ mod sponsor;
 mod status;
 mod tasks;
 mod theme;
+mod thread_title;
 mod tips;
 mod tool_group;
 mod tools;
@@ -424,6 +425,10 @@ pub struct App {
     /// for survives everything else (`docs/context/background-compaction.md`
     /// *Failures and edges*).
     history_epoch: u64,
+    /// The main conversation's title, the epoch it named and the newest
+    /// request's round (`docs/screen/thread-title.md`); read through
+    /// [`thread_title`](Self::thread_title).
+    thread_title: thread_title::ThreadTitleState,
     /// Which screen is showing (Ctrl+O toggles to the tool-output view).
     pub view: View,
     /// The Git review snapshot and navigation state, released on close.

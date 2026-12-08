@@ -24,7 +24,8 @@ use super::*;
 
 /// The composer's top-rule label — ` {text} ` — clipped to what the rule can
 /// spare, or `None` when it can spare nothing. `text` is the agent session
-/// view's description of its agent (`docs/agents/agent-tool.md`).
+/// view's description of its agent (`docs/agents/agent-tool.md`), or the main
+/// conversation's title (`docs/screen/thread-title.md`).
 ///
 /// The label is right-aligned *inside* the rule, and ratatui skids an
 /// over-wide right-aligned line off its **left** end rather than cutting its
@@ -1041,23 +1042,25 @@ pub fn render_live_with_preview(
         strip_content_preview_rows(app, area.width, area.height),
     );
 
-    // The input box: a top/bottom rule framing the wrapped input rows. An
-    // agent session view carries the agent's description as a right-aligned
-    // label on the top rule (docs/agents/agent-tool.md).
+    // The input box: a top/bottom rule framing the wrapped input rows. Its
+    // top rule carries a right-aligned label: an agent session view's
+    // agent's description (docs/agents/agent-tool.md), else the main
+    // conversation's title (docs/screen/thread-title.md).
     let bx = input_box(
         area, &app.input, has_status, preview_n, hang_n, queued, toast, band, footer, agent_rows,
     );
     let mut block = Block::new()
         .borders(Borders::TOP | Borders::BOTTOM)
         .border_style(Style::new().fg(border_color()));
-    // A description is the model's own sentence, so the label is clipped to
-    // half the rule before it is right-aligned into it: ratatui cuts an
-    // over-wide right-aligned title off its LEFT end, which ate the whole
-    // frame and lost the head of the description with it.
-    if let Some(label) = app
-        .viewed_agent()
-        .and_then(|run| composer_rule_label(&run.description, bx.frame.width))
-    {
+    // Either is the model's own words, so the label is clipped to half the
+    // rule before it is right-aligned into it: ratatui cuts an over-wide
+    // right-aligned title off its LEFT end, which ate the whole frame and
+    // lost the head of the description with it.
+    let named = match app.viewed_agent() {
+        Some(run) => Some(run.description.as_str()),
+        None => app.thread_title(),
+    };
+    if let Some(label) = named.and_then(|text| composer_rule_label(text, bx.frame.width)) {
         // The label as a lit chip — the theme's accent under the on-accent
         // ink, its padding spaces inside the fill — with a bare border cell
         // after it, so the rule resumes for one glyph past the text

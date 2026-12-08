@@ -585,6 +585,9 @@ impl<'t> Session<'t> {
         // The background summary's worker reports its summary here
         // (docs/context/background-compaction.md).
         let (compaction_tx, compaction_rx) = tokio::sync::mpsc::unbounded_channel();
+        // The thread title's answers arrive here, beside the turn's
+        // (docs/screen/thread-title.md).
+        let (title_tx, title_rx) = tokio::sync::mpsc::unbounded_channel();
         // The capability probe's own channel, so a concurrently-open `/model`
         // picker can't confuse the results (docs/llm/reasoning.md).
         // Spawned once the startup directive is applied (`spawn_pending_probe`
@@ -730,6 +733,8 @@ impl<'t> Session<'t> {
             compaction_worker: None,
             compaction_hooks: Vec::new(),
             compaction_epoch: 0,
+            title_tx,
+            title_rx,
             permissions,
             ask,
             task_registry,
@@ -757,6 +762,7 @@ impl<'t> Session<'t> {
             tips_saved: Some(tips_file.next),
             inflight: None,
             reaping: Vec::new(),
+            title_job: None,
             clipboard_lease: None,
             overlay_resized: false,
             flowed_view: None,
@@ -1301,6 +1307,8 @@ impl<'t> Session<'t> {
         // …and the background summary, which nothing will read
         // (docs/context/background-compaction.md).
         self.let_go_of_compaction();
+        // …and the thread title's request, likewise (docs/screen/thread-title.md).
+        self.stop_title_job();
         // …and a `/plugins` clone or fetch, whose git child is killed
         // (docs/extensions/plugins.md).
         self.cancel_plugin_job();

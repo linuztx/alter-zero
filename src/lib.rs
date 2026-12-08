@@ -131,6 +131,9 @@
 //! - [`term`]        — the custom inline viewport (dynamic-height live region;
 //!   I/O).
 //! - [`textarea`]    — the grapheme-aware editable composer.
+//! - [`thread_title`] — the main conversation's title: what one request
+//!   carries and asks, how an answer is read, and when a new answer is the
+//!   same title (pure; see `docs/screen/thread-title.md`).
 //! - [`tips`]        — the spinner tips: the catalog, when a turn's tip
 //!   appears and moves on, and the per-user `tips.json` holding the **Show
 //!   tips** switch and where the walk left off (pure; see `docs/screen/tips.md`).
@@ -208,6 +211,7 @@ pub mod tasks;
 pub mod telemetry;
 pub mod term;
 pub mod textarea;
+pub mod thread_title;
 pub mod tips;
 pub mod tokens;
 pub mod trust;

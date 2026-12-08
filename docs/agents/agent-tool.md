@@ -234,7 +234,10 @@ again (`docs/agents/agent-tools.md` *A resume is news when it starts*).
   that cannot hold the mark **and** one real character beside it carries no
   label at all (a lone ` … ─` names nothing, and the frame is worth more than
   the hint) — though a description that *fits* still rides at that width,
-  since the mark is what needs the room and nothing is cut. And
+  since the mark is what needs the room and nothing is cut. Outside an agent
+  view the same label carries the main conversation's title
+  (`docs/screen/thread-title.md`), so going back to `main` swaps one name for
+  the other. And
   the composer **chats with the agent**, and it is the **main session's
   mid-turn queue one level down**
   (`docs/input/queue.md`): while the agent runs, Enter parks the draft on its own

@@ -959,7 +959,7 @@ fn the_mascot_animates_until_a_directory_turns_it_off() {
 }
 
 #[test]
-fn the_animate_mascot_row_closes_the_rows_about_what_is_drawn() {
+fn the_animate_mascot_row_follows_the_rows_about_pictures() {
     // Thinking, tool cells, pictures, then the banner: the rows that decide
     // what the screen shows read together, ahead of the ones about requests.
     let at = |key| SettingKey::ALL.iter().position(|k| *k == key).unwrap();
@@ -968,7 +968,7 @@ fn the_animate_mascot_row_closes_the_rows_about_what_is_drawn() {
         at(SettingKey::AutoResizeImages) + 1
     );
     assert_eq!(
-        at(SettingKey::ErrorRetry),
+        at(SettingKey::ThreadTitle),
         at(SettingKey::AnimateMascot) + 1
     );
 }
@@ -1002,6 +1002,76 @@ fn a_cycled_animate_mascot_row_is_what_the_directory_records() {
     );
     assert!(
         file.settings_for("/b").animate_mascot,
+        "another directory keeps the default"
+    );
+}
+
+// ===== the Thread title row (docs/screen/thread-title.md) =====
+
+#[test]
+fn a_conversation_is_titled_until_a_directory_turns_it_off() {
+    // After every message the model is asked for the conversation's title.
+    // That is a request per message, so it is a row: on until turned off,
+    // needing nothing from the host — the offline demo titles too — and,
+    // like every default, off the wire until it changes.
+    let s = SessionSettings::default();
+    assert!(s.thread_title, "on by default");
+    assert_eq!(SettingKey::ThreadTitle.label(), "Thread title");
+    assert_eq!(s.value_text(SettingKey::ThreadTitle, MANUAL), "true");
+    assert!(s.is_available(SettingKey::ThreadTitle, MANUAL));
+    assert!(
+        s.is_available(SettingKey::ThreadTitle, None),
+        "with no gate too"
+    );
+    assert_eq!(s.to_json().trim(), "{}");
+    let mut off = s;
+    assert!(off.cycle(SettingKey::ThreadTitle));
+    assert!(!off.thread_title);
+    assert_eq!(off.value_text(SettingKey::ThreadTitle, MANUAL), "false");
+    let json = off.to_json();
+    assert!(json.contains("\"thread_title\": false"), "{json}");
+    assert_eq!(SessionSettings::parse(&json), off);
+    assert!(off.cycle(SettingKey::ThreadTitle));
+    assert!(off.thread_title, "a boolean: back on");
+}
+
+#[test]
+fn the_thread_title_row_closes_the_rows_about_what_is_drawn() {
+    // The title is drawn on the input box's rule: the last of the rows that
+    // decide what the screen shows, ahead of the ones about requests.
+    let at = |key| SettingKey::ALL.iter().position(|k| *k == key).unwrap();
+    assert_eq!(at(SettingKey::ErrorRetry), at(SettingKey::ThreadTitle) + 1);
+}
+
+#[test]
+fn the_thread_title_description_says_what_names_the_conversation() {
+    // The search matches descriptions, so the row is found by what it does —
+    // and its description stays clear of the words other rows are found by.
+    let description = SettingKey::ThreadTitle.description().to_lowercase();
+    for word in ["name", "conversation", "message"] {
+        assert!(description.contains(word), "{word:?} in {description:?}");
+    }
+    for taken in [
+        "image", "retry", "hook", "telem", "update", "tip", "mcp", "tool", "skill", "banner",
+    ] {
+        assert!(!description.contains(taken), "{taken:?} in {description:?}");
+    }
+}
+
+#[test]
+fn a_cycled_thread_title_row_is_what_the_directory_records() {
+    let mut file = SettingsFile::default();
+    let live = SessionSettings {
+        thread_title: false,
+        ..SessionSettings::default()
+    };
+    file.record_value("/a", SettingKey::ThreadTitle, &live);
+    assert!(
+        !file.settings_for("/a").thread_title,
+        "the cycled key is saved"
+    );
+    assert!(
+        file.settings_for("/b").thread_title,
         "another directory keeps the default"
     );
 }
