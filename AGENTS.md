@@ -36,8 +36,11 @@ suite drive.
   user guide in `docs/guides/` when a user will notice the change. A new page
   goes in the folder whose code it covers, with a row in that folder's
   `README.md` and in `docs/README.md`'s A–Z table, and is named in the header
-  comment of each file it explains. Cite pages by repo-root path; moving one
-  means updating every reference (`grep -rn 'docs/<folder>/<page>.md' .`).
+  comment of each file it explains. A new command, page or hook trigger joins
+  every list its siblings are in: grep the README and `docs/` for a sibling's
+  name (`/fork` for `/worktree`) and add the new one to each list that names
+  it. Cite pages by repo-root path; moving one means updating every reference
+  (`grep -rn 'docs/<folder>/<page>.md' .`).
 - **Commits**: one logical change each, with a short imperative subject and a
   body saying what was wrong and why this fixes it. The human contributor is
   author and committer; no attribution trailers, assistant or tool names, or
@@ -328,7 +331,7 @@ row leaves the screen or on a resize or `reflow`, and released once
 | --- | --- |
 | a file under `prompts/skills/` or `prompts/agents/` | append its new hash to `prompts/shipped.sha256`, never removing a line; a new built-in skill file joins `BUILTIN_SKILL_FILES` (`docs/extensions/builtin-updates.md`) |
 | `STATUS_VERBS` (`src/app/turn.rs`) | paste the `SUMMARY_RE`, `SUMMARY_TURN1…3` and `VERB_TURN1` lines the turn test prints into the smoke scripts (`docs/screen/status-indicator.md`) |
-| a slash command | a `COMMANDS` entry, an effect arm in `App::run_selected_command`, a row in `docs/README.md`, and its row in `docs/guides/commands-and-keys.md` |
+| a slash command | a `COMMANDS` entry, an effect arm in `App::run_selected_command`, a row in `docs/README.md`, its row in `docs/guides/commands-and-keys.md`, and its row in the README's *Slash commands* table |
 | anything a user types or sees: a key, flag, setting, file location, `ALTER_ZERO_*` variable, sign-in, install or update step | the user guide in `docs/guides/` that describes it (`docs/guides/README.md` lists them) |
 | code that newly runs at startup | regenerate `layout/idle-functions.txt` with `scripts/text_layout.sh profile`, never by hand; also at each release and toolchain bump |
 | a C library newly linked from `Cargo.toml` | a `depends` entry in `aur/alter-zero/PKGBUILD` (`docs/distribution/aur.md`) |
