@@ -430,7 +430,7 @@ worktree /path/to/linked-worktree-prunable\nHEAD 1233def1234def1234def1234def123
             updated_secs,
             created_secs: updated_secs,
             cwd: cwd.to_string(),
-            preview: String::new(),
+            ..SessionSummary::default()
         };
         let sessions = [
             summary("old-top", "/r", 50),

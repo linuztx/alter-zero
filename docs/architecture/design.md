@@ -292,7 +292,7 @@ an installer.
   a space/newline — a scrollable command **palette opens below the input box** (a
   third band in the live region). It lists a registry of `SlashCommand`s
   (`app::COMMANDS`: name + description + effect — currently `/clear`,
-  `/copy`, `/export`, `/diff`, `/init`, `/compact`, `/context`, `/usage`, `/resume`, `/model`, `/effort`, `/fork`, `/worktree`, `/login`, `/settings`,
+  `/copy`, `/export`, `/diff`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/model`, `/effort`, `/fork`, `/worktree`, `/login`, `/settings`,
   `/theme`, `/mascot`, `/spinner`, `/hooks`, `/skills`, `/mcp`, `/plugins`, `/donate`, `/sponsor`, `/discord`, `/secrets`, and `/quit`),
   filtered by name-prefix as you type after the `/`; `/` alone matches everything.
   ↑/↓ move the highlight, and the list shows at most `MENU_MAX_COMMANDS` (5)
@@ -771,14 +771,22 @@ an installer.
   failure, its `error_kind`, and each model request leaves a `usage` line
   with the provider's own counts where the request finished. `/resume`
   (rejected mid-task with a red notice, like codex) opens a **full-screen
-  picker** on the alternate screen — the transcript pager's chrome with dense
-  `❯ {age:12}{first-user-message}` rows (the selected one lit on a full-width
-  background tint, codex's blend), newest first by the active sort key,
-  type-to-search filtering, codex's **Filter/Sort toolbar** on the search
-  row's right edge (`Filter: [Cwd] All   Sort: [Updated] Created` — Tab moves
-  the focus, ←/→ toggle; `Cwd`/`Updated` default, the toolbar compacting then
-  dropping at narrow widths), `{selected+1}/{total}` on the bottom rule — and
-  Enter loads the
+  picker** on the alternate screen — the `Resume a previous session` page
+  title over a **Filter/Status/Sort toolbar** row (each value a chip, the
+  focused control's chosen one the accent chip; Tab moves the focus, ←/→
+  toggle; `Cwd`/`Active`/`Updated` default — `Archived` lists the sessions
+  Ctrl+A put away in the sessions root's `archived/` folder, where Ctrl+A
+  puts one back and Enter puts it back and resumes it, neither while another
+  alter-zero has it open) and a type-to-search line (matching the preview,
+  the branch, the start of the session id, or the part of the cwd the
+  listed rows don't all share), then a row a session — the active sort
+  key's age, the directory where it tells sessions apart, then the first
+  user message; Ctrl+O makes it two lines, the first user message over the
+  age, the directory and the branch the session began on (the selected
+  row tinted across an inset list), newest first by the active sort key —
+  a ` {n} / {total} · {pct}% ` bottom rule and two rows of key hints; Ctrl+T
+  trades the list for the highlighted session's whole conversation, paged
+  like the Ctrl+O transcript (Esc goes back) — and Enter, on either, loads the
   chosen file's history into `App`, repaints it inline (the resize path), and
   **appends the turns that follow to the same file**; Esc clears the query
   first and cancels second, Ctrl+C cancels too (codex's from-a-session
@@ -831,6 +839,19 @@ an installer.
   time limit and a process group of its own, stopped with SIGTERM then
   SIGKILL on Esc, and a checkout made for a page that has moved on is removed
   again.
+- **`/archive` puts the conversation away** (`docs/sessions/archive.md`).
+  With something said, it opens a confirmation page — No highlighted, the
+  warning saying a running turn will stop — and works mid-turn, as `/clear`
+  does. Yes hands the loop `Action::ArchiveConversation` and changes nothing
+  else in the App: the recorder (`SessionRecorder::archive`) moves the file
+  into the sessions root's `archived/` folder under the lock it already
+  holds, names it there and writes it no more; only then is the App wiped
+  (`App::conversation_archived`) and `/clear`'s boundary routine run — the
+  turn killed, `SessionEnd(clear)` naming the archived file, a new
+  conversation, a purge rebuild — under a `Conversation archived — restore
+  it from /resume` toast. A move that is refused or fails keeps the
+  conversation on screen under an error toast. It lists right before
+  `/resume`.
 - **One conversation, one alter-zero** (`docs/sessions/session-lock.md`,
   codex's writer lock). The process that records a conversation holds an OS
   lock on a hidden file beside its rollout (`tui::session_lock`). It takes
@@ -1081,13 +1102,13 @@ logic is unit-testable without a real terminal.
 | `markdown.rs` | The **pure markdown parser for assistant replies** (`docs/rendering/markdown.md`): `BlockScanner` (the incremental fence/indented-code state machine; `parse_blocks` its test-only batch twin), `fence_lang`, `heading_level` (ATX, closing `#`s dropped), `list_item`/`task_box`/`block_quote` (the container markers the renderer's block layout opens), `expand_prefix_tabs` (a line's block-prefix tabs read at four-column stops), GFM table rows, the streaming withholds (`has_unsettled_block_prefix`, `has_open_inline`), and `parse_inline` — CommonMark's delimiter-run emphasis plus code spans, links, images, autolinks, escapes and entities. `ui::AssistantRenderer` renders these codex's way: `#`s kept, `•` bullets, `☐`/`☑` tasks, renumbered `N.`, one blank row between blocks, code byte-for-byte. | Yes |
 | `highlight.rs` | **Syntax highlighting** for code blocks (`docs/rendering/markdown.md`): `syntect` over `two_face`'s grammars with oniguruma regexes, the active theme's code theme resolving scopes to styles; `Highlighter` carries a block's parse state line to line (prefix-stable, `Clone` for the streaming peek), a line over 4 KB stays plain, and an unknown language renders in the theme's plain style. | Yes |
 | `links.rs` | **Clickable links** (`docs/rendering/links.md`): `find_urls` (bare `http(s)://` detection with boundary/trim/paren-balance rules, control bytes excluded), the process-global URL **interner** (same URL → same 24-bit id for the process's life), the `Style::underline_color` id **carrier** (`linked` stamps, `carrier_id`/`link_url`/`style_link` decode — nothing else sets an underline colour, id 0 reserved), the OSC 8 **framing** (`osc8_open` percent-encodes every unsafe byte, `OSC8_CLOSE`), `file_url` (a file tool header's `file://` target — cwd-resolved, lexically normalized, percent-encoded), `is_whole_url` (a text that *is* one `http(s)://` URL, linked verbatim — the `/mcp` sign-in page's authorize URL), the `ALTER_ZERO_HYPERLINKS` predicate, and **how a labelled link shows its target** — `TargetDisplay` (`Shown`/`Hidden`), its per-thread cell, and `detect_target_display`, the pure decision over the terminal's own variables and the name it answered the startup read with, with the `ALTER_ZERO_LINK_TARGETS` override. `ui::inline` marks prose and renders a link as its label alone where the target is hidden, `ui::tool` stamps the header's file target, `ui::model_view`'s builders link the sign-in pages' URLs, `term::draw_cells` strips + brackets. | Yes |
-| `ui/`       | Pure rendering, split one module per area (`docs/architecture/module-layout.md`; every styling/geometry `const` lives in `ui/theme.rs`, the colours as accessor functions over the active theme's palette in `ui/palette.rs` — `docs/rendering/theme.md`): `wrap_text` (display-width via `cols`, for **messages**), `message_lines`, `tool_lines` (collapsed inline) / `transcript_lines` (full conversation + expanded tools), `stable_commit`/`final_commit`, `conversation_lines`/`repaint_lines`, the growing-input geometry (`live_height`, `repin`, `cursor_position` + `cursor_visible`, `restore_cursor_row`, `input_scroll` — follows the textarea cursor), the **command-palette band** (`menu_rows`, `centered_window_rows`, `command_menu_lines`), the **`?` shortcuts band** sharing its slot (`shortcuts_rows`, `shortcuts_lines`), the **`@` file picker** sharing it too (`file_menu_rows`, `file_menu_lines`, `file_menu_row` — selected row cyan, query-matched chars bolded; `docs/input/file-search.md`), the **queued messages** rendered above the box in user-message style (`queued_rows`, `queued_lines`), the **session footer** on the region's last row (`footer_rows`, `footer_line`, `display_cwd`), the **Ctrl+R search line** taking that slot while a search is open (`search_line`, the query-end cursor in `cursor_position`, `highlight_row_spans` for the reversed match preview), the **`!` shell-mode hint** taking the same slot (`shell_mode_line`; the red `SHELL_BULLET` composer prompt; `message_lines(Role::Shell…)` exec-cell headers, headerless shell `tool_lines`, and `conversation_lines`' flush shell cells), `render_live`, `render_tool_view`, the **`/resume` picker overlay** (`render_resume_picker` + `resume_row` — dense `❯ {age:12}{preview}` rows, the shared `overlay_header`/`rule_with_label` chrome; `docs/sessions/resume.md`), and the **view flow** (`view_flow` — `view_body_skip`'s bottom anchor for every content-driven framed view plus `view_flow`/`view_flow_signature`, the decision that flows a screen-tall `/mcp`/`/hooks` page's top into real scrollback and the signature the boundary tracks; `docs/architecture/view-flow.md`), and the **inline image blocks** (`image_block_lines`/`image_lines` — the rows a picture reserves under the cell that produced it, marked for the boundary to draw into, and `item_image_paths`, the files the boundary looks for again before it lays history out; `docs/rendering/images.md`). | Yes |
+| `ui/`       | Pure rendering, split one module per area (`docs/architecture/module-layout.md`; every styling/geometry `const` lives in `ui/theme.rs`, the colours as accessor functions over the active theme's palette in `ui/palette.rs` — `docs/rendering/theme.md`): `wrap_text` (display-width via `cols`, for **messages**), `message_lines`, `tool_lines` (collapsed inline) / `transcript_lines` (full conversation + expanded tools), `stable_commit`/`final_commit`, `conversation_lines`/`repaint_lines`, the growing-input geometry (`live_height`, `repin`, `cursor_position` + `cursor_visible`, `restore_cursor_row`, `input_scroll` — follows the textarea cursor), the **command-palette band** (`menu_rows`, `centered_window_rows`, `command_menu_lines`), the **`?` shortcuts band** sharing its slot (`shortcuts_rows`, `shortcuts_lines`), the **`@` file picker** sharing it too (`file_menu_rows`, `file_menu_lines`, `file_menu_row` — selected row cyan, query-matched chars bolded; `docs/input/file-search.md`), the **queued messages** rendered above the box in user-message style (`queued_rows`, `queued_lines`), the **session footer** on the region's last row (`footer_rows`, `footer_line`, `display_cwd`), the **Ctrl+R search line** taking that slot while a search is open (`search_line`, the query-end cursor in `cursor_position`, `highlight_row_spans` for the reversed match preview), the **`!` shell-mode hint** taking the same slot (`shell_mode_line`; the red `SHELL_BULLET` composer prompt; `message_lines(Role::Shell…)` exec-cell headers, headerless shell `tool_lines`, and `conversation_lines`' flush shell cells), `render_live`, `render_tool_view`, the **`/resume` picker overlay** (`render_resume_picker` — the page title, the Filter/Status/Sort toolbar, two-line or one-line session rows, the expanded row's details and latest messages, and the `rule_with_label` count; `docs/sessions/resume.md`), and the **view flow** (`view_flow` — `view_body_skip`'s bottom anchor for every content-driven framed view plus `view_flow`/`view_flow_signature`, the decision that flows a screen-tall `/mcp`/`/hooks` page's top into real scrollback and the signature the boundary tracks; `docs/architecture/view-flow.md`), and the **inline image blocks** (`image_block_lines`/`image_lines` — the rows a picture reserves under the cell that produced it, marked for the boundary to draw into, and `item_image_paths`, the files the boundary looks for again before it lays history out; `docs/rendering/images.md`). | Yes |
 | `frame.rs`  | Frame scheduling (codex-style): `FrameRateLimiter` (120 fps floor) + `soonest` request-coalescing (pure), and the async `FrameRequester`/`run_scheduler` task that turns a flood of `schedule_frame` calls into one rate-limited draw tick; `FrameLedger` tells the ticks only the banner mascot asked for, which repaint the banner alone (`docs/screen/mascot-animation.md`). | Pure parts: yes (async task: smoke) |
 | `paste.rs`  | Two pure paste jobs (`docs/input/paste.md`): **burst detection** — `PasteBurst`, a pure state machine (a run of characters within `BURST_CHAR_INTERVAL` is a burst once `BURST_MIN_CHARS` pile up, so the loop relaxes the run's redraws) — and the **paste placeholders** — `LARGE_PASTE_CHAR_THRESHOLD` + `next_paste_placeholder` (`[Pasted Content N chars]`, collision-suffixed), `next_image_placeholder` (`[Image #N]`) + `annotate_image_placeholders` (the wire form `[Image #N: {path}]`, `docs/input/image-paste.md`), `expand_pastes` (splice the real text back on send), and `placeholder_to_delete` (Backspace removes a placeholder atomically). | Yes |
 | `clipboard.rs` (+ `clipboard/copy.rs`, `clipboard/linux.rs`, `clipboard/macos.rs`) | Clipboard I/O — the boundary for **Ctrl+V image paste** (`read_clipboard_image`: clipboard image or copied image file → the session's paste folder, `{config_home}/image-cache/{session}/N.{ext}`, numbered in paste order and staged + header-checked before it takes its number — the path the backend reads and the model is told, `docs/input/image-paste.md`; on Linux `linux.rs` streams the owner's own encoded bytes into that folder before arboard is constructed — `image/png` then `jpeg`/`gif`/`webp`, a Wayland pipe or 1 MiB X11 property slices with `INCR` segments, capped at 256 MiB — so a paste decodes nothing — `docs/performance/memory.md`; on macOS `macos.rs` is the fallback for the one shape arboard cannot read — a 16-bit floating-point `public.tiff`, i.e. a screenshot copied with ⌃⇧⌘4 — which AppKit coerces to PNG through `osascript` because `objc2-app-kit`'s PNG export is `unsafe` and this crate forbids it, the paste keeping only the chunks that draw the picture (`store_png_without_metadata`, never a decode) — `docs/input/image-paste.md`) and **`/copy`** (`copy_to_clipboard`, `clipboard/copy.rs`: arboard, then the user's terminal — `tmux load-buffer -w` inside tmux, an OSC 52 escape elsewhere — always inside a multiplexer and over SSH, else as the fallback — `docs/slash-commands/copy.md`). The copy's routing and the `base64`/OSC 52 framing are a tested pure core; the clipboard/filesystem I/O is smoke-covered like `term.rs`. | Pure parts: yes (I/O: smoke) |
 | `images/` | **Inline pictures** (`docs/rendering/images.md`), split five ways: `geometry` (pure — the cell footprint a picture takes at the terminal's cell size under the **Image width** cap, reproducing `ratatui_image`'s own `Resize::Fit` arithmetic so the reservation and the encoder agree to the cell, plus the per-cell carrier that marks a block's rows and packs `(placement id, row)` into the top half of `links`' `underline_color` channel), `registry` (the process-global render policy and the `(path, cols, rows)` placement interner, so pure line builders can reserve a block without a new argument on every signature, plus what the boundary last found at each picture's path — a paste's size, or no picture at all, which reserves nothing: the look a `--resume` load and every purge rebuild take first, `recheck_pictures`, so a `/tmp` screenshot gone after a reboot is no blank block, `docs/rendering/images.md` *A picture whose file is gone*), `payload` (the boundary that downscales a picture for the **model** — `/settings` **Auto-resize images** — and keeps the result on disk for the session so a re-sent attachment is never decoded twice), `attachment` (the wire's copy of a picture — its base64 `data:` URL — encoded once per session, streamed from the file or the sidecar, and shared by reference by every request that re-sends it, so a turn allocates nothing picture-sized; `docs/performance/memory.md`), `fitted` (pure — a PNG decoded at the size it will be shown or sent, its rows streamed through an area-average shrink so the whole picture is never held; `fit_box` reproduces the encoder's `Resize::Fit` arithmetic — `docs/performance/memory.md`), and `store` (the paint boundary: the env + `TIOCGWINSZ` capability detection, the encoded pictures under a byte budget, and the one `stamp` pass every paint path runs). | Pure parts: yes (I/O: smoke, Phase 107; `tests/clipboard_linux.rs` under Xvfb) |
 | `history.rs` | The **pure core of cross-session input-history persistence** (`docs/input/history-persistence.md`): the recall-buffer JSONL format — `history_line` (codex's `{session_id, ts, text}` on a serde'd module-local record, app types stay serde-free) and the forward-compatible reader, `read_history_tail` (a line at a time, each lossy-decoded, the newest kept and every entry counted; malformed / blank / empty-text lines skip) with `parse_history` its view of a string. Opening the file, the append, and the `InputHistoryStore` cap/compaction are the boundary's (`tui::history_store`). | Yes |
-| `session.rs` | The **pure core of `/resume`** (`docs/sessions/resume.md`): the rollout JSONL format (`meta_line`/`item_line` on serde'd module-local record types — the app types stay serde-free), the forward-compatible one-pass reader `parse_rollout` (a line at a time over any `BufRead`; malformed/unknown lines skip; `parse_session` its view of a whole text), the four sidecars that ride the file without being history items — `checkpoint_line`/`parse_checkpoints` (`docs/sessions/checkpoint.md`), `model_line`/`parse_model`, the session's own model selection whose newest record a resume runs on (`docs/sessions/session-model.md`), `usage_line`/`parse_usage`, one model request's provider-reported usage placed among the items where it finished by `history_lines` (`docs/sessions/rollout-records.md`), and `thread_title_line`/`parse_thread_title`, the conversation's title whose newest record a resume shows (`docs/screen/thread-title.md`) — the picker's `scan_head` (a listing row's meta and preview from a file's head, only those records parsed, stopping once it has both) and `preview_of` (first user/shell message, flattened) and `relative_age` (codex's `now`/`Ns`/`Nm`/`Nh`/`Nd ago`), `rollout_rel_path` (the dated layout), and the `SessionMeta`/`SessionSummary` types. The recorder + dir scan are the boundary's (`tui::recorder::SessionRecorder`/`list_sessions`). | Yes |
+| `session.rs` | The **pure core of `/resume`** (`docs/sessions/resume.md`): the rollout JSONL format (`meta_line`/`item_line` on serde'd module-local record types — the app types stay serde-free), the forward-compatible one-pass reader `parse_rollout` (a line at a time over any `BufRead`; malformed/unknown lines skip; `parse_session` its view of a whole text), the four sidecars that ride the file without being history items — `checkpoint_line`/`parse_checkpoints` (`docs/sessions/checkpoint.md`), `model_line`/`parse_model`, the session's own model selection whose newest record a resume runs on (`docs/sessions/session-model.md`), `usage_line`/`parse_usage`, one model request's provider-reported usage placed among the items where it finished by `history_lines` (`docs/sessions/rollout-records.md`), and `thread_title_line`/`parse_thread_title`, the conversation's title whose newest record a resume shows (`docs/screen/thread-title.md`) — the picker's `scan_head` (a listing row's meta and preview from a file's head, only those records parsed, stopping once it has both) and `preview_of` (first user/shell message, flattened) and `relative_age` (`now`/`Ns`/`Nm`/`Nh`/`Nd ago`, one unit each, spelled out by `relative_age_long`), `recent_lines` (the expanded picker row's newest message lines, from a rollout's tail), `rollout_rel_path` (the dated layout) and `rollout_day_dir` (a name's dated folder, where an archived session goes back), and the `SessionMeta`/`SessionSummary` types. The recorder + dir scan are the boundary's (`tui::recorder::SessionRecorder`/`list_sessions`). | Yes |
 | `scratchpad.rs` | The **session's own temp layout** (`docs/tools/scratchpad.md`): `session_root` (`{tmp}/alter-zero-{uid}/{session}` — Claude Code's per-user root, one directory per live session), its two leaves `scratchpad_dir` (the agent's temp files, named in its system prompt), `tasks_dir` (the background shells' `{id}.output`, `docs/tools/background.md`) and `images_dir` (the backend's downscaled-payload cache, `docs/rendering/images.md`), and `contains` — the strict lexical containment test behind the permission gate's scratchpad exemption (absolute only, no `..`, component-wise). The temp dir/uid/session id are injected at the boundary, which also creates the directories (`tui::config::prepare_scratchpad`). | Yes |
 | `project_doc.rs` | **AGENTS.md project-doc discovery** (`docs/context/project-doc.md`) — codex's `agents_md`: the pure `doc_chain` (project root → cwd, root first), `budget_docs` (the total byte budget, char-boundary truncation, blanks skipped — the docs kept separate, one `ProjectDoc { path, text }` each), `doc_budget` (the `ALTER_ZERO_PROJECT_DOC_MAX_BYTES` override; `0` disables), `doc_heading` (`Contents of {path} (project instructions, checked into the codebase):`, the override captioned `not checked in`) and `instructions_section` (the reference's override paragraph over one heading + text per file — the `<system-reminder>`'s first section, the codex `<INSTRUCTIONS>` fragment retired), over a thin fs probe (`find_project_root` — nearest `.git` dir *or* worktree gitfile; `load_user_instructions` — the first of `AGENTS.override.md`/`AGENTS.md` per directory, read **capped at the budget** and decoded lossily). `App::user_instructions` carries the section; `context::context_messages_full` wraps it into the block the derived context leads with. | Pure core: yes (fs probes: temp dirs) |
 | `reminder.rs` | **The `<system-reminder>` the context leads with** (`docs/context/context.md`): `reminder_message` (the tags and the `Use the following contexts and instructions:` preamble over the non-blank sections, blank-line separated; empty when no section says anything, so a session with nothing to remind the model of sends no block) and `join_sections` (the shared join). The sections come from `project_doc::instructions_section`, `skills::skill_section` and `subagents::agent_section` (the latter two joined into `App::listings` by `subagents::listing_sections`); `context::context_messages_full` composes the block at derivation, `skills::listing_message` wraps the skills section alone as a subagent's briefing. | Pure core: yes |
@@ -1830,29 +1851,43 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   malformed, blank, unknown-type, and unknown-role lines skip without failing
   the file; no meta line parses to `None`; `preview_of` finds the first
   user/shell message (flattened, `! ` for shell) and `None` without one;
-  `relative_age` matches codex's buckets; `rollout_rel_path` pads and
-  dashes the stamp. See `docs/sessions/resume.md`.
+  `relative_age` keeps one unit per bucket and `relative_age_long` spells
+  them out; `recent_lines` keeps the newest message lines oldest first,
+  marking where each message begins and stepping over a mid-file read's
+  first fragment; `rollout_rel_path` pads and dashes the stamp. See
+  `docs/sessions/resume.md`.
 - `app` (`/resume` picker): the palette runs `/resume` to `OpenResumePicker`
   idle and the red busy notice mid-turn; opening disarms a primed backtrack
-  and seats codex's defaults (filter `Cwd`, sort `Updated`, focus `Filter`);
-  ↑/↓ move wrapping at the ends, PageUp/PageDown/Home/End jump with
-  clamping; typing filters
-  (case-insensitive) and reseats the selection, Backspace pops, a paste
-  joins the query flattened, Esc clears the query first and closes second,
-  Ctrl+C closes (never quits), Ctrl+O is inert; the `Cwd` filter hides other
-  directories until → toggles `All`; Tab/BackTab swap the toolbar focus and
-  ←/→ toggle the focused control (`Created` re-orders by the start stamp),
+  and seats the defaults (filter `Cwd`, sort `Updated`, focus `Filter`);
+  ↑/↓ and Ctrl+P/Ctrl+N move wrapping at the ends,
+  PageUp/PageDown/Home/End jump with clamping; typing filters
+  (case-insensitive, over the preview, id, branch and cwd) and reseats the
+  selection, Backspace pops, a paste joins the query flattened, Esc clears
+  the query first — keeping the session it had highlighted — and closes
+  second,
+  Ctrl+C closes (never quits), Ctrl+O switches the rows between two lines
+  and one (asking for the density to be saved), Ctrl+E expands the
+  highlighted session and asks for its latest messages — one read out at a
+  time, an answer for anything but that read dropped; the `Cwd` filter hides other
+  directories until → steps on, inside a checkout to `Repo` (the sessions
+  that recorded this repository, from any directory or worktree, and older
+  ones from under the checkout), then `All`; Tab/BackTab swap the toolbar
+  focus and ←/→ step the focused control (`Created` re-orders by the start stamp),
   reseating the selection; Enter yields `ResumeSession` with the selected
   *filtered* row's path (nothing on an empty list); `load_session` installs
   the history, returns to the conversation, and wipes dead-turn leftovers.
-- `ui` (`/resume` picker): the slash-tiled `R E S U M E` title; the search
-  placeholder vs the `Search: {query}` echo; the right-aligned Filter/Sort
-  toolbar (active values bracketed and following the toggles, compact at
-  narrow widths, dropped at the narrowest); dense marker + padded-age +
-  preview rows — the age following the active sort key — with the whole
-  selected row lit on the full-width `resume_selected_bg()` tint; the
-  `{selected+1}/{total}` count on the bottom rule; both empty states;
-  narrow-width truncation; the row window following the selection.
+- `ui` (`/resume` picker): the page title, toolbar, search and list rows
+  with their gaps; the search placeholder vs the `Search: {query}` echo; the
+  toolbar's chips following the toggles and the focus — `Repo` only inside
+  a checkout — compact at narrow widths, the focused control alone at the
+  narrowest; two-line rows — the
+  title over the active sort key's age, the directory under `All` (folded
+  to `~`, front-cut in its column) and the branch — with both lines of the
+  selected row on the `resume_selected_bg()` tint; the rule's
+  ` n / total · pct% `; the three empty states; the centered window with
+  its overflow rows; the hint rows, the Esc hint saying what Esc will do;
+  the one-line dense rows; the expanded row — its dated details and latest
+  messages, its states, and its oldest lines given up on a short list.
 - The session lock (`docs/sessions/session-lock.md`):
   - `tui::session_lock`: a second hold is refused until the first lets go;
     the lock file is hidden; a rewrite keeps the conversation held.

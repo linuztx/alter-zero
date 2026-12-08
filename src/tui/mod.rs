@@ -99,6 +99,7 @@ pub(crate) mod donate;
 pub(crate) mod event_loop;
 pub(crate) mod export;
 pub(crate) mod git_diff_loader;
+pub(crate) mod git_info;
 pub(crate) mod headless;
 pub(crate) mod herdr;
 pub(crate) mod history_store;
@@ -267,6 +268,21 @@ pub(crate) struct Session<'t> {
     diff_tx: tokio::sync::mpsc::UnboundedSender<diff::DiffResult>,
     diff_rx: tokio::sync::mpsc::UnboundedReceiver<diff::DiffResult>,
     diff_generation: u64,
+    /// The `/resume` picker's expanded-row reads (`docs/sessions/resume.md`):
+    /// each answer carries the round of the picker that asked, bumped at
+    /// every open, so a closed picker's late answer is dropped.
+    excerpt_tx: tokio::sync::mpsc::UnboundedSender<resume::ExcerptResult>,
+    excerpt_rx: tokio::sync::mpsc::UnboundedReceiver<resume::ExcerptResult>,
+    /// The `/resume` picker's transcript preview: its workers' answers, by
+    /// the same round, and the transcript they rendered, held while the
+    /// preview shows it ([`resume::PreviewPage`]).
+    preview_tx: tokio::sync::mpsc::UnboundedSender<resume::PreviewResult>,
+    preview_rx: tokio::sync::mpsc::UnboundedReceiver<resume::PreviewResult>,
+    resume_preview: Option<resume::PreviewPage>,
+    /// The read the previews' one worker is out on, if any: a wish made
+    /// meanwhile starts at its answer ([`resume::PreviewRead`]).
+    preview_read: Option<resume::PreviewRead>,
+    resume_round: u64,
     /// The `/login` workers' channel — a sign-in's device flow
     /// (`docs/providers/copilot.md`) or a local server's connection test
     /// (`docs/providers/local-models.md`), one at a time — the `CancelToken` Esc reaps

@@ -1,4 +1,4 @@
-# Per-directory state — `/model`, `/settings`, `/mascot` and `/spinner` remember the directory
+# Per-directory state — `/model`, `/settings`, `/mascot`, `/spinner` and the `/resume` density remember the directory
 
 The model you pick and the knobs you set are facts about a **project**, not
 about you: the repo that needs a frontier model beside the scratch directory
@@ -11,7 +11,8 @@ directory now, the way `permissions.json` and `skills.json` already were —
 and so are `mascot.json` and `spinner.json`, the two **looks**
 (`docs/screen/mascot.md`, `docs/screen/spinner.md`): the banner a project wears is as much
 its own as the model it runs, and a `/mascot` picked in one terminal used to
-redraw every other project's banner at its next launch.
+redraw every other project's banner at its next launch. `resume.json`, the
+`/resume` picker's density (`docs/sessions/resume.md`), is a third look.
 
 ## The rule
 
@@ -157,7 +158,10 @@ same directory saved meanwhile.
 }
 ```
 
-The same shape under the `spinner` key for `spinner.json`. Each is
+The same shape under the `spinner` key for `spinner.json`, and under
+`density` (`comfortable` or `dense`) for `resume.json` — read when a
+`/resume` picker opens rather than at launch, written when Ctrl+O switches
+it. Each is
 `config.json`'s model exactly — a look is a preference nobody hand-edits a
 seed for, so a new directory should start from *what you last chose*, and it
 must then be independent of what you choose next: the top level is the
@@ -169,8 +173,8 @@ its own entry at that launch, and a choice made in a directory is the entry
 lets one parser read both.
 
 The pure format is one generic, `app::LookFile<T>` over the `app::Look`
-trait (`KEY` — the JSON key, `name`, `from_name` — implemented by `Mascot`
-and `Spinner`), because the two catalogs are twins by design;
+trait (`KEY` — the JSON key, `name`, `from_name` — implemented by `Mascot`,
+`Spinner` and `ResumeDensity`), because the catalogs are twins by design;
 `app::MascotFile` and `app::SpinnerFile` are its instances. Its operations
 mirror `config.json`'s, each unit-tested:
 

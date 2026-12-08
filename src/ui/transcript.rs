@@ -9,6 +9,9 @@
 //! and what the pager pins over a window that opens inside a cell, so deep
 //! in a long output the top row still names the command that printed it
 //! (`docs/rendering/transcript-navigation.md`).
+//!
+//! The `/resume` picker's transcript preview renders a saved session through
+//! the same walk ([`SessionTranscript`], `docs/sessions/resume.md`).
 
 use super::agent::{
     AGENT_CELL_HEADER_ROWS, AgentCellView, agent_cell_lines, agent_group_full_cells,
@@ -669,6 +672,135 @@ fn agent_transcript_into<R: RowSink>(
 #[must_use]
 pub fn agent_transcript_lines(app: &App, width: u16) -> Option<Vec<Line<'static>>> {
     agent_transcript(app, width).map(|page| page.lines)
+}
+
+/// A saved conversation's transcript — the `/resume` picker's Ctrl+T preview
+/// (`docs/sessions/resume.md`): its items as the Ctrl+O pager shows them,
+/// tools expanded, with the entries ←/→ step between and the pin is read
+/// from. No banner and no live tail, since it is a file and not this
+/// session; rendered once, at one width, by a [`SessionTranscriptJob`], and
+/// kept compact like the pager's cache while the preview is up.
+#[derive(Debug, Clone, Default)]
+pub struct SessionTranscript {
+    rows: CachedLines,
+    entries: Vec<TranscriptEntry>,
+    width: u16,
+}
+
+impl SessionTranscript {
+    /// How many rows it is.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.rows.len()
+    }
+
+    /// Whether the conversation shows nothing at all.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.rows.len() == 0
+    }
+
+    /// The width its rows were rendered at.
+    #[must_use]
+    pub const fn width(&self) -> u16 {
+        self.width
+    }
+
+    /// The rows its entries start on, ascending — what the draw resolves a
+    /// ←/→ step against.
+    #[must_use]
+    pub fn entry_starts(&self) -> Vec<usize> {
+        self.entries.iter().map(|entry| entry.start).collect()
+    }
+
+    /// Its window of `rows` rows from `scroll`, with the header of the entry
+    /// the window opens inside pinned over its top ([`pinned_rows`]).
+    pub(super) fn window(&self, scroll: usize, rows: usize) -> Vec<Line<'_>> {
+        let end = scroll.saturating_add(rows).min(self.rows.len());
+        let mut visible = self.rows.range(scroll.min(end)..end);
+        if let Some(pin) = pinned_rows(&self.entries, scroll, rows) {
+            pin_over(
+                &mut visible,
+                self.rows.range(pin.header),
+                pin.cut,
+                self.width,
+            );
+        }
+        visible
+    }
+}
+
+/// A saved conversation to render for the `/resume` preview **off the loop
+/// thread**: the width and how paths show, and the two per-thread cells its
+/// rows depend on — the theme, and how a labelled link shows its target —
+/// taken on the loop's when the preview asks ([`TranscriptJob`]'s reason).
+pub struct SessionTranscriptJob {
+    width: u16,
+    paths: PathDisplay,
+    theme: crate::app::Theme,
+    links: crate::links::TargetDisplay,
+}
+
+impl SessionTranscriptJob {
+    /// A job rendering `width` columns wide (the picker's
+    /// [`resume_preview_width`](super::resume_preview_width)) with `paths`,
+    /// in this thread's theme and link display.
+    #[must_use]
+    pub fn new(width: u16, paths: &PathDisplay) -> Self {
+        Self {
+            width,
+            paths: paths.clone(),
+            theme: super::palette::active_theme(),
+            links: crate::links::target_display(),
+        }
+    }
+
+    /// The width it renders at.
+    #[must_use]
+    pub const fn width(&self) -> u16 {
+        self.width
+    }
+
+    /// The transcript of `items`, on whatever thread this runs, in the theme
+    /// and link display [`new`](Self::new) took — the walk the pager's own
+    /// items go through (`transcript_item_into`), entries and all.
+    #[must_use]
+    pub fn render(&self, items: &[HistoryItem]) -> SessionTranscript {
+        self.render_until(items, &crate::stream::CancelToken::new())
+            .unwrap_or_default()
+    }
+
+    /// [`render`](Self::render), stopped between two items once `cancel` is
+    /// cancelled — nobody wants this transcript any more — with nothing to
+    /// show for it.
+    #[must_use]
+    pub fn render_until(
+        &self,
+        items: &[HistoryItem],
+        cancel: &crate::stream::CancelToken,
+    ) -> Option<SessionTranscript> {
+        super::palette::with_theme(self.theme, || {
+            crate::links::with_target_display(self.links, || {
+                let mut rows = CachedLines::default();
+                let mut entries = Vec::new();
+                let mut walk = EntryWalk::default();
+                for item in items {
+                    if cancel.is_cancelled() {
+                        return None;
+                    }
+                    let at = rows.len();
+                    let shape = transcript_item_into(&mut rows, item, self.width, &self.paths);
+                    walk.item(&mut entries, at, shape.content, &shape.cells);
+                }
+                walk.flush(&mut entries);
+                Some(SessionTranscript {
+                    rows,
+                    entries,
+                    width: self.width,
+                })
+            })
+        })
+    }
 }
 
 /// The pager's scrolling-body height: the screen less the title + footer chrome.
@@ -1576,7 +1708,7 @@ pub(super) fn view_title(app: &App, title: &str) -> String {
 /// A full-screen overlay's title row: `/ ` tiled across the width (a `/` on
 /// every even column) with the spaced-caps `title` overlaid from the left
 /// edge, all dim — codex's transcript overlay header, shared by the
-/// transcript pager, the `/resume` picker and both Ctrl+D pages.
+/// transcript pager and both Ctrl+D pages.
 pub(super) fn overlay_header(title: &str, width: u16) -> Line<'static> {
     // Cut by display columns, not characters: the Ctrl+D title can carry an
     // agent's description, whatever the model wrote — CJK included — and a
@@ -1625,7 +1757,8 @@ pub(super) fn labeled_separator(
 
 /// A dim full-width `─` rule with `label` embedded right-aligned one dash in
 /// from the edge — the bottom bar shared by the transcript pager (its scroll
-/// percentage) and the `/resume` picker (its selection count).
+/// percentage) and the `/resume` picker (its selection's place and window
+/// position).
 pub(super) fn rule_with_label(width: u16, label: &str) -> Line<'static> {
     rule_with_labels(width, None, label)
 }

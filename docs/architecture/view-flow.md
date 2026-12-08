@@ -298,7 +298,7 @@ their facts.
 ## Scope — which views flow
 
 - **Flow + bottom anchor**: every content-driven framed view — the browsing
-  menus (`/mcp`, `/hooks`, the startup review, `/donate`, `/export`, `/effort`, `/context`, `/usage`, `/secrets`, `/plugins`, `/worktree`) *and* the windowed pickers (`/model`,
+  menus (`/mcp`, `/hooks`, the startup review, `/donate`, `/export`, `/archive`, `/effort`, `/context`, `/usage`, `/secrets`, `/plugins`, `/worktree`) *and* the windowed pickers (`/model`,
   `/login`, `/settings`, `/skills`), all of them line builders now
   (`*_view_lines` / `key_onboarding_lines`, their heights the built line
   count). Their content is **static per state**: it changes only on a user

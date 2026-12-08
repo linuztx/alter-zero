@@ -26,7 +26,8 @@ use unicode_width::UnicodeWidthStr;
 use crate::app::{
     App, BackgroundShell, BackgroundView, DeviceLogin, DeviceStatus, HistoryItem, HistorySearch,
     KeyOnboarding, KeyStep, LiveTail, ModelLoad, ModelPicker, PathDisplay, ProviderList,
-    QueuedTurn, ResumeControl, ResumeFilter, ResumePicker, ResumeSort, Role, SearchState,
+    QueuedTurn, ResumeControl, ResumeDensity, ResumeExcerpt, ResumeFilter, ResumeNotice,
+    ResumePicker, ResumePreview, ResumePreviewState, ResumeSort, ResumeStatus, Role, SearchState,
     SigninKind, SlashCommand, ToastKind, TokenArrow, ToolCall, ToolStatus, TurnStatus, TurnSummary,
     command_query, matching_commands,
 };
@@ -38,6 +39,7 @@ use crate::textarea::TextArea;
 
 mod agent;
 mod animation;
+mod archive_view;
 mod ask_view;
 mod assistant;
 mod background_view;
@@ -102,6 +104,7 @@ pub use self::agent::{
     agent_view_status, live_agent_group_lines,
 };
 pub use self::animation::animation_frame_in;
+pub use self::archive_view::{archive_confirm_height, archive_view_lines, render_archive_confirm};
 pub use self::ask_view::{ask_height, ask_lines, render_ask};
 pub use self::background_view::{background_view_lines, render_background_view};
 pub use self::classifier_view::{classifier_body, classifier_lines};
@@ -160,7 +163,9 @@ pub use self::palette::{activate_theme, active_theme, with_theme};
 pub use self::permission_view::{permission_lines, permission_remember_label, render_permission};
 pub use self::plugins_view::{plugins_menu_height, plugins_view_lines, render_plugins_menu};
 pub use self::reasoning::reasoning_lines;
-pub use self::resume_view::render_resume_picker;
+pub use self::resume_view::{
+    render_resume_picker, resume_page, resume_preview_max_scroll, resume_preview_width,
+};
 pub use self::secrets_view::{render_secrets_picker, secrets_picker_height, secrets_view_lines};
 pub use self::settings_view::{render_settings, settings_height};
 pub use self::skills_view::{render_skills_menu, skills_menu_height};
@@ -180,10 +185,11 @@ pub use self::tips::{tip_lines, tip_rows};
 pub use self::tool::{held_run_len, resolved_tools_commit_lines, tool_commit_lines, tool_lines};
 pub use self::tool_group::tool_group_lines;
 pub use self::transcript::{
-    RenderedTranscriptItem, TRANSCRIPT_WARM_WINDOW, TranscriptCache, TranscriptEntry,
-    TranscriptJob, TranscriptPage, agent_transcript, agent_transcript_lines, backtrack_scroll,
-    backtrack_scroll_for, render_tool_view, tool_view_body_rows, tool_view_max_scroll,
-    tool_view_max_scroll_for, transcript_lines, transcript_page, transcript_selection,
+    RenderedTranscriptItem, SessionTranscript, SessionTranscriptJob, TRANSCRIPT_WARM_WINDOW,
+    TranscriptCache, TranscriptEntry, TranscriptJob, TranscriptPage, agent_transcript,
+    agent_transcript_lines, backtrack_scroll, backtrack_scroll_for, render_tool_view,
+    tool_view_body_rows, tool_view_max_scroll, tool_view_max_scroll_for, transcript_lines,
+    transcript_page, transcript_selection,
 };
 pub use self::usage_view::{render_usage_page, usage_page_height, usage_view_lines};
 pub use self::view_flow::{ViewFlow, view_body_skip, view_flow, view_flow_signature};

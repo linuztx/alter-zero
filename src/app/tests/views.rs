@@ -490,11 +490,11 @@ fn the_preview_requests_a_scroll_to_the_highlight_once_per_step() {
 }
 
 #[test]
-fn ctrl_o_is_inert_while_the_picker_is_up() {
+fn ctrl_o_never_opens_the_transcript_over_the_picker() {
     // Both overlays share the alternate screen — the transcript view must
-    // not open on top of the picker.
+    // not open on top of the picker; Ctrl+O is the picker's own key there.
     let mut app = picker_app(&[("a", "hello")]);
-    assert_eq!(app.on_key(ctrl('o')), Action::None);
+    assert_ne!(app.on_key(ctrl('o')), Action::ToggleToolView);
     assert_eq!(app.view, View::ResumePicker);
 }
 

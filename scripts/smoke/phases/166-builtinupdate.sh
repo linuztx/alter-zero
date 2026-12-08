@@ -163,7 +163,7 @@ sleep 0.4
 tmux kill-session -t "$S166" 2>/dev/null
 BU_C="$(mktemp -d)"
 plant_older_install "$BU_C"
-launch -w "R E S U M E" "$S166" 100 30 "$(bu_env "$BU_C") $BIN_ABS --resume"
+launch -w "Resume a previous session" "$S166" 100 30 "$(bu_env "$BU_C") $BIN_ABS --resume"
 tmux send-keys -t "$S166" Enter # pick it: its load rebuilds the screen
 bu_resumed="$(wait_pane 8 "$S166" -S -80 -- -F "Edited built-ins")"
 dump "a bare --resume, the conversation picked" "$bu_resumed"

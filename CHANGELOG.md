@@ -30,6 +30,46 @@ release heading when a version is cut.
   worktree being made, hooks and all, and nothing they run can take over the
   terminal. The conversation you leave stays saved where it was
   (`docs/sessions/worktree.md`).
+- **Archive conversations in `/resume`.** **Ctrl+A** takes the highlighted
+  conversation out of the list by moving its file to
+  `~/.alter-zero/sessions/archived/`, and the search line says which one
+  went until your next key. The picker's new **Status** control
+  lists the archived ones, where **Ctrl+A** puts one back and **Enter** puts
+  it back and resumes it. A conversation that is open in another terminal
+  stays where it is, and the picker says why.
+- **`/archive` puts the conversation you're in away.** It asks first, with
+  **No** highlighted, then archives the conversation and starts a new one, as
+  `/clear` does: `/resume` lists the old one under **Archived**, where
+  **Enter** puts it back and resumes it. While a turn runs, the question says
+  that archiving stops it.
+- **Read a conversation before you resume it.** **Ctrl+T** in `/resume` shows
+  the highlighted conversation from start to finish, the way **Ctrl+O** shows
+  the one you're in, opened where it left off. **Enter** resumes it, and
+  **Esc** goes back to the list.
+
+### Changed
+
+- **A clearer `/resume` picker.** Each conversation still takes one line, how
+  long ago it was updated (or started, sorted by **Created**) and then its
+  first message, and the line names its directory when the list holds
+  conversations from several. **Ctrl+O** switches to two lines per
+  conversation, with the directory it ran in when that isn't this one or you
+  list **All**, and the git branch it began on, under its first message; the
+  picker remembers that per directory. Inside a git checkout,
+  the filter also offers **Repo**: the conversations from any directory of the
+  repository and any of its worktrees. Filter and sort sit on their own row,
+  the footer counts your place in the list, and the key hints say what **Esc**
+  will do. **Ctrl+E** expands the
+  highlighted conversation: its id, when it started and was last updated, its
+  directory and branch, and the last few lines of the conversation. The search
+  also finds a conversation by its branch, the start of its id, or the part
+  of its directory that sets it apart from the others listed,
+  **Ctrl+P**/**Ctrl+N** move like **↑**/**↓**, **PgUp**/**PgDn** move by
+  as many conversations as the screen shows, and **Esc** keeps your place
+  when it clears a search. On a short terminal the picker gives up its
+  spacing, and folds its key hints into one row, before the list loses a
+  row. Conversations recorded before this release show no branch, and
+  **Repo** lists them only if they ran inside the checkout you're in.
 
 - **The conversation's title on the input box.** After each message you
   send, the model is asked on the side for a short title, and it shows on the

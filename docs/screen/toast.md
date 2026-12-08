@@ -27,6 +27,9 @@ there" and fades it after a few seconds.
 | `/copy` with no reply yet | `No agent response to copy` | info |
 | `/copy` clipboard write fails | `Copy failed: {reason}` | error |
 | `/export` with an empty conversation | `Nothing to export` | info |
+| `/archive` with nothing said yet | `Nothing to archive` | info |
+| `/archive` answered Yes | `Conversation archived — restore it from /resume` | info |
+| `/archive` refused, or its move failed | `Can't archive: {reason}` | error |
 | `/model` switch succeeds | `Switched model to {id}` | info |
 | `/model` switch with no key | `Can't switch to {id}: run /login to set {ENV}` | error |
 | `/login` key saved | `Saved {ENV} — run /model to use {provider}` | info |
@@ -90,13 +93,15 @@ pub struct Toast { pub text: String, pub kind: ToastKind }
 - `App::toast()` — the current toast, for the renderer.
 
 `clear_conversation` (`/clear`) also drops the toast — a cleared slate shows
-nothing lingering.
+nothing lingering. `/archive` wipes the same way and raises its confirmation
+after the wipe, so that toast is the one its new slate shows
+(`docs/sessions/archive.md`).
 
 The slash-command dispatch returns `Action::Toast(String)` for the palette's
 soft rejections — the mid-turn busy notices (`/resume`, `/init`, `/compact`)
 and the commands that find nothing to act on yet: `/compact`'s
-`Nothing to compact`, `/export`'s `Nothing to export` and `/copy`'s
-`No agent response to copy`. The boundary shows every `Action::Toast` as an
+`Nothing to compact`, `/export`'s `Nothing to export`, `/archive`'s
+`Nothing to archive` and `/copy`'s `No agent response to copy`. The boundary shows every `Action::Toast` as an
 info toast, so a pure-core rejection can never come out red. Every other
 toast is raised by the boundary directly (it already owns the clipboard /
 backend / `.env` I/O those confirm).
@@ -155,10 +160,10 @@ kind stays nearly as quiet while still saying *failure* at a glance.
 - **Info**: confirmations, and the soft rejections where nothing failed — a
   command that is disabled mid-turn or unavailable in this session, or one
   with nothing to act on yet (`No agent response to copy`, `Nothing to
-  export`, `Nothing to compact`).
+  export`, `Nothing to archive`, `Nothing to compact`).
 - **Error**: something the user asked for failed, or will not work the way
   they expect — a clipboard or file write, a key save, a sign-in, a refused
-  model switch or resume, a message an agent cannot take, an image pasted for
+  model switch, resume or archive, a message an agent cannot take, an image pasted for
   a model that cannot see it, or a config file that would not parse
   (`hooks.json`, `trust.json`, `mcp.json`, a `SKILL.md`, an agent file).
   `docs/extensions/hooks.md` and `docs/config/project-config.md` make the config ones loud on

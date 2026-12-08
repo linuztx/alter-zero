@@ -1023,7 +1023,8 @@ fn tab_moves_the_toolbar_focus_and_arrows_toggle_the_sort() {
         .map(|s| s.preview.as_str())
         .collect();
     assert_eq!(updated_order, vec!["old", "new"], "Updated: mtime order");
-    app.on_key(key(KeyCode::Tab)); // focus: Filter → Sort
+    app.on_key(key(KeyCode::Tab)); // focus: Filter → Status
+    app.on_key(key(KeyCode::Tab)); // → Sort
     assert_eq!(
         app.resume_picker.as_ref().unwrap().focus,
         ResumeControl::Sort
@@ -1038,10 +1039,10 @@ fn tab_moves_the_toolbar_focus_and_arrows_toggle_the_sort() {
         .collect();
     assert_eq!(created_order, vec!["new", "old"], "Created: start order");
     assert_eq!(picker.filter, ResumeFilter::Cwd, "filter untouched");
-    app.on_key(key(KeyCode::BackTab)); // two controls: prev == next
+    app.on_key(key(KeyCode::BackTab)); // back to Status
     assert_eq!(
         app.resume_picker.as_ref().unwrap().focus,
-        ResumeControl::Filter
+        ResumeControl::Status
     );
 }
 

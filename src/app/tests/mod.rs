@@ -14,6 +14,7 @@ pub(super) use super::*;
 use crate::llm::{ReasoningEffort, ServiceTier, SpeedState};
 
 mod agent;
+mod archive;
 mod ask;
 mod background;
 mod backtrack;
@@ -213,6 +214,7 @@ pub(super) fn summary(path: &str, preview: &str) -> crate::session::SessionSumma
         created_secs: 300,
         cwd: "/repo".into(),
         preview: preview.into(),
+        ..crate::session::SessionSummary::default()
     }
 }
 

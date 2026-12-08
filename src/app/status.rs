@@ -485,6 +485,7 @@ impl App {
             || self.discord_page.is_some()
             || self.secrets_page.is_some()
             || self.export_picker.is_some()
+            || self.archive_confirm.is_some()
             || self.worktree_page.is_some()
             || self.effort_picker.is_some()
             || self.context_usage.is_some()

@@ -133,7 +133,10 @@ PageDown pressed after a → scrolled first, the step then resolving from
 there, an entry further on than the keys asked for. Phase 157 lost a step
 that way on a busy CI runner. A scroll with nothing waiting still moves the
 window at once, and Ctrl+D's pages queue their moves the same way
-(`App::debug_moves`, `docs/context/context.md`).
+(`App::debug_moves`, `docs/context/context.md`), as does the `/resume`
+picker's transcript preview, which pages a saved session's transcript with
+these keys and pins its headers the same way (`ResumePreview::moves`,
+`docs/sessions/resume.md`).
 
 **The backtrack preview keeps ←/→.** While Esc-Esc highlights a user message,
 ← and → step the highlight (`docs/input/backtrack.md`) and queue no entry step; the

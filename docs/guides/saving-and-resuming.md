@@ -38,16 +38,47 @@ sessions' images are removed first.
 | Starting up, with the id from the exit hint | `alter-zero -r 18ed75c49fd574ee-28d6` |
 
 The `/resume` picker lists the conversations recorded in this directory, most
-recently updated first.
+recently updated first, one line each: how long ago it was updated (or
+started, when you sort by **Created**), then its first message. When the list
+holds conversations from more than one directory, each line also names its
+directory before the message.
 
-- Type to search; the search matches the first message of each conversation.
-- **Tab** and then **←/→** switch between this directory and **All** directories,
-  and between sorting by **Updated** and **Created**.
-- **Enter** resumes and **Esc** clears the search, then closes the picker.
+- Type to search. The search matches each conversation's first message, its
+  branch, the start of its id (from four characters), and the part of its
+  directory that sets it apart from the others listed.
+- **↑/↓** (or **Ctrl+P**/**Ctrl+N**) move, and **PgUp**/**PgDn** move a page.
+- **Ctrl+O** switches to two lines per conversation, and back: the first
+  message, with its age, the directory it ran in if that isn't this one or
+  you list **All**, and the git branch it began on underneath. The picker
+  remembers your choice for the directory.
+- **Ctrl+E** expands the highlighted conversation: its id, when it started and
+  was last updated, its directory and branch, and the last few lines of the
+  conversation. **Ctrl+E** again folds it.
+- **Ctrl+T** shows the highlighted conversation from start to finish, as
+  **Ctrl+O** shows the one you're in, opened where it left off. Scroll it with
+  **↑/↓**, **PgUp**/**PgDn** and **Home**/**End**, and jump between messages
+  with **←/→**. **Enter** resumes it; **Esc** goes back to the list.
+- **Tab** and then **←/→** switch between this directory, this repository
+  (**Repo**) and **All** directories, between **Active** and **Archived**
+  conversations, and between sorting by **Updated** and **Created**. **Repo**
+  is offered inside a git checkout: it lists the conversations from any
+  directory of the repository and any of its worktrees. Conversations
+  recorded by 0.22.0 or earlier don't name their repository, so **Repo**
+  lists them only if they ran inside this checkout's folder.
+- **Ctrl+A** archives the highlighted conversation, to keep the list short:
+  its file moves to `~/.alter-zero/sessions/archived/`, the search line says
+  which one went, and it's listed under **Archived** instead. There,
+  **Ctrl+A** puts it back, and **Enter** puts it
+  back and resumes it. A conversation that is open in another terminal can't
+  be archived or put back until it's closed there. To archive the
+  conversation you're in, use [`/archive`](#archive-the-conversation).
+- **Enter** resumes. **Esc** clears the search and keeps your place, then closes
+  the picker.
 
 `/resume` works between turns, not while one is running. The picker reads the
-200 most recent conversations, and can't delete one; to do that, delete its
-file.
+200 most recent conversations, and as many archived ones. It can't delete
+one; to do that, delete its file. `-c` and `-r` with an id don't find an
+archived conversation; put it back first, or give `-r` its file's path.
 
 `-r` also accepts a unique start of an id, or a session file's path. To send a
 message straight into the conversation you reopen, add it after the id. `-r`
@@ -174,6 +205,22 @@ let them finish, first.
 
 `/clear` starts a new conversation in a new file. The old one is kept and stays
 in `/resume`. Your model, permission mode, rules and input history carry over.
+
+## Archive the conversation
+
+`/archive` starts fresh as `/clear` does, but puts the old conversation away:
+its file moves to `~/.alter-zero/sessions/archived/`, and `/resume` lists it
+under **Archived** instead of with the others. *Conversation archived — restore
+it from /resume* confirms it.
+
+It asks first. **No, don't archive** is highlighted, so **Enter** or **Esc**
+keeps the conversation; **↓** and **Enter**, or **2**, archives it. While a
+turn runs, the question says that archiving stops it, as `/clear` would.
+
+To bring an archived conversation back, open `/resume`, switch to
+**Archived**, and press **Enter** to put it back and resume it, or **Ctrl+A**
+to only put it back. `/archive` works once you've sent a message; before that
+there is *Nothing to archive*.
 
 ## See what fills the context
 

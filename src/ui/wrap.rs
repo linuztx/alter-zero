@@ -528,6 +528,31 @@ pub(super) fn ellipsize(text: &str, max: usize) -> String {
     }
 }
 
+/// [`ellipsize`] from the other end: `text` cut to `max` display columns
+/// keeping its **tail** behind a leading `…` — for a path, whose last
+/// components say the most about it. Whole grapheme clusters, like
+/// [`truncate_cols`].
+pub(super) fn ellipsize_start(text: &str, max: usize) -> String {
+    if cols(text) <= max {
+        return text.to_string();
+    }
+    if max == 0 {
+        return String::new();
+    }
+    let mut kept = Vec::new();
+    let mut width = 0;
+    for grapheme in text.graphemes(true).rev() {
+        let grapheme_width = cols(grapheme);
+        if width + grapheme_width > max - 1 {
+            break;
+        }
+        kept.push(grapheme);
+        width += grapheme_width;
+    }
+    kept.reverse();
+    format!("…{}", kept.concat())
+}
+
 /// Truncate `s` to at most `max` display columns (column-aware, so wide glyphs
 /// count as two), returning the kept prefix. Measured per **grapheme cluster**
 /// with [`cols`] — the same str-level width every fit-check, pad, and ratatui

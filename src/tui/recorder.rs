@@ -1,7 +1,8 @@
 //! Recording the conversation to a rollout file as it happens — codex's
 //! `RolloutRecorder`, sized down to this loop (`docs/sessions/resume.md`),
-//! and moving it on to a file of its own at a `/fork`
-//! (`docs/sessions/fork.md`).
+//! moving it on to a file of its own at a `/fork`
+//! (`docs/sessions/fork.md`), and putting it away at an `/archive`
+//! (`docs/sessions/archive.md`).
 //!
 //! The pure format lives in the library's `session` module; this owns the
 //! impurities and one invariant: **the file mirrors `App::history`**. That
@@ -150,6 +151,10 @@ pub(crate) struct SessionRecorder {
     /// creates, and cleared by [`start_new`](Self::start_new), since a
     /// `/clear`'s fresh conversation is no copy.
     forked_from: Option<String>,
+    /// The link a resumed conversation was opened through, when it was one:
+    /// `active` names the file it leads to, and `/archive` moves the link
+    /// where the `/resume` listing shows it (`docs/sessions/archive.md`).
+    opened_through: Option<PathBuf>,
 }
 
 impl SessionRecorder {
@@ -184,6 +189,7 @@ impl SessionRecorder {
             conversation: alter_zero::llm::hooks::ConversationCell::default(),
             generation: 0,
             forked_from: None,
+            opened_through: None,
         }
     }
 
@@ -415,6 +421,7 @@ impl SessionRecorder {
         self.title_written = None;
         // It is no copy of anything, unless the fork starting it says so.
         self.forked_from = None;
+        self.opened_through = None;
         // …and has an id of its own from this moment, so the
         // `SessionStart(clear)` that announces it already names the id its
         // file will carry (docs/extensions/hooks.md).
@@ -449,6 +456,41 @@ impl SessionRecorder {
     pub(crate) fn let_go(&mut self) {
         self.lock = None;
         self.read_only = self.active.as_ref().map(|(path, _)| path.clone());
+    }
+
+    /// `/archive` (`docs/sessions/archive.md`): put the conversation this
+    /// recorder writes away in the sessions root's `archived/` folder
+    /// ([`archive_held_session`](super::resume::archive_held_session)),
+    /// under the lock it already holds, and stop writing it as a quit's
+    /// [`let_go`](Self::let_go) does: the conversation stays named, at its
+    /// new path, so the `SessionEnd` that follows names the file where it
+    /// now is, and nothing lands in it — or recreates the file it left —
+    /// before [`start_new`](Self::start_new) begins the next. Its new path,
+    /// or why it stayed: refused while the conversation is shown read-only
+    /// (another app holds it), before anything of it was saved, and when the
+    /// move fails, the recorder going on as it was.
+    pub(crate) fn archive(&mut self) -> Result<PathBuf, String> {
+        if self.read_only.is_some() {
+            return Err("Can't archive: this conversation is open in another app".to_string());
+        }
+        let (Some(root), Some((path, _))) = (self.root.as_deref(), self.active.as_mut()) else {
+            return Err("Can't archive: this conversation was never saved".to_string());
+        };
+        // Opened through a link in the sessions folders, the conversation is
+        // listed as the link, so the link moves, as Ctrl+A moves it, and the
+        // file it leads to stays where it is.
+        let entry = match &self.opened_through {
+            Some(link) if super::resume::in_sessions_root(root, link) => link.as_path(),
+            _ => path.as_path(),
+        };
+        let to = super::resume::archive_held_session(root, entry)?;
+        *path = session_lock::rollout_file(&to);
+        // The lock guarded the file where it was; this process writes it no
+        // more, so it lets the conversation go.
+        self.lock = None;
+        self.read_only = Some(to.clone());
+        self.publish_conversation();
+        Ok(to)
     }
 
     /// The file of the conversation shown read-only, while one is.
@@ -490,7 +532,9 @@ impl SessionRecorder {
     ) {
         // The file the lock guards, never a symlink to it: a rewrite renames
         // over the path it writes (docs/sessions/session-lock.md).
-        self.active = Some((session_lock::rollout_file(&path), meta));
+        let file = session_lock::rollout_file(&path);
+        self.opened_through = (file != path).then_some(path);
+        self.active = Some((file, meta));
         // Taken before the file was read; the conversation left is let go
         // only now that the new one is held.
         self.lock = lock;
@@ -606,6 +650,14 @@ impl SessionRecorder {
             originator: "alter-zero".to_string(),
             version: env!("CARGO_PKG_VERSION").to_string(),
             forked_from: self.forked_from.clone(),
+            // The checkout the conversation begins in, read now that it
+            // does (docs/sessions/resume.md): a few small reads, once a file.
+            git: super::git_info::checkout(Path::new(&self.cwd)).map(|checkout| {
+                session::SessionGit {
+                    branch: checkout.branch,
+                    repo: Some(checkout.repo.display().to_string()),
+                }
+            }),
         };
         let mut head = format!("{}\n", session::meta_line(&meta, &meta.timestamp));
         // The session's model, right after the meta (docs/sessions/session-model.md).
@@ -841,6 +893,7 @@ mod tests {
             originator: "alter-zero".into(),
             version: "0.1.0".into(),
             forked_from: None,
+            git: None,
         }
     }
 
@@ -865,6 +918,31 @@ mod tests {
         }
         found.sort();
         found
+    }
+
+    /// The picker shows a conversation's branch and keeps to one repository
+    /// with what its first line says of the checkout it began in
+    /// (`docs/sessions/resume.md`).
+    #[test]
+    fn a_conversation_records_the_git_checkout_it_began_in() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let repo = dir.path().join("repo");
+        std::fs::create_dir_all(repo.join(".git")).expect("git dir");
+        std::fs::write(repo.join(".git").join("HEAD"), "ref: refs/heads/main\n").expect("HEAD");
+        let mut recorder = SessionRecorder::new("dummy", None, &repo, "id-1".into());
+        recorder.root = Some(dir.path().join("sessions"));
+        recorder.sync(&[message("hi")], 0);
+        let path = recorder.active_path().expect("created").to_path_buf();
+        let text = std::fs::read_to_string(path).expect("read");
+        let (meta, _) = session::parse_session(&text).expect("a session file");
+        let repo_dir = repo.join(".git").canonicalize().expect("canonical");
+        assert_eq!(
+            meta.git,
+            Some(session::SessionGit {
+                branch: Some("main".into()),
+                repo: Some(repo_dir.display().to_string()),
+            })
+        );
     }
 
     /// A conversation is held from its first record, before anything could
@@ -977,6 +1055,237 @@ mod tests {
         .expect("a rollout");
         assert_eq!(rollout.items.len(), 1, "the rewrite reached the file");
         assert_eq!(recorder.active_path(), Some(file.as_path()));
+    }
+
+    #[test]
+    fn an_archived_conversation_moves_and_is_named_where_it_went() {
+        // `/archive` (docs/sessions/archive.md): the file goes to the
+        // archive, and the recorder names it there, so the `SessionEnd` that
+        // follows points at the file where it now is.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let cell = alter_zero::llm::hooks::ConversationCell::default();
+        let mut recorder = recorder(dir.path()).with_conversation(cell.clone());
+        recorder.sync(&[message("hi")], 0);
+        let path = recorder.active_path().expect("created").to_path_buf();
+        let text = std::fs::read_to_string(&path).expect("recorded");
+        let to = recorder.archive().expect("archived");
+        let name = path.file_name().expect("a name");
+        assert_eq!(to, dir.path().join("archived").join(name));
+        assert!(!path.exists(), "gone from its dated folder");
+        assert_eq!(std::fs::read_to_string(&to).expect("moved"), text);
+        assert_eq!(recorder.active_path(), Some(to.as_path()));
+        let published = cell.read().expect("the cell").clone();
+        assert_eq!(published.transcript_path, Some(to.display().to_string()));
+        assert_eq!(published.id.as_deref(), recorder.session_id());
+        assert!(!held(&to), "the conversation is let go");
+    }
+
+    #[test]
+    fn an_archived_conversation_is_written_no_more() {
+        // Between the move and the next conversation nothing may land in the
+        // archived file — and nothing may recreate the one it left.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        recorder.sync(&[message("hi")], 0);
+        let path = recorder.active_path().expect("created").to_path_buf();
+        let to = recorder.archive().expect("archived");
+        let text = std::fs::read_to_string(&to).expect("moved");
+        recorder.sync(&[message("hi"), message("late")], 0);
+        recorder.sync(&[], 1);
+        assert_eq!(std::fs::read_to_string(&to).expect("kept"), text);
+        assert!(!path.exists(), "nothing recreated the file it left");
+        // The next conversation records a file of its own.
+        recorder.start_new();
+        recorder.sync(&[message("next")], 2);
+        let next = recorder.active_path().expect("created").to_path_buf();
+        assert_ne!(next, to);
+        assert_eq!(rollouts(dir.path()), {
+            let mut both = vec![next, to];
+            both.sort();
+            both
+        });
+    }
+
+    #[test]
+    fn a_conversation_another_app_holds_is_not_archived() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("rollout-x.jsonl");
+        std::fs::write(&path, "theirs\n").expect("write");
+        let mut recorder = recorder(dir.path());
+        recorder.open_read_only(path.clone());
+        let why = recorder.archive().expect_err("refused");
+        assert_eq!(
+            why,
+            "Can't archive: this conversation is open in another app"
+        );
+        assert!(path.exists());
+        assert_eq!(recorder.read_only_path(), Some(path.as_path()));
+    }
+
+    #[test]
+    fn a_conversation_never_saved_is_not_archived() {
+        // Nothing recorded yet, or recording off (no sessions root): there
+        // is no file to put away.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        let why = recorder.archive().expect_err("refused");
+        assert_eq!(why, "Can't archive: this conversation was never saved");
+        let mut off = recorder;
+        off.root = None;
+        assert_eq!(
+            off.archive().expect_err("refused"),
+            "Can't archive: this conversation was never saved"
+        );
+        assert!(rollouts(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn a_failed_archive_leaves_the_conversation_recording_where_it_was() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        recorder.sync(&[message("hi")], 0);
+        let path = recorder.active_path().expect("created").to_path_buf();
+        // A file of the same name is already archived: the move is refused.
+        let taken = dir
+            .path()
+            .join("archived")
+            .join(path.file_name().expect("a name"));
+        std::fs::create_dir_all(taken.parent().expect("a folder")).expect("folder");
+        std::fs::write(&taken, "other\n").expect("write");
+        let why = recorder.archive().expect_err("refused");
+        assert!(why.starts_with("Can't archive:"), "{why}");
+        assert_eq!(recorder.active_path(), Some(path.as_path()));
+        assert!(held(&path), "still this process's");
+        recorder.sync(&[message("hi"), message("more")], 0);
+        let text = std::fs::read_to_string(&path).expect("kept");
+        assert!(text.contains("more"), "it records on where it was");
+        assert_eq!(std::fs::read_to_string(&taken).expect("kept"), "other\n");
+    }
+
+    /// A conversation opened through a link in the sessions folders is
+    /// listed as the link, so `/archive` moves the link, as the picker's
+    /// Ctrl+A does, and the file it leads to stays where it is; a relative
+    /// link, which the move would break, stays too.
+    #[cfg(unix)]
+    #[test]
+    fn a_conversation_opened_through_a_link_archives_the_link() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().join("sessions");
+        let rel = session::rollout_rel_path((2026, 12, 6), (10, 0, 0), "x");
+        let name = rel.file_name().expect("a name");
+        let file = dir.path().join("kept").join(name);
+        std::fs::create_dir_all(file.parent().expect("a folder")).expect("folder");
+        std::fs::write(&file, "").expect("write");
+        let link = root.join(&rel);
+        std::fs::create_dir_all(link.parent().expect("a folder")).expect("folder");
+        // Up from the dated folder (`YYYY/MM/DD`) and the root, then down.
+        let up = Path::new("../../../..").join("kept").join(name);
+        std::os::unix::fs::symlink(&up, &link).expect("symlink");
+        let lock = session_lock::acquire(&link).expect("free");
+        let mut recorder = recorder(&root);
+        recorder.adopt(
+            link.clone(),
+            meta("x"),
+            0,
+            false,
+            Vec::new(),
+            Vec::new(),
+            0,
+            None,
+            true,
+            None,
+            lock,
+        );
+        let refused = recorder.archive().expect_err("a relative link");
+        assert!(refused.contains("relative link"), "{refused}");
+        assert!(file.exists(), "the file stays where it is");
+        std::fs::remove_file(&link).expect("unlink");
+        std::os::unix::fs::symlink(&file, &link).expect("symlink");
+        let to = recorder.archive().expect("archived");
+        assert_eq!(to, root.join("archived").join(name));
+        let moved = std::fs::symlink_metadata(&to).expect("moved");
+        assert!(moved.file_type().is_symlink(), "the link moved");
+        assert!(file.exists(), "the file stays where it is");
+        assert_eq!(recorder.active_path(), Some(file.as_path()));
+    }
+
+    /// The link is known by where it sits, however its path was spelled:
+    /// opened through another name for the sessions folder (`--resume` with
+    /// a path through a linked folder), the link still moves.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_opened_by_another_spelling_of_its_folder_archives_the_link() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().join("sessions");
+        let rel = session::rollout_rel_path((2026, 12, 6), (10, 0, 0), "x");
+        let name = rel.file_name().expect("a name");
+        let file = dir.path().join("kept").join(name);
+        std::fs::create_dir_all(file.parent().expect("a folder")).expect("folder");
+        std::fs::write(&file, "").expect("write");
+        let link = root.join(&rel);
+        std::fs::create_dir_all(link.parent().expect("a folder")).expect("folder");
+        std::os::unix::fs::symlink(&file, &link).expect("symlink");
+        let alias = dir.path().join("alias");
+        std::os::unix::fs::symlink(&root, &alias).expect("symlink");
+        let opened = alias.join(&rel);
+        let lock = session_lock::acquire(&opened).expect("free");
+        let mut recorder = recorder(&root);
+        recorder.adopt(
+            opened,
+            meta("x"),
+            0,
+            false,
+            Vec::new(),
+            Vec::new(),
+            0,
+            None,
+            true,
+            None,
+            lock,
+        );
+        let to = recorder.archive().expect("archived");
+        assert_eq!(to, root.join("archived").join(name));
+        let moved = std::fs::symlink_metadata(&to).expect("moved");
+        assert!(moved.file_type().is_symlink(), "the link moved");
+        assert!(file.exists(), "the file stays where it is");
+    }
+
+    /// A link kept outside the sessions folders is the user's own, not what
+    /// the listing shows: `/archive` moves the conversation's file, as it
+    /// does a file opened by its path, and leaves the link alone.
+    #[cfg(unix)]
+    #[test]
+    fn a_conversation_opened_through_a_link_elsewhere_archives_its_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().join("sessions");
+        let rel = session::rollout_rel_path((2026, 12, 6), (10, 0, 0), "x");
+        let file = root.join(&rel);
+        std::fs::create_dir_all(file.parent().expect("a folder")).expect("folder");
+        std::fs::write(&file, "").expect("write");
+        let pin = dir.path().join("pinned.jsonl");
+        std::os::unix::fs::symlink(&file, &pin).expect("symlink");
+        let lock = session_lock::acquire(&pin).expect("free");
+        let mut recorder = recorder(&root);
+        recorder.adopt(
+            pin.clone(),
+            meta("x"),
+            0,
+            false,
+            Vec::new(),
+            Vec::new(),
+            0,
+            None,
+            true,
+            None,
+            lock,
+        );
+        let to = recorder.archive().expect("archived");
+        assert_eq!(
+            to,
+            root.join("archived").join(rel.file_name().expect("a name"))
+        );
+        assert!(std::fs::symlink_metadata(&to).expect("moved").is_file());
+        assert!(std::fs::symlink_metadata(&pin).is_ok(), "the link stays");
     }
 
     /// A conversation another process holds is shown, never written: no

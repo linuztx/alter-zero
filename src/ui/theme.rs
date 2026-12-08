@@ -1104,60 +1104,167 @@ pub(super) fn context_tool_color() -> Color {
     palette().purple
 }
 
-// --- /resume session picker (the other alternate-screen overlay) — codex's
-// resume picker, sized down (docs/sessions/resume.md): the same slash-tiled title
-// chrome as the transcript pager, a type-to-search line, dense one-line
-// session rows (`❯ {age:12}{preview}`, the palette's selection-by-colour),
-// and a bottom rule carrying `{selected+1}/{total}` over a dim key-hint row. ---
+// --- /resume session picker (the other alternate-screen overlay,
+// docs/sessions/resume.md): the page title, the Filter/Status/Sort toolbar on
+// its own row, the type-to-search line, one-line session rows (the age, then
+// the title; Ctrl+O: the title over its age, directory and branch) in an
+// inset list, and the bottom rule
+// counting the selection over two rows of key hints — or, in the same frame,
+// a session's whole transcript under its title (Ctrl+T). ---
 
-/// The picker's spaced-caps title, overlaid on the slash tiling.
-pub(super) const RESUME_TITLE: &str = "R E S U M E";
+/// The picker's title, in the page-title dress.
+pub(super) const RESUME_TITLE: &str = "Resume a previous session";
 
-/// The dim search-line placeholder while the query is empty (codex's).
+/// The dim search-line placeholder while the query is empty.
 pub(super) const RESUME_SEARCH_PLACEHOLDER: &str = "Type to search";
 
 /// The search line's prefix once a query is typed.
 pub(super) const RESUME_SEARCH_PROMPT: &str = "Search: ";
 
-/// The picker's key-hint row (dim, under the separator). The search line's
-/// own placeholder carries the type-to-search hint.
-pub(super) const RESUME_HINTS: &str =
-    " ↑/↓ select   enter resume   esc cancel   tab + ←/→ filter/sort";
-
-/// The dim list placeholder when nothing was ever saved (codex's).
+/// The dim list placeholder when nothing was ever saved.
 pub(super) const RESUME_NO_SESSIONS: &str = "No sessions yet";
 
-/// The dim list placeholder when the query matches nothing (codex's).
+/// The dim list placeholder when the query matches nothing.
 pub(super) const RESUME_NO_MATCH: &str = "No results for your search";
 
-/// The age column's width in the dense rows — codex's 12-col relative date.
+/// The dim list placeholder when sessions were saved, just none in this
+/// directory, and nothing is typed: the `Cwd` filter hid them, not a search.
+pub(super) const RESUME_NO_CWD_SESSIONS: &str = "No sessions in this directory";
+
+/// The `Repo` filter's empty list: sessions saved, none of this repository.
+pub(super) const RESUME_NO_REPO_SESSIONS: &str = "No sessions in this repository";
+
+/// The `Archived` list when no session was ever put away.
+pub(super) const RESUME_NO_ARCHIVED: &str = "No archived sessions";
+
+/// The `Archived` list when sessions were put away, none from this directory.
+pub(super) const RESUME_NO_ARCHIVED_CWD: &str = "No archived sessions in this directory";
+
+/// The `Archived` list when sessions were put away, none of this repository.
+pub(super) const RESUME_NO_ARCHIVED_REPO: &str = "No archived sessions in this repository";
+
+/// The age column's width on a row's second line.
 pub(super) const RESUME_AGE_WIDTH: usize = 12;
 
-/// The two-space inset shared by the search line and the placeholder rows
-/// (the row marker is the same width, so everything lines up).
+/// The inset of the title, toolbar and search rows, and of the list on each
+/// side of the page.
 pub(super) const RESUME_INDENT: &str = "  ";
 
-/// The selected row's marker; unselected rows get spaces (codex's `❯ `).
-pub(super) const RESUME_MARKER: &str = "❯ ";
+/// The selected row's marker; unselected rows get spaces the same width.
+pub(super) const RESUME_MARKER: &str = "› ";
 
-/// The selected row's full-width background tint — codex blends white over
-/// the terminal background; a grey lift noticeably lighter than the
-/// user-message block plays that role here.
+/// What a row's second line prints before the branch its session began on.
+pub(super) const RESUME_BRANCH_GLYPH: &str = "⎇ ";
+
+/// The marker of the highlighted session while Ctrl+E has it expanded.
+pub(super) const RESUME_EXPANDED_MARKER: &str = "⌄ ";
+
+/// The expanded session's gutter down its details and messages…
+pub(super) const RESUME_DETAIL_PIPE: &str = "│ ";
+
+/// …and on its last line.
+pub(super) const RESUME_DETAIL_LAST: &str = "└ ";
+
+/// How wide a detail's label column is (`Directory:` and two spaces), so the
+/// values line up.
+pub(super) const RESUME_DETAIL_LABEL_WIDTH: usize = 12;
+
+/// The expanded session's branch, when its file recorded none.
+pub(super) const RESUME_NO_BRANCH: &str = "not recorded";
+
+/// The expanded session's last line while its latest messages are read…
+pub(super) const RESUME_EXCERPT_LOADING: &str = "Reading the latest messages…";
+
+/// …when its tail holds no message to show…
+pub(super) const RESUME_EXCERPT_EMPTY: &str = "No messages to show";
+
+/// …and when its file could not be read.
+pub(super) const RESUME_EXCERPT_UNREADABLE: &str = "Couldn't read this session's file";
+
+/// The directory column's width bounds on a row's second line; between them
+/// it takes half of what the age leaves, so the branches line up after it.
+pub(super) const RESUME_CWD_MIN_WIDTH: usize = 16;
+pub(super) const RESUME_CWD_MAX_WIDTH: usize = 72;
+
+/// The gap after the directory column, before the branch (or, in a dense
+/// row, the title).
+pub(super) const RESUME_CWD_GAP: usize = 2;
+
+/// The narrowest dense `/resume` row that gives a column to the directory;
+/// a narrower one keeps every column past the age for the title.
+pub(super) const RESUME_DENSE_CWD_MIN_ROW: usize = 60;
+
+/// The most rows the page spends on anything but its list and its fixed
+/// rows: the second hint row, the gap over the list, the blank row closing
+/// the page, the gap over the search line and the gap under the title,
+/// given in that order as the screen grows once the list keeps
+/// [`RESUME_MIN_LIST_ROWS`]. Short of the second hint row, the first holds
+/// the most needed keys of both.
+pub(super) const RESUME_SPARE_ROWS: u16 = 5;
+
+/// The page's rows that are never list nor spare: the title, toolbar and
+/// search rows, the rule and the first hint row.
+pub(super) const RESUME_CHROME_ROWS: u16 = 5;
+
+/// The transcript preview's rows that are never transcript: the title, the
+/// session's own line, the rule, the two hint rows and the closing blank.
+pub(super) const RESUME_PREVIEW_CHROME_ROWS: u16 = 6;
+
+/// The most blank rows the preview spends under its title and its session's
+/// line; a short screen gives them to the transcript first.
+pub(super) const RESUME_PREVIEW_MAX_GAPS: u16 = 2;
+
+/// The preview's body while the conversation is read and rendered.
+pub(super) const RESUME_PREVIEW_LOADING: &str = "Reading the conversation…";
+
+/// The fewest list rows the page keeps before it spends a row on anything
+/// else: two two-line sessions, the blank between them and an overflow row
+/// at each end.
+pub(super) const RESUME_MIN_LIST_ROWS: u16 = 7;
+
+/// The fewest transcript rows the preview keeps before it spends a row on a
+/// gap.
+pub(super) const RESUME_PREVIEW_MIN_BODY_ROWS: u16 = 6;
+
+/// The gap between the toolbar's controls: two columns, so all three, with
+/// the Filter's `Repo`, fit an 80-column screen.
+pub(super) const RESUME_TOOLBAR_GAP: &str = "  ";
+
+/// The gap between the chosen values of the compact toolbar.
+pub(super) const RESUME_TOOLBAR_COMPACT_GAP: &str = "  ";
+
+/// What joins two key hints on a hint row.
+pub(super) const RESUME_HINT_SEPARATOR: &str = " · ";
+
+/// The selected row's background, under both its lines.
 pub(super) fn resume_selected_bg() -> Color {
     palette().selection_bg
 }
 
-/// The Tab-focused toolbar control's active value — codex's magenta.
-pub(super) fn resume_focus_color() -> Color {
-    palette().purple
+/// What Ctrl+A just did, in the search line's place: the success green.
+pub(super) fn resume_notice_color() -> Color {
+    palette().success
 }
 
-/// The gap between the toolbar's Filter and Sort tab pairs (codex's).
-pub(super) const RESUME_TOOLBAR_GAP: &str = "   ";
+/// The Tab-focused toolbar control's chosen value: the accent chip, the
+/// ↓-focused footer segment's pair.
+pub(super) fn resume_focus_bg() -> Color {
+    footer_focus_bg()
+}
 
-/// The smallest gap kept between the search text and the toolbar before the
-/// toolbar compacts (and then drops).
-pub(super) const RESUME_TOOLBAR_MIN_GAP: usize = 2;
+pub(super) fn resume_focus_fg() -> Color {
+    footer_focus_fg()
+}
+
+/// The other control's chosen value: a quieter chip on the user bubble's
+/// ground.
+pub(super) fn resume_choice_bg() -> Color {
+    user_bg_color()
+}
+
+pub(super) fn resume_choice_fg() -> Color {
+    ai_color()
+}
 
 // --- Inline `/model` picker (docs/llm/llm.md). Unlike `/resume`, this one is
 // **inline** — it replaces the composer in the bottom live region with its own
@@ -2098,6 +2205,33 @@ pub(super) const EXPORT_FILE_DESC_DIR_FALLBACK: &str = "the working directory";
 
 /// The dim key hint — the page's whole grammar.
 pub(super) const EXPORT_HINT: &str = "↑↓ navigate  enter select  esc close";
+
+// --- the /archive confirmation (docs/sessions/archive.md). The /export page's
+// frame over the two answers, the warning as its blurb, the highlighted
+// answer's description under the list.
+
+/// The page's title: the question the two rows answer.
+pub(super) const ARCHIVE_TITLE: &str = "Archive this conversation?";
+
+/// The dim warning under the title while no turn runs. Wrapped, never cut
+/// (`docs/architecture/view-flow.md`).
+pub(super) const ARCHIVE_WARNING_IDLE: &str =
+    "Are you sure? This will archive the current conversation.";
+
+/// The warning while a turn runs: Yes stops it, as `/clear` would.
+pub(super) const ARCHIVE_WARNING_TURN: &str =
+    "This will stop the current turn and archive the conversation.";
+
+/// The No row's description.
+pub(super) const ARCHIVE_KEEP_DESC: &str = "Return to the current conversation.";
+
+/// The Yes row's description: what happens, and where the conversation can
+/// be found again.
+pub(super) const ARCHIVE_DESC: &str =
+    "Archive it now and start a new one; /resume lists it under Archived.";
+
+/// The dim key hint — the `/export` page's grammar.
+pub(super) const ARCHIVE_HINT: &str = "↑↓ navigate  enter select  esc close";
 
 // --- the /worktree page (docs/sessions/worktree.md). The /export page's
 // frame — the family's indent, its `❯` marker, the dim meta ink — over each

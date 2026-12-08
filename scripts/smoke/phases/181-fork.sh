@@ -62,7 +62,7 @@ wait_file 5 "${f181_fork:-/nonexistent}" -F "$F181_TURN" ||
 type_text "$S181" "/resume"
 wait_for 5 "$S181" -F "Resume a saved chat" || fail "the palette never listed /resume"
 keys "$S181" Enter
-f181_picker="$(wait_pane 5 "$S181" -F "R E S U M E")" || fail "/resume did not open the picker"
+f181_picker="$(wait_pane 5 "$S181" -F "Resume a previous session")" || fail "/resume did not open the picker"
 note "/resume after the fork (the fork is the file being written)"
 printf '%s\n' "$f181_picker"
 keys "$S181" Enter

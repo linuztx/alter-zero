@@ -49,7 +49,7 @@ printf '%s\n' "$cli_resume_id_pane"
 tmux kill-session -t "$S61" 2>/dev/null
 # Bare --resume: the /resume picker as the first screen.
 tmux new-session -d -s "$S61" -x 80 -y 24 "$CLIAPP --resume; echo CLI_APP_EXITED; sleep 60"
-cli_picker_pane="$(wait_pane 3 "$S61" -F "R E S U M E")"
+cli_picker_pane="$(wait_pane 3 "$S61" -F "Resume a previous session")"
 echo "==== Phase 61: bare --resume (the picker as the first screen) ===="
 printf '%s\n' "$cli_picker_pane"
 tmux kill-session -t "$S61" 2>/dev/null
@@ -82,13 +82,13 @@ case "$(basename "${cli_rollout:-none}")" in
 esac
 expect_has "$cli_continue_pane" -F "❯ $USER_MSG" "--continue did not repaint the saved user message inline"
 expect_has "$cli_continue_pane" -F "$EXPECT_REPLY" "--continue did not repaint the saved assistant reply inline"
-expect_lacks "$cli_continue_pane" -F "R E S U M E" "--continue opened the picker instead of loading directly"
+expect_lacks "$cli_continue_pane" -F "Resume a previous session" "--continue opened the picker instead of loading directly"
 expect_has "$cli_continue_appended" -F "❯ again please" "the follow-up turn on the --continue'd session never ran"
 if [ "$cli_files_after_continue" != "1" ]; then
 	fail "--continue should append to the SAME rollout file, found $cli_files_after_continue files"
 fi
 expect_has "$cli_resume_id_pane" -F "❯ $USER_MSG" "--resume {id} did not reload the session the hint advertised"
-expect_has "$cli_picker_pane" -F "R E S U M E" "bare --resume did not boot into the session picker"
+expect_has "$cli_picker_pane" -F "Resume a previous session" "bare --resume did not boot into the session picker"
 expect_has "$cli_picker_pane" -F "$USER_MSG" "the startup picker does not list the saved session's preview"
 expect_lacks "$cli_empty_quit_pane" -F "Resume this session with:" "quitting an EMPTY session must not print the resume hint"
 if [ "$cli_nothing_exit" != "1" ]; then

@@ -1150,6 +1150,7 @@ mod tests {
             originator: crate::APP_NAME.into(),
             version: env!("CARGO_PKG_VERSION").into(),
             forked_from: None,
+            git: None,
         };
         let mut rollout = crate::session::meta_line(&meta, &meta.timestamp);
         for item in &app.history {

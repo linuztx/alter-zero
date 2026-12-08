@@ -1075,6 +1075,15 @@ pub(crate) fn spinner_json_path() -> Option<PathBuf> {
     config_home().map(|dir| dir.join("spinner.json"))
 }
 
+/// The `/resume` picker's file — `{config_home}/resume.json`, its own file
+/// like `spinner.json` and keyed by working directory the same way: the
+/// density Ctrl+O last switched the list to (`docs/sessions/resume.md`).
+/// `None` (no config home) disables persistence: Ctrl+O still switches, it
+/// just doesn't survive the picker closing.
+pub(crate) fn resume_json_path() -> Option<PathBuf> {
+    config_home().map(|dir| dir.join("resume.json"))
+}
+
 /// Read one look's file whole — every directory's entry over the last choice
 /// (`app::LookFile`). Best-effort like [`load_permissions`]: an absent,
 /// unreadable or corrupt file reads as nothing chosen, and the session keeps

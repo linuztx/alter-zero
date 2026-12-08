@@ -279,6 +279,14 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
             term_height,
         ));
     }
+    if app.archive_confirm.is_some() {
+        // …and so is the `/archive` confirmation: its warning changes only
+        // when a turn starts or ends (`docs/sessions/archive.md`).
+        return Some(FlowPage::framed(
+            super::archive_view::archive_view_lines(app, width),
+            term_height,
+        ));
+    }
     if app.worktree_page.is_some() {
         // The `/worktree` page is still too — it changes on a keystroke or
         // when git answers (docs/sessions/worktree.md).

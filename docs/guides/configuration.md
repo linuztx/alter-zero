@@ -26,6 +26,7 @@ or point `ALTER_ZERO_ENV_FILE` at an explicit credential file.
 | `permissions.json` | The permission mode and "don't ask again" rules, per directory |
 | `skills.json` | Skills turned off with `/skills`, per directory |
 | `theme.json`, `mascot.json`, `spinner.json` | Your appearance choices |
+| `resume.json` | Whether the `/resume` picker shows one line or two for each conversation, per directory |
 | `trust.json` | Which hooks you trust and which project MCP servers you enabled |
 | `secrets.json` | Values stored with `/secrets`, readable only by you |
 | `hooks.json`, `mcp.json`, `mcp-auth.json` | Your hooks, your MCP servers, and their sign-in tokens |
@@ -55,10 +56,10 @@ you started in, and a change you make there is saved for it.
 | `/settings` choices, except the three on the right | The theme |
 | Permission mode and rules | **Show tips**, **Update check** and **Telemetry** |
 | Skills, MCP servers and plugins turned off there | Secrets |
-| Mascot and spinner | Input history |
+| Mascot, spinner, and one line or two per conversation in `/resume` | Input history |
 
 A directory you open for the first time starts with your most recent model,
-mascot and spinner. Its `/settings` start from your defaults (see below).
+mascot, spinner and `/resume` layout. Its `/settings` start from your defaults (see below).
 There is no reset command: to forget a directory's choices, delete its entry
 under `"projects"` in the files above.
 

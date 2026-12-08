@@ -111,6 +111,45 @@ pub enum Action {
     /// or commits a red notice if the read fails, the current conversation
     /// unharmed (codex). See `docs/sessions/resume.md`.
     ResumeSession(PathBuf),
+    /// Ctrl+O in the `/resume` picker switched its rows to this density: the
+    /// loop remembers it for this directory (`resume.json`,
+    /// `docs/config/per-directory-state.md`) so the next picker opens the same
+    /// way. See `docs/sessions/resume.md`.
+    SaveResumeDensity(ResumeDensity),
+    /// The `/resume` picker's expanded row needs the latest messages of the
+    /// session at this path (Ctrl+E, or the highlight moving while expanded):
+    /// the loop reads the rollout's tail on a worker and answers with
+    /// [`App::set_resume_excerpt`]. One read is out at a time. See
+    /// `docs/sessions/resume.md`.
+    LoadResumeExcerpt(PathBuf),
+    /// Ctrl+T in the `/resume` picker: show the whole conversation of the
+    /// session at this path before resuming it. The loop reads the rollout
+    /// and renders its transcript on a worker, answering with
+    /// [`App::set_resume_preview`]. See `docs/sessions/resume.md`.
+    LoadResumeTranscript(PathBuf),
+    /// The `/resume` picker's Status control turned to `Archived` for the
+    /// first time: the loop lists the sessions root's `archived/` folder, as
+    /// an open lists the dated ones, and hands them to
+    /// [`App::set_archived_sessions`]. Asked once a picker, so an open that
+    /// never looks at the archive never reads it. See
+    /// `docs/sessions/resume.md`.
+    ListArchivedSessions,
+    /// Ctrl+A in the `/resume` picker: put the session at this path away in
+    /// the sessions root's `archived/` folder. The loop moves the file,
+    /// unless another alter-zero has it open, and answers with
+    /// [`App::session_moved`] or [`App::set_resume_picker_error`]. See
+    /// `docs/sessions/resume.md`.
+    ArchiveSession(PathBuf),
+    /// Ctrl+A or Enter on an archived session in the `/resume` picker: move
+    /// it back to the dated folder it was recorded in, then, for Enter
+    /// (`resume`), resume it as [`Action::ResumeSession`] does. Answered like
+    /// [`Action::ArchiveSession`]. See `docs/sessions/resume.md`.
+    UnarchiveSession {
+        /// The archived session's file.
+        path: PathBuf,
+        /// Whether to resume it once it is back.
+        resume: bool,
+    },
     /// `r` on the open-elsewhere notice ([`App::open_elsewhere`]): try again
     /// to take the conversation shown read-only. The loop owns the lock — it
     /// resumes the conversation, re-read, when the lock is free, and re-reads
@@ -398,6 +437,22 @@ pub enum Action {
     /// `conversation-YYYY-MM-DD-HHMMSS.txt` in the cwd — then raises the
     /// toast. See `docs/slash-commands/export.md`.
     Export(ExportTarget),
+    /// `/archive`: the confirmation page is open (the pure open already
+    /// happened — the rows are a const, nothing to fetch); the loop just
+    /// repaints. Like `/clear` it works mid-turn. See
+    /// `docs/sessions/archive.md`.
+    OpenArchiveConfirm,
+    /// The confirmation was answered No, or dismissed (Esc, Ctrl+C):
+    /// [`App::archive_confirm`] is already cleared and the conversation goes
+    /// on; the loop repaints the collapsed region.
+    CloseArchiveConfirm,
+    /// The confirmation was answered Yes: the page is already closed, and
+    /// nothing else in the App has changed. The loop moves the
+    /// conversation's file into the archive and, once it has, wipes the
+    /// conversation ([`App::conversation_archived`]) and starts a new one as
+    /// `/clear` does — or, if the file stays, keeps the conversation under
+    /// an error toast. See `docs/sessions/archive.md`.
+    ArchiveConversation,
     /// `/worktree` opened its page on `Reading the repository…`: the loop
     /// reads the repository's checkouts on a worker and answers through
     /// [`App::worktree_read`] under `round`. See `docs/sessions/worktree.md`.

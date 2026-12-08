@@ -102,6 +102,11 @@ impl App {
         if self.view == View::Conversation && self.export_picker.is_some() {
             return self.on_key_export_picker(key);
         }
+        // …and the `/archive` confirmation, its sibling. See
+        // `docs/sessions/archive.md`.
+        if self.view == View::Conversation && self.archive_confirm.is_some() {
+            return self.on_key_archive_confirm(key);
+        }
         // …and the `/worktree` page, its sibling with screens of its own.
         // See `docs/sessions/worktree.md`.
         if self.view == View::Conversation && self.worktree_page.is_some() {

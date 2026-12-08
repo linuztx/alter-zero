@@ -177,7 +177,7 @@ expect_eq "$(hs_events | wc -l | tr -d ' ')" "8" "events in the real-backend ses
 # conversation it lands in begins then.
 rm -f "$HS_LOG"
 S133P="${S}_hooksession_picker"
-launch -w "R E S U M E" "$S133P" 100 30 "$HS_REAL --resume"
+launch -w "Resume a previous session" "$S133P" 100 30 "$HS_REAL --resume"
 sleep 2.5
 expect_eq "$(hs_events | wc -l | tr -d ' ')" "0" "session events while a bare --resume's picker was still up"
 keys "$S133P" Escape
@@ -194,7 +194,7 @@ expect_eq "$(hs_events | tr '\n' ' ')" "SessionStart:startup:$hs_fresh_id Sessio
 # the fresh one the boot held never started, so no SessionEnd announces it.
 rm -f "$HS_LOG"
 S133R="${S}_hooksession_pick"
-launch -w "R E S U M E" "$S133R" 100 30 "$HS_REAL --resume"
+launch -w "Resume a previous session" "$S133R" 100 30 "$HS_REAL --resume"
 wait_pane 5 "$S133R" -F "smoke133 again" >/dev/null || fail "the picker never listed the recorded conversations"
 keys "$S133R" Enter
 poll 8 hs_has "SessionStart:resume" || fail "picking a conversation fired no SessionStart(resume)"

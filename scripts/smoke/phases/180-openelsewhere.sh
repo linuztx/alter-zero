@@ -112,7 +112,7 @@ wait_file 5 "${o180_fork_file:-/nonexistent}" -F "a fork of its own" ||
 tmux new-session -d -s "$S180D" -x 80 -y 24 "$APP --continue; echo D180_EXITED; sleep 60"
 wait_for 10 "$S180D" -F "$O180_TITLE" || fail "D never showed the notice"
 keys "$S180D" Escape
-o180_picker="$(wait_pane 5 "$S180D" -F "R E S U M E")"
+o180_picker="$(wait_pane 5 "$S180D" -F "Resume a previous session")"
 keys "$S180D" Escape
 o180_back="$(wait_pane 5 "$S180D" -F "$O180_TITLE")"
 keys "$S180D" q
@@ -191,7 +191,7 @@ expect_file_has "${o180_fork_file:-/nonexistent}" -F "$USER_MSG" "the fork's fil
 expect_file_lacks "$o180_rollout" -F "a fork of its own" "the fork's turn reached the original's file"
 expect_file_has "${o180_fork_file:-/nonexistent}" -F "\"forked_from\":\"${o180_name:28}\"" "the fork's meta does not name the conversation it forked"
 expect_file_lacks "$o180_rollout" -F '"forked_from"' "the original's meta names a conversation it was forked from"
-expect_has "$o180_picker" -F "R E S U M E" "Esc on the notice did not open the /resume picker"
+expect_has "$o180_picker" -F "Resume a previous session" "Esc on the notice did not open the /resume picker"
 expect_has "$o180_back" -F "$O180_TITLE" "dismissing the picker did not come back to the notice"
 expect_lacks "$o180_quit" -F "Resume this session with:" "quitting a read-only conversation printed a resume hint"
 expect_lacks "$o180_new" -F "$O180_TITLE" "n left the notice up"

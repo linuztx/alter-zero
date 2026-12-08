@@ -65,6 +65,7 @@ use super::Session;
 use super::actions::Flow;
 use super::diff::DiffResult;
 use super::plugins::PluginResult;
+use super::resume::{ExcerptResult, PreviewResult};
 use super::startup::Startup;
 use super::usage::UsageResult;
 use super::workers::{CompactionDone, DeviceEvent, FileSearchResult, ModelFetch, ProbeFetch};
@@ -146,6 +147,8 @@ async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
                 file: &mut session.file_rx,
                 image: &mut session.img_rx,
                 diff: &mut session.diff_rx,
+                excerpt: &mut session.excerpt_rx,
+                preview: &mut session.preview_rx,
                 device: &mut session.device_rx,
                 usage: &mut session.usage_rx,
                 plugin: &mut session.plugin_rx,
@@ -186,6 +189,12 @@ enum Wake {
     Image(Result<PathBuf, String>),
     /// A git review worker's update.
     Diff(DiffResult),
+    /// A session's latest messages, read for the `/resume` picker's
+    /// expanded row (`docs/sessions/resume.md`).
+    Excerpt(ExcerptResult),
+    /// A session's whole conversation, rendered for the `/resume` picker's
+    /// transcript preview (`docs/sessions/resume.md`).
+    Preview(PreviewResult),
     /// The `/login` device flow's worker: the code to show, then the
     /// sign-in's verdict (`docs/providers/copilot.md`).
     Device(DeviceEvent),
@@ -231,6 +240,8 @@ struct Sources<'a> {
     file: &'a mut UnboundedReceiver<FileSearchResult>,
     image: &'a mut UnboundedReceiver<Result<PathBuf, String>>,
     diff: &'a mut UnboundedReceiver<DiffResult>,
+    excerpt: &'a mut UnboundedReceiver<ExcerptResult>,
+    preview: &'a mut UnboundedReceiver<PreviewResult>,
     device: &'a mut UnboundedReceiver<DeviceEvent>,
     usage: &'a mut UnboundedReceiver<UsageResult>,
     plugin: &'a mut UnboundedReceiver<PluginResult>,
@@ -264,6 +275,8 @@ async fn next_wake(sources: Sources<'_>) -> Wake {
         Some(result) = sources.file.recv() => Wake::File(result),
         Some(result) = sources.image.recv() => Wake::Image(result),
         Some(result) = sources.diff.recv() => Wake::Diff(result),
+        Some(result) = sources.excerpt.recv() => Wake::Excerpt(result),
+        Some(result) = sources.preview.recv() => Wake::Preview(result),
         Some(event) = sources.device.recv() => Wake::Device(event),
         Some(result) = sources.usage.recv() => Wake::Usage(result),
         Some(result) = sources.plugin.recv() => Wake::Plugin(result),
@@ -296,6 +309,8 @@ impl Session<'_> {
             Wake::File(result) => self.on_file_matches(result),
             Wake::Image(result) => self.on_image_paste(result),
             Wake::Diff(result) => self.on_diff_result(result)?,
+            Wake::Excerpt(result) => self.on_resume_excerpt(result),
+            Wake::Preview(result) => self.on_resume_preview(result),
             Wake::Device(event) => self.on_device_event(event),
             Wake::Usage(result) => self.on_usage_result(result),
             Wake::Plugin(result) => self.on_plugin_result(result),

@@ -44,6 +44,7 @@ use alter_zero::paste;
 use alter_zero::ui;
 
 use super::Session;
+use super::resume::PreviewPage;
 
 /// How often an open `/login` device page redraws — the granularity of the
 /// `mm:ss` countdown that is its only moving part. See `docs/providers/copilot.md`.
@@ -429,11 +430,36 @@ impl Session<'_> {
     }
 
     /// Render the full-screen `/resume` session picker onto the alternate screen
-    /// (the transcript overlay's twin). See `docs/sessions/resume.md`.
+    /// (the transcript overlay's twin). The app learns how many sessions a
+    /// page is at this height. Under its transcript preview, the
+    /// held transcript is followed first — let go once the preview closed,
+    /// asked for again at a new width — then a pending ←/→ step lands and
+    /// the window settles against it as built, the Ctrl+O pager's order.
+    /// See `docs/sessions/resume.md`.
     pub(crate) fn draw_resume_picker(&mut self) -> io::Result<()> {
+        self.follow_resume_preview();
+        let screen = self.term.screen();
+        self.app.set_resume_page(ui::resume_page(&self.app, screen));
+        if let Some(page) = self.resume_preview.as_ref().and_then(PreviewPage::page) {
+            let max = ui::resume_preview_max_scroll(page.len(), screen.height);
+            let stepping = self
+                .app
+                .resume_picker
+                .as_ref()
+                .and_then(|picker| picker.preview.as_ref())
+                .is_some_and(|preview| !preview.moves.is_empty());
+            let starts = if stepping {
+                page.entry_starts()
+            } else {
+                Vec::new()
+            };
+            self.app.resolve_resume_preview_moves(&starts, max);
+            self.app.settle_resume_preview_scroll(max);
+        }
         let app = &self.app;
+        let page = self.resume_preview.as_ref().and_then(PreviewPage::page);
         self.term
-            .draw_overlay(|area, buf| ui::render_resume_picker(area, buf, app))
+            .draw_overlay(|area, buf| ui::render_resume_picker(area, buf, app, page))
     }
 
     /// Render the Ctrl+D context-debug view onto the alternate screen — the
@@ -887,6 +913,10 @@ fn live_region_height(app: &App, screen: ratatui::layout::Rect) -> u16 {
     }
     // The read-only `/export` page, likewise (docs/slash-commands/export.md).
     if let Some(height) = ui::export_picker_height(app, screen.width, screen.height) {
+        return height;
+    }
+    // The `/archive` confirmation, likewise (docs/sessions/archive.md).
+    if let Some(height) = ui::archive_confirm_height(app, screen.width, screen.height) {
         return height;
     }
     // The `/worktree` page, likewise (docs/sessions/worktree.md).
