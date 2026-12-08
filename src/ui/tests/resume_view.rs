@@ -529,6 +529,28 @@ fn resume_picker_keeps_the_selection_centered_and_counts_what_is_hidden() {
 }
 
 #[test]
+fn a_page_is_the_sessions_the_list_shows_at_once() {
+    // 24 rows leave the list 14, two of them the overflow rows: four
+    // two-line sessions and the blanks between them, or twelve dense ones.
+    let app = numbered_app(30);
+    let screen = |height| Rect::new(0, 0, 80, height);
+    assert_eq!(resume_page(&app, screen(24)), 4);
+    assert_eq!(resume_page(&dense(numbered_app(30)), screen(24)), 12);
+    assert_eq!(resume_page(&app, screen(8)), 1, "never less than one");
+    // What the list shows, as drawn, at any height it overflows.
+    for app in [numbered_app(60), dense(numbered_app(60))] {
+        for height in [14, 24, 40] {
+            let rows = rows(&render(&app, 80, height));
+            let shown = rows
+                .iter()
+                .filter(|row| row.contains("message number"))
+                .count();
+            assert_eq!(shown, resume_page(&app, screen(height)), "{rows:#?}");
+        }
+    }
+}
+
+#[test]
 fn the_overflow_rows_say_only_what_lies_their_way() {
     let mut app = numbered_app(30);
     let rows_at_top = rows(&render(&app, 80, 24));

@@ -892,6 +892,53 @@ fn render_preview(
     Paragraph::new(preview_hint_lines(area.width)).render(hint_area, buf);
 }
 
+/// How many sessions PageUp/PageDown move the picker on an `area` screen:
+/// as many as its list shows at once.
+pub fn resume_page(app: &App, area: Rect) -> usize {
+    let density = app
+        .resume_picker
+        .as_ref()
+        .map_or(ResumeDensity::Comfortable, |picker| picker.density);
+    let (lines_per, gap) = row_shape(density);
+    let [_, _, _, _, _, _, list_area, ..] = picker_layout(area);
+    // A page is only needed when the list overflows, so its overflow rows
+    // are taken, as `render_list` takes them; the last session's blank may
+    // fall off the bottom.
+    let rows = usize::from(list_area.height);
+    let budget = if rows >= lines_per + 2 {
+        rows - 2
+    } else {
+        rows
+    };
+    ((budget + gap) / (lines_per + gap)).max(1)
+}
+
+/// The picker's rows, top to bottom: the title, a gap, the toolbar, a gap,
+/// the search line, a gap, the list, the rule, the hints and a closing
+/// blank. The spare rows go in the order a growing screen gets them: the
+/// second hint row, the gap over the list, the closing blank, the gap over
+/// the search line, the gap under the title.
+fn picker_layout(area: Rect) -> [Rect; 10] {
+    let spare = RESUME_SPARE_ROWS.min(
+        area.height
+            .saturating_sub(RESUME_CHROME_ROWS + RESUME_MIN_LIST_ROWS),
+    );
+    let spent = |nth: u16| Constraint::Length(u16::from(spare >= nth));
+    Layout::vertical([
+        Constraint::Length(1),
+        spent(5),
+        Constraint::Length(1),
+        spent(4),
+        Constraint::Length(1),
+        spent(2),
+        Constraint::Min(0),
+        Constraint::Length(1),
+        Constraint::Length(1 + u16::from(spare >= 1)),
+        spent(3),
+    ])
+    .areas(area)
+}
+
 /// Render the full-screen `/resume` session picker (`docs/sessions/resume.md`).
 /// Pure — `term.rs` paints this onto the alternate screen, like the
 /// transcript pager. While the transcript preview is up it shows instead,
@@ -909,14 +956,6 @@ pub fn render_resume_picker(
         render_preview(area, buf, picker, preview, page);
         return;
     }
-    // The spare rows, in the order a growing screen gets them: the second
-    // hint row, the gap over the list, the closing blank, the gap over the
-    // search line, the gap under the title.
-    let spare = RESUME_SPARE_ROWS.min(
-        area.height
-            .saturating_sub(RESUME_CHROME_ROWS + RESUME_MIN_LIST_ROWS),
-    );
-    let spent = |nth: u16| Constraint::Length(u16::from(spare >= nth));
     let [
         title_area,
         _,
@@ -928,19 +967,7 @@ pub fn render_resume_picker(
         rule_area,
         hint_area,
         _,
-    ] = Layout::vertical([
-        Constraint::Length(1),
-        spent(5),
-        Constraint::Length(1),
-        spent(4),
-        Constraint::Length(1),
-        spent(2),
-        Constraint::Min(0),
-        Constraint::Length(1),
-        Constraint::Length(1 + u16::from(spare >= 1)),
-        spent(3),
-    ])
-    .areas(area);
+    ] = picker_layout(area);
 
     Paragraph::new(page_title_line(RESUME_TITLE, area.width)).render(title_area, buf);
     let Some(picker) = app.resume_picker.as_ref() else {

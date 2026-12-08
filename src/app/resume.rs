@@ -257,6 +257,10 @@ pub struct ResumePicker {
     pub archive_asked: bool,
     /// The transcript preview Ctrl+T opened over the list, if any.
     pub preview: Option<ResumePreview>,
+    /// How many sessions PageUp/PageDown move: what the list shows at once,
+    /// which the boundary measures at each draw (`RESUME_PAGE`, the tool
+    /// view's ten, until the first).
+    pub page: usize,
 }
 
 impl ResumePicker {
@@ -362,8 +366,9 @@ fn matches_query(session: &SessionSummary, query: &str, shared: usize) -> bool {
         || has(&own_dir.to_string_lossy())
 }
 
-/// How many rows PageUp/PageDown move the `/resume` picker (the tool view's
-/// page stride).
+/// How many rows PageUp/PageDown move the `/resume` picker until the
+/// boundary has measured its list ([`ResumePicker::page`]): the tool view's
+/// page stride.
 const RESUME_PAGE: usize = TOOL_VIEW_PAGE;
 
 impl App {
@@ -378,6 +383,7 @@ impl App {
         self.resume_picker = Some(ResumePicker {
             sessions,
             cwd,
+            page: RESUME_PAGE,
             ..ResumePicker::default()
         });
         self.view = View::ResumePicker;
@@ -416,7 +422,7 @@ impl App {
 
     /// Keys while the `/resume` session picker is showing: ↑/↓ (or the
     /// composer's Ctrl+P/Ctrl+N) move the highlight, wrapping at the ends,
-    /// PageUp/PageDown jump by [`RESUME_PAGE`] (clamped), Home/End jump to
+    /// PageUp/PageDown jump by a page ([`ResumePicker::page`], clamped), Home/End jump to
     /// the ends, Enter resumes the highlighted session, and Esc clears a
     /// non-empty search — keeping the highlighted session highlighted —
     /// before it closes anything. Any plain printable character types into
@@ -483,8 +489,8 @@ impl App {
                     };
                 }
             }
-            KeyCode::PageUp => picker.selected = picker.selected.saturating_sub(RESUME_PAGE),
-            KeyCode::PageDown => picker.selected = (picker.selected + RESUME_PAGE).min(last),
+            KeyCode::PageUp => picker.selected = picker.selected.saturating_sub(picker.page.max(1)),
+            KeyCode::PageDown => picker.selected = (picker.selected + picker.page.max(1)).min(last),
             KeyCode::Home => picker.selected = 0,
             KeyCode::End => picker.selected = last,
             KeyCode::Enter => {
@@ -643,6 +649,14 @@ impl App {
         {
             let waiting = std::mem::take(&mut preview.moves);
             replay_moves(waiting, &mut preview.scroll, &mut preview.follow, rows, max);
+        }
+    }
+
+    /// How many sessions PageUp/PageDown move the picker: what its list
+    /// shows at once, which the boundary measures at each draw.
+    pub fn set_resume_page(&mut self, page: usize) {
+        if let Some(picker) = self.resume_picker.as_mut() {
+            picker.page = page.max(1);
         }
     }
 

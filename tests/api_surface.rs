@@ -558,6 +558,7 @@ use alter_zero::ui::{
     repaint_tail,
     repin,
     restore_cursor_row,
+    resume_page,
     resume_preview_max_scroll,
     resume_preview_width,
     search_line,

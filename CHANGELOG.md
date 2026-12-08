@@ -41,7 +41,8 @@ release heading when a version is cut.
   directory and branch, and the last few lines of the conversation. The search
   also finds a conversation by its branch, the start of its id, or the part
   of its directory that sets it apart from the others listed,
-  **Ctrl+P**/**Ctrl+N** move like **↑**/**↓**, and **Esc** keeps your place
+  **Ctrl+P**/**Ctrl+N** move like **↑**/**↓**, **PgUp**/**PgDn** move by
+  as many conversations as the screen shows, and **Esc** keeps your place
   when it clears a search. On a short terminal the picker gives up its
   spacing, and folds its key hints into one row, before the list loses a
   row. Conversations recorded before this release show no branch.

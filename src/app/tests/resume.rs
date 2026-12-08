@@ -853,6 +853,28 @@ fn an_answer_for_a_session_not_being_read_is_dropped() {
 }
 
 #[test]
+fn page_keys_move_the_picker_by_the_sessions_its_list_shows() {
+    // The boundary says at each draw how many sessions the list holds, and
+    // PageUp/PageDown move that many, so a page skips none unseen; until it
+    // has drawn, they move the tool view's ten.
+    let paths: Vec<String> = (0..30).map(|n| format!("s{n}")).collect();
+    let sessions: Vec<(&str, &str)> = paths.iter().map(|p| (p.as_str(), p.as_str())).collect();
+    let mut app = picker_app(&sessions);
+    let selected = |app: &App| app.resume_picker.as_ref().unwrap().selected;
+    app.on_key(key(KeyCode::PageDown));
+    assert_eq!(selected(&app), 10);
+    app.set_resume_page(4);
+    app.on_key(key(KeyCode::PageDown));
+    assert_eq!(selected(&app), 14);
+    app.on_key(key(KeyCode::PageUp));
+    app.on_key(key(KeyCode::PageUp));
+    assert_eq!(selected(&app), 6);
+    app.set_resume_page(0);
+    app.on_key(key(KeyCode::PageUp));
+    assert_eq!(selected(&app), 5, "a page is at least one session");
+}
+
+#[test]
 fn a_search_that_changes_the_highlight_asks_for_the_new_one() {
     // Typing (or pasting) into the search reseats the highlight; expanded,
     // the session it lands on is read like any other.

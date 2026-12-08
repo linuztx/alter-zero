@@ -349,8 +349,13 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   the disk and calls `App::open_resume_picker(sessions)` (sets the view, resets
   the backtrack prime, like `toggle_tool_view`).
 - `on_key_resume_picker`: ↑/↓ (and the composer's Ctrl+P/Ctrl+N) wrapping
-  moves (`wrap_step`); PageUp/PageDown by
-  `RESUME_PAGE` (10 — the tool view's page); Home/End; **Tab/BackTab move the
+  moves (`wrap_step`); PageUp/PageDown by a page, `ResumePicker::page`:
+  the sessions the list shows at once, which the boundary measures at each
+  draw (`ui::resume_page`, over the layout the picker draws with, its
+  overflow rows taken), so a page skips none unseen — two-line rows hold
+  four sessions on a 24-row screen, where the tool view's fixed ten
+  (`RESUME_PAGE`, until the first draw) would pass six; Home/End;
+  **Tab/BackTab move the
   toolbar focus and ←/→ step the focused control's value** (Filter
   Cwd → Repo → All, wrapping, `Repo` skipped outside a checkout; Status
   Active↔Archived; Sort Updated↔Created — reseating the selection); plain chars
@@ -423,15 +428,17 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   for the session and the width last asked (anything else is dropped, an
   older picker's by its round), tells `App::set_resume_preview` — `Ready`,
   or `Unreadable` for a file it could not read — books a frame, and settles
-  again. The draw (`draw_resume_picker`) follows the preview first
-  (`follow_resume_preview`): the page is let go once the preview no longer
-  shows its session — Esc went back to the list — and asked for again when
-  the screen's width has changed under it, the old one showing until the
-  new one comes (an unreadable file is not read again);
-  then pending ←/→ steps land against the page's entry starts and the
-  window settles against `ui::resume_preview_max_scroll`. Closing the picker
-  or resuming drops the page too: it lives only as long as the preview, so
-  a long conversation's rows are not kept once you go back.
+  again. The draw (`draw_resume_picker`) tells the app how many sessions a
+  page is at the screen's height (`App::set_resume_page`), then follows the
+  preview (`follow_resume_preview`): the rendered transcript is let go once
+  the preview no longer shows its session — Esc went back to the list —
+  and asked for again when the screen's width has changed under it, the
+  old one showing until the new one comes (an unreadable file is not read
+  again); then pending ←/→ steps land against the transcript's entry
+  starts and the window settles against `ui::resume_preview_max_scroll`.
+  Closing the picker or resuming drops the transcript too: it lives only
+  as long as the preview, so a long conversation's rows are not kept once
+  you go back.
 - `Action::ListArchivedSessions` — the Status control's first turn to
   `Archived`, once a picker (`ResumePicker::archive_asked`), so an open
   that never shows the archive never reads it → scan the `archived/`
@@ -885,6 +892,10 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   Ctrl+T with a narrowing back to 80 at once — whether it lands while the
   first read is out or after — shows the 80-column render; Esc is the list
   again, and Ctrl+T, Enter resume the session, repainted inline.
+  Phase 185 pages the picker: of twelve rollouts written by hand, an 80×24
+  screen's list shows four, so PgDn highlights the fifth, then the ninth
+  (a fixed page of ten would reach the eleventh), PgUp the fifth again,
+  and under Ctrl+O, where all twelve fit, PgDn reaches the last.
   Phase 118 drives the model side of a resume — a conversation comes back
   on the model its file records, not the directory's current entry
   (`docs/sessions/session-model.md`).

@@ -430,7 +430,8 @@ impl Session<'_> {
     }
 
     /// Render the full-screen `/resume` session picker onto the alternate screen
-    /// (the transcript overlay's twin). Under its transcript preview, the
+    /// (the transcript overlay's twin). The app learns how many sessions a
+    /// page is at this height. Under its transcript preview, the
     /// held transcript is followed first — let go once the preview closed,
     /// asked for again at a new width — then a pending ←/→ step lands and
     /// the window settles against it as built, the Ctrl+O pager's order.
@@ -438,6 +439,7 @@ impl Session<'_> {
     pub(crate) fn draw_resume_picker(&mut self) -> io::Result<()> {
         self.follow_resume_preview();
         let screen = self.term.screen();
+        self.app.set_resume_page(ui::resume_page(&self.app, screen));
         if let Some(page) = self.resume_preview.as_ref().and_then(PreviewPage::page) {
             let max = ui::resume_preview_max_scroll(page.len(), screen.height);
             let stepping = self
