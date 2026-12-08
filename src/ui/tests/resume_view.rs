@@ -92,6 +92,28 @@ fn resume_picker_stacks_title_toolbar_search_list_and_footer() {
 }
 
 #[test]
+fn one_blank_row_parts_the_search_line_from_the_list_however_far_it_scrolls() {
+    // At the top no row is kept for what lies above: the first session sits
+    // one blank row under the search line, as in a list that fits.
+    for app in [numbered_app(30), comfortable(numbered_app(30))] {
+        let rows = rows(&render(&app, 80, 24));
+        assert_eq!(rows[4], "  Type to search", "{rows:#?}");
+        assert_eq!(rows[5], "", "{rows:#?}");
+        assert!(rows[6].starts_with("  › "), "{rows:#?}");
+        assert!(rows[6].ends_with("message number 0"), "{rows:#?}");
+    }
+    // Scrolled, the `↑` row comes under that blank row, never in it, its
+    // arrow in the marker's column, as the `↓` row's is.
+    let mut app = numbered_app(30);
+    app.resume_picker.as_mut().unwrap().selected = 15;
+    let rows = rows(&render(&app, 80, 24));
+    assert_eq!(rows[5], "", "{rows:#?}");
+    assert_eq!(rows[6], "  ↑ 9 more above", "{rows:#?}");
+    assert_eq!(rows[7], "    5m ago      message number 9", "{rows:#?}");
+    assert_eq!(rows[19], "  ↓ 9 more below", "{rows:#?}");
+}
+
+#[test]
 fn a_short_screen_gives_the_list_its_gaps_second_hint_row_and_closing_blank() {
     // 12 rows: no gaps, one hint row holding the keys of both, no blank
     // closing the page — so the list keeps seven rows.
@@ -117,9 +139,9 @@ fn fourteen_rows_still_show_two_sessions_and_both_hint_rows() {
     let rows = rows(&buf);
     assert_eq!(rows[2], "  Type to search", "{rows:#?}");
     assert_eq!(rows[3], "", "the gap over the list: {rows:#?}");
-    assert_eq!(rows[5], "  › message number 0", "{rows:#?}");
-    assert_eq!(rows[8], "    message number 1", "{rows:#?}");
-    assert_eq!(rows[10], "    ↓ 4 more below", "{rows:#?}");
+    assert_eq!(rows[4], "  › message number 0", "{rows:#?}");
+    assert_eq!(rows[7], "    message number 1", "{rows:#?}");
+    assert_eq!(rows[10], "  ↓ 4 more below", "{rows:#?}");
     assert!(rows[11].starts_with('─'), "{rows:#?}");
     assert!(rows[12].contains("enter resume"), "{rows:#?}");
     assert!(rows[13].contains("↑/↓ browse"), "{rows:#?}");
@@ -528,12 +550,12 @@ fn resume_picker_keeps_the_selection_centered_and_counts_what_is_hidden() {
     let mut app = comfortable(numbered_app(30));
     app.resume_picker.as_mut().unwrap().selected = 15;
     let rows = rows(&render(&app, 80, 24));
-    assert_eq!(rows[6], "    ↑ 13 more above", "{rows:#?}");
+    assert_eq!(rows[6], "  ↑ 13 more above", "{rows:#?}");
     assert_eq!(rows[7], "    message number 13", "{rows:#?}");
     assert_eq!(rows[10], "    message number 14", "{rows:#?}");
     assert_eq!(rows[13], "  › message number 15", "{rows:#?}");
     assert_eq!(rows[16], "    message number 16", "{rows:#?}");
-    assert_eq!(rows[19], "    ↓ 13 more below", "{rows:#?}");
+    assert_eq!(rows[19], "  ↓ 13 more below", "{rows:#?}");
 }
 
 #[test]
@@ -545,8 +567,10 @@ fn a_page_is_the_sessions_the_list_shows_at_once() {
     assert_eq!(resume_page(&app, screen(24)), 4);
     assert_eq!(resume_page(&numbered_app(30), screen(24)), 12);
     assert_eq!(resume_page(&app, screen(8)), 1, "never less than one");
-    // What the list shows, as drawn, at any height it overflows.
-    for app in [comfortable(numbered_app(60)), numbered_app(60)] {
+    // What the list shows once it has scrolled, both overflow rows up, as
+    // drawn, at any height it overflows.
+    for mut app in [comfortable(numbered_app(60)), numbered_app(60)] {
+        app.resume_picker.as_mut().unwrap().selected = 30;
         for height in [14, 24, 40] {
             let rows = rows(&render(&app, 80, height));
             let shown = rows
@@ -562,12 +586,16 @@ fn a_page_is_the_sessions_the_list_shows_at_once() {
 fn the_overflow_rows_say_only_what_lies_their_way() {
     let mut app = comfortable(numbered_app(30));
     let rows_at_top = rows(&render(&app, 80, 24));
-    assert_eq!(rows_at_top[6], "", "nothing above: {rows_at_top:#?}");
-    assert_eq!(rows_at_top[7], "  › message number 0", "{rows_at_top:#?}");
-    assert_eq!(rows_at_top[19], "    ↓ 26 more below", "{rows_at_top:#?}");
+    assert_eq!(rows_at_top[5], "", "the gap: {rows_at_top:#?}");
+    assert_eq!(
+        rows_at_top[6], "  › message number 0",
+        "nothing above, no row for it: {rows_at_top:#?}"
+    );
+    assert_eq!(rows_at_top[19], "  ↓ 26 more below", "{rows_at_top:#?}");
     app.resume_picker.as_mut().unwrap().selected = 29;
     let rows_at_end = rows(&render(&app, 80, 24));
-    assert_eq!(rows_at_end[6], "    ↑ 26 more above", "{rows_at_end:#?}");
+    assert_eq!(rows_at_end[5], "", "the gap: {rows_at_end:#?}");
+    assert_eq!(rows_at_end[6], "  ↑ 26 more above", "{rows_at_end:#?}");
     assert_eq!(rows_at_end[19], "", "nothing below: {rows_at_end:#?}");
 }
 
@@ -730,11 +758,11 @@ fn dense_rows_window_a_session_a_row() {
     let mut app = dense(numbered_app(30));
     app.resume_picker.as_mut().unwrap().selected = 15;
     let rows = rows(&render(&app, 80, 24));
-    assert_eq!(rows[6], "    ↑ 9 more above", "{rows:#?}");
+    assert_eq!(rows[6], "  ↑ 9 more above", "{rows:#?}");
     assert_eq!(rows[7], "    5m ago      message number 9", "{rows:#?}");
     assert_eq!(rows[13], "  › 5m ago      message number 15", "{rows:#?}");
     assert_eq!(rows[18], "    5m ago      message number 20", "{rows:#?}");
-    assert_eq!(rows[19], "    ↓ 9 more below", "{rows:#?}");
+    assert_eq!(rows[19], "  ↓ 9 more below", "{rows:#?}");
 }
 
 #[test]
@@ -872,38 +900,38 @@ fn a_session_with_no_branch_says_none_was_recorded() {
 
 #[test]
 fn an_expanded_session_taller_than_the_list_gives_up_its_oldest_lines() {
-    // 24 rows leave the list 14, two of them the overflow rows: the
-    // expanded session keeps its title and details whole and shows the
-    // newest of its messages that still fit.
+    // 24 rows leave the list 14, the last the row counting what lies
+    // below: the expanded session keeps its title and details whole and
+    // shows the newest of its messages that still fit.
     let mut app = comfortable(numbered_app(3));
-    let six = (1..=6)
+    let seven = (1..=7)
         .map(|n| said(Role::Assistant, n == 1, &format!("line {n}")))
         .collect();
-    app = expanded(app, Some(ResumeExcerpt::Read(six)));
+    app = expanded(app, Some(ResumeExcerpt::Read(seven)));
     let rows = rows(&render(&app, 80, 24));
-    assert_eq!(rows[7], "  ⌄ message number 0", "{rows:#?}");
-    assert_eq!(rows[14], "    │   line 2", "{rows:#?}");
-    assert_eq!(rows[18], "    └   line 6", "{rows:#?}");
-    assert_eq!(rows[19], "    ↓ 2 more below", "{rows:#?}");
+    assert_eq!(rows[6], "  ⌄ message number 0", "{rows:#?}");
+    assert_eq!(rows[13], "    │   line 2", "{rows:#?}");
+    assert_eq!(rows[18], "    └   line 7", "{rows:#?}");
+    assert_eq!(rows[19], "  ↓ 2 more below", "{rows:#?}");
 }
 
 #[test]
 fn an_expanded_session_on_a_short_list_closes_its_gutter_on_what_fits() {
-    // 14 rows leave the list 7, two of them the overflow rows: too few for
-    // the details and a message line, so the session shows the details that
-    // fit, the last closing the gutter, rather than running into the row
-    // under it.
+    // 11 rows leave the list 6, the last the row counting what lies below:
+    // too few for the details and a message line, so the session shows the
+    // details that fit, the last closing the gutter, rather than running
+    // into the row under it.
     let app = expanded(comfortable(numbered_app(3)), Some(exchange()));
-    let rows = rows(&render(&app, 80, 14));
+    let rows = rows(&render(&app, 80, 11));
     assert_eq!(
-        rows[5..11],
+        rows[3..9],
         [
             "  ⌄ message number 0",
             "    │ Session:    0f4c2a9e",
             "    │ Created:    2 hours ago · 2026-12-07 8:00 AM",
             "    │ Updated:    5 minutes ago · 2026-12-07 9:55 AM",
             "    └ Directory:  /repo",
-            "    ↓ 2 more below",
+            "  ↓ 2 more below",
         ],
         "{rows:#?}"
     );

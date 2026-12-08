@@ -18,7 +18,7 @@ use chrono::{DateTime, FixedOffset};
 
 use super::header::page_title_line;
 use super::menu::centered_window_rows;
-use super::model_view::{model_overflow_slot, model_placeholder_row};
+use super::model_view::{model_overflow_row_at, model_placeholder_row};
 use super::theme::*;
 use super::transcript::{SessionTranscript, rule_with_label, tool_view_separator};
 use super::wrap::{clamp_spans, cols, ellipsize, ellipsize_start, spans_cols};
@@ -514,9 +514,12 @@ fn comfortable_meta(
 }
 
 /// The list: the window of sessions that keeps the selection centered, and
-/// — when not every session fits — an overflow row at each end counting
-/// what lies that way (blank when nothing does). Returns the window, for
-/// the rule's position.
+/// — when not every session fits — a dim overflow row at each end counting
+/// what lies that way, its arrow in the selection marker's column. The row
+/// below is kept, blank once nothing lies below; the row above shows only
+/// while something lies above, so the first thing under the gap over the
+/// list is the first session at the top and the `↑` row once it scrolls.
+/// Returns the window, for the rule's position.
 fn render_list(
     area: Rect,
     buf: &mut Buffer,
@@ -540,16 +543,29 @@ fn render_list(
     let fits = heights.iter().sum::<usize>() <= rows + gap;
     // The overflow rows only where a session still fits between them.
     let slots = !fits && rows >= lines_per + 2;
-    let budget = if slots { rows - 2 } else { rows };
-    // Taller than the list, it gives up its oldest message lines first.
-    if tall.len() > budget {
-        tall = selected_lines(budget);
-        heights[selected] = tall.len() + gap;
+    let mut window = |budget: usize| {
+        // Taller than the list, it gives up its oldest message lines first.
+        if tall.len() > budget {
+            tall = selected_lines(budget);
+            heights[selected] = tall.len() + gap;
+        }
+        centered_window_rows(&heights, selected, budget + gap, usize::MAX)
+    };
+    // The row below is kept; the row above is spent only once the window,
+    // fitted without it, leaves sessions above.
+    let (mut start, mut end) = window(if slots { rows - 1 } else { rows });
+    if slots && start > 0 {
+        (start, end) = window(rows - 2);
     }
-    let (start, end) = centered_window_rows(&heights, selected, budget + gap, usize::MAX);
     let mut lines: Vec<Line<'static>> = Vec::new();
-    if slots {
-        lines.push(model_overflow_slot(HOOKS_UP_MARKER, start, "above", width));
+    if slots && start > 0 {
+        lines.push(model_overflow_row_at(
+            "",
+            HOOKS_UP_MARKER,
+            start,
+            "above",
+            width,
+        ));
     }
     let mut tall = Some(tall);
     for (index, session) in matches.iter().enumerate().take(end).skip(start) {
@@ -571,11 +587,13 @@ fn render_list(
     }
     let list_rows = if slots { rows - 1 } else { rows };
     lines.truncate(list_rows);
-    if slots {
+    let below = matches.len() - end;
+    if slots && below > 0 {
         lines.resize(list_rows, Line::default());
-        lines.push(model_overflow_slot(
+        lines.push(model_overflow_row_at(
+            "",
             HOOKS_DOWN_MARKER,
-            matches.len() - end,
+            below,
             "below",
             width,
         ));
@@ -903,7 +921,8 @@ pub fn resume_page(app: &App, area: Rect) -> usize {
     let (lines_per, gap) = row_shape(density);
     let [_, _, _, _, _, _, list_area, ..] = picker_layout(area);
     // A page is only needed when the list overflows, so its overflow rows
-    // are taken, as `render_list` takes them; the last session's blank may
+    // are taken, as `render_list` takes them once the list has scrolled (at
+    // the top it may show a session more); the last session's blank may
     // fall off the bottom.
     let rows = usize::from(list_area.height);
     let budget = if rows >= lines_per + 2 {

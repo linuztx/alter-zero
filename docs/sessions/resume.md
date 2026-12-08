@@ -364,9 +364,9 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   the sessions the list shows at once, which the boundary measures at each
   draw (`ui::resume_page`, over the layout the picker draws with, its
   overflow rows taken), so a page skips none unseen — a 24-row screen holds
-  twelve one-line sessions or four two-line ones, and the tool view's fixed
-  ten (`RESUME_PAGE`, until the first draw) would pass six two-line
-  sessions never shown; Home/End;
+  twelve one-line sessions or four two-line ones once the list has
+  scrolled, and the tool view's fixed ten (`RESUME_PAGE`, until the first
+  draw) would pass six two-line sessions never shown; Home/End;
   **Tab/BackTab move the
   toolbar focus and ←/→ step the focused control's value** (Filter
   Cwd → Repo → All, wrapping, `Repo` skipped outside a checkout; Status
@@ -655,9 +655,14 @@ Ctrl+O's two-line rows, in place of those:
   `selected` and the list's height, no stored scroll offset): on a long list
   the highlight rides the middle, so the sessions above *and* below it stay
   in view and every ↑/↓ scrolls the next one in, sliding to an edge only
-  when the list runs out on that side. When not every session fits, the
-  list's first and last rows are overflow slots — `↑ N more above`,
-  `↓ N more below`, blank when nothing lies that way.
+  when the list runs out on that side. When not every session fits, a dim
+  overflow row at each end counts what lies that way, its arrow in the
+  marker's column, where the other pickers set theirs: the last row,
+  `↓ N more below`, is kept, blank once nothing lies below, and
+  `↑ N more above` takes the first row only while something lies above.
+  So one blank row, the gap over the list, always parts the search line
+  from what comes first: the first session at the top, the `↑` row once
+  the list has scrolled.
 - **Rule.** ` {n} / {total} · {pct}% `: the selection's place, and how far
   down the window is (100% whenever every row is in it, the transcript
   pager's measure); ` {n}/{total} · {pct}% ` then ` {pct}% ` on a narrow
@@ -853,7 +858,9 @@ Ctrl+O's two-line rows, in place of those:
   margins, its accent bold title and lifted age, a cut title's `…`, the
   three empty states, the
   rule's ` n / total · pct% ` and its narrow forms, the centered window with
-  its `↑ … more above` / `↓ … more below` slots, and the hint rows — keys in
+  its `↑ … more above` / `↓ … more below` rows (in the marker's column, the
+  one above only once the list has scrolled, under the one blank row that
+  parts the list from the search line), and the hint rows — keys in
   the accent, the Esc hint following the query and the conversation, the
   least-needed hints dropped on a narrow screen, the density hint naming
   the other view; the one-line rows — a session a line, age then title, the
@@ -934,10 +941,10 @@ Ctrl+O's two-line rows, in place of those:
   first read is out or after — shows the 80-column render; Esc is the list
   again, and Ctrl+T, Enter resume the session, repainted inline.
   Phase 185 pages the picker: of thirty rollouts written by hand, an
-  80×24 screen's list shows twelve, so PgDn highlights the 13th, then the
-  25th (a fixed page of ten would reach the 11th and the 21st), PgUp the
-  13th again, and under Ctrl+O, whose two-line rows show four, PgDn the
-  17th.
+  80×24 screen's list shows twelve once it has scrolled, so PgDn
+  highlights the 13th, then the 25th (a fixed page of ten would reach the
+  11th and the 21st), PgUp the 13th again, and under Ctrl+O, whose
+  two-line rows show four, PgDn the 17th.
   Phase 118 drives the model side of a resume — a conversation comes back
   on the model its file records, not the directory's current entry
   (`docs/sessions/session-model.md`).
