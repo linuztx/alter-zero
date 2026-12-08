@@ -918,7 +918,7 @@ Ctrl+O's two-line rows, in place of those:
   it, repainted inline; and a second instance's picker, while the first has
   that conversation open, refuses to archive it — the red line, the file in
   place — until the next key clears the line.
-  Phase 184 previews in the picker: a rollout written by hand — two
+  Phase 188 previews in the picker: a rollout written by hand — two
   exchanges, the first answer one long line, the second forty list items —
   opens under Ctrl+T at its end (the last item, `100%`, the first question
   scrolled off) and Home brings its top (`0%`); the long answer wraps at 80

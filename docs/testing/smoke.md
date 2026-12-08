@@ -260,7 +260,7 @@ wait_for 3 "$S116" -F "dummy_model_name ·" || fail "Esc did not close the page"
   then, the frame the app painted at the old width stays on the resized
   screen, cut and rewrapped by tmux, and it can pass a check that asks only
   for some text, or for its absence. The phase then runs on ahead of a
-  resize the app hasn't been told about. Phase 184 narrowed right after a
+  resize the app hasn't been told about. Phase 188 narrowed right after a
   widening and failed about one run in two that way, its check passing on
   the chopped wide frame. Wait for rows that only a frame at the new width
   has, such as a line wrapped where that width wraps it, or a hint row
