@@ -572,7 +572,7 @@ EOF
 			# stand-in — would be answered with the real repository's newest tag.
 			# A PATH of links to everything the installer runs, minus curl.
 			mkdir -p "$T/nocurl"
-			for tool in sh uname ldd wget tar gzip sha256sum shasum openssl awk sed mktemp rm wc tr cut paste head cp chmod mv mkdir basename; do
+			for tool in sh uname ldd wget tar gzip sha256sum shasum openssl awk sed mktemp rm wc tr cut paste head cp chmod mv mkdir basename ln readlink; do
 				tool_path=$(command -v "$tool" 2>/dev/null) && ln -s "$tool_path" "$T/nocurl/$tool"
 			done
 			if [ -x "$T/nocurl/wget" ]; then
@@ -600,6 +600,61 @@ EOF
 			expect_fail "install.sh refuses a release with no asset for the machine" env ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_VERSION=v9.9.9 ALTER_ZERO_INSTALL_DIR="$T/home/bin3" sh "$CHECKOUT/install.sh"
 			expect_contains "…saying so" "$OUT" "no release asset"
 			if [ ! -e "$T/home/bin3/alter-zero" ]; then pass "…and installing nothing"; else flunk "…but left a binary behind"; fi
+			# `az` beside `alter-zero` (docs/distribution/release.md *The az
+			# command*). The cases run on a PATH of links to the installer's
+			# tools alone: a CI runner has the Azure CLI's own `az` on its
+			# PATH, which the installer must leave alone (the second case).
+			mkdir -p "$T/tools"
+			for tool in sh uname ldd curl wget tar gzip sha256sum shasum openssl awk sed mktemp rm wc tr cut paste head cp chmod mv mkdir basename ln readlink; do
+				tool_path=$(command -v "$tool" 2>/dev/null) && ln -s "$tool_path" "$T/tools/$tool"
+			done
+			starts_az="$(printf 'Start it with\n\n      az\n')"
+			starts_full="$(printf 'Start it with\n\n      alter-zero\n')"
+			expect_ok "install.sh adds az beside alter-zero where nothing else answers to az" env PATH="$T/tools" ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-az" sh "$CHECKOUT/install.sh"
+			expect_eq "…as a link to the alter-zero beside it" "alter-zero" "$(readlink "$T/home/bin-az/az")"
+			expect_eq "…that runs the binary" "alter-zero 0.4.2" "$("$T/home/bin-az/az" --version 2>&1)"
+			expect_contains "…reporting the link" "$OUT" "Linked    $T/home/bin-az/az → alter-zero"
+			expect_contains "…starting it as az" "$OUT" "$starts_az"
+			expect_contains "…and removing both to uninstall" "$OUT" "rm $T/home/bin-az/alter-zero $T/home/bin-az/az"
+			expect_ok "…keeping the link on a reinstall" env PATH="$T/tools" ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-az" sh "$CHECKOUT/install.sh"
+			expect_eq "…still a link to alter-zero" "alter-zero" "$(readlink "$T/home/bin-az/az")"
+			expect_contains "…still starting it as az" "$OUT" "$starts_az"
+			mkdir -p "$T/azure"
+			printf '#!/bin/sh\necho azure\n' >"$T/azure/az"
+			chmod +x "$T/azure/az"
+			expect_ok "install.sh adds no az where another program answers to az" env PATH="$T/tools:$T/azure" ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-azure" sh "$CHECKOUT/install.sh"
+			if [ ! -e "$T/home/bin-azure/az" ] && [ ! -L "$T/home/bin-azure/az" ]; then pass "…so none can shadow it"; else flunk "…but added $T/home/bin-azure/az"; fi
+			expect_contains "…naming the other az" "$OUT" "$T/azure/az"
+			expect_contains "…starting Alter Zero as alter-zero" "$OUT" "$starts_full"
+			expect_lacks "…and removing alter-zero alone to uninstall" "$OUT" "$T/home/bin-azure/az"
+			mkdir -p "$T/home/bin-taken"
+			printf '#!/bin/sh\necho mine\n' >"$T/home/bin-taken/az"
+			chmod +x "$T/home/bin-taken/az"
+			expect_ok "install.sh never replaces an az in the install directory" env PATH="$T/tools" ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-taken" sh "$CHECKOUT/install.sh"
+			expect_eq "…leaving it as it was" "mine" "$("$T/home/bin-taken/az")"
+			expect_contains "…naming it" "$OUT" "$T/home/bin-taken/az"
+			expect_contains "…and starting Alter Zero as alter-zero" "$OUT" "$starts_full"
+			mkdir -p "$T/home/bin-elsewhere"
+			ln -s "$T/nowhere/az" "$T/home/bin-elsewhere/az"
+			expect_ok "…nor a link of its own, even one that leads nowhere" env PATH="$T/tools" ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-elsewhere" sh "$CHECKOUT/install.sh"
+			expect_eq "…which still leads where it did" "$T/nowhere/az" "$(readlink "$T/home/bin-elsewhere/az")"
+			mkdir -p "$T/home/bin-dev"
+			ln -s "$T/src/target/release/alter-zero" "$T/home/bin-dev/az"
+			expect_ok "…nor one to another alter-zero, such as a build of your own" env PATH="$T/tools" ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-dev" sh "$CHECKOUT/install.sh"
+			expect_eq "…which still leads to that one" "$T/src/target/release/alter-zero" "$(readlink "$T/home/bin-dev/az")"
+			expect_contains "…as az does, so it starts as alter-zero" "$OUT" "$starts_full"
+			mkdir -p "$T/older"
+			ln -s "$T/older-install/alter-zero" "$T/older/az"
+			expect_ok "install.sh adds az where the az on PATH is another install's link to alter-zero" env PATH="$T/tools:$T/older" ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-newer" sh "$CHECKOUT/install.sh"
+			expect_eq "…linking it here" "alter-zero" "$(readlink "$T/home/bin-newer/az")"
+			expect_ok "install.sh --no-az installs alter-zero alone" env PATH="$T/tools" ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-noaz" sh "$CHECKOUT/install.sh" --no-az
+			if [ ! -e "$T/home/bin-noaz/az" ] && [ ! -L "$T/home/bin-noaz/az" ]; then pass "…adding no az"; else flunk "…but added $T/home/bin-noaz/az"; fi
+			expect_contains "…and starting it as alter-zero" "$OUT" "$starts_full"
+			expect_ok "ALTER_ZERO_INSTALL_AZ=0 takes back the az an install added" env PATH="$T/tools" ALTER_ZERO_INSTALL_AZ=0 ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-az" sh "$CHECKOUT/install.sh"
+			if [ ! -e "$T/home/bin-az/az" ] && [ ! -L "$T/home/bin-az/az" ]; then pass "…removing the link"; else flunk "…but left $T/home/bin-az/az"; fi
+			expect_contains "…and starting it as alter-zero" "$OUT" "$starts_full"
+			expect_ok "…but leaves another program's az alone" env PATH="$T/tools" ALTER_ZERO_INSTALL_AZ=0 ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-taken" sh "$CHECKOUT/install.sh"
+			expect_eq "…as it was" "mine" "$("$T/home/bin-taken/az")"
 			stop_release
 			base="http://127.0.0.1:$(serve_release "$T/dist-badsum" v0.4.2)"
 			expect_fail "install.sh refuses a download whose checksum does not match" env ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin4" sh "$CHECKOUT/install.sh"
@@ -659,6 +714,7 @@ EOF
 
 			expect_ok "install.sh --help prints the usage" sh "$CHECKOUT/install.sh" --help
 			expect_contains "…naming the one-liner" "$OUT" "curl -fsSL"
+			expect_contains "…and the way to install without az" "$OUT" "--no-az"
 			expect_fail "install.sh refuses an unknown option" sh "$CHECKOUT/install.sh" --bogus
 			expect_ok "release_server.py parses" python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$STEPS/release_server.py"
 		else

@@ -28,7 +28,8 @@ curl -fsSL https://raw.githubusercontent.com/linuztx/alter-zero/main/install.sh 
 
 The script picks the build for your machine, downloads the latest release,
 checks its SHA-256 against the checksum file published with the release, and
-installs `alter-zero` into `~/.local/bin`:
+installs `alter-zero` into `~/.local/bin`, with `az` beside it as a shorter
+way to type it:
 
 ```text
   Alter Zero  the one-line installer
@@ -38,18 +39,19 @@ installs `alter-zero` into `~/.local/bin`:
   →  Download  alter-zero-v0.21.0-x86_64-unknown-linux-gnu.tar.gz
   ✔  Checksum  sha256 4138a7d0bec3…416df5fc matches the published value (9.2 MB)
   ✔  Installed ~/.local/bin/alter-zero · alter-zero 0.21.0
+  ✔  Linked    ~/.local/bin/az → alter-zero
 
   Alter Zero v0.21.0 is ready. Start it with
 
-      alter-zero
+      az
 
   then /login to connect a provider and /model to choose a model.
 ```
 
 It needs `curl` or `wget`, `tar`, and one of `sha256sum`, `shasum` or
 `openssl`, which most systems already have. It never uses `sudo`, never edits
-your shell's startup files, and writes nothing but the one binary. If the
-checksum doesn't match, nothing is installed.
+your shell's startup files, and writes nothing but the binary and the `az`
+link. If the checksum doesn't match, nothing is installed.
 
 If `~/.local/bin` isn't on your `PATH`, the script says so and prints the line
 to add for your shell, for example:
@@ -60,6 +62,41 @@ to add for your shell, for example:
 ```
 
 Run that line, then open a new terminal.
+
+### The `az` command
+
+`az` is a link to `alter-zero`, so the two names start the same program: use
+whichever you like, and anything that already runs `alter-zero` keeps
+working. `az` is also the Azure CLI's command, so the script adds it only
+where nothing else answers to that name. If you have the Azure CLI, or any
+other `az`, the script leaves it alone, says so, and tells you to start Alter
+Zero with `alter-zero`:
+
+```text
+  !  az is already another program, /usr/bin/az, so it was left alone
+```
+
+To install without `az`, or to take back the one the script added, pass
+`--no-az`, or set `ALTER_ZERO_INSTALL_AZ=0`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/linuztx/alter-zero/main/install.sh | sh -s -- --no-az
+```
+
+`alter-zero update` adds `az` as well, where the name is free. To keep it
+away for good, add `export ALTER_ZERO_INSTALL_AZ=0` to your shell's startup
+file.
+
+The other ways to install give you `alter-zero` alone. To type `az` there,
+add the link yourself, into a directory on your `PATH`, if no other `az` is
+on it:
+
+```bash
+ln -s "$(command -v alter-zero)" ~/.local/bin/az
+```
+
+On Windows, a PowerShell alias does it, if you don't use the Azure CLI: add
+`Set-Alias az alter-zero` to your profile (`notepad $PROFILE`).
 
 ### Choose the directory or the version
 
@@ -72,8 +109,9 @@ ALTER_ZERO_VERSION=v0.20.0 sh -c "$(curl -fsSL https://raw.githubusercontent.com
 ```
 
 The same choices can be passed as flags,
-`… | sh -s -- --version v0.20.0 --dir ~/bin`. The directory has to be one you
-can write to. For a system-wide install, run the script as root:
+`… | sh -s -- --version v0.20.0 --dir ~/bin`, with `--no-az` beside them. The
+directory has to be one you can write to. For a system-wide install, run the
+script as root:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/linuztx/alter-zero/main/install.sh | sudo ALTER_ZERO_INSTALL_DIR=/usr/local/bin sh
@@ -265,7 +303,7 @@ Remove the binary the way you installed it:
 
 | Installed with | Remove with |
 | --- | --- |
-| Linux/macOS script or archive | `rm ~/.local/bin/alter-zero` (or the directory you chose), and the `PATH` line if you added one |
+| Linux/macOS script or archive | `rm ~/.local/bin/alter-zero ~/.local/bin/az` (or the directory you chose; `az` only if the script added it), and the `PATH` line if you added one |
 | Windows PowerShell installer | Close Alter Zero, delete `%LOCALAPPDATA%\AlterZero\bin\alter-zero.exe`, and remove that folder's entry from your user `Path` in **Edit environment variables for your account** |
 | Windows ZIP | Close Alter Zero and delete the extracted files, including `alter-zero.exe` wherever you moved it |
 | npm | `npm uninstall -g @linuztx/alter-zero` |

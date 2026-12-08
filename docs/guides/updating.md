@@ -60,7 +60,10 @@ alter-zero v0.22.0 is out — this is v0.21.0. Installing it over /home/you/.loc
 ```
 
 It runs the same checksum-verified installer over the directory the binary is
-in, then prints the installer's own report. When you're already up to date it
+in, then prints the installer's own report. Like the script, it adds `az`
+beside `alter-zero` where no other program answers to that name, so an
+install from before `az` existed gains it on its next update
+([The `az` command](installation.md#the-az-command)). When you're already up to date it
 says `alter-zero 0.21.0 is the newest release.` and changes nothing. Sessions
 that are already running keep the old version until you restart them.
 

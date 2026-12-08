@@ -5,12 +5,15 @@
 #
 # Picks the release archive built for this machine (Linux x86_64 or arm64,
 # macOS Intel or Apple silicon), verifies its SHA-256 against the checksum
-# published beside it, and installs the binary to ~/.local/bin. Nothing is
-# installed unless the checksum matches and the binary runs.
+# published beside it, and installs the binary to ~/.local/bin as alter-zero,
+# with az beside it: a link, added only where no other program answers to az
+# (the Azure CLI's command). Nothing is installed unless the checksum matches
+# and the binary runs.
 #
 #   ALTER_ZERO_VERSION=v0.1.0 … | sh              # pin a release (default: the latest)
 #   ALTER_ZERO_INSTALL_DIR=/usr/local/bin … | sh   # install somewhere else
-#   … | sh -s -- --version v0.1.0 --dir ~/bin      # the same two, as flags
+#   ALTER_ZERO_INSTALL_AZ=0 … | sh                 # no az (takes back one it added)
+#   … | sh -s -- --version v0.1.0 --dir ~/bin --no-az   # the same three, as flags
 #   … | sh -s -- --help
 #
 # POSIX sh only — no arrays, no `local`, no `[[` — so `sh` on macOS (bash 3.2
@@ -22,6 +25,9 @@ set -eu
 
 REPO="linuztx/alter-zero"
 BIN="alter-zero"
+# The short command: a link to $BIN beside it (docs/distribution/release.md
+# *The az command*).
+SHORT_BIN="az"
 BASE_URL="${ALTER_ZERO_INSTALL_BASE_URL:-https://github.com/$REPO}"
 GLIBC_FLOOR_MINOR=35
 
@@ -207,10 +213,62 @@ pretty() {
 	esac
 }
 
+# link_short DIR — put az in DIR as a link to the alter-zero beside it, and
+# say in `short` how that went: linked, kept (that link was there already),
+# taken (another program answers to az, at `short_other`), failed, or off
+# (ALTER_ZERO_INSTALL_AZ=0 / --no-az, which takes back that link and leaves
+# anything else alone). Never over a file or another link — one to a build
+# of your own included — and never while another az is on PATH: there the
+# link would shadow it, or be shadowed by it. An az on PATH that is a link to
+# an alter-zero is another install's, not another program.
+link_short() {
+	short_path="$1/$SHORT_BIN"
+	short_other=""
+	own=0
+	if [ -L "$short_path" ]; then
+		case "$(readlink "$short_path" 2>/dev/null)" in
+		"$BIN" | "$1/$BIN") own=1 ;;
+		esac
+	fi
+	if [ "$own" -eq 1 ]; then
+		if [ "$want_short" = 0 ]; then
+			rm -f "$short_path" 2>/dev/null || true
+			short=off
+		else
+			short=kept
+		fi
+		return 0
+	fi
+	if [ "$want_short" = 0 ]; then
+		short=off
+		return 0
+	fi
+	if [ -e "$short_path" ] || [ -L "$short_path" ]; then
+		short=taken short_other="$short_path"
+		return 0
+	fi
+	found=$(command -v "$SHORT_BIN" 2>/dev/null || true)
+	if [ -n "$found" ]; then
+		case "$(readlink "$found" 2>/dev/null)" in
+		"$BIN" | */"$BIN") ;;
+		*)
+			short=taken short_other="$found"
+			return 0
+			;;
+		esac
+	fi
+	if ln -s "$BIN" "$short_path" 2>/dev/null; then
+		short=linked
+	else
+		short=failed
+	fi
+}
+
 # ---------------------------------------------------------------------------
 main() {
 	want="${ALTER_ZERO_VERSION:-}"
 	dir="${ALTER_ZERO_INSTALL_DIR:-$HOME/.local/bin}"
+	want_short="${ALTER_ZERO_INSTALL_AZ:-1}"
 	while [ $# -gt 0 ]; do
 		case "$1" in
 		--version | -v)
@@ -225,6 +283,7 @@ main() {
 			shift 2
 			;;
 		--dir=*) dir="${1#--dir=}"; shift ;;
+		--no-az) want_short=0; shift ;;
 		-h | --help)
 			usage
 			exit 0
@@ -310,10 +369,22 @@ main() {
 	else
 		done_ "Installed" "$(pretty "$dir/$BIN") ${dim}· $reported$reset"
 	fi
+	link_short "$dir"
+	start="$BIN"
+	gone="$(pretty "$dir/$BIN")"
+	case "$short" in
+	linked | kept)
+		done_ "Linked" "$(pretty "$short_path") → $BIN"
+		start="$SHORT_BIN"
+		gone="$gone $(pretty "$short_path")"
+		;;
+	taken) note "$SHORT_BIN is already another program, $(pretty "$short_other"), so it was left alone" ;;
+	failed) note "could not link $(pretty "$short_path") to $BIN" ;;
+	esac
 
 	printf '\n'
 	printf '  %sAlter Zero %s is ready.%s Start it with\n\n' "$bold" "$tag" "$reset"
-	printf '      %s%s%s\n\n' "$cyan" "$BIN" "$reset"
+	printf '      %s%s%s\n\n' "$cyan" "$start" "$reset"
 	printf '  then %s/login%s to connect a provider and %s/model%s to choose a model.\n' "$bold" "$reset" "$bold" "$reset"
 	case ":$PATH:" in
 	*":$dir:"*) ;;
@@ -333,7 +404,7 @@ main() {
 		fi
 		;;
 	esac
-	printf '\n  %sUninstall any time with: rm %s%s\n\n' "$dim" "$(pretty "$dir/$BIN")" "$reset"
+	printf '\n  %sUninstall any time with: rm %s%s\n\n' "$dim" "$gone" "$reset"
 }
 
 main "$@"
