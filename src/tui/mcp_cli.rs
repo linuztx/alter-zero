@@ -19,7 +19,7 @@ use alter_zero::cli::{self, HelpPage, McpCli};
 use alter_zero::mcp::{self, McpServerConfig, McpWriteError};
 
 use super::config;
-use super::startup::stdout_style;
+use super::startup::{bin_name, stdout_style};
 
 /// Run one `mcp` subcommand and return the process exit code: `0` success,
 /// `1` resolution failures (unknown name, unparseable file, nowhere to
@@ -30,7 +30,7 @@ pub(crate) fn run(cmd: &McpCli) -> i32 {
         McpCli::Help => {
             // The subcommand's page, through the same renderer and colour
             // rule as the main `--help` (docs/cli/cli.md).
-            println!("{}", cli::help(HelpPage::Mcp, stdout_style()));
+            println!("{}", cli::help(HelpPage::Mcp, stdout_style(), &bin_name()));
             0
         }
         McpCli::Add {
@@ -383,9 +383,4 @@ fn masked(map: &std::collections::BTreeMap<String, String>, sep: &str) -> String
         .map(|key| format!("{key}{sep}*****"))
         .collect::<Vec<_>>()
         .join(", ")
-}
-
-/// The program name hint lines echo — how the user actually invoked us.
-fn bin_name() -> String {
-    cli::bin_name(std::env::args().next().as_deref())
 }

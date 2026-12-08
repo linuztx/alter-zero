@@ -6,7 +6,7 @@
 //! attaches are exactly the non-terminal streams the colour rule must
 //! answer with plain text.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use alter_zero::cli::{self, HelpPage, HelpStyle};
@@ -18,7 +18,13 @@ fn bin() -> PathBuf {
 
 /// Run `alter-zero …` with its stdio piped (so nothing is a terminal).
 fn run(args: &[&str]) -> Output {
-    Command::new(bin())
+    run_program(&bin(), args)
+}
+
+/// Run the binary as `program` — itself, or a link to it — with its stdio
+/// piped.
+fn run_program(program: &Path, args: &[&str]) -> Output {
+    Command::new(program)
         .args(args)
         // The sessions dir is never reached by these paths, but keep the
         // process off the developer's real config home regardless.
@@ -47,7 +53,10 @@ fn piped_help_is_the_plain_main_page_byte_for_byte() {
         // `println!` supplies the one trailing newline; no escapes off a tty.
         assert_eq!(
             stdout(&out),
-            format!("{}\n", cli::help(HelpPage::Main, HelpStyle::Plain))
+            format!(
+                "{}\n",
+                cli::help(HelpPage::Main, HelpStyle::Plain, "alter-zero")
+            )
         );
         assert!(!stdout(&out).contains('\x1b'), "no escapes on a pipe");
         assert!(stderr(&out).is_empty(), "{}", stderr(&out));
@@ -73,7 +82,10 @@ fn piped_mcp_help_is_the_plain_mcp_page() {
     assert!(out.status.success(), "{}", stderr(&out));
     assert_eq!(
         stdout(&out),
-        format!("{}\n", cli::help(HelpPage::Mcp, HelpStyle::Plain))
+        format!(
+            "{}\n",
+            cli::help(HelpPage::Mcp, HelpStyle::Plain, "alter-zero")
+        )
     );
     assert_eq!(stdout(&out).lines().next(), Some("alter-zero mcp"));
 }
@@ -82,6 +94,71 @@ fn piped_mcp_help_is_the_plain_mcp_page() {
 fn version_prints_the_bin_name_and_version() {
     let out = run(&["--version"]);
     assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(
+        stdout(&out),
+        format!("alter-zero {}\n", env!("CARGO_PKG_VERSION"))
+    );
+}
+
+/// Run as `az`, a link to the binary — the short command the installer adds
+/// beside `alter-zero` (`docs/distribution/release.md`) — every page and
+/// usage error names `az`, the command that was typed; the version line
+/// names the package, whatever ran it.
+#[cfg(unix)]
+#[test]
+fn run_as_az_the_pages_and_the_usage_errors_name_az() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let az = dir.path().join("az");
+    std::os::unix::fs::symlink(bin(), &az).expect("a link to the binary");
+
+    let out = run_program(&az, &["--help"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(
+        stdout(&out),
+        format!("{}\n", cli::help(HelpPage::Main, HelpStyle::Plain, "az"))
+    );
+    assert!(
+        stdout(&out).contains("\nUsage: az [OPTIONS] [PROMPT]\n"),
+        "{}",
+        stdout(&out)
+    );
+    let mcp = stdout(&run_program(&az, &["mcp", "--help"]));
+    assert_eq!(mcp.lines().next(), Some("az mcp"), "{mcp}");
+    let plugin = stdout(&run_program(&az, &["plugin", "--help"]));
+    assert_eq!(plugin.lines().next(), Some("az plugin"), "{plugin}");
+
+    let out = run_program(&az, &["--frobnicate"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(
+        stderr(&out),
+        format!(
+            "{}\n",
+            cli::usage_error(
+                HelpPage::Main,
+                "unrecognized argument: --frobnicate",
+                HelpStyle::Plain,
+                "az"
+            )
+        )
+    );
+    let out = run_program(&az, &["mcp", "add"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        stderr(&out).contains("\nUsage: az mcp add "),
+        "{}",
+        stderr(&out)
+    );
+    // A usage error found after parsing (a system prompt flag's value)
+    // names it too.
+    let out = run_program(&az, &["--system-prompt", " "]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        stderr(&out).contains("\nUsage: az [OPTIONS] [PROMPT]\n"),
+        "{}",
+        stderr(&out)
+    );
+
+    let out = run_program(&az, &["--version"]);
     assert_eq!(
         stdout(&out),
         format!("alter-zero {}\n", env!("CARGO_PKG_VERSION"))
@@ -116,7 +193,8 @@ fn a_grammar_error_is_the_clap_shaped_trailer_on_stderr_with_exit_2() {
             cli::usage_error(
                 HelpPage::Main,
                 "unrecognized argument: --frobnicate",
-                HelpStyle::Plain
+                HelpStyle::Plain,
+                "alter-zero"
             )
         )
     );
@@ -179,7 +257,8 @@ fn an_mcp_grammar_error_carries_the_mcp_usage_block() {
             cli::usage_error(
                 HelpPage::Mcp,
                 "mcp add needs a server name",
-                HelpStyle::Plain
+                HelpStyle::Plain,
+                "alter-zero"
             )
         )
     );
@@ -197,7 +276,7 @@ fn assert_usage_error(args: &[&str], message: &str) {
         stderr(&out),
         format!(
             "{}\n",
-            cli::usage_error(HelpPage::Main, message, HelpStyle::Plain)
+            cli::usage_error(HelpPage::Main, message, HelpStyle::Plain, "alter-zero")
         ),
         "{args:?}"
     );

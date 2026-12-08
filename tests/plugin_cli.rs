@@ -80,7 +80,12 @@ fn scratch(test: &str) -> Scratch {
 /// Run `alter-zero plugin …` in the scratch's working directory, its
 /// config home the scratch's.
 fn plugin(scratch: &Scratch, args: &[&str]) -> Output {
-    Command::new(bin())
+    plugin_as(&bin(), scratch, args)
+}
+
+/// [`plugin`] with the binary run as `program` — itself, or a link to it.
+fn plugin_as(program: &Path, scratch: &Scratch, args: &[&str]) -> Output {
+    Command::new(program)
         .arg("plugin")
         .args(args)
         .current_dir(&scratch.work)
@@ -121,9 +126,57 @@ fn piped_help_is_the_plain_plugin_page() {
         assert!(out.status.success(), "{}", stderr(&out));
         assert_eq!(
             stdout(&out),
-            format!("{}\n", cli::help(HelpPage::Plugin, HelpStyle::Plain))
+            format!(
+                "{}\n",
+                cli::help(HelpPage::Plugin, HelpStyle::Plain, "alter-zero")
+            )
         );
     }
+}
+
+/// Run as `az`, a link to the binary (the installer's short command,
+/// `docs/distribution/release.md`): the page and every hint that says what
+/// to type next name `az`, the command that was typed.
+#[cfg(unix)]
+#[test]
+fn run_as_az_the_page_and_the_hints_name_az() {
+    let scratch = scratch("as-az");
+    let az = scratch.home.join("az");
+    std::os::unix::fs::symlink(bin(), &az).expect("a link to the binary");
+
+    let out = plugin_as(&az, &scratch, &["--help"]);
+    assert_eq!(
+        stdout(&out),
+        format!("{}\n", cli::help(HelpPage::Plugin, HelpStyle::Plain, "az"))
+    );
+    let out = plugin_as(&az, &scratch, &["frobnicate"]);
+    assert!(
+        stderr(&out).contains("\nUsage: az plugin install "),
+        "{}",
+        stderr(&out)
+    );
+    let out = plugin_as(&az, &scratch, &["list"]);
+    assert_eq!(
+        stdout(&out),
+        "No plugins installed — see what is offered: az plugin list --available\n"
+    );
+    let out = plugin_as(&az, &scratch, &["list", "--available"]);
+    assert_eq!(
+        stdout(&out),
+        "No marketplace lists a plugin — add one: az plugin marketplace add <source>\n"
+    );
+    let out = plugin_as(&az, &scratch, &["marketplace", "list"]);
+    assert_eq!(
+        stdout(&out),
+        "No marketplaces added — add one: az plugin marketplace add <source>\n"
+    );
+    let out = plugin_as(&az, &scratch, &["install", "hello"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).ends_with(" — add a marketplace first: az plugin marketplace add <source>\n"),
+        "{}",
+        stderr(&out)
+    );
 }
 
 #[test]

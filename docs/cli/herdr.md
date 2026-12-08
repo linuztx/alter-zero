@@ -100,8 +100,9 @@ clears a command herdr holds, so a report without one would leave the last
 session's in place: a `/clear` followed by a herdr restart would bring back the
 conversation the user had just cleared. The bare command replaces it.
 
-The first word is the name the app was invoked by (`argv[0]`'s basename) and
-is offered only when an executable of that name is on `PATH`, since that shell
+The first word is the name the app was invoked by (`argv[0]`'s basename, `az`
+or `alter-zero`: `docs/cli/cli.md` *The program's name*) and is offered only
+when an executable of that name (`az.exe` on Windows) is on `PATH`, since that shell
 is where herdr runs it — and herdr replays no scrollback for a pane with a
 resume command, so a name the shell cannot find would cost the pane its
 history *and* its session. A development build run by path reports no command

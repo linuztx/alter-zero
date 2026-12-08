@@ -144,6 +144,7 @@ impl Session<'_> {
     fn commit_update_notice(&mut self, latest: &str) {
         #[cfg(unix)]
         let command = &update::update_command(
+            &super::startup::bin_name(),
             std::env::current_exe()
                 .ok()
                 .and_then(|exe| update::package_manager(&exe)),

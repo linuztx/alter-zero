@@ -94,12 +94,12 @@ pub(crate) fn resolve_cli() -> Result<Startup, i32> {
             _ => HelpPage::Main,
         };
         let style = help_style(std::io::stderr().is_terminal());
-        eprintln!("{}", cli::usage_error(page, &message, style));
+        eprintln!("{}", cli::usage_error(page, &message, style, &bin_name()));
         2
     })?;
     match parsed {
         Cli::Help => {
-            println!("{}", cli::help(HelpPage::Main, stdout_style()));
+            println!("{}", cli::help(HelpPage::Main, stdout_style(), &bin_name()));
             Err(0)
         }
         // The mcp subcommand family (docs/cli/mcp-cli.md): does its file work
@@ -129,7 +129,10 @@ pub(crate) fn resolve_cli() -> Result<Startup, i32> {
                 prepare(start, prompt, cwd, flags, print.is_some()).map_err(|halt| match halt {
                     Halt::Usage(message) => {
                         let style = help_style(std::io::stderr().is_terminal());
-                        eprintln!("{}", cli::usage_error(HelpPage::Main, message, style));
+                        eprintln!(
+                            "{}",
+                            cli::usage_error(HelpPage::Main, message, style, &bin_name())
+                        );
                         2
                     }
                     Halt::Failed(message) => {
@@ -267,6 +270,16 @@ pub(crate) fn help_style(is_terminal: bool) -> HelpStyle {
 /// [`help_style`] for stdout — the `--help` pages' stream.
 pub(crate) fn stdout_style() -> HelpStyle {
     help_style(std::io::stdout().is_terminal())
+}
+
+/// The command as the user ran it — `az`, `alter-zero`, a renamed copy:
+/// [`cli::bin_name`] of `argv[0]` — for the `--help` pages, the usage errors
+/// and every line that tells the user what to type next (`docs/cli/cli.md`
+/// *The program's name*). An `argv[0]` that is not Unicode names nothing,
+/// so the canonical name stands in.
+pub(crate) fn bin_name() -> String {
+    let arg0 = std::env::args_os().next();
+    cli::bin_name(arg0.as_deref().and_then(std::ffi::OsStr::to_str))
 }
 
 /// Resolve a session flag to the directive: `None` for a fresh session, the

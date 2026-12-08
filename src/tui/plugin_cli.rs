@@ -22,12 +22,15 @@ use alter_zero::stream::CancelToken;
 use super::config;
 use super::host;
 use super::plugins::found_marketplaces;
-use super::startup::stdout_style;
+use super::startup::{bin_name, stdout_style};
 
 /// Run one `plugin` subcommand and return the process exit code.
 pub(crate) fn run(cmd: &PluginCli) -> i32 {
+    // The command as it was typed (`az`, `alter-zero`), for the page and for
+    // the hints that say what to type next.
+    let bin = bin_name();
     if *cmd == PluginCli::Help {
-        println!("{}", cli::help(HelpPage::Plugin, stdout_style()));
+        println!("{}", cli::help(HelpPage::Plugin, stdout_style(), &bin));
         return 0;
     }
     let Some(store) = config::plugin_store() else {
@@ -44,7 +47,7 @@ pub(crate) fn run(cmd: &PluginCli) -> i32 {
             return 1;
         }
     };
-    match execute(&store, cmd, &cwd) {
+    match execute(&store, cmd, &cwd, &bin) {
         Ok(()) => 0,
         Err(message) => {
             eprintln!("{message}");
@@ -207,7 +210,7 @@ fn list_row(plugin: &CatalogPlugin, id_width: usize) -> String {
         .to_string()
 }
 
-fn execute(store: &PluginStore, cmd: &PluginCli, cwd: &Path) -> Result<(), String> {
+fn execute(store: &PluginStore, cmd: &PluginCli, cwd: &Path, bin: &str) -> Result<(), String> {
     let now = host::unix_secs_signed();
     let project = cwd.display().to_string();
     match cmd {
@@ -217,7 +220,7 @@ fn execute(store: &PluginStore, cmd: &PluginCli, cwd: &Path) -> Result<(), Strin
             let id = resolve(plugin, &listed(&catalog), "listed").map_err(|err| {
                 if catalog.marketplaces.is_empty() {
                     format!(
-                        "{err} — add a marketplace first: alter-zero plugin marketplace add <source>"
+                        "{err} — add a marketplace first: {bin} plugin marketplace add <source>"
                     )
                 } else {
                     err
@@ -290,14 +293,15 @@ fn execute(store: &PluginStore, cmd: &PluginCli, cwd: &Path) -> Result<(), Strin
                 .filter(|plugin| *available || plugin.installed.is_some())
                 .collect();
             if rows.is_empty() {
-                println!(
-                    "{}",
-                    if *available {
-                        "No marketplace lists a plugin — add one: alter-zero plugin marketplace add <source>"
-                    } else {
-                        "No plugins installed — see what is offered: alter-zero plugin list --available"
-                    }
-                );
+                if *available {
+                    println!(
+                        "No marketplace lists a plugin — add one: {bin} plugin marketplace add <source>"
+                    );
+                } else {
+                    println!(
+                        "No plugins installed — see what is offered: {bin} plugin list --available"
+                    );
+                }
                 return Ok(());
             }
             let width = rows.iter().map(|p| p.id.key().len()).max().unwrap_or(0);
@@ -329,9 +333,7 @@ fn execute(store: &PluginStore, cmd: &PluginCli, cwd: &Path) -> Result<(), Strin
         PluginCli::MarketplaceList => {
             let catalog = catalog(store, cwd)?;
             if catalog.marketplaces.is_empty() {
-                println!(
-                    "No marketplaces added — add one: alter-zero plugin marketplace add <source>"
-                );
+                println!("No marketplaces added — add one: {bin} plugin marketplace add <source>");
                 return Ok(());
             }
             let width = catalog
@@ -383,7 +385,7 @@ fn execute(store: &PluginStore, cmd: &PluginCli, cwd: &Path) -> Result<(), Strin
                     0 if updated.changed => println!("Updated {}", updated.name),
                     0 => println!("{} is up to date", updated.name),
                     n => println!(
-                        "Updated {} — {} to update: {} (alter-zero plugin update)",
+                        "Updated {} — {} to update: {} ({bin} plugin update)",
                         updated.name,
                         counted(n, "plugin"),
                         updated.updates.join(", ")

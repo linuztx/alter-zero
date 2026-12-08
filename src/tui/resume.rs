@@ -32,7 +32,6 @@ use alter_zero::app::{
     ResumePreviewState, ResumeRepo, STILL_OPEN_ELSEWHERE_NOTICE, ToastKind,
 };
 use alter_zero::checkpoint;
-use alter_zero::cli;
 use alter_zero::session::{self, Rollout, SessionSummary};
 use alter_zero::stream::CancelToken;
 use alter_zero::ui::{self, SessionTranscript, SessionTranscriptJob};
@@ -433,7 +432,7 @@ pub(crate) fn find_session_by_id(root: Option<&Path>, id: &str) -> Result<PathBu
         1 => Ok(matches.remove(0)),
         0 => Err(format!(
             "No session found for id: {id}\nPick one interactively with: {} --resume",
-            cli::bin_name(std::env::args().next().as_deref()),
+            super::startup::bin_name(),
         )),
         n => Err(format!("Ambiguous session id: {id} matches {n} sessions")),
     }

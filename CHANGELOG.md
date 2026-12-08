@@ -86,6 +86,12 @@ release heading when a version is cut.
   one from the same provider, and **Thread title** in `/settings` (or
   `ALTER_ZERO_THREAD_TITLE=0` for one run) turns titles off. The offline
   demo titles its conversations too (`docs/screen/thread-title.md`).
+- **Help and hints name the command you ran.** Run under another name, such
+  as a link called `az`, the `--help` pages, usage errors, the `mcp` and
+  `plugin` hints, `update`'s messages and the update card say `az` instead
+  of `alter-zero`, as the exit hint already did. On Windows the name leaves
+  off `.exe`. `--version` still prints `alter-zero` and the version
+  (`docs/cli/cli.md`).
 
 ### Fixed
 

@@ -83,11 +83,12 @@ impl Session<'_> {
 /// an executable of that name is on `PATH` — herdr types the resume command
 /// into the pane's shell, so a name it cannot find there would fail exactly
 /// when it is needed (and herdr replays no history for a pane that has one).
+/// The name is the command (`az`); the file on `PATH` carries the platform's
+/// executable suffix (`az.exe` on Windows).
 fn resume_bin() -> Option<String> {
-    let arg0 = std::env::args().next();
-    let bin = alter_zero::cli::bin_name(arg0.as_deref());
+    let bin = super::startup::bin_name();
     alter_zero::subprocess::find_on_path(
-        &bin,
+        &format!("{bin}{}", std::env::consts::EXE_SUFFIX),
         std::env::var_os("PATH").as_deref(),
         alter_zero::subprocess::is_executable_file,
     )

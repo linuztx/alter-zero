@@ -260,7 +260,7 @@ pub enum HelpPage {
 /// pipe, a log file and the tests receive; `Ansi` colours the title and the
 /// section headings **bold cyan** (the app's accent hue in the terminal's
 /// own palette — the banner's cyan, the pickers' selection colour), bolds
-/// the literals (`alter-zero`, `mcp`, the flags) and leaves the
+/// the literals (the program's name, `mcp`, the flags) and leaves the
 /// placeholders (`[PROMPT]`, `<COMMAND>`, `[ID]`) bare, the way clap and
 /// cargo dress theirs. The two renderings differ by escapes alone; the
 /// boundary picks one per stream with [`colour_enabled`] and `IsTerminal`.
@@ -297,6 +297,15 @@ impl HelpStyle {
     }
 }
 
+/// The program's name in the pages' source (`{bin} mcp add`), replaced at
+/// render time by the name it was run as ([`bin_name`]), so `az --help`
+/// reads `Usage: az …` and `alter-zero --help` reads `Usage: alter-zero …`.
+/// A token, not the literal name, so a path that merely contains the name
+/// (`~/.alter-zero/mcp.json`) is left alone. It sits in titles, `Usage:`
+/// forms and descriptions, never in a row's cell, whose width sets the
+/// page's columns.
+const PROGRAM: &str = "{bin}";
+
 /// Columns of indent before every section row.
 const HELP_INDENT: usize = 2;
 /// Columns between a section's widest literal cell and the descriptions.
@@ -315,7 +324,7 @@ const USAGE_CONTINUATION: &str = "       ";
 struct HelpDoc {
     /// The first line, in the heading style: the product's name on the
     /// main page (`Alter Zero`, [`crate::APP_NAME`]), the command on the
-    /// subcommand's (`alter-zero mcp`).
+    /// subcommand's (`{bin} mcp`, named as it was run: [`PROGRAM`]).
     title: &'static str,
     /// The paragraph under it, plain and pre-wrapped.
     description: &'static str,
@@ -346,11 +355,11 @@ const MAIN_DOC: HelpDoc = HelpDoc {
     title: crate::APP_NAME,
     description: DESCRIPTION,
     usage: &[
-        ("alter-zero", " [OPTIONS] [PROMPT]"),
-        ("alter-zero -p", " [OPTIONS] [PROMPT]"),
-        ("alter-zero mcp", " <COMMAND>"),
-        ("alter-zero plugin", " <COMMAND>"),
-        ("alter-zero update", ""),
+        ("{bin}", " [OPTIONS] [PROMPT]"),
+        ("{bin} -p", " [OPTIONS] [PROMPT]"),
+        ("{bin} mcp", " <COMMAND>"),
+        ("{bin} plugin", " <COMMAND>"),
+        ("{bin} update", ""),
     ],
     sections: &[
         Section {
@@ -360,13 +369,13 @@ const MAIN_DOC: HelpDoc = HelpDoc {
                     literal: "mcp",
                     placeholder: "",
                     description: "Manage MCP servers in the user config file —\n\
-                                  see alter-zero mcp --help",
+                                  see {bin} mcp --help",
                 },
                 Row {
                     literal: "plugin",
                     placeholder: "",
                     description: "Install and manage plugins and marketplaces —\n\
-                                  see alter-zero plugin --help",
+                                  see {bin} plugin --help",
                 },
                 Row {
                     literal: "update",
@@ -481,23 +490,23 @@ const MAIN_DOC: HelpDoc = HelpDoc {
 };
 
 const MCP_DOC: HelpDoc = HelpDoc {
-    title: "alter-zero mcp",
+    title: "{bin} mcp",
     description: "\
 Manage MCP servers in the user config file (ALTER_ZERO_MCP_FILE, else
 ~/.alter-zero/mcp.json) from a script — inside the app, /mcp manages them live.",
     usage: &[
         (
-            "alter-zero mcp add",
+            "{bin} mcp add",
             " <name> --url <URL> [--transport http|sse] [-H \"Name: Value\"]...",
         ),
         (
-            "alter-zero mcp add",
+            "{bin} mcp add",
             " <name> [-e KEY=VALUE]... [--] <command> [args...]",
         ),
-        ("alter-zero mcp add-json", " <name> <json>"),
-        ("alter-zero mcp remove", " <name>"),
-        ("alter-zero mcp get", " <name>"),
-        ("alter-zero mcp list", ""),
+        ("{bin} mcp add-json", " <name> <json>"),
+        ("{bin} mcp remove", " <name>"),
+        ("{bin} mcp get", " <name>"),
+        ("{bin} mcp list", ""),
     ],
     sections: &[Section {
         heading: "Options:",
@@ -546,22 +555,22 @@ Manage MCP servers in the user config file (ALTER_ZERO_MCP_FILE, else
 };
 
 const PLUGIN_DOC: HelpDoc = HelpDoc {
-    title: "alter-zero plugin",
+    title: "{bin} plugin",
     description: "\
 Install and manage plugins — Agent Plugins, Claude Code and Codex plugins —
 from the marketplaces you add; enable and disable act on the directory they
 run in. Inside the app, /plugins does the same.",
     usage: &[
-        ("alter-zero plugin install", " <plugin>[@<marketplace>]"),
-        ("alter-zero plugin uninstall", " <plugin>[@<marketplace>]"),
-        ("alter-zero plugin update", " [<plugin>[@<marketplace>]]"),
-        ("alter-zero plugin enable", " <plugin>[@<marketplace>]"),
-        ("alter-zero plugin disable", " <plugin>[@<marketplace>]"),
-        ("alter-zero plugin list", " [--available]"),
-        ("alter-zero plugin marketplace add", " <source>"),
-        ("alter-zero plugin marketplace list", ""),
-        ("alter-zero plugin marketplace update", " [<name>]"),
-        ("alter-zero plugin marketplace remove", " <name>"),
+        ("{bin} plugin install", " <plugin>[@<marketplace>]"),
+        ("{bin} plugin uninstall", " <plugin>[@<marketplace>]"),
+        ("{bin} plugin update", " [<plugin>[@<marketplace>]]"),
+        ("{bin} plugin enable", " <plugin>[@<marketplace>]"),
+        ("{bin} plugin disable", " <plugin>[@<marketplace>]"),
+        ("{bin} plugin list", " [--available]"),
+        ("{bin} plugin marketplace add", " <source>"),
+        ("{bin} plugin marketplace list", ""),
+        ("{bin} plugin marketplace update", " [<name>]"),
+        ("{bin} plugin marketplace remove", " <name>"),
     ],
     sections: &[
         Section {
@@ -618,15 +627,17 @@ impl HelpPage {
 /// `HELP_CELL_MAX` sets no column: it stands alone on its line and its
 /// description starts on the next, at the column. Padding is
 /// measured on the plain text, so the columns line up under either style.
+/// `program` is the command's name as the page prints it — [`bin_name`] of
+/// `argv[0]`, so `az --help` reads `Usage: az [OPTIONS] [PROMPT]`.
 /// No trailing newline: the caller's `println!` supplies it.
 #[must_use]
-pub fn help(page: HelpPage, style: HelpStyle) -> String {
+pub fn help(page: HelpPage, style: HelpStyle, program: &str) -> String {
     let doc = page.doc();
-    let mut out = style.heading(doc.title);
+    let mut out = style.heading(&doc.title.replace(PROGRAM, program));
     out.push_str("\n\n");
-    out.push_str(doc.description);
+    out.push_str(&doc.description.replace(PROGRAM, program));
     out.push_str("\n\n");
-    out.push_str(&usage_block(doc, style));
+    out.push_str(&usage_block(doc, style, program));
     // One description column for the whole page — the widest cell of ANY
     // section — so `mcp`, `[PROMPT]` and the options read as one table.
     let column = HELP_INDENT
@@ -653,7 +664,8 @@ pub fn help(page: HelpPage, style: HelpStyle) -> String {
                 out.push_str(&style.literal(row.literal));
                 out.push_str(row.placeholder);
             }
-            for (i, line) in row.description.lines().enumerate() {
+            let description = row.description.replace(PROGRAM, program);
+            for (i, line) in description.lines().enumerate() {
                 out.push('\n');
                 if i == 0 && !alone {
                     out.push_str(&" ".repeat(HELP_INDENT));
@@ -670,8 +682,9 @@ pub fn help(page: HelpPage, style: HelpStyle) -> String {
     out
 }
 
-/// The `Usage:` block alone — the page's forms, no title or sections.
-fn usage_block(doc: &HelpDoc, style: HelpStyle) -> String {
+/// The `Usage:` block alone — the page's forms, no title or sections, each
+/// naming the command `program`.
+fn usage_block(doc: &HelpDoc, style: HelpStyle, program: &str) -> String {
     let mut out = String::new();
     for (i, (literal, rest)) in doc.usage.iter().enumerate() {
         if i == 0 {
@@ -681,21 +694,23 @@ fn usage_block(doc: &HelpDoc, style: HelpStyle) -> String {
             out.push('\n');
             out.push_str(USAGE_CONTINUATION);
         }
-        out.push_str(&style.literal(literal));
+        out.push_str(&style.literal(&literal.replace(PROGRAM, program)));
         out.push_str(rest);
     }
     out
 }
 
 /// The trailer under a grammar error, clap's shape: `error: {message}`, the
-/// page's `Usage:` block, and where the rest is. Printed to stderr with
-/// exit 2 by the boundary; the `error:` lead is bold red under `Ansi`.
+/// page's `Usage:` block naming the command `program` (as in [`help`]), and
+/// where the rest is. The message is printed as given: it quotes what the
+/// user typed. Printed to stderr with exit 2 by the boundary; the `error:`
+/// lead is bold red under `Ansi`.
 #[must_use]
-pub fn usage_error(page: HelpPage, message: &str, style: HelpStyle) -> String {
+pub fn usage_error(page: HelpPage, message: &str, style: HelpStyle, program: &str) -> String {
     format!(
         "{} {message}\n\n{}\n\nFor more information, try '--help'.",
         style.error("error:"),
-        usage_block(page.doc(), style)
+        usage_block(page.doc(), style, program)
     )
 }
 
@@ -1511,17 +1526,33 @@ pub fn no_terminal_error(bin: &str, cause: &str) -> String {
     )
 }
 
-/// The program name the hint prints — how the user actually invoked us
-/// (`argv[0]`'s basename, so a renamed or symlinked install echoes the name
-/// that was actually run), falling back to the canonical `alter-zero` when
-/// `argv[0]` is absent or empty.
+/// The program name the hints and the `--help` pages print — how the user
+/// actually invoked us (`argv[0]`'s basename, so `az`, a renamed copy or a
+/// symlinked install echoes the name that was actually run, without the
+/// `.exe` Windows adds to what was typed), falling back to the canonical
+/// `alter-zero` when `argv[0]` is absent or empty.
 #[must_use]
 pub fn bin_name(arg0: Option<&str>) -> String {
     arg0.map(std::path::Path::new)
         .and_then(std::path::Path::file_name)
         .and_then(std::ffi::OsStr::to_str)
+        .map(|name| strip_exe_suffix(name, std::env::consts::EXE_SUFFIX))
         .filter(|name| !name.is_empty())
         .map_or_else(|| "alter-zero".to_string(), str::to_string)
+}
+
+/// `name` without a trailing `suffix` — the platform's executable suffix,
+/// passed in so the rule is tested on every platform — matched in any ASCII
+/// case, as Windows matches it (`AZ.EXE` is `AZ`). An empty suffix strips
+/// nothing.
+fn strip_exe_suffix<'a>(name: &'a str, suffix: &str) -> &'a str {
+    let Some(cut) = name.len().checked_sub(suffix.len()) else {
+        return name;
+    };
+    match (name.get(..cut), name.get(cut..)) {
+        (Some(stem), Some(tail)) if tail.eq_ignore_ascii_case(suffix) => stem,
+        _ => name,
+    }
 }
 
 #[cfg(test)]
@@ -2331,8 +2362,29 @@ mod tests {
         assert_eq!(bin_name(Some("target/debug/alter-zero")), "alter-zero");
         assert_eq!(bin_name(Some("/usr/local/bin/alter-zero")), "alter-zero");
         assert_eq!(bin_name(Some("az")), "az");
+        assert_eq!(bin_name(Some("/home/me/.local/bin/az")), "az");
         assert_eq!(bin_name(Some("")), "alter-zero");
         assert_eq!(bin_name(None), "alter-zero");
+    }
+
+    #[test]
+    fn bin_name_drops_the_executable_suffix_the_command_was_typed_without() {
+        // Windows hands the program over as `…\az.exe` (PowerShell passes
+        // the resolved path) though `az` was typed; the suffix belongs to the
+        // file, so the page and the hints print the command. Windows matches
+        // it in any case. Elsewhere the suffix is empty and a file's name is
+        // its command, whatever it ends in.
+        assert_eq!(strip_exe_suffix("az.exe", ".exe"), "az");
+        assert_eq!(strip_exe_suffix("AZ.EXE", ".exe"), "AZ");
+        assert_eq!(strip_exe_suffix("alter-zero.exe", ".exe"), "alter-zero");
+        assert_eq!(strip_exe_suffix("az", ".exe"), "az");
+        // A cut that would split a character is no suffix (and no panic).
+        assert_eq!(strip_exe_suffix("ééa", ".exe"), "ééa");
+        assert_eq!(strip_exe_suffix("az.exe", ""), "az.exe");
+        let exe = format!("/opt/tools/az{}", std::env::consts::EXE_SUFFIX);
+        assert_eq!(bin_name(Some(&exe)), "az");
+        // A name that was nothing but the suffix names nothing.
+        assert_eq!(bin_name(Some(std::env::consts::EXE_SUFFIX)), "alter-zero");
     }
 
     // ===== the --help page (docs/cli/cli.md) =====
@@ -2404,14 +2456,17 @@ Print mode:
 
     #[test]
     fn the_plain_main_page_is_the_documented_one() {
-        assert_eq!(help(HelpPage::Main, HelpStyle::Plain), MAIN_PAGE);
+        assert_eq!(
+            help(HelpPage::Main, HelpStyle::Plain, "alter-zero"),
+            MAIN_PAGE
+        );
     }
 
     #[test]
     fn the_main_page_opens_on_the_product_name() {
         // `Alter Zero` — the one constant the app speaks its name from —
         // not the binary's `alter-zero`, which the Usage line names.
-        let page = help(HelpPage::Main, HelpStyle::Plain);
+        let page = help(HelpPage::Main, HelpStyle::Plain, "alter-zero");
         assert_eq!(page.lines().next(), Some(crate::APP_NAME));
         assert!(page.contains("\nUsage: alter-zero "), "{page}");
     }
@@ -2419,13 +2474,13 @@ Print mode:
     #[test]
     fn main_help_fits_eighty_columns_with_no_trailing_blanks() {
         use unicode_width::UnicodeWidthStr;
-        for line in help(HelpPage::Main, HelpStyle::Plain).lines() {
+        for line in help(HelpPage::Main, HelpStyle::Plain, "alter-zero").lines() {
             assert!(line.width() <= 80, "{line:?}");
             assert_eq!(line.trim_end(), line, "{line:?}");
         }
         // The mcp page's usage forms run past 80 by design; its rows still
         // end on text — the long-cell rule leaves no blank tail anywhere.
-        for line in help(HelpPage::Mcp, HelpStyle::Plain).lines() {
+        for line in help(HelpPage::Mcp, HelpStyle::Plain, "alter-zero").lines() {
             assert_eq!(line.trim_end(), line, "{line:?}");
         }
     }
@@ -2434,7 +2489,7 @@ Print mode:
     fn a_cell_wider_than_the_column_stands_alone_over_its_description() {
         // clap's rule for a long flag (docs/context/system-prompt.md): the cell on
         // its own line, the description under it at the page's column (33).
-        let page = help(HelpPage::Main, HelpStyle::Plain);
+        let page = help(HelpPage::Main, HelpStyle::Plain, "alter-zero");
         let column = " ".repeat(33);
         for (cell, description) in [
             (
@@ -2463,7 +2518,7 @@ Print mode:
             page.contains("\n  -h, --help                     Print help"),
             "{page}"
         );
-        let styled = help(HelpPage::Main, HelpStyle::Ansi);
+        let styled = help(HelpPage::Main, HelpStyle::Ansi, "alter-zero");
         assert!(
             styled.contains("\x1b[1m    --append-system-prompt-file\x1b[0m <PATH>\n"),
             "{styled}"
@@ -2473,8 +2528,8 @@ Print mode:
     #[test]
     fn ansi_help_strips_back_to_the_plain_page() {
         for page in [HelpPage::Main, HelpPage::Mcp] {
-            let styled = help(page, HelpStyle::Ansi);
-            let plain = help(page, HelpStyle::Plain);
+            let styled = help(page, HelpStyle::Ansi, "alter-zero");
+            let plain = help(page, HelpStyle::Plain, "alter-zero");
             assert_ne!(styled, plain, "{page:?} is dressed");
             assert_eq!(strip_ansi(&styled), plain, "{page:?}");
         }
@@ -2482,7 +2537,7 @@ Print mode:
 
     #[test]
     fn ansi_help_dresses_the_title_headings_and_literals() {
-        let styled = help(HelpPage::Main, HelpStyle::Ansi);
+        let styled = help(HelpPage::Main, HelpStyle::Ansi, "alter-zero");
         let heading = |text: &str| format!("\x1b[1;36m{text}\x1b[0m");
         // The title wears the heading style — the same colour as Usage /
         // Commands / Options.
@@ -2528,7 +2583,7 @@ Print mode:
 
     #[test]
     fn the_mcp_page_is_titled_by_its_command_over_the_six_usage_lines() {
-        let page = help(HelpPage::Mcp, HelpStyle::Plain);
+        let page = help(HelpPage::Mcp, HelpStyle::Plain, "alter-zero");
         assert_eq!(page.lines().next(), Some("alter-zero mcp"));
         assert!(
             page.contains("\nUsage: alter-zero mcp add <name> --url <URL> [--transport http|sse]"),
@@ -2550,7 +2605,7 @@ Print mode:
             "{page}"
         );
         assert!(page.contains("ALTER_ZERO_MCP_FILE"), "{page}");
-        let styled = help(HelpPage::Mcp, HelpStyle::Ansi);
+        let styled = help(HelpPage::Mcp, HelpStyle::Ansi, "alter-zero");
         assert!(
             styled.starts_with("\x1b[1;36malter-zero mcp\x1b[0m\n"),
             "{styled}"
@@ -2567,6 +2622,7 @@ Print mode:
             HelpPage::Main,
             "unrecognized argument: --frob",
             HelpStyle::Plain,
+            "alter-zero",
         );
         assert_eq!(
             text,
@@ -2576,19 +2632,20 @@ Print mode:
              alter-zero update\n\n\
              For more information, try '--help'."
         );
-        let styled = usage_error(HelpPage::Main, "x", HelpStyle::Ansi);
+        let styled = usage_error(HelpPage::Main, "x", HelpStyle::Ansi, "alter-zero");
         assert!(
             styled.starts_with("\x1b[1;31merror:\x1b[0m x\n"),
             "{styled}"
         );
         assert_eq!(
             strip_ansi(&styled),
-            usage_error(HelpPage::Main, "x", HelpStyle::Plain)
+            usage_error(HelpPage::Main, "x", HelpStyle::Plain, "alter-zero")
         );
         let mcp = usage_error(
             HelpPage::Mcp,
             "mcp add needs a server name",
             HelpStyle::Plain,
+            "alter-zero",
         );
         assert!(
             mcp.starts_with("error: mcp add needs a server name\n\nUsage: alter-zero mcp add "),
@@ -2598,6 +2655,98 @@ Print mode:
             mcp.ends_with("       alter-zero mcp list\n\nFor more information, try '--help'."),
             "{mcp}"
         );
+    }
+
+    #[test]
+    fn the_pages_name_the_program_as_it_was_run() {
+        // `az --help` reads `Usage: az …`: the page names the command the
+        // user typed (a short link, a renamed copy), never one the install
+        // may not have — `alter-zero` is only what a run as `alter-zero`
+        // prints (docs/cli/cli.md *The program's name*).
+        assert_eq!(
+            help(HelpPage::Main, HelpStyle::Plain, "az"),
+            MAIN_PAGE.replace("alter-zero", "az")
+        );
+        let styled = help(HelpPage::Main, HelpStyle::Ansi, "az");
+        assert!(
+            styled.contains("\x1b[1maz\x1b[0m [OPTIONS] [PROMPT]"),
+            "{styled}"
+        );
+        assert!(
+            styled.contains("\x1b[1maz mcp\x1b[0m <COMMAND>"),
+            "{styled}"
+        );
+        assert_eq!(
+            strip_ansi(&styled),
+            help(HelpPage::Main, HelpStyle::Plain, "az")
+        );
+
+        let mcp = help(HelpPage::Mcp, HelpStyle::Plain, "az");
+        assert!(mcp.starts_with("az mcp\n"), "{mcp}");
+        assert!(
+            mcp.contains("\nUsage: az mcp add <name> --url <URL> [--transport http|sse]"),
+            "{mcp}"
+        );
+        assert_eq!(mcp.matches("\n       az mcp ").count(), 5, "{mcp}");
+        assert!(!mcp.contains("alter-zero mcp"), "{mcp}");
+        // The config file's path is a path, not the command: it keeps its
+        // directory's name whatever the program is called.
+        assert!(mcp.contains("~/.alter-zero/mcp.json"), "{mcp}");
+
+        let plugin = help(HelpPage::Plugin, HelpStyle::Plain, "az");
+        assert!(plugin.starts_with("az plugin\n"), "{plugin}");
+        assert!(
+            plugin.contains("\nUsage: az plugin install <plugin>[@<marketplace>]\n"),
+            "{plugin}"
+        );
+        assert!(!plugin.contains("alter-zero"), "{plugin}");
+
+        // Every token is replaced, and none sits in a row's cell, whose
+        // width sets the page's columns (PROGRAM).
+        for page in [HelpPage::Main, HelpPage::Mcp, HelpPage::Plugin] {
+            for style in [HelpStyle::Plain, HelpStyle::Ansi] {
+                let text = help(page, style, "az");
+                assert!(!text.contains(PROGRAM), "{text}");
+            }
+            for row in page.doc().sections.iter().flat_map(|s| s.rows) {
+                assert!(!row.literal.contains(PROGRAM), "{}", row.literal);
+                assert!(!row.placeholder.contains(PROGRAM), "{}", row.placeholder);
+            }
+        }
+    }
+
+    #[test]
+    fn a_usage_error_names_the_program_and_leaves_the_message_as_given() {
+        assert_eq!(
+            usage_error(
+                HelpPage::Main,
+                "unrecognized argument: --frob",
+                HelpStyle::Plain,
+                "az"
+            ),
+            usage_error(
+                HelpPage::Main,
+                "unrecognized argument: --frob",
+                HelpStyle::Plain,
+                "alter-zero"
+            )
+            .replace("alter-zero", "az")
+        );
+        let mcp = usage_error(
+            HelpPage::Mcp,
+            "mcp add needs a server name",
+            HelpStyle::Plain,
+            "az",
+        );
+        assert!(
+            mcp.starts_with("error: mcp add needs a server name\n\nUsage: az mcp add "),
+            "{mcp}"
+        );
+        // The message carries what the user typed; an argument that reads
+        // like the page's name token comes back exactly as typed.
+        let typed = format!("unrecognized argument: --{PROGRAM}");
+        let text = usage_error(HelpPage::Main, &typed, HelpStyle::Plain, "az");
+        assert!(text.starts_with(&format!("error: {typed}\n")), "{text}");
     }
 
     #[test]
@@ -2778,7 +2927,7 @@ Print mode:
     #[test]
     fn the_plugin_page_lists_every_command_in_eighty_columns() {
         use unicode_width::UnicodeWidthStr;
-        let page = help(HelpPage::Plugin, HelpStyle::Plain);
+        let page = help(HelpPage::Plugin, HelpStyle::Plain, "alter-zero");
         assert!(page.starts_with("alter-zero plugin\n"), "{page}");
         for form in [
             "alter-zero plugin install <plugin>[@<marketplace>]",
@@ -2791,7 +2940,7 @@ Print mode:
             assert!(line.width() <= 80, "{line:?}");
             assert_eq!(line.trim_end(), line, "{line:?}");
         }
-        let styled = help(HelpPage::Plugin, HelpStyle::Ansi);
+        let styled = help(HelpPage::Plugin, HelpStyle::Ansi, "alter-zero");
         assert_eq!(strip_ansi(&styled), page);
     }
 

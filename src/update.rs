@@ -109,13 +109,14 @@ pub fn package_manager(exe: &Path) -> Option<PackageManager> {
     Some(PackageManager::Npm)
 }
 
-/// The command that updates this install: `alter-zero update`, or — for an
-/// install a package manager owns — that manager's own, installing the
-/// newest [`NPM_PACKAGE`].
+/// The command that updates this install: `{bin} update`, naming the
+/// program as it was run (`az update`, `alter-zero update`:
+/// [`crate::cli::bin_name`]), or — for an install a package manager owns —
+/// that manager's own, installing the newest [`NPM_PACKAGE`].
 #[must_use]
-pub fn update_command(manager: Option<PackageManager>) -> String {
+pub fn update_command(bin: &str, manager: Option<PackageManager>) -> String {
     match manager {
-        None => format!("{} update", env!("CARGO_PKG_NAME")),
+        None => format!("{bin} update"),
         Some(PackageManager::Npm) => format!("npm install -g {NPM_PACKAGE}@latest"),
         Some(PackageManager::Pnpm) => format!("pnpm add -g {NPM_PACKAGE}@latest"),
         Some(PackageManager::Yarn) => format!("yarn global add {NPM_PACKAGE}@latest"),
@@ -723,7 +724,12 @@ mod tests {
 
     #[test]
     fn the_notice_names_both_versions_the_release_page_the_command_and_the_opt_out() {
-        let text = notice("0.1.0", "0.2.0", DEFAULT_REPO_URL, &update_command(None));
+        let text = notice(
+            "0.1.0",
+            "0.2.0",
+            DEFAULT_REPO_URL,
+            &update_command("alter-zero", None),
+        );
         assert!(
             text.starts_with(crate::APP_NAME),
             "speaks the app's name first: {text}"
@@ -741,6 +747,23 @@ mod tests {
             text.matches("\n\n").count(),
             1,
             "one blank line separates the opt-out"
+        );
+    }
+
+    #[test]
+    fn the_update_command_names_the_program_as_it_was_run() {
+        // Run as `az`, the card says `az update`: the command the user typed
+        // is the one sure to be on their PATH (docs/distribution/update.md).
+        assert_eq!(update_command("az", None), "az update");
+        let text = notice(
+            "0.1.0",
+            "0.2.0",
+            DEFAULT_REPO_URL,
+            &update_command("az", None),
+        );
+        assert!(
+            text.contains("**Update** run `az update`, then restart."),
+            "{text}"
         );
     }
 
@@ -848,7 +871,7 @@ mod tests {
 
     #[test]
     fn each_package_manager_updates_its_own_install() {
-        assert_eq!(update_command(None), "alter-zero update");
+        assert_eq!(update_command("alter-zero", None), "alter-zero update");
         for (manager, name, command) in [
             (
                 PackageManager::Npm,
@@ -872,13 +895,15 @@ mod tests {
             ),
         ] {
             assert_eq!(manager.name(), name);
-            assert_eq!(update_command(Some(manager)), command);
+            // The manager's command names its package, whatever the
+            // program was run as.
+            assert_eq!(update_command("az", Some(manager)), command);
         }
     }
 
     #[test]
     fn the_notice_names_the_command_that_updates_this_install() {
-        let npm = update_command(Some(PackageManager::Npm));
+        let npm = update_command("alter-zero", Some(PackageManager::Npm));
         let text = notice("0.1.0", "0.2.0", DEFAULT_REPO_URL, &npm);
         assert!(
             text.contains(
