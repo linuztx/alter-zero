@@ -26,7 +26,7 @@ Or type a source and press **Enter**:
 From the shell, the same is:
 
 ```bash
-alter-zero plugin marketplace add anthropics/claude-plugins-official
+az plugin marketplace add anthropics/claude-plugins-official
 ```
 
 Repositories are fetched with your own `git`, so a private repository works
@@ -58,7 +58,7 @@ From the shell, name the plugin, adding `@<marketplace>` when more than one
 marketplace lists it:
 
 ```bash
-alter-zero plugin install context7@claude-plugins-official
+az plugin install context7@claude-plugins-official
 ```
 
 ## What a plugin adds
@@ -90,18 +90,18 @@ computer, so install only plugins you trust.
 
 An installed plugin is on in every directory until you turn it off there. In
 `/plugins`, press **Space** on an installed plugin, or use **Disable in this
-directory** on its page. From the shell, `alter-zero plugin disable <plugin>`
+directory** on its page. From the shell, `az plugin disable <plugin>`
 acts on the directory you run it in.
 
 ## Update and remove
 
 | To | In `/plugins` | From the shell |
 | --- | --- | --- |
-| Update a plugin | **Update** on its page | `alter-zero plugin update <plugin>` |
-| Update every plugin | | `alter-zero plugin update` |
-| Fetch a marketplace's newest catalog | **Ctrl+U** on its tab | `alter-zero plugin marketplace update [<name>]` |
-| Uninstall a plugin | **Uninstall** on its page | `alter-zero plugin uninstall <plugin>` |
-| Remove a marketplace | **Ctrl+R** on its tab | `alter-zero plugin marketplace remove <name>` |
+| Update a plugin | **Update** on its page | `az plugin update <plugin>` |
+| Update every plugin | | `az plugin update` |
+| Fetch a marketplace's newest catalog | **Ctrl+U** on its tab | `az plugin marketplace update [<name>]` |
+| Uninstall a plugin | **Uninstall** on its page | `az plugin uninstall <plugin>` |
+| Remove a marketplace | **Ctrl+R** on its tab | `az plugin marketplace remove <name>` |
 
 Uninstalling deletes the plugin's copy and its data folder. Removing a
 marketplace also uninstalls every plugin installed from it. The page asks you
@@ -111,16 +111,16 @@ a folder on your machine is always current, so it never needs updating.
 ## Manage plugins from the command line
 
 ```text
-alter-zero plugin install <plugin>[@<marketplace>]
-alter-zero plugin uninstall <plugin>[@<marketplace>]
-alter-zero plugin update [<plugin>[@<marketplace>]]
-alter-zero plugin enable <plugin>[@<marketplace>]
-alter-zero plugin disable <plugin>[@<marketplace>]
-alter-zero plugin list [--available]
-alter-zero plugin marketplace add <source>
-alter-zero plugin marketplace list
-alter-zero plugin marketplace update [<name>]
-alter-zero plugin marketplace remove <name>
+az plugin install <plugin>[@<marketplace>]
+az plugin uninstall <plugin>[@<marketplace>]
+az plugin update [<plugin>[@<marketplace>]]
+az plugin enable <plugin>[@<marketplace>]
+az plugin disable <plugin>[@<marketplace>]
+az plugin list [--available]
+az plugin marketplace add <source>
+az plugin marketplace list
+az plugin marketplace update [<name>]
+az plugin marketplace remove <name>
 ```
 
 `plugin list` shows what's installed and whether it's on in this directory;

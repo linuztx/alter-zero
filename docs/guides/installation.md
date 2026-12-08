@@ -290,12 +290,14 @@ alter-zero --version
 alter-zero 0.21.0
 ```
 
-Then start it in a project folder with `alter-zero`. With no model connected
-yet, it opens an offline demo; the [Quickstart](quickstart.md) takes it from
-there.
+Then start it in a project folder with `az`, or with `alter-zero` where your
+install has no `az`. With no model connected yet, it opens an offline demo;
+the [Quickstart](quickstart.md) takes it from there.
 
 If your shell says `command not found`, the install directory isn't on your
 `PATH` yet: see [Troubleshooting](troubleshooting.md#command-not-found-after-installing).
+If only `az` is missing, or it starts another program, see
+[`az` isn't found](troubleshooting.md#az-isnt-found-or-starts-another-program).
 
 ## Uninstall
 

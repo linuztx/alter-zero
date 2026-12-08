@@ -5,6 +5,14 @@ guides are written for people using the app. The rest of `docs/` holds the
 design notes behind it, written for contributors; [docs/README.md](../README.md)
 maps them.
 
+The guides write the command as `az`, the short name the
+[install script](installation.md#the-az-command) adds beside `alter-zero`.
+The two names start the same program. On Windows, with npm, from the AUR or
+from source you have `alter-zero` alone, and the script leaves `az` to a
+program that already has it, such as the Azure CLI; either way, type
+`alter-zero` where a guide says `az`. Scripts and CI jobs use `alter-zero`,
+which every install has.
+
 ## New to Alter Zero
 
 Read these four in order:
@@ -61,6 +69,6 @@ Read these four in order:
 - Ask the community on [Discord](https://discord.gg/EDBSpmq2fV) (`/discord`
   shows the invite in the app).
 - Report a bug as a [GitHub issue](https://github.com/linuztx/alter-zero/issues)
-  with your terminal, your OS, the output of `alter-zero --version` and the
-  steps that reproduce it.
+  with your terminal, your OS, the output of `az --version` and the steps
+  that reproduce it.
 - [CHANGELOG.md](../../CHANGELOG.md) records what changed in each release.

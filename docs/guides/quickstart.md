@@ -9,8 +9,13 @@ folder.
 
 ```bash
 cd ~/projects/my-app
-alter-zero
+az
 ```
+
+`az` is the short name the install script adds for `alter-zero`. If your
+install has no `az`, or `az` starts another program such as the Azure CLI,
+type `alter-zero` instead, here and wherever these guides say `az`
+([The `az` command](installation.md#the-az-command)).
 
 The agent works in the directory you start it from: it reads and edits files
 there and runs commands there. To start it somewhere else without changing
@@ -142,13 +147,13 @@ one). Alter Zero prints how to come back:
 
 ```text
 Resume this session with:
-alter-zero --resume 18ed75c49fd574ee-28d6
+az --resume 18ed75c49fd574ee-28d6
 ```
 
-Every conversation is saved. Next time, `alter-zero -c` continues the most
-recent conversation in this directory, `alter-zero -r` lets you pick one from a
-list, and `/resume` does the same from inside the app. A resumed conversation
-comes back on the model it was using.
+Every conversation is saved. Next time, `az -c` continues the most recent
+conversation in this directory, `az -r` lets you pick one from a list, and
+`/resume` does the same from inside the app. A resumed conversation comes
+back on the model it was using.
 
 ## Next steps
 

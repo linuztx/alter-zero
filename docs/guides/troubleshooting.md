@@ -27,6 +27,15 @@ Use `~/.zshrc` for zsh or `~/.bash_profile` for bash on macOS, and
 install, the directory is npm's global `bin` folder (`npm prefix -g` shows
 where it is).
 
+### `az` isn't found, or starts another program
+
+Only the install script adds `az`, and only where no other program answers to
+that name: npm, the AUR, Windows and `cargo install` give you `alter-zero`
+alone. Start Alter Zero with `alter-zero`, which every install has, or add the
+link yourself ([The `az` command](installation.md#the-az-command)). If `az`
+starts the Azure CLI, the script found it there and left it alone, so keep
+using `alter-zero`.
+
 ### The installer stops
 
 | Message | What to do |
@@ -167,7 +176,7 @@ tell Alter Zero which protocol your terminal speaks:
 
 ```bash
 tmux set-option -p allow-passthrough on
-ALTER_ZERO_IMAGE_PROTOCOL=kitty alter-zero      # iterm2 for iTerm2 and WezTerm
+ALTER_ZERO_IMAGE_PROTOCOL=kitty az      # iterm2 for iTerm2 and WezTerm
 ```
 
 To keep it, add `set -g allow-passthrough on` and
@@ -223,7 +232,7 @@ mascot** off in `/settings`.
 ### `No conversation found to continue in <dir>`
 
 `-c` looks only in the exact directory you're in, so `~/app/src` doesn't find a
-conversation from `~/app`. Use `alter-zero -r` and switch the filter to
+conversation from `~/app`. Use `az -r` and switch the filter to
 **All** to see every directory's.
 
 ### `This conversation is open in another app`
@@ -231,9 +240,10 @@ conversation from `~/app`. Use `alter-zero -r` and switch the filter to
 Another Alter Zero is running this conversation: in another terminal tab, a
 tmux or screen window, or an SSH session. Quit it there, or move it to another
 conversation with `/clear` or `/resume`, then press **r**. Only a running
-Alter Zero holds a conversation, so if you can't find it, `pgrep -l alter-zero`
-lists the running ones (`Get-Process alter-zero` in PowerShell). To carry on
-without it, press **f** to fork the conversation, or **n** to start a new one
+Alter Zero holds a conversation, so if you can't find it,
+`pgrep -lx 'alter-zero|az'` lists the running ones (`Get-Process alter-zero`
+in PowerShell). To carry on without it, press **f** to fork the
+conversation, or **n** to start a new one
 ([more](saving-and-resuming.md#a-conversation-open-in-another-terminal)).
 
 A headless run (`-p`) stops with `This conversation is open in another app
@@ -300,5 +310,5 @@ finish, or press **Esc** to stop it.
   --verbose` logs each step of a run.
 - Ask in the [Discord](https://discord.gg/EDBSpmq2fV).
 - Open a [GitHub issue](https://github.com/linuztx/alter-zero/issues) with
-  your terminal, your OS, `alter-zero --version` and the steps that reproduce
-  the problem. A screenshot helps with anything visual.
+  your terminal, your OS, `az --version` and the steps that reproduce the
+  problem. A screenshot helps with anything visual.

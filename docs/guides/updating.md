@@ -7,7 +7,7 @@ version.
 ## See which version you have
 
 ```bash
-alter-zero --version
+az --version
 ```
 
 [`CHANGELOG.md`](../../CHANGELOG.md) lists what changed in each release, and
@@ -25,15 +25,15 @@ most once a day. It reads:
 ```text
 Alter Zero v0.22.0 is out — you are running v0.21.0.
 What's new https://github.com/linuztx/alter-zero/releases/tag/v0.22.0
-Update run `alter-zero update`, then restart.
+Update run `az update`, then restart.
 
 Turn off `/settings → Update check` or `ALTER_ZERO_UPDATE_CHECK=0`
 ```
 
-For an npm install, the **Update** line gives the npm command instead. On
-native Windows it points to the ZIP on the linked release page. The check
-only offers full releases, never pre-releases, and never runs in
-`alter-zero -p`.
+The **Update** line names the command the way you started Alter Zero, `az` or
+`alter-zero`. For an npm install, it gives the npm command instead. On native
+Windows it points to the ZIP on the linked release page. The check only
+offers full releases, never pre-releases, and never runs in `alter-zero -p`.
 
 To stop it, set **Update check** to `false` in `/settings`, which is kept for
 every directory, or start a run with `ALTER_ZERO_UPDATE_CHECK=0`.
@@ -46,12 +46,12 @@ and replace `alter-zero.exe` with the extracted copy. There is no native
 `alter-zero update`. For a source install, run `git pull` and
 `cargo install --locked --path .` in the checkout instead.
 
-## Update with `alter-zero update`
+## Update with `az update`
 
 If you installed a Linux or macOS release with the script or by hand, run:
 
 ```bash
-alter-zero update
+az update
 ```
 
 ```text
@@ -67,7 +67,7 @@ install from before `az` existed gains it on its next update
 says `alter-zero 0.21.0 is the newest release.` and changes nothing. Sessions
 that are already running keep the old version until you restart them.
 
-`alter-zero update` takes no options: it always installs the newest release.
+`az update` takes no options: it always installs the newest release.
 It knows not to touch some installs:
 
 - **npm, pnpm, Yarn or Bun:** it stops and prints the package manager's update
@@ -91,7 +91,7 @@ For a script install in a directory only root can write, such as
 
 | Installed with | Update with |
 | --- | --- |
-| Linux/macOS script or archive | `alter-zero update`, or run the install line again |
+| Linux/macOS script or archive | `az update`, or run the install line again |
 | Windows PowerShell installer | Close Alter Zero, then [run the install line again](installation.md#install-on-windows) |
 | Windows ZIP | [Verify and extract the newer ZIP](installation.md#windows-x64), then replace `alter-zero.exe` |
 | npm | `npm install -g @linuztx/alter-zero@latest` |
@@ -129,9 +129,8 @@ launch:
 | The container | `docker/build.sh --version v0.20.0`, then `docker/run.sh --replace` |
 | Source | `git checkout v0.20.0`, then `cargo install --path .` |
 
-`alter-zero update` always moves to the newest release, so while you stay on
-an older one, turn off **Update check** in `/settings` to stop the daily
-notice.
+`az update` always moves to the newest release, so while you stay on an older
+one, turn off **Update check** in `/settings` to stop the daily notice.
 
 Going back keeps your data: conversations saved by a newer version still open,
 and built-in files from the newer release are left in place.

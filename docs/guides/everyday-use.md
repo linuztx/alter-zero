@@ -218,7 +218,7 @@ with `ALTER_ZERO_THREAD_TITLE_MODEL`.
   conversation under **Archived** in `/resume`
   ([more](saving-and-resuming.md#archive-the-conversation)).
 - `/quit`, or **Ctrl+C** on an empty composer, quits. Alter Zero prints the
-  `alter-zero --resume` command that brings the conversation back.
+  `az --resume` command that brings the conversation back.
 
 ## Related
 
