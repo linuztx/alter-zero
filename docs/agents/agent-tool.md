@@ -223,7 +223,7 @@ again (`docs/agents/agent-tools.md` *A resume is news when it starts*).
   dim rule (the user-requested fill;
   `the_composer_label_is_a_lit_chip_in_the_themes_accent` renders it under
   every theme in the catalog). And it is **clipped to half that rule**
-  (`agent_view_rule_label`, `width / AGENT_VIEW_LABEL_DIVISOR`, the two
+  (`composer_rule_label`, `width / AGENT_VIEW_LABEL_DIVISOR`, the two
   padding spaces and the tail glyph counted in) with the rest of the
   description cut by `TOOL_HEADER_ELLIPSIS`: a `description` is the model's
   own sentence and can run the width of the terminal, and ratatui skids an

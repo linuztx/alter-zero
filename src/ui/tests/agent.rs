@@ -1192,24 +1192,24 @@ fn a_long_agent_description_is_clipped_so_the_composer_rule_survives() {
 
 #[test]
 fn the_composer_label_keeps_a_short_description_whole_and_gives_up_on_a_narrow_rule() {
-    use crate::ui::agent::agent_view_rule_label;
+    use crate::ui::live::composer_rule_label;
     let long = "An agent tasked with confirming its status and acknowledging \
                 the requested description length";
     // Inside the budget nothing is cut — the ordinary case, padded for the rule.
     assert_eq!(
-        agent_view_rule_label("Fetch Warsaw", 80).as_deref(),
+        composer_rule_label("Fetch Warsaw", 80).as_deref(),
         Some(" Fetch Warsaw ")
     );
     // A rule wide enough for the whole thing shows the whole thing.
     assert_eq!(
-        agent_view_rule_label(long, 400).as_deref(),
+        composer_rule_label(long, 400).as_deref(),
         Some(format!(" {long} ").as_str())
     );
     // Past the budget the HEAD is kept (what the agent is for), closed with
     // `…`, and the whole label — its padding and the rule tail counted in —
     // stays inside half the rule at every width.
     for width in [12u16, 24, 40, 60, 76, 80] {
-        let label = agent_view_rule_label(long, width).expect("wide enough for a label");
+        let label = composer_rule_label(long, width).expect("wide enough for a label");
         assert!(
             long.starts_with(label.trim().trim_end_matches('…')),
             "clipped from the end at {width}: {label:?}"
@@ -1226,14 +1226,14 @@ fn the_composer_label_keeps_a_short_description_whole_and_gives_up_on_a_narrow_r
     // A rule with no room for the mark AND one real character beside it shows
     // no label at all: a lone ` … ─` names nothing, and the frame is worth
     // more than the hint.
-    assert_eq!(agent_view_rule_label(long, 9), None);
-    assert_eq!(agent_view_rule_label(long, 8), None);
-    assert_eq!(agent_view_rule_label(long, 6), None);
-    assert_eq!(agent_view_rule_label(long, 0), None);
+    assert_eq!(composer_rule_label(long, 9), None);
+    assert_eq!(composer_rule_label(long, 8), None);
+    assert_eq!(composer_rule_label(long, 6), None);
+    assert_eq!(composer_rule_label(long, 0), None);
     // …but a description that *fits* still rides at that width: the mark is
     // what needs the room, so there is nothing to spend it on when nothing is
     // cut (width 8 → a one-column budget).
-    assert_eq!(agent_view_rule_label("x", 8).as_deref(), Some(" x "));
+    assert_eq!(composer_rule_label("x", 8).as_deref(), Some(" x "));
 }
 
 #[test]

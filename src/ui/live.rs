@@ -7,7 +7,7 @@
 //! `docs/tools/parallel-tools.md`, a streaming command's tail in
 //! `docs/tools/tool-streaming.md`.
 
-use super::agent::{agent_view_cell_lines, agent_view_rule_label};
+use super::agent::{agent_view_cell_lines, clip_cols};
 use super::file_cell::draft_cell_lines;
 use super::layout::{
     fit_preview_rows, input_box, key_onboarding_rows, live_layout, model_picker_rows,
@@ -19,7 +19,34 @@ use super::tool::{
     ctrl_b_hint, is_command_tool, live_tool_lines, result_row, running_command_lines,
     shell_running_line,
 };
+use super::wrap::cols;
 use super::*;
+
+/// The composer's top-rule label — ` {text} ` — clipped to what the rule can
+/// spare, or `None` when it can spare nothing. `text` is the agent session
+/// view's description of its agent (`docs/agents/agent-tool.md`).
+///
+/// The label is right-aligned *inside* the rule, and ratatui skids an
+/// over-wide right-aligned line off its **left** end rather than cutting its
+/// right: a wordy description therefore ate the whole frame and lost its own
+/// head, reading as a stray sentence with a `─` after it. So the budget is
+/// spent here instead — at most `width / AGENT_VIEW_LABEL_DIVISOR` columns
+/// for the label, its two padding spaces and the [`AGENT_VIEW_RULE_TAIL`]
+/// included, the text cut with [`TOOL_HEADER_ELLIPSIS`] — which keeps the
+/// *head* and always leaves the rest reading as a rule.
+///
+/// `None` once the budget cannot hold the mark **and** one real character
+/// beside it: a lone ` … ─` names nothing, so a rule that narrow keeps its
+/// frame rather than spending it on punctuation. A text that *fits* still
+/// rides there — the mark is what needs the room, and nothing is cut.
+pub(super) fn composer_rule_label(text: &str, width: u16) -> Option<String> {
+    let chrome = cols(" ") * 2 + cols(AGENT_VIEW_RULE_TAIL);
+    let budget = (usize::from(width) / AGENT_VIEW_LABEL_DIVISOR).saturating_sub(chrome);
+    if cols(text) <= budget {
+        return (budget > 0).then(|| format!(" {text} "));
+    }
+    (budget > cols(TOOL_HEADER_ELLIPSIS)).then(|| format!(" {} ", clip_cols(text, budget)))
+}
 
 /// Split one wrapped input row into spans, styling the parts inside
 /// `highlights` with [`SEARCH_HIGHLIGHT`] — the Ctrl+R match preview
@@ -1029,7 +1056,7 @@ pub fn render_live_with_preview(
     // frame and lost the head of the description with it.
     if let Some(label) = app
         .viewed_agent()
-        .and_then(|run| agent_view_rule_label(&run.description, bx.frame.width))
+        .and_then(|run| composer_rule_label(&run.description, bx.frame.width))
     {
         // The label as a lit chip — the theme's accent under the on-accent
         // ink, its padding spaces inside the fill — with a bare border cell
