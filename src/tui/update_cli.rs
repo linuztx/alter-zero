@@ -29,6 +29,19 @@ use alter_zero::update;
 
 use super::config;
 
+/// The file this process runs from, with links resolved — the binary the
+/// update replaces and whose install method it judges. Linux's
+/// `current_exe` already reads through a link; macOS's names the path the
+/// program was started by, which through an `az` link in another directory
+/// is the link's, and the update would land beside it
+/// (`docs/distribution/update.md`). A path that no longer resolves (the
+/// binary replaced under a running process) is kept as it was read.
+#[cfg(unix)]
+pub(crate) fn running_binary() -> std::io::Result<std::path::PathBuf> {
+    let exe = std::env::current_exe()?;
+    Ok(std::fs::canonicalize(&exe).unwrap_or(exe))
+}
+
 /// Native Windows has no release installer. Direct users to the ZIP or
 /// their source checkout without making a network request.
 #[cfg(windows)]
@@ -57,7 +70,7 @@ pub(crate) fn run() -> i32 {
     let bin = super::startup::bin_name();
     let package = env!("CARGO_PKG_NAME");
     let current = env!("CARGO_PKG_VERSION");
-    let exe = match std::env::current_exe() {
+    let exe = match running_binary() {
         Ok(path) => path,
         Err(err) => {
             eprintln!("{bin} update: cannot tell where this binary is: {err}");

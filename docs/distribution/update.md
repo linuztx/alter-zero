@@ -104,7 +104,8 @@ command is `{bin} update` — the program named as it was run, `az update` for
 a session started as `az` (`docs/cli/cli.md` *The program's name*) — unless a
 JavaScript package manager installed the binary: then it is the manager's
 own — `npm install -g @linuztx/alter-zero@latest` and kin,
-`update::update_command(bin, update::package_manager(current_exe))`
+`update::update_command(bin, update::package_manager(exe))`, where `exe` is
+the running binary with links resolved, as the subcommand reads it below
 (`docs/distribution/npm.md` *Updating*) — because `alter-zero update`
 refuses such an install. There is no self-updater on
 native Windows: the notice points to the Windows ZIP on the linked release
@@ -210,7 +211,12 @@ alter-zero v0.2.0 is out — this is v0.1.0. Installing it over /home/me/.local/
   …the installer's own output…
 ```
 
-What it does, in order:
+What it does, in order, to the binary it runs from with links resolved
+(`tui::update_cli::running_binary`): Linux's `current_exe` reads through a
+link already, but macOS's names the path the program was started by, so
+through an `az` link in another directory every judgement below — the
+build directory, the package manager, the directory to install into —
+would be made about the link, and the release would land beside it.
 
 1. **Refuses a build directory.** `update::is_cargo_build_dir` recognises
    `…/target/debug/alter-zero`, `…/target/release/alter-zero` and

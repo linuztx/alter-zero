@@ -126,6 +126,10 @@ release heading when a version is cut.
   `red: parameter not set`. It now says which option was wrong, and that
   nothing was installed.
 
+- **`update` replaces the binary a link points to.** On macOS, run through
+  a link in another directory, such as an `az` you linked by hand, it
+  installed the release beside the link instead of over the binary.
+
 ## [0.22.0] - 2026-12-07
 
 ### Added

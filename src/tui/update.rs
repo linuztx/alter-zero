@@ -145,7 +145,7 @@ impl Session<'_> {
         #[cfg(unix)]
         let command = &update::update_command(
             &super::startup::bin_name(),
-            std::env::current_exe()
+            super::update_cli::running_binary()
                 .ok()
                 .and_then(|exe| update::package_manager(&exe)),
         );
