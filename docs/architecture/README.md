@@ -4,11 +4,13 @@ How the app is put together: the design and its invariants, the module map,
 the async event loop, and the inline viewport's frame pipeline — how
 committed rows, the live region and the overlays reach the terminal. Read
 [design.md](design.md) before changing anything under `src/tui/`, `src/term.rs`
-or the live-region geometry in `src/ui/layout.rs`.
+or the live-region geometry in `src/ui/layout.rs`, and
+[tui-design.md](tui-design.md) before changing anything a user sees.
 
 | Page | What it covers | Code |
 | --- | --- | --- |
 | [design.md](design.md) | The whole design: the inline TUI's runtime model, the four invariants (one stdin reader, prefix-stable wrap, content-anchored viewport, tool/overlay interleaving), data flow, known limits | `src/lib.rs`, `src/app/types.rs`, `src/ui/layout.rs`, `src/ui/wrap.rs`, `src/stream/mod.rs` |
+| [tui-design.md](tui-design.md) | The design language everything on screen follows: building from the sibling, the colour roles and glyphs, page anatomy and families, hint dialects, keys, cells, the live region, copy, and every page with the sibling it was built from. `CLAUDE.md` loads it whole | `src/ui/theme.rs`, `src/ui/palette.rs`, `src/ui/model_view.rs`, `src/ui/*_view.rs`, `src/ui/tests/tui_design.rs` |
 | [windows.md](windows.md) | Native Windows console startup, captured PowerShell, process lifetime and verification | `src/term.rs`, `src/subprocess.rs`, `src/tui/headless.rs` |
 | [module-layout.md](module-layout.md) | Where every module lives in `src/app/`, `src/ui/`, `src/tui/` and `src/stream/`, and how the splits kept every public path | `src/app/mod.rs`, `src/ui/mod.rs`, `src/tui/mod.rs`, `src/stream/mod.rs`, `tests/api_surface.rs` |
 | [async-rewrite.md](async-rewrite.md) | The tokio `select!` loop: its sources, the frame scheduler, and why it replaced the blocking loop | `src/tui/event_loop.rs`, `src/frame.rs` |

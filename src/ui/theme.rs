@@ -5,7 +5,9 @@
 //! re-size here, never inline at a call site. That rule is a project convention
 //! (AGENTS.md); the consts each feature owns are described in its own doc, e.g.
 //! `docs/screen/status-indicator.md`, `docs/screen/footer.md`, `docs/screen/toast.md`,
-//! `docs/input/shortcuts.md`.
+//! `docs/input/shortcuts.md`. Which of them a new page, cell or band reaches
+//! for — the glyphs that mean one thing everywhere, the colour roles, the
+//! insets and windows, each family's hint — is `docs/architecture/tui-design.md`.
 //!
 //! The **colours** are accessor functions rather than consts: each names a
 //! *role* (`tool_ok_color()` — a finished tool's bullet; `menu_selected_color()`

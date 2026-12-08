@@ -1,0 +1,509 @@
+# TUI design guide
+
+The design language of everything Alter Zero draws, so that a new page, cell
+or band reads as part of the same app. Each rule names the code that carries
+it and the page that says why. `CLAUDE.md` loads this page into every coding
+session beside `AGENTS.md`; any other reader reads it before changing
+`src/ui/`, a page's keys in `src/app/`, or what `src/tui/` paints.
+`ui::tests::tui_design` holds it to the code (*Keeping this page true*).
+Where the code breaks a rule here, follow the rule, not the code
+(*Known drift*).
+
+## Build from the sibling
+
+Nothing on screen is designed twice; that is why the app looks like one
+thing. Before you build a page, a cell or a band:
+
+1. **Find its family and closest sibling** in *Every page* (cells and bands:
+   *The transcript*, *The live region*).
+2. **Read the sibling** — builder, tests, `theme.rs` section, doc page — and
+   build from the same helpers and consts. The page kit is
+   `src/ui/model_view.rs` (named for the first picker; every page uses it),
+   with `ui::header::page_title_line`, `view_flow::render_framed_tail` and
+   `layout::view_height`.
+3. **Wire it where the sibling is wired**: grep the sibling's `App` field
+   (`archive_confirm` for `/archive`) across `src/` and add your arm beside
+   each hit — the key router, the region's paint, the flow, the cursor, the
+   Ctrl+B hint, the viewport's height, the paste router — in the same order.
+4. **Say whose it is.** The module header and its `theme.rs` section name the
+   sibling and what it lends (`archive_view`: *"The `/export` page's frame"*).
+5. **Reuse; never fork.** Widen a helper or give it a parameter; never copy a
+   builder to change three lines. A family's look changes in every member or
+   in none.
+6. **New vocabulary is a decision.** A glyph, colour role, size, key or hint
+   wording no sibling has gets its reason in the feature's doc page and its
+   rule here, in the same commit. Where codex or Claude Code has the same
+   thing, match its words and look unless a rule here says otherwise.
+
+## The screen
+
+Inline: finished content is committed to the terminal's own scrollback and
+never repainted; only the live region at the bottom is redrawn.
+
+```
+  …scrollback: the banner, then every committed cell
+● Reading 2 files…                                 ┐ the strip, only while
+  ⎿  src/ui/theme.rs                               │ something is live: running
+                                                   │ cells, ● Thinking…, a reply's
+⣤⣀⣀⣀ Hatching… (3s · ↓ 1.2k tokens · esc to interrupt) last line; the status line
+  ⎿  Tip: …                                        │ and what hangs off it;
+                                                   │ queued messages; the toast,
+❯ a message queued for after this turn             │ straight above the box
+  Copied last message to clipboard                 ┘
+─────────────────────────────── fix the wrap bug ─  the composer; its top rule
+❯ type here                                         carries the thread's title
+──────────────────────────────────────────────────
+  gpt-5.5 medium · ~/src/alter-zero             auto  the footer, or one band
+```
+
+- A page replaces the box and nothing else: the strip keeps its rows above
+  it, squeezed first (`layout::view_split`), so a page opened mid-turn hides
+  nothing of the turn.
+- At most one band sits below the box — the `/` palette, `@` files, `$`
+  skills, `?` shortcuts — and displaces the footer; the Ctrl+R search line,
+  the Esc-Esc hint and the `!` shell hint take the footer's own slot. What
+  sits below the box is reserved below it, so the box and caret never move.
+- A modal (the permission prompt, the ask modal) replaces the whole region,
+  never the cells that raised it. The pagers — Ctrl+O, Ctrl+D, `/resume`,
+  `/diff` — take the alternate screen.
+- A new strip element or band joins exactly one shared sum (`ui::hang_rows`,
+  `ui::menu_rows`, `live::strip_lines`), counted by the builder that paints
+  it, so reserved and painted rows agree; the box keeps `LIVE_MIN_HEIGHT` and
+  the preview gives way first (`docs/architecture/strip-flow.md`).
+
+## Tokens
+
+Every glyph, string and size a renderer draws is a `const` in
+`src/ui/theme.rs`, in the section of the feature that owns it; every colour
+is an accessor there over the active theme's `Palette` (`src/ui/palette.rs`).
+No glyph, word, size or `Color` literal at a call site: a new colour is a new
+role filled in **every** theme table, plus its accessor
+(`docs/rendering/theme.md`).
+
+### Colour
+
+Reach for the role, then for the accessor a sibling already uses.
+
+| role | what wears it |
+| --- | --- |
+| `text` | the reply, typed text, a tool's output, the slider's knob (`ai_color()`) |
+| `text_muted` | a list row not selected, a settings value (`model_id_color()`) |
+| `dim` | everything secondary: subtitles, descriptions, counters, hints, placeholders, the `⎿` corner, a toast, a waiting or running bullet, a settled summary (`tool_dim_color()`; `model_meta_color()` and `menu_dim_color()` over it) |
+| `border` | every rule (`border_color()`) |
+| `user_fg` / `user_bg` | the user's message on its muted bubble |
+| `selection_bg` | `/resume`'s selected row |
+| `accent` | what is selected or acted on: a selection, a hint's key, the system `●`, the footer's model, inline code (`menu_selected_color()`); the title gradient's near end |
+| `on_accent` | ink on an `accent` chip: the ↓-focused footer chip, the composer rule's label, Ctrl+D's role chip |
+| `link` | a link, a list marker; the title gradient's far end |
+| `success` | done or accepted: a finished tool's `●`, `✔`/`✓`, a diff's `+`, the cwd (`tool_ok_color()`) |
+| `error` | someone said no or something broke: a failed tool, a rejection, a diff's `-`, shell mode, a page's error (`error_color()`) |
+| `warning` | attention while nothing has failed: waiting for input, retrying or offline, a gauge past its first threshold, an unanswered question (`status_retry_color()`) |
+| `purple` | reasoning: `Thinking for`, the thinking and speed modes (`status_thinking_color()`) |
+| `diff_add_bg` / `diff_del_bg` | an added or removed row's ground |
+| `diff_add_mark_bg` / `diff_del_mark_bg` | the characters that actually changed |
+| `pulse_dim` | the low point of the `pulse` spinner's breath |
+| `code` | the syntax theme of code blocks and file cells |
+
+- **A status is a fact, not an alert.** Colour only the mark the eye hunts
+  for (`✔` green; its word and `◯` dim). A gauge or bar turns amber, then red
+  (`USAGE_WARN_PERCENT`, `USAGE_FULL_PERCENT`).
+- **Only a resolution lands as colour, and only on the bullet.** A running
+  bullet is dim and blinks, in the strip alone, at one width
+  (`docs/rendering/tool-pulse.md`); a message's text keeps its ink whatever
+  its bullet says. A toast's failure is the softened `toast_error_color()`,
+  a page's is `error_color()`.
+- **Secondary text is the `dim` role.** `Modifier::DIM` appears once, on a
+  removed diff row's text (`ui::file_cell`).
+- **Modifiers**: bold for a title, a bullet, the selected row's label, the
+  characters a filter matched, the task in progress, markdown's strong;
+  italic for a thought and markdown's emphasis; underline for exactly a
+  link's clickable run; reverse for the Ctrl+R match (`SEARCH_HIGHLIGHT`);
+  strike for a completed task.
+- **A page title wears the title dress**: bold, washed `accent` → `link`
+  across its width (`ui::header::page_title_line`), as the status verb does.
+  A modal's title is bold accent; nothing else is a flat accent title.
+
+### Glyphs
+
+Each glyph means one thing everywhere; reuse its const, never retype it.
+
+| glyph | means | consts |
+| --- | --- | --- |
+| `❯` | where you are: the composer's prompt and a user's message, a search line, the highlighted row of a page with no search line; one per page | `PROMPT`, `USER_BULLET`, `MODEL_PROMPT`, `HOOKS_MARKER`, `PERMISSION_MARKER` |
+| `→` | the highlighted row under a `❯` search line, and in a band | `MODEL_MARKER`, `MENU_MARKER` |
+| `●` | a cell's bullet, coloured by what it is: reply, system, error, tool state | `AI_BULLET`, `SYSTEM_BULLET`, `ERROR_BULLET`, `TOOL_BULLET` |
+| `⎿` | a result or detail hung under a header or the status line | `TOOL_RESULT_PREFIX`, `TIP_LABEL` |
+| `…` | cut, or still under way (`Running…`); one character, never `...` | `TOOL_HEADER_ELLIPSIS`, `TOOL_MORE_PREFIX` |
+| `·` | between facts on one row, spaced | `FOOTER_SEPARATOR` |
+| `—` | before a consequence or next step, spaced: `Checkpoints off — {reason}` | |
+| `✓` | the active model, the current level | `MODEL_ACTIVE_MARK` |
+| `✔` `◯` | on and off, configured and not; `✔` done | `LOGIN_CONFIGURED_MARK`, `LOGIN_UNCONFIGURED_MARK` |
+| `⚠` | caution: `⚠ not trusted` | `HOOKS_UNTRUSTED_BADGE` |
+| `↑` `↓` | rows a window hides (`↑ 3 more above`); in the status line, tokens in and out | `HOOKS_UP_MARKER`, `HOOKS_DOWN_MARKER` |
+| `≈` | an estimate, not a count the provider gave | `SUMMARY_ESTIMATE_MARK` |
+| `!` | shell | `SHELL_BULLET` |
+| `─` `╌` `╭` | a frame's rule; the permission body's dashed rule; a rounded box | `VIEW_RULE`, `PERMISSION_BODY_RULE`, `DEVICE_BOX_TOP_LEFT` |
+| `♥` | a support or community page's title | `DONATE_HEART` |
+
+A feature's own set stays its own: the tasks' `◻ ◼ ✔` and `› blocked by`,
+the ask chips' `☐ ☒`, the effort track's `●━◉─○`, `/resume`'s `›`, the agent
+tree's `├ └ │`, the theme swatches' `●`.
+
+### Geometry
+
+- **Two columns** is the left inset of everything — rows, titles, hints, the
+  footer, a toast (`INDENT`, `MODEL_INDENT`, `MENU_INDENT`, `FOOTER_INDENT`).
+  A list's detail hangs under its names at `MODEL_DETAIL_INDENT`; the modals
+  inset one column (`PERMISSION_INDENT`).
+- **Windows are short and centred** on the selection
+  (`menu::centered_window`): five rows (`SETTINGS_MENU_MAX_ROWS`,
+  `HOOKS_MENU_MAX_ROWS`, `MENU_MAX_COMMANDS`, `FILE_MENU_MAX_ROWS`), seven
+  for `/model` (`MODEL_MENU_MAX_ROWS`), ten for `/theme`
+  (`THEME_MENU_MAX_ROWS`), three on a compact page (`COMPACT_LIST_ROWS`).
+- **Columns hold still**: a column is sized from every row it could show,
+  never the visible window or one row's text (the `/settings` value column,
+  `/usage`'s one bar length). Every frame of a spinner, mascot or ripple is
+  one width.
+- **Width is display columns** (`wrap::cols`), never `chars().count()`, and
+  every painted cell goes through `term::visible_cells`
+  (`docs/rendering/table-streaming.md`).
+- **Text a user must read whole wraps** (`model_view::model_wrapped_rows`,
+  titles and subtitles too); a one-row element is cut with a `…`
+  (`wrap::ellipsize`, `wrap::clamp_spans`; a path from its start,
+  `wrap::ellipsize_start`), never silently (`truncate_cols`), the `…` against
+  its word. A row too narrow gives up whole clauses in a fixed order.
+- Assistant markdown wraps with `wrap::wrap_text` (prefix-stable, AGENTS.md
+  invariant 2); what a user or a command typed keeps its spaces
+  (`wrap::wrap_output`); a field sizes through `layout::text_field_width`.
+
+## Pages
+
+A composer-replacing page — picker, menu, confirmation, form, read-only
+page — is drawn in the composer's place.
+
+```
+──────────────────────────────────────────────
+  Settings                                     title, in the title dress
+  Changes take effect at once and persist …    what a choice changes, dim
+                                               one blank row between blocks
+  ❯                                            the search line, if it filters
+
+  → Hide thinking        false                 the window: `→` under the `❯`
+    Verbose output       false
+    (1/23)                                     the counter, under the names
+
+    Hide the model's chain-of-thought …        the highlighted row's detail
+
+  Type to search · Enter/Space to change …     the hint, always last
+──────────────────────────────────────────────
+```
+
+- **One line builder; its length is the height.** `<name>_view_lines`
+  builds the page rule to rule, `layout::view_height` reserves its `len()`,
+  `view_flow::render_framed_tail` paints it bottom-anchored, and a
+  `flow_page` arm signs its flow. `archive_view` is the shortest whole
+  example.
+- **The frame hugs its content** (`docs/architecture/view-flow.md`):
+  `model_view::model_rule` above and below, blocks joined by exactly one
+  blank row — none against a rule, none stacked.
+- **A header names the page**: a picker's title over one dim line saying what
+  a choice changes and how far it reaches (`model_view::picker_header`); the
+  boxed and menu pages' title over a blurb one blank row down. Both wrap,
+  never cut.
+- **The selection is one colour**: marker, number and label in
+  `model_selected_color()`, the label bold (`model_view::marked_row_head`);
+  other rows a marker-wide blank and `model_id_color()`; numbers,
+  descriptions and meta `model_meta_color()`.
+- **Detail goes under the list**: the `(n/total)` counter
+  (`model_view::list_counter_line`) and the highlighted row's description,
+  never a description per row. Where the width allows, a preview drawn by the
+  real renderer sits beside the list instead (`model_view::PreviewLayout`).
+- **Nothing to choose** is a dim placeholder in the list's place
+  (`THEME_NO_MATCH`, `MODEL_LOADING`, `model_view::placeholder_window`).
+  Never open an empty page: a command with nothing to show raises an info
+  toast and opens nothing (`Nothing to export`).
+- **No text entry, no cursor**: the hardware cursor hides and its seat
+  follows the highlighted row (`ui::cursor_visible`). A field brings the
+  caret back, seated on the row found in the built page
+  (`model_view::view_prompt_row`), never a constant.
+
+### The families
+
+- **Search-line pickers** — `/model`, `/settings`, `/skills`, `/login`'s
+  lists, `/plugins`' list, and the previewed `/theme`, `/mascot`, `/spinner`:
+  `model_view::picker_page` over `picker_header`, the `❯` search line
+  (`model_view::search_line`), the window, counter, detail and hint. Typing
+  filters; `/settings` and `/skills` match a row's description too.
+- **Menus** — `/hooks`, `/mcp`, the startup review, `/export`, `/secrets`,
+  `/worktree`, the ↓ manager, `/login`'s questions: no search line, the `❯`
+  on the highlighted row, short answer lists numbered (`1. Yes`).
+- **Boxed pages** — `/donate`, `/sponsor`, `/discord`: a `♥` and the title, a
+  dim blurb, numbered rows each over its value in a rounded box, the
+  highlighted box in the accent, a caution only where a mistake can't be
+  undone; copying keeps the page open, with a toast.
+- **Info pages** — `/context`, `/usage`: read-only, usable mid-turn;
+  freshness reads `updated 3m ago` or `refreshing…`.
+- **Confirmations** — `/archive`, `/worktree`'s removal: the question as the
+  title, what it does as the dim line under it, the safe answer first and
+  highlighted, so an Enter straight away changes nothing.
+- **Forms** — `/login`'s key and server pages, `/secrets`' form, `/mcp`'s
+  client form: a field per row, introduced by what it asks for; a secret is
+  masked in the builder, never at paint time; a failure stays on the page.
+- **A question is not a list**: two or three rows asking *how*
+  (`Select login method`) get a title, no filter, a hidden cursor.
+- **Modals** — the permission prompt, the ask modal: one builder for rows
+  and the cursor's seat; the two queue behind each other.
+- **Pagers** — Ctrl+O, Ctrl+D, `/resume`, `/diff`: a spaced-capitals title
+  (`T R A N S C R I P T`) or the page's title, a body that scrolls (Ctrl+O
+  marks past its end with `~`), hint rows at the foot.
+
+### Short terminals and long pages
+
+- A page taller than its region shows its tail, bottom-anchored, and its
+  hidden top **flows** into scrollback (`ui::view_flow`), signed on its rows,
+  or on what it is of if it ticks between keys (`FlowSign::Frozen`). While a
+  page flows, commits wait (AGENTS.md invariant 4).
+- A page whose choice sits near its top **sheds rows before it would flow**
+  (`model_view::first_page_that_fits`): descriptions to one row, then
+  description, preview and counter go and the list becomes
+  `COMPACT_LIST_ROWS` between `↑`/`↓` overflow slots
+  (`model_view::compact_page_with_header`), then the header, then the
+  `compact_page` ladder down to the search line alone — or, on a page with no
+  search line, its title in that seat.
+- A page that opens on the first frame (the startup review, the
+  open-elsewhere notice) never flows — a purge rebuild then would wipe the
+  terminal's own scrollback — so it sheds.
+
+### Hints
+
+The hint is a page's last block, on one row: a hint too wide drops whole
+clauses, least needed first, and keeps the key that closes
+(`EFFORT_HINT_SHORT`); one whose every clause must stay breaks between
+clauses (`REVIEW_HINT_SEPARATOR`). Five dialects ship; write your sibling's.
+
+| dialect | shape | where |
+| --- | --- | --- |
+| spoken | dim `{Key} to {verb}` joined by ` · `; `Enter`, `Esc`, `Tab` capitalised, `↑/↓` | `/settings`, `/theme`, `/mascot`, `/spinner`, `/effort`, `/hooks`, `/mcp`, the startup review, the ↓ manager, `/login`'s forms, `/plugins`' pages |
+| terse | dim `{key} {verb}` joined by two spaces; lower-case, `↑↓` | `/login`'s lists and wait pages, the boxed pages, `/secrets`, `/export`, `/archive`, `/worktree`, `/context`, `/usage` |
+| keyed | each key in the accent beside its dim label, joined by ` · ` | the modals (`Esc to cancel · Tab to amend`), `/resume`, `/diff`, the open-elsewhere notice, the `?` band, the banner |
+| pager | lower-case `{key} to {verb}` three spaces apart | Ctrl+O, Ctrl+D (`TOOL_VIEW_HINT_KEYS`) |
+| in-cell | parenthesised, lower-case, after what it acts on | `(ctrl+o to expand)`, `(↓ to manage)`, the status line's `esc to interrupt` |
+
+A page keeps one dialect on every screen. A hint names keys in the order a
+user reaches for them — move, act, leave — and says what each does *now*
+(`esc to edit prev` while Esc would backtrack), from the predicate the key
+arm uses. It never names a key the page doesn't take.
+
+### Keys
+
+A page owns **every** key while it is open — routed near the top of
+`App::on_key()` in precedence order — so nothing reaches the composer behind
+it.
+
+- Opening a page closes the bands (`shortcuts_open`, `command_menu`,
+  `file_search`, `skill_picker`) and any primed backtrack.
+- ↑/↓ move and wrap at the ends of a list; Home/End jump; a slider stops at
+  its ends.
+- Enter acts on the highlighted row; Space toggles a switch (on a page of
+  switches Enter does too); a digit on a numbered list picks its row.
+- Typing filters a search-line picker; a page without one binds letters
+  (`c` copy, `r` refresh, `x` stop) only to what it shows.
+- Esc clears a search first, then goes back one screen, then closes; a modal
+  takes it as no. Ctrl+C closes a page and never quits from one (the startup
+  review, before the session runs, is the exception).
+- Ctrl+O and Ctrl+D reach their overlays over a modal and an info page
+  (`App::on_key_overlay_toggle`), and the return repaints byte for byte.
+- The page returns an `Action` for the boundary to run; it starts no work
+  itself, and using it mid-turn leaves the turn running.
+
+## The transcript
+
+History is a sequence of **cells**, one blank row after each (a `!` command
+sits flush on its output), each opening on its bullet's two columns and
+wrapping under it (`INDENT`, `BULLET_WIDTH`).
+
+- **Messages** (`ui::message_lines`): the user's words as typed on the muted
+  bubble behind `❯`; the reply's markdown behind `●`
+  (`docs/rendering/markdown.md`); a system notice behind the accent `●`; a
+  failure behind the red `●`; a `!` command behind the red `!`.
+- **A tool cell** is a bold `● Name(args)` over a `⎿` result
+  (`ui::tool_header_lines`). The bullet is its state: dim while it waits
+  (`⎿ Waiting…`), blinking grey while it runs, then green or red. A path
+  follows the path display rule (`docs/tools/tools.md`); a long header is
+  cut at `TOOL_HEADER_MAX_ROWS` rows on `…`.
+- **Output folds, counted in the unit Ctrl+O shows**: a settled command shows
+  `TOOL_FOLD_ROWS` rows over `… +N lines (ctrl+o to expand)` — or one more
+  row whole, since a hint must not cost the row it hides; a file cell peeks
+  `FILE_PEEK_LINES`; a `!` command never folds. A cell never grows when it
+  settles.
+- **Live things settle into facts**: `● Thinking…` becomes a dim,
+  bullet-less `Thought for 1m 5s · 1.5k tokens`; a group's `● Reading 2
+  files…` becomes `Read 2 files (ctrl+o to expand)`; a turn ends on
+  `Hatched for 12s` (`docs/rendering/thinking-stream.md`,
+  `docs/tools/tool-groups.md`).
+- **A resolution is said where it happened**: a red `⎿ User rejected write to
+  hello.py`; a dim `⎿` note for an allow the user didn't give; a hook's block
+  as a red cell naming the hook and its file; a background shell's or
+  agent's end as a green or red `●` notice where the model read it.
+- **A committed row never changes**, text or colour (AGENTS.md invariant 2);
+  what still moves lives in the strip until it settles, and streaming text
+  is flushed before a tool or a thought (invariant 4).
+- A cell's builder is pure over `(item, width)`; a picture is reserved by
+  the builder and drawn at the boundary (`docs/rendering/images.md`); a link
+  is one OSC 8 run whose dress covers exactly the clickable text
+  (`docs/rendering/links.md`).
+
+## The live region
+
+- **The status line**: the session's spinner, a verb from `STATUS_VERBS` in
+  the title gradient under a shimmer, then its metrics in parentheses joined
+  by ` · `, ending `esc to interrupt` (`STATUS_INTERRUPT_HINT`); amber while
+  offline. Rows hang off it on `⎿` — the offline ripple, the compaction row,
+  the task checklist, a tip after `TIP_DELAY` — in one slot sized by
+  `ui::hang_rows` (`docs/screen/status-indicator.md`).
+- **A toast** (`App::toast`) is one row straight above the box, dim, or
+  softened red for a failure, cleared by time. It confirms or refuses; it
+  never asks, never enters `history`, and nothing is refused silently
+  (`docs/screen/toast.md`).
+- **A band**: rows on `→ ` or its blank (`MENU_MARKER`, `MENU_INDENT`), the
+  whole selected row in the accent, a centred window over a dim `(n/total)`
+  (`ui::menu_rows`). The `?` band is a grid of accent keys over dim labels
+  (`docs/input/shortcuts.md`).
+- **The footer** is one row: the model in the accent, its thinking and speed
+  modes in purple, the cwd green, the context gauge dim, then amber, then
+  red, `· N shells`; the permission mode is pinned right and warms with its
+  autonomy, and only the left chain is `…`-cut (`docs/screen/footer.md`).
+- The region is never blanked to repaint it: commits ride inside the
+  synchronized frame (`docs/architecture/flicker.md`).
+
+## Copy
+
+- **Sentence case.** No closing period on a title, row, label, hint,
+  placeholder or toast; a description or blurb of whole sentences ends on
+  one. A confirmation's title is its question.
+- **Titles**: `Select {thing}` for a picker (`Select theme`), a noun for a
+  place (`Settings`, `Context usage`). The subtitle says what a choice
+  changes and how far it reaches (`The interface's colours — applies in
+  every directory`).
+- **Tense follows state**: under way is the -ing form and `…` (`Running…`,
+  `Loading models…`); settled is the past tense (`Ran 1 shell command`,
+  `Thought for 3s`). A state that fills a row is capitalised; one trailing a
+  value is lower-case (`updated 3m ago`, `refreshing…`).
+- **Empty and failed**: no matches read `No matching {things}`; an empty list
+  names where to add one (`No skills found. Add one at:`); a failure reads
+  `Couldn't {verb}` on a page, `{Thing} failed: {reason}` in a toast and
+  `Failed to {verb}: {reason}` in a committed notice, a refusal `Can't
+  {verb}: {why}`. Name the negative (`◯ unconfigured`) and the fix (`ollama
+  serve`); feedback is never called an error.
+- **Toasts**: a switch reads `Label: value` (`Theme: {name}`); a copy
+  `Copied {what} to clipboard`; a reason follows `: `, a next step ` — `.
+- **Names** in a notice are double-quoted (`Agent "…" finished · 4s`); a
+  slash command keeps its slash; a key is spelled as the hints on the same
+  surface spell it.
+- **Numbers** are humanized: `45s`, `1m 30s`, `1.5k tokens`, `updated 3m ago`
+  (`model_view::age_text`), `resets in 1d 23h · Tue 2:36 PM`; a limit is
+  whole (`2m`); a count agrees with its noun (`1 line`); `>99%` and `<1%`
+  for nearly all or none.
+- The app names itself through `alter_zero::APP_NAME`, never a literal.
+
+## Motion and frames
+
+- Nothing draws on its own: a state change calls `frame.schedule_frame()`,
+  and what moves by the clock alone — a spinner, a blink, an age, a preview —
+  books its next frame through `ui::animation_frame_in()`, so a still screen
+  books none (`docs/performance/idle-cpu.md`).
+- Nothing animates under an overlay or in a committed copy, and an unseeded
+  `App` never animates; a new always-on animation is pinned off in
+  `scripts/smoke/lib.sh`, as `ALTER_ZERO_TIPS=0` is.
+- What moves at 32 ms is keyed on content, never rows (`FlowSign::Frozen`),
+  and chrome reacts to *that* a key was taken, never to *which*.
+
+## Every page
+
+The sibling each page was built from, the hint it writes and the page that
+says why. A new page adds its row in the same commit.
+
+| module | page | family, built from | hint | doc |
+| --- | --- | --- | --- | --- |
+| `archive_view` | `/archive` | confirmation, `export_view` | terse | `docs/sessions/archive.md` |
+| `ask_view` | ask modal | modal, `permission_view` | keyed | `docs/tools/ask.md` |
+| `background_view` | ↓ manager | menu (the first) | spoken | `docs/tools/background.md` |
+| `classifier_view` | Ctrl+D, Tab | pager, `context_view` | pager | `docs/tools/permissions.md` |
+| `config_review_view` | startup review | menu, `hooks_view`; sheds | spoken | `docs/config/config-review.md` |
+| `context_usage_view` | `/context` | info, `donate_view` | terse | `docs/context/context-usage.md` |
+| `context_view` | Ctrl+D | pager, Ctrl+O's | pager | `docs/context/context.md` |
+| `diff_view` | `/diff` | pager, workbench | keyed | `docs/slash-commands/diff.md` |
+| `discord_view` | `/discord` | boxed, `sponsor_view` | terse | `docs/slash-commands/discord.md` |
+| `donate_view` | `/donate` | boxed (the first), `hooks_view` | terse | `docs/slash-commands/donate.md` |
+| `effort_view` | `/effort` | slider in the picker frame | spoken | `docs/slash-commands/effort.md` |
+| `export_view` | `/export` | menu, `donate_view` | terse | `docs/slash-commands/export.md` |
+| `hooks_view` | `/hooks` | menu, `background_view` | spoken | `docs/extensions/hooks-menu.md` |
+| `login_view` | `/login` | pickers, questions, forms, waits | terse; forms spoken | `docs/providers/chatgpt.md` |
+| `mascot_view` | `/mascot` | previewed picker, `theme_view` | spoken | `docs/screen/mascot.md` |
+| `mcp_view` | `/mcp` | menu, `hooks_view` | spoken | `docs/extensions/mcp.md` |
+| `model_view` | `/model` | picker (the first) | none: `Model Name:` | `docs/llm/model-cache.md` |
+| `open_elsewhere_view` | open elsewhere | notice; sheds | keyed | `docs/sessions/session-lock.md` |
+| `permission_view` | permission prompt | modal (the first) | keyed | `docs/tools/permissions.md` |
+| `plugins_view` | `/plugins` | picker, ask chips; pages `mcp_view` | mixed; pages spoken | `docs/extensions/plugins.md` |
+| `resume_view` | `/resume` | pager picker | keyed | `docs/sessions/resume.md` |
+| `secrets_view` | `/secrets` | menu and form, `donate_view` | terse | `docs/slash-commands/secrets.md` |
+| `settings_view` | `/settings` | picker, `model_view` | spoken | `docs/config/settings.md` |
+| `skills_view` | `/skills` | previewed picker | mixed | `docs/extensions/skills.md` |
+| `spinner_view` | `/spinner` | previewed picker, `theme_view` | spoken | `docs/screen/spinner.md` |
+| `sponsor_view` | `/sponsor` | boxed, `donate_view` | terse | `docs/slash-commands/sponsor.md` |
+| `theme_view` | `/theme` | previewed picker (the first) | spoken | `docs/rendering/theme.md` |
+| `usage_view` | `/usage` | info, `context_usage_view` | terse | `docs/slash-commands/usage.md` |
+| `worktree_view` | `/worktree` | menu, confirmation, `export_view` | terse | `docs/sessions/worktree.md` |
+
+Outside the `*_view` modules: the bands (`ui::menu`), the footer and toast
+(`ui::footer`), the status line (`ui::status`), the checklist (`ui::tasks`)
+and the Ctrl+O transcript (`ui::transcript`).
+
+## Known drift (do not copy)
+
+Code that breaks a rule above. Fix it when you touch it; never cite it.
+
+- Hints: `/skills` and the `/plugins` list join terse words with ` · ` and
+  capitalised keys; the permission prompt (`ctrl+e` after `Esc` and `Tab`)
+  and the open-elsewhere notice (`r to retry` beside `r retry`) mix two
+  spellings; `MCP_SERVER_HINT` reads `Esc to back`; `/diff` paints its keys
+  in `ai_color()`.
+- `/skills`, `/plugins` and `/worktree` paint page errors in
+  `toast_error_color()`; the modals use `Color::Reset` for text.
+- The ↓ manager and `/mcp`'s actions don't bold the selected label, and the ↓
+  manager seats its cursor in the far corner.
+- `/plugins`' removals open on the action, not the safe answer (as codex's
+  do; `docs/extensions/plugins.md`).
+- Literals that belong in `theme.rs`: words in `/worktree`, `/resume`, the
+  ask modal and `/diff`; box corners in `hooks_view` and `background_view`.
+- Silent `truncate_cols` cuts in the modals, `ui::menu` and
+  `background_view`; `wrap::ellipsize` keeps a space before its `…`
+  (`live::composer_rule_label` trims it); `+1 lines` and `1 tokens` are
+  reachable.
+- Ten copies of the frame's block-join loop and four keyed-hint builders wait
+  for a shared helper; the `>99%`/`<1%` rule is written twice.
+- `HOOKS_EMPTY` and the pagers' empty lines (`TOOL_VIEW_EMPTY`) end on a
+  period.
+- Comments that lag: `ToolStatus::Running` says blue, `BG_MARKER` calls
+  itself the resume picker's `❯`, the `/login` code says `✓` where the row
+  shows `✔`, and `docs/rendering/theme.md` says only `/skills` among the
+  filter pickers has a title.
+
+## Keeping this page true
+
+This page changes in the commit that changes what it describes, or it
+teaches the drift it exists to prevent. `ui::tests::tui_design` fails the
+`cargo test --lib ui::` loop when a `*_view` module has no row in *Every
+page*, a `Palette` role is missing from *Colour*, a code span names what the
+tree no longer has, or the page outgrows 40 KiB: keep the rule here and the
+reasons on the feature's page.
+
+Testing what a user sees: build on plain lines and a `Buffer`, read back
+with `plain()` and `row()` (`src/ui/tests/mod.rs`); a page's states live in
+`src/ui/tests/`, its keys in `src/app/tests/`. Every state of a framed page
+passes `assert_frame_hugs_content()`, its title `wears_the_title_dress()`; a
+shedding page walks every height from 1 up at a narrow and a wide width
+(`assert_sheds_to_its_search_line()` and `assert_caret_on_search_line()` for
+a picker). Colour is asserted by role under `ui::with_theme`, never by RGB.
+A visible change runs its smoke phase (`scripts/smoke.sh <id>`;
+`139-shortpages` for short terminals), and a new page gets one.

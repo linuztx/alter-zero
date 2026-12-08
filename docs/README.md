@@ -9,7 +9,9 @@ the page that explains it, as a repo-root path such as
 
 Which command to run after a change, the rules every change follows and how
 the code fits together at a glance are not here — they are
-[`AGENTS.md`](../AGENTS.md), which `CLAUDE.md` imports.
+[`AGENTS.md`](../AGENTS.md), which `CLAUDE.md` imports together with
+[architecture/tui-design.md](architecture/tui-design.md), the rules everything
+on screen follows.
 
 **Using Alter Zero rather than changing it?** The [user guides](guides/README.md)
 cover installing and updating, a first session, connecting a model, everyday
@@ -20,12 +22,16 @@ use and extending the agent. Every other folder here is design notes.
 1. [architecture/design.md](architecture/design.md) — the runtime model, its
    four invariants, and the data flow. Breaking an invariant reintroduces a
    whole class of bug.
-2. [architecture/module-layout.md](architecture/module-layout.md) — where each
+2. [architecture/tui-design.md](architecture/tui-design.md) — the TUI's
+   design language: the glyphs, colour roles, page anatomy, keys and words
+   every page, cell and band shares, and the sibling each page was built
+   from. Read it before changing anything a user sees.
+3. [architecture/module-layout.md](architecture/module-layout.md) — where each
    module lives in `src/app/`, `src/ui/`, `src/tui/` and `src/stream/`.
-3. [testing/smoke.md](testing/smoke.md) and
+4. [testing/smoke.md](testing/smoke.md) and
    [testing/dummy-backend.md](testing/dummy-backend.md) — how the terminal
    boundary is tested, and the offline backend every demo runs on.
-4. The folder for the code you are changing, below.
+5. The folder for the code you are changing, below.
 
 ## Folders
 
@@ -65,6 +71,7 @@ For a whole area:
 | `src/wake.rs`, a thread that waits on something that changes | [performance/idle-cpu](performance/idle-cpu.md) |
 | `src/term.rs`, `src/term/` | [architecture/design](architecture/design.md) (invariants 1 and 3), [architecture/flicker](architecture/flicker.md), [architecture/overlay-repaint](architecture/overlay-repaint.md), [screen/mascot-animation](screen/mascot-animation.md) (`anchor`), [rendering/images](rendering/images.md) (`query`) |
 | `src/app/`, `src/ui/`, `src/tui/`, `src/stream/` as a whole | [architecture/module-layout](architecture/module-layout.md) — one row per file |
+| Anything a user sees: `src/ui/`, a page's keys in `src/app/`, what `src/tui/` paints | [architecture/tui-design](architecture/tui-design.md) first, then the feature's own page |
 | `src/ui/layout.rs`, `src/ui/live.rs` | [architecture/design](architecture/design.md), [architecture/strip-flow](architecture/strip-flow.md) |
 | `src/ui/view_flow.rs`, any composer-replacing page | [architecture/view-flow](architecture/view-flow.md) |
 | `src/markdown.rs`, `src/highlight.rs`, `src/ui/stream_render.rs` | [rendering/markdown](rendering/markdown.md), [architecture/slow-stream](architecture/slow-stream.md) |
@@ -306,6 +313,7 @@ message — is the page of that name below.
 | [transcript-navigation](rendering/transcript-navigation.md) | rendering |
 | [troubleshooting](guides/troubleshooting.md) | guides |
 | [tty-detach](tools/tty-detach.md) | tools |
+| [tui-design](architecture/tui-design.md) | architecture |
 | [unfinished-replies](llm/unfinished-replies.md) | llm |
 | [update](distribution/update.md) | distribution |
 | [updating](guides/updating.md) | guides |
@@ -332,7 +340,9 @@ message — is the page of that name below.
   each file it explains.
 - A page that no longer matches the code is a bug. When behaviour changes,
   update its page — and [architecture/design.md](architecture/design.md) when
-  the change is architectural.
+  the change is architectural, and
+  [architecture/tui-design.md](architecture/tui-design.md) when it adds or
+  changes something pages, cells or bands share.
 - A change a user will notice — a command, key, flag, setting, file location,
   sign-in or install step — also updates the guide in [guides/](guides/) that
   tells users about it. Guides are written for people using the app: what to
