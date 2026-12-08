@@ -71,8 +71,7 @@ pub(crate) struct InputHistoryStore {
 
 impl InputHistoryStore {
     pub(crate) fn new() -> Self {
-        let path = std::env::var_os("ALTER_ZERO_HISTORY_FILE")
-            .map(PathBuf::from)
+        let path = alter_zero::env_paths::var("ALTER_ZERO_HISTORY_FILE")
             .or_else(|| config_home().map(|dir| dir.join("history.jsonl")));
         Self {
             path,

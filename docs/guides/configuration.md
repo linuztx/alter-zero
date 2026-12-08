@@ -45,7 +45,9 @@ Alter Zero writes no log files. Temporary files for each session go to
 
 Many choices are kept for the directory you started Alter Zero in, so each
 project keeps its own. "Directory" means the exact folder: `~/app` and
-`~/app/src` are remembered separately.
+`~/app/src` are remembered separately. Moving into another checkout with
+`/worktree` keeps them: the session goes on with the choices of the directory
+you started in, and a change you make there is saved for it.
 
 | Remembered per directory | Remembered for you everywhere |
 | --- | --- |
@@ -187,7 +189,9 @@ servers for a run.
 ## Environment variables
 
 A variable applies to the run you start with it and is never saved. Switches
-are turned off with `0`, `false`, `no` or `off`.
+are turned off with `0`, `false`, `no` or `off`. A relative path is read from
+the folder the run started in (the `-C` folder, if you gave one), and stays
+there when `/worktree` moves the session to another checkout.
 
 **Where things are kept**
 
@@ -198,6 +202,7 @@ are turned off with `0`, `false`, `no` or `off`.
 | `ALTER_ZERO_SESSIONS_DIR` | Where conversations are saved |
 | `ALTER_ZERO_HISTORY_FILE` | The input history file |
 | `ALTER_ZERO_CHECKPOINTS_DIR` | Where checkpoint snapshots go |
+| `ALTER_ZERO_WORKTREES_DIR` | Where `/worktree` makes new worktrees ([Sessions](saving-and-resuming.md#work-in-a-separate-worktree)) |
 | `ALTER_ZERO_SKILLS_DIR` | The one folder skills are read from, replacing every other location |
 | `ALTER_ZERO_AGENTS_DIR` | The one folder agent definitions are read from |
 | `ALTER_ZERO_PLUGINS_DIR` | Where plugins are kept |

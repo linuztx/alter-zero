@@ -102,6 +102,11 @@ impl App {
         if self.view == View::Conversation && self.export_picker.is_some() {
             return self.on_key_export_picker(key);
         }
+        // …and the `/worktree` page, its sibling with screens of its own.
+        // See `docs/sessions/worktree.md`.
+        if self.view == View::Conversation && self.worktree_page.is_some() {
+            return self.on_key_worktree_page(key);
+        }
         // …and the `/effort` slider, which has no text entry either. See
         // `docs/slash-commands/effort.md`.
         if self.view == View::Conversation && self.effort_picker.is_some() {

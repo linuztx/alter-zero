@@ -50,8 +50,11 @@ bring that model back without touching the entry. So two instances in one
 directory each keep, and each resume, their own model; the entry only ever
 moves on a `/model` pick.
 
-"A directory" is the process cwd exactly as `permissions.json` keys it
-(`Session::cwd`, not the git root): `repo/` and `repo/src` are two entries.
+"A directory" is the one the run started in, exactly as the kernel reports
+it (`Session::started_in`, not the git root): `repo/` and `repo/src` are two
+entries. It is the process cwd until a `/worktree` switch moves the session
+into another checkout of the repository, which keeps the key where it was, so
+a worktree goes on with the project's choices (`docs/sessions/worktree.md`).
 
 ## `config.json`
 

@@ -1137,6 +1137,26 @@ fn an_mcp_prompt_reads_as_the_call_it_is_about() {
 }
 
 #[test]
+fn after_a_worktree_switch_the_rule_names_the_directory_it_is_kept_for() {
+    // The footer names the checkout the session moved into, while the rules
+    // stay with the directory the run started in (docs/sessions/worktree.md):
+    // option 2 names that one, where the rule is kept.
+    let mut app = pending_mcp();
+    app.set_session_info("dummy_model_name", "~/.alter-zero/worktrees/1a2b/tests");
+    app.set_rules_dir(Some("~/Codes/tests".to_string()));
+    let text = rows(&app, 76, 30);
+    let option = text
+        .iter()
+        .position(|r| r.contains("2. Yes, and don't ask again"))
+        .expect("option 2");
+    assert_eq!(
+        text[option + 1].trim_end(),
+        "      in ~/Codes/tests",
+        "{text:?}"
+    );
+}
+
+#[test]
 fn the_mcp_marker_and_description_are_dim() {
     // `(MCP)` is a badge, not the call: it wears the description's colour so
     // the eye lands on the tool (`docs/extensions/mcp.md`).

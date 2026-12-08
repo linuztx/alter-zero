@@ -266,10 +266,13 @@ impl ModelSession {
     /// Resolve the whole model configuration from the environment, the saved
     /// selection and the provider table, and build the backend it names. The
     /// precedence is dotenv's: a real env var beats `config.json`, which beats
-    /// the provider file's default.
+    /// the provider file's default. `project` is the per-directory key the
+    /// selection is saved under (`Session::started_in`); the system prompt
+    /// names `cwd`.
     #[allow(clippy::too_many_arguments)] // the loop's full shared-attachment set
     pub(crate) fn resolve(
         cwd: &Path,
+        project: &str,
         home: Option<&Path>,
         // `providers.toml` (the table and what was wrong with the user's
         // layer) and the key store, as bootstrap read them for the launch
@@ -363,7 +366,7 @@ impl ModelSession {
         // own entry, or — launched in for the first time — the last selection
         // made anywhere, pinned as this directory's own right here so a later
         // switch elsewhere never moves it.
-        let project = cwd.display().to_string();
+        let project = project.to_string();
         let settings_path = config::settings_file_path();
         let saved = config::adopt_selection(settings_path.as_deref(), &project);
         let saved_provider = saved.as_ref().map(|s| s.provider.clone());

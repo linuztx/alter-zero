@@ -12,6 +12,38 @@ release heading when a version is cut.
 
 ## [Unreleased]
 
+### Added
+
+- **`/worktree` works in a separate git worktree of the repository.** Carry
+  the conversation on in a new worktree, or start a new one there, while your
+  own checkout stays exactly as it was: the new worktree checks out the commit
+  you're on with a detached HEAD, under `~/.alter-zero/worktrees`
+  (`ALTER_ZERO_WORKTREES_DIR` moves it), and the session lands in the same
+  subdirectory, with a note telling the model where it is now, which directory
+  the conversation so far refers to, and to make a branch before committing on
+  a detached HEAD. Your settings, permission rules, model choice and the
+  skills, MCP servers and plugins you turned off stay those of the directory
+  you started in. **Browse worktrees** lists every checkout of the repository
+  with its branch, its changes and its newest conversation, to switch to,
+  resume there, copy its path or remove; removing asks first and leaves git to
+  refuse a worktree with uncommitted work. Esc, or quitting, cancels a
+  worktree being made, hooks and all, and nothing they run can take over the
+  terminal. The conversation you leave stays saved where it was
+  (`docs/sessions/worktree.md`).
+
+### Fixed
+
+- **The exit hint resumes in the directory the session ran in.** After a
+  `-C` launch or a `/worktree` switch, the `Resume this session with:`
+  command now includes `-C <dir>`, since `--resume` resumes wherever it is
+  run and the shell is still where it was.
+
+- **herdr brings a session back in the directory it ran in.** After `-C` or a
+  `/worktree` switch, the resume command herdr keeps for the pane starts with
+  `-C <dir>` too. A restore no longer resumes the conversation where the
+  pane's shell is, where its edits would land in the wrong checkout
+  (`docs/cli/herdr.md`).
+
 ## [0.22.0] - 2026-12-07
 
 ### Added

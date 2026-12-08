@@ -69,6 +69,7 @@ mod transcript;
 mod transcript_navigation;
 mod usage_view;
 mod view_flow;
+mod worktree_view;
 mod wrap;
 
 /// Turn a synthetic rooted path into an absolute path on the test host.

@@ -889,6 +889,7 @@ pub fn cursor_visible(app: &App) -> bool {
         || app.sponsor_page.is_some()
         || app.discord_page.is_some()
         || app.export_picker.is_some()
+        || app.worktree_page.is_some()
         || app.effort_picker.is_some()
         || app.context_usage.is_some()
         || app.usage_page.is_some()
@@ -1233,6 +1234,12 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
     // …and the read-only `/export` page, its sibling (docs/slash-commands/export.md).
     if app.export_picker.is_some() {
         let lines = super::export_view::export_view_lines(app, area.width);
+        return menu_marker_seat(&lines, area);
+    }
+    // …and the `/worktree` page, on its highlighted `❯` — or after its hint
+    // while git works and nothing is highlighted (docs/sessions/worktree.md).
+    if app.worktree_page.is_some() {
+        let lines = super::worktree_view::worktree_view_lines(app, area.width, area.height);
         return menu_marker_seat(&lines, area);
     }
     // The `/effort` slider has no `❯` row: what its keys move is the knob,

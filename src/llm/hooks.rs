@@ -1958,8 +1958,8 @@ impl HookSink for CommandHooks {
 /// `{config_home}/hooks.json`. Mirrors how every other config file resolves.
 #[must_use]
 pub fn hooks_file_path(config_home: Option<&Path>) -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("ALTER_ZERO_HOOKS_FILE") {
-        return Some(PathBuf::from(path));
+    if let Some(path) = crate::env_paths::var("ALTER_ZERO_HOOKS_FILE") {
+        return Some(path);
     }
     config_home.map(|dir| dir.join("hooks.json"))
 }

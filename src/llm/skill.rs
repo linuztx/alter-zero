@@ -409,9 +409,7 @@ pub fn resolved_skill_roots(cwd: &Path, config_home: Option<&Path>) -> Vec<PathB
 /// variable is read, shared by [`resolved_skill_roots`] (which it replaces the
 /// roots of) and [`resolved_builtin_skills_dir`] (which it switches off).
 fn override_dir() -> Option<PathBuf> {
-    std::env::var_os("ALTER_ZERO_SKILLS_DIR")
-        .map(PathBuf::from)
-        .filter(|dir| !dir.as_os_str().is_empty())
+    crate::env_paths::var("ALTER_ZERO_SKILLS_DIR").filter(|dir| !dir.as_os_str().is_empty())
 }
 
 /// One `skill` call's arguments — the skill name, and nothing else.
