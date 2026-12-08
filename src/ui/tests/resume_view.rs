@@ -927,6 +927,20 @@ fn scrolled(mut app: App, scroll: usize) -> App {
 }
 
 #[test]
+fn a_stopped_render_gives_up_its_transcript() {
+    // The preview's worker renders while its token says the transcript is
+    // still wanted, and stops, with nothing, once it is not.
+    let job = SessionTranscriptJob::new(resume_preview_width(80), &PathDisplay::VERBATIM);
+    let cancel = crate::stream::CancelToken::new();
+    let whole = job
+        .render_until(&conversation(), &cancel)
+        .expect("rendered while wanted");
+    assert_eq!(whole.len(), page_of(&conversation(), 80).len());
+    cancel.cancel();
+    assert!(job.render_until(&conversation(), &cancel).is_none());
+}
+
+#[test]
 fn the_preview_pages_the_whole_conversation_under_the_sessions_title() {
     // The picker's frame — its title, rule and two hint rows where the
     // list's were — round the transcript the Ctrl+O pager would show, inset

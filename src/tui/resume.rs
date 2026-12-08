@@ -33,6 +33,7 @@ use alter_zero::app::{
 use alter_zero::checkpoint;
 use alter_zero::cli;
 use alter_zero::session::{self, Rollout, SessionSummary};
+use alter_zero::stream::CancelToken;
 use alter_zero::ui::{self, SessionTranscript, SessionTranscriptJob};
 
 use super::session_lock::{self, OpenElsewhere, SessionLock};
@@ -72,9 +73,36 @@ pub(crate) const RESUME_TAIL_BYTES: u64 = 1024 * 1024;
 pub(crate) type ExcerptResult = (u64, PathBuf, ResumeExcerpt);
 
 /// A worker's answer for the transcript preview: the picker it was asked
-/// for (its round), the session file, the width it rendered at, and the
-/// transcript — `None` when the file could not be read.
-pub(crate) type PreviewResult = (u64, PathBuf, u16, Option<SessionTranscript>);
+/// for (its round), the session file, the width it rendered at, and what
+/// came of it.
+pub(crate) type PreviewResult = (u64, PathBuf, u16, PreviewRender);
+
+/// What came of a transcript preview's read.
+pub(crate) enum PreviewRender {
+    /// The transcript — `None` when the file could not be read.
+    Done(Option<SessionTranscript>),
+    /// Stopped before the end, because nobody wanted it any more.
+    Stopped,
+}
+
+/// The read the previews' one worker is out on: for which picker (its
+/// round), which session at which width, and the token that stops it.
+pub(crate) struct PreviewRead {
+    round: u64,
+    path: PathBuf,
+    width: u16,
+    cancel: CancelToken,
+}
+
+impl PreviewRead {
+    /// Whether this read is still the one wanted: the open picker's (its
+    /// `round`), and the read its preview wants (`wish`,
+    /// [`PreviewPage::wanted`]).
+    fn wanted(&self, round: u64, wish: Option<&(PathBuf, u16)>) -> bool {
+        self.round == round
+            && wish.is_some_and(|(path, width)| *path == self.path && *width == self.width)
+    }
+}
 
 /// What the boundary holds for the picker's transcript preview: the rows the
 /// app pages but never keeps, from Ctrl+T until the preview closes
@@ -91,6 +119,17 @@ pub(crate) struct PreviewPage {
 }
 
 impl PreviewPage {
+    /// The read this preview still needs — its session at the width last
+    /// asked — while it holds no transcript at that width and its file was
+    /// not found `unreadable` (one is not read again).
+    fn wanted(&self, unreadable: bool) -> Option<(PathBuf, u16)> {
+        let held = self
+            .page
+            .as_ref()
+            .is_some_and(|page| page.width() == self.asked);
+        (!held && !unreadable).then(|| (self.path.clone(), self.asked))
+    }
+
     /// The transcript held, if a worker has rendered one.
     pub(crate) fn page(&self) -> Option<&SessionTranscript> {
         self.page.as_ref()
@@ -420,12 +459,21 @@ fn read_excerpt_within(path: &Path, tail: u64) -> ResumeExcerpt {
 /// The whole conversation of the rollout at `path`, rendered by `job` — the
 /// transcript preview's read, run on a worker (`docs/sessions/resume.md`).
 /// A picture whose file is gone since reserves no rows
-/// (`docs/rendering/images.md`). `None` for a file [`read_rollout`] cannot
-/// read.
-fn read_transcript(path: &Path, job: &SessionTranscriptJob) -> Option<SessionTranscript> {
-    let rollout = read_rollout(path)?;
+/// (`docs/rendering/images.md`). `Done(None)` for a file [`read_rollout`]
+/// cannot read; `Stopped` once `cancel` says nobody wants it any more,
+/// checked before the read and between the items it renders.
+fn read_transcript(path: &Path, job: &SessionTranscriptJob, cancel: &CancelToken) -> PreviewRender {
+    if cancel.is_cancelled() {
+        return PreviewRender::Stopped;
+    }
+    let Some(rollout) = read_rollout(path) else {
+        return PreviewRender::Done(None);
+    };
     super::view::recheck_pictures(&rollout.items);
-    Some(job.render(&rollout.items))
+    job.render_until(&rollout.items, cancel)
+        .map_or(PreviewRender::Stopped, |page| {
+            PreviewRender::Done(Some(page))
+        })
 }
 
 /// Read + parse the rollout at `path` in one pass, a line at a time
@@ -515,53 +563,91 @@ impl Session<'_> {
     pub(crate) fn load_resume_transcript(&mut self, path: PathBuf) {
         let width = ui::resume_preview_width(self.term.screen().width);
         self.resume_preview = Some(PreviewPage {
-            path: path.clone(),
+            path,
             asked: width,
             page: None,
         });
-        self.render_resume_transcript(path, width);
+        self.settle_resume_transcript();
     }
 
-    /// Read the rollout at `path` and render its transcript `width` columns
-    /// wide on a worker, which answers on the loop's channel with this
-    /// picker's round ([`Session::on_resume_preview`]). The theme and the
-    /// link display are this thread's, taken now.
-    fn render_resume_transcript(&self, path: PathBuf, width: u16) {
+    /// Bring the previews' one worker in line with what the preview wants
+    /// ([`PreviewPage::wanted`]). Out on a read nobody wants any more — an
+    /// older picker's, a session or a width passed, a preview closed — it is
+    /// stopped, and its answer, soon after, settles again. Free, it starts
+    /// the wanted read: the rollout read and its transcript rendered, then
+    /// answered on the loop's channel with this picker's round
+    /// ([`Session::on_resume_preview`]). So a burst of Ctrl+T presses or
+    /// resizes holds one conversation's render at a time, and the newest
+    /// wish never waits on a passed one to finish. The theme and the link
+    /// display are this thread's, taken now.
+    fn settle_resume_transcript(&mut self) {
+        let unreadable = self
+            .app
+            .resume_picker
+            .as_ref()
+            .and_then(|picker| picker.preview.as_ref())
+            .is_some_and(|preview| preview.state == ResumePreviewState::Unreadable);
+        let wish = self
+            .resume_preview
+            .as_ref()
+            .and_then(|held| held.wanted(unreadable));
+        if let Some(out) = &self.preview_read {
+            if !out.wanted(self.resume_round, wish.as_ref()) {
+                out.cancel.cancel();
+            }
+            return;
+        }
+        let Some((path, width)) = wish else {
+            return;
+        };
         let round = self.resume_round;
+        let cancel = CancelToken::new();
+        self.preview_read = Some(PreviewRead {
+            round,
+            path: path.clone(),
+            width,
+            cancel: cancel.clone(),
+        });
         let tx = self.preview_tx.clone();
         let job = SessionTranscriptJob::new(width, self.app.path_display());
         std::thread::spawn(move || {
-            let page = read_transcript(&path, &job);
-            let _ = tx.send((round, path, width, page));
+            // Always an answer, which frees the worker: a read that panicked
+            // must not strand every later preview. It reads as unreadable.
+            let render = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                read_transcript(&path, &job, &cancel)
+            }))
+            .unwrap_or(PreviewRender::Done(None));
+            let _ = tx.send((round, path, width, render));
         });
     }
 
-    /// A worker rendered a session's transcript: held, and shown, when it is
-    /// the session the open preview asked for at the width last asked —
-    /// any other answer (an older picker's, a preview closed or moved on
-    /// since, a width a resize has passed) is dropped.
-    pub(crate) fn on_resume_preview(&mut self, (round, path, width, page): PreviewResult) {
-        if round != self.resume_round {
-            return;
+    /// The worker answered: a transcript is held, and shown, when it is the
+    /// session the open preview asked for at the width last asked — any
+    /// other answer (an older picker's, a preview closed or moved on since,
+    /// a width a resize has passed, a read stopped) is dropped. Either way
+    /// the worker is free, and what the preview wants now starts.
+    pub(crate) fn on_resume_preview(&mut self, (round, path, width, render): PreviewResult) {
+        self.preview_read = None;
+        if let PreviewRender::Done(page) = render
+            && round == self.resume_round
+            && let Some(held) = self
+                .resume_preview
+                .as_mut()
+                .filter(|held| held.path == path && held.asked == width)
+        {
+            let state = if page.is_some() {
+                ResumePreviewState::Ready
+            } else {
+                ResumePreviewState::Unreadable
+            };
+            if self.app.set_resume_preview(&path, state) {
+                held.page = page;
+            } else {
+                self.resume_preview = None;
+            }
+            self.frame.schedule_frame();
         }
-        let Some(held) = self
-            .resume_preview
-            .as_mut()
-            .filter(|held| held.path == path && held.asked == width)
-        else {
-            return;
-        };
-        let state = if page.is_some() {
-            ResumePreviewState::Ready
-        } else {
-            ResumePreviewState::Unreadable
-        };
-        if self.app.set_resume_preview(&path, state) {
-            held.page = page;
-        } else {
-            self.resume_preview = None;
-        }
-        self.frame.schedule_frame();
+        self.settle_resume_transcript();
     }
 
     /// Keep the held transcript in step with the picker, at its draw: let it
@@ -570,26 +656,24 @@ impl Session<'_> {
     /// under it (the old one shows until then).
     pub(crate) fn follow_resume_preview(&mut self) {
         let width = ui::resume_preview_width(self.term.screen().width);
-        let Some(held) = self.resume_preview.as_mut() else {
-            return;
-        };
-        let shown = self
-            .app
-            .resume_picker
-            .as_ref()
-            .and_then(|picker| picker.preview.as_ref())
-            .filter(|preview| preview.path == held.path);
-        match shown {
-            None => self.resume_preview = None,
-            Some(preview)
-                if held.asked != width && preview.state != ResumePreviewState::Unreadable =>
-            {
-                held.asked = width;
-                let path = held.path.clone();
-                self.render_resume_transcript(path, width);
+        if let Some(held) = self.resume_preview.as_mut() {
+            let shown = self
+                .app
+                .resume_picker
+                .as_ref()
+                .and_then(|picker| picker.preview.as_ref())
+                .filter(|preview| preview.path == held.path);
+            match shown {
+                None => self.resume_preview = None,
+                Some(preview)
+                    if held.asked != width && preview.state != ResumePreviewState::Unreadable =>
+                {
+                    held.asked = width;
+                }
+                Some(_) => {}
             }
-            Some(_) => {}
         }
+        self.settle_resume_transcript();
     }
 
     /// Ctrl+A in the picker: put the session at `path` away, or say in the
@@ -645,6 +729,8 @@ impl Session<'_> {
     /// conversation — leave the overlay and catch up, the Ctrl+O return.
     pub(crate) fn close_resume_picker(&mut self) -> std::io::Result<()> {
         self.resume_preview = None;
+        // A preview read still out is stopped.
+        self.settle_resume_transcript();
         // A bare `--resume` boot held its `SessionStart` for the pick; with
         // none made, the fresh conversation it lands in is the one that
         // begins, so its `startup` fires now, in the background
@@ -662,8 +748,10 @@ impl Session<'_> {
     /// failed read leaves the current conversation unharmed under a red notice
     /// (codex). Either way the overlay closes and the inline view catches up.
     pub(crate) fn resume_session(&mut self, path: PathBuf) -> std::io::Result<()> {
-        // The picker closes either way, its preview with it.
+        // The picker closes either way, its preview with it, and a preview
+        // read still out is stopped.
         self.resume_preview = None;
+        self.settle_resume_transcript();
         // The lock before the read, so what is read is what this process will
         // extend: read first, and the holder could append and quit in between,
         // leaving a stale read whose next rewrite drops what it wrote.
@@ -1253,10 +1341,53 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = write_rollout(dir.path(), &dated("12345678"), "12345678");
         let job = SessionTranscriptJob::new(40, &alter_zero::app::PathDisplay::default());
-        let page = read_transcript(&path, &job).expect("a readable session");
+        let wanted = CancelToken::new();
+        let PreviewRender::Done(Some(page)) = read_transcript(&path, &job, &wanted) else {
+            panic!("a readable session renders");
+        };
         assert_eq!(page.width(), 40);
         assert_eq!(page.entry_starts(), [0], "one message, one entry");
-        assert!(read_transcript(&dir.path().join("gone.jsonl"), &job).is_none());
+        assert!(matches!(
+            read_transcript(&dir.path().join("gone.jsonl"), &job, &wanted),
+            PreviewRender::Done(None)
+        ));
+        // A read nobody wants any more stops, and says so rather than
+        // calling the session unreadable.
+        let unwanted = CancelToken::new();
+        unwanted.cancel();
+        assert!(matches!(
+            read_transcript(&path, &job, &unwanted),
+            PreviewRender::Stopped
+        ));
+    }
+
+    /// The previews' worker out on `path` at `width` for picker `round`.
+    fn read_out(round: u64, path: &str, width: u16) -> PreviewRead {
+        PreviewRead {
+            round,
+            path: PathBuf::from(path),
+            width,
+            cancel: CancelToken::new(),
+        }
+    }
+
+    #[test]
+    fn the_worker_is_wanted_while_its_read_is_the_open_previews_wish() {
+        let wish = (PathBuf::from("s"), 80);
+        assert!(read_out(7, "s", 80).wanted(7, Some(&wish)));
+        assert!(
+            !read_out(6, "s", 80).wanted(7, Some(&wish)),
+            "an older picker's"
+        );
+        assert!(
+            !read_out(7, "s", 120).wanted(7, Some(&wish)),
+            "a width passed"
+        );
+        assert!(
+            !read_out(7, "t", 80).wanted(7, Some(&wish)),
+            "another session"
+        );
+        assert!(!read_out(7, "s", 80).wanted(7, None), "a preview closed");
     }
 
     /// `f` copies a conversation another alter-zero holds, and each of the
@@ -1293,5 +1424,34 @@ mod tests {
         );
         std::fs::remove_file(&pasted).expect("the holder's rewind");
         assert!(message.images[0].is_file(), "the fork lost its picture");
+    }
+
+    /// A preview of `path` asked at `asked` columns, holding a transcript
+    /// rendered at `shown` columns, if any.
+    fn preview_page(path: &str, asked: u16, shown: Option<u16>) -> PreviewPage {
+        PreviewPage {
+            path: PathBuf::from(path),
+            asked,
+            page: shown.map(|width| {
+                SessionTranscriptJob::new(width, &alter_zero::app::PathDisplay::default())
+                    .render(&[])
+            }),
+        }
+    }
+
+    #[test]
+    fn a_preview_wants_its_session_at_the_width_last_asked() {
+        // Until a transcript at that width is held: none yet, or an older
+        // width's, which shows meanwhile.
+        let wanted = Some((PathBuf::from("s"), 80));
+        assert_eq!(preview_page("s", 80, None).wanted(false), wanted);
+        assert_eq!(preview_page("s", 80, Some(120)).wanted(false), wanted);
+        assert_eq!(preview_page("s", 80, Some(80)).wanted(false), None);
+    }
+
+    #[test]
+    fn an_unreadable_session_is_not_read_again() {
+        assert_eq!(preview_page("s", 80, None).wanted(true), None);
+        assert_eq!(preview_page("s", 80, Some(120)).wanted(true), None);
     }
 }

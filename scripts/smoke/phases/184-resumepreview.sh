@@ -12,7 +12,10 @@
 #   1. Ctrl+T opens the preview at the end: the last item and 100%, the
 #      first question scrolled off; Home brings the top and 0%;
 #   2. at 80 columns the long answer wraps; widened to 120 it is one row;
-#   3. Esc is the list again, and Ctrl+T, Enter resume the session: the
+#   3. Esc, then Ctrl+T and a narrowing back to 80 at once: whether the
+#      narrowing lands while the first read is out (it waits for that one,
+#      the previews' only worker) or after, the 80-column render is shown;
+#   4. Esc is the list again, and Ctrl+T, Enter resume the session: the
 #      conversation repainted inline.
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
@@ -70,7 +73,19 @@ tmux resize-window -t "$S184" -x 120 -y 24
 p184_wide="$(wait_pane 5 "$S184" -F "$P184_LONG")"
 dump "widened to 120 — the long answer on one row" "$p184_wide"
 
-# 3. Back to the list, then resume from the preview.
+# 3. A narrowing right after Ctrl+T: the transcript at the new width.
+keys "$S184" Escape
+wait_for 5 "$S184" -F "Type to search" || fail "Esc did not bring the list back"
+keys "$S184" C-t
+tmux resize-window -t "$S184" -x 80 -y 24
+wait_for 5 "$S184" -F "item 40" || fail "Ctrl+T then a narrowing showed no transcript"
+keys "$S184" Home
+# The top shown, with the long answer wrapped again.
+p184_narrow() { pane_has "$S184" -F "❯ the first question" && ! pane_has "$S184" -F "$P184_LONG"; }
+poll 5 p184_narrow || fail "the transcript was not rendered again at 80 columns"
+dump "Ctrl+T, then narrowed to 80 — rendered at 80" "$(pane "$S184")"
+
+# 4. Back to the list, then resume from the preview.
 keys "$S184" Escape
 p184_list="$(wait_pane 5 "$S184" -F "Type to search")"
 dump "Esc — the list again" "$p184_list"

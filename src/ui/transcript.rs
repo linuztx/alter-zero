@@ -766,22 +766,38 @@ impl SessionTranscriptJob {
     /// items go through (`transcript_item_into`), entries and all.
     #[must_use]
     pub fn render(&self, items: &[HistoryItem]) -> SessionTranscript {
+        self.render_until(items, &crate::stream::CancelToken::new())
+            .unwrap_or_default()
+    }
+
+    /// [`render`](Self::render), stopped between two items once `cancel` is
+    /// cancelled — nobody wants this transcript any more — with nothing to
+    /// show for it.
+    #[must_use]
+    pub fn render_until(
+        &self,
+        items: &[HistoryItem],
+        cancel: &crate::stream::CancelToken,
+    ) -> Option<SessionTranscript> {
         super::palette::with_theme(self.theme, || {
             crate::links::with_target_display(self.links, || {
                 let mut rows = CachedLines::default();
                 let mut entries = Vec::new();
                 let mut walk = EntryWalk::default();
                 for item in items {
+                    if cancel.is_cancelled() {
+                        return None;
+                    }
                     let at = rows.len();
                     let shape = transcript_item_into(&mut rows, item, self.width, &self.paths);
                     walk.item(&mut entries, at, shape.content, &shape.cells);
                 }
                 walk.flush(&mut entries);
-                SessionTranscript {
+                Some(SessionTranscript {
                     rows,
                     entries,
                     width: self.width,
-                }
+                })
             })
         })
     }

@@ -276,6 +276,9 @@ pub(crate) struct Session<'t> {
     preview_tx: tokio::sync::mpsc::UnboundedSender<resume::PreviewResult>,
     preview_rx: tokio::sync::mpsc::UnboundedReceiver<resume::PreviewResult>,
     resume_preview: Option<resume::PreviewPage>,
+    /// The read the previews' one worker is out on, if any: a wish made
+    /// meanwhile starts at its answer ([`resume::PreviewRead`]).
+    preview_read: Option<resume::PreviewRead>,
     resume_round: u64,
     /// The `/login` workers' channel — a sign-in's device flow
     /// (`docs/providers/copilot.md`) or a local server's connection test

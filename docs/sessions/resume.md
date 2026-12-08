@@ -392,20 +392,33 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   holds no message text, one vast tool output, shows `No messages to show`
   rather than reading further back.
 - `Action::LoadResumeTranscript(path)` → `Session::load_resume_transcript`
-  holds a `PreviewPage { path, asked, page }` for the preview, and a worker
-  reads the rollout (`read_rollout`), looks again for its pictures' files
-  (`recheck_pictures`) and renders its transcript `ui::resume_preview_width`
-  wide with a `ui::SessionTranscriptJob` — the theme and the link display
-  taken on the loop's thread, as the Ctrl+O pager's jobs take them —
-  answering `(round, path, width, transcript)` on a channel of its own.
-  `on_resume_preview` keeps the answer for the session and the width last
-  asked (anything else is dropped, an older picker's by its round) and tells
-  `App::set_resume_preview` — `Ready`, or `Unreadable` for a file it could
-  not read; a frame repaints. The draw (`draw_resume_picker`) follows the
-  preview first (`follow_resume_preview`): the page is let go once the
-  preview no longer shows its session — Esc went back to the list — and
-  asked for again when the screen's width has changed under it, the old one
-  showing until the new one comes (an unreadable file is not read again);
+  holds a `PreviewPage { path, asked, page }` for the preview, whose wish
+  (`PreviewPage::wanted`) is its session at the width last asked until it
+  holds a transcript of that width (none for a file found unreadable). The
+  previews share **one worker** (`settle_resume_transcript`, the read out
+  in `Session::preview_read`): it reads the rollout (`read_rollout`), looks
+  again for its pictures' files (`recheck_pictures`) and renders its
+  transcript `ui::resume_preview_width` wide with a
+  `ui::SessionTranscriptJob` — the theme and the link display taken on the
+  loop's thread, as the Ctrl+O pager's jobs take them — answering
+  `(round, path, width, render)` on a channel of its own. One worker, so a
+  burst of Ctrl+T presses or a dragged resize holds one conversation's
+  render at a time, where a worker each would hold one apiece; a wish made
+  while it is out waits for its answer, and a read nobody wants any more —
+  an older picker's, a session or width passed, a preview or picker closed
+  — is stopped through its `CancelToken`, checked before the read and
+  between the items it renders (`SessionTranscriptJob::render_until`), so
+  its answer, `Stopped`, comes soon and the newest wish starts. A read that
+  panics answers too, as unreadable (`catch_unwind`), and never strands
+  the worker. `on_resume_preview` frees the worker, keeps a finished answer
+  for the session and the width last asked (anything else is dropped, an
+  older picker's by its round), tells `App::set_resume_preview` — `Ready`,
+  or `Unreadable` for a file it could not read — books a frame, and settles
+  again. The draw (`draw_resume_picker`) follows the preview first
+  (`follow_resume_preview`): the page is let go once the preview no longer
+  shows its session — Esc went back to the list — and asked for again when
+  the screen's width has changed under it, the old one showing until the
+  new one comes (an unreadable file is not read again);
   then pending ←/→ steps land against the page's entry starts and the
   window settles against `ui::resume_preview_max_scroll`. Closing the picker
   or resuming drops the page too: it lives only as long as the preview, so
@@ -796,9 +809,9 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   its whole conversation, inset in the list's frame, a long output's
   command pinned over a window deep in it, the window stopping at the end,
   the rule's percentage, the reading, unreadable and empty states, its gaps
-  given up on a short screen, its hints narrowing, and where a session
-  transcript's entries start — and the `ctrl+t` hint, only over a list with
-  rows. `wrap`: `ellipsize_start` keeps a tail by columns.
+  given up on a short screen, its hints narrowing, where a session
+  transcript's entries start, and a render stopped by its token giving up
+  its transcript — and the `ctrl+t` hint, only over a list with rows. `wrap`: `ellipsize_start` keeps a tail by columns.
 - `tui::resume`: a listed session carries its meta line's id, branch and
   repository; the picker reads the checkout it opened in — its repository
   as sessions record it and its top — and none outside one; the
@@ -811,7 +824,10 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   holder has, nor onto a file already there; a file named unlike a
   session has no folder to go back to; and the preview's read renders a
   session's whole conversation at the width asked, or none for a file it
-  can't read.
+  can't read, and stops for a token cancelled; a preview wants its session
+  at the width last asked until it holds that width's transcript, and not
+  once its file proved unreadable; the worker's read stays wanted only for
+  the open picker's round and that wish.
 - `scripts/smoke.sh` Phase 31 (the I/O boundary): with
   `ALTER_ZERO_SESSIONS_DIR` pointed at a temp dir — a turn writes a rollout
   file (meta + user + assistant lines); a second launch's `/resume` picker
@@ -843,8 +859,10 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   exchanges, the first answer one long line, the second forty list items —
   opens under Ctrl+T at its end (the last item, `100%`, the first question
   scrolled off) and Home brings its top (`0%`); the long answer wraps at 80
-  columns and, widened to 120, is rendered again on one row; Esc is the
-  list again, and Ctrl+T, Enter resume the session, repainted inline.
+  columns and, widened to 120, is rendered again on one row; Esc, then
+  Ctrl+T with a narrowing back to 80 at once — whether it lands while the
+  first read is out or after — shows the 80-column render; Esc is the list
+  again, and Ctrl+T, Enter resume the session, repainted inline.
   Phase 118 drives the model side of a resume — a conversation comes back
   on the model its file records, not the directory's current entry
   (`docs/sessions/session-model.md`).

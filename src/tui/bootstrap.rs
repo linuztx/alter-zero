@@ -694,6 +694,7 @@ impl<'t> Session<'t> {
             preview_tx,
             preview_rx,
             resume_preview: None,
+            preview_read: None,
             resume_round: 0,
             paste_dir,
             device_tx,
