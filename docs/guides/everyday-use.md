@@ -192,6 +192,9 @@ those off with **Show tips** in `/settings`.
 - `/clear` empties the conversation and starts a new saved session. The old one
   stays available in `/resume`. It also stops background shells and subagents,
   but keeps your draft, your input history, the model and the permission mode.
+- `/archive` starts over the same way once you confirm, and files the old
+  conversation under **Archived** in `/resume`
+  ([more](saving-and-resuming.md#archive-the-conversation)).
 - `/quit`, or **Ctrl+C** on an empty composer, quits. Alter Zero prints the
   `alter-zero --resume` command that brings the conversation back.
 

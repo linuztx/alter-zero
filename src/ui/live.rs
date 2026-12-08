@@ -899,6 +899,17 @@ pub fn render_live_with_preview(
         super::export_view::render_export_picker(body, buf, app);
         return;
     }
+    // …and the `/archive` confirmation, its sibling. See
+    // `docs/sessions/archive.md`.
+    if app.archive_confirm.is_some() {
+        let [strip, body] = view_split(
+            area,
+            super::archive_view::archive_menu_rows(app, area.width),
+        );
+        render_strip_above(strip, buf, app, stream_preview);
+        super::archive_view::render_archive_confirm(body, buf, app);
+        return;
+    }
     // …and the `/effort` slider, whose page is built for the rows it is
     // given. See `docs/slash-commands/effort.md`.
     if app.effort_picker.is_some() {

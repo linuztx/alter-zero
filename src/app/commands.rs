@@ -111,6 +111,13 @@ pub enum CommandEffect {
     /// like `/context` — it only replaces the composer, and it is live. See
     /// `docs/slash-commands/usage.md`.
     Usage,
+    /// Ask whether to put the conversation away (`/archive`): the
+    /// confirmation page opens, and its Yes has the loop move the file to
+    /// the archive and start a new conversation as `/clear` does. Works
+    /// **mid-turn**, the page warning that the turn will stop; rejected
+    /// with an [`ARCHIVE_EMPTY_NOTICE`] toast before the user has said
+    /// anything. See `docs/sessions/archive.md`.
+    Archive,
     /// Open the `/resume` session picker — or reject with a
     /// [`RESUME_BUSY_NOTICE`] toast while a turn is active (codex blocks it
     /// mid-task; it swaps the whole conversation). See `docs/sessions/resume.md`.
@@ -312,6 +319,13 @@ pub const COMMANDS: &[SlashCommand] = &[
         "usage",
         "Show your subscriptions' usage limits",
         CommandEffect::Usage,
+    ),
+    // The command that puts a conversation away, beside the one that brings
+    // it back (docs/sessions/archive.md). Nothing else starts with `a`.
+    SlashCommand::builtin(
+        "archive",
+        "Archive the conversation and start a new one",
+        CommandEffect::Archive,
     ),
     SlashCommand::builtin("resume", "Resume a saved chat", CommandEffect::Resume),
     // The active model's speed tiers list right after this row
@@ -586,6 +600,20 @@ impl App {
                     Action::Toast(COMPACT_EMPTY_NOTICE.to_string())
                 } else {
                     Action::Compact
+                }
+            }
+            CommandEffect::Archive => {
+                // Asked first, since it takes the conversation off the
+                // screen. Mid-turn it opens too: like /clear it stops the
+                // turn, which the page says before anything happens. With
+                // no input of the user's there is nothing /resume could
+                // list, archived or not (/fork's rule). The *loop* moves
+                // the file only on a Yes (docs/sessions/archive.md).
+                if crate::session::preview_of(&self.history).is_none() {
+                    Action::Toast(ARCHIVE_EMPTY_NOTICE.to_string())
+                } else {
+                    self.open_archive_confirm();
+                    Action::OpenArchiveConfirm
                 }
             }
             CommandEffect::Resume => {

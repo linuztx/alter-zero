@@ -21,7 +21,9 @@
 
 use ratatui::crossterm::event::{Event, KeyEventKind};
 
-use alter_zero::app::{Action, CHECKPOINT_REWOUND_NOTICE, COPY_OK_NOTICE, ToastKind, View};
+use alter_zero::app::{
+    ARCHIVED_NOTICE, Action, CHECKPOINT_REWOUND_NOTICE, COPY_OK_NOTICE, ToastKind, View,
+};
 use alter_zero::checkpoint;
 use alter_zero::clipboard;
 
@@ -336,6 +338,16 @@ impl Session<'_> {
                 // collapses back to the composer on the next draw.
             }
             Action::Export(target) => self.export_conversation(target),
+            Action::OpenArchiveConfirm => {
+                // The pure open already happened (the rows are a const —
+                // nothing to fetch or inject); after_key schedules the frame
+                // (docs/sessions/archive.md).
+            }
+            Action::CloseArchiveConfirm => {
+                // Answered No, or dismissed: nothing to reap; the region
+                // collapses back to the composer on the next draw.
+            }
+            Action::ArchiveConversation => self.archive_conversation()?,
             Action::OpenHooksMenu => self.open_hooks_menu(),
             Action::OpenSkillsMenu => self.open_skills_menu(),
             Action::CloseSkillsMenu => {
@@ -537,6 +549,43 @@ impl Session<'_> {
     /// isolate it from the blank screen, then wipe every subsystem that outlives a
     /// turn and rebuild the screen from nothing.
     fn clear_conversation(&mut self) -> std::io::Result<()> {
+        // SessionEnd(clear) only for a conversation that began here: not for
+        // the one `n` on the open-elsewhere notice clears — shown read-only,
+        // it never began here, so it does not end (docs/sessions/session-lock.md).
+        // The App closed the notice with the slate, so the recorder is what
+        // still knows — read-only until `start_new`, and only a quit lets go
+        // of its own.
+        let began_here = self.recorder.read_only_path().is_none();
+        self.start_over(began_here)
+    }
+
+    /// `/archive`'s Yes (`docs/sessions/archive.md`): put the conversation
+    /// away, then start a new one as `/clear` does. The file moves first —
+    /// synced, so it holds every item recorded — and only a move that
+    /// happened wipes anything: one refused or failed leaves the
+    /// conversation on screen, still recorded where it was, under an error
+    /// toast saying why. Mid-turn the turn is killed as `/clear` kills it, so
+    /// the archived file keeps what had been recorded.
+    fn archive_conversation(&mut self) -> std::io::Result<()> {
+        self.recorder
+            .sync(&self.app.history, self.app.history_generation());
+        if let Err(why) = self.recorder.archive() {
+            self.toast(why, ToastKind::Error);
+            return Ok(());
+        }
+        self.app.conversation_archived();
+        // The recorder names the archived file, written no more, so the
+        // SessionEnd below points at it where it now is.
+        self.start_over(true)?;
+        self.toast(ARCHIVED_NOTICE, ToastKind::Info);
+        Ok(())
+    }
+
+    /// What `/clear` and `/archive` do at the boundary once the App's slate
+    /// is wiped: stop everything the old conversation ran, end it for the
+    /// hooks when `ended` — before the recorder moves on, so the event names
+    /// it — begin the next, and rebuild the screen from nothing.
+    fn start_over(&mut self, ended: bool) -> std::io::Result<()> {
         // `abandon_inflight` cancels + detaches the backend and hands back a
         // fresh channel (never join() on the loop — the interrupt-lag freeze):
         // any stale chunk or ToolStart the dying thread still emits lands on the
@@ -581,12 +630,9 @@ impl Session<'_> {
         // pair for its /clear: SessionEnd(clear) now — before the recorder
         // moves on, so it names the conversation that ended, and bounded, so
         // /clear cannot hang — and SessionStart(clear) in the background once
-        // the new conversation has its id. Not for the conversation `n` on the
-        // open-elsewhere notice clears: shown read-only, it never began here,
-        // so it does not end (docs/sessions/session-lock.md). The App closed
-        // the notice with the slate, so the recorder is what still knows —
-        // read-only until `start_new`, and only a quit lets go of its own.
-        if self.recorder.read_only_path().is_none() {
+        // the new conversation has its id. `/archive` gives the same pair:
+        // the conversation ends and a new one begins, as with /clear.
+        if ended {
             self.models.end_conversation("clear");
         }
         // A cleared conversation starts a fresh session file (codex's /new); the
@@ -682,6 +728,8 @@ impl Session<'_> {
             View::Conversation if self.app.discord_page.is_some() => {}
             // …nor does the `/export` page, its sibling (docs/slash-commands/export.md)…
             View::Conversation if self.app.export_picker.is_some() => {}
+            // …nor the `/archive` confirmation, its sibling (docs/sessions/archive.md)…
+            View::Conversation if self.app.archive_confirm.is_some() => {}
             // …nor the `/effort` slider (docs/slash-commands/effort.md)…
             View::Conversation if self.app.effort_picker.is_some() => {}
             // …nor the `/context` page (docs/context/context-usage.md).

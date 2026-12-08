@@ -14,6 +14,7 @@ pub(super) use super::*;
 use crate::llm::{ReasoningEffort, ServiceTier, SpeedState};
 
 mod agent;
+mod archive;
 mod ask;
 mod background;
 mod backtrack;

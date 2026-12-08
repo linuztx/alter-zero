@@ -44,7 +44,7 @@ use and extending the agent. Every other folder here is design notes.
 | [agents/](agents/) | Subagents: the `Agent` tool, its companion tools, progress, the session view, `agents/*.md` definitions, the `fork` type |
 | [extensions/](extensions/) | Hooks, MCP servers, skills, plugins, and built-ins kept current |
 | [config/](config/) | `/settings`, per-directory state, the project `.alter-zero/` layer, the trust review, `.agents/` |
-| [sessions/](sessions/) | Rollout files and `/resume`, `/fork`, rollout records, filesystem checkpoints, the per-session model |
+| [sessions/](sessions/) | Rollout files and `/resume`, `/fork`, `/archive`, rollout records, filesystem checkpoints, the per-session model |
 | [cli/](cli/) | Flags, `--help`, `--continue`/`--resume`, `[PROMPT]`, headless `-p`, the `mcp` subcommand, running inside herdr |
 | [distribution/](distribution/) | Releases and install scripts, npm, AUR, Docker, the update check, telemetry |
 | [performance/](performance/) | Measured budgets: memory, idle CPU, the idle text layout, input latency, startup, binary size, build time |
@@ -115,6 +115,7 @@ For a whole area:
 | `/compact` | [context/compact](context/compact.md), [context/background-compaction](context/background-compaction.md) |
 | `/context` | [context/context-usage](context/context-usage.md) |
 | `/usage` | [slash-commands/usage](slash-commands/usage.md) |
+| `/archive` | [sessions/archive](sessions/archive.md) |
 | `/resume` | [sessions/resume](sessions/resume.md) |
 | `/model` | [llm/llm](llm/llm.md), [llm/model-cache](llm/model-cache.md) |
 | `/effort` | [slash-commands/effort](slash-commands/effort.md), [llm/reasoning](llm/reasoning.md) |
@@ -152,6 +153,7 @@ For a whole area:
 | Shift+Tab | [tools/permissions](tools/permissions.md) |
 | `r`, `f`, `n`, Esc, `q` on *This conversation is open in another app* | [sessions/session-lock](sessions/session-lock.md) |
 | Ctrl+O, Ctrl+E, Ctrl+A, Ctrl+T, Ctrl+P, Ctrl+N in the `/resume` picker | [sessions/resume](sessions/resume.md) |
+| ↑↓, Enter, **1**/**2**, Esc on *Archive this conversation?* | [sessions/archive](sessions/archive.md) |
 
 ## All pages, A–Z
 
@@ -168,6 +170,7 @@ message — is the page of that name below.
 | [agent-view-streaming](agents/agent-view-streaming.md) | agents |
 | [agents-dir](config/agents-dir.md) | config |
 | [antigravity](providers/antigravity.md) | providers |
+| [archive](sessions/archive.md) | sessions |
 | [ask](tools/ask.md) | tools |
 | [async-rewrite](architecture/async-rewrite.md) | architecture |
 | [aur](distribution/aur.md) | distribution |

@@ -70,7 +70,8 @@ directory before the message.
   which one went, and it's listed under **Archived** instead. There,
   **Ctrl+A** puts it back, and **Enter** puts it
   back and resumes it. A conversation that is open in another terminal can't
-  be archived or put back until it's closed there.
+  be archived or put back until it's closed there. To archive the
+  conversation you're in, use [`/archive`](#archive-the-conversation).
 - **Enter** resumes. **Esc** clears the search and keeps your place, then closes
   the picker.
 
@@ -160,6 +161,22 @@ both; the one you used last is listed first.
 
 `/clear` starts a new conversation in a new file. The old one is kept and stays
 in `/resume`. Your model, permission mode, rules and input history carry over.
+
+## Archive the conversation
+
+`/archive` starts fresh as `/clear` does, but puts the old conversation away:
+its file moves to `~/.alter-zero/sessions/archived/`, and `/resume` lists it
+under **Archived** instead of with the others. *Conversation archived — restore
+it from /resume* confirms it.
+
+It asks first. **No, don't archive** is highlighted, so **Enter** or **Esc**
+keeps the conversation; **↓** and **Enter**, or **2**, archives it. While a
+turn runs, the question says that archiving stops it, as `/clear` would.
+
+To bring an archived conversation back, open `/resume`, switch to
+**Archived**, and press **Enter** to put it back and resume it, or **Ctrl+A**
+to only put it back. `/archive` works once you've sent a message; before that
+there is *Nothing to archive*.
 
 ## See what fills the context
 

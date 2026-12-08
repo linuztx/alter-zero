@@ -437,6 +437,22 @@ pub enum Action {
     /// `conversation-YYYY-MM-DD-HHMMSS.txt` in the cwd — then raises the
     /// toast. See `docs/slash-commands/export.md`.
     Export(ExportTarget),
+    /// `/archive`: the confirmation page is open (the pure open already
+    /// happened — the rows are a const, nothing to fetch); the loop just
+    /// repaints. Like `/clear` it works mid-turn. See
+    /// `docs/sessions/archive.md`.
+    OpenArchiveConfirm,
+    /// The confirmation was answered No, or dismissed (Esc, Ctrl+C):
+    /// [`App::archive_confirm`] is already cleared and the conversation goes
+    /// on; the loop repaints the collapsed region.
+    CloseArchiveConfirm,
+    /// The confirmation was answered Yes: the page is already closed, and
+    /// nothing else in the App has changed. The loop moves the
+    /// conversation's file into the archive and, once it has, wipes the
+    /// conversation ([`App::conversation_archived`]) and starts a new one as
+    /// `/clear` does — or, if the file stays, keeps the conversation under
+    /// an error toast. See `docs/sessions/archive.md`.
+    ArchiveConversation,
     /// `/mcp`: open the inline MCP manager. Like `/hooks` it works mid-turn —
     /// it only replaces the composer. The *loop* snapshots the live
     /// [`crate::llm::mcp::McpManager`] and hands it to

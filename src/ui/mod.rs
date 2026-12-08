@@ -39,6 +39,7 @@ use crate::textarea::TextArea;
 
 mod agent;
 mod animation;
+mod archive_view;
 mod ask_view;
 mod assistant;
 mod background_view;
@@ -102,6 +103,7 @@ pub use self::agent::{
     agent_view_status, live_agent_group_lines,
 };
 pub use self::animation::animation_frame_in;
+pub use self::archive_view::{archive_confirm_height, archive_view_lines, render_archive_confirm};
 pub use self::ask_view::{ask_height, ask_lines, render_ask};
 pub use self::background_view::{background_view_lines, render_background_view};
 pub use self::classifier_view::{classifier_body, classifier_lines};

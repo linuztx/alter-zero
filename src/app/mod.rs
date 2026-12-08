@@ -26,6 +26,7 @@ use crate::textarea::TextArea;
 
 mod action;
 mod agent;
+mod archive;
 mod ask;
 mod background;
 mod backtrack;
@@ -78,6 +79,7 @@ pub use self::agent::{
     AGENT_STOPPED_OUTPUT, AgentGroup, AgentGroupEntry, AgentGroupLive, AgentNotice, AgentStop,
 };
 pub(crate) use self::agent::{file_tool_header, tool_header_text};
+pub use self::archive::{ARCHIVE_EMPTY_NOTICE, ARCHIVED_NOTICE, ArchiveChoice, ArchiveConfirm};
 pub use self::ask::{AskAnswerState, AskInput, AskPrompt, AskRow, ask_row_number, ask_rows};
 pub use self::background::{BackgroundNotice, BackgroundShell, BackgroundView, BgCompletion, Held};
 pub use self::backtrack::{Backtrack, CHECKPOINT_RESTORED_NOTICE, CHECKPOINT_REWOUND_NOTICE};
@@ -706,6 +708,11 @@ pub struct App {
     /// sibling (no text entry) over the two export targets — the clipboard
     /// or a `conversation-….txt` file in the cwd. See `docs/slash-commands/export.md`.
     pub export_picker: Option<ExportPicker>,
+    /// The open `/archive` confirmation; `None` when closed. The `/export`
+    /// page's sibling (no text entry) over the two answers — keep the
+    /// conversation, or put it away and start a new one. See
+    /// `docs/sessions/archive.md`.
+    pub archive_confirm: Option<ArchiveConfirm>,
     /// The open `/effort` page; `None` when closed. A composer-replacing
     /// page with no text entry: the active model's thinking levels as a
     /// slider, its knob a preview until confirmed. See `docs/slash-commands/effort.md`.

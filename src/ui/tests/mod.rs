@@ -16,6 +16,7 @@ use crate::app::{
 
 mod agent;
 mod animation;
+mod archive_view;
 mod ask_view;
 mod assistant;
 mod background_view;

@@ -102,6 +102,11 @@ impl App {
         if self.view == View::Conversation && self.export_picker.is_some() {
             return self.on_key_export_picker(key);
         }
+        // …and the `/archive` confirmation, its sibling. See
+        // `docs/sessions/archive.md`.
+        if self.view == View::Conversation && self.archive_confirm.is_some() {
+            return self.on_key_archive_confirm(key);
+        }
         // …and the `/effort` slider, which has no text entry either. See
         // `docs/slash-commands/effort.md`.
         if self.view == View::Conversation && self.effort_picker.is_some() {

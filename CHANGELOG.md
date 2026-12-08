@@ -21,6 +21,11 @@ release heading when a version is cut.
   lists the archived ones, where **Ctrl+A** puts one back and **Enter** puts
   it back and resumes it. A conversation that is open in another terminal
   stays where it is, and the picker says why.
+- **`/archive` puts the conversation you're in away.** It asks first, with
+  **No** highlighted, then archives the conversation and starts a new one, as
+  `/clear` does: `/resume` lists the old one under **Archived**, where
+  **Enter** puts it back and resumes it. While a turn runs, the question says
+  that archiving stops it.
 - **Read a conversation before you resume it.** **Ctrl+T** in `/resume` shows
   the highlighted conversation from start to finish, the way **Ctrl+O** shows
   the one you're in, opened where it left off. **Enter** resumes it, and

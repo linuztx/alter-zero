@@ -2206,6 +2206,33 @@ pub(super) const EXPORT_FILE_DESC_DIR_FALLBACK: &str = "the working directory";
 /// The dim key hint — the page's whole grammar.
 pub(super) const EXPORT_HINT: &str = "↑↓ navigate  enter select  esc close";
 
+// --- the /archive confirmation (docs/sessions/archive.md). The /export page's
+// frame over the two answers, the warning as its blurb, the highlighted
+// answer's description under the list.
+
+/// The page's title: the question the two rows answer.
+pub(super) const ARCHIVE_TITLE: &str = "Archive this conversation?";
+
+/// The dim warning under the title while no turn runs. Wrapped, never cut
+/// (`docs/architecture/view-flow.md`).
+pub(super) const ARCHIVE_WARNING_IDLE: &str =
+    "Are you sure? This will archive the current conversation.";
+
+/// The warning while a turn runs: Yes stops it, as `/clear` would.
+pub(super) const ARCHIVE_WARNING_TURN: &str =
+    "This will stop the current turn and archive the conversation.";
+
+/// The No row's description.
+pub(super) const ARCHIVE_KEEP_DESC: &str = "Return to the current conversation.";
+
+/// The Yes row's description: what happens, and where the conversation can
+/// be found again.
+pub(super) const ARCHIVE_DESC: &str =
+    "Archive it now and start a new one; /resume lists it under Archived.";
+
+/// The dim key hint — the `/export` page's grammar.
+pub(super) const ARCHIVE_HINT: &str = "↑↓ navigate  enter select  esc close";
+
 // --- the read-only /context page (docs/context/context-usage.md). The /donate
 // page's frame — the family's indent, its `❯` marker, the dim meta ink, the
 // pages' title dress — over the context window: a bar standing for the

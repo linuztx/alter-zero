@@ -50,14 +50,15 @@ references agree on the asymmetry, so we copy it exactly:
   `tool_input`, `tool_use_id`, `agent_id`, `agent_type`. `session_id` is the
   **conversation's** id — the rollout file's, the handle `--resume` takes —
   so a hook that logs it can hand it back to `alter-zero --resume`. It is
-  known before the file exists (a fresh conversation has its id from its
-  first event), moves on at a `/clear`, and becomes the resumed file's at a
-  `/resume`; `transcript_path` moves with it. The first conversation's file
-  is named by the session's startup id, so until a `/clear` the id is also
-  the temp tree's (`docs/tools/scratchpad.md`) — but `scratchpad_dir` is how a
-  handler finds the session's scratchpad and task output *after* one, which
-  is Claude Code's field for it. (`session_id` used to be the process's id,
-  which a `/clear` never moved and `--resume` could not take.)
+  known before the file exists (a fresh conversation has its id from its first
+  event), moves on at a `/clear` or an `/archive`, and becomes the resumed
+  file's at a `/resume`; `transcript_path` moves with it. The first
+  conversation's file is named by the session's startup id, so until a
+  `/clear` the id is also the temp tree's (`docs/tools/scratchpad.md`) — but
+  `scratchpad_dir` is how a handler finds the session's scratchpad and task
+  output *after* one, which is Claude Code's field for it. (`session_id` used
+  to be the process's id, which a `/clear` never moved and `--resume` could
+  not take.)
 - **stdout (the verdict) is `camelCase`** — `continue`, `stopReason`,
   `suppressOutput`, `systemMessage`, `decision`, `reason`,
   `hookSpecificOutput.{hookEventName,permissionDecision,
@@ -166,7 +167,7 @@ and the other non-tool queries are never aliased.
 | `SubagentStart`      | `llm/backend.rs` — inside `spawn_subagent_run`                   |
 | `SubagentStop`       | `llm/agent.rs` — `run_agent`'s Complete arm, via the tagged sink |
 | `SessionStart`       | `tui` — fired in the background as a conversation opens; the next spawn's top waits for it |
-| `SessionEnd`         | `tui` — `/clear`, `/resume`, `/fork` and quit, under a 2 s event budget |
+| `SessionEnd`         | `tui` — `/clear`, `/archive`, `/resume`, `/fork` and quit, under a 2 s event budget |
 | `UserPromptSubmit`   | `llm/backend.rs` — the spawn top, after the SessionStart wait    |
 | `Stop`               | `llm/agent.rs` — `run_agent`'s Complete arm                      |
 | `StopFailure`        | `llm/agent.rs` — a failed round, the tool-call ceiling, or a reply that never finished |
@@ -253,8 +254,9 @@ never existed:
   fires `startup` right after the first frame is queued (`resume` for a
   `--continue`/`--resume` boot; a bare `--resume` waits for its picker,
   whose pick is the conversation that begins — dismissed, the fresh one it
-  lands in begins then, as `startup`), `clear` after a `/clear`,
-  and `resume` after a `/resume` load or a `/fork` (`docs/sessions/fork.md`)
+  lands in begins then, as `startup`), `clear` after a `/clear` or an
+  `/archive` (`docs/sessions/archive.md`), and `resume` after a `/resume`
+  load or a `/fork` (`docs/sessions/fork.md`)
   — each once the recorder has moved on, so the payload names the new
   conversation (matcher = source). The run is held in
   `HookHandles::started`; the next spawn's top waits for it
@@ -300,8 +302,10 @@ never existed:
   wrapper never drains the session-source queue and never continues a
   summarization; its notes stay out of the conversation record (they are
   ephemeral, like the compact chunks themselves).
-- **`SessionEnd`** fires as a conversation closes — `/clear` (`clear`),
-  a `/resume` switching away or a `/fork` leaving the original (`resume`),
+- **`SessionEnd`** fires as a conversation closes — `/clear` and
+  `/archive` (`clear`; an archived conversation's `transcript_path` names
+  its file in the `archived/` folder, where it now is), a `/resume`
+  switching away or a `/fork` leaving the original (`resume`),
   a quit (`prompt_input_exit`) and a headless run's end (`other`,
   `docs/cli/headless.md`), Claude Code's reasons —
   **before** the recorder moves on, so it names the

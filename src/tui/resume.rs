@@ -1,7 +1,8 @@
 //! Finding recorded sessions on disk: the `/resume` picker's listing, its
 //! archiving and restoring, the reads behind its expanded row and its
 //! transcript preview, and the `--resume {id}` / `--continue` lookups
-//! (`docs/sessions/resume.md`, `docs/cli/cli.md`).
+//! (`docs/sessions/resume.md`, `docs/cli/cli.md`) — and `/archive`'s move of
+//! the conversation being recorded (`docs/sessions/archive.md`).
 //!
 //! The sessions root is a dated tree of rollout files
 //! (`{root}/YYYY/MM/DD/rollout-*.jsonl`), and the only hard problem here is
@@ -280,18 +281,50 @@ fn rollout_files_in(dir: &Path) -> Vec<PathBuf> {
 /// named like a session stays: [`restore_session`] goes by the date in the
 /// name, so it could not come back.
 pub(crate) fn archive_session(root: &Path, path: &Path) -> Result<PathBuf, String> {
+    restorable(path)?;
+    move_session(path, &root.join(RESUME_ARCHIVED_DIR), "archive")
+}
+
+/// `/archive`'s move (`docs/sessions/archive.md`): put the conversation this
+/// process records away in the root's [`RESUME_ARCHIVED_DIR`], as
+/// [`archive_session`] puts a listed one away — but under the lock the
+/// recorder already holds, which taking again from this process would
+/// refuse. Its new path, or why it stayed. A file already in the archive
+/// (opened with `--resume` and its path) is where the move would put it.
+pub(crate) fn archive_held_session(root: &Path, path: &Path) -> Result<PathBuf, String> {
+    let archive = root.join(RESUME_ARCHIVED_DIR);
+    if path.parent().is_some_and(|dir| same_dir(dir, &archive)) {
+        return Ok(path.to_path_buf());
+    }
+    restorable(path)?;
+    rename_into(path, &archive, "archive")
+}
+
+/// Whether two paths name one folder, however each is spelled: compared
+/// resolved where both resolve, as written otherwise.
+fn same_dir(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
+/// A file may be archived only if [`restore_session`] could put it back:
+/// restoring goes by the date in its name.
+fn restorable(path: &Path) -> Result<(), String> {
     let dated = path
         .file_name()
         .and_then(|name| name.to_str())
         .and_then(session::rollout_day_dir)
         .is_some();
-    if !dated {
-        return Err(format!(
+    if dated {
+        Ok(())
+    } else {
+        Err(format!(
             "Can't archive: {} isn't named like a session, so it couldn't be restored",
             path.display()
-        ));
+        ))
     }
-    move_session(path, &root.join(RESUME_ARCHIVED_DIR), "archive")
 }
 
 /// Put the archived session at `path` back in the dated folder its name says
@@ -321,6 +354,12 @@ fn move_session(path: &Path, dir: &Path, verb: &str) -> Result<PathBuf, String> 
     let _lock = session_lock::acquire(path).map_err(|OpenElsewhere| {
         format!("Can't {verb}: this conversation is open in another app")
     })?;
+    rename_into(path, dir, verb)
+}
+
+/// [`move_session`]'s move, its lock held by the caller: `path` into `dir`
+/// under its own name, never over a file already there.
+fn rename_into(path: &Path, dir: &Path, verb: &str) -> Result<PathBuf, String> {
     let name = path
         .file_name()
         .ok_or_else(|| format!("Can't {verb}: {} isn't a file", path.display()))?;
@@ -1242,6 +1281,68 @@ mod tests {
         assert!(refused.contains("open in another app"), "{refused}");
         assert!(away.exists());
         drop(lock);
+    }
+
+    #[test]
+    fn the_conversation_held_here_is_archived_under_the_lock_it_holds() {
+        // `/archive` moves the conversation this process records: its lock
+        // is already held — by this process — so the move is made under it
+        // rather than taking it again, which the hold would refuse.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = write_rollout(dir.path(), &dated("mine"), "mine");
+        let text = std::fs::read_to_string(&path).expect("the rollout");
+        let lock = session_lock::acquire(&path)
+            .expect("nobody holds it yet")
+            .expect("this filesystem has locks");
+        let away = archive_held_session(dir.path(), &path).expect("archived");
+        assert_eq!(away, dir.path().join(archived("mine")));
+        assert!(!path.exists(), "gone from its dated folder");
+        assert_eq!(std::fs::read_to_string(&away).expect("moved"), text);
+        // The picker lists it under Archived, as Ctrl+A would have left it.
+        let listed = list_archived(Some(dir.path()), None);
+        assert_eq!(listed.len(), 1, "{listed:?}");
+        assert_eq!(listed[0].id, "mine");
+        drop(lock);
+    }
+
+    #[test]
+    fn a_conversation_already_in_the_archive_has_nothing_to_move() {
+        // Opened with `--resume` and an archived file's path: it is where
+        // `/archive` would put it.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = write_rollout(dir.path(), &archived("kept"), "kept");
+        assert_eq!(archive_held_session(dir.path(), &path), Ok(path.clone()));
+        assert!(path.exists());
+    }
+
+    #[test]
+    fn a_held_conversation_named_unlike_a_session_is_not_put_away() {
+        // The picker's rule holds for `/archive` too: restoring goes by the
+        // date in the name, so without one it could not come back.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("rollout-notes.jsonl");
+        std::fs::write(&path, "{}\n").expect("a file");
+        let why = archive_held_session(dir.path(), &path).expect_err("refused");
+        assert!(why.starts_with("Can't archive:"), "{why}");
+        assert!(why.contains("isn't named like a session"), "{why}");
+        assert!(path.exists());
+        assert!(!dir.path().join(RESUME_ARCHIVED_DIR).exists());
+    }
+
+    #[test]
+    fn a_held_conversation_never_replaces_a_file_already_archived() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = write_rollout(dir.path(), &dated("twin"), "twin");
+        let other = write_rollout(dir.path(), &archived("twin"), "other");
+        let refused = archive_held_session(dir.path(), &path).expect_err("taken");
+        assert!(refused.starts_with("Can't archive:"), "{refused}");
+        assert!(refused.contains("already"), "{refused}");
+        assert!(path.exists());
+        assert!(
+            std::fs::read_to_string(&other)
+                .expect("kept")
+                .contains("hello from other")
+        );
     }
 
     #[test]

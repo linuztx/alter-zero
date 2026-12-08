@@ -69,11 +69,13 @@ Why this shape — the alternatives, and what each would have cost:
   opened it, and both end up holding locks on different files. A rollout path
   here changes only when the `/resume` picker archives or restores the
   session, and that move holds the lock at the old path and is refused while
-  anyone else holds it, so no holder ever sees its file move. So the lock
-  sits beside the path, keyed by it, and is **never deleted**. The empty file
-  stays beside the rollout it guards, and where a moved rollout was. Keying
-  by path also works when two processes resolve their sessions directories
-  differently, since `--resume` takes any path.
+  anyone else holds it, so no holder ever sees its file move — or when
+  `/archive` puts away the conversation this process holds, which moves its
+  own file under the lock it already holds and never writes it again. So the
+  lock sits beside the path, keyed by it, and is **never deleted**. The empty
+  file stays beside the rollout it guards, and where a moved rollout was.
+  Keying by path also works when two processes resolve their sessions
+  directories differently, since `--resume` takes any path.
 
 Details that matter:
 
@@ -109,6 +111,7 @@ and the `/resume` picker holds it while it moves a file:
 | A `/resume` pick, the startup picker's pick | `Session::resume_session` takes it before reading the file, so what is read is what this process will extend |
 | `/clear` | `start_new` lets the old conversation go |
 | `/fork` | `fork` lets the original go once its last record and its own pictures are written, and takes the fork's lock as it creates the fork's file (`docs/sessions/fork.md`) |
+| `/archive` | `SessionRecorder::archive` renames the file into the `archived/` folder under the lock the recorder already holds (`tui::resume::archive_held_session` — taking it again would be refused, as a second take from one process is), then lets the lock go and writes the file no more; `start_new` follows, as at a `/clear` (`docs/sessions/archive.md`) |
 | A `/resume` of another conversation | The new lock is taken before the old one is dropped: `adopt` swaps them |
 | A pick of a conversation held elsewhere | `open_read_only` lets the conversation this process had go, as a `/clear` does, and holds nothing while it shows the other |
 | Ctrl+A in the `/resume` picker, or Enter on an archived session | `tui::resume::move_session` takes the lock at the file's path, renames the file into the `archived/` folder or back to its dated one, and lets the lock go: a conversation held elsewhere is refused and stays where it is (`docs/sessions/resume.md`) |

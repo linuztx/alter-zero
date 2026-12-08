@@ -279,6 +279,14 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
             term_height,
         ));
     }
+    if app.archive_confirm.is_some() {
+        // …and so is the `/archive` confirmation: its warning changes only
+        // when a turn starts or ends (`docs/sessions/archive.md`).
+        return Some(FlowPage::framed(
+            super::archive_view::archive_view_lines(app, width),
+            term_height,
+        ));
+    }
     if app.effort_picker.is_some() {
         // The `/effort` slider is still — it changes on a keystroke, or
         // when the capability probe's answer replaces its ladder — and

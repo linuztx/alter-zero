@@ -292,7 +292,7 @@ an installer.
   a space/newline — a scrollable command **palette opens below the input box** (a
   third band in the live region). It lists a registry of `SlashCommand`s
   (`app::COMMANDS`: name + description + effect — currently `/clear`,
-  `/copy`, `/export`, `/diff`, `/init`, `/compact`, `/context`, `/usage`, `/resume`, `/model`, `/effort`, `/fork`, `/login`, `/settings`,
+  `/copy`, `/export`, `/diff`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/model`, `/effort`, `/fork`, `/login`, `/settings`,
   `/theme`, `/mascot`, `/spinner`, `/hooks`, `/skills`, `/mcp`, `/plugins`, `/donate`, `/sponsor`, `/discord`, `/secrets`, and `/quit`),
   filtered by name-prefix as you type after the `/`; `/` alone matches everything.
   ↑/↓ move the highlight, and the list shows at most `MENU_MAX_COMMANDS` (5)
@@ -819,6 +819,19 @@ an installer.
   over and leaving the usage lines with the original. `SessionEnd(resume)`
   names the original and `SessionStart(resume)` the fork. It lists after
   `/effort`, behind the speed tiers, so `/f` + Enter still toggles `/fast`.
+- **`/archive` puts the conversation away** (`docs/sessions/archive.md`).
+  With something said, it opens a confirmation page — No highlighted, the
+  warning saying a running turn will stop — and works mid-turn, as `/clear`
+  does. Yes hands the loop `Action::ArchiveConversation` and changes nothing
+  else in the App: the recorder (`SessionRecorder::archive`) moves the file
+  into the sessions root's `archived/` folder under the lock it already
+  holds, names it there and writes it no more; only then is the App wiped
+  (`App::conversation_archived`) and `/clear`'s boundary routine run — the
+  turn killed, `SessionEnd(clear)` naming the archived file, a new
+  conversation, a purge rebuild — under a `Conversation archived — restore
+  it from /resume` toast. A move that is refused or fails keeps the
+  conversation on screen under an error toast. It lists right before
+  `/resume`.
 - **One conversation, one alter-zero** (`docs/sessions/session-lock.md`,
   codex's writer lock). The process that records a conversation holds an OS
   lock on a hidden file beside its rollout (`tui::session_lock`). It takes
