@@ -287,10 +287,13 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   session the list shows — two lines or one, one until a directory chooses
   otherwise, as the list always was — and an
   `app::Look` like the mascot and the spinner style: the boundary seeds it
-  from `resume.json` (`config::adopt_look`, this directory's choice or the
-  last made anywhere) when the picker opens, not at launch, and
-  `Action::SaveResumeDensity` writes it back (`config::save_look`;
-  `docs/config/per-directory-state.md`).
+  from `resume.json` (`config::adopt_look`, the choice of the directory the
+  run started in or the last made anywhere) when the picker opens, not at
+  launch, and `Action::SaveResumeDensity` writes it back
+  (`config::save_look`). Both key on `Session::started_in`, not the cwd
+  the picker filters by, so a `/worktree` switch leaves the choice with the
+  project (`docs/config/per-directory-state.md`,
+  `docs/sessions/worktree.md`).
 - **The expanded row** (Ctrl+E toggles `expanded`): the highlighted session
   shows its details under its title, and its latest messages, which need the
   file. `resume_excerpt_request()` names the highlighted session's file when

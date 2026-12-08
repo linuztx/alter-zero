@@ -172,7 +172,16 @@ wt_at="$(git -C "${wt_checkout:-/nonexistent}" rev-parse HEAD 2>/dev/null)"
 wt_retry="$(wt_setting retry)"
 note "the worktree's Error retry row"
 printf '%s\n' "$wt_retry"
+# The /resume picker's density is per-directory state too: opening the
+# picker pins the last choice for the directory, and Ctrl+O saves the new
+# one, both for the directory the run started in.
+submit "$S183" "/resume"
+wait_for 5 "$S183" -F "Type to search" || fail "/resume never opened in the worktree"
+keys "$S183" C-o
+keys "$S183" Escape
+wait_for 5 "$S183" -E '^❯' || fail "Esc did not close /resume"
 wt_state_files="$(wt_state_naming "${wt_checkout:-/nonexistent}")"
+wt_density_kept="$(grep -cF "\"$WT_REAL/src\"" "$SMOKE_CFG/resume.json" 2>/dev/null)"
 
 # 3. Browse: the main checkout first, its Resume brings the first
 #    conversation back.
@@ -352,6 +361,7 @@ expect_eq "$wt_readme" "committed" "the uncommitted change was copied into the n
 expect_eq "$(head -1 "$WT_TTY_LOG" 2>/dev/null)" "none" "the post-checkout hook reached the app's terminal"
 expect_has "$wt_retry" -E "Error retry +5" "the worktree session lost the starting directory's settings"
 expect_eq "$wt_state_files" "" "the switch wrote per-directory state for the worktree"
+expect_eq "$wt_density_kept" "1" "the /resume density was not kept for the starting directory"
 expect_has "$wt_landed" -F "❯ $USER_MSG" "the conversation did not carry into the worktree"
 expect_has "$wt_landed" -F "$EXPECT_REPLY" "the reply did not carry into the worktree"
 expect_eq "$(wt_meta "${wt_fork:-/nonexistent}" cwd)" "${wt_checkout:-}/src" "the fork's meta does not name the subdirectory it landed in"

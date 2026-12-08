@@ -550,11 +550,15 @@ impl Session<'_> {
         // The picker's cwd seeds its default Cwd filter — the same display
         // formatting the recorder writes into each session's meta line.
         let cwd = self.cwd.display().to_string();
-        // The density this directory last chose — read here, when a picker
-        // opens, rather than at every launch.
-        let density =
-            config::adopt_look::<ResumeDensity>(config::resume_json_path().as_deref(), &cwd)
-                .unwrap_or_default();
+        // The density last chosen for the directory the run started in,
+        // which a `/worktree` switch leaves where it was, as it does every
+        // per-directory choice (docs/config/per-directory-state.md) — read
+        // here, when a picker opens, rather than at every launch.
+        let density = config::adopt_look::<ResumeDensity>(
+            config::resume_json_path().as_deref(),
+            &self.started_in.display().to_string(),
+        )
+        .unwrap_or_default();
         let repo = picker_repo(&self.cwd);
         self.app.open_resume_picker(sessions, cwd);
         if let Some(picker) = self.app.resume_picker.as_mut() {
@@ -767,12 +771,13 @@ impl Session<'_> {
         }
     }
 
-    /// Ctrl+O switched the picker's rows: remember the density as this
-    /// directory's, and the last chosen anywhere (`config::save_look`).
+    /// Ctrl+O switched the picker's rows: remember the density as the
+    /// directory's the run started in (`Session::started_in`), and the last
+    /// chosen anywhere (`config::save_look`).
     pub(crate) fn save_resume_density(&self, density: ResumeDensity) {
         config::save_look(
             config::resume_json_path().as_deref(),
-            &self.cwd.display().to_string(),
+            &self.started_in.display().to_string(),
             density,
         );
     }

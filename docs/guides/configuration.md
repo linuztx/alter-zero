@@ -56,10 +56,10 @@ you started in, and a change you make there is saved for it.
 | `/settings` choices, except the three on the right | The theme |
 | Permission mode and rules | **Show tips**, **Update check** and **Telemetry** |
 | Skills, MCP servers and plugins turned off there | Secrets |
-| Mascot and spinner | Input history |
+| Mascot, spinner, and one line or two per conversation in `/resume` | Input history |
 
 A directory you open for the first time starts with your most recent model,
-mascot and spinner. Its `/settings` start from your defaults (see below).
+mascot, spinner and `/resume` layout. Its `/settings` start from your defaults (see below).
 There is no reset command: to forget a directory's choices, delete its entry
 under `"projects"` in the files above.
 

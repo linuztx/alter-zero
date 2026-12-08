@@ -334,9 +334,10 @@ yet (`git worktree add` needs one).
 
 ### Per-directory state stays with the starting directory
 
-Settings, permission rules and mode, the `/model` choice, the mascot and
-spinner, and the skills, plugins and MCP servers a user turned off are kept per
-directory (`docs/config/per-directory-state.md`). They are the project's, and
+Settings, permission rules and mode, the `/model` choice, the mascot, the
+spinner and the `/resume` picker's density, and the skills, plugins and MCP
+servers a user turned off are kept per directory
+(`docs/config/per-directory-state.md`). They are the project's, and
 another checkout of the repository is the same project. Keyed on the new
 directory, every new worktree would start on the defaults, asking again for
 every command the user had allowed, and each file would gain an entry for a
