@@ -904,7 +904,7 @@ Ctrl+O's two-line rows, in place of those:
   Ctrl+E expands the session — its id, its dated last change, the user's
   message and the reply's closing line read from the file's tail — and a
   second Ctrl+E folds it.
-  Phase 183 archives in the picker: of two rollouts written by hand, Ctrl+A
+  Phase 187 archives in the picker: of two rollouts written by hand, Ctrl+A
   moves the highlighted one's file to `archived/`, the list keeps the other
   and the search line names the one that went; Tab and → list it under
   `Archived` — the folder read then, the moved one listed once beside a
