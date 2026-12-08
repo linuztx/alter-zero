@@ -1237,6 +1237,20 @@ fn the_composer_label_keeps_a_short_description_whole_and_gives_up_on_a_narrow_r
 }
 
 #[test]
+fn a_cut_on_a_space_closes_the_word_with_the_mark() {
+    use crate::ui::live::composer_rule_label;
+    // 32 columns spare 13 for the text, so the cut lands just after
+    // `chess `: the mark follows the word, not a space after it.
+    assert_eq!(
+        composer_rule_label("World chess champion", 32).as_deref(),
+        Some(" World chess… ")
+    );
+    // A head of nothing but space would leave a lone mark, which names
+    // nothing.
+    assert_eq!(composer_rule_label("    leading", 14), None);
+}
+
+#[test]
 fn the_composer_label_is_a_lit_chip_in_the_themes_accent() {
     // The user-requested fill: the agent session view's `── Greet user ─`
     // label rides the top rule as a **chip** — the theme's accent under the

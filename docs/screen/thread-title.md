@@ -150,8 +150,9 @@ On the composer's top rule, right-aligned, dressed exactly as the agent
 session view's label (`docs/agents/agent-tool.md`): a lit chip in the
 theme's accent under its on-accent ink, the rule resuming for one glyph
 after it, clipped to **half the rule** with `…` so a long title keeps its
-head and the rest still reads as a rule, and dropped on a rule too narrow to
-hold the mark and one real character (`composer_rule_label`).
+head and the rest still reads as a rule — a cut that lands on a space drops
+it, so the mark follows the word (`World chess…`) — and dropped on a rule
+too narrow to hold the mark and one real character (`composer_rule_label`).
 
 Inside an agent session view the label names that agent instead; going back
 to the main conversation brings the title back. A composer-replacing page —
@@ -222,7 +223,9 @@ phase's composer row; phase 183 turns it on.
   no title.
 - `settings::tests` — the row, its default and its cycle.
 - `ui::tests::live` — the chip on the rule, clipped with `…`, none without a
-  title or with the setting off, the agent's label winning in its view.
+  title or with the setting off, the agent's label winning in its view;
+  `ui::tests::agent` — the label's budget, and a cut on a space closing the
+  word with the mark.
 - `scripts/smoke.sh 183` — the title arriving before the reply in the
   running app, kept across a follow-up, renamed by a new subject, gone after
   `/clear`.

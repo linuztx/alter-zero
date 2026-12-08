@@ -38,7 +38,7 @@ fn agent_counters_clause(tool_uses: usize, tokens: u64) -> String {
 /// whole `bash` command or an MCP argument blob, and a wrapped one would grow
 /// the tree (or the lone agent's cell) taller under counters that tick every
 /// frame.
-pub(super) fn clip_cols(text: &str, max: usize) -> String {
+fn clip_cols(text: &str, max: usize) -> String {
     if cols(text) <= max {
         return text.to_string();
     }

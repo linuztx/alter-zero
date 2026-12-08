@@ -230,7 +230,8 @@ again (`docs/agents/agent-tools.md` *A resume is news when it starts*).
   over-wide **right**-aligned title off its **left** end, so an unclipped
   label ate the whole frame *and* lost the head of the very text it was
   showing — `─── An agent tasked with confirming it… ─`, not `h confirming
-  its status and acknowledging the requested description length ─`. A rule
+  its status and acknowledging the requested description length ─`. A cut
+  that lands on a space drops it, so the mark follows the word. A rule
   that cannot hold the mark **and** one real character beside it carries no
   label at all (a lone ` … ─` names nothing, and the frame is worth more than
   the hint) — though a description that *fits* still rides at that width,

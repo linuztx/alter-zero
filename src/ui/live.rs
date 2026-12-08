@@ -7,7 +7,7 @@
 //! `docs/tools/parallel-tools.md`, a streaming command's tail in
 //! `docs/tools/tool-streaming.md`.
 
-use super::agent::{agent_view_cell_lines, clip_cols};
+use super::agent::agent_view_cell_lines;
 use super::file_cell::draft_cell_lines;
 use super::layout::{
     fit_preview_rows, input_box, key_onboarding_rows, live_layout, model_picker_rows,
@@ -19,7 +19,7 @@ use super::tool::{
     ctrl_b_hint, is_command_tool, live_tool_lines, result_row, running_command_lines,
     shell_running_line,
 };
-use super::wrap::cols;
+use super::wrap::{cols, truncate_cols};
 use super::*;
 
 /// The composer's top-rule label — ` {text} ` — clipped to what the rule can
@@ -34,19 +34,25 @@ use super::*;
 /// spent here instead — at most `width / AGENT_VIEW_LABEL_DIVISOR` columns
 /// for the label, its two padding spaces and the [`AGENT_VIEW_RULE_TAIL`]
 /// included, the text cut with [`TOOL_HEADER_ELLIPSIS`] — which keeps the
-/// *head* and always leaves the rest reading as a rule.
+/// *head* and always leaves the rest reading as a rule. A cut that lands on
+/// a space drops it, so the mark follows the word: `World chess…`, never
+/// `World chess …`.
 ///
 /// `None` once the budget cannot hold the mark **and** one real character
 /// beside it: a lone ` … ─` names nothing, so a rule that narrow keeps its
-/// frame rather than spending it on punctuation. A text that *fits* still
-/// rides there — the mark is what needs the room, and nothing is cut.
+/// frame rather than spending it on punctuation — and so does a cut that
+/// leaves only space. A text that *fits* still rides there — the mark is
+/// what needs the room, and nothing is cut.
 pub(super) fn composer_rule_label(text: &str, width: u16) -> Option<String> {
     let chrome = cols(" ") * 2 + cols(AGENT_VIEW_RULE_TAIL);
     let budget = (usize::from(width) / AGENT_VIEW_LABEL_DIVISOR).saturating_sub(chrome);
     if cols(text) <= budget {
         return (budget > 0).then(|| format!(" {text} "));
     }
-    (budget > cols(TOOL_HEADER_ELLIPSIS)).then(|| format!(" {} ", clip_cols(text, budget)))
+    let room = budget.saturating_sub(cols(TOOL_HEADER_ELLIPSIS));
+    let head = truncate_cols(text, room);
+    let head = head.trim_end();
+    (!head.is_empty()).then(|| format!(" {head}{TOOL_HEADER_ELLIPSIS} "))
 }
 
 /// Split one wrapped input row into spans, styling the parts inside
