@@ -633,12 +633,16 @@ fn continuing_there_lands_in_the_same_subdirectory() {
     assert_eq!(switch.dir, PathBuf::from(RELEASE).join("src"));
     assert_eq!(switch.fallback, PathBuf::from(RELEASE));
     assert_eq!(switch.conversation, SwitchConversation::Carry);
-    // On a branch, there is nothing to advise.
+    // On a branch, there is nothing to advise. The directory reads as the
+    // platform writes it: `app-release\src` on Windows, from the join above.
     assert_eq!(
         switch.notice(Path::new("/home/me/dev/app/src"), &switch.dir),
-        "Working directory changed to /home/me/dev/app-release/src: another checkout of this \
-         repository (release/2.0). Paths and command output above refer to the previous \
-         working directory, /home/me/dev/app/src."
+        format!(
+            "Working directory changed to {}: another checkout of this repository \
+             (release/2.0). Paths and command output above refer to the previous working \
+             directory, /home/me/dev/app/src.",
+            switch.dir.display()
+        )
     );
 }
 
