@@ -183,6 +183,8 @@ struct CarriedConversation {
     items: Vec<HistoryItem>,
     /// The model its file names, which it carries on with.
     model: Option<ModelSelection>,
+    /// Its title, which the copy goes by (`docs/screen/thread-title.md`).
+    title: Option<String>,
     /// The id of the file it was recorded in, which the copy names
     /// (`SessionMeta::forked_from`).
     original: Option<String>,
@@ -416,6 +418,7 @@ impl Session<'_> {
         let conversation = matches!(opening, Opening::Carry).then(|| CarriedConversation {
             original: self.recorder.session_id().map(str::to_string),
             model: self.recorder.conversation_model(),
+            title: self.app.recorded_thread_title().map(str::to_string),
             items: std::mem::take(&mut self.app.history),
         });
         let resumed = matches!(opening, Opening::Resume(_));
@@ -479,7 +482,8 @@ impl Session<'_> {
 
     /// Install `conversation` as a fork of the one left
     /// (`docs/sessions/fork.md`): pictures of its own, the model it ran
-    /// on, a new file recorded in this directory and naming the original —
+    /// on and its title, a new file recorded in this directory and naming
+    /// the original —
     /// and, when the move happened, the `notice` for the model, whose
     /// history is full of the old checkout's paths. The checkpoint chain
     /// stays with the old directory's store; this session's start snapshot
@@ -488,6 +492,7 @@ impl Session<'_> {
         let CarriedConversation {
             mut items,
             model,
+            title,
             original,
         } = conversation;
         let arrival = self
@@ -497,6 +502,9 @@ impl Session<'_> {
             .map(|checkpoint| checkpoint.commit.clone());
         own_pictures(&mut items, &self.paste_dir);
         self.app.load_session(items);
+        // The copy goes by the conversation's title, which its file takes at
+        // the sync below (docs/screen/thread-title.md).
+        self.app.restore_thread_title(title);
         self.sync_task_registry();
         let restored = self.restore_session_model(model.as_ref());
         self.recorder.start_fork(original);
@@ -512,8 +520,7 @@ impl Session<'_> {
         }
         // Written now, so the SessionStart that announces the copy names its
         // transcript (docs/extensions/hooks.md).
-        self.recorder
-            .sync(&self.app.history, self.app.history_generation());
+        self.sync_rollout();
         self.models.set_session_source("resume");
         if let Some(failure) = restored.failure {
             self.toast(failure, ToastKind::Error);

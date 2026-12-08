@@ -11,8 +11,9 @@ smoke_begin
 # pause, so a first message's title shows before the reply has streamed a
 # word; a follow-up on the same subject keeps it; a new subject renames the
 # conversation; the rollout records each change; `--continue` brings the
-# title back with the conversation, and its next request asks with it; and
-# /clear takes it away with the conversation it named.
+# title back with the conversation, and its next request asks with it;
+# /clear takes it away with the conversation it named; and /worktree's
+# Continue carries it into a new checkout with the conversation.
 #
 # The suite pins the title off (lib.sh); these launches turn it on, with a
 # 2.5 s pre-stream pause so the title is read off a turn that has not
@@ -101,6 +102,47 @@ above_prompt="$(printf '%s\n' "$cleared" | grep -B1 -E '^❯' | head -1)"
 if ! printf '%s\n' "$above_prompt" | grep -qE '^(─)+$'; then
 	fail "the composer's top rule is not bare after /clear (got '$above_prompt')"
 fi
+
+tmux send-keys -t "$S184" C-c C-c
+wait_gone 5 "$S184" || fail "the resumed instance did not quit"
+tmux kill-session -t "$S184" 2>/dev/null
+
+# 8. /worktree's Continue (docs/sessions/worktree.md) carries the
+#    conversation on in a new checkout, in a session built anew: its title
+#    crosses with it, on the rule as the copy lands and in the copy's own
+#    file. A fixture repository of the phase's own, since a worktree is a
+#    checkout of the repository the app runs in.
+TT_REPO="$(work_dir titled)"
+git -C "$TT_REPO" init -q
+git -C "$TT_REPO" config user.name "Smoke Test"
+git -C "$TT_REPO" config user.email "smoke@example.invalid"
+printf 'committed\n' >"$TT_REPO/README.md"
+git -C "$TT_REPO" add README.md
+git -C "$TT_REPO" commit -qm "Initial fixture"
+TT_WT_SESSIONS="$(mktemp -d "$SMOKE_TMP/threadtitle-wt.XXXXXX")"
+tt_wt_rollouts() { find "$TT_WT_SESSIONS" -type f -name 'rollout-*.jsonl' | sort; }
+tt_wt_rollouts_are() { [ "$(tt_wt_rollouts | wc -l | tr -d ' ')" = "$1" ]; }
+launch -c "$TT_REPO" "$S184" 100 30 "env $CFG_ENV_NOHIST ALTER_ZERO_SESSIONS_DIR=$TT_WT_SESSIONS ALTER_ZERO_THREAD_TITLE=1 ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS $BIN_ABS"
+submit "$S184" "who is the current world chess champ"
+wait_pane 10 "$S184" -E "$FIRST_TITLE" >/dev/null ||
+	fail "the title never reached the rule before /worktree"
+wait_summaries 30 "$S184" 1 -S -300 >/dev/null || fail "the turn before /worktree never finished"
+poll 5 tt_wt_rollouts_are 1 || fail "the turn before /worktree recorded no file"
+tt_wt_original="$(tt_wt_rollouts | head -1)"
+type_text "$S184" "/worktree"
+wait_for 5 "$S184" -F "Work in a separate git worktree" || fail "the palette never listed /worktree"
+keys "$S184" Enter
+wait_for 10 "$S184" -F "Browse worktrees" || fail "/worktree never showed its menu"
+keys "$S184" Enter
+wait_pane 15 "$S184" -S -60 -- -F "Working directory changed to" >/dev/null ||
+	fail "Continue never switched to the new worktree"
+landed="$(pane "$S184")"
+dump "the conversation carried on in a worktree" "$landed"
+expect_has "$landed" -E "$FIRST_TITLE" "the title did not cross with the conversation into the worktree"
+poll 5 tt_wt_rollouts_are 2 || fail "the carried conversation got no file of its own"
+tt_wt_copy="$(tt_wt_rollouts | grep -vxF "$tt_wt_original" | head -1)"
+wait_file 5 "${tt_wt_copy:-/nonexistent}" -F '"title":"Current world chess champ"' ||
+	fail "the carried conversation's file never recorded its title"
 
 tmux send-keys -t "$S184" C-c C-c
 wait_gone 5 "$S184" || tmux kill-session -t "$S184" 2>/dev/null || true

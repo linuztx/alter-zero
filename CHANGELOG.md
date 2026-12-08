@@ -38,7 +38,8 @@ release heading when a version is cut.
   starts, stays while the conversation stays on its subject, and changes when
   it moves on. A long title is cut short with `…`, and `/clear` or a rewind
   starts without one. The title is saved with the conversation, so
-  `--continue`, `--resume` and `/resume` bring it back. A prompt that a
+  `--continue`, `--resume` and `/resume` bring it back, and a copy made by
+  `/fork` or continued in another worktree keeps it. A prompt that a
   `UserPromptSubmit` hook refuses is never sent for a title. Each title is a
   small extra request to the session's model, which GitHub Copilot never
   bills as a premium request: `ALTER_ZERO_THREAD_TITLE_MODEL` names a cheaper

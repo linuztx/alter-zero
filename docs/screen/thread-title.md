@@ -182,6 +182,11 @@ next message.
   the name it had.
 - **`/fork`.** The copy's file is written under the same name, in its head
   (`SessionRecorder::fork`); the original keeps its own.
+- **`/worktree`.** Continue carries the conversation on in a session built
+  anew in the other checkout (`docs/sessions/worktree.md`), so the title
+  crosses with it (`CarriedConversation`) and the copy's file records it
+  with the history it writes as it lands (`Session::carry_conversation`).
+  Resume loads a file, which names the conversation as `--resume` does.
 
 ## Where it shows
 
@@ -234,7 +239,7 @@ phase's composer row; phase 184 turns it on.
 | The demo's title, and the prompt it never titles | `src/stream/dummy/title.rs`, `src/stream/dummy/mod.rs`, `src/stream/dummy/scenario.rs` |
 | The title, its round and its epoch on `App`; a taken-back message's withdrawal; the title recorded and restored | `src/app/thread_title.rs`, `src/app/turn.rs` |
 | The rollout record and its reader | `src/session.rs` (`thread_title_line`, `parse_thread_title`, `Rollout::title`) |
-| Writing it, and bringing it back | `src/tui/recorder.rs`, `src/tui/thread_title.rs` (`sync_rollout`), `src/tui/resume.rs`, `src/tui/bootstrap.rs` |
+| Writing it, and bringing it back | `src/tui/recorder.rs`, `src/tui/thread_title.rs` (`sync_rollout`), `src/tui/resume.rs`, `src/tui/bootstrap.rs`, `src/tui/worktree.rs` (`carry_conversation`) |
 | Asking, cancelling and applying at the boundary | `src/tui/thread_title.rs`, `src/tui/turn.rs`, `src/tui/stream.rs`, `src/tui/actions.rs`, `src/tui/event_loop.rs`, `src/tui/bootstrap.rs` |
 | The label on the rule | `src/ui/live.rs` (`composer_rule_label`) |
 | The setting | `src/settings.rs`, `src/tui/config.rs` |
@@ -279,4 +284,6 @@ phase's composer row; phase 184 turns it on.
 - `scripts/smoke.sh 184` — the title arriving before the reply in the
   running app, kept across a follow-up, renamed by a new subject, one rollout
   record per change, back on the rule after `--continue` and kept by a
-  follow-up on its subject, gone after `/clear`.
+  follow-up on its subject, gone after `/clear`; and carried into a new
+  worktree by `/worktree`'s Continue, on the rule as it lands and in the
+  copy's file.
