@@ -389,16 +389,21 @@ fn every_row_names_its_directory_under_the_all_filter() {
     // under All each does, home folded to `~`, in a column the branches
     // line up after.
     let mut app = comfortable(resume_app(&["here", "there"]));
-    app.set_path_display(PathDisplay::new("/home/me/repo", Some("/home/me".into())));
+    let repo = native_path("/home/me/repo");
+    app.set_path_display(PathDisplay::new(
+        &repo,
+        Some(native_path("/home/me").into()),
+    ));
     {
         let picker = app.resume_picker.as_mut().unwrap();
         picker.filter = ResumeFilter::All;
-        picker.sessions[0].cwd = "/home/me/repo".into();
+        picker.sessions[0].cwd = repo;
         picker.sessions[1].cwd = "/srv/www".into();
         picker.sessions[1].branch = Some("main".into());
     }
     let rows = rows(&render(&app, 80, 24));
-    assert!(rows[7].starts_with("    5m ago      ~/repo"), "{rows:#?}");
+    let folded = format!("    5m ago      ~{}repo", std::path::MAIN_SEPARATOR);
+    assert!(rows[7].starts_with(&folded), "{rows:#?}");
     assert!(
         rows[10].starts_with("    5m ago      /srv/www"),
         "{rows:#?}"
@@ -666,18 +671,24 @@ fn dense_rows_name_their_directories_where_the_list_spans_several() {
     // own in a column between the age and the title — as wide as the
     // longest, home folded to `~` — and the titles line up after it.
     let mut app = dense(resume_app(&["here", "there"]));
-    app.set_path_display(PathDisplay::new("/home/me/repo", Some("/home/me".into())));
+    let repo = native_path("/home/me/repo");
+    app.set_path_display(PathDisplay::new(
+        &repo,
+        Some(native_path("/home/me").into()),
+    ));
     {
         let picker = app.resume_picker.as_mut().unwrap();
         picker.filter = ResumeFilter::All;
-        picker.cwd = "/home/me/repo".into();
-        picker.sessions[0].cwd = "/home/me/repo".into();
+        picker.cwd = repo.clone();
+        picker.sessions[0].cwd = repo.clone();
         picker.sessions[1].cwd = "/srv/www/site".into();
     }
     let buf = render(&app, 80, 24);
     let shown = rows(&buf);
+    let folded = format!("~{}repo", std::path::MAIN_SEPARATOR);
     assert_eq!(
-        shown[6], "  › 5m ago      ~/repo         here",
+        shown[6],
+        format!("  › 5m ago      {folded}         here"),
         "{shown:#?}"
     );
     assert_eq!(
@@ -686,7 +697,7 @@ fn dense_rows_name_their_directories_where_the_list_spans_several() {
     );
     assert_eq!(buf[(16, 7)].fg, menu_dim_color(), "a dim directory");
     // Every session from this directory: nothing to tell apart.
-    app.resume_picker.as_mut().unwrap().sessions[1].cwd = "/home/me/repo".into();
+    app.resume_picker.as_mut().unwrap().sessions[1].cwd = repo;
     let shown = rows(&render(&app, 80, 24));
     assert_eq!(shown[7], "    5m ago      there", "{shown:#?}");
 }

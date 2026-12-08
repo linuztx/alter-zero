@@ -679,7 +679,9 @@ fn the_search_skips_the_part_of_a_directory_every_row_shares() {
     assert!(found(&mut app, "home").is_empty(), "the shared start");
     assert_eq!(found(&mut app, "sub"), ["b"]);
     assert_eq!(found(&mut app, "SITE"), ["a"]);
-    assert_eq!(found(&mut app, "api/sub"), ["b"]);
+    // As the platform joins a path's parts.
+    let nested = format!("api{}sub", std::path::MAIN_SEPARATOR);
+    assert_eq!(found(&mut app, &nested), ["b"]);
 }
 
 #[test]
