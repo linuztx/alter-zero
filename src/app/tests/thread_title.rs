@@ -268,3 +268,93 @@ fn a_prompt_a_hook_refused_never_names_the_conversation() {
     assert!(!app.apply_thread_title(named(request.round(), "Production deploy key")));
     assert_eq!(app.thread_title(), None);
 }
+
+// --- what the rollout keeps (docs/screen/thread-title.md *Saved with the conversation*) ---
+
+#[test]
+fn a_resumed_conversation_comes_back_under_the_title_its_file_records() {
+    let mut app = chess();
+    app.load_session(Vec::new());
+    assert_eq!(
+        app.thread_title(),
+        None,
+        "the old conversation's went with it"
+    );
+    app.restore_thread_title(Some("Haiku about Rust".into()));
+    assert_eq!(app.thread_title(), Some("Haiku about Rust"));
+    // Its next message asks with the name it has, so a follow-up keeps it.
+    app.record_user_message("make it rhyme");
+    let request = app.thread_title_request().unwrap();
+    assert_eq!(request.current(), Some("Haiku about Rust"));
+}
+
+#[test]
+fn an_answer_from_before_a_resume_never_names_the_resumed_conversation() {
+    let mut app = App::new();
+    app.record_user_message("who is the current world chess champ");
+    let in_flight = app.thread_title_request().unwrap();
+    app.load_session(Vec::new());
+    app.restore_thread_title(Some("Haiku about Rust".into()));
+    assert!(!app.apply_thread_title(named(in_flight.round(), "Current world chess champion")));
+    assert_eq!(app.thread_title(), Some("Haiku about Rust"));
+}
+
+#[test]
+fn a_file_with_no_title_resumes_untitled() {
+    let mut app = chess();
+    app.load_session(Vec::new());
+    app.restore_thread_title(None);
+    assert_eq!(app.thread_title(), None);
+}
+
+#[test]
+fn a_restored_title_is_cleaned_like_an_answer() {
+    // The app writes the file, but one edited by hand or cut short must not
+    // put a control sequence on the rule.
+    let mut app = App::new();
+    app.load_session(Vec::new());
+    app.restore_thread_title(Some("Fix\u{1b}[2J the\nbuild.".into()));
+    assert_eq!(app.thread_title(), Some("Fix [2J the build"));
+    app.restore_thread_title(Some(" \n ".into()));
+    assert_eq!(app.thread_title(), None, "nothing left is no title");
+}
+
+#[test]
+fn the_title_recorded_is_the_conversations_whatever_the_setting_says() {
+    // A session that turns the row off still saves the name its
+    // conversation has, so it resumes with it.
+    let mut app = chess();
+    app.settings_mut().thread_title = false;
+    assert_eq!(app.thread_title(), None, "hidden");
+    assert_eq!(
+        app.recorded_thread_title(),
+        Some("Current world chess champion")
+    );
+}
+
+#[test]
+fn the_title_recorded_follows_a_message_taken_back() {
+    let mut app = App::new();
+    exchange(&mut app, "who is the current world chess champ", "Gukesh.");
+    let first = app.thread_title_request().unwrap();
+    app.apply_thread_title(named(first.round(), "Current world chess champion"));
+    app.record_user_message("now write me a haiku about rust");
+    let renamed = app.thread_title_request().unwrap();
+    app.begin_stream();
+    app.apply_thread_title(named(renamed.round(), "Haiku about Rust"));
+    assert_eq!(app.recorded_thread_title(), Some("Haiku about Rust"));
+    assert_eq!(app.interrupt_turn(0), Some(InterruptedTurn::Undone));
+    assert_eq!(
+        app.recorded_thread_title(),
+        Some("Current world chess champion")
+    );
+}
+
+#[test]
+fn a_rewound_conversation_records_no_title() {
+    let mut app = chess();
+    app.on_key(key(KeyCode::Esc)); // arm
+    app.on_key(key(KeyCode::Esc)); // preview the newest message
+    app.on_key(key(KeyCode::Enter)); // rewind: a conversation of its own
+    assert_eq!(app.recorded_thread_title(), None);
+}

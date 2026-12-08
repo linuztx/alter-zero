@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 183 — the thread title on the composer's rule
+# Phase 183 — the thread title on the composer's rule, saved and resumed
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
@@ -10,13 +10,17 @@ smoke_begin
 # offline demo answers 400 ms after the message, inside its reply's startup
 # pause, so a first message's title shows before the reply has streamed a
 # word; a follow-up on the same subject keeps it; a new subject renames the
-# conversation; and /clear takes it away with the conversation it named.
+# conversation; the rollout records each change; `--continue` brings the
+# title back with the conversation, and its next request asks with it; and
+# /clear takes it away with the conversation it named.
 #
-# The suite pins the title off (lib.sh); this launch turns it on, with a
+# The suite pins the title off (lib.sh); these launches turn it on, with a
 # 2.5 s pre-stream pause so the title is read off a turn that has not
-# replied yet. The prompts select the dummy's plain default turn.
+# replied yet, and a sessions directory of the phase's own, so `--continue`
+# finds this conversation. The prompts select the dummy's plain default turn.
 S183="${S}_threadtitle"
-TT_APP="env $CFG_ENV_NOHIST ALTER_ZERO_THREAD_TITLE=1 ALTER_ZERO_STARTUP_DELAY_MS=2500 $BIN"
+TT_SESSIONS="$(mktemp -d "$SMOKE_TMP/threadtitle.XXXXXX")"
+TT_APP="env $CFG_ENV_NOHIST ALTER_ZERO_SESSIONS_DIR=$TT_SESSIONS ALTER_ZERO_THREAD_TITLE=1 ALTER_ZERO_STARTUP_DELAY_MS=2500 $BIN"
 launch "$S183" 100 30 "$TT_APP"
 
 # The composer's top rule, ending in the chip and its one tail glyph.
@@ -53,7 +57,39 @@ dump "a new subject renames it" "$renamed"
 expect_lacks "$renamed" -F "Current world chess champ ─" "the old title is still on the rule"
 wait_summaries 30 "$S183" 3 -S -300 >/dev/null || fail "the third turn never finished"
 
-# 4. /clear takes the title with the conversation: the rule above the
+# 4. The rollout records each change, newest last — and nothing for the
+#    follow-up that kept the title.
+tt_rollout="$(find "$TT_SESSIONS" -type f -name 'rollout-*.jsonl' | head -1)"
+wait_file 5 "${tt_rollout:-/nonexistent}" -F '"title":"Plan hiking trip to alps"' ||
+	fail "the rollout never recorded the new title"
+tt_records="$(grep -F '"type":"thread_title"' "${tt_rollout:-/nonexistent}" || true)"
+dump "the rollout's title records" "$tt_records"
+expect_eq "$(printf '%s\n' "$tt_records" | grep -c .)" "2" "the rollout should hold one title record per change"
+expect_has "$(printf '%s\n' "$tt_records" | sed -n 1p)" -F '"title":"Current world chess champ"' "the first record is not the first title"
+expect_has "$(printf '%s\n' "$tt_records" | sed -n 2p)" -F '"title":"Plan hiking trip to alps"' "the newest record is not the new title"
+
+# 5. --continue: the conversation comes back under its title, on the rule
+#    before anything is said.
+tmux send-keys -t "$S183" C-c C-c
+wait_gone 5 "$S183" || fail "the first instance did not quit"
+tmux kill-session -t "$S183" 2>/dev/null
+launch "$S183" 100 30 "$TT_APP --continue"
+resumed="$(wait_pane 10 "$S183" -E "$NEW_TITLE")" ||
+	fail "--continue did not bring the title back"
+dump "--continue" "$resumed"
+expect_has "$(pane "$S183" -S -300)" -F "now plan a hiking trip to the alps" "--continue did not bring the conversation back"
+
+# 6. The resumed title is the current one the next request carries: a
+#    message sharing its word `alps` keeps it, where an untitled
+#    conversation would be named `Alps trail suits beginners`.
+submit "$S183" "which alps trail suits beginners"
+wait_summaries 30 "$S183" 4 -S -300 >/dev/null || fail "the resumed conversation's turn never finished"
+followed="$(pane "$S183")"
+dump "a follow-up after --continue" "$followed"
+expect_has "$followed" -E "$NEW_TITLE" "the resumed title was not kept across a follow-up on its subject"
+expect_lacks "$followed" -F "Alps trail suits beginners" "the follow-up was named as if the conversation had no title"
+
+# 7. /clear takes the title with the conversation: the rule above the
 #    prompt is bare again.
 submit "$S183" "/clear"
 if ! poll 10 eval '! pane_has "$S183" -F "Plan hiking trip to alps"'; then

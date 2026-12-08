@@ -130,8 +130,10 @@ message asks again, and stability is asked for instead:
 - **Epochs.** A title belongs to the conversation it named: `/clear`, a
   resume and a rewind (Esc Esc) each start a new history epoch
   (`App::history_epoch`), and the title of the old one disappears with it.
-  The next message names the new conversation from scratch, and an answer
-  that was in flight across the change is dropped.
+  After `/clear` or a rewind the next message names the conversation from
+  scratch, while a resumed one comes back under its own (*Saved with the
+  conversation*, below); an answer that was in flight across the change is
+  dropped.
 - **Failures.** A request that failed, or an answer with no title in it,
   changes nothing: the title keeps, and a conversation that has none shows
   none.
@@ -142,8 +144,44 @@ message asks again, and stability is asked for instead:
   the request asked for it is dropped, its answer with it
   (`App::withdraw_thread_title`).
 - `/fork` keeps it — the copy is the same conversation.
-- It is **not saved** in the rollout: a resumed conversation is named again
-  by its next message.
+
+## Saved with the conversation
+
+The title rides the conversation's rollout as a sidecar record
+(`docs/sessions/resume.md`), `{"type":"thread_title","payload":{"title":…}}`
+(`session::thread_title_line`) — not a history item, so the transcript, the
+context the model reads and the picker never see it, and a build from before
+it skips the unknown record type. The newest record is the conversation's
+name (`Rollout::title`), and a file with none resumes untitled until its
+next message.
+
+- **When it is written.** The recorder (`SessionRecorder::set_title`) is
+  handed `App::recorded_thread_title` before every sync — the loop bottom's,
+  the turn start's and the quit's (`Session::sync_rollout`) — and keeps the
+  newest one on disk as a watermark, the model record's pattern
+  (`docs/sessions/session-model.md`): a title that differs is appended after
+  the message that asked for it, an unchanged one is never written twice, and
+  a title alone never creates a file. A new file writes it after the meta
+  and model lines, and so does a rewrite.
+- **Taken back.** A message an undo or a refusal takes back bumps the
+  history generation, so the recorder rewrites the file without it, and the
+  rewrite writes the title the conversation has *now*: the one before that
+  message, or none. A rewind and `/clear` start a conversation with no title,
+  and their rewrite or new file records none. So the file never names a
+  conversation after a message that is not in it, and no record is needed to
+  say a title went.
+- **Brought back.** `--continue`, `--resume`, a `/resume` pick, the
+  open-elsewhere notice's read-only view and its `f` fork all name the
+  conversation they load from its file (`App::restore_thread_title`), on the
+  first frame already. The title is cleaned on the way in as an answer is
+  (`thread_title::clean_title`), so a file edited by hand cannot put a
+  control sequence on the rule. It is the **current title** the next request
+  carries, so a follow-up keeps it as it would have before the quit.
+- **The row off.** The recorded title is the conversation's whatever the
+  **Thread title** row says, so a session that hides it still resumes under
+  the name it had.
+- **`/fork`.** The copy's file is written under the same name, in its head
+  (`SessionRecorder::fork`); the original keeps its own.
 
 ## Where it shows
 
@@ -194,7 +232,9 @@ phase's composer row; phase 183 turns it on.
 | Copilot's billing of the app's own requests | `src/llm/openai.rs` (`as_side_request`, `copilot_request_headers`) |
 | The seam: `ReplySource::spawn_thread_title`, defaulting to none; the clearance a turn hands out | `src/stream/source.rs`, `src/llm/backend.rs` |
 | The demo's title, and the prompt it never titles | `src/stream/dummy/title.rs`, `src/stream/dummy/mod.rs`, `src/stream/dummy/scenario.rs` |
-| The title, its round and its epoch on `App`; a taken-back message's withdrawal | `src/app/thread_title.rs`, `src/app/turn.rs` |
+| The title, its round and its epoch on `App`; a taken-back message's withdrawal; the title recorded and restored | `src/app/thread_title.rs`, `src/app/turn.rs` |
+| The rollout record and its reader | `src/session.rs` (`thread_title_line`, `parse_thread_title`, `Rollout::title`) |
+| Writing it, and bringing it back | `src/tui/recorder.rs`, `src/tui/thread_title.rs` (`sync_rollout`), `src/tui/resume.rs`, `src/tui/bootstrap.rs` |
 | Asking, cancelling and applying at the boundary | `src/tui/thread_title.rs`, `src/tui/turn.rs`, `src/tui/stream.rs`, `src/tui/actions.rs`, `src/tui/event_loop.rs`, `src/tui/bootstrap.rs` |
 | The label on the rule | `src/ui/live.rs` (`composer_rule_label`) |
 | The setting | `src/settings.rs`, `src/tui/config.rs` |
@@ -217,7 +257,16 @@ phase's composer row; phase 183 turns it on.
   once its prompt clears.
 - `app::tests::thread_title` — rounds and epochs, a failure keeping the
   title, a same-but-recapitalized answer keeping it, the setting hiding it,
-  an undone or refused message taking its title back.
+  an undone or refused message taking its title back; a resumed
+  conversation's title restored, cleaned and carried by its next request, and
+  the title recorded whatever the setting says.
+- `session::tests` — the record's line, the newest winning, a file without
+  one, and the record invisible to the transcript and the other sidecars and
+  read by the one pass as by a pass of its own.
+- `cargo test --bin alter-zero recorder::` — a title appended once after its
+  message and never creating a file, a rewrite writing the title the
+  conversation has now, `/clear` starting untitled, an adopted title not
+  written again, and a fork carrying it into its own file.
 - `stream::tests::title` — the demo's titles through the real parse, its
   answer on the channel, none for a cancelled request or a refused prompt;
   `stream::tests::source` — a backend that cannot name a conversation shows
@@ -228,5 +277,6 @@ phase's composer row; phase 183 turns it on.
   `ui::tests::agent` — the label's budget, and a cut on a space closing the
   word with the mark.
 - `scripts/smoke.sh 183` — the title arriving before the reply in the
-  running app, kept across a follow-up, renamed by a new subject, gone after
-  `/clear`.
+  running app, kept across a follow-up, renamed by a new subject, one rollout
+  record per change, back on the rule after `--continue` and kept by a
+  follow-up on its subject, gone after `/clear`.

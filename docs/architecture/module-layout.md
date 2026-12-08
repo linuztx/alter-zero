@@ -27,7 +27,7 @@ model implements was about 250 and the offline demo backend was 1,100. See
 | Module | Holds |
 | --- | --- |
 | `src/subprocess/windows.rs` | Captured PowerShell and Job Object ownership on Windows (`docs/architecture/windows.md`). |
-| `src/thread_title.rs` | The thread title's pure core: the request's window and escaping, the prompt, the lenient parse of `{"title": …}`, the cleaning, and `same_title` (`docs/screen/thread-title.md`). |
+| `src/thread_title.rs` | The thread title's pure core: the request's window and escaping, the prompt, the lenient parse of `{"title": …}`, the cleaning an answer and a restored title go through, and `same_title` (`docs/screen/thread-title.md`). |
 | `src/llm/thread_title.rs` | The thread title's model call — `ThreadTitler`, its config and retries beside the classifier's — and `PromptClearance`, the wait on a turn's opening hooks before its prompt may be titled (`docs/screen/thread-title.md`). |
 | `src/wake.rs` | What a waiting thread sleeps on instead of polling: its own `Bell`, and the `Wakes` a source (the agent registry, the Ctrl+B latch, a cancel token) wakes when it changes (`docs/performance/idle-cpu.md`). |
 
@@ -90,7 +90,7 @@ widened for the split.
 | `reasoning.rs` | The thinking stream: the live reasoning buffer, the `Reasoning` cell it settles into, and the provider's reasoning-token snap (`docs/rendering/thinking-stream.md`). |
 | `tool_group.rs` | Collapsed tool groups: which calls join one — reads, shell commands, session steps, scratchpad edits, MCP calls (`group_kind`, `is_group_member`) — how far one runs through the history (`group_run`), what it counts (`group_counts`, a failed command once, the MCP servers each once), the headline a described command lends it (`group_description`, `App::group_headline`), and the open group the commit path holds (`place_resolved_tool`, `close_tool_group`) (`docs/tools/tool-groups.md`). |
 | `tips.rs` | The spinner tip's walk: the cursor the boundary seeds from `tips.json`, the draw `set_status_times` runs, and what hides the row (`docs/screen/tips.md`). The catalog and the file format are the top-level `crate::tips`. |
-| `thread_title.rs` | The conversation's title: the request after a message, the round and epoch an answer must match to apply, the recapitalized answer that keeps it, and the withdrawal when a message is taken back (`docs/screen/thread-title.md`). |
+| `thread_title.rs` | The conversation's title: the request after a message, the round and epoch an answer must match to apply, the recapitalized answer that keeps it, the withdrawal when a message is taken back, and the title a rollout records and a resume restores (`docs/screen/thread-title.md`). |
 
 ### `src/ui/` — pure rendering
 
@@ -172,7 +172,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `event_loop.rs` | `run`: the `select!` over every source that wakes the loop — input first, then a due frame, then one event off any data channel (`next_wake`) — one handler call per branch (`docs/performance/input-latency.md`). |
 | `actions.rs` | The `Action` dispatch — one arm per key-press outcome — plus `Flow`, `/clear`, `/copy`, the resize and paste routing. |
 | `turn.rs` | Turn lifecycle: `start_turn`, `run_shell`, the background follow-up, `/compact`, `dispatch_after_turn`, `abandon_inflight`. |
-| `thread_title.rs` | The thread title at the boundary: asking the backend beside each user message, cancelling the request a newer one replaces, applying the answer off its own channel (`docs/screen/thread-title.md`). |
+| `thread_title.rs` | The thread title at the boundary: asking the backend beside each user message, cancelling the request a newer one replaces, applying the answer off its own channel, and handing the title to the rollout with every sync (`sync_rollout`, `docs/screen/thread-title.md`). |
 | `compaction.rs` | Background compaction at the boundary: the summary's own worker, the hold until the turn's ceiling, the swap at a round top, and the same between turns (`docs/context/background-compaction.md`). |
 | `stream.rs` | `on_stream_event`: folding one reply event into `App` + scrollback. |
 | `agent.rs` | Subagent events, the roster's clocks, the linger sweep, the session view's arms (`docs/agents/agent-tool.md`). |
@@ -192,7 +192,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `startup.rs` | The `--continue`/`--resume`/`[PROMPT]` argument resolution (the conversation's lock taken before its file is read, a held one refused under `-p`), `-C`'s `chdir`, the styled `--help` / usage-error printing, and the `mcp` / `plugin` / `update` subcommand dispatch (`docs/cli/cli.md`). |
 | `mcp_cli.rs` | The `alter-zero mcp` subcommands' file I/O and printing (`docs/cli/mcp-cli.md`). |
 | `headless.rs` | `alter-zero -p`: the prompt read from the argument and stdin before the runtime, the loop that runs the same `Session` with no screen, the signals, the streams, the exit status (`docs/cli/headless.md`). |
-| `recorder.rs` | `SessionRecorder`: mirroring history to a rollout file (`docs/sessions/resume.md`), holding the conversation's lock exactly while it may write it, never writing one shown read-only (`docs/sessions/session-lock.md`), and moving a `/fork` on to a file of its own (`docs/sessions/fork.md`). |
+| `recorder.rs` | `SessionRecorder`: mirroring history to a rollout file (`docs/sessions/resume.md`) with its sidecars — the model, the usage, the checkpoints and the thread title (`docs/screen/thread-title.md`) — holding the conversation's lock exactly while it may write it, never writing one shown read-only (`docs/sessions/session-lock.md`), and moving a `/fork` on to a file of its own (`docs/sessions/fork.md`). |
 | `resume.rs` | Finding recorded sessions on disk, the `/resume` + backtrack arms, the read-only view's open, retry and fork (`docs/sessions/session-lock.md`), and `/fork` (`docs/sessions/fork.md`). |
 | `session_lock.rs` | The conversation's lock: an exclusive OS lock on a hidden `.{rollout}.lock` beside the rollout, held by the one process that writes it (`docs/sessions/session-lock.md`). |
 | `history_store.rs` | `InputHistoryStore`, and `HistoryLoad`, its startup read on a thread of its own (`docs/input/history-persistence.md`, `docs/performance/startup.md`). |

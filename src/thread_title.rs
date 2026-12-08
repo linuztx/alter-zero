@@ -200,8 +200,10 @@ const SENTENCE_ENDS: [char; 6] = ['.', '!', '?', '\u{3002}', '\u{FF01}', '\u{FF1
 /// bidi control gone (an override would reorder the rule the chip is set
 /// into), the whitespace collapsed, then wrapping and trailing sentence
 /// punctuation peeled off layer by layer — `"Fix the build".` is two layers —
-/// and the result capped. `None` once nothing is left.
-fn clean_title(raw: &str) -> Option<String> {
+/// and the result capped. `None` once nothing is left. What an answer's
+/// title goes through, and a title read back from a rollout too.
+#[must_use]
+pub fn clean_title(raw: &str) -> Option<String> {
     let line: String = raw
         .chars()
         .filter(|c| !is_bidi_control(*c))

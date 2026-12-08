@@ -115,6 +115,15 @@ pub(crate) struct SessionRecorder {
     /// the conversation was on. Cleared by a `/model` pick
     /// ([`pick_model`](Self::pick_model)) and by `/clear`'s fresh file.
     keep_record: bool,
+    /// The conversation's thread title (`docs/screen/thread-title.md`) — what
+    /// the file's `thread_title` sidecar line records, so a resume brings
+    /// the name back. `None` while the conversation has none.
+    title: Option<String>,
+    /// What the active file's **newest** `thread_title` line says — the
+    /// title's on-disk watermark, the model selection's pattern: a title
+    /// that differs is appended at the next [`sync`](Self::sync), the file's
+    /// first write carries it after the meta, and a rewrite re-emits it.
+    title_written: Option<String>,
     /// The id the next file is created with — the conversation's own, held
     /// from the moment the conversation begins rather than minted at the
     /// create, so a hook fired before the first item already names the id
@@ -169,6 +178,8 @@ impl SessionRecorder {
             selection,
             written: None,
             keep_record: false,
+            title: None,
+            title_written: None,
             next_id: id,
             conversation: alter_zero::llm::hooks::ConversationCell::default(),
             generation: 0,
@@ -209,6 +220,25 @@ impl SessionRecorder {
     fn selection_pending(&self) -> bool {
         let target = self.recorded_selection();
         target.is_some() && target != self.written.as_ref()
+    }
+
+    /// The conversation's thread title as it is now
+    /// (`docs/screen/thread-title.md`), handed over before every sync: one
+    /// that differs from the newest on disk is appended by the next
+    /// [`sync`](Self::sync), and a rewrite writes it whatever it is — a
+    /// title taken back with its message included. A title alone never
+    /// creates a file: the message that asked for it always has. A compare
+    /// when nothing changed, so the loop's every turn allocates nothing.
+    pub(crate) fn set_title(&mut self, title: Option<&str>) {
+        if self.title.as_deref() != title {
+            self.title = title.map(str::to_string);
+        }
+    }
+
+    /// Whether the file's newest `thread_title` line is out of date. A title
+    /// gone to none waits for the rewrite that takes its message away.
+    fn title_pending(&self) -> bool {
+        self.title.is_some() && self.title != self.title_written
     }
 
     /// Share the conversation with the hook sink (`docs/extensions/hooks.md`): the cell
@@ -331,9 +361,15 @@ impl SessionRecorder {
         let checkpoints_pending = self.checkpoints.len() > self.checkpoints_written;
         let usage_pending = self.usage.len() > self.usage_written;
         // Nothing new to write — neither items, checkpoints, a request's
-        // usage (docs/sessions/rollout-records.md) nor a changed model selection
-        // (docs/sessions/session-model.md).
-        if !items_grew && !checkpoints_pending && !usage_pending && !self.selection_pending() {
+        // usage (docs/sessions/rollout-records.md), a changed model selection
+        // (docs/sessions/session-model.md) nor a changed title
+        // (docs/screen/thread-title.md).
+        if !items_grew
+            && !checkpoints_pending
+            && !usage_pending
+            && !self.selection_pending()
+            && !self.title_pending()
+        {
             return;
         }
         // A checkpoint with no file yet (the startup/`/clear` pristine snapshot)
@@ -373,6 +409,10 @@ impl SessionRecorder {
         // records that at creation, a kept record belonging to the old file.
         self.written = None;
         self.keep_record = false;
+        // …and has no name until its first message is answered
+        // (docs/screen/thread-title.md).
+        self.title = None;
+        self.title_written = None;
         // It is no copy of anything, unless the fork starting it says so.
         self.forked_from = None;
         // …and has an id of its own from this moment, so the
@@ -428,9 +468,11 @@ impl SessionRecorder {
     /// until a `/model` pick; a file with no record takes the session's
     /// model at the next `sync`. `usage` is the file's own `usage` lines
     /// (`session::parse_usage`, `docs/sessions/rollout-records.md`), taken over as
-    /// already written, so a later rewrite keeps each where it sat. `lock` is
-    /// the conversation's, taken before its file was read
-    /// (`docs/sessions/session-lock.md`).
+    /// already written, so a later rewrite keeps each where it sat. `title`
+    /// is the file's newest `thread_title` record
+    /// (`docs/screen/thread-title.md`), the conversation's name already, not
+    /// written again until it changes. `lock` is the conversation's, taken
+    /// before its file was read (`docs/sessions/session-lock.md`).
     #[allow(clippy::too_many_arguments)] // everything one adopted file carries
     pub(crate) fn adopt(
         &mut self,
@@ -443,6 +485,7 @@ impl SessionRecorder {
         generation: u64,
         model: Option<ModelSelection>,
         honoured: bool,
+        title: Option<String>,
         lock: Option<SessionLock>,
     ) {
         // The file the lock guards, never a symlink to it: a rewrite renames
@@ -460,6 +503,8 @@ impl SessionRecorder {
         self.usage = usage;
         self.keep_record = !honoured && model.is_some();
         self.written = model;
+        self.title.clone_from(&title);
+        self.title_written = title;
         // The load that adopted this file bumped the generation; swallowing
         // it here keeps the next sync on the append path instead of
         // pointlessly rewriting the file that was just read.
@@ -473,9 +518,11 @@ impl SessionRecorder {
         if self.active.is_none() {
             self.active = self.create_session();
             self.publish_conversation();
-            // The create wrote the meta line and the model line together.
+            // The create wrote the meta line, the model line and the title
+            // together.
             if self.active.is_some() {
                 self.written = self.recorded_selection().cloned();
+                self.title_written.clone_from(&self.title);
             }
         }
         let Some((path, _)) = self.active.as_ref() else {
@@ -501,6 +548,15 @@ impl SessionRecorder {
         {
             push_line(&mut text, &session::model_line(&selection, &stamp));
             self.written = Some(selection);
+        }
+        // A changed title lands with them, after the message that asked for
+        // it; the newest is the conversation's name
+        // (docs/screen/thread-title.md).
+        if self.title_pending()
+            && let Some(title) = self.title.clone()
+        {
+            push_line(&mut text, &session::thread_title_line(&title, &stamp));
+            self.title_written = Some(title);
         }
         // The new items, each request's usage among them where it finished
         // (docs/sessions/rollout-records.md). `recorded` already counts `items`.
@@ -557,6 +613,13 @@ impl SessionRecorder {
             head.push_str(&session::model_line(selection, &meta.timestamp));
             head.push('\n');
         }
+        // …and its title, when it has one already: a fork's, or one that
+        // answered before the first item was written
+        // (docs/screen/thread-title.md).
+        if let Some(title) = &self.title {
+            head.push_str(&session::thread_title_line(title, &meta.timestamp));
+            head.push('\n');
+        }
         std::fs::write(&path, head).ok()?;
         Some((path, meta))
     }
@@ -592,10 +655,13 @@ impl SessionRecorder {
         } else {
             None
         };
+        let title = self.title.take();
         self.start_fork(original);
         self.checkpoints = checkpoints;
         self.keep_record = kept.is_some();
         self.written = kept;
+        // The copy goes by the same name (docs/screen/thread-title.md).
+        self.title = title;
         self.sync(history, generation);
     }
 
@@ -670,6 +736,9 @@ impl SessionRecorder {
         // One model line, right after the meta — the selection the file
         // should name (docs/sessions/session-model.md).
         let selection = self.recorded_selection().cloned();
+        // …and the title after it, the one the conversation has now
+        // (docs/screen/thread-title.md).
+        let title = self.title.clone();
         // Written as it is serialized, a line at a time through a buffer: the
         // whole file used to be built in memory first — twice, a string of
         // the items copied into the string of the file (docs/performance/memory.md). The
@@ -679,6 +748,9 @@ impl SessionRecorder {
             if let Some(selection) = &selection {
                 write_line(out, &session::model_line(selection, &stamp))?;
             }
+            if let Some(title) = &title {
+                write_line(out, &session::thread_title_line(title, &stamp))?;
+            }
             session::write_history_lines(out, items, 0, &self.usage, &stamp)?;
             for checkpoint in &self.checkpoints {
                 write_line(out, &session::checkpoint_line(checkpoint, &stamp))?;
@@ -686,6 +758,7 @@ impl SessionRecorder {
             Ok(())
         });
         self.written = selection;
+        self.title_written = title;
     }
 }
 
@@ -845,6 +918,7 @@ mod tests {
                 0,
                 None,
                 true,
+                None,
                 lock,
             );
             assert!(held(path), "{id} is held");
@@ -878,6 +952,7 @@ mod tests {
             0,
             None,
             true,
+            None,
             lock,
         );
         recorder.sync(&[message("one"), message("two")], 0);
@@ -943,6 +1018,145 @@ mod tests {
             .expect("a rollout");
         assert_eq!(rollout.items.len(), 2, "the whole history shown");
         assert!(held(&fork), "the fork is this process's");
+    }
+
+    // --- the thread title (docs/screen/thread-title.md) ---
+
+    /// How many `thread_title` lines the file at `path` holds.
+    fn title_lines(path: &Path) -> usize {
+        std::fs::read_to_string(path)
+            .expect("read")
+            .lines()
+            .filter(|line| line.contains("\"type\":\"thread_title\""))
+            .count()
+    }
+
+    /// A title is appended once it changes, never written twice, and never
+    /// creates a file on its own: the message that asked for it always has.
+    #[test]
+    fn a_title_is_recorded_after_the_message_that_asked_for_it() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        recorder.set_title(Some("Say hello"));
+        recorder.sync(&[], 0);
+        assert!(
+            rollouts(dir.path()).is_empty(),
+            "a title alone never creates a file"
+        );
+        let history = [message("say hello")];
+        recorder.sync(&history, 0);
+        let path = recorder.active_path().expect("created").to_path_buf();
+        assert_eq!(read_back(&path).title.as_deref(), Some("Say hello"));
+        recorder.set_title(Some("World chess champion"));
+        recorder.sync(&history, 0);
+        assert_eq!(
+            read_back(&path).title.as_deref(),
+            Some("World chess champion"),
+            "appended: the newest wins"
+        );
+        recorder.sync(&history, 0);
+        recorder.set_title(Some("World chess champion"));
+        recorder.sync(&history, 0);
+        assert_eq!(title_lines(&path), 2, "an unchanged title is written once");
+    }
+
+    /// A message taken back — an undo, a refused prompt — takes its title
+    /// with it, and the rewrite that erases the message writes the title the
+    /// conversation has now: the one before it, or none.
+    #[test]
+    fn a_rewrite_records_the_title_the_conversation_has_now() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        let history = [message("who is the champ"), message("now a haiku")];
+        recorder.set_title(Some("World chess champion"));
+        recorder.sync(&history[..1], 0);
+        recorder.set_title(Some("Haiku about Rust"));
+        recorder.sync(&history, 0);
+        let path = recorder.active_path().expect("created").to_path_buf();
+        assert_eq!(read_back(&path).title.as_deref(), Some("Haiku about Rust"));
+        recorder.set_title(Some("World chess champion"));
+        recorder.sync(&history[..1], 1);
+        assert_eq!(
+            read_back(&path).title.as_deref(),
+            Some("World chess champion")
+        );
+        assert_eq!(title_lines(&path), 1, "the undone title left the file");
+        recorder.set_title(None);
+        recorder.sync(&[], 2);
+        assert_eq!(read_back(&path).title, None, "untitled again");
+    }
+
+    /// A `/clear`'s conversation starts without one.
+    #[test]
+    fn a_clear_starts_untitled() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        recorder.set_title(Some("Say hello"));
+        recorder.sync(&[message("one")], 0);
+        let path = recorder.active_path().expect("created").to_path_buf();
+        recorder.start_new();
+        recorder.sync(&[message("fresh")], 1);
+        let fresh = recorder.active_path().expect("a new file").to_path_buf();
+        assert_ne!(fresh, path);
+        assert_eq!(read_back(&fresh).title, None, "untitled");
+        assert_eq!(read_back(&path).title.as_deref(), Some("Say hello"));
+    }
+
+    /// A resumed file's title is the conversation's already: it is not
+    /// written again until it changes.
+    #[test]
+    fn an_adopted_title_is_not_written_again() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("rollout-x.jsonl");
+        let text = [
+            session::meta_line(&meta("x"), "t"),
+            session::item_line(&message("one"), "t"),
+            session::thread_title_line("Say hello", "t"),
+        ]
+        .join("\n");
+        std::fs::write(&path, format!("{text}\n")).expect("write");
+        let mut recorder = recorder(dir.path());
+        recorder.adopt(
+            path.clone(),
+            meta("x"),
+            1,
+            false,
+            Vec::new(),
+            Vec::new(),
+            0,
+            None,
+            true,
+            Some("Say hello".into()),
+            None,
+        );
+        recorder.set_title(Some("Say hello"));
+        let history = [message("one"), message("two")];
+        recorder.sync(&history, 0);
+        assert_eq!(title_lines(&path), 1, "the file's own title stands");
+        recorder.set_title(Some("World chess champion"));
+        recorder.sync(&history, 0);
+        assert_eq!(
+            read_back(&path).title.as_deref(),
+            Some("World chess champion")
+        );
+    }
+
+    /// `/fork`: the copy is the same conversation, under the same name, in a
+    /// file of its own — the name in its head, beside the model's.
+    #[test]
+    fn a_fork_carries_the_title_into_its_own_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        let history = [message("one")];
+        recorder.set_title(Some("Say hello"));
+        recorder.sync(&history, 0);
+        let original = recorder.active_path().expect("created").to_path_buf();
+        recorder.fork(&history, 0, |_| None);
+        let fork = recorder.active_path().expect("the fork's").to_path_buf();
+        assert_ne!(fork, original);
+        assert_eq!(read_back(&fork).title.as_deref(), Some("Say hello"));
+        assert_eq!(title_lines(&fork), 1);
+        assert_eq!(read_back(&original).title.as_deref(), Some("Say hello"));
     }
 
     /// Read the rollout at `path` back as a resume would.
@@ -1120,6 +1334,7 @@ mod tests {
             0,
             Some(chosen.clone()),
             false,
+            None,
             lock,
         );
         recorder.fork(&[message("one")], 0, |_| None);

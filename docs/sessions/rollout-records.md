@@ -192,7 +192,7 @@ calls are guaranteed to sit between their own request and the next.
 
 ### Recording it
 
-A `usage` line is a **sidecar**, like `checkpoint` and `model`
+A `usage` line is a **sidecar**, like `checkpoint`, `model` and `thread_title`
 (`docs/sessions/resume.md`). It is not a history item: the transcript, the context the
 model reads, `/resume`'s history and the Ctrl+O view are untouched, and a
 build from before it skips the unknown record type.

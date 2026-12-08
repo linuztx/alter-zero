@@ -20,11 +20,12 @@ release heading when a version is cut.
   `── Current world chess champion ─`. It usually appears before the reply
   starts, stays while the conversation stays on its subject, and changes when
   it moves on. A long title is cut short with `…`, and `/clear` or a rewind
-  starts without one. A prompt that a `UserPromptSubmit` hook refuses is
-  never sent for a title. Each title is a small extra request to the
-  session's model, which GitHub Copilot never bills as a premium request:
-  `ALTER_ZERO_THREAD_TITLE_MODEL` names a cheaper one from the same
-  provider, and **Thread title** in `/settings` (or
+  starts without one. The title is saved with the conversation, so
+  `--continue`, `--resume` and `/resume` bring it back. A prompt that a
+  `UserPromptSubmit` hook refuses is never sent for a title. Each title is a
+  small extra request to the session's model, which GitHub Copilot never
+  bills as a premium request: `ALTER_ZERO_THREAD_TITLE_MODEL` names a cheaper
+  one from the same provider, and **Thread title** in `/settings` (or
   `ALTER_ZERO_THREAD_TITLE=0` for one run) turns titles off. The offline
   demo titles its conversations too (`docs/screen/thread-title.md`).
 

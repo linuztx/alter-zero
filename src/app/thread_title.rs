@@ -47,6 +47,29 @@ impl App {
         self.current_thread_title()
     }
 
+    /// The conversation's title whatever the **Thread title** row says —
+    /// what its rollout records, so a session that turned the row off still
+    /// resumes under the name it had (`docs/screen/thread-title.md`).
+    #[must_use]
+    pub fn recorded_thread_title(&self) -> Option<&str> {
+        self.current_thread_title()
+    }
+
+    /// Name the conversation just loaded — a resume's, a fork's, one shown
+    /// read-only — as its rollout records it, cleaned as an answer is
+    /// ([`clean_title`](crate::thread_title::clean_title)); `None` for a
+    /// file that records none. Run after the load, whose new epoch it names.
+    /// A request still out was asked about the conversation it replaced, and
+    /// is forgotten.
+    pub fn restore_thread_title(&mut self, title: Option<String>) {
+        self.thread_title.asked = None;
+        let epoch = self.history_epoch;
+        self.thread_title.named = title
+            .as_deref()
+            .and_then(crate::thread_title::clean_title)
+            .map(|title| (epoch, title));
+    }
+
     /// The title of the conversation now showing, whatever the setting says.
     fn current_thread_title(&self) -> Option<&str> {
         match &self.thread_title.named {
