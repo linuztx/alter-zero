@@ -29,6 +29,13 @@ release heading when a version is cut.
   `ALTER_ZERO_THREAD_TITLE=0` for one run) turns titles off. The offline
   demo titles its conversations too (`docs/screen/thread-title.md`).
 
+### Fixed
+
+- **Auto mode no longer spends your GitHub Copilot premium requests.** Each
+  command auto mode checks is a small request of its own, and Copilot
+  billed every one as a premium request, as if you had sent a message. They
+  are now billed as the agent's own work, like its tool calls.
+
 ## [0.22.0] - 2026-12-07
 
 ### Added

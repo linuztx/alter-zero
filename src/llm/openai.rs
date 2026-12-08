@@ -153,7 +153,8 @@ impl OpenAiClient {
     /// it carries `X-Initiator: agent` whatever message closes it, where a
     /// round the user's text closes is otherwise billed to the user. For a
     /// request asked *beside* a user message that already paid its premium
-    /// request — the thread title (`docs/screen/thread-title.md`).
+    /// request — the thread title (`docs/screen/thread-title.md`) and auto
+    /// mode's verdicts (`docs/tools/permissions.md`).
     #[must_use]
     pub const fn as_side_request(mut self) -> Self {
         self.side_request = true;

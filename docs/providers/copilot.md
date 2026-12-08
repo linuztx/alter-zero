@@ -265,8 +265,9 @@ The static half rides `extra_headers` in `providers.toml`. Three headers are
   assistant's own text, as a continuation does) is the agent's. Marking every
   round `user` would bill the user several times over for one question. A
   **side request** — one the app asks on its own, beside a user message that
-  already paid its premium request, like the thread title
-  (`docs/screen/thread-title.md`) — is the agent's whatever closes it
+  already paid its premium request: the thread title
+  (`docs/screen/thread-title.md`) and auto mode's verdicts
+  (`docs/tools/permissions.md`) — is the agent's whatever closes it
   (`OpenAiClient::as_side_request`): its user message is the app's prompt.
 - **`Copilot-Vision-Request: true`** whenever a round carries an image part,
   without which the API answers `400 missing required Copilot-Vision-Request

@@ -84,7 +84,8 @@ get the ordinary prompt instead, headed `Auto mode's safety check failed:` and
 the reason.
 
 What this costs: one extra request to your model for each reviewed call,
-usually taking a few seconds. To review with a different model from the same
+usually taking a few seconds. GitHub Copilot counts these as the agent's own
+work, not as premium requests. To review with a different model from the same
 provider, set `ALTER_ZERO_CLASSIFIER_MODEL` to its id. The reviewer is only as
 good as the model behind it: small models are easier to fool, so prefer a
 capable one for `auto`. **Ctrl+D** then **Tab** shows exactly what the
