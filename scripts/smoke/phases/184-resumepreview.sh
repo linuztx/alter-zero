@@ -80,8 +80,20 @@ keys "$S184" C-t
 tmux resize-window -t "$S184" -x 80 -y 24
 wait_for 5 "$S184" -F "item 40" || fail "Ctrl+T then a narrowing showed no transcript"
 keys "$S184" Home
-# The top shown, with the long answer wrapped again.
-p184_narrow() { pane_has "$S184" -F "❯ the first question" && ! pane_has "$S184" -F "$P184_LONG"; }
+# The top shown, with the long answer wrapped again. tmux narrows its own
+# screen at once but tells the app only as its resize timer allows, one
+# resize per 250 ms, and step 2's widening was just now. Until then the
+# 120-column frame stands on the narrowed screen, chopped, so the long
+# answer isn't whole on a row there either. Only a frame painted at 80
+# columns has the answer's wrapped tail on a row of its own and the hint
+# row whole.
+p184_narrow() {
+	local shot
+	shot="$(pane "$S184")"
+	has "$shot" -F "❯ the first question" &&
+		has "$shot" -xF "    fits whole on a wide one" &&
+		has "$shot" -xF "  enter resume · esc back"
+}
 poll 5 p184_narrow || fail "the transcript was not rendered again at 80 columns"
 dump "Ctrl+T, then narrowed to 80 — rendered at 80" "$(pane "$S184")"
 

@@ -254,6 +254,17 @@ wait_for 3 "$S116" -F "dummy_model_name ·" || fail "Esc did not close the page"
   `docs/rendering/transcript-navigation.md`). `wait_row` waits on the row the key is
   meant to change — the window's top row after a step, the row under a pin
   after a scroll — whose text holds only once every key has landed.
+- **After a resize, wait for what only the new width paints.** tmux resizes
+  its own screen at once, but it tells the app at most once per 250 ms a
+  pane: a resize sooner after the last one waits for tmux's timer. Until
+  then, the frame the app painted at the old width stays on the resized
+  screen, cut and rewrapped by tmux, and it can pass a check that asks only
+  for some text, or for its absence. The phase then runs on ahead of a
+  resize the app hasn't been told about. Phase 184 narrowed right after a
+  widening and failed about one run in two that way, its check passing on
+  the chopped wide frame. Wait for rows that only a frame at the new width
+  has, such as a line wrapped where that width wraps it, or a hint row
+  whole.
 - **Wait for a turn to start before waiting for it to end.** A settle loop that
   breaks on the *absence* of the status line samples before the first frame
   paints on a loaded machine, breaks at once and races the turn. Phases 58 to
