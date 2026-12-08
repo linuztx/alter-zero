@@ -65,6 +65,11 @@ The request is shaped like auto mode's classifier's
   plan usage for a few tokens. `ALTER_ZERO_THREAD_TITLE_MODEL` names another
   model on the same provider — a cheap, fast one is all a title needs — the
   way `ALTER_ZERO_CLASSIFIER_MODEL` does for verdicts;
+- **never billed as the user's**: on GitHub Copilot a round the user's text
+  closes is a premium request, and this one closes on a user message of the
+  app's making, beside a message that already paid. The title's client is a
+  side request (`OpenAiClient::as_side_request`), whose every request goes
+  out as the agent's (`X-Initiator: agent`, `docs/providers/copilot.md`);
 - **retried** on the session's **Error retry** budget, for a failure asking
   again can fix, inside the classifier's 30-second window — and never for a
   host that cannot be reached: a title is not worth waiting for the network;
@@ -184,6 +189,7 @@ phase's composer row; phase 183 turns it on.
 | --- | --- |
 | The request, the prompt, the answer's parse and the stability rule (pure) | `src/thread_title.rs`, `prompts/thread_title.md` |
 | The model call: the config, the retries; the prompt's clearance | `src/llm/thread_title.rs` |
+| Copilot's billing of the app's own requests | `src/llm/openai.rs` (`as_side_request`, `copilot_request_headers`) |
 | The seam: `ReplySource::spawn_thread_title`, defaulting to none; the clearance a turn hands out | `src/stream/source.rs`, `src/llm/backend.rs` |
 | The demo's title, and the prompt it never titles | `src/stream/dummy/title.rs`, `src/stream/dummy/mod.rs`, `src/stream/dummy/scenario.rs` |
 | The title, its round and its epoch on `App`; a taken-back message's withdrawal | `src/app/thread_title.rs`, `src/app/turn.rs` |
@@ -196,10 +202,13 @@ phase's composer row; phase 183 turns it on.
 
 - `thread_title::tests` — the request's window, cuts and escaping, the
   prompt's shape, the lenient parse and the cleaning, `same_title`.
-- `llm::thread_title::tests` — the config, the retries and their window,
+- `llm::thread_title::tests` — the config, a side request's client, the
+  retries and their window,
   never an unreachable host, an unreadable answer as no title; the clearance
   waiting for its prompt, refusing one never cleared, giving way to a
   cancel.
+- `llm::openai::tests` — a side request going out as the agent's on
+  Copilot.
 - `llm::backend::tests` — the title on a thread and a channel of its own, a
   failure answering no title, a cancelled request answering nothing, a
   prompt a hook refused never sent, a title asked beside a turn going out

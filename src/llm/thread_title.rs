@@ -207,7 +207,9 @@ impl ThreadTitler {
     pub fn new(cfg: &ModelConfig) -> Self {
         let model = std::env::var(THREAD_TITLE_MODEL_ENV).ok();
         Self {
-            client: OpenAiClient::new(title_config(cfg, model.as_deref())),
+            // The app's own request, beside a message the user already paid
+            // for: never billed as theirs (`docs/providers/copilot.md`).
+            client: OpenAiClient::new(title_config(cfg, model.as_deref())).as_side_request(),
             max_retries: retry::MAX_RETRIES,
         }
     }
@@ -492,6 +494,16 @@ mod tests {
     #[test]
     fn with_no_turn_yet_there_is_nothing_to_wait_for() {
         assert!(PromptClearance::default().wait(&CancelToken::new()));
+    }
+
+    #[test]
+    fn a_title_is_the_apps_own_request_and_never_billed_to_the_user() {
+        // On GitHub Copilot a round the user's text closes bills a premium
+        // request, and the title's one request closes on a user message of
+        // the app's making, beside a message that already paid
+        // (docs/providers/copilot.md).
+        let titler = ThreadTitler::new(&ModelConfig::fallback());
+        assert!(titler.client.is_side_request());
     }
 
     #[test]

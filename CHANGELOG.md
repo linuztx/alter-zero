@@ -22,8 +22,9 @@ release heading when a version is cut.
   it moves on. A long title is cut short with `…`, and `/clear` or a rewind
   starts without one. A prompt that a `UserPromptSubmit` hook refuses is
   never sent for a title. Each title is a small extra request to the
-  session's model: `ALTER_ZERO_THREAD_TITLE_MODEL` names a cheaper one from
-  the same provider, and **Thread title** in `/settings` (or
+  session's model, which GitHub Copilot never bills as a premium request:
+  `ALTER_ZERO_THREAD_TITLE_MODEL` names a cheaper one from the same
+  provider, and **Thread title** in `/settings` (or
   `ALTER_ZERO_THREAD_TITLE=0` for one run) turns titles off. The offline
   demo titles its conversations too (`docs/screen/thread-title.md`).
 

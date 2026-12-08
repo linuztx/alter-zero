@@ -134,6 +134,9 @@ pub struct OpenAiClient {
     /// The Chat Completions `tools` array (empty → no tools, `tool_choice`
     /// omitted). Set via [`OpenAiClient::with_tools`].
     tools: Vec<serde_json::Value>,
+    /// Every request is one the app makes on its own, beside the user's
+    /// message rather than for it ([`OpenAiClient::as_side_request`]).
+    side_request: bool,
 }
 
 impl OpenAiClient {
@@ -142,7 +145,26 @@ impl OpenAiClient {
         Self {
             cfg,
             tools: Vec::new(),
+            side_request: false,
         }
+    }
+
+    /// Mark every request of this client as the app's own: on GitHub Copilot
+    /// it carries `X-Initiator: agent` whatever message closes it, where a
+    /// round the user's text closes is otherwise billed to the user. For a
+    /// request asked *beside* a user message that already paid its premium
+    /// request — the thread title (`docs/screen/thread-title.md`).
+    #[must_use]
+    pub const fn as_side_request(mut self) -> Self {
+        self.side_request = true;
+        self
+    }
+
+    /// Whether this client's requests are the app's own
+    /// ([`as_side_request`](Self::as_side_request)).
+    #[cfg(test)]
+    pub(crate) const fn is_side_request(&self) -> bool {
+        self.side_request
     }
 
     /// Offer these tool definitions to the model (added to the payload as the
@@ -447,7 +469,8 @@ impl OpenAiClient {
     /// - `X-Initiator` is **billing-relevant**: GitHub charges a premium
     ///   request for a user-initiated round and nothing for the agent's own
     ///   tool round trips, so a turn that marked every round `user` would bill
-    ///   the user several times over for one question.
+    ///   the user several times over for one question. A side request
+    ///   ([`as_side_request`](Self::as_side_request)) is always the agent's.
     /// - `Copilot-Vision-Request` is mandatory whenever a round carries an
     ///   image; without it the API answers `400 missing required
     ///   Copilot-Vision-Request header for vision requests`.
@@ -461,7 +484,12 @@ impl OpenAiClient {
         if self.cfg.auth != super::AuthScheme::GithubCopilot {
             return req;
         }
-        let mut req = req.header("x-initiator", super::copilot::initiator(messages));
+        let initiator = if self.side_request {
+            "agent"
+        } else {
+            super::copilot::initiator(messages)
+        };
+        let mut req = req.header("x-initiator", initiator);
         if super::copilot::has_image(messages) {
             req = req.header("copilot-vision-request", "true");
         }
@@ -2095,6 +2123,45 @@ mod tests {
         let p = OpenAiClient::new(cfg).build_payload(&[ChatMessage::user("hi")]);
         assert!(p.get("prompt_cache_key").is_none(), "{p}");
         assert!(p.get("session_id").is_none(), "{p}");
+    }
+
+    /// The `x-initiator` header a request `client` builds over `messages`
+    /// carries.
+    fn initiator_of(client: &OpenAiClient, messages: &[ChatMessage]) -> Option<String> {
+        let req = client
+            .copilot_request_headers(
+                reqwest::blocking::Client::new().post("https://example.test/"),
+                messages,
+            )
+            .build()
+            .expect("a request builds");
+        req.headers()
+            .get("x-initiator")
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string)
+    }
+
+    #[test]
+    fn a_side_request_is_billed_as_the_agents_own_on_copilot() {
+        // The thread title is asked beside every user message, and its one
+        // request closes on a user message of the app's making: marked the
+        // user's, Copilot would bill a second premium request for a message
+        // already paid for (docs/providers/copilot.md).
+        let mut cfg = ModelConfig::fallback();
+        cfg.auth = crate::llm::AuthScheme::GithubCopilot;
+        let asked = [
+            ChatMessage::system("name it"),
+            ChatMessage::user("who won?"),
+        ];
+        assert_eq!(
+            initiator_of(&OpenAiClient::new(cfg.clone()), &asked).as_deref(),
+            Some("user"),
+            "a round the user's text closes is theirs"
+        );
+        assert_eq!(
+            initiator_of(&OpenAiClient::new(cfg).as_side_request(), &asked).as_deref(),
+            Some("agent")
+        );
     }
 
     // --- the ChatGPT backend's per-request headers (docs/providers/chatgpt.md) ---
