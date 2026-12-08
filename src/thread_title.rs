@@ -160,7 +160,8 @@ struct WireTitle {
 /// a bare line that looks like one — it is as likely a refusal, and `I
 /// cannot help with that.` must never become the conversation's name.
 /// Cleaning collapses the whitespace, drops wrapping quotes, backticks or
-/// bold and a heading's `#`, and strips trailing `.`, `!` or `?`.
+/// bold and a heading's `#`, and strips trailing `.`, `!` or `?` (or their
+/// full-width forms).
 #[must_use]
 pub fn parse_title(reply: &str) -> Option<String> {
     reply
@@ -190,6 +191,11 @@ pub fn same_title(a: &str, b: &str) -> bool {
     folded(a) == folded(b)
 }
 
+/// The marks a sentence ends on, which a title never does: the ASCII three
+/// and their full-width forms (`。`, `？`, `！`), for a title written in
+/// Chinese or Japanese.
+const SENTENCE_ENDS: [char; 6] = ['.', '!', '?', '\u{3002}', '\u{FF01}', '\u{FF1F}'];
+
 /// A title as one plain line: every control character a space and every
 /// bidi control gone (an override would reorder the rule the chip is set
 /// into), the whitespace collapsed, then wrapping and trailing sentence
@@ -204,7 +210,7 @@ fn clean_title(raw: &str) -> Option<String> {
     let mut title = line.split_whitespace().collect::<Vec<_>>().join(" ");
     loop {
         let peeled = peel(&title);
-        let peeled = peeled.trim_end_matches(['.', '!', '?']).trim_end();
+        let peeled = peeled.trim_end_matches(SENTENCE_ENDS).trim_end();
         if peeled == title {
             break;
         }
@@ -464,6 +470,10 @@ mod tests {
             ("#123 login redirect", "#123 login redirect"),
             // Bidi overrides would reorder the rule the chip is set into.
             ("Fix\u{202E} the\u{2066} build", "Fix the build"),
+            // A title in the user's language ends on that language's marks.
+            ("修复登录超时。", "修复登录超时"),
+            ("世界チェス王者は誰？", "世界チェス王者は誰"),
+            ("ビルドを直す！", "ビルドを直す"),
         ] {
             let reply = format!("{{\"title\": {}}}", serde_json::json!(raw));
             assert_eq!(parse_title(&reply).as_deref(), Some(clean), "{raw:?}");
