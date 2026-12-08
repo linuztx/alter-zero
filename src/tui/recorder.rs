@@ -1042,8 +1042,6 @@ mod tests {
         assert_eq!(recorder.active_path(), Some(file.as_path()));
     }
 
-    /// A conversation another process holds is shown, never written: no
-    /// append to its file, no file of its own, and no id for the exit hint.
     #[test]
     fn an_archived_conversation_moves_and_is_named_where_it_went() {
         // `/archive` (docs/sessions/archive.md): the file goes to the
@@ -1149,6 +1147,8 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&taken).expect("kept"), "other\n");
     }
 
+    /// A conversation another process holds is shown, never written: no
+    /// append to its file, no file of its own, and no id for the exit hint.
     #[test]
     fn a_conversation_shown_read_only_is_never_written() {
         let dir = tempfile::tempdir().expect("tempdir");
