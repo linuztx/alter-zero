@@ -26,10 +26,12 @@ TIPS_JSON="$SMOKE_CFG/tips.json"
 TIP_ROW="⎿  Tip: "
 
 # The catalog in walk order, one tip per line, read from the source so a
-# reordered or edited catalog moves this phase with it (`tips::TIPS`).
+# reordered or edited catalog moves this phase with it (`tips::TIPS`). A
+# command line in a tip names the program as it was run, and this phase
+# runs it as alter-zero.
 mapfile -t TIPS_CATALOG < <(
 	sed -n '/^pub const TIPS: &\[&str\] = &\[/,/^\];/p' "$SMOKE_ROOT/src/tips.rs" |
-		sed -n 's/^    "\(.*\)",$/\1/p' | sed 's/\\"/"/g'
+		sed -n 's/^    "\(.*\)",$/\1/p' | sed -e 's/\\"/"/g' -e 's/{bin}/alter-zero/g'
 )
 if [ "${#TIPS_CATALOG[@]}" -lt 4 ]; then
 	fail "could not read the tip catalog out of src/tips.rs (${#TIPS_CATALOG[@]} entries)"

@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::tasks::TaskStore;
-use crate::tips::{TIP_DELAY, TIPS};
+use crate::tips::{TIP_DELAY, TIPS, for_program};
 use crate::ui::theme::tool_dim_color;
 use crate::ui::wrap::cols;
 
@@ -91,10 +91,33 @@ fn a_tip_too_wide_for_the_terminal_wraps_under_the_gutter() {
 #[test]
 fn every_tip_fits_one_row_at_eighty_columns() {
     // The catalog's discipline (docs/screen/tips.md): a tip that wraps on the most
-    // common terminal width costs the strip a row for nothing.
+    // common terminal width costs the strip a row for nothing. Measured as
+    // shown under the full name, the longer of the two the program runs as.
     for tip in TIPS {
-        assert_eq!(tip_lines(tip, 80).len(), 1, "{tip:?} wraps at 80 columns");
+        let tip = for_program(tip, "alter-zero");
+        assert_eq!(tip_lines(&tip, 80).len(), 1, "{tip:?} wraps at 80 columns");
     }
+}
+
+#[test]
+fn the_tip_names_the_program_as_it_was_run() {
+    let resume = TIPS
+        .iter()
+        .position(|tip| tip.contains("--continue"))
+        .expect("a tip for --continue");
+    let mut app = turn_at(resume, TIP_DELAY);
+    let width = 80;
+    let tip_row = |app: &App| plain(&crate::ui::live::strip_lines(app, width, None, 0)[1]);
+    assert_eq!(
+        tip_row(&app),
+        "  ⎿  Tip: Run alter-zero --continue to resume the last session here",
+        "the full name until the boundary says otherwise"
+    );
+    app.set_program_name("az");
+    assert_eq!(
+        tip_row(&app),
+        "  ⎿  Tip: Run az --continue to resume the last session here"
+    );
 }
 
 #[test]

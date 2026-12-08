@@ -8,6 +8,7 @@
 //! (`App::set_status_times`); the row is `ui::tips`; the file I/O is the
 //! boundary's.
 
+use std::borrow::Cow;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -30,10 +31,11 @@ pub const TIP_ROTATION: Duration = Duration::from_secs(3 * 60);
 ///
 /// One sentence each, no trailing full stop, every one naming a key, a
 /// command or a command-line form the app really has — keys in the `?`
-/// band's spelling (`ctrl+o`, `shift+tab`, `alt+↑`). The order interleaves
-/// the kinds so neighbours differ, and opens on `?`, the tip that leads to
-/// every other key. The tests hold it to one row at 80 columns and to
-/// naming only `/commands` the palette lists.
+/// band's spelling (`ctrl+o`, `shift+tab`, `alt+↑`), and the program in a
+/// command line as the `{bin}` token, which [`for_program`] names. The
+/// order interleaves the kinds so neighbours differ, and opens on `?`, the
+/// tip that leads to every other key. The tests hold it to one row at 80
+/// columns and to naming only `/commands` the palette lists.
 pub const TIPS: &[&str] = &[
     "Press ? on an empty prompt to see the keyboard shortcuts",
     "Press ctrl+o to see the whole transcript and every tool's output",
@@ -44,7 +46,7 @@ pub const TIPS: &[&str] = &[
     "Run /compact to summarize the conversation and free up context",
     "Start a message with ! to run a shell command yourself",
     "Press tab while the model works to queue a follow-up turn",
-    "Run alter-zero --continue to resume the last session here",
+    "Run {bin} --continue to resume the last session here",
     "Press ctrl+t to change how hard a reasoning model thinks",
     "Ask for a task list on bigger jobs to track progress right here",
     "Press ctrl+v to paste an image from the clipboard",
@@ -61,14 +63,14 @@ pub const TIPS: &[&str] = &[
     "Run /copy to copy the last reply, or /export for the whole chat",
     "Press alt+↑ to pull your last queued message back to edit it",
     "Run /model to switch models, or /login to add a provider",
-    "Start a session with a prompt: alter-zero \"fix the failing test\"",
+    "Start a session with a prompt: {bin} \"fix the failing test\"",
     "Run /theme to change the colour theme",
     "Press ↑ on an empty prompt to recall a message you sent before",
     "Define your own subagent types in .alter-zero/agents/<name>.md",
     "Run /spinner to restyle the spinner above this tip",
     "Run /skills to turn individual skills on or off",
-    "Run /mcp to manage MCP servers, or alter-zero mcp add to add one",
-    "Run alter-zero update to install the latest release",
+    "Run /mcp to manage MCP servers, or {bin} mcp add to add one",
+    "Run {bin} update to install the latest release",
     "Run /mascot to change the banner mascot",
     "Run /settings to change retries, temperature, tools and more",
 ];
@@ -100,6 +102,19 @@ pub fn tip_slot(elapsed: Duration) -> Option<u64> {
 #[must_use]
 pub fn tip(index: usize) -> &'static str {
     TIPS[index % TIPS.len()]
+}
+
+/// A catalog entry as the user reads it: a command line in it names the
+/// program as it was run, `program` (`az`, `alter-zero`), the way the
+/// help pages do (`cli::PROGRAM`, `docs/cli/cli.md` *The program's name*).
+/// A tip with no command line comes back as it is.
+#[must_use]
+pub fn for_program<'a>(tip: &'a str, program: &str) -> Cow<'a, str> {
+    if tip.contains(crate::cli::PROGRAM) {
+        Cow::Owned(tip.replace(crate::cli::PROGRAM, program))
+    } else {
+        Cow::Borrowed(tip)
+    }
 }
 
 /// What `tips.json` holds: the **Show tips** switch and the walk's position.
@@ -219,6 +234,41 @@ mod tests {
                     "`/{name}` in {tip:?} is not a command"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn the_command_line_tips_name_the_program_as_it_was_run() {
+        // A tip that shows a command line names the program the way the help
+        // pages do (docs/cli/cli.md *The program's name*): as it was run.
+        let resume = TIPS
+            .iter()
+            .position(|tip| tip.contains("--continue"))
+            .expect("a tip for --continue");
+        assert_eq!(
+            for_program(TIPS[resume], "az"),
+            "Run az --continue to resume the last session here"
+        );
+        assert_eq!(
+            for_program(TIPS[resume], "alter-zero"),
+            "Run alter-zero --continue to resume the last session here"
+        );
+        let named: Vec<String> = TIPS
+            .iter()
+            .map(|tip| for_program(tip, "az").into_owned())
+            .collect();
+        for tip in &named {
+            assert!(!tip.contains(crate::cli::PROGRAM), "{tip:?}");
+            assert!(
+                !tip.split_whitespace().any(|word| word == "alter-zero"),
+                "spells the command out rather than naming it as it was run: {tip:?}"
+            );
+        }
+        for form in ["az --continue", "az \"fix", "az mcp add", "az update"] {
+            assert!(
+                named.iter().any(|tip| tip.contains(form)),
+                "no tip shows `{form}`"
+            );
         }
     }
 

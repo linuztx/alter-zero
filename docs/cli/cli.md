@@ -278,7 +278,12 @@ name the user typed is the one sure to be on their `PATH`.
   card's `az update` (`docs/distribution/update.md`), a headless run's
   untrusted-hooks warning and herdr's resume command
   (`docs/cli/herdr.md`) all take the name from one boundary helper,
-  `tui::startup::bin_name`.
+  `tui::startup::bin_name`. The spinner tips that show a command line
+  (`Run az --continue …`) take it from `App::set_program_name`, which the
+  boundary seeds from that helper (`docs/screen/tips.md`). One hint spells
+  out `alter-zero`: an MCP server's sign-in hint
+  (`alter-zero mcp add … --client-secret`), worded on the backend thread,
+  far from the boundary, in a name every install has.
 - **The version line names the package**, whatever ran it:
   `az --version` prints `alter-zero 0.x.y`, the way `rg --version` prints
   `ripgrep`, and the `update` subcommand names a release the same way.

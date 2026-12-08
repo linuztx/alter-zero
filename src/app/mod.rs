@@ -833,6 +833,11 @@ pub struct App {
     /// draws in [`set_status_times`](App::set_status_times) and read back by
     /// the boundary to persist. See `docs/screen/tips.md`.
     tip_cursor: Option<usize>,
+    /// The name the program was run as (`az`, `alter-zero`), which the
+    /// spinner tips that show a command line name it by — `None` until the
+    /// boundary says ([`set_program_name`](App::set_program_name)), read as
+    /// the full name. See `docs/screen/tips.md`.
+    program_name: Option<String>,
     /// The turn's accumulated **real** usage — billed tokens summed over the
     /// provider's per-round usage frames ([`App::apply_usage`]), which the
     /// live tally snaps to (replacing the estimate ticked so far) and the

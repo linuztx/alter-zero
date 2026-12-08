@@ -304,7 +304,12 @@ impl HelpStyle {
 /// (`~/.alter-zero/mcp.json`) is left alone. It sits in titles, `Usage:`
 /// forms and descriptions, never in a row's cell, whose width sets the
 /// page's columns.
-const PROGRAM: &str = "{bin}";
+pub(crate) const PROGRAM: &str = "{bin}";
+
+/// The binary's own name, the one every install has (`az` is the short
+/// one the install script adds beside it): what [`bin_name`] falls back
+/// to when `argv[0]` gives none.
+pub(crate) const FULL_NAME: &str = "alter-zero";
 
 /// Columns of indent before every section row.
 const HELP_INDENT: usize = 2;
@@ -1538,7 +1543,7 @@ pub fn bin_name(arg0: Option<&str>) -> String {
         .and_then(std::ffi::OsStr::to_str)
         .map(|name| strip_exe_suffix(name, std::env::consts::EXE_SUFFIX))
         .filter(|name| !name.is_empty())
-        .map_or_else(|| "alter-zero".to_string(), str::to_string)
+        .map_or_else(|| FULL_NAME.to_string(), str::to_string)
 }
 
 /// `name` without a trailing `suffix` — the platform's executable suffix,

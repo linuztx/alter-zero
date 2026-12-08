@@ -97,11 +97,11 @@ release heading when a version is cut.
   demo titles its conversations too (`docs/screen/thread-title.md`).
 - **Help and hints name the command you ran.** Run under another name, such
   as a link called `az`, the `--help` pages, usage errors, the `mcp` and
-  `plugin` hints, `update`'s messages and the update card say `az` instead
-  of `alter-zero`, as the exit hint already did, including through a link to
-  the command an npm install puts on your `PATH`. On Windows the name leaves
-  off `.exe`. `--version` still prints `alter-zero` and the version
-  (`docs/cli/cli.md`).
+  `plugin` hints, `update`'s messages, the update card and the tips under
+  the status line say `az` instead of `alter-zero`, as the exit hint
+  already did, including through a link to the command an npm install
+  puts on your `PATH`. On Windows the name leaves off `.exe`. `--version`
+  still prints `alter-zero` and the version (`docs/cli/cli.md`).
 
 ### Fixed
 
