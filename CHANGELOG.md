@@ -39,7 +39,8 @@ release heading when a version is cut.
   picker remembers that per directory. **Ctrl+E** expands the
   highlighted conversation: its id, when it started and was last updated, its
   directory and branch, and the last few lines of the conversation. The search
-  also finds a conversation by its id, branch or directory,
+  also finds a conversation by its branch, the start of its id, or the part
+  of its directory that sets it apart from the others listed,
   **Ctrl+P**/**Ctrl+N** move like **↑**/**↓**, and **Esc** keeps your place
   when it clears a search. On a short terminal the picker gives up its
   spacing, and folds its key hints into one row, before the list loses a

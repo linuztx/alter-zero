@@ -62,10 +62,11 @@ The picker (`resume_picker.rs`) — an alternate-screen overlay:
 - Keys: ↑/↓ move (wrapping at the ends), PageUp/PageDown jump by a viewport
   (clamped), Home/End jump
   to the ends, Enter resumes the selection, and **any plain printable char is
-  search input** (case-insensitive substring filter; selection resets to the
-  top match), Backspace pops the query. **Esc clears the query first**; only
-  an Esc on an empty query cancels. From a running session, cancel (and
-  Ctrl+C) simply closes the picker — the live conversation is untouched.
+  search input** (a case-insensitive filter, `matches_query` below;
+  selection resets to the top match), Backspace pops the query. **Esc
+  clears the query first**; only an Esc on an empty query cancels. From a
+  running session, cancel (and Ctrl+C) simply closes the picker — the live
+  conversation is untouched.
 - Empty states in the list area: `No sessions yet` / `No results for your
   search`.
 
@@ -251,11 +252,18 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   excerpts, reading, now, error, preview }` state on `App` (`Some` while open); the
   rows derive on demand (`ResumePicker::matches()` — the sessions of the
   active status, then the `Cwd`/`Repo`/`All` filter,
-  then a case-insensitive substring of any field a session is remembered by:
-  its preview, its id (what `--resume {id}` takes), the branch it began on,
-  its cwd — then the active sort key's order), like the palette's
-  `matching_commands`. Each `SessionSummary` carries the id, branch and
-  repository from its meta line beside the cwd and preview. The
+  then the query, case-insensitive (`matches_query`): a substring of its
+  preview or of the branch it began on, the start of its id (what
+  `--resume {id}` takes) once the query has four characters, or a
+  substring of its cwd past the leading components every row left by the
+  filter shares — then the active sort key's order), like the palette's
+  `matching_commands`. The shared start is skipped because it would match
+  every row: under `Cwd` all of a cwd is shared, so `alter` finds nothing
+  in `/work/alter-zero`, and under `All` the home directory usually is. An
+  id is matched by its start because ids are hex time stamps that share
+  long runs of digits, so a short substring would find unrelated sessions.
+  Each `SessionSummary` carries the id, branch and repository from its meta
+  line beside the cwd and preview. The
   **Filter/Sort toolbar**: `ResumeFilter { Cwd (default), Repo, All }` —
   `Cwd` compares each session's recorded cwd to the picker's own (verbatim —
   both sides are the recorder's `Path::display` formatting); `Repo` lists
@@ -746,9 +754,10 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   primed backtrack) with the defaults (filter `Cwd`, sort `Updated`,
   focus `Filter`); picker keys — ↑/↓ and Ctrl+P/Ctrl+N wrap,
   PageUp/PageDown/Home/End, type-to-filter narrows and reseats the
-  selection, the search finding a session by its id, branch or cwd as well
-  as its preview, Backspace pops, a paste joins the query flattened, Esc
-  clears-then-closes (keeping the session it had highlighted), Ctrl+C
+  selection, the search finding a session by its preview, its branch, the
+  start of its id (four characters or more) or the part of its cwd the
+  listed rows don't all share, Backspace pops, a paste joins the query
+  flattened, Esc clears-then-closes (keeping the session it had highlighted), Ctrl+C
   closes, Enter yields `ResumeSession` with the
   selected (filtered) path and `None` on an empty list, Ctrl+O switches the
   density (never opening the transcript) and asks for it to be saved, and

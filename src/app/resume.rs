@@ -261,10 +261,9 @@ pub struct ResumePicker {
 
 impl ResumePicker {
     /// The rows the picker shows: the sessions of the active [`status`]
-    /// that pass the [`filter`] and match the query (a case-insensitive
-    /// substring of the preview, the session id, the branch or the cwd; every
-    /// session for an empty query), ordered by the active [`sort`] key,
-    /// newest first.
+    /// that pass the [`filter`] and match the query (`matches_query`;
+    /// every session for an empty query), ordered by the active [`sort`]
+    /// key, newest first.
     ///
     /// [`status`]: ResumePicker::status
     /// [`filter`]: ResumePicker::filter
@@ -278,8 +277,11 @@ impl ResumePicker {
             .iter()
             .filter(|session| session.archived == archived)
             .filter(|session| self.passes_filter(session))
-            .filter(|session| query.is_empty() || matches_query(session, &query))
             .collect();
+        if !query.is_empty() {
+            let shared = shared_components(&rows);
+            rows.retain(|session| matches_query(session, &query, shared));
+        }
         // Seconds-ago ascending = newest first; the sort is stable, so
         // same-second ties keep the scan's mtime order.
         match self.sort {
@@ -321,18 +323,43 @@ impl ResumePicker {
     }
 }
 
-/// Does `session` match the lowercased `query`: a substring of any field a
-/// user might remember it by — what was asked, the id, the branch, where.
-fn matches_query(session: &SessionSummary, query: &str) -> bool {
-    [
-        Some(session.preview.as_str()),
-        Some(session.id.as_str()),
-        session.branch.as_deref(),
-        Some(session.cwd.as_str()),
-    ]
-    .into_iter()
-    .flatten()
-    .any(|field| field.to_lowercase().contains(query))
+/// The shortest query that finds a session by the start of its id. Ids
+/// begin with the clock in hex (`docs/sessions/resume.md`), so most of them
+/// share their first few characters.
+const RESUME_ID_QUERY_MIN: usize = 4;
+
+/// How many leading components every one of `rows`' directories shares:
+/// the part of a directory that tells no row from another — all of it when
+/// they ran in one directory, as under the `Cwd` filter.
+fn shared_components(rows: &[&SessionSummary]) -> usize {
+    let mut dirs = rows.iter().map(|session| Path::new(&session.cwd));
+    let Some(first) = dirs.next() else {
+        return 0;
+    };
+    dirs.fold(first.components().count(), |shared, dir| {
+        first
+            .components()
+            .zip(dir.components())
+            .take(shared)
+            .take_while(|(a, b)| a == b)
+            .count()
+    })
+}
+
+/// Does `session` match the lowercased `query`, by what a user might
+/// remember it by: a substring of what was asked or of the branch; the start
+/// of its id, from [`RESUME_ID_QUERY_MIN`] characters — a run of hex digits
+/// inside one is chance; or a substring of its directory past the `shared`
+/// components every listed row's directory begins with, which set no row
+/// apart.
+fn matches_query(session: &SessionSummary, query: &str, shared: usize) -> bool {
+    let has = |field: &str| field.to_lowercase().contains(query);
+    let own_dir: PathBuf = Path::new(&session.cwd).components().skip(shared).collect();
+    has(&session.preview)
+        || session.branch.as_deref().is_some_and(has)
+        || (query.chars().count() >= RESUME_ID_QUERY_MIN
+            && session.id.to_lowercase().starts_with(query))
+        || has(&own_dir.to_string_lossy())
 }
 
 /// How many rows PageUp/PageDown move the `/resume` picker (the tool view's

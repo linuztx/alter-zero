@@ -43,7 +43,8 @@ updated and the git branch it began on; under **All**, it also shows the
 directory it ran in.
 
 - Type to search. The search matches each conversation's first message, its
-  id, its branch and its directory.
+  branch, the start of its id (from four characters), and the part of its
+  directory that sets it apart from the others listed.
 - **↑/↓** (or **Ctrl+P**/**Ctrl+N**) move, and **PgUp**/**PgDn** move a page.
 - **Ctrl+O** switches to one line per conversation, to fit more on the screen,
   and back. Where the list holds conversations from more than one directory,

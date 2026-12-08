@@ -656,6 +656,49 @@ fn the_search_also_matches_a_sessions_id_branch_and_directory() {
     assert_eq!(found(&mut app, "wrap"), [PathBuf::from("a")], "the preview");
 }
 
+/// The rows the picker lists for `query`.
+fn found(app: &mut App, query: &str) -> Vec<String> {
+    app.resume_picker.as_mut().unwrap().query = query.into();
+    listed(app)
+}
+
+#[test]
+fn the_search_skips_the_part_of_a_directory_every_row_shares() {
+    // Under Cwd every row ran in the picker's own directory, so its path
+    // tells none apart: typing part of it finds no row by its directory.
+    // Where the rows span several, what sets a directory apart is found,
+    // and the start they all share is not.
+    let mut app = picker_app(&[("a", "one"), ("b", "two")]);
+    assert!(found(&mut app, "repo").is_empty(), "every row's directory");
+    {
+        let picker = app.resume_picker.as_mut().unwrap();
+        picker.filter = ResumeFilter::All;
+        picker.sessions[0].cwd = "/home/u/site".into();
+        picker.sessions[1].cwd = "/home/u/api/sub".into();
+    }
+    assert!(found(&mut app, "home").is_empty(), "the shared start");
+    assert_eq!(found(&mut app, "sub"), ["b"]);
+    assert_eq!(found(&mut app, "SITE"), ["a"]);
+    assert_eq!(found(&mut app, "api/sub"), ["b"]);
+}
+
+#[test]
+fn the_search_finds_a_session_by_the_start_of_its_id() {
+    // Ids begin with the clock in hex, so a run of hex digits inside one
+    // is chance, and so are the first few, which most ids share: an id is
+    // found by its start, four characters or more.
+    let mut app = picker_app(&[("a", "one"), ("b", "two")]);
+    {
+        let picker = app.resume_picker.as_mut().unwrap();
+        picker.sessions[0].id = "18a2b3c4d5e6f708-1f2b".into();
+        picker.sessions[1].id = "18a2b3c4ffffffff-2a".into();
+    }
+    assert_eq!(found(&mut app, "18a2"), ["a", "b"]);
+    assert_eq!(found(&mut app, "18A2B3C4D"), ["a"]);
+    assert!(found(&mut app, "fff").is_empty(), "inside an id");
+    assert!(found(&mut app, "18a").is_empty(), "too short to tell");
+}
+
 #[test]
 fn esc_clears_the_search_and_keeps_the_highlighted_session() {
     // Esc on a query hands back the whole list without losing the place:
