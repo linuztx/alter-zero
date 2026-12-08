@@ -22,7 +22,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
+use std::process::Command;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -37,6 +37,7 @@ use alter_zero::checkpoint;
 use alter_zero::llm::ModelSelection;
 use alter_zero::session;
 use alter_zero::stream::CancelToken;
+use alter_zero::subprocess::ShellChild;
 use alter_zero::ui;
 use alter_zero::worktree;
 
@@ -90,6 +91,7 @@ const POLL: Duration = Duration::from_millis(10);
 
 /// How long a stopped git gets to clean up after itself (a half-made
 /// worktree, on SIGTERM) before its process group is killed.
+#[cfg(unix)]
 const STOP_GRACE: Duration = Duration::from_secs(2);
 
 /// How long an answer waits for git's pipes to close once git has exited —
@@ -788,6 +790,11 @@ fn run(
             }
         }
     };
+    // A process git started can outlive it and hold the pipes open: on
+    // Windows its job is closed before they are read, as the plugin store's
+    // git does, rather than waiting out DRAIN_WAIT.
+    #[cfg(windows)]
+    alter_zero::subprocess::kill_process_group(&mut child);
     let output = stdout.finish();
     let said = stderr.finish();
     if status.success() {
@@ -806,49 +813,83 @@ fn run(
 ///
 /// The detach tiers start a shell line, so the program and its arguments
 /// ride in the environment ([`exec_line`]): none needs quoting, and a path
-/// may be any bytes. The program is looked up on `PATH` here, its relative
-/// entries skipped as for every program the app runs
+/// may be any bytes. On Windows the program starts as itself, without a
+/// console and in a Job Object of its own, as the plugin store's git does
+/// (`docs/architecture/windows.md`).
+fn spawn_detached(command: &Command, helper: Option<&Path>) -> io::Result<ShellChild> {
+    let program = located(command)?;
+    #[cfg(unix)]
+    {
+        let words: Vec<&OsStr> = std::iter::once(program.as_os_str())
+            .chain(command.get_args())
+            .collect();
+        alter_zero::subprocess::spawn_shell_with(helper, &exec_line(words.len()), |shell| {
+            if let Some(dir) = command.get_current_dir() {
+                shell.current_dir(dir);
+            }
+            for (name, value) in command.get_envs() {
+                match value {
+                    Some(value) => shell.env(name, value),
+                    None => shell.env_remove(name),
+                };
+            }
+            for (index, word) in words.iter().enumerate() {
+                shell.env(word_variable(index), word);
+            }
+        })
+    }
+    #[cfg(windows)]
+    {
+        let _ = helper;
+        let args: Vec<&OsStr> = command.get_args().collect();
+        alter_zero::subprocess::spawn_program_with(&program, &args, |child| {
+            if let Some(dir) = command.get_current_dir() {
+                child.current_dir(dir);
+            }
+            for (name, value) in command.get_envs() {
+                match value {
+                    Some(value) => child.env(name, value),
+                    None => child.env_remove(name),
+                };
+            }
+        })
+    }
+}
+
+/// `command`'s program: a path as it is, a bare name looked up on `PATH`
+/// (with `.exe` on Windows), its relative entries skipped as for every
+/// program the app runs
 /// ([`find_on_path`](alter_zero::subprocess::find_on_path)), so a missing
 /// one is a spawn error, as a direct spawn's is.
-fn spawn_detached(command: &Command, helper: Option<&Path>) -> io::Result<Child> {
+fn located(command: &Command) -> io::Result<PathBuf> {
     let named = Path::new(command.get_program());
-    let program = if named.components().count() > 1 {
-        named.to_path_buf()
+    if named.components().count() > 1 {
+        return Ok(named.to_path_buf());
+    }
+    let name = named.to_string_lossy();
+    #[cfg(windows)]
+    let name = if named.extension().is_none() {
+        format!("{name}.exe").into()
     } else {
-        alter_zero::subprocess::find_on_path(
-            &named.to_string_lossy(),
-            std::env::var_os("PATH").as_deref(),
-            alter_zero::subprocess::is_executable_file,
-        )
-        .ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("{} is not on PATH", named.display()),
-            )
-        })?
+        name
     };
-    let words: Vec<&OsStr> = std::iter::once(program.as_os_str())
-        .chain(command.get_args())
-        .collect();
-    alter_zero::subprocess::spawn_shell_with(helper, &exec_line(words.len()), |shell| {
-        if let Some(dir) = command.get_current_dir() {
-            shell.current_dir(dir);
-        }
-        for (name, value) in command.get_envs() {
-            match value {
-                Some(value) => shell.env(name, value),
-                None => shell.env_remove(name),
-            };
-        }
-        for (index, word) in words.iter().enumerate() {
-            shell.env(word_variable(index), word);
-        }
+    alter_zero::subprocess::find_on_path(
+        &name,
+        std::env::var_os("PATH").as_deref(),
+        alter_zero::subprocess::is_executable_file,
+    )
+    .ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("{} is not on PATH", named.display()),
+        )
     })
 }
 
 /// The shell line that runs the `count` words [`spawn_detached`] put in the
 /// environment: read back into `"$@"`, unset so that git and its hooks
 /// don't inherit them, then exec'd.
+#[cfg(unix)]
 fn exec_line(count: usize) -> String {
     let names: Vec<String> = (0..count).map(word_variable).collect();
     let words: String = names.iter().map(|name| format!(" \"${name}\"")).collect();
@@ -856,6 +897,7 @@ fn exec_line(count: usize) -> String {
 }
 
 /// The variable that carries word `index` of a detached command.
+#[cfg(unix)]
 fn word_variable(index: usize) -> String {
     format!("ALTER_ZERO_WORKTREE_WORD_{index}")
 }
@@ -881,23 +923,28 @@ fn git_words(stderr: &[u8]) -> Option<String> {
 }
 
 /// Stop a running git: SIGTERM to its group, so git removes a half-made
-/// worktree itself, then SIGKILL to whatever of the group is left.
-fn stop(child: &mut Child) {
+/// worktree itself, then SIGKILL to whatever of the group is left. On
+/// Windows its Job Object is closed, which stops all of it at once.
+fn stop(child: &mut ShellChild) {
     #[cfg(unix)]
-    if let Some(group) = i32::try_from(child.id())
-        .ok()
-        .and_then(rustix::process::Pid::from_raw)
     {
-        use rustix::process::{Signal, kill_process_group};
-        let _ = kill_process_group(group, Signal::TERM);
-        let deadline = Instant::now() + STOP_GRACE;
-        while Instant::now() < deadline && matches!(child.try_wait(), Ok(None)) {
-            thread::sleep(POLL);
+        if let Some(group) = i32::try_from(child.id())
+            .ok()
+            .and_then(rustix::process::Pid::from_raw)
+        {
+            use rustix::process::{Signal, kill_process_group};
+            let _ = kill_process_group(group, Signal::TERM);
+            let deadline = Instant::now() + STOP_GRACE;
+            while Instant::now() < deadline && matches!(child.try_wait(), Ok(None)) {
+                thread::sleep(POLL);
+            }
+            let _ = kill_process_group(group, Signal::KILL);
         }
-        let _ = kill_process_group(group, Signal::KILL);
+        let _ = child.kill();
+        let _ = child.wait();
     }
-    let _ = child.kill();
-    let _ = child.wait();
+    #[cfg(windows)]
+    alter_zero::subprocess::kill_process_group(child);
 }
 
 /// A pipe read to its end on a thread of its own, keeping the first
@@ -944,17 +991,19 @@ impl Drain {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
-    use std::ffi::OsStr;
-    use std::fs;
-    use std::os::unix::ffi::OsStrExt;
     use std::process::Command;
 
     use super::{NO_GIT, READ_TIMEOUT, SPAWN_FAILED, refusal, run};
 
+    #[cfg(unix)]
     #[test]
     fn a_detached_command_keeps_its_words_environment_and_directory() {
+        use std::ffi::OsStr;
+        use std::fs;
+        use std::os::unix::ffi::OsStrExt;
+
         let dir = tempfile::tempdir().expect("a directory");
         let mut command = Command::new("sh");
         command

@@ -281,13 +281,16 @@ keys, or be stopped by the terminal and hold the checkout until Esc. The tiers
 start a shell line, so git's arguments reach it through the environment,
 unquoted and any bytes, and are unset before git starts. `git` itself is the
 first one on `PATH`, skipping relative entries, so a `git` file in a
-repository is never what runs.
+repository is never what runs. Windows has no terminal session to leave: there
+git starts directly, its program and arguments intact, with no console window
+and in a Job Object of its own (`docs/architecture/windows.md`).
 
 Every run has a time limit (15 seconds for a read, 30 minutes for a
 checkout, 5 minutes for a removal) and leads its own process group. Stopping
 one, for Esc or the limit, sends SIGTERM to the whole group, hooks and filters
-included, and SIGKILL two seconds later. Its output is read on the side and
-kept to a bound, so a chatty hook can neither block git nor fill memory.
+included, and SIGKILL two seconds later. On Windows it ends the job, which
+takes everything git started with it. Its output is read on the side and kept
+to a bound, so a chatty hook can neither block git nor fill memory.
 
 Checkpoints refuse the config home and everything under it
 (`checkpoint::cwd_scope`), because a restore's `git clean` there would delete
@@ -385,10 +388,10 @@ for a page that moved on is rolled back, but only when it is one
 - `checkpoint::tests`: the exemption, and the state dir still refused around
   it.
 - `cli::tests`: the exit hint with and without `-C`.
-- `tui::worktree::tests` (`cargo test --bin alter-zero`): a detached run
-  hands its program awkward words, its environment and its directory
-  unchanged and leaves no carrier variable behind; a missing git is the page's
-  "could not be run".
+- `tui::worktree::tests` (`cargo test --bin alter-zero`): on Unix, a
+  detached run hands its program awkward words, its environment and its
+  directory unchanged and leaves no carrier variable behind; everywhere, a
+  missing git is the page's "could not be run".
 - Smoke phase 183 (`scripts/smoke/phases/183-worktree.sh`) makes a
   repository whose `post-checkout` hook reaches for the terminal, continues a
   conversation in a new worktree, checks the hook found none, that the
