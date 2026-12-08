@@ -92,15 +92,71 @@ fn resume_picker_stacks_title_toolbar_search_list_and_footer() {
 }
 
 #[test]
-fn a_short_screen_drops_the_gaps_before_the_list_rows() {
-    // 12 rows: no gaps, so the list keeps five rows.
+fn a_short_screen_gives_the_list_its_gaps_second_hint_row_and_closing_blank() {
+    // 12 rows: no gaps, one hint row holding the keys of both, no blank
+    // closing the page — so the list keeps seven rows.
     let buf = render(&resume_app(&["hello"]), 80, 12);
     let rows = rows(&buf);
     assert_eq!(rows[0], "  Resume a previous session", "{rows:#?}");
     assert!(rows[1].starts_with("  Filter:"), "{rows:#?}");
     assert_eq!(rows[2], "  Type to search", "{rows:#?}");
     assert_eq!(rows[3], "  › hello", "{rows:#?}");
-    assert!(rows[8].starts_with('─'), "{rows:#?}");
+    assert!(rows[10].starts_with('─'), "{rows:#?}");
+    assert_eq!(
+        rows[11], "  enter resume · esc start new · ctrl+a archive · tab focus · ↑/↓ browse",
+        "the most needed keys of both rows, on one"
+    );
+}
+
+#[test]
+fn fourteen_rows_still_show_two_sessions_and_both_hint_rows() {
+    // The list keeps two sessions and their overflow rows before the page
+    // spends a row on anything else; the second hint row is the first
+    // thing it gets back, then the gap over the list.
+    let buf = render(&numbered_app(6), 80, 14);
+    let rows = rows(&buf);
+    assert_eq!(rows[2], "  Type to search", "{rows:#?}");
+    assert_eq!(rows[3], "", "the gap over the list: {rows:#?}");
+    assert_eq!(rows[5], "  › message number 0", "{rows:#?}");
+    assert_eq!(rows[8], "    message number 1", "{rows:#?}");
+    assert_eq!(rows[10], "    ↓ 4 more below", "{rows:#?}");
+    assert!(rows[11].starts_with('─'), "{rows:#?}");
+    assert!(rows[12].contains("enter resume"), "{rows:#?}");
+    assert!(rows[13].contains("↑/↓ browse"), "{rows:#?}");
+}
+
+#[test]
+fn a_taller_screen_never_shows_fewer_sessions() {
+    // A row more is a row more for the list or for one of the page's
+    // spare rows, never a trade that costs the list rows. (From ten rows:
+    // shorter, a list too short for its overflow rows shows a session more
+    // without them.)
+    for density in [ResumeDensity::Comfortable, ResumeDensity::Dense] {
+        let mut app = numbered_app(30);
+        app.resume_picker.as_mut().unwrap().density = density;
+        let list_rows = |height| {
+            let buf = render(&app, 80, height);
+            let rows = rows(&buf);
+            let search = rows.iter().position(|row| row == "  Type to search");
+            let rule = rows.iter().position(|row| row.starts_with('─'));
+            let shown = rows
+                .iter()
+                .filter(|row| row.contains("message number"))
+                .count();
+            (shown, search.zip(rule).map(|(s, r)| r - s))
+        };
+        let mut last = list_rows(10);
+        for height in 11..=40 {
+            let now = list_rows(height);
+            assert!(
+                now.0 >= last.0 && now.1 >= last.1,
+                "{density:?}: {height} rows show {now:?} sessions and rows to the rule, \
+                 {} showed {last:?}",
+                height - 1
+            );
+            last = now;
+        }
+    }
 }
 
 #[test]

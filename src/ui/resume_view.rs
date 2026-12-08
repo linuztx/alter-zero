@@ -594,11 +594,12 @@ fn rule_label(selected: usize, len: usize, window: (usize, usize), width: u16) -
     .unwrap_or_default()
 }
 
-/// The two hint rows: what the picker's keys do now — Esc clears a search,
-/// else starts a new conversation over a fresh one, else goes back to it;
-/// Ctrl+A, offered while there is a row, archives or restores it, and
-/// Ctrl+T shows its transcript.
-fn hint_lines(app: &App, picker: &ResumePicker, width: u16) -> Vec<Line<'static>> {
+/// The hint rows, `rows` of them: what the picker's keys do now — Esc clears
+/// a search, else starts a new conversation over a fresh one, else goes
+/// back to it; Ctrl+A, offered while there is a row, archives or restores
+/// it, and Ctrl+T shows its transcript. Two rows split the actions from the
+/// movement; one holds the most needed of both.
+fn hint_lines(app: &App, picker: &ResumePicker, width: u16, rows: u16) -> Vec<Line<'static>> {
     let esc = if !picker.query.is_empty() {
         "clear search"
     } else if crate::session::preview_of(&app.history).is_none() {
@@ -675,6 +676,10 @@ fn hint_lines(app: &App, picker: &ResumePicker, width: u16) -> Vec<Line<'static>
     .into_iter()
     .flatten()
     .collect();
+    if rows < 2 {
+        let both: Vec<Hint> = actions.into_iter().chain(movement).collect();
+        return vec![hint_line(&both, width)];
+    }
     vec![hint_line(&actions, width), hint_line(&movement, width)]
 }
 
@@ -727,10 +732,10 @@ pub fn resume_preview_width(width: u16) -> u16 {
 
 /// How many blank rows the preview spends under its title and its
 /// session's line on a screen `height` rows tall: none until the transcript
-/// keeps [`RESUME_MIN_LIST_ROWS`], the list's own rule.
+/// keeps [`RESUME_PREVIEW_MIN_BODY_ROWS`].
 fn preview_gaps(height: u16) -> u16 {
     RESUME_PREVIEW_MAX_GAPS
-        .min(height.saturating_sub(RESUME_PREVIEW_CHROME_ROWS + RESUME_MIN_LIST_ROWS))
+        .min(height.saturating_sub(RESUME_PREVIEW_CHROME_ROWS + RESUME_PREVIEW_MIN_BODY_ROWS))
 }
 
 /// The largest scroll of the transcript preview over a transcript `len`
@@ -887,11 +892,14 @@ pub fn render_resume_picker(
         render_preview(area, buf, picker, preview, page);
         return;
     }
-    let gaps = RESUME_MAX_GAPS.min(
+    // The spare rows, in the order a growing screen gets them: the second
+    // hint row, the gap over the list, the closing blank, the gap over the
+    // search line, the gap under the title.
+    let spare = RESUME_SPARE_ROWS.min(
         area.height
             .saturating_sub(RESUME_CHROME_ROWS + RESUME_MIN_LIST_ROWS),
     );
-    let gap = |n: u16| Constraint::Length(u16::from(gaps >= n));
+    let spent = |nth: u16| Constraint::Length(u16::from(spare >= nth));
     let [
         title_area,
         _,
@@ -905,15 +913,15 @@ pub fn render_resume_picker(
         _,
     ] = Layout::vertical([
         Constraint::Length(1),
-        gap(3),
+        spent(5),
         Constraint::Length(1),
-        gap(2),
+        spent(4),
         Constraint::Length(1),
-        gap(1),
+        spent(2),
         Constraint::Min(0),
         Constraint::Length(1),
-        Constraint::Length(2),
-        Constraint::Length(1),
+        Constraint::Length(1 + u16::from(spare >= 1)),
+        spent(3),
     ])
     .areas(area);
 
@@ -947,5 +955,5 @@ pub fn render_resume_picker(
         rule_label(selected, matches.len(), window, area.width)
     };
     Paragraph::new(rule_with_label(area.width, &label)).render(rule_area, buf);
-    Paragraph::new(hint_lines(app, picker, area.width)).render(hint_area, buf);
+    Paragraph::new(hint_lines(app, picker, area.width, hint_area.height)).render(hint_area, buf);
 }

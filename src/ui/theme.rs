@@ -1193,13 +1193,17 @@ pub(super) const RESUME_CWD_GAP: usize = 2;
 /// a narrower one keeps every column past the age for the title.
 pub(super) const RESUME_DENSE_CWD_MIN_ROW: usize = 60;
 
-/// The most blank rows the page spends between its title, toolbar, search
-/// line and list; a short screen gives them to the list first.
-pub(super) const RESUME_MAX_GAPS: u16 = 3;
+/// The most rows the page spends on anything but its list and its fixed
+/// rows: the second hint row, the gap over the list, the blank row closing
+/// the page, the gap over the search line and the gap under the title,
+/// given in that order as the screen grows once the list keeps
+/// [`RESUME_MIN_LIST_ROWS`]. Short of the second hint row, the first holds
+/// the most needed keys of both.
+pub(super) const RESUME_SPARE_ROWS: u16 = 5;
 
-/// The page's rows that are never list: the title, toolbar and search rows,
-/// the rule, the two hint rows and the blank row closing the page.
-pub(super) const RESUME_CHROME_ROWS: u16 = 7;
+/// The page's rows that are never list nor spare: the title, toolbar and
+/// search rows, the rule and the first hint row.
+pub(super) const RESUME_CHROME_ROWS: u16 = 5;
 
 /// The transcript preview's rows that are never transcript: the title, the
 /// session's own line, the rule, the two hint rows and the closing blank.
@@ -1212,8 +1216,14 @@ pub(super) const RESUME_PREVIEW_MAX_GAPS: u16 = 2;
 /// The preview's body while the conversation is read and rendered.
 pub(super) const RESUME_PREVIEW_LOADING: &str = "Reading the conversation…";
 
-/// The fewest list rows the page keeps before it spends a row on a gap.
-pub(super) const RESUME_MIN_LIST_ROWS: u16 = 6;
+/// The fewest list rows the page keeps before it spends a row on anything
+/// else: two two-line sessions, the blank between them and an overflow row
+/// at each end.
+pub(super) const RESUME_MIN_LIST_ROWS: u16 = 7;
+
+/// The fewest transcript rows the preview keeps before it spends a row on a
+/// gap.
+pub(super) const RESUME_PREVIEW_MIN_BODY_ROWS: u16 = 6;
 
 /// The gap between the toolbar's controls: two columns, so all three, with
 /// the Filter's `Repo`, fit an 80-column screen.

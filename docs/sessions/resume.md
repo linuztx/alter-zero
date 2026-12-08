@@ -484,12 +484,21 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
 
 - **Geometry.** Top to bottom: the title (`page_title_line`, the pages'
   gradient title), the toolbar, the search line, the list, the `─` rule, two
-  hint rows and a closing blank row (`RESUME_CHROME_ROWS`, 7). Up to
-  `RESUME_MAX_GAPS` (3) blank rows separate the first three — under the
-  search line first, then the toolbar, then the title — while the list keeps
-  `RESUME_MIN_LIST_ROWS` (6); a 12-row screen has none. The list sits two
-  columns in from each edge, so the selection tint reads as a card under the
-  page's text rather than a band across the screen.
+  hint rows and a closing blank row, with a blank row under each of the
+  first three. Five of those rows are fixed (`RESUME_CHROME_ROWS`): the
+  title, toolbar and search line, the rule and a hint row. The other five
+  are spare (`RESUME_SPARE_ROWS`), and the page spends a row on one only
+  while the list keeps `RESUME_MIN_LIST_ROWS` (7: two two-line sessions,
+  the blank between them and an overflow row at each end). A growing
+  screen gets them in this order: the second hint row, the gap over the
+  list, the closing blank, the gap over the search line, the gap under the
+  title. So every row a screen gains goes to the list or to one spare row,
+  and the list never shrinks on a taller screen; 17 rows has them all, a
+  24-row screen a 14-row list, and a 12-row screen none — one hint row
+  then, holding the most needed keys of both (the narrow-screen ranks
+  decide). The list sits two columns in from each edge, so the selection
+  tint reads as a card under the page's text rather than a band across the
+  screen.
 - **Toolbar.** Its own row: dim `Filter:`, `Status:` and `Sort:` labels,
   each value a ` {label} ` chip — `Repo` only inside a checkout — the
   focused control's chosen value the accent chip
@@ -608,7 +617,7 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   two hint rows over the closing blank (`RESUME_PREVIEW_CHROME_ROWS`, 6).
   Up to `RESUME_PREVIEW_MAX_GAPS` (2) blank rows go under the title and the
   session's line — the one over the transcript first — while the transcript
-  keeps `RESUME_MIN_LIST_ROWS`, the list's own rule. The transcript is the
+  keeps `RESUME_PREVIEW_MIN_BODY_ROWS` (6). The transcript is the
   Ctrl+O pager's walk of the session's items (tools expanded, the user's
   stamps; no banner and no live tail — it is a file, not this session),
   rendered at the list's inset (`ui::resume_preview_width`), the header of a
@@ -742,7 +751,9 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   `load_session` installs history, returns to the conversation view, and
   clears queued/streaming leftovers into discarded images.
 - `ui`: `render_resume_picker` — the title, toolbar, search and list rows
-  with their gaps (and without them on a short screen), the search
+  with their gaps; on a short screen the gaps, the closing blank and the
+  second hint row given up for the list (one hint row holding both rows'
+  most needed keys), the list never shorter on a taller screen; the search
   placeholder vs `Search:` echo, the toolbar's chips (the focused control's
   accent chip, the other's quieter one, following the toggles and the
   focus) and its compact and focused-only forms, the two-line rows (title
@@ -757,7 +768,8 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   the other view; the dense rows — a session a line, age then title, the
   selection still tinted across the list — their directory column where the
   list spans several directories (a third of the row at most, none on a
-  narrow row or a one-directory list), and their window, a session a row; the expanded row — its details dated by the scan's clock, its latest
+  narrow row or a one-directory list), and their window, a session a row;
+  the expanded row — its details dated by the scan's clock, its latest
   messages bulleted where each begins, only its title tinted, the reading,
   empty and unreadable states, `not recorded` for a missing branch, its
   oldest message lines given up to fit a short list, a dense row expanding

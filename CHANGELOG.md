@@ -41,8 +41,9 @@ release heading when a version is cut.
   directory and branch, and the last few lines of the conversation. The search
   also finds a conversation by its id, branch or directory,
   **Ctrl+P**/**Ctrl+N** move like **↑**/**↓**, and **Esc** keeps your place
-  when it clears a search. Conversations recorded before this release show no
-  branch.
+  when it clears a search. On a short terminal the picker gives up its
+  spacing, and folds its key hints into one row, before the list loses a
+  row. Conversations recorded before this release show no branch.
 
 ## [0.22.0] - 2026-12-07
 
