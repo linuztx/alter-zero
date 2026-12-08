@@ -1185,8 +1185,13 @@ pub(super) const RESUME_EXCERPT_UNREADABLE: &str = "Couldn't read this session's
 pub(super) const RESUME_CWD_MIN_WIDTH: usize = 16;
 pub(super) const RESUME_CWD_MAX_WIDTH: usize = 72;
 
-/// The gap after the directory column, before the branch.
+/// The gap after the directory column, before the branch (or, in a dense
+/// row, the title).
 pub(super) const RESUME_CWD_GAP: usize = 2;
+
+/// The narrowest dense `/resume` row that gives a column to the directory;
+/// a narrower one keeps every column past the age for the title.
+pub(super) const RESUME_DENSE_CWD_MIN_ROW: usize = 60;
 
 /// The most blank rows the page spends between its title, toolbar, search
 /// line and list; a short screen gives them to the list first.

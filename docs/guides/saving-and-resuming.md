@@ -46,7 +46,9 @@ directory it ran in.
   id, its branch and its directory.
 - **↑/↓** (or **Ctrl+P**/**Ctrl+N**) move, and **PgUp**/**PgDn** move a page.
 - **Ctrl+O** switches to one line per conversation, to fit more on the screen,
-  and back. The picker remembers your choice for the directory.
+  and back. Where the list holds conversations from more than one directory,
+  each line names its directory before the title. The picker remembers your
+  choice for the directory.
 - **Ctrl+E** expands the highlighted conversation: its id, when it started and
   was last updated, its directory and branch, and the last few lines of the
   conversation. **Ctrl+E** again folds it.

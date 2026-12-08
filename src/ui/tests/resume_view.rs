@@ -571,6 +571,59 @@ fn dense_rows_are_one_line_each_the_age_before_the_title() {
 }
 
 #[test]
+fn dense_rows_name_their_directories_where_the_list_spans_several() {
+    // A dense row has no second line to name its directory on: where the
+    // list holds sessions from more than one directory, each row names its
+    // own in a column between the age and the title — as wide as the
+    // longest, home folded to `~` — and the titles line up after it.
+    let mut app = dense(resume_app(&["here", "there"]));
+    app.set_path_display(PathDisplay::new("/home/me/repo", Some("/home/me".into())));
+    {
+        let picker = app.resume_picker.as_mut().unwrap();
+        picker.filter = ResumeFilter::All;
+        picker.cwd = "/home/me/repo".into();
+        picker.sessions[0].cwd = "/home/me/repo".into();
+        picker.sessions[1].cwd = "/srv/www/site".into();
+    }
+    let buf = render(&app, 80, 24);
+    let shown = rows(&buf);
+    assert_eq!(
+        shown[6], "  › 5m ago      ~/repo         here",
+        "{shown:#?}"
+    );
+    assert_eq!(
+        shown[7], "    5m ago      /srv/www/site  there",
+        "{shown:#?}"
+    );
+    assert_eq!(buf[(16, 7)].fg, menu_dim_color(), "a dim directory");
+    // Every session from this directory: nothing to tell apart.
+    app.resume_picker.as_mut().unwrap().sessions[1].cwd = "/home/me/repo".into();
+    let shown = rows(&render(&app, 80, 24));
+    assert_eq!(shown[7], "    5m ago      there", "{shown:#?}");
+}
+
+#[test]
+fn a_dense_directory_keeps_to_a_third_of_the_row_and_leaves_a_narrow_one() {
+    // A long directory keeps its tail in a third of what the marker and the
+    // age leave; a row too narrow for a column keeps it all for the title.
+    let mut app = dense(resume_app(&["hello", "other"]));
+    {
+        let picker = app.resume_picker.as_mut().unwrap();
+        picker.filter = ResumeFilter::All;
+        picker.sessions[0].cwd = format!("/{}project", "deep/".repeat(30));
+    }
+    let shown = rows(&render(&app, 80, 24));
+    assert!(shown[6].starts_with("  › 5m ago      …"), "{shown:#?}");
+    assert!(shown[6].contains("…deep/deep/project  hello"), "{shown:#?}");
+    assert!(
+        shown[7].starts_with("    5m ago      /repo               other"),
+        "{shown:#?}"
+    );
+    let shown = rows(&render(&app, 50, 24));
+    assert_eq!(shown[6], "  › 5m ago      hello", "{shown:#?}");
+}
+
+#[test]
 fn dense_rows_window_a_session_a_row() {
     // 30 sessions in a 14-row list: twelve rows of sessions between the
     // overflow rows, the highlight in the middle.

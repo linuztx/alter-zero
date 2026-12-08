@@ -222,6 +222,34 @@ fn cwd_width(width: usize) -> usize {
         .clamp(RESUME_CWD_MIN_WIDTH, RESUME_CWD_MAX_WIDTH)
 }
 
+/// How wide a dense list's directory column is, gap included: `0` — no
+/// column — unless the `matches` span more than the picker's own directory
+/// and a row `width` columns wide has [`RESUME_DENSE_CWD_MIN_ROW`] for it;
+/// else as wide as the longest directory, home folded to `~`, within a
+/// third of what the marker and the age leave. One width for the list, so
+/// the titles line up after it.
+fn dense_cwd_column(
+    app: &App,
+    picker: &ResumePicker,
+    matches: &[&crate::session::SessionSummary],
+    width: usize,
+) -> usize {
+    if picker.density != ResumeDensity::Dense
+        || width < RESUME_DENSE_CWD_MIN_ROW
+        || matches.iter().all(|session| session.cwd == picker.cwd)
+    {
+        return 0;
+    }
+    let home = app.path_display().home();
+    let longest = matches
+        .iter()
+        .map(|session| cols(&display_cwd(Path::new(&session.cwd), home)))
+        .max()
+        .unwrap_or(0);
+    let third = width.saturating_sub(cols(RESUME_MARKER) + RESUME_AGE_WIDTH) / 3;
+    (longest + RESUME_CWD_GAP).min(third)
+}
+
 /// `text` padded with spaces to `width` display columns.
 fn padded(mut text: String, width: usize) -> String {
     let pad = width.saturating_sub(cols(&text));
@@ -232,17 +260,18 @@ fn padded(mut text: String, width: usize) -> String {
 /// A session's lines, `width` columns wide. Comfortable, two: the marker and
 /// the title, then the age of the active sort key, the directory — when the
 /// filter lets sessions from elsewhere in, or this one ran elsewhere — and
-/// the branch. Dense, one: the marker, the age and the title. The selected
-/// session's lines are padded across the list on the selection tint, its
-/// title in the accent. Expanded (Ctrl+E), the selected session trades its
-/// second line for its details ([`detail_lines`]), at most `room` lines in
-/// all, and only its title is tinted.
+/// the branch. Dense, one: the marker, the age, the directory in a column
+/// `cwd_column` wide ([`dense_cwd_column`]; none when `0`) and the title.
+/// The selected session's lines are padded across the list on the selection
+/// tint, its title in the accent. Expanded (Ctrl+E), the selected session
+/// trades its second line for its details ([`detail_lines`]), at most `room`
+/// lines in all, and only its title is tinted.
 fn session_lines(
     app: &App,
     picker: &ResumePicker,
     session: &crate::session::SessionSummary,
     selected: bool,
-    width: usize,
+    (width, cwd_column): (usize, usize),
     room: usize,
 ) -> Vec<Line<'static>> {
     let expanded = selected && picker.expanded;
@@ -273,12 +302,20 @@ fn session_lines(
     let age = padded(crate::session::relative_age(secs), RESUME_AGE_WIDTH);
     let rows = match picker.density {
         ResumeDensity::Dense => {
-            let room = width.saturating_sub(cols(RESUME_MARKER) + RESUME_AGE_WIDTH);
-            vec![vec![
-                marker,
-                Span::styled(age, meta_style),
-                Span::styled(ellipsize(&session.preview, room), title_style),
-            ]]
+            let room = width.saturating_sub(cols(RESUME_MARKER) + RESUME_AGE_WIDTH + cwd_column);
+            let mut row = vec![marker, Span::styled(age, meta_style)];
+            if cwd_column > 0 {
+                let cwd = display_cwd(Path::new(&session.cwd), app.path_display().home());
+                row.push(Span::styled(
+                    padded(
+                        ellipsize_start(&cwd, cwd_column.saturating_sub(RESUME_CWD_GAP)),
+                        cwd_column,
+                    ),
+                    meta_style,
+                ));
+            }
+            row.push(Span::styled(ellipsize(&session.preview, room), title_style));
+            vec![row]
         }
         ResumeDensity::Comfortable => {
             let title_room = width.saturating_sub(cols(RESUME_MARKER));
@@ -483,7 +520,8 @@ fn render_list(
     // one's blank may fall off the bottom, hence the budget's spare rows.
     // The selected one, expanded, is as tall as its details.
     let (lines_per, gap) = row_shape(picker.density);
-    let selected_lines = |room| session_lines(app, picker, matches[selected], true, columns, room);
+    let shape = (columns, dense_cwd_column(app, picker, matches, columns));
+    let selected_lines = |room| session_lines(app, picker, matches[selected], true, shape, room);
     let mut tall = selected_lines(usize::MAX);
     let mut heights = vec![lines_per + gap; matches.len()];
     heights[selected] = tall.len() + gap;
@@ -514,7 +552,7 @@ fn render_list(
                 picker,
                 session,
                 false,
-                columns,
+                shape,
                 usize::MAX,
             ));
         }

@@ -518,9 +518,15 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   line dim.
 - **Dense rows** (Ctrl+O, `ResumeDensity::Dense`): one line a session — the
   marker, the age padded to its column, the preview `…`-cut — with no blank
-  rows between them, so a screen holds about three times as many. The
-  window, the selection and the overflow rows work the same, a session a
-  row.
+  rows between them, so a screen holds about three times as many. Where the
+  listed sessions ran in more than one directory, and a row is at least
+  `RESUME_DENSE_CWD_MIN_ROW` (60) columns wide, a dim directory column
+  (home folded to `~`, cut from the start) sits between the age and the
+  title: as wide as the longest directory listed, at most a third of what
+  the marker and the age leave, one width for the whole list so the titles
+  line up (`dense_cwd_column`). A list from one directory — the usual Cwd
+  view — keeps every column for the title. The window, the selection and
+  the overflow rows work the same, a session a row.
 - **Selection.** Both lines padded across the list on `resume_selected_bg()`,
   the marker and title in the accent, the title bold, the second line lifted
   from dim to `model_id_color`.
@@ -749,8 +755,9 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   the accent, the Esc hint following the query and the conversation, the
   least-needed hints dropped on a narrow screen, the density hint naming
   the other view; the dense rows — a session a line, age then title, the
-  selection still tinted across the list — and their window, a session a
-  row; the expanded row — its details dated by the scan's clock, its latest
+  selection still tinted across the list — their directory column where the
+  list spans several directories (a third of the row at most, none on a
+  narrow row or a one-directory list), and their window, a session a row; the expanded row — its details dated by the scan's clock, its latest
   messages bulleted where each begins, only its title tinted, the reading,
   empty and unreadable states, `not recorded` for a missing branch, its
   oldest message lines given up to fit a short list, a dense row expanding
