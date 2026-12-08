@@ -38,6 +38,19 @@ const PLATFORMS = {
   'linux-x64': 'x86_64-unknown-linux-gnu',
 };
 
+// The command this launcher was run as: the name of the path Node was given
+// (process.argv[1]) — `alter-zero` through the link npm makes, `az` through
+// one the user made (docs/guides/installation.md *The az command*) — without
+// the `.js` of the file itself, which a shim that runs it by its path hands
+// over. The binary names itself by its argv[0] in its pages and hints
+// (docs/cli/cli.md *The program's name*), so it is handed this one, as a
+// direct run through the same link would hand it.
+function commandName(script) {
+  const base = typeof script === 'string' ? path.basename(script) : '';
+  const name = base.endsWith('.js') ? base.slice(0, -'.js'.length) : base;
+  return name || COMMAND;
+}
+
 function platformKey(platform, arch) {
   const key = `${platform}-${arch}`;
   return Object.prototype.hasOwnProperty.call(PLATFORMS, key) ? key : null;
@@ -199,13 +212,13 @@ function locate({ name, platform, arch, resolve, report, manager = 'npm' }) {
   return { binary };
 }
 
-// Say why the launcher cannot go on, and exit 1. One synchronous write
-// straight to fd 2: process.stderr writes to a pipe asynchronously, so a
-// message the pipe has no room for yet would be queued, and the exit right
-// after it would drop the queue.
-function fail(message) {
+// Say why the launcher cannot go on, as `command`, and exit 1. One
+// synchronous write straight to fd 2: process.stderr writes to a pipe
+// asynchronously, so a message the pipe has no room for yet would be queued,
+// and the exit right after it would drop the queue.
+function fail(message, command = COMMAND) {
   try {
-    fs.writeSync(2, `${COMMAND}: ${message}`);
+    fs.writeSync(2, `${command}: ${message}`);
   } catch (_) {
     // nowhere to say it; the exit status still does
   }
@@ -230,14 +243,18 @@ const CORE_SIGNALS = new Set([
 
 // Become the binary (execve), or — on a Node without it — run it as a
 // child that owns the terminal, relay the signals sent to this process,
-// and end the way it ended.
-function launch(binary, args, { execve = process.execve, spawn = require('child_process').spawn } = {}) {
+// and end the way it ended. `argv0` is the name the binary is run under.
+function launch(
+  binary,
+  args,
+  { execve = process.execve, spawn = require('child_process').spawn, argv0 = COMMAND } = {},
+) {
   if (typeof execve === 'function') {
     // Node ignores SIGPIPE and SIGXFSZ, and an ignored signal stays ignored
     // across exec, while a caught one is reset to its default. Catching both
     // hands the binary the dispositions a direct run would have.
     for (const signal of ['SIGPIPE', 'SIGXFSZ']) process.on(signal, () => {});
-    execve.call(process, binary, [COMMAND, ...args], process.env);
+    execve.call(process, binary, [argv0, ...args], process.env);
     return; // not reached: this process is the binary now
   }
   // Install the handlers before spawn: a fast child can announce readiness
@@ -259,9 +276,9 @@ function launch(binary, args, { execve = process.execve, spawn = require('child_
     }
   };
   for (const signal of relayed) process.on(signal, relay);
-  child = spawn(binary, args, { stdio: 'inherit', argv0: COMMAND });
+  child = spawn(binary, args, { stdio: 'inherit', argv0 });
   for (const signal of pendingSignals) relay(signal);
-  child.on('error', (err) => fail(`could not run ${binary}: ${err.message}\n`));
+  child.on('error', (err) => fail(`could not run ${binary}: ${err.message}\n`, argv0));
   child.on('exit', (code, signal) => {
     for (const s of relayed) process.removeListener(s, relay);
     if (signal) {
@@ -277,6 +294,7 @@ function launch(binary, args, { execve = process.execve, spawn = require('child_
 }
 
 function main() {
+  const command = commandName(process.argv[1]);
   const { name } = require('../package.json');
   const found = locate({
     name,
@@ -286,8 +304,8 @@ function main() {
     report: () => process.report.getReport(),
     manager: packageManager(__dirname),
   });
-  if (found.error) fail(found.error);
-  launch(found.binary, process.argv.slice(2));
+  if (found.error) fail(found.error, command);
+  launch(found.binary, process.argv.slice(2), { argv0: command });
 }
 
 if (require.main === module) {
@@ -296,6 +314,7 @@ if (require.main === module) {
 
 module.exports = {
   PLATFORMS,
+  commandName,
   platformKey,
   platformPackage,
   elfInterpreter,

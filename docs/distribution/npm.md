@@ -133,11 +133,21 @@ reset to its default by `exec`, so the launcher installs a no-op listener on
 both first, and the binary starts with `SigIgn: 0000000000000000`, the same
 as a direct run.
 
-**`argv[0]` is `alter-zero`**, not the path inside `node_modules`: the binary
-prints its own name back in `--help` and in the `Resume this session with:`
-hint. Its *path* is still its own — `current_exe()`, which the tty-detach
-helper re-executes (`docs/tools/tty-detach.md`) — because `execve` keeps the
-binary's file as the process image.
+**`argv[0]` is the command the launcher was run as**, not the path inside
+`node_modules`: the binary prints its own name back in `--help` and in the
+`Resume this session with:` hint (`docs/cli/cli.md` *The program's name*).
+`commandName` reads it off `process.argv[1]`, which Node leaves as the path
+it was given — npm's link, `{prefix}/bin/alter-zero`, or a link the user made
+to it, `~/.local/bin/az` — dropping the `.js` of the launcher's own file,
+which a shim that runs it by its path hands over (pnpm's), and falling back
+to `alter-zero`. The package's `bin` map keeps `alter-zero` alone: npm fails
+a whole `npm install -g` with `EEXIST` when a name it would link is already a
+file it did not create, and `az` is the Azure CLI's
+(`docs/distribution/release.md` *The `az` command*). The launcher's own
+errors lead with the same name. The binary's *path* is still its own —
+`current_exe()`, which the tty-detach helper re-executes
+(`docs/tools/tty-detach.md`) — because `execve` keeps the binary's file as
+the process image.
 
 **On an older Node** the binary runs as a child with the terminal inherited;
 the launcher relays `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT` to it (with
@@ -292,7 +302,9 @@ published is skipped.
   headers, every `locate` verdict, the reinstall command for each package
   manager's layout (held to `src/update.rs`'s rule), and the launcher run
   for real over a fake install — arguments passed through verbatim, exit
-  statuses, `argv[0]`, the binary taking over the launcher's own PID,
+  statuses, `argv[0]` (and `az` through a link named `az`, in the binary's
+  `argv[0]` and the launcher's own errors), the binary taking over the
+  launcher's own PID,
   `SigIgn` empty, pnpm's command from a pnpm layout, a message surviving a
   stderr pipe with no room left, and the spawn fallback's relaying and
   mirroring, including death by signal, `SIGQUIT` reaching the binary, and

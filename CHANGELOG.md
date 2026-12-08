@@ -98,7 +98,8 @@ release heading when a version is cut.
 - **Help and hints name the command you ran.** Run under another name, such
   as a link called `az`, the `--help` pages, usage errors, the `mcp` and
   `plugin` hints, `update`'s messages and the update card say `az` instead
-  of `alter-zero`, as the exit hint already did. On Windows the name leaves
+  of `alter-zero`, as the exit hint already did, including through a link to
+  the command an npm install puts on your `PATH`. On Windows the name leaves
   off `.exe`. `--version` still prints `alter-zero` and the version
   (`docs/cli/cli.md`).
 
