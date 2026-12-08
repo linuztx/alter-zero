@@ -435,7 +435,10 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   the expanded row's read, if the first archived session needs one,
   starts.
 - `Action::ArchiveSession(path)` → `tui::resume::archive_session` moves the
-  file into the sessions root's `archived/` folder (`RESUME_ARCHIVED_DIR`),
+  file into the sessions root's `archived/` folder (`RESUME_ARCHIVED_DIR`) —
+  unless its name carries no session date (`session::rollout_day_dir`):
+  restoring goes by that date, so such a file could not come back, and it
+  stays where it is (`Can't archive: … isn't named like a session`) —
   and `Action::UnarchiveSession { path, resume }` →
   `tui::resume::restore_session` back into the dated folder its name gives
   (`session::rollout_day_dir`), then, with `resume`, on to the resume below
@@ -828,7 +831,8 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   `archived/` and restoring moves it back to the folder its name dates it
   to, its text unchanged; neither moves a session whose lock another
   holder has, nor onto a file already there; a file named unlike a
-  session has no folder to go back to; and the preview's read renders a
+  session has no folder to go back to, so it is not put away either; and
+  the preview's read renders a
   session's whole conversation at the width asked, or none for a file it
   can't read, and stops for a token cancelled; a preview wants its session
   at the width last asked until it holds that width's transcript, and not

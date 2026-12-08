@@ -276,8 +276,21 @@ fn rollout_files_in(dir: &Path) -> Vec<PathBuf> {
 }
 
 /// Put the session at `path` away in the root's [`RESUME_ARCHIVED_DIR`]
-/// (`docs/sessions/resume.md`): its new path, or why it stayed.
+/// (`docs/sessions/resume.md`): its new path, or why it stayed. A file not
+/// named like a session stays: [`restore_session`] goes by the date in the
+/// name, so it could not come back.
 pub(crate) fn archive_session(root: &Path, path: &Path) -> Result<PathBuf, String> {
+    let dated = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(session::rollout_day_dir)
+        .is_some();
+    if !dated {
+        return Err(format!(
+            "Can't archive: {} isn't named like a session, so it couldn't be restored",
+            path.display()
+        ));
+    }
     move_session(path, &root.join(RESUME_ARCHIVED_DIR), "archive")
 }
 
@@ -1260,6 +1273,25 @@ mod tests {
         std::fs::write(&path, "{}\n").expect("a file");
         assert!(restore_session(dir.path(), &path).is_err());
         assert!(path.exists());
+    }
+
+    #[test]
+    fn a_file_named_unlike_a_session_is_not_put_away() {
+        // Restoring goes by the date in the name: archived, a file without
+        // one could not come back, so it stays where it is.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir
+            .path()
+            .join("2020")
+            .join("01")
+            .join("02")
+            .join("rollout-notes.jsonl");
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("folder");
+        std::fs::write(&path, "{}\n").expect("a file");
+        let why = archive_session(dir.path(), &path).expect_err("refused");
+        assert!(why.starts_with("Can't archive:"), "{why}");
+        assert!(path.exists());
+        assert!(!dir.path().join(RESUME_ARCHIVED_DIR).exists());
     }
 
     #[test]
