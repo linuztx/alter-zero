@@ -933,6 +933,17 @@ pub fn render_live_with_preview(
         super::export_view::render_export_picker(body, buf, app);
         return;
     }
+    // …and the `/worktree` page, the `/export` page's sibling with screens
+    // of its own. See `docs/sessions/worktree.md`.
+    if app.worktree_page.is_some() {
+        let [strip, body] = view_split(
+            area,
+            super::worktree_view::worktree_menu_rows(app, area.width, area.height),
+        );
+        render_strip_above(strip, buf, app, stream_preview);
+        super::worktree_view::render_worktree_page(body, buf, app);
+        return;
+    }
     // …and the `/effort` slider, whose page is built for the rows it is
     // given. See `docs/slash-commands/effort.md`.
     if app.effort_picker.is_some() {

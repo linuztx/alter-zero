@@ -27,6 +27,7 @@ does nothing; add a space and more text to send it as a message instead.
 | `/fast`, `/ultrafast`, … | Switch to that speed tier, or back to standard. Listed only when the active model offers the tier | [Connect a model](connecting-models.md#use-a-faster-speed-tier) |
 | `/effort` | Choose the thinking effort | [Connect a model](connecting-models.md#set-how-hard-it-thinks) |
 | `/fork` | Continue in a copy of the current chat; the original stays in `/resume` as it was. Not while a turn runs | [Sessions](saving-and-resuming.md#fork-a-conversation) |
+| `/worktree` | Work in a separate git worktree of this repository: continue this conversation or start a new one in a new checkout, or switch to or remove one. Not while a turn, a background shell or an agent runs | [Sessions](saving-and-resuming.md#work-in-a-separate-worktree) |
 | `/diff` | Review Git changes | [Everyday use](everyday-use.md#review-and-share-the-work) |
 | `/login` | Sign in, add an API key, or connect a local model | [Connect a model](connecting-models.md) |
 | `/settings` | Open settings menu | [Configure Alter Zero](configuration.md#change-settings) |
@@ -174,6 +175,7 @@ Some pages add their own:
 | `/usage` | **r** refreshes, **c** copies the link to the provider's usage page |
 | `/secrets` | **n** adds, **c** copies the placeholder, **d** twice deletes |
 | `/export` | **1** copies, **2** saves to a file |
+| `/worktree` | A digit picks its numbered row; **Esc** steps back one screen, and cancels a worktree being made |
 
 ## A conversation open in another app
 

@@ -1,13 +1,13 @@
 //! The async event loop: a `select!` over every source that can wake the app.
 //!
-//! Eighteen sources fan onto one thread — terminal input, coalesced draw
+//! Nineteen sources fan onto one thread — terminal input, coalesced draw
 //! ticks, the streamed reply, `@` file-search results, finished Ctrl+V
 //! clipboard reads, the git review's workers, the `/login` sign-in worker,
 //! `/usage` reads, the `/plugins` page's jobs, `/model` list fetches, the
 //! startup capability probe, background-shell events, subagent events, MCP
 //! server events, the background summary's worker, the telemetry ping's
-//! report, the update check's, and the rows the transcript worker has
-//! rendered.
+//! report, the update check's, the rows the transcript worker has
+//! rendered, and the `/worktree` page's git runs.
 //!
 //! **Input and a due frame come first, in that order** (`biased`), and every
 //! other source is chosen fairly among the rest ([`next_wake`]'s own
@@ -47,7 +47,7 @@
 //! ```
 
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio_stream::StreamExt;
@@ -68,21 +68,51 @@ use super::plugins::PluginResult;
 use super::startup::Startup;
 use super::usage::UsageResult;
 use super::workers::{CompactionDone, DeviceEvent, FileSearchResult, ModelFetch, ProbeFetch};
+use super::worktree::{NextSession, WorktreeResult};
 
 /// Run the app to completion.
 ///
 /// `startup` is the CLI's `--continue`/`--resume` directive plus the optional
 /// `[PROMPT]`, applied before the first frame (`docs/cli/cli.md`). Returns the
 /// active session's id when the run recorded a conversation — the exit hint
-/// `main` prints after the terminal is restored — else `None`.
-pub(crate) async fn run(term: &mut InlineViewport, startup: Startup) -> io::Result<Option<String>> {
-    let mut session = Session::bootstrap(term, startup)?;
+/// `main` prints after the terminal is restored — else `None`. `launch_dir`
+/// is where the launching shell stands, read before `-C` moved the process:
+/// herdr's resume command names the session's directory when it is not that
+/// one (`docs/cli/herdr.md`).
+///
+/// A session that ends for a `/worktree` switch is taken apart and the next
+/// one built in the new directory, on the same terminal, with the same
+/// stdin reader (`docs/sessions/worktree.md`): everything the directory
+/// decides is decided again the way a launch decides it.
+pub(crate) async fn run(
+    term: &mut InlineViewport,
+    startup: Startup,
+    launch_dir: Option<&Path>,
+) -> io::Result<Option<String>> {
+    // The run's system prompt flags, which every session it starts keeps.
+    let system_prompt = startup.system_prompt.clone();
+    let mut startup = startup;
+    let mut carried = None;
+    loop {
+        let mut session = Session::bootstrap(&mut *term, startup, carried.take(), launch_dir)?;
+        let Some(next) = drive(&mut session).await? else {
+            return Ok(session.shutdown());
+        };
+        let (next_startup, next_carried) = session.hand_over(next, system_prompt.clone());
+        startup = next_startup;
+        carried = Some(next_carried);
+    }
+}
+
+/// Run `session`'s loop until it ends: `None` for a quit, or the session a
+/// `/worktree` switch asked for.
+async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
     // Keys typed while `InlineViewport::init`'s startup read waited on the
     // terminal: that read took them in, so they go first — through the same
     // handler, and ahead of anything the EventStream reads (`term::query`).
     for event in session.term.take_typeahead() {
         if session.on_terminal_event(event)? == Flow::Quit {
-            return Ok(session.shutdown());
+            return Ok(session.take_next_session());
         }
         session.after_iteration();
     }
@@ -131,11 +161,16 @@ pub(crate) async fn run(term: &mut InlineViewport, startup: Startup) -> io::Resu
                 update: &mut session.update_rx,
                 transcript: &mut session.transcript_rx,
                 transcript_open: session.transcript_worker.is_some(),
-            }) => session.on_wake(wake)?,
+                worktree: &mut session.worktree_rx,
+            }) => {
+                if session.on_wake(wake)? == Flow::Quit {
+                    break;
+                }
+            }
         }
         session.after_iteration();
     }
-    Ok(session.shutdown())
+    Ok(session.take_next_session())
 }
 
 /// What woke the loop besides a key or a frame — one event off one of the
@@ -184,6 +219,8 @@ enum Wake {
     /// thread — or `None`: the worker is gone, which only a render that
     /// panicked does (`docs/performance/input-latency.md`).
     Transcript(Option<ui::RenderedTranscriptItem>),
+    /// A `/worktree` git run answered (`docs/sessions/worktree.md`).
+    Worktree(WorktreeResult),
 }
 
 /// The data channels [`next_wake`] waits on — each receiver borrowed by its
@@ -214,6 +251,7 @@ struct Sources<'a> {
     /// Whether a transcript worker was started at all — a headless session
     /// has none, and its closed channel is nobody's news.
     transcript_open: bool,
+    worktree: &'a mut UnboundedReceiver<WorktreeResult>,
 }
 
 /// The next event off any data channel. `select!` polls these branches in
@@ -240,6 +278,7 @@ async fn next_wake(sources: Sources<'_>) -> Wake {
         Some(latest) = sources.update.recv() => Wake::Update(latest),
         // No `Some(…)` pattern: this channel closing is itself the event.
         done = sources.transcript.recv(), if sources.transcript_open => Wake::Transcript(done),
+        Some(result) = sources.worktree.recv() => Wake::Worktree(result),
         // Every channel closed (the session holds a sender of each, so this
         // is the teardown's own business): nothing more will arrive, and the
         // loop goes on serving keys and frames.
@@ -249,8 +288,9 @@ async fn next_wake(sources: Sources<'_>) -> Wake {
 
 impl Session<'_> {
     /// Handle one data-channel event — the routing table from a [`Wake`] to
-    /// the method of the area that owns it.
-    fn on_wake(&mut self, wake: Wake) -> io::Result<()> {
+    /// the method of the area that owns it. [`Flow::Quit`] when the session
+    /// ends: a `/worktree` creation's answer switches into the new checkout.
+    fn on_wake(&mut self, wake: Wake) -> io::Result<Flow> {
         match wake {
             Wake::Reply(event) => self.on_reply_event(event),
             Wake::File(result) => self.on_file_matches(result),
@@ -276,8 +316,9 @@ impl Session<'_> {
             Wake::Transcript(None) => {
                 return Err(io::Error::other("the transcript worker stopped"));
             }
+            Wake::Worktree(result) => return self.on_worktree_result(result),
         }
-        Ok(())
+        Ok(Flow::Continue)
     }
 }
 

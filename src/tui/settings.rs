@@ -191,7 +191,7 @@ impl Session<'_> {
         self.models.refresh_skills();
         config::save_skills_file(
             config::skills_json_path().as_deref(),
-            &self.cwd.display().to_string(),
+            &self.started_in.display().to_string(),
             &disabled,
         );
         let state = if enabled { "enabled" } else { "disabled" };
@@ -400,7 +400,7 @@ impl Session<'_> {
         if !refused && !matches!(key, SettingKey::Telemetry | SettingKey::Tips) {
             config::save_setting(
                 self.settings_path.as_deref(),
-                &self.cwd.display().to_string(),
+                &self.started_in.display().to_string(),
                 key,
                 &settings,
             );

@@ -90,6 +90,9 @@ pub const RESUME_MAX_BYTES: usize = 8 * 1024;
 /// The flag the resume command reopens a recorded session with.
 const RESUME_FLAG: &str = "--resume";
 
+/// The flag the resume command starts in the session's directory with.
+const CWD_FLAG: &str = "-C";
+
 /// What a held failure's message opens with ([`Tracker::fail`]).
 const FAILURE_PREFIX: &str = "Turn failed: ";
 
@@ -309,28 +312,48 @@ fn plain_command(name: &str) -> bool {
 /// The command herdr runs to bring this session back after a restart:
 /// `{bin} --resume {id}` for a recorded conversation — the exit hint's own
 /// command (`docs/cli/cli.md`) — and `{bin}` alone before the first message or
-/// after a `/clear`, which comes back as the fresh session it was. `None`
-/// when `bin` is not a name herdr would run. herdr's validator is mirrored
-/// because a refused command takes the state report it rode in with: no
-/// word with an apostrophe or a control character, at most
-/// [`RESUME_MAX_ARGS`] words and [`RESUME_MAX_BYTES`] bytes between them —
-/// a session id that breaks a rule is left out, offering the fresh launch.
+/// after a `/clear`, which comes back as the fresh session it was. `dir` is
+/// the session's directory when the pane's shell is not in it, after `-C` or
+/// a `/worktree` switch: the command then starts with `-C {dir}`, as the exit
+/// hint's does, since herdr runs it in the pane's own directory and
+/// `--resume` resumes where it is run. `None` when `bin` is not a name herdr
+/// would run. herdr's validator is mirrored because a refused command takes
+/// the state report it rode in with: no word with an apostrophe or a control
+/// character, at most [`RESUME_MAX_ARGS`] words and [`RESUME_MAX_BYTES`]
+/// bytes between them. A session id that breaks a rule is left out, offering
+/// the fresh launch, and a directory that does takes the session with it:
+/// resumed anywhere else, its work would land in the wrong tree.
 #[must_use]
-pub fn resume_argv(bin: &str, session: Option<&str>) -> Option<Vec<String>> {
+pub fn resume_argv(bin: &str, session: Option<&str>, dir: Option<&str>) -> Option<Vec<String>> {
     if !plain_command(bin) {
         return None;
     }
-    let resumable = session.filter(|id| {
-        !id.is_empty()
-            && !id.chars().any(|c| c == '\'' || c.is_control())
-            && bin.len() + RESUME_FLAG.len() + id.len() <= RESUME_MAX_BYTES
-    });
+    let (dir, session) = match dir {
+        Some(dir)
+            if !herdr_word(dir) || bin.len() + CWD_FLAG.len() + dir.len() > RESUME_MAX_BYTES =>
+        {
+            (None, None)
+        }
+        dir => (dir, session),
+    };
     let mut argv = vec![bin.to_string()];
+    if let Some(dir) = dir {
+        argv.extend([CWD_FLAG.to_string(), dir.to_string()]);
+    }
+    let used: usize = argv.iter().map(String::len).sum();
+    let resumable = session
+        .filter(|id| herdr_word(id) && used + RESUME_FLAG.len() + id.len() <= RESUME_MAX_BYTES);
     if let Some(id) = resumable {
         argv.extend([RESUME_FLAG.to_string(), id.to_string()]);
     }
     let bytes: usize = argv.iter().map(String::len).sum();
     (argv.len() <= RESUME_MAX_ARGS && bytes <= RESUME_MAX_BYTES).then_some(argv)
+}
+
+/// Would herdr take `word` in a resume command after the first? Not empty,
+/// and no apostrophe or control character in it.
+fn herdr_word(word: &str) -> bool {
+    !word.is_empty() && !word.chars().any(|c| c == '\'' || c.is_control())
 }
 
 /// What one report tells herdr: the state, and the command that brings the
@@ -364,6 +387,9 @@ pub struct Tracker {
     /// The resume command's first word — this binary's name, when herdr can
     /// run it by that name (`None` offers no resume command at all).
     resume_bin: Option<String>,
+    /// The session's directory, when the pane's shell is not in it
+    /// ([`set_dir`](Self::set_dir)).
+    dir: Option<String>,
     failure: Option<Failure>,
     /// The last state reported, and the session it named.
     last: Option<(Status, Option<String>)>,
@@ -376,6 +402,17 @@ impl Tracker {
         Self {
             resume_bin,
             ..Self::default()
+        }
+    }
+
+    /// The session works in `dir` when the pane's shell is not in it, after
+    /// `-C` or a `/worktree` switch, and `None` when it is: the resume
+    /// command starts there ([`resume_argv`]). A move is reported at the
+    /// next [`update`](Self::update), though nothing else changed.
+    pub fn set_dir(&mut self, dir: Option<&str>) {
+        if self.dir.as_deref() != dir {
+            self.dir = dir.map(str::to_string);
+            self.last = None;
         }
     }
 
@@ -425,7 +462,7 @@ impl Tracker {
         let resume = self
             .resume_bin
             .as_deref()
-            .and_then(|bin| resume_argv(bin, session));
+            .and_then(|bin| resume_argv(bin, session, self.dir.as_deref()));
         self.last = Some((status.clone(), session.map(str::to_string)));
         Some(Report { status, resume })
     }
@@ -1412,12 +1449,12 @@ mod tests {
     #[test]
     fn the_resume_command_reopens_the_recorded_session() {
         assert_eq!(
-            resume_argv("alter-zero", Some("18a9f2c33d41e5b6-1a2b")),
+            resume_argv("alter-zero", Some("18a9f2c33d41e5b6-1a2b"), None),
             Some(words(&["alter-zero", "--resume", "18a9f2c33d41e5b6-1a2b"]))
         );
         // A renamed install keeps the name it was run as.
         assert_eq!(
-            resume_argv("az", Some("abc")),
+            resume_argv("az", Some("abc"), None),
             Some(words(&["az", "--resume", "abc"]))
         );
     }
@@ -1428,7 +1465,7 @@ mod tests {
         // to resume, and leaving the last command in herdr's hands would
         // bring back the conversation the user just cleared.
         assert_eq!(
-            resume_argv("alter-zero", None),
+            resume_argv("alter-zero", None, None),
             Some(words(&["alter-zero"]))
         );
     }
@@ -1448,24 +1485,82 @@ mod tests {
             "alter+zero",
             "altér-zero",
         ] {
-            assert_eq!(resume_argv(bin, Some("abc")), None, "{bin:?}");
-            assert_eq!(resume_argv(bin, None), None, "{bin:?}");
+            assert_eq!(resume_argv(bin, Some("abc"), None), None, "{bin:?}");
+            assert_eq!(resume_argv(bin, None, None), None, "{bin:?}");
         }
-        assert!(resume_argv("alter_zero.2", Some("abc")).is_some());
+        assert!(resume_argv("alter_zero.2", Some("abc"), None).is_some());
     }
 
     #[test]
     fn a_session_id_herdr_would_refuse_is_left_out() {
         for id in ["", "it's", "a\nb", "a\tb", "a\u{7f}b"] {
             assert_eq!(
-                resume_argv("alter-zero", Some(id)),
+                resume_argv("alter-zero", Some(id), None),
                 Some(words(&["alter-zero"])),
                 "{id:?}"
             );
         }
         let long = "a".repeat(RESUME_MAX_BYTES);
         assert_eq!(
-            resume_argv("alter-zero", Some(&long)),
+            resume_argv("alter-zero", Some(&long), None),
+            Some(words(&["alter-zero"])),
+            "over 8 KiB"
+        );
+    }
+
+    #[test]
+    fn a_session_away_from_the_shell_resumes_in_its_directory() {
+        // After `-C` or a `/worktree` switch the pane's shell is not where
+        // the session works, and `--resume` resumes where it is run.
+        assert_eq!(
+            resume_argv("alter-zero", Some("abc"), Some("/srv/wt/app")),
+            Some(words(&[
+                "alter-zero",
+                "-C",
+                "/srv/wt/app",
+                "--resume",
+                "abc"
+            ]))
+        );
+        // A blank stays inside its word.
+        assert_eq!(
+            resume_argv("alter-zero", Some("abc"), Some("/srv/my app")),
+            Some(words(&[
+                "alter-zero",
+                "-C",
+                "/srv/my app",
+                "--resume",
+                "abc"
+            ]))
+        );
+        // Before the first message, the fresh launch starts there too.
+        assert_eq!(
+            resume_argv("alter-zero", None, Some("/srv/wt/app")),
+            Some(words(&["alter-zero", "-C", "/srv/wt/app"]))
+        );
+        // A directory that fits leaves no room for a long id: the fresh
+        // launch there.
+        let deep = format!("/{}", "a".repeat(RESUME_MAX_BYTES - 32));
+        assert_eq!(
+            resume_argv("alter-zero", Some(&"b".repeat(64)), Some(&deep)),
+            Some(words(&["alter-zero", "-C", &deep]))
+        );
+    }
+
+    #[test]
+    fn a_directory_herdr_would_refuse_offers_the_fresh_launch() {
+        // Resumed in the shell's directory instead, the session's work would
+        // land in the wrong tree: the session is left out with it.
+        for dir in ["", "/srv/it's", "/srv/a\nb", "/srv/a\u{7f}b"] {
+            assert_eq!(
+                resume_argv("alter-zero", Some("abc"), Some(dir)),
+                Some(words(&["alter-zero"])),
+                "{dir:?}"
+            );
+        }
+        let long = format!("/{}", "a".repeat(RESUME_MAX_BYTES));
+        assert_eq!(
+            resume_argv("alter-zero", Some("abc"), Some(&long)),
             Some(words(&["alter-zero"])),
             "over 8 KiB"
         );
@@ -1673,6 +1768,37 @@ mod tests {
             resume(tracker.update(&idle(), Some("0c1d"))),
             Some(words(&["alter-zero", "--resume", "0c1d"])),
             "/resume switched conversations"
+        );
+    }
+
+    #[test]
+    fn the_resume_command_follows_the_session_to_another_directory() {
+        let resume = |report: Option<Report>| report.expect("a report").resume;
+        let mut tracker = tracker();
+        tracker.update(&idle(), Some("abc"));
+        tracker.set_dir(Some("/srv/wt/app"));
+        assert_eq!(
+            resume(tracker.update(&idle(), Some("abc"))),
+            Some(words(&[
+                "alter-zero",
+                "-C",
+                "/srv/wt/app",
+                "--resume",
+                "abc"
+            ])),
+            "a move is news though nothing else changed"
+        );
+        tracker.set_dir(Some("/srv/wt/app"));
+        assert_eq!(
+            tracker.update(&idle(), Some("abc")),
+            None,
+            "staying put is not"
+        );
+        tracker.set_dir(None);
+        assert_eq!(
+            resume(tracker.update(&idle(), Some("abc"))),
+            Some(words(&["alter-zero", "--resume", "abc"])),
+            "back where the shell is"
         );
     }
 

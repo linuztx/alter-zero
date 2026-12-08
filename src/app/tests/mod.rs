@@ -59,6 +59,7 @@ mod turn;
 mod types;
 mod usage;
 mod views;
+mod worktree;
 
 pub(super) fn key(code: KeyCode) -> KeyEvent {
     KeyEvent::new(code, KeyModifiers::NONE)

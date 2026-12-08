@@ -166,7 +166,7 @@ and the other non-tool queries are never aliased.
 | `SubagentStart`      | `llm/backend.rs` — inside `spawn_subagent_run`                   |
 | `SubagentStop`       | `llm/agent.rs` — `run_agent`'s Complete arm, via the tagged sink |
 | `SessionStart`       | `tui` — fired in the background as a conversation opens; the next spawn's top waits for it |
-| `SessionEnd`         | `tui` — `/clear`, `/resume`, `/fork` and quit, under a 2 s event budget |
+| `SessionEnd`         | `tui` — `/clear`, `/resume`, `/fork`, a `/worktree` switch and quit, under a 2 s event budget |
 | `UserPromptSubmit`   | `llm/backend.rs` — the spawn top, after the SessionStart wait    |
 | `Stop`               | `llm/agent.rs` — `run_agent`'s Complete arm                      |
 | `StopFailure`        | `llm/agent.rs` — a failed round, the tool-call ceiling, or a reply that never finished |
@@ -254,7 +254,10 @@ never existed:
   `--continue`/`--resume` boot; a bare `--resume` waits for its picker,
   whose pick is the conversation that begins — dismissed, the fresh one it
   lands in begins then, as `startup`), `clear` after a `/clear`,
-  and `resume` after a `/resume` load or a `/fork` (`docs/sessions/fork.md`)
+  and `resume` after a `/resume` load, a `/fork` (`docs/sessions/fork.md`)
+  or a `/worktree` switch that carries the conversation on or resumes one
+  (`docs/sessions/worktree.md`; a new conversation there begins as
+  `startup`, the session starting again in that directory)
   — each once the recorder has moved on, so the payload names the new
   conversation (matcher = source). The run is held in
   `HookHandles::started`; the next spawn's top waits for it
@@ -304,6 +307,8 @@ never existed:
   ephemeral, like the compact chunks themselves).
 - **`SessionEnd`** fires as a conversation closes — `/clear` (`clear`),
   a `/resume` switching away or a `/fork` leaving the original (`resume`),
+  a `/worktree` switch (`resume` when it carries the conversation on or
+  resumes one, else `clear`: `docs/sessions/worktree.md`),
   a quit (`prompt_input_exit`) and a headless run's end (`other`,
   `docs/cli/headless.md`), Claude Code's reasons —
   **before** the recorder moves on, so it names the

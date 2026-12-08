@@ -341,6 +341,10 @@ pub struct CheckpointEnv<'a> {
     /// `$TMPDIR` — `/tmp` under another name, and on macOS a per-user path
     /// (`/var/folders/xx/yyy/T`) no fixed list can predict.
     pub tmp_dir: Option<&'a Path>,
+    /// Where `/worktree` makes its checkouts (`~/.alter-zero/worktrees`,
+    /// `docs/sessions/worktree.md`): a checkout there is a project, even
+    /// under the state directory.
+    pub worktrees_dir: Option<&'a Path>,
 }
 
 /// Whether `cwd` is a directory checkpoints may snapshot at all — the
@@ -362,7 +366,8 @@ pub struct CheckpointEnv<'a> {
 ///   a restore's `git clean -fd` there deletes other sessions' records. (A cwd
 ///   that merely *contains* this session's store is **not** refused — see
 ///   [`store_exclude_line`], which keeps the store out of its own snapshots
-///   so that project checkpoints normally);
+///   so that project checkpoints normally — and neither is a `/worktree`
+///   checkout in [`CheckpointEnv::worktrees_dir`], which is a project);
 /// - a **pseudo-filesystem** ([`SYSTEM_TREES`]) or anything under one, and a
 ///   **system root** ([`SYSTEM_ROOTS`]) itself;
 /// - a **shared scratch parent** ([`SHARED_PARENTS`], plus `$TMPDIR`) — the
@@ -404,7 +409,11 @@ pub fn cwd_scope(cwd: &Path, env: &CheckpointEnv<'_>) -> Result<(), CheckpointRe
     // The state dir and everything under it. The *other* direction — a store
     // root inside the cwd — is not a refusal: `store_exclude_line` keeps the
     // store out of its own snapshots, so that project checkpoints normally.
-    if known(env.state_dir).is_some_and(|state| cwd.starts_with(state)) {
+    // A `/worktree` checkout is a project wherever its pool is, the pool and
+    // its buckets still state (docs/sessions/worktree.md).
+    let worktree_checkout = known(env.worktrees_dir)
+        .is_some_and(|root| crate::worktree::managed_checkout_of(root, cwd).is_some());
+    if known(env.state_dir).is_some_and(|state| cwd.starts_with(state)) && !worktree_checkout {
         return Err(CheckpointRefusal::StateDirectory);
     }
     Ok(())
@@ -1158,6 +1167,7 @@ mod tests {
             home: Some(Path::new("/home/user")),
             state_dir: Some(Path::new("/home/user/.alter-zero")),
             tmp_dir: None,
+            worktrees_dir: None,
         }
     }
 
@@ -1218,6 +1228,45 @@ mod tests {
         assert_eq!(
             cwd_scope(Path::new(""), &bare),
             Err(CheckpointRefusal::FilesystemRoot)
+        );
+    }
+
+    #[test]
+    fn cwd_scope_lets_a_worktree_checkout_under_the_state_directory_checkpoint() {
+        // `/worktree` makes its checkouts under `~/.alter-zero/worktrees`
+        // (docs/sessions/worktree.md): a checkout there is a project, and a
+        // restore's `git clean` in it reaches nothing but the checkout.
+        let worktrees = CheckpointEnv {
+            worktrees_dir: Some(Path::new("/home/user/.alter-zero/worktrees")),
+            ..env()
+        };
+        for checkout in [
+            "/home/user/.alter-zero/worktrees/1a2b/app",
+            "/home/user/.alter-zero/worktrees/1a2b/app/src",
+        ] {
+            assert_eq!(
+                cwd_scope(Path::new(checkout), &worktrees),
+                Ok(()),
+                "{checkout}"
+            );
+        }
+        // The pool and a bucket are still state, and so is the rest.
+        for state in [
+            "/home/user/.alter-zero/worktrees",
+            "/home/user/.alter-zero/worktrees/1a2b",
+            "/home/user/.alter-zero/worktrees/notabucket/app",
+            "/home/user/.alter-zero/sessions",
+        ] {
+            assert_eq!(
+                cwd_scope(Path::new(state), &worktrees),
+                Err(CheckpointRefusal::StateDirectory),
+                "{state}"
+            );
+        }
+        // Without the pool's path the checkout is refused as before.
+        assert_eq!(
+            refusal("/home/user/.alter-zero/worktrees/1a2b/app"),
+            CheckpointRefusal::StateDirectory
         );
     }
 
@@ -1412,6 +1461,7 @@ mod tests {
             home: Some(Path::new("")),
             state_dir: None,
             tmp_dir: None,
+            worktrees_dir: None,
         };
         assert_eq!(cwd_scope(Path::new("/data/x"), &degenerate), Ok(()));
     }

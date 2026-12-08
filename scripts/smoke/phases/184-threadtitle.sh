@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 183 — the thread title on the composer's rule, saved and resumed
+# Phase 184 — the thread title on the composer's rule, saved and resumed
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
@@ -18,10 +18,10 @@ smoke_begin
 # 2.5 s pre-stream pause so the title is read off a turn that has not
 # replied yet, and a sessions directory of the phase's own, so `--continue`
 # finds this conversation. The prompts select the dummy's plain default turn.
-S183="${S}_threadtitle"
+S184="${S}_threadtitle"
 TT_SESSIONS="$(mktemp -d "$SMOKE_TMP/threadtitle.XXXXXX")"
 TT_APP="env $CFG_ENV_NOHIST ALTER_ZERO_SESSIONS_DIR=$TT_SESSIONS ALTER_ZERO_THREAD_TITLE=1 ALTER_ZERO_STARTUP_DELAY_MS=2500 $BIN"
-launch "$S183" 100 30 "$TT_APP"
+launch "$S184" 100 30 "$TT_APP"
 
 # The composer's top rule, ending in the chip and its one tail glyph.
 FIRST_TITLE='─ Current world chess champ ─$'
@@ -29,33 +29,33 @@ NEW_TITLE='─ Plan hiking trip to alps ─$'
 
 # 1. The first message is titled before its reply starts: the status line
 #    still shows the upload arrow, which the reply's first chunk flips to ↓.
-submit "$S183" "who is the current world chess champ"
-titled="$(wait_pane 10 "$S183" -E "$FIRST_TITLE")" ||
+submit "$S184" "who is the current world chess champ"
+titled="$(wait_pane 10 "$S184" -E "$FIRST_TITLE")" ||
 	fail "the first message's title never reached the composer's rule"
 dump "the title, before the reply" "$titled"
 expect_has "$titled" -F "↑" "the title arrived after the reply had started (no upload arrow on the status line)"
 # The chip is lit in the theme's accent — Catppuccin Mocha's sky, `#89DCEB`,
 # SGR `48;2;137;220;235` (docs/rendering/theme.md) — like the agent view's label.
-chip_row="$(pane "$S183" -e | grep -F "Current world chess champ" | tail -1)"
+chip_row="$(pane "$S184" -e | grep -F "Current world chess champ" | tail -1)"
 expect_has "$chip_row" -F $'\e[48;2;137;220;235m' "the title is not painted on the accent's chip"
 
 # 2. A follow-up on the same subject keeps the title, through its own turn.
 #    The turns are counted with the scrollback (an earlier turn's summary
 #    scrolls off a 30-row pane); the rule is read off the screen.
-wait_summaries 30 "$S183" 1 -S -300 >/dev/null || fail "the first turn never finished"
-submit "$S183" "and who was before him?"
-wait_summaries 30 "$S183" 2 -S -300 >/dev/null || fail "the follow-up's turn never finished"
-kept="$(pane "$S183")"
+wait_summaries 30 "$S184" 1 -S -300 >/dev/null || fail "the first turn never finished"
+submit "$S184" "and who was before him?"
+wait_summaries 30 "$S184" 2 -S -300 >/dev/null || fail "the follow-up's turn never finished"
+kept="$(pane "$S184")"
 dump "a follow-up keeps the title" "$kept"
 expect_has "$kept" -E "$FIRST_TITLE" "a follow-up on the same subject changed or dropped the title"
 
 # 3. A new subject renames the conversation.
-submit "$S183" "now plan a hiking trip to the alps"
-renamed="$(wait_pane 10 "$S183" -E "$NEW_TITLE")" ||
+submit "$S184" "now plan a hiking trip to the alps"
+renamed="$(wait_pane 10 "$S184" -E "$NEW_TITLE")" ||
 	fail "a new subject did not rename the conversation"
 dump "a new subject renames it" "$renamed"
 expect_lacks "$renamed" -F "Current world chess champ ─" "the old title is still on the rule"
-wait_summaries 30 "$S183" 3 -S -300 >/dev/null || fail "the third turn never finished"
+wait_summaries 30 "$S184" 3 -S -300 >/dev/null || fail "the third turn never finished"
 
 # 4. The rollout records each change, newest last — and nothing for the
 #    follow-up that kept the title.
@@ -70,37 +70,37 @@ expect_has "$(printf '%s\n' "$tt_records" | sed -n 2p)" -F '"title":"Plan hiking
 
 # 5. --continue: the conversation comes back under its title, on the rule
 #    before anything is said.
-tmux send-keys -t "$S183" C-c C-c
-wait_gone 5 "$S183" || fail "the first instance did not quit"
-tmux kill-session -t "$S183" 2>/dev/null
-launch "$S183" 100 30 "$TT_APP --continue"
-resumed="$(wait_pane 10 "$S183" -E "$NEW_TITLE")" ||
+tmux send-keys -t "$S184" C-c C-c
+wait_gone 5 "$S184" || fail "the first instance did not quit"
+tmux kill-session -t "$S184" 2>/dev/null
+launch "$S184" 100 30 "$TT_APP --continue"
+resumed="$(wait_pane 10 "$S184" -E "$NEW_TITLE")" ||
 	fail "--continue did not bring the title back"
 dump "--continue" "$resumed"
-expect_has "$(pane "$S183" -S -300)" -F "now plan a hiking trip to the alps" "--continue did not bring the conversation back"
+expect_has "$(pane "$S184" -S -300)" -F "now plan a hiking trip to the alps" "--continue did not bring the conversation back"
 
 # 6. The resumed title is the current one the next request carries: a
 #    message sharing its word `alps` keeps it, where an untitled
 #    conversation would be named `Alps trail suits beginners`.
-submit "$S183" "which alps trail suits beginners"
-wait_summaries 30 "$S183" 4 -S -300 >/dev/null || fail "the resumed conversation's turn never finished"
-followed="$(pane "$S183")"
+submit "$S184" "which alps trail suits beginners"
+wait_summaries 30 "$S184" 4 -S -300 >/dev/null || fail "the resumed conversation's turn never finished"
+followed="$(pane "$S184")"
 dump "a follow-up after --continue" "$followed"
 expect_has "$followed" -E "$NEW_TITLE" "the resumed title was not kept across a follow-up on its subject"
 expect_lacks "$followed" -F "Alps trail suits beginners" "the follow-up was named as if the conversation had no title"
 
 # 7. /clear takes the title with the conversation: the rule above the
 #    prompt is bare again.
-submit "$S183" "/clear"
-if ! poll 10 eval '! pane_has "$S183" -F "Plan hiking trip to alps"'; then
+submit "$S184" "/clear"
+if ! poll 10 eval '! pane_has "$S184" -F "Plan hiking trip to alps"'; then
 	fail "/clear left the title on the composer's rule"
 fi
-cleared="$(pane "$S183")"
+cleared="$(pane "$S184")"
 dump "after /clear" "$cleared"
 above_prompt="$(printf '%s\n' "$cleared" | grep -B1 -E '^❯' | head -1)"
 if ! printf '%s\n' "$above_prompt" | grep -qE '^(─)+$'; then
 	fail "the composer's top rule is not bare after /clear (got '$above_prompt')"
 fi
 
-tmux send-keys -t "$S183" C-c C-c
-wait_gone 5 "$S183" || tmux kill-session -t "$S183" 2>/dev/null || true
+tmux send-keys -t "$S184" C-c C-c
+wait_gone 5 "$S184" || tmux kill-session -t "$S184" 2>/dev/null || true

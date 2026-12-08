@@ -221,7 +221,7 @@ seeded for a run, and never saved, from `ALTER_ZERO_THREAD_TITLE`. Off, no
 request is sent and no title is shown; on again, the conversation's title is
 back if it is still the same conversation. The smoke suite pins it off
 (`scripts/smoke/lib.sh`), since a title on the rule would change every
-phase's composer row; phase 183 turns it on.
+phase's composer row; phase 184 turns it on.
 
 ## Code
 
@@ -238,7 +238,7 @@ phase's composer row; phase 183 turns it on.
 | Asking, cancelling and applying at the boundary | `src/tui/thread_title.rs`, `src/tui/turn.rs`, `src/tui/stream.rs`, `src/tui/actions.rs`, `src/tui/event_loop.rs`, `src/tui/bootstrap.rs` |
 | The label on the rule | `src/ui/live.rs` (`composer_rule_label`) |
 | The setting | `src/settings.rs`, `src/tui/config.rs` |
-| The smoke phase, and the suite's pin | `scripts/smoke/phases/183-threadtitle.sh`, `scripts/smoke/lib.sh` |
+| The smoke phase, and the suite's pin | `scripts/smoke/phases/184-threadtitle.sh`, `scripts/smoke/lib.sh` |
 
 ## Tests
 
@@ -276,7 +276,7 @@ phase's composer row; phase 183 turns it on.
   title or with the setting off, the agent's label winning in its view;
   `ui::tests::agent` — the label's budget, and a cut on a space closing the
   word with the mark.
-- `scripts/smoke.sh 183` — the title arriving before the reply in the
+- `scripts/smoke.sh 184` — the title arriving before the reply in the
   running app, kept across a follow-up, renamed by a new subject, one rollout
   record per change, back on the rule after `--continue` and kept by a
   follow-up on its subject, gone after `/clear`.

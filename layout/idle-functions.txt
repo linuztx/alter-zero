@@ -119,6 +119,7 @@ _ZN10alter_zero2ui12spinner_view21spinner_picker_height17h*
 _ZN10alter_zero2ui12sponsor_view19sponsor_page_height17h*
 _ZN10alter_zero2ui13settings_view15settings_height17h*
 _ZN10alter_zero2ui13stream_render12StreamRender3new17h*
+_ZN10alter_zero2ui13worktree_view20worktree_page_height17h*
 _ZN10alter_zero2ui14compaction_row15compaction_rows17h*
 _ZN10alter_zero2ui14compaction_row23status_compaction_lines17h*
 _ZN10alter_zero2ui18config_review_view20config_review_height17h*
@@ -408,7 +409,7 @@ _ZN10alter_zero3mcp12instructions20instructions_section17h*
 _ZN10alter_zero3mcp5names20server_name_problems17h*
 _ZN10alter_zero3mcp6config20merge_project_scopes17h*
 _ZN10alter_zero3tui10compaction42_$LT$impl$u20$alter_zero..tui..Session$GT$26tick_background_compaction17h*
-_ZN10alter_zero3tui10event_loop3run28_$u7b$$u7b$closure$u7d$$u7d$17h*
+_ZN10alter_zero3tui10event_loop5drive28_$u7b$$u7b$closure$u7d$$u7d$17h*
 _ZN10alter_zero3tui10permission15PermissionStore10mark_shown17h*
 _ZN10alter_zero3tui10permission15PermissionStore17release_abandoned17h*
 _ZN10alter_zero3tui10permission15PermissionStore4open17h*
@@ -467,6 +468,7 @@ _ZN10alter_zero3tui6config14load_providers17h*
 _ZN10alter_zero3tui6config14load_tips_file17h*
 _ZN10alter_zero3tui6config14mcp_timeout_ms17h*
 _ZN10alter_zero3tui6config14prompt_context17h*
+_ZN10alter_zero3tui6config14worktrees_root17h*
 _ZN10alter_zero3tui6config15adopt_selection17h*
 _ZN10alter_zero3tui6config15load_trust_file17h*
 _ZN10alter_zero3tui6config15paste_store_dir17h*
@@ -683,7 +685,10 @@ _ZN10alter_zero8textarea8TextArea12display_rows17h*
 _ZN10alter_zero8textarea8TextArea12wrapped_rows17h*
 _ZN10alter_zero8textarea8TextArea14cursor_row_col17h*
 _ZN10alter_zero8tui_main28_$u7b$$u7b$closure$u7d$$u7d$17h*
+_ZN10alter_zero8worktree19managed_checkout_of17h*
 _ZN10alter_zero9clipboard15paste_store_dir17h*
+_ZN10alter_zero9env_paths3var17h*
+_ZN10alter_zero9env_paths6anchor17h*
 _ZN10alter_zero9subagents10AgentModel5parse17h*
 _ZN10alter_zero9subagents10AgentTools15reaches_secrets17h*
 _ZN10alter_zero9subagents10AgentTools5parse17h*
@@ -740,6 +745,7 @@ _ZN11signal_hook8iterator7backend6Handle10add_signal17h*
 _ZN120_$LT$alloc..collections..btree..set..BTreeSet$LT$T$GT$$u20$as$u20$core..iter..traits..collect..FromIterator$LT$T$GT$$GT$9from_iter17h*
 _ZN121_$LT$winnow..combinator..impls..Map$LT$F$C$G$C$I$C$O$C$O2$C$E$GT$$u20$as$u20$winnow..parser..Parser$LT$I$C$O2$C$E$GT$$GT$10parse_next17h*
 _ZN126_$LT$std..thread..thread..thread_name_string..ThreadNameString$u20$as$u20$core..convert..From$LT$alloc..string..String$GT$$GT$4from17h*
+_ZN129_$LT$$u5b$core..mem..maybe_uninit..MaybeUninit$LT$T$GT$$u3b$$u20$N$u5d$$u20$as$u20$core..array..iter..iter_inner..PartialDrop$GT$12partial_drop17h*
 _ZN12ratatui_core4text4span4Span16styled_graphemes17h*
 _ZN12ratatui_core6buffer4cell4Cell10set_symbol17h*
 _ZN12ratatui_core6buffer4cell4Cell12merge_symbol17h*
@@ -1061,6 +1067,7 @@ _ZN4core5slice4sort6shared9smallsort11insert_tail17h*
 _ZN4core5slice4sort6shared9smallsort25insertion_sort_shift_left17h*
 _ZN4core5slice6memchr14memchr_aligned17h*
 _ZN4core5slice6memchr7memrchr17h*
+_ZN4core6option15Option$LT$T$GT$11is_some_and17h*
 _ZN4core6option15Option$LT$T$GT$18get_or_insert_with17h*
 _ZN4core6option15Option$LT$T$GT$3map17h*
 _ZN4core6option15Option$LT$T$GT$8and_then17h*

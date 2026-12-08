@@ -78,7 +78,7 @@ impl Session<'_> {
 
     /// Perform the I/O an `Action` asks for. One arm per variant; the work lives
     /// in the module that owns the feature (see the module doc).
-    fn on_action(&mut self, action: Action) -> std::io::Result<Flow> {
+    pub(super) fn on_action(&mut self, action: Action) -> std::io::Result<Flow> {
         match action {
             Action::None => {}
             Action::Quit => {
@@ -328,6 +328,19 @@ impl Session<'_> {
                 // collapses back to the composer on the next draw.
             }
             Action::Export(target) => self.export_conversation(target),
+            // The `/worktree` page (docs/sessions/worktree.md): its git runs
+            // on workers, answering with the round they were asked under.
+            Action::ReadWorktrees { round } => self.read_worktrees(round),
+            Action::CreateWorktree { round, source } => self.create_worktree(round, source),
+            // Esc while a worktree is made, or the page closing under it (Ctrl+C
+            // anywhere, Esc on its menu): git is stopped and what it made goes.
+            Action::CancelWorktreeJob | Action::CloseWorktreePage => self.cancel_worktree_job(),
+            Action::RemoveWorktree { round, path } => self.remove_worktree(round, path),
+            Action::DiscardWorktree(checkout) => self.discard_worktree(checkout),
+            Action::CopyWorktreePath(path) => self.copy_worktree_path(&path),
+            // Checked here, then the loop ends and `event_loop::run` starts the
+            // next session in the new directory.
+            Action::SwitchWorktree(switch) => return Ok(self.switch_worktree(switch)),
             Action::OpenHooksMenu => self.open_hooks_menu(),
             Action::OpenSkillsMenu => self.open_skills_menu(),
             Action::CloseSkillsMenu => {
@@ -683,8 +696,10 @@ impl Session<'_> {
             View::Conversation if self.app.effort_picker.is_some() => {}
             // …nor the `/context` page (docs/context/context-usage.md).
             View::Conversation if self.app.context_usage.is_some() => {}
-            // …nor the `/usage` page (docs/slash-commands/usage.md).
+            // …nor the `/usage` page (docs/slash-commands/usage.md)…
             View::Conversation if self.app.usage_page.is_some() => {}
+            // …nor the `/worktree` page (docs/sessions/worktree.md).
+            View::Conversation if self.app.worktree_page.is_some() => {}
             // The `/secrets` form takes pastes — a credential is pasted far
             // more often than typed — into its focused field, never the
             // composer draft underneath (docs/slash-commands/secrets.md).

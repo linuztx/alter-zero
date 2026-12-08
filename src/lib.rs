@@ -36,6 +36,9 @@
 //!   into the categories a request carries (system prompt, tools, the
 //!   reminder's sections, messages) with each one's parts, and the
 //!   provider's usage frames summed (see `docs/context/context-usage.md`).
+//! - [`env_paths`]   — the path-valued environment variables, a relative one
+//!   read against the directory the run started in, so a `/worktree` switch
+//!   moves none of them (see `docs/sessions/worktree.md`).
 //! - [`file_search`] — the `@` picker's pure primitives (token detection,
 //!   fuzzy match, ranking).
 //! - [`frame`]       — frame scheduling: coalesce redraw requests, 120 fps cap.
@@ -156,6 +159,9 @@
 //!   own `Bell`, woken through the `Wakes` of whatever it waits for — an
 //!   agent settling, the Ctrl+B latch, a cancel (see
 //!   `docs/performance/idle-cpu.md`).
+//! - [`worktree`]    — `/worktree`'s pure core: the repository's checkouts
+//!   as `git worktree list --porcelain` reports them (the git runs are the
+//!   boundary's; see `docs/sessions/worktree.md`).
 
 /// The product's own name — what the agent is called wherever the app speaks
 /// about itself to the user: the startup banner's title
@@ -177,6 +183,7 @@ pub mod clipboard;
 pub mod compaction;
 pub mod context;
 pub mod context_usage;
+pub mod env_paths;
 pub mod file_search;
 pub mod frame;
 pub mod frontmatter;
@@ -218,3 +225,4 @@ pub mod trust;
 pub mod ui;
 pub mod update;
 pub mod wake;
+pub mod worktree;

@@ -9,7 +9,7 @@
 //! I/O — and the worker writes it, retries a failed one, keeps a delivered
 //! one alive and releases the pane last, under bounded waits throughout.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use alter_zero::herdr::{self, Reporter, Tracker};
 
@@ -34,6 +34,15 @@ impl HerdrReporter {
             tracker: Tracker::new(resume_bin()),
             reporter: Reporter::spawn(pane)?,
         })
+    }
+
+    /// The session works in `dir` when the pane's shell is not in it, after
+    /// `-C` or a `/worktree` switch, and `None` when it is: the resume
+    /// command starts there. A path that is not UTF-8 goes as near as it
+    /// can, so a restore fails to find it rather than resuming elsewhere.
+    pub(crate) fn set_dir(&mut self, dir: Option<&Path>) {
+        let dir = dir.map(Path::to_string_lossy);
+        self.tracker.set_dir(dir.as_deref());
     }
 
     /// Hand the pane back to herdr on the way out, waiting at most

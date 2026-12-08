@@ -182,7 +182,7 @@ smoke_sanitize_env() {
 	# rides the composer's top rule (docs/screen/thread-title.md) — the row a
 	# hundred phases read as a bare rule, and one that lands 400 ms into a
 	# turn, mid-assertion. Off for the suite, exported and spelled out in
-	# every launch string; the title phase (183) turns it back on.
+	# every launch string; the title phase (184) turns it back on.
 	export ALTER_ZERO_THREAD_TITLE=0
 }
 

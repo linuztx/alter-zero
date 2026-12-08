@@ -23,11 +23,12 @@ use super::{config, host};
 /// contributes at all.
 pub(crate) fn load_mcp_sources(
     cwd: &Path,
+    project: &str,
     trust: &super::trust::TrustState,
     plugins: &alter_zero::plugins::LoadedPlugins,
     providers: &alter_zero::llm::ProvidersFile,
 ) -> McpSources {
-    let project = cwd.display().to_string();
+    let project = project.to_string();
     let user_path = config::mcp_user_file_path();
     let user_contents = user_path
         .as_deref()
