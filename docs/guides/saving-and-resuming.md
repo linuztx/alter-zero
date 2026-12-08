@@ -39,8 +39,8 @@ sessions' images are removed first.
 
 The `/resume` picker lists the conversations recorded in this directory, most
 recently updated first. Each shows its first message over how long ago it was
-updated and the git branch it began on; under **All**, it also shows the
-directory it ran in.
+updated (or started, when you sort by **Created**), the directory it ran in
+if that isn't this one or you list **All**, and the git branch it began on.
 
 - Type to search. The search matches each conversation's first message, its
   branch, the start of its id (from four characters), and the part of its
@@ -61,7 +61,9 @@ directory it ran in.
   (**Repo**) and **All** directories, between **Active** and **Archived**
   conversations, and between sorting by **Updated** and **Created**. **Repo**
   is offered inside a git checkout: it lists the conversations from any
-  directory of the repository and any of its worktrees.
+  directory of the repository and any of its worktrees. Conversations
+  recorded by 0.22.0 or earlier don't name their repository, so **Repo**
+  lists them only if they ran inside this checkout's folder.
 - **Ctrl+A** archives the highlighted conversation, to keep the list short:
   its file moves to `~/.alter-zero/sessions/archived/`, the search line says
   which one went, and it's listed under **Archived** instead. There,

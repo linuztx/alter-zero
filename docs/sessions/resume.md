@@ -2,8 +2,9 @@
 
 A port of openai/codex's `/resume`: every conversation is recorded to a
 JSONL "rollout" file as it happens, and the `/resume` slash command opens a
-full-screen picker of those saved sessions — `❯ {age}  {first user message}`
-rows, type-to-search — whose Enter loads the chosen conversation back into the
+full-screen picker of those saved sessions — two-line rows, the first user
+message over its age, directory and branch, type-to-search — whose Enter
+loads the chosen conversation back into the
 app (repainted inline, exactly as a resize repaints it) and appends the turns
 that follow to the *same* file. Codex sources: the `codex-rs/rollout` crate
 (`recorder.rs`, `list.rs`, `policy.rs` — the file format, the lazy-create

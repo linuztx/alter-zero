@@ -29,8 +29,9 @@ release heading when a version is cut.
 ### Changed
 
 - **A clearer `/resume` picker.** Each conversation takes two lines: its first
-  message, then how long ago it was updated and the git branch it began on,
-  with the directory it ran in when you list **All**. Inside a git checkout,
+  message, then how long ago it was updated (or started, sorted by
+  **Created**), the directory it ran in when that isn't this one or you list
+  **All**, and the git branch it began on. Inside a git checkout,
   the filter also offers **Repo**: the conversations from any directory of the
   repository and any of its worktrees. Filter and sort sit on their own row,
   the footer counts your place in the list, and the key hints say what **Esc**
@@ -45,7 +46,8 @@ release heading when a version is cut.
   as many conversations as the screen shows, and **Esc** keeps your place
   when it clears a search. On a short terminal the picker gives up its
   spacing, and folds its key hints into one row, before the list loses a
-  row. Conversations recorded before this release show no branch.
+  row. Conversations recorded before this release show no branch, and
+  **Repo** lists them only if they ran inside the checkout you're in.
 
 ## [0.22.0] - 2026-12-07
 
