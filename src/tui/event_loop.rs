@@ -58,6 +58,7 @@ use alter_zero::llm::mcp::McpEvent;
 use alter_zero::stream::StreamEvent;
 use alter_zero::telemetry::Delivery;
 use alter_zero::term::InlineViewport;
+use alter_zero::thread_title::TitleAnswer;
 use alter_zero::ui;
 
 use super::Session;
@@ -155,6 +156,7 @@ async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
                 agent: &mut session.agent_rx,
                 mcp: &mut session.mcp_rx,
                 compaction: &mut session.compaction_rx,
+                title: &mut session.title_rx,
                 telemetry: &mut session.telemetry_rx,
                 update: &mut session.update_rx,
                 transcript: &mut session.transcript_rx,
@@ -207,6 +209,8 @@ enum Wake {
     /// The background summary was written, or failed
     /// (`docs/context/background-compaction.md`).
     Compaction(CompactionDone),
+    /// A thread title request answered (`docs/screen/thread-title.md`).
+    Title(TitleAnswer),
     /// The day's telemetry ping was delivered (`docs/distribution/telemetry.md`).
     Telemetry(Delivery),
     /// The update check answered (`docs/distribution/update.md`).
@@ -240,6 +244,7 @@ struct Sources<'a> {
     agent: &'a mut UnboundedReceiver<AgentEvent>,
     mcp: &'a mut UnboundedReceiver<McpEvent>,
     compaction: &'a mut UnboundedReceiver<CompactionDone>,
+    title: &'a mut UnboundedReceiver<TitleAnswer>,
     telemetry: &'a mut UnboundedReceiver<Delivery>,
     update: &'a mut UnboundedReceiver<String>,
     transcript: &'a mut UnboundedReceiver<ui::RenderedTranscriptItem>,
@@ -268,6 +273,7 @@ async fn next_wake(sources: Sources<'_>) -> Wake {
         Some(event) = sources.agent.recv() => Wake::Agent(event),
         Some(event) = sources.mcp.recv() => Wake::Mcp(event),
         Some(done) = sources.compaction.recv() => Wake::Compaction(done),
+        Some(answer) = sources.title.recv() => Wake::Title(answer),
         Some(delivered) = sources.telemetry.recv() => Wake::Telemetry(delivered),
         Some(latest) = sources.update.recv() => Wake::Update(latest),
         // No `Some(…)` pattern: this channel closing is itself the event.
@@ -299,6 +305,7 @@ impl Session<'_> {
             Wake::Agent(event) => self.on_agent_message(event),
             Wake::Mcp(event) => self.on_mcp_event(event),
             Wake::Compaction(done) => self.on_compaction_done(done),
+            Wake::Title(answer) => self.on_thread_title(answer),
             Wake::Telemetry(delivered) => self.on_telemetry_result(&delivered),
             Wake::Update(latest) => self.on_update_result(&latest),
             Wake::Transcript(Some(done)) => self.on_transcript_item(done),

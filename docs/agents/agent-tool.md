@@ -223,18 +223,22 @@ again (`docs/agents/agent-tools.md` *A resume is news when it starts*).
   dim rule (the user-requested fill;
   `the_composer_label_is_a_lit_chip_in_the_themes_accent` renders it under
   every theme in the catalog). And it is **clipped to half that rule**
-  (`agent_view_rule_label`, `width / AGENT_VIEW_LABEL_DIVISOR`, the two
+  (`composer_rule_label`, `width / AGENT_VIEW_LABEL_DIVISOR`, the two
   padding spaces and the tail glyph counted in) with the rest of the
   description cut by `TOOL_HEADER_ELLIPSIS`: a `description` is the model's
   own sentence and can run the width of the terminal, and ratatui skids an
   over-wide **right**-aligned title off its **left** end, so an unclipped
   label ate the whole frame *and* lost the head of the very text it was
   showing — `─── An agent tasked with confirming it… ─`, not `h confirming
-  its status and acknowledging the requested description length ─`. A rule
+  its status and acknowledging the requested description length ─`. A cut
+  that lands on a space drops it, so the mark follows the word. A rule
   that cannot hold the mark **and** one real character beside it carries no
   label at all (a lone ` … ─` names nothing, and the frame is worth more than
   the hint) — though a description that *fits* still rides at that width,
-  since the mark is what needs the room and nothing is cut. And
+  since the mark is what needs the room and nothing is cut. Outside an agent
+  view the same label carries the main conversation's title
+  (`docs/screen/thread-title.md`), so going back to `main` swaps one name for
+  the other. And
   the composer **chats with the agent**, and it is the **main session's
   mid-turn queue one level down**
   (`docs/input/queue.md`): while the agent runs, Enter parks the draft on its own

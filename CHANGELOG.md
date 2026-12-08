@@ -31,6 +31,22 @@ release heading when a version is cut.
   terminal. The conversation you leave stays saved where it was
   (`docs/sessions/worktree.md`).
 
+- **The conversation's title on the input box.** After each message you
+  send, the model is asked on the side for a short title, and it shows on the
+  box's top border as a lit chip, where an agent's view shows its name:
+  `── Current world chess champion ─`. It usually appears before the reply
+  starts, stays while the conversation stays on its subject, and changes when
+  it moves on. A long title is cut short with `…`, and `/clear` or a rewind
+  starts without one. The title is saved with the conversation, so
+  `--continue`, `--resume` and `/resume` bring it back, and a copy made by
+  `/fork` or continued in another worktree keeps it. A prompt that a
+  `UserPromptSubmit` hook refuses is never sent for a title. Each title is a
+  small extra request to the session's model, which GitHub Copilot never
+  bills as a premium request: `ALTER_ZERO_THREAD_TITLE_MODEL` names a cheaper
+  one from the same provider, and **Thread title** in `/settings` (or
+  `ALTER_ZERO_THREAD_TITLE=0` for one run) turns titles off. The offline
+  demo titles its conversations too (`docs/screen/thread-title.md`).
+
 ### Fixed
 
 - **The exit hint resumes in the directory the session ran in.** After a
@@ -43,6 +59,11 @@ release heading when a version is cut.
   `-C <dir>` too. A restore no longer resumes the conversation where the
   pane's shell is, where its edits would land in the wrong checkout
   (`docs/cli/herdr.md`).
+
+- **Auto mode no longer spends your GitHub Copilot premium requests.** Each
+  command auto mode checks is a small request of its own, and Copilot
+  billed every one as a premium request, as if you had sent a message. They
+  are now billed as the agent's own work, like its tool calls.
 
 ## [0.22.0] - 2026-12-07
 

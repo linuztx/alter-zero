@@ -90,7 +90,8 @@ would take the `/f` + Enter that toggles `/fast`.
       conversation, so it names the same model. The usage lines stay with
       the original, whose requests they were
       (`docs/sessions/rollout-records.md`). Copying them would count every
-      request before the fork twice.
+      request before the fork twice. The thread title comes along, and the
+      fork's file names it in its head (`docs/screen/thread-title.md`).
    5. It **syncs again**, which writes the fork's whole file now rather than
       at the next turn. The `SessionStart` that announces the fork then names
       its `transcript_path`, and a quit right after the fork leaves the fork

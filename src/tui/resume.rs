@@ -316,7 +316,7 @@ impl Session<'_> {
         let resumed = match lock {
             Ok(lock) => Some(self.take_conversation(path, rollout, lock)),
             Err(OpenElsewhere) => {
-                self.show_read_only(path, rollout.items);
+                self.show_read_only(path, rollout.items, rollout.title);
                 None
             }
         };
@@ -359,6 +359,7 @@ impl Session<'_> {
             checkpoints: session_checkpoints,
             usage,
             model: recorded_model,
+            title,
             torn,
         } = rollout;
         let count = items.len();
@@ -373,6 +374,8 @@ impl Session<'_> {
         // no checkpoints leave the code untouched.
         let restored = self.restore_final_checkpoint(&session_checkpoints);
         self.app.load_session(items);
+        // …under the name its file records (docs/screen/thread-title.md).
+        self.app.restore_thread_title(title.clone());
         // The checklist came back with the conversation (the last task
         // record's snapshot) — the shared registry follows, so the model's
         // next `tasklist` sees the resumed tasks (docs/tools/task-tools.md).
@@ -399,6 +402,7 @@ impl Session<'_> {
             self.app.history_generation(),
             recorded_model,
             model.honoured,
+            title,
             lock,
         );
         self.record_session_model(false);
@@ -427,12 +431,20 @@ impl Session<'_> {
     /// (`docs/sessions/session-lock.md`): loaded the way any resume loads a
     /// transcript, but with nothing restored (the working tree and the model
     /// are the other process's), nothing written, and nothing begun for the
-    /// hooks. The caller paints.
-    pub(crate) fn show_read_only(&mut self, path: PathBuf, items: Vec<HistoryItem>) {
+    /// hooks — under the `title` its file records. The caller paints.
+    pub(crate) fn show_read_only(
+        &mut self,
+        path: PathBuf,
+        items: Vec<HistoryItem>,
+        title: Option<String>,
+    ) {
         // The conversation it replaces ends for the hooks; the one shown has
         // not begun in this process, so none begins.
         self.end_shown_conversation("resume");
         self.app.load_session(items);
+        // Shown under its own name, which nothing here asks again
+        // (docs/screen/thread-title.md).
+        self.app.restore_thread_title(title);
         self.sync_task_registry();
         self.recorder.open_read_only(path);
         self.app.show_open_elsewhere();
@@ -469,7 +481,7 @@ impl Session<'_> {
                 self.toast_resumed(resumed);
             }
             Err(OpenElsewhere) => {
-                self.show_read_only(path, rollout.items);
+                self.show_read_only(path, rollout.items, rollout.title);
                 self.repaint_conversation()?;
                 self.toast(STILL_OPEN_ELSEWHERE_NOTICE, ToastKind::Info);
             }
@@ -497,12 +509,16 @@ impl Session<'_> {
             meta,
             mut items,
             model: recorded_model,
+            title,
             ..
         } = rollout;
         // The original keeps its pictures, and the fork gets its own: either
         // one's rewind deletes only its own files.
         own_pictures(&mut items, &self.paste_dir);
         self.app.load_session(items);
+        // The copy goes by the original's name, which the fork's file takes
+        // at its first sync (docs/screen/thread-title.md).
+        self.app.restore_thread_title(title);
         self.sync_task_registry();
         let model = self.restore_session_model(recorded_model.as_ref());
         // The fork's file names the conversation it copies

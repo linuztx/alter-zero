@@ -123,6 +123,7 @@ pub(crate) mod startup;
 pub(crate) mod stream;
 pub(crate) mod telemetry;
 pub(crate) mod theme;
+pub(crate) mod thread_title;
 pub(crate) mod trust;
 pub(crate) mod turn;
 pub(crate) mod update;
@@ -387,6 +388,11 @@ pub(crate) struct Session<'t> {
     /// The conversation epoch the slot was last kept for: a new one lets go
     /// of the slot's whole cycle (`App::history_epoch`).
     compaction_epoch: u64,
+    /// The thread title's answers (`docs/screen/thread-title.md`): the
+    /// backend's title thread sends here, on a channel of its own — never
+    /// the turn's.
+    title_tx: tokio::sync::mpsc::UnboundedSender<alter_zero::thread_title::TitleAnswer>,
+    title_rx: tokio::sync::mpsc::UnboundedReceiver<alter_zero::thread_title::TitleAnswer>,
     /// The tool-permission gate and this project's saved rules
     /// (`docs/tools/permissions.md`).
     permissions: PermissionStore,
@@ -481,6 +487,9 @@ pub(crate) struct Session<'t> {
     /// **detached**, swept here when finished. Never joined on the loop — that
     /// was the interrupt-lag freeze (`docs/input/interrupt.md`).
     reaping: Vec<JoinHandle<()>>,
+    /// The thread title's request in flight — its cancel token and thread —
+    /// replaced by the next message's (`docs/screen/thread-title.md`).
+    title_job: Option<(CancelToken, JoinHandle<()>)>,
 
     // ----- odds and ends the boundary has to remember -----
     /// Keeps the last native clipboard selection a copy made alive

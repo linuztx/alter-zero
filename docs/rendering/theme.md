@@ -68,7 +68,8 @@ chrome paints is one of these or derived from one:
 
 The **derivations** are the accessor functions in `ui/theme.rs`
 (`tool_ok_color()` is `success`, `menu_selected_color()` is `accent` — so
-is `agent_view_label_bg()`, the agent session view's composer chip, whose
+is `agent_view_label_bg()`, the composer chip that names an agent session
+view or the main conversation (`docs/screen/thread-title.md`), whose
 `agent_view_label_fg()` is `on_accent`,
 `header_gradient_start()`/`header_gradient_end()` are `accent` → `link`
 and `header_gradient_at(col, total)` the wash between them that the mascot,

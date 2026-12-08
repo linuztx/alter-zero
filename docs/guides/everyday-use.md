@@ -174,6 +174,28 @@ work gets a checklist under it: `◼` marks the step in progress, `◻` the step
 waiting, and `✔` the finished ones. A tip may appear after a few seconds; turn
 those off with **Show tips** in `/settings`.
 
+## The conversation's title
+
+After each message you send, the model is asked for a short title, beside the
+turn, and it appears on the input box's top border:
+
+```
+──────────────────────────────────────── Current world chess champion ─
+❯
+───────────────────────────────────────────────────────────────────────
+```
+
+The title stays while you stay on the subject and changes when you move to
+something else. One too long for half the border is cut short with `…`.
+`/clear` and a rewind start over without one. The title is saved with the
+conversation, so `--continue`, `--resume` and `/resume` bring it back, and
+`/fork` keeps it. In an agent's view the border names that agent instead.
+
+Each title is a small extra request to your model, which GitHub Copilot does
+not bill as a premium request. Turn titles off with
+**Thread title** in `/settings`, or name a cheaper model from the same provider
+with `ALTER_ZERO_THREAD_TITLE_MODEL`.
+
 ## Review and share the work
 
 - `/diff` opens your Git changes, staged, unstaged and untracked, in a

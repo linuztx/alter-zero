@@ -12,6 +12,8 @@
 //!   unit-testable event-by-event.
 //! - `gated` — the turns that *ask*, blocking on the permission gate the way
 //!   a real backend's tool thread does (`docs/tools/permissions.md`).
+//! - `title` — the conversation's title, picked from the latest message
+//!   (`docs/screen/thread-title.md`).
 //!
 //! This module holds only the driver: select the scenario for the prompt, then
 //! either play its script back with the delays that make streaming visible, or
@@ -24,6 +26,7 @@ use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::context::ContextMessage;
+use crate::thread_title::{TitleAnswer, TitleRequest};
 
 use self::scenario::{Cue, Play, Stage};
 use super::{CancelToken, ReplySource, StreamEvent};
@@ -32,6 +35,7 @@ pub(super) mod agent;
 mod gated;
 pub(super) mod scenario;
 pub(super) mod script;
+pub(super) mod title;
 mod turns;
 
 pub use self::script::{MARKDOWN_TOUR, TOKEN_MAX_CHARS, chunks, dummy_response, image_ack, tokens};
@@ -370,6 +374,33 @@ impl ReplySource for DummyAi {
     /// The dummy's placeholder model id (a real backend reports its real one).
     fn model_name(&self) -> String {
         "dummy_model_name".to_string()
+    }
+
+    /// Names the demo's conversation `title::TITLE_DELAY` after the message
+    /// — inside the reply's startup pause, so the title shows first — from
+    /// the latest message's words (`title::demo_title`). A prompt its hook
+    /// demo refuses is never titled, as a real backend's refused prompt
+    /// never is.
+    fn spawn_thread_title(
+        &self,
+        request: TitleRequest,
+        tx: UnboundedSender<TitleAnswer>,
+        cancel: CancelToken,
+    ) -> Option<JoinHandle<()>> {
+        let pace = self.pace;
+        Some(thread::spawn(move || {
+            if scenario::blocks_prompt(&Cue::new(request.latest(), 0)) {
+                return;
+            }
+            pace.nap(title::TITLE_DELAY, &cancel);
+            if cancel.is_cancelled() {
+                return;
+            }
+            let _ = tx.send(TitleAnswer {
+                round: request.round(),
+                title: title::demo_title(&request),
+            });
+        }))
     }
 
     /// A message sent into the demo subagent's session (`docs/input/queue.md`). The

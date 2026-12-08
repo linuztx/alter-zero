@@ -128,7 +128,7 @@ overlay machinery.
   Streaming deltas, the status line, and token tallies are never recorded —
   codex's persistence policy. (A *settled* thinking phase is an ordinary
   history item and does get its line; the raw deltas do not.)
-  Three **sidecar** records ride the same file without being history items:
+  Four **sidecar** records ride the same file without being history items:
   `"checkpoint"` (`docs/sessions/checkpoint.md`), `"model"` — the session's own
   model selection (`docs/sessions/session-model.md`: `llm::settings::ModelSelection`,
   the `config.json` entry's shape, written right after the meta line and
@@ -139,13 +139,17 @@ overlay machinery.
   one per model request with the provider's own counts, written where the
   request finished (`docs/sessions/rollout-records.md`: `session::usage_line`,
   placed among the items by `session::history_lines`, read back where it
-  sat so a rewrite keeps it there).
+  sat so a rewrite keeps it there) — and `"thread_title"`, the
+  conversation's title on the composer's rule
+  (`docs/screen/thread-title.md`: `session::thread_title_line`, written when
+  the title changes and after the meta and model lines when the file is
+  created or rewritten; the newest wins, `Rollout::title`).
 - Serialization is `serde`/`serde_json` on **module-local record types**
   (`SessionMeta`, a tagged line enum) mapped to/from the app types, so the
   on-disk format is decoupled from `app/` and the app types stay
   serde-free. Parsing skips malformed/unknown lines (forward compatibility).
   A load reads the file **once, a line at a time** (`session::parse_rollout`,
-  over any `BufRead`): the meta, the items, the three sidecars and whether
+  over any `BufRead`): the meta, the items, the four sidecars and whether
   the last line lost its newline, from one pass that holds the history it
   builds and one line of the file — never the whole file, and never a second
   copy of the history (`docs/performance/memory.md`); `None` for a file with no valid

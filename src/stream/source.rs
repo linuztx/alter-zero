@@ -9,6 +9,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::context::ContextMessage;
 use crate::context_usage::ToolDefinition;
+use crate::thread_title::{TitleAnswer, TitleRequest};
 
 use super::{CancelToken, StreamEvent};
 
@@ -136,6 +137,24 @@ pub trait ReplySource {
     /// `None` when the backend has no classifier — the dummy, whose offline
     /// auto-mode demo answers from a pure heuristic.
     fn classifier_system_prompt(&self) -> Option<String> {
+        None
+    }
+
+    /// Ask for the main conversation's title (`docs/screen/thread-title.md`)
+    /// on a thread of its own, beside whatever turn is running, and send the
+    /// one answer on `tx` — a channel of its own, never the turn's: an
+    /// event from another thread would clear the turn's retry floor, and a
+    /// late one would land after the turn it belonged to. A failed request
+    /// answers no title for its round; a cancelled one answers nothing.
+    /// Returns the thread's handle, or `None` from a backend that cannot
+    /// name a conversation — the default, which shows no title.
+    fn spawn_thread_title(
+        &self,
+        request: TitleRequest,
+        tx: UnboundedSender<TitleAnswer>,
+        cancel: CancelToken,
+    ) -> Option<JoinHandle<()>> {
+        let _ = (request, tx, cancel);
         None
     }
 
