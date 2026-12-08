@@ -2,12 +2,13 @@
 
 Slash commands that are a page of their own. A command that belongs to a
 larger subsystem is documented with it instead — `/model` in [llm/](../llm/),
-`/login` in [providers/](../providers/), `/resume` in [sessions/](../sessions/),
-`/compact` and `/context` in [context/](../context/), `/settings` in
-[config/](../config/), `/hooks`, `/mcp`, `/skills` and `/plugins` in
-[extensions/](../extensions/), `/theme` in [rendering/](../rendering/), and
-`/mascot` and `/spinner` in [screen/](../screen/). The registry every command
-is listed in is `app::COMMANDS` (`src/app/commands.rs`).
+`/login` in [providers/](../providers/), `/resume`, `/fork` and `/worktree` in
+[sessions/](../sessions/), `/compact` and `/context` in [context/](../context/),
+`/settings` in [config/](../config/), `/hooks`, `/mcp`, `/skills` and
+`/plugins` in [extensions/](../extensions/), `/theme` in
+[rendering/](../rendering/), and `/mascot` and `/spinner` in
+[screen/](../screen/). The registry every command is listed in is
+`app::COMMANDS` (`src/app/commands.rs`).
 
 | Page | What it covers | Code |
 | --- | --- | --- |

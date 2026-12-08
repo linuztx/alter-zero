@@ -288,12 +288,17 @@ every page (`docs/slash-commands/effort.md`). The `AskUserQuestion` modal walks 
 ladder (`docs/tools/ask.md`): its options' descriptions yield, then its rows
 window around the selection, and its chip strip of question tabs goes last,
 codex's tabs-stay-longest order. `smoke.sh` Phase 139 opens them on a
-12-row terminal, and the search-line pickers on 7 rows too.
+12-row terminal, and the search-line pickers on 7 rows too. The `/worktree`
+page (`docs/sessions/worktree.md`) sheds as well, tested in
+`ui::tests::worktree_view` rather than that phase: its list of checkouts drops
+the highlighted one's details, then windows round the highlight down to the
+compact pages' ladder, and a checkout's actions drop their description, then
+their facts.
 
 ## Scope — which views flow
 
 - **Flow + bottom anchor**: every content-driven framed view — the browsing
-  menus (`/mcp`, `/hooks`, the startup review, `/donate`, `/export`, `/effort`, `/context`, `/usage`, `/secrets`, `/plugins`) *and* the windowed pickers (`/model`,
+  menus (`/mcp`, `/hooks`, the startup review, `/donate`, `/export`, `/effort`, `/context`, `/usage`, `/secrets`, `/plugins`, `/worktree`) *and* the windowed pickers (`/model`,
   `/login`, `/settings`, `/skills`), all of them line builders now
   (`*_view_lines` / `key_onboarding_lines`, their heights the built line
   count). Their content is **static per state**: it changes only on a user
