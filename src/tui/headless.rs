@@ -738,8 +738,7 @@ impl Session<'_> {
             .set_tool_definitions(self.models.backend().tool_definitions());
         self.app.sync_context_used();
         self.tick_background_compaction(compact);
-        self.recorder
-            .sync(&self.app.history, self.app.history_generation());
+        self.sync_rollout();
         self.reaping.retain(|handle| !handle.is_finished());
     }
 
@@ -782,8 +781,7 @@ impl Session<'_> {
         let recorded = run.iter().any(
             |item| matches!(item, HistoryItem::Message(message) if message.role == Role::User),
         ) || start.resumed;
-        self.recorder
-            .sync(&self.app.history, self.app.history_generation());
+        self.sync_rollout();
         let _ = self.shutdown();
         write(&reporter.finish(&RunEnd {
             outcome: &outcome,

@@ -532,8 +532,9 @@ pub const RETRY_WINDOW: Duration = Duration::from_secs(30);
 /// requests retry ([`retry::is_retryable`]) — but never a host that cannot
 /// be reached at all. A turn waits for the network, since it has nothing
 /// else to do; a verdict has the user, and asking them is the answer that
-/// still works offline.
-fn worth_retrying(error: &LlmError) -> bool {
+/// still works offline. The thread title's request retries by the same rule
+/// (`llm::thread_title`): a name is not worth waiting for the network either.
+pub(super) fn worth_retrying(error: &LlmError) -> bool {
     retry::is_retryable(error) && !matches!(error, LlmError::Unreachable { .. })
 }
 
@@ -666,7 +667,9 @@ pub struct SafetyClassifier {
 
 impl SafetyClassifier {
     /// Build the classifier for the backend's resolved config
-    /// ([`verdict_config`]). It never carries tools;
+    /// ([`verdict_config`]). It never carries tools, and its requests are
+    /// the app's own, never billed as the user's
+    /// ([`OpenAiClient::as_side_request`]);
     /// `ALTER_ZERO_CLASSIFIER_MODEL` swaps the model id on the same
     /// provider. Boundary code (env + cwd reads), like the rest of the
     /// backend constructors.
@@ -677,7 +680,9 @@ impl SafetyClassifier {
             .map(|d| d.display().to_string())
             .unwrap_or_else(|_| "(unknown)".to_string());
         Self {
-            client: OpenAiClient::new(verdict_config(cfg, model.as_deref())),
+            // Asked beside a turn the user already paid for: never billed
+            // as theirs (`docs/providers/copilot.md`).
+            client: OpenAiClient::new(verdict_config(cfg, model.as_deref())).as_side_request(),
             cwd,
             max_retries: retry::MAX_RETRIES,
         }
@@ -1987,6 +1992,16 @@ mod tests {
             crate::llm::MessageContent::Text(text) => text.to_string(),
             other => panic!("a text message, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_verdict_is_the_apps_own_request_and_never_billed_to_the_user() {
+        // On GitHub Copilot a round the user's text closes bills a premium
+        // request, and a verdict's one request closes on a user message of
+        // the app's making, asked for a tool call in a turn the user already
+        // paid for (docs/providers/copilot.md).
+        let classifier = SafetyClassifier::new(&ModelConfig::fallback());
+        assert!(classifier.client.is_side_request());
     }
 
     #[test]

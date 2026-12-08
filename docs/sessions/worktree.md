@@ -228,7 +228,9 @@ Four things differ from `/fork`:
   own (`own_pictures`, as `f` on the open-elsewhere notice does), and the
   original's file is left as it was (`docs/input/image-paste.md`).
 
-The conversation keeps the model it was on, as a resumed one does.
+The conversation keeps the model it was on, as a resumed one does, and its
+title (`docs/screen/thread-title.md`), which the copy's file records as it
+lands.
 
 **Resume** in the browser loads the newest conversation recorded in that
 checkout, as `--resume` would, and the session lands in the directory it was
@@ -446,3 +448,6 @@ for a page that moved on is rolled back, but only when it is one
   two Ctrl+C in one read while the hook runs, closing the page and quitting,
   and checks that once the app has exited neither the pool nor git keeps the
   checkout.
+- Smoke phase 184 (`scripts/smoke/phases/184-threadtitle.sh`) ends by
+  continuing a titled conversation in a new worktree, and checks that the
+  title is on the composer's rule as the copy lands and in the copy's file.

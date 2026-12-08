@@ -500,6 +500,9 @@ impl Session<'_> {
         self.finish_turn_agent_settle(owed, width);
         match interrupted {
             Some(alter_zero::app::InterruptedTurn::Undone) => {
+                // The title asked after the undone message goes with it
+                // (docs/screen/thread-title.md).
+                self.stop_title_job();
                 // Nothing had streamed and nothing was queued: the submission is
                 // undone — interrupt_turn put the message back in the composer
                 // and dropped it from history. Repaint scrollback without it (a
@@ -605,6 +608,8 @@ impl Session<'_> {
         // dropped receiver, so it can't repopulate the cleared state. See
         // docs/input/interrupt.md.
         self.abandon_inflight();
+        // …and the title asked for the wiped conversation (docs/screen/thread-title.md).
+        self.stop_title_job();
         self.render.reset();
         // …and the pictures the wiped conversation kept encoded for the wire
         // (`docs/performance/memory.md`): nothing re-sends them now.

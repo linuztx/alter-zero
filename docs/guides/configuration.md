@@ -77,6 +77,7 @@ under `"projects"` in the files above.
 | Image width | `120` | `60`, `80` | Widest picture, in columns |
 | Auto-resize images | `true` | `false` | Shrink large images to fit 2000×2000 before sending them |
 | Animate mascot | `true` | `false` | Let the banner mascot move while the conversation is empty |
+| Thread title | `true` | `false` | Name the conversation on the input box's top border, asking the model after each message you send ([Everyday use](everyday-use.md#the-conversations-title)) |
 | Error retry | `3` | `0`, `1`, `2`, `5`, `10` | Retries for a failed request; `0` also stops waiting for a lost connection |
 | Tools | `true` | `false` | Offer the agent its tools. Off, it can only talk |
 | Permission mode | `auto` | `manual`, `edit`, `master` | The same switch as **Shift+Tab** |
@@ -220,6 +221,7 @@ there when `/worktree` moves the session to another checkout.
 | `ALTER_ZERO_CONTEXT_WINDOW` | The model's context window, in tokens, when the provider doesn't report it |
 | `ALTER_ZERO_TEMPERATURE` | The sampling temperature |
 | `ALTER_ZERO_CLASSIFIER_MODEL` | The model `auto` mode's reviewer uses, from the same provider |
+| `ALTER_ZERO_THREAD_TITLE_MODEL` | The model that names the conversation, from the same provider |
 | `ALTER_ZERO_SYSTEM_PROMPT` | A system prompt replacing the built-in one |
 | `ALTER_ZERO_CA_FILE` | Extra certificate authorities, as a PEM file |
 | `ALTER_ZERO_DUMMY=1` | Run the offline demo |
@@ -239,6 +241,7 @@ there when `/worktree` moves the session to another checkout.
 | `ALTER_ZERO_PROJECT_DOC_MAX_BYTES` | The `AGENTS.md` budget; `0` turns Project docs off |
 | `ALTER_ZERO_ASK_TIMEOUT_SECS` | Ask timeout, in seconds; `0` waits forever |
 | `ALTER_ZERO_TIPS`, `ALTER_ZERO_MASCOT_ANIMATION` | Show tips, Animate mascot |
+| `ALTER_ZERO_THREAD_TITLE` | Thread title |
 | `ALTER_ZERO_TELEMETRY=0`, `ALTER_ZERO_UPDATE_CHECK=0` | No telemetry ping, no update check |
 
 **Features and limits**

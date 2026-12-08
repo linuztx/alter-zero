@@ -194,6 +194,18 @@ enum ItemRecord {
     /// [`parse_usage`], skipped by [`parse_session`], and skipped as an
     /// unknown record type by a build from before it.
     Usage(UsageRecord),
+    /// The conversation's thread title (`docs/screen/thread-title.md`),
+    /// written whenever it changes — the model record's pattern. Not a
+    /// [`HistoryItem`]: read back by [`parse_thread_title`] (the newest
+    /// wins), skipped by [`parse_session`], and skipped as an unknown record
+    /// type by a build from before it.
+    ThreadTitle(ThreadTitleRecord),
+}
+
+/// A thread title on disk (`docs/screen/thread-title.md`).
+#[derive(Serialize, Deserialize)]
+struct ThreadTitleRecord {
+    title: String,
 }
 
 /// One model request's usage, as the rollout keeps it
@@ -820,6 +832,31 @@ pub fn parse_model(text: &str) -> Option<ModelSelection> {
     Records::of(text).model
 }
 
+/// Serialize the conversation's thread title as a rollout line
+/// (`docs/screen/thread-title.md`) — appended whenever the title changes,
+/// and written again after the meta (and model) lines when the file is
+/// created or rewritten, so the file's newest one is the conversation's
+/// name. `stamp` is the write-time line stamp.
+#[must_use]
+pub fn thread_title_line(title: &str, stamp: &str) -> String {
+    line(
+        stamp,
+        ItemRecord::ThreadTitle(ThreadTitleRecord {
+            title: title.to_string(),
+        }),
+    )
+}
+
+/// The conversation's thread title as a rollout records it: its **newest**
+/// `thread_title` line ([`Rollout::title`], read here from a whole text).
+/// `None` when the file records none — a file from before the record, or a
+/// conversation never named — which then resumes untitled until its next
+/// message (`docs/screen/thread-title.md`).
+#[must_use]
+pub fn parse_thread_title(text: &str) -> Option<String> {
+    Records::of(text).title
+}
+
 /// Serialize one finished history item as a rollout line. `stamp` is the
 /// write-time line stamp (UTC, boundary-supplied).
 #[must_use]
@@ -1076,10 +1113,11 @@ pub fn retain_usage(usage: &mut Vec<RequestUsage>, len: usize) {
 
 /// Everything a resume reads out of a rollout file, gathered in **one pass**
 /// over it ([`parse_rollout`], `docs/sessions/resume.md`): the meta line, the history
-/// items, the three sidecars — the filesystem checkpoints
+/// items, the four sidecars — the filesystem checkpoints
 /// (`docs/sessions/checkpoint.md`), each request's usage where it finished
-/// (`docs/sessions/rollout-records.md`) and the newest model selection
-/// (`docs/sessions/session-model.md`) — and whether the file's last line lost its
+/// (`docs/sessions/rollout-records.md`), the newest model selection
+/// (`docs/sessions/session-model.md`) and the newest thread title
+/// (`docs/screen/thread-title.md`) — and whether the file's last line lost its
 /// newline.
 #[derive(Debug, PartialEq)]
 pub struct Rollout {
@@ -1095,6 +1133,8 @@ pub struct Rollout {
     pub usage: Vec<RequestUsage>,
     /// The newest `model` record — [`parse_model`]'s.
     pub model: Option<ModelSelection>,
+    /// The newest `thread_title` record — [`parse_thread_title`]'s.
+    pub title: Option<String>,
     /// The file's last line lost its newline (a torn write): the recorder
     /// terminates it before its first append, rather than gluing the next
     /// item onto it.
@@ -1111,6 +1151,7 @@ struct Records {
     checkpoints: Vec<Checkpoint>,
     usage: Vec<RequestUsage>,
     model: Option<ModelSelection>,
+    title: Option<String>,
     torn: bool,
 }
 
@@ -1150,6 +1191,8 @@ impl Records {
                 // The newest wins: a pick, a Ctrl+T cycle or the probe's
                 // answer appends a record rather than rewriting one.
                 Some(ItemRecord::Model(selection)) => records.model = Some(selection),
+                // The newest wins too: a changed title appends a record.
+                Some(ItemRecord::ThreadTitle(record)) => records.title = Some(record.title),
                 Some(record) => push_history_item(&mut records.items, record),
                 None => {} // malformed or unknown-type line: skip, don't fail
             }
@@ -1177,6 +1220,7 @@ pub fn parse_rollout(reader: impl BufRead) -> io::Result<Option<Rollout>> {
         checkpoints,
         usage,
         model,
+        title,
         torn,
     } = Records::read(reader)?;
     Ok(meta.map(|meta| Rollout {
@@ -1185,6 +1229,7 @@ pub fn parse_rollout(reader: impl BufRead) -> io::Result<Option<Rollout>> {
         checkpoints,
         usage,
         model,
+        title,
         torn,
     }))
 }
@@ -1594,12 +1639,15 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
         // `parse_checkpoints` reads them for the code reset. Skip here so
         // the loaded history matches what the user actually said. The
         // session's model record is the same kind of sidecar
-        // (`parse_model`, docs/sessions/session-model.md), and so is a request's usage
-        // (`parse_usage`, docs/sessions/rollout-records.md). The meta is the caller's.
+        // (`parse_model`, docs/sessions/session-model.md), and so are a request's usage
+        // (`parse_usage`, docs/sessions/rollout-records.md) and the thread title
+        // (`parse_thread_title`, docs/screen/thread-title.md). The meta is the
+        // caller's.
         ItemRecord::SessionMeta(_)
         | ItemRecord::Checkpoint(_)
         | ItemRecord::Model(_)
-        | ItemRecord::Usage(_) => {}
+        | ItemRecord::Usage(_)
+        | ItemRecord::ThreadTitle(_) => {}
     }
 }
 
@@ -3833,6 +3881,66 @@ mod tests {
         assert!(parse_checkpoints(&text).is_empty());
     }
 
+    // ===== the thread title (docs/screen/thread-title.md) =====
+
+    #[test]
+    fn a_title_line_is_a_tagged_json_line_carrying_the_title() {
+        let line = thread_title_line("World chess champion", "t9");
+        let value: serde_json::Value = serde_json::from_str(&line).expect("valid JSON");
+        assert_eq!(value["type"], "thread_title");
+        assert_eq!(value["timestamp"], "t9");
+        assert_eq!(value["payload"]["title"], "World chess champion");
+        assert!(!line.contains('\n'));
+    }
+
+    #[test]
+    fn the_newest_title_record_names_the_conversation() {
+        // A changed title APPENDS a record, the model's rule, so the last one
+        // is the conversation's name.
+        let mut text = file_of(&[message(Role::User, "hi")]);
+        for title in ["World chess champion", "Fix the login timeout"] {
+            text.push_str(&thread_title_line(title, "t"));
+            text.push('\n');
+            text.push_str(&item_line(&message(Role::User, "more"), "t"));
+            text.push('\n');
+        }
+        assert_eq!(
+            parse_thread_title(&text).as_deref(),
+            Some("Fix the login timeout")
+        );
+        let rollout = parse_rollout(text.as_bytes())
+            .expect("reads")
+            .expect("a meta line");
+        assert_eq!(rollout.title.as_deref(), Some("Fix the login timeout"));
+    }
+
+    #[test]
+    fn a_file_without_a_title_record_has_no_title() {
+        // A file from before the record, or a conversation never named: it
+        // resumes untitled until its next message.
+        assert_eq!(
+            parse_thread_title(&file_of(&[message(Role::User, "hi")])),
+            None
+        );
+        assert_eq!(
+            parse_thread_title(r#"{"timestamp":"t","type":"thread_title"}"#),
+            None
+        );
+    }
+
+    #[test]
+    fn title_lines_are_invisible_to_the_transcript_and_the_other_sidecars() {
+        let items = vec![message(Role::User, "hi"), message(Role::Assistant, "yo")];
+        let mut text = file_of(&items);
+        text.push_str(&thread_title_line("Say hello", "t"));
+        text.push('\n');
+        let (_, parsed) = parse_session(&text).expect("parses");
+        assert_eq!(parsed, items, "the title doesn't leak into the transcript");
+        assert!(parse_checkpoints(&text).is_empty());
+        assert!(parse_usage(&text).is_empty());
+        assert_eq!(parse_model(&text), None);
+    }
+
     // ===== one pass over the file (docs/performance/memory.md) =====
 
     /// The four readers exactly as they were before [`parse_rollout`]: each
@@ -3873,6 +3981,17 @@ mod tests {
             text.lines().rev().find_map(|line| {
                 match serde_json::from_str::<LineRecord>(line.trim()).ok()?.item {
                     ItemRecord::Model(selection) => Some(selection),
+                    _ => None,
+                }
+            })
+        }
+
+        /// Not a reader from before the one pass — the title came after it —
+        /// but written the way they were: a pass of its own, newest first.
+        pub(super) fn parse_thread_title(text: &str) -> Option<String> {
+            text.lines().rev().find_map(|line| {
+                match serde_json::from_str::<LineRecord>(line.trim()).ok()?.item {
+                    ItemRecord::ThreadTitle(record) => Some(record.title),
                     _ => None,
                 }
             })
@@ -4051,6 +4170,8 @@ mod tests {
                 "t",
             ),
             model_line(&selection(), "t").replace("\"openrouter\"", "\"openai_chatgpt\""),
+            thread_title_line("World chess champion", "t"),
+            thread_title_line("Fix the login timeout", "t"),
             checkpoint_line(
                 &Checkpoint {
                     after: 0,
@@ -4096,6 +4217,7 @@ mod tests {
             r#"{"type":"message","payload":{"role":"user","text":"no stamp","timestamp":""}}"#
                 .to_string(),
             r#"{"timestamp":"t","type":"model"}"#.to_string(),
+            r#"{"timestamp":"t","type":"thread_title","payload":{}}"#.to_string(),
             r#"{"timestamp":"t","type":"checkpoint","payload":{"commit":7,"after":1}}"#.to_string(),
             format!("  {}\t", item_line(&message(Role::User, "padded"), "t")),
         ];
@@ -4163,8 +4285,10 @@ mod tests {
                 "t",
             ),
             usage_line(&request(3, 99, 9), "t"),
+            thread_title_line("Say hello", "t"),
             item_line(&items[3], "t"),
             model_line(&selection(), "t"),
+            thread_title_line("World chess champion", "t"),
             r#"{"timestamp":"t","type":"model"}"#.to_string(),
         ] {
             sidecars.push_str(&line);
@@ -4192,6 +4316,7 @@ mod tests {
             );
             assert_eq!(rollout.usage, before::parse_usage(text), "{text:?}");
             assert_eq!(rollout.model, before::parse_model(text), "{text:?}");
+            assert_eq!(rollout.title, before::parse_thread_title(text), "{text:?}");
             assert_eq!(rollout.torn, before::torn(text), "{text:?}");
         }
         // The readers of a whole text are views of the same pass, so they
@@ -4204,6 +4329,11 @@ mod tests {
         );
         assert_eq!(parse_usage(text), before::parse_usage(text), "{text:?}");
         assert_eq!(parse_model(text), before::parse_model(text), "{text:?}");
+        assert_eq!(
+            parse_thread_title(text),
+            before::parse_thread_title(text),
+            "{text:?}"
+        );
         let trickled = std::io::BufReader::with_capacity(1, text.as_bytes());
         assert_eq!(parse_rollout(trickled).expect("reads"), rollout, "{text:?}");
     }

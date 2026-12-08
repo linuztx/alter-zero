@@ -607,7 +607,11 @@ The call runs on a tools-free clone of the session's `ModelConfig`
 (`classifier::verdict_config`) with the thinking mode dropped — a verdict
 needs no reasoning shown, and dropped is the provider's default, never an
 explicit off (*The classifier reasons at its model's default*, below) — and
-at standard speed;
+at standard speed. Its requests are the app's own, beside a turn the user
+already paid for, so GitHub Copilot never bills one as a premium request
+(`OpenAiClient::as_side_request`, `docs/providers/copilot.md`): a verdict's
+request closes on a user message of the classifier's making, which would
+otherwise read as the user's.
 `ALTER_ZERO_CLASSIFIER_MODEL` swaps in a cheaper model id on the same
 provider, Claude Code's small-fast-model slot. One wire spells the thinking
 level **in the model id**: on Cloud Code a grouped model's request names

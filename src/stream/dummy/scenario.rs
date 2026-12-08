@@ -233,7 +233,7 @@ pub(in crate::stream) const SCENARIOS: &[Scenario] = &[
     Scenario {
         #[cfg(test)]
         name: "prompt-block",
-        selects: |cue| cue.mentions("hook") && cue.mentions("block my prompt"),
+        selects: blocks_prompt,
         play: Play::Script(turns::prompt_block_turn),
     },
     // Lifecycle hooks (docs/extensions/hooks.md): a PreToolUse block, then a PostToolUse
@@ -398,6 +398,14 @@ pub(in crate::stream) const SCENARIOS: &[Scenario] = &[
         play: Play::Script(turns::tools_turn),
     },
 ];
+
+/// Does this prompt ask the demo's `UserPromptSubmit` hook to refuse it
+/// (`docs/extensions/hooks.md`)? The prompt-block entry's cue, and what keeps
+/// the demo from titling a prompt it refuses, as a real backend's hooks do
+/// (`docs/screen/thread-title.md`).
+pub(in crate::stream) fn blocks_prompt(cue: &Cue) -> bool {
+    cue.mentions("hook") && cue.mentions("block my prompt")
+}
 
 /// The scenario `cue` selects. `gate_attached` / `ask_attached` /
 /// `agents_attached` report what the session handed the dummy: without the

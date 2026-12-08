@@ -1518,3 +1518,112 @@ fn an_agent_views_strip_is_one_build_a_frame_too() {
     assert_eq!(live_cell_builds() - before, 1);
     assert_eq!(framed, one_draw(&app, 80, 24));
 }
+
+// ===== the thread title on the composer's rule (docs/screen/thread-title.md) =====
+
+/// An app whose conversation the model titled `title`.
+fn titled(title: &str) -> App {
+    let mut app = App::new();
+    app.set_session_info("dummy_model_name", "~/repo");
+    app.record_user_message("who is the current world chess champ");
+    let request = app.thread_title_request().expect("a message to name");
+    assert!(app.apply_thread_title(crate::thread_title::TitleAnswer {
+        round: request.round(),
+        title: Some(title.to_string()),
+    }));
+    app
+}
+
+/// The composer's top rule — the row right above the `❯` prompt — as text,
+/// and its row.
+fn composer_rule(app: &App, area: Rect) -> (String, u16, Buffer) {
+    let mut buf = Buffer::empty(area);
+    render_live(area, &mut buf, app);
+    let rows: Vec<String> = (0..area.height).map(|y| row(&buf, y, area.width)).collect();
+    let prompt = rows
+        .iter()
+        .position(|r| r.starts_with('❯'))
+        .expect("the composer prompt");
+    let y = u16::try_from(prompt - 1).expect("a small row");
+    (rows[prompt - 1].trim_end().to_string(), y, buf)
+}
+
+#[test]
+fn the_conversations_title_rides_the_composer_rule_as_a_lit_chip() {
+    // Right-aligned into the rule exactly as the agent session view's label
+    // is: the lit chip — the theme's accent under its on-accent ink, the
+    // padding inside the fill — then one rule glyph.
+    use crate::ui::theme::{agent_view_label_bg, agent_view_label_fg, border_color};
+    let app = titled("Current world chess champion");
+    let (rule, y, buf) = composer_rule(&app, Rect::new(0, 0, 76, 24));
+    assert_eq!(
+        rule,
+        format!("{} Current world chess champion ─", "─".repeat(45))
+    );
+    for x in 45..75u16 {
+        let cell = &buf[(x, y)];
+        assert_eq!(cell.bg, agent_view_label_bg(), "the fill at {x}: {cell:?}");
+        assert_eq!(cell.fg, agent_view_label_fg(), "the ink at {x}: {cell:?}");
+    }
+    for x in (0..45u16).chain(75..76) {
+        let cell = &buf[(x, y)];
+        assert_eq!(cell.fg, border_color(), "the rule's colour at {x}");
+        assert_eq!(cell.bg, Color::Reset, "no fill outside the chip at {x}");
+    }
+}
+
+#[test]
+fn a_long_title_keeps_its_head_and_closes_with_an_ellipsis() {
+    // Half the rule at most, so the rest still reads as a rule.
+    let app = titled("Investigate the flaky payment webhook retries in staging");
+    let (rule, _, _) = composer_rule(&app, Rect::new(0, 0, 76, 24));
+    assert_eq!(
+        rule,
+        format!("{} Investigate the flaky payment webh… ─", "─".repeat(38))
+    );
+}
+
+#[test]
+fn a_conversation_without_a_title_keeps_a_bare_rule() {
+    let mut app = App::new();
+    app.set_session_info("dummy_model_name", "~/repo");
+    app.record_user_message("hi");
+    let (rule, _, _) = composer_rule(&app, Rect::new(0, 0, 76, 24));
+    assert_eq!(rule, "─".repeat(76));
+}
+
+#[test]
+fn the_title_leaves_the_rule_with_its_setting_off() {
+    let mut app = titled("Current world chess champion");
+    app.settings_mut().thread_title = false;
+    let (rule, _, _) = composer_rule(&app, Rect::new(0, 0, 76, 24));
+    assert_eq!(rule, "─".repeat(76));
+}
+
+#[test]
+fn an_agent_view_names_its_agent_and_going_back_brings_the_title_back() {
+    let mut app = titled("Current world chess champion");
+    app.begin_stream();
+    app.start_agent_group(
+        false,
+        &[crate::stream::AgentSpec {
+            id: "a1".into(),
+            description: "Greet user".into(),
+            agent_type: "general-purpose".into(),
+            prompt: "say hello".into(),
+            background: false,
+            call_id: None,
+            arguments: None,
+        }],
+    );
+    let area = Rect::new(0, 0, 76, 24);
+    app.open_agent_view("a1");
+    let (rule, _, _) = composer_rule(&app, area);
+    assert_eq!(rule, format!("{} Greet user ─", "─".repeat(63)));
+    app.close_agent_view();
+    let (rule, _, _) = composer_rule(&app, area);
+    assert_eq!(
+        rule,
+        format!("{} Current world chess champion ─", "─".repeat(45))
+    );
+}

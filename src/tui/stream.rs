@@ -341,6 +341,9 @@ impl Session<'_> {
                         .insert_before(ui::message_lines(Role::User, &text, width));
                     self.term.insert_before(vec![Line::default()]);
                 }
+                // A message the turn took is the user's as much as one that
+                // started it: ask for the title again (docs/screen/thread-title.md).
+                self.request_thread_title();
                 false
             }
             StreamEvent::NoticeDelivered { seq } => {
@@ -864,6 +867,10 @@ impl Session<'_> {
     /// `dispatch_after_turn` still snapshots and drains the queue.
     fn prompt_blocked(&mut self, reason: &str) {
         self.app.block_prompt(reason);
+        // The title thread asked beside this turn waits on its hooks, so it
+        // was refused with the prompt and sent nothing; let go of it here
+        // (docs/screen/thread-title.md).
+        self.stop_title_job();
         self.render.reset();
         self.clocks.command_start = None;
         // The hook answers on the backend thread, so the block can land while

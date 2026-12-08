@@ -1,8 +1,9 @@
 # Screen
 
 The furniture around the conversation: the startup banner and its mascot, the
-status line and its spinner, the tip under it, the toast above the box, and the
-footer under it. None of it enters the conversation's history.
+status line and its spinner, the tip under it, the toast above the box, the
+conversation's title on the box's top rule, and the footer under it. None of it
+enters the conversation's history.
 
 | Page | What it covers | Code |
 | --- | --- | --- |
@@ -13,6 +14,7 @@ footer under it. None of it enters the conversation's history.
 | [spinner.md](spinner.md) | The spinner style catalog and the `/spinner` picker | `src/app/spinner.rs`, `src/ui/spinner_view.rs`, `src/ui/status.rs`, `src/tui/spinner.rs` |
 | [tips.md](tips.md) | The `⎿ Tip:` row under the status line on longer turns, and the per-user tips cursor | `src/tips.rs`, `src/app/tips.rs`, `src/ui/tips.rs` |
 | [toast.md](toast.md) | One-row, self-clearing confirmations and soft errors above the box | `src/ui/footer.rs`, `src/tui/commit.rs` |
+| [thread-title.md](thread-title.md) | The conversation's title on the box's top rule: asked of the model beside every message, kept while the subject holds, the demo's own | `src/thread_title.rs`, `src/llm/thread_title.rs`, `src/app/thread_title.rs`, `src/tui/thread_title.rs`, `src/stream/dummy/title.rs`, `src/ui/live.rs`, `prompts/thread_title.md` |
 | [footer.md](footer.md) | The `{model} · {cwd}` row under the box, its context gauge and the permission mode | `src/ui/footer.rs` |
 
 Related: colours come from [rendering/theme.md](../rendering/theme.md); the

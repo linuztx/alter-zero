@@ -52,6 +52,7 @@ mod spinner;
 mod sponsor;
 mod tasks;
 mod theme;
+mod thread_title;
 mod tips;
 mod tool_group;
 mod tools;

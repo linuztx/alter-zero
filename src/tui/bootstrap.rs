@@ -634,6 +634,9 @@ impl<'t> Session<'t> {
         // The background summary's worker reports its summary here
         // (docs/context/background-compaction.md).
         let (compaction_tx, compaction_rx) = tokio::sync::mpsc::unbounded_channel();
+        // The thread title's answers arrive here, beside the turn's
+        // (docs/screen/thread-title.md).
+        let (title_tx, title_rx) = tokio::sync::mpsc::unbounded_channel();
         // The capability probe's own channel, so a concurrently-open `/model`
         // picker can't confuse the results (docs/llm/reasoning.md).
         // Spawned once the startup directive is applied (`spawn_pending_probe`
@@ -796,6 +799,8 @@ impl<'t> Session<'t> {
             compaction_worker: None,
             compaction_hooks: Vec::new(),
             compaction_epoch: 0,
+            title_tx,
+            title_rx,
             permissions,
             ask,
             task_registry,
@@ -823,6 +828,7 @@ impl<'t> Session<'t> {
             tips_saved: Some(tips_file.next),
             inflight: None,
             reaping: Vec::new(),
+            title_job: None,
             clipboard_lease: None,
             overlay_resized: false,
             flowed_view: None,
@@ -1206,7 +1212,7 @@ impl<'t> Session<'t> {
                 // (docs/sessions/session-lock.md). A headless run never gets
                 // here: it refused the conversation before reading it.
                 let Ok(lock) = lock else {
-                    self.show_read_only(path, rollout.items);
+                    self.show_read_only(path, rollout.items, rollout.title);
                     super::view::recheck_pictures(&self.app.history);
                     return false;
                 };
@@ -1218,6 +1224,7 @@ impl<'t> Session<'t> {
                     checkpoints: session_checkpoints,
                     usage,
                     model: recorded_model,
+                    title,
                     torn,
                 } = rollout;
                 // A headless resume leaves the working tree as it is: in a
@@ -1228,6 +1235,9 @@ impl<'t> Session<'t> {
                     !self.headless && self.restore_final_checkpoint(&session_checkpoints);
                 let count = items.len();
                 self.app.load_session(items);
+                // …under the name its file records, on the first frame
+                // already (docs/screen/thread-title.md).
+                self.app.restore_thread_title(title.clone());
                 // `paint_first_frame` commits the loaded transcript with no
                 // rebuild to look for its pictures, so look now: a paste gets
                 // its size back, and a picture whose file is gone — a `/tmp`
@@ -1255,6 +1265,7 @@ impl<'t> Session<'t> {
                     self.app.history_generation(),
                     recorded_model,
                     model.honoured,
+                    title,
                     lock,
                 );
                 self.record_session_model(false);
@@ -1375,8 +1386,7 @@ impl<'t> Session<'t> {
         self.settle_input_history();
         // The quit arms break before the loop-bottom sync — catch the last
         // change.
-        self.recorder
-            .sync(&self.app.history, self.app.history_generation());
+        self.sync_rollout();
         // …and let the conversation go, its last record written: another
         // alter-zero's R takes it now, not after the hooks and teardown below
         // (docs/sessions/session-lock.md).
@@ -1416,6 +1426,8 @@ impl<'t> Session<'t> {
         // …and the background summary, which nothing will read
         // (docs/context/background-compaction.md).
         self.let_go_of_compaction();
+        // …and the thread title's request, likewise (docs/screen/thread-title.md).
+        self.stop_title_job();
         // …and a `/plugins` clone or fetch, whose git child is killed
         // (docs/extensions/plugins.md), and a `/worktree` checkout under way,
         // whose half-made worktree goes before the end (below).
@@ -1496,9 +1508,9 @@ impl<'t> Session<'t> {
         // Mirror the finished history to the session file (docs/sessions/resume.md):
         // append what this iteration added, rewrite on a backtrack truncation,
         // nothing when unchanged — so streaming chunks (which never touch history)
-        // cost no I/O.
-        self.recorder
-            .sync(&self.app.history, self.app.history_generation());
+        // cost no I/O. The conversation's title rides along
+        // (docs/screen/thread-title.md).
+        self.sync_rollout();
         // Tell the herdr pane what the session is doing now (docs/cli/herdr.md) —
         // after the recorder sync, so a conversation's first message reports
         // the session id its file was just created under. A compare when

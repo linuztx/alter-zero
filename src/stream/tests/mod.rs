@@ -17,6 +17,7 @@ mod scenario;
 mod script;
 mod source;
 mod stall;
+mod title;
 mod turns;
 
 /// Concatenate just the `Chunk` text of a turn (its visible reply).
