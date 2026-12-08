@@ -358,11 +358,18 @@ fn move_session(path: &Path, dir: &Path, verb: &str) -> Result<PathBuf, String> 
 }
 
 /// [`move_session`]'s move, its lock held by the caller: `path` into `dir`
-/// under its own name, never over a file already there.
+/// under its own name, never over a file already there, and never a
+/// relative link, whose target would then be read from `dir`.
 fn rename_into(path: &Path, dir: &Path, verb: &str) -> Result<PathBuf, String> {
     let name = path
         .file_name()
         .ok_or_else(|| format!("Can't {verb}: {} isn't a file", path.display()))?;
+    if std::fs::read_link(path).is_ok_and(|target| target.is_relative()) {
+        return Err(format!(
+            "Can't {verb}: {} is a relative link, which the move would break",
+            path.display()
+        ));
+    }
     let to = dir.join(name);
     if to.symlink_metadata().is_ok() {
         return Err(format!("Can't {verb}: {} is already there", to.display()));
@@ -1382,6 +1389,44 @@ mod tests {
         let refused = restore_session(dir.path(), &other).expect_err("taken");
         assert!(refused.contains("already"), "{refused}");
         assert!(other.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_relative_link_stays_where_it_is() {
+        // A rollout reached through a link lists like any other. A relative
+        // link's target is read from the folder it sits in: moved into
+        // `archived/`, it would lead elsewhere, and the session would drop
+        // out of both lists.
+        let dir = tempfile::tempdir().expect("tempdir");
+        write_rollout(dir.path(), Path::new("kept/linked.jsonl"), "linked");
+        let link = dir.path().join(dated("linked"));
+        std::fs::create_dir_all(link.parent().expect("a folder")).expect("folder");
+        // Up from the dated folder (`YYYY/MM/DD`) to the root, then down.
+        std::os::unix::fs::symlink("../../../kept/linked.jsonl", &link).expect("symlink");
+        assert_eq!(list_sessions(Some(dir.path()), None).len(), 1, "listed");
+        let refused = archive_session(dir.path(), &link).expect_err("a relative link");
+        assert!(refused.contains("relative link"), "{refused}");
+        assert_eq!(
+            list_sessions(Some(dir.path()), None).len(),
+            1,
+            "still listed"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_absolute_link_is_put_away_and_back_like_a_file() {
+        // An absolute link leads to its file from any folder.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = write_rollout(dir.path(), Path::new("kept/linked.jsonl"), "linked");
+        let link = dir.path().join(dated("linked"));
+        std::fs::create_dir_all(link.parent().expect("a folder")).expect("folder");
+        std::os::unix::fs::symlink(&file, &link).expect("symlink");
+        let away = archive_session(dir.path(), &link).expect("archived");
+        assert_eq!(list_archived(Some(dir.path()), None).len(), 1, "listed");
+        assert_eq!(restore_session(dir.path(), &away).expect("restored"), link);
+        assert_eq!(list_sessions(Some(dir.path()), None).len(), 1, "listed");
     }
 
     #[test]

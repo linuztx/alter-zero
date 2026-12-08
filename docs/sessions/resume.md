@@ -473,9 +473,13 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   from there. Both take the session's lock for the move
   (`docs/sessions/session-lock.md`): a conversation another alter-zero has
   open is refused — moved from under it, its recorder would go on writing
-  where the file no longer is — as is a move onto a file already there. The
-  move is a rename, so the file keeps its mtime and sorts where it did; the
-  lock's hidden sidecar stays where it was, as sidecars are never deleted.
+  where the file no longer is — as is a move onto a file already there, and
+  of a relative link (`Can't archive: … is a relative link`): its target is
+  read from the folder it sits in, so moved, it would lead elsewhere and the
+  session would drop out of both lists. An absolute link moves like a file.
+  The move is a rename, so the file keeps its mtime and sorts where it did;
+  the lock's hidden sidecar stays where it was, as sidecars are never
+  deleted.
   `archived` isn't numeric, so neither the listing's date walk nor the CLI
   id finder looks inside: `--continue` and `--resume {id}` don't find an
   archived session (`--resume` with its file's path still opens it). The
@@ -882,7 +886,8 @@ Ctrl+O's two-line rows, in place of those:
   file being recorded left out; archiving moves a session into
   `archived/` and restoring moves it back to the folder its name dates it
   to, its text unchanged; neither moves a session whose lock another
-  holder has, nor onto a file already there; a file named unlike a
+  holder has, nor onto a file already there, nor a relative link, while an
+  absolute one goes and comes back like a file; a file named unlike a
   session has no folder to go back to, so it is not put away either; and
   the preview's read renders a
   session's whole conversation at the width asked, or none for a file it
