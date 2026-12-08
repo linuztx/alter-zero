@@ -96,9 +96,12 @@ swallow the Ctrl+B.
    second lock from this process would be refused by the one it already
    holds. The move is a rename, so the file keeps its name and mtime, and
    the lock's hidden sidecar stays in the dated folder, as sidecars are never
-   deleted (`docs/sessions/session-lock.md`). The recorder then names the
-   file at its new path, so the `SessionEnd` below points at the file where
-   it now is.
+   deleted (`docs/sessions/session-lock.md`). A conversation opened through
+   a link in the sessions folders is listed as that link
+   (`docs/sessions/resume.md`), so the link moves, as Ctrl+A moves it, and
+   the file it leads to stays where it is; a link kept anywhere else is the
+   user's own, and the file moves. The recorder then names the file where
+   it now is, so the `SessionEnd` below points at it.
 3. On success, the App is wiped as `/clear` wipes it
    (`App::conversation_archived`), and `/clear`'s boundary routine runs:
    the running turn is cancelled and detached, background shells and
@@ -127,7 +130,9 @@ when:
   saved`;
 - the **move fails**: a file named unlike a session (`Can't archive: … isn't
   named like a session, so it couldn't be restored`, the picker's rule), a
-  file of that name already in the archive, or a failed rename.
+  relative link (`Can't archive: … is a relative link`, which the move
+  would break), a file of that name already in the archive, or a failed
+  rename.
 
 A conversation whose file is **already in the archive** (opened with
 `--resume` and an archived file's path) has nothing to move: the archive
@@ -154,7 +159,9 @@ succeeds and the new conversation starts.
 - `src/tui/recorder.rs`: `SessionRecorder::archive` moves the conversation's
   file and names its new path (the hooks' `transcript_path` included),
   writes nothing more to it, refuses a read-only conversation or one never
-  saved, and leaves a conversation whose move failed recording where it was.
+  saved, and leaves a conversation whose move failed recording where it was;
+  it moves the link a conversation was opened through in the sessions
+  folders, never a relative one, and the file for a link kept elsewhere.
 - Smoke phase `186-archive.sh`: `/archive` with nothing said is refused and
   records nothing; after a turn, No keeps the conversation and its file; Yes
   clears the screen and its scrollback, confirms with the toast, and leaves

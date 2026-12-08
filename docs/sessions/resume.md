@@ -489,10 +489,12 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   under the preview, in its session line's; the key's own frame repaints
   the picker.
 - `/archive` puts away the conversation being recorded, which the picker
-  never lists (`docs/sessions/archive.md`): the recorder moves its own file
-  into the same `archived/` folder under the lock it already holds
+  never lists (`docs/sessions/archive.md`): the recorder moves its own file,
+  or the link in these folders it was opened through, into the same
+  `archived/` folder under the lock it already holds
   (`tui::resume::archive_held_session`, the same name check and the same
-  refusal of a file already there), and the next picker lists it under
+  refusals of a file already there and of a relative link), and the next
+  picker lists it under
   `Archived`, where Enter puts it back and resumes it.
 - `Action::ResumeSession(path)` → open the file and read it in one pass
   (`session::parse_rollout`) at the boundary — `--resume` and `--continue`
