@@ -9,7 +9,8 @@
 //! This module owns the on-disk format (serde on its **own** record types —
 //! the app types stay serde-free), the parse-back (malformed/unknown lines are
 //! skipped, codex's forward-compatible reader), and the picker's pure
-//! ingredients: the first-user-message preview and the humanized age. All the
+//! ingredients: the first-user-message preview, the thread title read from a
+//! file's tail (`docs/screen/thread-title.md`) and the humanized age. All the
 //! file/clock/pid I/O lives at the boundary in `main.rs` (`SessionRecorder`),
 //! which injects timestamps and ids into these pure functions — the
 //! `set_clock` pattern.
@@ -109,6 +110,12 @@ pub struct SessionSummary {
     pub cwd: String,
     /// The session's first user (or `!` shell) message, whitespace-flattened.
     pub preview: String,
+    /// The conversation's thread title (`docs/screen/thread-title.md`): its
+    /// file's newest `thread_title` record, cleaned as a resume cleans it —
+    /// read from the file's tail by the boundary ([`newest_title`]) while
+    /// the **Thread title** setting is on. `None` for a conversation never
+    /// named, and whenever the setting is off.
+    pub title: Option<String>,
     /// The session id its meta line recorded — what `--resume {id}` takes,
     /// and one of the fields the picker's search matches.
     pub id: String,
@@ -124,6 +131,17 @@ pub struct SessionSummary {
     /// folder: the `/resume` picker lists it only under `Archived`, and
     /// `--continue` and `--resume {id}` don't find it.
     pub archived: bool,
+}
+
+impl SessionSummary {
+    /// What the `/resume` picker calls the session — its row, its transcript
+    /// preview's session line, the notice of a move: the conversation's
+    /// thread title, or its first message when it has none
+    /// (`docs/screen/thread-title.md`).
+    #[must_use]
+    pub fn name(&self) -> &str {
+        self.title.as_deref().unwrap_or(&self.preview)
+    }
 }
 
 /// One JSONL line: the write-time stamp plus the tagged record — codex's
@@ -833,10 +851,11 @@ pub fn parse_model(text: &str) -> Option<ModelSelection> {
 }
 
 /// Serialize the conversation's thread title as a rollout line
-/// (`docs/screen/thread-title.md`) — appended whenever the title changes,
-/// and written again after the meta (and model) lines when the file is
-/// created or rewritten, so the file's newest one is the conversation's
-/// name. `stamp` is the write-time line stamp.
+/// (`docs/screen/thread-title.md`) — written whenever the title changes, as
+/// the **last** line of whatever write carries it (an append, a new file's
+/// first write, a rewrite), and again before [`TITLE_REACH`] bytes would lie
+/// past it, so the file's newest one is the conversation's name and its
+/// tail holds it. `stamp` is the write-time line stamp.
 #[must_use]
 pub fn thread_title_line(title: &str, stamp: &str) -> String {
     line(
@@ -1135,6 +1154,11 @@ pub struct Rollout {
     pub model: Option<ModelSelection>,
     /// The newest `thread_title` record — [`parse_thread_title`]'s.
     pub title: Option<String>,
+    /// How far from the file's end that newest `thread_title` line starts,
+    /// in bytes: the line and everything after it; 0 with no title. The
+    /// recorder keeps it within [`TITLE_REACH`], and takes this over from
+    /// the file it adopts (`docs/screen/thread-title.md`).
+    pub title_reach: u64,
     /// The file's last line lost its newline (a torn write): the recorder
     /// terminates it before its first append, rather than gluing the next
     /// item onto it.
@@ -1152,6 +1176,11 @@ struct Records {
     usage: Vec<RequestUsage>,
     model: Option<ModelSelection>,
     title: Option<String>,
+    /// Where the newest `thread_title` line starts, in bytes from the
+    /// start of the read.
+    title_start: Option<u64>,
+    /// How many bytes the read held.
+    len: u64,
     torn: bool,
 }
 
@@ -1169,9 +1198,12 @@ impl Records {
         let mut line = String::new();
         loop {
             line.clear();
-            if reader.read_line(&mut line)? == 0 {
+            let start = records.len;
+            let read = reader.read_line(&mut line)?;
+            if read == 0 {
                 return Ok(records);
             }
+            records.len += read as u64;
             records.torn = !line.ends_with('\n');
             match parse_line(&line) {
                 // The first meta wins (codex: the file's own meta is line 1).
@@ -1191,8 +1223,13 @@ impl Records {
                 // The newest wins: a pick, a Ctrl+T cycle or the probe's
                 // answer appends a record rather than rewriting one.
                 Some(ItemRecord::Model(selection)) => records.model = Some(selection),
-                // The newest wins too: a changed title appends a record.
-                Some(ItemRecord::ThreadTitle(record)) => records.title = Some(record.title),
+                // The newest wins too: a changed title appends a record —
+                // and where it starts is how far the listing must read back
+                // to find it (docs/screen/thread-title.md).
+                Some(ItemRecord::ThreadTitle(record)) => {
+                    records.title = Some(record.title);
+                    records.title_start = Some(start);
+                }
                 Some(record) => push_history_item(&mut records.items, record),
                 None => {} // malformed or unknown-type line: skip, don't fail
             }
@@ -1202,6 +1239,12 @@ impl Records {
     /// The records of a whole text: reading a string cannot fail.
     fn of(text: &str) -> Self {
         Self::read(text.as_bytes()).expect("a string is UTF-8, and reading one cannot fail")
+    }
+
+    /// How far from the end of the read its newest `thread_title` line
+    /// starts ([`Rollout::title_reach`]); 0 with no title.
+    fn title_reach(&self) -> u64 {
+        self.title_start.map_or(0, |start| self.len - start)
     }
 }
 
@@ -1214,6 +1257,8 @@ impl Records {
 /// fails or a line isn't UTF-8, exactly where reading the file into a string
 /// failed.
 pub fn parse_rollout(reader: impl BufRead) -> io::Result<Option<Rollout>> {
+    let records = Records::read(reader)?;
+    let title_reach = records.title_reach();
     let Records {
         meta,
         items,
@@ -1222,7 +1267,8 @@ pub fn parse_rollout(reader: impl BufRead) -> io::Result<Option<Rollout>> {
         model,
         title,
         torn,
-    } = Records::read(reader)?;
+        ..
+    } = records;
     Ok(meta.map(|meta| Rollout {
         meta,
         items,
@@ -1230,6 +1276,7 @@ pub fn parse_rollout(reader: impl BufRead) -> io::Result<Option<Rollout>> {
         usage,
         model,
         title,
+        title_reach,
         torn,
     }))
 }
@@ -1408,6 +1455,50 @@ pub fn recent_lines(
         }
     }
     Ok(kept.into())
+}
+
+/// How far from a rollout's end, in bytes, its newest `thread_title` line
+/// may start: the recorder writes the title again before more than this
+/// lies between that line's start and the end ([`Rollout::title_reach`]),
+/// so the `/resume` listing finds a conversation's name in this much of its
+/// tail ([`newest_title`], `docs/screen/thread-title.md`).
+pub const TITLE_REACH: u64 = 32 * 1024;
+
+/// The newest thread title in `reader` — a rollout's last [`TITLE_REACH`]
+/// bytes, or the whole of a short one — cleaned as a resumed title is
+/// ([`crate::thread_title::clean_title`]): the name the `/resume` picker
+/// lists the conversation under (`docs/screen/thread-title.md`). `None`
+/// when the window holds no `thread_title` record, or its newest one cleans
+/// to nothing. Read a line at a time; a record of any other type is stepped
+/// over without being built ([`scan_head`]'s peek), and so is a line that
+/// isn't UTF-8. `mid_file` says the reader starts inside the file:
+/// everything up to its first newline is a fragment, never a record.
+///
+/// # Errors
+///
+/// Whatever reading `reader` fails with.
+pub fn newest_title(mut reader: impl BufRead, mid_file: bool) -> io::Result<Option<String>> {
+    if mid_file {
+        reader.skip_until(b'\n')?;
+    }
+    let mut newest = None;
+    let mut bytes = Vec::new();
+    loop {
+        bytes.clear();
+        if reader.read_until(b'\n', &mut bytes)? == 0 {
+            break;
+        }
+        let Ok(line) = std::str::from_utf8(&bytes) else {
+            continue;
+        };
+        if record_kind(line.trim()).is_some_and(|kind| kind != "thread_title") {
+            continue;
+        }
+        if let Some(ItemRecord::ThreadTitle(record)) = parse_line(line) {
+            newest = Some(record.title);
+        }
+    }
+    Ok(newest.as_deref().and_then(crate::thread_title::clean_title))
 }
 
 /// A rollout line's record type, read without building its payload: the
@@ -3217,6 +3308,23 @@ mod tests {
         assert_eq!(preview_of(&[message(Role::Shell, " \n")]), None);
     }
 
+    #[test]
+    fn a_session_is_named_by_its_title_or_else_its_first_message() {
+        // The picker lists a conversation under the title it had on the
+        // rule, and one never named under what was asked
+        // (docs/screen/thread-title.md).
+        let asked = SessionSummary {
+            preview: "who is the current world chess champ".into(),
+            ..SessionSummary::default()
+        };
+        assert_eq!(asked.name(), "who is the current world chess champ");
+        let titled = SessionSummary {
+            title: Some("Current world chess champ".into()),
+            ..asked
+        };
+        assert_eq!(titled.name(), "Current world chess champ");
+    }
+
     // ===== relative_age (codex's format_relative_time) =====
 
     #[test]
@@ -3941,6 +4049,111 @@ mod tests {
         assert_eq!(parse_model(&text), None);
     }
 
+    #[test]
+    fn a_rollout_says_how_far_from_its_end_its_newest_title_starts() {
+        // The recorder keeps the newest title line within reach of the end
+        // (docs/screen/thread-title.md), and a resume hands it the distance
+        // its own read measured: that line and everything after it.
+        let head = file_of(&[message(Role::User, "hi")]);
+        let older = format!("{}\n", thread_title_line("Say hello", "t"));
+        let newest = format!("{}\n", thread_title_line("World chess champion", "t"));
+        let after = format!("{}\n", item_line(&message(Role::User, "more"), "t"));
+        let text = format!("{head}{older}{after}{newest}{after}");
+        let rollout = parse_rollout(text.as_bytes())
+            .expect("reads")
+            .expect("a meta line");
+        assert_eq!(rollout.title_reach, (newest.len() + after.len()) as u64);
+        let untitled = parse_rollout(head.as_bytes())
+            .expect("reads")
+            .expect("a meta line");
+        assert_eq!(untitled.title_reach, 0, "no title, nothing to reach");
+    }
+
+    // ===== the title in /resume (docs/screen/thread-title.md) =====
+
+    /// [`newest_title`] over an in-memory tail.
+    fn tail_title(tail: &[u8], mid_file: bool) -> Option<String> {
+        newest_title(tail, mid_file).expect("an in-memory read")
+    }
+
+    #[test]
+    fn the_newest_title_in_a_tail_names_the_session() {
+        // What the picker lists a session under: the last title record in
+        // the window, past the items, usage and other sidecars after it.
+        let text = [
+            meta_line(&meta(), "t0"),
+            item_line(&message(Role::User, "who is the champ"), "t"),
+            thread_title_line("World chess champion", "t"),
+            item_line(&message(Role::User, "plan a trip"), "t"),
+            thread_title_line("Plan hiking trip to alps", "t"),
+            heavy_tool(1_000),
+            usage_line(&request(4, 10, 1), "t"),
+            model_line(&selection(), "t"),
+        ]
+        .join("\n");
+        assert_eq!(
+            tail_title(text.as_bytes(), false).as_deref(),
+            Some("Plan hiking trip to alps")
+        );
+        let unnamed = file_of(&[message(Role::User, "hi")]);
+        assert_eq!(tail_title(unnamed.as_bytes(), false), None, "never named");
+        assert_eq!(tail_title(b"", false), None);
+    }
+
+    #[test]
+    fn a_tail_read_from_inside_the_file_steps_over_the_line_it_starts_in() {
+        // The boundary reads a rollout's last bytes, which start inside a
+        // line: up to the first newline is a fragment, never a record — even
+        // a whole title line, which the boundary keeps by starting its read a
+        // byte earlier.
+        let title = thread_title_line("Say hello", "t");
+        let text = format!("{title}\n{}\n", item_line(&message(Role::User, "hi"), "t"));
+        assert_eq!(tail_title(text.as_bytes(), true), None);
+        assert_eq!(
+            tail_title(text.as_bytes(), false).as_deref(),
+            Some("Say hello")
+        );
+    }
+
+    #[test]
+    fn only_a_title_record_names_the_session() {
+        // A message quoting a title line, a malformed record, a line that
+        // isn't text and a torn tail are none of them a name: the record
+        // before them still is.
+        let quoted = thread_title_line("Not the name", "t");
+        let mut bytes = format!("{}\n", thread_title_line("The name", "t")).into_bytes();
+        bytes.extend_from_slice(item_line(&message(Role::User, &quoted), "t").as_bytes());
+        bytes.extend_from_slice(
+            b"\n{\"timestamp\":\"t\",\"type\":\"thread_title\",\"payload\":{}}\n",
+        );
+        bytes.extend_from_slice(b"\xff\xfe \"thread_title\"\n");
+        bytes.extend_from_slice(&quoted.as_bytes()[..quoted.len() / 2]);
+        assert_eq!(tail_title(&bytes, false).as_deref(), Some("The name"));
+    }
+
+    #[test]
+    fn a_title_read_from_a_tail_is_cleaned_as_a_resumed_one_is() {
+        // A file edited by hand can't put a control sequence in the list,
+        // and a newest record that cleans to nothing names nothing — as it
+        // would name nothing on the rule (docs/screen/thread-title.md).
+        let raw = "\u{1b}[31mWorld\u{202e} chess\n\"champion\".";
+        let text = format!("{}\n", thread_title_line(raw, "t"));
+        let cleaned = tail_title(text.as_bytes(), false);
+        assert_eq!(cleaned, crate::thread_title::clean_title(raw));
+        assert!(
+            cleaned
+                .as_deref()
+                .is_some_and(|title| !title.contains('\u{1b}')),
+            "{cleaned:?}"
+        );
+        let blank = format!(
+            "{}\n{}\n",
+            thread_title_line("An older name", "t"),
+            thread_title_line(" \n\t ", "t")
+        );
+        assert_eq!(tail_title(blank.as_bytes(), false), None);
+    }
+
     // ===== one pass over the file (docs/performance/memory.md) =====
 
     /// The four readers exactly as they were before [`parse_rollout`]: each
@@ -3995,6 +4208,25 @@ mod tests {
                     _ => None,
                 }
             })
+        }
+
+        /// How far from the end of `text` its newest title line starts — a
+        /// pass of its own too, measuring each line where it lies; 0 with
+        /// no title.
+        pub(super) fn title_reach(text: &str) -> u64 {
+            let mut start = None;
+            let mut at = 0;
+            for line in text.split_inclusive('\n') {
+                if let Ok(LineRecord {
+                    item: ItemRecord::ThreadTitle(_),
+                    ..
+                }) = serde_json::from_str::<LineRecord>(line.trim())
+                {
+                    start = Some(at);
+                }
+                at += line.len();
+            }
+            start.map_or(0, |start| (text.len() - start) as u64)
         }
 
         pub(super) fn parse_usage(text: &str) -> Vec<RequestUsage> {
@@ -4301,6 +4533,9 @@ mod tests {
     /// The one pass reads `text` exactly as the four readers did: the same
     /// meta and items, the same sidecars — each usage line placed after the
     /// same items — and the same torn tail, fed whole or a byte at a time.
+    /// It measures the title's reach as a pass of its own does, and the
+    /// `/resume` listing's tail reader, handed the whole text, names it as a
+    /// resume does: the newest title, cleaned.
     fn assert_one_pass_matches(text: &str) {
         let rollout = parse_rollout(text.as_bytes()).expect("a string reads");
         assert_eq!(
@@ -4317,8 +4552,16 @@ mod tests {
             assert_eq!(rollout.usage, before::parse_usage(text), "{text:?}");
             assert_eq!(rollout.model, before::parse_model(text), "{text:?}");
             assert_eq!(rollout.title, before::parse_thread_title(text), "{text:?}");
+            assert_eq!(rollout.title_reach, before::title_reach(text), "{text:?}");
             assert_eq!(rollout.torn, before::torn(text), "{text:?}");
         }
+        assert_eq!(
+            tail_title(text.as_bytes(), false),
+            before::parse_thread_title(text)
+                .as_deref()
+                .and_then(crate::thread_title::clean_title),
+            "{text:?}"
+        );
         // The readers of a whole text are views of the same pass, so they
         // answer as they did with or without a meta line.
         assert_eq!(parse_session(text), before::parse_session(text), "{text:?}");

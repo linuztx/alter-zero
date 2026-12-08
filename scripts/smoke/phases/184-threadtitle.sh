@@ -12,8 +12,10 @@ smoke_begin
 # word; a follow-up on the same subject keeps it; a new subject renames the
 # conversation; the rollout records each change; `--continue` brings the
 # title back with the conversation, and its next request asks with it;
-# /clear takes it away with the conversation it named; and /worktree's
-# Continue carries it into a new checkout with the conversation.
+# /clear takes it away with the conversation it named; /resume lists the
+# conversation under it, and under its first message once the row is off;
+# and /worktree's Continue carries it into a new checkout with the
+# conversation.
 #
 # The suite pins the title off (lib.sh); these launches turn it on, with a
 # 2.5 s pre-stream pause so the title is read off a turn that has not
@@ -103,11 +105,45 @@ if ! printf '%s\n' "$above_prompt" | grep -qE '^(─)+$'; then
 	fail "the composer's top rule is not bare after /clear (got '$above_prompt')"
 fi
 
+# 8. /resume lists the conversation /clear left under its title, where its
+#    first message was: the recorder ends each write carrying the title
+#    with it, and the listing reads the file's tail for it. The search still
+#    finds it by what was asked.
+TT_ROW='› (now|[0-9]+[smhd] ago) +'
+submit "$S184" "/resume"
+tt_listed="$(wait_pane 5 "$S184" -E "${TT_ROW}Plan hiking trip to alps")" ||
+	fail "/resume did not list the conversation under its title"
+dump "/resume lists it by its title" "$tt_listed"
+expect_lacks "$tt_listed" -F "who is the current world chess champ" "/resume listed the titled conversation by its first message"
+type_text "$S184" "chess champ"
+tt_found="$(wait_pane 5 "$S184" -F "Search: chess champ")" ||
+	fail "the picker's search never took the query"
+dump "searched for what was asked" "$tt_found"
+expect_has "$tt_found" -E "${TT_ROW}Plan hiking trip to alps" "the search did not find the titled conversation by its first message"
+keys "$S184" Escape
+wait_for 5 "$S184" -F "Type to search" || fail "Esc did not clear the picker's search"
+keys "$S184" Escape
+wait_for 5 "$S184" -E '^❯' || fail "Esc did not close the picker"
+
 tmux send-keys -t "$S184" C-c C-c
 wait_gone 5 "$S184" || fail "the resumed instance did not quit"
 tmux kill-session -t "$S184" 2>/dev/null
 
-# 8. /worktree's Continue (docs/sessions/worktree.md) carries the
+# 9. With the Thread title row off (the suite's own pin), /resume reads no
+#    titles: the same conversation is listed by its first message.
+launch "$S184" 100 30 "env $CFG_ENV_NOHIST ALTER_ZERO_SESSIONS_DIR=$TT_SESSIONS ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS $BIN"
+submit "$S184" "/resume"
+tt_off="$(wait_pane 5 "$S184" -E "${TT_ROW}who is the current world chess champ")" ||
+	fail "/resume with titles off did not list the conversation by its first message"
+dump "/resume, titles off" "$tt_off"
+expect_lacks "$tt_off" -F "Plan hiking trip to alps" "/resume showed a title with the Thread title row off"
+keys "$S184" Escape
+wait_for 5 "$S184" -E '^❯' || fail "Esc did not close the picker"
+tmux send-keys -t "$S184" C-c C-c
+wait_gone 5 "$S184" || fail "the instance with titles off did not quit"
+tmux kill-session -t "$S184" 2>/dev/null
+
+# 10. /worktree's Continue (docs/sessions/worktree.md) carries the
 #    conversation on in a new checkout, in a session built anew: its title
 #    crosses with it, on the rule as the copy lands and in the copy's own
 #    file. A fixture repository of the phase's own, since a worktree is a

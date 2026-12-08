@@ -470,6 +470,29 @@ fn a_cut_session_title_ends_with_an_ellipsis() {
 }
 
 #[test]
+fn a_titled_session_is_listed_under_its_thread_title() {
+    // The name the conversation had on the rule replaces what was asked,
+    // in either density; a session never named keeps its first message
+    // (docs/screen/thread-title.md).
+    let mut app = resume_app(&["who is the current world chess champ", "! cargo test"]);
+    app.resume_picker.as_mut().unwrap().sessions[0].title =
+        Some("Current world chess champion".into());
+    let one_line = rows(&render(&app, 80, 24));
+    assert_eq!(
+        one_line[6], "  › 5m ago      Current world chess champion",
+        "{one_line:#?}"
+    );
+    assert_eq!(one_line[7], "    5m ago      ! cargo test", "{one_line:#?}");
+    let app = comfortable(app);
+    let two_line = rows(&render(&app, 80, 24));
+    assert_eq!(
+        two_line[6], "  › Current world chess champion",
+        "{two_line:#?}"
+    );
+    assert_eq!(two_line[9], "    ! cargo test", "{two_line:#?}");
+}
+
+#[test]
 fn resume_picker_shows_no_sessions_yet_when_nothing_is_saved() {
     let buf = render(&resume_app(&[]), 80, 24);
     let rows = rows(&buf);
@@ -1051,6 +1074,16 @@ fn the_preview_pages_the_whole_conversation_under_the_sessions_title() {
     // The session's title in the accent, as its row showed it.
     assert_eq!(buf[(4, 2)].fg, menu_selected_color());
     assert!(buf[(4, 2)].modifier.contains(Modifier::BOLD));
+}
+
+#[test]
+fn the_preview_names_a_titled_session_as_its_row_does() {
+    let mut app = resume_app(&["hello there"]);
+    app.resume_picker.as_mut().unwrap().sessions[0].title = Some("Greeting Obi-Wan".into());
+    let app = previewing(app, ResumePreviewState::Ready);
+    let page = page_of(&conversation(), 80);
+    let rows = rows(&render_preview(&app, &page, 80, 24));
+    assert_eq!(rows[2], "  › Greeting Obi-Wan", "{rows:#?}");
 }
 
 #[test]

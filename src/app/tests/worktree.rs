@@ -40,7 +40,7 @@ fn repo() -> WorktreeRepo {
     linked.conversation = Some(WorktreeConversation {
         path: PathBuf::from(ROLLOUT),
         cwd: PathBuf::from(LINKED).join("lib"),
-        preview: "Fix the login form".into(),
+        name: "Fix the login form".into(),
         age: "2h ago".into(),
     });
     let mut release = checkout(RELEASE);

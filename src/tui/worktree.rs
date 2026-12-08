@@ -44,7 +44,7 @@ use alter_zero::worktree;
 use super::actions::Flow;
 use super::git_diff_loader::{git, path_from_bytes};
 use super::herdr::HerdrReporter;
-use super::resume::{list_sessions, own_pictures};
+use super::resume::{list_sessions, own_pictures, read_title};
 use super::startup::{LoadedSession, Startup, StartupSession, SystemPromptFlags, take_session};
 use super::{Session, config, host};
 
@@ -200,6 +200,8 @@ impl Session<'_> {
         // The conversation on screen is not one to resume.
         let shown = self.recorder.active_path().map(Path::to_path_buf);
         let helper = self.registry.detach_helper();
+        // Named as `/resume` names them (docs/screen/thread-title.md).
+        let titles = self.app.settings().thread_title;
         thread::spawn(move || {
             let outcome = read_repository(
                 helper.as_deref(),
@@ -207,6 +209,7 @@ impl Session<'_> {
                 home.as_deref(),
                 sessions.as_deref(),
                 shown.as_deref(),
+                titles,
             );
             let _ = tx.send(WorktreeResult::Read { round, outcome });
         });
@@ -543,14 +546,16 @@ impl Session<'_> {
 
 /// Read the repository `cwd` is in, for the menu: its checkouts with what
 /// each has checked out and changed, the commits a detached one alone
-/// holds, and the newest conversation recorded in each. `helper` is the
-/// detach helper every git here starts through ([`run`]).
+/// holds, and the newest conversation recorded in each — by its title when
+/// `titles` ([`conversation_of`]). `helper` is the detach helper every git
+/// here starts through ([`run`]).
 fn read_repository(
     helper: Option<&Path>,
     cwd: &Path,
     home: Option<&Path>,
     sessions: Option<&Path>,
     shown: Option<&Path>,
+    titles: bool,
 ) -> Result<WorktreeRepo, String> {
     let located = read(
         helper,
@@ -612,12 +617,7 @@ fn read_repository(
                 display: ui::display_cwd(&entry.path, home),
                 changed,
                 unreachable,
-                conversation: conversation.map(|summary| WorktreeConversation {
-                    path: summary.path.clone(),
-                    cwd: PathBuf::from(&summary.cwd),
-                    preview: summary.preview.clone(),
-                    age: session::relative_age(summary.updated_secs),
-                }),
+                conversation: conversation.map(|summary| conversation_of(summary, titles)),
                 worktree: entry,
             }
         })
@@ -630,6 +630,20 @@ fn read_repository(
         name,
         checkouts,
     })
+}
+
+/// The browser's **Resume** of the listed `summary`: named by its thread
+/// title when `titles` — the **Thread title** row is on — and its file's
+/// tail holds one, as the `/resume` picker names it, else by its first
+/// message (`docs/screen/thread-title.md`).
+fn conversation_of(summary: &session::SessionSummary, titles: bool) -> WorktreeConversation {
+    let title = titles.then(|| read_title(&summary.path)).flatten();
+    WorktreeConversation {
+        path: summary.path.clone(),
+        cwd: PathBuf::from(&summary.cwd),
+        name: title.unwrap_or_else(|| summary.preview.clone()),
+        age: session::relative_age(summary.updated_secs),
+    }
 }
 
 /// How many paths have changes in the checkout at `dir` — untracked files
@@ -1034,7 +1048,38 @@ impl Drain {
 mod tests {
     use std::process::Command;
 
-    use super::{NO_GIT, READ_TIMEOUT, SPAWN_FAILED, refusal, run};
+    use super::{NO_GIT, READ_TIMEOUT, SPAWN_FAILED, conversation_of, refusal, run};
+    use alter_zero::session::{self, SessionSummary};
+
+    /// A checkout's newest conversation goes by the name `/resume` lists it
+    /// under: its title while the row shows titles, else what was asked
+    /// (docs/screen/thread-title.md).
+    #[test]
+    fn a_checkouts_conversation_goes_by_its_title_while_titles_show() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let titled = dir.path().join("titled.jsonl");
+        let title = session::thread_title_line("Fix the login form", "t");
+        std::fs::write(&titled, format!("{title}\n")).expect("write");
+        let summary = SessionSummary {
+            path: titled,
+            cwd: "/repo".into(),
+            preview: "the login form times out".into(),
+            ..SessionSummary::default()
+        };
+        assert_eq!(conversation_of(&summary, true).name, "Fix the login form");
+        assert_eq!(
+            conversation_of(&summary, false).name,
+            "the login form times out"
+        );
+        let untitled = SessionSummary {
+            path: dir.path().join("gone.jsonl"),
+            ..summary
+        };
+        assert_eq!(
+            conversation_of(&untitled, true).name,
+            "the login form times out"
+        );
+    }
 
     #[cfg(unix)]
     #[test]

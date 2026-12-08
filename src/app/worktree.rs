@@ -71,8 +71,10 @@ pub struct WorktreeConversation {
     pub path: PathBuf,
     /// The directory it was recorded in: where resuming it runs.
     pub cwd: PathBuf,
-    /// Its first message, flattened (`SessionSummary::preview`).
-    pub preview: String,
+    /// What it is called: its thread title, or its first message when it
+    /// has none or titles are off (`SessionSummary::name`,
+    /// `docs/screen/thread-title.md`).
+    pub name: String,
     /// How long ago it last changed (`session::relative_age`).
     pub age: String,
 }

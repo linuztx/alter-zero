@@ -189,12 +189,16 @@ The title stays while you stay on the subject and changes when you move to
 something else. One too long for half the border is cut short with `…`.
 `/clear` and a rewind start over without one. The title is saved with the
 conversation, so `--continue`, `--resume` and `/resume` bring it back, and
-`/fork` keeps it. In an agent's view the border names that agent instead.
+`/fork` keeps it. The `/resume` picker lists each conversation under its
+title, and still finds it when you search for what you first asked
+([Sessions](saving-and-resuming.md#resume-a-conversation)). In an agent's view
+the border names that agent instead.
 
 Each title is a small extra request to your model, which GitHub Copilot does
 not bill as a premium request. Turn titles off with
 **Thread title** in `/settings`, or name a cheaper model from the same provider
-with `ALTER_ZERO_THREAD_TITLE_MODEL`.
+with `ALTER_ZERO_THREAD_TITLE_MODEL`. While titles are off, `/resume` lists
+conversations by their first message.
 
 ## Review and share the work
 
