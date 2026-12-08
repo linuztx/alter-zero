@@ -120,7 +120,21 @@ pub(super) fn model_overflow_row(
     direction: &str,
     width: u16,
 ) -> Line<'static> {
-    model_placeholder_row(
+    model_overflow_row_at(MODEL_INDENT, arrow, hidden, direction, width)
+}
+
+/// [`model_overflow_row`] behind `indent`: none for a list already inset to
+/// its marker's column, as the `/resume` picker's is, so the arrow sits
+/// under the marker there too.
+pub(super) fn model_overflow_row_at(
+    indent: &str,
+    arrow: &str,
+    hidden: usize,
+    direction: &str,
+    width: u16,
+) -> Line<'static> {
+    inset_placeholder_row(
+        indent,
         &format!("{arrow}{hidden} more {direction}"),
         model_meta_color(),
         width,

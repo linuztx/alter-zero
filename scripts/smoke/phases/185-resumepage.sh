@@ -5,7 +5,7 @@
 # many sessions as the list shows at once, which the loop measures at each
 # draw (docs/sessions/resume.md). Thirty sessions are written by hand in a
 # directory of the phase's own; on an 80x24 screen the list holds twelve
-# one-line sessions, or four two-line ones, so:
+# one-line sessions once it has scrolled, or four two-line ones, so:
 #   1. PgDn twice moves the highlight to the 13th, then the 25th session —
 #      not the 11th and 21st, as a fixed page of ten would;
 #   2. PgUp moves it back to the 13th;
@@ -40,7 +40,7 @@ p185_open="$(wait_pane 5 "$S185" -F "1 / 30")"
 dump "the picker over thirty sessions" "$p185_open"
 expect_has "$p185_open" -E "$(p185_row 1)" "the newest session is not highlighted"
 
-# 1. A page is the twelve sessions the list shows.
+# 1. A page is the twelve sessions the list shows once it has scrolled.
 keys "$S185" PageDown
 p185_down="$(wait_pane 5 "$S185" -F "13 / 30")"
 dump "PgDn — the 13th session" "$p185_down"
