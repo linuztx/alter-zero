@@ -54,7 +54,8 @@ names something the app really has: a key (`ctrl+o`, `shift+tab`, `alt+↑` —
 the `?` band's spelling), a slash command, or a CLI form, and the unit tests
 hold the catalog to the rules a reader relies on:
 
-- **one row at 80 columns** under the `⎿  Tip: ` prefix;
+- **one row at 80 columns** under the `⎿  Tip: ` prefix, measured with the
+  program named `alter-zero`, the longer of its two names;
 - **every `/command` it names is in `COMMANDS`**, so a renamed command
   cannot leave a tip pointing at nothing;
 - no duplicates, nothing empty, no trailing period (Claude Code's tips read
@@ -63,6 +64,14 @@ hold the catalog to the rules a reader relies on:
 The order interleaves keys, commands and the command line so neighbours
 differ, and opens on the tip that leads to all the others (`?` for the
 shortcuts). Deterministic — no RNG, the verb table's rule.
+
+A tip that shows a command line writes the program as the token `{bin}`
+(`cli::PROGRAM`), never as `alter-zero`, and the row names it the way it was
+run (`tips::for_program`): a session started as `az` reads
+`Run az --continue to resume the last session here`, as its `--help` reads
+`Usage: az …` (`docs/cli/cli.md` *The program's name*). The boundary hands
+the name to `App::set_program_name` at startup; an `App` it never told reads
+`alter-zero`.
 
 ## The walk
 
@@ -145,9 +154,9 @@ of a catalog that shrank simply wraps.
 |---|---|
 | The catalog, [`TIP_DELAY`], [`TIP_ROTATION`], the slot arithmetic, the `tips.json` format | `src/tips.rs` (pure) |
 | The walk: the cursor, the draw, what hides the row | `src/app/tips.rs` (`App::set_status_times` calls it) |
-| The row: `  ⎿  Tip: …`, wrapped under the gutter | `src/ui/tips.rs` |
+| The row: `  ⎿  Tip: …`, the program named as it was run, wrapped under the gutter | `src/ui/tips.rs` |
 | Its height: the status line's **hanging rows** — the checklist, else the tip — threaded through `live_height`/`live_layout`/`cursor_position`/the strip exactly as the checklist was | `ui::hang_rows` (`src/ui/layout.rs`) |
-| Seeding, persisting, the `/settings` apply, `ALTER_ZERO_TIPS` | `src/tui/bootstrap.rs`, `src/tui/settings.rs`, `src/tui/config.rs` |
+| Seeding (the walk's cursor and the program's name), persisting, the `/settings` apply, `ALTER_ZERO_TIPS` | `src/tui/bootstrap.rs`, `src/tui/settings.rs`, `src/tui/config.rs` |
 
 The checklist and the tip share one slot, so they share one row count:
 `strip_rows`/`live_height`/`live_layout`/`input_box` take the **hanging
@@ -161,14 +170,16 @@ only the strip's height — which the flow re-signs on by itself.
 ## Testing
 
 Unit: `src/tips.rs` (the slot arithmetic at the delay and rotation edges,
-the catalog rules above, the lenient `tips.json` parse and its defaults),
+the catalog rules above, the command-line tips named as the program was
+run, the lenient `tips.json` parse and its defaults),
 `src/app/tests/tips.rs` (no tip before the delay or unseeded, the draw and
 the cursor, one tip per slot, the next turn's next tip, the cursor held by a
 turn that ended early, every hiding condition — a modal and an overlay
 included — the same tip back after a hide), `src/settings/tests.rs` (the
 row: label, default, cycle, never in `settings.json`), `src/ui/tests/tips.rs`
-(the row's text and dim dress, the wrap, the height threading through the
-live region, the strip and a picker's strip above itself).
+(the row's text and dim dress, the program's name in it, the wrap, the
+height threading through the live region, the strip and a picker's strip
+above itself).
 
 `scripts/smoke.sh` Phase 125 drives the binary: `ALTER_ZERO_TIPS=0` keeping
 a turn tipless and `tips.json` unwritten; on a fresh config home no tip in a

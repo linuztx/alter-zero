@@ -190,10 +190,11 @@ does not list a matching value, extracts,
 copies the binary into `~/.local/bin` (`ALTER_ZERO_INSTALL_DIR` or `--dir`
 for elsewhere) beside any old one and moves it into place so a running
 `alter-zero` keeps its mapped file and the new one appears whole, runs the
-installed binary's `--version` as the last check, and ends with what to do
-next — the PATH line for the user's own shell when the directory is not on
-it, and how to uninstall. It never prompts: under `curl | sh` its stdin
-*is* the script.
+installed binary's `--version` as the last check, links `az` beside it
+where that name is free (`docs/distribution/command-name.md`), and ends with
+what to do next — the command to start it with, the PATH line for the user's
+own shell when the directory is not on it, and how to uninstall. It never
+prompts: under `curl | sh` its stdin *is* the script.
 
 It is POSIX `sh`, not bash — no arrays, no `local`, no `[[`, and no bare
 `$name` touching a multibyte character — because the pipe target is
@@ -216,7 +217,16 @@ that the selftest points `ALTER_ZERO_INSTALL_BASE_URL` at, so every path
 through the installer runs against real archives with no network: the
 latest and a pinned release, a re-install over itself, a release with no
 asset for the machine, a tampered checksum (nothing installed, and the
-output says so), `--help`, an unknown flag, and a byte-level scan for the
+output says so), the `az` link — added, kept on a re-install (beside an `az`
+that came later too, naming whichever runs), withheld beside another
+program's `az` on `PATH` but added beside another install's,
+never laid over a file or any other link in the directory, and taken back by
+`--no-az` or `ALTER_ZERO_INSTALL_AZ` set to any spelling of off — on a `PATH`
+of the installer's tools alone, `--help`, an unknown
+flag or one missing its value (`main` sets the looks up before it reads an
+option, since `fail` prints in them: called first, it died under `set -u`
+on `red: parameter not set`, exit 2, instead of naming the option), and a
+byte-level scan for the
 one shape bash 3.2 misreads — a bare `$name` touching a non-ASCII byte:
 `$dim` against `·` asked macOS's `/bin/sh` for a variable named `dim` plus
 the first byte of `·`, and `set -u` aborted the install there.
@@ -245,7 +255,9 @@ processor environment: an emulated PowerShell still selects the native ZIP.
 If the release lacks that ZIP, it stops rather than falling back to an
 emulated build. An MSI would add another artifact, and a raw `.exe` download
 would leave PATH setup to the user. WSL continues to use `install.sh` and the
-Linux archive.
+Linux archive. Beside `alter-zero.exe` it makes `az.exe`, a hard link made
+again on every install, where no other `az` answers
+(`docs/distribution/command-name.md`).
 
 Like `install.sh`, the script reads the `/releases/latest` redirect rather
 than calling the GitHub API. `ALTER_ZERO_VERSION` pins a tag (with or without

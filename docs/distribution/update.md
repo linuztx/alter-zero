@@ -100,11 +100,14 @@ reply — so the two cards under the banner are one design. The body says four
 things and stops: the release and the running version, the release page
 (`update::release_page_url`, a real link in a terminal that draws them —
 `docs/rendering/links.md`), the command that installs it, and the off switch. That
-command is `alter-zero update` unless a JavaScript package manager installed
-the binary: then it is the manager's own — `npm install -g
-@linuztx/alter-zero@latest` and kin, `update::update_command` over
-`update::package_manager(current_exe)` (`docs/distribution/npm.md` *Updating*) — because
-`alter-zero update` refuses such an install. There is no self-updater on
+command is `{bin} update` — the program named as it was run, `az update` for
+a session started as `az` (`docs/cli/cli.md` *The program's name*) — unless a
+JavaScript package manager installed the binary: then it is the manager's
+own — `npm install -g @linuztx/alter-zero@latest` and kin,
+`update::update_command(bin, update::package_manager(exe))`, where `exe` is
+the running binary with links resolved, as the subcommand reads it below
+(`docs/distribution/npm.md` *Updating*) — because `alter-zero update`
+refuses such an install. There is no self-updater on
 native Windows: the notice points to the Windows ZIP on the linked release
 page instead of offering a command. Use the ZIP for your architecture, or
 rerun the PowerShell installer.
@@ -196,9 +199,11 @@ The subcommand is routed at the same pre-TUI boundary as `mcp`
 nothing — `alter-zero update now` is a usage error, not a guess. It runs in
 cooked mode before the runtime and the terminal exist, prints as it goes, and
 exits `0` when the binary is already the newest release or the installer
-finished, `1` when it could not check, fetch or install. On native Windows
-it exits `1`, points to the latest release's ZIP and gives source-build
-instructions. It fetches nothing.
+finished, `1` when it could not check, fetch or install. A problem line
+leads with the command as it was typed (`az update: …`); a release is named
+by the package (`alter-zero v0.2.0 is out`), as `--version` names it. On
+native Windows it exits `1`, points to the latest release's ZIP and gives
+source-build instructions. It fetches nothing.
 
 ```
 $ alter-zero update
@@ -207,7 +212,12 @@ alter-zero v0.2.0 is out — this is v0.1.0. Installing it over /home/me/.local/
   …the installer's own output…
 ```
 
-What it does, in order:
+What it does, in order, to the binary it runs from with links resolved
+(`tui::update_cli::running_binary`): Linux's `current_exe` reads through a
+link already, but macOS's names the path the program was started by, so
+through an `az` link in another directory every judgement below — the
+build directory, the package manager, the directory to install into —
+would be made about the link, and the release would land beside it.
 
 1. **Refuses a build directory.** `update::is_cargo_build_dir` recognises
    `…/target/debug/alter-zero`, `…/target/release/alter-zero` and
@@ -241,8 +251,11 @@ What it does, in order:
    `v{latest}`, the tag the check resolved, so the two halves cannot disagree
    about which release is newest; `ALTER_ZERO_INSTALL_BASE_URL` = the same
    repository the check read. The installer's checksum verification, the
-   platform pick and the `PATH` advice are unchanged — the subcommand adds no
-   second install path.
+   platform pick, the `az` link and the `PATH` advice are unchanged — the
+   subcommand adds no second install path. Everything else in the caller's
+   environment reaches the installer too, so an `ALTER_ZERO_INSTALL_AZ=0`
+   exported in a shell profile keeps `az` away on every update
+   (`docs/distribution/command-name.md`).
 
 The subcommand ignores `ALTER_ZERO_UPDATE_CHECK`: that variable silences the
 *automatic* check, and an explicit command is the user's own request.
@@ -296,4 +309,9 @@ records its day.
   exit `1`, the binary left as it was, and its card naming that command),
   and against
   `v9.9.9` — the copy replaced by the served archive's binary (a new inode)
-  and still answering `--version`, since the fake release is this build.
+  and still answering `--version`, since the fake release is this build,
+  with `az` laid down beside it (or, where another program's `az` is on
+  `PATH`, left to that one and named) — then as `az update` through a link
+  beside the copy: installed over the binary's own directory, `pwd -P`'s,
+  with the link kept and running the new binary
+  (`docs/distribution/command-name.md`).

@@ -142,6 +142,7 @@ _ZN10alter_zero2ui4menu16skill_menu_lines17h*
 _ZN10alter_zero2ui4menu18command_menu_lines17h*
 _ZN10alter_zero2ui4menu9band_rows17h*
 _ZN10alter_zero2ui4menu9menu_rows17h*
+_ZN10alter_zero2ui4tips16status_tip_lines17h*
 _ZN10alter_zero2ui4tips8tip_rows17h*
 _ZN10alter_zero2ui4wrap11clamp_spans17h*
 _ZN10alter_zero2ui4wrap4cols17h*
@@ -294,6 +295,7 @@ _ZN10alter_zero3ask8AskTimer3new17h*
 _ZN10alter_zero3ask8AskTimer4tick17h*
 _ZN10alter_zero3cli5parse17h*
 _ZN10alter_zero3cli6one_of17h*
+_ZN10alter_zero3cli8bin_name17h*
 _ZN10alter_zero3llm10classifier14verdict_config17h*
 _ZN10alter_zero3llm10classifier16SafetyClassifier3new17h*
 _ZN10alter_zero3llm11antigravity11set_setting17h*
@@ -517,6 +519,7 @@ _ZN10alter_zero3tui7plugins18plugin_mcp_entries17h*
 _ZN10alter_zero3tui7plugins42_$LT$impl$u20$alter_zero..tui..Session$GT$20report_plugin_errors17h*
 _ZN10alter_zero3tui7startup11resolve_cli17h*
 _ZN10alter_zero3tui7startup11system_text17h*
+_ZN10alter_zero3tui7startup8bin_name17h*
 _ZN10alter_zero3tui7workers16TranscriptWorker4send17h*
 _ZN10alter_zero3tui7workers23spawn_transcript_worker17h*
 _ZN10alter_zero3tui8recorder15SessionRecorder17selection_pending17h*
@@ -878,6 +881,7 @@ _ZN3std4sync4mpmc4list16Channel$LT$T$GT$10start_recv17h*
 _ZN3std4sync4mpmc4list16Channel$LT$T$GT$4recv17h*
 _ZN3std4sync4mpmc4list16Channel$LT$T$GT$4recv28_$u7b$$u7b$closure$u7d$$u7d$17h*
 _ZN3std4sync4mpmc5array16Channel$LT$T$GT$4recv17h*
+_ZN3std4sync4mpmc5array16Channel$LT$T$GT$4recv28_$u7b$$u7b$closure$u7d$$u7d$17h*
 _ZN3std4sync4mpmc5array16Channel$LT$T$GT$4send17h*
 _ZN3std4sync4mpmc5waker9SyncWaker6notify17h*
 _ZN3std4sync4mpmc5waker9SyncWaker8register17h*
@@ -1021,6 +1025,7 @@ _ZN4core3ptr78drop_in_place$LT$core..option..Option$LT$ratatui_widgets..block..B
 _ZN4core3ptr78drop_in_place$LT$winnow..error..ErrMode$LT$winnow..error..ContextError$GT$$GT$17h*
 _ZN4core3ptr80drop_in_place$LT$alloc..vec..Vec$LT$alter_zero..stream..event..RoundCall$GT$$GT$17h*
 _ZN4core3ptr82drop_in_place$LT$alloc..vec..Vec$LT$alter_zero..subagents..AgentDefinition$GT$$GT$17h*
+_ZN4core3ptr82drop_in_place$LT$alloc..vec..drain..Drain$LT$std..sync..mpmc..waker..Entry$GT$$GT$17h*
 _ZN4core3ptr83drop_in_place$LT$core..iter..adapters..flatten..Flatten$LT$std..fs..ReadDir$GT$$GT$17h*
 _ZN4core3ptr84drop_in_place$LT$alloc..vec..into_iter..IntoIter$LT$serde_json..value..Value$GT$$GT$17h*
 _ZN4core3ptr85drop_in_place$LT$toml..map..Map$LT$alloc..string..String$C$toml..value..Value$GT$$GT$17h*
@@ -1441,8 +1446,9 @@ _ZN10alter_zero6stream5dummy7DummyAi8with_ask17h*
 _ZN10alter_zero6stream6source11ReplySource11agent_model17h*
 _ZN10alter_zero6stream6source11ReplySource13system_prompt17h*
 _ZN10alter_zero6stream6source11ReplySource16tool_definitions17h*
-_ZN3std4sync4mpmc5array16Channel$LT$T$GT$4recv28_$u7b$$u7b$closure$u7d$$u7d$17h*
-_ZN4core3ptr82drop_in_place$LT$alloc..vec..drain..Drain$LT$std..sync..mpmc..waker..Entry$GT$$GT$17h*
+_ZN3std3sys3pal4unix5futex10futex_wake17h*
+_ZN3std4sync4mpmc5waker5Waker6notify17h*
+_ZN79_$LT$alloc..vec..drain..Drain$LT$T$C$A$GT$$u20$as$u20$core..ops..drop..Drop$GT$4drop17h*
 _ZN80_$LT$alter_zero..settings..SessionSettings$u20$as$u20$core..default..Default$GT$7default17h*
 _ZN94_$LT$alter_zero..stream..dummy..DummyAi$u20$as$u20$alter_zero..stream..source..ReplySource$GT$10model_name17h*
 [with plugins]

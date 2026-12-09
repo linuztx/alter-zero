@@ -526,8 +526,8 @@ fn update_card_keeps_every_character_at_all_widths_and_shares_the_telemetry_chro
     };
     // The card's own command, and the longest a package manager names.
     for command in [
-        update_command(None),
-        update_command(Some(PackageManager::Npm)),
+        update_command("alter-zero", None),
+        update_command("alter-zero", Some(PackageManager::Npm)),
     ] {
         let expected = compact(&format!(
             "Update available{}",
@@ -555,7 +555,7 @@ fn update_card_keeps_every_character_at_all_widths_and_shares_the_telemetry_chro
         "0.1.0",
         "0.2.0",
         DEFAULT_REPO_URL,
-        &update_command(None),
+        &update_command("alter-zero", None),
     );
     assert!(
         wide.iter().all(|line| line.width() <= 78),
@@ -586,7 +586,7 @@ fn update_card_uses_the_active_theme_for_title_border_and_commands() {
                 "0.1.0",
                 "0.2.0",
                 DEFAULT_REPO_URL,
-                &crate::update::update_command(None),
+                &crate::update::update_command("alter-zero", None),
             );
             let span_for = |needle: &str| {
                 lines

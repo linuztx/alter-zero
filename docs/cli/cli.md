@@ -176,16 +176,19 @@ The grammar (`cli::parse`):
 
 ### The `--help` page
 
-One renderer, two pages: `cli::help(HelpPage::Main, style)` and
-`cli::help(HelpPage::Mcp, style)` each build a `HelpDoc` — a title, a
-description, the `Usage:` lines, and the sections' rows — and render it
-the way clap and cargo do, so a reader who knows any Rust CLI knows where
-to look:
+One renderer, three pages: `cli::help(page, style, bin)` renders
+`HelpPage::Main`, `HelpPage::Mcp` or `HelpPage::Plugin` from its `HelpDoc` —
+a title, a description, the `Usage:` lines, and the sections' rows — the
+way clap and cargo do, so a reader who knows any Rust CLI knows where to
+look. `bin` is the command as it was run (*The program's name*, below):
+
+
 
 - **The title is `Alter Zero`** — `crate::APP_NAME`, the one place the
   app's name lives — on the first line, wearing the *heading* style: the
-  page names the product, and `alter-zero` below it names the binary. The
-  `mcp` page is titled by its command, `alter-zero mcp`, in the same style.
+  page names the product, and the command below it (`az`, `alter-zero`)
+  names the binary. The `mcp` page is titled by its command, `az mcp`, in
+  the same style.
 - **The description** is the line under it, and it describes the
   *invocation*, not the product: `Starts an interactive session by
   default; with -p, answers once and exits.` Both references write this
@@ -197,9 +200,9 @@ to look:
   One line, since it is the first thing read and a paragraph there is a
   paragraph skipped, and under 80 columns like everything else
   (`main_help_fits_eighty_columns` pins it).
-- **`Usage:`** is inline, the way clap prints it — `Usage: alter-zero
+- **`Usage:`** is inline, the way clap prints it — `Usage: az
   [OPTIONS] [PROMPT]` — with each further form on its own line indented to
-  the first (seven spaces). The command words (`alter-zero`, `mcp`) are
+  the first (seven spaces). The command words (`az`, `mcp`) are
   *literals*; the bracketed and angled parts are *placeholders*.
 - **Sections** — `Commands:`, `Arguments:`, `Options:` — each a heading
   over rows of `  {literal}{placeholder}   {description}`: two columns of
@@ -244,11 +247,46 @@ Usage: alter-zero [OPTIONS] [PROMPT]
 For more information, try '--help'.
 ```
 
-`cli::usage_error(page, message, style)` renders it — the `error:` lead,
-the page's own `Usage:` block, the pointer at `--help` — and the `mcp`
-page's grammar errors take the same shape over its six usage lines, the
-`plugin` page's over its ten (`docs/extensions/plugins.md` *From a shell*). Exit
-`2`, on stderr, as before.
+`cli::usage_error(page, message, style, bin)` renders it — the `error:`
+lead, the page's own `Usage:` block naming the command as it was run, the
+pointer at `--help` — and the `mcp` page's grammar errors take the same
+shape over its six usage lines, the `plugin` page's over its ten
+(`docs/extensions/plugins.md` *From a shell*). Exit `2`, on stderr, as
+before.
+
+### The program's name
+
+Every page and line that tells the user what to type names the command
+**as it was run**: `cli::bin_name(argv[0])` is `argv[0]`'s basename without
+the platform's executable suffix (Windows' `az.exe` is the `az` that was
+typed, the suffix matched in any case), falling back to `alter-zero` when
+there is none. The installer puts `az` beside `alter-zero`
+(`docs/distribution/command-name.md`), so one binary answers to both, and
+the name the user typed is the one sure to be on their `PATH`.
+
+- **The pages.** `az --help` reads `Usage: az [OPTIONS] [PROMPT]`,
+  `az mcp --help` is titled `az mcp`, and a usage error's `Usage:` block
+  names `az`. The pages' source writes the name as a token, `{bin}`
+  (`cli::PROGRAM`), that `help` and `usage_error` replace — never as the
+  literal, so a path that merely contains it (`~/.alter-zero/mcp.json`)
+  keeps it, and never inside a row's cell, whose width sets the page's
+  columns (`the_pages_name_the_program_as_it_was_run` pins both). A usage
+  error's message is printed as given: it quotes what the user typed.
+- **The hints.** The exit hint (`az --resume …`), the no-terminal error,
+  `--resume`'s unknown-id error, the `mcp` and `plugin` subcommands'
+  next-step lines, the `update` subcommand's problem lines, the update
+  card's `az update` (`docs/distribution/update.md`), a headless run's
+  untrusted-hooks warning and herdr's resume command
+  (`docs/cli/herdr.md`) all take the name from one boundary helper,
+  `tui::startup::bin_name`. The spinner tips that show a command line
+  (`Run az --continue …`) take it from `App::set_program_name`, which the
+  boundary seeds from that helper (`docs/screen/tips.md`). One hint spells
+  out `alter-zero`: an MCP server's sign-in hint
+  (`alter-zero mcp add … --client-secret`), worded on the backend thread,
+  far from the boundary, in a name every install has.
+- **The version line names the package**, whatever ran it:
+  `az --version` prints `alter-zero 0.x.y`, the way `rg --version` prints
+  `ripgrep`, and the `update` subcommand names a release the same way.
 
 ### The pure `cli` module (src/cli.rs)
 
@@ -301,16 +339,17 @@ page's grammar errors take the same shape over its six usage lines, the
   read: `system_prompt_file_text` turns the bytes into the text, refusing
   a file over `SYSTEM_PROMPT_FILE_MAX_BYTES` (1 MiB), not UTF-8, or blank,
   and `system_prompt_file_unreadable` words a file that could not be read.
-- `help(page, style)` / `usage_error(page, message, style)` — the two
-  pages above, in either style; `colour_enabled(no_color, term)` the
-  colour rule.
+- `help(page, style, bin)` / `usage_error(page, message, style, bin)` —
+  the pages above, in either style, naming the command `bin`;
+  `colour_enabled(no_color, term)` the colour rule.
 - `resume_hint(bin, id, dir)` — the exit hint exactly as shown above (two
   lines, no indent). `dir` is the session's directory when the shell is not
   in it, and the command then reads `{bin} -C {dir} --resume {id}`, the
   directory quoted for a POSIX shell when it needs it
   (`docs/sessions/worktree.md`). `bin_name(arg0)` derives the printed program name from how the
-  user actually invoked it (a renamed or symlinked install echoes the name
-  that was run), falling back to `alter-zero`.
+  user actually invoked it (`az`, a renamed or symlinked install echoes the
+  name that was run, without Windows' `.exe`), falling back to `alter-zero`
+  (*The program's name*).
 
 ### The boundary (src/tui/startup.rs, main.rs)
 
@@ -435,9 +474,12 @@ page's grammar errors take the same shape over its six usage lines, the
   title `Alter Zero` first, the `mcp` page's title and six usage lines;
   the ANSI rendering stripped of escapes equal to the plain one, the
   title/headings carrying the heading escape and `alter-zero` the bold
-  one; `usage_error`'s three-part shape; `colour_enabled`'s three rules;
-  `resume_hint` matches the printed shape; `bin_name` basenames a path and
-  falls back on `None`/empty. The system prompt flags parse to
+  one; `usage_error`'s three-part shape; every page and usage error
+  rendered for `az` naming `az` and keeping `~/.alter-zero/mcp.json`, no
+  token left and none in a row's cell, a typed message left as given;
+  `colour_enabled`'s three rules; `resume_hint` matches the printed shape;
+  `bin_name` basenames a path, drops an injected executable suffix in any
+  case (`strip_exe_suffix`) and falls back on `None`/empty. The system prompt flags parse to
   `SystemText` separate and `=`-attached, combine across the pairs, and
   refuse a pair, a repeat, a missing or blank value and a dash-leading one
   (with its hint); the file helpers' four outcomes; the page's long-cell
@@ -454,7 +496,11 @@ page's grammar errors take the same shape over its six usage lines, the
   quote hint; a prompt with the bare picker is refused; a system prompt
   flag with no value, both flags of a pair, or a blank value exits 2, and
   a `-file` flag naming a file that cannot be read exits 1 with its line
-  before any interface starts.
+  before any interface starts. Run through a link named `az` (Unix), every
+  page and usage error names `az` — one found after parsing included —
+  while `--version` still prints `alter-zero {version}`;
+  `tests/plugin_cli.rs` checks the `plugin` page and its next-step lines
+  the same way.
 - `scripts/smoke.sh` Phase 61 (the I/O boundary): quitting a session that
   recorded a turn prints `Resume this session with:` + a `--resume {id}`
   line whose id names the rollout file; `--continue` relaunches straight

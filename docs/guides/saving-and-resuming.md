@@ -19,7 +19,7 @@ Zero prints it when you quit:
 
 ```text
 Resume this session with:
-alter-zero --resume 18ed75c49fd574ee-28d6
+az --resume 18ed75c49fd574ee-28d6
 ```
 
 The files are plain text and are never deleted for you, so they hold
@@ -33,9 +33,9 @@ sessions' images are removed first.
 | Where you are | How |
 | --- | --- |
 | In the app | `/resume`, then pick a conversation |
-| Starting up, to continue the latest conversation in this directory | `alter-zero -c` |
-| Starting up, choosing from a list | `alter-zero -r` |
-| Starting up, with the id from the exit hint | `alter-zero -r 18ed75c49fd574ee-28d6` |
+| Starting up, to continue the latest conversation in this directory | `az -c` |
+| Starting up, choosing from a list | `az -r` |
+| Starting up, with the id from the exit hint | `az -r 18ed75c49fd574ee-28d6` |
 
 The `/resume` picker lists the conversations recorded in this directory, most
 recently updated first, one line each: how long ago it was updated (or
@@ -82,12 +82,12 @@ archived conversation; put it back first, or give `-r` its file's path.
 
 `-r` also accepts a unique start of an id, or a session file's path. To send a
 message straight into the conversation you reopen, add it after the id. `-r`
-takes the word after it as the id, so `alter-zero -r "fix the bug"` looks for a
+takes the word after it as the id, so `az -r "fix the bug"` looks for a
 session with that id:
 
 ```bash
-alter-zero -c "now update the changelog"
-alter-zero -r 18ed75c49fd574ee-28d6 "where did we leave the migration?"
+az -c "now update the changelog"
+az -r 18ed75c49fd574ee-28d6 "where did we leave the migration?"
 ```
 
 What a resumed conversation brings back:
@@ -129,7 +129,7 @@ was:
 | **q**, **Ctrl+C** | Quit |
 
 Nothing is sent, changed or saved while the notice is up. A message given on
-the command line (`alter-zero -c "now update the changelog"`) waits in the
+the command line (`az -c "now update the changelog"`) waits in the
 composer until the conversation opens here, or until **n** starts a new one
 to send it in. A headless run (`-p`) can't wait, so it stops with an error
 naming the conversation instead.

@@ -249,20 +249,20 @@ the list.
 
 ## Command-line options
 
-`alter-zero --help` prints:
+`az --help` prints:
 
 ```text
-Usage: alter-zero [OPTIONS] [PROMPT]
-       alter-zero -p [OPTIONS] [PROMPT]
-       alter-zero mcp <COMMAND>
-       alter-zero plugin <COMMAND>
-       alter-zero update
+Usage: az [OPTIONS] [PROMPT]
+       az -p [OPTIONS] [PROMPT]
+       az mcp <COMMAND>
+       az plugin <COMMAND>
+       az update
 
 Commands:
   mcp                            Manage MCP servers in the user config file —
-                                 see alter-zero mcp --help
+                                 see az mcp --help
   plugin                         Install and manage plugins and marketplaces —
-                                 see alter-zero plugin --help
+                                 see az plugin --help
   update                         Install the newest release over this binary,
                                  if one is out (the checksum-verified installer)
 
@@ -300,23 +300,23 @@ Print mode:
 Some examples:
 
 ```bash
-alter-zero "fix the failing test"            # start with a first message
-alter-zero -c                                # continue the last conversation here
-alter-zero -c "now review the changes"       # ...and send it a message
-alter-zero -r                                # pick a conversation to resume
-alter-zero --resume 18ed75c49fd574ee-28d6    # resume one by its id
-alter-zero -C ~/projects/api                 # work in another directory
-alter-zero --permission-mode manual          # ask before everything, this run only
+az "fix the failing test"            # start with a first message
+az -c                                # continue the last conversation here
+az -c "now review the changes"       # ...and send it a message
+az -r                                # pick a conversation to resume
+az --resume 18ed75c49fd574ee-28d6    # resume one by its id
+az -C ~/projects/api                 # work in another directory
+az --permission-mode manual          # ask before everything, this run only
 ```
 
 The subcommands have their own pages:
 
-- `alter-zero mcp` adds, lists and removes MCP servers:
+- `az mcp` adds, lists and removes MCP servers:
   [MCP servers](using-mcp-servers.md#manage-servers-from-the-command-line).
-- `alter-zero plugin` installs and manages plugins and marketplaces:
+- `az plugin` installs and manages plugins and marketplaces:
   [Plugins](using-plugins.md#manage-plugins-from-the-command-line).
-- `alter-zero update` installs the newest release on Linux and macOS. On Windows it gives manual update instructions: [Update Alter Zero](updating.md).
-- `alter-zero -p` answers one prompt with no screen:
+- `az update` installs the newest release on Linux and macOS. On Windows it gives manual update instructions: [Update Alter Zero](updating.md).
+- `alter-zero -p` answers one prompt with no screen, for a script or a CI job:
   [Scripting and CI](scripting-and-ci.md).
 
 Settings you can pass as environment variables are listed in

@@ -41,6 +41,23 @@ impl App {
         self.tip_cursor
     }
 
+    /// Name the program as it was run (`cli::bin_name` at the boundary, the
+    /// [`seed_tips`](App::seed_tips) pattern), for the tips that show a
+    /// command line: `az` turns `Run alter-zero update …` into
+    /// `Run az update …`.
+    pub fn set_program_name(&mut self, name: impl Into<String>) {
+        self.program_name = Some(name.into());
+    }
+
+    /// The name the program was run as, `alter-zero` until
+    /// [`set_program_name`](App::set_program_name) says otherwise.
+    #[must_use]
+    pub fn program_name(&self) -> &str {
+        self.program_name
+            .as_deref()
+            .unwrap_or(crate::cli::FULL_NAME)
+    }
+
     /// The tip hanging off the status line right now, if any: the one the
     /// turn last drew, while nothing hides it. `None` idle, before the
     /// delay, and under every rule `tip_slot_open` names — checked here as

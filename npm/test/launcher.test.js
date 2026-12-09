@@ -185,6 +185,20 @@ describe('the libc read', () => {
   });
 });
 
+describe('the command name', () => {
+  test("is the name the launcher was run as, without its own file's .js", () => {
+    assert.equal(launcher.commandName('/usr/local/bin/alter-zero'), 'alter-zero');
+    assert.equal(launcher.commandName('/home/me/.local/bin/az'), 'az');
+    assert.equal(launcher.commandName('/usr/lib/node_modules/@linuztx/alter-zero/bin/alter-zero.js'), 'alter-zero');
+  });
+
+  test('falls back to alter-zero when there is no name to read', () => {
+    assert.equal(launcher.commandName(undefined), 'alter-zero');
+    assert.equal(launcher.commandName(''), 'alter-zero');
+    assert.equal(launcher.commandName('/somewhere/.js'), 'alter-zero');
+  });
+});
+
 describe('locate', () => {
   const locateIn = (install, overrides = {}) =>
     launcher.locate({
@@ -359,6 +373,26 @@ describe('the launcher', { skip: HOST === null && 'no platform package for this 
     assert.equal(result.stdout, 'alter-zero\n', result.stderr);
   });
 
+  // A link the user made, `az` (docs/guides/installation.md *The az
+  // command*): the binary names itself as it was run, so it must be handed
+  // that name, as a direct run through the link would hand it.
+  test('run through a link named az, names the binary `az`', () => {
+    const install = fakeInstall({ binary: { symlink: '/bin/sh' } });
+    const az = path.join(install.root, 'az');
+    fs.symlinkSync(install.entry, az);
+    const result = run(az, ['-c', 'echo "$0"']);
+    assert.equal(result.stdout, 'az\n', result.stderr);
+  });
+
+  test('run through a link named az, says az when it cannot go on', () => {
+    const install = fakeInstall({ binary: null });
+    const az = path.join(install.root, 'az');
+    fs.symlinkSync(install.entry, az);
+    const result = run(az, ['--version']);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /^az: /);
+  });
+
   test(
     'becomes the binary, leaving no Node process behind',
     { skip: typeof process.execve !== 'function' && 'this Node has no process.execve' },
@@ -481,6 +515,17 @@ describe('the spawn fallback', { skip: HOST === null && 'no platform package for
     const install = fakeInstall({ binary: { symlink: '/bin/sh' } });
     const result = run(harness(install), ['-c', 'echo "$0 $PPID"']);
     assert.equal(result.stdout, `alter-zero ${result.pid}\n`, result.stderr);
+  });
+
+  test('runs the binary as a child under the name it is given', () => {
+    const install = fakeInstall({ binary: { symlink: '/bin/sh' } });
+    const file = path.join(install.root, 'named.js');
+    fs.writeFileSync(
+      file,
+      `require(${JSON.stringify(install.entry)}).launch(${JSON.stringify(install.bin)}, process.argv.slice(2), { execve: null, argv0: 'az' });\n`,
+    );
+    const result = run(file, ['-c', 'echo "$0"']);
+    assert.equal(result.stdout, 'az\n', result.stderr);
   });
 
   test('relays SIGTERM to the binary and dies of it too', async () => {

@@ -8,14 +8,14 @@ in to with OAuth.
 
 ## Add a server
 
-The quickest way is `alter-zero mcp add`, run from your shell:
+The quickest way is `az mcp add`, run from your shell:
 
 ```bash
 # A remote server, by URL
-alter-zero mcp add deepwiki --url https://mcp.deepwiki.com/mcp
+az mcp add deepwiki --url https://mcp.deepwiki.com/mcp
 
 # A program Alter Zero starts, with an environment variable
-alter-zero mcp add everything -e API_KEY=xxx -- npx -y @modelcontextprotocol/server-everything
+az mcp add everything -e API_KEY=xxx -- npx -y @modelcontextprotocol/server-everything
 ```
 
 Each prints what it added and where it saved it:
@@ -109,7 +109,7 @@ configured, its tools) and the actions that fit its state: **View tools**,
 and **Disable** or **Enable**. Disabling a server is remembered for the current
 directory. **Esc** goes back a page; **Ctrl+C** closes the menu.
 
-`/mcp` can't remove a server. Use `alter-zero mcp remove <name>`, or delete it
+`/mcp` can't remove a server. Use `az mcp remove <name>`, or delete it
 from the file.
 
 ## Sign in to a remote server
@@ -156,18 +156,18 @@ directory. Calls fold into the conversation's tool group as they run, such as
 
 ## Manage servers from the command line
 
-`alter-zero mcp` edits your own `~/.alter-zero/mcp.json` (or the file
+`az mcp` edits your own `~/.alter-zero/mcp.json` (or the file
 `ALTER_ZERO_MCP_FILE` names). It never touches project files, and it doesn't
 connect to anything.
 
 | Command | What it does |
 | --- | --- |
-| `alter-zero mcp add <name> --url <URL>` | Add a remote server. `--transport http` or `sse` pins the transport; `-H "Name: Value"` adds a header (repeatable) |
-| `alter-zero mcp add <name> [-e KEY=VALUE]... -- <command> [args...]` | Add a program to start. `-e` sets an environment variable (repeatable) |
-| `alter-zero mcp add-json <name> '<json>'` | Add an entry written as JSON, in the file's format |
-| `alter-zero mcp list` | List your servers |
-| `alter-zero mcp get <name>` | Show one server, with the values of its environment variables and headers hidden |
-| `alter-zero mcp remove <name>` | Remove a server |
+| `az mcp add <name> --url <URL>` | Add a remote server. `--transport http` or `sse` pins the transport; `-H "Name: Value"` adds a header (repeatable) |
+| `az mcp add <name> [-e KEY=VALUE]... -- <command> [args...]` | Add a program to start. `-e` sets an environment variable (repeatable) |
+| `az mcp add-json <name> '<json>'` | Add an entry written as JSON, in the file's format |
+| `az mcp list` | List your servers |
+| `az mcp get <name>` | Show one server, with the values of its environment variables and headers hidden |
+| `az mcp remove <name>` | Remove a server |
 
 Everything after the command's first word belongs to the command, so
 `mcp add docs npx -y pkg --port 4000` keeps `-y` and `--port`. Put `--` before

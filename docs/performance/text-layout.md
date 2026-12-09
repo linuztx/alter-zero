@@ -164,8 +164,8 @@ names is renamed.
 **The list is in groups, and a group is one run of code.** A linker places
 the sections one input statement matches together, so each `[group]` of the
 list is a statement of its own, in the list's order: `[a configured
-session]` first — everything such a session runs, 1,414 functions — then
-`[a first run]`, the 20 only the offline demo adds, then `[with plugins]`,
+session]` first — everything such a session runs, 1,419 functions — then
+`[a first run]`, the 21 only the offline demo adds, then `[with plugins]`,
 the 126 a session with a plugin on adds. A session keeps resident the
 groups it runs: a configured one the first, one with plugins the first and
 the last, and neither pays for the other's. That is also how a new

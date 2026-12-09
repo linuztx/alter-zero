@@ -27,9 +27,12 @@ pub fn tip_rows(app: &App, width: u16) -> u16 {
 
 /// What the strip draws under the status line for `app` at `width`: the
 /// tip's rows while one shows, else nothing — [`App::tip`] decides, so the
-/// rows reserved and the rows painted come from one answer.
+/// rows reserved and the rows painted come from one answer. A command line
+/// in the tip names the program as it was run ([`App::program_name`]).
 pub(super) fn status_tip_lines(app: &App, width: u16) -> Vec<Line<'static>> {
-    app.tip().map_or_else(Vec::new, |tip| tip_lines(tip, width))
+    app.tip().map_or_else(Vec::new, |tip| {
+        tip_lines(&crate::tips::for_program(tip, app.program_name()), width)
+    })
 }
 
 /// `tip` as the rows hanging off the status line: `  ⎿  Tip: {tip}`, dim

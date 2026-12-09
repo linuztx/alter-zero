@@ -76,11 +76,8 @@ async fn tui_main(startup: Startup, launch_dir: Option<PathBuf>) -> io::Result<(
     let mut term = match InlineViewport::init(ui::LIVE_MIN_HEIGHT) {
         Ok(term) => term,
         Err(err) => {
-            let arg0 = std::env::args().next();
-            eprintln!(
-                "{}",
-                cli::no_terminal_error(&cli::bin_name(arg0.as_deref()), &err.to_string())
-            );
+            let bin = tui::startup::bin_name();
+            eprintln!("{}", cli::no_terminal_error(&bin, &err.to_string()));
             std::process::exit(1);
         }
     };
@@ -95,12 +92,11 @@ async fn tui_main(startup: Startup, launch_dir: Option<PathBuf>) -> io::Result<(
     // session's directory when the shell is not in it, after `-C` or a
     // `/worktree` switch (docs/sessions/worktree.md).
     if let Ok(Some(session_id)) = &result {
-        let arg0 = std::env::args().next();
         let dir = tui::startup::dir_if_moved(launch_dir.as_deref());
         println!(
             "\n{}",
             cli::resume_hint(
-                &cli::bin_name(arg0.as_deref()),
+                &tui::startup::bin_name(),
                 session_id,
                 dir.as_deref().and_then(std::path::Path::to_str),
             )

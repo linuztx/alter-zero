@@ -191,6 +191,11 @@ LABEL org.opencontainers.image.title="Alter Zero · headless Kali" \
       org.opencontainers.image.version="${ALTER_ZERO_VERSION}"
 
 COPY --from=release /opt/release/alter-zero /usr/local/bin/alter-zero
+# `az`, the short command install.sh lays down beside the binary
+# (docs/distribution/command-name.md). Nothing else in the image is called
+# az, and the venv's bin comes first on PATH, so an Azure CLI pip-installed
+# there still wins.
+RUN ln -s alter-zero /usr/local/bin/az
 COPY LICENSE TELEMETRY.md /usr/share/doc/alter-zero/
 
 # /workspace is where you work; /run/alter-zero is where docker/run.sh

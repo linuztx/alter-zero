@@ -2,7 +2,9 @@
 
 `alter-zero -p` (print mode) answers one prompt with no screen: the answer goes
 to stdout, problems to stderr, and the exit status says how it went. Use it
-from a script, a cron job, a Git hook or a CI step.
+from a script, a cron job, a Git hook or a CI step. Scripts call it by its
+full name, which every install has: on a CI runner `az` is often the Azure
+CLI, which GitHub's hosted runners include.
 
 ```bash
 alter-zero -p "Summarize what this repository does in three sentences"

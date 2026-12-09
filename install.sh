@@ -5,12 +5,15 @@
 #
 # Picks the release archive built for this machine (Linux x86_64 or arm64,
 # macOS Intel or Apple silicon), verifies its SHA-256 against the checksum
-# published beside it, and installs the binary to ~/.local/bin. Nothing is
+# published beside it, and installs the binary to ~/.local/bin as alter-zero,
+# with az beside it: a link, added only where no other program answers to az
+# (the Azure CLI's command; docs/distribution/command-name.md). Nothing is
 # installed unless the checksum matches and the binary runs.
 #
 #   ALTER_ZERO_VERSION=v0.1.0 … | sh              # pin a release (default: the latest)
 #   ALTER_ZERO_INSTALL_DIR=/usr/local/bin … | sh   # install somewhere else
-#   … | sh -s -- --version v0.1.0 --dir ~/bin      # the same two, as flags
+#   ALTER_ZERO_INSTALL_AZ=0 … | sh                 # no az (takes back one it added)
+#   … | sh -s -- --version v0.1.0 --dir ~/bin --no-az   # the same three, as flags
 #   … | sh -s -- --help
 #
 # POSIX sh only — no arrays, no `local`, no `[[` — so `sh` on macOS (bash 3.2
@@ -22,6 +25,9 @@ set -eu
 
 REPO="linuztx/alter-zero"
 BIN="alter-zero"
+# The short command: a link to $BIN beside it
+# (docs/distribution/command-name.md).
+SHORT_BIN="az"
 BASE_URL="${ALTER_ZERO_INSTALL_BASE_URL:-https://github.com/$REPO}"
 GLIBC_FLOOR_MINOR=35
 
@@ -49,10 +55,11 @@ setup_looks() {
 	*UTF-8* | *utf-8* | *UTF8* | *utf8*) utf8=1 ;;
 	*) utf8=0 ;;
 	esac
+	# `to` is the arrow between a link and what it names.
 	if [ "$utf8" -eq 1 ]; then
-		arrow='→' tick='✔' cross='✘' bang='!'
+		arrow='→' tick='✔' cross='✘' bang='!' to='→'
 	else
-		arrow='>' tick='+' cross='x' bang='!'
+		arrow='>' tick='+' cross='x' bang='!' to='->'
 	fi
 }
 
@@ -85,7 +92,7 @@ usage() {
 	if [ -f "$0" ]; then
 		sed -n '2,/^set -eu/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
 	else
-		printf 'usage: curl -fsSL https://raw.githubusercontent.com/%s/main/install.sh | sh -s -- [--version vX.Y.Z] [--dir DIR]\n' "$REPO"
+		printf 'usage: curl -fsSL https://raw.githubusercontent.com/%s/main/install.sh | sh -s -- [--version vX.Y.Z] [--dir DIR] [--no-az]\n' "$REPO"
 	fi
 }
 
@@ -207,10 +214,98 @@ pretty() {
 	esac
 }
 
+# falsy VALUE — whether VALUE turns a switch off: 0, false, no or off, in any
+# case, with spaces around. The grammar every ALTER_ZERO_* on/off variable
+# uses, so ALTER_ZERO_INSTALL_AZ=false means what it does to the app's own.
+falsy() {
+	case "$(printf '%s' "$1" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | tr '[:upper:]' '[:lower:]')" in
+	0 | false | no | off) return 0 ;;
+	*) return 1 ;;
+	esac
+}
+
+# is_alter_zero_link PATH — whether PATH is a link to an alter-zero: the
+# installer's own (`alter-zero`, or the absolute path beside it) or another
+# install's, not another program.
+is_alter_zero_link() {
+	case "$(readlink "$1" 2>/dev/null || true)" in
+	"$BIN" | */"$BIN") return 0 ;;
+	*) return 1 ;;
+	esac
+}
+
+# link_short DIR — put az in DIR as a link to the alter-zero beside it, and
+# say in `short` how that went: linked, kept (that link was there already,
+# even where an az has come onto PATH since: main says which of the two
+# runs), taken (another program answers to az, at `short_other`), failed, or off
+# (ALTER_ZERO_INSTALL_AZ off / --no-az, which takes back that link and leaves
+# anything else alone). Never over a file or another link — one to a build
+# of your own included — and never while another az is on PATH: there the
+# link would shadow it, or be shadowed by it. An az on PATH that is a link to
+# an alter-zero is another install's, not another program.
+link_short() {
+	short_path="$1/$SHORT_BIN"
+	short_other=""
+	own=0
+	if [ -L "$short_path" ]; then
+		case "$(readlink "$short_path" 2>/dev/null)" in
+		"$BIN" | "$1/$BIN") own=1 ;;
+		esac
+	fi
+	if [ "$own" -eq 1 ]; then
+		if [ "$want_short" = 0 ]; then
+			rm -f "$short_path" 2>/dev/null || true
+			short=off
+		else
+			short=kept
+		fi
+		return 0
+	fi
+	if [ "$want_short" = 0 ]; then
+		short=off
+		return 0
+	fi
+	if [ -e "$short_path" ] || [ -L "$short_path" ]; then
+		short=taken short_other="$short_path"
+		return 0
+	fi
+	found=$(command -v "$SHORT_BIN" 2>/dev/null || true)
+	if [ -n "$found" ] && ! is_alter_zero_link "$found"; then
+		short=taken short_other="$found"
+		return 0
+	fi
+	if ln -s "$BIN" "$short_path" 2>/dev/null; then
+		short=linked
+	else
+		short=failed
+	fi
+}
+
+# hidden_short — the first az on PATH that is not a link to an alter-zero:
+# the one an az link that comes before it hides. Absolute entries only;
+# prints nothing when there is none.
+hidden_short() {
+	printf '%s\n' "$PATH" | tr ':' '\n' | while IFS= read -r entry; do
+		case "$entry" in
+		/*) ;;
+		*) continue ;;
+		esac
+		candidate="$entry/$SHORT_BIN"
+		if [ -f "$candidate" ] && [ -x "$candidate" ] && ! is_alter_zero_link "$candidate"; then
+			printf '%s\n' "$candidate"
+			break
+		fi
+	done
+}
+
 # ---------------------------------------------------------------------------
 main() {
+	# Before the options: a bad one ends in `fail`, which needs the looks.
+	setup_looks
 	want="${ALTER_ZERO_VERSION:-}"
 	dir="${ALTER_ZERO_INSTALL_DIR:-$HOME/.local/bin}"
+	want_short=1
+	if falsy "${ALTER_ZERO_INSTALL_AZ:-}"; then want_short=0; fi
 	while [ $# -gt 0 ]; do
 		case "$1" in
 		--version | -v)
@@ -225,6 +320,7 @@ main() {
 			shift 2
 			;;
 		--dir=*) dir="${1#--dir=}"; shift ;;
+		--no-az) want_short=0; shift ;;
 		-h | --help)
 			usage
 			exit 0
@@ -233,7 +329,6 @@ main() {
 		esac
 	done
 
-	setup_looks
 	banner
 	need_tools
 	detect_target
@@ -310,10 +405,36 @@ main() {
 	else
 		done_ "Installed" "$(pretty "$dir/$BIN") ${dim}· $reported$reset"
 	fi
+	link_short "$dir"
+	start="$BIN"
+	gone="$(pretty "$dir/$BIN")"
+	case "$short" in
+	linked | kept)
+		done_ "Linked" "$(pretty "$short_path") ${to} $BIN"
+		gone="$gone $(pretty "$short_path")"
+		# Suggest az only where it starts an alter-zero. An az that came after
+		# the link (the Azure CLI, installed later) either runs first, or is
+		# the one the link hides: say which, and how to give the name back.
+		first=$(command -v "$SHORT_BIN" 2>/dev/null || true)
+		if [ -z "$first" ]; then
+			start="$SHORT_BIN"
+		elif is_alter_zero_link "$first"; then
+			start="$SHORT_BIN"
+			hidden=$(hidden_short)
+			if [ -n "$hidden" ]; then
+				note "this link hides $(pretty "$hidden"), later on your PATH: rm $(pretty "$short_path") to run that $SHORT_BIN instead"
+			fi
+		else
+			note "$SHORT_BIN runs $(pretty "$first") here: it comes first on your PATH"
+		fi
+		;;
+	taken) note "$SHORT_BIN is already another program, $(pretty "$short_other"), so it was left alone" ;;
+	failed) note "could not link $(pretty "$short_path") to $BIN" ;;
+	esac
 
 	printf '\n'
 	printf '  %sAlter Zero %s is ready.%s Start it with\n\n' "$bold" "$tag" "$reset"
-	printf '      %s%s%s\n\n' "$cyan" "$BIN" "$reset"
+	printf '      %s%s%s\n\n' "$cyan" "$start" "$reset"
 	printf '  then %s/login%s to connect a provider and %s/model%s to choose a model.\n' "$bold" "$reset" "$bold" "$reset"
 	case ":$PATH:" in
 	*":$dir:"*) ;;
@@ -333,7 +454,7 @@ main() {
 		fi
 		;;
 	esac
-	printf '\n  %sUninstall any time with: rm %s%s\n\n' "$dim" "$(pretty "$dir/$BIN")" "$reset"
+	printf '\n  %sUninstall any time with: rm %s%s\n\n' "$dim" "$gone" "$reset"
 }
 
 main "$@"

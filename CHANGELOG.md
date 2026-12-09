@@ -49,6 +49,18 @@ release heading when a version is cut.
   the highlighted conversation from start to finish, the way **Ctrl+O** shows
   the one you're in, opened where it left off. **Enter** resumes it, and
   **Esc** goes back to the list.
+- **`az` starts Alter Zero.** The install script now adds `az` beside
+  `alter-zero` in `~/.local/bin`, as a link to it, so both names start the
+  same program and an update updates both. `az` is also the Azure CLI's
+  command, so the script adds it only where nothing else answers to that
+  name, and says so when it can't. If you install the Azure CLI later, the
+  next install or update says which `az` runs, and how to give the name back.
+  `--no-az` or `ALTER_ZERO_INSTALL_AZ=0` installs without it, or takes back
+  the one it added. The Windows installer adds `az.exe` the same way, and
+  `ALTER_ZERO_INSTALL_AZ=0` works there too; the container image has `az`
+  as well. npm, the AUR packages, `cargo install` and an archive or ZIP you
+  unpack yourself still install `alter-zero` alone; the installation guide
+  shows how to add `az` there yourself (`docs/guides/installation.md`).
 
 ### Changed
 
@@ -89,6 +101,13 @@ release heading when a version is cut.
   one from the same provider, and **Thread title** in `/settings` (or
   `ALTER_ZERO_THREAD_TITLE=0` for one run) turns titles off. The offline
   demo titles its conversations too (`docs/screen/thread-title.md`).
+- **Help and hints name the command you ran.** Run under another name, such
+  as a link called `az`, the `--help` pages, usage errors, the `mcp` and
+  `plugin` hints, `update`'s messages, the update card and the tips under
+  the status line say `az` instead of `alter-zero`, as the exit hint
+  already did, including through a link to the command an npm install
+  puts on your `PATH`. On Windows the name leaves off `.exe`. `--version`
+  still prints `alter-zero` and the version (`docs/cli/cli.md`).
 
 ### Fixed
 
@@ -107,6 +126,15 @@ release heading when a version is cut.
   command auto mode checks is a small request of its own, and Copilot
   billed every one as a premium request, as if you had sent a message. They
   are now billed as the agent's own work, like its tool calls.
+
+- **The install script explains a mistyped option.** An unknown option, or
+  `--dir` or `--version` with nothing after it, stopped the script with
+  `red: parameter not set`. It now says which option was wrong, and that
+  nothing was installed.
+
+- **`update` replaces the binary a link points to.** On macOS, run through
+  a link in another directory, such as an `az` you linked by hand, it
+  installed the release beside the link instead of over the binary.
 
 ## [0.22.0] - 2026-12-07
 

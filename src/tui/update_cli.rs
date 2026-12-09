@@ -29,6 +29,19 @@ use alter_zero::update;
 
 use super::config;
 
+/// The file this process runs from, with links resolved — the binary the
+/// update replaces and whose install method it judges. Linux's
+/// `current_exe` already reads through a link; macOS's names the path the
+/// program was started by, which through an `az` link in another directory
+/// is the link's, and the update would land beside it
+/// (`docs/distribution/update.md`). A path that no longer resolves (the
+/// binary replaced under a running process) is kept as it was read.
+#[cfg(unix)]
+pub(crate) fn running_binary() -> std::io::Result<std::path::PathBuf> {
+    let exe = std::env::current_exe()?;
+    Ok(std::fs::canonicalize(&exe).unwrap_or(exe))
+}
+
 /// Native Windows has no release installer. Direct users to the ZIP or
 /// their source checkout without making a network request.
 #[cfg(windows)]
@@ -38,7 +51,7 @@ pub(crate) fn run() -> i32 {
         "{} update: self-update is not available on native Windows.\n\
          Download the Windows ZIP from {releases} and replace alter-zero.exe.\n\
          For a source build, run git pull and cargo install --locked --path . in the checkout.",
-        env!("CARGO_PKG_NAME"),
+        super::startup::bin_name(),
     );
     1
 }
@@ -52,9 +65,12 @@ pub(crate) fn run() -> i32 {
 /// progress report.
 #[cfg(unix)]
 pub(crate) fn run() -> i32 {
-    let bin = env!("CARGO_PKG_NAME");
+    // The command as it was typed (`az`, `alter-zero`) leads each problem
+    // line; a release is named by the package's name.
+    let bin = super::startup::bin_name();
+    let package = env!("CARGO_PKG_NAME");
     let current = env!("CARGO_PKG_VERSION");
-    let exe = match std::env::current_exe() {
+    let exe = match running_binary() {
         Ok(path) => path,
         Err(err) => {
             eprintln!("{bin} update: cannot tell where this binary is: {err}");
@@ -73,7 +89,7 @@ pub(crate) fn run() -> i32 {
         eprintln!(
             "{bin} update: {name} installed {} — update it with {name} instead:\n  {}",
             exe.display(),
-            update::update_command(Some(manager))
+            update::update_command(&bin, Some(manager))
         );
         return 1;
     }
@@ -91,11 +107,11 @@ pub(crate) fn run() -> i32 {
         }
     };
     if !update::is_newer(current, &latest) {
-        println!("{bin} {current} is the newest release.");
+        println!("{package} {current} is the newest release.");
         return 0;
     }
     println!(
-        "{bin} v{latest} is out — this is v{current}. Installing it over {}.",
+        "{package} v{latest} is out — this is v{current}. Installing it over {}.",
         dir.display()
     );
     let script = match update::fetch_installer(&repo, current) {

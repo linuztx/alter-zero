@@ -512,9 +512,10 @@ impl Session<'_> {
         }
         if !waiting.is_empty() {
             write(&[core::warning(&format!(
-                "{} not trusted yet, so off for this run — run alter-zero here interactively \
+                "{} not trusted yet, so off for this run — run {} here interactively \
                  to review them",
-                waiting.join(" and ")
+                waiting.join(" and "),
+                super::startup::bin_name()
             ))]);
         }
     }

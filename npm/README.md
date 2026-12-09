@@ -14,7 +14,9 @@ alter-zero
 Runs on **Linux** (x86_64, arm64; glibc 2.35 or newer) and **macOS** (Intel,
 Apple silicon). Node.js is only the installer here: npm picks the one binary
 package that matches your machine, and the `alter-zero` command replaces
-itself with that binary when it starts.
+itself with that binary when it starts. The install script in the repository
+also adds a shorter `az` command; with npm you can
+[add that link yourself](https://github.com/linuztx/alter-zero/blob/main/docs/guides/installation.md#the-az-command).
 
 Without a configured provider, Alter Zero opens an offline demo you can
 explore. Run `/login` to connect a subscription, an API key, or a local model

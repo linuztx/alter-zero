@@ -468,6 +468,9 @@ impl<'t> Session<'t> {
         let tips_file = config::load_tips_file(config::tips_json_path().as_deref());
         settings.tips = tips_file.enabled;
         app.seed_tips(tips_file.next);
+        // A tip that shows a command line names the program as it was run,
+        // like every other hint (docs/cli/cli.md *The program's name*).
+        app.set_program_name(super::startup::bin_name());
         // The status line's first verb is random per session
         // (docs/screen/status-indicator.md *The verb catalog*) — every agent's first
         // turn and the /spinner preview open on it too — unless
