@@ -213,10 +213,20 @@ pretty() {
 	esac
 }
 
+# falsy VALUE — whether VALUE turns a switch off: 0, false, no or off, in any
+# case, with spaces around. The grammar every ALTER_ZERO_* on/off variable
+# uses, so ALTER_ZERO_INSTALL_AZ=false means what it does to the app's own.
+falsy() {
+	case "$(printf '%s' "$1" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | tr '[:upper:]' '[:lower:]')" in
+	0 | false | no | off) return 0 ;;
+	*) return 1 ;;
+	esac
+}
+
 # link_short DIR — put az in DIR as a link to the alter-zero beside it, and
 # say in `short` how that went: linked, kept (that link was there already),
 # taken (another program answers to az, at `short_other`), failed, or off
-# (ALTER_ZERO_INSTALL_AZ=0 / --no-az, which takes back that link and leaves
+# (ALTER_ZERO_INSTALL_AZ off / --no-az, which takes back that link and leaves
 # anything else alone). Never over a file or another link — one to a build
 # of your own included — and never while another az is on PATH: there the
 # link would shadow it, or be shadowed by it. An az on PATH that is a link to
@@ -270,7 +280,8 @@ main() {
 	setup_looks
 	want="${ALTER_ZERO_VERSION:-}"
 	dir="${ALTER_ZERO_INSTALL_DIR:-$HOME/.local/bin}"
-	want_short="${ALTER_ZERO_INSTALL_AZ:-1}"
+	want_short=1
+	if falsy "${ALTER_ZERO_INSTALL_AZ:-}"; then want_short=0; fi
 	while [ $# -gt 0 ]; do
 		case "$1" in
 		--version | -v)

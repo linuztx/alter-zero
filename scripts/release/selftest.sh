@@ -655,6 +655,14 @@ EOF
 			expect_contains "…and starting it as alter-zero" "$OUT" "$starts_full"
 			expect_ok "…but leaves another program's az alone" env PATH="$T/tools" ALTER_ZERO_INSTALL_AZ=0 ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-taken" sh "$CHECKOUT/install.sh"
 			expect_eq "…as it was" "mine" "$("$T/home/bin-taken/az")"
+			# The variable reads as every ALTER_ZERO_* switch does: off is 0,
+			# false, no or off, in any case, with spaces around.
+			expect_ok "ALTER_ZERO_INSTALL_AZ=false installs without az, as 0 does" env PATH="$T/tools" ALTER_ZERO_INSTALL_AZ=false ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-off" sh "$CHECKOUT/install.sh"
+			if [ ! -e "$T/home/bin-off/az" ] && [ ! -L "$T/home/bin-off/az" ]; then pass "…adding no az"; else flunk "…but added $T/home/bin-off/az"; fi
+			expect_ok "…ALTER_ZERO_INSTALL_AZ=1 links it, as by default" env PATH="$T/tools" ALTER_ZERO_INSTALL_AZ=1 ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-off" sh "$CHECKOUT/install.sh"
+			expect_eq "…a link to alter-zero" "alter-zero" "$(readlink "$T/home/bin-off/az")"
+			expect_ok "…and ALTER_ZERO_INSTALL_AZ=' Off ' takes it back" env PATH="$T/tools" ALTER_ZERO_INSTALL_AZ=" Off " ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-off" sh "$CHECKOUT/install.sh"
+			if [ ! -e "$T/home/bin-off/az" ] && [ ! -L "$T/home/bin-off/az" ]; then pass "…removing the link"; else flunk "…but left $T/home/bin-off/az"; fi
 			stop_release
 			base="http://127.0.0.1:$(serve_release "$T/dist-badsum" v0.4.2)"
 			expect_fail "install.sh refuses a download whose checksum does not match" env ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin4" sh "$CHECKOUT/install.sh"

@@ -58,7 +58,9 @@ means:
   take the user's Azure CLI over, behind it the link would never run. The
   installer names the other one and ends with `Start it with alter-zero`.
 - **`ALTER_ZERO_INSTALL_AZ=0`** or **`--no-az`** installs without it, and takes
-  back an `az` that is a link to `alter-zero`; anything else stays.
+  back an `az` that is a link to `alter-zero`; anything else stays. The
+  variable reads as every `ALTER_ZERO_*` switch does (`falsy`): `0`, `false`,
+  `no` or `off`, in any case, turn it off.
   `alter-zero update` runs the installer in the caller's environment, so the
   variable exported in a shell profile keeps `az` away for good. Without it,
   an update links `az` beside an install that predates it, where the name is
@@ -137,8 +139,9 @@ link instead of over the binary (`docs/distribution/update.md`).
   `PATH` keeps the name, and the installer names it; a file, a link that
   leads nowhere and a link to a build of one's own in the directory are left
   as they were; another install's link on `PATH` does not hold the name;
-  `--no-az` installs without it, and `ALTER_ZERO_INSTALL_AZ=0` takes back the
-  installer's own link and nothing else.
+  `--no-az` installs without it, `ALTER_ZERO_INSTALL_AZ=0` takes back the
+  installer's own link and nothing else, and `false` and ` Off ` do what `0`
+  does.
 - `cli::tests::the_pages_name_the_program_as_it_was_run`,
   `a_usage_error_names_the_program_and_leaves_the_message_as_given` and
   `bin_name_drops_the_executable_suffix_the_command_was_typed_without` pin the

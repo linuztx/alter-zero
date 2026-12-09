@@ -212,7 +212,8 @@ asset for the machine, a tampered checksum (nothing installed, and the
 output says so), the `az` link — added, kept on a re-install, withheld
 beside another program's `az` on `PATH` but added beside another install's,
 never laid over a file or any other link in the directory, and taken back by
-`--no-az` — on a `PATH` of the installer's tools alone, `--help`, an unknown
+`--no-az` or `ALTER_ZERO_INSTALL_AZ` set to any spelling of off — on a `PATH`
+of the installer's tools alone, `--help`, an unknown
 flag or one missing its value (`main` sets the looks up before it reads an
 option, since `fail` prints in them: called first, it died under `set -u`
 on `red: parameter not set`, exit 2, instead of naming the option), and a
