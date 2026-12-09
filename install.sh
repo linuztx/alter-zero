@@ -224,9 +224,20 @@ falsy() {
 	esac
 }
 
+# is_alter_zero_link PATH — whether PATH is a link to an alter-zero: the
+# installer's own (`alter-zero`, or the absolute path beside it) or another
+# install's, not another program.
+is_alter_zero_link() {
+	case "$(readlink "$1" 2>/dev/null || true)" in
+	"$BIN" | */"$BIN") return 0 ;;
+	*) return 1 ;;
+	esac
+}
+
 # link_short DIR — put az in DIR as a link to the alter-zero beside it, and
-# say in `short` how that went: linked, kept (that link was there already),
-# taken (another program answers to az, at `short_other`), failed, or off
+# say in `short` how that went: linked, kept (that link was there already,
+# even where an az has come onto PATH since: main says which of the two
+# runs), taken (another program answers to az, at `short_other`), failed, or off
 # (ALTER_ZERO_INSTALL_AZ off / --no-az, which takes back that link and leaves
 # anything else alone). Never over a file or another link — one to a build
 # of your own included — and never while another az is on PATH: there the
@@ -259,20 +270,32 @@ link_short() {
 		return 0
 	fi
 	found=$(command -v "$SHORT_BIN" 2>/dev/null || true)
-	if [ -n "$found" ]; then
-		case "$(readlink "$found" 2>/dev/null)" in
-		"$BIN" | */"$BIN") ;;
-		*)
-			short=taken short_other="$found"
-			return 0
-			;;
-		esac
+	if [ -n "$found" ] && ! is_alter_zero_link "$found"; then
+		short=taken short_other="$found"
+		return 0
 	fi
 	if ln -s "$BIN" "$short_path" 2>/dev/null; then
 		short=linked
 	else
 		short=failed
 	fi
+}
+
+# hidden_short — the first az on PATH that is not a link to an alter-zero:
+# the one an az link that comes before it hides. Absolute entries only;
+# prints nothing when there is none.
+hidden_short() {
+	printf '%s\n' "$PATH" | tr ':' '\n' | while IFS= read -r entry; do
+		case "$entry" in
+		/*) ;;
+		*) continue ;;
+		esac
+		candidate="$entry/$SHORT_BIN"
+		if [ -f "$candidate" ] && [ -x "$candidate" ] && ! is_alter_zero_link "$candidate"; then
+			printf '%s\n' "$candidate"
+			break
+		fi
+	done
 }
 
 # ---------------------------------------------------------------------------
@@ -388,8 +411,22 @@ main() {
 	case "$short" in
 	linked | kept)
 		done_ "Linked" "$(pretty "$short_path") ${to} $BIN"
-		start="$SHORT_BIN"
 		gone="$gone $(pretty "$short_path")"
+		# Suggest az only where it starts an alter-zero. An az that came after
+		# the link (the Azure CLI, installed later) either runs first, or is
+		# the one the link hides: say which, and how to give the name back.
+		first=$(command -v "$SHORT_BIN" 2>/dev/null || true)
+		if [ -z "$first" ]; then
+			start="$SHORT_BIN"
+		elif is_alter_zero_link "$first"; then
+			start="$SHORT_BIN"
+			hidden=$(hidden_short)
+			if [ -n "$hidden" ]; then
+				note "this link hides $(pretty "$hidden"), later on your PATH: rm $(pretty "$short_path") to run that $SHORT_BIN instead"
+			fi
+		else
+			note "$SHORT_BIN runs $(pretty "$first") here: it comes first on your PATH"
+		fi
 		;;
 	taken) note "$SHORT_BIN is already another program, $(pretty "$short_other"), so it was left alone" ;;
 	failed) note "could not link $(pretty "$short_path") to $BIN" ;;

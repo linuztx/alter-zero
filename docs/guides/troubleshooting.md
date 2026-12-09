@@ -33,8 +33,22 @@ Only the install script adds `az`, and only where no other program answers to
 that name: npm, the AUR, Windows and `cargo install` give you `alter-zero`
 alone. Start Alter Zero with `alter-zero`, which every install has, or add the
 link yourself ([The `az` command](installation.md#the-az-command)). If `az`
-starts the Azure CLI, the script found it there and left it alone, so keep
-using `alter-zero`.
+starts the Azure CLI, the script found it there, or ahead of the link on your
+`PATH`, and told you so: keep using `alter-zero`.
+
+### `az` starts Alter Zero, not the Azure CLI
+
+The Azure CLI was installed after Alter Zero, and the `az` link comes first on
+your `PATH`. Remove the link, and `az` is the Azure CLI's again:
+
+```bash
+rm ~/.local/bin/az
+```
+
+Use the directory you installed to if it isn't `~/.local/bin`. The next
+`alter-zero update` finds the Azure CLI's `az` and leaves it alone, so the
+link doesn't come back. Until you remove it, the installer reminds you which
+`az` the link hides each time it runs.
 
 ### The installer stops
 

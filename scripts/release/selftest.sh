@@ -644,10 +644,29 @@ EOF
 			expect_ok "…nor one to another alter-zero, such as a build of your own" env PATH="$T/tools" ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-dev" sh "$CHECKOUT/install.sh"
 			expect_eq "…which still leads to that one" "$T/src/target/release/alter-zero" "$(readlink "$T/home/bin-dev/az")"
 			expect_contains "…as az does, so it starts as alter-zero" "$OUT" "$starts_full"
-			mkdir -p "$T/older"
+			# A link that leads to an alter-zero that runs: a dangling one is
+			# no command at all, and `command -v` would not see it.
+			mkdir -p "$T/older" "$T/older-install"
+			printf '#!/bin/sh\necho "alter-zero 0.4.1"\n' >"$T/older-install/alter-zero"
+			chmod +x "$T/older-install/alter-zero"
 			ln -s "$T/older-install/alter-zero" "$T/older/az"
 			expect_ok "install.sh adds az where the az on PATH is another install's link to alter-zero" env PATH="$T/tools:$T/older" ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-newer" sh "$CHECKOUT/install.sh"
 			expect_eq "…linking it here" "alter-zero" "$(readlink "$T/home/bin-newer/az")"
+			expect_lacks "…with nothing to say about the other" "$OUT" "$T/older/az"
+			# An az that came after the link, as an Azure CLI installed later
+			# would: the link stays, and the installer says which az runs.
+			expect_ok "install.sh, on a PATH that finds its link, says nothing of another az" env PATH="$T/home/bin-az:$T/tools" ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-az" sh "$CHECKOUT/install.sh"
+			expect_lacks "…none left alone" "$OUT" "left alone"
+			expect_lacks "…and none hidden" "$OUT" "hides"
+			expect_contains "…starting it as az" "$OUT" "$starts_az"
+			expect_ok "install.sh keeps its az that another az now comes before on PATH" env PATH="$T/azure:$T/home/bin-az:$T/tools" ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-az" sh "$CHECKOUT/install.sh"
+			expect_eq "…the link still there" "alter-zero" "$(readlink "$T/home/bin-az/az")"
+			expect_contains "…naming the az that runs first" "$OUT" "az runs $T/azure/az here: it comes first on your PATH"
+			expect_contains "…and starting Alter Zero as alter-zero" "$OUT" "$starts_full"
+			expect_ok "install.sh keeps its az that comes before another az on PATH" env PATH="$T/home/bin-az:$T/azure:$T/tools" ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-az" sh "$CHECKOUT/install.sh"
+			expect_eq "…the link still there" "alter-zero" "$(readlink "$T/home/bin-az/az")"
+			expect_contains "…naming the az it hides, and how to give the name back" "$OUT" "this link hides $T/azure/az, later on your PATH: rm $T/home/bin-az/az to run that az instead"
+			expect_contains "…and starting it as az, which runs it here" "$OUT" "$starts_az"
 			expect_ok "install.sh --no-az installs alter-zero alone" env PATH="$T/tools" ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-noaz" sh "$CHECKOUT/install.sh" --no-az
 			if [ ! -e "$T/home/bin-noaz/az" ] && [ ! -L "$T/home/bin-noaz/az" ]; then pass "…adding no az"; else flunk "…but added $T/home/bin-noaz/az"; fi
 			expect_contains "…and starting it as alter-zero" "$OUT" "$starts_full"

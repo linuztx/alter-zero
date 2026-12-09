@@ -57,6 +57,14 @@ means:
   packages, Homebrew's), no link is made: ahead of it on `PATH` the link would
   take the user's Azure CLI over, behind it the link would never run. The
   installer names the other one and ends with `Start it with alter-zero`.
+- **Its own link is kept**, on a re-install or an update, even where an `az`
+  has come onto `PATH` since, as an Azure CLI installed later does. `PATH`
+  then runs whichever comes first, so the installer says which: another `az`
+  ahead of the link is named, and the advice is `Start it with alter-zero`;
+  a link ahead of another `az` hides it, and the installer names the one
+  hidden (`hidden_short`) and the `rm` that gives the name back. The closing
+  advice says `az` only where `az` starts an alter-zero, or where nothing
+  answers to `az` yet and the directory is about to go on `PATH`.
 - **`ALTER_ZERO_INSTALL_AZ=0`** or **`--no-az`** installs without it, and takes
   back an `az` that is a link to `alter-zero`; anything else stays. The
   variable reads as every `ALTER_ZERO_*` switch does (`falsy`): `0`, `false`,
@@ -134,14 +142,16 @@ link instead of over the binary (`docs/distribution/update.md`).
 
 - `scripts/release/selftest.sh` runs `install.sh` against a packaged fake
   release on a `PATH` of the installer's tools alone (a CI runner's own `az`
-  is the Azure CLI): the link is added, runs the binary, is reported, kept on
-  a re-install and named in the uninstall line; another program's `az` on
-  `PATH` keeps the name, and the installer names it; a file, a link that
-  leads nowhere and a link to a build of one's own in the directory are left
-  as they were; another install's link on `PATH` does not hold the name;
-  `--no-az` installs without it, `ALTER_ZERO_INSTALL_AZ=0` takes back the
-  installer's own link and nothing else, and `false` and ` Off ` do what `0`
-  does.
+  is the Azure CLI): the link is added, runs the binary, is reported (in
+  ASCII outside a UTF-8 locale), kept on a re-install and named in the
+  uninstall line; another program's `az` on `PATH` keeps the name, and the
+  installer names it; the link is kept beside an `az` that came onto `PATH`
+  later, which the installer names whether it runs first or is hidden; a
+  file, a link that leads nowhere and a link to a build of one's own in the
+  directory are left as they were; another install's link on `PATH` does not
+  hold the name; `--no-az` installs without it, `ALTER_ZERO_INSTALL_AZ=0`
+  takes back the installer's own link and nothing else, and `false` and
+  ` Off ` do what `0` does.
 - `cli::tests::the_pages_name_the_program_as_it_was_run`,
   `a_usage_error_names_the_program_and_leaves_the_message_as_given` and
   `bin_name_drops_the_executable_suffix_the_command_was_typed_without` pin the

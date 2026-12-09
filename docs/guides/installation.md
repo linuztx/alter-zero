@@ -76,6 +76,12 @@ Zero with `alter-zero`:
   !  az is already another program, /usr/bin/az, so it was left alone
 ```
 
+If you install the Azure CLI later, the link stays, and the next install or
+update says which `az` runs. Where the link comes first on your `PATH`, it
+hides the Azure CLI's `az`;
+[remove the link](troubleshooting.md#az-starts-alter-zero-not-the-azure-cli)
+to hand the name over.
+
 To install without `az`, or to take back the one the script added, pass
 `--no-az`, or set `ALTER_ZERO_INSTALL_AZ=0`:
 

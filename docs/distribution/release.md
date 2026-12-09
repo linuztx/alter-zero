@@ -209,8 +209,9 @@ that the selftest points `ALTER_ZERO_INSTALL_BASE_URL` at, so every path
 through the installer runs against real archives with no network: the
 latest and a pinned release, a re-install over itself, a release with no
 asset for the machine, a tampered checksum (nothing installed, and the
-output says so), the `az` link — added, kept on a re-install, withheld
-beside another program's `az` on `PATH` but added beside another install's,
+output says so), the `az` link — added, kept on a re-install (beside an `az`
+that came later too, naming whichever runs), withheld beside another
+program's `az` on `PATH` but added beside another install's,
 never laid over a file or any other link in the directory, and taken back by
 `--no-az` or `ALTER_ZERO_INSTALL_AZ` set to any spelling of off — on a `PATH`
 of the installer's tools alone, `--help`, an unknown
