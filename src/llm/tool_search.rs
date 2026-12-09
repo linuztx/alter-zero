@@ -648,6 +648,9 @@ enum BridgeFault {
     Shape,
     /// It names one of the two tool-search tools.
     Recursive(String),
+    /// It names `agent`, whose launches take the round's own path and are
+    /// recorded as direct calls: never deferred, so never wrapped.
+    Direct(String),
     /// `arguments` is neither an object nor a string holding one.
     Arguments,
 }
@@ -670,6 +673,9 @@ fn read_bridge(text: &str) -> Result<(String, String), BridgeFault> {
     if name == TOOL_CALL_NAME || name == TOOL_SEARCH_NAME {
         return Err(BridgeFault::Recursive(name.to_string()));
     }
+    if name == super::tools::AGENT_TOOL_NAME {
+        return Err(BridgeFault::Direct(name.to_string()));
+    }
     let arguments = match wrapper.arguments.map(|raw| raw.get().trim()) {
         None | Some("null") => "{}".to_string(),
         Some(raw) if raw.starts_with('{') => raw.to_string(),
@@ -687,8 +693,8 @@ fn read_bridge(text: &str) -> Result<(String, String), BridgeFault> {
 
 /// The call a `toolcall` carries, with the wrapper's verbatim arguments —
 /// `None` for any other call, and for a `toolcall` that names no tool, names
-/// `toolcall` or `toolsearch`, or whose `arguments` are not an object (or a
-/// string holding one). The inner arguments are the model's own text, never
+/// `toolcall`, `toolsearch` or `agent`, or whose `arguments` are not an
+/// object (or a string holding one). The inner arguments are the model's own text, never
 /// re-serialised; absent, they are `{}`.
 #[must_use]
 pub fn unwrap_call(call: &ToolCallRequest) -> Option<(ToolCallRequest, String)> {
@@ -716,6 +722,9 @@ pub fn bridge_error(arguments: &str) -> String {
         }
         Err(BridgeFault::Recursive(_)) => {
             "toolcall can't call itself: put the deferred tool's name in \"name\".".to_string()
+        }
+        Err(BridgeFault::Direct(name)) => {
+            format!("{name} can't be called through toolcall; call it directly.")
         }
         Err(BridgeFault::Arguments) => {
             "toolcall's \"arguments\" must be a JSON object of the tool's arguments.".to_string()
@@ -1697,6 +1706,20 @@ mod tests {
         assert!(bridge_error(r#"{"name":"toolcall"}"#).contains("itself"));
         assert!(bridge_error(r#"{"name":"toolsearch"}"#).contains("directly"));
         assert!(bridge_error(r#"{"name":"bashlist","arguments":7}"#).contains("object"));
+    }
+
+    /// An `agent` launch takes the round's own path, and its record replays
+    /// a direct call: wrapped, the replay would not be what the model wrote.
+    /// It is never deferred, so the bridge refuses it.
+    #[test]
+    fn an_agent_launch_is_never_unwrapped_from_the_bridge() {
+        let wrapper = r#"{"name":"agent","arguments":{"prompt":"look"}}"#;
+        assert_eq!(unwrap_call(&call(TOOL_CALL_NAME, wrapper)), None);
+        let error = bridge_error(wrapper);
+        assert!(
+            error.contains("agent") && error.contains("directly"),
+            "{error}"
+        );
     }
 
     #[test]

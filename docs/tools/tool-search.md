@@ -212,7 +212,10 @@ matches, a standing rule allowing the tool allows it, and the cell reads
   read as if it had sent the object.
 - A call the seam cannot unwrap runs as `toolcall` itself and fails red,
   saying why: an unknown name (load it with `toolsearch`; the catalog lists
-  them), a recursive one (`toolsearch` and `toolcall` are not deferred), or
+  them), a recursive one (`toolsearch` and `toolcall` are not deferred), an
+  `agent` launch (never deferred, and its launches run on the round's own
+  path, which records a direct call, so a wrapped one could not replay as
+  the model wrote it), or
   missing required arguments — **with the tool's schema in the error**, so a
   model that guessed the arguments from a name repairs the call in one round
   (hermes' validation-with-schema). Only the schema's top-level `required`
