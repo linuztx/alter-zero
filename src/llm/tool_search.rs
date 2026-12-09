@@ -630,6 +630,58 @@ pub fn catalog_section(deferred: &[Value], budget: usize) -> String {
     section
 }
 
+/// One group's line in a rendered [`catalog_section`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CatalogGroup<'a> {
+    /// The server, `None` for the built-ins' line.
+    pub server: Option<&'a str>,
+    /// How many tools the line names, or counts once shrunk.
+    pub tools: usize,
+    /// The line itself, which is what the group costs.
+    pub line: &'a str,
+}
+
+/// The groups a rendered [`catalog_section`] names, in its order: its
+/// inverse, for the `/context` page, which counts what the reminder carries
+/// (`docs/context/context-usage.md`). Only a whole catalog reads: its own
+/// header, a blank line, then nothing but group lines, the reminder's
+/// closing tag allowed last. Anything else, such as an MCP server's
+/// instructions quoting the header, reads as no groups at all. The
+/// built-ins' line is the one under [`BUILTIN_GROUP`].
+#[must_use]
+pub fn catalog_groups(section: &str) -> Vec<CatalogGroup<'_>> {
+    let Some((header, body)) = section.split_once("\n\n") else {
+        return Vec::new();
+    };
+    if header != CATALOG_HEADER && header != format!("{CATALOG_HEADER} {CATALOG_MCP_NAMES}") {
+        return Vec::new();
+    }
+    let body = body
+        .strip_suffix(crate::reminder::REMINDER_CLOSE)
+        .map_or(body, |rest| rest.strip_suffix('\n').unwrap_or(rest));
+    body.lines()
+        .map(catalog_group)
+        .collect::<Option<Vec<_>>>()
+        .unwrap_or_default()
+}
+
+/// One catalog line read back: a full line or a shrunk one.
+fn catalog_group(line: &str) -> Option<CatalogGroup<'_>> {
+    let (group, names) = line.split_once(": ")?;
+    if group.is_empty() || group.contains(char::is_whitespace) || names.is_empty() {
+        return None;
+    }
+    let shrunk = names
+        .split_once(' ')
+        .and_then(|(count, _)| count.parse::<usize>().ok())
+        .filter(|&count| line == shrunk_line(group, count));
+    Some(CatalogGroup {
+        server: (group != BUILTIN_GROUP).then_some(group),
+        tools: shrunk.unwrap_or_else(|| names.split(", ").count()),
+        line,
+    })
+}
+
 /// A server's catalog line once its names no longer fit: how many tools it
 /// has and the search that finds them, in words every wire keeps.
 fn shrunk_line(server: &str, count: usize) -> String {
@@ -1816,6 +1868,53 @@ mod tests {
                  small: tool_0, tool_1"
             )
         );
+    }
+
+    /// `/context` reads the catalog back as the request carries it: each
+    /// group's line and how many tools it names, or counts once shrunk. The
+    /// header and the reminder's closing tag are no group's.
+    #[test]
+    fn the_catalog_reads_back_into_its_groups() {
+        let mut deferred = vec![tool("bashwait", "Wait"), tool("bashkill", "Kill")];
+        deferred.extend((0..20).map(|i| tool(&format!("mcp__big__tool_{i:02}"), "Big")));
+        deferred.push(tool("mcp__small__tool_0", "Small"));
+        let whole = catalog_section(&deferred, CATALOG_MAX_CHARS);
+        let shrunk = format!(
+            "{}\n</system-reminder>",
+            catalog_section(&deferred, whole.chars().count() - 1)
+        );
+        let read = |section: &str| -> Vec<(Option<String>, usize)> {
+            catalog_groups(section)
+                .iter()
+                .map(|group| (group.server.map(str::to_string), group.tools))
+                .collect()
+        };
+        let expected = [
+            (None, 2),
+            (Some("big".to_string()), 20),
+            (Some("small".to_string()), 1),
+        ];
+        assert_eq!(read(&whole), expected);
+        assert_eq!(read(&shrunk), expected);
+        let lines: Vec<&str> = catalog_groups(&shrunk)
+            .iter()
+            .map(|group| group.line)
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                format!("{BUILTIN_GROUP}: bashkill, bashwait").as_str(),
+                "big: 20 tools — find them with tool search \"+big …\"",
+                "small: tool_0",
+            ]
+        );
+        assert!(catalog_groups("").is_empty());
+        assert!(catalog_groups(CATALOG_HEADER).is_empty());
+        // Only a whole catalog reads: a quote of its header with other text
+        // after it is none.
+        let quoted = format!("{CATALOG_HEADER}\n\nlinear: list_issues\nThen ask for an issue.");
+        assert!(catalog_groups(&quoted).is_empty());
+        assert!(catalog_groups(&format!("Deferred tools\n\n{BUILTIN_GROUP}: bashwait")).is_empty());
     }
 
     #[test]

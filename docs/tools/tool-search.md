@@ -177,6 +177,17 @@ largest server first, until it fits, and only where that line is the
 shorter; the built-ins always keep their names. A name the catalog does not
 show is still found by a keyword search, which reads the live set.
 
+`/context` counts the catalog where its tools belong
+(`docs/context/context-usage.md`): a deferred tool is offered all the same,
+named rather than described, so a server's line counts in the **MCP tools**
+row as a part of its own (`github · 96 tools deferred`, beside a server
+whose schemas the request carries) and the built-ins' line in the **System
+tools** row; the header goes with the MCP tools when the catalog names any.
+It reads the section back with `tool_search::catalog_groups`, which takes
+only a whole catalog — its own header, then nothing but group lines to the
+reminder's end — so an MCP server's instructions, just ahead of it, can't
+pose as one by quoting the header.
+
 ## `toolsearch`
 
 ```json
@@ -417,7 +428,8 @@ it was.
 
 `cargo test --lib llm::tool_search::` covers the pure core: the plan and its
 threshold, the query grammar, the ranking, the catalog and its ladder, the
-specs, the answer, the unwrap and its failures. The seam is covered where it
+specs, the answer, the unwrap and its failures, and the catalog read back;
+`context_usage::tests` counts it in the two tools rows. The seam is covered where it
 lives: `llm::agent::tests` (a bridged call reaches the hooks, the gate and
 the cell unwrapped), `app::tests::tools` (the record keeps the wrapper),
 `context::tests` (the replay sends it back), `llm::backend::tests` (the set
