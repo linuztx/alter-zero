@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::tools::{ToolCallRequest, ToolOutcome, function_spec};
@@ -527,17 +528,81 @@ pub fn should_defer(schema_tokens: usize, window: Option<usize>) -> bool {
     schema_tokens > window_share(window, DEFER_THRESHOLD_CAP)
 }
 
+/// The variable that seeds the `/settings` **Tool search** row for one run,
+/// never saved: `auto`, or a switch's on and off words.
+pub const TOOL_SEARCH_ENV: &str = "ALTER_ZERO_TOOL_SEARCH";
+
+/// The `/settings` **Tool search** row (`docs/tools/tool-search.md` *When
+/// tools defer*): whether MCP schemas defer past the window's budget, always,
+/// or never.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ToolSearchMode {
+    /// Past the budget ([`should_defer`]).
+    #[default]
+    Auto,
+    /// Every MCP tool, whatever the budget says.
+    On,
+    /// None: every schema rides every request.
+    Off,
+}
+
+impl ToolSearchMode {
+    /// Every mode, in the order the row cycles through them.
+    pub const ALL: [Self; 3] = [Self::Auto, Self::On, Self::Off];
+
+    /// The row's value text, and the word `settings.json` keeps.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::On => "on",
+            Self::Off => "off",
+        }
+    }
+
+    /// Whether this is the default, which `settings.json` leaves out.
+    #[must_use]
+    pub const fn is_auto(&self) -> bool {
+        matches!(self, Self::Auto)
+    }
+
+    /// The mode [`TOOL_SEARCH_ENV`] names: `auto`, else off for the words
+    /// every `ALTER_ZERO_*` switch reads as off, and on for anything else.
+    #[must_use]
+    pub fn from_env_value(value: &str) -> Self {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "auto" => Self::Auto,
+            "0" | "false" | "no" | "off" => Self::Off,
+            _ => Self::On,
+        }
+    }
+}
+
 /// The MCP specs a request offers, split (`docs/tools/tool-search.md` *When
-/// tools defer*): all of them loaded while their schemas, counted as they
-/// are sent, fit the budget the window allows ([`should_defer`]); past it
-/// none, and the catalog `toolsearch` loads them from.
+/// tools defer*): under [`ToolSearchMode::Auto`], all of them loaded while
+/// their schemas, counted as they are sent, fit the budget the window allows
+/// ([`should_defer`]), and past it none, with the catalog `toolsearch` loads
+/// them from; [`ToolSearchMode::On`] defers them all and
+/// [`ToolSearchMode::Off`] none.
 #[must_use]
-pub fn defer_mcp(specs: Vec<Value>, window: Option<usize>) -> (Vec<Value>, Catalog) {
-    let tokens: usize = specs
-        .iter()
-        .map(|spec| crate::tokens::estimate(&spec.to_string()))
-        .sum();
-    if should_defer(tokens, window) {
+pub fn defer_mcp(
+    specs: Vec<Value>,
+    window: Option<usize>,
+    mode: ToolSearchMode,
+) -> (Vec<Value>, Catalog) {
+    let defer = match mode {
+        ToolSearchMode::Off => false,
+        ToolSearchMode::On => true,
+        ToolSearchMode::Auto => {
+            let tokens: usize = specs
+                .iter()
+                .map(|spec| crate::tokens::estimate(&spec.to_string()))
+                .sum();
+            should_defer(tokens, window)
+        }
+    };
+    if defer {
         (Vec::new(), Catalog::new(specs))
     } else {
         (specs, Catalog::default())
@@ -1284,7 +1349,7 @@ mod tests {
 
     #[test]
     fn mcp_schemas_within_the_budget_stay_loaded() {
-        let (loaded, deferred) = defer_mcp(mcp_specs(), None);
+        let (loaded, deferred) = defer_mcp(mcp_specs(), None, ToolSearchMode::Auto);
         assert_eq!(loaded, mcp_specs());
         assert!(deferred.is_empty());
     }
@@ -1293,11 +1358,45 @@ mod tests {
     fn mcp_schemas_past_the_budget_all_defer() {
         // A 1,000-token window holds 50 tokens of schemas: six tools
         // outgrow it.
-        let (loaded, deferred) = defer_mcp(mcp_specs(), Some(1_000));
+        let (loaded, deferred) = defer_mcp(mcp_specs(), Some(1_000), ToolSearchMode::Auto);
         assert!(loaded.is_empty(), "{loaded:?}");
         for spec in mcp_specs() {
             let name = spec["function"]["name"].as_str().unwrap_or_default();
             assert_eq!(deferred.get(name).map(|tool| &tool.spec), Some(&spec));
+        }
+    }
+
+    #[test]
+    fn the_mode_decides_whether_mcp_schemas_defer() {
+        // docs/tools/tool-search.md *When tools defer*: `on` defers every
+        // MCP tool, even within the budget, and `off` none, even past it.
+        let (loaded, deferred) = defer_mcp(mcp_specs(), None, ToolSearchMode::On);
+        assert!(loaded.is_empty(), "{loaded:?}");
+        for spec in mcp_specs() {
+            let name = spec["function"]["name"].as_str().unwrap_or_default();
+            assert!(deferred.get(name).is_some(), "{name} is not deferred");
+        }
+        let (loaded, deferred) = defer_mcp(mcp_specs(), Some(1_000), ToolSearchMode::Off);
+        assert_eq!(loaded, mcp_specs());
+        assert!(deferred.is_empty());
+    }
+
+    #[test]
+    fn the_environment_names_a_mode_in_the_flag_grammar() {
+        // `ALTER_ZERO_TOOL_SEARCH`: `auto`, else the words every
+        // `ALTER_ZERO_*` switch reads as off, and anything else on.
+        for (value, mode) in [
+            ("auto", ToolSearchMode::Auto),
+            (" AUTO ", ToolSearchMode::Auto),
+            ("on", ToolSearchMode::On),
+            ("1", ToolSearchMode::On),
+            ("true", ToolSearchMode::On),
+            ("off", ToolSearchMode::Off),
+            ("0", ToolSearchMode::Off),
+            ("false", ToolSearchMode::Off),
+            ("No", ToolSearchMode::Off),
+        ] {
+            assert_eq!(ToolSearchMode::from_env_value(value), mode, "{value:?}");
         }
     }
 
@@ -1309,9 +1408,16 @@ mod tests {
             .map(|spec| crate::tokens::estimate(&spec.to_string()))
             .sum();
         let window = tokens * 100 / WINDOW_SHARE_PERCENT;
-        assert!(defer_mcp(specs.clone(), Some(window)).1.is_empty(), "at it");
         assert!(
-            !defer_mcp(specs, Some(window - 100)).1.is_empty(),
+            defer_mcp(specs.clone(), Some(window), ToolSearchMode::Auto)
+                .1
+                .is_empty(),
+            "at it"
+        );
+        assert!(
+            !defer_mcp(specs, Some(window - 100), ToolSearchMode::Auto)
+                .1
+                .is_empty(),
             "past it"
         );
     }

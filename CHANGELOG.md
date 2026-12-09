@@ -21,8 +21,10 @@ release heading when a version is cut.
   with one `toolsearch` call before calling them. With 133 tools that takes a
   request from about 22,000 tokens to about 4,300. Approval prompts, hooks and
   the transcript still see the real tool, and `/context` counts the names in
-  its **MCP tools** row (`docs/tools/tool-search.md`). Type *show me tool
-  search* in the offline demo to watch a search.
+  its **MCP tools** row (`docs/tools/tool-search.md`). **Tool search** in
+  `/settings`, or `ALTER_ZERO_TOOL_SEARCH`, sets it to `on` for every server
+  or `off` for none. Type *show me tool search* in the offline demo to watch
+  a search.
 - **Alter Zero runs natively on Windows ARM64.** Releases include an ARM64 ZIP
   alongside x64. The same PowerShell installer chooses the native build even
   if you run it from an emulated shell.

@@ -11,9 +11,10 @@ The reminder lists what deferred (*The listing*), for now re-rendered with
 its sibling sections, and `/context` counts the listing in its **MCP
 tools** row (*On screen*). A fresh subagent splits its own allowed MCP
 tools the same way (*Lifecycle*), and the offline demo plays a search
-(*Testing*). Still to come: the native loading on
-Anthropic and Responses, the companions, the frozen listing and its notes,
-and the setting.
+(*Testing*), and the **Tool search** row picks `auto`, `on` or `off`
+(*When tools defer*). Still to come: the native loading on Anthropic and
+Responses, the companions, the frozen listing and its notes, and
+`mcp.json`'s `defer`.
 The rest of the page records the design chosen after comparing four
 harnesses' deferred tools (*How the harnesses do it*). Each of the *Open
 questions* is settled by a live request before the code that depends on it
@@ -255,9 +256,13 @@ arguments as it always does, and the permission gate asks as it always does.
 - `on` defers every MCP tool.
 - `off` defers nothing, which is today's request.
 
-It is seeded from `ALTER_ZERO_TOOL_SEARCH` and is unavailable with **Tools**
-off. Changing it rebuilds the backend, so the next request's `tools` changes
-once. That is a prefix rewrite the user asked for, like `/model`.
+It is seeded from `ALTER_ZERO_TOOL_SEARCH` (`auto`, or a switch's on and off
+words) and is unavailable while no MCP server is declared, the **MCP** row's
+rule, until the companions defer too. With **Tools** off it stays available,
+as **Skills** and **Image generation** do: nothing is offered, and its value
+waits. Changing it rebuilds the backend, so the next request's `tools`
+changes once. That is a prefix rewrite the user asked for, like `/model`
+(built: `ToolSearchMode`, `LlmBackend::with_tool_search`).
 
 **The built-in companions** defer whenever the row isn't `off` and the wire
 loads them for free (*Built-in tools*).
@@ -474,7 +479,8 @@ goes at the frontier.
 | the wires | `anthropic::anthropic_tools` (`defer_loading`) and its tool-result blocks; `responses::responses_tools` (the `tool_search` declaration) and the `tool_search_call`, `tool_search_output` and `additional_tools` items; the chat wires take only the two specs |
 | `/context`'s count | `context_usage::breakdown`, which cuts the section at `tool_search::LISTING_HEADER` and reads it back with `tool_search::listed_groups` (built) |
 | the listing section | `LlmBackend::deferred_tool_listing` (a `ReplySource` method), composed into the reminder by `Session::sync_listings` (`src/tui/models.rs`), before `mcp::instructions_section` (built) |
-| the budget, the row, `defer` | the token estimate, `docs/config/settings.md`'s row table, `src/mcp/config.rs` |
+| the row | `SettingKey::ToolSearch` and `SessionSettings::tool_search` (`src/settings.rs`), seeded by `tui::config::apply_setting_overrides`, applied by `ModelSession::set_tool_search` and read by `tool_search::defer_mcp` (built) |
+| `defer` | `src/mcp/config.rs` |
 
 ## Testing
 
@@ -492,7 +498,10 @@ goes at the frontier.
   - the request's estimated size for the 133-tool catalog, pinned.
 - **A headless run** (`tests/headless.rs`): a server past the window's
   budget rides as `toolsearch`, `toolcall` and its tools' names in the
-  reminder.
+  reminder, and `ALTER_ZERO_TOOL_SEARCH` sends every schema (`off`) or
+  none (`on`).
+- **The row** (`smoke.sh` Phase 190): cycled against a stub provider, it
+  changes the next request's `tools` and the reminder's listing at once.
 - **Wire tests** (`tests/wire_history.rs`, the loopback stand-in), on each
   wire:
   - a deferred MCP tool is searched, loaded and called;

@@ -193,7 +193,7 @@ page — is drawn in the composer's place.
 
   → Hide thinking        false                 the window: `→` under the `❯`
     Verbose output       false
-    (1/23)                                     the counter, under the names
+    (1/24)                                     the counter, under the names
 
     Hide the model's chain-of-thought …        the highlighted row's detail
 

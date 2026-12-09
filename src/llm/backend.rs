@@ -93,6 +93,10 @@ pub struct LlmBackend {
     /// defer*). A window learned later moves it at the next rebuild, so the
     /// choice holds for the tool set it shaped.
     context_window: Option<usize>,
+    /// The `/settings` **Tool search** row: whether the MCP tools defer past
+    /// the window's budget, always or never (`docs/tools/tool-search.md`
+    /// *When tools defer*).
+    tool_search: super::tool_search::ToolSearchMode,
     /// The tools a turn offers, assembled from what the `with_*` steps
     /// attached the first time anything reads them — once per backend,
     /// however long the builder chain that made it
@@ -310,6 +314,7 @@ impl LlmBackend {
             system_prompt,
             tools_enabled,
             context_window,
+            tool_search: super::tool_search::ToolSearchMode::Auto,
             tool_set: OnceLock::new(),
             agent_tools: Arc::default(),
             background: None,
@@ -517,6 +522,16 @@ impl LlmBackend {
         self
     }
 
+    /// Set whether the MCP tools defer past the window's budget, always or
+    /// never — the `/settings` **Tool search** row
+    /// (`docs/tools/tool-search.md` *When tools defer*). Defaults to `auto`.
+    #[must_use]
+    pub fn with_tool_search(mut self, mode: super::tool_search::ToolSearchMode) -> Self {
+        self.tool_search = mode;
+        self.tools_changed();
+        self
+    }
+
     /// What is attached changed: the tool set is assembled afresh when next
     /// read, and the subagent sets and the request prefix kept under the old
     /// one go with it.
@@ -573,8 +588,11 @@ impl LlmBackend {
         // through `toolcall` (docs/tools/tool-search.md).
         let mut deferred = super::tool_search::Catalog::default();
         if let Some(manager) = &self.mcp {
-            let (loaded, catalog) =
-                super::tool_search::defer_mcp(manager.tool_specs(), self.context_window);
+            let (loaded, catalog) = super::tool_search::defer_mcp(
+                manager.tool_specs(),
+                self.context_window,
+                self.tool_search,
+            );
             specs.extend(loaded);
             if !catalog.is_empty() {
                 specs.push(super::tool_search::tool_search_spec());
@@ -1581,6 +1599,7 @@ impl ReplySource for LlmBackend {
                     self.mcp.as_ref(),
                     &allowed,
                     window,
+                    self.tool_search,
                 )
                 .0,
             );
@@ -1598,6 +1617,7 @@ impl ReplySource for LlmBackend {
                 self.mcp.as_ref(),
                 &allowed,
                 window,
+                self.tool_search,
             )
             .0,
         );
@@ -1678,6 +1698,9 @@ struct SubagentConfig {
     /// The lead's context window, which a fresh agent on the lead's model
     /// defers its MCP tools against (`docs/tools/tool-search.md`).
     context_window: Option<usize>,
+    /// The lead's **Tool search** row, which a fresh agent's MCP tools
+    /// follow too.
+    tool_search: super::tool_search::ToolSearchMode,
     /// The session's own assembled system prompt (persona → environment →
     /// scratchpad) — what a definition **without** a body keeps, plus the
     /// subagent note (`prompts/subagent.md`).
@@ -1763,6 +1786,7 @@ impl LlmBackend {
             lead_specs,
             lead_deferred,
             context_window: self.context_window,
+            tool_search: self.tool_search,
             base_system_prompt: self.system_prompt.clone(),
             prompt_context: self.prompt_context.clone(),
             definitions: self.subagents.clone(),
@@ -1832,7 +1856,7 @@ impl SubagentConfig {
             .mcp
             .as_ref()
             .map(|manager| {
-                let (_, catalog) = subagent_mcp_split(manager, &allowed, window);
+                let (_, catalog) = subagent_mcp_split(manager, &allowed, window, self.tool_search);
                 super::tool_search::listing(&catalog, super::tool_search::listing_budget(window))
             })
             .unwrap_or_default();
@@ -1917,15 +1941,16 @@ struct AgentToolsMemo {
 /// **counts** it (`ReplySource::agent_tool_definitions`).
 ///
 /// The MCP tools split as the lead's do (`docs/tools/tool-search.md`): past
-/// the budget `window` allows, the allowed ones leave the specs for the
-/// catalog returned beside them, and `toolsearch` and `toolcall` take their
-/// place.
+/// the budget `window` allows, or always or never as `mode` says, the
+/// allowed ones leave the specs for the catalog returned beside them, and
+/// `toolsearch` and `toolcall` take their place.
 fn subagent_tool_specs(
     skills: bool,
     imagegen: bool,
     mcp: Option<&super::mcp::McpManager>,
     allowed: &crate::subagents::AgentTools,
     window: Option<usize>,
+    mode: super::tool_search::ToolSearchMode,
 ) -> (Vec<serde_json::Value>, super::tool_search::Catalog) {
     let mut specs = tools::subagent_tool_specs(allowed);
     let mut extras = Vec::new();
@@ -1939,7 +1964,7 @@ fn subagent_tool_specs(
     let Some(manager) = mcp else {
         return (specs, super::tool_search::Catalog::default());
     };
-    let (loaded, deferred) = subagent_mcp_split(manager, allowed, window);
+    let (loaded, deferred) = subagent_mcp_split(manager, allowed, window, mode);
     specs.extend(loaded);
     if !deferred.is_empty() {
         specs.push(super::tool_search::tool_search_spec());
@@ -1949,14 +1974,20 @@ fn subagent_tool_specs(
 }
 
 /// The MCP tools a subagent's `allowed` list permits, split against
-/// `window` into those its requests carry and those they leave out: one
-/// function for the launch that sends them and the briefing that names them.
+/// `window` and `mode` into those its requests carry and those they leave
+/// out: one function for the launch that sends them and the briefing that
+/// names them.
 fn subagent_mcp_split(
     manager: &super::mcp::McpManager,
     allowed: &crate::subagents::AgentTools,
     window: Option<usize>,
+    mode: super::tool_search::ToolSearchMode,
 ) -> (Vec<serde_json::Value>, super::tool_search::Catalog) {
-    super::tool_search::defer_mcp(tools::allowed_specs(manager.tool_specs(), allowed), window)
+    super::tool_search::defer_mcp(
+        tools::allowed_specs(manager.tool_specs(), allowed),
+        window,
+        mode,
+    )
 }
 
 /// The window a subagent of `definition` defers its MCP tools against: the
@@ -2379,6 +2410,7 @@ fn spawn_subagent_run(
             mcp.as_ref(),
             &allowed,
             agent_tools_window(config.context_window, definition.as_ref()),
+            config.tool_search,
         );
         (specs, Arc::new(deferred))
     };
@@ -5131,6 +5163,30 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
 
     #[cfg(unix)]
     #[test]
+    fn the_tool_search_setting_defers_every_mcp_tool_or_none() {
+        // docs/tools/tool-search.md *When tools defer*: `on` defers a server
+        // whose schemas fit the window, and `off` keeps one that doesn't.
+        use crate::llm::tool_search::ToolSearchMode;
+        let (manager, _events) = echo_server();
+        let always = windowed_backend(1, None)
+            .with_tool_search(ToolSearchMode::On)
+            .with_mcp(manager.clone());
+        let names = offered(&always.tool_set().specs);
+        assert!(
+            !names.iter().any(|name| name == "mcp__fix__echo"),
+            "{names:?}"
+        );
+        assert!(names.iter().any(|name| name == "toolsearch"), "{names:?}");
+        let never = windowed_backend(1, Some(200))
+            .with_tool_search(ToolSearchMode::Off)
+            .with_mcp(manager);
+        let names = offered(&never.tool_set().specs);
+        assert_eq!(names.last().map(String::as_str), Some("mcp__fix__echo"));
+        assert!(!names.iter().any(|name| name == "toolsearch"), "{names:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn the_reminder_lists_by_name_the_tools_the_request_leaves_out() {
         let (manager, _events) = echo_server();
         let deferring = windowed_backend(1, Some(200)).with_mcp(manager.clone());
@@ -5363,6 +5419,39 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         assert_eq!(names("inheriting"), ["read", "toolsearch", "toolcall"]);
         assert_eq!(names("pinned"), ["read", "mcp__fix__echo"]);
         assert_eq!(names("reader"), ["read"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_agents_tools_follow_the_tool_search_setting() {
+        use crate::llm::tool_search::ToolSearchMode;
+        let (manager, _events) = echo_server();
+        let types = || {
+            crate::subagents::SubagentRegistry::new(vec![
+                crate::subagents::parse_agent(
+                    "---\ndescription: d\ntools: Read, mcp__*\n---\n",
+                    "helper",
+                )
+                .expect("parses"),
+            ])
+        };
+        let names = |backend: &LlmBackend| -> Vec<String> {
+            backend
+                .agent_tool_definitions("helper")
+                .iter()
+                .map(|tool| tool.name.clone())
+                .collect()
+        };
+        let never = windowed_backend(1, Some(200))
+            .with_tool_search(ToolSearchMode::Off)
+            .with_subagents(types())
+            .with_mcp(manager.clone());
+        assert_eq!(names(&never), ["read", "mcp__fix__echo"]);
+        let always = windowed_backend(1, None)
+            .with_tool_search(ToolSearchMode::On)
+            .with_subagents(types())
+            .with_mcp(manager);
+        assert_eq!(names(&always), ["read", "toolsearch", "toolcall"]);
     }
 
     // --- the thread title (docs/screen/thread-title.md) ------------------------

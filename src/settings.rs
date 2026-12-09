@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::images::{DEFAULT_IMAGE_WIDTH, IMAGE_WIDTH_CHOICES};
+use crate::llm::tool_search::ToolSearchMode;
 use crate::permission::PermissionMode;
 
 /// The retry counts **Error retry** cycles through — 0 (never retry) up to a
@@ -98,6 +99,10 @@ pub enum SettingKey {
     /// Offer the `imagegen` tool, which makes images with the stored ChatGPT
     /// Codex sign-in whatever provider the chat runs on (`docs/tools/imagegen.md`).
     ImageGen,
+    /// Leave the MCP tools' schemas out of the request until the model
+    /// searches for them: past the window's budget, always or never
+    /// (`docs/tools/tool-search.md`).
+    ToolSearch,
     /// The sampling temperature every request carries.
     Temperature,
     /// How many rounds of tool calls one turn may run (`0` = no limit).
@@ -137,6 +142,7 @@ impl SettingKey {
         Self::Skills,
         Self::Mcp,
         Self::ImageGen,
+        Self::ToolSearch,
         Self::Temperature,
         Self::MaxToolCalls,
         Self::AskTimeout,
@@ -165,6 +171,7 @@ impl SettingKey {
             Self::Hooks => "Hooks",
             Self::Skills => "Skills",
             Self::Mcp => "MCP",
+            Self::ToolSearch => "Tool search",
             Self::ImageGen => "Image generation",
             Self::Temperature => "Temperature",
             Self::MaxToolCalls => "Max tool calls",
@@ -220,6 +227,9 @@ impl SettingKey {
             }
             Self::Mcp => {
                 "Connect the MCP servers and let the model call them — each server keeps its /mcp on/off"
+            }
+            Self::ToolSearch => {
+                "Leave MCP tool schemas out of requests until the model searches for them — auto past 10k tokens or 5% of the window"
             }
             Self::ImageGen => {
                 "Offer the imagegen tool, which makes and edits images with your ChatGPT sign-in"
@@ -404,6 +414,11 @@ pub struct SessionSettings {
     /// `docs/tools/imagegen.md`).
     #[serde(skip_serializing_if = "is_true")]
     pub imagegen: bool,
+    /// Whether the MCP tools' schemas wait for a search: past the window's
+    /// budget (`auto`, the default), always (`on`) or never (`off`,
+    /// `docs/tools/tool-search.md`).
+    #[serde(skip_serializing_if = "ToolSearchMode::is_auto")]
+    pub tool_search: ToolSearchMode,
     /// The sampling temperature, or `None` for the provider's default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub temperature: Option<f32>,
@@ -460,6 +475,7 @@ impl Default for SessionSettings {
             skills: true,
             mcp: true,
             imagegen: true,
+            tool_search: ToolSearchMode::Auto,
             temperature: None,
             max_tool_calls: 0,
             ask_timeout_secs: crate::ask::DEFAULT_ASK_TIMEOUT.as_secs(),
@@ -586,6 +602,9 @@ impl SessionSettings {
             SettingKey::Hooks => self.availability.hooks,
             SettingKey::Skills => self.availability.skills,
             SettingKey::Mcp => self.availability.mcp,
+            // Nothing to defer without a server: the MCP row's rule
+            // (docs/tools/tool-search.md).
+            SettingKey::ToolSearch => self.availability.mcp,
             SettingKey::ImageGen => self.availability.imagegen,
             // The two display rows need a terminal that can draw; the payload
             // row does not (`docs/rendering/images.md`).
@@ -626,6 +645,7 @@ impl SessionSettings {
             SettingKey::Hooks => bool_text(self.hooks_active()),
             SettingKey::Skills => bool_text(self.skills_active()),
             SettingKey::Mcp => bool_text(self.mcp_active()),
+            SettingKey::ToolSearch => self.tool_search.label().to_string(),
             SettingKey::ImageGen => bool_text(self.imagegen_active()),
             SettingKey::Temperature => temperature_text(self.temperature),
             SettingKey::MaxToolCalls => self.max_tool_calls.to_string(),
@@ -668,6 +688,9 @@ impl SessionSettings {
             SettingKey::Hooks => self.hooks = !self.hooks,
             SettingKey::Skills => self.skills = !self.skills,
             SettingKey::Mcp => self.mcp = !self.mcp,
+            SettingKey::ToolSearch => {
+                self.tool_search = next_in(&ToolSearchMode::ALL, &self.tool_search);
+            }
             SettingKey::ImageGen => self.imagegen = !self.imagegen,
             SettingKey::Temperature => {
                 self.temperature = next_temperature(self.temperature);
@@ -711,6 +734,7 @@ impl SessionSettings {
             SettingKey::Hooks => self.hooks = live.hooks,
             SettingKey::Skills => self.skills = live.skills,
             SettingKey::Mcp => self.mcp = live.mcp,
+            SettingKey::ToolSearch => self.tool_search = live.tool_search,
             SettingKey::ImageGen => self.imagegen = live.imagegen,
             SettingKey::Temperature => self.temperature = live.temperature,
             SettingKey::MaxToolCalls => self.max_tool_calls = live.max_tool_calls,

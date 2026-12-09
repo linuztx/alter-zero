@@ -340,6 +340,14 @@ impl Session<'_> {
                 self.models.set_imagegen(settings.imagegen);
                 self.rescan_skills();
             }
+            // The split rides the backend build and the listing of what it
+            // left out rides the context, so the row rebuilds, then
+            // re-renders the listing from the new tool set
+            // (docs/tools/tool-search.md).
+            SettingKey::ToolSearch => {
+                self.models.set_tool_search(settings.tool_search);
+                self.sync_listings();
+            }
             // The picture geometry: republish the policy, drop the encoded
             // pictures, and rebuild so the committed ones change with it.
             SettingKey::ShowImages | SettingKey::ImageWidth => {

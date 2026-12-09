@@ -2665,3 +2665,43 @@ fn tools_past_the_windows_budget_ride_as_their_names_in_the_reminder() {
     assert!(said.contains("The following tools are deferred"), "{said}");
     assert!(said.contains("wide: lookup_00, lookup_01, "), "{said}");
 }
+
+/// `ALTER_ZERO_TOOL_SEARCH` seeds the **Tool search** row for the run:
+/// `off` sends every schema however far past the budget, and `on` defers a
+/// server whose schemas would fit it.
+#[cfg(unix)]
+#[test]
+fn the_tool_search_variable_sends_every_schema_or_none() {
+    let offered_with = |mode: &str, count: usize| -> Vec<String> {
+        let world = World::new(&format!("tool-search-{mode}"));
+        let stand_in = StandIn::start();
+        serve_wide_mcp(&world, count);
+        let mut command = world.command(&["-p", "--permission-mode", "manual", "make it"]);
+        stand_in.configure(&world, &mut command);
+        let out = command
+            .env("ALTER_ZERO_CONTEXT_WINDOW", "60000")
+            .env("ALTER_ZERO_TOOL_SEARCH", mode)
+            .stdin(Stdio::null())
+            .output()
+            .expect("the binary runs");
+        assert!(out.status.success(), "{}", stderr(&out));
+        let chats = stand_in.chat_requests();
+        offered_tools(chats.first().expect("a chat request"))
+    };
+    let never = offered_with("off", 40);
+    assert!(!never.contains(&"toolsearch".to_string()), "{never:?}");
+    assert_eq!(
+        never
+            .iter()
+            .filter(|name| name.starts_with("mcp__wide__"))
+            .count(),
+        40,
+        "{never:?}"
+    );
+    let always = offered_with("on", 2);
+    assert!(always.contains(&"toolsearch".to_string()), "{always:?}");
+    assert!(
+        !always.iter().any(|name| name.starts_with("mcp__")),
+        "{always:?}"
+    );
+}

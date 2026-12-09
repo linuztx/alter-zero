@@ -57,6 +57,7 @@ same thing on every row and the menu never needs an edit mode.
 | **Skills** | `true` / `false` | Whether the `skill` tool is offered and the `<system-reminder>` listing rides the context (`docs/extensions/skills.md`). Seeded from `ALTER_ZERO_SKILLS`; **unavailable** when no `SKILL.md` loaded — there is nothing to turn on. |
 | **MCP** | **`true`** / `false` | Whether the MCP servers connect and the model is offered their tools and instructions (`docs/extensions/mcp.md` *MCP off for the session*). **On until a directory turns it off**, the Hooks posture. Off stops every server, and each keeps its own `/mcp` enabled or disabled state, so turning the row back on brings back exactly the servers that were enabled; `/mcp` still opens and says MCP is off. Seeded from `ALTER_ZERO_MCP`; **unavailable** when no server is declared in the user's `mcp.json` or a project's. |
 | **Image generation** | **`true`** / `false` | Whether the `imagegen` tool — images made with the ChatGPT Codex sign-in, whatever provider the chat runs on — and the built-in `imagegen` skill that teaches it are offered (`docs/tools/imagegen.md`). **On until a directory turns it off**, the MCP posture; it rides **Tools** like **Skills** does. Seeded from `ALTER_ZERO_IMAGEGEN`; **unavailable** without a ChatGPT Codex sign-in, and the only unavailable row whose toast says how to make it available (`SettingKey::unavailable_reason`: sign in with `/login`). |
+| **Tool search** | **`auto`** / `on` / `off` | Whether the MCP tools' schemas ride every request or wait for the model to search for them (`docs/tools/tool-search.md` *When tools defer*): `auto` leaves them out once they add up to more than 10,000 tokens or 5% of the context window, whichever is smaller, `on` always does, and `off` never does. The model then sees each tool's name in the `<system-reminder>` and loads the few a task needs with `toolsearch`. Cycling it rebuilds the backend, so the next request's `tools` change once, a prefix rewrite the user asked for, like a `/model` switch. Seeded from `ALTER_ZERO_TOOL_SEARCH` (`auto`, or a switch's on and off words); **unavailable** when no MCP server is declared, the **MCP** row's rule. With **Tools** off it stays available, as **Skills** and **Image generation** do, and waits. |
 | **Temperature** | `default` / `0.0` / `0.3` / `0.5` / `0.7` / `1.0` | The sampling temperature every request carries; `default` sends none and leaves it to the provider. Seeded from `ALTER_ZERO_TEMPERATURE`. |
 | **Max tool calls** | **`0`** / `5` / `10` / `20` / `50` / `100` | How many tool **calls** one turn may run before it gives up (`llm::agent::run_agent`'s cap). **`0` is no limit, and the default** — see below. |
 | **Ask timeout** | `5m` / **`10m`** / `20m` / `30m` / `1h` / `never` | How long an `AskUserQuestion` question waits on an **idle** user before it resolves unanswered and the agent keeps working on its own judgment (`docs/tools/ask.md`) — any key press or paste starts the wait over, and the modal's closing rule counts it down. `never` stops the clock. Seeded from `ALTER_ZERO_ASK_TIMEOUT_SECS` (seconds, `0` = never), whose odd values still read whole (`1m 30s`). Read where it is used: the draw tick reads it on every reading of the idle clock, so a new value applies to a wait already running and `never` stops it at once. |
@@ -313,6 +314,9 @@ docs`.
     (`ModelSession::set_imagegen`) and rescans the skills, since the built-in
     `imagegen` skill is read only while its tool is offered
     (`docs/tools/imagegen.md`). **Tools** rescans for the same reason.
+  - **Tool search** rebuilds the backend (`ModelSession::set_tool_search`),
+    whose tool set decides which MCP tools defer, then re-renders the
+    reminder's listing of them from it (`docs/tools/tool-search.md`).
   - **Verbose output** purge-rebuilds the conversation, the **Show images**
     rule: every committed read, search and shell command changes shape — a
     cell per call, or one collapsed line — and the rebuild repaints them from
@@ -403,7 +407,8 @@ environment wins**: an explicitly set `ALTER_ZERO_*` variable overrides the save
 value for that one setting (`tui::config::apply_setting_overrides` — including
 `ALTER_ZERO_HOOKS`, which seeds the **Hooks** row the way `ALTER_ZERO_TOOLS`
 seeds **Tools**, `ALTER_ZERO_MCP`, which seeds **MCP** the same way, and
-`ALTER_ZERO_IMAGEGEN`, which seeds **Image generation**).
+`ALTER_ZERO_IMAGEGEN`, which seeds **Image generation**, and
+`ALTER_ZERO_TOOL_SEARCH`, which seeds **Tool search**).
 Anything neither set nor saved takes its default.
 
 And, as with `ALTER_ZERO_MODEL`, the environment **never sticks**. A save is a
@@ -444,4 +449,6 @@ page; Phase 146 cycles **Verbose output** over a collapsed read/search group
 and checks the rebuild unfolds it (`docs/tools/tool-groups.md`); Phase 152 cycles
 **MCP** off and on against a scripted server and checks it stops, stays off
 across a relaunch, connects again, and that `ALTER_ZERO_MCP=0` is never saved
-(`docs/extensions/mcp.md`).
+(`docs/extensions/mcp.md`); Phase 190 cycles **Tool search** against a stub
+provider and checks the next request and the reminder change with it
+(`docs/tools/tool-search.md`).

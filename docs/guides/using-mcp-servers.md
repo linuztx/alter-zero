@@ -166,6 +166,11 @@ see the real tool. Subagents do the same with the tools their type allows.
 `/context` counts the names in its **MCP tools** row and marks each such
 server `deferred`.
 
+**Tool search** in `/settings` changes this for the directory: `on` leaves
+every server's tools out until the agent searches, however few there are,
+and `off` always sends them. `ALTER_ZERO_TOOL_SEARCH=on` (or `off`, or
+`auto`) does the same for one run.
+
 ## Manage servers from the command line
 
 `az mcp` edits your own `~/.alter-zero/mcp.json` (or the file

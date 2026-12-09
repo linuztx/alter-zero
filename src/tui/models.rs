@@ -46,6 +46,7 @@ use alter_zero::app::{
 };
 use alter_zero::background::BackgroundRegistry;
 use alter_zero::llm::model_cache::{CachedListing, FetchLedger, FetchPlan, Freshness};
+use alter_zero::llm::tool_search::ToolSearchMode;
 use alter_zero::llm::{
     self, AuthScheme, EnvFile, LlmBackend, ModelConfig, ModelEntry, ModelSelection, ProvidersFile,
     ReasoningSupport, STANDARD_LABEL, ServiceTier, SpeedSettings, SpeedState, ThinkingMode,
@@ -117,6 +118,10 @@ pub(crate) struct ModelSession {
     /// The tool-round ceiling every turn carries — the `/settings` **Max tool
     /// calls** knob, `0` (the default) being no limit at all.
     max_tool_calls: usize,
+    /// Whether the MCP tools defer past the window's budget, always or
+    /// never — the `/settings` **Tool search** knob
+    /// (`docs/tools/tool-search.md`). Every rebuild reads it.
+    tool_search: ToolSearchMode,
     /// The persona + environment system prompt every rebuild inherits.
     system_prompt: Option<String>,
     /// Its runtime half alone — the environment and scratchpad blocks — for a
@@ -377,6 +382,7 @@ impl ModelSession {
         let tools = settings.tools;
         let max_retries = settings.error_retry;
         let max_tool_calls = settings.max_tool_calls;
+        let tool_search = settings.tool_search;
         // The **Skills** knob and the discovered set are separate: an empty
         // registry attaches nothing either way, but holding it through an off
         // spell means turning the row back on needs no rescan.
@@ -528,6 +534,7 @@ impl ModelSession {
                 tools,
                 max_retries,
                 max_tool_calls,
+                tool_search,
                 registry,
                 agents,
                 steer,
@@ -623,6 +630,7 @@ impl ModelSession {
             tools,
             max_retries,
             max_tool_calls,
+            tool_search,
             system_prompt,
             prompt_context,
             stall_ms,
@@ -978,6 +986,7 @@ impl ModelSession {
             self.tools,
             self.max_retries,
             self.max_tool_calls,
+            self.tool_search,
             &self.registry,
             &self.agents,
             &self.steer,
@@ -1307,6 +1316,15 @@ impl ModelSession {
     /// run, `0` being no limit.
     pub(crate) fn set_max_tool_calls(&mut self, max_tool_calls: usize) {
         self.max_tool_calls = max_tool_calls;
+        self.rebuild_current();
+    }
+
+    /// The `/settings` **Tool search** knob: whether the MCP tools defer past
+    /// the window's budget, always or never (`docs/tools/tool-search.md`).
+    /// The rebuild changes the next request's `tools` once, a prefix rewrite
+    /// the user asked for, like a `/model` switch.
+    pub(crate) fn set_tool_search(&mut self, mode: ToolSearchMode) {
+        self.tool_search = mode;
         self.rebuild_current();
     }
 
@@ -2001,6 +2019,7 @@ fn session_backend(
     tools: bool,
     max_retries: u32,
     max_tool_calls: usize,
+    tool_search: ToolSearchMode,
     registry: &BackgroundRegistry,
     agents: &AgentRegistry,
     steer: &alter_zero::steer::SteerQueue,
@@ -2025,6 +2044,9 @@ fn session_backend(
     let mut backend = LlmBackend::configure(cfg, system_prompt, tools)
         .with_max_retries(max_retries)
         .with_max_tool_calls(max_tool_calls)
+        // The **Tool search** row, before the MCP tools attach: whether
+        // their schemas wait for a search (docs/tools/tool-search.md).
+        .with_tool_search(tool_search)
         // The runtime half of the prompt, for a subagent definition whose
         // body replaces the persona (docs/agents/subagents.md).
         .with_prompt_context(prompt_context)
