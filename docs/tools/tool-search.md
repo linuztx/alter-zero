@@ -244,7 +244,12 @@ complete call runs.
     more schemas only grow the count, so they never touch the cached `tools`.
   - If it doesn't, the server is loaded as today, and the rebuild its
     connection brings checks again.
-  - A window learned after the build counts from the next rebuild.
+  - A window learned after the build rebuilds the backend under `auto`:
+    MCP servers often connect before the startup probe hears back, so their
+    split was made against the 10,000-token cap alone
+    (`ToolSearchMode::splits_again`, called from the probe's answer). An
+    `ALTER_ZERO_CONTEXT_WINDOW` pin, `on` and `off` never re-split, and a
+    window gone unknown keeps the split it had.
 
 **A server can pin its choice** in `mcp.json`:
 
@@ -513,6 +518,10 @@ goes at the frontier.
   none (`on`).
 - **The row** (`smoke.sh` Phase 190): cycled against a stub provider, it
   changes the next request's `tools` and the reminder's listing at once.
+- **A window learned late** (`smoke.sh` Phase 191): a stub provider holds
+  its model list back until a server has connected and a request has gone
+  out with its tools, then names a window whose 5% they outgrow; the next
+  request offers `toolsearch` in their place and lists them by name.
 - **Wire tests** (`tests/wire_history.rs`, the loopback stand-in), on each
   wire:
   - a deferred MCP tool is searched, loaded and called;

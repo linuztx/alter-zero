@@ -1613,8 +1613,17 @@ impl ModelSession {
         // ride it, a known-blind model whose attachments must degrade
         // (Some(true)/None both attach — nothing to rebind for), a selected
         // tier the record no longer lists, or — on the one wire that sends
-        // it — a window now known (docs/providers/ollama.md).
-        let window_matters = context.is_some() && self.wire_sends_context(provider);
+        // it — a window now known (docs/providers/ollama.md). A new window
+        // also moves `auto` tool search's budget: MCP servers that connected
+        // first were split against the 10,000-token cap alone
+        // (docs/tools/tool-search.md *When tools defer*).
+        let splits_again = self.tool_search.splits_again(
+            self.env_context_window.is_some(),
+            self.active_context,
+            context,
+        );
+        let window_matters =
+            (context.is_some() && self.wire_sends_context(provider)) || splits_again;
         let tier_dropped = tier != self.active_tier();
         if (thinking.is_some() || vision == Some(false) || window_matters || tier_dropped)
             && let Some(cfg) = self

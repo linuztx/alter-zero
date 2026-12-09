@@ -599,6 +599,15 @@ impl ToolSearchMode {
         matches!(self, Self::Auto)
     }
 
+    /// Whether a window `learned` after the tools were split against
+    /// `known` changes the split: only `auto` reads the window, one
+    /// `pinned` by `ALTER_ZERO_CONTEXT_WINDOW` doesn't move, and a window
+    /// gone unknown keeps the split it had.
+    #[must_use]
+    pub fn splits_again(self, pinned: bool, known: Option<u64>, learned: Option<u64>) -> bool {
+        self.is_auto() && !pinned && learned.is_some() && learned != known
+    }
+
     /// The mode [`TOOL_SEARCH_ENV`] names: `auto`, else off for the words
     /// every `ALTER_ZERO_*` switch reads as off, and on for anything else.
     #[must_use]
@@ -1440,6 +1449,25 @@ mod tests {
             ("No", ToolSearchMode::Off),
         ] {
             assert_eq!(ToolSearchMode::from_env_value(value), mode, "{value:?}");
+        }
+    }
+
+    #[test]
+    fn only_auto_splits_again_when_the_window_is_learned_late() {
+        // The MCP servers can connect before the startup probe learns the
+        // window: the split they got was made against the 10,000-token cap
+        // alone, and only `auto` reads the window at all.
+        let auto = ToolSearchMode::Auto;
+        assert!(auto.splits_again(false, None, Some(32_000)));
+        assert!(auto.splits_again(false, Some(1_000_000), Some(32_000)));
+        assert!(!auto.splits_again(false, Some(32_000), Some(32_000)));
+        // `ALTER_ZERO_CONTEXT_WINDOW` pins the window a split reads…
+        assert!(!auto.splits_again(true, None, Some(32_000)));
+        // …a window gone unknown keeps the split it had…
+        assert!(!auto.splits_again(false, Some(32_000), None));
+        // …and `on` and `off` never read it.
+        for mode in [ToolSearchMode::On, ToolSearchMode::Off] {
+            assert!(!mode.splits_again(false, None, Some(32_000)), "{mode:?}");
         }
     }
 
