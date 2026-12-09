@@ -1505,6 +1505,15 @@ pub(crate) fn apply_setting_overrides(mut settings: SessionSettings) -> SessionS
     if let Some(on) = env_flag_set(alter_zero::llm::imagegen::IMAGEGEN_ENV) {
         settings.imagegen = on;
     }
+    // `ALTER_ZERO_TOOL_SEARCH` seeds the **Tool search** row for the run,
+    // never saved: `auto`, `on` or `off`, or a boolean
+    // (docs/tools/tool-search.md).
+    if let Some(mode) = std::env::var(alter_zero::llm::tool_search::TOOL_SEARCH_ENV)
+        .ok()
+        .and_then(|value| alter_zero::llm::tool_search::Mode::parse(&value))
+    {
+        settings.tool_search = mode;
+    }
     if let Some(t) = temperature() {
         settings.temperature = Some(t);
     }

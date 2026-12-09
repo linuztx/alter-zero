@@ -14,6 +14,19 @@ release heading when a version is cut.
 
 ### Added
 
+- **Large MCP servers' tools are sent by name, not whole.** Once the
+  connected servers' tool definitions would take a tenth of the model's
+  context window, every request lists those tools by name and carries a
+  `toolsearch` tool that loads a definition when the model needs one, and a
+  `toolcall` tool that calls it. Your permission rules, hooks and the
+  transcript still see the real tool. With GitHub's MCP server and every
+  toolset on, the tool definitions each request carries drop from about
+  29,500 tokens to about 4,500, which leaves a local model room to work and
+  makes a request the prompt cache can't serve much cheaper. While it is on,
+  the rarely needed built-ins — the follow-ups to a background shell, an
+  agent or the task list, and `imagegen` — are named instead of sent too.
+  The `/settings` **Tool search** row (`auto`, `on`, `off`) and
+  `ALTER_ZERO_TOOL_SEARCH` choose when it applies (`docs/tools/tool-search.md`).
 - **Alter Zero runs natively on Windows ARM64.** Releases include an ARM64 ZIP
   alongside x64. The same PowerShell installer chooses the native build even
   if you run it from an emulated shell.

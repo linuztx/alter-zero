@@ -117,6 +117,10 @@ pub(crate) struct ModelSession {
     /// The tool-round ceiling every turn carries — the `/settings` **Max tool
     /// calls** knob, `0` (the default) being no limit at all.
     max_tool_calls: usize,
+    /// Which tools the request names instead of sending — the `/settings`
+    /// **Tool search** row, seeded from `ALTER_ZERO_TOOL_SEARCH`
+    /// (`docs/tools/tool-search.md`). Every build reads it.
+    tool_search: alter_zero::llm::tool_search::Mode,
     /// The persona + environment system prompt every rebuild inherits.
     system_prompt: Option<String>,
     /// Its runtime half alone — the environment and scratchpad blocks — for a
@@ -377,6 +381,7 @@ impl ModelSession {
         let tools = settings.tools;
         let max_retries = settings.error_retry;
         let max_tool_calls = settings.max_tool_calls;
+        let tool_search = settings.tool_search;
         // The **Skills** knob and the discovered set are separate: an empty
         // registry attaches nothing either way, but holding it through an off
         // spell means turning the row back on needs no rescan.
@@ -528,6 +533,7 @@ impl ModelSession {
                 tools,
                 max_retries,
                 max_tool_calls,
+                tool_search,
                 registry,
                 agents,
                 steer,
@@ -623,6 +629,7 @@ impl ModelSession {
             tools,
             max_retries,
             max_tool_calls,
+            tool_search,
             system_prompt,
             prompt_context,
             stall_ms,
@@ -978,6 +985,7 @@ impl ModelSession {
             self.tools,
             self.max_retries,
             self.max_tool_calls,
+            self.tool_search,
             &self.registry,
             &self.agents,
             &self.steer,
@@ -1310,6 +1318,28 @@ impl ModelSession {
         self.rebuild_current();
     }
 
+    /// The `/settings` **Tool search** row: which tools the request names
+    /// instead of sending (`docs/tools/tool-search.md`).
+    pub(crate) fn set_tool_search(&mut self, mode: alter_zero::llm::tool_search::Mode) {
+        self.tool_search = mode;
+        self.rebuild_current();
+    }
+
+    /// Whether the live backend can have deferred anything — the gate on
+    /// reading its deferred set for the catalog. On `auto` that takes MCP
+    /// tools, which connect after the first frame, so a launch never
+    /// assembles the tool set before that frame to find nothing deferred
+    /// (`docs/performance/startup.md`).
+    pub(crate) fn tool_search_may_defer(&self) -> bool {
+        use alter_zero::llm::tool_search::Mode;
+        self.tools
+            && match self.tool_search {
+                Mode::Off => false,
+                Mode::On => true,
+                Mode::Auto => !self.mcp_fingerprint.is_empty(),
+            }
+    }
+
     /// Switch to a `/model` picker row: rebuild the backend for the chosen
     /// provider/model and adopt its capabilities, persisting the choice so it
     /// is the default next run. `false` when the config isn't usable (no key) —
@@ -1596,7 +1626,13 @@ impl ModelSession {
         // (Some(true)/None both attach — nothing to rebind for), a selected
         // tier the record no longer lists, or — on the one wire that sends
         // it — a window now known (docs/providers/ollama.md).
-        let window_matters = context.is_some() && self.wire_sends_context(provider);
+        // `auto` tool search weighs the MCP schemas against the window too,
+        // so one learned here re-decides it (docs/tools/tool-search.md).
+        let decides_tool_search = self.tool_search == alter_zero::llm::tool_search::Mode::Auto
+            && self.env_context_window.is_none()
+            && context != self.active_context;
+        let window_matters =
+            context.is_some() && (self.wire_sends_context(provider) || decides_tool_search);
         let tier_dropped = tier != self.active_tier();
         if (thinking.is_some() || vision == Some(false) || window_matters || tier_dropped)
             && let Some(cfg) = self
@@ -2001,6 +2037,7 @@ fn session_backend(
     tools: bool,
     max_retries: u32,
     max_tool_calls: usize,
+    tool_search: alter_zero::llm::tool_search::Mode,
     registry: &BackgroundRegistry,
     agents: &AgentRegistry,
     steer: &alter_zero::steer::SteerQueue,
@@ -2018,6 +2055,9 @@ fn session_backend(
     // Captured before `configure` consumes the config: the hooks payload
     // names the model that is about to answer (docs/extensions/hooks.md).
     let model = cfg.model.clone();
+    // …and the window `auto` tool search weighs the MCP schemas against
+    // (docs/tools/tool-search.md): the one this config was resolved with.
+    let window = cfg.context.and_then(|window| usize::try_from(window).ok());
     // `configure` rather than `with_system_prompt`: the tool toggle is the
     // `/settings` **Tools** knob now (seeded from `ALTER_ZERO_TOOLS`), so it
     // is passed in rather than re-read from the environment per build
@@ -2025,6 +2065,9 @@ fn session_backend(
     let mut backend = LlmBackend::configure(cfg, system_prompt, tools)
         .with_max_retries(max_retries)
         .with_max_tool_calls(max_tool_calls)
+        // Which tools ride the request whole and which by name alone
+        // (docs/tools/tool-search.md).
+        .with_tool_search(tool_search, window)
         // The runtime half of the prompt, for a subagent definition whose
         // body replaces the persona (docs/agents/subagents.md).
         .with_prompt_context(prompt_context)
@@ -2224,10 +2267,23 @@ impl Session<'_> {
         } else {
             String::new()
         };
+        // The deferred tools' names (docs/tools/tool-search.md), last: they
+        // follow the MCP servers, which come and go. Read only when the build
+        // can have deferred any, so nothing assembles the tool set for it
+        // before the first frame (docs/performance/startup.md).
+        let catalog = if self.models.tool_search_may_defer() {
+            alter_zero::llm::tool_search::catalog_section(
+                &self.models.backend().deferred_tools(),
+                alter_zero::llm::tool_search::catalog_budget(window),
+            )
+        } else {
+            String::new()
+        };
         let listings = alter_zero::reminder::join_sections(&[
             &alter_zero::subagents::listing_sections(&skills, &agents),
             &alter_zero::secrets::secret_section(&secrets),
             &mcp_instructions,
+            &catalog,
         ]);
         self.app
             .set_listings((!listings.is_empty()).then_some(listings));

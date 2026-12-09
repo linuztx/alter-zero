@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::images::{DEFAULT_IMAGE_WIDTH, IMAGE_WIDTH_CHOICES};
+use crate::llm::tool_search::Mode as ToolSearchMode;
 use crate::permission::PermissionMode;
 
 /// The retry counts **Error retry** cycles through — 0 (never retry) up to a
@@ -26,6 +27,14 @@ pub const RETRY_CHOICES: &[u32] = &[0, 1, 2, 3, 5, 10];
 /// want a hard ceiling; [`crate::llm::agent::MAX_TOOL_ITERATIONS`] (the
 /// library's own backstop) is among them.
 pub const TOOL_CALL_CHOICES: &[usize] = &[0, 5, 10, 20, 50, 100];
+
+/// The modes **Tool search** cycles through, from its default
+/// (`docs/tools/tool-search.md`).
+pub const TOOL_SEARCH_CHOICES: &[ToolSearchMode] = &[
+    ToolSearchMode::Auto,
+    ToolSearchMode::On,
+    ToolSearchMode::Off,
+];
 
 /// The waits **Ask timeout** cycles through, in seconds: how long a question
 /// waits on an idle user before the agent goes on without an answer
@@ -98,6 +107,9 @@ pub enum SettingKey {
     /// Offer the `imagegen` tool, which makes images with the stored ChatGPT
     /// Codex sign-in whatever provider the chat runs on (`docs/tools/imagegen.md`).
     ImageGen,
+    /// Send MCP tools and the follow-up built-ins by name, their schemas
+    /// loaded when the model asks (`docs/tools/tool-search.md`).
+    ToolSearch,
     /// The sampling temperature every request carries.
     Temperature,
     /// How many rounds of tool calls one turn may run (`0` = no limit).
@@ -137,6 +149,7 @@ impl SettingKey {
         Self::Skills,
         Self::Mcp,
         Self::ImageGen,
+        Self::ToolSearch,
         Self::Temperature,
         Self::MaxToolCalls,
         Self::AskTimeout,
@@ -166,6 +179,7 @@ impl SettingKey {
             Self::Skills => "Skills",
             Self::Mcp => "MCP",
             Self::ImageGen => "Image generation",
+            Self::ToolSearch => "Tool search",
             Self::Temperature => "Temperature",
             Self::MaxToolCalls => "Max tool calls",
             Self::AskTimeout => "Ask timeout",
@@ -223,6 +237,9 @@ impl SettingKey {
             }
             Self::ImageGen => {
                 "Offer the imagegen tool, which makes and edits images with your ChatGPT sign-in"
+            }
+            Self::ToolSearch => {
+                "Offer MCP and rarely needed tool schemas by name, loading each when the model asks — auto once MCP schemas fill a tenth of the window"
             }
             Self::Temperature => "The sampling temperature sent with every request",
             Self::MaxToolCalls => {
@@ -404,6 +421,11 @@ pub struct SessionSettings {
     /// `docs/tools/imagegen.md`).
     #[serde(skip_serializing_if = "is_true")]
     pub imagegen: bool,
+    /// Whether tools are sent by name and loaded on demand (default
+    /// [`ToolSearchMode::Auto`] — on only once the MCP schemas are large for
+    /// the window, `docs/tools/tool-search.md`).
+    #[serde(skip_serializing_if = "is_auto")]
+    pub tool_search: ToolSearchMode,
     /// The sampling temperature, or `None` for the provider's default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub temperature: Option<f32>,
@@ -460,6 +482,7 @@ impl Default for SessionSettings {
             skills: true,
             mcp: true,
             imagegen: true,
+            tool_search: ToolSearchMode::Auto,
             temperature: None,
             max_tool_calls: 0,
             ask_timeout_secs: crate::ask::DEFAULT_ASK_TIMEOUT.as_secs(),
@@ -627,6 +650,7 @@ impl SessionSettings {
             SettingKey::Skills => bool_text(self.skills_active()),
             SettingKey::Mcp => bool_text(self.mcp_active()),
             SettingKey::ImageGen => bool_text(self.imagegen_active()),
+            SettingKey::ToolSearch => self.tool_search.label().to_string(),
             SettingKey::Temperature => temperature_text(self.temperature),
             SettingKey::MaxToolCalls => self.max_tool_calls.to_string(),
             SettingKey::AskTimeout => ask_timeout_text(self.ask_timeout_secs),
@@ -669,6 +693,9 @@ impl SessionSettings {
             SettingKey::Skills => self.skills = !self.skills,
             SettingKey::Mcp => self.mcp = !self.mcp,
             SettingKey::ImageGen => self.imagegen = !self.imagegen,
+            SettingKey::ToolSearch => {
+                self.tool_search = next_in(TOOL_SEARCH_CHOICES, &self.tool_search);
+            }
             SettingKey::Temperature => {
                 self.temperature = next_temperature(self.temperature);
             }
@@ -712,6 +739,7 @@ impl SessionSettings {
             SettingKey::Skills => self.skills = live.skills,
             SettingKey::Mcp => self.mcp = live.mcp,
             SettingKey::ImageGen => self.imagegen = live.imagegen,
+            SettingKey::ToolSearch => self.tool_search = live.tool_search,
             SettingKey::Temperature => self.temperature = live.temperature,
             SettingKey::MaxToolCalls => self.max_tool_calls = live.max_tool_calls,
             SettingKey::AskTimeout => self.ask_timeout_secs = live.ask_timeout_secs,
@@ -831,6 +859,10 @@ fn is_default_retry(v: &u32) -> bool {
 #[allow(clippy::trivially_copy_pass_by_ref)]
 fn is_default_image_width(v: &u16) -> bool {
     *v == DEFAULT_IMAGE_WIDTH
+}
+
+fn is_auto(mode: &ToolSearchMode) -> bool {
+    *mode == ToolSearchMode::Auto
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)]

@@ -340,6 +340,13 @@ impl Session<'_> {
                 self.models.set_imagegen(settings.imagegen);
                 self.rescan_skills();
             }
+            // Which tools ride the request whole is decided at the build, and
+            // the catalog naming the rest rides the reminder, so the row does
+            // both (docs/tools/tool-search.md).
+            SettingKey::ToolSearch => {
+                self.models.set_tool_search(settings.tool_search);
+                self.sync_listings();
+            }
             // The picture geometry: republish the policy, drop the encoded
             // pictures, and rebuild so the committed ones change with it.
             SettingKey::ShowImages | SettingKey::ImageWidth => {

@@ -854,6 +854,37 @@ fn chat_reply(body: &str) -> String {
             serde_json::json!({"choices": [{"delta": {"content": STAND_IN_SUMMARY}}]}),
             serde_json::json!({"choices": [{"delta": {}, "finish_reason": "stop"}]}),
         ]
+    } else if user_says(body, SEARCH) {
+        // A deferred tool loaded by name, then called through the bridge
+        // (docs/tools/tool-search.md); each round answers the one before.
+        let answered = request["messages"].as_array().map_or(0, |messages| {
+            messages.iter().filter(|m| m["role"] == "tool").count()
+        });
+        let call = |id: &str, name: &str, arguments: serde_json::Value| {
+            vec![
+                serde_json::json!({"choices": [{"delta": {"tool_calls": [{
+                    "index": 0, "id": id, "type": "function",
+                    "function": {"name": name, "arguments": arguments.to_string()},
+                }]}}]}),
+                serde_json::json!({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}),
+            ]
+        };
+        match answered {
+            0 => call(
+                "call_search",
+                "toolsearch",
+                serde_json::json!({"query": "select:bashlist"}),
+            ),
+            1 => call(
+                "call_bridge",
+                "toolcall",
+                serde_json::json!({"name": "bashlist", "arguments": {}}),
+            ),
+            _ => vec![
+                serde_json::json!({"choices": [{"delta": {"content": "Done."}}]}),
+                serde_json::json!({"choices": [{"delta": {}, "finish_reason": "stop"}]}),
+            ],
+        }
     } else if said.contains(GENERATED_NOTE)
         && body.contains(EDIT_NEWEST)
         && body.matches(GENERATED_NOTE).count() == 1
@@ -1147,6 +1178,77 @@ fn the_system_prompt_tells_the_model_it_runs_headless() {
     assert!(out.status.success(), "{}", stderr(&out));
     let chats = stand_in.chat_requests();
     assert!(chats[0].contains("## Headless"), "{}", chats[0]);
+}
+
+// ===== tool search (docs/tools/tool-search.md) =====
+
+/// What makes the stand-in's model load `bashlist` with `toolsearch`, then
+/// call it through `toolcall`.
+const SEARCH: &str = "HEADLESS_SEARCH";
+
+/// A logged chat request's messages.
+fn messages(body: &str) -> Vec<serde_json::Value> {
+    let request: serde_json::Value = serde_json::from_str(body).expect("a JSON request");
+    request["messages"].as_array().cloned().unwrap_or_default()
+}
+
+#[test]
+fn tool_search_names_a_follow_up_tool_and_runs_it_through_the_bridge() {
+    let world = World::new("search");
+    let stand_in = StandIn::start();
+    let mut command = world.command(&["-p", SEARCH]);
+    stand_in.configure(&world, &mut command);
+    let out = command
+        .env("ALTER_ZERO_TOOL_SEARCH", "on")
+        .stdin(Stdio::null())
+        .output()
+        .expect("the binary runs");
+    assert!(out.status.success(), "{}", stderr(&out));
+    let chats = stand_in.chat_requests();
+    assert_eq!(chats.len(), 3, "search, call, answer: {chats:#?}");
+
+    // The first request sends the two tools and names the deferred one in
+    // the reminder instead of sending its schema.
+    let offered = offered_tools(&chats[0]);
+    for tool in ["bash", "toolsearch", "toolcall"] {
+        assert!(offered.iter().any(|name| name == tool), "{offered:?}");
+    }
+    assert!(
+        !offered.iter().any(|name| name == "bashlist"),
+        "{offered:?}"
+    );
+    assert!(user_says(&chats[0], "Deferred tools"), "{}", chats[0]);
+    assert!(user_says(&chats[0], "bashlist"), "{}", chats[0]);
+
+    // The search answers with the schema, at the frontier.
+    let searched = messages(&chats[1]);
+    let answer = searched.last().expect("the search's answer");
+    assert_eq!(answer["role"], "tool");
+    let schema = answer["content"].to_string();
+    assert!(
+        schema.contains("<functions>") && schema.contains("bashlist"),
+        "{schema}"
+    );
+
+    // The bridged call ran as `bashlist`, and is replayed as the model
+    // wrote it; the request's tool set never changed.
+    let called = messages(&chats[2]);
+    let result = called.last().expect("the call's answer");
+    assert_eq!(result["role"], "tool");
+    assert!(
+        result["content"]
+            .to_string()
+            .contains("No sessions are running"),
+        "{result}"
+    );
+    let replayed = called
+        .iter()
+        .rev()
+        .find(|m| m["role"] == "assistant")
+        .expect("the call");
+    assert_eq!(replayed["tool_calls"][0]["function"]["name"], "toolcall");
+    assert_eq!(offered_tools(&chats[2]), offered);
+    assert!(stdout(&out).contains("Done."), "{}", stdout(&out));
 }
 
 // ===== a connection lost mid-reply (docs/llm/offline.md) =====

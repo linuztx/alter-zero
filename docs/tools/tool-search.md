@@ -19,7 +19,9 @@ costs ~840 tokens once, and one extra model round trip.
 Code: `src/llm/tool_search.rs` (the pure core: the plan, the query, the
 ranking, the catalog, the specs, the unwrap), `src/llm/backend.rs` (the tool
 set and the two routes), `src/llm/agent.rs` (the unwrap seam),
-`src/app/tools.rs` and `src/context.rs` (the record and its replay).
+`src/app/tools.rs` and `src/context.rs` (the record and its replay),
+`src/settings.rs` (the row), and at the boundary `src/tui/models.rs` (the
+build and the catalog) and `src/tui/config.rs` (the variable).
 
 ## Where the design comes from
 
@@ -93,6 +95,18 @@ models are the ones that stumble on a bridge.
 - **`on`** defers whatever the plan can, with or without MCP.
 - **`off`** sends every schema whole, as before.
 
+The row is saved per directory like its neighbours
+(`docs/config/per-directory-state.md`): `"tool_search": "on"` or `"off"`,
+and nothing while it is `auto`. The variable takes the same three words, or
+a boolean, for one run, and is never saved. The library's own default is
+`off` (`LlmBackend::with_tool_search`): only the app turns it on.
+
+The window `auto` weighs against is the one the session's model config was
+resolved with (`ModelConfig::context`, the `ALTER_ZERO_CONTEXT_WINDOW`
+override first). One the startup probe learns later rebuilds the backend so
+`auto` decides again, as the window already does on Ollama's wire, where a
+request sends it.
+
 Turning it on or off, like a server connecting, changes the tool set, so it
 rebuilds the backend's (`LlmBackend::tools_changed`); nothing else does.
 
@@ -100,9 +114,15 @@ rebuilds the backend's (`LlmBackend::tools_changed`); nothing else does.
 
 The deferred tools' names ride the `<system-reminder>` as its **last**
 section, after the MCP servers' instructions (`tool_search::catalog_section`,
-composed at the boundary beside them): a server that connects re-renders the
-reminder from that section on, as the instructions already do, and nothing
-ahead of it. Its header says what to do with a name:
+composed at the boundary beside them, `Session::sync_listings`, from the
+backend's own deferred set, `ReplySource::deferred_tools`): a server that
+connects re-renders the reminder from that section on, as the instructions
+already do, and nothing ahead of it. The boundary reads that set only when
+the build can have deferred anything (`ModelSession::tool_search_may_defer`):
+on `auto` that takes an MCP tool, and servers connect after the first frame,
+so a launch never assembles the tool set before that frame to find nothing
+to list (`docs/performance/startup.md`). Its header says what to do with a
+name:
 
 ```
 Deferred tools — listed by name; their schemas are not loaded. Load one with
@@ -238,5 +258,17 @@ its result, its group — is the real tool's.
 threshold, the query grammar, the ranking, the catalog and its ladder, the
 specs, the answer, the unwrap and its failures. The seam is covered where it
 lives: `llm::agent::tests` (a bridged call reaches the hooks, the gate and
-the cell unwrapped), `app::tests::tools` (the record keeps the wrapper) and
-`context::tests` (the replay sends it back).
+the cell unwrapped), `app::tests::tools` (the record keeps the wrapper),
+`context::tests` (the replay sends it back), `llm::backend::tests` (the set
+defers the follow-up built-ins and offers the two tools; the library sends
+everything) and `settings::tests` (the row cycles and saves).
+
+End to end, `tests/headless.rs`'s
+`tool_search_names_a_follow_up_tool_and_runs_it_through_the_bridge` runs the
+binary with `ALTER_ZERO_TOOL_SEARCH=on` against a stand-in provider whose
+model searches `select:bashlist`, then calls it through `toolcall`: the
+first request offers the two tools and not `bashlist`, the reminder names
+it, the search answers with its schema, the call runs as `bashlist`, the
+next request replays `toolcall` as written, and the tool set never changes.
+Smoke phase `152-mcpsetting` searches `/settings` for `mcp`, which the
+**Tool search** row's description matches too.

@@ -1225,6 +1225,14 @@ The backend follows the skills pattern:
 - The `spawn` execute closure routes `mcp::is_mcp_tool(&call.name)` to
   `manager.call_tool(call, &cancel)` ahead of the `RealToolExecutor`
   fallthrough (the `is_task_tool`/`is_skill_tool` slot).
+- **Tool search** (`docs/tools/tool-search.md`): once the servers' schemas
+  would fill 10 % of the context window — or always, with the `/settings`
+  **Tool search** row `on` — the request names the MCP tools in the
+  `<system-reminder>`, after the servers' instructions, instead of sending
+  their schemas, and the model loads one with `toolsearch` and calls it
+  through `toolcall`. The loop unwraps that call before anything else reads
+  it, so the routing above, the permission prompt below, the hooks and the
+  cell all see the MCP tool itself.
 - The offered set can change mid-session (a server connects late, a
   reconnect, a `/mcp` disable): the boundary re-checks a fingerprint of the
   offered tools — each wire name beside a digest of its description and

@@ -691,6 +691,17 @@ an installer.
   images by path or, for a picture with no file, by
   `num_last_images_to_include`, the newest images the request the model
   answered carried, as the conversation's own copies; never both.
+- **Tool search names tools instead of sending them** (`docs/tools/tool-search.md`):
+  once the MCP tools' schemas would fill 10 % of the window (`auto`, the
+  `/settings` **Tool search** row's default) the request sends their names
+  in the `<system-reminder>`'s last section, with the follow-up built-ins
+  (the shell, agent and task follow-ups, `imagegen`), and two plain tools:
+  `toolsearch` answers with schemas at the frontier, `toolcall` carries a
+  call the agent loop unwraps before hooks, the gate, the classifier and the
+  cell read it. Plain function tools on every wire; the record keeps the
+  wrapper so the replay sends the model's own call back. A tool the model
+  must think of on its own (asking, delegating, planning, a skill) is never
+  deferred.
 - **A release reaches the built-ins it changed** (`docs/extensions/builtin-updates.md`):
   every launch syncs the built-in skills and agent types before the walks
   read them. A copy whose bytes `prompts/shipped.sha256` lists — every
