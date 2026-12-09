@@ -310,8 +310,13 @@ if [ "$up_version_after" != "alter-zero $UP_VERSION" ]; then
 fi
 # The installer lays `az` down beside it (docs/distribution/command-name.md)
 # unless another program on PATH answers to az (on GitHub's runners, the
-# Azure CLI), which it leaves alone and names.
+# Azure CLI), which it leaves alone and names. An az on PATH that links to
+# an alter-zero is another install's (a developer's own, as the suite keeps
+# PATH), which doesn't hold the name for the installer, nor here.
 up_other_az="$(command -v az 2>/dev/null || true)"
+case "$(readlink "$up_other_az" 2>/dev/null)" in
+alter-zero | */alter-zero) up_other_az="" ;;
+esac
 if [ -z "$up_other_az" ]; then
 	if [ "$(readlink "$UP_BIN/az" 2>/dev/null)" != "alter-zero" ]; then
 		fail "alter-zero update did not lay az down beside the binary"

@@ -203,8 +203,9 @@ link instead of over the binary (`docs/distribution/update.md`).
   `docker/tests/smoke_image.py` checks that `az` inside the built image is
   that link and runs the same binary.
 - Smoke Phase 116 runs `alter-zero update` end to end and checks that it laid
-  `az` down beside the binary (or, where another `az` is on `PATH`, left it
-  alone and named it), then runs `az update` through the link: it installs
+  `az` down beside the binary (or, where another program's `az` is on `PATH`,
+  left it alone and named it; another install's link there, a developer's
+  own, does not count), then runs `az update` through the link: it installs
   over the binary's own directory and keeps the link. On Linux the kernel
   resolves the link for `current_exe` already; run on a Mac, the phase is the
   check on `running_binary`.
