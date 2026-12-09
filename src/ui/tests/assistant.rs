@@ -352,7 +352,7 @@ fn a_block_indented_short_of_an_items_text_stays_in_the_item() {
     );
     assert_eq!(
         rows("1. Item\n  > note\n2. Next", 40),
-        vec!["● 1. Item", "     > note", "  ", "  2. Next"]
+        vec!["● 1. Item", "     ▎ note", "  ", "  2. Next"]
     );
     // The fence's code lines lose exactly the indent the fence line did, so
     // the code keeps its own indentation.
@@ -567,8 +567,78 @@ fn a_fence_strips_its_own_indent_from_its_code_lines() {
 }
 
 #[test]
-fn assistant_renders_blockquote() {
-    assert_eq!(rows("> quoted text", 40), vec!["● > quoted text"]);
+fn a_blockquote_draws_a_bar_down_its_left_edge() {
+    // Claude Code's quote: a `▎` bar down the quote's left edge and one
+    // column of padding, where codex shows the source's `>` — the one raw
+    // marker the renderer still showed. The bar runs down every row the
+    // quote takes, so it reads as one border: a wrapped row, the blank row
+    // between two paragraphs, and a nested quote's own bar beside its
+    // parent's.
+    assert_eq!(rows("> quoted text", 40), vec!["● ▎ quoted text"]);
+    assert_eq!(
+        rows("> a quote long enough to wrap onto rows", 20),
+        vec!["● ▎ a quote long", "  ▎ enough to wrap", "  ▎ onto rows"]
+    );
+    assert_eq!(rows("> a\n>\n> b", 40), vec!["● ▎ a", "  ▎ ", "  ▎ b"]);
+    assert_eq!(
+        rows("> outer\n> > inner", 40),
+        vec!["● ▎ outer", "  ▎ ", "  ▎ ▎ inner"]
+    );
+}
+
+#[test]
+fn a_blockquote_wears_a_dim_bar_over_italic_text() {
+    // The bar is structure, not content: it wears the `dim` role, as a
+    // reply's table borders do, and the quote's words keep the reply's own
+    // ink, set in italic — Claude Code's quote. Codex dressed the whole
+    // quote in green, which this app keeps for how something ended
+    // (`docs/architecture/tui-design.md`). Inline code keeps its colour, and
+    // a fence inside the quote stays upright: code reads verbatim.
+    use crate::app::Theme;
+    use crate::ui::palette::{palette_of, with_theme};
+    let reply = "> quoted `code` text\n>\n> ```rust\n> let answer = 42;\n> ```";
+    for theme in Theme::ALL {
+        with_theme(theme, || {
+            let dim = palette_of(theme).dim;
+            let lines = message_lines(Role::Assistant, reply, 40);
+            assert_eq!(lines.len(), 3, "{theme:?}: {lines:?}");
+            for line in &lines {
+                let bar = line
+                    .spans
+                    .iter()
+                    .find(|span| span.content.contains('▎'))
+                    .unwrap_or_else(|| panic!("{theme:?}: every row is barred: {line:?}"));
+                assert_eq!(bar.style.fg, Some(dim), "{theme:?}: the bar is dim");
+            }
+            let span = |text: &str| {
+                lines
+                    .iter()
+                    .flat_map(|line| &line.spans)
+                    .find(|span| span.content.contains(text))
+                    .unwrap_or_else(|| panic!("{theme:?}: {text:?} in {lines:?}"))
+                    .clone()
+            };
+            let quoted = span("quoted");
+            assert!(
+                quoted.style.add_modifier.contains(Modifier::ITALIC),
+                "{theme:?}: the quoted text is italic: {quoted:?}"
+            );
+            assert_eq!(
+                quoted.style.fg, None,
+                "{theme:?}: the quoted text keeps the reply's own ink"
+            );
+            assert_eq!(
+                span("code").style.fg,
+                Some(inline_code_color()),
+                "{theme:?}: inline code keeps its colour"
+            );
+            let code = span("answer");
+            assert!(
+                !code.style.add_modifier.contains(Modifier::ITALIC),
+                "{theme:?}: a fence in a quote stays upright: {code:?}"
+            );
+        });
+    }
 }
 
 #[test]
@@ -576,21 +646,20 @@ fn blockquotes_hold_lists_headings_and_paragraphs() {
     // A quote's content is markdown too: `> - a` is a bullet inside the quote
     // (the old renderer showed `> - a`), a heading keeps its style, and a
     // blank `>` line separates paragraphs inside it.
-    assert_eq!(rows("> - a\n> - b", 40), vec!["● > • a", "  > • b"]);
+    assert_eq!(rows("> - a\n> - b", 40), vec!["● ▎ • a", "  ▎ • b"]);
     assert_eq!(
         rows("> ## Note\n> body", 40),
-        vec!["● > ## Note", "  > ", "  > body"]
+        vec!["● ▎ ## Note", "  ▎ ", "  ▎ body"]
     );
-    assert_eq!(rows("> a\n>\n> b", 40), vec!["● > a", "  > ", "  > b"]);
-    assert_eq!(rows("> q\n\nafter", 40), vec!["● > q", "  ", "  after"]);
+    assert_eq!(rows("> q\n\nafter", 40), vec!["● ▎ q", "  ", "  after"]);
     assert_eq!(
         rows("> a\nlazy", 40),
-        vec!["● > a", "  > lazy"],
+        vec!["● ▎ a", "  ▎ lazy"],
         "a lazy line continues the quoted paragraph"
     );
     assert_eq!(
         rows("- item\n  > quoted", 40),
-        vec!["● • item", "    > quoted"],
+        vec!["● • item", "    ▎ quoted"],
         "a quote inside an item hangs under its text"
     );
 }
@@ -631,32 +700,6 @@ fn tabs_in_a_block_prefix_count_to_four_column_stops() {
 }
 
 #[test]
-fn a_blockquote_wears_codex_green() {
-    // Codex dresses a quote — its `>` column and its text — in green; inline
-    // code inside it keeps its own colour.
-    let green = crate::ui::theme::tool_ok_color();
-    let lines = message_lines(Role::Assistant, "> quoted `code` text\n> more", 40);
-    let spans: Vec<(String, Option<Color>)> = lines
-        .iter()
-        .flat_map(|l| l.spans.iter())
-        .filter(|s| !s.content.trim().is_empty())
-        .map(|s| (s.content.trim().to_string(), s.style.fg))
-        .collect();
-    assert!(
-        spans.contains(&(">".to_string(), Some(green))),
-        "the `>` column is green: {spans:?}"
-    );
-    assert!(
-        spans.contains(&("quoted".to_string(), Some(green))),
-        "the quoted text is green: {spans:?}"
-    );
-    assert!(
-        spans.contains(&("code".to_string(), Some(inline_code_color()))),
-        "inline code keeps its colour: {spans:?}"
-    );
-}
-
-#[test]
 fn a_tight_item_keeps_a_quote_heading_or_table_against_its_text() {
     // Codex sets a block apart when a paragraph *ends*, and an item's own
     // text in a tight list never ends one — so a quote, heading or table
@@ -667,14 +710,14 @@ fn a_tight_item_keeps_a_quote_heading_or_table_against_its_text() {
         rows("- item one\n  > quoted under it\n- item two", 40),
         vec![
             "● • item one",
-            "    > quoted under it",
+            "    ▎ quoted under it",
             "  ",
             "  • item two"
         ]
     );
     assert_eq!(
         rows("> - parent\n>   > child", 40),
-        vec!["● > • parent", "  >   > child"]
+        vec!["● ▎ • parent", "  ▎   ▎ child"]
     );
     assert_eq!(
         rows("- item one\n  ### A heading inside\n- item two", 40),
@@ -703,12 +746,12 @@ fn a_tight_item_keeps_a_quote_heading_or_table_against_its_text() {
     );
     assert_eq!(
         rows("- item\n\n  > quoted after a blank", 40),
-        vec!["● • item", "  ", "    > quoted after a blank"],
+        vec!["● • item", "  ", "    ▎ quoted after a blank"],
         "a blank line makes the item loose"
     );
     assert_eq!(
         rows("- a\n  - b\n  > after the nested list", 40),
-        vec!["● • a", "      • b", "  ", "    > after the nested list"],
+        vec!["● • a", "      • b", "  ", "    ▎ after the nested list"],
         "only the item's own text hugs: a nested list ends a block"
     );
     assert_eq!(

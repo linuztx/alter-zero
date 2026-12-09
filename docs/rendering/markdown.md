@@ -20,7 +20,8 @@ common set — matching the clean codex/Claude-Code look:
   (see *Inline markdown*).
 - **Lists** in codex's look — every bullet `•`, task items `☐`/`☑`, ordered
   items `N.` renumbered from the list's start, four columns per nesting level,
-  hanging-indent wrapping — and **blockquotes** that hold lists and headings
+  hanging-indent wrapping — and **blockquotes** in Claude Code's, a dim `▎`
+  bar down the quote's left edge over italic text, holding lists and headings
   (see *Lists and blockquotes* and *Block layout*).
 - **Codex's block spacing** — one blank row between blocks whatever the
   source had, loose lists compacted, a multi-row item set apart from its next
@@ -59,6 +60,11 @@ holdback*.
   • Key features: one row
       1. nested, four columns in                ← `  1. x` → codex's per-depth geometry
   ☑ shipped                                     ← `- [x] shipped`
+
+  ▎ A quote sits behind a dim bar, its text     ← `> A quote…` → Claude Code's `▎`, italic
+  ▎ in italic                                   ← the bar runs down every row it wraps to
+  ▎                                             ← a blank `>` keeps the bar unbroken
+  ▎ ▎ and a nested quote adds a bar             ← `> > …` → one bar per level
 ````
 
 ## Headings (codex parity)
@@ -421,12 +427,26 @@ codex's way:
   `1. ` is the item's text, not indented code, and a fence nested under a
   second-level item is still a fence (both used to break: code-coloured prose,
   and backticks on screen).
-- **Blockquotes** prefix every row with a green `> ` (nested quotes repeat it)
-  over green text — codex's quote dress (`blockquote: Style::new().green()`),
-  the theme's `success` role, inline code and links keeping their own colours
-  — and their content is markdown too: `> - a` is a bullet inside
-  the quote, `> ## Note` a heading, a blank `>` line separates paragraphs, and
-  a lazy line continues the quoted paragraph.
+- **Blockquotes** hold markdown: `> - a` is a bullet inside the quote,
+  `> ## Note` a heading, a blank `>` line separates paragraphs, and a lazy
+  line continues the quoted paragraph. They draw Claude Code's quote: a `▎`
+  bar down the quote's left edge, then one column of padding
+  (`ui::QUOTE_BAR`; Claude Code's `quote` border style draws the same glyph
+  with the same `paddingLeft`), one bar per level when quotes nest. The bar
+  wears the `dim` role, like a reply's table borders
+  (`ui::quote_bar_color`), and runs down every row the quote takes,
+  including a wrapped row and the blank row between two of its paragraphs,
+  so it reads as one border. The quote's text keeps the reply's own ink, set
+  in italic (`ui::QUOTE_TEXT_MODIFIER`); inline code and links keep their
+  colours, and a fenced block inside the quote stays upright, since code
+  reads verbatim. With its padding the bar is two columns wide, as `> ` was,
+  so no wrap moved.
+
+  The bar replaced codex's look, the source's `>` in green on every row over
+  green text (`blockquote: Style::new().green()`), for two reasons: `>` was
+  the last raw marker left on screen (a `-` already shows `•`, and a fence
+  shows nothing), and this app keeps green for how something ended
+  (`docs/architecture/tui-design.md`).
 
 **In — GFM pipe tables.** A header row, a **delimiter** row (`|---|:-:|`, its
 column count + alignments govern the grid), and data rows render as a box-drawing
@@ -547,10 +567,11 @@ block**, and that is all codex's spacing needs:
   hugs it (`separator_unless_tight`), while a fence and a rule keep the gap
   codex always gives them. A blank line makes the item loose, and the
   separator returns.
-- Inside a quote a separator keeps the quote's `> ` column unbroken.
+- Inside a quote a separator carries the quote's bar, so the border runs
+  unbroken from the quote's first row to its last.
 
 The prefix a row wears composes the containers codex's way: each quote adds
-`> `; of the items between two quotes only the innermost speaks — its marker on
+its bar; of the items between two quotes only the innermost speaks — its marker on
 its first row, its hang after — because a nested marker already carries its
 depth's padding. A **fenced** block is lenient where CommonMark is strict: a
 code line strips a quote's `>` where present and up to an item's indent of
