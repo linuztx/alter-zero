@@ -50,6 +50,7 @@ fn image_read(path: &str, px: (u32, u32)) -> HistoryItem {
         call_id: None,
         position: None,
         run: crate::stream::ToolRun::default(),
+        via_toolcall: None,
     })
 }
 
@@ -75,6 +76,7 @@ fn generated(path: &str, px: (u32, u32)) -> HistoryItem {
         call_id: None,
         position: None,
         run: crate::stream::ToolRun::default(),
+        via_toolcall: None,
     })
 }
 

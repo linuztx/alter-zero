@@ -1622,6 +1622,7 @@ mod tests {
             call_id: None,
             position: None,
             run: crate::stream::ToolRun::default(),
+            via_toolcall: None,
         })
     }
 

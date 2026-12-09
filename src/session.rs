@@ -443,6 +443,10 @@ struct TaskToolRecord {
     batch: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     position: Option<usize>,
+    /// The `toolcall` a deferred task tool was reached through, verbatim
+    /// (`docs/tools/tool-search.md`); omitted when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    via_toolcall: Option<String>,
 }
 
 /// One task of a snapshot on disk. `status` is the wire name
@@ -684,6 +688,12 @@ struct ToolRecord {
     batch: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     position: Option<usize>,
+    /// The `toolcall` a deferred tool was reached through, verbatim
+    /// (`docs/tools/tool-search.md`). Omitted when absent, the
+    /// `context_output` rule: a call made directly writes the line it always
+    /// did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    via_toolcall: Option<String>,
 }
 
 /// A [`BackgroundNotice`] on disk — a background shell's completion notice
@@ -917,6 +927,7 @@ fn item_record(item: &HistoryItem) -> ItemRecord {
             batch: tool.batch,
             call_id: tool.call_id.clone(),
             position: tool.position,
+            via_toolcall: tool.via_toolcall.clone(),
         }),
         HistoryItem::Summary(summary) => ItemRecord::Summary(SummaryRecord {
             verb: summary.verb.to_string(),
@@ -1032,6 +1043,7 @@ fn item_record(item: &HistoryItem) -> ItemRecord {
             call_id: record.call_id.clone(),
             batch: record.batch,
             position: record.position,
+            via_toolcall: record.via_toolcall.clone(),
         }),
     }
 }
@@ -1598,6 +1610,7 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
                     .as_deref()
                     .and_then(crate::stream::ToolErrorKind::from_wire),
             },
+            via_toolcall: tool.via_toolcall,
         })),
         ItemRecord::Summary(summary) => items.push(HistoryItem::Summary(TurnSummary {
             verb: done_verb(&summary.verb),
@@ -1716,6 +1729,7 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
                 call_id: record.call_id,
                 batch: record.batch,
                 position: record.position,
+                via_toolcall: record.via_toolcall,
             }));
         }
         // Checkpoints ride the same file but aren't transcript items —
@@ -2224,6 +2238,7 @@ mod tests {
             call_id: None,
             position: None,
             batch: None,
+            via_toolcall: None,
         });
         let line = item_line(&item, "t");
         let value: serde_json::Value = serde_json::from_str(&line).expect("valid JSON");
@@ -2266,6 +2281,7 @@ mod tests {
             call_id: Some("call_provider_1".into()),
             position: Some(2),
             run: crate::stream::ToolRun::default(),
+            via_toolcall: None,
         });
         let task = HistoryItem::TaskCall(crate::app::TaskCallRecord {
             name: "TaskUpdate".into(),
@@ -2278,6 +2294,7 @@ mod tests {
             call_id: Some("call_provider_2".into()),
             batch: Some(4),
             position: Some(0),
+            via_toolcall: None,
         });
         let group = HistoryItem::AgentGroup(AgentGroup {
             background: false,
@@ -2305,6 +2322,56 @@ mod tests {
         for item in [tool, task, group] {
             let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&item))).expect("parses");
             assert_eq!(parsed, vec![item]);
+        }
+    }
+
+    #[test]
+    fn a_bridged_calls_wrapper_round_trips_and_a_direct_call_writes_none() {
+        // A deferred tool's call keeps the `toolcall` the model wrapped it in
+        // (docs/tools/tool-search.md); a call made directly writes the same
+        // line it always did, so an older reader never meets the field.
+        let wrapper = r#"{"name":"mcp__gh__list_issues","arguments":{}}"#;
+        let tool = |via: Option<&str>| {
+            HistoryItem::Tool(ToolCall {
+                name: "gh - list_issues (MCP)".into(),
+                args: "{}".into(),
+                status: ToolStatus::Ok,
+                output: "[]".into(),
+                timestamp: "t".into(),
+                shell: false,
+                truncated: false,
+                context_output: None,
+                arguments: Some("{}".into()),
+                approval_note: None,
+                batch: Some(1),
+                call_id: Some("call_1".into()),
+                position: Some(0),
+                run: crate::stream::ToolRun::default(),
+                via_toolcall: via.map(str::to_string),
+            })
+        };
+        let task = |via: Option<&str>| {
+            HistoryItem::TaskCall(crate::app::TaskCallRecord {
+                name: "TaskList".into(),
+                args: String::new(),
+                arguments: "{}".into(),
+                output: "No tasks found".into(),
+                ok: true,
+                timestamp: "t".into(),
+                tasks: crate::tasks::TaskStore::new(),
+                call_id: Some("call_2".into()),
+                batch: Some(1),
+                position: Some(1),
+                via_toolcall: via.map(str::to_string),
+            })
+        };
+        for item in [tool(Some(wrapper)), task(Some(r#"{"name":"tasklist"}"#))] {
+            let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&item))).expect("parses");
+            assert_eq!(parsed, vec![item]);
+        }
+        for item in [tool(None), task(None)] {
+            let line = item_line(&item, "t");
+            assert!(!line.contains("via_toolcall"), "{line}");
         }
     }
 
@@ -2366,6 +2433,7 @@ mod tests {
             call_id: None,
             position: None,
             batch: None,
+            via_toolcall: None,
         });
         let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&item))).expect("parses");
         let [HistoryItem::TaskCall(record)] = parsed.as_slice() else {
@@ -2550,6 +2618,7 @@ mod tests {
                 call_id: None,
                 position: None,
                 run: crate::stream::ToolRun::default(),
+                via_toolcall: None,
             }),
             message(Role::Assistant, "All green."),
             HistoryItem::Summary(TurnSummary {
@@ -2888,6 +2957,7 @@ mod tests {
             call_id: None,
             position: None,
             run: crate::stream::ToolRun::default(),
+            via_toolcall: None,
         });
         let failed_shell = HistoryItem::Tool(ToolCall {
             name: "tree ~/".into(),
@@ -2904,6 +2974,7 @@ mod tests {
             call_id: None,
             position: None,
             run: crate::stream::ToolRun::default(),
+            via_toolcall: None,
         });
         let (_, parsed) =
             parse_session(&file_of(&[ok_tool.clone(), failed_shell.clone()])).expect("parses");
@@ -2934,6 +3005,7 @@ mod tests {
             call_id: None,
             position: None,
             run: crate::stream::ToolRun::default(),
+            via_toolcall: None,
         });
         let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&rejected))).expect("parses");
         assert_eq!(parsed, vec![rejected]);
@@ -2961,6 +3033,7 @@ mod tests {
             call_id: None,
             position: None,
             run: crate::stream::ToolRun::default(),
+            via_toolcall: None,
         });
         let file = file_of(std::slice::from_ref(&tool));
         let (_, parsed) = parse_session(&file).expect("parses");
@@ -2983,6 +3056,7 @@ mod tests {
                 call_id: None,
                 position: None,
                 run: crate::stream::ToolRun::default(),
+                via_toolcall: None,
             })])
             .contains("arguments"),
             "an empty field is omitted from the record"
@@ -3013,6 +3087,7 @@ mod tests {
                 duration_ms: Some(48_213),
                 error_kind: Some(crate::stream::ToolErrorKind::ToolError),
             },
+            via_toolcall: None,
         })
     }
 
@@ -3103,6 +3178,7 @@ mod tests {
             call_id: None,
             position: None,
             run: crate::stream::ToolRun::default(),
+            via_toolcall: None,
         });
         let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&tool))).expect("parses");
         assert_eq!(parsed, vec![tool]);
@@ -3122,6 +3198,7 @@ mod tests {
             call_id: None,
             position: None,
             run: crate::stream::ToolRun::default(),
+            via_toolcall: None,
         });
         assert!(!item_line(&plain, "t").contains("approval_note"));
     }
@@ -3146,6 +3223,7 @@ mod tests {
             call_id: None,
             position: None,
             run: crate::stream::ToolRun::default(),
+            via_toolcall: None,
         });
         let line = item_line(&tool, "t");
         assert!(!line.contains("context_output"), "not recorded: {line}");
@@ -3559,6 +3637,7 @@ mod tests {
             call_id: None,
             position: None,
             run: crate::stream::ToolRun::default(),
+            via_toolcall: None,
         });
         let line = item_line(&tool, "t");
         let value: serde_json::Value = serde_json::from_str(&line).expect("valid JSON");
@@ -3586,6 +3665,7 @@ mod tests {
             call_id: None,
             position: None,
             run: crate::stream::ToolRun::default(),
+            via_toolcall: None,
         });
         let line = item_line(&tool, "t");
         assert!(
@@ -4366,6 +4446,7 @@ mod tests {
                 call_id: Some("call_2".into()),
                 batch: Some(4),
                 position: Some(0),
+                via_toolcall: None,
             }),
         ]);
         items

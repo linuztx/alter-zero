@@ -22,6 +22,11 @@ pub struct RoundCall {
     pub id: String,
     pub name: String,
     pub arguments: String,
+    /// The verbatim arguments of the `toolcall` the model wrapped this call
+    /// in, when it reached a deferred tool through the bridge: `name` and
+    /// `arguments` are then the unwrapped call everything else reads, and
+    /// these are what the next request replays (`docs/tools/tool-search.md`).
+    pub via_toolcall: Option<String>,
 }
 
 /// One streamed piece of a tool call the model is still **generating** — the

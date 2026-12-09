@@ -535,6 +535,7 @@ fn round(calls: &[(&str, &str)]) -> Vec<crate::stream::RoundCall> {
             id: format!("call_{i}"),
             name: (*name).to_string(),
             arguments: (*arguments).to_string(),
+            via_toolcall: None,
         })
         .collect()
 }

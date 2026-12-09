@@ -716,6 +716,27 @@ pub fn bridge_error(arguments: &str) -> String {
     }
 }
 
+/// The `toolcall` a bridged record replays as: the model's own `wrapper`
+/// while it still says what ran — the tool `name` with these `arguments` —
+/// else one rebuilt around what did run, since a `PreToolUse` hook may have
+/// rewritten the arguments, and a replay says what ran
+/// (`docs/tools/tool-search.md` *What is recorded, what is replayed*).
+#[must_use]
+pub fn replayed_bridge(wrapper: &str, name: &str, arguments: &str) -> String {
+    let arguments = arguments.trim();
+    match read_bridge(wrapper) {
+        Ok((wrapped_name, wrapped_arguments))
+            if wrapped_name == name && wrapped_arguments == arguments =>
+        {
+            wrapper.to_string()
+        }
+        _ => format!(
+            "{{\"name\":{},\"arguments\":{arguments}}}",
+            Value::String(name.to_string())
+        ),
+    }
+}
+
 /// The error a call to a tool in `specs` gets when its arguments lack a key
 /// its schema requires, with the schema in it, so a model that guessed the
 /// arguments from a name repairs the call in one round. `None` when nothing
@@ -1309,5 +1330,22 @@ mod tests {
         let garbage = missing_required_error(&specs, &call("mcp__gh__list_issues", "nope"))
             .expect("unparseable arguments lack every key");
         assert!(garbage.contains("owner, repo"), "{garbage}");
+    }
+
+    #[test]
+    fn a_replay_keeps_the_wrapper_while_it_says_what_ran() {
+        let wrapper = r#"{"name": "bashwait", "arguments": "{\"session_id\": \"7\"}"}"#;
+        assert_eq!(
+            replayed_bridge(wrapper, "bashwait", r#"{"session_id": "7"}"#),
+            wrapper
+        );
+        assert_eq!(
+            replayed_bridge(wrapper, "bashwait", r#"{"session_id":"8"}"#),
+            r#"{"name":"bashwait","arguments":{"session_id":"8"}}"#
+        );
+        assert_eq!(
+            replayed_bridge("garbage", "bashlist", "{}"),
+            r#"{"name":"bashlist","arguments":{}}"#
+        );
     }
 }
