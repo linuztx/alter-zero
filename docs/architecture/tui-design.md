@@ -119,8 +119,9 @@ Reach for the role, then for the accessor a sibling already uses.
   removed diff row's text (`ui::file_cell`).
 - **Modifiers**: bold for a title, a bullet, the selected row's label, the
   characters a filter matched, the task in progress, markdown's strong;
-  italic for a thought, a reply's quote and markdown's emphasis; underline
-  for exactly a link's clickable run; reverse for the Ctrl+R match
+  italic for a thought, a reply's quote and markdown's emphasis, which
+  stands upright in italic text so it still shows; underline for exactly a
+  link's clickable run; reverse for the Ctrl+R match
   (`SEARCH_HIGHLIGHT`); strike for a completed task.
 - **A page title wears the title dress**: bold, washed `accent` → `link`
   across its width (`ui::header::page_title_line`), as the status verb does.

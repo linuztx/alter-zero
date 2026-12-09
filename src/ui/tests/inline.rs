@@ -1,6 +1,7 @@
 //! Inline-span link marking (`docs/rendering/links.md`): bare URLs and markdown links
 //! carry their full target through the wrap, so a hard-broken URL's every
-//! fragment still opens whole.
+//! fragment still opens whole. Also emphasis, which flips the slant of the
+//! text it sits in (`docs/rendering/markdown.md`).
 
 use super::*;
 use crate::links::{TargetDisplay, style_link, with_target_display};
@@ -916,4 +917,46 @@ fn an_address_spelled_across_a_labels_runs_still_keeps_the_real_one_on_screen() 
             assert_eq!(style_link(style).as_deref(), Some("https://x.com/d"));
         }
     }
+}
+
+#[test]
+fn emphasis_flips_the_slant_of_the_text_around_it() {
+    // Emphasis has to stand out from the words around it. In upright text it
+    // slants; in italic text (a reply's quote, an h3–h6 heading) adding
+    // italic changed nothing and the stress vanished, so there it stands
+    // upright instead, as LaTeX's `\emph` does. Only the slant flips: the
+    // base's other modifiers stay.
+    let style_of = |base: Style, needle: &str| {
+        let segs = inline_spans(&parse_inline("the *stressed* word"), base);
+        segs.iter()
+            .find(|(text, _)| text.contains(needle))
+            .map(|(_, style)| *style)
+            .unwrap_or_else(|| panic!("no {needle:?} run in {segs:?}"))
+    };
+    let upright = Style::default();
+    assert!(
+        style_of(upright, "stressed")
+            .add_modifier
+            .contains(Modifier::ITALIC),
+        "emphasis slants upright text"
+    );
+    let italic = Style::new().add_modifier(Modifier::ITALIC);
+    let stressed = style_of(italic, "stressed");
+    assert!(
+        !stressed.add_modifier.contains(Modifier::ITALIC),
+        "emphasis stands upright in italic text: {stressed:?}"
+    );
+    assert!(
+        style_of(italic, "word")
+            .add_modifier
+            .contains(Modifier::ITALIC),
+        "the words around it keep their slant"
+    );
+    let bold_italic = Style::new().add_modifier(Modifier::BOLD | Modifier::ITALIC);
+    let stressed = style_of(bold_italic, "stressed");
+    assert!(
+        stressed.add_modifier.contains(Modifier::BOLD)
+            && !stressed.add_modifier.contains(Modifier::ITALIC),
+        "only the slant flips: {stressed:?}"
+    );
 }

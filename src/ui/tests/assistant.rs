@@ -642,6 +642,44 @@ fn a_blockquote_wears_a_dim_bar_over_italic_text() {
 }
 
 #[test]
+fn emphasis_stands_upright_in_a_quote_and_an_italic_heading() {
+    // A quote's text is italic, and so is an h3–h6 heading's, so emphasis in
+    // either stands upright: italic added to italic would hide it among the
+    // words around it. In plain text it slants as before.
+    let modifier_of = |reply: &str, needle: &str| {
+        let lines = message_lines(Role::Assistant, reply, 40);
+        lines
+            .iter()
+            .flat_map(|line| &line.spans)
+            .find(|span| span.content.contains(needle))
+            .unwrap_or_else(|| panic!("{needle:?} in {lines:?}"))
+            .style
+            .add_modifier
+    };
+    assert!(
+        modifier_of("the *stressed* word", "stressed").contains(Modifier::ITALIC),
+        "plain text: emphasis slants"
+    );
+    assert!(
+        modifier_of("> the *stressed* word", "the").contains(Modifier::ITALIC),
+        "a quote's own words are italic"
+    );
+    assert!(
+        !modifier_of("> the *stressed* word", "stressed").contains(Modifier::ITALIC),
+        "a quote: emphasis stands upright"
+    );
+    assert!(
+        !modifier_of("#### Run *first*", "first").contains(Modifier::ITALIC),
+        "an h4: emphasis stands upright"
+    );
+    let h3 = modifier_of("### Run *first*", "first");
+    assert!(
+        h3.contains(Modifier::BOLD) && !h3.contains(Modifier::ITALIC),
+        "an h3: emphasis stands upright and keeps the bold: {h3:?}"
+    );
+}
+
+#[test]
 fn blockquotes_hold_lists_headings_and_paragraphs() {
     // A quote's content is markdown too: `> - a` is a bullet inside the quote
     // (the old renderer showed `> - a`), a heading keeps its style, and a

@@ -93,7 +93,8 @@ raw markers, so we show them too.
 The heading's **text is inline markdown**, parsed like any prose line under the
 level's style: codex's pulldown-cmark pass emits `Heading → Strong → Text` for
 `## **Bold title**`, so the `**` is consumed and the line reads `## Bold title`
-(the level's dress and the inline styles compose — an h3 stays bold+italic).
+(the level's dress and the inline styles compose — an h3 stays bold+italic;
+emphasis in an italic heading stands upright, as it does in a quote).
 Wrapping the heading as plain text showed those markers — the reported bug, a
 model wrapping every heading in `**`. A closing `#` sequence (`## Title ##`) is
 dropped, as CommonMark says. It is still a pure per-line transform, and an open
@@ -349,7 +350,9 @@ into prose) — is withheld from scrollback until its line settles
 **In — inline markdown.** `markdown::parse_inline` turns a prose line into a tree
 of `Inline` nodes (`Text`, `Bold`, `Italic`, `Strike`, `Code`, `Link`, `Image`,
 `Url` — nesting composes, e.g. `**bold _and italic_**`); `ui::inline_spans` maps
-each to a `Style` (emphasis is modifier-only; code is cyan; a link shows its
+each to a `Style` (emphasis is modifier-only and flips the slant: upright in
+italic text, a quote or an h3–h6 heading, as LaTeX's `\emph` sets it, where
+italic on italic would hide it; code is cyan; a link shows its
 label alone in the link dress where the terminal opens hyperlinks, and its
 text then a blue underlined ` (url)` anywhere else — `docs/rendering/links.md`
 *Labelled links*; an autolink shows its bare URL in the
@@ -437,10 +440,10 @@ codex's way:
   (`ui::quote_bar_color`), and runs down every row the quote takes,
   including a wrapped row and the blank row between two of its paragraphs,
   so it reads as one border. The quote's text keeps the reply's own ink, set
-  in italic (`ui::QUOTE_TEXT_MODIFIER`); inline code and links keep their
-  colours, and a fenced block inside the quote stays upright, since code
-  reads verbatim. With its padding the bar is two columns wide, as `> ` was,
-  so no wrap moved.
+  in italic (`ui::QUOTE_TEXT_MODIFIER`), and emphasis in it stands upright so
+  it still shows; inline code and links keep their colours, and a fenced
+  block inside the quote stays upright, since code reads verbatim. With its
+  padding the bar is two columns wide, as `> ` was, so no wrap moved.
 
   The bar replaced codex's look, the source's `>` in green on every row over
   green text (`blockquote: Style::new().green()`), for two reasons: `>` was

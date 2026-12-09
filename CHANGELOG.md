@@ -130,10 +130,10 @@ release heading when a version is cut.
   something with `>` showed the `>` on every row, in green over green text.
   Now a dim `▎` bar runs down the quote's left edge, through the blank line
   between two of its paragraphs, with one bar for each level when quotes
-  nest, and the quote's text is in italic in the reply's own colour. A list,
-  heading or code block inside a quote keeps its own look, and nothing
-  moves: the bar takes the two columns `> ` did
-  (`docs/rendering/markdown.md`).
+  nest, and the quote's text is in italic in the reply's own colour, with
+  any emphasis in it set upright so it still stands out. A list, heading or
+  code block inside a quote keeps its own look, and nothing moves: the bar
+  takes the two columns `> ` did (`docs/rendering/markdown.md`).
 
 ### Fixed
 
@@ -161,6 +161,10 @@ release heading when a version is cut.
 - **`update` replaces the binary a link points to.** On macOS, run through
   a link in another directory, such as an `az` you linked by hand, it
   installed the release beside the link instead of over the binary.
+
+- **Emphasis shows in a small heading.** A `###` to `######` heading in a
+  reply is set in italic, so `*emphasis*` inside one looked like the rest of
+  the heading. It now stands upright there.
 
 ## [0.22.0] - 2026-12-07
 
