@@ -38,6 +38,7 @@ release heading when a version is cut.
   their type allows.
   The `/settings` **Tool search** row (`auto`, `on`, `off`) and
   `ALTER_ZERO_TOOL_SEARCH` choose when it applies (`docs/tools/tool-search.md`).
+  Type *show me tool search* in the offline demo to watch one load.
 - **Alter Zero runs natively on Windows ARM64.** Releases include an ARM64 ZIP
   alongside x64. The same PowerShell installer chooses the native build even
   if you run it from an emulated shell.

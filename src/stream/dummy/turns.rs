@@ -1409,6 +1409,94 @@ pub(in crate::stream) fn skills_turn(cue: &Cue) -> Vec<StreamEvent> {
     events
 }
 
+/// The **tool search** demo's narration (`docs/tools/tool-search.md`).
+const TOOL_SEARCH_REPLY: &str = concat!(
+    "Your MCP servers' tools can outgrow what is worth sending on every \
+     request: GitHub's server alone is 96 tools, about 26,000 tokens. Past a \
+     tenth of my context window or 10,000 tokens, they ride as names in my \
+     reminder, grouped by server, and I load the few a task needs. Let me \
+     find GitHub's issue tools.\n\n",
+    "Two of the six loaded. Their full schemas came back in the search's \
+     result, which **ctrl+d** shows, so I could call `create_issue` next, \
+     and its cell would read like any MCP call, permission prompt included. \
+     The other four stay names until a turn needs them. This demo has no \
+     server to call, so I'll stop here.\n\n",
+    handoff!()
+);
+
+/// The deferred tools the **tool search** demo searches: a GitHub server's
+/// and a Linear server's, as their `mcp__server__tool` wire names.
+const TOOL_SEARCH_TOOLS: [(&str, &str); 6] = [
+    (
+        "mcp__github__create_issue",
+        "Open a new issue in a GitHub repository.",
+    ),
+    (
+        "mcp__github__get_issue",
+        "Get one issue of a GitHub repository, with its comments.",
+    ),
+    (
+        "mcp__github__create_pull_request",
+        "Open a pull request from one branch into another.",
+    ),
+    ("mcp__github__list_commits", "List the commits of a branch."),
+    (
+        "mcp__linear__create_issue",
+        "Create an issue in a Linear team.",
+    ),
+    (
+        "mcp__linear__list_projects",
+        "List the projects of a Linear workspace.",
+    ),
+];
+
+/// The **tool search** demo (`docs/tools/tool-search.md`): the model loading
+/// two deferred MCP tools by keyword. The cell's line and the schemas the
+/// model reads are what [`crate::llm::tool_search::answer`] writes over the
+/// demo's tools, and the header is the live loop's summary of the call, so
+/// the offline cell is the live one.
+pub(in crate::stream) fn tool_search_turn(cue: &Cue) -> Vec<StreamEvent> {
+    use crate::llm::tool_search::{TOOL_SEARCH_DISPLAY, TOOL_SEARCH_NAME, answer};
+    let deferred: Vec<serde_json::Value> = TOOL_SEARCH_TOOLS
+        .iter()
+        .map(|(name, description)| {
+            crate::llm::tools::function_spec(
+                name,
+                description,
+                serde_json::json!({"type": "object", "properties": {
+                    "owner": {"type": "string"}, "repo": {"type": "string"}
+                }}),
+            )
+        })
+        .collect();
+    let call = crate::llm::tools::ToolCallRequest {
+        id: "demo-search".to_string(),
+        name: TOOL_SEARCH_NAME.to_string(),
+        arguments: serde_json::json!({"query": "github issue", "max_results": 2}).to_string(),
+    };
+    let outcome = answer(&deferred, &call);
+    let (first, second) = reply_parts(TOOL_SEARCH_REPLY);
+    let mut events = opening(cue);
+    events.extend(say(&first));
+    events.push(StreamEvent::ToolStart {
+        name: TOOL_SEARCH_DISPLAY.to_string(),
+        args: crate::llm::tools::summarize_call(TOOL_SEARCH_NAME, &call.arguments),
+        detail: None,
+        arguments: Some(call.arguments.clone()),
+    });
+    // The two texts, as the live loop sends them: the cell's line, and the
+    // schemas the model reads, which Ctrl+D shows.
+    events.push(StreamEvent::ToolAnswered {
+        display: outcome.output,
+        result: outcome.context.unwrap_or_default(),
+        truncated: false,
+        run: crate::stream::ToolRun::default(),
+    });
+    events.extend(say(&second));
+    events.push(StreamEvent::StreamDone);
+    events
+}
+
 /// The file the **scratchpad** demo drafts (`docs/tools/tool-groups.md`
 /// *Scratchpad edits*).
 const DUMMY_GUESS_NAME: &str = "guess_the_number.py";

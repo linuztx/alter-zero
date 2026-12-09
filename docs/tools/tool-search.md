@@ -485,3 +485,11 @@ its schema, the call reaches the server, the next request replays
 `toolcall` as written, and the tool set never changes.
 Smoke phase `152-mcpsetting` searches `/settings` for `mcp`, which the
 **Tool search** row's description matches too.
+
+Offline, the demo's `tool-search` scenario (`docs/testing/dummy-backend.md`;
+type `show me tool search`) plays one `toolsearch` call over six tools of a
+GitHub and a Linear server, answered by the real `answer`:
+`stream::tests::scenario` pins the cell, its `Loaded 2 tools:` line and the
+schemas behind it, and smoke phase `189-toolsearch` drives it in the real
+binary — the cell inline, the schemas only in Ctrl+D, the cell and not the
+schemas in Ctrl+O.

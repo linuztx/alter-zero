@@ -349,6 +349,16 @@ pub(in crate::stream) const SCENARIOS: &[Scenario] = &[
         selects: |cue| cue.mentions("skill") || cue.mentions("$dataviz"),
         play: Play::Script(turns::skills_turn),
     },
+    // Loading deferred MCP tools by keyword: the `ToolSearch` cell over the
+    // line the real search writes, the schemas the model reads behind it
+    // (docs/tools/tool-search.md). The skills demo's sibling: a cell of one
+    // line over a text only the model reads.
+    Scenario {
+        #[cfg(test)]
+        name: "tool-search",
+        selects: |cue| cue.mentions("tool search") || cue.mentions("toolsearch"),
+        play: Play::Script(turns::tool_search_turn),
+    },
     // A parallel download redrawn in place — pacman refreshing its databases,
     // the small files finishing first and sitting below the bars still
     // moving (docs/tools/tool-streaming.md *The window follows what is still
