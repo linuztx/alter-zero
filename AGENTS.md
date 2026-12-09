@@ -254,8 +254,9 @@ before changing anything a user sees. The rules that drift first:
   the guide's *Every page* inventory, read its builder, tests, `theme.rs`
   section and doc page, and build from the same helpers (`src/ui/model_view.rs`
   is every page's kit). Name the sibling in the new module's header; widen a
-  helper rather than copy a builder. Vocabulary no sibling has is a decision,
-  recorded in the guide.
+  helper rather than copy a builder, and alias a sibling's const rather than
+  respell its words. Vocabulary no sibling has is a decision, recorded in the
+  guide.
 - **One glyph, one meaning**, always through its `theme.rs` const: `❯` where
   you are, `→` a picker's or band's selection, `●` a cell, `⎿` what hangs
   under it, `…` cut or under way, ` · ` between facts. Colours by role: dim

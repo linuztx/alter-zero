@@ -21,15 +21,18 @@ thing. Before you build a page, a cell or a band:
    `src/ui/model_view.rs` (named for the first picker; every page uses it),
    with `ui::header::page_title_line`, `view_flow::render_framed_tail` and
    `layout::view_height`.
-3. **Wire it where the sibling is wired**: grep the sibling's `App` field
-   (`archive_confirm` for `/archive`) across `src/` and add your arm beside
-   each hit — the key router, the region's paint, the flow, the cursor, the
-   Ctrl+B hint, the viewport's height, the paste router — in the same order.
+3. **Wire it where the sibling is wired**: grep the sibling's `App` field and
+   type (`archive_confirm`, `ArchiveConfirm`) across `src/` and `tests/` and
+   add your arm beside each hit — the key router, the region's paint, the
+   flow, the cursor, the Ctrl+B hint, the viewport's height, the paste
+   router, the `ui` re-exports, `tests/api_surface.rs` — in the same order,
+   then follow the sibling's `Action`s to their `Session::on_action` arms.
 4. **Say whose it is.** The module header and its `theme.rs` section name the
    sibling and what it lends (`archive_view`: *"The `/export` page's frame"*).
 5. **Reuse; never fork.** Widen a helper or give it a parameter; never copy a
-   builder to change three lines. A family's look changes in every member or
-   in none.
+   builder to change three lines (*The kit*). Where a page says what a
+   sibling says, alias its const so one edit moves both, as `MASCOT_HINT`
+   aliases `THEME_HINT`. A family's look changes in every member or in none.
 6. **New vocabulary is a decision.** A glyph, colour role, size, key or hint
    wording no sibling has gets its reason in the feature's doc page and its
    rule here, in the same commit. Where codex or Claude Code has the same
@@ -227,6 +230,26 @@ page — is drawn in the composer's place.
   caret back, seated on the row found in the built page
   (`model_view::view_prompt_row`), never a constant.
 
+### The kit
+
+Reach for these before writing a builder.
+
+| need | helper |
+| --- | --- |
+| a picker's frame; a header | `model_view::picker_page`; `model_view::picker_header`, or the title alone, `ui::header::page_title_line` |
+| search line, window, counter | `model_view::search_line`, `model_view::list_window`, `model_view::list_counter_line` |
+| a row's marker and name; its detail | `model_view::marked_row_head`; `model_view::model_description_rows`, `model_view::model_wrapped_rows` |
+| a one-row hint or placeholder; a rule | `model_view::model_placeholder_row`; `model_view::model_rule` |
+| shedding | `model_view::first_page_that_fits`, `model_view::compact_page_with_header`, `model_view::model_overflow_slot` |
+| a preview beside the list | `model_view::PreviewLayout`, `model_view::caption_lines` |
+| a window with no search line | `menu::centered_window` |
+| numbered rows over boxed values | `donate_view::boxed_list_page`, `donate_view::value_box` |
+| painting a framed page, its flow | `view_flow::render_framed_tail`, `view_flow::view_body_skip` |
+| the cursor's seat | `model_view::view_prompt_row`, `layout::menu_marker_seat`, `layout::glyph_seat` |
+| an overlay's title and rules | `transcript::overlay_header`, `transcript::labeled_separator` |
+| a notice card | `header::notice_card_lines` |
+| cuts and colour steps | `wrap::ellipsize`, `wrap::ellipsize_start`, `wrap::clamp_spans`, `wrap::lerp_color`, `wrap::blend_color` |
+
 ### The families
 
 - **Search-line pickers** — `/model`, `/settings`, `/skills`, `/login`'s
@@ -295,7 +318,9 @@ clauses (`REVIEW_HINT_SEPARATOR`). Five dialects ship; write your sibling's.
 A page keeps one dialect on every screen. A hint names keys in the order a
 user reaches for them — move, act, leave — and says what each does *now*
 (`esc to edit prev` while Esc would backtrack), from the predicate the key
-arm uses. It never names a key the page doesn't take.
+arm uses. It never names a key the page doesn't take. A terse hint is placed
+with `model_view::model_placeholder_row`: `wrap::wrap_text` would collapse
+its double spaces.
 
 ### Keys
 
@@ -309,8 +334,9 @@ it.
   its ends.
 - Enter acts on the highlighted row; Space toggles a switch (on a page of
   switches Enter does too); a digit on a numbered list picks its row.
-- Typing filters a search-line picker; a page without one binds letters
-  (`c` copy, `r` refresh, `x` stop) only to what it shows.
+- Typing filters a search-line picker, so its own actions take Ctrl (Ctrl+R
+  refreshes `/model`, Ctrl+U updates a plugin); a page without one binds
+  letters (`c` copy, `r` refresh, `x` stop) only to what it shows.
 - Esc clears a search first, then goes back one screen, then closes; a modal
   takes it as no. The ↓ manager's details page closes on Esc and goes back
   on ← (`docs/tools/background.md`).
@@ -319,7 +345,12 @@ it.
   open-elsewhere notice.
 - Ctrl+O and Ctrl+D reach their overlays over a modal, an info page and the
   open-elsewhere notice (`App::on_key_overlay_toggle`), and the return
-  repaints byte for byte.
+  repaints byte for byte. Ctrl+O, Ctrl+D and Ctrl+T keep their global
+  meaning: a page passes them on or leaves them inert, never gives them its
+  own.
+- A paste follows the keys: a page's field takes it, and a page without one
+  swallows it in its arm of `Session::on_paste`, so it never reaches the
+  hidden draft.
 - The page returns an `Action` for the boundary to run; it starts no work
   itself, and using it mid-turn leaves the turn running.
 
@@ -407,10 +438,12 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 - **Names** in a notice are double-quoted (`Agent "…" finished · 4s`); a
   slash command keeps its slash; a key is spelled as the hints on the same
   surface spell it.
-- **Numbers** are humanized: `45s`, `1m 30s`, `1.5k tokens`, `updated 3m ago`
-  (`model_view::age_text`), `resets in 1d 23h · Tue 2:36 PM`; a limit is
-  whole (`2m`); a count agrees with its noun (`1 line`); `>99%` and `<1%`
-  for nearly all or none.
+- **Numbers** are humanized by the shared formatters: tokens
+  `format_token_count()` (`1.5k`), durations `format_elapsed()` (`1m 30s`),
+  limits `format_timeout()` (whole: `2m`), ages `model_view::age_text`
+  (`updated 3m ago`); dates read `resets in 1d 23h · Tue 2:36 PM`. A count
+  agrees with its noun (`1 line`); `>99%` and `<1%` mean nearly all or
+  none; the status line leaves out a count still at 0.
 - The app names itself through `alter_zero::APP_NAME`, never a literal.
 
 ## Motion and frames
@@ -474,7 +507,11 @@ Code that breaks a rule above. Fix it when you touch it; never cite it.
   capitalised keys; the permission prompt (`ctrl+e` after `Esc` and `Tab`)
   and the open-elsewhere notice (`r to retry` beside `r retry`) mix two
   spellings; `MCP_SERVER_HINT` reads `Esc to back`; `/diff` paints its keys
-  in `ai_color()`.
+  in `ai_color()`; ↑/↓'s verb varies (`navigate`, `select`, `move`); the ↓
+  manager's empty list offers keys it doesn't take (`BG_EMPTY_HINTS`).
+- Respelled consts that should alias: `ARCHIVE_HINT` and `WORKTREE_MENU_HINT`
+  repeat `EXPORT_HINT`, `WORKTREE_ACTIONS_HINT` repeats
+  `LOGIN_PROVIDER_HINT`, `WORKTREE_READING_HINT` repeats `USAGE_HINT_CLOSE`.
 - `/skills`, `/plugins` and `/worktree` paint page errors in
   `toast_error_color()`; the modals use `Color::Reset` for text.
 - The ↓ manager and `/mcp`'s actions don't bold the selected label, and the ↓
@@ -482,7 +519,14 @@ Code that breaks a rule above. Fix it when you touch it; never cite it.
 - `/plugins`' removals open on the action, not the safe answer (as codex's
   do; `docs/extensions/plugins.md`).
 - Literals that belong in `theme.rs`: words in `/worktree`, `/resume`, the
-  ask modal and `/diff`; box corners in `hooks_view` and `background_view`.
+  ask modal, `/diff`, `/plugins`' confirm page, `/hooks`' field labels and
+  the permission mode toasts (`src/tui/permission.rs`); box corners in
+  `hooks_view` and `background_view`. Colour outside the palette:
+  `wrap::legible_on` walks to `Color::Rgb` white or black, and
+  `OPEN_ELSEWHERE_MARK` is a colour emoji no theme colours.
+- Pastes reach the hidden draft under `/skills`, `/hooks`, the startup
+  review and the ↓ manager, which have no `Session::on_paste` arm; `/resume`
+  gives Ctrl+O (density) and Ctrl+T (a preview) meanings of its own.
 - Silent `truncate_cols` cuts in the modals, `ui::menu` and
   `background_view`; `wrap::ellipsize` keeps a space before its `…`
   (`live::composer_rule_label` trims it); `+1 lines` and `1 tokens` are
@@ -507,8 +551,9 @@ reasons on the feature's page.
 Testing what a user sees: build on plain lines and a `Buffer`, read back
 with `plain()` and `row()` (`src/ui/tests/mod.rs`); a page's states live in
 `src/ui/tests/`, its keys in `src/app/tests/`. Every state of a framed page
-passes `assert_frame_hugs_content()`, its title `wears_the_title_dress()`; a
-shedding page walks every height from 1 up at a narrow and a wide width
+passes `assert_frame_hugs_content()`, its title `wears_the_title_dress()`
+(painted, `painted_title_wears_the_dress()`); a shedding page walks every
+height from 1 up at a narrow and a wide width
 (`assert_sheds_to_its_search_line()` and `assert_caret_on_search_line()` for
 a picker). Colour is asserted by role under `ui::with_theme`, never by RGB.
 A visible change runs its smoke phase (`scripts/smoke.sh <id>`;
