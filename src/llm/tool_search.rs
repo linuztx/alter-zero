@@ -4,12 +4,16 @@
 //! specs, and the `toolcall` unwrap. Nothing here reads a clock, a file or the
 //! network; the backend hands it specs and gets back text and names.
 
-use std::collections::{BTreeMap, HashMap};
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use super::config::ModelConfig;
 use super::tools::{ToolCallRequest, ToolOutcome, function_spec};
+use super::{ChatMessage, ContentPart, MessageContent, WireApi};
 use crate::mcp::parse_wire_name;
 
 /// The search tool's wire name: one lowercase word, the task tools'
@@ -169,6 +173,12 @@ impl Catalog {
             missing.join(", "),
             functions_block([tool])
         ))
+    }
+
+    /// Every deferred tool, in name order.
+    #[must_use]
+    pub fn tools(&self) -> &[DeferredTool] {
+        &self.tools
     }
 
     /// The deferred tool named `name`, by its full wire name.
@@ -878,6 +888,402 @@ pub fn result_text(catalog: &Catalog, search: &Search, inline_schemas: bool) -> 
         }
     }
     (display, context)
+}
+
+// ---------------------------------------------------------------------------
+// Native loading (`docs/tools/tool-search.md` *Native loading*)
+// ---------------------------------------------------------------------------
+
+/// The host a native Messages request goes to.
+const MESSAGES_HOST: &str = "api.anthropic.com";
+/// The hosts a native Responses request goes to: the ChatGPT backend, and
+/// OpenAI's own API under a provider configured for this wire.
+const RESPONSES_HOSTS: [&str; 2] = ["chatgpt.com", "api.openai.com"];
+/// The base a config with none talks to (`OpenAiClient`'s own fallback).
+const DEFAULT_BASE: &str = "https://api.openai.com/v1";
+/// The oldest Opus, Sonnet or Haiku the Messages API serves tool search on.
+const MESSAGES_FLOOR: (u32, u32) = (4, 5);
+/// The oldest GPT the Responses API serves a client-run tool search on.
+const RESPONSES_FLOOR: (u32, u32) = (5, 4);
+/// The words of a refusal that names one of tool search's own fields.
+const REFUSAL_FIELDS: [&str; 6] = [
+    "tool_reference",
+    "tool reference",
+    "defer_loading",
+    "tool_search",
+    "additional_tools",
+    "namespace",
+];
+
+/// A wire that loads a deferred tool itself, so the model calls it by its
+/// own name and `toolcall` is not offered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NativeWire {
+    /// The Messages API: deferred tools sent with `defer_loading`, a search
+    /// answered with `tool_reference` blocks.
+    Messages,
+    /// The Responses API: the wire's own `tool_search` tool, run here, and
+    /// answered with a `tool_search_output`.
+    Responses,
+}
+
+/// The wire a model's requests load deferred tools on natively, decided from
+/// its config alone, or `None` for the generic way.
+#[must_use]
+pub fn native_wire(cfg: &ModelConfig) -> Option<NativeWire> {
+    let base = Some(cfg.api_base.trim())
+        .filter(|base| !base.is_empty())
+        .unwrap_or(DEFAULT_BASE);
+    let host = url::Url::parse(base).ok()?.host_str()?.to_ascii_lowercase();
+    let model = cfg.model.trim().to_ascii_lowercase();
+    match cfg.wire_api {
+        WireApi::Anthropic if host == MESSAGES_HOST && messages_model_searches(&model) => {
+            Some(NativeWire::Messages)
+        }
+        WireApi::Responses
+            if RESPONSES_HOSTS.contains(&host.as_str()) && responses_model_searches(&model) =>
+        {
+            Some(NativeWire::Responses)
+        }
+        _ => None,
+    }
+}
+
+/// Whether a Messages model id names one the API serves tool search on:
+/// `claude-{opus|sonnet|haiku}-X[-Y]` at or past [`MESSAGES_FLOOR`] (a date
+/// where the minor would be reads as `.0`), or any Fable or Mythos.
+fn messages_model_searches(model: &str) -> bool {
+    let Some(rest) = model.strip_prefix("claude-") else {
+        return false;
+    };
+    let mut parts = rest.split('-');
+    match parts.next() {
+        Some("fable" | "mythos") => true,
+        Some("opus" | "sonnet" | "haiku") => {
+            let Some(major) = parts.next().and_then(|part| part.parse::<u32>().ok()) else {
+                return false;
+            };
+            let minor = parts
+                .next()
+                .filter(|part| part.len() <= 2)
+                .and_then(|part| part.parse::<u32>().ok())
+                .unwrap_or(0);
+            (major, minor) >= MESSAGES_FLOOR
+        }
+        _ => false,
+    }
+}
+
+/// Whether a Responses model id names a GPT at or past [`RESPONSES_FLOOR`]:
+/// `gpt-X[.Y]`, then anything after a `-`.
+fn responses_model_searches(model: &str) -> bool {
+    let Some(rest) = model.strip_prefix("gpt-") else {
+        return false;
+    };
+    let mut numbers = rest.split('-').next().unwrap_or_default().split('.');
+    let Some(major) = numbers.next().and_then(|n| n.parse::<u32>().ok()) else {
+        return false;
+    };
+    let minor = match numbers.next().map(str::parse::<u32>) {
+        None => 0,
+        Some(Ok(minor)) => minor,
+        Some(Err(_)) => return false,
+    };
+    (major, minor) >= RESPONSES_FLOOR
+}
+
+/// How much of native loading a client's requests use. A refusal steps it
+/// down, never up (*When a wire refuses*).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum NativeLevel {
+    /// Searches and the companions load natively.
+    #[default]
+    Full,
+    /// Searches load natively; the companions ride every request.
+    SearchOnly,
+    /// The generic way: schemas as text, calls through `toolcall`.
+    Generic,
+}
+
+impl NativeLevel {
+    /// The level a refused request is sent again at: without the
+    /// companions' loads when it carried any, else the generic way.
+    #[must_use]
+    pub const fn after_refusal(self, had_follow_ups: bool) -> Self {
+        match self {
+            Self::Full if had_follow_ups => Self::SearchOnly,
+            _ => Self::Generic,
+        }
+    }
+}
+
+/// A level as the byte a client's clones share, ordered by how far down it
+/// is, so a refusal steps the shared level down with `fetch_max`.
+impl From<NativeLevel> for u8 {
+    fn from(level: NativeLevel) -> Self {
+        match level {
+            NativeLevel::Full => 0,
+            NativeLevel::SearchOnly => 1,
+            NativeLevel::Generic => 2,
+        }
+    }
+}
+
+impl From<u8> for NativeLevel {
+    fn from(bits: u8) -> Self {
+        match bits {
+            0 => Self::Full,
+            1 => Self::SearchOnly,
+            _ => Self::Generic,
+        }
+    }
+}
+
+/// Whether a provider's answer refuses one of tool search's own fields: a
+/// 400 or 422 whose body names one. Any other failure is not native
+/// loading's to answer.
+#[must_use]
+pub fn is_native_refusal(status: u16, body: &str) -> bool {
+    if !matches!(status, 400 | 422) {
+        return false;
+    }
+    let body = body.to_ascii_lowercase();
+    REFUSAL_FIELDS.iter().any(|field| body.contains(field))
+}
+
+/// What one tool result loads on a native wire.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Load {
+    /// A `toolsearch` result: the tools its answer named, none when it
+    /// found none.
+    Search(Vec<String>),
+    /// A result that names companions: those not loaded before it.
+    FollowUps(Vec<String>),
+}
+
+/// The tools a `toolsearch` answer loaded: the names of its `<function>`
+/// lines, in order.
+#[must_use]
+pub fn answered_names(text: &str) -> Vec<String> {
+    #[derive(Deserialize)]
+    struct Named {
+        name: String,
+    }
+    text.lines()
+        .filter_map(|line| {
+            line.trim()
+                .strip_prefix("<function>")?
+                .strip_suffix("</function>")
+        })
+        .filter_map(|json| serde_json::from_str::<Named>(json).ok())
+        .map(|named| named.name)
+        .collect()
+}
+
+/// What each tool result of `messages` loads, by the call id it answers, in
+/// one pass front to back: every `toolsearch` result, and with `follow_ups`
+/// a pointing result's companions the first time it names them. Only tools
+/// in `catalog` load, so a tool no longer deferred never does. Derived from
+/// the conversation each time a request is rendered, so compaction, a
+/// backtrack and a resume need nothing kept beside the record.
+#[must_use]
+pub fn native_loads(
+    messages: &[ChatMessage],
+    catalog: &Catalog,
+    follow_ups: bool,
+) -> HashMap<String, Load> {
+    let companions: Vec<&str> = catalog
+        .tools()
+        .iter()
+        .map(|tool| tool.name.as_str())
+        .filter(|name| is_companion(name))
+        .collect();
+    let mut called: HashMap<&str, &str> = HashMap::new();
+    let mut loaded: HashSet<&str> = HashSet::new();
+    let mut loads = HashMap::new();
+    for message in messages {
+        for call in &message.tool_calls {
+            called.insert(&call.id, &call.function.name);
+        }
+        let (Some(id), "tool") = (message.tool_call_id.as_deref(), message.role.as_str()) else {
+            continue;
+        };
+        let Some(&tool) = called.get(id) else {
+            continue;
+        };
+        let text = plain_text(&message.content);
+        if tool == TOOL_SEARCH_TOOL_NAME {
+            let names: Vec<String> = answered_names(&text)
+                .into_iter()
+                .filter(|name| catalog.get(name).is_some())
+                .collect();
+            for name in &names {
+                if let Some(known) = catalog.get(name) {
+                    loaded.insert(known.name.as_str());
+                }
+            }
+            loads.insert(id.to_string(), Load::Search(names));
+        } else if follow_ups && points_at_companions(tool) {
+            let named: Vec<&str> = companions
+                .iter()
+                .copied()
+                .filter(|name| !loaded.contains(name) && names_word(&text, name))
+                .collect();
+            if !named.is_empty() {
+                loaded.extend(named.iter().copied());
+                loads.insert(
+                    id.to_string(),
+                    Load::FollowUps(named.into_iter().map(str::to_string).collect()),
+                );
+            }
+        }
+    }
+    loads
+}
+
+/// Whether a tool's result can name a companion: a shell, `agent`, `skill`,
+/// the task tools that make or change a task, and the companions
+/// themselves.
+fn points_at_companions(name: &str) -> bool {
+    use super::tools::{AGENT_TOOL_NAME, is_shell_tool};
+    is_shell_tool(name)
+        || is_companion(name)
+        || matches!(
+            name,
+            AGENT_TOOL_NAME
+                | crate::skills::SKILL_TOOL_NAME
+                | crate::tasks::TASK_CREATE_TOOL
+                | crate::tasks::TASK_UPDATE_TOOL
+        )
+}
+
+/// Whether `text` names `word` as a whole word: no letter, digit or `_`
+/// against either end.
+fn names_word(text: &str, word: &str) -> bool {
+    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    text.match_indices(word).any(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        let after = text[at + word.len()..].chars().next();
+        !before.is_some_and(is_word) && !after.is_some_and(is_word)
+    })
+}
+
+/// A tool result's text, its pictures left out.
+fn plain_text(content: &MessageContent) -> Cow<'_, str> {
+    match content {
+        MessageContent::Text(text) => Cow::Borrowed(text.as_str()),
+        MessageContent::Parts(parts) => Cow::Owned(
+            parts
+                .iter()
+                .filter_map(|part| match part {
+                    ContentPart::Text { text, .. } => Some(text.as_str()),
+                    ContentPart::ImageUrl { .. } => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
+        ),
+    }
+}
+
+/// Whether the conversation holds a call to `toolcall`, one made on a
+/// generic wire before a switch to a native one: its replay needs the tool
+/// to stay offered.
+#[must_use]
+pub fn holds_tool_call(messages: &[ChatMessage]) -> bool {
+    messages
+        .iter()
+        .flat_map(|message| &message.tool_calls)
+        .any(|call| call.function.name == TOOL_CALL_TOOL_NAME)
+}
+
+/// What a native request renders with.
+#[derive(Debug, Clone)]
+pub struct NativeRender {
+    /// The deferred tools.
+    pub catalog: Arc<Catalog>,
+    /// What each tool result loads, by the call id it answers.
+    pub loads: HashMap<String, Load>,
+    /// `toolcall` stays in the tools: the conversation holds a call to it.
+    pub offers_tool_call: bool,
+}
+
+impl NativeRender {
+    /// The render a request at `level` gets.
+    /// `None`, the generic way, when the level is the generic one or
+    /// nothing is deferred.
+    #[must_use]
+    pub fn derive(
+        messages: &[ChatMessage],
+        catalog: &Arc<Catalog>,
+        level: NativeLevel,
+    ) -> Option<Self> {
+        if catalog.is_empty() || level == NativeLevel::Generic {
+            return None;
+        }
+        Some(Self {
+            catalog: Arc::clone(catalog),
+            loads: native_loads(messages, catalog, level == NativeLevel::Full),
+            offers_tool_call: holds_tool_call(messages),
+        })
+    }
+
+    /// Whether any result loads companions, which a refusal steps down past
+    /// first.
+    #[must_use]
+    pub fn has_follow_ups(&self) -> bool {
+        self.loads
+            .values()
+            .any(|load| matches!(load, Load::FollowUps(_)))
+    }
+
+    /// The deferred tool named `name`, whole.
+    #[must_use]
+    pub fn spec(&self, name: &str) -> Option<&Value> {
+        self.catalog.get(name).map(|tool| &tool.spec)
+    }
+
+    /// What the result answering `call_id` loads.
+    #[must_use]
+    pub fn load(&self, call_id: &str) -> Option<&Load> {
+        self.loads.get(call_id)
+    }
+
+    /// Whether a tool spec stays in a native request's tools: every loaded
+    /// one but `toolcall`, unless the conversation holds a call to it.
+    #[must_use]
+    pub fn offers(&self, spec: &Value) -> bool {
+        self.offers_tool_call || spec_name(spec) != Some(TOOL_CALL_TOOL_NAME)
+    }
+}
+
+/// Whether a built-in tool is a companion: usable only once a parent's
+/// result has made something for it to act on, so on a native wire it
+/// defers, loaded by the result that names it (*Built-in tools*).
+#[must_use]
+pub fn is_companion(name: &str) -> bool {
+    use super::tools::{
+        BASH_KILL_TOOL, BASH_LIST_TOOL, BASH_SEND_TOOL, BASH_WAIT_TOOL, POWERSHELL_KILL_TOOL,
+        POWERSHELL_LIST_TOOL, POWERSHELL_WAIT_TOOL, is_agent_companion,
+    };
+    matches!(
+        name,
+        BASH_SEND_TOOL
+            | BASH_WAIT_TOOL
+            | BASH_KILL_TOOL
+            | BASH_LIST_TOOL
+            | POWERSHELL_WAIT_TOOL
+            | POWERSHELL_KILL_TOOL
+            | POWERSHELL_LIST_TOOL
+            | crate::tasks::TASK_GET_TOOL
+            | crate::tasks::TASK_LIST_TOOL
+            | super::imagegen::IMAGEGEN_TOOL_NAME
+    ) || is_agent_companion(name)
+}
+
+/// A function spec's name (`{"type":"function","function":{"name":…}}`).
+#[must_use]
+pub fn spec_name(spec: &Value) -> Option<&str> {
+    spec.pointer("/function/name").and_then(Value::as_str)
 }
 
 #[cfg(test)]
@@ -1601,5 +2007,415 @@ mod tests {
             None
         );
         assert_eq!(catalog.missing_arguments(&called("read", "{}")), None);
+    }
+
+    // --- native loading (docs/tools/tool-search.md *Native loading*) ---
+
+    fn wire_cfg(wire: WireApi, base: &str, model: &str) -> ModelConfig {
+        let mut cfg = ModelConfig::fallback();
+        cfg.wire_api = wire;
+        cfg.api_base = base.to_string();
+        cfg.model = model.to_string();
+        cfg
+    }
+
+    fn calling(calls: &[(&str, &str, &str)]) -> ChatMessage {
+        ChatMessage::assistant_tool_calls(
+            "",
+            calls
+                .iter()
+                .map(|(id, name, arguments)| {
+                    crate::llm::ToolCallSpec::function(*id, *name, *arguments)
+                })
+                .collect(),
+        )
+    }
+
+    fn answered(id: &str, text: &str) -> ChatMessage {
+        ChatMessage::tool_result(id, text)
+    }
+
+    /// What a `select:` search over `specs` answers the model with, on the
+    /// generic wires, the form the record keeps.
+    fn search_text(specs: &[Value], names: &str) -> String {
+        let call = ToolCallRequest {
+            id: "x".to_string(),
+            name: TOOL_SEARCH_TOOL_NAME.to_string(),
+            arguments: format!(r#"{{"query":"select:{names}"}}"#),
+        };
+        run_tool_search(&Catalog::new(specs.to_vec()), &call, true)
+            .context_text()
+            .to_string()
+    }
+
+    #[test]
+    fn the_messages_api_is_native_for_the_models_that_serve_tool_search() {
+        let base = "https://api.anthropic.com/v1";
+        for model in [
+            "claude-opus-4-5",
+            "claude-opus-4-5-20251101",
+            "claude-sonnet-4-5-20250929",
+            "claude-haiku-4-5",
+            "claude-sonnet-4-6",
+            "claude-opus-4-8",
+            "claude-opus-5",
+            "claude-opus-5-5",
+            "claude-haiku-5-5",
+            "claude-fable-5-2",
+            "claude-mythos-1",
+            " Claude-Opus-4-5 ",
+        ] {
+            assert_eq!(
+                native_wire(&wire_cfg(WireApi::Anthropic, base, model)),
+                Some(NativeWire::Messages),
+                "{model}"
+            );
+        }
+        for model in [
+            "claude-opus-4-1-20250805",
+            "claude-opus-4-1",
+            "claude-opus-4-20250514",
+            "claude-sonnet-4-20250514",
+            "claude-sonnet-4-0",
+            "claude-3-7-sonnet-20250219",
+            "claude-3-5-haiku-latest",
+            "claude-opus-latest",
+            "gpt-5.5",
+            "",
+        ] {
+            assert_eq!(
+                native_wire(&wire_cfg(WireApi::Anthropic, base, model)),
+                None,
+                "{model}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_responses_api_is_native_from_gpt_5_4() {
+        for base in [
+            "https://chatgpt.com/backend-api/codex",
+            "https://api.openai.com/v1/",
+            "",
+        ] {
+            for model in [
+                "gpt-5.4",
+                "gpt-5.4-mini",
+                "gpt-5.5",
+                "gpt-5.10-codex",
+                "gpt-6",
+                "GPT-5.5",
+            ] {
+                assert_eq!(
+                    native_wire(&wire_cfg(WireApi::Responses, base, model)),
+                    Some(NativeWire::Responses),
+                    "{base} {model}"
+                );
+            }
+        }
+        let base = "https://chatgpt.com/backend-api/codex";
+        for model in [
+            "gpt-5.3-codex",
+            "gpt-5.2",
+            "gpt-5",
+            "gpt-4.1",
+            "gpt-4o",
+            "gpt-oss-120b",
+            "o3",
+            "codex-mini-latest",
+        ] {
+            assert_eq!(
+                native_wire(&wire_cfg(WireApi::Responses, base, model)),
+                None,
+                "{model}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_other_wire_or_host_loads_the_generic_way() {
+        use WireApi::{Anthropic, Chat, CloudCode, Ollama, Responses};
+        for (wire, base, model) in [
+            (Anthropic, "https://proxy.example.com/v1", "claude-opus-5"),
+            (
+                Anthropic,
+                "https://api.anthropic.com.example.com/v1",
+                "claude-opus-5",
+            ),
+            (Responses, "https://api.x.ai/v1", "gpt-5.5"),
+            (Responses, "http://127.0.0.1:8080/v1", "gpt-5.5"),
+            (Chat, "https://api.openai.com/v1", "gpt-5.5"),
+            (Chat, "https://api.anthropic.com/v1", "claude-opus-5"),
+            (
+                CloudCode,
+                "https://cloudcode-pa.googleapis.com",
+                "claude-opus-5",
+            ),
+            (Ollama, "http://localhost:11434", "gpt-5.5"),
+        ] {
+            assert_eq!(
+                native_wire(&wire_cfg(wire, base, model)),
+                None,
+                "{wire:?} {base} {model}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_companions_are_the_tools_a_parents_result_makes_usable() {
+        for name in [
+            "bashsend",
+            "bashwait",
+            "bashkill",
+            "bashlist",
+            "powershellwait",
+            "powershellkill",
+            "powershelllist",
+            "agentsend",
+            "agentoutput",
+            "agentkill",
+            "agentlist",
+            "taskget",
+            "tasklist",
+            "imagegen",
+        ] {
+            assert!(is_companion(name), "{name}");
+        }
+        for name in [
+            "bash",
+            "powershell",
+            "read",
+            "write",
+            "edit",
+            "agent",
+            "taskcreate",
+            "taskupdate",
+            "skill",
+            "askuserquestion",
+            "toolsearch",
+            "mcp__github__bashsend",
+        ] {
+            assert!(!is_companion(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_search_result_loads_the_tools_its_answer_named() {
+        let deferred = vec![
+            spec("mcp__gh__list_issues", "List issues."),
+            spec("mcp__gh__get_issue", "Get an issue."),
+            spec("bashlist", "List sessions."),
+        ];
+        let text = search_text(&deferred, "mcp__gh__get_issue,mcp__gh__list_issues,nope");
+        assert_eq!(
+            answered_names(&text),
+            ["mcp__gh__get_issue", "mcp__gh__list_issues"]
+        );
+        let messages = vec![
+            ChatMessage::user("Which issues are open?"),
+            calling(&[("s1", TOOL_SEARCH_TOOL_NAME, r#"{"query":"select:…"}"#)]),
+            answered("s1", &text),
+            calling(&[("s2", TOOL_SEARCH_TOOL_NAME, r#"{"query":"nothing"}"#)]),
+            answered("s2", "No tool loaded."),
+        ];
+        let loads = native_loads(&messages, &Catalog::new(deferred), true);
+        assert_eq!(
+            loads.get("s1"),
+            Some(&Load::Search(vec![
+                "mcp__gh__get_issue".to_string(),
+                "mcp__gh__list_issues".to_string()
+            ]))
+        );
+        // A search that loaded nothing is still a search's result: a wire
+        // that pairs its own search items answers it as one.
+        assert_eq!(loads.get("s2"), Some(&Load::Search(Vec::new())));
+        assert_eq!(loads.len(), 2);
+    }
+
+    #[test]
+    fn a_result_naming_a_companion_loads_it_the_first_time() {
+        let deferred = Catalog::new(vec![
+            spec("bashsend", "Type."),
+            spec("bashwait", "Wait."),
+            spec("bashkill", "Kill."),
+            spec("bashlist", "List."),
+            spec("agentoutput", "Read."),
+            spec("mcp__gh__bashsend", "An MCP tool is never a companion."),
+        ]);
+        let running = "line 1\n[Still running as session 7: bashsend types into it, bashwait \
+                       waits for more, bashkill stops it.]";
+        let messages = vec![
+            calling(&[("b1", "bash", r#"{"command":"npm run dev"}"#)]),
+            answered("b1", running),
+            calling(&[("b2", "bash", r#"{"command":"npm test"}"#)]),
+            answered("b2", running),
+            calling(&[("w1", "bashwait", r#"{"session_id":"7"}"#)]),
+            answered("w1", "done; bashlist shows the rest"),
+            calling(&[("a1", "agent", r#"{"prompt":"…"}"#)]),
+            answered(
+                "a1",
+                "[Still running — agentoutput with `wait` waits for it.]",
+            ),
+        ];
+        let loads = native_loads(&messages, &deferred, true);
+        assert_eq!(
+            loads.get("b1"),
+            Some(&Load::FollowUps(vec![
+                "bashkill".to_string(),
+                "bashsend".to_string(),
+                "bashwait".to_string()
+            ]))
+        );
+        // Named again, loaded already: nothing new.
+        assert_eq!(loads.get("b2"), None);
+        // A companion's own result can point at a sibling.
+        assert_eq!(
+            loads.get("w1"),
+            Some(&Load::FollowUps(vec!["bashlist".to_string()]))
+        );
+        assert_eq!(
+            loads.get("a1"),
+            Some(&Load::FollowUps(vec!["agentoutput".to_string()]))
+        );
+        // Without the companions, only searches load.
+        assert!(native_loads(&messages, &deferred, false).is_empty());
+    }
+
+    #[test]
+    fn a_companion_counts_only_as_a_whole_word_in_a_pointing_result() {
+        let deferred = Catalog::new(vec![spec("bashsend", "Type."), spec("bashwait", "Wait.")]);
+        let messages = vec![
+            calling(&[("r1", "read", r#"{"path":"src/pty/report.rs"}"#)]),
+            answered("r1", "bashsend types into it"),
+            calling(&[("b1", "bash", r#"{"command":"grep"}"#)]),
+            answered("b1", "bashsend_tool, xbashwait, bashwaiting"),
+            calling(&[("b2", "bash", r#"{"command":"grep"}"#)]),
+            answered("b2", "(bashwait)."),
+        ];
+        let loads = native_loads(&messages, &deferred, true);
+        assert_eq!(loads.get("r1"), None);
+        assert_eq!(loads.get("b1"), None);
+        assert_eq!(
+            loads.get("b2"),
+            Some(&Load::FollowUps(vec!["bashwait".to_string()]))
+        );
+    }
+
+    #[test]
+    fn a_tool_no_longer_deferred_is_never_loaded() {
+        let text = search_text(
+            &[
+                spec("mcp__gh__get_issue", "Get."),
+                spec("mcp__gone__x", "Gone."),
+            ],
+            "mcp__gone__x,mcp__gh__get_issue",
+        );
+        let messages = vec![
+            calling(&[("s1", TOOL_SEARCH_TOOL_NAME, "{}")]),
+            answered("s1", &text),
+            calling(&[("b1", "bash", "{}")]),
+            answered("b1", "bashsend types into it"),
+        ];
+        let loads = native_loads(
+            &messages,
+            &Catalog::new(vec![spec("mcp__gh__get_issue", "Get.")]),
+            true,
+        );
+        assert_eq!(
+            loads.get("s1"),
+            Some(&Load::Search(vec!["mcp__gh__get_issue".to_string()]))
+        );
+        assert_eq!(loads.get("b1"), None);
+    }
+
+    #[test]
+    fn toolcall_stays_offered_while_the_conversation_holds_a_call_to_it() {
+        let plain = vec![calling(&[("b1", "bash", "{}")]), answered("b1", "ok")];
+        assert!(!holds_tool_call(&plain));
+        let wrapped = vec![
+            calling(&[(
+                "t1",
+                TOOL_CALL_TOOL_NAME,
+                r#"{"name":"mcp__gh__get_issue","arguments":{}}"#,
+            )]),
+            answered("t1", "issue 7"),
+        ];
+        assert!(holds_tool_call(&wrapped));
+    }
+
+    #[test]
+    fn a_refusal_names_a_tool_search_field() {
+        for (status, body) in [
+            (
+                400,
+                r#"{"error":{"message":"Tool reference 'x' not found in available tools"}}"#,
+            ),
+            (400, "tools.3.defer_loading: Extra inputs are not permitted"),
+            (400, "At least one tool must have defer_loading=false."),
+            (
+                400,
+                "messages.2.content.0.tool_result.content.1: unknown type tool_reference",
+            ),
+            (422, "Unsupported tool type: tool_search"),
+            (400, "Unknown input item type: additional_tools"),
+            (400, "function_call.namespace is not supported"),
+        ] {
+            assert!(is_native_refusal(status, body), "{status} {body}");
+        }
+        for (status, body) in [
+            (400, "prompt is too long: 250000 tokens > 200000 maximum"),
+            (401, "tool_reference: invalid x-api-key"),
+            (429, "rate limited while loading defer_loading tools"),
+            (500, "tool_search exploded"),
+        ] {
+            assert!(!is_native_refusal(status, body), "{status} {body}");
+        }
+    }
+
+    #[test]
+    fn a_refused_request_steps_down_once_per_refusal_and_never_up() {
+        use NativeLevel::{Full, Generic, SearchOnly};
+        assert_eq!(Full.after_refusal(true), SearchOnly);
+        assert_eq!(Full.after_refusal(false), Generic);
+        assert_eq!(SearchOnly.after_refusal(true), Generic);
+        assert_eq!(SearchOnly.after_refusal(false), Generic);
+        assert_eq!(Generic.after_refusal(true), Generic);
+        for level in [Full, SearchOnly, Generic] {
+            assert_eq!(NativeLevel::from(u8::from(level)), level);
+        }
+        assert!(u8::from(Full) < u8::from(SearchOnly) && u8::from(SearchOnly) < u8::from(Generic));
+    }
+
+    #[test]
+    fn a_native_render_is_derived_for_a_level_with_something_deferred() {
+        let deferred = Arc::new(Catalog::new(vec![
+            spec("bashsend", "Type."),
+            spec("bashwait", "Wait."),
+        ]));
+        let messages = vec![
+            calling(&[("b1", "bash", "{}")]),
+            answered("b1", "bashsend types into it"),
+        ];
+        let full = NativeRender::derive(&messages, &deferred, NativeLevel::Full)
+            .expect("a full level renders natively");
+        assert!(full.has_follow_ups());
+        assert!(!full.offers_tool_call);
+        assert_eq!(full.spec("bashwait").and_then(spec_name), Some("bashwait"));
+        assert_eq!(full.spec("bash"), None);
+        assert_eq!(
+            full.load("b1"),
+            Some(&Load::FollowUps(vec!["bashsend".to_string()]))
+        );
+        assert!(full.offers(&spec("bash", "Run.")));
+        assert!(!full.offers(&tool_call_spec()));
+
+        let search_only = NativeRender::derive(&messages, &deferred, NativeLevel::SearchOnly)
+            .expect("a search-only level renders natively");
+        assert!(!search_only.has_follow_ups());
+        assert!(NativeRender::derive(&messages, &deferred, NativeLevel::Generic).is_none());
+        assert!(
+            NativeRender::derive(&messages, &Arc::new(Catalog::default()), NativeLevel::Full)
+                .is_none()
+        );
     }
 }
