@@ -1039,10 +1039,15 @@ impl ReplySource for LlmBackend {
         cancel: CancelToken,
     ) -> JoinHandle<()> {
         let tool_set = self.tool_set();
-        let client = self.client.clone().with_tools(tool_set.specs.to_vec());
-        // The tools `toolsearch` loads, which the request leaves out
+        // The tools `toolsearch` loads, which the request leaves out — or,
+        // on a wire that loads them itself, sends for the API to load
         // (docs/tools/tool-search.md).
         let deferred = Arc::clone(&tool_set.deferred);
+        let client = self
+            .client
+            .clone()
+            .with_tools(tool_set.specs.to_vec())
+            .with_deferred(Arc::clone(&deferred));
         let wire_history = Arc::clone(&self.wire_history);
         let system = self.system_prompt.clone();
         let background = self.background.clone();
@@ -2449,7 +2454,9 @@ fn spawn_subagent_run(
         .and_then(|def| def.model.named())
         .is_none();
     let compaction = config.compaction.clone();
-    let client = client.with_tools(specs);
+    let client = client
+        .with_tools(specs)
+        .with_deferred(Arc::clone(&deferred));
     let detach = config.detach_helper.clone();
     let background = config.background.clone();
     let permissions = config.permissions.clone();
@@ -5388,6 +5395,186 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             loaded.contains("<function>") && loaded.contains("mcp__fix__echo"),
             "the lead's catalog answered: {loaded}"
         );
+    }
+
+    /// A backend on the Messages wire to the stand-in at `port`, taken for a
+    /// host that loads deferred tools itself, with every MCP tool deferred.
+    fn native_backend(port: u16) -> LlmBackend {
+        let mut cfg = ModelConfig::fallback();
+        cfg.wire_api = super::super::WireApi::Anthropic;
+        cfg.api_base = format!("http://127.0.0.1:{port}/v1");
+        cfg.api_key = Some("not-a-real-key".into());
+        let mut backend = LlmBackend::configure(cfg, Some("lead prompt".into()), true)
+            .with_tool_search(crate::llm::tool_search::ToolSearchMode::On);
+        backend.client = backend
+            .client
+            .clone()
+            .with_native_wire(Some(crate::llm::tool_search::NativeWire::Messages));
+        backend
+    }
+
+    /// A Messages stream of one content block, `block` filled by `delta`,
+    /// stopping for `stop`.
+    fn messages_stream(
+        block: serde_json::Value,
+        delta: serde_json::Value,
+        stop: &str,
+    ) -> SseAnswer {
+        let frames = [
+            serde_json::json!({"type": "message_start",
+                "message": {"usage": {"input_tokens": 10, "output_tokens": 0}}}),
+            serde_json::json!({"type": "content_block_start", "index": 0, "content_block": block}),
+            serde_json::json!({"type": "content_block_delta", "index": 0, "delta": delta}),
+            serde_json::json!({"type": "content_block_stop", "index": 0}),
+            serde_json::json!({"type": "message_delta",
+                "delta": {"stop_reason": stop}, "usage": {"output_tokens": 1}}),
+            serde_json::json!({"type": "message_stop"}),
+        ];
+        SseAnswer {
+            frames: frames.iter().map(serde_json::Value::to_string).collect(),
+            cut: false,
+        }
+    }
+
+    /// A Messages round that says `text`.
+    fn messages_text(text: &str) -> SseAnswer {
+        messages_stream(
+            serde_json::json!({"type": "text", "text": ""}),
+            serde_json::json!({"type": "text_delta", "text": text}),
+            "end_turn",
+        )
+    }
+
+    /// A Messages round that calls `name` with `input` under `id`.
+    fn messages_call(id: &str, name: &str, input: &str) -> SseAnswer {
+        messages_stream(
+            serde_json::json!({"type": "tool_use", "id": id, "name": name, "input": {}}),
+            serde_json::json!({"type": "input_json_delta", "partial_json": input}),
+            "tool_use",
+        )
+    }
+
+    /// The names a Messages body's `tools` declare, and those it declares
+    /// for the provider to load.
+    fn declared_tools(body: &serde_json::Value) -> (Vec<String>, Vec<String>) {
+        let tools = body["tools"].as_array().cloned().unwrap_or_default();
+        let name = |tool: &serde_json::Value| tool["name"].as_str().unwrap_or_default().to_string();
+        (
+            tools.iter().map(name).collect(),
+            tools
+                .iter()
+                .filter(|tool| tool["defer_loading"] == true)
+                .map(name)
+                .collect(),
+        )
+    }
+
+    /// The content a Messages body's `tool_result` for `id` carries.
+    fn messages_result(body: &serde_json::Value, id: &str) -> serde_json::Value {
+        body["messages"]
+            .as_array()
+            .expect("messages")
+            .iter()
+            .filter_map(|message| message["content"].as_array())
+            .flatten()
+            .find(|block| block["type"] == "tool_result" && block["tool_use_id"] == id)
+            .map(|block| block["content"].clone())
+            .unwrap_or_default()
+    }
+
+    /// On a wire that loads deferred tools itself (docs/tools/tool-search.md
+    /// *Native loading*): every request sends the deferred tool for the API
+    /// to load and offers no `toolcall`, the search's result references
+    /// what it loaded, and the model calls the tool by its own name.
+    #[cfg(unix)]
+    #[test]
+    fn a_native_turn_loads_a_deferred_tool_by_reference_and_calls_it_by_name() {
+        let (manager, _events) = echo_server();
+        let (port, bodies) = sse_server_recording(vec![
+            messages_call("s1", "toolsearch", r#"{"query":"select:mcp__fix__echo"}"#),
+            messages_call("c1", "mcp__fix__echo", r#"{"text":"hi"}"#),
+            messages_text("Echoed."),
+        ]);
+        let backend = native_backend(port).with_mcp(manager);
+        let (tx, _events) = tokio::sync::mpsc::unbounded_channel();
+        backend
+            .spawn(
+                "echo hi".into(),
+                Vec::new(),
+                Vec::new(),
+                tx,
+                CancelToken::new(),
+            )
+            .join()
+            .expect("the turn");
+        let requests: Vec<serde_json::Value> = bodies
+            .try_iter()
+            .map(|body| serde_json::from_str(&body).expect("json"))
+            .collect();
+        assert_eq!(requests.len(), 3);
+        for request in &requests {
+            let (names, to_load) = declared_tools(request);
+            assert!(names.iter().any(|name| name == "toolsearch"), "{names:?}");
+            assert!(!names.iter().any(|name| name == "toolcall"), "{names:?}");
+            assert_eq!(to_load, ["mcp__fix__echo"]);
+            assert_eq!(request["tools"], requests[0]["tools"]);
+        }
+        assert_eq!(
+            messages_result(&requests[1], "s1"),
+            serde_json::json!([{"type": "tool_reference", "tool_name": "mcp__fix__echo"}])
+        );
+        assert!(
+            messages_result(&requests[2], "c1")
+                .to_string()
+                .contains("echoed"),
+            "{}",
+            requests[2]
+        );
+    }
+
+    /// A fork sends the lead's deferred tools to load, and a fresh agent its
+    /// own, both without `toolcall`.
+    #[cfg(unix)]
+    #[test]
+    fn a_fork_and_a_fresh_agent_send_their_deferred_tools_to_load() {
+        let (manager, _events) = echo_server();
+        let (port, bodies) = sse_server_recording(vec![
+            messages_text("Fixed the first caller."),
+            messages_text("Found it."),
+        ]);
+        let (agent_events, _agent_rx) = tokio::sync::mpsc::unbounded_channel();
+        let backend = native_backend(port)
+            .with_agents(AgentRegistry::new(agent_events))
+            .with_mcp(manager);
+        let registry = backend.agents.clone().expect("agents attached");
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let config = backend.subagent_config();
+        for (call, reply) in [
+            (
+                fork_call("c2", "Fix the first caller."),
+                "Fixed the first caller.",
+            ),
+            (
+                launch_call("c3", "explore", "Find the caller."),
+                "Found it.",
+            ),
+        ] {
+            let results = run_agent_calls(
+                &config,
+                &registry,
+                None,
+                &tx,
+                &CancelToken::new(),
+                &forking_round(),
+                &[call],
+            );
+            assert!(results[0].1.starts_with(reply), "{}", results[0].1);
+            let body: serde_json::Value =
+                serde_json::from_str(&bodies.recv().expect("the agent's request")).expect("json");
+            let (names, to_load) = declared_tools(&body);
+            assert!(!names.iter().any(|name| name == "toolcall"), "{names:?}");
+            assert_eq!(to_load, ["mcp__fix__echo"], "{reply}");
+        }
     }
 
     /// A fresh agent gets the lead's split over its own allowlist

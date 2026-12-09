@@ -3,7 +3,11 @@
 **Status: being built.** The pure core is in `src/llm/tool_search.rs`: the
 catalog, the query and its ranking, the listing and its budget, the deferral
 threshold, the two specs, the search call and the `toolcall` unwrap. The
-lead's MCP tools defer past the budget, on every wire the generic way:
+lead's MCP tools defer past the budget. On the two wires that load a
+deferred tool themselves, Anthropic's Messages and OpenAI's Responses for the
+models *Per wire* names, the request sends them for the API to load, a
+search's result loads them, and the model calls one by its own name; a wire
+that refuses steps down (*When a wire refuses*). Everywhere else
 `toolsearch` answers with the schemas as text, a call goes through
 `toolcall`, and the agent loop unwraps it, the record replaying it wrapped
 (*Permissions, hooks and the record*). A fork searches the lead's catalog.
@@ -12,9 +16,8 @@ its sibling sections, and `/context` counts the listing in its **MCP
 tools** row (*On screen*). A fresh subagent splits its own allowed MCP
 tools the same way (*Lifecycle*), and the offline demo plays a search
 (*Testing*), and the **Tool search** row picks `auto`, `on` or `off`
-(*When tools defer*). Still to come: the native loading on Anthropic and
-Responses, the companions, the frozen listing and its notes, and
-`mcp.json`'s `defer`.
+(*When tools defer*). Still to come: the companions, the frozen listing and
+its notes, and `mcp.json`'s `defer`.
 The rest of the page records the design chosen after comparing four
 harnesses' deferred tools (*How the harnesses do it*). Each of the *Open
 questions* is settled by a live request before the code that depends on it
@@ -226,6 +229,37 @@ complete call runs.
   - The wire picks its row per model, from a list kept beside the wire.
   - A model that isn't on the list gets the generic row.
 
+### When a wire refuses
+
+A native row is a guess from the host and the model id
+(`tool_search::native_wire`): `api.anthropic.com` for a Claude model the
+tool search docs list, `chatgpt.com` or `api.openai.com` for `gpt-5.4` and
+later. A gateway in front of either, or a model served differently than its
+id says, can refuse what the guess sent. A request answered with a 400 or a
+422 whose body names one of tool search's own fields (`tool_reference`,
+`defer_loading`, `tool_search`, `additional_tools`, `namespace`;
+`tool_search::is_native_refusal`) is sent again at once, one level down
+(`tool_search::NativeLevel`):
+
+| level | a search loads | a parent's companions load |
+| --- | --- | --- |
+| `Full` | natively | natively, from the parent's result |
+| `SearchOnly` | natively | never: they ride every request |
+| `Generic` | as text, called through `toolcall` | never |
+
+- A refused request that carried a companion's load steps to `SearchOnly`;
+  one that carried none steps straight to `Generic`. The step drops what
+  the refusal could have been about, and nothing more.
+- The level belongs to the client and every copy of it (the lead's, a
+  fork's, a fresh agent's on the same model), and only goes down: every
+  later request starts where the last refusal left it. A model switch
+  (`ChatClient::with_model`) starts the new model at `Full`.
+- The retry renders the same messages again, so nothing recorded changes:
+  the executor records the generic answer, and each wire derives its own
+  form from it as the request is built (*Lifecycle*).
+- Any other failure (a 400 about something else, a 5xx, a dropped
+  connection) is the provider's, as it always was: no step, no retry.
+
 ## When tools defer
 
 **MCP tools defer when their schemas outgrow a budget.**
@@ -367,7 +401,7 @@ goes at the frontier.
   - On Responses, it sits in its item, at the end of the context.
   - On the generic wires, it is the text of a tool result.
 - **Loaded definitions are part of the conversation.** A replay must send
-  them again exactly where they were, which a result's recorded `loads` makes
+  them again exactly where they were, which the results' own text makes
   derivable (*Lifecycle*).
 - **On Anthropic, no `cache_control` on a deferred tool.** The API refuses one
   with a 400. This wire's breakpoints are on the system block and two
@@ -413,17 +447,21 @@ goes at the frontier.
     a flagged record as the wrapper.
   - A subagent's continuation resumes from its stored messages, which keep
     the wrapper as it was sent.
-  - The rollout's `tool` line stores `via_toolcall: true`, and only when set.
-  - It stores each result's optional `loads`, the names it loaded.
-  - Both fields are omitted when absent, so older rollouts replay as they
-    were sent (`docs/sessions/`).
+  - The rollout's `tool` line stores `via_toolcall: true`, and only when
+    set, so older rollouts replay as they were sent (`docs/sessions/`).
+  - A load needs no field of its own: the result's text says what it loaded
+    (*Lifecycle*), and the record is the same on every wire.
 
 ## Lifecycle
 
-- **The loaded set is derived, never tracked.** It is the union of `loads`
-  over the tool results the derived context carries
-  (`context::context_messages`). What the context drops, the model no longer
-  has loaded, so the derivation agrees with the provider by construction.
+- **The loaded set is derived, never tracked.** The client reads it off the
+  tool results the derived context carries (`context::context_messages`) as
+  it builds each request (`tool_search::native_loads`, through
+  `NativeRender::derive`): a `toolsearch` result loads the tools its
+  `<function>` lines name, and a parent's result the companions its text
+  names, once. What the context drops, the model no longer has loaded, so
+  the derivation agrees with the provider by construction, and a session
+  moved to another wire by `/model` renders the same record that wire's way.
 - **Compaction drops the loads** with the tool rounds it summarizes, as codex
   does.
   - The rebuilt prefix carries the whole listing again, and the model loads
@@ -432,8 +470,8 @@ goes at the frontier.
     compaction: the listing names the companions under `builtin`.
   - Preloading the family of every live parent was considered and not taken:
     it would be a synthetic round the model never made.
-- **`/resume`** derives from the record, `loads` included, so a resumed
-  session has what it had loaded.
+- **`/resume`** derives from the record, so a resumed session has what it
+  had loaded.
 - **The Esc-Esc backtrack** truncates history, and the loads go with it.
 - **A list change** appends a note (*The listing*). A loaded tool whose server
   dropped it answers that it is gone.
@@ -490,9 +528,10 @@ goes at the frontier.
 | routing a `toolsearch` call | `tool_search::run_tool_search`, beside `is_skill_tool` and `is_mcp_tool` in the lead's and the subagent's execute closures, a fresh agent's over its own catalog and a fork's over `SubagentConfig::lead_deferred` (`src/llm/backend.rs`, built) |
 | unwrapping `toolcall` | `llm::agent::run_agent`, before `hooks.pre_tool_use` (built) |
 | a call's `via_toolcall` | `RoundCall` (`src/stream/event.rs`), stamped on `ToolCall` by `App::start_tool_batch` and `AgentRun`, replayed by `context::record_calls`, kept by `session::ToolRecord` (built) |
-| a result's loads | a `loads` field on `ToolOutcome` (`src/llm/tools.rs`), carried by `StreamEvent::ToolAnswered` to `ToolCall` (`src/app/tools.rs`), the rollout and `ChatMessage` |
+| a result's loads | derived as each request is built: `tool_search::native_loads` over its messages, through `NativeRender::derive` in `ChatClient::stream_chat` (`src/llm/openai.rs`, built) |
+| the native wire and its level | `tool_search::native_wire`, `tool_search::NativeLevel` and `tool_search::is_native_refusal`, held by `ChatClient`; each client gets its catalog through `ChatClient::with_deferred`, the lead's, a fork's and a fresh agent's alike (built) |
 | a parent naming its companions | the bash, agent and task executors' results; the `imagegen` skill's |
-| the wires | `anthropic::anthropic_tools` (`defer_loading`) and its tool-result blocks; `responses::responses_tools` (the `tool_search` declaration) and the `tool_search_call`, `tool_search_output` and `additional_tools` items; the chat wires take only the two specs |
+| the wires | `anthropic::build_native_payload`: `defer_loading` on the deferred tools and `tool_reference` blocks in a loading result; `responses::build_native_payload`: the `tool_search` declaration and the `tool_search_call`, `tool_search_output` and `additional_tools` items; the chat wires take only the two specs (built) |
 | `/context`'s count | `context_usage::breakdown`, which cuts the section at `tool_search::LISTING_HEADER` and reads it back with `tool_search::listed_groups` (built) |
 | the listing section | `LlmBackend::deferred_tool_listing` (a `ReplySource` method), composed into the reminder by `Session::sync_listings` (`src/tui/models.rs`), before `mcp::instructions_section` (built) |
 | the row | `SettingKey::ToolSearch` and `SessionSettings::tool_search` (`src/settings.rs`), seeded by `tui::config::apply_setting_overrides`, applied by `ModelSession::set_tool_search` and read by `tool_search::defer_mcp` (built) |
@@ -522,6 +561,11 @@ goes at the frontier.
   its model list back until a server has connected and a request has gone
   out with its tools, then names a window whose 5% they outgrow; the next
   request offers `toolsearch` in their place and lists them by name.
+- **Native loading** (`llm::openai`'s and `llm::backend`'s tests, a
+  loopback stand-in taken for a native host): each native wire declares,
+  references and replays what a search loaded; a refusal steps one level
+  down and the next request starts there; the lead, a fork and a fresh agent
+  each send their own deferred tools to load and offer no `toolcall`.
 - **Wire tests** (`tests/wire_history.rs`, the loopback stand-in), on each
   wire:
   - a deferred MCP tool is searched, loaded and called;
@@ -546,15 +590,13 @@ goes at the frontier.
      `toolsearch` result carries references alone, the cell keeping its
      summary.
 2. **Anthropic: does the feature need a newer `anthropic-version` or a beta
-   header?**
-   - The docs' examples send `anthropic-version: 2026-10-21` and no beta.
-   - This wire pins `2023-06-01` (`providers.toml`).
+   header?** Settled by the docs: tool search is generally available and
+   takes no beta header. This wire keeps `2023-06-01` (`providers.toml`); a
+   version that turned out to refuse it would step down (*When a wire
+   refuses*).
 3. **Anthropic: does a change to deferred entries in `tools` invalidate the
-   cache?**
-   - The docs' invalidation table says that modifying tool definitions
-     invalidates everything, but not whether deferred entries count.
-   - If they don't, a server connecting later costs nothing; if they do, it
-     costs what it costs today.
+   cache?** Settled by the docs: deferred tools are left out of the cached
+   prefix, so a server connecting later costs nothing.
 4. **Responses: which models and endpoints take `tool_search` and
    `additional_tools`?**
    - The question covers the ChatGPT sign-in's endpoint, where codex sends
@@ -567,6 +609,13 @@ goes at the frontier.
    success.
 6. **What does each provider do with a call to a deferred tool that was never
    loaded?**
+7. **Responses: is a loaded tool called in the `functions` namespace?**
+   - codex declares what a search loaded inside a `functions` namespace and
+     reads the call's `namespace` back, as this wire does
+     (`tool_search::LOADED_NAMESPACE`).
+   - OpenAI's client-search example returns plain functions.
+   - A refusal that names `namespace` steps the wire down (*When a wire
+     refuses*), so a wrong guess costs one retry, not the session.
 
 ## Sources
 
