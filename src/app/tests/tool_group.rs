@@ -602,6 +602,7 @@ fn a_group_runs_through_task_calls_hook_notes_and_thoughts() {
         batch: None,
         call_id: None,
         position: None,
+        via_toolcall: None,
     });
     let items = vec![
         tool("Read", "a.rs"),

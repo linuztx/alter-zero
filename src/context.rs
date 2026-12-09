@@ -386,6 +386,20 @@ pub(crate) fn wire_tool_name(display: &str) -> String {
     }
 }
 
+/// A call the model made through `toolcall` replays as that `toolcall`, so
+/// the model reads back what it wrote and the wire history's prefix holds
+/// (`docs/tools/tool-search.md` *What is recorded, what is replayed*); any
+/// other call replays as itself.
+fn bridged(name: String, arguments: String, via_toolcall: Option<&str>) -> (String, String) {
+    match via_toolcall {
+        Some(wrapper) => (
+            crate::llm::tool_search::TOOL_CALL_NAME.to_string(),
+            crate::llm::tool_search::replayed_bridge(wrapper, &name, &arguments),
+        ),
+        None => (name, arguments),
+    }
+}
+
 /// The JSON argument object a finished tool call replays with — the model's
 /// **verbatim** [`ToolCall::arguments`] whenever it recorded them, which is
 /// every live call now (`docs/context/context.md`). Only a record without them — a
@@ -927,6 +941,7 @@ fn record_calls(item: &HistoryItem, ids: &mut CallIds, entries: &mut Vec<RoundEn
             } else {
                 (wire_tool_name(&tool.name), reconstruct_arguments(tool))
             };
+            let (name, arguments) = bridged(name, arguments, tool.via_toolcall.as_deref());
             let call = ContextToolCall::new(id.clone(), name, arguments);
             // The **model-facing** result, not the cell text: a permission
             // rejection's display is a one-liner while the model read the
@@ -963,9 +978,14 @@ fn record_calls(item: &HistoryItem, ids: &mut CallIds, entries: &mut Vec<RoundEn
             let arguments = Some(record.arguments.trim())
                 .filter(|a| serde_json::from_str::<serde_json::Value>(a).is_ok())
                 .unwrap_or("{}");
+            let (name, arguments) = bridged(
+                wire_tool_name(&record.name),
+                arguments.to_string(),
+                record.via_toolcall.as_deref(),
+            );
             entries.push(RoundEntry {
                 position: record.position,
-                call: ContextToolCall::new(id.clone(), wire_tool_name(&record.name), arguments),
+                call: ContextToolCall::new(id.clone(), name, arguments),
                 result: ContextMessage::tool_result(id, record.output.clone()),
                 attachment: None,
             });
@@ -1152,6 +1172,7 @@ mod tests {
             call_id: None,
             position: None,
             run: crate::stream::ToolRun::default(),
+            via_toolcall: None,
         })
     }
 
@@ -1173,6 +1194,7 @@ mod tests {
             call_id: None,
             position: None,
             run: crate::stream::ToolRun::default(),
+            via_toolcall: None,
         })
     }
 
@@ -1449,6 +1471,7 @@ mod tests {
                 call_id: None,
                 position: None,
                 batch: None,
+                via_toolcall: None,
             }),
         ];
         let ctx = context_messages(&history);
@@ -1628,6 +1651,7 @@ mod tests {
                 call_id: Some("call_task".to_string()),
                 position: None,
                 batch: Some(1),
+                via_toolcall: None,
             }),
         ];
         let ctx = context_messages(&history);
@@ -2311,6 +2335,7 @@ mod tests {
                         call_id: None,
                         position: None,
                         batch: None,
+                        via_toolcall: None,
                     })
                 }],
             ),
@@ -3254,6 +3279,53 @@ mod tests {
         let ctx = context_messages(&history);
         assert_eq!(ctx[0].tool_calls[0].name, crate::llm::tools::BASH_SEND_TOOL);
         assert_eq!(ctx[0].tool_calls[0].arguments, arguments);
+    }
+
+    #[test]
+    fn a_bridged_call_replays_as_the_toolcall_the_model_wrote() {
+        // A deferred tool reached through `toolcall` (docs/tools/tool-search.md):
+        // the model reads back the wrapper it wrote, byte for byte — unless a
+        // hook rewrote what ran, which the replay then says, still bridged.
+        let tool_search = crate::llm::tool_search::TOOL_CALL_NAME;
+        let inner = r#"{"repo": "a"}"#;
+        let wrapper = r#"{"name": "mcp__gh__list_issues", "arguments": {"repo": "a"}}"#;
+        let HistoryItem::Tool(mut call) = tool_with_arguments(
+            &crate::llm::tools::display_name("mcp__gh__list_issues"),
+            inner,
+            inner,
+            "[]",
+        ) else {
+            unreachable!()
+        };
+        call.via_toolcall = Some(wrapper.to_string());
+        let ctx = context_messages(&[HistoryItem::Tool(call.clone())]);
+        assert_eq!(ctx[0].tool_calls[0].name, tool_search);
+        assert_eq!(ctx[0].tool_calls[0].arguments, wrapper);
+
+        call.arguments = Some(r#"{"repo":"b"}"#.to_string());
+        let ctx = context_messages(&[HistoryItem::Tool(call)]);
+        assert_eq!(ctx[0].tool_calls[0].name, tool_search);
+        assert_eq!(
+            ctx[0].tool_calls[0].arguments,
+            r#"{"name":"mcp__gh__list_issues","arguments":{"repo":"b"}}"#
+        );
+
+        let task = HistoryItem::TaskCall(crate::app::TaskCallRecord {
+            name: "TaskList".into(),
+            args: String::new(),
+            arguments: "{}".into(),
+            output: "No tasks found".into(),
+            ok: true,
+            timestamp: String::new(),
+            tasks: crate::tasks::TaskStore::new(),
+            call_id: None,
+            batch: None,
+            position: None,
+            via_toolcall: Some(r#"{"name":"tasklist"}"#.into()),
+        });
+        let ctx = context_messages(&[task]);
+        assert_eq!(ctx[0].tool_calls[0].name, tool_search);
+        assert_eq!(ctx[0].tool_calls[0].arguments, r#"{"name":"tasklist"}"#);
     }
 
     #[test]

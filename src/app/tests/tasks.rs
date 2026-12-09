@@ -109,6 +109,7 @@ fn a_resumed_or_rewound_finished_plan_stays_retired() {
         call_id: None,
         position: None,
         batch: None,
+        via_toolcall: None,
     })]);
     assert!(app.tasks().is_empty(), "a finished plan does not come back");
     assert_eq!(
@@ -128,6 +129,7 @@ fn a_resumed_or_rewound_finished_plan_stays_retired() {
         call_id: None,
         position: None,
         batch: None,
+        via_toolcall: None,
     })]);
     assert_eq!(app.tasks().tasks().len(), 2);
 }
@@ -190,6 +192,7 @@ fn load_session_restores_the_last_records_snapshot() {
             call_id: None,
             position: None,
             batch: None,
+            via_toolcall: None,
         }),
         HistoryItem::TaskCall(TaskCallRecord {
             name: "TaskCreate".into(),
@@ -202,6 +205,7 @@ fn load_session_restores_the_last_records_snapshot() {
             call_id: None,
             position: None,
             batch: None,
+            via_toolcall: None,
         }),
     ];
     app.load_session(items);
@@ -268,4 +272,32 @@ fn a_backtrack_rewind_resets_the_list_to_the_snapshot_at_the_cut() {
     let action = app.on_key(key(KeyCode::Enter));
     assert!(matches!(action, Action::ConfirmBacktrack), "got {action:?}");
     assert!(app.tasks().is_empty());
+}
+
+#[test]
+fn a_bridged_task_call_keeps_its_wrapper_on_its_record() {
+    // `tasklist` is a deferred tool (docs/tools/tool-search.md): reached
+    // through `toolcall`, its record keeps the wrapper the round announced.
+    let wrapper = r#"{"name":"tasklist"}"#;
+    let mut app = App::new();
+    app.begin_stream();
+    app.open_round(vec![crate::stream::RoundCall {
+        id: "call_1".to_string(),
+        name: crate::tasks::TASK_LIST_TOOL.to_string(),
+        arguments: "{}".to_string(),
+        via_toolcall: Some(wrapper.to_string()),
+    }]);
+    app.record_task_call(
+        "TaskList",
+        "",
+        "{}",
+        "No tasks found",
+        true,
+        TaskStore::new(),
+    );
+    let Some(HistoryItem::TaskCall(record)) = app.history.last() else {
+        panic!("a task call record");
+    };
+    assert_eq!(record.via_toolcall.as_deref(), Some(wrapper));
+    assert_eq!(record.call_id.as_deref(), Some("call_1"));
 }

@@ -207,6 +207,7 @@ fn end_tool_records_a_successful_tool_call_and_clears_the_slot() {
             call_id: None,
             position: None,
             run: crate::stream::ToolRun::default(),
+            via_toolcall: None,
         }))
     );
 }
@@ -727,6 +728,7 @@ fn round_call_with(id: &str, name: &str, arguments: &str) -> crate::stream::Roun
         id: id.to_string(),
         name: name.to_string(),
         arguments: arguments.to_string(),
+        via_toolcall: None,
     }
 }
 
@@ -891,6 +893,36 @@ fn an_announced_round_gives_each_waiting_call_the_models_own_arguments() {
             .and_then(|call| call.arguments.as_deref()),
         Some(rewritten)
     );
+}
+
+#[test]
+fn an_announced_round_keeps_a_bridged_calls_wrapper_on_its_record() {
+    // A deferred tool reached through `toolcall` (docs/tools/tool-search.md):
+    // the round names the unwrapped call with the wrapper beside it, and
+    // the record keeps the wrapper the next request replays.
+    let inner = r#"{"repo":"a"}"#;
+    let wrapper = r#"{"name":"mcp__gh__list_issues","arguments":{"repo":"a"}}"#;
+    let mut app = App::new();
+    app.begin_stream();
+    let mut bridged = round_call_with("call_1", "mcp__gh__list_issues", inner);
+    bridged.via_toolcall = Some(wrapper.to_string());
+    app.open_round(vec![
+        bridged,
+        round_call_with("call_2", "bash", r#"{"command":"ls"}"#),
+    ]);
+    app.start_tool_batch(&[
+        summary(
+            &crate::llm::tools::display_name("mcp__gh__list_issues"),
+            inner,
+        ),
+        summary("Bash", "ls"),
+    ]);
+    let via: Vec<Option<&str>> = app
+        .tool_queue()
+        .iter()
+        .map(|call| call.via_toolcall.as_deref())
+        .collect();
+    assert_eq!(via, [Some(wrapper), None]);
 }
 
 #[test]

@@ -670,6 +670,24 @@ pub fn run_agent(
                 calls,
                 cut_off,
             } => {
+                // A deferred tool's call arrives wrapped in `toolcall`; it is
+                // unwrapped here, before anything reads it, so the hooks, the
+                // gate, the classifier and the cell all see the call the
+                // model meant. The wrapper is kept for the round's
+                // announcement, which is what later requests replay, and
+                // `assistant` keeps the model's own message untouched
+                // (docs/tools/tool-search.md).
+                let mut bridged: Vec<(String, String)> = Vec::new();
+                let calls: Vec<ToolCallRequest> = calls
+                    .into_iter()
+                    .map(|call| match super::tool_search::unwrap_call(&call) {
+                        Some((inner, wrapper)) => {
+                            bridged.push((call.id, wrapper));
+                            inner
+                        }
+                        None => call,
+                    })
+                    .collect();
                 // A round the output cap stopped leaves its last call half a
                 // JSON object, on a wire that keeps a cut call: it is answered
                 // as cut off rather than run (docs/llm/unfinished-replies.md). A
@@ -769,6 +787,10 @@ pub fn run_agent(
                             id: call.id.clone(),
                             name: call.name.clone(),
                             arguments: call.arguments.clone(),
+                            via_toolcall: bridged
+                                .iter()
+                                .find(|(id, _)| *id == call.id)
+                                .map(|(_, wrapper)| wrapper.clone()),
                         })
                         .collect(),
                 ));
@@ -3539,6 +3561,7 @@ mod tests {
                     id: "c1".to_string(),
                     name: "bash".to_string(),
                     arguments: r#"{"command":"ls"}"#.to_string(),
+                    via_toolcall: None,
                 }]),
                 // The batch is announced up front (here a batch of one) so the
                 // UI can show every requested call, the not-yet-run ones as
@@ -3567,6 +3590,93 @@ mod tests {
             *rounds.borrow(),
             2,
             "a second round produced the final answer"
+        );
+    }
+
+    #[test]
+    fn a_bridged_call_runs_unwrapped_and_announces_its_wrapper() {
+        // A deferred tool is called through `toolcall` (docs/tools/tool-search.md):
+        // the hooks, the gate, the cell and the executor all read the call the
+        // model meant, while the round's announcement keeps the wrapper the
+        // next request must replay, and the model's own message keeps it too.
+        let (tx, mut rx) = unbounded_channel();
+        let cancel = CancelToken::new();
+        let rounds = RefCell::new(0);
+        let wrapper = r#"{"name": "mcp__gh__list_issues", "arguments": {"repo": "a"}}"#;
+        let calls = vec![call("c1", crate::llm::tool_search::TOOL_CALL_NAME, wrapper)];
+        let executed = RefCell::new(Vec::new());
+        let gated = RefCell::new(Vec::new());
+        let hooks = FakeHooks::default();
+        let mut messages = vec![ChatMessage::user("list the issues")];
+        run_agent(
+            &tx,
+            &cancel,
+            MAX_TOOL_ITERATIONS,
+            &mut messages,
+            |_msgs| {
+                let mut n = rounds.borrow_mut();
+                *n += 1;
+                if *n == 1 {
+                    RoundOutcome::ToolCalls {
+                        assistant: assistant_with(&calls),
+                        calls: calls.clone(),
+                        cut_off: false,
+                    }
+                } else {
+                    answered()
+                }
+            },
+            |c, _sink| {
+                executed
+                    .borrow_mut()
+                    .push((c.id.clone(), c.name.clone(), c.arguments.clone()));
+                ToolOutcome::ok("ran")
+            },
+            Vec::new,
+            |_, _calls| Vec::new(),
+            |c, _force| {
+                gated.borrow_mut().push(c.name.clone());
+                Approval::Allow
+            },
+            &hooks,
+            &no_sessions,
+        );
+        let inner = r#"{"repo": "a"}"#;
+        assert_eq!(
+            *executed.borrow(),
+            vec![(
+                "c1".to_string(),
+                "mcp__gh__list_issues".to_string(),
+                inner.to_string()
+            )]
+        );
+        assert_eq!(
+            hooks.seen(),
+            vec![("mcp__gh__list_issues".to_string(), inner.to_string())]
+        );
+        assert_eq!(*gated.borrow(), vec!["mcp__gh__list_issues".to_string()]);
+        let events = drain(&mut rx);
+        assert_eq!(
+            events.first(),
+            Some(&StreamEvent::RoundCalls(vec![RoundCall {
+                id: "c1".to_string(),
+                name: "mcp__gh__list_issues".to_string(),
+                arguments: inner.to_string(),
+                via_toolcall: Some(wrapper.to_string()),
+            }]))
+        );
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, StreamEvent::ToolBatch(items)
+                if items.len() == 1 && items[0].name == display_name("mcp__gh__list_issues"))),
+            "the cell is the real tool's: {events:?}"
+        );
+        let sent = &messages[1].tool_calls;
+        assert_eq!(sent.len(), 1);
+        assert_eq!(
+            sent[0].function.name,
+            crate::llm::tool_search::TOOL_CALL_NAME
         );
     }
 

@@ -701,6 +701,7 @@ impl AgentRun {
                         call_id: None,
                         position: None,
                         run: crate::stream::ToolRun::default(),
+                        via_toolcall: None,
                     });
                 }
                 // Each queued `Write` takes the draft it streamed
@@ -763,6 +764,7 @@ impl AgentRun {
                             call_id: None,
                             position: None,
                             run: crate::stream::ToolRun::default(),
+                            via_toolcall: None,
                         });
                     }
                 }
@@ -1028,6 +1030,7 @@ impl AgentRun {
                     call_id: None,
                     position: None,
                     run: crate::stream::ToolRun::default(),
+                    via_toolcall: None,
                 }));
             }
             // A permission request is the *user's* business, not the roster's:

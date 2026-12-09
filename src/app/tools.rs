@@ -28,6 +28,9 @@ struct Identity {
     call_id: Option<String>,
     position: Option<usize>,
     arguments: Option<String>,
+    /// The `toolcall` the model reached the call through, verbatim
+    /// (`docs/tools/tool-search.md`).
+    via_toolcall: Option<String>,
 }
 
 /// A tool round as the backend announced it ([`StreamEvent::RoundCalls`]):
@@ -135,6 +138,7 @@ impl App {
                             call_id: Some(call.id.clone()),
                             position: Some(*position),
                             arguments: Some(call.arguments.clone()),
+                            via_toolcall: call.via_toolcall.clone(),
                         })
                         .collect()
                 } else {
@@ -175,6 +179,7 @@ impl App {
                 call_id: identity.call_id,
                 position: identity.position,
                 run: crate::stream::ToolRun::default(),
+                via_toolcall: identity.via_toolcall,
             })
             .collect();
     }
@@ -244,6 +249,7 @@ impl App {
             call_id: None,
             position: None,
             run: crate::stream::ToolRun::default(),
+            via_toolcall: None,
         });
     }
 
@@ -938,6 +944,11 @@ pub struct ToolCall {
     /// `tool` line. All `None` for a call nothing measured: the offline
     /// demo's, and a record from before the field.
     pub run: crate::stream::ToolRun,
+    /// The verbatim arguments of the `toolcall` the model reached this tool
+    /// through, when the tool was deferred (`docs/tools/tool-search.md`): the
+    /// derived context replays the call as that `toolcall`, so the model
+    /// reads back exactly what it wrote. `None` for a call made directly.
+    pub via_toolcall: Option<String>,
 }
 
 impl ToolCall {

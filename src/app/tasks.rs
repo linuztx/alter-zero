@@ -51,6 +51,10 @@ pub struct TaskCallRecord {
     pub timestamp: String,
     /// The task list **after** this call ran.
     pub tasks: crate::tasks::TaskStore,
+    /// The verbatim arguments of the `toolcall` the model reached this task
+    /// tool through — `taskget` and `tasklist` are deferred tools
+    /// (`docs/tools/tool-search.md`) — replayed in its place.
+    pub via_toolcall: Option<String>,
 }
 
 impl TaskCallRecord {
@@ -78,6 +82,7 @@ impl TaskCallRecord {
             call_id: None,
             position: None,
             run: crate::stream::ToolRun::default(),
+            via_toolcall: self.via_toolcall.clone(),
         }
     }
 }
@@ -106,15 +111,20 @@ impl App {
         // The round's identity (docs/llm/prompt-caching.md): the batch every
         // record of the round shares, and the provider's id of the next
         // task call the round announced.
-        let (call_id, batch, position) = match self.round.as_mut() {
+        let (call_id, batch, position, via_toolcall) = match self.round.as_mut() {
             Some(round) => {
                 let batch = Some(round.batch);
                 match round.take_task_call() {
-                    Some((position, call)) => (Some(call.id.clone()), batch, Some(position)),
-                    None => (None, batch, None),
+                    Some((position, call)) => (
+                        Some(call.id.clone()),
+                        batch,
+                        Some(position),
+                        call.via_toolcall.clone(),
+                    ),
+                    None => (None, batch, None, None),
                 }
             }
-            None => (None, None, None),
+            None => (None, None, None, None),
         };
         self.history.push(HistoryItem::TaskCall(TaskCallRecord {
             name: name.to_string(),
@@ -127,6 +137,7 @@ impl App {
             call_id,
             batch,
             position,
+            via_toolcall,
         }));
         self.tasks = tasks;
     }
