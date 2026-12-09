@@ -9,7 +9,7 @@ scratchpad, and the permission gate in front of all of it. Subagents are in
 | Page | What it covers | Code |
 | --- | --- | --- |
 | [tools.md](tools.md) | Tool calling: the agent loop, the file tools, numbered file cells, path display, image reads, vision detection | `src/llm/agent.rs`, `src/llm/tools.rs`, `src/llm/exec.rs`, `src/ui/tool.rs`, `src/ui/file_cell.rs`, `src/app/tools.rs` |
-| [tool-search.md](tool-search.md) | Deferred tools: MCP and follow-up tools sent by name, loaded by `toolsearch`, called through `toolcall` | `src/llm/tool_search.rs`, `src/llm/backend.rs`, `src/llm/agent.rs` |
+| [tool-search.md](tool-search.md) | Deferred tools: MCP and follow-up tools sent by name, loaded by `toolsearch`, called through `toolcall` or, where the provider loads them, by name | `src/llm/tool_search.rs`, `src/llm/backend.rs`, `src/llm/agent.rs`, `src/llm/anthropic.rs`, `src/llm/responses.rs`, `src/llm/openai.rs` |
 | [bash-tools.md](bash-tools.md) | The five bash tools — `bash`, `bashsend`, `bashwait`, `bashkill`, `bashlist` — one action each | `src/llm/tools.rs`, `src/pty/`, `src/background.rs` |
 | [interactive-shell.md](interactive-shell.md) | The terminal engine behind them: a pty per command, when a call settles, the `/proc` probe, folding, typing keys | `src/pty/`, `src/subprocess.rs` |
 | [tty-detach.md](tty-detach.md) | Every pipe-run child is detached from the controlling terminal (setsid, the helper re-exec) | `src/subprocess.rs`, `src/main.rs` |

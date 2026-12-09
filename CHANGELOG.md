@@ -18,7 +18,13 @@ release heading when a version is cut.
   connected servers' tool definitions would take a tenth of the model's
   context window, every request lists those tools by name and carries a
   `toolsearch` tool that loads a definition when the model needs one, and a
-  `toolcall` tool that calls it. Your permission rules, hooks and the
+  `toolcall` tool that calls it. On the Anthropic Messages API (Claude 4.5
+  and later) and on OpenAI's Responses API with GPT-5.4 or later, a ChatGPT
+  sign-in included, the provider loads the definition itself and the model
+  calls the tool by its own name, with no `toolcall`; a follow-up a result
+  names, such as a running shell's `bashsend`, loads with that result, so it
+  costs no search. A provider that refuses this is asked again the portable
+  way for the rest of the session. Your permission rules, hooks and the
   transcript still see the real tool. With GitHub's MCP server and every
   toolset on, the tool definitions each request carries drop from about
   29,500 tokens to about 4,500, which leaves a local model room to work and

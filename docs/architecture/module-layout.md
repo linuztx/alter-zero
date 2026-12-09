@@ -30,7 +30,7 @@ model implements was about 250 and the offline demo backend was 1,100. See
 | `src/subprocess/windows.rs` | Captured PowerShell and Job Object ownership on Windows (`docs/architecture/windows.md`). |
 | `src/thread_title.rs` | The thread title's pure core: the request's window and escaping, the prompt, the lenient parse of `{"title": …}`, the cleaning an answer and a restored title go through, and `same_title` (`docs/screen/thread-title.md`). |
 | `src/llm/thread_title.rs` | The thread title's model call — `ThreadTitler`, its config and retries beside the classifier's — and `PromptClearance`, the wait on a turn's opening hooks before its prompt may be titled (`docs/screen/thread-title.md`). |
-| `src/llm/tool_search.rs` | Deferred tools' pure core: the plan that splits a tool set into the schemas sent whole and the names sent instead, the catalog and its budget, `toolsearch`'s query and BM25 ranking and answer, and the `toolcall` bridge's unwrap and errors (`docs/tools/tool-search.md`). |
+| `src/llm/tool_search.rs` | Deferred tools' pure core: the plan that splits a tool set into the schemas sent whole and the names sent instead, the catalog and its budget, `toolsearch`'s query and BM25 ranking and answer, the `toolcall` bridge's unwrap and errors, and native loading's gate, loads and refusal test for the wires that load a tool themselves (`docs/tools/tool-search.md`). |
 | `src/wake.rs` | What a waiting thread sleeps on instead of polling: its own `Bell`, and the `Wakes` a source (the agent registry, the Ctrl+B latch, a cancel token) wakes when it changes (`docs/performance/idle-cpu.md`). |
 | `src/worktree.rs` | `/worktree`'s pure core: the repository's checkouts as `git worktree list --porcelain` reports them (`docs/sessions/worktree.md`). |
 

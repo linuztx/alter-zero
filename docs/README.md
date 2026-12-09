@@ -83,7 +83,7 @@ For a whole area:
 | `src/stream/` | [testing/dummy-backend](testing/dummy-backend.md), [architecture/module-layout](architecture/module-layout.md) |
 | `src/llm/` backend, wires, models | [llm/](llm/), [providers/](providers/) |
 | `src/llm/agent.rs`, `src/llm/tools.rs`, `src/llm/exec.rs` | [tools/tools](tools/tools.md) |
-| `src/llm/tool_search.rs` | [tools/tool-search](tools/tool-search.md), [extensions/mcp](extensions/mcp.md) |
+| `src/llm/tool_search.rs`, native loading in `src/llm/anthropic.rs`, `src/llm/responses.rs`, `src/llm/openai.rs` | [tools/tool-search](tools/tool-search.md), [extensions/mcp](extensions/mcp.md) |
 | `src/permission.rs`, `src/llm/approval.rs`, `src/llm/classifier.rs`, `src/read_only/` | [tools/permissions](tools/permissions.md) |
 | `src/pty/`, `src/subprocess.rs`, `src/subprocess/` | [tools/interactive-shell](tools/interactive-shell.md), [tools/bash-tools](tools/bash-tools.md), [tools/tty-detach](tools/tty-detach.md), [architecture/windows](architecture/windows.md) |
 | `src/background.rs` | [tools/background](tools/background.md), [performance/idle-cpu](performance/idle-cpu.md) (the monitor's backoff) |

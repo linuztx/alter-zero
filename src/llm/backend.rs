@@ -1025,10 +1025,13 @@ impl ReplySource for LlmBackend {
         tx: UnboundedSender<StreamEvent>,
         cancel: CancelToken,
     ) -> JoinHandle<()> {
+        // The deferred tools ride with the client too: a wire that loads them
+        // itself is sent them (docs/tools/tool-search.md *Native loading*).
         let client = self
             .client
             .clone()
-            .with_tools(self.tool_set().specs.to_vec());
+            .with_tools(self.tool_set().specs.to_vec())
+            .with_deferred(Arc::clone(&self.tool_set().deferred));
         let deferred = Arc::clone(&self.tool_set().deferred);
         let wire_history = Arc::clone(&self.wire_history);
         let system = self.system_prompt.clone();
@@ -2341,7 +2344,9 @@ fn spawn_subagent_run(
         .and_then(|def| def.model.named())
         .is_none();
     let compaction = config.compaction.clone();
-    let client = client.with_tools(specs);
+    let client = client
+        .with_tools(specs)
+        .with_deferred(Arc::clone(&deferred));
     let detach = config.detach_helper.clone();
     let background = config.background.clone();
     let permissions = config.permissions.clone();
@@ -4895,6 +4900,154 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         assert_eq!(specs[0].id, "c1");
         assert_eq!(specs[0].function.name, "bash");
         assert_eq!(specs[0].function.arguments, r#"{"command":"ls"}"#);
+    }
+
+    // --- native tool search (docs/tools/tool-search.md *Native loading*) --------
+
+    /// A whole Messages stream saying `text`.
+    fn messages_frames(text: &str) -> Vec<String> {
+        [
+            serde_json::json!({"type": "message_start",
+                "message": {"usage": {"input_tokens": 10, "output_tokens": 0}}}),
+            serde_json::json!({"type": "content_block_start", "index": 0,
+                "content_block": {"type": "text", "text": ""}}),
+            serde_json::json!({"type": "content_block_delta", "index": 0,
+                "delta": {"type": "text_delta", "text": text}}),
+            serde_json::json!({"type": "content_block_stop", "index": 0}),
+            serde_json::json!({"type": "message_delta",
+                "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 1}}),
+            serde_json::json!({"type": "message_stop"}),
+        ]
+        .iter()
+        .map(serde_json::Value::to_string)
+        .collect()
+    }
+
+    /// A backend speaking the Messages wire to the stand-in at `port` with
+    /// tool search on, the stand-in taken for a host that loads deferred
+    /// tools itself.
+    fn native_backend(port: u16) -> LlmBackend {
+        let mut cfg = ModelConfig::fallback();
+        cfg.wire_api = super::super::WireApi::Anthropic;
+        cfg.api_base = format!("http://127.0.0.1:{port}/v1");
+        cfg.api_key = Some("not-a-real-key".into());
+        cfg.model = "claude-opus-5".to_string();
+        let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut backend = LlmBackend::configure(cfg, Some("lead prompt".into()), true)
+            .with_agents(AgentRegistry::new(events))
+            .with_tasks(crate::tasks::TaskRegistry::new())
+            .with_ask(AskGate::new())
+            .with_tool_search(super::super::tool_search::Mode::On, None);
+        backend.client = backend
+            .client
+            .clone()
+            .with_native_wire(Some(super::super::tool_search::NativeWire::Messages));
+        backend
+    }
+
+    /// The names a request body's `tools` declare, and those it declares
+    /// for the provider to load.
+    fn declared_tools(body: &serde_json::Value) -> (Vec<String>, Vec<String>) {
+        let tools = body["tools"].as_array().cloned().unwrap_or_default();
+        let name = |tool: &serde_json::Value| tool["name"].as_str().unwrap_or_default().to_string();
+        (
+            tools.iter().map(name).collect(),
+            tools
+                .iter()
+                .filter(|tool| tool["defer_loading"] == true)
+                .map(name)
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn a_turn_sends_its_deferred_tools_for_the_provider_to_load() {
+        let (port, bodies) = sse_server_recording(vec![SseAnswer {
+            frames: messages_frames("Hello."),
+            cut: false,
+        }]);
+        let backend = native_backend(port);
+        let (tx, _events) = tokio::sync::mpsc::unbounded_channel();
+        let turn = backend.spawn("hi".into(), Vec::new(), Vec::new(), tx, CancelToken::new());
+        turn.join().expect("the turn");
+        let body: serde_json::Value =
+            serde_json::from_str(&bodies.recv().expect("the turn's request")).expect("json");
+        let (names, to_load) = declared_tools(&body);
+        assert!(names.contains(&"toolsearch".to_string()), "{names:?}");
+        assert!(
+            !names.contains(&"toolcall".to_string()),
+            "no bridge: {names:?}"
+        );
+        for deferred in ["bashwait", "agentsend", "taskget"] {
+            assert!(
+                to_load.contains(&deferred.to_string()),
+                "{deferred}: {to_load:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_fork_sends_the_leads_deferred_tools_and_any_other_agent_none() {
+        let (port, bodies) = sse_server_recording(vec![
+            SseAnswer {
+                frames: messages_frames("Fixed the first caller."),
+                cut: false,
+            },
+            SseAnswer {
+                frames: messages_frames("Found it."),
+                cut: false,
+            },
+        ]);
+        let backend = native_backend(port);
+        let registry = backend.agents.clone().expect("agents attached");
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let config = backend.subagent_config();
+        let fork = run_agent_calls(
+            &config,
+            &registry,
+            None,
+            &tx,
+            &CancelToken::new(),
+            &forking_round(),
+            &[fork_call("c2", "Fix the first caller.")],
+        );
+        assert!(
+            fork[0].1.starts_with("Fixed the first caller."),
+            "{}",
+            fork[0].1
+        );
+        let body: serde_json::Value =
+            serde_json::from_str(&bodies.recv().expect("the fork's request")).expect("json");
+        let (names, to_load) = declared_tools(&body);
+        assert!(
+            !names.contains(&"toolcall".to_string()),
+            "no bridge: {names:?}"
+        );
+        let lead: Vec<String> = backend
+            .tool_set()
+            .deferred
+            .iter()
+            .filter_map(super::super::tool_search::spec_name)
+            .map(str::to_string)
+            .collect();
+        assert_eq!(to_load, lead, "the lead's deferred tools, in its order");
+
+        // Any other agent is sent every schema whole and defers nothing.
+        let explorer = run_agent_calls(
+            &config,
+            &registry,
+            None,
+            &tx,
+            &CancelToken::new(),
+            &forking_round(),
+            &[launch_call("c3", "general-purpose", "Find the caller.")],
+        );
+        assert!(explorer[0].1.starts_with("Found it."), "{}", explorer[0].1);
+        let body: serde_json::Value =
+            serde_json::from_str(&bodies.recv().expect("the agent's request")).expect("json");
+        let (names, to_load) = declared_tools(&body);
+        assert!(to_load.is_empty(), "{to_load:?}");
+        assert!(!names.contains(&"toolsearch".to_string()), "{names:?}");
     }
 
     // --- a connection lost mid-reply (docs/llm/offline.md) ---------------------

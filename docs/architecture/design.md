@@ -699,9 +699,13 @@ an installer.
   `toolsearch` answers with schemas at the frontier, `toolcall` carries a
   call the agent loop unwraps before hooks, the gate, the classifier and the
   cell read it. Plain function tools on every wire; the record keeps the
-  wrapper so the replay sends the model's own call back. A tool the model
-  must think of on its own (asking, delegating, planning, a skill) is never
-  deferred.
+  wrapper so the replay sends the model's own call back. Where the provider
+  loads a tool itself (the Messages API, the ChatGPT backend from GPT-5.4)
+  the renderer derives the loads from the conversation — a search's
+  answer, a follow-up a result names — the model calls a loaded tool by
+  name and `toolcall` is not sent; a refusal steps the provider down to the
+  bridge for the session. A tool the model must think of on its own
+  (asking, delegating, planning, a skill) is never deferred.
 - **A release reaches the built-ins it changed** (`docs/extensions/builtin-updates.md`):
   every launch syncs the built-in skills and agent types before the walks
   read them. A copy whose bytes `prompts/shipped.sha256` lists — every
