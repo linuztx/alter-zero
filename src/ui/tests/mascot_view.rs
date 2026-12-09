@@ -823,7 +823,8 @@ fn the_preview_shows_the_highlighted_mascot_moving() {
 fn a_moving_preview_never_moves_the_page() {
     // A frame changes cells inside the art block and nothing else: the page
     // keeps its height, every row its width, and every row outside the art
-    // its text — so the picker holds still around a mascot that does not.
+    // its text — so the picker holds still around a mascot that does not,
+    // even one making its entrance, which redraws all three of its rows.
     for (selected, mascot) in Mascot::ALL.into_iter().enumerate() {
         for width in [WIDE, NARROW] {
             let mut still = open_app();
@@ -833,8 +834,12 @@ fn a_moving_preview_never_moves_the_page() {
                 let page = texts(&moving_app(at, selected), width);
                 assert_eq!(page.len(), rest.len(), "{} at {at}ms", mascot.name());
                 let moved: Vec<usize> = (0..page.len()).filter(|&i| page[i] != rest[i]).collect();
+                // The art's own rows, one under another: three at most.
                 assert!(
-                    moved.len() <= 1,
+                    moved
+                        .first()
+                        .zip(moved.last())
+                        .is_none_or(|(first, last)| last - first < 3),
                     "{} at {at}ms: rows {moved:?} moved",
                     mascot.name()
                 );

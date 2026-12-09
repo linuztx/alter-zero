@@ -14,6 +14,15 @@ release heading when a version is cut.
 
 ### Added
 
+- **Every banner mascot makes an entrance.** A fresh banner no longer opens
+  on a mascot already standing there: the crest hatches out of an egg, the
+  bloom opens from a bud, the sprout comes up out of the soil, the twin's
+  halves slide together, the skitterer runs in from the edge and the gem
+  gathers out of sparks, in a second or two, before the light sweeps it. It
+  plays at launch, after `/clear`, for a mascot just chosen in `/mascot` and
+  in that picker's preview. Typing while it plays doesn't cut it short, and
+  **Animate mascot** in `/settings` turns it off with the rest of the
+  animation (`docs/screen/mascot-animation.md`).
 - **Alter Zero runs natively on Windows ARM64.** Releases include an ARM64 ZIP
   alongside x64. The same PowerShell installer chooses the native build even
   if you run it from an emulated shell.

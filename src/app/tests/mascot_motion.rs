@@ -675,12 +675,20 @@ fn the_half_cell_grid_folds_back_into_the_art_it_came_from() {
 // ===== the pose and how long it holds =====
 
 #[test]
-fn the_animation_opens_at_rest() {
+fn the_animation_opens_on_the_mascots_entrance() {
+    // Its first frame is not the mascot standing in its place: it has yet
+    // to arrive (`docs/screen/mascot-animation.md` *The entrance*) — the same
+    // way whatever the session.
     for mascot in Mascot::ALL {
         let pose = mascot.pose(SEED, Duration::ZERO);
-        assert_eq!(pose, MascotPose::rest(mascot));
-        assert_eq!(pose.art, mascot.art());
-        assert_eq!(pose.shine, None);
+        assert_ne!(pose.art, mascot.art(), "{}", mascot.name());
+        assert_eq!(pose.shine, None, "{}", mascot.name());
+        assert_eq!(
+            pose,
+            mascot.pose(0xFACE, Duration::ZERO),
+            "{}",
+            mascot.name()
+        );
     }
 }
 
@@ -781,8 +789,9 @@ fn two_mascots_under_one_seed_keep_their_own_rhythms() {
 
 #[test]
 fn every_session_opens_on_the_same_greeting() {
-    // The first seconds are scripted, not drawn by lot: a light sweeps the
-    // mascot, it shows its own move, and it blinks.
+    // The first seconds are scripted, not drawn by lot: the mascot makes
+    // its entrance, a light sweeps it, it shows its own move, and it
+    // blinks.
     for mascot in Mascot::ALL {
         let greeting = clips(mascot, SEED, 0, MASCOT_GREETING_MS);
         assert_eq!(
@@ -791,17 +800,22 @@ fn every_session_opens_on_the_same_greeting() {
             "{}: the greeting follows the seed",
             mascot.name()
         );
-        assert_eq!(greeting.len(), 3, "{}: {greeting:?}", mascot.name());
-        // It waits for the banner to be seen before it moves…
-        assert!(greeting[0].0 >= 300, "{}", mascot.name());
-        // …opens on the sweep…
+        assert_eq!(greeting.len(), 4, "{}: {greeting:?}", mascot.name());
+        // It arrives with the banner's first frame…
+        assert_eq!(greeting[0].0, 0, "{}", mascot.name());
+        // …is seen standing in its place before the sweep…
         assert!(
-            greeting[0].2.iter().all(|pose| pose.shine.is_some()),
+            greeting[1].0 >= greeting[0].1 + 300,
+            "{}: {greeting:?}",
+            mascot.name()
+        );
+        assert!(
+            greeting[1].2.iter().all(|pose| pose.shine.is_some()),
             "{}",
             mascot.name()
         );
         // …and is back at rest when the drawn-by-lot beats begin.
-        assert!(greeting[2].1 < MASCOT_GREETING_MS, "{}", mascot.name());
+        assert!(greeting[3].1 < MASCOT_GREETING_MS, "{}", mascot.name());
         assert_eq!(
             mascot.pose(SEED, ms(MASCOT_GREETING_MS)),
             MascotPose::rest(mascot),
@@ -818,23 +832,23 @@ fn the_greeting_shows_each_mascots_own_move_then_a_blink() {
         let (open, _) = eyes(mascot, mascot.art());
         // The move: eyes open throughout, something else in motion.
         assert!(
-            greeting[1]
+            greeting[2]
                 .2
                 .iter()
                 .all(|pose| pose.shine.is_none() && eyes(mascot, &pose.art).0 == open),
             "{}: {:?}",
             mascot.name(),
-            greeting[1]
+            greeting[2]
         );
         // The blink: the eyes shut at its middle.
         assert!(
-            greeting[2]
+            greeting[3]
                 .2
                 .iter()
                 .any(|pose| eyes(mascot, &pose.art) == ('█', '█')),
             "{}: {:?}",
             mascot.name(),
-            greeting[2]
+            greeting[3]
         );
     }
 }
@@ -842,7 +856,7 @@ fn the_greeting_shows_each_mascots_own_move_then_a_blink() {
 #[test]
 fn a_sweep_runs_once_from_edge_to_edge() {
     for mascot in Mascot::ALL {
-        let sweep = &clips(mascot, SEED, 0, MASCOT_GREETING_MS)[0];
+        let sweep = &clips(mascot, SEED, 0, MASCOT_GREETING_MS)[1];
         assert!(
             sweep.2.iter().all(|pose| pose
                 .shine
@@ -887,6 +901,353 @@ fn a_sweep_runs_once_from_edge_to_edge() {
             "{}: {length}ms",
             mascot.name()
         );
+    }
+}
+
+// ===== the entrance =====
+
+/// `mascot`'s **entrance**: the first clip of its timeline — its start, its
+/// end, and the poses it shows in order.
+fn entrance(mascot: Mascot) -> (u64, u64, Vec<MascotPose>) {
+    clips(mascot, SEED, 0, MASCOT_GREETING_MS).remove(0)
+}
+
+/// `art` on the half-cell grid with its sparks left out: the body of the
+/// mascot, or the stone a gem's sparks gather into.
+fn body_grid(mascot: Mascot, art: &[&str]) -> Vec<Vec<bool>> {
+    let rows: Vec<String> = art
+        .iter()
+        .map(|row| row.replace(['·', '✢', '✶'], " "))
+        .collect();
+    let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
+    quarters(&rows, mascot.art_width()).expect("quadrant glyphs and sparks")
+}
+
+/// How many quarter cells `art` inks, its sparks left out.
+fn ink(mascot: Mascot, art: &[&str]) -> usize {
+    body_grid(mascot, art)
+        .iter()
+        .flatten()
+        .filter(|inked| **inked)
+        .count()
+}
+
+/// The first and the last quarter-column `art` inks, its sparks left out —
+/// `None` for nothing but sparks.
+fn inked_columns(mascot: Mascot, art: &[&str]) -> Option<(usize, usize)> {
+    let grid = body_grid(mascot, art);
+    let inked = |x: usize| grid.iter().any(|row| row[x]);
+    let width = grid[0].len();
+    Some((
+        (0..width).find(|&x| inked(x))?,
+        (0..width).rfind(|&x| inked(x))?,
+    ))
+}
+
+/// The widest run of quarter-columns `art` leaves empty between the first
+/// and the last it inks — the gap between two halves.
+fn middle_gap(mascot: Mascot, art: &[&str]) -> usize {
+    let grid = body_grid(mascot, art);
+    let Some((first, last)) = inked_columns(mascot, art) else {
+        return 0;
+    };
+    let (mut widest, mut run) = (0, 0);
+    for x in first..=last {
+        run = if grid.iter().any(|row| row[x]) {
+            0
+        } else {
+            run + 1
+        };
+        widest = widest.max(run);
+    }
+    widest
+}
+
+#[test]
+fn every_mascot_makes_an_entrance() {
+    // A fresh banner does not open on the mascot standing in its place: it
+    // arrives, in a second or two, and stands there a moment before the
+    // greeting goes on. Its frames keep the art's own rules — no wider
+    // than the art, drawn in its glyphs and the sparks of its light, no row
+    // trailing a blank — and no band of light crosses it: that is the
+    // greeting's.
+    for mascot in Mascot::ALL {
+        let name = mascot.name();
+        let (start, end, poses) = entrance(mascot);
+        assert_eq!(
+            start, 0,
+            "{name}: the banner's first frame is not its entrance's"
+        );
+        assert_ne!(
+            poses[0].art,
+            mascot.art(),
+            "{name}: it is in its place already"
+        );
+        assert!((1_000..=2_000).contains(&end), "{name}: a {end}ms entrance");
+        assert_eq!(
+            mascot.pose(SEED, ms(end)),
+            MascotPose::rest(mascot),
+            "{name}"
+        );
+        let sweep = clips(mascot, SEED, 0, MASCOT_GREETING_MS)[1].0;
+        assert!(
+            sweep >= end + 300,
+            "{name}: swept {}ms after it arrived",
+            sweep.saturating_sub(end)
+        );
+        for pose in &poses {
+            assert_eq!(pose.shine, None, "{name}: {pose:?}");
+            for row in pose.art {
+                assert!(
+                    cols(row) <= mascot.art_width(),
+                    "{name}: {row:?} is wider than the art"
+                );
+                assert_eq!(row.trim_end(), row, "{name}: {row:?}");
+                assert!(
+                    row.chars()
+                        .all(|glyph| QUADRANTS.contains(&glyph) || "·✢✶".contains(glyph)),
+                    "{name}: {row:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_hatchling_breaks_out_of_an_egg() {
+    // An egg — no frill on it, no eyes — rocks, cracks, rocks again and
+    // bursts: the hatchling's open eyes first show in the flash it breaks
+    // out in.
+    let crest = Mascot::Crest;
+    let (_, _, poses) = entrance(crest);
+    let egg = poses[0].art;
+    let open = eyes(crest, crest.art());
+    assert_ne!(egg[0], crest.art()[0], "a frill on the egg");
+    assert_ne!(eyes(crest, &egg), open, "eyes on the egg");
+    let hatched = poses
+        .iter()
+        .position(|pose| eyes(crest, &pose.art) == open)
+        .expect("it never hatches");
+    assert!(poses[hatched].glow >= 80, "{:?}", poses[hatched]);
+    // Until then it is the egg: never wider than the quarter column it
+    // rocks by, never more of it…
+    let shell = inked_columns(crest, &egg).expect("an egg");
+    let before = &poses[..hatched];
+    for pose in before {
+        let (first, last) = inked_columns(crest, &pose.art).expect("the egg");
+        assert!(
+            first + 1 >= shell.0 && last <= shell.1 + 1,
+            "{:?}",
+            pose.art
+        );
+        assert!(ink(crest, &pose.art) <= ink(crest, &egg), "{:?}", pose.art);
+    }
+    // …rocked to either side…
+    let rocked: BTreeSet<(usize, usize)> = before
+        .iter()
+        .filter_map(|pose| inked_columns(crest, &pose.art))
+        .filter(|&columns| columns != shell)
+        .collect();
+    assert_eq!(rocked.len(), 2, "{rocked:?}");
+    // …and cracked.
+    assert!(
+        before
+            .iter()
+            .any(|pose| ink(crest, &pose.art) < ink(crest, &egg)),
+        "it never cracks"
+    );
+}
+
+#[test]
+fn the_bloom_opens_from_a_bud() {
+    // A bud at the middle of its block — a fraction of the flower — grows,
+    // sways and opens: in its brightest moment it throws its petals up.
+    let bloom = Mascot::Bloom;
+    let (_, _, poses) = entrance(bloom);
+    let bud = poses[0].art;
+    assert!(ink(bloom, &bud) * 4 < ink(bloom, bloom.art()), "{bud:?}");
+    let (first, last) = inked_columns(bloom, &bud).expect("a bud");
+    assert_eq!(first + last, 2 * bloom.art_width() - 1, "{bud:?}");
+    let brightest = poses.iter().max_by_key(|pose| pose.glow).expect("poses");
+    assert!(raises_a_limb(bloom, &brightest.art), "{brightest:?}");
+}
+
+#[test]
+fn the_seedling_comes_up_out_of_the_soil() {
+    // A mound of soil — its block's bottom row, nothing above it — out of
+    // which a shoot pokes, and then the seedling rises through the floor.
+    let sprout = Mascot::Sprout;
+    let (_, _, poses) = entrance(sprout);
+    assert!(
+        poses[0].art[..2].iter().all(|row| row.is_empty()),
+        "{:?}",
+        poses[0].art
+    );
+    let rising = poses
+        .iter()
+        .position(|pose| sunk(sprout, &pose.art) == Some(1))
+        .expect("it never rises out of the soil");
+    assert!(rising >= 2, "it rose at once");
+    assert!(
+        poses[..rising].iter().all(|pose| pose.art[0].is_empty()),
+        "its shoot was up before it rose"
+    );
+}
+
+#[test]
+fn the_twins_halves_slide_together() {
+    // Each half — an ear and an eye — comes in from its own edge of the
+    // block, and they close in step by step until they meet in one face.
+    let twin = Mascot::Twin;
+    let (_, _, poses) = entrance(twin);
+    let width = 2 * twin.art_width();
+    assert_eq!(
+        inked_columns(twin, &poses[0].art),
+        Some((0, width - 1)),
+        "{:?}",
+        poses[0].art
+    );
+    let gaps: Vec<usize> = poses
+        .iter()
+        .map(|pose| middle_gap(twin, &pose.art))
+        .collect();
+    let met = gaps
+        .iter()
+        .position(|&gap| gap == 0)
+        .expect("they never meet");
+    assert!(met >= 3 && gaps[0] >= 8, "{gaps:?}");
+    assert!(
+        gaps[..=met].windows(2).all(|pair| pair[0] > pair[1]),
+        "{gaps:?}"
+    );
+}
+
+#[test]
+fn the_skitterer_runs_in_from_the_edge() {
+    // A claw at the block's edge first, then the rest of it a step at a
+    // time — until it runs past its place and stops.
+    let skiter = Mascot::Skiter;
+    let (_, _, poses) = entrance(skiter);
+    let claw = inked_columns(skiter, &poses[0].art).expect("a claw");
+    assert!(claw.0 == 0 && claw.1 < 2, "{:?}", poses[0].art);
+    let place = inked_columns(skiter, skiter.art()).expect("the art").1;
+    let reach: Vec<usize> = poses
+        .iter()
+        .map(|pose| inked_columns(skiter, &pose.art).map_or(0, |columns| columns.1))
+        .collect();
+    let past = reach
+        .iter()
+        .position(|&last| last > place)
+        .expect("it never runs past its place");
+    assert!(past >= 5, "{reach:?}");
+    assert!(
+        reach[..=past].windows(2).all(|pair| pair[0] < pair[1]),
+        "{reach:?}"
+    );
+}
+
+#[test]
+fn the_stone_gathers_out_of_sparks() {
+    // Sparks drift in, the stone grows out of them from its heart, and it
+    // forms whole in a flash.
+    let gem = Mascot::Gem;
+    let (_, _, poses) = entrance(gem);
+    let first = poses[0].art;
+    assert_eq!(ink(gem, &first), 0, "{first:?}");
+    assert!(
+        first.iter().any(|row| row.contains(['·', '✢', '✶'])),
+        "{first:?}"
+    );
+    let stone: Vec<usize> = poses.iter().map(|pose| ink(gem, &pose.art)).collect();
+    let formed = stone
+        .iter()
+        .position(|&ink| ink == self::ink(gem, gem.art()))
+        .expect("it never forms");
+    let grown: Vec<usize> = stone[..=formed]
+        .iter()
+        .copied()
+        .filter(|&ink| ink > 0)
+        .collect();
+    assert!(
+        grown.len() >= 3 && grown.windows(2).all(|pair| pair[0] < pair[1]),
+        "{stone:?}"
+    );
+    assert_eq!(poses[formed].art, gem.art());
+    assert_eq!(poses[formed].glow, 100, "it formed without a flash");
+}
+
+#[test]
+fn typing_never_cuts_an_entrance_short() {
+    // A key in its first second finds the mascot still arriving: it
+    // arrives whole, and only then turns to what is being typed.
+    for mascot in Mascot::ALL {
+        let name = mascot.name();
+        let (_, end, _) = entrance(mascot);
+        let mut app = watching_app(mascot, 0);
+        app.set_mascot_clock(ms(150));
+        type_str(&mut app, "hi");
+        for at in (150..end).step_by(10) {
+            app.set_mascot_clock(ms(at));
+            assert_eq!(
+                app.banner_pose_watching(Gaze::Right),
+                mascot.pose(SEED, ms(at)),
+                "{name} at {at}"
+            );
+            assert_eq!(
+                app.mascot_frame_in(true),
+                Some(mascot.pose_holds(SEED, ms(at))),
+                "{name} at {at}"
+            );
+        }
+        app.set_mascot_clock(ms(end));
+        let art = app.banner_pose_watching(Gaze::Right).art;
+        if mascot == Mascot::Gem {
+            assert_eq!(art[1], "▝▀███▄█▀▘", "{name}");
+        } else {
+            let (_, right) = narrowed(mascot);
+            assert_eq!(eyes(mascot, &art), (right, right), "{name}");
+        }
+    }
+}
+
+#[test]
+fn typed_at_as_it_arrives_it_reads_a_while_before_it_blinks() {
+    // A watch begun by a key during the entrance waits for the mascot to
+    // arrive, as one begun by a key that woke it waits for the start: its
+    // eyes turn to the text once it is in its place, and the first blink
+    // is counted from there, not from the key.
+    for mascot in EYED {
+        let (_, end, _) = entrance(mascot);
+        for seed in SEEDS {
+            let mut app = App::new();
+            app.seed_mascot_motion(seed);
+            app.set_mascot(mascot);
+            app.set_mascot_clock(ms(0));
+            app.set_mascot_clock(ms(100));
+            type_str(&mut app, "hello");
+            // The frame after the keys sees them, the mascot still arriving.
+            app.set_mascot_clock(ms(150));
+            let watching = MascotPose::rest(mascot);
+            let mut blinked = None;
+            let mut t = end;
+            // A key every two seconds keeps it watching.
+            while blinked.is_none() && t < end + 12_000 {
+                blinked = banner_spans(&mut app, t, t + 2_000)
+                    .into_iter()
+                    .find(|span| span.pose != watching)
+                    .map(|span| span.from);
+                t += 2_000;
+                type_str(&mut app, "x");
+            }
+            let blinked = blinked
+                .unwrap_or_else(|| panic!("{} (seed {seed:#x}) never blinked", mascot.name()));
+            assert!(
+                blinked >= end + 900,
+                "{} (seed {seed:#x}): blinked {}ms after it arrived",
+                mascot.name(),
+                blinked - end
+            );
+        }
     }
 }
 
@@ -1310,7 +1671,8 @@ fn eyes_close_and_open_through_a_lid_where_the_glyphs_have_one() {
 #[test]
 fn a_blink_is_quick_and_opens_slower_than_it_closes() {
     for mascot in [Mascot::Crest, Mascot::Bloom, Mascot::Twin] {
-        let blink = spans(mascot, SEED, 0, MASCOT_GREETING_MS)
+        let (_, arrived, _) = entrance(mascot);
+        let blink = spans(mascot, SEED, arrived, MASCOT_GREETING_MS)
             .into_iter()
             .filter(|span| eyes(mascot, &span.pose.art) != ('▄', '▄'))
             .collect::<Vec<_>>();
@@ -1650,7 +2012,7 @@ fn the_gem_twinkles_and_turns_and_never_shuts_its_facet() {
 fn a_spark_opens_and_closes_through_the_same_glyphs() {
     let twinkle = clips(Mascot::Gem, SEED, 0, MASCOT_GREETING_MS)
         .into_iter()
-        .nth(1)
+        .nth(2)
         .unwrap();
     let sparks: String = twinkle
         .2
@@ -1671,9 +2033,10 @@ fn animated(at: u64) -> App {
     app
 }
 
-/// A millisecond at which `mascot`'s timeline is off its rest pose.
+/// A millisecond at which `mascot`'s timeline is off its rest pose: inside
+/// its greeting's own move.
 fn moving_at(mascot: Mascot) -> u64 {
-    clips(mascot, SEED, 0, MASCOT_GREETING_MS)[1].0 + 1
+    clips(mascot, SEED, 0, MASCOT_GREETING_MS)[2].0 + 1
 }
 
 #[test]
@@ -1813,13 +2176,18 @@ fn the_open_picker_previews_the_highlighted_mascot_in_motion() {
 #[test]
 fn a_mascot_greets_as_the_highlight_lands_on_it() {
     // Walking the list shows what each mascot does: every one the highlight
-    // lands on starts over — a light, its own move, a blink — instead of
-    // standing in whichever beat the session's clock happens to be in.
+    // lands on starts over — its entrance, a light, its own move, a blink —
+    // instead of standing in whichever beat the session's clock happens to
+    // be in.
     let mut app = previewing(Mascot::Crest, 60_000, 2_000);
     app.on_key(key(KeyCode::Down));
     assert_eq!(app.highlighted_mascot(), Some(Mascot::Bloom));
-    // Until a frame has shown it, it stands at the top of its greeting…
+    // Until a frame has shown it, it stands at the top of its entrance…
     assert_eq!(
+        app.mascot_pose_for(Mascot::Bloom),
+        Mascot::Bloom.pose(SEED, ms(0))
+    );
+    assert_ne!(
         app.mascot_pose_for(Mascot::Bloom),
         MascotPose::rest(Mascot::Bloom)
     );
@@ -1833,7 +2201,7 @@ fn a_mascot_greets_as_the_highlight_lands_on_it() {
         app.mascot_pose_for(Mascot::Bloom),
         Mascot::Bloom.pose(SEED, ms(0))
     );
-    let sweep = 600;
+    let sweep = clips(Mascot::Bloom, SEED, 0, MASCOT_GREETING_MS)[1].0 + 400;
     app.set_mascot_clock(ms(70_000 + sweep));
     let pose = app.mascot_pose_for(Mascot::Bloom);
     assert_eq!(pose, Mascot::Bloom.pose(SEED, ms(sweep)));

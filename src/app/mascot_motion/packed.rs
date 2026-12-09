@@ -161,11 +161,11 @@ const fn band_of(code: u8) -> Option<ShineBand> {
     }
 }
 
-/// How many clips `motions` comes to, each listing counted: the greeting's
-/// three, every card's moves, the blink of its watch if it has one, and the
-/// nap's five.
+/// How many clips `motions` comes to, each listing counted: the entrance,
+/// the greeting's three, every card's moves, the blink of its watch if it
+/// has one, and the nap's five.
 const fn clip_count(motions: &Motions) -> usize {
-    let mut count = motions.greeting.len();
+    let mut count = 1 + motions.greeting.len();
     let mut kind = 0;
     while kind < motions.deck.len() {
         count += motions.deck[kind].moves.len();
@@ -180,10 +180,13 @@ const fn clip_count(motions: &Motions) -> usize {
 /// Clip `id` of `motions`, in the order [`clip_count`] counts them — the
 /// order a [`Table`] names them in.
 const fn clip_at(motions: &Motions, id: usize) -> &'static super::Clip {
-    if id < motions.greeting.len() {
-        return motions.greeting[id];
+    if id == 0 {
+        return motions.entrance;
     }
-    let mut first = motions.greeting.len();
+    if id <= motions.greeting.len() {
+        return motions.greeting[id - 1];
+    }
+    let mut first = 1 + motions.greeting.len();
     let mut kind = 0;
     while kind < motions.deck.len() {
         let moves = motions.deck[kind].moves;
@@ -227,7 +230,8 @@ pub(super) struct Built {
 
 /// Fold `motions` — one mascot's tables as written — into integers.
 ///
-/// Clips are numbered in the order they are listed: the greeting's three,
+/// Clips are numbered in the order they are listed — the order the
+/// opening plays the first four in: the entrance, the greeting's three,
 /// each card's moves in turn (so a card's are consecutive), the blink of
 /// its watch, the nap's five. A clip listed twice is two clips; a row of
 /// art is kept once however many stills are made of it.
@@ -284,7 +288,7 @@ pub(super) const fn build(motions: &Motions) -> Built {
         moves: 0,
         first: 0,
     }; DECK_KINDS];
-    let mut first = motions.greeting.len();
+    let mut first = 1 + motions.greeting.len();
     let mut kind = 0;
     while kind < motions.deck.len() {
         let card = motions.deck[kind];
@@ -523,10 +527,15 @@ impl Table {
         self.reel(id)
     }
 
-    /// The greeting's clip for `slot`: the sweep, the mascot's own move, a
-    /// blink.
-    pub(super) fn greeting(&self, slot: usize) -> Reel {
+    /// The clip of the opening's scripted `slot`: the entrance, then the
+    /// greeting's sweep, the mascot's own move, and a blink.
+    pub(super) fn scripted(&self, slot: usize) -> Reel {
         self.reel(slot)
+    }
+
+    /// How the mascot arrives on a fresh banner: the opening's first clip.
+    pub(super) fn entrance(&self) -> Reel {
+        self.reel(0)
     }
 
     /// The deck as a round deals it: how many copies of each kind, and the

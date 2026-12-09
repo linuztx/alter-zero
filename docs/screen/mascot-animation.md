@@ -1,9 +1,12 @@
 # The banner mascot's idle animation
 
 While the conversation is empty — a fresh launch, or the moment after
-`/clear` — the banner's mascot is alive: a light sweeps it as the screen
-opens, it shows the one move its catalog line promises, it blinks — and from
-then on it works through everything it knows, a move every few seconds. It
+`/clear` — the banner's mascot is alive: it makes its **entrance** as the
+screen opens, each mascot its own way in — the hatchling breaks out of an
+egg, the bloom opens from a bud, the seedling comes up out of the soil —
+then a light sweeps it, it shows the one move its catalog line promises, it
+blinks — and from then on it works through everything it knows, a move
+every few seconds. It
 bounces, wiggles, peeks to one side, waves and winks, cheers, stares, taps
 its feet, pumps its arms, catches the light, daydreams, ducks out of sight
 and peeks back over the edge, turns a somersault.
@@ -28,7 +31,7 @@ move.
 
 See `docs/screen/header.md` for the banner and `docs/screen/mascot.md` for the catalog and
 the `/mascot` picker, whose preview moves the same way — each mascot
-greeting as the highlight lands on it.
+making its entrance as the highlight lands on it, and greeting.
 
 ## What each mascot does
 
@@ -308,16 +311,64 @@ beside a sleeper, the `z` of a snore and the `!` of a start: anything in a
 frame that is not a block glyph. And its facet is never shut, since a facet
 that closes and opens is an eye.
 
+## The entrance
+
+A fresh banner does not open on the mascot standing in its place: it
+**arrives**, in a second or two, each its own way, and stands a moment
+before the greeting goes on. It is the first clip of the timeline, from
+the banner's first frame.
+
+| mascot | its entrance | for |
+|---|---|---|
+| `crest` | **hatches**: an egg rocks one way and the other, cracks, rocks again and bursts — the frill out first, in a flash, the hatchling's eyes opening in it — the shell flung to the corners, and it throws its arms up | 1.8 s |
+| `bloom` | **blossoms**: a bud, a quarter of the flower, comes up in the middle of its block, sways, opens and unfolds, and in its brightest moment throws its petals up — twice | 2.0 s |
+| `sprout` | **comes up**: a mound of soil on its block's bottom row, a shoot poking out of it, and the seedling rising through the floor; its arms go up twice and its tip sways | 1.6 s |
+| `twin` | its **halves slide together**, an ear and an eye from each edge of its block, closing faster as they come, and meet in one face in a flash; a dip, and its ears splay | 1.2 s |
+| `skiter` | **runs in**: a claw at its block's left edge, then the rest of it a step at a time, past its place, leaning to stop — and it puffs itself up | 1.0 s |
+| `gem` | **crystallizes**: sparks drift in from the corners and close on a point, and the stone grows out of it from its heart, forms whole in a flash, and gleams | 1.2 s |
+
+- **Its own rules, and the art's.** What an entrance shows is not yet the
+  mascot — an egg, a bud, soil, two halves, a claw, sparks — so its frames
+  are not held to the seven kinds a move's are (*One part moved, or the
+  whole mascot*): it is the one clip drawn to rules of its own. It keeps
+  the art's: no wider than the art, in its glyphs and the sparks of its
+  light, no row trailing a blank. And no band of light crosses it — the
+  sweep is the greeting's, after it.
+- **Once, and first.** It is no card: no deck deals it, so it plays where a
+  fresh banner's timeline starts — the launch, `/clear`, a mascot just
+  chosen in `/mascot` — and in the `/mascot` preview as the highlight lands
+  on a mascot, and never in between. The greeting waits for it: its sweep
+  comes at 2.4 s, the longest entrance (the bloom's) over by 2.0 s.
+- **Nothing cuts it short.** A key in its first second finds the mascot
+  still arriving: it arrives whole — the timeline's own pose, a frame at
+  every change — and only then turns to what is being typed, its first
+  blink counted from there, not from the key (*Watching the user type*). A
+  message sent as it arrives stills it like any move: the banner goes to
+  scrollback at rest (*The anchored block*).
+- **From the frame that writes the banner.** At launch the first draw
+  writes the banner and poses it in one synchronized frame, and a rebuild
+  that opens a fresh banner does the same (*A rebuilt banner*): no frame
+  shows the mascot standing in its place before the egg it hatches from.
+
+The entrances are `Motions::entrance`, one clip a mascot beside its
+greeting (`HATCH`, `BLOSSOM`, `COME_UP`, `HALVES_MEET`, `RUN_IN`,
+`CRYSTALLIZE`), packed as the first clip of its table (`Table::entrance`).
+While one plays, the company the banner keeps waits (`arriving`,
+`arrived`): it watches, naps and starts only once the mascot is in its
+place.
+
 ## When it moves
 
 Mostly, it doesn't. Awake, its timeline is stillness with short clips in it
 — a move about every three seconds, and the mascot at rest about four
 fifths of the time:
 
-1. **The greeting**, scripted, the same in every session: 0.4 s after the
-   banner appears the light sweeps it; at 1.7 s the mascot shows its own
-   move; at 2.8 s it blinks. (The gem: a glint, then two twinkles.)
-2. **Beats** of three seconds from 3.8 s on, at most one clip to a beat,
+1. **The entrance** (above), from the banner's first frame: one to two
+   seconds.
+2. **The greeting**, scripted, the same in every session: at 2.4 s the
+   light sweeps it; at 3.7 s the mascot shows its own move; at 4.8 s it
+   blinks. (The gem: a glint, then two twinkles.)
+3. **Beats** of three seconds from 5.8 s on, at most one clip to a beat,
    started wherever a drawn offset puts it — anywhere that leaves the clip
    whole inside its beat with 200 ms of stillness to spare, so two clips
    never run together and the gaps between them never repeat.
@@ -382,10 +433,10 @@ The seed is the session's (the boundary's entropy, `App::seed_mascot_motion`),
 so no two sessions keep the same rhythm. The clock runs from the frame that
 showed a **fresh banner**, and three things open one
 (`Session::greet_from_banner`): the launch, `/clear`, and choosing a mascot
-in `/mascot`. Each greets — a cleared screen is a new start and says so
-within half a second, where a mascot merely carrying on could stand still
-for eight; and the mascot just chosen shows what it does from the banner
-that confirms the choice. A rebuild that only redraws the banner already
+in `/mascot`. Each opens on the entrance and greets — a cleared screen is
+a new start and says so from its first frame, where a mascot merely
+carrying on could stand still for eight; and the mascot just chosen
+arrives in the banner that confirms the choice, and shows what it does. A rebuild that only redraws the banner already
 there never restarts the clock — a resize, a rewind to an empty
 conversation — so the animation is picked up where it is rather than
 greeting again on every step of a dragged window edge.
@@ -459,7 +510,8 @@ under it. The gem, which has no eyes, turns its facet the same way. It blinks no
 watches (once in every 3.2 s, at an offset the seed draws, never in the
 first 0.9 s, so the eyes turning is what a watch opens on). Typing takes it
 from whatever it was doing — a nap included, with a start (*The nap*,
-below).
+below) — but its entrance: a mascot typed at as it arrives arrives first,
+and its watch begins, its first 0.9 s with it, once it is in its place.
 
 ```
  ▙▄▙▄▟▄▟   Alter Zero (v0.19.0)       ▙▄▙▄▟▄▟   Alter Zero (v0.19.0)
@@ -741,12 +793,15 @@ rebuild is also handed the block to anchor and the pose it is in now
 declares and poses between writing the tail and painting the region — so
 the frame that writes the banner repaints its mascot before the screen
 shows any of it. `Session::repaint_conversation` reads the mascot's clock
-first: after `/clear` or a `/mascot` choice it has just started over.
+first: after `/clear` or a `/mascot` choice it has just started over, and
+the pose is the entrance's first.
 
 Declared by the loop after the rebuild, as it first was, the banner stood
 at rest for one frame, then took its pose in the next: a banner rebuilt
 mid-move — a window resized during a blink — flickered back to rest and
-into its pose again. A banner the rebuild cannot hold whole on screen
+into its pose again, and with entrances every fresh banner did, the
+hatchling standing in its place for an instant before the egg it was
+about to hatch from. A banner the rebuild cannot hold whole on screen
 above the region is turned away as any block is (*Off screen is over*):
 its pose is written nowhere, and nothing is anchored.
 
@@ -883,9 +938,10 @@ picker's preview.
 The picker is where a mascot is chosen, so its live preview shows what each
 one *does* — and shows it at once. The preview keeps **a clock of its own**:
 the frame that first shows a mascot under the highlight is the one its
-timeline counts from, so every mascot the highlight lands on **greets** —
-the light, its own move, a blink, inside three seconds — however the
-highlight got there, a key or a search, and one already seen greets again.
+timeline counts from, so every mascot the highlight lands on **arrives
+and greets** — its entrance, the light, its own move, a blink, inside five
+seconds — however the highlight got there, a key or a search, and one
+already seen does it again.
 On the session's clock it would have stood wherever that clock's round had
 got to — a rest, a blink, a move every mascot shares — on the page whose
 whole job is telling the six apart. Left on a mascot, the preview goes on
@@ -935,8 +991,8 @@ seeded — every unit test's — never moves.
 
 | | |
 |---|---|
-| The frames, the clips and the decks as written (`Step`, `Clip`, `Card`, `Motions`), the deal (`Deck::dealt`, `turn`), the timeline (`pose`, `pose_between`), the nap (`Nap`, `Sleep`, `Idle`, `nap`, `idle`, `sleeping`), the company kept (`Gaze`, `Watch`, `Woke`, `Company`, `Alone`, `alone`, `startled`, `start`, `moving`, `company_pose`, `company_holds`), the session's side (`banner_is_live`, `banner_pose_watching`, `keep_company`, `mascot_frame_in`) | `src/app/mascot_motion.rs` |
-| The tables the binary keeps and how they are folded (`build`, `Built::fit`, `Packed`), read (`Table`) and played (`Reel`) | `src/app/mascot_motion/packed.rs` |
+| The frames, the clips and the decks as written (`Step`, `Clip`, `Card`, `Motions`), the entrances (`Motions::entrance`, `arriving`, `arrived`), the deal (`Deck::dealt`, `turn`), the timeline (`pose`, `pose_between`), the nap (`Nap`, `Sleep`, `Idle`, `nap`, `idle`, `sleeping`), the company kept (`Gaze`, `Watch`, `Woke`, `Company`, `Alone`, `alone`, `startled`, `start`, `moving`, `company_pose`, `company_holds`), the session's side (`banner_is_live`, `banner_pose_watching`, `keep_company`, `mascot_frame_in`) | `src/app/mascot_motion.rs` |
+| The tables the binary keeps and how they are folded (`build`, `Built::fit`, `Packed`), read (`Table`, its `entrance` and `scripted` clips) and played (`Reel`) | `src/app/mascot_motion/packed.rs` |
 | The count of keys and pastes taken (`keys_taken`) | `src/app/keys.rs` (`on_key`), `src/app/composer.rs` (`on_paste`) |
 | The posed banner and its light (`header_lines_posed`, `banner_frame_lines`, `banner_block_lines`, `banner_shows_art`, `shine_at`, `glitter_at`, `art_spans`) | `src/ui/header.rs`; the look (`MASCOT_SHINE_*`, `MASCOT_GLINT_*`, `MASCOT_GLITTER_*`) in `src/ui/theme.rs` |
 | Where the caret is (`caret_gaze`) | `src/ui/layout.rs` |
@@ -966,11 +1022,25 @@ seeded — every unit test's — never moves.
   and stretches no leg to the floor, and is puffed up in a move of its own,
   in its cheer and at the end of its start, never for less than 150 ms; the
   gem spins edge-on and back the way it went);
-  the timeline (opens at rest; a pose holds exactly as long as it says,
+  the timeline (opens on the mascot's entrance; a pose holds exactly as long as it says,
   checked a millisecond at a time; the same seed the same timeline, another
   seed another; two mascots on one seed out of step); the greeting (the same
-  for every seed: a sweep, the mascot's own move, a blink; one sweep from
-  edge to edge); the light (every mascot glows and fades by degrees, never
+  for every seed: the entrance, a sweep well after it, the mascot's own
+  move, a blink; one sweep from edge to edge); the entrance (every mascot
+  makes one, from the banner's first frame, over in one to two seconds and
+  at rest when it is, never in its place from the start, in the art's
+  glyphs and no wider, with no band of light; the hatchling breaks out of an
+  egg — no frill and no eyes on it, never wider than it rocks, rocked to
+  either side and cracked, its eyes first open in the flash it bursts out
+  in; the bloom opens from a bud under a quarter of its ink at its block's
+  middle and throws its petals up in its brightest moment; the seedling
+  comes up out of the soil, a shoot first, rising over steps; the twin's
+  halves come in from the edges and close step by step until they meet;
+  the skitterer runs in from the edge, a claw first, past its place; the
+  stone gathers out of sparks and forms whole in a flash; typing never cuts
+  an entrance short — the timeline's own pose and a frame due at every
+  change through it, the eyes on the text from the frame after; typed at as
+  it arrives it reads a while before it blinks, under six seeds); the light (every mascot glows and fades by degrees, never
   as bright as a flash; a glint crosses from either side, quicker than the
   sweep; the gem flashes twice, dark between, and nothing else flashes;
   every mascot glitters);
@@ -1088,7 +1158,8 @@ seeded — every unit test's — never moves.
   same breath for all six — three stills of one body, no stage of it the
   rest art — the nod never ending on the sleeper's own still, and either
   start three fifths of a second. And the tables the binary keeps are the
-  tables as written: every clip in the order it is listed, step for step —
+  tables as written: the entrance and every clip in the order it is
+  listed, step for step —
   its stills, their times, their glow, its band of light — the deck, what
   each copy of each card plays over sixty rounds and six seeds, the stills
   it watches with, the blink of its watch, its nap.
@@ -1116,7 +1187,8 @@ seeded — every unit test's — never moves.
   along a line or a wrapped one; a spark is drawn in the sweep's light; the narrow badge has no
   art to move.
 - `ui/tests/mascot_view.rs` — the preview shows the highlighted mascot
-  moving; a moving preview never moves the page.
+  moving; a moving preview never moves the page — a frame changes the
+  art's three rows at most.
 - `term/anchor.rs` — a block declared while its rows are queued seats once
   they flush; rows queued ahead of it are not under it and rows committed
   after it are; a block with a row off the top has no seat; a still block
@@ -1156,10 +1228,11 @@ seeded — every unit test's — never moves.
 - `settings/tests.rs` — the row: on by default and off the wire, cycles,
   sits after the picture rows, found by what it does (a search for `nap`
   included), recorded per directory.
-- `scripts/smoke.sh` Phase 159 — on the raw byte stream: the greeting's
-  frames reach the terminal (the sweep's frames ahead of the flare, the
-  first eyelid within a frame count no clock chain could keep) and leave one
-  banner at rest over one composer; with the row off an idle session writes
+- `scripts/smoke.sh` Phase 159 — on the raw byte stream: the entrance
+  opens in the frame that first writes the banner (the egg in it) and the
+  crest hatches; the greeting's frames follow (the sweep's frames between
+  the hatching and the flare, the first eyelid within a frame count no
+  clock chain could keep) and leave one banner at rest over one composer; with the row off an idle session writes
   nothing; a first message sent while the eyes watch the draft leaves the
   rest art above the conversation and nothing is written afterwards; the
   eyes turn right toward a short line and a long one and never to the
@@ -1167,15 +1240,17 @@ seeded — every unit test's — never moves.
   under the mascot and right again when it leaves, look away
   about four seconds after the last keystroke, and at once when Ctrl+U
   empties the draft; `/clear`
-  greets again (about thirty frames in the three seconds after it, the
-  flared frill among them, where a mascot carrying on would write a clip's
-  handful) and leaves one banner at rest; quitting mid-move leaves the rest
+  makes the entrance again from the rebuild's own frame — the egg in the
+  frame that rebuilds the banner, never a frame later — hatches and greets
+  (about thirty frames in the three seconds after it, where a mascot
+  carrying on would write a clip's handful) and leaves one banner at rest; quitting mid-move leaves the rest
   art on the dead screen; an idle session at 200 columns with the mascot
   moving is within 64 kB of resident memory of the same session with it
   still (16 kB measured, where a repaint at the terminal's width and a
   redrawn live region cost 150 kB — Linux, read from `/proc`); the `/mascot`
-  preview greets as a search lands the highlight on a mascot; and the
-  mascot just chosen greets from the banner.
+  preview arrives and greets as a search lands the highlight on a mascot;
+  and the mascot just chosen makes its entrance from the rebuild that
+  confirms it — the twin's halves apart in that very frame — and greets.
 - `scripts/smoke.sh` Phase 160 — the nap, on the screen and the raw byte
   stream: left untouched the mascot is snoring no sooner than 44 s after
   the app opens and inside 80, the whole of it on screen — its frill on the

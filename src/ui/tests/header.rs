@@ -776,8 +776,11 @@ fn a_banner_with_nothing_moving_is_the_committed_banner() {
     // A conversation under it.
     let mut busy = animated(Mascot::Crest, moving);
     busy.record_user_message("hi");
-    // Between clips.
-    let rested = animated(Mascot::Crest, 0);
+    // Between clips: in its place, its entrance over.
+    let arrived = pose_time(Mascot::Crest, |pose| {
+        *pose == MascotPose::rest(Mascot::Crest)
+    });
+    let rested = animated(Mascot::Crest, arrived);
     for (what, app) in [
         ("unseeded", unseeded),
         ("row off", off),
@@ -1311,7 +1314,10 @@ fn a_spark_is_drawn_in_the_sweeps_light() {
     // sweep lifts the art toward, whatever column it opens in.
     use crate::ui::theme::mascot_shine_color;
     let mascot = Mascot::Gem;
-    let at = pose_time(mascot, |pose| pose.art[2].contains('✶'));
+    // The greeting's twinkle by the stone's tip — the stone whole beside it.
+    let at = pose_time(mascot, |pose| {
+        pose.art[2].contains('✶') && pose.art[1] == mascot.art()[1]
+    });
     let frame = banner_frame_lines(&animated(mascot, at), 90);
     let spark = cells(&frame[2])
         .into_iter()

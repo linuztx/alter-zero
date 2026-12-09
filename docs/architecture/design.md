@@ -975,9 +975,13 @@ an installer.
   in `tips.json` beside the `/settings` **Show tips** switch, so every tip
   comes round before any repeats, across sessions.
 - **The banner mascot moves while the conversation is empty**
-  (`docs/screen/mascot-animation.md`): a light sweeps it as the screen opens, it
-  shows its own move (the crest flares its frill, the sprout unfurls a leaf, the
-  gem twinkles) and blinks, then works through a **repertoire** of thirty
+  (`docs/screen/mascot-animation.md`): it makes an **entrance** of its own as the
+  screen opens (the crest hatches out of an egg, the bloom opens from a bud,
+  the sprout comes up out of the soil, the twin's halves slide together, the
+  skitterer runs in from the edge, the gem gathers out of sparks), shown from
+  the frame that writes the banner; then a light sweeps it, it shows its own
+  move (the crest flares its frill, the sprout unfurls a leaf, the gem
+  twinkles) and blinks, then works through a **repertoire** of thirty
   moves and more — looks (a wink, a stare, crossed eyes, a daydream), its
   whole body moved half a cell (a bounce, a wiggle, a dance, a peek),
   phrases that close on a blink or a wink (a wave, a cheer), tricks (it
@@ -1010,10 +1014,10 @@ an installer.
   sleeps between them. The first cell committed under
   the banner stills it for good — put back to its rest art in the same
   frame — as do a scroll that would carry it off the screen and the quit;
-  `/clear` brings the empty conversation back and the mascot greets it
-  again, as does a mascot just chosen in `/mascot`. The `/mascot` picker's
-  preview moves too, on a clock of its own: each mascot greets as the
-  highlight lands on it. Off with the `/settings`
+  `/clear` brings the empty conversation back and the mascot makes its
+  entrance and greets it again, as does a mascot just chosen in `/mascot`.
+  The `/mascot` picker's preview moves too, on a clock of its own: each
+  mascot arrives and greets as the highlight lands on it. Off with the `/settings`
   **Animate mascot** row or `ALTER_ZERO_MASCOT_ANIMATION=0`.
 - **Waiting for a lost connection** (`docs/llm/offline.md`): a request no
   connection can be made for — the name won't resolve, the connect is refused

@@ -110,7 +110,7 @@ animation is in now (`header_lines_posed` over `App::mascot_pose_for`), so
 a mascot can be chosen for how it behaves, not only how it stands. It runs
 on a clock of its own, started by the frame that first shows a mascot
 under the highlight, so each one **greets** as the highlight lands on it —
-a light, the move its description names, a blink — and never moves in step
+its entrance, a light, the move its description names, a blink — and never moves in step
 with the banner above it (`docs/screen/mascot-animation.md`). A frame changes cells inside the art block and
 nothing else, so the page holds still around it. Over it
 sits `/theme`'s caption: the mascot's name as a bold title (`Crest`) over
@@ -221,7 +221,8 @@ and closed the picker; the boundary (`tui::mascot::Session::select_mascot`):
    resize's repaint; a mid-turn switch keeps the in-flight partial through
    the standard rebuild path (invariant 3).
 4. **restarts the animation's clock**, so over an empty conversation the
-   mascot just chosen greets — the sweep of light, its own move, a blink
+   mascot just chosen makes its entrance and greets — its way in, from the
+   rebuild's own frame, then the sweep of light, its own move, a blink
    (`docs/screen/mascot-animation.md`).
 
 At startup `tui::bootstrap` seeds `App::mascot` from `mascot.json` before the
