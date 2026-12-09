@@ -23,7 +23,8 @@
 //!   top is dropped: from then on those rows are scrollback like any other.
 //! - **A moved screen is a new screen.** A resize or a purge rebuild drops
 //!   the note outright; the rebuild that follows writes the banner again and
-//!   the boundary declares it again.
+//!   declares it again, posed in its own frame (`InlineViewport::reflow`'s
+//!   `anchor`).
 //!
 //! This module is the note's pure half — the bookkeeping and the cell diff,
 //! unit-tested here. The writes are [`InlineViewport`]'s, smoke-covered like

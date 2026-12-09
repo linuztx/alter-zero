@@ -722,14 +722,33 @@ Three rules keep the note honest:
   composer it never animates at all.
 - **A moved screen is a new screen.** A resize or a purge rebuild drops the
   note; the rebuild writes the banner again, and when it wrote *only* the
-  banner (an empty conversation, no flowed page under it) the loop declares
-  it again.
+  banner (an empty conversation, no flowed page under it) declares it again
+  — in its own frame, posed (*A rebuilt banner*).
 
 And one rule belongs to the loop: the moment the conversation stops being
 empty — `App::banner_is_live()` is false: a cell recorded, or a turn in
 flight to record one — it calls `release_anchor()`, and the very frame that
 writes the first cell under the banner first puts it back to rest. Sent
 mid-blink, a first message still leaves open eyes above it.
+
+### A rebuilt banner
+
+A purge rebuild (`InlineViewport::reflow`) writes the conversation from
+history in one synchronized frame, the banner at its top as it is
+committed: at rest, `ui::header_lines`. Over an empty conversation the
+rebuild is also handed the block to anchor and the pose it is in now
+(`term::AnchorTail`: its rows as committed, and the pose), which it
+declares and poses between writing the tail and painting the region — so
+the frame that writes the banner repaints its mascot before the screen
+shows any of it. `Session::repaint_conversation` reads the mascot's clock
+first: after `/clear` or a `/mascot` choice it has just started over.
+
+Declared by the loop after the rebuild, as it first was, the banner stood
+at rest for one frame, then took its pose in the next: a banner rebuilt
+mid-move — a window resized during a blink — flickered back to rest and
+into its pose again. A banner the rebuild cannot hold whole on screen
+above the region is turned away as any block is (*Off screen is over*):
+its pose is written nowhere, and nothing is anchored.
 
 ### Frames only when the pose changes
 
@@ -923,9 +942,9 @@ seeded — every unit test's — never moves.
 | Where the caret is (`caret_gaze`) | `src/ui/layout.rs` |
 | The picker's moving preview | `src/ui/mascot_view.rs` |
 | The anchored block's bookkeeping and cell diff (`changed_cells`, `changed_rows`) | `src/term/anchor.rs` |
-| Declaring, posing, settling and releasing it; the frame that paints it alone | `src/term.rs` (`anchor_above`, `pose_anchor`, `still_anchor`, `release_anchor`, `paint_anchor`, `settle_anchor`, `draw_anchor`) |
+| Declaring, posing, settling and releasing it; declaring and posing it in a rebuild's own frame; the frame that paints it alone | `src/term.rs` (`anchor_above`, `pose_anchor`, `still_anchor`, `release_anchor`, `paint_anchor`, `settle_anchor`, `AnchorTail`, `reflow`, `draw_anchor`) |
 | Which frames are the banner's alone (`FrameRequester::schedule_banner_frame_in`, `FrameLedger`) | `src/frame.rs` |
-| The seed, the clock, the frame scheduling, the release | `src/tui/bootstrap.rs`, `src/tui/view.rs` (`pose_banner`, `mascot_frame_due`, `schedule_mascot_frame`, `draw_banner_frame`) |
+| The seed, the clock, the frame scheduling, the release, the rebuilt banner's pose | `src/tui/bootstrap.rs`, `src/tui/view.rs` (`pose_banner`, `banner_pose`, `repaint_conversation`, `mascot_frame_due`, `schedule_mascot_frame`, `draw_banner_frame`) |
 | The row and its override | `src/settings.rs`, `src/tui/config.rs` |
 
 ## Tests
@@ -1117,6 +1136,10 @@ seeded — every unit test's — never moves.
   of a shared tail of every shape; and a repaint renders only the rows that
   changed, only as far as they can differ — a blink beside a sixty-column
   directory on a 300-column terminal renders one row, the art and its gap.
+- `term.rs` — a rebuild that anchors the banner shows the pose it is
+  handed in its own frame, one synchronized update, and keeps the block
+  anchored; one too short to hold the banner whole leaves it as committed —
+  the pose written nowhere, screen or scrollback — and anchors nothing.
 - `frame.rs` — a frame asked for on the banner's account is not counted,
   and reaches the scheduler all the same; a key's is, and is never the
   banner's alone; a frame is the banner's alone when nothing else has asked

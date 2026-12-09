@@ -98,6 +98,23 @@ pub mod query;
 
 use self::output::Output;
 
+/// The block a [`reflow`] declares anchored above its live region, and what
+/// that block shows in the rebuild's own frame: the banner of an empty
+/// conversation, written as it was committed and shown in the pose its
+/// mascot is in (`docs/screen/mascot-animation.md` *A rebuilt banner*).
+///
+/// [`reflow`]: InlineViewport::reflow
+#[derive(Debug)]
+pub struct AnchorTail {
+    /// The block's rows as committed — the tail's last `rest.len()` rows,
+    /// and what the block is put back to before its rows may move
+    /// ([`InlineViewport::anchor_above`]).
+    pub rest: Vec<Line<'static>>,
+    /// What the block shows from the rebuild's frame on, when that is not
+    /// `rest` — a mascot mid-move ([`InlineViewport::pose_anchor`]).
+    pub posed: Option<Vec<Line<'static>>>,
+}
+
 /// A content-anchored inline viewport whose height can change between draws (its
 /// top stays put; it grows downward in place).
 pub struct InlineViewport {
@@ -1189,11 +1206,17 @@ impl InlineViewport {
     /// ordinary overlay return never comes here — it *flushes* its queue
     /// through [`draw`] instead, keeping the terminal's own scrollback.)
     ///
+    /// The purge takes any anchored block with it; `anchor` declares the one
+    /// this rebuild writes — the banner over an empty conversation, the
+    /// tail's last rows — and the pose it shows, painted in this same frame
+    /// ([`AnchorTail`]).
+    ///
     /// [`insert_before`]: InlineViewport::insert_before
     /// [`draw`]: InlineViewport::draw
     pub fn reflow(
         &mut self,
         tail: Vec<Line<'static>>,
+        anchor: Option<AnchorTail>,
         height: u16,
         render: impl FnOnce(Rect, &mut Buffer),
         app: &App,
@@ -1208,7 +1231,7 @@ impl InlineViewport {
         // releases it — the rebuild drops the stale queue the same way.
         drop(std::mem::take(&mut self.pending));
         // The purge takes the anchored block's rows with everything else;
-        // the caller declares the banner this rebuild writes, when it still
+        // `anchor` declares the banner this rebuild writes, when it still
         // stands over an empty conversation (`docs/screen/mascot-animation.md`).
         self.anchor = None;
         // A modal open right now takes its seat by this rebuild's real write —
@@ -1227,7 +1250,7 @@ impl InlineViewport {
         // even emits its clear as a bare `write!` outside the diff, so hiding
         // here is the only thing that keeps the cursor out of that jog.
         queue!(self.backend, Hide)?;
-        let painted = self.paint_reflow(tail, height, render, app);
+        let painted = self.paint_reflow(tail, anchor, height, render, app);
         let ended = queue!(self.backend, EndSynchronizedUpdate);
         self.prev = Some(painted?);
         ended?;
@@ -1235,13 +1258,15 @@ impl InlineViewport {
     }
 
     /// The body of one [`reflow`] frame, bracketed by its synchronized update:
-    /// purge, rebuild the screen from the `tail`, and paint the live region
-    /// below it. Returns the painted buffer for `prev`.
+    /// purge, rebuild the screen from the `tail`, declare the `anchor`ed
+    /// block in it, and paint the live region below it — and the block's
+    /// pose above. Returns the painted buffer for `prev`.
     ///
     /// [`reflow`]: InlineViewport::reflow
     fn paint_reflow(
         &mut self,
         tail: Vec<Line<'static>>,
+        anchor: Option<AnchorTail>,
         height: u16,
         render: impl FnOnce(Rect, &mut Buffer),
         app: &App,
@@ -1256,6 +1281,18 @@ impl InlineViewport {
         self.prev = None; // the screen is being rebuilt out from under `prev`
         self.view = Rect::new(0, 0, self.screen.width, height);
         self.write_above(tail)?;
+        // The block is the tail's last rows, written at rest a moment ago:
+        // declare it and say its pose here, so the frame painted below
+        // repaints it before the screen is shown — a rebuilt banner never
+        // shows its mascot at rest for a frame before the pose it is in. A
+        // block the write carried (even partly) off the top is turned away
+        // by that same paint (`Anchor::top`), its pose never written.
+        if let Some(AnchorTail { rest, posed }) = anchor {
+            self.anchor_above(rest);
+            if let Some(posed) = posed {
+                self.pose_anchor(posed);
+            }
+        }
         // `write_above` seated the viewport just below the tail; paint the live
         // region there in this same frame (a no-op repin — no scroll, no vacated
         // rows; `prev` is `None`, so `paint_frame` blits in full).
@@ -2007,9 +2044,11 @@ mod tests {
     use ratatui::layout::{Position, Rect};
     use ratatui::style::Style;
 
+    use ratatui::text::Line;
+
     use super::{
-        HEADLESS_SIZE, InlineViewport, OverlayPaint, keyboard_enhancement_disabled, next_slice,
-        overlay_paint, visible_cells,
+        AnchorTail, HEADLESS_SIZE, InlineViewport, OverlayPaint, keyboard_enhancement_disabled,
+        next_slice, overlay_paint, visible_cells,
     };
 
     /// A picture block's rows, `rows` of them, for placement `id` — the
@@ -2087,7 +2126,10 @@ mod tests {
         );
         let app = crate::app::App::new();
         assert!(term.draw(5, |_, _| {}, &app).is_ok());
-        assert!(term.reflow(vec!["row".into()], 5, |_, _| {}, &app).is_ok());
+        assert!(
+            term.reflow(vec!["row".into()], None, 5, |_, _| {}, &app)
+                .is_ok()
+        );
         assert!(term.enter_overlay().is_ok());
         assert!(term.draw_overlay(|_, _| {}).is_ok());
         assert!(term.exit_overlay().is_ok());
@@ -2214,6 +2256,89 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A three-row banner over its spacer as committed, and the same rows
+    /// with its mascot in another pose.
+    fn rebuilt_banner() -> (Vec<Line<'static>>, Vec<Line<'static>>) {
+        let rest = vec![
+            Line::from(" ▙▄▙▄▟▄▟  Alter Zero"),
+            Line::from("▝▜▄███▄▛▘ ~/src"),
+            Line::from("  ▘▘ ▝▝   /help"),
+            Line::default(),
+        ];
+        let posed = vec![
+            Line::from("  ▗▟█▙▖   Alter Zero"),
+            Line::from("  █████   ~/src"),
+            Line::from("  ▜███▛   /help"),
+            Line::default(),
+        ];
+        (rest, posed)
+    }
+
+    /// How many synchronized updates `bytes` open.
+    fn synchronized_frames(bytes: &[u8]) -> usize {
+        bytes.windows(8).filter(|run| run == b"\x1b[?2026h").count()
+    }
+
+    #[test]
+    fn a_rebuilt_banner_shows_its_pose_in_the_rebuilds_own_frame() {
+        // docs/screen/mascot-animation.md *A rebuilt banner*: a rebuild of an
+        // empty conversation — `/clear`, a `/mascot` choice, a resize —
+        // writes the banner as committed, anchors it, and paints the pose
+        // its mascot is in, all in the one synchronized frame. Anchored and
+        // posed a frame later, a banner rebuilt mid-move stood at rest for a
+        // frame before its pose came back.
+        let app = crate::app::App::new();
+        let (width, height) = (40, 12);
+        let (mut term, capture) = captured(width, height);
+        let (rest, posed) = rebuilt_banner();
+        let anchor = AnchorTail {
+            rest: rest.clone(),
+            posed: Some(posed),
+        };
+        term.reflow(rest, Some(anchor), 3, |_, _| {}, &app)
+            .expect("the rebuild");
+        let bytes = written(&capture);
+        assert_eq!(synchronized_frames(&bytes), 1);
+        let mut parser = vt100::Parser::new(height, width, 0);
+        parser.process(&bytes);
+        let rows: Vec<String> = parser.screen().rows(0, width).collect();
+        assert_eq!(rows[0].trim_end(), "  ▗▟█▙▖   Alter Zero");
+        assert_eq!(rows[1].trim_end(), "  █████   ~/src");
+        assert_eq!(rows[2].trim_end(), "  ▜███▛   /help");
+        // …and it is the block the next frames repaint, at rest when it
+        // must move.
+        assert!(term.has_anchor());
+    }
+
+    #[test]
+    fn a_rebuilt_banner_that_does_not_fit_stands_as_committed() {
+        // Only the rest pose may leave the screen: on a terminal too short
+        // to hold the banner whole over the live region, the rebuild leaves
+        // it as committed — scrollback and screen alike — and anchors
+        // nothing.
+        let app = crate::app::App::new();
+        let (width, height) = (40, 4);
+        let (mut term, capture) = captured(width, height);
+        let (rest, posed) = rebuilt_banner();
+        let anchor = AnchorTail {
+            rest: rest.clone(),
+            posed: Some(posed),
+        };
+        term.reflow(rest, Some(anchor), 3, |_, _| {}, &app)
+            .expect("the rebuild");
+        let mut parser = vt100::Parser::new(height, width, 100);
+        parser.process(&written(&capture));
+        let screen = parser.screen().contents();
+        assert!(
+            !screen.contains('▗') && !screen.contains("█████"),
+            "{screen}"
+        );
+        parser.screen_mut().set_scrollback(usize::MAX);
+        let kept = parser.screen().contents();
+        assert!(kept.contains(" ▙▄▙▄▟▄▟  Alter Zero"), "{kept}");
+        assert!(!term.has_anchor());
     }
 
     /// Render `line` into a `width`-wide one-row buffer the way every full-cell

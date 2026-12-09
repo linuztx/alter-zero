@@ -131,6 +131,9 @@ whatever the mascot's animation is doing — and, when the banner is all they
 wrote (an empty conversation), both leave it **anchored**: the viewport may
 repaint those rows in place until the first cell lands under them, so the
 mascot can move (`InlineViewport::anchor_above`, `docs/screen/mascot-animation.md`).
+Each paints the mascot's pose in the frame that writes the banner — the
+first draw at launch, the rebuild's own frame after it (`term::AnchorTail`)
+— so a moving mascot never shows at rest for a frame first.
 The first cell, a scroll that would carry the banner off the screen and the
 quit each put it back to the rows written here first, so what scrollback
 holds is always this banner.

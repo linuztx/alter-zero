@@ -80,8 +80,11 @@ fn writing_ten_thousand_rows_above_the_region_holds_a_slice_not_the_batch() {
 
     // A purge rebuild writes its whole tail the same way.
     let tail = rows(ROWS, usize::from(WIDTH));
-    let grew = peak_growth_kib(|| term.reflow(tail, 5, |_, _| {}, &app).expect("the rebuild"))
-        .expect("read above");
+    let grew = peak_growth_kib(|| {
+        term.reflow(tail, None, 5, |_, _| {}, &app)
+            .expect("the rebuild")
+    })
+    .expect("read above");
     assert!(
         grew < bound_kib,
         "a {ROWS}-row rebuild raised the peak by {grew} KiB (the whole batch \
