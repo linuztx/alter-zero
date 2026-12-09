@@ -894,6 +894,10 @@ pub fn result_text(catalog: &Catalog, search: &Search, inline_schemas: bool) -> 
 // Native loading (`docs/tools/tool-search.md` *Native loading*)
 // ---------------------------------------------------------------------------
 
+/// The namespace a native Responses request declares every loaded tool in:
+/// the backend's default, the one a call without a namespace belongs to.
+pub const LOADED_NAMESPACE: &str = "functions";
+
 /// The host a native Messages request goes to.
 const MESSAGES_HOST: &str = "api.anthropic.com";
 /// The hosts a native Responses request goes to: the ChatGPT backend, and
