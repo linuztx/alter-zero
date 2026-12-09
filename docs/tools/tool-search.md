@@ -407,7 +407,7 @@ goes at the frontier.
 
 | what | where |
 | --- | --- |
-| the catalog of deferred specs, the BM25 index, `select:` and `+word`, the listing and its budget, the two specs, the unwrap | a new `src/llm/toolsearch.rs` |
+| the catalog of deferred specs, the BM25 index, `select:` and `+word`, the listing and its budget, the two specs, the unwrap | a new `src/llm/tool_search.rs` |
 | the split into loaded and deferred | `LlmBackend::assemble_tool_set` and `subagent_tool_specs` (`src/llm/backend.rs`) |
 | routing a `toolsearch` call | beside `is_skill_tool` and `is_mcp_tool`, in the lead's and the subagent's execute closures (`src/llm/backend.rs`) |
 | unwrapping `toolcall` | `llm::agent::run_agent`, before `hooks.pre_tool_use` |
