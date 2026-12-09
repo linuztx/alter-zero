@@ -182,11 +182,11 @@ does not list a matching value, extracts,
 copies the binary into `~/.local/bin` (`ALTER_ZERO_INSTALL_DIR` or `--dir`
 for elsewhere) beside any old one and moves it into place so a running
 `alter-zero` keeps its mapped file and the new one appears whole, runs the
-installed binary's `--version` as the last check, links `az` beside it where
-that name is free (*The `az` command*, below), and ends with what to do
-next — the command to start it with, the PATH line for the user's own shell
-when the directory is not on it, and how to uninstall. It never prompts:
-under `curl | sh` its stdin *is* the script.
+installed binary's `--version` as the last check, links `az` beside it
+where that name is free (`docs/distribution/command-name.md`), and ends with
+what to do next — the command to start it with, the PATH line for the user's
+own shell when the directory is not on it, and how to uninstall. It never
+prompts: under `curl | sh` its stdin *is* the script.
 
 It is POSIX `sh`, not bash — no arrays, no `local`, no `[[`, and no bare
 `$name` touching a multibyte character — because the pipe target is
@@ -231,70 +231,6 @@ its three variables filled in, and there is no second install path to keep
 correct. `release_server.py` therefore also serves the installer at
 `/install.sh` (its optional third argument), which is what lets `smoke.sh`
 Phase 116 run that command end to end against a packaged fake release.
-
-### The `az` command
-
-`az` is the command the guides lead with — two letters, for a command typed
-many times a day — and `alter-zero` stays the binary's name. The release
-archives, the npm package, the AUR packages, `cargo install` and the
-container image all install `alter-zero`, so every way in shares that one
-name and nothing that already runs it (a script, a shell alias, herdr's
-resume command) breaks. `install.sh` adds `az` beside it as a relative
-symlink, `~/.local/bin/az → alter-zero`: one binary under two names, so an
-update that moves a new `alter-zero` into place updates `az` with it, and
-`alter-zero update` reached as `az update` installs over the same file. The
-binary names itself as it was run (`docs/cli/cli.md` *The program's name*),
-so `az --help` reads `Usage: az …`.
-
-`az` is also the Azure CLI's command, so the link is made only where the name
-is free (`link_short`):
-
-- **Never over a file.** An `az` in the install directory that is not the
-  installer's own link stays as it is — the Azure CLI installed with
-  `pip install --user` lives in `~/.local/bin` on Linux — and so does any
-  other link: one to a build of the user's own, one that leads nowhere.
-- **Never beside another `az` on `PATH`.** When `command -v az` finds one that
-  is not a link to an `alter-zero` — `/usr/bin/az` from the Azure CLI's
-  packages, Homebrew's — no link is made: ahead of it on `PATH` the link would
-  take the user's Azure CLI over, behind it the link would never run. The
-  installer names the other one and ends with `Start it with alter-zero`.
-- **`ALTER_ZERO_INSTALL_AZ=0`** or **`--no-az`** installs without it, and takes
-  back an `az` that is a link to `alter-zero`; anything else stays.
-  `alter-zero update` runs the installer in the caller's environment, so the
-  variable exported in a shell profile keeps `az` away for good. Without it,
-  an update links `az` beside an install that predates it, where the name is
-  free.
-
-In the install directory only the installer's own link counts — one that
-reads `alter-zero`, or the absolute path of the `alter-zero` beside it
-(`readlink`) — so a re-install keeps it and reports it, and the uninstall
-line names both files. Elsewhere on `PATH`, an `az` that leads to a path
-ending in `/alter-zero` is another install's, not another program, and does
-not hold the name.
-
-The other installs keep `alter-zero` alone, each for a reason of its own:
-
-- **npm** links every name in a package's `bin` map into one global directory
-  shared with everything else, and a name already held there by a file npm
-  did not create — the Azure CLI's `az`, in Homebrew's prefix — fails the
-  whole `npm install -g` with `EEXIST`; its only way past is `--force`,
-  which overwrites the file (`docs/distribution/npm.md`).
-- **The AUR packages** install to `/usr/bin`, where Arch's `azure-cli`
-  package owns `/usr/bin/az`, and pacman refuses two packages owning one file
-  (`docs/distribution/aur.md`).
-- **Native Windows** has no symlink without Developer Mode or an
-  administrator, and a hard link or a copy of `alter-zero.exe` would keep the
-  old version when the executable is replaced from the ZIP, which is how
-  Windows updates (`docs/distribution/update.md`). The Azure CLI's `az.cmd`
-  sits on the system `PATH`, which Windows searches before the user's.
-- **`cargo install`** installs the crate's one `[[bin]]`; a second would build
-  and install the binary twice.
-- **The container image** is entered with `docker exec … alter-zero`, which
-  the container guide already wraps in a host alias named `az`
-  (`docker/README.md`).
-
-Anyone who wants `az` from one of these makes the link themselves; the user
-guide shows how (`docs/guides/installation.md` *The `az` command*).
 
 ### Native Windows
 

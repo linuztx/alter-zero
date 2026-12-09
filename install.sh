@@ -7,8 +7,8 @@
 # macOS Intel or Apple silicon), verifies its SHA-256 against the checksum
 # published beside it, and installs the binary to ~/.local/bin as alter-zero,
 # with az beside it: a link, added only where no other program answers to az
-# (the Azure CLI's command). Nothing is installed unless the checksum matches
-# and the binary runs.
+# (the Azure CLI's command; docs/distribution/command-name.md). Nothing is
+# installed unless the checksum matches and the binary runs.
 #
 #   ALTER_ZERO_VERSION=v0.1.0 … | sh              # pin a release (default: the latest)
 #   ALTER_ZERO_INSTALL_DIR=/usr/local/bin … | sh   # install somewhere else
@@ -25,8 +25,8 @@ set -eu
 
 REPO="linuztx/alter-zero"
 BIN="alter-zero"
-# The short command: a link to $BIN beside it (docs/distribution/release.md
-# *The az command*).
+# The short command: a link to $BIN beside it
+# (docs/distribution/command-name.md).
 SHORT_BIN="az"
 BASE_URL="${ALTER_ZERO_INSTALL_BASE_URL:-https://github.com/$REPO}"
 GLIBC_FLOOR_MINOR=35

@@ -254,7 +254,7 @@ would be made about the link, and the release would land beside it.
    subcommand adds no second install path. Everything else in the caller's
    environment reaches the installer too, so an `ALTER_ZERO_INSTALL_AZ=0`
    exported in a shell profile keeps `az` away on every update
-   (`docs/distribution/release.md` *The `az` command*).
+   (`docs/distribution/command-name.md`).
 
 The subcommand ignores `ALTER_ZERO_UPDATE_CHECK`: that variable silences the
 *automatic* check, and an explicit command is the user's own request.

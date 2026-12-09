@@ -261,8 +261,8 @@ Every page and line that tells the user what to type names the command
 the platform's executable suffix (Windows' `az.exe` is the `az` that was
 typed, the suffix matched in any case), falling back to `alter-zero` when
 there is none. The installer puts `az` beside `alter-zero`
-(`docs/distribution/release.md`), so one binary answers to both, and the
-name the user typed is the one sure to be on their `PATH`.
+(`docs/distribution/command-name.md`), so one binary answers to both, and
+the name the user typed is the one sure to be on their `PATH`.
 
 - **The pages.** `az --help` reads `Usage: az [OPTIONS] [PROMPT]`,
   `az mcp --help` is titled `az mcp`, and a usage error's `Usage:` block

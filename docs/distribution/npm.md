@@ -143,7 +143,7 @@ which a shim that runs it by its path hands over (pnpm's), and falling back
 to `alter-zero`. The package's `bin` map keeps `alter-zero` alone: npm fails
 a whole `npm install -g` with `EEXIST` when a name it would link is already a
 file it did not create, and `az` is the Azure CLI's
-(`docs/distribution/release.md` *The `az` command*). The launcher's own
+(`docs/distribution/command-name.md`). The launcher's own
 errors lead with the same name. The binary's *path* is still its own —
 `current_exe()`, which the tty-detach helper re-executes
 (`docs/tools/tty-detach.md`) — because `execve` keeps the binary's file as

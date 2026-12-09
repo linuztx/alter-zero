@@ -1,13 +1,14 @@
 # Distribution
 
 How a release is cut and reaches users, and what an install reports back: the
-release pipeline and the install scripts, the npm, AUR and Docker packages,
-the daily update check, and telemetry. These are the user's calls to run — see
-[AGENTS.md](../../AGENTS.md) *Don't*.
+release pipeline and the install scripts, the `az` command they add, the npm,
+AUR and Docker packages, the daily update check, and telemetry. These are the
+user's calls to run — see [AGENTS.md](../../AGENTS.md) *Don't*.
 
 | Page | What it covers | Code |
 | --- | --- | --- |
 | [release.md](release.md) | Cutting a release: the tag, the workflow, the archives and their checksums, the notes, and the installers | `scripts/release.sh`, `scripts/release/`, `install.sh`, `install.ps1`, `.github/workflows/release.yml` |
+| [command-name.md](command-name.md) | `az`, the short command the install script adds beside `alter-zero`: why the binary keeps its name, where each install method stands, and the app naming itself as it was run | `install.sh` (`link_short`), `src/cli.rs` (`bin_name`), `src/tui/update_cli.rs` (`running_binary`) |
 | [npm.md](npm.md) | The npm launcher package and its four platform packages | `npm/`, `scripts/release/npm.sh` |
 | [aur.md](aur.md) | The Arch User Repository recipes, source and binary | `aur/` |
 | [docker.md](docker.md) | The headless Kali container image and its launcher scripts | `docker/` |

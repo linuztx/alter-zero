@@ -1,0 +1,150 @@
+# Command name: `az`, with `alter-zero` beside it
+
+**People type `az`; the file is `alter-zero`.** The binary is built, shipped
+and versioned as `alter-zero`: the Cargo `[[bin]]`, the release archives, the
+npm and AUR packages, `--version`'s first word. `install.sh` adds **`az`**
+beside it, a link to the same file, so the short name is the one an install
+suggests while every script, CI job and older release that calls `alter-zero`
+keeps working. The user guides write commands with `az`
+(`docs/guides/README.md`).
+
+| How it was installed | `az` | What provides it |
+| --- | --- | --- |
+| `install.sh` (Linux, macOS) | yes, where the name is free | a relative symlink, `az -> alter-zero`, beside the binary (`link_short`) |
+| `alter-zero update` | yes, as `install.sh` | it runs `install.sh` over its own directory, so an install from before `az` gains it on its next update |
+| npm | no | `npm/package.json`'s `bin` names `alter-zero` alone |
+| the AUR (`alter-zero`, `alter-zero-bin`) | no | `/usr/bin/alter-zero` alone |
+| native Windows (`install.ps1`, the ZIP) | no | `alter-zero.exe` alone |
+| the container image | no | `/usr/local/bin/alter-zero` alone |
+| `cargo install` | no | the crate's one `[[bin]]` |
+
+Where no installer adds it, one link does it by hand; the user guide shows how
+(`docs/guides/installation.md` *The `az` command*).
+
+## Why a second name, not a renamed binary
+
+**`az` is already the Azure CLI's command.** Homebrew's `azure-cli`,
+Microsoft's apt, rpm and MSI packages, Arch's `azure-cli` and
+`pip install azure-cli` all put an `az` on `PATH`, and GitHub's hosted runners
+carry it. A binary *named* `az` would collide wherever it is packaged, while a
+link that the installer adds only where nothing else answers to `az` never
+takes the name from a tool the user already has. Keeping the file's name also
+means:
+
+- **Nothing that calls `alter-zero` breaks**: scripts, CI jobs, cron lines,
+  `docker exec … alter-zero`, a shell alias, herdr's resume command, and an
+  old binary's `alter-zero update`, which runs today's `install.sh`.
+- **One build, one file.** A second `[[bin]]` would compile and link the
+  crate twice, the `dist` profile's fat LTO included
+  (`docs/performance/binary-size.md`), to ship two copies of one program. A
+  link costs nothing and cannot fall behind the binary beside it: an update
+  that moves a new `alter-zero` into place updates `az` with it.
+- **The packages' metadata stays true**: npm's `bin`, the AUR `pkgname` and
+  the archive layout (`docs/distribution/release.md` *What a release
+  carries*) still describe one binary called `alter-zero`.
+
+## The install script's rules
+
+`install.sh` links `az` after it has installed and checked the binary
+(`link_short`), and only where the name is free:
+
+- **Never over a file.** An `az` in the install directory that is not the
+  installer's own link stays as it is (the Azure CLI installed with
+  `pip install --user` lives in `~/.local/bin` on Linux), and so does any
+  other link: one to a build of the user's own, one that leads nowhere.
+- **Never beside another `az` on `PATH`.** When `command -v az` finds one that
+  is not a link to an `alter-zero` (`/usr/bin/az` from the Azure CLI's
+  packages, Homebrew's), no link is made: ahead of it on `PATH` the link would
+  take the user's Azure CLI over, behind it the link would never run. The
+  installer names the other one and ends with `Start it with alter-zero`.
+- **`ALTER_ZERO_INSTALL_AZ=0`** or **`--no-az`** installs without it, and takes
+  back an `az` that is a link to `alter-zero`; anything else stays.
+  `alter-zero update` runs the installer in the caller's environment, so the
+  variable exported in a shell profile keeps `az` away for good. Without it,
+  an update links `az` beside an install that predates it, where the name is
+  free.
+- **It never fails the install.** A link that cannot be made (a filesystem
+  without links) is reported, and `alter-zero` is in place either way.
+
+In the install directory only the installer's own link counts (one that reads
+`alter-zero`, or the absolute path of the `alter-zero` beside it), so a
+re-install keeps it and reports it, and the uninstall line names both files.
+Elsewhere on `PATH`, an `az` that leads to a path ending in `/alter-zero` is
+another install's, not another program, and does not hold the name: two
+installs then carry both names, and `PATH` picks between them the same way for
+each.
+
+## The other installs
+
+They keep `alter-zero` alone, each for a reason of its own:
+
+- **npm** links every name in a package's `bin` map into one global directory
+  shared with everything else, and a name already held there by a file npm
+  did not create (the Azure CLI's `az`, in Homebrew's prefix) fails the
+  whole `npm install -g` with `EEXIST`; its only way past is `--force`,
+  which overwrites the file (`docs/distribution/npm.md`). The launcher still
+  hands the binary the name it was run as, so a link named `az` to npm's
+  `alter-zero` reads `az` in the binary's pages and hints.
+- **The AUR packages** install to `/usr/bin`, where Arch's `azure-cli`
+  package owns `/usr/bin/az`, and pacman refuses two packages owning one file
+  (`docs/distribution/aur.md`).
+- **Native Windows** has no symlink without Developer Mode or an
+  administrator, and a hard link or a copy of `alter-zero.exe` would keep the
+  old version when the executable is replaced from the ZIP, which is how
+  Windows updates (`docs/distribution/update.md`). The Azure CLI's `az.cmd`
+  sits on the system `PATH`, which Windows searches before the user's.
+- **`cargo install`** installs the crate's one `[[bin]]`; a second would build
+  and install the binary twice.
+- **The container image** is entered with `docker exec … alter-zero`, which
+  the container guide already wraps in a host alias named `az`
+  (`docker/README.md`).
+
+## The app names itself as it was run
+
+Started through the link, `argv[0]` is `az`, and the app spells every command
+it suggests with that name: the `--help` pages and usage errors, the exit
+hint, the `mcp` and `plugin` hints, the update card's `az update` and the
+spinner tips (`docs/cli/cli.md` *The program's name*). Two things keep the
+long name on purpose:
+
+- **`--version` prints `alter-zero X.Y.Z`** whichever name started it. It is
+  the package's name, not a command to type, and the installers compare it
+  against `alter-zero <version>` before they install.
+- **The main `--help` page is titled `Alter Zero`**, the product
+  (`crate::APP_NAME`).
+
+`alter-zero update` resolves links before it picks the binary to replace
+(`tui::update_cli::running_binary`): Linux's `/proc/self/exe` names the real
+file already, but macOS can report the path the process was started by, and
+through an `az` link in another directory the release would land beside the
+link instead of over the binary (`docs/distribution/update.md`).
+
+## Known differences between the names
+
+- **Process listings.** On Linux a process started as `az` has `az` as its
+  command name, so `pgrep alter-zero` misses it; `pgrep -lx 'alter-zero|az'`
+  finds both (`docs/guides/troubleshooting.md`).
+- **Scripts call `alter-zero`**, the one name every install has, whatever owns
+  `az` on the machine; the scripting guide uses it for that reason
+  (`docs/guides/scripting-and-ci.md`).
+
+## Testing
+
+- `scripts/release/selftest.sh` runs `install.sh` against a packaged fake
+  release on a `PATH` of the installer's tools alone (a CI runner's own `az`
+  is the Azure CLI): the link is added, runs the binary, is reported, kept on
+  a re-install and named in the uninstall line; another program's `az` on
+  `PATH` keeps the name, and the installer names it; a file, a link that
+  leads nowhere and a link to a build of one's own in the directory are left
+  as they were; another install's link on `PATH` does not hold the name;
+  `--no-az` installs without it, and `ALTER_ZERO_INSTALL_AZ=0` takes back the
+  installer's own link and nothing else.
+- `cli::tests::the_pages_name_the_program_as_it_was_run`,
+  `a_usage_error_names_the_program_and_leaves_the_message_as_given` and
+  `bin_name_drops_the_executable_suffix_the_command_was_typed_without` pin the
+  pages and the name; `tests/cli_help.rs` and `tests/plugin_cli.rs` run the
+  real binary through a link named `az`
+  (`run_as_az_the_pages_and_the_usage_errors_name_az`,
+  `run_as_az_the_page_and_the_hints_name_az`); `update::tests` pins
+  `az update`, and the tips' tests the spinner tips.
+- `npm/test/launcher.test.js` runs the launcher through a link named `az`.

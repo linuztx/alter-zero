@@ -600,10 +600,10 @@ EOF
 			expect_fail "install.sh refuses a release with no asset for the machine" env ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_VERSION=v9.9.9 ALTER_ZERO_INSTALL_DIR="$T/home/bin3" sh "$CHECKOUT/install.sh"
 			expect_contains "…saying so" "$OUT" "no release asset"
 			if [ ! -e "$T/home/bin3/alter-zero" ]; then pass "…and installing nothing"; else flunk "…but left a binary behind"; fi
-			# `az` beside `alter-zero` (docs/distribution/release.md *The az
-			# command*). The cases run on a PATH of links to the installer's
-			# tools alone: a CI runner has the Azure CLI's own `az` on its
-			# PATH, which the installer must leave alone (the second case).
+			# `az` beside `alter-zero` (docs/distribution/command-name.md).
+			# The cases run on a PATH of links to the installer's tools alone:
+			# a CI runner has the Azure CLI's own `az` on its PATH, which the
+			# installer must leave alone (the second case).
 			mkdir -p "$T/tools"
 			for tool in sh uname ldd curl wget tar gzip sha256sum shasum openssl awk sed mktemp rm wc tr cut paste head cp chmod mv mkdir basename ln readlink; do
 				tool_path=$(command -v "$tool" 2>/dev/null) && ln -s "$tool_path" "$T/tools/$tool"
