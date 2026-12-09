@@ -27,8 +27,9 @@ release heading when a version is cut.
   way for the rest of the session. Your permission rules, hooks and the
   transcript still see the real tool. With GitHub's MCP server and every
   toolset on, the tool definitions each request carries drop from about
-  29,500 tokens to about 4,500, which leaves a local model room to work and
-  makes a request the prompt cache can't serve much cheaper. While it is on
+  29,500 tokens to about 4,100, and to about 2,900 where the provider loads
+  tools itself, which leaves a local model room to work and makes a request
+  the prompt cache can't serve much cheaper. While it is on
   with a provider that loads tools itself, the rarely needed built-ins —
   the follow-ups to a background shell, an agent or the task list, and
   `imagegen` — are named instead of sent too.

@@ -20,7 +20,6 @@ use serde_json::{Value, json};
 use super::config::{ModelConfig, WireApi};
 use super::tools::{ToolCallRequest, ToolOutcome, function_spec};
 use super::{ChatMessage, ContentPart, MessageContent};
-use crate::mcp::MCP_TOOL_PREFIX;
 
 /// The search tool's wire name. Not `tool_search`, which the Responses wires
 /// of OpenAI and xAI reserve for their own native search.
@@ -56,9 +55,17 @@ pub const CATALOG_MAX_CHARS: usize = 16_000;
 pub const CATALOG_HEADER: &str = "Deferred tools — listed by name; their schemas are not loaded. \
 Load one with tool search (query \"select:<name>[,<name>…]\", or keywords) before calling it.";
 
+/// The catalog's sentence when it lists an MCP tool: how its short name,
+/// the one the catalog lists, makes its full one.
+pub const CATALOG_MCP_NAMES: &str =
+    "An MCP tool's full name is mcp__<server>__<tool>; select takes either name.";
+
+/// The catalog's group for the built-in tools, ahead of the servers.
+pub const BUILTIN_GROUP: &str = "built-in";
+
 /// The line under a search's schemas: how a loaded tool is called.
-pub const CALL_USAGE: &str =
-    "Call a loaded tool through toolcall: {\"name\": \"<tool>\", \"arguments\": {…}}.";
+pub const CALL_USAGE: &str = "Call a loaded tool through toolcall by its full name: \
+{\"name\": \"<tool>\", \"arguments\": {…}}.";
 
 /// The search cell's row when it loaded nothing.
 pub const NO_MATCH_DISPLAY: &str = "No matching tools";
@@ -80,11 +87,13 @@ const CALL_DESCRIPTION: &str = "Call a deferred tool whose schema toolsearch loa
 const CALL_NAME_DESCRIPTION: &str = "The deferred tool's name.";
 const CALL_ARGUMENTS_DESCRIPTION: &str = "The tool's arguments, as its schema describes.";
 
-/// A server's line once its names no longer fit the catalog's budget.
-const SERVER_SUMMARY_TAIL: &str = "load them with tool search";
-
-/// How much a word in a tool's name outweighs one in its description.
+/// How much a word counts in a tool's own name, its server's name and its
+/// description: `github` in `github_sync`'s name outranks it in the server
+/// every one of a server's tools shares.
 const NAME_WEIGHT: usize = 3;
+const SERVER_WEIGHT: usize = 2;
+/// How many names an unknown `select:` name comes back with.
+const NEAREST_NAMES: usize = 3;
 /// BM25's term-saturation and length-normalisation constants.
 const BM25_K1: f64 = 1.2;
 const BM25_B: f64 = 0.75;
@@ -277,6 +286,9 @@ pub struct Found<'a> {
     pub tools: Vec<&'a Value>,
     /// The names `select:` asked for that no deferred tool has.
     pub missing: Vec<String>,
+    /// The short names `select:` asked for that more than one server's
+    /// tool has, each with their full names.
+    pub ambiguous: Vec<(String, Vec<String>)>,
 }
 
 /// Run `query` over the `deferred` specs, keeping at most `limit` of a
@@ -287,18 +299,26 @@ pub fn search<'a>(deferred: &'a [Value], query: &Query, limit: usize) -> Found<'
         Query::Select(names) => {
             let mut found = Found::default();
             for name in names {
-                let hit = deferred.iter().find(|spec| {
-                    spec_name(spec).is_some_and(|candidate| candidate.eq_ignore_ascii_case(name))
-                });
-                match hit {
-                    Some(spec) => {
-                        if !found.tools.iter().any(|seen| std::ptr::eq(*seen, spec)) {
+                match resolve(deferred, name).as_slice() {
+                    [] => {
+                        if !found.missing.contains(name) {
+                            found.missing.push(name.clone());
+                        }
+                    }
+                    [spec] => {
+                        if !found.tools.iter().any(|seen| std::ptr::eq(*seen, *spec)) {
                             found.tools.push(spec);
                         }
                     }
-                    None => {
-                        if !found.missing.contains(name) {
-                            found.missing.push(name.clone());
+                    several => {
+                        if !found.ambiguous.iter().any(|(seen, _)| seen == name) {
+                            let mut names: Vec<String> = several
+                                .iter()
+                                .filter_map(|spec| spec_name(spec))
+                                .map(str::to_string)
+                                .collect();
+                            names.sort_unstable();
+                            found.ambiguous.push((name.clone(), names));
                         }
                     }
                 }
@@ -307,9 +327,47 @@ pub fn search<'a>(deferred: &'a [Value], query: &Query, limit: usize) -> Found<'
         }
         Query::Keywords { terms, required } => Found {
             tools: rank(deferred, terms, required, limit),
-            missing: Vec::new(),
+            ..Found::default()
         },
     }
+}
+
+/// The deferred tools `asked` can mean, case aside: the one of that full
+/// name, else every one whose short name it is (an MCP tool's name on its
+/// server, as the catalog lists it).
+fn resolve<'a>(deferred: &'a [Value], asked: &str) -> Vec<&'a Value> {
+    let named =
+        |spec: &&Value, matches: &dyn Fn(&str) -> bool| spec_name(spec).is_some_and(matches);
+    if let Some(spec) = deferred
+        .iter()
+        .find(|spec| named(spec, &|name| name.eq_ignore_ascii_case(asked)))
+    {
+        return vec![spec];
+    }
+    deferred
+        .iter()
+        .filter(|spec| named(spec, &|name| short_name(name).eq_ignore_ascii_case(asked)))
+        .collect()
+}
+
+/// A deferred tool's server, `None` for a built-in.
+fn server_of(name: &str) -> Option<&str> {
+    crate::mcp::parse_wire_name(name).map(|(server, _)| server)
+}
+
+/// A deferred tool's name in the catalog: an MCP tool's name on its server,
+/// a built-in's own.
+fn short_name(name: &str) -> &str {
+    crate::mcp::parse_wire_name(name).map_or(name, |(_, tool)| tool)
+}
+
+/// The full names nearest `asked`, a `select:` name no deferred tool has:
+/// the tools its words rank highest.
+fn nearest<'a>(deferred: &'a [Value], asked: &str) -> Vec<&'a str> {
+    rank(deferred, &split_words(asked), &[], NEAREST_NAMES)
+        .into_iter()
+        .filter_map(|spec| spec_name(spec))
+        .collect()
 }
 
 /// One tool as the ranking reads it.
@@ -317,19 +375,27 @@ struct Doc<'a> {
     spec: &'a Value,
     name: &'a str,
     name_words: Vec<String>,
+    server_words: Vec<String>,
     description_words: Vec<String>,
+    /// Whether the query's words are this tool's own name or full name, in
+    /// order: it ranks first.
+    exact: bool,
 }
 
 impl Doc<'_> {
-    /// How often `term` occurs, a name's words weighing [`NAME_WEIGHT`].
+    /// How often `term` occurs, a word of the tool's own name weighing
+    /// [`NAME_WEIGHT`] and one of its server's [`SERVER_WEIGHT`].
     fn frequency(&self, term: &str) -> usize {
         NAME_WEIGHT * occurrences(&self.name_words, term)
+            + SERVER_WEIGHT * occurrences(&self.server_words, term)
             + occurrences(&self.description_words, term)
     }
 
     /// The tool's length in the same weighting.
     fn length(&self) -> usize {
-        NAME_WEIGHT * self.name_words.len() + self.description_words.len()
+        NAME_WEIGHT * self.name_words.len()
+            + SERVER_WEIGHT * self.server_words.len()
+            + self.description_words.len()
     }
 }
 
@@ -360,15 +426,22 @@ fn rank<'a>(
             required
                 .iter()
                 .all(|word| lower.contains(word.as_str()))
-                .then(|| Doc {
-                    spec,
-                    name,
-                    name_words: split_words(name),
-                    description_words: split_words(
-                        spec.pointer("/function/description")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default(),
-                    ),
+                .then(|| {
+                    let name_words = split_words(short_name(name));
+                    let exact =
+                        !terms.is_empty() && (name_words == terms || split_words(name) == terms);
+                    Doc {
+                        spec,
+                        name,
+                        name_words,
+                        server_words: server_of(name).map(split_words).unwrap_or_default(),
+                        description_words: split_words(
+                            spec.pointer("/function/description")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default(),
+                        ),
+                        exact,
+                    }
                 })
         })
         .collect();
@@ -412,10 +485,15 @@ fn rank<'a>(
                     weight * frequency * (BM25_K1 + 1.0) / (frequency + norm)
                 })
                 .sum();
-            (score > 0.0).then_some((score, doc))
+            (doc.exact || score > 0.0).then_some((score, doc))
         })
         .collect();
-    scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.name.cmp(b.1.name)));
+    scored.sort_by(|a, b| {
+        b.1.exact
+            .cmp(&a.1.exact)
+            .then_with(|| b.0.total_cmp(&a.0))
+            .then_with(|| a.1.name.cmp(b.1.name))
+    });
     scored
         .into_iter()
         .take(limit)
@@ -488,10 +566,13 @@ pub fn catalog_budget(window: Option<usize>) -> usize {
     })
 }
 
-/// The catalog section of the `<system-reminder>`: [`CATALOG_HEADER`] over
-/// the deferred tools' names, one a line, sorted. Over `budget` characters
-/// a server's names give way to one line for the server, largest first;
-/// the built-ins keep theirs. Empty when nothing is deferred.
+/// The catalog section of the `<system-reminder>`: [`CATALOG_HEADER`] (and
+/// [`CATALOG_MCP_NAMES`] when it lists an MCP tool) over one line a group,
+/// `group: name, name`, the built-ins first under [`BUILTIN_GROUP`], then
+/// each server by name with its tools' short names, sorted. Over `budget`
+/// characters a server's line gives way to its count and the search that
+/// finds its tools, largest server first, wherever that line is shorter;
+/// the built-ins keep their names. Empty when nothing is deferred.
 #[must_use]
 pub fn catalog_section(deferred: &[Value], budget: usize) -> String {
     let mut names: Vec<&str> = deferred.iter().filter_map(spec_name).collect();
@@ -500,58 +581,60 @@ pub fn catalog_section(deferred: &[Value], budget: usize) -> String {
     }
     names.sort_unstable();
     names.dedup();
-    // The servers, largest first: the order their names give way in.
-    let mut servers: Vec<(&str, usize)> = Vec::new();
-    for server in names
+    // Each group's short names, the built-ins (`None`) first, then the
+    // servers by name.
+    let mut groups: Vec<(Option<&str>, Vec<&str>)> = Vec::new();
+    for name in &names {
+        let server = server_of(name);
+        match groups.iter_mut().find(|(seen, _)| *seen == server) {
+            Some((_, shorts)) => shorts.push(short_name(name)),
+            None => groups.push((server, vec![short_name(name)])),
+        }
+    }
+    groups.sort_by(|a, b| a.0.cmp(&b.0));
+    let header = if groups.iter().any(|(server, _)| server.is_some()) {
+        format!("{CATALOG_HEADER} {CATALOG_MCP_NAMES}")
+    } else {
+        CATALOG_HEADER.to_string()
+    };
+    let mut lines: Vec<String> = groups
         .iter()
-        .filter_map(|name| crate::mcp::parse_wire_name(name).map(|(server, _)| server))
-    {
-        match servers.iter_mut().find(|(seen, _)| *seen == server) {
-            Some((_, count)) => *count += 1,
-            None => servers.push((server, 1)),
-        }
-    }
-    servers.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
-    let mut collapsed: Vec<&str> = Vec::new();
-    loop {
-        let section = render_catalog(&names, &servers, &collapsed);
+        .map(|(server, shorts)| {
+            format!("{}: {}", server.unwrap_or(BUILTIN_GROUP), shorts.join(", "))
+        })
+        .collect();
+    let render = |lines: &[String]| format!("{header}\n\n{}", lines.join("\n"));
+    // The servers, largest first: the order their lines give way in.
+    let mut order: Vec<usize> = (0..groups.len())
+        .filter(|&at| groups[at].0.is_some())
+        .collect();
+    order.sort_by(|&a, &b| {
+        groups[b]
+            .1
+            .len()
+            .cmp(&groups[a].1.len())
+            .then_with(|| groups[a].0.cmp(&groups[b].0))
+    });
+    let mut section = render(&lines);
+    for at in order {
         if section.chars().count() <= budget {
-            return section;
+            break;
         }
-        match servers
-            .iter()
-            .find(|(server, _)| !collapsed.contains(server))
-        {
-            Some((server, _)) => collapsed.push(server),
-            None => return section,
+        let (server, shorts) = &groups[at];
+        let shrunk = shrunk_line(server.unwrap_or_default(), shorts.len());
+        if shrunk.chars().count() < lines[at].chars().count() {
+            lines[at] = shrunk;
+            section = render(&lines);
         }
     }
+    section
 }
 
-fn render_catalog(names: &[&str], servers: &[(&str, usize)], collapsed: &[&str]) -> String {
-    let mut lines: Vec<String> = Vec::with_capacity(names.len());
-    let mut summarized: Vec<&str> = Vec::new();
-    for name in names {
-        let server = crate::mcp::parse_wire_name(name)
-            .map(|(server, _)| server)
-            .filter(|server| collapsed.contains(server));
-        match server {
-            Some(server) if summarized.contains(&server) => {}
-            Some(server) => {
-                summarized.push(server);
-                let count = servers
-                    .iter()
-                    .find(|(seen, _)| *seen == server)
-                    .map_or(0, |(_, count)| *count);
-                let noun = if count == 1 { "tool" } else { "tools" };
-                lines.push(format!(
-                    "{MCP_TOOL_PREFIX}{server}__* — {count} {noun}; {SERVER_SUMMARY_TAIL}"
-                ));
-            }
-            None => lines.push((*name).to_string()),
-        }
-    }
-    format!("{CATALOG_HEADER}\n\n{}", lines.join("\n"))
+/// A server's catalog line once its names no longer fit: how many tools it
+/// has and the search that finds them, in words every wire keeps.
+fn shrunk_line(server: &str, count: usize) -> String {
+    let noun = if count == 1 { "tool" } else { "tools" };
+    format!("{server}: {count} {noun} — find them with tool search \"+{server} …\"")
 }
 
 /// The `toolsearch` tool's spec.
@@ -640,19 +723,50 @@ pub fn answer(deferred: &[Value], call: &ToolCallRequest) -> ToolOutcome {
                 .clamp(1, MAX_RESULTS_CAP)
         });
     let found = search(deferred, &parse_query(query), limit);
+    let notes = select_notes(deferred, &found);
     if found.tools.is_empty() {
-        return ToolOutcome::error(NO_MATCH_DISPLAY).with_context(format!(
-            "No deferred tool matches \"{query}\". The system reminder lists every deferred \
-             tool by name; \"select:<name>\" loads one."
-        ));
+        let context = if notes.is_empty() {
+            format!(
+                "No deferred tool matches \"{query}\". The system reminder lists every \
+                 deferred tool by name; \"select:<name>\" loads one."
+            )
+        } else {
+            notes.join("\n")
+        };
+        return ToolOutcome::error(NO_MATCH_DISPLAY).with_context(context);
     }
     let mut context = format!("{}\n{CALL_USAGE}", functions_block(&found.tools));
-    if !found.missing.is_empty() {
-        context.push_str(&format!("\nNot found: {}.", found.missing.join(", ")));
+    for note in notes {
+        context.push('\n');
+        context.push_str(&note);
     }
     let count = found.tools.len();
     let noun = if count == 1 { "tool" } else { "tools" };
     ToolOutcome::ok(format!("Loaded {count} {noun}")).with_context(context)
+}
+
+/// What a `select:` search could not load, one line a name: a short name
+/// more than one server's tool has, with their full names, and a name no
+/// deferred tool has, with the nearest ones.
+fn select_notes(deferred: &[Value], found: &Found<'_>) -> Vec<String> {
+    let ambiguous = found.ambiguous.iter().map(|(asked, names)| {
+        format!(
+            "\"{asked}\" names more than one tool: {}. Select one by its full name.",
+            names.join(", ")
+        )
+    });
+    let missing = found.missing.iter().map(|asked| {
+        let nearest = nearest(deferred, asked);
+        if nearest.is_empty() {
+            format!("No deferred tool is named \"{asked}\".")
+        } else {
+            format!(
+                "No deferred tool is named \"{asked}\". Nearest names: {}.",
+                nearest.join(", ")
+            )
+        }
+    });
+    ambiguous.chain(missing).collect()
 }
 
 /// Why a `toolcall`'s arguments do not unwrap.
@@ -1532,6 +1646,61 @@ mod tests {
     }
 
     #[test]
+    fn select_takes_a_short_name_that_one_tool_has() {
+        let deferred = vec![
+            tool("mcp__gh__list_issues", "L"),
+            tool("mcp__gl__list_issues", "L"),
+            tool("mcp__gh__get_me", "Me"),
+            tool("bashwait", "Wait"),
+        ];
+        let found = search(
+            &deferred,
+            &parse_query("select:GET_ME,list_issues,mcp__gl__list_issues,bashwait,get_me"),
+            1,
+        );
+        assert_eq!(
+            found_names(&found),
+            ["mcp__gh__get_me", "mcp__gl__list_issues", "bashwait"]
+        );
+        assert_eq!(
+            found.ambiguous,
+            [(
+                "list_issues".to_string(),
+                vec![
+                    "mcp__gh__list_issues".to_string(),
+                    "mcp__gl__list_issues".to_string()
+                ]
+            )]
+        );
+        assert!(found.missing.is_empty());
+    }
+
+    #[test]
+    fn a_word_in_a_tools_own_name_outranks_its_servers_name() {
+        let deferred = vec![
+            tool("mcp__github__sync_repo", "Sync."),
+            tool("mcp__tools__github_sync", "Sync."),
+        ];
+        let found = search(&deferred, &parse_query("github"), DEFAULT_MAX_RESULTS);
+        assert_eq!(
+            found_names(&found),
+            ["mcp__tools__github_sync", "mcp__github__sync_repo"]
+        );
+    }
+
+    #[test]
+    fn a_query_that_is_a_tools_name_ranks_it_first() {
+        let deferred = vec![
+            tool("mcp__gh__show", "Me me me me me me."),
+            tool("mcp__gh__me", "Profile."),
+        ];
+        let found = search(&deferred, &parse_query("me"), DEFAULT_MAX_RESULTS);
+        assert_eq!(found_names(&found), ["mcp__gh__me", "mcp__gh__show"]);
+        let full = search(&deferred, &parse_query("mcp__gh__me"), DEFAULT_MAX_RESULTS);
+        assert_eq!(found_names(&full)[0], "mcp__gh__me");
+    }
+
+    #[test]
     fn a_name_hit_ranks_above_a_description_hit() {
         let deferred = vec![
             tool("mcp__gh__get_file", "Get a file; mentions issues once."),
@@ -1593,21 +1762,31 @@ mod tests {
     // --- the catalog ---
 
     #[test]
-    fn the_catalog_lists_every_name_sorted_under_its_header() {
+    fn the_catalog_groups_short_names_under_their_server() {
         let deferred = vec![
             tool("mcp__b__x", "X"),
             tool("bashwait", "Wait"),
             tool("mcp__a__y", "Y"),
+            tool("bashkill", "Kill"),
+            tool("mcp__a__w", "W"),
         ];
         assert_eq!(
             catalog_section(&deferred, CATALOG_MAX_CHARS),
-            format!("{CATALOG_HEADER}\n\nbashwait\nmcp__a__y\nmcp__b__x")
+            format!(
+                "{CATALOG_HEADER} {CATALOG_MCP_NAMES}\n\n\
+                 {BUILTIN_GROUP}: bashkill, bashwait\na: w, y\nb: x"
+            )
+        );
+        // With no MCP tool, no word of their full names.
+        assert_eq!(
+            catalog_section(&[tool("bashwait", "Wait")], CATALOG_MAX_CHARS),
+            format!("{CATALOG_HEADER}\n\n{BUILTIN_GROUP}: bashwait")
         );
         assert_eq!(catalog_section(&[], CATALOG_MAX_CHARS), "");
     }
 
     #[test]
-    fn over_budget_the_largest_server_shrinks_to_one_line_first() {
+    fn over_budget_the_largest_server_shrinks_to_its_count_and_search_first() {
         let mut deferred = vec![tool("bashwait", "Wait")];
         deferred.extend((0..20).map(|i| tool(&format!("mcp__big__tool_{i:02}"), "Big")));
         deferred.extend((0..2).map(|i| tool(&format!("mcp__small__tool_{i}"), "Small")));
@@ -1616,18 +1795,18 @@ mod tests {
         assert_eq!(
             shrunk,
             format!(
-                "{CATALOG_HEADER}\n\nbashwait\n\
-                 mcp__big__* — 20 tools; load them with tool search\n\
-                 mcp__small__tool_0\nmcp__small__tool_1"
+                "{CATALOG_HEADER} {CATALOG_MCP_NAMES}\n\n{BUILTIN_GROUP}: bashwait\n\
+                 big: 20 tools — find them with tool search \"+big …\"\n\
+                 small: tool_0, tool_1"
             )
         );
         let tight = catalog_section(&deferred, 10);
         assert_eq!(
             tight,
             format!(
-                "{CATALOG_HEADER}\n\nbashwait\n\
-                 mcp__big__* — 20 tools; load them with tool search\n\
-                 mcp__small__* — 2 tools; load them with tool search"
+                "{CATALOG_HEADER} {CATALOG_MCP_NAMES}\n\n{BUILTIN_GROUP}: bashwait\n\
+                 big: 20 tools — find them with tool search \"+big …\"\n\
+                 small: tool_0, tool_1"
             )
         );
     }
@@ -1693,22 +1872,40 @@ mod tests {
     }
 
     #[test]
-    fn a_search_names_what_select_did_not_find() {
-        let deferred = vec![tool("mcp__gh__list_issues", "List issues.")];
+    fn a_search_says_what_select_could_not_load_and_the_nearest_names() {
+        let deferred = vec![
+            tool("mcp__gh__list_issues", "List issues."),
+            tool("mcp__gh__get_issue", "Get an issue."),
+            tool("mcp__gl__list_issues", "List issues."),
+            tool("mcp__gh__get_me", "Who am I."),
+        ];
         let partial = answer(
             &deferred,
             &call(
                 TOOL_SEARCH_NAME,
-                r#"{"query":"select:mcp__gh__list_issues,mcp__gh__nope"}"#,
+                r#"{"query":"select:get_me,list_issue,list_issues"}"#,
             ),
         );
         assert!(partial.ok);
+        let text = partial.context.expect("the model reads it");
         assert!(
-            partial
-                .context
-                .as_deref()
-                .is_some_and(|text| text.ends_with("Not found: mcp__gh__nope."))
+            text.ends_with(
+                "\n\"list_issues\" names more than one tool: mcp__gh__list_issues, \
+                 mcp__gl__list_issues. Select one by its full name.\n\
+                 No deferred tool is named \"list_issue\". Nearest names: \
+                 mcp__gh__list_issues, mcp__gl__list_issues, mcp__gh__get_issue."
+            ),
+            "{text}"
         );
+
+        let none = answer(
+            &deferred,
+            &call(TOOL_SEARCH_NAME, r#"{"query":"select:list_issues"}"#),
+        );
+        assert!(!none.ok);
+        assert_eq!(none.output, NO_MATCH_DISPLAY);
+        let text = none.context.expect("the model reads why");
+        assert!(text.contains("names more than one tool"), "{text}");
     }
 
     #[test]

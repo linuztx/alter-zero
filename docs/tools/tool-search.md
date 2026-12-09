@@ -11,12 +11,13 @@ cannot serve: the session's first, the first after a compaction, after the
 cache expires, and every request to a host with no cache at all.
 
 Tool search sends a tool's **name** instead, and its schema only once the
-model asks for it. The same session's tool definitions drop to **4,486
-tokens (−85 %)**: the eager tools, a `toolsearch` tool (117), a `toolcall`
-tool (77) and a catalog of names (876). Loading two tools for the first time
+model asks for it. The same session's tool definitions drop to **4,119
+tokens (−86 %)**: the eager tools, a `toolsearch` tool (117), a `toolcall`
+tool (77) and a catalog of names (513). Loading two tools for the first time
 costs ~840 tokens once, and one extra model round trip. On the two wires
 that load a tool themselves, the Messages API and the ChatGPT backend, the
-model then calls it by its own name and `toolcall` is not sent at all
+model then calls it by its own name, `toolcall` is not sent at all and the
+follow-up built-ins are deferred too: **about 2,900 tokens (−90 %)**
 (*Native loading*).
 
 Code: `src/llm/tool_search.rs` (the pure core: the plan, the query, the
@@ -155,20 +156,26 @@ native loading to the bridge changes nothing in the reminder:
 ```
 Deferred tools — listed by name; their schemas are not loaded. Load one with
 tool search (query "select:<name>[,<name>…]", or keywords) before calling it.
+An MCP tool's full name is mcp__<server>__<tool>; select takes either name.
 
-agentkill
-…
-mcp__github__add_issue_comment
-…
+built-in: agentkill, agentlist, agentoutput, agentsend, bashkill, …
+github: actions_get, actions_list, add_issue_comment, …
 ```
 
-One name a line, sorted, so the section is byte-stable for a given set. Over
-its budget (`tool_search::catalog_budget`: 5 % of the window, at most 16,000
-characters — about 4,000 tokens — hermes' figure) a server's names give way
-to **one line for the server** (`mcp__github__* — 96 tools; load them with
-tool search`), largest server first, until it fits; the built-ins always keep
-their names. A name the catalog does not show is still found by a keyword
-search, which reads the live set.
+**One line a group**: the built-ins first (`built-in`, `BUILTIN_GROUP`),
+then each server by name, its tools by their **short names** (the name on
+the server, `add_issue_comment`, without the `mcp__github__` every one of
+them shares), sorted, so the section is byte-stable for a given set. The
+MCP sentence (`CATALOG_MCP_NAMES`) is there only when an MCP tool is. With
+GitHub's 96 tools the section is 513 tokens where one full name a line was
+853; opencode lists its tools by namespace for the same reason. Over its
+budget (`tool_search::catalog_budget`: 5 % of
+the window, at most 16,000 characters — about 4,000 tokens — hermes'
+figure) a server's line gives way to **its count and the search that finds
+its tools** (`github: 96 tools — find them with tool search "+github …"`),
+largest server first, until it fits, and only where that line is the
+shorter; the built-ins always keep their names. A name the catalog does not
+show is still found by a keyword search, which reads the live set.
 
 ## `toolsearch`
 
@@ -179,12 +186,22 @@ search, which reads the live set.
 ```
 
 - `select:a,b` loads exactly those names (case-insensitive), in that order.
+  A name is a full name or, as the catalog lists it, a **short name**: an
+  MCP tool's name on its server (`select:list_issues`). A short name two
+  servers' tools share loads neither; the answer names both full names to
+  choose from.
 - Otherwise the words rank every deferred tool (`tool_search::search`):
-  BM25 over its name split into words (`list_issues` → `list`, `issues`) and
-  its description, a name hit weighing three times a description hit, so
-  `issues` finds `list_issues` before a tool that only mentions issues. A
-  word written `+word` must appear in the name: `+github comment` searches
-  GitHub's tools for comments. `max_results` defaults to 5, at most 20.
+  BM25 over its name split into words (`list_issues` → `list`, `issue`,
+  a camel-case step and a plural folded too), its server's name and its
+  description, a word weighing 3 in the tool's own name, 2 in its server's
+  and 1 in its description, so `issues` finds `list_issues` before a tool
+  that only mentions issues, and `github` finds `github_sync` before every
+  tool of a server named `github`. A query that is a tool's own or full
+  name, word for word, ranks that tool first. A word of three letters or
+  more also matches a longer word it begins (`repo` finds `repository`). A
+  word written `+word` must appear in the full name: `+github comment`
+  searches GitHub's tools for comments. `max_results` defaults to 5, at
+  most 20.
 - The answer is the tools' schemas, one `<function>` element each — the
   shape Claude Code's own search answers in — followed by how to call them
   through the bridge. A native wire sends neither: it renders the same
@@ -194,12 +211,18 @@ search, which reads the live set.
   <functions>
   <function>{"description":"List issues in a GitHub repository…","name":"mcp__github__list_issues","parameters":{…}}</function>
   </functions>
-  Call a loaded tool through toolcall: {"name": "<tool>", "arguments": {…}}.
+  Call a loaded tool through toolcall by its full name: {"name": "<tool>", "arguments": {…}}.
   ```
 
-  A name `select:` does not know, or a search with no hit, says so and
-  points at the catalog. Nothing runs, so there is no permission gate, as
-  for `skill`.
+  What `select:` could not load follows, a line a name: `"list_issues"
+  names more than one tool: mcp__github__list_issues,
+  mcp__gitlab__list_issues. Select one by its full name.`, or `No deferred
+  tool is named "list_issue". Nearest names: mcp__github__list_issues, …`,
+  the three tools its words rank highest. A search that loads nothing fails
+  with those lines, or, for keywords, by pointing at the catalog. On a
+  native wire a search that loaded something answers with its loads alone,
+  so the lines reach the model only when nothing loaded (*Native loading*).
+  Nothing runs, so there is no permission gate, as for `skill`.
 - The cell is `● ToolSearch(select:mcp__github__list_issues)` over `⎿
   Loaded 1 tool`, or `⎿  No matching tools`; the schemas are what the model
   reads (`ToolOutcome::context`), never what the transcript shows.
