@@ -1,0 +1,1313 @@
+//! Deferred tools — tool search's pure core (`docs/tools/tool-search.md`).
+//!
+//! A request can carry a tool's **name** instead of its schema: the plan
+//! ([`plan`]) splits the assembled tool set into the tools sent whole and the
+//! ones deferred, the catalog ([`catalog_section`]) names the deferred ones in
+//! the `<system-reminder>`, `toolsearch` ([`answer`]) hands their schemas to
+//! the model at the conversation's frontier, and `toolcall` carries a call to
+//! one, which the agent loop unwraps ([`unwrap_call`]) before anything else
+//! reads it. Nothing here touches a provider: every wire carries the two
+//! tools as plain function tools.
+
+use serde::Deserialize;
+use serde_json::value::RawValue;
+use serde_json::{Value, json};
+
+use super::tools::{ToolCallRequest, ToolOutcome, function_spec};
+use crate::mcp::MCP_TOOL_PREFIX;
+
+/// The search tool's wire name. Not `tool_search`, which the Responses wires
+/// of OpenAI and xAI reserve for their own native search.
+pub const TOOL_SEARCH_NAME: &str = "toolsearch";
+/// The search tool's display name, on its cell's header.
+pub const TOOL_SEARCH_DISPLAY: &str = "ToolSearch";
+/// The bridge's wire name: a deferred tool is called through it.
+pub const TOOL_CALL_NAME: &str = "toolcall";
+/// The bridge's display name — seen only on a call the loop could not unwrap.
+pub const TOOL_CALL_DISPLAY: &str = "ToolCall";
+
+/// `auto` turns tool search on when the MCP tools' schemas take at least
+/// this share of the model's context window, in percent.
+pub const AUTO_WINDOW_PERCENT: usize = 10;
+/// The MCP schemas' size, in tokens, that turns `auto` on when the window
+/// is unknown.
+pub const AUTO_FALLBACK_TOKENS: usize = 10_000;
+/// How many tools a keyword search loads when the model names no number.
+pub const DEFAULT_MAX_RESULTS: usize = 5;
+/// The most tools one keyword search loads.
+pub const MAX_RESULTS_CAP: usize = 20;
+/// The catalog's share of the context window, in percent, before a server's
+/// names give way to one line for the server.
+pub const CATALOG_WINDOW_PERCENT: usize = 5;
+/// The catalog's ceiling in characters — about 4,000 tokens.
+pub const CATALOG_MAX_CHARS: usize = 16_000;
+
+/// The catalog's opening line: what the names are and what to do with one.
+pub const CATALOG_HEADER: &str = "Deferred tools — listed by name; their schemas are not loaded. \
+Load one with toolsearch (query \"select:<name>[,<name>…]\", or keywords), then call it through \
+toolcall.";
+
+/// The line under a search's schemas: how a loaded tool is called.
+pub const CALL_USAGE: &str =
+    "Call a loaded tool through toolcall: {\"name\": \"<tool>\", \"arguments\": {…}}.";
+
+/// The search cell's row when it loaded nothing.
+pub const NO_MATCH_DISPLAY: &str = "No matching tools";
+
+/// What `toolsearch` says to a call with no query.
+const MISSING_QUERY: &str =
+    "toolsearch needs a query: \"select:<name>,<name>\" to load tools by name, or keywords";
+
+/// `toolsearch`'s description and parameters: short, since every word rides
+/// in every request that offers it.
+const SEARCH_DESCRIPTION: &str = "Load the schemas of deferred tools so you can call them through \
+toolcall. The system reminder lists every deferred tool by name.";
+const QUERY_DESCRIPTION: &str =
+    "\"select:<name>,<name>\" loads those tools; otherwise keywords, a +word required in the name.";
+const MAX_RESULTS_DESCRIPTION: &str = "How many tools a keyword search loads (default 5).";
+
+/// `toolcall`'s description and parameters.
+const CALL_DESCRIPTION: &str = "Call a deferred tool whose schema toolsearch loaded.";
+const CALL_NAME_DESCRIPTION: &str = "The deferred tool's name.";
+const CALL_ARGUMENTS_DESCRIPTION: &str = "The tool's arguments, as its schema describes.";
+
+/// A server's line once its names no longer fit the catalog's budget.
+const SERVER_SUMMARY_TAIL: &str = "search them with toolsearch";
+
+/// How much a word in a tool's name outweighs one in its description.
+const NAME_WEIGHT: usize = 3;
+/// BM25's term-saturation and length-normalisation constants.
+const BM25_K1: f64 = 1.2;
+const BM25_B: f64 = 0.75;
+/// A query word this long matches a longer word it begins (`repo` finds
+/// `repository`); a shorter one must match whole.
+const PREFIX_MIN_CHARS: usize = 3;
+
+/// Whether tool search runs: the `/settings` **Tool search** row, seeded
+/// from `ALTER_ZERO_TOOL_SEARCH`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Mode {
+    /// On when the MCP tools' schemas are large for the window.
+    #[default]
+    Auto,
+    /// Defer whatever the plan can.
+    On,
+    /// Send every schema whole.
+    Off,
+}
+
+impl Mode {
+    /// The mode a setting or variable spells, case-insensitively; `true`
+    /// and `1` read as `on`, `false` and `0` as `off`.
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "auto" => Some(Self::Auto),
+            "on" | "true" | "1" => Some(Self::On),
+            "off" | "false" | "0" => Some(Self::Off),
+            _ => None,
+        }
+    }
+
+    /// The mode as the settings row shows it.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::On => "on",
+            Self::Off => "off",
+        }
+    }
+}
+
+/// Whether `name` is a follow-up built-in: deferred whenever tool search is
+/// on, never a reason to turn it on. Each is pointed at by another tool's
+/// result when it is needed; a tool the model must think of on its own is
+/// never one of them (`docs/tools/tool-search.md` *What is deferred*).
+#[must_use]
+pub fn is_deferrable_builtin(name: &str) -> bool {
+    use super::tools::{
+        BASH_KILL_TOOL, BASH_LIST_TOOL, BASH_SEND_TOOL, BASH_WAIT_TOOL, POWERSHELL_KILL_TOOL,
+        POWERSHELL_LIST_TOOL, POWERSHELL_WAIT_TOOL,
+    };
+    matches!(
+        name,
+        BASH_SEND_TOOL
+            | BASH_WAIT_TOOL
+            | BASH_KILL_TOOL
+            | BASH_LIST_TOOL
+            | POWERSHELL_WAIT_TOOL
+            | POWERSHELL_KILL_TOOL
+            | POWERSHELL_LIST_TOOL
+            | crate::tasks::TASK_GET_TOOL
+            | crate::tasks::TASK_LIST_TOOL
+            | super::imagegen::IMAGEGEN_TOOL_NAME
+    ) || super::tools::is_agent_companion(name)
+}
+
+/// Whether a tool is deferred once tool search is on.
+fn is_deferred_name(name: &str) -> bool {
+    crate::mcp::is_mcp_tool(name) || is_deferrable_builtin(name)
+}
+
+/// The tool set split in two: what every request sends whole, and what it
+/// names in the catalog instead.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Plan {
+    /// Sent whole, in the assembled order, with `toolsearch` and `toolcall`
+    /// last when anything is deferred.
+    pub eager: Vec<Value>,
+    /// Named in the catalog, loaded by `toolsearch`.
+    pub deferred: Vec<Value>,
+}
+
+/// Split `specs` under `mode`, for a model whose window is `window` tokens.
+/// `auto` counts only the MCP tools against [`AUTO_WINDOW_PERCENT`] of the
+/// window ([`AUTO_FALLBACK_TOKENS`] when it is unknown): the follow-up
+/// built-ins ride tool search once it is on, and never turn it on.
+#[must_use]
+pub fn plan(specs: Vec<Value>, mode: Mode, window: Option<usize>) -> Plan {
+    let on = match mode {
+        Mode::Off => false,
+        Mode::On => true,
+        Mode::Auto => {
+            let mcp_tokens: usize = specs
+                .iter()
+                .filter(|spec| spec_name(spec).is_some_and(crate::mcp::is_mcp_tool))
+                .map(|spec| crate::tokens::estimate(&spec.to_string()))
+                .sum();
+            let threshold = window.map_or(AUTO_FALLBACK_TOKENS, |w| w * AUTO_WINDOW_PERCENT / 100);
+            mcp_tokens > 0 && mcp_tokens >= threshold
+        }
+    };
+    if !on {
+        return Plan {
+            eager: specs,
+            deferred: Vec::new(),
+        };
+    }
+    let (deferred, mut eager): (Vec<Value>, Vec<Value>) = specs
+        .into_iter()
+        .partition(|spec| spec_name(spec).is_some_and(is_deferred_name));
+    if !deferred.is_empty() {
+        eager.push(search_spec());
+        eager.push(call_spec());
+    }
+    Plan { eager, deferred }
+}
+
+/// A function spec's name (`{"type":"function","function":{"name":…}}`).
+#[must_use]
+pub fn spec_name(spec: &Value) -> Option<&str> {
+    spec.pointer("/function/name").and_then(Value::as_str)
+}
+
+/// What a `toolsearch` query asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Query {
+    /// `select:a,b` — exactly these names, in this order.
+    Select(Vec<String>),
+    /// Words to rank by, and words a name must contain (`+word`).
+    Keywords {
+        /// Ranked over names and descriptions.
+        terms: Vec<String>,
+        /// Each must appear in the tool's name.
+        required: Vec<String>,
+    },
+}
+
+/// Read a `toolsearch` query.
+#[must_use]
+pub fn parse_query(query: &str) -> Query {
+    const SELECT: &str = "select:";
+    let query = query.trim();
+    if let Some(rest) = query
+        .get(..SELECT.len())
+        .filter(|head| head.eq_ignore_ascii_case(SELECT))
+        .map(|_| &query[SELECT.len()..])
+    {
+        return Query::Select(
+            rest.split(',')
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .map(str::to_string)
+                .collect(),
+        );
+    }
+    let mut terms = Vec::new();
+    let mut required = Vec::new();
+    for word in query.split_whitespace() {
+        match word.strip_prefix('+') {
+            Some(part) if !part.is_empty() => required.push(part.to_ascii_lowercase()),
+            _ => terms.extend(split_words(word)),
+        }
+    }
+    Query::Keywords { terms, required }
+}
+
+/// What a search found: the tools, and the `select:` names it did not know.
+#[derive(Debug, Default, PartialEq)]
+pub struct Found<'a> {
+    /// The tools, best first.
+    pub tools: Vec<&'a Value>,
+    /// The names `select:` asked for that no deferred tool has.
+    pub missing: Vec<String>,
+}
+
+/// Run `query` over the `deferred` specs, keeping at most `limit` of a
+/// keyword search's hits.
+#[must_use]
+pub fn search<'a>(deferred: &'a [Value], query: &Query, limit: usize) -> Found<'a> {
+    match query {
+        Query::Select(names) => {
+            let mut found = Found::default();
+            for name in names {
+                let hit = deferred.iter().find(|spec| {
+                    spec_name(spec).is_some_and(|candidate| candidate.eq_ignore_ascii_case(name))
+                });
+                match hit {
+                    Some(spec) => {
+                        if !found.tools.iter().any(|seen| std::ptr::eq(*seen, spec)) {
+                            found.tools.push(spec);
+                        }
+                    }
+                    None => {
+                        if !found.missing.contains(name) {
+                            found.missing.push(name.clone());
+                        }
+                    }
+                }
+            }
+            found
+        }
+        Query::Keywords { terms, required } => Found {
+            tools: rank(deferred, terms, required, limit),
+            missing: Vec::new(),
+        },
+    }
+}
+
+/// One tool as the ranking reads it.
+struct Doc<'a> {
+    spec: &'a Value,
+    name: &'a str,
+    name_words: Vec<String>,
+    description_words: Vec<String>,
+}
+
+impl Doc<'_> {
+    /// How often `term` occurs, a name's words weighing [`NAME_WEIGHT`].
+    fn frequency(&self, term: &str) -> usize {
+        NAME_WEIGHT * occurrences(&self.name_words, term)
+            + occurrences(&self.description_words, term)
+    }
+
+    /// The tool's length in the same weighting.
+    fn length(&self) -> usize {
+        NAME_WEIGHT * self.name_words.len() + self.description_words.len()
+    }
+}
+
+fn occurrences(words: &[String], term: &str) -> usize {
+    words
+        .iter()
+        .filter(|word| {
+            word.as_str() == term
+                || (term.chars().count() >= PREFIX_MIN_CHARS && word.starts_with(term))
+        })
+        .count()
+}
+
+/// BM25 over the tools whose names hold every `required` word: the best
+/// `limit` with any hit, ties by name. With no words to rank by, the
+/// required words alone pick the tools, in name order.
+fn rank<'a>(
+    deferred: &'a [Value],
+    terms: &[String],
+    required: &[String],
+    limit: usize,
+) -> Vec<&'a Value> {
+    let docs: Vec<Doc<'a>> = deferred
+        .iter()
+        .filter_map(|spec| {
+            let name = spec_name(spec)?;
+            let lower = name.to_ascii_lowercase();
+            required
+                .iter()
+                .all(|word| lower.contains(word.as_str()))
+                .then(|| Doc {
+                    spec,
+                    name,
+                    name_words: split_words(name),
+                    description_words: split_words(
+                        spec.pointer("/function/description")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default(),
+                    ),
+                })
+        })
+        .collect();
+    let mut terms: Vec<&str> = terms.iter().map(String::as_str).collect();
+    terms.sort_unstable();
+    terms.dedup();
+    if terms.is_empty() {
+        if required.is_empty() {
+            return Vec::new();
+        }
+        let mut docs = docs;
+        docs.sort_by(|a, b| a.name.cmp(b.name));
+        return docs.into_iter().take(limit).map(|doc| doc.spec).collect();
+    }
+    let (count, average) = {
+        let total: usize = docs.iter().map(Doc::length).sum();
+        let count = docs.len() as f64;
+        let average = if total == 0 {
+            1.0
+        } else {
+            total as f64 / count
+        };
+        (count, average)
+    };
+    let weights: Vec<f64> = terms
+        .iter()
+        .map(|term| {
+            let holding = docs.iter().filter(|doc| doc.frequency(term) > 0).count() as f64;
+            (1.0 + (count - holding + 0.5) / (holding + 0.5)).ln()
+        })
+        .collect();
+    let mut scored: Vec<(f64, &Doc<'a>)> = docs
+        .iter()
+        .filter_map(|doc| {
+            let norm = BM25_K1 * (1.0 - BM25_B + BM25_B * doc.length() as f64 / average);
+            let score: f64 = terms
+                .iter()
+                .zip(&weights)
+                .map(|(term, weight)| {
+                    let frequency = doc.frequency(term) as f64;
+                    weight * frequency * (BM25_K1 + 1.0) / (frequency + norm)
+                })
+                .sum();
+            (score > 0.0).then_some((score, doc))
+        })
+        .collect();
+    scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.name.cmp(b.1.name)));
+    scored
+        .into_iter()
+        .take(limit)
+        .map(|(_, doc)| doc.spec)
+        .collect()
+}
+
+/// The words a name or description is searched by: split at anything not a
+/// letter or digit and at a lower-to-upper case step, lower-cased, a plural
+/// folded to its singular, one-letter words dropped.
+#[must_use]
+pub fn split_words(text: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut current = String::new();
+    let mut after_lower = false;
+    for ch in text.chars() {
+        if ch.is_alphanumeric() {
+            if ch.is_uppercase() && after_lower {
+                push_word(&mut words, &mut current);
+            }
+            after_lower = ch.is_lowercase() || ch.is_numeric();
+            current.extend(ch.to_lowercase());
+        } else {
+            push_word(&mut words, &mut current);
+            after_lower = false;
+        }
+    }
+    push_word(&mut words, &mut current);
+    words
+}
+
+fn push_word(words: &mut Vec<String>, current: &mut String) {
+    if current.chars().nth(1).is_some() {
+        words.push(singular(current));
+    }
+    current.clear();
+}
+
+/// A plural folded to its singular, closely enough that a query and a
+/// description meet: `repositories` → `repository`, `branches` → `branch`,
+/// `issues` → `issue`; `status`, `analysis` and `process` stay whole.
+fn singular(word: &str) -> String {
+    if let Some(stem) = word.strip_suffix("ies").filter(|stem| stem.len() > 1) {
+        return format!("{stem}y");
+    }
+    for suffix in ["ches", "shes", "sses", "xes"] {
+        if word.len() > suffix.len() + 1 && word.ends_with(suffix) {
+            return word[..word.len() - 2].to_string();
+        }
+    }
+    if word.len() > 3
+        && word.ends_with('s')
+        && !["ss", "us", "is"]
+            .iter()
+            .any(|ending| word.ends_with(ending))
+    {
+        return word[..word.len() - 1].to_string();
+    }
+    word.to_string()
+}
+
+/// The catalog's character budget for a model whose window is `window`
+/// tokens: [`CATALOG_WINDOW_PERCENT`] of it, at most [`CATALOG_MAX_CHARS`],
+/// which is also the budget when the window is unknown.
+#[must_use]
+pub fn catalog_budget(window: Option<usize>) -> usize {
+    window.map_or(CATALOG_MAX_CHARS, |window| {
+        (window * crate::skills::CHARS_PER_TOKEN * CATALOG_WINDOW_PERCENT / 100)
+            .min(CATALOG_MAX_CHARS)
+    })
+}
+
+/// The catalog section of the `<system-reminder>`: [`CATALOG_HEADER`] over
+/// the deferred tools' names, one a line, sorted. Over `budget` characters
+/// a server's names give way to one line for the server, largest first;
+/// the built-ins keep theirs. Empty when nothing is deferred.
+#[must_use]
+pub fn catalog_section(deferred: &[Value], budget: usize) -> String {
+    let mut names: Vec<&str> = deferred.iter().filter_map(spec_name).collect();
+    if names.is_empty() {
+        return String::new();
+    }
+    names.sort_unstable();
+    names.dedup();
+    // The servers, largest first: the order their names give way in.
+    let mut servers: Vec<(&str, usize)> = Vec::new();
+    for server in names
+        .iter()
+        .filter_map(|name| crate::mcp::parse_wire_name(name).map(|(server, _)| server))
+    {
+        match servers.iter_mut().find(|(seen, _)| *seen == server) {
+            Some((_, count)) => *count += 1,
+            None => servers.push((server, 1)),
+        }
+    }
+    servers.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+    let mut collapsed: Vec<&str> = Vec::new();
+    loop {
+        let section = render_catalog(&names, &servers, &collapsed);
+        if section.chars().count() <= budget {
+            return section;
+        }
+        match servers
+            .iter()
+            .find(|(server, _)| !collapsed.contains(server))
+        {
+            Some((server, _)) => collapsed.push(server),
+            None => return section,
+        }
+    }
+}
+
+fn render_catalog(names: &[&str], servers: &[(&str, usize)], collapsed: &[&str]) -> String {
+    let mut lines: Vec<String> = Vec::with_capacity(names.len());
+    let mut summarized: Vec<&str> = Vec::new();
+    for name in names {
+        let server = crate::mcp::parse_wire_name(name)
+            .map(|(server, _)| server)
+            .filter(|server| collapsed.contains(server));
+        match server {
+            Some(server) if summarized.contains(&server) => {}
+            Some(server) => {
+                summarized.push(server);
+                let count = servers
+                    .iter()
+                    .find(|(seen, _)| *seen == server)
+                    .map_or(0, |(_, count)| *count);
+                let noun = if count == 1 { "tool" } else { "tools" };
+                lines.push(format!(
+                    "{MCP_TOOL_PREFIX}{server}__* — {count} {noun}; {SERVER_SUMMARY_TAIL}"
+                ));
+            }
+            None => lines.push((*name).to_string()),
+        }
+    }
+    format!("{CATALOG_HEADER}\n\n{}", lines.join("\n"))
+}
+
+/// The `toolsearch` tool's spec.
+#[must_use]
+pub fn search_spec() -> Value {
+    function_spec(
+        TOOL_SEARCH_NAME,
+        SEARCH_DESCRIPTION,
+        json!({
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": QUERY_DESCRIPTION},
+                "max_results": {"type": "integer", "description": MAX_RESULTS_DESCRIPTION},
+            },
+            "required": ["query"],
+        }),
+    )
+}
+
+/// The `toolcall` tool's spec.
+#[must_use]
+pub fn call_spec() -> Value {
+    function_spec(
+        TOOL_CALL_NAME,
+        CALL_DESCRIPTION,
+        json!({
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": CALL_NAME_DESCRIPTION},
+                "arguments": {"type": "object", "description": CALL_ARGUMENTS_DESCRIPTION},
+            },
+            "required": ["name", "arguments"],
+        }),
+    )
+}
+
+/// The `<functions>` block a search answers with: one `<function>` element
+/// per tool, its description, name and parameters as one line of JSON.
+#[must_use]
+pub fn functions_block(tools: &[&Value]) -> String {
+    let mut block = String::from("<functions>\n");
+    for spec in tools {
+        let function = json!({
+            "description": spec.pointer("/function/description").cloned().unwrap_or_else(|| json!("")),
+            "name": spec_name(spec).unwrap_or_default(),
+            "parameters": spec.pointer("/function/parameters").cloned().unwrap_or_else(|| json!({})),
+        });
+        block.push_str("<function>");
+        block.push_str(&function.to_string());
+        block.push_str("</function>\n");
+    }
+    block.push_str("</functions>");
+    block
+}
+
+/// Run a `toolsearch` call over the `deferred` specs: the schemas are what
+/// the model reads, `Loaded n tools` what its cell shows. Loading nothing
+/// fails, saying where the names are.
+#[must_use]
+pub fn answer(deferred: &[Value], call: &ToolCallRequest) -> ToolOutcome {
+    #[derive(Deserialize)]
+    struct Arguments {
+        query: Option<String>,
+        max_results: Option<Value>,
+    }
+    let arguments: Option<Arguments> = serde_json::from_str(&call.arguments).ok();
+    let query = arguments
+        .as_ref()
+        .and_then(|arguments| arguments.query.as_deref())
+        .map(str::trim)
+        .filter(|query| !query.is_empty());
+    let Some(query) = query else {
+        return ToolOutcome::error(MISSING_QUERY);
+    };
+    let limit = arguments
+        .as_ref()
+        .and_then(|arguments| arguments.max_results.as_ref())
+        .and_then(|value| {
+            value
+                .as_u64()
+                .or_else(|| value.as_str().and_then(|text| text.trim().parse().ok()))
+        })
+        .map_or(DEFAULT_MAX_RESULTS, |limit| {
+            usize::try_from(limit)
+                .unwrap_or(MAX_RESULTS_CAP)
+                .clamp(1, MAX_RESULTS_CAP)
+        });
+    let found = search(deferred, &parse_query(query), limit);
+    if found.tools.is_empty() {
+        return ToolOutcome::error(NO_MATCH_DISPLAY).with_context(format!(
+            "No deferred tool matches \"{query}\". The system reminder lists every deferred \
+             tool by name; \"select:<name>\" loads one."
+        ));
+    }
+    let mut context = format!("{}\n{CALL_USAGE}", functions_block(&found.tools));
+    if !found.missing.is_empty() {
+        context.push_str(&format!("\nNot found: {}.", found.missing.join(", ")));
+    }
+    let count = found.tools.len();
+    let noun = if count == 1 { "tool" } else { "tools" };
+    ToolOutcome::ok(format!("Loaded {count} {noun}")).with_context(context)
+}
+
+/// Why a `toolcall`'s arguments do not unwrap.
+enum BridgeFault {
+    /// Not `{"name": …, "arguments": …}` with a name.
+    Shape,
+    /// It names one of the two tool-search tools.
+    Recursive(String),
+    /// `arguments` is neither an object nor a string holding one.
+    Arguments,
+}
+
+/// A `toolcall`'s name and its inner arguments, verbatim.
+fn read_bridge(text: &str) -> Result<(String, String), BridgeFault> {
+    #[derive(Deserialize)]
+    struct Wrapper<'a> {
+        name: Option<String>,
+        #[serde(borrow)]
+        arguments: Option<&'a RawValue>,
+    }
+    let wrapper: Wrapper<'_> = serde_json::from_str(text.trim()).map_err(|_| BridgeFault::Shape)?;
+    let name = wrapper
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .ok_or(BridgeFault::Shape)?;
+    if name == TOOL_CALL_NAME || name == TOOL_SEARCH_NAME {
+        return Err(BridgeFault::Recursive(name.to_string()));
+    }
+    let arguments = match wrapper.arguments.map(|raw| raw.get().trim()) {
+        None | Some("null") => "{}".to_string(),
+        Some(raw) if raw.starts_with('{') => raw.to_string(),
+        Some(raw) if raw.starts_with('"') => {
+            let inner: String = serde_json::from_str(raw).map_err(|_| BridgeFault::Arguments)?;
+            let inner = inner.trim();
+            serde_json::from_str::<serde_json::Map<String, Value>>(inner)
+                .map_err(|_| BridgeFault::Arguments)?;
+            inner.to_string()
+        }
+        Some(_) => return Err(BridgeFault::Arguments),
+    };
+    Ok((name.to_string(), arguments))
+}
+
+/// The call a `toolcall` carries, with the wrapper's verbatim arguments —
+/// `None` for any other call, and for a `toolcall` that names no tool, names
+/// `toolcall` or `toolsearch`, or whose `arguments` are not an object (or a
+/// string holding one). The inner arguments are the model's own text, never
+/// re-serialised; absent, they are `{}`.
+#[must_use]
+pub fn unwrap_call(call: &ToolCallRequest) -> Option<(ToolCallRequest, String)> {
+    if call.name != TOOL_CALL_NAME {
+        return None;
+    }
+    let (name, arguments) = read_bridge(&call.arguments).ok()?;
+    Some((
+        ToolCallRequest {
+            id: call.id.clone(),
+            name,
+            arguments,
+        },
+        call.arguments.clone(),
+    ))
+}
+
+/// Why a `toolcall` could not be unwrapped — the error the model reads when
+/// the bridge itself runs.
+#[must_use]
+pub fn bridge_error(arguments: &str) -> String {
+    match read_bridge(arguments) {
+        Err(BridgeFault::Recursive(name)) if name == TOOL_SEARCH_NAME => {
+            "Call toolsearch directly, not through toolcall.".to_string()
+        }
+        Err(BridgeFault::Recursive(_)) => {
+            "toolcall can't call itself: put the deferred tool's name in \"name\".".to_string()
+        }
+        Err(BridgeFault::Arguments) => {
+            "toolcall's \"arguments\" must be a JSON object of the tool's arguments.".to_string()
+        }
+        Err(BridgeFault::Shape) | Ok(_) => {
+            "toolcall takes {\"name\": \"<tool>\", \"arguments\": {…}}: \
+             a deferred tool's name and its arguments."
+                .to_string()
+        }
+    }
+}
+
+/// The error a call to a tool in `specs` gets when its arguments lack a key
+/// its schema requires, with the schema in it, so a model that guessed the
+/// arguments from a name repairs the call in one round. `None` when nothing
+/// is missing or `specs` has no such tool.
+#[must_use]
+pub fn missing_required_error(specs: &[Value], call: &ToolCallRequest) -> Option<String> {
+    let spec = specs
+        .iter()
+        .find(|spec| spec_name(spec) == Some(call.name.as_str()))?;
+    let required = spec.pointer("/function/parameters/required")?.as_array()?;
+    let given: serde_json::Map<String, Value> =
+        serde_json::from_str(call.arguments.trim()).unwrap_or_default();
+    let missing: Vec<&str> = required
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|key| !given.contains_key(*key))
+        .collect();
+    if missing.is_empty() {
+        return None;
+    }
+    let noun = if missing.len() == 1 {
+        "argument"
+    } else {
+        "arguments"
+    };
+    Some(format!(
+        "Missing required {noun} for {}: {}. Its schema:\n{}",
+        call.name,
+        missing.join(", "),
+        functions_block(&[spec])
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::llm::tools::function_spec;
+    use serde_json::json;
+
+    fn tool(name: &str, description: &str) -> Value {
+        function_spec(
+            name,
+            description,
+            json!({"type": "object", "properties": {}}),
+        )
+    }
+
+    fn tool_requiring(name: &str, required: &[&str]) -> Value {
+        let properties: serde_json::Map<String, Value> = required
+            .iter()
+            .map(|key| ((*key).to_string(), json!({"type": "string"})))
+            .collect();
+        function_spec(
+            name,
+            "A tool with required arguments.",
+            json!({"type": "object", "properties": properties, "required": required}),
+        )
+    }
+
+    fn names(specs: &[Value]) -> Vec<&str> {
+        specs.iter().filter_map(spec_name).collect()
+    }
+
+    fn found_names<'a>(found: &Found<'a>) -> Vec<&'a str> {
+        found
+            .tools
+            .iter()
+            .filter_map(|spec| spec_name(spec))
+            .collect()
+    }
+
+    fn call(name: &str, arguments: &str) -> ToolCallRequest {
+        ToolCallRequest {
+            id: "call_1".to_string(),
+            name: name.to_string(),
+            arguments: arguments.to_string(),
+        }
+    }
+
+    /// An MCP tool whose schema is about `tokens` tokens.
+    fn mcp_tool_of(name: &str, tokens: usize) -> Value {
+        let mut description = String::new();
+        while crate::tokens::estimate(&tool(name, &description).to_string()) < tokens {
+            description.push_str("word ");
+        }
+        tool(name, &description)
+    }
+
+    fn tokens_of(spec: &Value) -> usize {
+        crate::tokens::estimate(&spec.to_string())
+    }
+
+    // --- the mode ---
+
+    #[test]
+    fn a_mode_reads_its_label_and_the_boolean_spellings() {
+        assert_eq!(Mode::parse("auto"), Some(Mode::Auto));
+        assert_eq!(Mode::parse(" ON "), Some(Mode::On));
+        assert_eq!(Mode::parse("off"), Some(Mode::Off));
+        assert_eq!(Mode::parse("true"), Some(Mode::On));
+        assert_eq!(Mode::parse("1"), Some(Mode::On));
+        assert_eq!(Mode::parse("false"), Some(Mode::Off));
+        assert_eq!(Mode::parse("0"), Some(Mode::Off));
+        assert_eq!(Mode::parse("sometimes"), None);
+        for mode in [Mode::Auto, Mode::On, Mode::Off] {
+            assert_eq!(Mode::parse(mode.label()), Some(mode));
+        }
+        assert_eq!(Mode::default(), Mode::Auto);
+    }
+
+    // --- the plan ---
+
+    #[test]
+    fn the_follow_up_builtins_are_deferrable_and_the_rest_are_not() {
+        for name in [
+            "bashsend",
+            "bashwait",
+            "bashkill",
+            "bashlist",
+            "powershellwait",
+            "powershellkill",
+            "powershelllist",
+            "agentsend",
+            "agentoutput",
+            "agentkill",
+            "agentlist",
+            "taskget",
+            "tasklist",
+            "imagegen",
+        ] {
+            assert!(is_deferrable_builtin(name), "{name} should be deferrable");
+        }
+        for name in [
+            "bash",
+            "powershell",
+            "read",
+            "write",
+            "edit",
+            "agent",
+            "askuserquestion",
+            "skill",
+            "taskcreate",
+            "taskupdate",
+            TOOL_SEARCH_NAME,
+            TOOL_CALL_NAME,
+            "mcp__github__list_issues",
+        ] {
+            assert!(!is_deferrable_builtin(name), "{name} should stay eager");
+        }
+    }
+
+    #[test]
+    fn off_keeps_every_tool_eager() {
+        let specs = vec![tool("bash", "Run"), tool("mcp__gh__list_issues", "List")];
+        let plan = plan(specs.clone(), Mode::Off, Some(1_000));
+        assert_eq!(plan.eager, specs);
+        assert!(plan.deferred.is_empty());
+    }
+
+    #[test]
+    fn on_defers_mcp_and_the_follow_up_builtins_and_appends_the_two_tools() {
+        let specs = vec![
+            tool("bash", "Run"),
+            tool("read", "Read"),
+            tool("bashwait", "Wait"),
+            tool("agentsend", "Send"),
+            tool("taskget", "Get"),
+            tool("taskupdate", "Update"),
+            tool("askuserquestion", "Ask"),
+            tool("mcp__gh__list_issues", "List"),
+        ];
+        let plan = plan(specs, Mode::On, None);
+        assert_eq!(
+            names(&plan.eager),
+            [
+                "bash",
+                "read",
+                "taskupdate",
+                "askuserquestion",
+                TOOL_SEARCH_NAME,
+                TOOL_CALL_NAME
+            ]
+        );
+        assert_eq!(
+            names(&plan.deferred),
+            ["bashwait", "agentsend", "taskget", "mcp__gh__list_issues"]
+        );
+        assert_eq!(plan.eager[4], search_spec());
+        assert_eq!(plan.eager[5], call_spec());
+    }
+
+    #[test]
+    fn on_with_nothing_to_defer_offers_no_search() {
+        let specs = vec![tool("bash", "Run"), tool("read", "Read")];
+        let plan = plan(specs.clone(), Mode::On, None);
+        assert_eq!(plan.eager, specs);
+        assert!(plan.deferred.is_empty());
+    }
+
+    #[test]
+    fn auto_turns_on_when_mcp_schemas_reach_a_tenth_of_the_window() {
+        let mcp = mcp_tool_of("mcp__gh__list_issues", 400);
+        let tokens = tokens_of(&mcp);
+        let specs = vec![tool("bash", "Run"), tool("bashwait", "Wait"), mcp];
+
+        let on = plan(specs.clone(), Mode::Auto, Some(tokens * 10));
+        assert_eq!(names(&on.deferred), ["bashwait", "mcp__gh__list_issues"]);
+
+        let off = plan(specs.clone(), Mode::Auto, Some(tokens * 10 + 10));
+        assert_eq!(off.eager, specs);
+        assert!(off.deferred.is_empty());
+    }
+
+    #[test]
+    fn auto_never_turns_on_for_the_builtins_alone() {
+        let specs = vec![
+            tool("bash", "Run"),
+            mcp_tool_of("bashsend", 600),
+            mcp_tool_of("agentoutput", 600),
+        ];
+        let plan = plan(specs.clone(), Mode::Auto, Some(100));
+        assert_eq!(plan.eager, specs);
+    }
+
+    #[test]
+    fn auto_with_an_unknown_window_uses_the_fallback() {
+        let small = vec![mcp_tool_of("mcp__gh__a", AUTO_FALLBACK_TOKENS / 2)];
+        assert!(plan(small, Mode::Auto, None).deferred.is_empty());
+        let large = vec![
+            mcp_tool_of("mcp__gh__a", AUTO_FALLBACK_TOKENS / 2),
+            mcp_tool_of("mcp__gh__b", AUTO_FALLBACK_TOKENS / 2 + 10),
+        ];
+        assert_eq!(
+            names(&plan(large, Mode::Auto, None).deferred),
+            ["mcp__gh__a", "mcp__gh__b"]
+        );
+    }
+
+    // --- the query and the ranking ---
+
+    #[test]
+    fn words_split_at_separators_and_case_steps_and_fold_plurals() {
+        assert_eq!(
+            split_words("mcp__github__listPullRequests"),
+            ["mcp", "github", "list", "pull", "request"]
+        );
+        assert_eq!(
+            split_words("Get a file's branches, repositories and status."),
+            ["get", "file", "branch", "repository", "and", "status"]
+        );
+    }
+
+    #[test]
+    fn a_query_reads_select_and_required_words() {
+        assert_eq!(
+            parse_query(" select: mcp__gh__a , mcp__gh__b,, "),
+            Query::Select(vec!["mcp__gh__a".to_string(), "mcp__gh__b".to_string()])
+        );
+        assert_eq!(
+            parse_query("SELECT:x"),
+            Query::Select(vec!["x".to_string()])
+        );
+        assert_eq!(
+            parse_query("+slack sendMessages now"),
+            Query::Keywords {
+                terms: vec!["send".to_string(), "message".to_string(), "now".to_string()],
+                required: vec!["slack".to_string()],
+            }
+        );
+    }
+
+    #[test]
+    fn select_loads_exact_names_in_order_and_names_the_unknown() {
+        let deferred = vec![
+            tool("a_tool", "A"),
+            tool("b_tool", "B"),
+            tool("c_tool", "C"),
+        ];
+        let found = search(
+            &deferred,
+            &parse_query("select:C_TOOL,a_tool,c_tool,nope"),
+            1,
+        );
+        assert_eq!(found_names(&found), ["c_tool", "a_tool"]);
+        assert_eq!(found.missing, ["nope"]);
+    }
+
+    #[test]
+    fn a_name_hit_ranks_above_a_description_hit() {
+        let deferred = vec![
+            tool("mcp__gh__get_file", "Get a file; mentions issues once."),
+            tool("mcp__gh__create_branch", "Create a branch."),
+            tool("mcp__gh__list_issues", "List issues in a repository."),
+        ];
+        let found = search(&deferred, &parse_query("issues"), DEFAULT_MAX_RESULTS);
+        assert_eq!(
+            found_names(&found),
+            ["mcp__gh__list_issues", "mcp__gh__get_file"]
+        );
+        assert!(found.missing.is_empty());
+    }
+
+    #[test]
+    fn a_word_matches_its_plural_and_a_longer_word_it_begins() {
+        let deferred = vec![
+            tool("mcp__gh__list_issues", "List issues."),
+            tool("mcp__gh__fork", "Fork a repository."),
+        ];
+        let issue = search(&deferred, &parse_query("issue"), DEFAULT_MAX_RESULTS);
+        assert_eq!(found_names(&issue), ["mcp__gh__list_issues"]);
+        let repo = search(&deferred, &parse_query("repo"), DEFAULT_MAX_RESULTS);
+        assert_eq!(found_names(&repo), ["mcp__gh__fork"]);
+    }
+
+    #[test]
+    fn a_required_word_must_be_in_the_name() {
+        let deferred = vec![
+            tool(
+                "mcp__github__add_comment",
+                "Comment on an issue; never sends a message.",
+            ),
+            tool("mcp__slack__send_message", "Send a message to a channel."),
+            tool("mcp__slack__list_channels", "List channels."),
+        ];
+        let found = search(
+            &deferred,
+            &parse_query("+slack message"),
+            DEFAULT_MAX_RESULTS,
+        );
+        assert_eq!(found_names(&found), ["mcp__slack__send_message"]);
+        let all = search(&deferred, &parse_query("+slack"), DEFAULT_MAX_RESULTS);
+        assert_eq!(
+            found_names(&all),
+            ["mcp__slack__list_channels", "mcp__slack__send_message"]
+        );
+    }
+
+    #[test]
+    fn a_keyword_search_keeps_its_limit() {
+        let deferred: Vec<Value> = (0..9)
+            .map(|i| tool(&format!("mcp__gh__issue_{i}"), "An issue tool."))
+            .collect();
+        let found = search(&deferred, &parse_query("issue"), 3);
+        assert_eq!(found.tools.len(), 3);
+    }
+
+    // --- the catalog ---
+
+    #[test]
+    fn the_catalog_lists_every_name_sorted_under_its_header() {
+        let deferred = vec![
+            tool("mcp__b__x", "X"),
+            tool("bashwait", "Wait"),
+            tool("mcp__a__y", "Y"),
+        ];
+        assert_eq!(
+            catalog_section(&deferred, CATALOG_MAX_CHARS),
+            format!("{CATALOG_HEADER}\n\nbashwait\nmcp__a__y\nmcp__b__x")
+        );
+        assert_eq!(catalog_section(&[], CATALOG_MAX_CHARS), "");
+    }
+
+    #[test]
+    fn over_budget_the_largest_server_shrinks_to_one_line_first() {
+        let mut deferred = vec![tool("bashwait", "Wait")];
+        deferred.extend((0..20).map(|i| tool(&format!("mcp__big__tool_{i:02}"), "Big")));
+        deferred.extend((0..2).map(|i| tool(&format!("mcp__small__tool_{i}"), "Small")));
+        let whole = catalog_section(&deferred, CATALOG_MAX_CHARS);
+        let shrunk = catalog_section(&deferred, whole.chars().count() - 1);
+        assert_eq!(
+            shrunk,
+            format!(
+                "{CATALOG_HEADER}\n\nbashwait\n\
+                 mcp__big__* — 20 tools; search them with toolsearch\n\
+                 mcp__small__tool_0\nmcp__small__tool_1"
+            )
+        );
+        let tight = catalog_section(&deferred, 10);
+        assert_eq!(
+            tight,
+            format!(
+                "{CATALOG_HEADER}\n\nbashwait\n\
+                 mcp__big__* — 20 tools; search them with toolsearch\n\
+                 mcp__small__* — 2 tools; search them with toolsearch"
+            )
+        );
+    }
+
+    #[test]
+    fn the_catalog_budget_is_a_share_of_the_window_with_a_ceiling() {
+        assert_eq!(catalog_budget(Some(32_000)), 6_400);
+        assert_eq!(catalog_budget(Some(1_000_000)), CATALOG_MAX_CHARS);
+        assert_eq!(catalog_budget(None), CATALOG_MAX_CHARS);
+    }
+
+    // --- the two tools ---
+
+    #[test]
+    fn the_two_specs_are_function_tools_with_their_required_parameters() {
+        let search = search_spec();
+        assert_eq!(spec_name(&search), Some(TOOL_SEARCH_NAME));
+        assert_eq!(
+            search.pointer("/function/parameters/required"),
+            Some(&json!(["query"]))
+        );
+        let bridge = call_spec();
+        assert_eq!(spec_name(&bridge), Some(TOOL_CALL_NAME));
+        assert_eq!(
+            bridge.pointer("/function/parameters/required"),
+            Some(&json!(["name", "arguments"]))
+        );
+    }
+
+    #[test]
+    fn the_functions_block_carries_description_name_and_parameters() {
+        let spec = tool("mcp__gh__list_issues", "List issues.");
+        assert_eq!(
+            functions_block(&[&spec]),
+            "<functions>\n<function>{\"description\":\"List issues.\",\"name\":\"mcp__gh__list_issues\",\
+             \"parameters\":{\"type\":\"object\",\"properties\":{}}}</function>\n</functions>"
+        );
+    }
+
+    #[test]
+    fn a_search_answers_with_schemas_the_cell_with_a_count() {
+        let deferred = vec![
+            tool("mcp__gh__list_issues", "List issues."),
+            tool("mcp__gh__get_issue", "Get an issue."),
+        ];
+        let one = answer(
+            &deferred,
+            &call(
+                TOOL_SEARCH_NAME,
+                r#"{"query":"select:mcp__gh__list_issues"}"#,
+            ),
+        );
+        assert!(one.ok);
+        assert_eq!(one.output, "Loaded 1 tool");
+        let context = one.context.expect("the schemas are what the model reads");
+        assert_eq!(
+            context,
+            format!("{}\n{CALL_USAGE}", functions_block(&[&deferred[0]]))
+        );
+
+        let two = answer(&deferred, &call(TOOL_SEARCH_NAME, r#"{"query":"issue"}"#));
+        assert_eq!(two.output, "Loaded 2 tools");
+    }
+
+    #[test]
+    fn a_search_names_what_select_did_not_find() {
+        let deferred = vec![tool("mcp__gh__list_issues", "List issues.")];
+        let partial = answer(
+            &deferred,
+            &call(
+                TOOL_SEARCH_NAME,
+                r#"{"query":"select:mcp__gh__list_issues,mcp__gh__nope"}"#,
+            ),
+        );
+        assert!(partial.ok);
+        assert!(
+            partial
+                .context
+                .as_deref()
+                .is_some_and(|text| text.ends_with("Not found: mcp__gh__nope."))
+        );
+    }
+
+    #[test]
+    fn a_search_that_loads_nothing_fails_and_points_at_the_catalog() {
+        let deferred = vec![tool("mcp__gh__list_issues", "List issues.")];
+        let none = answer(&deferred, &call(TOOL_SEARCH_NAME, r#"{"query":"weather"}"#));
+        assert!(!none.ok);
+        assert_eq!(none.output, NO_MATCH_DISPLAY);
+        let text = none.context.expect("the model reads why");
+        assert!(text.contains("\"weather\""), "{text}");
+        assert!(text.contains("system reminder"), "{text}");
+
+        let empty = answer(&deferred, &call(TOOL_SEARCH_NAME, "{}"));
+        assert!(!empty.ok);
+        assert!(empty.output.contains("query"), "{}", empty.output);
+    }
+
+    #[test]
+    fn a_search_reads_max_results_within_its_bounds() {
+        let deferred: Vec<Value> = (0..30)
+            .map(|i| tool(&format!("mcp__gh__issue_{i:02}"), "An issue tool."))
+            .collect();
+        let two = answer(
+            &deferred,
+            &call(TOOL_SEARCH_NAME, r#"{"query":"issue","max_results":2}"#),
+        );
+        assert_eq!(two.output, "Loaded 2 tools");
+        let capped = answer(
+            &deferred,
+            &call(TOOL_SEARCH_NAME, r#"{"query":"issue","max_results":500}"#),
+        );
+        assert_eq!(capped.output, format!("Loaded {MAX_RESULTS_CAP} tools"));
+        let default = answer(&deferred, &call(TOOL_SEARCH_NAME, r#"{"query":"issue"}"#));
+        assert_eq!(
+            default.output,
+            format!("Loaded {DEFAULT_MAX_RESULTS} tools")
+        );
+    }
+
+    // --- the bridge ---
+
+    #[test]
+    fn a_bridged_call_unwraps_with_its_arguments_verbatim() {
+        let wrapper =
+            r#"{"name": "mcp__gh__list_issues", "arguments": {"owner": "a",  "repo":"b"}}"#;
+        let (inner, via) = unwrap_call(&call(TOOL_CALL_NAME, wrapper)).expect("it unwraps");
+        assert_eq!(inner.id, "call_1");
+        assert_eq!(inner.name, "mcp__gh__list_issues");
+        assert_eq!(inner.arguments, r#"{"owner": "a",  "repo":"b"}"#);
+        assert_eq!(via, wrapper);
+    }
+
+    #[test]
+    fn stringified_or_missing_arguments_unwrap_too() {
+        let (inner, _) = unwrap_call(&call(
+            TOOL_CALL_NAME,
+            r#"{"name":" bashwait ","arguments":"{\"session_id\": \"7\"}"}"#,
+        ))
+        .expect("a string holding an object unwraps");
+        assert_eq!(inner.name, "bashwait");
+        assert_eq!(inner.arguments, r#"{"session_id": "7"}"#);
+
+        let (bare, _) =
+            unwrap_call(&call(TOOL_CALL_NAME, r#"{"name":"bashlist"}"#)).expect("no arguments");
+        assert_eq!(bare.arguments, "{}");
+        let (null, _) = unwrap_call(&call(
+            TOOL_CALL_NAME,
+            r#"{"name":"bashlist","arguments":null}"#,
+        ))
+        .expect("null arguments");
+        assert_eq!(null.arguments, "{}");
+    }
+
+    #[test]
+    fn only_a_well_formed_bridge_call_unwraps() {
+        assert_eq!(unwrap_call(&call("bash", r#"{"command":"ls"}"#)), None);
+        for arguments in [
+            "not json",
+            "[]",
+            r#"{"arguments":{}}"#,
+            r#"{"name":"  "}"#,
+            r#"{"name":"toolcall","arguments":{}}"#,
+            r#"{"name":"toolsearch","arguments":{"query":"x"}}"#,
+            r#"{"name":"bashlist","arguments":7}"#,
+            r#"{"name":"bashlist","arguments":"not an object"}"#,
+            r#"{"name":"bashlist","arguments":"[1]"}"#,
+        ] {
+            assert_eq!(
+                unwrap_call(&call(TOOL_CALL_NAME, arguments)),
+                None,
+                "{arguments}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_bridge_says_why_it_could_not_unwrap() {
+        let shape = bridge_error("not json");
+        assert!(shape.contains("\"name\""), "{shape}");
+        assert!(bridge_error(r#"{"name":"toolcall"}"#).contains("itself"));
+        assert!(bridge_error(r#"{"name":"toolsearch"}"#).contains("directly"));
+        assert!(bridge_error(r#"{"name":"bashlist","arguments":7}"#).contains("object"));
+    }
+
+    #[test]
+    fn missing_required_arguments_come_back_with_the_schema() {
+        let specs = vec![tool_requiring("mcp__gh__list_issues", &["owner", "repo"])];
+        let error =
+            missing_required_error(&specs, &call("mcp__gh__list_issues", r#"{"owner":"a"}"#))
+                .expect("repo is missing");
+        assert!(error.contains("repo"), "{error}");
+        assert!(!error.contains("owner,"), "{error}");
+        assert!(error.contains(&functions_block(&[&specs[0]])), "{error}");
+
+        assert_eq!(
+            missing_required_error(
+                &specs,
+                &call("mcp__gh__list_issues", r#"{"owner":"a","repo":"b"}"#)
+            ),
+            None
+        );
+        assert_eq!(
+            missing_required_error(&specs, &call("mcp__gh__other", "{}")),
+            None
+        );
+        let garbage = missing_required_error(&specs, &call("mcp__gh__list_issues", "nope"))
+            .expect("unparseable arguments lack every key");
+        assert!(garbage.contains("owner, repo"), "{garbage}");
+    }
+}
