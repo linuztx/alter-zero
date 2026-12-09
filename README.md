@@ -79,7 +79,7 @@ On Windows x64, run this in PowerShell:
 irm 'https://raw.githubusercontent.com/linuztx/alter-zero/main/install.ps1' -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop | iex
 ```
 
-It verifies the release ZIP, installs to `%LOCALAPPDATA%\AlterZero\bin`, and adds that folder to your user `Path` and the current shell. No administrator access or separate ZIP tool is needed.
+It verifies the release ZIP, installs `alter-zero.exe` to `%LOCALAPPDATA%\AlterZero\bin` with `az.exe` beside it, unless another `az` is on your `Path`, and adds that folder to your user `Path` and the current shell. No administrator access or separate ZIP tool is needed.
 
 On Linux or macOS, you can also install with npm:
 
@@ -87,12 +87,12 @@ On Linux or macOS, you can also install with npm:
 npm install -g @linuztx/alter-zero
 ```
 
-The [installation guide](docs/guides/installation.md) covers every method, including the AUR package, a manual download and uninstalling, and [Update Alter Zero](docs/guides/updating.md) covers `az update` and pinning a version. Only the script adds `az`: on Windows, with npm, from the AUR or from source, or where `az` is another program, type `alter-zero` wherever this page says `az`.
+The [installation guide](docs/guides/installation.md) covers every method, including the AUR package, a manual download and uninstalling, and [Update Alter Zero](docs/guides/updating.md) covers `az update` and pinning a version. Only the install scripts add `az`: with npm, from the AUR, from source or a ZIP you unpack yourself, or where `az` is another program, type `alter-zero` wherever this page says `az`.
 
 <details>
 <summary><strong>Install options</strong></summary>
 
-On Linux and macOS, set `ALTER_ZERO_INSTALL_DIR` to install somewhere else, `ALTER_ZERO_VERSION=vX.Y.Z` to pin a release, or `ALTER_ZERO_INSTALL_AZ=0` to leave out `az`. See [Install on Windows](docs/guides/installation.md#install-on-windows) for pinning in PowerShell. [`CHANGELOG.md`](CHANGELOG.md) records what changed between versions.
+On Linux and macOS, set `ALTER_ZERO_INSTALL_DIR` to install somewhere else, `ALTER_ZERO_VERSION=vX.Y.Z` to pin a release, or `ALTER_ZERO_INSTALL_AZ=0` to leave out `az` (on Windows too). See [Install on Windows](docs/guides/installation.md#install-on-windows) for pinning in PowerShell. [`CHANGELOG.md`](CHANGELOG.md) records what changed between versions.
 
 ```bash
 ALTER_ZERO_INSTALL_DIR="$HOME/bin" ALTER_ZERO_VERSION=v0.1.0 \

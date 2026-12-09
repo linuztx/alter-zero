@@ -1,6 +1,8 @@
 # Per-user Windows installer for Alter Zero (docs/distribution/release.md).
 # Run in the current PowerShell session so its PATH updates immediately:
 # irm 'https://raw.githubusercontent.com/linuztx/alter-zero/main/install.ps1' -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop | iex
+# It also links az.exe beside alter-zero.exe, unless another az is on PATH or
+# ALTER_ZERO_INSTALL_AZ is 0, false, no or off (docs/distribution/command-name.md).
 
 # Invoke-Expression runs in its caller; keep installer state in a child scope.
 & {
@@ -71,6 +73,7 @@ namespace AlterZeroInstaller {
     }
     $dir = Join-Path $env:LOCALAPPDATA 'AlterZero\bin'
     $exe = Join-Path $dir 'alter-zero.exe'
+    $short = Join-Path $dir 'az.exe'
 
     $base = 'https://github.com/linuztx/alter-zero'
     if ($env:ALTER_ZERO_INSTALL_BASE_URL) { $base = $env:ALTER_ZERO_INSTALL_BASE_URL.TrimEnd('/') }
@@ -159,6 +162,56 @@ namespace AlterZeroInstaller {
         throw "Installed $exe, but could not save the user Path. Add '$dir' to your user Path manually. $($_.Exception.Message)"
     }
     Write-Host "Installed $reported to $exe"
+
+    # az, the short command (docs/distribution/command-name.md): a hard link to
+    # the same file, since a symbolic link needs Developer Mode or an
+    # administrator. A hard link keeps the file it was made with, and Replace
+    # above gave alter-zero.exe a new one, so az.exe is made again on every
+    # install, and taken back when switched off, rather than left to run the
+    # previous binary. It is never made where another az (the Azure CLI's
+    # az.cmd, say) answers, and it never fails the install.
+    $start = 'alter-zero'
+    # What answers to az, for a message: a program or script by its path, an
+    # alias by the command it runs, anything else by its kind (a function's
+    # Definition is its whole body).
+    $describe = {
+        param($command)
+        if ($command.CommandType -eq 'Application' -or $command.CommandType -eq 'ExternalScript' -or $command.CommandType -eq 'Alias') {
+            return $command.Definition
+        }
+        return "the PowerShell $($command.CommandType.ToString().ToLowerInvariant()) $($command.Name)"
+    }
+    if ("$env:ALTER_ZERO_INSTALL_AZ".Trim().ToLowerInvariant() -in '0', 'false', 'no', 'off') {
+        if ([IO.File]::Exists($short)) {
+            try { [IO.File]::Delete($short) } catch {
+                Write-Warning "Could not remove $short, which runs the previous version. Close Alter Zero and rerun the installer. $($_.Exception.Message)"
+            }
+        }
+    } else {
+        try {
+            $other = Get-Command az -All -ErrorAction SilentlyContinue | Where-Object {
+                $_.CommandType -ne 'Application' -or -not [string]::Equals(
+                    $_.Source.Replace('/', '\'), $short, [StringComparison]::OrdinalIgnoreCase)
+            } | Select-Object -First 1
+            if ($other -and -not [IO.File]::Exists($short)) {
+                Write-Host "az already runs $(& $describe $other), so it was left alone."
+            } else {
+                if ([IO.File]::Exists($short)) { [IO.File]::Delete($short) }
+                New-Item -ItemType HardLink -Path $short -Value $exe | Out-Null
+                Write-Host "Linked $short to alter-zero.exe, the short name."
+                $first = Get-Command az -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($first -and $first.CommandType -eq 'Application' -and [string]::Equals(
+                    $first.Source.Replace('/', '\'), $short, [StringComparison]::OrdinalIgnoreCase)) {
+                    $start = 'az'
+                } elseif ($first) {
+                    Write-Host "az runs $(& $describe $first) here, ahead of $short."
+                }
+            }
+        } catch {
+            Write-Warning "Could not link $short; alter-zero still works. Close Alter Zero and rerun the installer to try again. $($_.Exception.Message)"
+        }
+    }
+
     $command = Get-Command alter-zero -ErrorAction SilentlyContinue
     $run = "& '" + $exe.Replace("'", "''") + "'"
     if (-not $command) {
@@ -167,6 +220,6 @@ namespace AlterZeroInstaller {
         $command.Source.Replace('/', '\'), $exe, [StringComparison]::OrdinalIgnoreCase)) {
         Write-Warning "'alter-zero' resolves to '$($command.Definition)' first. To run this install: $run"
     } else {
-        Write-Host 'Run alter-zero --version to verify, or alter-zero to start.'
+        Write-Host "Run $start --version to verify, or $start to start."
     }
 }

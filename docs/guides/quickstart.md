@@ -12,7 +12,7 @@ cd ~/projects/my-app
 az
 ```
 
-`az` is the short name the install script adds for `alter-zero`. If your
+`az` is the short name the install scripts add for `alter-zero`. If your
 install has no `az`, or `az` starts another program such as the Azure CLI,
 type `alter-zero` instead, here and wherever these guides say `az`
 ([The `az` command](installation.md#the-az-command)).

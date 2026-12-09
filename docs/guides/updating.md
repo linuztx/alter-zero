@@ -41,7 +41,10 @@ every directory, or start a run with `ALTER_ZERO_UPDATE_CHECK=0`.
 ## Update on Windows
 
 Close Alter Zero and rerun the [PowerShell installer](installation.md#install-on-windows)
-if you used it. If you installed by hand, [verify the new x64 ZIP](installation.md#windows-x64)
+if you used it. It replaces `alter-zero.exe` and makes `az.exe` again from
+the new copy; replace `alter-zero.exe` by hand instead and `az` can go on
+starting the old version until you delete `az.exe` or rerun the installer.
+If you installed by hand, [verify the new x64 ZIP](installation.md#windows-x64)
 and replace `alter-zero.exe` with the extracted copy. There is no native
 `alter-zero update`. For a source install, run `git pull` and
 `cargo install --locked --path .` in the checkout instead.

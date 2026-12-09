@@ -2,19 +2,21 @@
 
 **People type `az`; the file is `alter-zero`.** The binary is built, shipped
 and versioned as `alter-zero`: the Cargo `[[bin]]`, the release archives, the
-npm and AUR packages, `--version`'s first word. `install.sh` adds **`az`**
-beside it, a link to the same file, and the container image carries the same
-link, so the short name is the one an install suggests while every script, CI
-job and older release that calls `alter-zero` keeps working. The user guides
+npm and AUR packages, `--version`'s first word. The install scripts add
+**`az`** beside it, a second name for the same file (a link from `install.sh`,
+`az.exe` from `install.ps1`), and the container image carries the same link,
+so the short name is the one an install suggests while every script, CI job
+and older release that calls `alter-zero` keeps working. The user guides
 write commands with `az` (`docs/guides/README.md`).
 
 | How it was installed | `az` | What provides it |
 | --- | --- | --- |
 | `install.sh` (Linux, macOS) | yes, where the name is free | a relative symlink, `az -> alter-zero`, beside the binary (`link_short`) |
 | `alter-zero update` | yes, as `install.sh` | it runs `install.sh` over its own directory, so an install from before `az` gains it on its next update |
+| `install.ps1` (Windows) | yes, where the name is free | `az.exe`, a hard link to `alter-zero.exe`, made again on every install |
 | npm | no | `npm/package.json`'s `bin` names `alter-zero` alone |
 | the AUR (`alter-zero`, `alter-zero-bin`) | no | `/usr/bin/alter-zero` alone |
-| native Windows (`install.ps1`, the ZIP) | no | `alter-zero.exe` alone |
+| an archive or the Windows ZIP, unpacked by hand | no | the one binary the archive holds |
 | the container image | yes | `/usr/local/bin/az -> alter-zero` (`docker/Dockerfile`), where nothing else is called `az` |
 | `cargo install` | no | the crate's one `[[bin]]` |
 
@@ -84,6 +86,38 @@ another install's, not another program, and does not hold the name: two
 installs then carry both names, and `PATH` picks between them the same way for
 each.
 
+## The Windows installer's rules
+
+`install.ps1` adds `az.exe` after it has installed and checked
+`alter-zero.exe`, by the same rules where Windows allows them:
+
+- **A hard link, made again on every install.** A symbolic link needs
+  Developer Mode or an administrator, so `az.exe` is a second name for the
+  file. `[IO.File]::Replace` gives `alter-zero.exe` a new file, while a hard
+  link keeps the one it was made with, so the installer deletes `az.exe` and
+  links it again each time; left alone, it would go on running the version
+  before. The directory, `%LOCALAPPDATA%\AlterZero\bin`, is the installer's
+  own, so an `az.exe` in it is the installer's too.
+- **Never beside another `az`.** `Get-Command az -All` finds the Azure CLI's
+  `az.cmd` (on the system `Path`, which Windows searches before the user's, so
+  it would run first anyway), another `az.exe`, and an alias or function the
+  user's profile defines; any of them keeps the name, and the installer names
+  it. An `az.exe` an earlier install made is made again, as `install.sh` keeps
+  its link, and the installer names whatever runs ahead of it.
+- **`ALTER_ZERO_INSTALL_AZ`** off (`0`, `false`, `no` or `off`, in any case,
+  as `install.sh` reads it) installs without it and deletes an `az.exe` an earlier install
+  made, which would otherwise keep running the binary this install replaced.
+  There is no `--no-az`: the install line pipes the script to `iex`, which
+  passes no arguments.
+- **It never fails the install.** A link that cannot be made (a drive without
+  hard links, an `az.exe` still running) is a warning that asks to close
+  Alter Zero and run the installer again, and `alter-zero.exe` is in place
+  either way.
+- **Only the installer remakes it.** There is no `update` on Windows, and
+  replacing `alter-zero.exe` by hand, as the update notice suggests for the
+  ZIP, can leave `az.exe` on the old version; rerunning the installer is the
+  update that keeps both names together (`docs/guides/updating.md`).
+
 ## The other installs
 
 They keep `alter-zero` alone, each for a reason of its own:
@@ -98,11 +132,10 @@ They keep `alter-zero` alone, each for a reason of its own:
 - **The AUR packages** install to `/usr/bin`, where Arch's `azure-cli`
   package owns `/usr/bin/az`, and pacman refuses two packages owning one file
   (`docs/distribution/aur.md`).
-- **Native Windows** has no symlink without Developer Mode or an
-  administrator, and a hard link or a copy of `alter-zero.exe` would keep the
-  old version when the executable is replaced from the ZIP, which is how
-  Windows updates (`docs/distribution/update.md`). The Azure CLI's `az.cmd`
-  sits on the system `PATH`, which Windows searches before the user's.
+- **An archive unpacked by hand** (a Linux or macOS archive, the Windows
+  ZIP) holds the one binary, and no installer runs to add a name; the user
+  guide shows the link or the PowerShell alias that does
+  (`docs/guides/installation.md` *The `az` command*).
 - **`cargo install`** installs the crate's one `[[bin]]`; a second would build
   and install the binary twice.
 
@@ -157,6 +190,13 @@ link instead of over the binary (`docs/distribution/update.md`).
   (`run_as_az_the_pages_and_the_usage_errors_name_az`,
   `run_as_az_the_page_and_the_hints_name_az`); `update::tests` pins
   `az update`, and the tips' tests the spinner tips.
+- `scripts/release/test-install-windows.ps1`, which the release workflow
+  runs on Windows PowerShell 5.1 and PowerShell 7 (a pull request that touches
+  `install.ps1` rehearses it), installs from a local server: `az.exe`
+  resolves to the install and runs it, a re-install makes it again from the
+  new binary, another `az.exe` on `Path` keeps the name and is named, the
+  next install links it once the name is free, and `ALTER_ZERO_INSTALL_AZ`
+  set to ` Off ` takes it back.
 - `npm/test/launcher.test.js` runs the launcher through a link named `az`.
 - `docker/tests/test_dockerfile.py` runs the image's link step against a
   scratch directory (a relative link, made after the binary);

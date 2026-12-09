@@ -806,7 +806,7 @@ an installer.
   `NO_COLOR`, its grammar errors clap-shaped (`docs/cli/cli.md`). The pages,
   the errors and the hints spell commands with the name the process was
   started as (`docs/cli/cli.md` *The program's name*): `az`, the link the
-  install script adds beside `alter-zero`
+  install scripts add beside `alter-zero`
   (`docs/distribution/command-name.md`), or `alter-zero`.
   `--system-prompt`/`--system-prompt-file` replace the persona for one run
   and `--append-system-prompt`/`--append-system-prompt-file` add text after

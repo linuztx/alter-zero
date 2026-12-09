@@ -35,6 +35,7 @@ $oldPath = $env:Path
 $oldAppData = $env:LOCALAPPDATA
 $oldVersion = $env:ALTER_ZERO_VERSION
 $oldBase = $env:ALTER_ZERO_INSTALL_BASE_URL
+$oldShort = $env:ALTER_ZERO_INSTALL_AZ
 $server = $null
 $key = $null
 $testKey = $null
@@ -71,9 +72,11 @@ try {
     $env:LOCALAPPDATA = Join-Path $scratch 'Local App Data'
     $dir = Join-Path $env:LOCALAPPDATA 'AlterZero\bin'
     $exe = Join-Path $dir 'alter-zero.exe'
+    $short = Join-Path $dir 'az.exe'
     $processPath = "$env:SystemRoot\System32;$PSHOME"
     $env:Path = $processPath
     $env:ALTER_ZERO_VERSION = $null
+    $env:ALTER_ZERO_INSTALL_AZ = $null
     $env:ALTER_ZERO_INSTALL_BASE_URL = "http://127.0.0.1:$port"
     $bootstrap = [scriptblock]::Create($line[0].Replace($installerUrl, "$env:ALTER_ZERO_INSTALL_BASE_URL/install.ps1"))
     $install = {
@@ -95,6 +98,9 @@ try {
     & $install
     Assert-Equal $exe (Get-Command alter-zero).Source 'Lookup from an unrelated directory'
     Assert-Equal "alter-zero $($tag.Substring(1))" (& alter-zero --version) 'Installed binary version'
+    # The short command (docs/distribution/command-name.md): a hard link to the same file.
+    Assert-Equal $short (Get-Command az).Source 'The short name resolves to this install'
+    Assert-Equal "alter-zero $($tag.Substring(1))" (& az --version) 'The short name runs the installed binary'
     Assert-Equal "$userPath;$dir" ($key.GetValue('Path', $null, $raw)) 'Persistent user Path preserves existing entries'
     Assert-Equal 'ExpandString' ($key.GetValueKind('Path').ToString()) 'User Path registry type'
     Assert-Equal "$processPath;$dir" $env:Path 'Current shell Path'
@@ -127,9 +133,32 @@ try {
     }
     Assert-Equal $otherExe (Get-Command alter-zero).Source 'Reinstall preserved command precedence'
     Assert-Equal $installedHash (Get-FileHash -LiteralPath $exe).Hash 'Reinstall replaced the stale binary'
+    Assert-Equal $installedHash (Get-FileHash -LiteralPath $short).Hash 'Reinstall remade the short name'
     Assert-Equal $existing ($key.GetValue('Path', $null, $raw)) 'No duplicate user Path entry on reinstall'
     Assert-Equal "$otherDir;$processPath;$dir" $env:Path 'No duplicate process Path entry on reinstall'
-    Assert-Equal 1 @(Get-ChildItem -LiteralPath $dir -Force).Count 'Only the executable remains in the install directory'
+    Assert-Equal 2 @(Get-ChildItem -LiteralPath $dir -Force).Count 'Only the executable and its short name remain in the install directory'
+
+    # Another az on PATH (the Azure CLI's, say) keeps the name.
+    Remove-Item -LiteralPath $short
+    $otherAz = Join-Path $otherDir 'az.exe'
+    [IO.File]::WriteAllText($otherAz, 'Another az')
+    $said = (& $install 6>&1 3>&1) -join "`n"
+    if (-not $said.Contains($otherAz)) { throw 'Expected the installer to name the az it left alone' }
+    if ([IO.File]::Exists($short)) { throw 'The installer linked az.exe beside another az' }
+    Assert-Equal $otherAz (Get-Command az).Source 'Another az keeps its name'
+    Remove-Item -LiteralPath $otherAz
+
+    # The name free again, the next install links it.
+    & $install
+    Assert-Equal $installedHash (Get-FileHash -LiteralPath $short).Hash 'The short name is linked once the name is free'
+
+    # Switched off, in any spelling of off, the installer takes back the
+    # az.exe it made: left behind, the hard link would keep running the
+    # binary this install replaced.
+    $env:ALTER_ZERO_INSTALL_AZ = ' Off '
+    & $install
+    if ([IO.File]::Exists($short)) { throw 'ALTER_ZERO_INSTALL_AZ=Off left az.exe behind' }
+    Assert-Equal 1 @(Get-ChildItem -LiteralPath $dir -Force).Count 'Without the short name only the executable is installed'
     Write-Host "Windows installer selftest passed on PowerShell $($PSVersionTable.PSVersion)"
 } finally {
     Pop-Location
@@ -137,6 +166,7 @@ try {
     $env:LOCALAPPDATA = $oldAppData
     $env:ALTER_ZERO_VERSION = $oldVersion
     $env:ALTER_ZERO_INSTALL_BASE_URL = $oldBase
+    $env:ALTER_ZERO_INSTALL_AZ = $oldShort
     if ($key) { $key.Dispose() }
     if ($testKey) {
         $testKey.Dispose()

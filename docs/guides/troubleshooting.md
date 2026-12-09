@@ -29,9 +29,9 @@ where it is).
 
 ### `az` isn't found, or starts another program
 
-Only the install script adds `az`, and only where no other program answers to
-that name: npm, the AUR, Windows and `cargo install` give you `alter-zero`
-alone. Start Alter Zero with `alter-zero`, which every install has, or add the
+Only the install scripts add `az`, and only where no other program answers to
+that name: npm, the AUR, `cargo install` and an archive or ZIP you unpack
+yourself give you `alter-zero` alone. Start Alter Zero with `alter-zero`, which every install has, or add the
 link yourself ([The `az` command](installation.md#the-az-command)). If `az`
 starts the Azure CLI, the script found it there, or ahead of the link on your
 `PATH`, and told you so: keep using `alter-zero`.
@@ -49,6 +49,9 @@ Use the directory you installed to if it isn't `~/.local/bin`. The next
 `alter-zero update` finds the Azure CLI's `az` and leaves it alone, so the
 link doesn't come back. Until you remove it, the installer reminds you which
 `az` the link hides each time it runs.
+
+On Windows, delete `az.exe` from `%LOCALAPPDATA%\AlterZero\bin`. The next
+install finds the other `az` and leaves it alone too.
 
 ### The installer stops
 
@@ -255,8 +258,8 @@ Another Alter Zero is running this conversation: in another terminal tab, a
 tmux or screen window, or an SSH session. Quit it there, or move it to another
 conversation with `/clear` or `/resume`, then press **r**. Only a running
 Alter Zero holds a conversation, so if you can't find it,
-`pgrep -lx 'alter-zero|az'` lists the running ones (`Get-Process alter-zero`
-in PowerShell). To carry on without it, press **f** to fork the
+`pgrep -lx 'alter-zero|az'` lists the running ones
+(`Get-Process alter-zero, az -ErrorAction Ignore` in PowerShell). To carry on without it, press **f** to fork the
 conversation, or **n** to start a new one
 ([more](saving-and-resuming.md#a-conversation-open-in-another-terminal)).
 

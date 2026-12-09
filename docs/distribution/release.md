@@ -244,6 +244,8 @@ without leaving its helpers or preference changes in the caller. It works
 with inbox Windows PowerShell 5.1 and PowerShell 7 on Windows x64. An MSI would
 add a second release artifact, and a raw `.exe` download would leave PATH
 setup to the user. WSL continues to use `install.sh` and the Linux archive.
+Beside `alter-zero.exe` it makes `az.exe`, a hard link made again on every
+install, where no other `az` answers (`docs/distribution/command-name.md`).
 
 Like `install.sh`, the script reads the `/releases/latest` redirect rather
 than calling the GitHub API. `ALTER_ZERO_VERSION` pins a tag (with or without

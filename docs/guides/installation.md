@@ -93,16 +93,18 @@ curl -fsSL https://raw.githubusercontent.com/linuztx/alter-zero/main/install.sh 
 away for good, add `export ALTER_ZERO_INSTALL_AZ=0` to your shell's startup
 file.
 
-The other ways to install give you `alter-zero` alone. To type `az` there,
-add the link yourself, into a directory on your `PATH`, if no other `az` is
-on it:
+The [Windows installer](#install-on-windows) adds `az.exe` the same way. npm,
+the AUR, `cargo install` and an archive you download by hand give you
+`alter-zero` alone. To type `az` there, add the link yourself, into a
+directory on your `PATH`, if no other `az` is on it:
 
 ```bash
 ln -s "$(command -v alter-zero)" ~/.local/bin/az
 ```
 
-On Windows, a PowerShell alias does it, if you don't use the Azure CLI: add
-`Set-Alias az alter-zero` to your profile (`notepad $PROFILE`).
+For a Windows ZIP you unpacked yourself, a PowerShell alias does it, if you
+don't use the Azure CLI: add `Set-Alias az alter-zero` to your profile
+(`notepad $PROFILE`).
 
 ### Choose the directory or the version
 
@@ -135,12 +137,19 @@ irm 'https://raw.githubusercontent.com/linuztx/alter-zero/main/install.ps1' -Use
 ```
 
 It downloads the ZIP from the latest release, verifies it against
-`SHA256SUMS`, and installs `%LOCALAPPDATA%\AlterZero\bin\alter-zero.exe`.
-The script adds the folder to your user `Path` and to the current shell, so
+`SHA256SUMS`, and installs `%LOCALAPPDATA%\AlterZero\bin\alter-zero.exe`,
+with `az.exe` beside it, [the `az` command](#the-az-command). The script adds
+the folder to your user `Path` and to the current shell, so
 `alter-zero --version` works right away from any folder. If another copy
 comes first on PATH, the installer shows you how to run the new one by its
 full path instead. Already-open terminals may need to be restarted from the
 Start menu to pick up the new PATH.
+
+`az.exe` is a second name for the same file, which the installer makes again
+each time it runs. It leaves `az` to another program that has it, such as the
+Azure CLI, and says so; then start Alter Zero with `alter-zero`. To install
+without `az.exe`, or to take back the one it made, set
+`$env:ALTER_ZERO_INSTALL_AZ = '0'` before running the line.
 
 Windows PowerShell 5.1 and PowerShell 7 both work; no separate ZIP tool is
 needed. The release must include a Windows x64 ZIP.
@@ -312,7 +321,7 @@ Remove the binary the way you installed it:
 | Installed with | Remove with |
 | --- | --- |
 | Linux/macOS script or archive | `rm ~/.local/bin/alter-zero ~/.local/bin/az` (or the directory you chose; `az` only if the script added it), and the `PATH` line if you added one |
-| Windows PowerShell installer | Close Alter Zero, delete `%LOCALAPPDATA%\AlterZero\bin\alter-zero.exe`, and remove that folder's entry from your user `Path` in **Edit environment variables for your account** |
+| Windows PowerShell installer | Close Alter Zero, delete `alter-zero.exe` and `az.exe` from `%LOCALAPPDATA%\AlterZero\bin`, and remove that folder's entry from your user `Path` in **Edit environment variables for your account** |
 | Windows ZIP | Close Alter Zero and delete the extracted files, including `alter-zero.exe` wherever you moved it |
 | npm | `npm uninstall -g @linuztx/alter-zero` |
 | The AUR | `sudo pacman -R alter-zero-bin` |

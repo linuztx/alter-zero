@@ -6,12 +6,12 @@ design notes behind it, written for contributors; [docs/README.md](../README.md)
 maps them.
 
 The guides write the command as `az`, the short name the
-[install script](installation.md#the-az-command) adds beside `alter-zero`.
-The two names start the same program. On Windows, with npm, from the AUR or
-from source you have `alter-zero` alone, and the script leaves `az` to a
-program that already has it, such as the Azure CLI; either way, type
-`alter-zero` where a guide says `az`. Scripts and CI jobs use `alter-zero`,
-which every install has.
+[install scripts](installation.md#the-az-command) add beside `alter-zero`.
+The two names start the same program. With npm, from the AUR, from source or
+from a ZIP you unpack yourself you have `alter-zero` alone, and the scripts
+leave `az` to a program that already has it, such as the Azure CLI; either
+way, type `alter-zero` where a guide says `az`. Scripts and CI jobs use
+`alter-zero`, which every install has.
 
 ## New to Alter Zero
 
