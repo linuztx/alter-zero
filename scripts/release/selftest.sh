@@ -724,6 +724,11 @@ EOF
 			expect_ok "install.sh --help prints the usage" sh "$CHECKOUT/install.sh" --help
 			expect_contains "…naming the one-liner" "$OUT" "curl -fsSL"
 			expect_contains "…and the way to install without az" "$OUT" "--no-az"
+			# Piped, as the one-liner runs it, $0 is not a file to read the
+			# usage from, and the installer prints its one-line form.
+			expect_ok "install.sh --help through a pipe prints the one-line usage" sh -s -- --help <"$CHECKOUT/install.sh"
+			expect_contains "…naming the one-liner" "$OUT" "usage: curl -fsSL"
+			expect_contains "…and the way to install without az" "$OUT" "--no-az"
 			expect_fail "install.sh refuses an unknown option" sh "$CHECKOUT/install.sh" --bogus
 			expect_contains "…naming it" "$OUT" "unknown option: --bogus"
 			expect_contains "…saying where to look" "$OUT" "Try --help."

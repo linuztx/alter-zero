@@ -92,7 +92,7 @@ usage() {
 	if [ -f "$0" ]; then
 		sed -n '2,/^set -eu/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
 	else
-		printf 'usage: curl -fsSL https://raw.githubusercontent.com/%s/main/install.sh | sh -s -- [--version vX.Y.Z] [--dir DIR]\n' "$REPO"
+		printf 'usage: curl -fsSL https://raw.githubusercontent.com/%s/main/install.sh | sh -s -- [--version vX.Y.Z] [--dir DIR] [--no-az]\n' "$REPO"
 	fi
 }
 
