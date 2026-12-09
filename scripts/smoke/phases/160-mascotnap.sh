@@ -80,8 +80,8 @@ fi
 tmux pipe-pane -t "$S160"
 mn_took="$(python3 -c "print(round($(date +%s.%N) - $mn_began, 1))")"
 note "the mascot was snoring ${mn_took}s after the app opened"
-# Three quarters of a minute up, a couple of seconds to nod off and settle,
-# and the first snore: never sooner.
+# Its entrance, three quarters of a minute up, a couple of seconds to nod
+# off and settle, and the first snore: never sooner.
 if python3 -c "import sys; sys.exit(0 if $mn_took >= 44 else 1)"; then :; else
 	fail "the mascot was asleep ${mn_took}s after the app opened (it stays up three quarters of a minute)"
 fi

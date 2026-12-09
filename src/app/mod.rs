@@ -651,6 +651,11 @@ pub struct App {
     /// ([`set_mascot_clock`](App::set_mascot_clock), the
     /// [`set_pulse`](App::set_pulse) pattern).
     mascot_clock: Duration,
+    /// Whether the banner [`mascot_clock`](Self::mascot_clock) counts from
+    /// **makes an entrance** before it greets — said by the boundary as it
+    /// starts the clock ([`set_mascot_entrance`](App::set_mascot_entrance)).
+    /// See `docs/screen/mascot-animation.md` *The entrance*.
+    mascot_entrance: bool,
     /// The mascot the open `/mascot` picker is previewing and the
     /// [`mascot_clock`](Self::mascot_clock) reading of the first frame that
     /// showed it — the epoch of the preview's own timeline, so a mascot

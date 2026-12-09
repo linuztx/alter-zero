@@ -161,9 +161,12 @@ const fn band_of(code: u8) -> Option<ShineBand> {
     }
 }
 
+/// How many clips a nap is made of ([`Naps`]).
+const NAP_CLIPS: usize = 5;
+
 /// How many clips `motions` comes to, each listing counted: the greeting's
-/// three, every card's moves, the blink of its watch if it has one, and the
-/// nap's five.
+/// three, every card's moves, the blink of its watch if it has one, the
+/// nap's five, and the entrance.
 const fn clip_count(motions: &Motions) -> usize {
     let mut count = motions.greeting.len();
     let mut kind = 0;
@@ -174,7 +177,7 @@ const fn clip_count(motions: &Motions) -> usize {
     if motions.watch_blink.is_some() {
         count += 1;
     }
-    count + 5
+    count + NAP_CLIPS + 1
 }
 
 /// Clip `id` of `motions`, in the order [`clip_count`] counts them — the
@@ -200,7 +203,14 @@ const fn clip_at(motions: &Motions, id: usize) -> &'static super::Clip {
         first += 1;
     }
     let nap = &motions.nap;
-    [nap.nod_off, nap.breath, nap.wake_up, nap.jolt, nap.caught][id - first]
+    [
+        nap.nod_off,
+        nap.breath,
+        nap.wake_up,
+        nap.jolt,
+        nap.caught,
+        motions.entrance,
+    ][id - first]
 }
 
 /// One mascot's tables folded, in arrays large enough for any of them: the
@@ -229,8 +239,8 @@ pub(super) struct Built {
 ///
 /// Clips are numbered in the order they are listed: the greeting's three,
 /// each card's moves in turn (so a card's are consecutive), the blink of
-/// its watch, the nap's five. A clip listed twice is two clips; a row of
-/// art is kept once however many stills are made of it.
+/// its watch, the nap's five, the entrance. A clip listed twice is two
+/// clips; a row of art is kept once however many stills are made of it.
 pub(super) const fn build(motions: &Motions) -> Built {
     let mut rows = Interner {
         seen: [""; MAX_ROWS],
@@ -425,6 +435,7 @@ pub(super) struct Packed<
     watch_blink: u8,
     /// The first of its nap's five clips: nodding off, a breath, waking,
     /// the start of one found asleep, the start of one caught nodding off.
+    /// Its entrance is the clip after them, the last.
     nap: u8,
 }
 
@@ -561,6 +572,12 @@ impl Table {
     /// no eyes to blink.
     pub(super) fn watch_blink(&self) -> Option<Reel> {
         (self.watch_blink != NO_CLIP).then(|| self.reel(usize::from(self.watch_blink)))
+    }
+
+    /// How it arrives on a banner that opens a session: the clip after
+    /// its nap's, the last of them.
+    pub(super) fn entrance(&self) -> Reel {
+        self.reel(usize::from(self.nap) + NAP_CLIPS)
     }
 
     /// How it naps.

@@ -975,8 +975,11 @@ an installer.
   in `tips.json` beside the `/settings` **Show tips** switch, so every tip
   comes round before any repeats, across sessions.
 - **The banner mascot moves while the conversation is empty**
-  (`docs/screen/mascot-animation.md`): a light sweeps it as the screen opens, it
-  shows its own move (the crest flares its frill, the sprout unfurls a leaf, the
+  (`docs/screen/mascot-animation.md`): a banner that opens a session — the
+  launch, a worktree switch, a `/mascot` choice — opens on its **entrance**,
+  each mascot arriving its own way in a second or two (the crest hatches
+  from an egg, the twin drops in from above, the gem spins in out of a
+  spark); then a light sweeps it, it shows its own move (the crest flares its frill, the sprout unfurls a leaf, the
   gem twinkles) and blinks, then works through a **repertoire** of thirty
   moves and more — looks (a wink, a stare, crossed eyes, a daydream), its
   whole body moved half a cell (a bounce, a wiggle, a dance, a peek),
@@ -1011,8 +1014,9 @@ an installer.
   the banner stills it for good — put back to its rest art in the same
   frame — as do a scroll that would carry it off the screen and the quit;
   `/clear` brings the empty conversation back and the mascot greets it
-  again, as does a mascot just chosen in `/mascot`. The `/mascot` picker's
-  preview moves too, on a clock of its own: each mascot greets as the
+  again, without an entrance; a mascot just chosen in `/mascot` makes its
+  entrance and greets. The `/mascot` picker's preview moves too, on a
+  clock of its own: each mascot makes its entrance and greets as the
   highlight lands on it. Off with the `/settings`
   **Animate mascot** row or `ALTER_ZERO_MASCOT_ANIMATION=0`.
 - **Waiting for a lost connection** (`docs/llm/offline.md`): a request no

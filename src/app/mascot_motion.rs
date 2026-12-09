@@ -638,6 +638,16 @@ struct Motions {
     watch_blink: Option<&'static Clip>,
     /// How it sleeps, left alone.
     nap: Nap,
+    /// How it **arrives** on a banner that opens a session, before it
+    /// greets (`docs/screen/mascot-animation.md` *The entrance*) — each
+    /// mascot its own way: the crest hatches, the bloom opens out of a bud,
+    /// the sprout comes up out of the ground, the twin drops in, the
+    /// skitterer scuttles in from the edge, the gem spins in out of a
+    /// spark. Its stills are drawn in the mascot's own block, but they are
+    /// not held to the frame rule the timeline's are (one part moved, or
+    /// all of it half a cell): an egg is no part of the crest. Its last
+    /// still is the mascot, arrived.
+    entrance: &'static Clip,
 }
 
 /// How a mascot **naps** (`docs/screen/mascot-animation.md` *The nap*): the three
@@ -966,9 +976,29 @@ mod crest {
         LID for LID_DOWN_MS, SHUT for SHUT_MS, LID for LID_UP_MS,
     ];
 
+    /// Its entrance: it **hatches**. An egg stands in its block and rocks,
+    /// its top tipped half a cell to one side and the other, twice; it
+    /// cracks across its middle; two eyes look out through the shell; and
+    /// out comes the crest — the shell's bottom still about its feet, then
+    /// free of it, its frill flat from the shell until it springs up.
+    const EGG: Art = &["   ▟█▙", "  ▐███▌", "  ▝███▘"];
+    const EGG_TIPPED_LEFT: Art = &["  ▗██▖", EGG[1], EGG[2]];
+    const EGG_TIPPED_RIGHT: Art = &["   ▗██▖", EGG[1], EGG[2]];
+    const EGG_CRACKED: Art = &[EGG[0], "  ▝▞▞▞▖", EGG[2]];
+    const EGG_EYES: Art = &[EGG[0], "  ▐▄█▄▌", EGG[2]];
+    const HATCHING: Art = &[FLAT[0], REST[1], EGG[2]];
+    const ENTRANCE: Clip = clip![
+        EGG for 300,
+        EGG_TIPPED_LEFT for 90, EGG for 60, EGG_TIPPED_RIGHT for 90, EGG for 60,
+        EGG_TIPPED_LEFT for 90, EGG for 60, EGG_TIPPED_RIGHT for 90, EGG for 140,
+        EGG_CRACKED for 260, EGG_EYES for 340,
+        HATCHING for 140, FLAT for 220, RUFFLE for 80,
+    ];
+
     pub(super) const MOTIONS: Motions = Motions {
         greeting: [&SWEEP, &FLARE_FRILL, &BLINK],
         rests: 4,
+        entrance: &ENTRANCE,
         gaze: [LOOK_LEFT, LOOK_RIGHT],
         watch_blink: Some(&BLINK),
         nap: NAP,
@@ -1101,9 +1131,27 @@ mod bloom {
         REST for PHRASE_REST_MS, LID for LID_DOWN_MS, SHUT for SHUT_MS, LID for LID_UP_MS,
     ];
 
+    /// Its entrance: it **opens out of a bud**, the way a flower filmed
+    /// over a day does. A speck of it in the middle of its block swells
+    /// into a bud, which splits at the top, and the bloom stands there —
+    /// its petals tucked in and its eyes still shut; its petals thrown up,
+    /// and down to its sides — and it opens its eyes last.
+    const SPECK: Art = &["", "    █", ""];
+    const BUD_SMALL: Art = &["    ▄", "   ▐█▌", "    ▀"];
+    const BUD: Art = &["   ▗█▖", "   ███", "   ▝▀▘"];
+    const BUD_FULL: Art = &["   ▄█▄", "  ▐███▌", "   ▀▀▀"];
+    const BUD_SPLIT: Art = &["  ▗▟ ▙▖", "  ▜█▄█▛", BUD_FULL[2]];
+    const OPENING: Art = &[REST[0], " ███████", REST[2]];
+    const OPENING_PETALS_UP: Art = &[PETALS_UP[0], OPENING[1], REST[2]];
+    const ENTRANCE: Clip = clip![
+        SPECK for 140, BUD_SMALL for 140, BUD for 160, BUD_FULL for 260, BUD_SPLIT for 120,
+        OPENING for 120, OPENING_PETALS_UP for 260, SHUT for 300, LID for 70,
+    ];
+
     pub(super) const MOTIONS: Motions = Motions {
         greeting: [&SWEEP, &FLUTTER, &BLINK],
         rests: 4,
+        entrance: &ENTRANCE,
         gaze: [LOOK_LEFT, LOOK_RIGHT],
         watch_blink: Some(&BLINK),
         nap: NAP,
@@ -1263,9 +1311,24 @@ mod sprout {
         LEFT_ARM_UP for 140, REST for PHRASE_REST_MS, LEFT_SHUT for WINK_MS,
     ];
 
+    /// Its entrance: it **comes up out of the ground**, its eyes shut —
+    /// the tip of its shoot, the shoot, then the rest of it half a row at
+    /// a time — and once it is up it opens its eyes, and throws its arms
+    /// up.
+    const RISING_5: Art = &["", "", "    ▄"];
+    const RISING_4: Art = &["", "", REST[0]];
+    const RISING_3: Art = &["", "    ▄", " ▗▄▄█▄▄▖"];
+    const RISING_2: Art = &["", REST[0], SHUT[1]];
+    const RISING_1: Art = &["    ▄", RISING_3[2], "▝▜█████▛▘"];
+    const ENTRANCE: Clip = clip![
+        RISING_5 for 140, RISING_4 for 120, RISING_3 for 110, RISING_2 for 100,
+        RISING_1 for 100, SHUT for 260, REST for 160, ARMS_UP for 280,
+    ];
+
     pub(super) const MOTIONS: Motions = Motions {
         greeting: [&SWEEP, &UNFURL, &BLINK],
         rests: 4,
+        entrance: &ENTRANCE,
         gaze: [LOOK_LEFT, LOOK_RIGHT],
         watch_blink: Some(&BLINK),
         nap: NAP,
@@ -1400,9 +1463,23 @@ mod twin {
         REST for PHRASE_REST_MS, LID for LID_DOWN_MS, SHUT for SHUT_MS, LID for LID_UP_MS,
     ];
 
+    /// Its entrance: it **drops in** over the top of its block — feet
+    /// first, faster as it falls — lands half a cell low with a bump, and
+    /// is up with its ears knocked flat; they spring up, and out to the
+    /// block's corners.
+    const FALLING_4: Art = &[REST[2], "", ""];
+    const FALLING_3: Art = &[DIPPED[2], "", ""];
+    const FALLING_2: Art = &[REST[1], REST[2], ""];
+    const FALLING_1: Art = &[DIPPED[1], DIPPED[2], ""];
+    const ENTRANCE: Clip = clip![
+        FALLING_4 for 130, FALLING_3 for 90, FALLING_2 for 65, FALLING_1 for 45,
+        DIPPED for 150, EARS_FLAT for 280, EARS_PRICKED for 70, EARS_SPLAYED for 240,
+    ];
+
     pub(super) const MOTIONS: Motions = Motions {
         greeting: [&SWEEP, &FLICK_RIGHT, &BLINK],
         rests: 4,
+        entrance: &ENTRANCE,
         gaze: [LOOK_LEFT, LOOK_RIGHT],
         watch_blink: Some(&BLINK),
         nap: NAP,
@@ -1571,9 +1648,29 @@ mod skiter {
         LEANT_LEFT for 100, REST for 60, LEANT_RIGHT for 100, REST for 60, LEANT_LEFT for 100,
     ];
 
+    /// Its entrance: it **scuttles in** from the edge of the screen, a
+    /// cell at a time, its legs pattering as they do on the spot — each
+    /// still named for the cells of it still past the edge — runs half a
+    /// cell past where it stands, braces on its legs, and looks back the
+    /// way it came.
+    const OFF_8: Art = &["▖", "▘", "▘"];
+    const OFF_7: Art = &["▙▖", "▛▘", "▘"];
+    const OFF_6: Art = &["▀▙▖", "█▛▘", " ▘▘"];
+    const OFF_5: Art = &["█▀▙▖", "██▛▘", " ▘▘"];
+    const OFF_4: Art = &["██▀▙▖", "███▛▘", "▘▝ ▘▘"];
+    const OFF_3: Art = &["███▀▙▖", "████▛▘", "▘▝ ▘▘"];
+    const OFF_2: Art = &["▀███▀▙▖", "█████▛▘", "▝ ▘▝ ▘▘"];
+    const OFF_1: Art = &["▟▀███▀▙▖", "▜█████▛▘", "▝ ▘▝ ▘▘"];
+    const ENTRANCE: Clip = clip![
+        OFF_8 for 60, OFF_7 for 60, OFF_6 for 60, OFF_5 for 60,
+        OFF_4 for 60, OFF_3 for 60, OFF_2 for 60, OFF_1 for 60,
+        LEANT_RIGHT for 100, SPLAYED for 180, REST for 120, LOOK_LEFT for 320,
+    ];
+
     pub(super) const MOTIONS: Motions = Motions {
         greeting: [&SWEEP, &SKITTER, &BLINK],
         rests: 4,
+        entrance: &ENTRANCE,
         gaze: [LOOK_LEFT, LOOK_RIGHT],
         watch_blink: Some(&BLINK),
         nap: NAP,
@@ -1781,9 +1878,25 @@ mod gem {
         caught: &JOLT,
     };
 
+    /// Its entrance: it **spins in out of a spark**. A spark opens in the
+    /// middle of its block, where the stone will stand, and the stone comes
+    /// out of it edge-on, spinning round to face the screen and round
+    /// again, its light swelling as it turns — to a flash at full
+    /// strength, which fades.
+    const SPARK_1: Art = &["", "    ·", ""];
+    const SPARK_2: Art = &["", "    ✢", ""];
+    const SPARK_3: Art = &["", "    ✶", ""];
+    const ENTRANCE: Clip = glow_clip![
+        SPARK_1 at 0 for 90, SPARK_2 at 0 for 90, SPARK_3 at 0 for 160,
+        EDGE_ON at 30 for 80, THIN at 40 for 80, NARROW at 50 for 90, REST at 60 for 90,
+        NARROW at 66 for 70, THIN at 72 for 60, EDGE_ON at 78 for 60, THIN at 84 for 60,
+        NARROW at 90 for 70, REST at 100 for 110, REST at 60 for 90, REST at 30 for 80,
+    ];
+
     pub(super) const MOTIONS: Motions = Motions {
         greeting: [&SWEEP_SPARK, &TWINKLE_LOW, &TWINKLE_HIGH],
         rests: 4,
+        entrance: &ENTRANCE,
         gaze: [FACET_LEFT, FACET_RIGHT],
         watch_blink: None,
         nap: NAP,
@@ -2131,6 +2244,35 @@ impl Mascot {
         frames
     }
 
+    /// Every still its entrance shows besides the rest art, each once, in
+    /// the order it first shows them — read off the tables as written, like
+    /// [`motion_frames`](Self::motion_frames), and held to the art's own
+    /// rules but not to the frame rule (`docs/screen/mascot-animation.md`
+    /// *The entrance*).
+    #[cfg(test)]
+    #[must_use]
+    pub fn entrance_frames(self) -> Vec<&'static [&'static str]> {
+        let mut frames: Vec<Art> = Vec::new();
+        for step in self.motions().entrance.steps {
+            if step.art != self.art() && !frames.contains(&step.art) {
+                frames.push(step.art);
+            }
+        }
+        frames
+    }
+
+    /// How long this mascot's entrance lasts, in milliseconds.
+    #[cfg(test)]
+    #[must_use]
+    pub fn entrance_ms(self) -> u64 {
+        self.table().entrance().len()
+    }
+
+    /// How long this mascot's entrance lasts.
+    fn entrance_length(self) -> Duration {
+        Duration::from_millis(self.table().entrance().len())
+    }
+
     /// The clip that plays in `slot` of the timeline `seed`, and the
     /// millisecond it starts at — `None` for a beat the mascot stands still.
     ///
@@ -2177,6 +2319,33 @@ impl Mascot {
     #[must_use]
     pub fn pose(self, seed: u64, clock: Duration) -> MascotPose {
         self.pose_between(seed, millis(clock), 0, u64::MAX)
+    }
+
+    /// What this mascot looks like `clock` after a banner that **makes an
+    /// entrance** reached the screen (`docs/screen/mascot-animation.md`
+    /// *The entrance*): its entrance, and then its timeline from the top —
+    /// the greeting and the beats — as [`pose`](Self::pose) plays it, as
+    /// much later as the entrance took. Kept awake, like `pose`: the
+    /// `/mascot` picker's preview is this, and the banner's own is
+    /// [`App::banner_pose`].
+    #[must_use]
+    pub fn entering_pose(self, seed: u64, clock: Duration) -> MascotPose {
+        let entrance = self.table().entrance();
+        entrance
+            .pose_at(millis(clock))
+            .unwrap_or_else(|| self.pose(seed, clock.saturating_sub(self.entrance_length())))
+    }
+
+    /// How long [`entering_pose`](Self::entering_pose) holds at `clock`:
+    /// through the entrance, to the end of its step; from there, as
+    /// [`pose_holds`](Self::pose_holds) says. Never zero.
+    #[must_use]
+    pub fn entering_holds(self, seed: u64, clock: Duration) -> Duration {
+        let entrance = self.table().entrance();
+        entrance.holds_at(millis(clock)).map_or_else(
+            || self.pose_holds(seed, clock.saturating_sub(self.entrance_length())),
+            |left| Duration::from_millis(left.max(1)),
+        )
     }
 
     /// Whether the clip `cue` plays for a mascot that is up from `from`
@@ -2481,9 +2650,20 @@ impl App {
         self.mascot_motion = Some(seed);
     }
 
+    /// Say whether the banner the mascot's clock counts from **makes an
+    /// entrance** before it greets (`docs/screen/mascot-animation.md` *The
+    /// entrance*) — the boundary's word, given as it starts the clock over:
+    /// a banner that opens a session does (the first frame, a worktree
+    /// switch's, a mascot just chosen), and `/clear`'s does not. Until it is
+    /// said, no banner does.
+    pub const fn set_mascot_entrance(&mut self, enters: bool) {
+        self.mascot_entrance = enters;
+    }
+
     /// Inject the animation's clock before a draw (the
     /// [`set_pulse`](App::set_pulse) pattern): time since a fresh banner
-    /// reached the screen, so the greeting plays as the screen opens.
+    /// reached the screen, so its entrance, where it makes one, and its
+    /// greeting play as the screen opens.
     ///
     /// The same reading starts the `/mascot` picker's preview: the frame
     /// that first shows a mascot under the highlight is the one its preview
@@ -2491,6 +2671,11 @@ impl App {
     /// — however it got there, a key or a search — and one already seen
     /// greets again. A reading older than the one a preview counts from
     /// (the clock started over) starts the preview over with it.
+    ///
+    /// The banner's company is kept on the clock of its **timeline**, which
+    /// starts once its entrance is over (`banner_clock`): a key pressed
+    /// during an entrance neither cuts it short nor turns the mascot's
+    /// eyes, and the watch it starts begins once the mascot has arrived.
     pub fn set_mascot_clock(&mut self, clock: Duration) {
         self.mascot_clock = clock;
         self.mascot_preview = self
@@ -2499,7 +2684,26 @@ impl App {
                 Some((shown, since)) if shown == mascot && since <= clock => (shown, since),
                 _ => (mascot, clock),
             });
-        self.keep_company(clock);
+        self.keep_company(self.banner_clock());
+    }
+
+    /// How far into its entrance the banner's mascot is, while it is
+    /// making one.
+    fn banner_entering(&self) -> Option<Duration> {
+        (self.mascot_entrance && self.mascot_clock < self.mascot.entrance_length())
+            .then_some(self.mascot_clock)
+    }
+
+    /// How far into its **timeline** the banner's mascot is: its clock,
+    /// less the entrance it made first, if it made one — zero until it has
+    /// arrived.
+    fn banner_clock(&self) -> Duration {
+        if self.mascot_entrance {
+            self.mascot_clock
+                .saturating_sub(self.mascot.entrance_length())
+        } else {
+            self.mascot_clock
+        }
     }
 
     /// Keep the banner mascot **company**, from what this frame finds
@@ -2623,18 +2827,21 @@ impl App {
     #[must_use]
     pub fn banner_pose_watching(&self, gaze: Gaze) -> MascotPose {
         match self.mascot_seed() {
-            Some(seed) if self.banner_is_live() => {
-                self.mascot
-                    .company_pose(seed, self.mascot_clock, self.mascot_company, gaze)
-            }
+            Some(seed) if self.banner_is_live() => match self.banner_entering() {
+                Some(at) => self.mascot.entering_pose(seed, at),
+                None => {
+                    self.mascot
+                        .company_pose(seed, self.banner_clock(), self.mascot_company, gaze)
+                }
+            },
             _ => MascotPose::rest(self.mascot),
         }
     }
 
-    /// How far into its own timeline the `/mascot` picker's preview of
-    /// `mascot` is: time since the frame that first showed it under the
-    /// highlight. Zero — the top of its greeting — for a mascot no frame has
-    /// shown yet.
+    /// How far into its own entrance and timeline the `/mascot` picker's
+    /// preview of `mascot` is: time since the frame that first showed it
+    /// under the highlight. Zero — the top of its entrance — for a mascot no
+    /// frame has shown yet.
     fn preview_clock(&self, mascot: Mascot) -> Duration {
         match self.mascot_preview {
             Some((shown, since)) if shown == mascot => self.mascot_clock.saturating_sub(since),
@@ -2644,14 +2851,14 @@ impl App {
 
     /// `mascot`'s pose in the `/mascot` picker's preview, which shows each
     /// mascot moving so one can be chosen for how it behaves — on a clock
-    /// of its own, so the mascot under the highlight opens on its greeting
-    /// whatever the banner is doing. The rest pose when the mascot does not
-    /// animate.
+    /// of its own, so the mascot under the highlight opens on its entrance
+    /// and its greeting whatever the banner is doing. The rest pose when
+    /// the mascot does not animate.
     #[must_use]
     pub fn mascot_pose_for(&self, mascot: Mascot) -> MascotPose {
         self.mascot_seed().map_or_else(
             || MascotPose::rest(mascot),
-            |seed| mascot.pose(seed, self.preview_clock(mascot)),
+            |seed| mascot.entering_pose(seed, self.preview_clock(mascot)),
         )
     }
 
@@ -2671,13 +2878,16 @@ impl App {
         if self.view.is_overlay() {
             return None;
         }
-        let banner = (banner_on_screen && self.banner_is_live()).then(|| {
-            self.mascot
-                .company_holds(seed, self.mascot_clock, self.mascot_company)
-        });
+        let banner =
+            (banner_on_screen && self.banner_is_live()).then(|| match self.banner_entering() {
+                Some(at) => self.mascot.entering_holds(seed, at),
+                None => self
+                    .mascot
+                    .company_holds(seed, self.banner_clock(), self.mascot_company),
+            });
         let preview = self
             .highlighted_mascot()
-            .map(|mascot| mascot.pose_holds(seed, self.preview_clock(mascot)));
+            .map(|mascot| mascot.entering_holds(seed, self.preview_clock(mascot)));
         match (banner, preview) {
             (Some(banner), Some(preview)) => Some(banner.min(preview)),
             (banner, preview) => banner.or(preview),
@@ -2735,6 +2945,7 @@ mod tests {
                 .clips()
                 .chain(motions.watch_blink)
                 .chain(motions.nap.clips())
+                .chain([motions.entrance])
                 .collect();
             assert_eq!(table.clips(), listed.len(), "{name}");
             for (id, clip) in listed.iter().enumerate() {
@@ -2778,6 +2989,10 @@ mod tests {
             for (kept, written) in kept.iter().zip(motions.nap.clips()) {
                 assert!(plays_as(kept, written), "{name}: its nap");
             }
+            assert!(
+                plays_as(&table.entrance(), motions.entrance),
+                "{name}: its entrance"
+            );
         }
     }
 

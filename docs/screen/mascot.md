@@ -32,12 +32,16 @@ Each mascot also **moves** — a repertoire of thirty moves and more: it
 blinks, glances, winks and stares, bounces and wiggles and peeks, and has
 moves of its own (the crest flares its frill, the sprout unfurls a leaf, the
 gem twinkles) — while the conversation under the banner is empty, and in the
-picker's preview. Over that empty conversation it also keeps the user
-company: it watches what is typed, naps when it is left alone, and starts
-awake at a key. The frames live beside the art (`app/mascot_motion.rs`),
-each the rest art with one part moved, or the whole of it moved half a
-cell, held to the same rules: the art's three rows, never wider than it,
-single-width glyphs. A new mascot's art should leave a half-row free under
+picker's preview. On a launch it **arrives** first, each mascot its own
+way — the crest hatches from an egg, the bloom opens out of a bud, the
+sprout pushes up out of the ground, the twin drops in from above, the
+skitterer scuttles in from the left, the gem spins in out of a spark. Over
+that empty conversation it also keeps the user company: it watches what is
+typed, naps when it is left alone, and starts awake at a key. The frames
+live beside the art (`app/mascot_motion.rs`), each the rest art with one
+part moved, or the whole of it moved half a cell — an entrance's aside —
+and all held to the same rules: the art's three rows, never wider than
+it, single-width glyphs. A new mascot's art should leave a half-row free under
 it or a half-column at its sides, or it will have nothing to bounce or lean
 into. The whole design is `docs/screen/mascot-animation.md`.
 
@@ -109,9 +113,10 @@ cwd, the version, the hint and the gradient all preview exactly. And it
 animation is in now (`header_lines_posed` over `App::mascot_pose_for`), so
 a mascot can be chosen for how it behaves, not only how it stands. It runs
 on a clock of its own, started by the frame that first shows a mascot
-under the highlight, so each one **greets** as the highlight lands on it —
-a light, the move its description names, a blink — and never moves in step
-with the banner above it (`docs/screen/mascot-animation.md`). A frame changes cells inside the art block and
+under the highlight, so each one **makes its entrance and greets** as the
+highlight lands on it — it arrives its own way, then a light, the move its
+description names, a blink — and never moves in step with the banner above
+it (`docs/screen/mascot-animation.md`). A frame changes cells inside the art block and
 nothing else, so the page holds still around it. Over it
 sits `/theme`'s caption: the mascot's name as a bold title (`Crest`) over
 its description in the frame's dim.
@@ -221,8 +226,8 @@ and closed the picker; the boundary (`tui::mascot::Session::select_mascot`):
    resize's repaint; a mid-turn switch keeps the in-flight partial through
    the standard rebuild path (invariant 3).
 4. **restarts the animation's clock**, so over an empty conversation the
-   mascot just chosen greets — the sweep of light, its own move, a blink
-   (`docs/screen/mascot-animation.md`).
+   mascot just chosen arrives — its entrance — and greets: the sweep of
+   light, its own move, a blink (`docs/screen/mascot-animation.md`).
 
 At startup `tui::bootstrap` seeds `App::mascot` from `mascot.json` before the
 first frame commits the header — the directory's own entry, or, launched in

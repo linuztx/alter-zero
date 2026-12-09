@@ -26,10 +26,11 @@ impl Session<'_> {
     /// like a resize's repaint. The toast is raised first so the rebuilt
     /// frame already carries the confirmation.
     ///
-    /// And the mascot just chosen **greets**: its animation's clock starts
-    /// over, so on an empty conversation the new banner opens on the sweep
-    /// of light, the mascot's own move and a blink — as a banner does at
-    /// launch and after `/clear` (`docs/screen/mascot-animation.md`). Under a
+    /// And the mascot just chosen **arrives**: its animation's clock starts
+    /// over, so on an empty conversation the new banner opens on its
+    /// entrance — the crest hatching, the twin dropping in — and then the
+    /// sweep of light, the mascot's own move and a blink, as a banner does
+    /// at launch (`docs/screen/mascot-animation.md` *The entrance*). Under a
     /// conversation the banner is history and nothing moves.
     pub(crate) fn select_mascot(&mut self, mascot: Mascot) -> io::Result<()> {
         config::save_look(
@@ -38,7 +39,7 @@ impl Session<'_> {
             mascot,
         );
         self.toast(format!("Mascot: {}", mascot.name()), ToastKind::Info);
-        self.greet_from_banner();
+        self.enter_from_banner();
         self.repaint_active_view()
     }
 }
