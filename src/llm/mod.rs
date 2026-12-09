@@ -56,6 +56,7 @@ pub mod task;
 pub mod thinking;
 pub mod thread_title;
 mod tool_arguments;
+pub mod tool_search;
 pub mod tools;
 pub mod usage;
 mod wire_history;

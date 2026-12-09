@@ -1,10 +1,12 @@
 # Tool search — deferred tools, loaded when the model needs them
 
-**Status: proposed design, for review.** Nothing on this page is built yet.
-It records the design chosen after comparing four harnesses' deferred tools
-(*How the harnesses do it*). Each of the *Open questions* is settled by a live
-request before the code that depends on it lands, and the page becomes the
-feature's reference as the code does.
+**Status: being built.** The pure core is in `src/llm/tool_search.rs`: the
+catalog, the query and its ranking, the listing and its budget, the deferral
+threshold, the two specs and the `toolcall` unwrap. Nothing calls it yet. The
+rest of the page records the design chosen after comparing four harnesses'
+deferred tools (*How the harnesses do it*). Each of the *Open questions* is
+settled by a live request before the code that depends on it lands, and the
+page becomes the feature's reference as the code does.
 
 Every request carries every offered tool's full schema
 (`LlmBackend::assemble_tool_set`), so a session with big MCP servers pays for
@@ -139,7 +141,9 @@ linear: create_issue, list_issues, update_issue, …
 
 - It loads what it names, by the wire's own mechanism (*Per wire*), and says
   in one line what it loaded.
-- A search that loads nothing says so, with the nearest names.
+- A name `select:` doesn't know is answered with the nearest names, the
+  tools its words rank highest; a keyword search that loads nothing points
+  back at the listing.
 - Nothing runs, so nothing asks permission: the `skill` tool's rule.
 
 The wire name is one lowercase word and the cell's name is CamelCase
@@ -407,7 +411,7 @@ goes at the frontier.
 
 | what | where |
 | --- | --- |
-| the catalog of deferred specs, the BM25 index, `select:` and `+word`, the listing and its budget, the two specs, the unwrap | a new `src/llm/tool_search.rs` |
+| the catalog of deferred specs, BM25 ranking, `select:` and `+word`, the listing and its budget, the two specs, the unwrap | `src/llm/tool_search.rs` (built) |
 | the split into loaded and deferred | `LlmBackend::assemble_tool_set` and `subagent_tool_specs` (`src/llm/backend.rs`) |
 | routing a `toolsearch` call | beside `is_skill_tool` and `is_mcp_tool`, in the lead's and the subagent's execute closures (`src/llm/backend.rs`) |
 | unwrapping `toolcall` | `llm::agent::run_agent`, before `hooks.pre_tool_use` |
