@@ -64,6 +64,13 @@ release heading when a version is cut.
 
 ### Changed
 
+- **The light that crosses the banner mascot is easy to see.** The sweep, the
+  glints, the glow and the gem's sparkle used to lift the mascot toward the
+  reply text, which under most dark themes is about as bright as the mascot's
+  own cyan, so the light changed its hue and barely its brightness. It now
+  lifts it toward white (each theme's own warm white where it has one, its
+  darkest ink on the light Latte theme), and the sweep is broader and a little
+  slower, so you can watch it cross.
 - **A clearer `/resume` picker.** Each conversation still takes one line, how
   long ago it was updated (or started, sorted by **Created**) and then its
   title, or its first message when it has none, and the line names its

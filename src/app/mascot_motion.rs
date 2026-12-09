@@ -129,11 +129,14 @@ const DAYDREAM_MS: u64 = 520;
 const DAYDREAM_AFTER_MS: u64 = 420;
 /// One step of pattering feet, from one pair to the other.
 const PATTER_MS: u64 = 70;
-/// One sweep of light across the mascot — nineteen [`MASCOT_SHINE_FRAME`]s.
-const SWEEP_MS: u64 = 760;
-/// One glint across it — twelve frames: a narrow catch of the light, gone
-/// in half a second.
-const GLINT_MS: u64 = 480;
+/// One sweep of light across the mascot — twenty-two
+/// [`MASCOT_SHINE_FRAME`]s, the better part of a second: slow enough for the
+/// eye to follow it across, where three quarters of one was over before it
+/// was found.
+const SWEEP_MS: u64 = 900;
+/// One glint across it — fourteen frames: a narrow catch of the light,
+/// gone in about half a second.
+const GLINT_MS: u64 = 560;
 /// Each level of a glow, swelling and fading.
 const GLOW_STEP_MS: u64 = 70;
 /// The three stills of a spark opening (and, played back, closing).
@@ -558,10 +561,10 @@ macro_rules! lidded_nap {
 macro_rules! lights {
     () => {
         const GLOW: Clip = glowing![
-            8 for GLOW_STEP_MS, 16 for GLOW_STEP_MS, 26 for GLOW_STEP_MS,
-            36 for GLOW_STEP_MS, 46 for GLOW_STEP_MS, 54 for GLOW_STEP_MS,
-            46 for GLOW_STEP_MS, 36 for GLOW_STEP_MS, 26 for GLOW_STEP_MS,
-            16 for GLOW_STEP_MS, 8 for GLOW_STEP_MS,
+            10 for GLOW_STEP_MS, 20 for GLOW_STEP_MS, 32 for GLOW_STEP_MS,
+            44 for GLOW_STEP_MS, 56 for GLOW_STEP_MS, 66 for GLOW_STEP_MS,
+            56 for GLOW_STEP_MS, 44 for GLOW_STEP_MS, 32 for GLOW_STEP_MS,
+            20 for GLOW_STEP_MS, 10 for GLOW_STEP_MS,
         ];
         const GLINT_LEFT: Clip = Clip {
             steps: &[Step {
@@ -1677,12 +1680,14 @@ mod gem {
         LOW_2 for 60, LOW_3 for 90, LOW_2 for 60,
         FAR_2 for 60, FAR_3 for 90, FAR_2 for 60,
     ];
-    /// The sweep, with the high spark opening as the light passes it.
+    /// The sweep, with the high spark opening as the light passes it —
+    /// open wide as the band's crest reaches the stone's top corner, two
+    /// thirds of the way across.
     const SWEEP_SPARK: Clip = lit_clip![
-        REST for 190,
+        REST for 400,
         HIGH_1 for SPARK_MS, HIGH_2 for SPARK_MS, HIGH_3 for SPARK_OPEN_MS,
         HIGH_2 for SPARK_MS, HIGH_1 for SPARK_MS,
-        REST for 170,
+        REST for 100,
     ];
     const TURN_FACET: Clip = clip![
         FACET_HALF_LEFT for 90, FACET_LEFT for 150, FACET_HALF_LEFT for 90,

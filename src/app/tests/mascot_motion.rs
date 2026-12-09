@@ -857,7 +857,7 @@ fn a_sweep_runs_once_from_edge_to_edge() {
             .map(|shine| shine.progress)
             .collect();
         assert!(
-            progress.len() >= 15,
+            progress.len() >= 20,
             "{}: a {}-frame sweep",
             mascot.name(),
             progress.len()
@@ -879,9 +879,12 @@ fn a_sweep_runs_once_from_edge_to_edge() {
             "{}: ends at {last}",
             mascot.name()
         );
+        // Slow enough to follow across the art — the better part of a
+        // second: at three quarters of one it was over before the eye
+        // found it.
         let length = sweep.1 - sweep.0;
         assert!(
-            (500..=1_000).contains(&length),
+            (850..=1_000).contains(&length),
             "{}: {length}ms",
             mascot.name()
         );
@@ -938,8 +941,9 @@ fn every_mascot_glows_and_fades() {
                 "{}: {levels:?} fades by degrees",
                 mascot.name()
             );
+            // Bright enough to see swell, short of a flash.
             assert!(
-                (40..=70).contains(&peak),
+                (60..=70).contains(&peak),
                 "{}: a glow, not a flash: {levels:?}",
                 mascot.name()
             );
@@ -982,9 +986,10 @@ fn a_glint_crosses_from_either_side_quicker_than_the_sweep() {
                 "{}: {progress:?} edge to edge",
                 mascot.name()
             );
+            // Quicker than the sweep, and not so quick it is missed.
             let length = clip.1 - clip.0;
             assert!(
-                (300..=650).contains(&length),
+                (500..=650).contains(&length),
                 "{}: a {length}ms glint",
                 mascot.name()
             );
