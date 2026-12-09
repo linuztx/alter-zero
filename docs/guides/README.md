@@ -66,6 +66,9 @@ Read these four in order:
 
 - Inside the app, `/` lists every command and `?` in an empty composer lists
   the shortcuts.
+- Ask the agent about Alter Zero itself: the built-in `alter-zero` skill
+  answers from these guides, for the version you run, and drafts a bug
+  report for you to check before it's filed.
 - Ask the community on [Discord](https://discord.gg/EDBSpmq2fV) (`/discord`
   shows the invite in the app).
 - Report a bug as a [GitHub issue](https://github.com/linuztx/alter-zero/issues)

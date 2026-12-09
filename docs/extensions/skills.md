@@ -142,10 +142,11 @@ skills that share a name in different places are told apart.
 
 ### Built-in skills
 
-Six skills ship with the binary: **`skill-creator`**, **`jina-reader`**,
-**`web-search`**, **`yt-dlp`**, **`flaredantic`** and **`imagegen`**. All use the same seed and discovery path
-described below; `imagegen` alone is withheld from discovery while the
-session does not offer its tool.
+Seven skills ship with the binary: **`skill-creator`**, **`jina-reader`**,
+**`web-search`**, **`yt-dlp`**, **`flaredantic`**, **`alter-zero`** and
+**`imagegen`**. All use the same seed and discovery path described below;
+`imagegen` alone is withheld from discovery while the session does not offer
+its tool.
 
 #### `skill-creator`
 
@@ -415,6 +416,70 @@ loading it executes nothing and starts no tunnel. Later CLI calls use the
 ordinary shell permission gate. Its seeded files preserve edits, deleted files
 return next launch, project skills take precedence, `/skills` disables it, and
 an `ALTER_ZERO_SKILLS_DIR` override receives no built-ins.
+
+#### `alter-zero`
+
+**`alter-zero`** is what the app knows about itself. Ask the agent who makes
+it, which version is running, where a setting is kept or how to report a
+bug, or mention `$alter-zero`, and its description selects it. Its
+`SKILL.md` carries the facts a session must never guess: the maintainer, the
+repository, the licence, the Discord and sponsor links, and that the app is
+not the model. It maps each kind of question to the user guide that answers
+it, and sets out how to report a bug, request a feature, report a
+vulnerability and contribute. `reference.md` beside it lists the slash
+commands, keys, permission modes, command-line options, files and the
+environment variables asked about most, for questions about using the app.
+
+It is a skill rather than more of the system prompt because it is needed
+rarely and is long. As a skill, one listing line rides every request and the
+body arrives only when a question needs it; a persona holding the same facts
+would cost every request of every session, and would be gone under
+`--system-prompt`. It is a skill rather than an agent type, as Claude Code's
+`claude-code-guide` is, because answering needs no context of its own: the
+answer is short, and belongs in the conversation the user is having.
+
+**It answers from the docs, never from memory.** The app is young and
+changes every week, so a model's training data knows little of it. A
+question the two files don't settle sends the model to the guide that covers
+it: read from disk in a checkout of this repository, otherwise fetched from
+`raw.githubusercontent.com` at the tag of the release `alter-zero --version`
+reports, or `main` when no tag names the build. The seeded files already
+match the release that wrote them, since the built-in sync replaces an
+unedited copy when a newer release launches
+(`docs/extensions/builtin-updates.md`), so what a session reads offline is
+true of the version it runs.
+
+**A bug report is drafted, never filed unasked.** The body has the model
+check that the fault is the app's rather than the model's, the provider's or
+the project's; look for an existing issue; collect the version, OS and
+terminal by running commands rather than guessing; ask for what only the
+user saw (the steps, the error's text, the model and mode in the footer, a
+screenshot or `tmux capture-pane` dump); take out keys, private code and
+anything from `.env`; and show the user the exact title and body. Only their
+yes files it, with `gh issue create` where `gh` is signed in and as a
+prefilled `issues/new` link otherwise. A headless run prints the draft, since
+nobody is there to approve it, and a vulnerability goes to the maintainer
+privately, never into a public issue. Reading the user's configuration to
+answer a question about it, the model never prints `.env`, `secrets.json` or
+`mcp-auth.json`.
+
+**What it states is held to the code.** Each fact has one source in the
+tree, and `llm::skill`'s tests compare the two: the repository, licence and
+author in `Cargo.toml`, `APP_NAME`, `app::DISCORD_INVITE` and
+`app::SPONSOR_LINKS`, every slash command in `app::COMMANDS`, every option
+and command `alter-zero --help` lists, every page in `docs/guides/`, every
+file the two tables of `docs/guides/configuration.md` list, every repository
+file the skill cites, and every `ALTER_ZERO_*` variable it names.
+A new command, option or guide fails the suite until the skill names it, and
+then until the changed file's hash is recorded in `prompts/shipped.sha256`.
+
+Like the other built-ins it is seeded into `{config_home}/skills/alter-zero/`,
+keeps an edit, comes back when deleted, yields to a project's skill of the
+same name, turns off in `/skills`, and is never seeded into an
+`ALTER_ZERO_SKILLS_DIR` override. Loading it runs nothing; reading a page or
+filing an issue is an ordinary shell call through the permission gate. Smoke
+Phase 102 checks that the first launch lists it and seeds both files as
+authored.
 
 #### `imagegen`
 
@@ -893,7 +958,7 @@ here unchanged (`hooks::claude_code_alias`, `docs/extensions/hooks.md`).
 | Where | What |
 |---|---|
 | `src/skills.rs` | **pure**: `SkillMetadata`, frontmatter parse, name validation, listing + budget, body render, the `SkillRegistry` handle |
-| `prompts/skills/` | embedded and seeded built-ins: `skill-creator` and `flaredantic` (`SKILL.md` + `reference.md` each), `web-search` (`SKILL.md` + five `scripts/*.py`, their unit tests beside them unseeded), `imagegen` (`SKILL.md`, `LICENSE.txt`, four `references/*.md`, two `scripts/*.py`), `jina-reader` and `yt-dlp` (one `SKILL.md` each) |
+| `prompts/skills/` | embedded and seeded built-ins: `skill-creator`, `flaredantic` and `alter-zero` (`SKILL.md` + `reference.md` each), `web-search` (`SKILL.md` + five `scripts/*.py`, their unit tests beside them unseeded), `imagegen` (`SKILL.md`, `LICENSE.txt`, four `references/*.md`, two `scripts/*.py`), `jina-reader` and `yt-dlp` (one `SKILL.md` each) |
 | `src/llm/skill.rs` | root resolution, the `read_dir` walk, the built-in sync (`sync_builtin_skills`, over `crate::builtins` — `docs/extensions/builtin-updates.md`), context-derived `LoadedSkills`, and the tool executor (`run_skill_tool`) |
 | `src/llm/tools.rs` | `skill_spec()`, `display_name`, `summarize_call` |
 | `src/llm/backend.rs` | `with_skills` — the `with_tasks` pattern |

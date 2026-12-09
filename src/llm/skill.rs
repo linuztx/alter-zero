@@ -19,7 +19,10 @@ use crate::skills::{
 
 /// The built-in skills the binary carries, as `<name>/SKILL.md` → its bytes.
 ///
-/// `skill-creator` teaches this runtime's own skill format; `jina-reader`
+/// `alter-zero` is the app's knowledge of itself — who makes it, where its
+/// code and docs are, its commands, and how to report a bug — each fact held
+/// to its source in the code by this module's tests; `skill-creator` teaches
+/// this runtime's own skill format; `jina-reader`
 /// teaches public webpage and PDF retrieval; `web-search` searches the web
 /// with its own scripts; `yt-dlp` teaches media downloads and `flaredantic`
 /// teaches public localhost sharing through external CLIs (`docs/extensions/skills.md`);
@@ -34,7 +37,17 @@ use crate::skills::{
 /// once it is there. Every version of each is listed in
 /// `prompts/shipped.sha256`, which is how a later release knows an unedited
 /// copy from an edit (`docs/extensions/builtin-updates.md`).
-const BUILTIN_SKILL_FILES: [(&str, &str); 20] = [
+const BUILTIN_SKILL_FILES: [(&str, &str); 22] = [
+    (
+        "alter-zero/SKILL.md",
+        include_str!("../../prompts/skills/alter-zero/SKILL.md"),
+    ),
+    // The commands, keys, options and files at a glance, read when a
+    // question is about using the app.
+    (
+        "alter-zero/reference.md",
+        include_str!("../../prompts/skills/alter-zero/reference.md"),
+    ),
     (
         "flaredantic/SKILL.md",
         include_str!("../../prompts/skills/flaredantic/SKILL.md"),
@@ -1783,6 +1796,321 @@ mod tests {
         assert!(skills.iter().any(|skill| skill.name == "web-search"));
     }
 
+    // ----- `alter-zero`: what the app knows about itself -----
+    //
+    // A fact its files state that the code also states is held to the code:
+    // a renamed command, a new option or guide page, a moved invite fails
+    // here, rather than leaving the agent telling a user something untrue
+    // about the very app they are running (docs/extensions/skills.md
+    // *`alter-zero`*).
+
+    /// One built-in skill file's bytes, by its `<name>/<file>` path.
+    fn built_in_file(path: &str) -> &'static str {
+        BUILTIN_SKILL_FILES
+            .iter()
+            .find(|(relative, _)| *relative == path)
+            .map(|(_, contents)| *contents)
+            .unwrap_or_else(|| panic!("{path} is not one of BUILTIN_SKILL_FILES"))
+    }
+
+    /// The `alter-zero` skill's files, for the checks every one of them
+    /// passes.
+    const ALTER_ZERO_FILES: [&str; 2] = ["alter-zero/SKILL.md", "alter-zero/reference.md"];
+
+    /// Whether `text` names `word` whole: not as the start of a longer
+    /// option or name (`--system-prompt` inside `--system-prompt-file`).
+    fn names_whole(text: &str, word: &str) -> bool {
+        text.match_indices(word).any(|(at, _)| {
+            !text[at + word.len()..]
+                .chars()
+                .next()
+                .is_some_and(|next| next.is_ascii_alphanumeric() || next == '-' || next == '_')
+        })
+    }
+
+    /// Every repository file `text` names: a `docs/…` page, or a top-level
+    /// doc named in capitals such as `CONTRIBUTING.md` — bare, or as a link
+    /// into the repository on GitHub. The skill's own files (`SKILL.md`,
+    /// `reference.md`) are its directory's, and a file a user's project may
+    /// hold (`AGENTS.override.md`) is that project's, not the repository's.
+    fn cited_repository_files(text: &str) -> Vec<&str> {
+        text.split(|c: char| c.is_whitespace() || "`()[]<>\"'|,=".contains(c))
+            .map(|word| word.trim_end_matches(['.', ':', ';']))
+            .map(|word| {
+                ["/blob/main/", "/tree/main/"]
+                    .iter()
+                    .find_map(|marker| word.split_once(marker).map(|(_, path)| path))
+                    .unwrap_or(word)
+            })
+            .filter(|word| word.ends_with(".md"))
+            .filter(|word| {
+                word.starts_with("docs/")
+                    || (*word != SKILL_FILE_NAME
+                        && word.strip_suffix(".md").is_some_and(|stem| {
+                            !stem.is_empty()
+                                && stem.chars().all(|c| c.is_ascii_uppercase() || c == '_')
+                        }))
+            })
+            .collect()
+    }
+
+    /// Every `ALTER_ZERO_*` variable `text` names.
+    fn alter_zero_variables(text: &str) -> BTreeSet<&str> {
+        text.split(|c: char| !(c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_'))
+            .filter(|word| word.starts_with("ALTER_ZERO_") && word.len() > "ALTER_ZERO_".len())
+            .collect()
+    }
+
+    #[test]
+    fn seeded_alter_zero_is_listed_and_loads_on_demand() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let root = tmp.path().join("skills");
+        assert!(sync_builtin_skills(&root, true).errors.is_empty());
+        let (skills, errors) = discover_skills(std::slice::from_ref(&root));
+        assert!(errors.is_empty(), "{errors:?}");
+        let registry = SkillRegistry::new(skills);
+        let listing = registry.listing(crate::skills::listing_budget(None));
+        assert!(listing.contains("- alter-zero: "), "{listing}");
+        // The words a user types when the app itself is the subject.
+        for trigger in [crate::APP_NAME, "report a bug", "request a feature"] {
+            assert!(listing.contains(trigger), "{trigger}: {listing}");
+        }
+        assert!(!listing.contains("gh issue create"), "body stays on demand");
+
+        let outcome = run_skill_tool(
+            &registry,
+            &mut LoadedSkills::default(),
+            &call(r#"{"skill":"alter-zero"}"#),
+        );
+        assert!(outcome.ok, "{}", outcome.output);
+        let body = outcome.context.expect("loaded body");
+        assert!(body.contains(&format!(
+            "Base directory for this skill: {}",
+            root.join("alter-zero").display()
+        )));
+        assert!(
+            body.contains("`reference.md`"),
+            "the body sends the model there"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("alter-zero/reference.md"))
+                .expect("the seeded reference"),
+            built_in_file("alter-zero/reference.md"),
+        );
+    }
+
+    #[test]
+    fn alter_zero_publishes_nothing_the_user_has_not_seen() {
+        // Filing an issue publishes it: the user approves the exact words
+        // first, nobody can in a headless run, a vulnerability never goes
+        // public, and the keys under the config home never reach a report.
+        // And the app is not the model, which a user asking "who made you"
+        // deserves to hear straight.
+        let body = built_in_file("alter-zero/SKILL.md");
+        for rule in [
+            "Show the user the exact title and body",
+            "print the draft instead of filing it",
+            "never in a public issue",
+            "Never print or quote `.env`",
+            "never from memory",
+            "Alter Zero is the app, not the model",
+        ] {
+            assert!(body.contains(rule), "SKILL.md lost the rule: {rule}");
+        }
+    }
+
+    #[test]
+    fn alter_zero_states_the_projects_facts_as_the_code_does() {
+        let body = built_in_file("alter-zero/SKILL.md");
+        let repository = env!("CARGO_PKG_REPOSITORY");
+        let author = env!("CARGO_PKG_AUTHORS")
+            .split(" <")
+            .next()
+            .expect("the package names its author");
+        let facts = [
+            crate::APP_NAME.to_string(),
+            repository.to_string(),
+            format!("{repository}/issues"),
+            env!("CARGO_PKG_LICENSE").to_string(),
+            author.to_string(),
+            format!("{} --version", env!("CARGO_PKG_NAME")),
+            crate::app::DISCORD_INVITE.to_string(),
+        ];
+        let sponsor = crate::app::SPONSOR_LINKS
+            .iter()
+            .map(|link| link.value.to_string());
+        for fact in facts.into_iter().chain(sponsor) {
+            assert!(body.contains(&fact), "SKILL.md does not say {fact}");
+        }
+    }
+
+    #[test]
+    fn alter_zero_names_every_slash_command() {
+        let reference = built_in_file("alter-zero/reference.md");
+        let missing: Vec<String> = crate::app::COMMANDS
+            .iter()
+            .map(|command| format!("`/{}`", command.name))
+            .filter(|command| !reference.contains(command.as_str()))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "prompts/skills/alter-zero/reference.md's slash commands lack {}",
+            missing.join(", ")
+        );
+    }
+
+    #[test]
+    fn alter_zero_names_every_command_line_option_and_command() {
+        let reference = built_in_file("alter-zero/reference.md");
+        let program = env!("CARGO_PKG_NAME");
+        let help = crate::cli::help(
+            crate::cli::HelpPage::Main,
+            crate::cli::HelpStyle::Plain,
+            program,
+        );
+        let options: BTreeSet<&str> = help
+            .split(|c: char| c.is_whitespace() || c == ',' || c == '/')
+            .filter(|word| word.starts_with("--") && word.len() > 2)
+            .collect();
+        assert!(
+            options.contains("--print"),
+            "the page was read: {options:?}"
+        );
+        // The `Commands:` rows: each opens two columns in, under the heading.
+        let commands: Vec<String> = help
+            .split("Commands:\n")
+            .nth(1)
+            .expect("the page lists its commands")
+            .lines()
+            .take_while(|line| !line.trim().is_empty())
+            .filter(|line| !line.starts_with("   "))
+            .filter_map(|line| line.split_whitespace().next())
+            .map(|command| format!("{program} {command}"))
+            .collect();
+        assert!(!commands.is_empty(), "the page was read: {help}");
+        let missing: Vec<String> = options
+            .iter()
+            .map(|option| (*option).to_string())
+            .chain(commands)
+            .filter(|word| !names_whole(reference, word))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "prompts/skills/alter-zero/reference.md's command line lacks {}",
+            missing.join(", ")
+        );
+    }
+
+    #[test]
+    fn alter_zero_maps_every_user_guide() {
+        // The guide map is how the agent finds the page that answers a
+        // question, so a new guide is unreachable until it has a row.
+        let body = built_in_file("alter-zero/SKILL.md");
+        let guides = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/guides");
+        let mut unmapped: Vec<String> = std::fs::read_dir(&guides)
+            .expect("docs/guides is readable")
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.ends_with(".md"))
+            .filter(|name| !body.contains(&format!("docs/guides/{name}")))
+            .collect();
+        unmapped.sort();
+        assert!(
+            unmapped.is_empty(),
+            "prompts/skills/alter-zero/SKILL.md's guide map lacks docs/guides/{}",
+            unmapped.join(", docs/guides/")
+        );
+    }
+
+    /// The code spans in the first column of the table whose header row
+    /// starts with `header`: the paths a files table lists.
+    fn guide_table_paths<'a>(guide: &'a str, header: &str) -> Vec<&'a str> {
+        guide
+            .lines()
+            .skip_while(|line| !line.starts_with(header))
+            .skip(2)
+            .take_while(|line| line.starts_with('|'))
+            .filter_map(|row| row.split('|').nth(1))
+            .flat_map(|cell| cell.split('`').skip(1).step_by(2))
+            .collect()
+    }
+
+    #[test]
+    fn alter_zero_lists_every_file_the_configuration_guide_lists() {
+        // Asked where something is kept, the agent answers from
+        // `reference.md`: a file the guide lists and the skill doesn't is one
+        // the agent would say isn't there.
+        let guide = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/guides/configuration.md"),
+        )
+        .expect("docs/guides/configuration.md is readable");
+        let reference = built_in_file("alter-zero/reference.md");
+        for header in [
+            "| Path | What it holds |",
+            "| In the repository | What it adds |",
+        ] {
+            let paths = guide_table_paths(&guide, header);
+            assert!(
+                !paths.is_empty(),
+                "docs/guides/configuration.md has no table headed `{header}`"
+            );
+            let missing: Vec<&str> = paths
+                .into_iter()
+                .filter(|path| !reference.contains(&format!("`{path}`")))
+                .collect();
+            assert!(
+                missing.is_empty(),
+                "prompts/skills/alter-zero/reference.md lacks {missing:?}, which \
+                 docs/guides/configuration.md lists under `{header}`"
+            );
+        }
+    }
+
+    #[test]
+    fn every_file_alter_zero_cites_is_in_the_repository() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut cited = 0;
+        for file in ALTER_ZERO_FILES {
+            for path in cited_repository_files(built_in_file(file)) {
+                cited += 1;
+                assert!(
+                    repo.join(path).is_file(),
+                    "{file} cites {path}, which the repository does not have"
+                );
+            }
+        }
+        assert!(cited > 0, "the skill points at the docs it answers from");
+    }
+
+    #[test]
+    fn every_variable_alter_zero_names_is_one_the_app_reads() {
+        // The app's own source, and the install scripts, which read the
+        // install-time variables.
+        fn read_words(path: &Path, words: &mut BTreeSet<String>) {
+            if path.is_dir() {
+                for entry in std::fs::read_dir(path).expect("readable").flatten() {
+                    read_words(&entry.path(), words);
+                }
+                return;
+            }
+            let text = std::fs::read_to_string(path).unwrap_or_default();
+            words.extend(alter_zero_variables(&text).into_iter().map(str::to_string));
+        }
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut read = BTreeSet::new();
+        for path in ["src", "install.sh", "install.ps1"] {
+            read_words(&repo.join(path), &mut read);
+        }
+        for file in ALTER_ZERO_FILES {
+            for variable in alter_zero_variables(built_in_file(file)) {
+                assert!(
+                    read.contains(variable),
+                    "{file} names {variable}, which nothing reads"
+                );
+            }
+        }
+    }
+
     #[test]
     fn the_built_in_skill_is_a_skill_this_crate_can_load() {
         // The seeded bytes are what a session then discovers, so a built-in
@@ -2048,7 +2376,7 @@ mod tests {
         // The walk never mistakes the record for a skill.
         let (skills, errors) = discover_skills(std::slice::from_ref(&root));
         assert!(errors.is_empty(), "{errors:?}");
-        assert_eq!(skills.len(), 6, "{skills:?}");
+        assert_eq!(skills.len(), 7, "{skills:?}");
     }
 
     #[test]
