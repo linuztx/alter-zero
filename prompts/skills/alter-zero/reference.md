@@ -21,7 +21,7 @@ context.
 | `/archive` | Archive the conversation and start a new one |
 | `/resume` | Resume a saved conversation |
 | `/model` | Switch the model |
-| `/fast`, `/ultrafast`, … | Switch the model's speed tier, listed only for a model that has tiers |
+| `/fast`, and any other tier by its name | Switch the model's speed tier, listed only for a model that has tiers |
 | `/effort` | Choose how much the model thinks |
 | `/fork` | Continue in a copy of the conversation, the original kept |
 | `/worktree` | Work in a separate git worktree of the repository |
@@ -142,7 +142,8 @@ wherever `ALTER_ZERO_CONFIG_DIR` points:
 | `telemetry.json`, `update.json`, `tips.json` | The telemetry, update check and tips switches, and their state |
 
 Alter Zero writes no log files. Each session's temporary files go to
-`$TMPDIR/alter-zero-<uid>/`, or under `/tmp`.
+`$TMPDIR/alter-zero-<uid>/`, or `/tmp/alter-zero-<uid>/` when `$TMPDIR` is
+unset.
 
 In a project:
 

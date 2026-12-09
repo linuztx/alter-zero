@@ -12,7 +12,7 @@ Codex.
 | Skill | What it does | Needs |
 | --- | --- | --- |
 | `skill-creator` | Helps you write a new skill, or fix one that never triggers | |
-| `alter-zero` | Answers questions about Alter Zero from its own docs, and drafts a bug report or feature request for you to approve | |
+| `alter-zero` | Answers questions about Alter Zero from its own docs, and drafts a bug report or feature request for you to check and submit | |
 | `web-search` | Searches the web through Exa, Parallel, Tavily or Jina Reader, with no key needed | `python3` |
 | `jina-reader` | Reads web pages and PDFs as Markdown through Jina Reader | `curl` |
 | `yt-dlp` | Downloads videos, audio and subtitles | The `yt-dlp` command, and `ffmpeg` for some formats |
@@ -25,9 +25,10 @@ account. A skill that makes something public, such as `flaredantic`, does
 exactly that, so check what you expose.
 
 Ask the agent about Alter Zero itself, such as which key cycles the
-permission mode or how to report a bug, and `alter-zero` answers from the
-guides of the version you run. An issue it drafts is filed only once you
-approve it.
+permission mode, how to update or how to report a bug, and `alter-zero`
+answers from the guides of the version you run. An issue it drafts comes to
+you as a link that opens GitHub's form filled in, for you to check and
+submit; it files one itself only when you ask.
 
 ## Use a skill
 

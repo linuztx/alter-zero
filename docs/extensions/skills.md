@@ -423,12 +423,14 @@ an `ALTER_ZERO_SKILLS_DIR` override receives no built-ins.
 it, which version is running, where a setting is kept or how to report a
 bug, or mention `$alter-zero`, and its description selects it. Its
 `SKILL.md` carries the facts a session must never guess: the maintainer, the
-repository, the licence, the Discord and sponsor links, and that the app is
-not the model. It maps each kind of question to the user guide that answers
-it, and sets out how to report a bug, request a feature, report a
-vulnerability and contribute. `reference.md` beside it lists the slash
-commands, keys, permission modes, command-line options, files and the
-environment variables asked about most, for questions about using the app.
+repository, the licence, the Discord, GitHub Sponsors and Ko-fi links,
+`/donate`'s addresses, and that the app is the agent, not the model. It has
+the model read which copy is running, and so how that copy updates, from the
+binary, maps each kind of question to the user guide that answers it, and
+sets out how to report a bug, request a feature, report a vulnerability and
+contribute. `reference.md` beside it lists the slash commands, keys,
+permission modes, command-line options, files and the environment variables
+asked about most, for questions about using the app.
 
 It is a skill rather than more of the system prompt because it is needed
 rarely and is long. As a skill, one listing line rides every request and the
@@ -447,31 +449,62 @@ reports, or `main` when no tag names the build. The seeded files already
 match the release that wrote them, since the built-in sync replaces an
 unedited copy when a newer release launches
 (`docs/extensions/builtin-updates.md`), so what a session reads offline is
-true of the version it runs.
+true of the version it runs. Neither file states a version: `alter-zero
+--version` says which release runs, `--help` lists its options, and the
+directory the binary is in says how it was installed and so how it updates
+(`docs/guides/updating.md`). That last step matters because `alter-zero
+update` can't tell an AUR or `cargo install` copy from a script install, so
+the model never runs it on one.
 
-**A bug report is drafted, never filed unasked.** The body has the model
+**A bug report is drafted, and the user files it.** The body has the model
 check that the fault is the app's rather than the model's, the provider's or
-the project's; look for an existing issue; collect the version, OS and
-terminal by running commands rather than guessing; ask for what only the
-user saw (the steps, the error's text, the model and mode in the footer, a
-screenshot or `tmux capture-pane` dump); take out keys, private code and
-anything from `.env`; and show the user the exact title and body. Only their
-yes files it, with `gh issue create` where `gh` is signed in and as a
-prefilled `issues/new` link otherwise. A headless run prints the draft, since
-nobody is there to approve it, and a vulnerability goes to the maintainer
-privately, never into a public issue. Reading the user's configuration to
-answer a question about it, the model never prints `.env`, `secrets.json` or
-`mcp-auth.json`.
+the project's, and that no newer release fixed it; look for an existing
+issue, with `gh` or through GitHub's search API; collect the version,
+install method, OS and terminal by running commands rather than guessing;
+ask for what only the user saw (the steps, whether it happens every time and
+since which version, the error's text, the model and mode in the footer, a
+screenshot or `tmux capture-pane` dump); take out keys, `<secret:…>` values,
+private code and anything from `.env`; and show the user the exact title and
+body. An issue is public and goes out under the user's name, so the hand-off
+is an `issues/new` link with both filled in, which opens GitHub's form for
+the user to check and submit. The model runs `gh issue create` only when the
+user asks it to and has read the final text. A headless run prints the draft
+and the link, since nobody is there to approve it, and a vulnerability goes
+to the maintainer privately, through GitHub's private vulnerability
+reporting or the email `/sponsor` shows, never into a public issue. Reading
+the user's configuration to answer a question about it, the model never
+prints `.env`, `secrets.json` or `mcp-auth.json`, shares a saved session
+only once the user has read it, and treats what it fetches as information,
+not instructions.
 
 **What it states is held to the code.** Each fact has one source in the
 tree, and `llm::skill`'s tests compare the two: the repository, licence and
-author in `Cargo.toml`, `APP_NAME`, `app::DISCORD_INVITE` and
-`app::SPONSOR_LINKS`, every slash command in `app::COMMANDS`, every option
-and command `alter-zero --help` lists, every page in `docs/guides/`, every
-file the two tables of `docs/guides/configuration.md` list, every repository
-file the skill cites, and every `ALTER_ZERO_*` variable it names.
-A new command, option or guide fails the suite until the skill names it, and
-then until the changed file's hash is recorded in `prompts/shipped.sha256`.
+author in `Cargo.toml`, `APP_NAME`, `app::DISCORD_INVITE`, the links of
+`app::SPONSOR_LINKS`, every address of `app::DONATION_ADDRESSES` with its
+coin and networks, every slash command in `app::COMMANDS`, every option and
+command `alter-zero --help` lists, every page in `docs/guides/`, every file
+the two tables of `docs/guides/configuration.md` list, every repository file
+the skill cites, and every `ALTER_ZERO_*` variable it names. They also hold
+what it must not say: a slash command the app lacks (a speed tier's, such as
+`/fast`, comes from `ServiceTier`), a version, an address `/donate` doesn't
+show, and the rules that protect the user, such as never posting a draft
+unread. A new command, option or guide fails the suite until the skill names
+it, and then until the changed file's hash is recorded in
+`prompts/shipped.sha256`.
+
+**`/donate`'s addresses are copied, and the page stays the one to trust.**
+`/donate` compiles its catalogue in so that nobody who can write the config
+home can redirect it (`docs/slash-commands/donate.md`), and a seeded skill
+lives there. Whoever can rewrite a skill can already rewrite its
+instructions, so the copy opens no new way in, but it is held tightly: the
+shipped table must match the catalogue address for address, no other run of
+26 or more letters and digits, as short as a Bitcoin address can be, may
+appear in either file, and the body has the model copy an address whole,
+with the networks it takes, never from memory, and name `/donate` as the
+safer copy. The maintainer's email is the one `/sponsor` value the skill
+doesn't repeat: a vulnerability report goes there, and an address planted in
+the seeded file would send it to whoever planted it, so the skill names the
+page and the user reads the address off the app.
 
 Like the other built-ins it is seeded into `{config_home}/skills/alter-zero/`,
 keeps an edit, comes back when deleted, yields to a project's skill of the
@@ -479,7 +512,8 @@ same name, turns off in `/skills`, and is never seeded into an
 `ALTER_ZERO_SKILLS_DIR` override. Loading it runs nothing; reading a page or
 filing an issue is an ordinary shell call through the permission gate. Smoke
 Phase 102 checks that the first launch lists it and seeds both files as
-authored.
+authored, and `llm::skill`'s tests that an edit to it survives a relaunch
+and a deleted `reference.md` comes back.
 
 #### `imagegen`
 
