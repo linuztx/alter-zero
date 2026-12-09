@@ -1,6 +1,7 @@
 //! Anthropic's **Messages** API as a wire format — the one both the pasted
 //! `ANTHROPIC_API_KEY` and the Claude Pro/Max sign-in speak. See
-//! `docs/providers/claude.md`.
+//! `docs/providers/claude.md`, and `docs/tools/tool-search.md` *Native
+//! loading* for the deferred tools a request sends for the API to load.
 //!
 //! Everything here is a **translation**, in both directions, between that
 //! format and the Chat Completions currency the rest of the crate already
@@ -40,6 +41,7 @@ use serde_json::{Value, json};
 use super::config::ModelConfig;
 use super::openai::Delta;
 use super::reasoning::ThinkingMode;
+use super::tool_search::{Load, NativeRender};
 use super::tools::ToolCallRequest;
 use super::{CacheControl, ChatMessage, ContentPart, MessageContent};
 use crate::stream::{TokenUsage, ToolCallFragment};
@@ -74,7 +76,20 @@ pub const THINKING_BUDGET: u64 = 10_000;
 /// blames the request rather than the field. See `docs/providers/claude.md`.
 #[must_use]
 pub fn build_payload(cfg: &ModelConfig, tools: &[Value], messages: &[ChatMessage]) -> Value {
-    serde_json::to_value(request(cfg, tools, messages)).unwrap_or(Value::Null)
+    serde_json::to_value(request(cfg, tools, messages, None)).unwrap_or(Value::Null)
+}
+
+/// [`build_payload`] for a request that loads deferred tools natively
+/// (`docs/tools/tool-search.md` *Native loading*): the deferred tools ride
+/// with `defer_loading`, and a result that loads tools references them.
+#[must_use]
+pub fn build_native_payload(
+    cfg: &ModelConfig,
+    tools: &[Value],
+    messages: &[ChatMessage],
+    native: &NativeRender,
+) -> Value {
+    serde_json::to_value(request(cfg, tools, messages, Some(native))).unwrap_or(Value::Null)
 }
 
 /// The Messages request as it is serialized: the hoisted `system` blocks and
@@ -90,14 +105,23 @@ struct Request<'a> {
     messages: Vec<Message<'a>>,
 }
 
-fn request<'a>(cfg: &ModelConfig, tools: &[Value], messages: &'a [ChatMessage]) -> Request<'a> {
-    let (mut system, mut input) = blocks_of(messages);
+fn request<'a>(
+    cfg: &ModelConfig,
+    tools: &[Value],
+    messages: &'a [ChatMessage],
+    native: Option<&NativeRender>,
+) -> Request<'a> {
+    let (mut system, mut input) = blocks_of(messages, native);
     let mut fields = serde_json::Map::new();
     fields.insert("model".to_string(), json!(cfg.model));
     fields.insert("max_tokens".to_string(), json!(MAX_TOKENS));
     fields.insert("stream".to_string(), json!(true));
+    let tools = match native {
+        Some(native) => native_tools(tools, native),
+        None => anthropic_tools(tools),
+    };
     if !tools.is_empty() {
-        fields.insert("tools".to_string(), json!(anthropic_tools(tools)));
+        fields.insert("tools".to_string(), json!(tools));
     }
     if let Some(mode) = cfg.thinking {
         fields.insert("thinking".to_string(), thinking_body(mode));
@@ -127,6 +151,7 @@ pub struct RequestSource {
     cfg: ModelConfig,
     tools: Vec<Value>,
     messages: Vec<ChatMessage>,
+    native: Option<NativeRender>,
 }
 
 impl RequestSource {
@@ -136,13 +161,23 @@ impl RequestSource {
             cfg,
             tools,
             messages,
+            native: None,
         }
+    }
+
+    /// Render the request with deferred tools loading natively, or — with
+    /// `None` — as the bridge ([`build_native_payload`]).
+    #[must_use]
+    pub fn with_native(mut self, native: Option<NativeRender>) -> Self {
+        self.native = native;
+        self
     }
 }
 
 impl super::body::BodySource for RequestSource {
     fn write_to(&self, out: &mut dyn std::io::Write) -> serde_json::Result<()> {
-        serde_json::to_writer(out, &request(&self.cfg, &self.tools, &self.messages))
+        let request = request(&self.cfg, &self.tools, &self.messages, self.native.as_ref());
+        serde_json::to_writer(out, &request)
     }
 }
 
@@ -180,7 +215,7 @@ pub fn thinking_body(mode: ThinkingMode) -> Value {
 /// array — as JSON trees, the tests' view of `blocks_of`.
 #[must_use]
 pub fn build_messages(messages: &[ChatMessage]) -> (Vec<Value>, Vec<Value>) {
-    let (system, input) = blocks_of(messages);
+    let (system, input) = blocks_of(messages, None);
     (
         system
             .iter()
@@ -219,10 +254,27 @@ enum Block<'a> {
     },
     ToolResult {
         tool_use_id: &'a str,
-        content: Cow<'a, str>,
+        content: ResultContent<'a>,
         #[serde(skip_serializing_if = "Option::is_none")]
         cache_control: Option<CacheControl>,
     },
+}
+
+/// A `tool_result`'s content: its text, or — when it loads deferred tools
+/// natively — blocks: its text, if any, then a `tool_reference` per tool.
+#[derive(Debug, serde::Serialize)]
+#[serde(untagged)]
+enum ResultContent<'a> {
+    Text(Cow<'a, str>),
+    Blocks(Vec<ResultBlock<'a>>),
+}
+
+/// One block of a [`ResultContent::Blocks`].
+#[derive(Debug, serde::Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum ResultBlock<'a> {
+    Text { text: Cow<'a, str> },
+    ToolReference { tool_name: String },
 }
 
 impl Block<'_> {
@@ -262,7 +314,10 @@ struct Message<'a> {
 /// folded into `user`/`assistant` messages, with **consecutive same-role
 /// messages merged**: a round's several `tool` results are one user message,
 /// not several.
-fn blocks_of(messages: &[ChatMessage]) -> (Vec<Block<'_>>, Vec<Message<'_>>) {
+fn blocks_of<'a>(
+    messages: &'a [ChatMessage],
+    native: Option<&NativeRender>,
+) -> (Vec<Block<'a>>, Vec<Message<'a>>) {
     let mut system: Vec<Block<'_>> = Vec::new();
     let mut out: Vec<Message<'_>> = Vec::new();
     for message in messages {
@@ -276,9 +331,11 @@ fn blocks_of(messages: &[ChatMessage]) -> (Vec<Block<'_>>, Vec<Message<'_>>) {
                 }
             }
             "tool" => {
+                let tool_use_id = message.tool_call_id.as_deref().unwrap_or("");
+                let load = native.and_then(|native| native.load(tool_use_id));
                 let block = Block::ToolResult {
-                    tool_use_id: message.tool_call_id.as_deref().unwrap_or(""),
-                    content: flatten_text(&message.content),
+                    tool_use_id,
+                    content: result_content(flatten_text(&message.content), load),
                     cache_control: None,
                 };
                 push_block("user", block, &mut out);
@@ -434,28 +491,77 @@ fn non_empty(text: Cow<'_, str>) -> Option<Cow<'_, str>> {
     (!text.trim().is_empty()).then_some(text)
 }
 
+/// A tool result's content: its text, unless what it loads natively makes
+/// it blocks. A search's answer becomes its references alone — the schemas
+/// in its text are what the API now loads — and keeps its text when it
+/// loaded nothing; a result that names follow-ups keeps its text, then
+/// references them.
+fn result_content<'a>(text: Cow<'a, str>, load: Option<&Load>) -> ResultContent<'a> {
+    let references = |names: &[String]| {
+        names
+            .iter()
+            .map(|name| ResultBlock::ToolReference {
+                tool_name: name.clone(),
+            })
+            .collect::<Vec<_>>()
+    };
+    match load {
+        Some(Load::Search(names)) if !names.is_empty() => ResultContent::Blocks(references(names)),
+        Some(Load::FollowUps(names)) if !names.is_empty() => {
+            let mut blocks: Vec<ResultBlock<'a>> = non_empty(text)
+                .map(|text| ResultBlock::Text { text })
+                .into_iter()
+                .collect();
+            blocks.extend(references(names));
+            ResultContent::Blocks(blocks)
+        }
+        _ => ResultContent::Text(text),
+    }
+}
+
 /// Flatten Chat Completions tool specs into the Messages shape: the
 /// `function` object's fields are lifted to the top level and `parameters` is
 /// renamed `input_schema`. There is no `type: "function"` wrapper here.
 #[must_use]
 pub fn anthropic_tools(tools: &[Value]) -> Vec<Value> {
-    tools
+    tools.iter().filter_map(anthropic_tool).collect()
+}
+
+/// One tool spec in the Messages shape ([`anthropic_tools`]).
+fn anthropic_tool(spec: &Value) -> Option<Value> {
+    let function = spec.get("function")?;
+    let mut out = json!({
+        "name": function.get("name")?.clone(),
+        "input_schema": function
+            .get("parameters")
+            .cloned()
+            .unwrap_or_else(|| json!({"type": "object", "properties": {}})),
+    });
+    if let Some(description) = function.get("description") {
+        out["description"] = description.clone();
+    }
+    Some(out)
+}
+
+/// A native request's tools: the eager ones it offers — all but the bridge,
+/// unless the conversation holds a call to it — then every deferred tool
+/// whole, marked `defer_loading` so the API keeps it out of the prompt
+/// until a result references it. No tool carries `cache_control`, which the
+/// API refuses beside `defer_loading`.
+fn native_tools(tools: &[Value], native: &NativeRender) -> Vec<Value> {
+    let eager = tools
         .iter()
-        .filter_map(|spec| {
-            let function = spec.get("function")?;
-            let mut out = json!({
-                "name": function.get("name")?.clone(),
-                "input_schema": function
-                    .get("parameters")
-                    .cloned()
-                    .unwrap_or_else(|| json!({"type": "object", "properties": {}})),
-            });
-            if let Some(description) = function.get("description") {
-                out["description"] = description.clone();
-            }
-            Some(out)
-        })
-        .collect()
+        .filter(|spec| native.offers(spec))
+        .filter_map(anthropic_tool);
+    let deferred = native
+        .deferred
+        .iter()
+        .filter_map(anthropic_tool)
+        .map(|mut tool| {
+            tool["defer_loading"] = json!(true);
+            tool
+        });
+    eager.chain(deferred).collect()
 }
 
 /// Mark the request with up to three `cache_control` breakpoints —
@@ -822,6 +928,7 @@ mod tests {
     use super::*;
     use crate::llm::config::AuthScheme;
     use crate::llm::reasoning::ReasoningEffort;
+    use crate::llm::tool_search::{self, NativeLevel, NativeRender};
     use crate::llm::{ImageUrl, ToolCallSpec};
 
     /// One streamed tool-call piece under content block `index`.
@@ -1313,6 +1420,214 @@ mod tests {
         assert_eq!(payload.to_string().matches("cache_control").count(), 3);
     }
 
+    // --- native tool search (docs/tools/tool-search.md *Native loading*) ---
+
+    fn spec(name: &str) -> Value {
+        crate::llm::tools::function_spec(
+            name,
+            &format!("The {name} tool."),
+            json!({"type": "object", "properties": {}}),
+        )
+    }
+
+    fn calls(calls: &[(&str, &str, &str)]) -> ChatMessage {
+        ChatMessage::assistant_tool_calls(
+            "",
+            calls
+                .iter()
+                .map(|(id, name, arguments)| ToolCallSpec::function(*id, *name, *arguments))
+                .collect(),
+        )
+    }
+
+    fn native(messages: &[ChatMessage], deferred: Vec<Value>, level: NativeLevel) -> NativeRender {
+        NativeRender::derive(messages, &deferred.into(), level).expect("something is deferred")
+    }
+
+    /// What a `select:` search over `deferred` answers the model with.
+    fn search_answer(deferred: &[Value], names: &str) -> String {
+        let call = ToolCallRequest {
+            id: "x".to_string(),
+            name: tool_search::TOOL_SEARCH_NAME.to_string(),
+            arguments: format!(r#"{{"query":"select:{names}"}}"#),
+        };
+        tool_search::answer(deferred, &call)
+            .context_text()
+            .to_string()
+    }
+
+    fn tool_names(payload: &Value) -> Vec<&str> {
+        payload["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn a_native_request_sends_its_deferred_tools_to_load_and_no_bridge() {
+        let eager = vec![
+            spec("bash"),
+            tool_search::search_spec(),
+            tool_search::call_spec(),
+        ];
+        let messages = [text("user", "hi")];
+        let native = native(
+            &messages,
+            vec![spec("mcp__gh__list_issues"), spec("bashlist")],
+            NativeLevel::Full,
+        );
+        let payload = build_native_payload(&cfg(), &eager, &messages, &native);
+        assert_eq!(
+            tool_names(&payload),
+            ["bash", "toolsearch", "mcp__gh__list_issues", "bashlist"]
+        );
+        let tools = payload["tools"].as_array().unwrap();
+        for tool in &tools[..2] {
+            assert!(tool.get("defer_loading").is_none(), "{tool}");
+        }
+        for tool in &tools[2..] {
+            assert_eq!(tool["defer_loading"], true, "{tool}");
+            assert!(tool["input_schema"].is_object(), "{tool}");
+        }
+        // The API refuses `defer_loading` beside `cache_control`.
+        assert!(tools.iter().all(|tool| tool.get("cache_control").is_none()));
+    }
+
+    #[test]
+    fn a_native_search_result_is_a_list_of_tool_references() {
+        let deferred = vec![spec("mcp__gh__list_issues"), spec("mcp__gh__get_issue")];
+        let answer = search_answer(&deferred, "mcp__gh__get_issue,mcp__gh__list_issues");
+        let messages = vec![
+            text("user", "Which issues are open?"),
+            calls(&[(
+                "toolu_1",
+                tool_search::TOOL_SEARCH_NAME,
+                r#"{"query":"select:mcp__gh__get_issue,mcp__gh__list_issues"}"#,
+            )]),
+            tool_result("toolu_1", &answer),
+        ];
+        let native = native(&messages, deferred, NativeLevel::Full);
+        let payload =
+            build_native_payload(&cfg(), &[tool_search::search_spec()], &messages, &native);
+        // The search is an ordinary tool here: its call is a `tool_use`.
+        assert_eq!(payload["messages"][1]["content"][0]["type"], "tool_use");
+        assert_eq!(
+            payload["messages"][1]["content"][0]["name"],
+            tool_search::TOOL_SEARCH_NAME
+        );
+        let result = &payload["messages"][2]["content"][0];
+        assert_eq!(result["type"], "tool_result");
+        assert_eq!(result["tool_use_id"], "toolu_1");
+        assert_eq!(
+            result["content"],
+            json!([
+                {"type": "tool_reference", "tool_name": "mcp__gh__get_issue"},
+                {"type": "tool_reference", "tool_name": "mcp__gh__list_issues"},
+            ])
+        );
+    }
+
+    #[test]
+    fn a_native_search_that_loaded_nothing_keeps_its_text() {
+        let messages = vec![
+            calls(&[(
+                "toolu_1",
+                tool_search::TOOL_SEARCH_NAME,
+                r#"{"query":"weather"}"#,
+            )]),
+            tool_result("toolu_1", "No deferred tool matches \"weather\"."),
+        ];
+        let native = native(
+            &messages,
+            vec![spec("mcp__gh__list_issues")],
+            NativeLevel::Full,
+        );
+        let payload = build_native_payload(&cfg(), &[], &messages, &native);
+        assert_eq!(
+            payload["messages"][1]["content"][0]["content"],
+            "No deferred tool matches \"weather\"."
+        );
+    }
+
+    #[test]
+    fn a_result_naming_a_follow_up_loads_it_beside_its_text() {
+        let deferred = vec![spec("bashsend"), spec("bashwait"), spec("bashkill")];
+        let running = "[Still running as session 7: bashsend types into it, bashwait waits \
+                       for more, bashkill stops it.]";
+        let messages = vec![
+            calls(&[("toolu_1", "bash", r#"{"command":"npm run dev"}"#)]),
+            tool_result("toolu_1", running),
+        ];
+        let full = native(&messages, deferred.clone(), NativeLevel::Full);
+        let payload = build_native_payload(&cfg(), &[], &messages, &full);
+        assert_eq!(
+            payload["messages"][1]["content"][0]["content"],
+            json!([
+                {"type": "text", "text": running},
+                {"type": "tool_reference", "tool_name": "bashsend"},
+                {"type": "tool_reference", "tool_name": "bashwait"},
+                {"type": "tool_reference", "tool_name": "bashkill"},
+            ])
+        );
+        // One step down, the result is its text again.
+        let search_only = native(&messages, deferred, NativeLevel::SearchOnly);
+        let payload = build_native_payload(&cfg(), &[], &messages, &search_only);
+        assert_eq!(payload["messages"][1]["content"][0]["content"], running);
+    }
+
+    #[test]
+    fn a_native_request_keeps_the_bridge_while_the_conversation_holds_a_call_to_it() {
+        let eager = vec![
+            spec("bash"),
+            tool_search::search_spec(),
+            tool_search::call_spec(),
+        ];
+        let messages = vec![
+            calls(&[(
+                "toolu_1",
+                tool_search::TOOL_CALL_NAME,
+                r#"{"name":"bashlist","arguments":{}}"#,
+            )]),
+            tool_result("toolu_1", "No sessions"),
+        ];
+        let native = native(&messages, vec![spec("bashlist")], NativeLevel::Full);
+        let payload = build_native_payload(&cfg(), &eager, &messages, &native);
+        assert_eq!(
+            tool_names(&payload),
+            ["bash", "toolsearch", "toolcall", "bashlist"]
+        );
+    }
+
+    #[test]
+    fn the_streamed_request_renders_natively_when_handed_a_render() {
+        use crate::llm::body::BodySource;
+        let deferred = vec![spec("mcp__gh__list_issues")];
+        let answer = search_answer(&deferred, "mcp__gh__list_issues");
+        let messages = vec![
+            calls(&[("toolu_1", tool_search::TOOL_SEARCH_NAME, "{}")]),
+            tool_result("toolu_1", &answer),
+        ];
+        let tools = vec![tool_search::search_spec(), tool_search::call_spec()];
+        let native = native(&messages, deferred, NativeLevel::Full);
+        let expected = build_native_payload(&cfg(), &tools, &messages, &native);
+        let mut written = Vec::new();
+        RequestSource::new(cfg(), tools.clone(), messages.clone())
+            .with_native(Some(native))
+            .write_to(&mut written)
+            .unwrap();
+        let streamed: Value = serde_json::from_slice(&written).unwrap();
+        assert_eq!(streamed, expected);
+        // Without one, the bridge.
+        let mut written = Vec::new();
+        RequestSource::new(cfg(), tools.clone(), messages.clone())
+            .write_to(&mut written)
+            .unwrap();
+        let streamed: Value = serde_json::from_slice(&written).unwrap();
+        assert_eq!(streamed, build_payload(&cfg(), &tools, &messages));
+    }
+
     // --- the event stream -------------------------------------------------
 
     fn fold(frames: &[&str]) -> (Vec<Delta>, MessageAccumulator, Vec<Step>) {
@@ -1582,7 +1897,7 @@ mod tests {
             "user",
             vec![ContentPart::text("look"), ContentPart::image(url.clone())],
         )];
-        let (_, messages) = blocks_of(&messages_in);
+        let (_, messages) = blocks_of(&messages_in, None);
         let Block::Image {
             source: Source::Base64 { data, media_type },
             ..
