@@ -1,7 +1,9 @@
 //! OpenAI's **Responses** API as a wire format — the one the ChatGPT backend
 //! speaks, and the only one it speaks, and the one xAI's API serves the Grok
 //! sign-in on, with three differences [`super::xai::serves`] decides. See
-//! `docs/providers/chatgpt.md` and `docs/providers/xai.md`.
+//! `docs/providers/chatgpt.md` and `docs/providers/xai.md`, and
+//! `docs/tools/tool-search.md` *Native loading* for the wire's own tool
+//! search.
 //!
 //! Everything here is a **translation**, in both directions, between that
 //! format and the Chat Completions currency the rest of the crate already
@@ -27,6 +29,7 @@ use std::borrow::Cow;
 use serde_json::{Value, json};
 
 use super::config::ModelConfig;
+use super::tool_search::{self, Load, NativeRender};
 use super::tools::ToolCallRequest;
 use super::{ChatMessage, ContentPart, MessageContent};
 use crate::stream::{TokenUsage, ToolCallFragment};
@@ -41,7 +44,21 @@ use crate::stream::{TokenUsage, ToolCallFragment};
 /// backend keeps nothing), and `stream: true`.
 #[must_use]
 pub fn build_payload(cfg: &ModelConfig, tools: &[Value], messages: &[ChatMessage]) -> Value {
-    serde_json::to_value(request(cfg, tools, messages)).unwrap_or(Value::Null)
+    serde_json::to_value(request(cfg, tools, messages, None)).unwrap_or(Value::Null)
+}
+
+/// [`build_payload`] for a request that loads deferred tools natively
+/// (`docs/tools/tool-search.md` *Native loading*): the search is the wire's
+/// own `tool_search`, and what a result loads is declared by an item after
+/// it.
+#[must_use]
+pub fn build_native_payload(
+    cfg: &ModelConfig,
+    tools: &[Value],
+    messages: &[ChatMessage],
+    native: &NativeRender,
+) -> Value {
+    serde_json::to_value(request(cfg, tools, messages, Some(native))).unwrap_or(Value::Null)
 }
 
 /// The Responses request as it is serialized: the `input` items **borrowed
@@ -55,15 +72,23 @@ struct Request<'a> {
     input: Vec<Item<'a>>,
 }
 
-fn request<'a>(cfg: &ModelConfig, tools: &[Value], messages: &'a [ChatMessage]) -> Request<'a> {
-    let (instructions, input) = items_of(messages);
+fn request<'a>(
+    cfg: &ModelConfig,
+    tools: &[Value],
+    messages: &'a [ChatMessage],
+    native: Option<&NativeRender>,
+) -> Request<'a> {
+    let (instructions, input) = items_of(messages, native);
     let mut fields = serde_json::Map::new();
     fields.insert("model".to_string(), json!(cfg.model));
     fields.insert("instructions".to_string(), json!(instructions));
     fields.insert("store".to_string(), json!(false));
     fields.insert("stream".to_string(), json!(true));
-    if !tools.is_empty() {
-        let mut specs = responses_tools(tools);
+    let mut specs = match native {
+        Some(native) => native_tools(tools, native),
+        None => responses_tools(tools),
+    };
+    if !specs.is_empty() {
         // xAI's `/responses` refuses a few schema keywords outright, and an
         // MCP server's tools often carry one (`docs/providers/xai.md` *The wire*).
         if super::xai::serves(cfg) {
@@ -120,6 +145,7 @@ pub struct RequestSource {
     cfg: ModelConfig,
     tools: Vec<Value>,
     messages: Vec<ChatMessage>,
+    native: Option<NativeRender>,
 }
 
 impl RequestSource {
@@ -129,13 +155,23 @@ impl RequestSource {
             cfg,
             tools,
             messages,
+            native: None,
         }
+    }
+
+    /// Render the request with deferred tools loading natively, or — with
+    /// `None` — as the bridge ([`build_native_payload`]).
+    #[must_use]
+    pub fn with_native(mut self, native: Option<NativeRender>) -> Self {
+        self.native = native;
+        self
     }
 }
 
 impl super::body::BodySource for RequestSource {
     fn write_to(&self, out: &mut dyn std::io::Write) -> serde_json::Result<()> {
-        serde_json::to_writer(out, &request(&self.cfg, &self.tools, &self.messages))
+        let request = request(&self.cfg, &self.tools, &self.messages, self.native.as_ref());
+        serde_json::to_writer(out, &request)
     }
 }
 
@@ -143,7 +179,7 @@ impl super::body::BodySource for RequestSource {
 /// — the items as JSON trees, the tests' view of `items_of`.
 #[must_use]
 pub fn build_input(messages: &[ChatMessage]) -> (String, Vec<Value>) {
-    let (instructions, items) = items_of(messages);
+    let (instructions, items) = items_of(messages, None);
     (
         instructions,
         items
@@ -164,13 +200,40 @@ enum Item<'a> {
     FunctionCall {
         call_id: &'a str,
         name: &'a str,
+        /// The namespace a natively loaded tool was declared in.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        namespace: Option<&'static str>,
         arguments: &'a str,
     },
     FunctionCallOutput {
         call_id: &'a str,
         output: Cow<'a, str>,
     },
+    /// A `toolsearch` call, on a native request: the wire's own search.
+    ToolSearchCall {
+        call_id: &'a str,
+        execution: &'static str,
+        status: &'static str,
+        arguments: Value,
+    },
+    /// What a native search loaded, declared.
+    ToolSearchOutput {
+        call_id: &'a str,
+        execution: &'static str,
+        status: &'static str,
+        tools: Vec<Value>,
+    },
+    /// Follow-ups a result named, declared after it.
+    AdditionalTools {
+        role: &'static str,
+        tools: Vec<Value>,
+    },
 }
+
+/// How a client-run search's items say who ran it.
+const CLIENT_EXECUTION: &str = "client";
+/// A finished search's status, the only one this app replays.
+const COMPLETED: &str = "completed";
 
 /// One content part of a `message` item.
 #[derive(Debug, serde::Serialize)]
@@ -186,7 +249,10 @@ enum Part<'a> {
 /// System messages are **hoisted** (joined by a blank line, in order): the
 /// Responses API has no system role in `input`, and a request without
 /// `instructions` is refused.
-fn items_of(messages: &[ChatMessage]) -> (String, Vec<Item<'_>>) {
+fn items_of<'a>(
+    messages: &'a [ChatMessage],
+    native: Option<&NativeRender>,
+) -> (String, Vec<Item<'a>>) {
     let mut instructions: Vec<&str> = Vec::new();
     let mut input = Vec::new();
     for message in messages {
@@ -201,10 +267,29 @@ fn items_of(messages: &[ChatMessage]) -> (String, Vec<Item<'_>>) {
             "tool" => {
                 // A tool result is its own item, linked to the call by
                 // `call_id` — there is no `role: "tool"` message here.
-                input.push(Item::FunctionCallOutput {
-                    call_id: message.tool_call_id.as_deref().unwrap_or(""),
-                    output: flatten_text(&message.content),
-                });
+                let call_id = message.tool_call_id.as_deref().unwrap_or("");
+                match native.and_then(|native| Some((native, native.load(call_id)?))) {
+                    Some((native, Load::Search(names))) => input.push(Item::ToolSearchOutput {
+                        call_id,
+                        execution: CLIENT_EXECUTION,
+                        status: COMPLETED,
+                        tools: declared(native, names, true),
+                    }),
+                    Some((native, Load::FollowUps(names))) => {
+                        input.push(Item::FunctionCallOutput {
+                            call_id,
+                            output: flatten_text(&message.content),
+                        });
+                        input.push(Item::AdditionalTools {
+                            role: "developer",
+                            tools: declared(native, names, false),
+                        });
+                    }
+                    None => input.push(Item::FunctionCallOutput {
+                        call_id,
+                        output: flatten_text(&message.content),
+                    }),
+                }
             }
             "assistant" => {
                 if let Some(content) = assistant_content(&message.content) {
@@ -216,11 +301,7 @@ fn items_of(messages: &[ChatMessage]) -> (String, Vec<Item<'_>>) {
                 // The calls the model made ride *after* the text it wrote,
                 // which is the order they happened in.
                 for call in &message.tool_calls {
-                    input.push(Item::FunctionCall {
-                        call_id: &call.id,
-                        name: &call.function.name,
-                        arguments: &call.function.arguments,
-                    });
+                    input.push(call_item(call, native));
                 }
             }
             role => input.push(Item::Message {
@@ -230,6 +311,59 @@ fn items_of(messages: &[ChatMessage]) -> (String, Vec<Item<'_>>) {
         }
     }
     (instructions.join("\n\n"), input)
+}
+
+/// An assistant's call as its item: on a native request a `toolsearch` call
+/// is the wire's own `tool_search_call`, and a call to a deferred tool names
+/// the namespace its load declared it in.
+fn call_item<'a>(call: &'a super::ToolCallSpec, native: Option<&NativeRender>) -> Item<'a> {
+    let name = call.function.name.as_str();
+    match native {
+        Some(_) if name == tool_search::TOOL_SEARCH_NAME => Item::ToolSearchCall {
+            call_id: &call.id,
+            execution: CLIENT_EXECUTION,
+            status: COMPLETED,
+            arguments: serde_json::from_str::<Value>(&call.function.arguments)
+                .ok()
+                .filter(Value::is_object)
+                .unwrap_or_else(|| json!({})),
+        },
+        _ => Item::FunctionCall {
+            call_id: &call.id,
+            name,
+            namespace: native
+                .filter(|native| native.spec(name).is_some())
+                .map(|_| tool_search::LOADED_NAMESPACE),
+            arguments: &call.function.arguments,
+        },
+    }
+}
+
+/// The tools a load declares: `names`, whole, in the namespace a call to
+/// them names ([`tool_search::LOADED_NAMESPACE`], codex's shape) — marked
+/// `defer_loading` in a search's output, as the wire expects there. None
+/// when the load found none.
+fn declared(native: &NativeRender, names: &[String], deferred: bool) -> Vec<Value> {
+    let tools: Vec<Value> = names
+        .iter()
+        .filter_map(|name| native.spec(name))
+        .filter_map(responses_tool)
+        .map(|mut tool| {
+            if deferred {
+                tool["defer_loading"] = json!(true);
+            }
+            tool
+        })
+        .collect();
+    if tools.is_empty() {
+        return Vec::new();
+    }
+    vec![json!({
+        "type": "namespace",
+        "name": tool_search::LOADED_NAMESPACE,
+        "description": "",
+        "tools": tools,
+    })]
 }
 
 /// A user-side message's content parts. Text is `input_text` and an image is
@@ -286,22 +420,45 @@ fn flatten_text(content: &MessageContent) -> Cow<'_, str> {
 /// `type: "function"`, where Chat Completions nests them.
 #[must_use]
 pub fn responses_tools(tools: &[Value]) -> Vec<Value> {
+    tools.iter().filter_map(responses_tool).collect()
+}
+
+/// One tool spec in the Responses shape ([`responses_tools`]).
+fn responses_tool(spec: &Value) -> Option<Value> {
+    let function = spec.get("function")?;
+    let mut out = json!({
+        "type": "function",
+        "name": function.get("name")?.clone(),
+        "parameters": function.get("parameters").cloned().unwrap_or(json!({})),
+        // Every schema here has optional fields, so strict mode (which
+        // demands each property be required) would refuse them all.
+        "strict": false,
+    });
+    if let Some(description) = function.get("description") {
+        out["description"] = description.clone();
+    }
+    Some(out)
+}
+
+/// A native request's tools: the eager ones it offers — all but the bridge,
+/// unless the conversation holds a call to it — with `toolsearch` as the
+/// wire's own client-run `tool_search`, its description and parameters
+/// kept. The deferred tools are not listed: a load declares them.
+fn native_tools(tools: &[Value], native: &NativeRender) -> Vec<Value> {
     tools
         .iter()
+        .filter(|spec| native.offers(spec))
         .filter_map(|spec| {
-            let function = spec.get("function")?;
-            let mut out = json!({
-                "type": "function",
-                "name": function.get("name")?.clone(),
-                "parameters": function.get("parameters").cloned().unwrap_or(json!({})),
-                // Every schema here has optional fields, so strict mode (which
-                // demands each property be required) would refuse them all.
-                "strict": false,
-            });
-            if let Some(description) = function.get("description") {
-                out["description"] = description.clone();
+            if tool_search::spec_name(spec) != Some(tool_search::TOOL_SEARCH_NAME) {
+                return responses_tool(spec);
             }
-            Some(out)
+            let function = spec.get("function")?;
+            Some(json!({
+                "type": "tool_search",
+                "execution": CLIENT_EXECUTION,
+                "description": function.get("description").cloned().unwrap_or(json!("")),
+                "parameters": function.get("parameters").cloned().unwrap_or(json!({})),
+            }))
         })
         .collect()
 }
@@ -388,8 +545,11 @@ pub fn parse_event(data: &str) -> ResponseEvent {
         },
         "response.output_item.added" => value
             .get("item")
-            .filter(|item| item.get("type").and_then(Value::as_str) == Some("function_call"))
-            .and_then(|item| item.get("name").and_then(Value::as_str))
+            .and_then(|item| match item.get("type").and_then(Value::as_str)? {
+                "function_call" => item.get("name").and_then(Value::as_str),
+                "tool_search_call" if is_client_run(item) => Some(tool_search::TOOL_SEARCH_NAME),
+                _ => None,
+            })
             .map_or(ResponseEvent::Ignored, |name| ResponseEvent::ToolOpened {
                 slot: slot(),
                 name: name.to_string(),
@@ -558,11 +718,41 @@ impl ToolStreams {
     }
 }
 
-/// One completed `function_call` output item as a [`ToolCallRequest`], or
-/// `None` for any other item type (a finished message, a reasoning block).
+/// Whether a `tool_search_call` item is one this app runs: a native
+/// request declares only a client-run search.
+fn is_client_run(item: &Value) -> bool {
+    item.get("execution").and_then(Value::as_str) == Some(CLIENT_EXECUTION)
+}
+
+/// One completed client-run `tool_search_call` as the `toolsearch` call it
+/// is (`docs/tools/tool-search.md` *Native loading*): its arguments, an
+/// object on this wire, become the JSON text every call carries.
+fn tool_search_call_of(item: &Value) -> Option<ToolCallRequest> {
+    if item.get("type").and_then(Value::as_str)? != "tool_search_call" || !is_client_run(item) {
+        return None;
+    }
+    let arguments = match item.get("arguments") {
+        Some(Value::String(text)) => text.clone(),
+        Some(object @ Value::Object(_)) => object.to_string(),
+        _ => "{}".to_string(),
+    };
+    Some(ToolCallRequest {
+        id: item
+            .get("call_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        name: tool_search::TOOL_SEARCH_NAME.to_string(),
+        arguments,
+    })
+}
+
+/// One completed `function_call` output item as a [`ToolCallRequest`] — or
+/// a client-run `tool_search_call`, as a `toolsearch` call — or `None` for
+/// any other item type (a finished message, a reasoning block).
 fn function_call_of(item: &Value) -> Option<ToolCallRequest> {
     if item.get("type").and_then(Value::as_str)? != "function_call" {
-        return None;
+        return tool_search_call_of(item);
     }
     let name = item.get("name").and_then(Value::as_str)?.to_string();
     Some(ToolCallRequest {
@@ -637,6 +827,7 @@ fn parse_usage(response: &Value) -> Option<TokenUsage> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::llm::tool_search::{NativeLevel, NativeRender};
     use crate::llm::{ImageUrl, ToolCallSpec};
 
     fn user(text: &str) -> ChatMessage {
@@ -875,6 +1066,305 @@ mod tests {
             plain["tools"][0]["parameters"]["properties"]["url"]["format"],
             "uri"
         );
+    }
+
+    // --- native tool search (docs/tools/tool-search.md *Native loading*) ---
+
+    fn chatgpt() -> ModelConfig {
+        let mut cfg = ModelConfig::fallback();
+        cfg.model = "gpt-5.5".to_string();
+        cfg.api_base = "https://chatgpt.com/backend-api/codex".to_string();
+        cfg.wire_api = crate::llm::WireApi::Responses;
+        cfg
+    }
+
+    fn spec(name: &str) -> Value {
+        crate::llm::tools::function_spec(
+            name,
+            &format!("The {name} tool."),
+            json!({"type": "object", "properties": {}}),
+        )
+    }
+
+    fn calls(calls: &[(&str, &str, &str)]) -> ChatMessage {
+        ChatMessage::assistant_tool_calls(
+            "",
+            calls
+                .iter()
+                .map(|(id, name, arguments)| ToolCallSpec::function(*id, *name, *arguments))
+                .collect(),
+        )
+    }
+
+    fn result(id: &str, text: &str) -> ChatMessage {
+        ChatMessage::tool_result(id, text)
+    }
+
+    fn native(messages: &[ChatMessage], deferred: Vec<Value>, level: NativeLevel) -> NativeRender {
+        NativeRender::derive(messages, &deferred.into(), level).expect("something is deferred")
+    }
+
+    /// What a `select:` search over `deferred` answers the model with.
+    fn search_answer(deferred: &[Value], names: &str) -> String {
+        let call = ToolCallRequest {
+            id: "x".to_string(),
+            name: tool_search::TOOL_SEARCH_NAME.to_string(),
+            arguments: format!(r#"{{"query":"select:{names}"}}"#),
+        };
+        tool_search::answer(deferred, &call)
+            .context_text()
+            .to_string()
+    }
+
+    /// A deferred tool's definition as a load declares it.
+    fn declared(name: &str, deferred: bool) -> Value {
+        let mut tool = json!({
+            "type": "function",
+            "name": name,
+            "description": format!("The {name} tool."),
+            "parameters": {"type": "object", "properties": {}},
+            "strict": false,
+        });
+        if deferred {
+            tool["defer_loading"] = json!(true);
+        }
+        tool
+    }
+
+    fn in_namespace(tools: Vec<Value>) -> Value {
+        json!({"type": "namespace", "name": "functions", "description": "", "tools": tools})
+    }
+
+    #[test]
+    fn a_native_request_offers_the_wires_own_search_and_no_bridge() {
+        let eager = vec![
+            spec("bash"),
+            tool_search::search_spec(),
+            tool_search::call_spec(),
+        ];
+        let messages = vec![user("hi")];
+        let native = native(
+            &messages,
+            vec![spec("mcp__gh__list_issues")],
+            NativeLevel::Full,
+        );
+        let payload = build_native_payload(&chatgpt(), &eager, &messages, &native);
+        let tools = payload["tools"].as_array().unwrap();
+        assert_eq!(tools.len(), 2, "{tools:?}");
+        assert_eq!(tools[0]["name"], "bash");
+        let search = tool_search::search_spec();
+        assert_eq!(
+            tools[1],
+            json!({
+                "type": "tool_search",
+                "execution": "client",
+                "description": search["function"]["description"],
+                "parameters": search["function"]["parameters"],
+            })
+        );
+        assert_eq!(payload["tool_choice"], "auto");
+    }
+
+    #[test]
+    fn a_native_search_round_trips_as_the_wires_own_items() {
+        let deferred = vec![spec("mcp__gh__list_issues"), spec("mcp__gh__get_issue")];
+        let answer = search_answer(&deferred, "mcp__gh__list_issues");
+        let messages = vec![
+            user("Which issues are open?"),
+            calls(&[(
+                "call_1",
+                tool_search::TOOL_SEARCH_NAME,
+                r#"{"query":"select:mcp__gh__list_issues"}"#,
+            )]),
+            result("call_1", &answer),
+            calls(&[
+                ("call_2", "mcp__gh__list_issues", r#"{"repo":"a"}"#),
+                ("call_3", "bash", r#"{"command":"ls"}"#),
+            ]),
+            result("call_2", "[]"),
+            result("call_3", "a.txt"),
+        ];
+        let native = native(&messages, deferred, NativeLevel::Full);
+        let payload = build_native_payload(
+            &chatgpt(),
+            &[tool_search::search_spec()],
+            &messages,
+            &native,
+        );
+        let input = payload["input"].as_array().unwrap();
+        assert_eq!(
+            input[1],
+            json!({
+                "type": "tool_search_call",
+                "call_id": "call_1",
+                "execution": "client",
+                "status": "completed",
+                "arguments": {"query": "select:mcp__gh__list_issues"},
+            })
+        );
+        assert_eq!(
+            input[2],
+            json!({
+                "type": "tool_search_output",
+                "call_id": "call_1",
+                "execution": "client",
+                "status": "completed",
+                "tools": [in_namespace(vec![declared("mcp__gh__list_issues", true)])],
+            })
+        );
+        // A loaded tool is called in the namespace its load declared it in;
+        // an eager one as it always was.
+        assert_eq!(
+            input[3],
+            json!({
+                "type": "function_call",
+                "call_id": "call_2",
+                "name": "mcp__gh__list_issues",
+                "namespace": "functions",
+                "arguments": r#"{"repo":"a"}"#,
+            })
+        );
+        assert!(input[4].get("namespace").is_none(), "{}", input[4]);
+        assert_eq!(input[5]["type"], "function_call_output");
+        assert_eq!(input[5]["call_id"], "call_2");
+    }
+
+    #[test]
+    fn a_native_search_that_loaded_nothing_declares_no_tools() {
+        let messages = vec![
+            calls(&[(
+                "call_1",
+                tool_search::TOOL_SEARCH_NAME,
+                r#"{"query":"weather"}"#,
+            )]),
+            result("call_1", "No deferred tool matches \"weather\"."),
+        ];
+        let native = native(
+            &messages,
+            vec![spec("mcp__gh__list_issues")],
+            NativeLevel::Full,
+        );
+        let payload = build_native_payload(&chatgpt(), &[], &messages, &native);
+        assert_eq!(payload["input"][1]["type"], "tool_search_output");
+        assert_eq!(payload["input"][1]["tools"], json!([]));
+    }
+
+    #[test]
+    fn a_result_naming_a_follow_up_declares_it_after_its_output() {
+        let deferred = vec![spec("bashsend"), spec("bashwait"), spec("bashkill")];
+        let running = "[Still running as session 7: bashsend types into it, bashwait waits \
+                       for more, bashkill stops it.]";
+        let messages = vec![
+            calls(&[("call_1", "bash", r#"{"command":"npm run dev"}"#)]),
+            result("call_1", running),
+        ];
+        let full = native(&messages, deferred.clone(), NativeLevel::Full);
+        let payload = build_native_payload(&chatgpt(), &[], &messages, &full);
+        let input = payload["input"].as_array().unwrap();
+        assert_eq!(input.len(), 3, "{input:?}");
+        assert_eq!(input[1]["type"], "function_call_output");
+        assert_eq!(
+            input[2],
+            json!({
+                "type": "additional_tools",
+                "role": "developer",
+                "tools": [in_namespace(vec![
+                    declared("bashsend", false),
+                    declared("bashwait", false),
+                    declared("bashkill", false),
+                ])],
+            })
+        );
+        // One step down, nothing follows the output.
+        let search_only = native(&messages, deferred, NativeLevel::SearchOnly);
+        let payload = build_native_payload(&chatgpt(), &[], &messages, &search_only);
+        assert_eq!(payload["input"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_native_request_keeps_the_bridge_while_the_conversation_holds_a_call_to_it() {
+        let eager = vec![tool_search::search_spec(), tool_search::call_spec()];
+        let messages = vec![
+            calls(&[(
+                "call_1",
+                tool_search::TOOL_CALL_NAME,
+                r#"{"name":"bashlist","arguments":{}}"#,
+            )]),
+            result("call_1", "No sessions"),
+        ];
+        let native = native(&messages, vec![spec("bashlist")], NativeLevel::Full);
+        let payload = build_native_payload(&chatgpt(), &eager, &messages, &native);
+        let tools = payload["tools"].as_array().unwrap();
+        assert_eq!(tools[0]["type"], "tool_search");
+        assert_eq!(tools[1]["name"], tool_search::TOOL_CALL_NAME);
+        // The bridged call replays as the plain call it was.
+        assert_eq!(payload["input"][0]["type"], "function_call");
+        assert_eq!(payload["input"][0]["name"], tool_search::TOOL_CALL_NAME);
+    }
+
+    #[test]
+    fn the_streamed_request_renders_natively_when_handed_a_render() {
+        use crate::llm::body::BodySource;
+        let deferred = vec![spec("mcp__gh__list_issues")];
+        let answer = search_answer(&deferred, "mcp__gh__list_issues");
+        let messages = vec![
+            calls(&[("call_1", tool_search::TOOL_SEARCH_NAME, "{}")]),
+            result("call_1", &answer),
+        ];
+        let tools = vec![tool_search::search_spec(), tool_search::call_spec()];
+        let native = native(&messages, deferred, NativeLevel::Full);
+        let expected = build_native_payload(&chatgpt(), &tools, &messages, &native);
+        let mut written = Vec::new();
+        RequestSource::new(chatgpt(), tools.clone(), messages.clone())
+            .with_native(Some(native))
+            .write_to(&mut written)
+            .unwrap();
+        let streamed: Value = serde_json::from_slice(&written).unwrap();
+        assert_eq!(streamed, expected);
+        let mut written = Vec::new();
+        RequestSource::new(chatgpt(), tools.clone(), messages.clone())
+            .write_to(&mut written)
+            .unwrap();
+        let streamed: Value = serde_json::from_slice(&written).unwrap();
+        assert_eq!(streamed, build_payload(&chatgpt(), &tools, &messages));
+    }
+
+    #[test]
+    fn a_client_tool_search_call_is_read_as_a_toolsearch_call() {
+        let added = r#"{"type":"response.output_item.added","output_index":1,"item":
+            {"type":"tool_search_call","execution":"client","call_id":"call_9","status":"in_progress"}}"#;
+        assert_eq!(
+            parse_event(added),
+            ResponseEvent::ToolOpened {
+                slot: Some(1),
+                name: tool_search::TOOL_SEARCH_NAME.to_string(),
+            }
+        );
+        let done = r#"{"type":"response.output_item.done","output_index":1,"item":
+            {"type":"tool_search_call","execution":"client","call_id":"call_9","status":"completed",
+             "arguments":{"query":"select:mcp__gh__list_issues"}}}"#;
+        let ResponseEvent::ToolCall { slot, call } = parse_event(done) else {
+            panic!("expected a tool call");
+        };
+        assert_eq!(slot, Some(1));
+        assert_eq!(call.id, "call_9");
+        assert_eq!(call.name, tool_search::TOOL_SEARCH_NAME);
+        let arguments: Value = serde_json::from_str(&call.arguments).unwrap();
+        assert_eq!(arguments, json!({"query": "select:mcp__gh__list_issues"}));
+        // Arguments the stream sends as a string are taken as written.
+        let stringly = r#"{"type":"response.output_item.done","item":{"type":"tool_search_call",
+            "execution":"client","call_id":"call_9","arguments":"{\"query\":\"x\"}"}}"#;
+        let ResponseEvent::ToolCall { call, .. } = parse_event(stringly) else {
+            panic!("expected a tool call");
+        };
+        assert_eq!(call.arguments, r#"{"query":"x"}"#);
+        // A search the server ran is not this app's to answer.
+        let server = r#"{"type":"response.output_item.done","item":{"type":"tool_search_call",
+            "execution":"server","call_id":null,"arguments":{"paths":["crm"]}}}"#;
+        assert_eq!(parse_event(server), ResponseEvent::Ignored);
+        let server_added = r#"{"type":"response.output_item.added","item":{"type":"tool_search_call",
+            "execution":"server","call_id":null}}"#;
+        assert_eq!(parse_event(server_added), ResponseEvent::Ignored);
     }
 
     // --- the event stream ---
@@ -1118,7 +1608,7 @@ mod tests {
             "user",
             vec![ContentPart::text("look"), ContentPart::image(url.clone())],
         )];
-        let (_, input) = items_of(&messages_in);
+        let (_, input) = items_of(&messages_in, None);
         let Item::Message { content, .. } = &input[0] else {
             panic!("a message item: {input:?}");
         };
