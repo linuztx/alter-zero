@@ -55,10 +55,11 @@ setup_looks() {
 	*UTF-8* | *utf-8* | *UTF8* | *utf8*) utf8=1 ;;
 	*) utf8=0 ;;
 	esac
+	# `to` is the arrow between a link and what it names.
 	if [ "$utf8" -eq 1 ]; then
-		arrow='→' tick='✔' cross='✘' bang='!'
+		arrow='→' tick='✔' cross='✘' bang='!' to='→'
 	else
-		arrow='>' tick='+' cross='x' bang='!'
+		arrow='>' tick='+' cross='x' bang='!' to='->'
 	fi
 }
 
@@ -386,7 +387,7 @@ main() {
 	gone="$(pretty "$dir/$BIN")"
 	case "$short" in
 	linked | kept)
-		done_ "Linked" "$(pretty "$short_path") → $BIN"
+		done_ "Linked" "$(pretty "$short_path") ${to} $BIN"
 		start="$SHORT_BIN"
 		gone="$gone $(pretty "$short_path")"
 		;;
