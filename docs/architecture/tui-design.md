@@ -445,6 +445,10 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   agrees with its noun (`1 line`); `>99%` and `<1%` mean nearly all or
   none; the status line leaves out a count still at 0.
 - The app names itself through `alter_zero::APP_NAME`, never a literal.
+  A command it suggests (a tip, the update card) names the program as it
+  was run, `App::program_name()` and `update::update_command()`, so a
+  session started as `az` reads `az update` (`docs/cli/cli.md` *The
+  program's name*).
 
 ## Motion and frames
 
