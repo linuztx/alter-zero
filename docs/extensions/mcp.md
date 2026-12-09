@@ -1226,7 +1226,8 @@ The backend follows the skills pattern:
   `manager.call_tool(call, &cancel)` ahead of the `RealToolExecutor`
   fallthrough (the `is_task_tool`/`is_skill_tool` slot).
 - **Tool search** (`docs/tools/tool-search.md`): once the servers' schemas
-  would fill 10 % of the context window — or always, with the `/settings`
+  would fill 10 % of the context window or 10,000 tokens, whichever is
+  less — or always, with the `/settings`
   **Tool search** row `on` — the request names the MCP tools in the
   `<system-reminder>`, after the servers' instructions, instead of sending
   their schemas, and the model loads one with `toolsearch` and calls it

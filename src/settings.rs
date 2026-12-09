@@ -239,7 +239,7 @@ impl SettingKey {
                 "Offer the imagegen tool, which makes and edits images with your ChatGPT sign-in"
             }
             Self::ToolSearch => {
-                "Offer MCP and rarely needed tool schemas by name, loading each when the model asks — auto once MCP schemas fill a tenth of the window"
+                "Offer MCP and rarely needed tool schemas by name, loading each when the model asks — auto once MCP schemas fill a tenth of the window or 10k tokens"
             }
             Self::Temperature => "The sampling temperature sent with every request",
             Self::MaxToolCalls => {

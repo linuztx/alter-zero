@@ -95,10 +95,16 @@ models are the ones that stumble on a bridge.
 `off`), seeded from `ALTER_ZERO_TOOL_SEARCH`:
 
 - **`auto`** (the default) turns on when the MCP tools' schemas would take
-  at least **10 % of the model's context window** (`AUTO_WINDOW_PERCENT`),
-  or 10,000 tokens when the window is unknown (`AUTO_FALLBACK_TOKENS`) —
-  Claude Code's own threshold. A small server stays eager: a round trip to
-  load one of its four tools costs more than its schemas do.
+  at least **10 % of the model's context window** (`AUTO_WINDOW_PERCENT`,
+  the share Claude Code's own `auto` mode uses) **or 10,000 tokens**,
+  whichever is less (`AUTO_MAX_TOKENS`), and 10,000 tokens when the window
+  is unknown. The ceiling is what
+  keeps a 1M window from carrying 100k tokens of schemas in every request
+  before tool search would turn on. A small server stays eager: a round
+  trip to load one of its four tools costs more than its schemas do.
+  Claude Code itself defers MCP tools always unless told `auto`; here
+  `auto` is the default because the bridge, all a generic wire has, costs
+  a weak model more than a small server's schemas would.
 - **`on`** defers whatever the plan can, with or without MCP.
 - **`off`** sends every schema whole, as before.
 

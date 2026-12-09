@@ -692,7 +692,8 @@ an installer.
   `num_last_images_to_include`, the newest images the request the model
   answered carried, as the conversation's own copies; never both.
 - **Tool search names tools instead of sending them** (`docs/tools/tool-search.md`):
-  once the MCP tools' schemas would fill 10 % of the window (`auto`, the
+  once the MCP tools' schemas would fill 10 % of the window or 10,000
+  tokens, whichever is less (`auto`, the
   `/settings` **Tool search** row's default) the request sends their names
   in the `<system-reminder>`'s last section, with the follow-up built-ins
   (the shell, agent and task follow-ups, `imagegen`), and two plain tools:

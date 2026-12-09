@@ -35,9 +35,11 @@ pub const TOOL_CALL_DISPLAY: &str = "ToolCall";
 /// `auto` turns tool search on when the MCP tools' schemas take at least
 /// this share of the model's context window, in percent.
 pub const AUTO_WINDOW_PERCENT: usize = 10;
-/// The MCP schemas' size, in tokens, that turns `auto` on when the window
+/// The MCP schemas' size, in tokens, that turns `auto` on whatever the
+/// window: the ceiling on [`AUTO_WINDOW_PERCENT`]'s share, so a 1M window
+/// never carries 100k tokens of schemas, and the threshold when the window
 /// is unknown.
-pub const AUTO_FALLBACK_TOKENS: usize = 10_000;
+pub const AUTO_MAX_TOKENS: usize = 10_000;
 /// How many tools a keyword search loads when the model names no number.
 pub const DEFAULT_MAX_RESULTS: usize = 5;
 /// The most tools one keyword search loads.
@@ -175,8 +177,9 @@ pub struct Plan {
 
 /// Split `specs` under `mode`, for a model whose window is `window` tokens.
 /// `auto` counts only the MCP tools against [`AUTO_WINDOW_PERCENT`] of the
-/// window ([`AUTO_FALLBACK_TOKENS`] when it is unknown): the follow-up
-/// built-ins ride tool search once it is on, and never turn it on.
+/// window, at most [`AUTO_MAX_TOKENS`] (all of it when the window is
+/// unknown): the follow-up built-ins ride tool search once it is on, and
+/// never turn it on.
 #[must_use]
 pub fn plan(specs: Vec<Value>, mode: Mode, window: Option<usize>) -> Plan {
     let on = match mode {
@@ -188,7 +191,9 @@ pub fn plan(specs: Vec<Value>, mode: Mode, window: Option<usize>) -> Plan {
                 .filter(|spec| spec_name(spec).is_some_and(crate::mcp::is_mcp_tool))
                 .map(|spec| crate::tokens::estimate(&spec.to_string()))
                 .sum();
-            let threshold = window.map_or(AUTO_FALLBACK_TOKENS, |w| w * AUTO_WINDOW_PERCENT / 100);
+            let threshold = window.map_or(AUTO_MAX_TOKENS, |w| {
+                (w * AUTO_WINDOW_PERCENT / 100).min(AUTO_MAX_TOKENS)
+            });
             mcp_tokens > 0 && mcp_tokens >= threshold
         }
     };
@@ -1363,13 +1368,30 @@ mod tests {
         assert_eq!(plan.eager, specs);
     }
 
+    /// A tenth of a 1M window is 100k tokens, which every request would carry
+    /// whole: past 10,000 tokens of MCP schemas tool search turns on whatever
+    /// the window.
+    #[test]
+    fn auto_turns_on_past_ten_thousand_tokens_on_a_large_window() {
+        let large = vec![
+            mcp_tool_of("mcp__gh__a", 6_000),
+            mcp_tool_of("mcp__gh__b", 6_000),
+        ];
+        assert_eq!(
+            names(&plan(large, Mode::Auto, Some(1_000_000)).deferred),
+            ["mcp__gh__a", "mcp__gh__b"]
+        );
+        let small = vec![mcp_tool_of("mcp__gh__a", 6_000)];
+        assert!(plan(small, Mode::Auto, Some(1_000_000)).deferred.is_empty());
+    }
+
     #[test]
     fn auto_with_an_unknown_window_uses_the_fallback() {
-        let small = vec![mcp_tool_of("mcp__gh__a", AUTO_FALLBACK_TOKENS / 2)];
+        let small = vec![mcp_tool_of("mcp__gh__a", AUTO_MAX_TOKENS / 2)];
         assert!(plan(small, Mode::Auto, None).deferred.is_empty());
         let large = vec![
-            mcp_tool_of("mcp__gh__a", AUTO_FALLBACK_TOKENS / 2),
-            mcp_tool_of("mcp__gh__b", AUTO_FALLBACK_TOKENS / 2 + 10),
+            mcp_tool_of("mcp__gh__a", AUTO_MAX_TOKENS / 2),
+            mcp_tool_of("mcp__gh__b", AUTO_MAX_TOKENS / 2 + 10),
         ];
         assert_eq!(
             names(&plan(large, Mode::Auto, None).deferred),

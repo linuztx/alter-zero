@@ -16,8 +16,8 @@ release heading when a version is cut.
 
 - **Large MCP servers' tools are sent by name, not whole.** Once the
   connected servers' tool definitions would take a tenth of the model's
-  context window, every request lists those tools by name and carries a
-  `toolsearch` tool that loads a definition when the model needs one, and a
+  context window or 10,000 tokens, whichever is less, every request lists
+  those tools by name and carries a `toolsearch` tool that loads a definition when the model needs one, and a
   `toolcall` tool that calls it. On the Anthropic Messages API (Claude 4.5
   and later) and on OpenAI's Responses API with GPT-5.4 or later, a ChatGPT
   sign-in included, the provider loads the definition itself and the model
