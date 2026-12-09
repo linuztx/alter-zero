@@ -154,6 +154,35 @@ Each tool is offered to the model as `mcp__<server>__<tool>` and shown to you as
 directory. Calls fold into the conversation's tool group as they run, such as
 `Called Deepwiki 2 times`; **Ctrl+O** shows each call in full.
 
+### Servers with many tools
+
+A server's tool definitions ride every request the agent sends. GitHub's server
+with every toolset on is 96 tools, about 26,000 tokens, before the conversation
+starts. Once your servers' tools would take a tenth of the model's context
+window or 10,000 tokens, whichever is less, each request lists them **by name**
+instead, and the agent loads a tool's definition when it needs one. The load
+shows as a cell of its own:
+
+```
+● ToolSearch(select:list_issues,get_issue)
+  ⎿  Loaded 2 tools: list_issues, get_issue
+```
+
+The calls themselves look and ask exactly as before. A tool's first use costs
+one extra step; every request after that is smaller, so it fits a small local
+model's window and costs less whenever the provider's prompt cache can't serve
+it. Subagents list the tools their type allows the same way, and `/context`
+counts them in the **MCP tools** row, such as `github · 96 tools deferred`.
+
+**Tool search** in `/settings` chooses when it applies: `auto` (the default),
+`on` to list every MCP tool by name however few there are, or `off` to send
+every definition. `ALTER_ZERO_TOOL_SEARCH` sets it for one run. On a
+provider that loads tools itself (the Anthropic API with Claude 4.5 or later,
+OpenAI's Responses API with GPT-5.4 or later, a ChatGPT sign-in included), the
+rarely needed built-in tools, such as the follow-ups to a background shell, are
+listed by name too. If a model keeps failing to find a tool it needs, turn it
+`off` ([Tool search](../tools/tool-search.md)).
+
 ## Manage servers from the command line
 
 `az mcp` edits your own `~/.alter-zero/mcp.json` (or the file
