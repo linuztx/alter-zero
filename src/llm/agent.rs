@@ -12,12 +12,15 @@
 //! one the provider cut off at its output cap — is asked to continue instead of
 //! ending the turn (`docs/llm/unfinished-replies.md`). A round's `agent` calls
 //! go to the `run_agents` launcher with the conversation they were made in,
-//! which a fork starts from (`docs/agents/fork-agent.md`).
+//! which a fork starts from (`docs/agents/fork-agent.md`). A `toolcall` is
+//! unwrapped into the call it wraps before anything else sees the round
+//! (`docs/tools/tool-search.md`).
 
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::exec::ToolProgress;
 use super::hooks::{HookSink, allowed_note, block_texts as hook_block_texts};
+use super::tool_search::{TOOL_CALL_TOOL_NAME, unwrap_tool_call, wrap_tool_call};
 use super::tools::{
     ToolCallRequest, ToolOutcome, attachment_note, display_name, summarize_call,
     summarize_call_naming,
@@ -666,10 +669,15 @@ pub fn run_agent(
                 return;
             }
             RoundOutcome::ToolCalls {
-                assistant,
+                mut assistant,
                 calls,
                 cut_off,
             } => {
+                // A `toolcall` runs as the call it names: unwrapped before
+                // anything else sees it — the partition below, the hooks,
+                // the gate, the cells — and sent back to the model in the
+                // wrapper its replay rebuilds (docs/tools/tool-search.md).
+                let (calls, via_toolcall) = unwrap_tool_calls(calls, &mut assistant);
                 // A round the output cap stopped leaves its last call half a
                 // JSON object, on a wire that keeps a cut call: it is answered
                 // as cut off rather than run (docs/llm/unfinished-replies.md). A
@@ -769,6 +777,7 @@ pub fn run_agent(
                             id: call.id.clone(),
                             name: call.name.clone(),
                             arguments: call.arguments.clone(),
+                            via_toolcall: via_toolcall.contains(&call.id),
                         })
                         .collect(),
                 ));
@@ -894,6 +903,26 @@ pub fn run_agent(
                             ),
                         });
                         results.push((call.id.clone(), result));
+                        continue;
+                    }
+                    // A `toolcall` still wrapped is one that couldn't be
+                    // unwrapped: it names no tool it may call, or carries
+                    // arguments that are no object. Nothing to hook, gate or
+                    // run, so it is answered with why, the cell and the
+                    // result one line, as a call over the ceiling is
+                    // (docs/tools/tool-search.md).
+                    if call.name == TOOL_CALL_TOOL_NAME {
+                        let refusal = unwrap_tool_call(call).err().unwrap_or_default();
+                        let _ = tx.send(tool_start_event(call, session_command));
+                        let _ = tx.send(StreamEvent::ToolEnd {
+                            output: refusal.clone(),
+                            ok: false,
+                            truncated: false,
+                            run: crate::stream::ToolRun::refused(
+                                crate::stream::ToolErrorKind::ToolError,
+                            ),
+                        });
+                        results.push((call.id.clone(), refusal));
                         continue;
                     }
                     // `PreToolUse` (docs/extensions/hooks.md), ahead of the gate for the
@@ -1233,6 +1262,39 @@ fn refuse_by_hook(
     result
 }
 
+/// A round's `toolcall`s unwrapped into the calls they name
+/// (`docs/tools/tool-search.md`), with the ids of those that were. Each goes
+/// back to the model in `assistant` as its canonical wrapper, the form its
+/// replay rebuilds, so the next request's prefix is the replay's. One that
+/// can't be unwrapped stays a `toolcall`, answered with why in its turn.
+fn unwrap_tool_calls(
+    calls: Vec<ToolCallRequest>,
+    assistant: &mut ChatMessage,
+) -> (Vec<ToolCallRequest>, Vec<String>) {
+    let mut wrapped = Vec::new();
+    let calls = calls
+        .into_iter()
+        .map(|call| {
+            if call.name != TOOL_CALL_TOOL_NAME {
+                return call;
+            }
+            let Ok(inner) = unwrap_tool_call(&call) else {
+                return call;
+            };
+            if let Some(sent) = assistant
+                .tool_calls
+                .iter_mut()
+                .find(|sent| sent.id == call.id)
+            {
+                sent.function.arguments = wrap_tool_call(&inner.name, &inner.arguments).into();
+            }
+            wrapped.push(inner.id.clone());
+            inner
+        })
+        .collect();
+    (calls, wrapped)
+}
+
 /// The `ToolStart` announcing `call`: the display name, the one-line header
 /// summary, the model's own `description` when it gave one — and the
 /// **verbatim arguments**, which is what lets the recorded call replay
@@ -1376,6 +1438,165 @@ mod tests {
         assert!(
             matches!(drain(&mut rx).last(), Some(StreamEvent::StreamDone)),
             "and the turn ends as usual"
+        );
+    }
+
+    // ===== a call through `toolcall` (docs/tools/tool-search.md) =====
+
+    /// A `toolcall` as a model writes one, spaced and keyed its own way.
+    const WRAPPED: &str = r#"{"name": "mcp__github__get_issue", "arguments": {"id": "7"}}"#;
+
+    /// What one turn through [`through_toolcall`] saw.
+    struct Turn {
+        events: Vec<StreamEvent>,
+        /// `(id, name, arguments)` of each call the executor ran.
+        executed: Vec<(String, String, String)>,
+        /// `(name, arguments)` of each call the gate was asked about.
+        gated: Vec<(String, String)>,
+        /// `(name, arguments)` of each call the `PreToolUse` hook saw.
+        hooked: Vec<(String, String)>,
+        messages: Vec<ChatMessage>,
+    }
+
+    /// One turn whose first round makes `calls`, every call allowed and
+    /// answered `issue 7`.
+    fn through_toolcall(calls: Vec<ToolCallRequest>) -> Turn {
+        let (tx, mut rx) = unbounded_channel();
+        let mut messages = vec![ChatMessage::user("go")];
+        let mut rounds = vec![calls].into_iter();
+        let executed = RefCell::new(Vec::new());
+        let gated = RefCell::new(Vec::new());
+        let hooks = FakeHooks::default();
+        run_agent(
+            &tx,
+            &CancelToken::new(),
+            MAX_TOOL_ITERATIONS,
+            &mut messages,
+            |_| match rounds.next() {
+                Some(calls) => RoundOutcome::ToolCalls {
+                    assistant: assistant_with(&calls),
+                    calls,
+                    cut_off: false,
+                },
+                None => answered(),
+            },
+            |call, _| {
+                executed.borrow_mut().push((
+                    call.id.clone(),
+                    call.name.clone(),
+                    call.arguments.clone(),
+                ));
+                ToolOutcome::ok("issue 7")
+            },
+            Vec::new,
+            |_, _| Vec::new(),
+            |call, _| {
+                gated
+                    .borrow_mut()
+                    .push((call.name.clone(), call.arguments.clone()));
+                Approval::Allow
+            },
+            &hooks,
+            &no_sessions,
+        );
+        Turn {
+            events: drain(&mut rx),
+            executed: executed.into_inner(),
+            gated: gated.into_inner(),
+            hooked: hooks.seen(),
+            messages,
+        }
+    }
+
+    #[test]
+    fn a_toolcall_is_hooked_gated_and_run_as_the_call_it_wraps() {
+        let Turn {
+            events,
+            executed,
+            gated,
+            hooked,
+            ..
+        } = through_toolcall(vec![call("c1", TOOL_CALL_TOOL_NAME, WRAPPED)]);
+        let inner = (
+            "mcp__github__get_issue".to_string(),
+            r#"{"id":"7"}"#.to_string(),
+        );
+        assert_eq!(
+            executed,
+            [("c1".to_string(), inner.0.clone(), inner.1.clone())]
+        );
+        assert_eq!(gated, std::slice::from_ref(&inner));
+        assert_eq!(hooked, std::slice::from_ref(&inner));
+        assert!(
+            events.contains(&StreamEvent::RoundCalls(vec![RoundCall {
+                id: "c1".to_string(),
+                name: inner.0.clone(),
+                arguments: inner.1.clone(),
+                via_toolcall: true,
+            }])),
+            "{events:?}"
+        );
+        assert!(
+            events.iter().any(
+                |event| matches!(event, StreamEvent::ToolStart { name, .. } if *name == display_name(&inner.0))
+            ),
+            "the cell is the wrapped call's: {events:?}"
+        );
+    }
+
+    #[test]
+    fn a_toolcall_goes_back_to_the_model_in_the_wrapper_its_replay_rebuilds() {
+        let Turn { messages, .. } =
+            through_toolcall(vec![call("c1", TOOL_CALL_TOOL_NAME, WRAPPED)]);
+        let round = messages
+            .iter()
+            .find(|message| !message.tool_calls.is_empty())
+            .expect("the round's assistant message");
+        let sent = &round.tool_calls[0].function;
+        assert_eq!(sent.name, TOOL_CALL_TOOL_NAME);
+        assert_eq!(
+            sent.arguments.as_str(),
+            wrap_tool_call("mcp__github__get_issue", r#"{"id":"7"}"#)
+        );
+    }
+
+    #[test]
+    fn a_toolcall_that_names_no_tool_is_answered_without_running() {
+        let wrapper = r#"{"arguments": {}}"#;
+        let Turn {
+            events,
+            executed,
+            gated,
+            hooked,
+            messages,
+        } = through_toolcall(vec![call("c1", TOOL_CALL_TOOL_NAME, wrapper)]);
+        assert!(executed.is_empty() && gated.is_empty() && hooked.is_empty());
+        assert!(
+            events.contains(&StreamEvent::RoundCalls(vec![RoundCall {
+                id: "c1".to_string(),
+                name: TOOL_CALL_TOOL_NAME.to_string(),
+                arguments: wrapper.to_string(),
+                via_toolcall: false,
+            }])),
+            "{events:?}"
+        );
+        let refusal = events
+            .iter()
+            .find_map(|event| match event {
+                StreamEvent::ToolEnd {
+                    output, ok: false, ..
+                } => Some(output.clone()),
+                _ => None,
+            })
+            .expect("a red cell");
+        assert!(refusal.contains("name"), "{refusal}");
+        assert!(
+            messages.iter().any(|message| {
+                message.tool_call_id.as_deref() == Some("c1")
+                    && matches!(&message.content,
+                        crate::llm::MessageContent::Text(text) if text.as_str() == refusal)
+            }),
+            "the model reads why: {messages:?}"
         );
     }
 
@@ -3539,6 +3760,7 @@ mod tests {
                     id: "c1".to_string(),
                     name: "bash".to_string(),
                     arguments: r#"{"command":"ls"}"#.to_string(),
+                    via_toolcall: false,
                 }]),
                 // The batch is announced up front (here a batch of one) so the
                 // UI can show every requested call, the not-yet-run ones as

@@ -305,6 +305,12 @@ pub struct AgentRun {
     /// took over — the main session's [`App::tool_drafts`](crate::app::App::tool_drafts),
     /// one level down (`docs/tools/write-streaming.md`). Live-only, like the queue.
     drafts: crate::app::ToolDrafts,
+    /// Which calls of the round announced last ([`StreamEvent::RoundCalls`])
+    /// the model made through `toolcall`, one flag per call that gets a cell,
+    /// in its order: what the batch announcement that follows stamps its
+    /// cells with, so the transcript this view derives replays each as the
+    /// model sent it (`docs/tools/tool-search.md`).
+    round_via_toolcall: Vec<bool>,
     /// The running call's live rows and when each last changed — the main
     /// session's [`App::live_tail`](crate::app::App::live_tail), stamped
     /// with this agent's own command clock ([`Self::command_elapsed`]) so its
@@ -482,6 +488,7 @@ impl AgentRun {
             user_messages: Vec::new(),
             tool_queue: VecDeque::new(),
             drafts: crate::app::ToolDrafts::default(),
+            round_via_toolcall: Vec::new(),
             tool_live: crate::app::LiveTail::default(),
             result: None,
             error: None,
@@ -683,7 +690,16 @@ impl AgentRun {
                 // an earlier round would otherwise sit at the front and take
                 // this round's resolutions, putting every cell off by one.
                 self.tool_queue.clear();
-                for item in items {
+                // The round announced ahead of this batch lists its calls in
+                // the order the batch does; a count that disagrees stamps
+                // nothing rather than guessing (`App::start_tool_batch`).
+                let via = std::mem::take(&mut self.round_via_toolcall);
+                let via = if via.len() == items.len() {
+                    via
+                } else {
+                    vec![false; items.len()]
+                };
+                for (item, via_toolcall) in items.iter().zip(via) {
                     self.tool_queue.push_back(ToolCall {
                         name: item.name.clone(),
                         args: item.args.clone(),
@@ -701,6 +717,7 @@ impl AgentRun {
                         call_id: None,
                         position: None,
                         run: crate::stream::ToolRun::default(),
+                        via_toolcall,
                     });
                 }
                 // Each queued `Write` takes the draft it streamed
@@ -763,6 +780,7 @@ impl AgentRun {
                             call_id: None,
                             position: None,
                             run: crate::stream::ToolRun::default(),
+                            via_toolcall: false,
                         });
                     }
                 }
@@ -1028,6 +1046,7 @@ impl AgentRun {
                     call_id: None,
                     position: None,
                     run: crate::stream::ToolRun::default(),
+                    via_toolcall: false,
                 }));
             }
             // A permission request is the *user's* business, not the roster's:
@@ -1070,8 +1089,16 @@ impl AgentRun {
                 });
             }
             // The round's calls are all made: nothing more of them streams
-            // (docs/tools/write-streaming.md).
-            StreamEvent::RoundCalls(_) => self.drafts.seal(),
+            // (docs/tools/write-streaming.md). Which of them came through
+            // `toolcall` waits for the batch announcement that lists them.
+            StreamEvent::RoundCalls(calls) => {
+                self.drafts.seal();
+                self.round_via_toolcall = calls
+                    .iter()
+                    .filter(|call| crate::app::has_cell(call))
+                    .map(|call| call.via_toolcall)
+                    .collect();
+            }
             StreamEvent::Permission(_)
             | StreamEvent::AskUser(_)
             | StreamEvent::ThinkingStart
@@ -4308,6 +4335,73 @@ mod tests {
             truncated: false,
             run: crate::stream::ToolRun::default(),
         });
+    }
+
+    #[test]
+    fn a_subagent_call_made_through_toolcall_replays_wrapped_in_its_derived_context() {
+        // The agent's model called `toolcall` with the MCP call, and its
+        // continuation's stored messages hold it so: the transcript its view
+        // derives — its Ctrl+D, its gauge — replays the same wrapper
+        // (docs/tools/tool-search.md).
+        let mut run = AgentRun::new("a1", "d", GENERAL_PURPOSE, "p", false);
+        let issue = r#"{"id":"7"}"#;
+        let read = r#"{"file_path":"/src/a.rs"}"#;
+        run.apply(&StreamEvent::RoundCalls(vec![
+            crate::stream::RoundCall {
+                id: "c1".into(),
+                name: "mcp__github__get_issue".into(),
+                arguments: issue.into(),
+                via_toolcall: true,
+            },
+            crate::stream::RoundCall {
+                id: "c2".into(),
+                name: "read".into(),
+                arguments: read.into(),
+                via_toolcall: false,
+            },
+        ]));
+        run.apply(&StreamEvent::ToolBatch(vec![
+            ToolCallSummary {
+                name: "github - get_issue (MCP)".into(),
+                args: "id: 7".into(),
+            },
+            ToolCallSummary {
+                name: "Read".into(),
+                args: "/src/a.rs".into(),
+            },
+        ]));
+        for (name, args, arguments) in [
+            ("github - get_issue (MCP)", "id: 7", issue),
+            ("Read", "/src/a.rs", read),
+        ] {
+            run.apply(&StreamEvent::ToolStart {
+                name: name.into(),
+                args: args.into(),
+                detail: None,
+                arguments: Some(arguments.into()),
+            });
+            run.apply(&StreamEvent::ToolEnd {
+                output: "ok".into(),
+                ok: true,
+                truncated: false,
+                run: crate::stream::ToolRun::default(),
+            });
+        }
+        let calls: Vec<(String, String)> = crate::context::context_messages(&run.history)
+            .iter()
+            .flat_map(|message| &message.tool_calls)
+            .map(|call| (call.name.clone(), call.arguments.clone()))
+            .collect();
+        assert_eq!(
+            calls,
+            [
+                (
+                    crate::llm::tool_search::TOOL_CALL_TOOL_NAME.to_string(),
+                    crate::llm::tool_search::wrap_tool_call("mcp__github__get_issue", issue),
+                ),
+                ("read".to_string(), read.to_string()),
+            ]
+        );
     }
 
     #[test]

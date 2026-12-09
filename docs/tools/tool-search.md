@@ -2,9 +2,11 @@
 
 **Status: being built.** The pure core is in `src/llm/tool_search.rs`: the
 catalog, the query and its ranking, the listing and its budget, the deferral
-threshold, the two specs and the `toolcall` unwrap. Nothing calls it yet. The
-rest of the page records the design chosen after comparing four harnesses'
-deferred tools (*How the harnesses do it*). Each of the *Open questions* is
+threshold, the two specs and the `toolcall` unwrap. The agent loop unwraps a
+`toolcall`, and the record replays it wrapped (*Permissions, hooks and the
+record*); nothing offers the two tools yet. The rest of the page records the
+design chosen after comparing four harnesses' deferred tools (*How the
+harnesses do it*). Each of the *Open questions* is
 settled by a live request before the code that depends on it lands, and the
 page becomes the feature's reference as the code does.
 
@@ -340,20 +342,37 @@ goes at the frontier.
 ## Permissions, hooks and the record
 
 - **A `toolcall` is unwrapped first.**
-  - `llm::agent::run_agent` replaces it with the call it names, before the
-    `PreToolUse` hook (`hooks.pre_tool_use`) and the permission gate
-    (`llm::approval`) see it.
+  - `llm::agent::run_agent` replaces it with the call it names
+    (`tool_search::unwrap_tool_call`), before the `PreToolUse` hook
+    (`hooks.pre_tool_use`) and the permission gate (`llm::approval`) see it.
   - So a rule, a hook matcher, the prompt, auto mode's classifier and the cell
     all see `mcp__github__create_issue` and its own arguments, never a
     `toolcall` that a rule can't match (Hermes's rule).
+  - A wrapper that names no tool, whose `arguments` is not an object, or that
+    wraps a tool its round runs its own way (`toolcall`, `toolsearch`,
+    `agent`, a task tool) runs nothing. No hook or prompt sees it; its cell
+    is red, and its result tells the model why (`error_kind: tool_error`).
   - A `toolcall` naming a tool that is not on offer is answered as an unknown
     tool.
 - **A load is not an action.** `toolsearch` and a parent's loads run nothing,
   so they ask nothing. The loaded tool asks when it is called, as it always
   did: `bashsend` as session input, an MCP tool by its server's rules.
 - **The record keeps what the provider saw.**
-  - The rollout stores an unwrapped call with an optional
-    `via_toolcall: true`, so the replay wraps it again byte for byte.
+  - The wrapper goes back to the provider in one canonical form,
+    `{"name":"…","arguments":…}` with the model's inner arguments verbatim
+    (`tool_search::wrap_tool_call`). The loop rewrites the round's assistant
+    message to it, and the replay rebuilds the same bytes, so the next
+    request's prefix is the one the provider cached
+    (`docs/llm/prompt-caching.md`).
+  - The round's announcement (`StreamEvent::RoundCalls`) carries the
+    unwrapped call with `via_toolcall: true`. The batch announcement stamps
+    the flag on the cell's record (`ToolCall::via_toolcall`):
+    `App::start_tool_batch` in the main view, `AgentRun` in a subagent's,
+    whose Ctrl+D derives from its records. `context::record_calls` replays
+    a flagged record as the wrapper.
+  - A subagent's continuation resumes from its stored messages, which keep
+    the wrapper as it was sent.
+  - The rollout's `tool` line stores `via_toolcall: true`, and only when set.
   - It stores each result's optional `loads`, the names it loaded.
   - Both fields are omitted when absent, so older rollouts replay as they
     were sent (`docs/sessions/`).
@@ -414,7 +433,8 @@ goes at the frontier.
 | the catalog of deferred specs, BM25 ranking, `select:` and `+word`, the listing and its budget, the two specs, the unwrap | `src/llm/tool_search.rs` (built) |
 | the split into loaded and deferred | `LlmBackend::assemble_tool_set` and `subagent_tool_specs` (`src/llm/backend.rs`) |
 | routing a `toolsearch` call | beside `is_skill_tool` and `is_mcp_tool`, in the lead's and the subagent's execute closures (`src/llm/backend.rs`) |
-| unwrapping `toolcall` | `llm::agent::run_agent`, before `hooks.pre_tool_use` |
+| unwrapping `toolcall` | `llm::agent::run_agent`, before `hooks.pre_tool_use` (built) |
+| a call's `via_toolcall` | `RoundCall` (`src/stream/event.rs`), stamped on `ToolCall` by `App::start_tool_batch` and `AgentRun`, replayed by `context::record_calls`, kept by `session::ToolRecord` (built) |
 | a result's loads | a `loads` field on `ToolOutcome` (`src/llm/tools.rs`), carried by `StreamEvent::ToolAnswered` to `ToolCall` (`src/app/tools.rs`), the rollout and `ChatMessage` |
 | a parent naming its companions | the bash, agent and task executors' results; the `imagegen` skill's |
 | the wires | `anthropic::anthropic_tools` (`defer_loading`) and its tool-result blocks; `responses::responses_tools` (the `tool_search` declaration) and the `tool_search_call`, `tool_search_output` and `additional_tools` items; the chat wires take only the two specs |
@@ -427,7 +447,12 @@ goes at the frontier.
   - BM25 ranking and `select:` resolution over a fixed catalog;
   - each rung of the listing's budget;
   - the split for each wire and each setting;
-  - the unwrap's repair of stringified arguments;
+  - the unwrap's repair of stringified arguments, and the wrappers it
+    refuses;
+  - a `toolcall` hooked, gated and run as the call it wraps, and the
+    wrapper it goes back in (`llm::agent`'s tests);
+  - the flag stamped by the batch announcement, in the main view and a
+    subagent's, replayed wrapped, and on the rollout's line only when set;
   - `loads` derived across compaction, backtrack and resume;
   - the request's estimated size for the 133-tool catalog, pinned.
 - **Wire tests** (`tests/wire_history.rs`, the loopback stand-in), on each

@@ -523,8 +523,9 @@ pub fn tool_call_spec() -> Value {
 ///
 /// # Errors
 ///
-/// The message the model reads when the wrapper names no tool, names one of
-/// the two tool-search tools, or carries arguments that are not an object.
+/// The message the model reads when the wrapper names no tool, names one
+/// only ever called directly (a tool-search tool, `agent`, a task tool), or
+/// carries arguments that are not an object.
 pub fn unwrap_tool_call(call: &ToolCallRequest) -> Result<ToolCallRequest, String> {
     let wrapper: Value = serde_json::from_str(&call.arguments).unwrap_or_default();
     let name = wrapper
@@ -535,7 +536,13 @@ pub fn unwrap_tool_call(call: &ToolCallRequest) -> Result<ToolCallRequest, Strin
         .ok_or_else(|| {
             format!("{TOOL_CALL_TOOL_NAME} needs the deferred tool's full name in \"name\".")
         })?;
-    if name == TOOL_CALL_TOOL_NAME || name == TOOL_SEARCH_TOOL_NAME {
+    // The two search tools, and the tools a round runs its own way (the
+    // `agent` launches, the task tools), are only ever called directly.
+    if name == TOOL_CALL_TOOL_NAME
+        || name == TOOL_SEARCH_TOOL_NAME
+        || name == super::tools::AGENT_TOOL_NAME
+        || crate::tasks::is_task_tool(name)
+    {
         return Err(format!(
             "{name} can't be called through {TOOL_CALL_TOOL_NAME}; call it directly."
         ));
@@ -560,6 +567,18 @@ pub fn unwrap_tool_call(call: &ToolCallRequest) -> Result<ToolCallRequest, Strin
         name: name.to_string(),
         arguments: arguments.to_string(),
     })
+}
+
+/// The `toolcall` arguments that call `name` with `arguments`, a JSON
+/// object kept byte for byte: the form a wrapped call is sent back in, in
+/// the turn and in every replay after it, so the cached prefix holds
+/// (`docs/tools/tool-search.md` *Permissions, hooks and the record*).
+#[must_use]
+pub fn wrap_tool_call(name: &str, arguments: &str) -> String {
+    format!(
+        "{{\"name\":{},\"arguments\":{arguments}}}",
+        Value::String(name.to_string())
+    )
 }
 
 /// A `toolsearch` result: the cell's one line and the text the model reads.
@@ -988,6 +1007,30 @@ mod tests {
             let error = unwrap_tool_call(&call(&wrapper)).expect_err(name);
             assert!(error.contains(name), "{error}");
         }
+    }
+
+    #[test]
+    fn a_toolcall_cannot_wrap_a_tool_its_round_runs_its_own_way() {
+        for name in [
+            crate::llm::tools::AGENT_TOOL_NAME,
+            crate::tasks::TASK_CREATE_TOOL,
+        ] {
+            let wrapper = format!(r#"{{"name": "{name}", "arguments": {{}}}}"#);
+            let error = unwrap_tool_call(&call(&wrapper)).expect_err(name);
+            assert!(error.contains(name), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_wrapped_call_unwraps_into_exactly_what_was_wrapped() {
+        let wrapper = wrap_tool_call("mcp__github__get_issue", r#"{"id":"7"}"#);
+        assert_eq!(
+            wrapper,
+            r#"{"name":"mcp__github__get_issue","arguments":{"id":"7"}}"#
+        );
+        let inner = unwrap_tool_call(&call(&wrapper)).expect("unwraps");
+        assert_eq!(inner.name, "mcp__github__get_issue");
+        assert_eq!(inner.arguments, r#"{"id":"7"}"#);
     }
 
     #[test]

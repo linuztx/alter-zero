@@ -927,6 +927,17 @@ fn record_calls(item: &HistoryItem, ids: &mut CallIds, entries: &mut Vec<RoundEn
             } else {
                 (wire_tool_name(&tool.name), reconstruct_arguments(tool))
             };
+            // A call the model made through `toolcall` replays as that
+            // wrapper — the bytes the agent loop sent back in its turn, so
+            // the prefix holds (docs/tools/tool-search.md).
+            let (name, arguments) = if tool.via_toolcall {
+                (
+                    crate::llm::tool_search::TOOL_CALL_TOOL_NAME.to_string(),
+                    crate::llm::tool_search::wrap_tool_call(&name, &arguments),
+                )
+            } else {
+                (name, arguments)
+            };
             let call = ContextToolCall::new(id.clone(), name, arguments);
             // The **model-facing** result, not the cell text: a permission
             // rejection's display is a one-liner while the model read the
@@ -1152,6 +1163,7 @@ mod tests {
             call_id: None,
             position: None,
             run: crate::stream::ToolRun::default(),
+            via_toolcall: false,
         })
     }
 
@@ -1173,6 +1185,7 @@ mod tests {
             call_id: None,
             position: None,
             run: crate::stream::ToolRun::default(),
+            via_toolcall: false,
         })
     }
 
@@ -3254,6 +3267,32 @@ mod tests {
         let ctx = context_messages(&history);
         assert_eq!(ctx[0].tool_calls[0].name, crate::llm::tools::BASH_SEND_TOOL);
         assert_eq!(ctx[0].tool_calls[0].arguments, arguments);
+    }
+
+    #[test]
+    fn a_call_made_through_toolcall_replays_wrapped_as_the_provider_saw_it() {
+        // The cell is the MCP call, but the model called `toolcall` with it:
+        // the replay sends that wrapper, byte for byte the one the agent loop
+        // sent back in the turn, so the cached prefix holds
+        // (docs/tools/tool-search.md).
+        let HistoryItem::Tool(mut call) = tool_with_arguments(
+            "github - get_issue (MCP)",
+            "id: 7",
+            r#"{"id":"7"}"#,
+            "issue 7",
+        ) else {
+            unreachable!()
+        };
+        call.via_toolcall = true;
+        let ctx = context_messages(&[HistoryItem::Tool(call)]);
+        assert_eq!(
+            ctx[0].tool_calls[0].name,
+            crate::llm::tool_search::TOOL_CALL_TOOL_NAME
+        );
+        assert_eq!(
+            ctx[0].tool_calls[0].arguments,
+            crate::llm::tool_search::wrap_tool_call("mcp__github__get_issue", r#"{"id":"7"}"#)
+        );
     }
 
     #[test]

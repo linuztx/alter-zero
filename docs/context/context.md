@@ -116,7 +116,11 @@ stays consistent within the request; it is a round of its own. The replayed
 alongside the one-line header summary (`● Write(a.py)`) every call records the
 raw JSON it was made with (`ToolCall::arguments`, carried on
 `StreamEvent::ToolStart`, round-tripped through the rollout), and
-`reconstruct_arguments` returns it whenever it parses as an object.
+`reconstruct_arguments` returns it whenever it parses as an object. A call
+the model made through `toolcall` is recorded as the call it wrapped, marked
+`ToolCall::via_toolcall`, and replays as that wrapper again, in the
+canonical form the agent loop sent back in its turn
+(`docs/tools/tool-search.md`).
 
 That used to be a *reconstruction* from the summary — `{"command": …}` for
 `bash`, `{"file_path": …}` for the file tools — which is lossy in a way that

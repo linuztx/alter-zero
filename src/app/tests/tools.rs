@@ -207,6 +207,7 @@ fn end_tool_records_a_successful_tool_call_and_clears_the_slot() {
             call_id: None,
             position: None,
             run: crate::stream::ToolRun::default(),
+            via_toolcall: false,
         }))
     );
 }
@@ -727,6 +728,7 @@ fn round_call_with(id: &str, name: &str, arguments: &str) -> crate::stream::Roun
         id: id.to_string(),
         name: name.to_string(),
         arguments: arguments.to_string(),
+        via_toolcall: false,
     }
 }
 
@@ -784,6 +786,35 @@ fn an_announced_round_stamps_the_provider_ids_and_one_batch_on_every_record() {
         "{:?}",
         app.history
     );
+}
+
+#[test]
+fn a_call_made_through_toolcall_is_recorded_as_one() {
+    // The round: a call the model made through `toolcall`, then a plain one.
+    // The record of the first remembers it, so its replay wraps it again
+    // (docs/tools/tool-search.md).
+    let mut app = App::new();
+    app.begin_stream();
+    let mut wrapped = round_call_with("call_x", "mcp__github__get_issue", r#"{"id":"7"}"#);
+    wrapped.via_toolcall = true;
+    app.open_round(vec![wrapped, round_call("call_y", "read")]);
+    app.start_tool_batch(&[
+        summary("github - get_issue (MCP)", "id: 7"),
+        summary("Read", "a.rs"),
+    ]);
+    app.start_tool("github - get_issue (MCP)", "id: 7", Some(r#"{"id":"7"}"#));
+    app.end_tool("issue 7", true);
+    app.start_tool("Read", "a.rs", Some(r#"{"file_path":"a.rs"}"#));
+    app.end_tool("source", true);
+    let via: Vec<bool> = app
+        .history
+        .iter()
+        .filter_map(|item| match item {
+            HistoryItem::Tool(tool) => Some(tool.via_toolcall),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(via, [true, false], "{:?}", app.history);
 }
 
 #[test]
