@@ -356,7 +356,7 @@ exactly as a paste would.
 
 | | |
 | --- | --- |
-| **Alter Zero** | the latest release, at `/usr/local/bin/alter-zero` |
+| **Alter Zero** | the latest release, at `/usr/local/bin/alter-zero`, with `az` beside it for short |
 | Shell and files | `bash` `git` `ssh` `curl` `wget` `jq` `rg` `file` `less` `nano` `tree` `xxd` `unzip` |
 | Python | `python3` and `pip` from a virtualenv at `/opt/az-venv`, active by default — see [Python](#python) |
 | JavaScript | `node` and `npm` from Kali's `nodejs` and `npm` packages |

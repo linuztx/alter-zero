@@ -53,9 +53,10 @@ release heading when a version is cut.
   name, and says so when it can't. If you install the Azure CLI later, the
   next install or update says which `az` runs, and how to give the name back.
   `--no-az` or `ALTER_ZERO_INSTALL_AZ=0` installs without it, or takes back
-  the one it added. npm, the AUR packages, Windows and `cargo install` still
-  install `alter-zero` alone; the installation guide shows how to add `az`
-  there yourself (`docs/guides/installation.md`).
+  the one it added. The container image has `az` too. npm, the AUR packages,
+  Windows and `cargo install` still install `alter-zero` alone; the
+  installation guide shows how to add `az` there yourself
+  (`docs/guides/installation.md`).
 
 ### Changed
 

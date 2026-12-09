@@ -1,5 +1,6 @@
-"""Offline checks for the image's default packages, exposed ports and apt mirrors
-(docs/distribution/docker.md)."""
+"""Offline checks for the image's default packages, exposed ports, short command
+and apt mirrors (docs/distribution/docker.md)."""
+import os
 import re
 import subprocess
 import tempfile
@@ -61,6 +62,26 @@ class ImageDefaults(unittest.TestCase):
         expected = {"22", "80", "3000", "5000", "8000", "8080", "8888"}
         expected.update(str(port) for port in range(9000, 9010))
         self.assertEqual(exposed, expected)
+
+    def test_az_is_a_relative_link_to_the_binary(self):
+        """`az` beside `alter-zero`, as install.sh lays it down
+        (docs/distribution/command-name.md); nothing else in the image is
+        called az."""
+        source = DOCKERFILE.read_text().replace("\\\n", " ")
+        image = source.rsplit("\nFROM ", 1)[1]
+        steps = [step.strip() for command in re.findall(r"^RUN\s+(.+)$", image, re.M)
+                 for step in command.split(" && ")]
+        link = next((step for step in steps if "/usr/local/bin/az" in step), None)
+        self.assertIsNotNone(link, "nothing in the image stage makes /usr/local/bin/az")
+        self.assertLess(image.index("/usr/local/bin/alter-zero"), image.index(link),
+                        "the link comes after the binary it names")
+        with tempfile.TemporaryDirectory() as scratch:
+            Path(scratch, "alter-zero").write_text("")
+            result = subprocess.run(["sh", "-c", link.replace("/usr/local/bin", scratch)],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(os.readlink(Path(scratch, "az")), "alter-zero",
+                             "a relative link, so it follows the binary wherever it is")
 
 
 class AptMirrors(unittest.TestCase):

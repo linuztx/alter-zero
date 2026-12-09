@@ -27,7 +27,11 @@ minute, against the several a release compile takes.
 
 `install.sh` runs in a **stage of its own** (`release`), and the final stage
 `COPY --from`s the one binary out of it, so neither the script nor its
-temporary files reach the image.
+temporary files reach the image. The final stage then links
+`/usr/local/bin/az` to it, the short command `install.sh` adds beside the
+binary (`docs/distribution/command-name.md`). Nothing else in the image is
+called `az`, and the venv's `bin` comes first on `PATH`, so an Azure CLI
+installed into the venv would still answer to it.
 
 ### "Latest" is resolved outside the build
 

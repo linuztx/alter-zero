@@ -3,10 +3,10 @@
 **People type `az`; the file is `alter-zero`.** The binary is built, shipped
 and versioned as `alter-zero`: the Cargo `[[bin]]`, the release archives, the
 npm and AUR packages, `--version`'s first word. `install.sh` adds **`az`**
-beside it, a link to the same file, so the short name is the one an install
-suggests while every script, CI job and older release that calls `alter-zero`
-keeps working. The user guides write commands with `az`
-(`docs/guides/README.md`).
+beside it, a link to the same file, and the container image carries the same
+link, so the short name is the one an install suggests while every script, CI
+job and older release that calls `alter-zero` keeps working. The user guides
+write commands with `az` (`docs/guides/README.md`).
 
 | How it was installed | `az` | What provides it |
 | --- | --- | --- |
@@ -15,7 +15,7 @@ keeps working. The user guides write commands with `az`
 | npm | no | `npm/package.json`'s `bin` names `alter-zero` alone |
 | the AUR (`alter-zero`, `alter-zero-bin`) | no | `/usr/bin/alter-zero` alone |
 | native Windows (`install.ps1`, the ZIP) | no | `alter-zero.exe` alone |
-| the container image | no | `/usr/local/bin/alter-zero` alone |
+| the container image | yes | `/usr/local/bin/az -> alter-zero` (`docker/Dockerfile`), where nothing else is called `az` |
 | `cargo install` | no | the crate's one `[[bin]]` |
 
 Where no installer adds it, one link does it by hand; the user guide shows how
@@ -105,9 +105,6 @@ They keep `alter-zero` alone, each for a reason of its own:
   sits on the system `PATH`, which Windows searches before the user's.
 - **`cargo install`** installs the crate's one `[[bin]]`; a second would build
   and install the binary twice.
-- **The container image** is entered with `docker exec … alter-zero`, which
-  the container guide already wraps in a host alias named `az`
-  (`docker/README.md`).
 
 ## The app names itself as it was run
 
@@ -161,6 +158,10 @@ link instead of over the binary (`docs/distribution/update.md`).
   `run_as_az_the_page_and_the_hints_name_az`); `update::tests` pins
   `az update`, and the tips' tests the spinner tips.
 - `npm/test/launcher.test.js` runs the launcher through a link named `az`.
+- `docker/tests/test_dockerfile.py` runs the image's link step against a
+  scratch directory (a relative link, made after the binary);
+  `docker/tests/smoke_image.py` checks that `az` inside the built image is
+  that link and runs the same binary.
 - Smoke Phase 116 runs `alter-zero update` end to end and checks that it laid
   `az` down beside the binary (or, where another `az` is on `PATH`, left it
   alone and named it), then runs `az update` through the link: it installs
