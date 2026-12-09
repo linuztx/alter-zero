@@ -1507,6 +1507,51 @@ mod tests {
         assert!(read_back(&path).title_reach <= session::TITLE_REACH);
     }
 
+    /// Whatever a conversation writes — short messages and long ones, its
+    /// title kept or changed, a rewind, a fork, a `/clear` — the tail the
+    /// `/resume` listing reads names it as it is now, and names nothing
+    /// before it has a title (docs/screen/thread-title.md).
+    #[test]
+    fn the_files_tail_always_names_the_conversation() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+        let mut next = |bound: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % bound
+        };
+        let mut history: Vec<HistoryItem> = Vec::new();
+        let mut generation = 0;
+        let mut title: Option<String> = None;
+        for step in 0..300 {
+            match next(40) {
+                0 | 1 => title = Some(format!("Title {step}")),
+                2 if history.len() > 1 => {
+                    history.truncate(history.len() / 2);
+                    generation += 1;
+                }
+                3 => recorder.fork(&history, generation, |_| None),
+                4 => {
+                    recorder.start_new();
+                    history.clear();
+                    title = None;
+                    generation += 1;
+                }
+                _ => {
+                    let bytes = next(session::TITLE_REACH / 2);
+                    history.push(message(&"x".repeat(usize::try_from(bytes).expect("small"))));
+                }
+            }
+            recorder.set_title(title.as_deref());
+            recorder.sync(&history, generation);
+            if let Some(path) = recorder.active_path() {
+                assert_eq!(crate::tui::resume::read_title(path), title, "step {step}");
+            }
+        }
+    }
+
     /// A title is appended once it changes, not written again while it is
     /// within the listing's reach, and never creates a file on its own: the
     /// message that asked for it always has.
