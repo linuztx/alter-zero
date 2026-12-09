@@ -247,8 +247,14 @@ arguments as it always does, and the permission gate asks as it always does.
   for a server the session uses every turn: the tool search guide's advice is
   to keep the most used tools loaded.
 - `"defer": true` always defers its tools.
-- Absent, the budget decides. A pinned-loaded server's schemas don't count
-  against the budget.
+- Absent, the budget decides. It counts only the servers without a pin: a
+  pinned-loaded server's schemas are sent whatever it says, and a
+  pinned-deferred server's are not sent at all.
+- A pin speaks under `auto`. The row's `on` and `off` decide for every
+  server, pins included, so one switch can always turn tool search fully on
+  or off.
+- `az mcp add-json` keeps the key, which its entry parser would otherwise
+  drop on the way back to the file; `az mcp add` takes no flag for it.
 
 **The `/settings` row Tool search** has three values:
 
