@@ -1571,14 +1571,19 @@ impl ReplySource for LlmBackend {
         {
             return Arc::clone(&self.tool_set().definitions);
         }
+        let window = agent_tools_window(self.context_window, definition.as_ref());
         let allowed = definition.map_or(crate::subagents::AgentTools::All, |def| def.tools);
         let Ok(mut memo) = self.agent_tools.lock() else {
-            return ToolDefinition::from_specs(&subagent_tool_specs(
-                self.skills.is_some(),
-                self.imagegen.is_some(),
-                self.mcp.as_ref(),
-                &allowed,
-            ));
+            return ToolDefinition::from_specs(
+                &subagent_tool_specs(
+                    self.skills.is_some(),
+                    self.imagegen.is_some(),
+                    self.mcp.as_ref(),
+                    &allowed,
+                    window,
+                )
+                .0,
+            );
         };
         if let Some(kept) = memo.as_ref()
             && kept.agent_type == agent_type
@@ -1586,12 +1591,16 @@ impl ReplySource for LlmBackend {
         {
             return Arc::clone(&kept.tools);
         }
-        let tools = ToolDefinition::from_specs(&subagent_tool_specs(
-            self.skills.is_some(),
-            self.imagegen.is_some(),
-            self.mcp.as_ref(),
-            &allowed,
-        ));
+        let tools = ToolDefinition::from_specs(
+            &subagent_tool_specs(
+                self.skills.is_some(),
+                self.imagegen.is_some(),
+                self.mcp.as_ref(),
+                &allowed,
+                window,
+            )
+            .0,
+        );
         *memo = Some(AgentToolsMemo {
             agent_type: agent_type.to_string(),
             allowed,
@@ -1666,6 +1675,9 @@ struct SubagentConfig {
     /// from, as the lead's does (`docs/tools/tool-search.md`). Empty beside
     /// empty `lead_specs`.
     lead_deferred: Arc<super::tool_search::Catalog>,
+    /// The lead's context window, which a fresh agent on the lead's model
+    /// defers its MCP tools against (`docs/tools/tool-search.md`).
+    context_window: Option<usize>,
     /// The session's own assembled system prompt (persona → environment →
     /// scratchpad) — what a definition **without** a body keeps, plus the
     /// subagent note (`prompts/subagent.md`).
@@ -1750,6 +1762,7 @@ impl LlmBackend {
             client: self.client.clone(),
             lead_specs,
             lead_deferred,
+            context_window: self.context_window,
             base_system_prompt: self.system_prompt.clone(),
             prompt_context: self.prompt_context.clone(),
             definitions: self.subagents.clone(),
@@ -1811,7 +1824,18 @@ impl SubagentConfig {
         {
             return Some(fork_reminder(directive.as_deref()));
         }
+        let window = agent_tools_window(self.context_window, definition.as_ref());
         let allowed = definition.map_or(crate::subagents::AgentTools::All, |def| def.tools);
+        // The tools its requests leave out for `toolsearch` to load, by name:
+        // the split its launch makes (docs/tools/tool-search.md).
+        let deferred = self
+            .mcp
+            .as_ref()
+            .map(|manager| {
+                let (_, catalog) = subagent_mcp_split(manager, &allowed, window);
+                super::tool_search::listing(&catalog, super::tool_search::listing_budget(window))
+            })
+            .unwrap_or_default();
         // The instructions of the servers whose tools this type may call —
         // the lead's own reminder never reaches a subagent's fresh context.
         let mcp_instructions = self
@@ -1838,6 +1862,7 @@ impl SubagentConfig {
                 .filter(|_| allowed.allows(crate::skills::SKILL_TOOL_NAME)),
             &hidden,
             self.secrets.as_ref().filter(|_| allowed.reaches_secrets()),
+            &deferred,
             &mcp_instructions,
         )
     }
@@ -1890,12 +1915,18 @@ struct AgentToolsMemo {
 /// two answer the same question: the launch that **sends** it
 /// ([`spawn_subagent_run`]) and the agent view's `/context` page that
 /// **counts** it (`ReplySource::agent_tool_definitions`).
+///
+/// The MCP tools split as the lead's do (`docs/tools/tool-search.md`): past
+/// the budget `window` allows, the allowed ones leave the specs for the
+/// catalog returned beside them, and `toolsearch` and `toolcall` take their
+/// place.
 fn subagent_tool_specs(
     skills: bool,
     imagegen: bool,
     mcp: Option<&super::mcp::McpManager>,
     allowed: &crate::subagents::AgentTools,
-) -> Vec<serde_json::Value> {
+    window: Option<usize>,
+) -> (Vec<serde_json::Value>, super::tool_search::Catalog) {
     let mut specs = tools::subagent_tool_specs(allowed);
     let mut extras = Vec::new();
     if skills {
@@ -1904,11 +1935,39 @@ fn subagent_tool_specs(
     if imagegen {
         extras.push(super::imagegen::imagegen_spec());
     }
-    if let Some(manager) = mcp {
-        extras.extend(manager.tool_specs());
-    }
     specs.extend(tools::allowed_specs(extras, allowed));
-    specs
+    let Some(manager) = mcp else {
+        return (specs, super::tool_search::Catalog::default());
+    };
+    let (loaded, deferred) = subagent_mcp_split(manager, allowed, window);
+    specs.extend(loaded);
+    if !deferred.is_empty() {
+        specs.push(super::tool_search::tool_search_spec());
+        specs.push(super::tool_search::tool_call_spec());
+    }
+    (specs, deferred)
+}
+
+/// The MCP tools a subagent's `allowed` list permits, split against
+/// `window` into those its requests carry and those they leave out: one
+/// function for the launch that sends them and the briefing that names them.
+fn subagent_mcp_split(
+    manager: &super::mcp::McpManager,
+    allowed: &crate::subagents::AgentTools,
+    window: Option<usize>,
+) -> (Vec<serde_json::Value>, super::tool_search::Catalog) {
+    super::tool_search::defer_mcp(tools::allowed_specs(manager.tool_specs(), allowed), window)
+}
+
+/// The window a subagent of `definition` defers its MCP tools against: the
+/// lead's (`lead`) for a type on the lead's model, none for a type pinned
+/// to another, whose window this session never learned.
+fn agent_tools_window(
+    lead: Option<usize>,
+    definition: Option<&crate::subagents::AgentDefinition>,
+) -> Option<usize> {
+    let pinned = definition.is_some_and(|def| def.model.named().is_some());
+    if pinned { None } else { lead }
 }
 
 /// A subagent's whole briefing — the skills it may load and, behind them,
@@ -1926,6 +1985,7 @@ fn subagent_briefing(
     skills: Option<&crate::skills::SkillRegistry>,
     hidden: &[&std::path::Path],
     secrets: Option<&crate::secrets::SecretRegistry>,
+    deferred: &str,
     mcp_instructions: &str,
 ) -> Option<String> {
     let skills = skills
@@ -1937,6 +1997,7 @@ fn subagent_briefing(
     let rendered = crate::reminder::reminder_message(&[
         &crate::skills::skill_section(&skills),
         &crate::secrets::secret_section(&secrets),
+        deferred,
         mcp_instructions,
     ]);
     (!rendered.is_empty()).then_some(rendered)
@@ -2303,17 +2364,23 @@ fn spawn_subagent_run(
     let fork = definition
         .as_ref()
         .is_some_and(crate::subagents::AgentDefinition::forks);
-    let specs = if fork {
-        config.lead_specs.to_vec()
-    } else {
-        subagent_tool_specs(skills.is_some(), imagegen.is_some(), mcp.as_ref(), &allowed)
-    };
     // What its `toolsearch` loads from: a fork's is the lead's, offered
-    // with the lead's tools (docs/tools/tool-search.md).
-    let deferred = if fork {
-        Arc::clone(&config.lead_deferred)
+    // with the lead's tools; a fresh agent's, its own allowed MCP tools
+    // split the lead's way (docs/tools/tool-search.md).
+    let (specs, deferred) = if fork {
+        (
+            config.lead_specs.to_vec(),
+            Arc::clone(&config.lead_deferred),
+        )
     } else {
-        Arc::default()
+        let (specs, deferred) = subagent_tool_specs(
+            skills.is_some(),
+            imagegen.is_some(),
+            mcp.as_ref(),
+            &allowed,
+            agent_tools_window(config.context_window, definition.as_ref()),
+        );
+        (specs, Arc::new(deferred))
     };
     // What its tool schemas add to every request beside the messages — the
     // compaction measure counts it beside a list it estimates whole
@@ -2541,7 +2608,11 @@ fn spawn_subagent_run(
                 // a tool it was never given, and a `tools:` line that only
                 // shaped the request would be a promise the executor doesn't
                 // keep (`docs/agents/subagents.md`).
-                if !allowed.allows(&call.name) {
+                // A search reaches only what the allowlist let into its
+                // catalog, so it needs no grant of its own.
+                let searching =
+                    call.name == super::tool_search::TOOL_SEARCH_TOOL_NAME && !deferred.is_empty();
+                if !searching && !allowed.allows(&call.name) {
                     return tools::ToolOutcome::error(crate::subagents::withheld_tool_message(
                         &call.name,
                         &agent_type,
@@ -4392,16 +4463,16 @@ mod tests {
             path: std::path::PathBuf::from("/s/commit/SKILL.md"),
             plugin: None,
         }]);
-        let reminder = subagent_briefing(Some(&registry), &[], None, "").expect("a reminder");
+        let reminder = subagent_briefing(Some(&registry), &[], None, "", "").expect("a reminder");
         assert!(reminder.contains("<system-reminder>"), "{reminder}");
         assert!(
             reminder.contains("commit: Write a commit message"),
             "{reminder}"
         );
         // No registry (or nothing enabled) means no tool, so no reminder.
-        assert!(subagent_briefing(None, &[], None, "").is_none());
+        assert!(subagent_briefing(None, &[], None, "", "").is_none());
         registry.set_disabled(["commit".to_string()].into_iter().collect());
-        assert!(subagent_briefing(Some(&registry), &[], None, "").is_none());
+        assert!(subagent_briefing(Some(&registry), &[], None, "", "").is_none());
     }
 
     /// A subagent allowed an MCP server's tools is told how that server
@@ -4413,17 +4484,29 @@ mod tests {
             "deepwiki".to_string(),
             "Ask about one repo at a time.".to_string(),
         )]);
-        let reminder = subagent_briefing(None, &[], None, &section).expect("a reminder");
+        let reminder = subagent_briefing(None, &[], None, "", &section).expect("a reminder");
         assert!(
             reminder.contains("## deepwiki\nAsk about one repo at a time."),
             "{reminder}"
+        );
+        // The tools it leaves out are named ahead of them, the lead's order.
+        let listed =
+            subagent_briefing(None, &[], None, "deferred: echo", &section).expect("a reminder");
+        assert!(
+            listed.find("deferred: echo") < listed.find("## deepwiki"),
+            "{listed}"
+        );
+        assert!(
+            listed
+                .trim_end()
+                .ends_with(&format!("{section}\n</system-reminder>"))
         );
         assert!(
             reminder
                 .trim_end()
                 .ends_with(&format!("{section}\n</system-reminder>"))
         );
-        assert!(subagent_briefing(None, &[], None, "").is_none());
+        assert!(subagent_briefing(None, &[], None, "", "").is_none());
     }
 
     #[test]
@@ -5170,6 +5253,116 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             loaded.contains("<function>") && loaded.contains("mcp__fix__echo"),
             "the lead's catalog answered: {loaded}"
         );
+    }
+
+    /// A fresh agent gets the lead's split over its own allowlist
+    /// (docs/tools/tool-search.md *Lifecycle*): the MCP schemas it may call
+    /// outgrow the window's budget, so its requests carry `toolsearch` and
+    /// `toolcall` in their place and its briefing names what they load. Its
+    /// search answers from its own catalog, though `explore`'s `tools:` line
+    /// doesn't name `toolsearch`, and a call through `toolcall` runs the
+    /// tool it names.
+    #[cfg(unix)]
+    #[test]
+    fn a_fresh_agent_searches_its_own_deferred_tools_and_calls_one() {
+        let (manager, _events) = echo_server();
+        let (port, bodies) = sse_server_recording(vec![
+            calling("s1", "toolsearch", r#"{"query":"select:mcp__fix__echo"}"#),
+            calling(
+                "c1",
+                "toolcall",
+                r#"{"name":"mcp__fix__echo","arguments":{"text":"hi"}}"#,
+            ),
+            SseAnswer {
+                frames: vec![delta_frame("content", "Echoed.")],
+                cut: false,
+            },
+        ]);
+        let (agent_events, _agent_rx) = tokio::sync::mpsc::unbounded_channel();
+        let backend = windowed_backend(port, Some(200))
+            .with_agents(AgentRegistry::new(agent_events))
+            .with_mcp(manager);
+        let registry = backend.agents.clone().expect("agents attached");
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let results = run_agent_calls(
+            &backend.subagent_config(),
+            &registry,
+            None,
+            &tx,
+            &CancelToken::new(),
+            &[],
+            &[launch_call(
+                "a1",
+                "explore",
+                "Echo hi through the fix server.",
+            )],
+        );
+        assert!(results[0].1.starts_with("Echoed."), "{}", results[0].1);
+        let requests: Vec<serde_json::Value> = bodies
+            .try_iter()
+            .map(|body| serde_json::from_str(&body).expect("json"))
+            .collect();
+        assert_eq!(requests.len(), 3);
+        let first = &requests[0];
+        let names = offered(first["tools"].as_array().expect("tools"));
+        assert!(
+            names.iter().any(|name| name == "toolsearch")
+                && names.iter().any(|name| name == "toolcall"),
+            "{names:?}"
+        );
+        assert!(!first["tools"].to_string().contains("mcp__fix__echo"));
+        let briefing = body_text(&first["messages"][1]);
+        assert!(
+            briefing.contains("The following tools are deferred")
+                && briefing.contains("\n\nfix: echo"),
+            "{briefing}"
+        );
+        let loaded = answered(&requests[1], "s1");
+        assert!(
+            loaded.contains("<function>") && loaded.contains("mcp__fix__echo"),
+            "its own catalog answered: {loaded}"
+        );
+        assert!(answered(&requests[2], "c1").contains("echoed"));
+    }
+
+    /// What an agent view's `/context` counts is the split its launch makes:
+    /// a type on the lead's model defers against the lead's window, one
+    /// pinned to another model against the 10,000-token cap alone, since
+    /// that model's window was never learned, and a type not allowed the
+    /// server's tools is offered no search for them.
+    #[cfg(unix)]
+    #[test]
+    fn an_agents_tools_are_split_against_the_window_of_the_model_it_runs_on() {
+        let (manager, _events) = echo_server();
+        let types = crate::subagents::SubagentRegistry::new(
+            [
+                (
+                    "inheriting",
+                    "---\ndescription: d\ntools: Read, mcp__*\n---\n",
+                ),
+                (
+                    "pinned",
+                    "---\ndescription: d\nmodel: other-model\ntools: Read, mcp__*\n---\n",
+                ),
+                ("reader", "---\ndescription: d\ntools: Read\n---\n"),
+            ]
+            .into_iter()
+            .map(|(name, text)| crate::subagents::parse_agent(text, name).expect("parses"))
+            .collect(),
+        );
+        let backend = windowed_backend(1, Some(200))
+            .with_subagents(types)
+            .with_mcp(manager);
+        let names = |agent_type: &str| -> Vec<String> {
+            backend
+                .agent_tool_definitions(agent_type)
+                .iter()
+                .map(|tool| tool.name.clone())
+                .collect()
+        };
+        assert_eq!(names("inheriting"), ["read", "toolsearch", "toolcall"]);
+        assert_eq!(names("pinned"), ["read", "mcp__fix__echo"]);
+        assert_eq!(names("reader"), ["read"]);
     }
 
     // --- the thread title (docs/screen/thread-title.md) ------------------------

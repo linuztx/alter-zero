@@ -9,9 +9,10 @@ lead's MCP tools defer past the budget, on every wire the generic way:
 (*Permissions, hooks and the record*). A fork searches the lead's catalog.
 The reminder lists what deferred (*The listing*), for now re-rendered with
 its sibling sections, and `/context` counts the listing in its **MCP
-tools** row (*On screen*). Still to come: fresh subagents' split, the native
-loading on Anthropic and Responses, the companions, the frozen listing and
-its notes, and the setting.
+tools** row (*On screen*). A fresh subagent splits its own allowed MCP
+tools the same way (*Lifecycle*). Still to come: the native loading on
+Anthropic and Responses, the companions, the frozen listing and its notes,
+and the setting.
 The rest of the page records the design chosen after comparing four
 harnesses' deferred tools (*How the harnesses do it*). Each of the *Open
 questions* is settled by a live request before the code that depends on it
@@ -415,7 +416,17 @@ goes at the frontier.
 - **A list change** appends a note (*The listing*). A loaded tool whose server
   dropped it answers that it is gone.
 - **Subagents** get the same split over their allowlist
-  (`subagent_tool_specs`).
+  (`subagent_tool_specs`, built).
+  - A fresh agent's allowed MCP tools defer against the lead's window when
+    its type runs on the lead's model, and against the 10,000-token cap
+    alone when its type pins another model, whose window the session never
+    learned (`agent_tools_window`).
+  - Its briefing names what it left out, between the secrets and its
+    servers' instructions, as the lead's reminder does; its `toolsearch`
+    loads from its own catalog, and needs no `tools:` grant of its own: the
+    catalog holds only what the allowlist let in.
+  - The agent view's `/context` counts the same split
+    (`ReplySource::agent_tool_definitions`).
   - A fresh agent with `bash` defers `bash`'s companions the same way.
   - A fork keeps the lead's `tools` byte for byte, which is what lets it share
     the lead's cache (`docs/agents/fork-agent.md`). It inherits the lead's
@@ -451,8 +462,8 @@ goes at the frontier.
 | what | where |
 | --- | --- |
 | the catalog of deferred specs, BM25 ranking, `select:` and `+word`, the listing and its budget, the two specs, the unwrap | `src/llm/tool_search.rs` (built) |
-| the split into loaded and deferred | `tool_search::defer_mcp`, called by `LlmBackend::assemble_tool_set` (built) and `subagent_tool_specs` (`src/llm/backend.rs`) |
-| routing a `toolsearch` call | `tool_search::run_tool_search`, beside `is_skill_tool` and `is_mcp_tool` in the lead's and the subagent's execute closures, a fork's over `SubagentConfig::lead_deferred` (`src/llm/backend.rs`, built) |
+| the split into loaded and deferred | `tool_search::defer_mcp`, called by `LlmBackend::assemble_tool_set` and, through `subagent_mcp_split`, by `subagent_tool_specs` and `SubagentConfig::briefing_for` (`src/llm/backend.rs`, built) |
+| routing a `toolsearch` call | `tool_search::run_tool_search`, beside `is_skill_tool` and `is_mcp_tool` in the lead's and the subagent's execute closures, a fresh agent's over its own catalog and a fork's over `SubagentConfig::lead_deferred` (`src/llm/backend.rs`, built) |
 | unwrapping `toolcall` | `llm::agent::run_agent`, before `hooks.pre_tool_use` (built) |
 | a call's `via_toolcall` | `RoundCall` (`src/stream/event.rs`), stamped on `ToolCall` by `App::start_tool_batch` and `AgentRun`, replayed by `context::record_calls`, kept by `session::ToolRecord` (built) |
 | a result's loads | a `loads` field on `ToolOutcome` (`src/llm/tools.rs`), carried by `StreamEvent::ToolAnswered` to `ToolCall` (`src/app/tools.rs`), the rollout and `ChatMessage` |
