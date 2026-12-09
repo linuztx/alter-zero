@@ -1,5 +1,7 @@
 //! The inline `/model` picker, and the pieces every picker's page is built
 //! from (`docs/architecture/view-flow.md` *A picker's page*). See `docs/llm/llm.md`.
+//! These pieces are the page kit every composer-replacing page is built
+//! from, whatever its family (`docs/architecture/tui-design.md` *Pages*).
 
 use super::layout::model_has_detail;
 use super::theme::*;

@@ -125,6 +125,12 @@ folder whose code it covers and listed in that folder's `README.md` and in
 `docs/README.md`, and `docs/architecture/design.md` updated whenever behaviour
 changes.
 
+Anything a user sees is designed from its closest sibling, in the design
+language [`docs/architecture/tui-design.md`](docs/architecture/tui-design.md)
+writes down: its glyphs and colour roles, the anatomy, keys and hints every
+page shares, and which page each was built from. A change that adds a page or
+alters what pages share updates that guide in the same commit.
+
 Trivial, self-evident edits and bug fixes with an obvious cause do not need the
 ceremony. The failing test still does.
 

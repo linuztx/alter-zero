@@ -1,5 +1,6 @@
 //! The colour **palettes** — one per [`Theme`] — and the ambient *active*
-//! one every renderer reads. See `docs/rendering/theme.md`.
+//! one every renderer reads. See `docs/rendering/theme.md`, and
+//! `docs/architecture/tui-design.md` for which role a new screen element wears.
 //!
 //! [`super::theme`] names what each colour is *for* (the accent a menu
 //! selects with, the tool bullet's success green, the `⎿` gutter's dim, …)
