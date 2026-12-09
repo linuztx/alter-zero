@@ -46,7 +46,7 @@ use and extending the agent. Every other folder here is design notes.
 | [llm/](llm/) | The model backend: `/model`, the model-list cache, thinking modes, fast mode, prompt caching, the lost-connection wait, replies that answer nothing |
 | [providers/](providers/) | Each provider and its sign-in: the `/login` fork and Copilot, ChatGPT, Anthropic, Cline, Antigravity, xAI, Venice, Ollama, local servers, your own `providers.toml` |
 | [context/](context/) | What the model sees: the derived context and Ctrl+D, compaction, `/context`, `AGENTS.md`, the system prompt's blocks, token estimates |
-| [tools/](tools/) | The agent's tools and their loop: file tools, the bash tools and terminal engine, streaming, groups, background shells, tasks, questions, imagegen, the scratchpad, permissions |
+| [tools/](tools/) | The agent's tools and their loop: file tools, the bash tools and terminal engine, streaming, groups, background shells, tasks, questions, imagegen, the scratchpad, permissions, tool search (proposed) |
 | [agents/](agents/) | Subagents: the `Agent` tool, its companion tools, progress, the session view, `agents/*.md` definitions, the `fork` type |
 | [extensions/](extensions/) | Hooks, MCP servers, skills, plugins, and built-ins kept current |
 | [config/](config/) | `/settings`, per-directory state, the project `.alter-zero/` layer, the trust review, `.agents/` |
@@ -308,6 +308,7 @@ message — is the page of that name below.
 | [token-estimate](context/token-estimate.md) | context |
 | [tool-groups](tools/tool-groups.md) | tools |
 | [tool-pulse](rendering/tool-pulse.md) | rendering |
+| [tool-search](tools/tool-search.md) | tools |
 | [tool-streaming](tools/tool-streaming.md) | tools |
 | [tool-view-performance](rendering/tool-view-performance.md) | rendering |
 | [tools](tools/tools.md) | tools |

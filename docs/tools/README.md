@@ -22,6 +22,7 @@ scratchpad, and the permission gate in front of all of it. Subagents are in
 | [imagegen.md](imagegen.md) | The `imagegen` tool on a ChatGPT Codex sign-in | `src/llm/imagegen/`, `prompts/skills/imagegen/` |
 | [scratchpad.md](scratchpad.md) | The per-session scratchpad directory and its approval-free writes | `src/scratchpad.rs` |
 | [permissions.md](permissions.md) | Permission prompts, the modes (manual, edit, auto, master), the auto-mode classifier, read-only commands | `src/permission.rs`, `src/llm/approval.rs`, `src/llm/classifier.rs`, `src/read_only/`, `src/app/permission.rs`, `src/ui/permission_view.rs` |
+| [tool-search.md](tool-search.md) | Proposed design, not built yet: deferred tools. MCP schemas past a budget, and the built-in companions, stay out of the request until `toolsearch` or the parent's result loads them | planned: `src/llm/toolsearch.rs`, `src/llm/backend.rs`, the wires |
 
 Related: how long output is folded is [rendering/long-lines.md](../rendering/long-lines.md);
 the running bullet is [rendering/tool-pulse.md](../rendering/tool-pulse.md).

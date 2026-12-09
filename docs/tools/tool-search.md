@@ -1,0 +1,492 @@
+# Tool search — deferred tools, loaded when the model needs them
+
+**Status: proposed design, for review.** Nothing on this page is built yet.
+It records the design chosen after comparing four harnesses' deferred tools
+(*How the harnesses do it*). Each of the *Open questions* is settled by a live
+request before the code that depends on it lands, and the page becomes the
+feature's reference as the code does.
+
+Every request carries every offered tool's full schema
+(`LlmBackend::assemble_tool_set`), so a session with big MCP servers pays for
+all of them on every round, whether the turn touches them or not. **Tool
+search** keeps the schemas of tools a turn rarely needs out of the request:
+the model sees their names in the `<system-reminder>`, grouped by server, and
+loads the few it needs with one `toolsearch` call. Some built-in tools defer
+too, without a search: the eleven companions (`bashsend`, `agentsend`,
+`taskupdate`, …) are loaded by their parent's own result, at the moment they
+become usable.
+
+## What it saves
+
+One request's tokens:
+
+| the session offers | today | MCP tools deferred | the companions too |
+| --- | --- | --- | --- |
+| the built-in tools alone | 3,448 | 3,448 (nothing to defer) | 2,353 (−32%) |
+| and 133 MCP tools, on the Anthropic or Responses wire | 21,961 | 4,253 (−81%) | 2,925 (−87%) |
+| and 133 MCP tools, on a generic wire | 21,961 | 4,340 (−80%) | 4,340 (the companions stay loaded) |
+
+Measured on alter-zero built from this repository (`3401938`), its requests
+captured by a loopback stand-in, as o200k token counts of each request's
+compact JSON, with 133 GitHub- and Linear-style MCP tools. The figures count
+what the model reads: on Anthropic the deferred definitions still travel in
+`tools`, outside the prompt until loaded. A provider's own count differs with
+its tokenizer and template; the proportions hold.
+
+- The MCP schemas are 18,513 tokens, 84% of that request. On a 32k-token
+  local model they fill 56% of the window before the first message; the
+  listing and the two tools that replace them fill 2.7%.
+- Of the 2,812 tokens of built-in schemas, the companions are 1,362 (48%).
+- The price: the first use of a deferred MCP tool costs one more model round
+  (its `toolsearch`), and on a generic wire its calls go through `toolcall`.
+- Loading a companion costs no round at all.
+
+## How the harnesses do it
+
+| harness | the model sees, of a deferred tool | it loads one with | it calls one | wires |
+| --- | --- | --- | --- | --- |
+| codex | the name of its deferred namespace | `tool_search`, run by the client: BM25, 8 results | directly | Responses |
+| Hermes Agent | its name, or its server's, in `tool_search`'s description, under a budget | `tool_search`, then `tool_describe` | through `tool_call`, unwrapped before policy | all |
+| opencode | nothing: one `execute` tool runs JavaScript with a `search()` global | `search()` in the script, field-weighted BM25 | from the script | all |
+| Claude Code | its name, in a system reminder | `ToolSearch`: `select:` names, keywords, `+term` | directly (`tool_reference`) | Anthropic |
+
+Ranked for a port to alter-zero: **Hermes**, then codex, then opencode.
+Only Hermes both works on every wire alter-zero speaks and keeps every call
+visible to the permission gate and the hooks as the tool it really is.
+codex's is the cleanest where it applies, but it applies on one wire of five.
+opencode's puts every call inside a script the model writes, so a call is no
+longer a tool call of its own, and the script runs with no execution limits
+by default.
+
+The design takes:
+
+- from **Hermes**:
+  - a tool list frozen for the session;
+  - on the wires with no native loading, one stable `toolcall` entry,
+    unwrapped before the gate and the hooks;
+  - a budget for the listing;
+- from **Claude Code**:
+  - the listing as names grouped by server in the reminder, about 4 tokens
+    a name;
+  - one search tool that takes exact names (`select:`), keywords or a
+    required word (`+github`);
+- from **codex**: the provider's own loading where it has one, so a loaded
+  tool is called directly. That is `tool_search_output` on Responses and
+  Anthropic's `tool_reference`;
+- from **opencode**: field-weighted BM25 (name 3, server 2, description 1);
+- **new here**:
+  - MCP tools defer only past a budget;
+  - the built-in companions load from their parent's result.
+
+## The contract
+
+### The listing
+
+The reminder (`reminder::reminder_message`) gains one section. It goes after
+the secrets and before the MCP servers' instructions, which stay last
+(`mcp::instructions_section`). The section is a header, then one line per
+group: `builtin` first, then each server in name order.
+
+```
+The following tools are deferred: their schemas are not loaded. Call
+toolsearch with "select:<name>[,<name>…]" or keywords to load one before
+calling it. An MCP tool's full name is mcp__<server>__<tool>.
+
+builtin: bashsend, bashwait, bashkill, bashlist, agentsend, agentoutput, …
+github: add_issue_comment, create_issue, create_pull_request, get_file_contents, …
+linear: create_issue, list_issues, update_issue, …
+```
+
+- **Size.** About 4 tokens a name: 133 MCP tools list in 628 tokens.
+- **Budget.** The listing gets the smaller of 4,000 tokens and 5% of the
+  context window (Hermes's budget). When the names don't fit, the largest
+  server shrinks to one line, its name, tool count and a search hint
+  (`github: 98 tools — toolsearch "+github …"`). Then the next largest
+  shrinks, and so on until the listing fits.
+- **Frozen.** The section is rendered when the session's first request is
+  built. It is re-rendered only where the prefix is rebuilt anyway:
+  compaction, `/clear`, `/resume`, a model switch.
+- **Later changes ride a note.** A server connecting after the first request,
+  a `tools/list_changed` or a server going away appends one note to `history`
+  at the frontier, wrapped in a `<system-reminder>`, the shape a hook's
+  additional context already takes (`docs/extensions/hooks.md`). It reads
+  `Deferred tools now available: github: create_gist, …` or
+  `No longer available: …`.
+  - The summarizer never reads the note (`reminder::is_reminder`).
+  - The next rebuild folds the change into the section.
+
+### `toolsearch`
+
+```json
+{"query": "select:mcp__github__create_issue,mcp__github__get_issue"}
+{"query": "github pull request review"}
+{"query": "+linear issue", "max_results": 3}
+```
+
+**`query`** (required) takes one of three forms:
+
+- `select:` and comma-separated names loads exactly those. A short name
+  resolves when only one server has it; otherwise the full names are given
+  back to choose from.
+- Plain words are keywords, ranked by BM25 over the name, the server and the
+  description, weighted 3, 2 and 1.
+- A `+word` must appear in the tool's name, which is how a search keeps to
+  one server.
+
+**`max_results`** defaults to 5.
+
+**The result:**
+
+- It loads what it names, by the wire's own mechanism (*Per wire*), and says
+  in one line what it loaded.
+- A search that loads nothing says so, with the nearest names.
+- Nothing runs, so nothing asks permission: the `skill` tool's rule.
+
+The wire name is one lowercase word and the cell's name is CamelCase
+(`ToolSearch`), the task tools' convention.
+
+### `toolcall`
+
+```json
+{"name": "mcp__github__create_issue", "arguments": {"owner": "…", "repo": "…", "title": "…"}}
+```
+
+- **Generic wires only.** It is offered only where a provider can't make a
+  tool callable mid-conversation (*Per wire*). There the loaded tool's schema
+  arrives as text, and the call goes through this one stable entry.
+- **Unwrapped first.** The agent loop unwraps it before anything else sees the
+  call (*Permissions, hooks and the record*).
+- **Stringified arguments.** Models often send `arguments` as a JSON string
+  when it holds nested objects, so a string is parsed first.
+
+### A deferred tool called before it was loaded
+
+The call is routed like any other: it runs, and its result loads the tool, so
+the next call has the schema (Hermes's rule). This covers a call by the tool's
+own name, directly or through `toolcall`. An MCP tool's server validates the
+arguments as it always does, and the permission gate asks as it always does.
+
+## Per wire
+
+| wire | deferred tools in `tools` | `toolsearch` is | a loaded tool arrives as | it is called |
+| --- | --- | --- | --- | --- |
+| Anthropic Messages, the Claude models the tool search docs list (4.5 and later) | yes, `"defer_loading": true` | a client tool of ours | `tool_reference` blocks in a tool result; the API expands each in place | directly |
+| Responses, `gpt-5.4` and later | no | the native `{"type": "tool_search", "execution": "client"}` | a `tool_search_output` item, for a search; an `additional_tools` item, for a parent's companions | directly |
+| Chat Completions, Ollama, Cloud Code; older models on the two above; xAI's `/responses` | no | a function tool | its JSON schema as text in the tool result | through `toolcall`, or by its own name |
+
+- **Anthropic.**
+  - Every tool the session may load is in `tools`, deferred. The API
+    requires it: a reference to a tool missing from `tools` is a 400.
+  - At least one tool must stay loaded, and `toolsearch` itself never defers.
+  - The API takes up to 10,000 deferred tools.
+- **Responses.**
+  - Deferred tools are not in `tools`. Our search answers the model's
+    `tool_search_call` with a `tool_search_output` holding the loaded
+    definitions.
+  - A parent's companions arrive in an `additional_tools` item (role
+    `developer`), placed after the parent's `function_call_output`. Its tools
+    "become available only after that item appears in the input".
+  - A replay keeps both items where they were: "preserve the item's
+    position".
+- **The generic wires.**
+  - Deferred tools are not in `tools`.
+  - The schema `toolsearch` returns is text the model reads.
+  - The call goes through `toolcall`. A call by the real name is routed too,
+    for a model that tries it.
+- **Choosing the row.**
+  - The wire picks its row per model, from a list kept beside the wire.
+  - A model that isn't on the list gets the generic row.
+
+## When tools defer
+
+**MCP tools defer when their schemas outgrow a budget.**
+
+- **The budget** is the smaller of 10,000 tokens and 5% of the model's
+  context window. It is counted by the token estimate
+  (`docs/context/token-estimate.md`) over every offered MCP schema.
+- **Below it**, one search round would cost more than the schemas, so they
+  stay loaded. For comparison, codex defers always and Claude Code past 10%
+  of the window.
+- **When the check runs.** It runs when the session's first request is built
+  and holds for the session.
+  - If the session defers, a server that connects later is deferred as well,
+    so its schemas never touch the cached `tools`.
+  - If it doesn't, the server is loaded as today, and the next prefix
+    rebuild checks again.
+
+**A server can pin its choice** in `mcp.json`:
+
+- `"defer": false` keeps its tools loaded, whatever the budget says. Use it
+  for a server the session uses every turn: the tool search guide's advice is
+  to keep the most used tools loaded.
+- `"defer": true` always defers its tools.
+- Absent, the budget decides. A pinned-loaded server's schemas don't count
+  against the budget.
+
+**The `/settings` row Tool search** has three values:
+
+- `auto` follows the rules above.
+- `on` defers every MCP tool.
+- `off` defers nothing, which is today's request.
+
+It is seeded from `ALTER_ZERO_TOOL_SEARCH` and is unavailable with **Tools**
+off. Changing it rebuilds the backend, so the next request's `tools` changes
+once. That is a prefix rewrite the user asked for, like `/model`.
+
+**The built-in companions** defer whenever the row isn't `off` and the wire
+loads them for free (*Built-in tools*).
+
+## Built-in tools: the companions defer, the core does not
+
+Of the 2,812 tokens of built-in schemas, 1,362 are the eleven companions:
+
+| family | parent | companions | tokens | usable once |
+| --- | --- | --- | --- | --- |
+| bash (`docs/tools/bash-tools.md`) | `bash` | `bashsend`, `bashwait`, `bashkill`, `bashlist` | 537 | a `bash` result names a session: `Running (session N…)`, or a `wait: 0` start |
+| agent (`docs/agents/agent-tools.md`) | `agent` | `agentsend`, `agentoutput`, `agentkill`, `agentlist` | 408 | an `agent` result names an agent's id: every launch, every foreground result |
+| tasks (`docs/tools/task-tools.md`) | `taskcreate` | `taskget`, `tasklist`, `taskupdate` | 417 | `taskcreate` has made a task |
+
+None of them can do anything before its parent has run: there is no session
+to type into, no agent to message and no task to update. Many turns never get
+that far. So no search is needed: **the parent's result loads its
+companions**, by the wire's own mechanism, in the same result that makes them
+usable.
+
+- A `bash` call that exits (`Exit code: N`) loads nothing.
+- A `bash` call that leaves a session running loads the four companions. The
+  model reads `Running (session 3, waiting for input)` with `bashsend`
+  already callable.
+- There is no extra model call and nothing for the model to remember.
+- The Windows family's wait, kill and list companions follow the same rule.
+
+**Where they load.**
+
+- **Anthropic and Responses** can load a tool in a result:
+  - on Anthropic, `tool_reference` blocks after the result's text;
+  - on Responses, an `additional_tools` item after the
+    `function_call_output`.
+- **The generic wires** can only load a tool through `toolcall`, and a
+  companion is the interactive path: answering a password prompt, waiting on
+  a build. That is where a small local model can least afford an indirection,
+  and Hermes measured the cost of deferring built-ins on exactly those models
+  (below). There the companions stay loaded until an A/B on that wire says
+  otherwise.
+
+**What it saves.** After MCP deferral the companions are about 30% of the
+request (4,253 → 2,925). When nothing else defers, `toolsearch`, the
+listing's header and its `builtin` line ride along for them (267 tokens), and
+the saving is about 1,100 tokens a request (3,448 → 2,353).
+
+**`imagegen` defers too** (277 tokens, offered with a ChatGPT sign-in). It is
+loaded by the result of the built-in `imagegen` skill, which teaches it and
+is listed whenever the tool is offered, or by `select:imagegen`.
+
+**The core stays loaded**: `bash`, `read`, `write`, `edit`, `agent`,
+`taskcreate`, `skill` and `askuserquestion`, 1,905 tokens together. The model
+has to reach for these unprompted, and a tool it can't see is one it forgets
+or pays a search for:
+
+- **Hermes's A/B of deferring its built-ins behind search.**
+  - Gains: 7–23% fewer tokens a task.
+  - Costs: one or two more turns, and 48% more wall time on a 27B model.
+  - Accuracy held: 0.916 deferred against 0.923 loaded, within the runs'
+    noise.
+  - Its question tool was used in 7 of 18 runs instead of 18 of 18, so
+    Hermes keeps `clarify` loaded.
+- **Claude Code defers its own rarely used built-ins** (the task, notebook,
+  web search, cron, plan-mode and worktree tools) and keeps its core loaded.
+  It brings the model back to the deferred task tools with a recurring
+  reminder.
+- **`taskcreate` stays loaded here** rather than being deferred and nudged:
+  - its value is being used unprompted;
+  - deferred, it would cost a search round, seconds, on every turn that
+    plans.
+
+## The prompt cache
+
+The rule of `docs/llm/prompt-caching.md` holds: the tools and the reminder
+at the head of every request don't change within a session, and what is new
+goes at the frontier.
+
+- **The `tools` array is frozen for the session.**
+  - Whether a tool is deferred or loaded is decided when the first request is
+    built.
+  - It changes only where the prefix is rewritten anyway: compaction,
+    `/clear`, `/resume`, a model switch or the **Tool search** row.
+- **Loading a tool never adds to `tools`.**
+  - On Anthropic, its definition is expanded where its `tool_reference` sits.
+    In the docs' words, "The prefix is untouched, so prompt caching is
+    preserved".
+  - On Responses, it sits in its item, at the end of the context.
+  - On the generic wires, it is the text of a tool result.
+- **Loaded definitions are part of the conversation.** A replay must send
+  them again exactly where they were, which a result's recorded `loads` makes
+  derivable (*Lifecycle*).
+- **On Anthropic, no `cache_control` on a deferred tool.** The API refuses one
+  with a 400. This wire's breakpoints are on the system block and two
+  messages (`anthropic::apply_cache_breakpoints`), never on a tool, and they
+  stay so.
+- **On Anthropic, a server that goes away keeps its deferred entries in
+  `tools`** until the next prefix rewrite.
+  - Every earlier `tool_reference` to its tools still resolves.
+  - A call answers that the server is gone.
+- **MCP definitions keep their stable name order** (`McpManager::tool_specs`),
+  with the deferred ones after the loaded set.
+
+## Permissions, hooks and the record
+
+- **A `toolcall` is unwrapped first.**
+  - `llm::agent::run_agent` replaces it with the call it names, before the
+    `PreToolUse` hook (`hooks.pre_tool_use`) and the permission gate
+    (`llm::approval`) see it.
+  - So a rule, a hook matcher, the prompt, auto mode's classifier and the cell
+    all see `mcp__github__create_issue` and its own arguments, never a
+    `toolcall` that a rule can't match (Hermes's rule).
+  - A `toolcall` naming a tool that is not on offer is answered as an unknown
+    tool.
+- **A load is not an action.** `toolsearch` and a parent's loads run nothing,
+  so they ask nothing. The loaded tool asks when it is called, as it always
+  did: `bashsend` as session input, an MCP tool by its server's rules.
+- **The record keeps what the provider saw.**
+  - The rollout stores an unwrapped call with an optional
+    `via_toolcall: true`, so the replay wraps it again byte for byte.
+  - It stores each result's optional `loads`, the names it loaded.
+  - Both fields are omitted when absent, so older rollouts replay as they
+    were sent (`docs/sessions/`).
+
+## Lifecycle
+
+- **The loaded set is derived, never tracked.** It is the union of `loads`
+  over the tool results the derived context carries
+  (`context::context_messages`). What the context drops, the model no longer
+  has loaded, so the derivation agrees with the provider by construction.
+- **Compaction drops the loads** with the tool rounds it summarizes, as codex
+  does.
+  - The rebuilt prefix carries the whole listing again, and the model loads
+    again with `select:` whatever it still needs.
+  - That includes a companion, when a shell, agent or task outlived the
+    compaction: the listing names the companions under `builtin`.
+  - Preloading the family of every live parent was considered and not taken:
+    it would be a synthetic round the model never made.
+- **`/resume`** derives from the record, `loads` included, so a resumed
+  session has what it had loaded.
+- **The Esc-Esc backtrack** truncates history, and the loads go with it.
+- **A list change** appends a note (*The listing*). A loaded tool whose server
+  dropped it answers that it is gone.
+- **Subagents** get the same split over their allowlist
+  (`subagent_tool_specs`).
+  - A fresh agent with `bash` defers `bash`'s companions the same way.
+  - A fork keeps the lead's `tools` byte for byte, which is what lets it share
+    the lead's cache (`docs/agents/fork-agent.md`). It inherits the lead's
+    loads with its history.
+- **The `/compact` request** is already sent without tools
+  (`docs/context/compact.md`), so there is nothing to defer.
+
+## On screen
+
+- **A `toolsearch` cell** is built from the `skill` cell, its sibling:
+  `● ToolSearch(github pull request)` over
+  `⎿  Loaded 2 tools: create_pull_request, get_pull_request`. Without
+  **Verbose output**, it folds into its group's line as `loaded 2 tools`
+  (`docs/tools/tool-groups.md`).
+- **A parent's loads are silent.** They are part of the result that the
+  parent's cell already shows.
+- **A `toolcall` cell** is the unwrapped tool's own cell
+  (`● Github - create_issue (MCP)(title: "…")`). Nothing on screen says the
+  call came wrapped.
+- **`/context`** (`docs/context/context-usage.md`):
+  - the listing and the loaded schemas count in the **MCP tools** row, whose
+    label says how many tools are deferred and how many are loaded;
+  - `toolsearch` and `toolcall` count under **System tools**.
+- **`/mcp`'s server page** says whether its tools are deferred and why, for
+  example `deferred: 18.5k tokens of schemas is over 5% of the window`.
+- **The TUI design guide** gets the new cell's row in the same commit as the
+  cell (`docs/architecture/tui-design.md`).
+
+## Where it plugs in
+
+| what | where |
+| --- | --- |
+| the catalog of deferred specs, the BM25 index, `select:` and `+word`, the listing and its budget, the two specs, the unwrap | a new `src/llm/toolsearch.rs` |
+| the split into loaded and deferred | `LlmBackend::assemble_tool_set` and `subagent_tool_specs` (`src/llm/backend.rs`) |
+| routing a `toolsearch` call | beside `is_skill_tool` and `is_mcp_tool`, in the lead's and the subagent's execute closures (`src/llm/backend.rs`) |
+| unwrapping `toolcall` | `llm::agent::run_agent`, before `hooks.pre_tool_use` |
+| a result's loads | a `loads` field on `ToolOutcome` (`src/llm/tools.rs`), carried by `StreamEvent::ToolAnswered` to `ToolCall` (`src/app/tools.rs`), the rollout and `ChatMessage` |
+| a parent naming its companions | the bash, agent and task executors' results; the `imagegen` skill's |
+| the wires | `anthropic::anthropic_tools` (`defer_loading`) and its tool-result blocks; `responses::responses_tools` (the `tool_search` declaration) and the `tool_search_call`, `tool_search_output` and `additional_tools` items; the chat wires take only the two specs |
+| the listing section | the reminder `context::context_messages_full` composes, before `mcp::instructions_section` |
+| the budget, the row, `defer` | the token estimate, `docs/config/settings.md`'s row table, `src/mcp/config.rs` |
+
+## Testing
+
+- **Unit tests, pure:**
+  - BM25 ranking and `select:` resolution over a fixed catalog;
+  - each rung of the listing's budget;
+  - the split for each wire and each setting;
+  - the unwrap's repair of stringified arguments;
+  - `loads` derived across compaction, backtrack and resume;
+  - the request's estimated size for the 133-tool catalog, pinned.
+- **Wire tests** (`tests/wire_history.rs`, the loopback stand-in), on each
+  wire:
+  - a deferred MCP tool is searched, loaded and called;
+  - a `bash` call leaves a session and `bashsend` is then called;
+  - the next turn's request carries each load where the provider saw it,
+    with the prefix byte-identical.
+- **The offline demo:**
+  - a scenario that searches, loads and calls
+    (`docs/testing/dummy-backend.md`);
+  - its smoke phase.
+- **Live tests, `#[ignore]`d:** one per open question below, each a request
+  against the real API.
+- **An A/B in Hermes's shape** before the companions defer on a generic wire.
+
+## Open questions
+
+1. **Anthropic: may one tool result mix text and `tool_reference` blocks?**
+   - The docs' example holds references alone, and says nothing either way.
+   - A parent's result needs both.
+   - If they can't mix, the companions stay loaded on Anthropic, and a
+     `toolsearch` result carries references alone, the cell keeping its
+     summary.
+2. **Anthropic: does the feature need a newer `anthropic-version` or a beta
+   header?**
+   - The docs' examples send `anthropic-version: 2026-10-21` and no beta.
+   - This wire pins `2023-06-01` (`providers.toml`).
+3. **Anthropic: does a change to deferred entries in `tools` invalidate the
+   cache?**
+   - The docs' invalidation table says that modifying tool definitions
+     invalidates everything, but not whether deferred entries count.
+   - If they don't, a server connecting later costs nothing; if they do, it
+     costs what it costs today.
+4. **Responses: which models and endpoints take `tool_search` and
+   `additional_tools`?**
+   - The question covers the ChatGPT sign-in's endpoint, where codex sends
+     `tool_search`.
+   - It also covers the stateless replay this wire uses (`store: false`,
+     every item sent again).
+5. **The generic wires: do small models use `toolcall` reliably?** The A/B
+   compares a small local model calling the companions through `toolcall`
+   with calling them directly, by Hermes's measures: turns, wall time and
+   success.
+6. **What does each provider do with a call to a deferred tool that was never
+   loaded?**
+
+## Sources
+
+- [Anthropic: tool search tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool)
+  - `defer_loading`;
+  - `tool_reference` results from a client tool;
+  - caching;
+  - limits: 10,000 deferred tools, at least one loaded tool, the search tool
+    never deferred.
+- [OpenAI: tool search](https://developers.openai.com/api/docs/guides/tools-tool-search)
+  - the client-run `tool_search` and `tool_search_output`;
+  - `additional_tools`;
+  - namespaces;
+  - `gpt-5.4` and later.
+- `openai/codex`: `tool_search` over deferred MCP tools, ranked by BM25.
+- `nousresearch/hermes-agent`:
+  - `tool_search`, `tool_describe` and `tool_call`;
+  - the listing budget;
+  - the A/B of deferring built-ins.
+- `anomalyco/opencode`: Code Mode's field-weighted BM25.
