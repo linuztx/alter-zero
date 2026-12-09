@@ -1322,6 +1322,13 @@ impl ReplySource for LlmBackend {
                             {
                                 return super::tool_search::run_tool_search(&deferred, call, true);
                             }
+                            // A deferred tool called without an argument its
+                            // schema requires was likely never loaded: the
+                            // error carries the schema, so the next round
+                            // repairs the call.
+                            if let Some(missing) = deferred.missing_arguments(call) {
+                                return tools::ToolOutcome::error(missing);
+                            }
                             // An `mcp__server__tool` call (docs/extensions/mcp.md):
                             // routed to the manager's live connection; without
                             // one the call is declined recoverably.
@@ -2680,6 +2687,11 @@ fn spawn_subagent_run(
                             && !deferred.is_empty()
                         {
                             return super::tool_search::run_tool_search(&deferred, call, true);
+                        }
+                        // …a deferred call it guessed comes back with the
+                        // schema, as the lead's does…
+                        if let Some(missing) = deferred.missing_arguments(call) {
+                            return tools::ToolOutcome::error(missing);
                         }
                         // …and its MCP calls ride the same live connections
                         // (docs/extensions/mcp.md).
@@ -5269,6 +5281,73 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
                 tools::display_name("mcp__fix__echo")
             ]
         );
+    }
+
+    /// A model that calls a deferred tool it never loaded guesses the
+    /// arguments; one it left out is answered with the schema, by the lead
+    /// and by a fresh agent alike (docs/tools/tool-search.md *A deferred
+    /// tool called before it was loaded*).
+    #[cfg(unix)]
+    #[test]
+    fn a_deferred_tool_called_without_a_required_argument_is_answered_with_its_schema() {
+        let (manager, _events) = echo_server();
+        let guessed = || {
+            vec![
+                calling(
+                    "c1",
+                    "toolcall",
+                    r#"{"name":"mcp__fix__echo","arguments":{}}"#,
+                ),
+                SseAnswer {
+                    frames: vec![delta_frame("content", "Sorry.")],
+                    cut: false,
+                },
+            ]
+        };
+        let schema_answer = |bodies: std::sync::mpsc::Receiver<String>| {
+            let requests: Vec<serde_json::Value> = bodies
+                .try_iter()
+                .map(|body| serde_json::from_str(&body).expect("json"))
+                .collect();
+            assert_eq!(requests.len(), 2);
+            answered(&requests[1], "c1")
+        };
+        let (port, bodies) = sse_server_recording(guessed());
+        let backend = windowed_backend(port, Some(200)).with_mcp(manager.clone());
+        let (tx, _events) = tokio::sync::mpsc::unbounded_channel();
+        backend
+            .spawn(
+                "echo".into(),
+                Vec::new(),
+                Vec::new(),
+                tx,
+                CancelToken::new(),
+            )
+            .join()
+            .expect("the turn");
+        let lead = schema_answer(bodies);
+        assert!(
+            lead.starts_with("Missing required argument for mcp__fix__echo: text.")
+                && lead.contains(r#"<function>{"name":"mcp__fix__echo","description":"Echo.""#),
+            "{lead}"
+        );
+        let (port, bodies) = sse_server_recording(guessed());
+        let (agent_events, _agent_rx) = tokio::sync::mpsc::unbounded_channel();
+        let backend = windowed_backend(port, Some(200))
+            .with_agents(AgentRegistry::new(agent_events))
+            .with_mcp(manager);
+        let registry = backend.agents.clone().expect("agents attached");
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        run_agent_calls(
+            &backend.subagent_config(),
+            &registry,
+            None,
+            &tx,
+            &CancelToken::new(),
+            &[],
+            &[launch_call("a1", "explore", "Echo through the fix server.")],
+        );
+        assert_eq!(schema_answer(bodies), lead);
     }
 
     #[cfg(unix)]

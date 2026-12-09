@@ -139,6 +139,38 @@ impl Catalog {
         self.tools.is_empty()
     }
 
+    /// The error a call to a deferred tool is answered with when it leaves
+    /// out an argument the tool's schema requires: the names it left out,
+    /// then the schema, so a model that called the tool without loading it
+    /// repairs the call in one round. Arguments that don't parse as an
+    /// object count as none given. `None` for a complete call, or for a
+    /// tool this catalog doesn't hold.
+    #[must_use]
+    pub fn missing_arguments(&self, call: &ToolCallRequest) -> Option<String> {
+        let tool = self.get(&call.name)?;
+        let required = tool.spec["function"]["parameters"]["required"].as_array()?;
+        let given = serde_json::from_str::<Value>(&call.arguments).unwrap_or(Value::Null);
+        let missing: Vec<&str> = required
+            .iter()
+            .filter_map(Value::as_str)
+            .filter(|key| given.get(key).is_none())
+            .collect();
+        if missing.is_empty() {
+            return None;
+        }
+        let noun = if missing.len() == 1 {
+            "argument"
+        } else {
+            "arguments"
+        };
+        Some(format!(
+            "Missing required {noun} for {}: {}. Its schema:\n{}",
+            call.name,
+            missing.join(", "),
+            functions_block([tool])
+        ))
+    }
+
     /// The deferred tool named `name`, by its full wire name.
     #[must_use]
     pub fn get(&self, name: &str) -> Option<&DeferredTool> {
@@ -752,6 +784,18 @@ pub fn wrap_tool_call(name: &str, arguments: &str) -> String {
     )
 }
 
+/// The schemas of `tools` as the generic wires carry them: one
+/// `<function>` line each, a tool's Chat Completions `function` object as
+/// JSON, inside `<functions>`.
+fn functions_block<'a>(tools: impl IntoIterator<Item = &'a DeferredTool>) -> String {
+    let mut block = String::from("<functions>");
+    for tool in tools {
+        block.push_str(&format!("\n<function>{}</function>", tool.spec["function"]));
+    }
+    block.push_str("\n</functions>");
+    block
+}
+
 /// A `toolsearch` result: the cell's one line and the text the model reads.
 /// With `inline_schemas`, the generic wires' form, the model's text carries
 /// each loaded tool's schema; without it the wire loads them its own way.
@@ -796,11 +840,10 @@ pub fn result_text(catalog: &Catalog, search: &Search, inline_schemas: bool) -> 
                      full names and arguments that match their schemas."
                 )
             };
-            text.push_str("\n<functions>");
-            for tool in search.loaded.iter().filter_map(|name| catalog.get(name)) {
-                text.push_str(&format!("\n<function>{}</function>", tool.spec["function"]));
-            }
-            text.push_str("\n</functions>");
+            text.push('\n');
+            text.push_str(&functions_block(
+                search.loaded.iter().filter_map(|name| catalog.get(name)),
+            ));
             text
         } else {
             let pronoun = if count == 1 { "it" } else { "them" };
@@ -1465,5 +1508,70 @@ mod tests {
         let outcome = run_tool_search(&catalog(), &search_call("{}"), true);
         assert!(!outcome.ok);
         assert!(outcome.output.contains("query"), "{}", outcome.output);
+    }
+
+    /// A catalog of one tool that requires `owner` and `repo`.
+    fn requiring() -> Catalog {
+        Catalog::new([crate::llm::tools::function_spec(
+            "mcp__github__list_issues",
+            "List the issues of a repository.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "owner": {"type": "string"},
+                    "repo": {"type": "string"},
+                    "state": {"type": "string"}
+                },
+                "required": ["owner", "repo"]
+            }),
+        )])
+    }
+
+    fn called(name: &str, arguments: &str) -> ToolCallRequest {
+        ToolCallRequest {
+            id: "call_8".to_string(),
+            name: name.to_string(),
+            arguments: arguments.to_string(),
+        }
+    }
+
+    #[test]
+    fn a_deferred_tool_missing_a_required_argument_is_answered_with_its_schema() {
+        // A model that calls a deferred tool it never loaded guesses its
+        // arguments from the name; the schema in the error lets it repair
+        // the call in one round (hermes' validation).
+        let error = requiring()
+            .missing_arguments(&called("mcp__github__list_issues", r#"{"owner": "a"}"#))
+            .expect("repo is required");
+        assert!(
+            error.starts_with("Missing required argument for mcp__github__list_issues: repo."),
+            "{error}"
+        );
+        assert!(
+            error.contains("<function>") && error.contains(r#""required":["owner","repo"]"#),
+            "the schema rides along: {error}"
+        );
+        let both = requiring()
+            .missing_arguments(&called("mcp__github__list_issues", "not json"))
+            .expect("nothing parsed, nothing given");
+        assert!(
+            both.starts_with(
+                "Missing required arguments for mcp__github__list_issues: owner, repo."
+            ),
+            "{both}"
+        );
+    }
+
+    #[test]
+    fn a_complete_call_or_a_tool_not_deferred_passes() {
+        let catalog = requiring();
+        assert_eq!(
+            catalog.missing_arguments(&called(
+                "mcp__github__list_issues",
+                r#"{"owner": "a", "repo": "b"}"#
+            )),
+            None
+        );
+        assert_eq!(catalog.missing_arguments(&called("read", "{}")), None);
     }
 }

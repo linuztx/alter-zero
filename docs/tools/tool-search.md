@@ -185,10 +185,15 @@ The wire name is one lowercase word and the cell's name is CamelCase
 
 ### A deferred tool called before it was loaded
 
-The call is routed like any other: it runs, and its result loads the tool, so
-the next call has the schema (Hermes's rule). This covers a call by the tool's
-own name, directly or through `toolcall`. An MCP tool's server validates the
-arguments as it always does, and the permission gate asks as it always does.
+The call is routed like any other, by the tool's own name or through
+`toolcall`: the hooks and the permission gate see it as they always do, and
+an MCP tool's server validates the arguments it gets. One check runs first,
+where the call is executed: a call that leaves out an argument the tool's
+schema requires was guessed from the name, so it is answered with the names
+it left out and the schema, in the `<functions>` form a search returns
+(`Catalog::missing_arguments`), and the next round repairs the call without
+a search. Arguments that don't parse as an object count as none given. A
+complete call runs.
 
 ## Per wire
 
