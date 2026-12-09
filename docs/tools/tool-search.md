@@ -224,8 +224,9 @@ show is still found by a keyword search, which reads the live set.
   so the lines reach the model only when nothing loaded (*Native loading*).
   Nothing runs, so there is no permission gate, as for `skill`.
 - The cell is `● ToolSearch(select:mcp__github__list_issues)` over `⎿
-  Loaded 1 tool`, or `⎿  No matching tools`; the schemas are what the model
-  reads (`ToolOutcome::context`), never what the transcript shows.
+  Loaded 1 tool: list_issues` — what loaded, by the short names the catalog
+  lists — or `⎿  No matching tools`; the schemas are what the model reads
+  (`ToolOutcome::context`), never what the transcript shows.
 
 Loaded schemas are **tool results**: they sit at the conversation's
 frontier, where every new byte goes (`docs/llm/prompt-caching.md`), and the

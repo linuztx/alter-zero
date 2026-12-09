@@ -691,7 +691,7 @@ pub fn functions_block(tools: &[&Value]) -> String {
 }
 
 /// Run a `toolsearch` call over the `deferred` specs: the schemas are what
-/// the model reads, `Loaded n tools` what its cell shows. Loading nothing
+/// the model reads, `Loaded n tools: a, b` what its cell shows. Loading nothing
 /// fails, saying where the names are.
 #[must_use]
 pub fn answer(deferred: &[Value], call: &ToolCallRequest) -> ToolOutcome {
@@ -740,9 +740,16 @@ pub fn answer(deferred: &[Value], call: &ToolCallRequest) -> ToolOutcome {
         context.push('\n');
         context.push_str(&note);
     }
+    // The cell names what loaded, as the catalog does: by short name.
     let count = found.tools.len();
     let noun = if count == 1 { "tool" } else { "tools" };
-    ToolOutcome::ok(format!("Loaded {count} {noun}")).with_context(context)
+    let loaded: Vec<&str> = found
+        .tools
+        .iter()
+        .filter_map(|spec| spec_name(spec))
+        .map(short_name)
+        .collect();
+    ToolOutcome::ok(format!("Loaded {count} {noun}: {}", loaded.join(", "))).with_context(context)
 }
 
 /// What a `select:` search could not load, one line a name: a short name
@@ -1847,7 +1854,7 @@ mod tests {
     }
 
     #[test]
-    fn a_search_answers_with_schemas_the_cell_with_a_count() {
+    fn a_search_answers_with_schemas_the_cell_with_what_it_loaded() {
         let deferred = vec![
             tool("mcp__gh__list_issues", "List issues."),
             tool("mcp__gh__get_issue", "Get an issue."),
@@ -1860,7 +1867,7 @@ mod tests {
             ),
         );
         assert!(one.ok);
-        assert_eq!(one.output, "Loaded 1 tool");
+        assert_eq!(one.output, "Loaded 1 tool: list_issues");
         let context = one.context.expect("the schemas are what the model reads");
         assert_eq!(
             context,
@@ -1868,7 +1875,12 @@ mod tests {
         );
 
         let two = answer(&deferred, &call(TOOL_SEARCH_NAME, r#"{"query":"issue"}"#));
-        assert_eq!(two.output, "Loaded 2 tools");
+        assert_eq!(two.output, "Loaded 2 tools: list_issues, get_issue");
+        let builtin = answer(
+            &[tool("bashwait", "Wait.")],
+            &call(TOOL_SEARCH_NAME, r#"{"query":"select:bashwait"}"#),
+        );
+        assert_eq!(builtin.output, "Loaded 1 tool: bashwait");
     }
 
     #[test]
@@ -1932,16 +1944,25 @@ mod tests {
             &deferred,
             &call(TOOL_SEARCH_NAME, r#"{"query":"issue","max_results":2}"#),
         );
-        assert_eq!(two.output, "Loaded 2 tools");
+        assert!(two.output.starts_with("Loaded 2 tools: "), "{}", two.output);
         let capped = answer(
             &deferred,
             &call(TOOL_SEARCH_NAME, r#"{"query":"issue","max_results":500}"#),
         );
-        assert_eq!(capped.output, format!("Loaded {MAX_RESULTS_CAP} tools"));
+        assert!(
+            capped
+                .output
+                .starts_with(&format!("Loaded {MAX_RESULTS_CAP} tools: ")),
+            "{}",
+            capped.output
+        );
         let default = answer(&deferred, &call(TOOL_SEARCH_NAME, r#"{"query":"issue"}"#));
-        assert_eq!(
-            default.output,
-            format!("Loaded {DEFAULT_MAX_RESULTS} tools")
+        assert!(
+            default
+                .output
+                .starts_with(&format!("Loaded {DEFAULT_MAX_RESULTS} tools: ")),
+            "{}",
+            default.output
         );
     }
 
@@ -2078,7 +2099,7 @@ mod tests {
             ),
         )
         .expect("a search is answered here");
-        assert_eq!(search.output, "Loaded 1 tool");
+        assert_eq!(search.output, "Loaded 1 tool: list_issues");
 
         let bridge = route(&deferred, &call(TOOL_CALL_NAME, "nope")).expect("a bridge fails here");
         assert!(!bridge.ok);
