@@ -44,13 +44,18 @@ expect_has "$skillseed_menu" -F "skill-creator" "the first launch's /skills does
 expect_has "$skillseed_menu" -F "web-search" "the first launch's /skills does not list web-search"
 # yt-dlp sorts below the window; searching brings it up, highlighted.
 type_text "$S102" "yt-dlp"
-skillseed_search="$(wait_pane 10 "$S102" -F "→ yt-dlp")" ||
+skillseed_search="$(wait_pane 10 "$S102" -E '→ +yt-dlp')" ||
 	fail "the first launch's /skills does not list yt-dlp"
 printf '%s\n' "$skillseed_search"
+# Esc clears the search, and only then closes the page: a /quit typed while it
+# is open would land in its search line, and the app would never exit.
+tmux send-keys -t "$S102" Escape
+wait_for 5 "$S102" -F "Search by name or description" ||
+	fail "Esc did not clear the /skills search"
 tmux send-keys -t "$S102" Escape
 sleep 0.3
 submit "$S102" "/quit"
-sleep 0.6
+wait_gone 10 "$S102" || fail "the first launch did not quit after /skills closed"
 tmux kill-session -t "$S102" 2>/dev/null
 echo "==== Phase 102: seeded skill directory ===="
 ls -1 "$SK_CFG/skills/skill-creator" 2>&1
