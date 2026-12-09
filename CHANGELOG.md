@@ -14,6 +14,14 @@ release heading when a version is cut.
 
 ### Added
 
+- **Big MCP servers no longer fill every request.** When your MCP servers'
+  tool descriptions add up to more than 5% of the model's context window, or
+  10,000 tokens if that is less, they stay out of the requests: the model
+  sees each tool's name, grouped by server, and loads the few a task needs
+  with one `toolsearch` call before calling them. With 133 tools that takes a
+  request from about 22,000 tokens to about 4,300. Approval prompts, hooks and
+  the transcript still see the real tool, and `/context` counts the names in
+  its **MCP tools** row (`docs/tools/tool-search.md`).
 - **Alter Zero runs natively on Windows ARM64.** Releases include an ARM64 ZIP
   alongside x64. The same PowerShell installer chooses the native build even
   if you run it from an emulated shell.

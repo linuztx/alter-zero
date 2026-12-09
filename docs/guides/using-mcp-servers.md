@@ -154,6 +154,17 @@ Each tool is offered to the model as `mcp__<server>__<tool>` and shown to you as
 directory. Calls fold into the conversation's tool group as they run, such as
 `Called Deepwiki 2 times`; **Ctrl+O** shows each call in full.
 
+### When your servers have many tools
+
+Every tool's description rides in every request, so servers with a hundred
+tools can cost more than the conversation itself. When the descriptions add
+up to more than 5% of the model's context window, or 10,000 tokens if that is
+less, they stay out of the requests. The model sees each tool's name, grouped
+by server, and loads the few a task needs with a search, shown as
+`ToolSearch(<query>)`. It then calls them as usual: approval prompts and hooks
+see the real tool. `/context` counts the names in its **MCP tools** row and
+marks each such server `deferred`.
+
 ## Manage servers from the command line
 
 `az mcp` edits your own `~/.alter-zero/mcp.json` (or the file
