@@ -83,6 +83,7 @@ For a whole area:
 | `src/stream/` | [testing/dummy-backend](testing/dummy-backend.md), [architecture/module-layout](architecture/module-layout.md) |
 | `src/llm/` backend, wires, models | [llm/](llm/), [providers/](providers/) |
 | `src/llm/agent.rs`, `src/llm/tools.rs`, `src/llm/exec.rs` | [tools/tools](tools/tools.md) |
+| `src/llm/tool_search.rs` | [tools/tool-search](tools/tool-search.md), [extensions/mcp](extensions/mcp.md) |
 | `src/permission.rs`, `src/llm/approval.rs`, `src/llm/classifier.rs`, `src/read_only/` | [tools/permissions](tools/permissions.md) |
 | `src/pty/`, `src/subprocess.rs`, `src/subprocess/` | [tools/interactive-shell](tools/interactive-shell.md), [tools/bash-tools](tools/bash-tools.md), [tools/tty-detach](tools/tty-detach.md), [architecture/windows](architecture/windows.md) |
 | `src/background.rs` | [tools/background](tools/background.md), [performance/idle-cpu](performance/idle-cpu.md) (the monitor's backoff) |
@@ -308,6 +309,7 @@ message — is the page of that name below.
 | [token-estimate](context/token-estimate.md) | context |
 | [tool-groups](tools/tool-groups.md) | tools |
 | [tool-pulse](rendering/tool-pulse.md) | rendering |
+| [tool-search](tools/tool-search.md) | tools |
 | [tool-streaming](tools/tool-streaming.md) | tools |
 | [tool-view-performance](rendering/tool-view-performance.md) | rendering |
 | [tools](tools/tools.md) | tools |

@@ -61,7 +61,7 @@ pub const SKILL_TRUNCATION_MARKER: &str = "\n\n… (skill truncated)";
 pub const DEFAULT_LISTING_BUDGET: usize = 8_000;
 
 /// Approximate characters per token, for the budget maths.
-const CHARS_PER_TOKEN: usize = 4;
+pub(crate) const CHARS_PER_TOKEN: usize = 4;
 
 /// The share of the context window the listing may take, in percent.
 const LISTING_BUDGET_PERCENT: usize = 1;
