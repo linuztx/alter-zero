@@ -10,7 +10,8 @@ lead's MCP tools defer past the budget, on every wire the generic way:
 The reminder lists what deferred (*The listing*), for now re-rendered with
 its sibling sections, and `/context` counts the listing in its **MCP
 tools** row (*On screen*). A fresh subagent splits its own allowed MCP
-tools the same way (*Lifecycle*). Still to come: the native loading on
+tools the same way (*Lifecycle*), and the offline demo plays a search
+(*Testing*). Still to come: the native loading on
 Anthropic and Responses, the companions, the frozen listing and its notes,
 and the setting.
 The rest of the page records the design chosen after comparing four
@@ -438,9 +439,11 @@ goes at the frontier.
 
 - **A `toolsearch` cell** is built from the `skill` cell, its sibling:
   `● ToolSearch(github pull request)` over
-  `⎿  Loaded 2 tools: create_pull_request, get_pull_request`. Without
-  **Verbose output**, it folds into its group's line as `loaded 2 tools`
-  (`docs/tools/tool-groups.md`).
+  `⎿  Loaded 2 tools: create_pull_request, get_pull_request`, while the
+  schemas it loaded reach only the model and Ctrl+D (built). For now it
+  stands on its own in every view, as the `skill` cell does; folding it,
+  without **Verbose output**, into its group's line as `loaded 2 tools` is
+  still to come (`docs/tools/tool-groups.md`).
 - **A parent's loads are silent.** They are part of the result that the
   parent's cell already shows.
 - **A `toolcall` cell** is the unwrapped tool's own cell
@@ -496,10 +499,11 @@ goes at the frontier.
   - a `bash` call leaves a session and `bashsend` is then called;
   - the next turn's request carries each load where the provider saw it,
     with the prefix byte-identical.
-- **The offline demo:**
-  - a scenario that searches, loads and calls
-    (`docs/testing/dummy-backend.md`);
-  - its smoke phase.
+- **The offline demo** (built): the `tool-search` scenario searches six
+  deferred tools through the real `run_tool_search` and loads two
+  (`docs/testing/dummy-backend.md`), and `smoke.sh` Phase 189 checks that
+  the cell shows the loaded names while the schemas reach only Ctrl+D. It
+  calls neither: the demo has no server to answer.
 - **Live tests, `#[ignore]`d:** one per open question below, each a request
   against the real API.
 - **An A/B in Hermes's shape** before the companions defer on a generic wire.
