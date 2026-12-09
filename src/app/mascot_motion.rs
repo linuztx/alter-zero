@@ -640,13 +640,14 @@ struct Motions {
     nap: Nap,
     /// How it **arrives** on a banner that opens a session, before it
     /// greets (`docs/screen/mascot-animation.md` *The entrance*) — each
-    /// mascot its own way: the crest hatches, the bloom opens out of a bud,
-    /// the sprout comes up out of the ground, the twin drops in, the
-    /// skitterer scuttles in from the edge, the gem spins in out of a
-    /// spark. Its stills are drawn in the mascot's own block, but they are
-    /// not held to the frame rule the timeline's are (one part moved, or
-    /// all of it half a cell): an egg is no part of the crest. Its last
-    /// still is the mascot, arrived.
+    /// mascot its own way: the crest rolls in as an egg and bursts out of
+    /// it, the bloom pops like popcorn, the sprout grows from a seed, the
+    /// twin comes up ears first, the skitterer glitches in, the gem falls
+    /// like a star. Its stills are drawn in the mascot's own block, but
+    /// they are not held to the frame rule the timeline's are (one part
+    /// moved, or all of it half a cell): an egg is no part of the crest,
+    /// and a burst's sparks ring a mascot that keeps its own in its eyes.
+    /// Its last still is the mascot, arrived, and unlit.
     entrance: &'static Clip,
 }
 
@@ -976,23 +977,37 @@ mod crest {
         LID for LID_DOWN_MS, SHUT for SHUT_MS, LID for LID_UP_MS,
     ];
 
-    /// Its entrance: it **hatches**. An egg stands in its block and rocks,
-    /// its top tipped half a cell to one side and the other, twice; it
-    /// cracks across its middle; two eyes look out through the shell; and
-    /// out comes the crest — the shell's bottom still about its feet, then
-    /// free of it, its frill flat from the shell until it springs up.
+    /// Its entrance: it **rolls in as an egg**. The egg rolls in from the
+    /// edge of the screen a cell at a time, rocking as it rolls — upright,
+    /// its top tipped one way, upright, tipped the other — and stops where
+    /// the crest will stand. It rocks there once more, its top tipped half a
+    /// cell to either side; it cracks across its middle; and the crest
+    /// bursts out of it in a flash, its frill up and sparks at its block's
+    /// corners. The sparks dim to specks and go, the light fades, and it
+    /// ruffles its frill and puts it up again.
     const EGG: Art = &["   ▟█▙", "  ▐███▌", "  ▝███▘"];
     const EGG_TIPPED_LEFT: Art = &["  ▗██▖", EGG[1], EGG[2]];
     const EGG_TIPPED_RIGHT: Art = &["   ▗██▖", EGG[1], EGG[2]];
     const EGG_CRACKED: Art = &[EGG[0], "  ▝▞▞▞▖", EGG[2]];
-    const EGG_EYES: Art = &[EGG[0], "  ▐▄█▄▌", EGG[2]];
-    const HATCHING: Art = &[FLAT[0], REST[1], EGG[2]];
-    const ENTRANCE: Clip = clip![
-        EGG for 300,
-        EGG_TIPPED_LEFT for 90, EGG for 60, EGG_TIPPED_RIGHT for 90, EGG for 60,
-        EGG_TIPPED_LEFT for 90, EGG for 60, EGG_TIPPED_RIGHT for 90, EGG for 140,
-        EGG_CRACKED for 260, EGG_EYES for 340,
-        HATCHING for 140, FLAT for 220, RUFFLE for 80,
+    // The egg rolling in, each still named for the cells it has still to
+    // roll.
+    const ROLLING_6: Art = &["", "▌", "▘"];
+    const ROLLING_5: Art = &["█▖", "█▌", "█▘"];
+    const ROLLING_4: Art = &["█▙", "██▌", "██▘"];
+    const ROLLING_3: Art = &["██▖", "███▌", "███▘"];
+    const ROLLING_2: Art = &[" ▟█▙", "▐███▌", "▝███▘"];
+    const ROLLING_1: Art = &["  ▗██▖", " ▐███▌", " ▝███▘"];
+    // Out of the shell: the crest, its frill up, ringed by sparks that dim.
+    const BURST: Art = &["✶▙▙▙▄▟▟▟✶", FLARE[1], "✢ ▘▘ ▝▝ ✢"];
+    const BURST_FADING: Art = &["·▙▙▙▄▟▟▟·", FLARE[1], "· ▘▘ ▝▝ ·"];
+    const ENTRANCE: Clip = glow_clip![
+        ROLLING_6 at 0 for 80, ROLLING_5 at 0 for 80, ROLLING_4 at 0 for 80,
+        ROLLING_3 at 0 for 80, ROLLING_2 at 0 for 80, ROLLING_1 at 0 for 80,
+        EGG at 0 for 110,
+        EGG_TIPPED_LEFT at 0 for 70, EGG at 0 for 70, EGG_TIPPED_RIGHT at 0 for 70,
+        EGG at 0 for 160, EGG_CRACKED at 0 for 180,
+        BURST at 100 for 120, BURST_FADING at 60 for 120, FLARE at 25 for 120,
+        RUFFLE at 0 for 90, FLARE at 0 for 260,
     ];
 
     pub(super) const MOTIONS: Motions = Motions {
@@ -1131,21 +1146,24 @@ mod bloom {
         REST for PHRASE_REST_MS, LID for LID_DOWN_MS, SHUT for SHUT_MS, LID for LID_UP_MS,
     ];
 
-    /// Its entrance: it **opens out of a bud**, the way a flower filmed
-    /// over a day does. A speck of it in the middle of its block swells
-    /// into a bud, which splits at the top, and the bloom stands there —
-    /// its petals tucked in and its eyes still shut; its petals thrown up,
-    /// and down to its sides — and it opens its eyes last.
-    const SPECK: Art = &["", "    █", ""];
-    const BUD_SMALL: Art = &["    ▄", "   ▐█▌", "    ▀"];
-    const BUD: Art = &["   ▗█▖", "   ███", "   ▝▀▘"];
-    const BUD_FULL: Art = &["   ▄█▄", "  ▐███▌", "   ▀▀▀"];
-    const BUD_SPLIT: Art = &["  ▗▟ ▙▖", "  ▜█▄█▛", BUD_FULL[2]];
-    const OPENING: Art = &[REST[0], " ███████", REST[2]];
-    const OPENING_PETALS_UP: Art = &[PETALS_UP[0], OPENING[1], REST[2]];
-    const ENTRANCE: Clip = clip![
-        SPECK for 140, BUD_SMALL for 140, BUD for 160, BUD_FULL for 260, BUD_SPLIT for 120,
-        OPENING for 120, OPENING_PETALS_UP for 260, SHUT for 300, LID for 70,
+    /// Its entrance: it **pops like popcorn**. A kernel lies on the floor
+    /// in the middle of its block — the lower half of one cell — and
+    /// jiggles, half a cell to one side and the other, twice; it swells,
+    /// and pops: the bloom, puffed out to its block's edges in a flash,
+    /// sparks at its corners. It settles to its size as the sparks dim to
+    /// specks and go and the light fades, and throws its petals up.
+    const KERNEL: Art = &["", "", "    ▄"];
+    const KERNEL_LEFT: Art = &["", "", "   ▗▖"];
+    const KERNEL_RIGHT: Art = &["", "", "    ▗▖"];
+    const KERNEL_SWOLLEN: Art = &["", "    ▄", "   ▝█▘"];
+    const POPPED: Art = &["✶███████✶", PUFFED[1], "✢▝▝   ▘▘✢"];
+    const POPPED_FADING: Art = &["·▄█████▄·", REST[1], "·▝▝   ▘▘·"];
+    const ENTRANCE: Clip = glow_clip![
+        KERNEL at 0 for 240, KERNEL_LEFT at 0 for 90, KERNEL_RIGHT at 0 for 90,
+        KERNEL at 0 for 90, KERNEL_LEFT at 0 for 70, KERNEL_RIGHT at 0 for 70,
+        KERNEL_SWOLLEN at 0 for 60,
+        POPPED at 100 for 130, POPPED_FADING at 70 for 120,
+        REST at 40 for 120, REST at 15 for 110, PETALS_UP at 0 for 300,
     ];
 
     pub(super) const MOTIONS: Motions = Motions {
@@ -1311,18 +1329,21 @@ mod sprout {
         LEFT_ARM_UP for 140, REST for PHRASE_REST_MS, LEFT_SHUT for WINK_MS,
     ];
 
-    /// Its entrance: it **comes up out of the ground**, its eyes shut —
-    /// the tip of its shoot, the shoot, then the rest of it half a row at
-    /// a time — and once it is up it opens its eyes, and throws its arms
-    /// up.
-    const RISING_5: Art = &["", "", "    ▄"];
-    const RISING_4: Art = &["", "", REST[0]];
-    const RISING_3: Art = &["", "    ▄", " ▗▄▄█▄▄▖"];
-    const RISING_2: Art = &["", REST[0], SHUT[1]];
-    const RISING_1: Art = &["    ▄", RISING_3[2], "▝▜█████▛▘"];
+    /// Its entrance: it **grows from a seed**. A seed lies on the floor in
+    /// the middle of its block — a speck — and sprouts: a mound, a stem
+    /// over its first feet, the lower half of its body, the whole of it
+    /// with its shoot's tip, each as even on both sides as the sprout
+    /// itself and its eyes shut. Once it is grown it opens them, and two
+    /// leaves open from the tip of its shoot and spread.
+    const SEED: Art = &["", "", "    ·"];
+    // Sprouting, in the order it grows.
+    const SPROUTING_1: Art = &["", "", "   ▗▄▖"];
+    const SPROUTING_2: Art = &["", "    ▄", "  ▝█▀█▘"];
+    const SPROUTING_3: Art = &["", "  ▗▄█▄▖", " ▝▜▜▀▛▛▘"];
+    const SPROUTING_4: Art = &["    ▄", " ▄▄▄█▄▄▄", "  ▜▛▀▜▛"];
     const ENTRANCE: Clip = clip![
-        RISING_5 for 140, RISING_4 for 120, RISING_3 for 110, RISING_2 for 100,
-        RISING_1 for 100, SHUT for 260, REST for 160, ARMS_UP for 280,
+        SEED for 200, SPROUTING_1 for 130, SPROUTING_2 for 130, SPROUTING_3 for 130,
+        SPROUTING_4 for 130, SHUT for 120, REST for 140, BUDDING for 120, LEAVES_SPREAD for 320,
     ];
 
     pub(super) const MOTIONS: Motions = Motions {
@@ -1463,17 +1484,18 @@ mod twin {
         REST for PHRASE_REST_MS, LID for LID_DOWN_MS, SHUT for SHUT_MS, LID for LID_UP_MS,
     ];
 
-    /// Its entrance: it **drops in** over the top of its block — feet
-    /// first, faster as it falls — lands half a cell low with a bump, and
-    /// is up with its ears knocked flat; they spring up, and out to the
-    /// block's corners.
-    const FALLING_4: Art = &[REST[2], "", ""];
-    const FALLING_3: Art = &[DIPPED[2], "", ""];
-    const FALLING_2: Art = &[REST[1], REST[2], ""];
-    const FALLING_1: Art = &[DIPPED[1], DIPPED[2], ""];
+    /// Its entrance: it **comes up ears first**. The tips of its ears poke
+    /// up out of the floor of its block, then the ears to their roots, the
+    /// top of its head between them; they twitch there, in and out, twice,
+    /// as if it were listening — and it hops out, lands with a bump, half
+    /// a cell low, and splays its ears.
+    const EAR_TIPS: Art = &["", "", DIPPED[0]];
+    const EARS_IN_UNDER: Art = &["", "", EARS_IN[0]];
+    const EARS_OUT_UNDER: Art = &["", "", EARS_OUT[0]];
     const ENTRANCE: Clip = clip![
-        FALLING_4 for 130, FALLING_3 for 90, FALLING_2 for 65, FALLING_1 for 45,
-        DIPPED for 150, EARS_FLAT for 280, EARS_PRICKED for 70, EARS_SPLAYED for 240,
+        EAR_TIPS for 160, HIDDEN for 160,
+        EARS_IN_UNDER for 120, EARS_OUT_UNDER for 120, EARS_IN_UNDER for 120, EARS_OUT_UNDER for 120,
+        SUNK for 70, REST for 80, DIPPED for 130, EARS_SPLAYED for 260,
     ];
 
     pub(super) const MOTIONS: Motions = Motions {
@@ -1648,23 +1670,23 @@ mod skiter {
         LEANT_LEFT for 100, REST for 60, LEANT_RIGHT for 100, REST for 60, LEANT_LEFT for 100,
     ];
 
-    /// Its entrance: it **scuttles in** from the edge of the screen, a
-    /// cell at a time, its legs pattering as they do on the spot — each
-    /// still named for the cells of it still past the edge — runs half a
-    /// cell past where it stands, braces on its legs, and looks back the
-    /// way it came.
-    const OFF_8: Art = &["▖", "▘", "▘"];
-    const OFF_7: Art = &["▙▖", "▛▘", "▘"];
-    const OFF_6: Art = &["▀▙▖", "█▛▘", " ▘▘"];
-    const OFF_5: Art = &["█▀▙▖", "██▛▘", " ▘▘"];
-    const OFF_4: Art = &["██▀▙▖", "███▛▘", "▘▝ ▘▘"];
-    const OFF_3: Art = &["███▀▙▖", "████▛▘", "▘▝ ▘▘"];
-    const OFF_2: Art = &["▀███▀▙▖", "█████▛▘", "▝ ▘▝ ▘▘"];
-    const OFF_1: Art = &["▟▀███▀▙▖", "▜█████▛▘", "▝ ▘▝ ▘▘"];
-    const ENTRANCE: Clip = clip![
-        OFF_8 for 60, OFF_7 for 60, OFF_6 for 60, OFF_5 for 60,
-        OFF_4 for 60, OFF_3 for 60, OFF_2 for 60, OFF_1 for 60,
-        LEANT_RIGHT for 100, SPLAYED for 180, REST for 120, LOOK_LEFT for 320,
+    /// Its entrance: it **glitches in**, like a picture off a bad signal.
+    /// It flickers in torn — each half-row of it slid out of line, or gone
+    /// — lit and dark by turns, every tear no wider than the one before,
+    /// until it snaps into place in a glow that fades; and it blinks, and
+    /// looks about.
+    const TORN_1: Art = &["▗▄ ▄▟█▀█▛", "▄▄▄▄▖", ""];
+    const TORN_2: Art = &["▗▄▄▖▜█▀▀▀", "▝▀▀▀▀▀▀▀▘", ""];
+    const TORN_3: Art = &["▀▀▜█▀▙▄▄", "", "▘▝ ▘▝▝"];
+    const TORN_4: Art = &["▜█▀██▙ ▄▖", "▟████▛▀▀▘", "   ▘▘▝ ▘▝"];
+    const TORN_5: Art = &["▖▗▄█▛▜█▀▀", "▝▀▀▀▀▀▀▀▘", "▝ ▘▝ ▘▘"];
+    const TORN_6: Art = &["▝▜█▀██▙ ▄", " ▐█████▛▀", " ▘▘▝ ▘▝▝"];
+    const TORN_7: Art = &["▄▝███▀█▌", " ▝▀▀▀▀▀▀▀", " ▘▘▝ ▘▝▝"];
+    const TORN_8: Art = &[" ▄▛▜██▛▜▄", " ██████▀▀", "▝▝ ▘▝ ▘▘"];
+    const ENTRANCE: Clip = glow_clip![
+        TORN_1 at 0 for 75, TORN_2 at 70 for 75, TORN_3 at 0 for 75, TORN_4 at 0 for 75,
+        TORN_5 at 70 for 75, TORN_6 at 0 for 75, TORN_7 at 0 for 75, TORN_8 at 70 for 75,
+        REST at 60 for 90, REST at 25 for 90, SHUT at 0 for 120, LOOK_RIGHT at 0 for 240,
     ];
 
     pub(super) const MOTIONS: Motions = Motions {
@@ -1878,19 +1900,23 @@ mod gem {
         caught: &JOLT,
     };
 
-    /// Its entrance: it **spins in out of a spark**. A spark opens in the
-    /// middle of its block, where the stone will stand, and the stone comes
-    /// out of it edge-on, spinning round to face the screen and round
-    /// again, its light swelling as it turns — to a flash at full
-    /// strength, which fades.
-    const SPARK_1: Art = &["", "    ·", ""];
-    const SPARK_2: Art = &["", "    ✢", ""];
-    const SPARK_3: Art = &["", "    ✶", ""];
+    /// Its entrance: it **falls like a star**. A spark streaks down from
+    /// the top corner of its block to its middle, where the stone will
+    /// stand, a speck trailing it, and bursts into the stone in a flash,
+    /// sparks open at the four corners its twinkles open at. They dim to
+    /// specks and go, the light fades, and its facet gleams.
+    const STAR_1: Art = &["        ·", "", ""];
+    const STAR_2: Art = &["       ✢·", "", ""];
+    const STAR_3: Art = &["      ✶·", "", ""];
+    const STAR_4: Art = &["", "     ✶·", ""];
+    const STAR_5: Art = &["", "    ✶", ""];
+    const STARBURST: Art = &["✢ ▄▟█▙▄ ✢", REST[1], " ✢ ▝▀▘ ✢"];
+    const STARBURST_FADING: Art = &["· ▄▟█▙▄ ·", REST[1], " · ▝▀▘ ·"];
     const ENTRANCE: Clip = glow_clip![
-        SPARK_1 at 0 for 90, SPARK_2 at 0 for 90, SPARK_3 at 0 for 160,
-        EDGE_ON at 30 for 80, THIN at 40 for 80, NARROW at 50 for 90, REST at 60 for 90,
-        NARROW at 66 for 70, THIN at 72 for 60, EDGE_ON at 78 for 60, THIN at 84 for 60,
-        NARROW at 90 for 70, REST at 100 for 110, REST at 60 for 90, REST at 30 for 80,
+        STAR_1 at 0 for 100, STAR_2 at 0 for 90, STAR_3 at 0 for 90, STAR_4 at 0 for 90,
+        STAR_5 at 0 for 80,
+        STARBURST at 100 for 160, STARBURST_FADING at 75 for 140,
+        REST at 50 for 130, REST at 25 for 130, FACET_TALL at 0 for 120,
     ];
 
     pub(super) const MOTIONS: Motions = Motions {

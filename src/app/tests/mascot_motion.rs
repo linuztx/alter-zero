@@ -1137,6 +1137,10 @@ fn every_mascot_makes_an_entrance_before_it_greets() {
             *last == mascot.art() || mascot.motion_frames().contains(&last.as_slice()),
             "{name}: it ends on {last:?}"
         );
+        // …and unlit, as its timeline opens: no light left on to go out
+        // all at once.
+        let end = entrance(mascot).last().expect("an entrance").pose;
+        assert_eq!((end.glow, end.shine), (0, None), "{name}: it ends lit");
         for at in (0..MASCOT_GREETING_MS + 6_000).step_by(7) {
             assert_eq!(
                 mascot.entering_pose(SEED, ms(length + at)),
@@ -1235,18 +1239,154 @@ fn every_entrance_frame_keeps_the_banners_shape_and_the_arts_glyphs() {
     }
 }
 
+/// The quarter cells of `art` that are inked — by half-row and
+/// quarter-column, top to bottom and left to right.
+fn inked(art: &[&str], width: usize) -> Vec<(usize, usize)> {
+    let grid = quarters(art, width).expect("quadrant glyphs");
+    let mut out = Vec::new();
+    for (y, half_row) in grid.iter().enumerate() {
+        for (x, ink) in half_row.iter().enumerate() {
+            if *ink {
+                out.push((y, x));
+            }
+        }
+    }
+    out
+}
+
+/// The glyphs of light drawn beside a mascot rather than as part of it: a
+/// speck, a spark opening, a spark open.
+const SPARKS: [char; 3] = ['·', '✢', '✶'];
+
+/// `frame`'s **sparks** — each by its row, its column and its glyph — and
+/// the body they ring: the frame with them blanked out, its rows trimmed.
+fn sparks(frame: &[&str]) -> (Vec<String>, Vec<(usize, usize, char)>) {
+    let (mut body, mut ring) = (Vec::new(), Vec::new());
+    for (row, cells) in frame.iter().enumerate() {
+        let mut kept = String::new();
+        for (col, glyph) in cells.chars().enumerate() {
+            if SPARKS.contains(&glyph) {
+                ring.push((row, col, glyph));
+                kept.push(' ');
+            } else {
+                kept.push(glyph);
+            }
+        }
+        body.push(kept.trim_end().to_string());
+    }
+    (body, ring)
+}
+
+/// Checks that `mascot`'s entrance **bursts** into the mascot — the crest
+/// out of its shell, the bloom out of its kernel, the gem out of a falling
+/// star: unlit until a flash at full strength that shows it whole, itself
+/// or a pose of its own, sparks open at `spots` around it; the sparks
+/// shrink to specks where they were and go, and the light only falls from
+/// there. Gives the burst's place among the entrance's stills.
+fn bursts(mascot: Mascot, spots: &[(usize, usize)]) -> usize {
+    let name = mascot.name();
+    let spans = entrance(mascot);
+    let flash = spans
+        .iter()
+        .position(|span| span.pose.glow == 100)
+        .unwrap_or_else(|| panic!("{name}: no flash"));
+    assert!(
+        spans[..flash].iter().all(|span| span.pose.glow == 0),
+        "{name}: lit before it bursts"
+    );
+    let glow: Vec<u8> = spans[flash..].iter().map(|span| span.pose.glow).collect();
+    assert!(
+        glow.windows(2).all(|pair| pair[0] >= pair[1]),
+        "{name}: its light comes back: {glow:?}"
+    );
+    let mut shown: Vec<[&str; 3]> = Vec::new();
+    for span in &spans[flash..] {
+        if shown.last() != Some(&span.pose.art) {
+            shown.push(span.pose.art);
+        }
+    }
+    let (body, ring) = sparks(&shown[0]);
+    let rows: Vec<&str> = body.iter().map(String::as_str).collect();
+    assert!(
+        rows == mascot.art() || mascot.motion_frames().contains(&rows.as_slice()),
+        "{name}: it bursts into {body:?}"
+    );
+    let at: Vec<(usize, usize)> = ring.iter().map(|&(row, col, _)| (row, col)).collect();
+    assert_eq!(at, spots, "{name}: {:?}", shown[0]);
+    assert!(
+        ring.iter().all(|&(.., glyph)| glyph != '·'),
+        "{name}: its sparks closed as it bursts: {:?}",
+        shown[0]
+    );
+    let specks: Vec<(usize, usize, char)> =
+        spots.iter().map(|&(row, col)| (row, col, '·')).collect();
+    assert_eq!(sparks(&shown[1]).1, specks, "{name}: {:?}", shown[1]);
+    assert!(
+        shown[2..].iter().all(|art| sparks(art).1.is_empty()),
+        "{name}: its sparks stay: {shown:?}"
+    );
+    entrance_stills(mascot)
+        .iter()
+        .position(|still| *still == shown[0])
+        .expect("the burst among the stills")
+}
+
+/// How far `still` **tears** `mascot` out of line: each half-row of it the
+/// rest art's own slid sideways — cut where it leaves the block — or gone,
+/// and the farthest any of them is slid, in quarter-columns; `None` when
+/// it is anything else.
+fn tear(mascot: Mascot, still: &[&str]) -> Option<usize> {
+    let width = mascot.art_width();
+    let (now, rest) = (quarters(still, width)?, quarters(mascot.art(), width)?);
+    let across = isize::try_from(2 * width).unwrap();
+    let mut farthest = 0;
+    for (now, was) in now.iter().zip(&rest) {
+        if !now.contains(&true) {
+            continue;
+        }
+        let slide = (0..across).flat_map(|d| [d, -d]).find(|&dx| {
+            now.iter().enumerate().all(|(x, &ink)| {
+                let from = usize::try_from(x as isize - dx).ok();
+                ink == from.and_then(|from| was.get(from)).is_some_and(|was| *was)
+            })
+        })?;
+        farthest = farthest.max(slide.unsigned_abs());
+    }
+    Some(farthest)
+}
+
 #[test]
-fn the_crest_hatches_from_an_egg_that_rocks_and_cracks() {
-    // The hatchling arrives the way hatchlings do. An egg stands in its
-    // block — solid, no eyes, no frill, narrower than the crest — and
-    // rocks, its top tipping half a cell to either side; it cracks across
-    // its middle, and two eyes look out through the shell; and out comes
-    // the crest, the bottom of the shell still about its feet — then free
-    // of it, its frill still flat from the shell.
+fn the_crest_rolls_in_as_an_egg_and_bursts_out_of_it() {
+    // The hatchling arrives in its egg: the egg rolls in from the edge of
+    // its block a cell at a time, rocking as it rolls, and comes to a stop
+    // where the crest will stand — solid, no eyes, no frill, narrower than
+    // the crest; it rocks there, its top tipping half a cell to either
+    // side, and cracks across its middle; and out bursts the crest in a
+    // flash, its frill up.
     let (crest, width) = (Mascot::Crest, Mascot::Crest.art_width());
     let stills = entrance_stills(crest);
-    let egg = stills[0].clone();
-    for (y, half_row) in quarters(&egg, width).expect("an egg").iter().enumerate() {
+    // The shell breaks across its middle row — ink taken out of it, and
+    // nothing added — which is what tells the egg.
+    let crack = (1..stills.len())
+        .find(|&at| {
+            let (now, was) = (&stills[at], &stills[at - 1]);
+            now[0] == was[0]
+                && now[2] == was[2]
+                && now[1] != was[1]
+                && quarters(now, width)
+                    .zip(quarters(was, width))
+                    .is_some_and(|(now, was)| {
+                        now.iter()
+                            .flatten()
+                            .zip(was.iter().flatten())
+                            .all(|(now, was)| !now || *was)
+                    })
+        })
+        .expect("a crack");
+    let egg = &stills[crack - 1];
+    // Solid, narrower than the crest, and standing where the crest will:
+    // every half-row of it one run of ink about the middle of its block.
+    for (y, half_row) in quarters(egg, width).expect("an egg").iter().enumerate() {
         let inked: Vec<usize> = (0..half_row.len()).filter(|&x| half_row[x]).collect();
         let (first, last) = (inked[0], inked[inked.len() - 1]);
         assert_eq!(last - first + 1, inked.len(), "a gap in {egg:?} at {y}");
@@ -1254,159 +1394,223 @@ fn the_crest_hatches_from_an_egg_that_rocks_and_cracks() {
             inked.len() <= width,
             "{egg:?} is no narrower than the crest"
         );
+        assert_eq!(first + last, 2 * width - 1, "{egg:?} off the middle at {y}");
     }
-    for dx in [-1, 1] {
-        let top = slid(&[egg[0], "", ""], width, dx, 0);
-        assert!(
-            stills
-                .iter()
-                .any(|still| still[0] == top[0] && still[1..] == egg[1..]),
-            "its top never tips {dx}: {stills:?}"
-        );
-    }
-    // The shell breaks across its middle row: ink taken out of it, and
-    // nothing added.
-    let broken: Vec<&Vec<&str>> = stills
-        .iter()
-        .filter(|still| still[0] == egg[0] && still[2] == egg[2] && still[1] != egg[1])
+    // It rocks to a stop there, its top tipping half a cell either way.
+    let upright: Vec<String> = egg.iter().map(|row| (*row).to_string()).collect();
+    let tipped: Vec<Vec<String>> = [-1, 1]
+        .into_iter()
+        .map(|dx| {
+            let top = slid(&[egg[0], "", ""], width, dx, 0);
+            vec![top[0].clone(), upright[1].clone(), upright[2].clone()]
+        })
         .collect();
-    assert!(broken.len() >= 2, "a crack, then eyes: {stills:?}");
-    for still in &broken {
-        assert!(ink(still, width) < ink(&egg, width), "{still:?}");
-        let (now, was) = (
-            quarters(still, width).unwrap(),
-            quarters(&egg, width).unwrap(),
-        );
+    for tip in &tipped {
         assert!(
-            now.iter()
-                .flatten()
-                .zip(was.iter().flatten())
-                .all(|(now, was)| !now || *was),
-            "{still:?} adds to the egg"
+            stills.iter().any(|still| still == tip),
+            "its top never tips to {:?}: {stills:?}",
+            tip[0]
         );
     }
-    // Two eyes, a cell each, look out of the top of its middle row.
-    let eyes = broken.iter().any(|still| {
-        let (now, was) = (
-            quarters(still, width).unwrap(),
-            quarters(&egg, width).unwrap(),
-        );
-        now[3] == was[3]
-            && was[2].iter().filter(|ink| **ink).count() - now[2].iter().filter(|ink| **ink).count()
-                == 4
-    });
-    assert!(eyes, "no eyes look out of {stills:?}");
-    // Out it comes: the crest's own middle row over the shell's bottom…
-    let hatching = stills
+    // Before that it rolls in from the left edge, a cell at a time — the
+    // egg upright, and tipped either way, as it rocks — barely in at first.
+    let shapes: Vec<&Vec<String>> = [&upright].into_iter().chain(&tipped).collect();
+    let stop = stills
         .iter()
-        .position(|still| still[1] == crest.art()[1] && still[2] == egg[2])
-        .expect("the crest still in its shell");
-    // …and then free of it, its frill flat: the top row's upper half bare.
-    let free = &stills[hatching + 1];
-    assert_eq!(free[1..], crest.art()[1..], "{free:?}");
+        .position(|still| still == egg)
+        .expect("the egg");
+    let roll: Vec<(isize, usize)> = stills[..stop]
+        .iter()
+        .map(|still| {
+            (-isize::try_from(2 * width).unwrap()..0)
+                .find_map(|dx| {
+                    shapes
+                        .iter()
+                        .position(|shape| {
+                            let rows: Vec<&str> = shape.iter().map(String::as_str).collect();
+                            slid(&rows, width, dx, 0) == *still
+                        })
+                        .map(|which| (dx, which))
+                })
+                .unwrap_or_else(|| panic!("{still:?} is not the egg rolling in"))
+        })
+        .collect();
+    assert!(roll.len() >= 4, "it never rolls in: {stills:?}");
     assert!(
-        quarters(free, width).unwrap()[0].iter().all(|ink| !ink),
-        "{free:?}"
+        ink(&stills[0], width) * 4 < ink(egg, width),
+        "it starts well in: {:?}",
+        stills[0]
     );
+    let steps: Vec<isize> = roll.iter().map(|&(dx, _)| dx).chain([0]).collect();
+    assert!(
+        steps.windows(2).all(|pair| pair[1] - pair[0] == 2),
+        "not a cell at a time: {roll:?}"
+    );
+    let rocks: BTreeSet<usize> = roll.iter().map(|&(_, which)| which).collect();
+    assert_eq!(rocks.len(), 3, "it rolls without rocking: {roll:?}");
+    // Out of the cracked shell it bursts, its frill up — its top row's
+    // upper half inked further than at rest, nothing else redrawn — and
+    // keeps it up.
+    let corners = [(0, 0), (0, width - 1), (2, 0), (2, width - 1)];
+    let burst = bursts(crest, &corners);
+    assert_eq!(burst, crack + 1, "it bursts out of the shell: {stills:?}");
+    let (body, _) = sparks(&stills[burst]);
+    let flared: Vec<&str> = body.iter().map(String::as_str).collect();
+    assert_eq!(flared[1..], crest.art()[1..], "{flared:?}");
+    let (now, rest) = (
+        quarters(&flared, width).unwrap(),
+        quarters(crest.art(), width).unwrap(),
+    );
+    let raised = |grid: &[Vec<bool>]| grid[0].iter().filter(|ink| **ink).count();
+    assert!(raised(&now) > raised(&rest), "its frill not up: {flared:?}");
+    assert_eq!(now[1], rest[1], "{flared:?}");
+    assert_eq!(*stills.last().expect("stills"), flared, "{stills:?}");
 }
 
 #[test]
-fn the_bloom_opens_out_of_a_bud() {
-    // It opens like a flower filmed over a day: a seed of it in the middle
-    // of its block swells into a bud, never smaller from one still to the
-    // next, until the bud splits and the bloom stands there — its eyes
-    // still shut, its petals thrown up as it opens — and it opens its eyes
-    // last.
+fn the_bloom_pops_like_popcorn() {
+    // It arrives the way popcorn does: a kernel lies on the floor of its
+    // block, in the middle — the lower half of one cell — and jiggles half
+    // a cell to either side, twice; it swells, and pops: into the bloom
+    // puffed out bigger than itself, in a flash, sparks at its block's
+    // corners. It settles to its size as the light fades, and throws its
+    // petals up.
     let (bloom, width) = (Mascot::Bloom, Mascot::Bloom.art_width());
     let stills = entrance_stills(bloom);
-    let seed = quarters(&stills[0], width).expect("a seed");
-    for (y, half_row) in seed.iter().enumerate() {
-        for (x, ink) in half_row.iter().enumerate() {
-            assert!(
-                !ink || ((2..4).contains(&y) && (8..10).contains(&x)),
-                "{:?} is not one cell in the middle of the block",
-                stills[0]
-            );
-        }
-    }
-    let open = stills
-        .iter()
-        .position(|still| still[2] == bloom.art()[2])
-        .expect("the bloom on its feet");
-    assert!(open >= 4, "a bud that grows: {stills:?}");
-    let grown: Vec<usize> = stills[..open]
-        .iter()
-        .map(|still| ink(still, width))
-        .collect();
-    assert!(grown.windows(2).all(|pair| pair[0] <= pair[1]), "{grown:?}");
-    assert!(grown[0] < grown[open - 1], "{grown:?}");
-    assert_eq!(eyes(bloom, &stills[open]), ('█', '█'), "{:?}", stills[open]);
-    assert!(
-        stills[open..]
-            .iter()
-            .any(|still| cols(still[0]) == width && !still[0].starts_with(' ')),
-        "its petals never go up: {stills:?}"
+    let kernel = &stills[0];
+    let floor = 2 * bloom.art().len() - 1;
+    assert_eq!(
+        inked(kernel, width),
+        [(floor, width - 1), (floor, width)],
+        "a kernel on the floor, in the middle: {kernel:?}"
     );
-    let n = stills.len();
-    assert_eq!(eyes(bloom, &stills[n - 2]), ('█', '█'), "{stills:?}");
-    assert_eq!(eyes(bloom, &stills[n - 1]), ('▆', '▆'), "{stills:?}");
+    for dx in [-1, 1] {
+        let jiggled = slid(kernel, width, dx, 0);
+        let times = stills.iter().filter(|still| **still == jiggled).count();
+        assert!(times >= 2, "it never jiggles {dx} twice: {stills:?}");
+    }
+    let corners = [(0, 0), (0, width - 1), (2, 0), (2, width - 1)];
+    let pop = bursts(bloom, &corners);
+    let swollen = ink(&stills[pop - 1], width);
+    assert!(
+        swollen > ink(kernel, width) && swollen < ink(bloom.art(), width),
+        "it never swells before it pops: {stills:?}"
+    );
+    let (body, _) = sparks(&stills[pop]);
+    let popped: Vec<&str> = body.iter().map(String::as_str).collect();
+    assert_eq!(
+        puffed_out(bloom, &popped),
+        Some((true, true)),
+        "it pops no bigger than itself: {popped:?}"
+    );
+    let last = stills.last().expect("stills");
+    assert!(raises_a_limb(bloom, last), "{last:?}");
+    assert!(
+        cols(last[0]) == width && !last[0].starts_with(' '),
+        "both petals up: {last:?}"
+    );
 }
 
 #[test]
-fn the_sprout_pushes_up_out_of_the_ground() {
-    // A seedling comes up out of the ground: the tip of its shoot, the
-    // shoot, then the rest of it half a row at a time, its eyes shut — and
-    // once it is up it opens them, and throws its arms up.
+fn the_sprout_grows_from_a_seed() {
+    // It grows the way a seedling does: a seed lies on the floor of its
+    // block, in the middle — a speck — and grows into it, more of it at
+    // every step and as even on both sides as the sprout itself, standing
+    // on the floor all the while, its eyes shut; it opens them once it is
+    // grown, and spreads its leaves.
     let (sprout, width) = (Mascot::Sprout, Mascot::Sprout.art_width());
     let stills = entrance_stills(sprout);
-    let up = &stills[5];
-    assert_eq!(eyes(sprout, up), ('█', '█'), "{up:?}");
-    assert_eq!(eyes_opened(sprout, up), sprout.art(), "{up:?}");
-    for (i, still) in stills[..5].iter().enumerate() {
-        let below = isize::try_from(5 - i).unwrap();
-        assert_eq!(
-            *still,
-            slid(up, width, 0, below),
-            "{i}: {below} quarter-rows down"
+    let middle = " ".repeat((width - 1) / 2);
+    assert_eq!(
+        stills[0],
+        ["", "", format!("{middle}·").as_str()],
+        "a seed: {stills:?}"
+    );
+    let grown = stills
+        .iter()
+        .position(|still| {
+            eyes(sprout, still) == ('█', '█') && eyes_opened(sprout, still) == sprout.art()
+        })
+        .expect("the sprout grown, its eyes shut");
+    let growing = &stills[1..=grown];
+    assert!(growing.len() >= 4, "it never grows: {stills:?}");
+    let sizes: Vec<usize> = growing.iter().map(|still| ink(still, width)).collect();
+    assert!(sizes.windows(2).all(|pair| pair[0] < pair[1]), "{sizes:?}");
+    let (floor, edge) = (2 * sprout.art().len() - 1, 2 * width - 1);
+    for still in growing {
+        let cells = inked(still, width);
+        assert!(
+            cells.iter().any(|&(y, _)| y == floor),
+            "{still:?} off the floor"
+        );
+        assert!(
+            cells.iter().all(|&(y, x)| cells.contains(&(y, edge - x))),
+            "{still:?} uneven"
         );
     }
-    assert_eq!(stills[6], sprout.art(), "its eyes open once it is up");
+    assert_eq!(
+        stills[grown + 1],
+        sprout.art(),
+        "its eyes open once it is grown"
+    );
     let last = stills.last().expect("stills");
-    let (now, rest): (Vec<char>, Vec<char>) =
-        (last[1].chars().collect(), sprout.art()[1].chars().collect());
-    assert_eq!([last[0], last[2]], [sprout.art()[0], sprout.art()[2]]);
-    let moved: Vec<usize> = (0..rest.len())
-        .filter(|&col| now[col] != rest[col])
-        .collect();
-    assert_eq!(moved, [0, 1, 7, 8], "both arms up: {last:?}");
+    assert_eq!(last[1..], sprout.art()[1..], "{last:?}");
+    assert!(
+        cols(last[0].trim()) > cols(sprout.art()[0].trim()),
+        "its leaves never spread: {last:?}"
+    );
 }
 
 #[test]
-fn the_twin_drops_in_from_above() {
-    // It drops in over the top of its block — feet first, faster as it
-    // falls — lands with a bump, half a cell low, and is up with its ears
-    // knocked flat; they spring up, and out to the block's corners.
+fn the_twin_comes_up_ears_first() {
+    // Its ears come up out of the ground first — their tips, then the ears
+    // to their roots, the top of its head between them — and twitch there,
+    // out and in, twice, as if it were listening; then it hops out, lands
+    // with a bump, half a cell low, and splays its ears.
     let (twin, width) = (Mascot::Twin, Mascot::Twin.art_width());
     let stills = entrance_stills(twin);
-    for (i, still) in stills[..4].iter().enumerate() {
-        let above = isize::try_from(4 - i).unwrap();
-        assert_eq!(
-            *still,
-            slid(twin.art(), width, 0, -above),
-            "{i}: {above} up"
-        );
-    }
-    let held: Vec<u64> = entrance(twin)[..4]
+    assert_eq!(
+        stills[0],
+        slid(twin.art(), width, 0, 5),
+        "the tips of its ears"
+    );
+    assert_eq!(
+        stills[1],
+        slid(twin.art(), width, 0, 4),
+        "its ears, to their roots"
+    );
+    let under = stills
         .iter()
-        .map(|span| span.to - span.from)
+        .take_while(|still| still[..2] == ["", ""])
+        .count();
+    // Its ears move as its own do, as far below the floor.
+    let ears: Vec<Vec<String>> = twin
+        .motion_frames()
+        .into_iter()
+        .filter(|frame| frame[1..] == twin.art()[1..] && *frame != twin.art())
+        .filter(|frame| quarters(frame, width).is_some())
+        .map(|frame| slid(frame, width, 0, 4))
         .collect();
-    assert!(held.windows(2).all(|pair| pair[0] > pair[1]), "{held:?}");
-    assert_eq!(stills[4], slid(twin.art(), width, 0, 1), "it lands low");
-    let flat = &stills[5];
-    assert_eq!(flat[1..], twin.art()[1..], "{flat:?}");
+    let twitches = &stills[2..under];
+    assert!(twitches.len() >= 4, "it never twitches: {stills:?}");
     assert!(
-        quarters(flat, width).unwrap()[0].iter().all(|ink| !ink),
-        "ears flat: {flat:?}"
+        twitches
+            .iter()
+            .all(|still| ears.iter().any(|ear| still == ear)),
+        "{twitches:?}"
+    );
+    assert_eq!(
+        (&twitches[0], &twitches[1]),
+        (&twitches[2], &twitches[3]),
+        "not twice: {twitches:?}"
+    );
+    // Out it hops — halfway, all the way — and lands half a cell low.
+    assert_eq!(stills[under], slid(twin.art(), width, 0, 2), "{stills:?}");
+    assert_eq!(stills[under + 1], twin.art(), "{stills:?}");
+    assert_eq!(
+        stills[under + 2],
+        slid(twin.art(), width, 0, 1),
+        "it lands low: {stills:?}"
     );
     let last = stills.last().expect("stills");
     assert_eq!(last[1..], twin.art()[1..], "{last:?}");
@@ -1417,95 +1621,117 @@ fn the_twin_drops_in_from_above() {
 }
 
 #[test]
-fn the_skitterer_scuttles_in_from_the_left() {
-    // It runs in from the edge of the screen, a cell at a time, its legs
-    // pattering as they do on the spot; it overshoots where it stands, half
-    // a cell, braces, and looks back the way it came.
-    let (skiter, width) = (Mascot::Skiter, Mascot::Skiter.art_width());
+fn the_skitterer_glitches_in() {
+    // It flickers in like a bad signal: torn — every half-row of it slid
+    // out of line, or gone — lit and dark by turns, each tear no wider
+    // than the one before; it snaps into place in a glow that fades,
+    // blinks, and looks about.
+    let skiter = Mascot::Skiter;
     let stills = entrance_stills(skiter);
-    // Its two leg frames: the ones its greeting's skitter patters between.
-    let greeting = clips(skiter, SEED, 0, MASCOT_GREETING_MS);
-    let legs: BTreeSet<Vec<&str>> = greeting[1].2.iter().map(|pose| pose.art.to_vec()).collect();
-    let legs: Vec<Vec<&str>> = legs.into_iter().collect();
-    assert_eq!(legs.len(), 2, "{legs:?}");
-    let edge = isize::try_from(2 * width).unwrap();
-    let run: Vec<(isize, usize)> = stills
+    let torn: Vec<usize> = stills
         .iter()
-        .map_while(|still| {
-            (-edge..0).find_map(|dx| {
-                legs.iter()
-                    .position(|frame| slid(frame, width, dx, 0) == *still)
-                    .map(|which| (dx, which))
-            })
-        })
+        .map_while(|still| tear(skiter, still).filter(|&reach| reach > 0))
         .collect();
-    assert!(run.len() >= 6, "{run:?}: {stills:?}");
-    assert!(run[0].0 <= -14, "it starts barely in: {run:?}");
+    assert!(torn.len() >= 4, "it never tears: {stills:?}");
+    assert!(torn[0] >= 4, "it starts barely torn: {torn:?}");
     assert!(
-        run.windows(2)
-            .all(|pair| pair[0].0 < pair[1].0 && pair[0].1 != pair[1].1),
-        "in, its legs taking turns: {run:?}"
+        torn.windows(2).all(|pair| pair[0] >= pair[1]),
+        "the tear widens again: {torn:?}"
     );
-    let arrived = &stills[run.len()..];
+    assert_eq!(
+        stills[torn.len()],
+        skiter.art(),
+        "it never snaps into place: {stills:?}"
+    );
+    let spans = entrance(skiter);
+    let snap = spans
+        .iter()
+        .position(|span| span.pose.art == skiter.art())
+        .expect("the snap");
+    let flicker: Vec<u8> = spans[..snap].iter().map(|span| span.pose.glow).collect();
     assert!(
-        arrived
-            .iter()
-            .any(|still| is_moved_half_a_cell(skiter, still)),
-        "it never overshoots: {arrived:?}"
+        flicker.contains(&0) && flicker.iter().any(|&level| level > 0),
+        "no flicker: {flicker:?}"
     );
-    let (left, _) = narrowed(skiter);
-    let last = arrived.last().expect("stills");
-    assert_eq!(eyes(skiter, last), (left, left), "{last:?}");
+    let fade: Vec<u8> = spans[snap..].iter().map(|span| span.pose.glow).collect();
+    assert!(
+        fade[0] > 0 && fade.windows(2).all(|pair| pair[0] >= pair[1]),
+        "{fade:?}"
+    );
+    let after = &stills[torn.len() + 1..];
+    assert!(
+        after.iter().any(|still| eyes(skiter, still) == ('█', '█')),
+        "it never blinks: {after:?}"
+    );
+    let (left, right) = narrowed(skiter);
+    let last = after.last().expect("stills");
+    assert!(
+        [(left, left), (right, right)].contains(&eyes(skiter, last)),
+        "it never looks about: {last:?}"
+    );
 }
 
 #[test]
-fn the_gem_spins_in_out_of_a_spark_and_flashes() {
-    // The stone arrives as light: a spark opens in the middle of its block,
-    // where the stone will stand, and the stone comes out of it edge-on and
-    // spins round to face the screen, and round again, its light swelling
-    // as it turns — to a flash at full strength, which fades. A show of
-    // light is the gem's: the others arrive unlit.
-    let gem = Mascot::Gem;
+fn the_gem_falls_like_a_star_and_bursts_into_the_stone() {
+    // The stone arrives as a falling star: a spark streaks down from the
+    // top corner of its block to its middle, where the stone will stand, a
+    // speck trailing it; and bursts into the stone in a flash, sparks open
+    // where its twinkles open. They shrink to specks and go, the light
+    // fades, and its facet gleams.
+    let (gem, width) = (Mascot::Gem, Mascot::Gem.art_width());
     let stills = entrance_stills(gem);
-    for (still, spark) in stills.iter().zip(["·", "✢", "✶"]) {
-        assert_eq!(
-            *still,
-            ["", format!("    {spark}").as_str(), ""],
-            "{stills:?}"
-        );
-    }
-    let stone = &stills[3..];
-    assert!(turns(gem, &stone[0]), "it comes out turned: {:?}", stone[0]);
-    assert!(
-        stone
-            .iter()
-            .all(|still| *still == gem.art() || turns(gem, still)),
-        "nothing but the stone turning: {stone:?}"
-    );
-    let faced = stone.iter().filter(|still| *still == gem.art()).count();
-    assert!(faced >= 2, "round, and round again: {stone:?}");
-    let glow: Vec<u8> = entrance(gem).iter().map(|span| span.pose.glow).collect();
-    let peak = glow
+    let spots: BTreeSet<(usize, usize)> = gem
+        .motion_frames()
+        .into_iter()
+        .flat_map(|frame| sparks(frame).1)
+        .map(|(row, col, _)| (row, col))
+        .collect();
+    let spots: Vec<(usize, usize)> = spots.into_iter().collect();
+    let burst = bursts(gem, &spots);
+    let falling = &stills[..burst];
+    assert!(falling.len() >= 3, "it never falls: {stills:?}");
+    let heads: Vec<(usize, usize)> = falling
         .iter()
-        .position(|&level| level == 100)
-        .expect("a flash");
-    assert!(
-        glow[..=peak].windows(2).all(|pair| pair[0] <= pair[1]),
-        "{glow:?}"
+        .map(|still| {
+            let (body, ring) = sparks(still);
+            assert!(
+                body.iter().all(String::is_empty),
+                "the stone before the star lands: {still:?}"
+            );
+            ring.iter()
+                .map(|&(row, col, _)| (row, col))
+                .max_by_key(|&(row, col)| (row, width - col))
+                .unwrap_or_else(|| panic!("no star in {still:?}"))
+        })
+        .collect();
+    assert_eq!(heads[0], (0, width - 1), "from the top corner: {falling:?}");
+    assert_eq!(
+        heads[heads.len() - 1],
+        (1, (width - 1) / 2),
+        "to the middle: {falling:?}"
     );
     assert!(
-        glow[peak..].windows(2).all(|pair| pair[0] > pair[1]),
-        "{glow:?}"
+        heads.windows(2).all(|pair| {
+            let ((row, col), (next_row, next_col)) = (pair[0], pair[1]);
+            (next_row, next_col) != (row, col) && next_row >= row && next_col <= col
+        }),
+        "it never streaks down and in: {heads:?}"
     );
-    for mascot in EYED {
-        assert!(
-            entrance(mascot)
-                .iter()
-                .all(|span| span.pose.glow == 0 && span.pose.shine.is_none()),
-            "{}",
-            mascot.name()
-        );
-    }
+    let trailed = falling
+        .iter()
+        .zip(&heads)
+        .filter(|&(still, &(row, col))| sparks(still).1.contains(&(row, col + 1, '·')))
+        .count();
+    assert!(trailed >= 2, "no speck trails it: {falling:?}");
+    let last = stills.last().expect("stills");
+    let rest = gem.art();
+    assert!(
+        last[0] == rest[0]
+            && last[2] == rest[2]
+            && last[1] != rest[1]
+            && gem.motion_frames().contains(&last.as_slice()),
+        "its facet never gleams: {last:?}"
+    );
 }
 
 // ===== the rhythm =====

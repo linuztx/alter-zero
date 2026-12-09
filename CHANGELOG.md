@@ -62,17 +62,17 @@ release heading when a version is cut.
   unpack yourself still install `alter-zero` alone; the installation guide
   shows how to add `az` there yourself (`docs/guides/installation.md`).
 - **The banner mascot makes an entrance.** When you open Alter Zero, the
-  mascot arrives in its own way before it greets you. The crest hatches from
-  an egg that rocks and cracks. The bloom opens out of a bud. The sprout
-  pushes up out of the ground. The twin drops in from above. The skitterer
-  scuttles in from the left. The gem spins in out of a spark. Each entrance
-  takes a second or two. The mascot also makes its entrance when you
-  switch to a worktree and when you choose it in `/mascot`, whose preview
-  shows each one. `/clear` keeps the same session, so the mascot only
-  greets. A key pressed during the entrance doesn't cut it short: the
-  mascot turns to what you're typing once it has arrived. **Animate
-  mascot** in `/settings` turns the entrance off along with the rest of the
-  animation (`docs/screen/mascot-animation.md`).
+  mascot arrives in its own way before it greets you. The crest rolls in as
+  an egg, which cracks, and bursts out of it in a flash. The bloom pops like
+  popcorn. The sprout grows from a seed. The twin's ears come up first and
+  twitch before it hops out. The skitterer glitches in. The gem falls like a
+  star and bursts into the stone. Each entrance takes a second or two. The
+  mascot also makes its entrance when you switch to a worktree and when you
+  choose it in `/mascot`, whose preview shows each one. `/clear` keeps the
+  same session, so the mascot only greets. A key pressed during the entrance
+  doesn't cut it short: the mascot turns to what you're typing once it has
+  arrived. **Animate mascot** in `/settings` turns the entrance off along
+  with the rest of the animation (`docs/screen/mascot-animation.md`).
 
 ### Changed
 

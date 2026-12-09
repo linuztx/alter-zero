@@ -842,7 +842,8 @@ fn a_moving_preview_never_moves_the_page() {
                 assert_eq!(page.len(), rest.len(), "{} at {at}ms", mascot.name());
                 let moved: Vec<usize> = (0..page.len()).filter(|&i| page[i] != rest[i]).collect();
                 // Inside the art's three rows, though not always side by
-                // side: the crest hatching keeps its middle row.
+                // side: the crest bursting out of its egg keeps its middle
+                // row.
                 let span = moved
                     .first()
                     .zip(moved.last())

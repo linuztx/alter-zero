@@ -977,9 +977,9 @@ an installer.
 - **The banner mascot moves while the conversation is empty**
   (`docs/screen/mascot-animation.md`): a banner that opens a session — the
   launch, a worktree switch, a `/mascot` choice — opens on its **entrance**,
-  each mascot arriving its own way in a second or two (the crest hatches
-  from an egg, the twin drops in from above, the gem spins in out of a
-  spark); then a light sweeps it, it shows its own move (the crest flares its frill, the sprout unfurls a leaf, the
+  each mascot arriving its own way in a second or two (the crest rolls in
+  as an egg and bursts out of it, the twin comes up ears first, the gem
+  falls like a star); then a light sweeps it, it shows its own move (the crest flares its frill, the sprout unfurls a leaf, the
   gem twinkles) and blinks, then works through a **repertoire** of thirty
   moves and more — looks (a wink, a stare, crossed eyes, a daydream), its
   whole body moved half a cell (a bounce, a wiggle, a dance, a peek),

@@ -33,11 +33,11 @@ blinks, glances, winks and stares, bounces and wiggles and peeks, and has
 moves of its own (the crest flares its frill, the sprout unfurls a leaf, the
 gem twinkles) — while the conversation under the banner is empty, and in the
 picker's preview. On a launch it **arrives** first, each mascot its own
-way — the crest hatches from an egg, the bloom opens out of a bud, the
-sprout pushes up out of the ground, the twin drops in from above, the
-skitterer scuttles in from the left, the gem spins in out of a spark. Over
-that empty conversation it also keeps the user company: it watches what is
-typed, naps when it is left alone, and starts awake at a key. The frames
+way — the crest rolls in as an egg and bursts out of it, the bloom pops
+like popcorn, the sprout grows from a seed, the twin comes up ears first,
+the skitterer glitches in, the gem falls like a star. Over that empty
+conversation it also keeps the user company: it watches what is typed,
+naps when it is left alone, and starts awake at a key. The frames
 live beside the art (`app/mascot_motion.rs`), each the rest art with one
 part moved, or the whole of it moved half a cell — an entrance's aside —
 and all held to the same rules: the art's three rows, never wider than

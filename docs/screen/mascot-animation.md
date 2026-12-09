@@ -2,8 +2,9 @@
 
 While the conversation is empty — a fresh launch, or the moment after
 `/clear` — the banner's mascot is alive. On a launch it first **arrives**,
-each of the six its own way: the crest hatches, the bloom opens out of a
-bud, the twin drops in from above (*The entrance*). Then a light sweeps
+each of the six its own way: the crest rolls in as an egg and bursts out
+of it, the bloom pops like popcorn, the twin comes up ears first (*The
+entrance*). Then a light sweeps
 it, it shows the one move its catalog line promises, it blinks — and from
 then on it works through everything it knows, a move every few seconds. It
 bounces, wiggles, peeks to one side, waves and winks, cheers, stares, taps
@@ -314,63 +315,75 @@ in it. The mascot **arrives**, each of the six its own way, in a second or
 two, and then greets:
 
 ```
-   ▟█▙          ▗██▖           ▟█▙           ▟█▙         ▄▄▄▄▄▄▄       ▟▄▟▄▙▄▙
-  ▐███▌         ▐███▌         ▝▞▞▞▖         ▐▄█▄▌       ▝▜▄███▄▛▘     ▝▜▄███▄▛▘
-  ▝███▘         ▝███▘         ▝███▘         ▝███▘         ▝███▘         ▘▘ ▝▝
- an egg        it rocks      it cracks     eyes          out          and ruffles
+█▖              ▗██▖           ▟█▙           ▟█▙        ✶▙▙▙▄▟▟▟✶      ▙▙▙▄▟▟▟
+█▌             ▐███▌          ▐███▌         ▝▞▞▞▖       ▝▜▄███▄▛▘     ▝▜▄███▄▛▘
+█▘             ▝███▘          ▝███▘         ▝███▘       ✢ ▘▘ ▝▝ ✢       ▘▘ ▝▝
+ an egg rolls  …rocking      it stops      it cracks     a burst       frill up
 
-                  ▄            ▄█▄          ▗▟ ▙▖       ▄▄█████▄▄      ▄█████▄
-    █            ▐█▌          ▐███▌         ▜█▄█▛        ███████      ▀███████▀
-                  ▀            ▀▀▀           ▀▀▀         ▝▝   ▘▘       ▝▝   ▘▘
- a speck       a bud         it swells     it splits     it opens      a blink
+                                          ✶███████✶     ·▄█████▄·     ▄▄█████▄▄
+                                ▄         ▀█▄███▄█▀     ▀█▄███▄█▀      █▄███▄█
+    ▄            ▗▖            ▝█▘        ✢▝▝   ▘▘✢     ·▝▝   ▘▘·      ▝▝   ▘▘
+ a kernel      it jiggles    it swells     pop           it settles    petals up
 
-                                              ▄             █             █
-                  ▄             █          ▗▄▄█▄▄▖      ▗▟█████▙▖     ▝▜▀███▀▛▘
-    ▄          ▗▄▄█▄▄▖      ▗▟█████▙▖     ▝▜█████▛▘      ▝▛▛▀▜▜▘       ▝▛▛▀▜▜▘
- a tip         it rises      …and rises    up            it blinks     arms up
+                                              ▄             █           ▝▀█▀▘
+                              ▗▄█▄▖        ▄▄▄█▄▄▄      ▗▟█████▙▖     ▗▟▀███▀▙▖
+    ·            ▗▄▖         ▝▜▜▀▛▛▘        ▜▛▀▜▛        ▝▛▛▀▜▜▘       ▝▛▛▀▜▜▘
+ a seed        it sprouts    it grows      …and grows    grown         leaves out
 
-  ▘▘ ▝▝       ▝▜▄███▄▛▘      ▄▄   ▄▄       ▄▄▄▄▄▄▄      ▐█▄▄▄▄▄█▌
-                ▘▘ ▝▝       ▗█▀███▀█▖     ▝▜▄███▄▛▘     ▝▜▄███▄▛▘
-                             ▝▛▛▀▜▜▘        ▘▘ ▝▝         ▘▘ ▝▝
- feet first    falling       it lands      ears flat     and splayed
+                                                         ▄▄   ▄▄      ▐█▄▄▄▄▄█▌
+                                           ██▄▄▄██      ▗█▀███▀█▖     ▝▜▄███▄▛▘
+ ▄▄   ▄▄       ██▄▄▄██      ▝█▙▄▄▄▟█▘     ▝▜▄███▄▛▘      ▝▛▛▀▜▜▘        ▘▘ ▝▝
+ ear tips      ears          they twitch   it hops out   it lands      splayed
 
-▖             ▀▙▖           ███▀▙▖         ▄▛▜██▛▜▄     ▗▟▜███▜▙▖
-▘             █▛▘           ████▛▘         ▀██████▀     ▝▜█████▛▘
-▘              ▘▘           ▘▝ ▘▘          ▝▝ ▘▝ ▘▘      ▘▘▝ ▘▝▝
- legs          it scuttles   …in           it stops      looks back
+▗▄ ▄▟█▀█▛     ▀▀▜█▀▙▄▄      ▝▜█▀██▙ ▄      ▄▛▜██▛▜▄     ▗▟▀███▀▙▖     ▗▟▛███▛▙▖
+▄▄▄▄▖                        ▐█████▛▀      ██████▀▀     ▝▜█████▛▘     ▝▜█████▛▘
+              ▘▝ ▘▝▝         ▘▘▝ ▘▝▝      ▝▝ ▘▝ ▘▘       ▘▘▝ ▘▝▝       ▘▘▝ ▘▝▝
+ torn          it flickers   …less torn    …and less     snap, lit     looks about
 
-                                █            ▗█▖          ▗▟█▙▖         ▄▟█▙▄
-    ·             ✶             █            ▜█▛         ▝▜█▄█▛▘      ▝▀██▄██▀▘
-                                ▀             ▀            ▝▀▘           ▝▀▘
- a spark       it flares     edge-on       it turns      …and turns    a flash
+        ·           ✶·                                  ✢ ▄▟█▙▄ ✢       ▄▟█▙▄
+                                 ✶·           ✶         ▝▀██▄██▀▘     ▝▀██▂██▀▘
+                                                         ✢ ▝▀▘ ✢         ▝▀▘
+ a star        it falls      …streaks      it lands      a burst       a gleam
 ```
 
-- **The crest hatches.** An egg stands in its block, narrower than the
-  crest, and rocks, its top tipping half a cell to either side; it cracks
-  across its middle, two eyes look out through the shell, and the crest
-  comes out, the shell still about its feet, its frill flat, then
-  ruffled up. Two seconds, the longest of the six: it is the mascot a
-  first launch shows.
-- **The bloom opens out of a bud.** A speck in the middle of its block
-  swells into a bud, never smaller from one still to the next, until the
-  bud splits and the bloom opens with its petals thrown up. Its eyes are
-  shut as it opens; they open last.
-- **The sprout pushes up out of the ground.** The tip of its shoot, the
-  shoot, then the rest of it, half a row at a time, its eyes shut; up, it
-  opens them and throws its arms up.
-- **The twin drops in from above.** Feet first over the top of its block,
-  each still held shorter than the last as it falls; it lands half a cell
-  low, is up with its ears knocked flat, and they spring up and out to
-  the block's corners.
-- **The skitterer scuttles in from the left.** Its head first, then the
-  rest of it, a cell at a time, its legs pattering as they do on the
-  spot; it overshoots half a cell, braces, and looks back the way it
-  came.
-- **The gem spins in out of a spark.** A spark opens where the stone will
-  stand, and the stone comes out of it edge-on, spinning round to face
-  the screen and round again, its light swelling as it turns to a flash
-  at full strength, which fades. A show of light is the gem's: the other
-  five arrive unlit.
+- **The crest rolls in as an egg.** The egg rolls in from the left edge
+  a cell at a time, rocking as it rolls — upright, then its top tipped
+  half a cell one way or the other — and stops where the crest will
+  stand, narrower than the crest. It rocks there once more, its top
+  tipping to either side, and cracks across its middle; and the crest
+  bursts out of it, its frill up. Not quite two seconds, the longest of
+  the six: it is the mascot a first launch shows.
+- **The bloom pops like popcorn.** A kernel lies on the floor in the
+  middle of its block — the lower half of one cell — and jiggles half a
+  cell to either side, twice; it swells, and pops into the bloom puffed
+  out to its block's edges. It settles to its size as the light fades,
+  and throws its petals up.
+- **The sprout grows from a seed.** A speck on the floor in the middle of
+  its block sprouts: a mound, a stem over its first feet, the lower half
+  of its body, the whole of it — more of it at every step, each as even
+  on both sides as the sprout itself, its eyes shut. Grown, it opens
+  them, and two leaves open from the tip of its shoot and spread.
+- **The twin comes up ears first.** The tips of its ears poke up out of
+  the floor of its block, then the ears to their roots, the top of its
+  head between them; they twitch there, in and out, twice, as if it were
+  listening. Then it hops out, lands half a cell low with a bump, and
+  splays its ears.
+- **The skitterer glitches in**, like a picture off a bad signal. It
+  flickers in torn — each half-row of it slid out of line, or gone — lit
+  and dark by turns, each tear no wider than the one before; it snaps
+  into place in a glow that fades, blinks, and looks about.
+- **The gem falls like a star.** A spark streaks down from its block's
+  top corner to its middle, where the stone will stand, a speck trailing
+  it, and bursts into the stone, sparks opening at the four corners its
+  twinkles open at; its facet gleams once the light is gone.
+
+Three of them arrive in a **burst** — the crest out of its shell, the
+bloom out of its kernel, the gem out of its star: dark until a flash at
+full strength that shows the mascot whole, sparks open around it, which
+shrink to specks where they were and go while the light only falls. The
+skitterer flickers in, and the sprout and the twin arrive unlit. Every
+entrance **ends unlit**: the light is gone by its last still, so nothing
+goes out all at once as the timeline takes over.
 
 Three banners open a session, and each makes the entrance
 (`Session::enter_from_banner`): the launch, a worktree switch's first
@@ -393,17 +406,18 @@ does not cut it short: the mascot finishes arriving, and its eyes turn to
 the draft the moment it has.
 
 Its stills are not held to the repertoire's frame rule (*One part moved,
-or the whole mascot*): an egg is no part of a crest. They keep the
-banner's shape instead — three rows, none wider than the art, its block
-glyphs single-width (the gem's sparks `·` `✢` `✶` among them), no blank
+or the whole mascot*): an egg is no part of a crest, and a burst rings a
+mascot with sparks its repertoire keeps to the gem and to eyes. They keep
+the banner's shape instead — three rows, none wider than the art, its
+block glyphs single-width (the sparks `·` `✢` `✶` among them), no blank
 ending a row, no mark beside it and no sleeper's lid — so the metadata
 beside the art never moves and the anchored block repaints an entrance as
 it does any pose.
-The last still is the mascot in: its rest art, or a frame of its own
-repertoire. Each entrance is one more clip in the mascot's packed table,
-the one after its nap (*Written as tables, kept as integers*), and its
-frames are booked like any clip's, one a still: fourteen for the crest's
-two seconds, eight for the twin's one.
+The last still is the mascot in, unlit: its rest art, or a frame of its
+own repertoire. Each entrance is one more clip in the mascot's packed
+table, the one after its nap (*Written as tables, kept as integers*), and
+its frames are booked like any clip's, one a still: seventeen for the
+crest's not quite two seconds, nine for the sprout's one and a half.
 
 ## When it moves
 
@@ -964,8 +978,8 @@ The picker is where a mascot is chosen, so its live preview shows what each
 one *does* — and shows it at once. The preview keeps **a clock of its own**:
 the frame that first shows a mascot under the highlight is the one its
 timeline counts from, so every mascot the highlight lands on **makes its
-entrance and greets** — hatching, dropping in, spinning in out of a spark,
-then the light, its own move, a blink, inside five seconds — however the
+entrance and greets** — rolling in as an egg, popping like popcorn,
+falling like a star, then the light, its own move, a blink, inside five seconds — however the
 highlight got there, a key or a search, and one already seen does it
 again. The entrance is the clearest thing the page can show: no two of the
 six arrive alike. On the session's clock it would have stood wherever that
@@ -1056,21 +1070,24 @@ seeded — every unit test's — never moves.
   for every seed: a sweep, the mascot's own move, a blink; one sweep from
   edge to edge); the entrance (every mascot makes one, a second to two and
   a half of four stills or more, the same under every seed, opening
-  off its rest art and closing on it or a frame of its repertoire, and
-  after it the timeline as it was, a millisecond at a time, only later;
-  a pose holds exactly as long as it says; every still keeps the banner's
-  shape and the art's glyphs — the gem's sparks aside — with no mark and
-  no sleeper's lid, and every still it shows is listed; the crest hatches from an egg that rocks both ways,
-  cracks, shows its eyes, and comes out with its frill flat; the bloom
-  swells from one cell to a bud, never shrinking, opens shut-eyed with its
-  petals up and opens its eyes last; the sprout comes up out of the floor
-  half a row at a time, eyes shut, then opens them and throws both arms
-  up; the twin drops in feet first, faster each still, lands half a cell
-  low, its ears flat and then out to the corners; the skitterer comes in
-  from the left a cell a still on its two pattering leg frames, overshoots
-  half a cell and looks back; the gem spins in out of a spark, turning and
-  facing the screen twice, its light rising to a flash and fading, and no
-  other mascot's entrance is lit); the light (every mascot glows and fades by degrees, never
+  off its rest art and closing, unlit, on it or a frame of its
+  repertoire, and after it the timeline as it was, a millisecond at a
+  time, only later; a pose holds exactly as long as it says; every still
+  keeps the banner's shape and the art's glyphs — sparks aside — with no
+  mark and no sleeper's lid, and every still it shows is listed; the
+  crest's egg rolls in from the edge a cell a still, rocking both ways,
+  stops about the middle of its block, rocks, cracks, and the crest
+  bursts out of it with its frill up; the bloom's kernel jiggles both
+  ways twice, swells and pops puffed out, and it ends with its petals up;
+  the sprout grows from a speck on the floor, more of it every still and
+  even on both sides, opens its eyes once grown and spreads its leaves;
+  the twin's ears come up first and twitch twice, then it hops out,
+  lands half a cell low and splays them; the skitterer flickers in torn,
+  lit and dark, each tear no wider than the last, snaps into place lit,
+  blinks and looks about; the gem's star streaks from the top corner to
+  the middle, a speck trailing it; and the three that burst are dark
+  until a flash at full strength that shows them whole, ringed by sparks
+  that shrink to specks and go as the light falls); the light (every mascot glows and fades by degrees, never
   as bright as a flash; a glint crosses from either side, quicker than the
   sweep; the gem flashes twice, dark between, and nothing else flashes;
   every mascot glitters);

@@ -132,10 +132,10 @@ terminal's own 16 colours so the app follows your terminal's theme. A theme
 colours the interface and the code highlighting together.
 
 **Mascots:** `crest` (the default), `bloom`, `sprout`, `twin`, `skiter` and
-`gem`. Each makes its own entrance when Alter Zero opens (the crest hatches
-from an egg), and the `/mascot` preview plays it. **Spinners:** `gravity`
-(the default), `comet`, `wave`, `sparkle`, `dots`, `blocks`, `pulse`, `bars`
-and `line`.
+`gem`. Each makes its own entrance when Alter Zero opens (the crest rolls
+in as an egg and bursts out of it), and the `/mascot` preview plays it.
+**Spinners:** `gravity` (the default), `comet`, `wave`, `sparkle`, `dots`,
+`blocks`, `pulse`, `bars` and `line`.
 
 `NO_COLOR` doesn't change the app's colours; it only affects `--help`. Choose
 the `ansi` theme to match your terminal instead.
