@@ -777,7 +777,7 @@ fn a_banner_with_nothing_moving_is_the_committed_banner() {
     let mut busy = animated(Mascot::Crest, moving);
     busy.record_user_message("hi");
     // Between clips.
-    let rested = animated(Mascot::Crest, 0);
+    let rested = animated(Mascot::Crest, MASCOT_GREETING_MS);
     for (what, app) in [
         ("unseeded", unseeded),
         ("row off", off),

@@ -6,14 +6,19 @@ smoke_begin
 
 # the banner mascot animates over an empty conversation, and only there
 # (docs/screen/mascot-animation.md). While no cell has been committed under it the
-# banner stays repaintable where it sits above the composer: a light sweeps
-# the mascot as the app opens, it shows its own move, it blinks, and from
-# there it blinks and glances on a rhythm drawn by lot. The repaint is IN
-# PLACE — the cells that changed, inside the frame the live region paints in
-# — so this phase reads the raw byte stream (`tmux pipe-pane`), the only
-# place a 90ms blink and a colour-only sweep can be seen at all. What it
-# pins: the greeting's frames reach the terminal and the banner is neither
-# re-committed nor left off its rest pose; frames are written only when the
+# banner stays repaintable where it sits above the composer: the mascot drops
+# into its place as the app opens, a light sweeps it, it shows its own
+# move, it blinks, and from there it blinks and glances on a rhythm drawn by
+# lot. The repaint is IN PLACE — the cells that changed, inside the frame the
+# live region paints in — so this phase reads the raw byte stream (`tmux
+# pipe-pane`), the only place a 90ms blink and a colour-only sweep can be seen
+# at all, and replays it into a pane of its own to see what one frame showed.
+# What it pins: the first frame of a fresh banner — at launch, and the
+# rebuild `/clear` paints — shows the place the mascot stands empty, never
+# the mascot standing there before it drops in, and the frames after drop
+# it in from the top of its block; the greeting's frames reach the
+# terminal and the banner is neither re-committed nor left off its rest
+# pose; frames are written only when the
 # pose changes (no clock chain turning at idle); with the row off an idle
 # session writes NOTHING; the first cell puts the banner back to rest for
 # good — sent mid-move, and again when the app quits mid-move — the two
@@ -62,15 +67,66 @@ PY
 }
 # mm_frames — how many frames were recorded.
 mm_frames() { grep -ao $'\x1b\\[?2026h' "$MM_LOG" | wc -l; }
+# mm_purge_frame — the first recorded frame (0-based) that purges the screen
+# and its scrollback (a rebuild's), -1 when none does.
+mm_purge_frame() {
+	python3 - "$MM_LOG" <<'PY'
+import re, sys
+data = open(sys.argv[1], "rb").read()
+frames = re.findall(rb"\x1b\[\?2026h(.*?)\x1b\[\?2026l", data, flags=re.S)
+print(next((i for i, f in enumerate(frames) if b"\x1b[3J" in f), -1))
+PY
+}
+# mm_screen_after LAST [FIRST] — the screen a terminal showed once the
+# recorded frame LAST was drawn: the stream replayed into a pane of the
+# recording's size, from its start (or from frame FIRST, for a frame that
+# purges the screen and so draws it whole). The stream says only how a frame
+# was drawn — a repaint in place overwrites, in the same frame, what the
+# commit before it wrote — so what it showed is read off a terminal. The
+# terminal's answers to the app's questions are not echoed (`stty -echo`).
+mm_screen_after() {
+	local cut="$SMOKE_TMP/mascot.cut"
+	python3 - "$MM_LOG" "$cut" "$@" <<'PY'
+import re, sys
+data = open(sys.argv[1], "rb").read()
+frames = list(re.finditer(rb"\x1b\[\?2026h.*?\x1b\[\?2026l", data, flags=re.S))
+last = int(sys.argv[3])
+begin = frames[int(sys.argv[4])].start() if len(sys.argv) > 4 else 0
+open(sys.argv[2], "wb").write(data[begin : frames[last].end()] if last < len(frames) else b"")
+PY
+	tmux new-session -d -s "${S159}_replay" -x 80 -y 24 "stty -echo; cat '$cut'; sleep 60"
+	wait_pane 5 "${S159}_replay" -F 'Alter Zero (v'
+	tmux kill-session -t "${S159}_replay" 2>/dev/null
+}
+# mm_art — what the banner's art block shows on the screen read on stdin
+# (the banner on its top three rows): `unseen`, `rest`, or which of the
+# block's rows some other pose shows anything in, top to bottom (`1`, `12`,
+# `123`) — the mascot dropping in shows in the top rows first.
+mm_art() {
+	python3 -c '
+import sys
+rows = [r[:9].rstrip() for r in sys.stdin.read().split("\n")[:3]]
+rows += [""] * (3 - len(rows))
+if not any(r.strip() for r in rows):
+    print("unseen")
+elif rows == [" ▙▄▙▄▟▄▟", "▝▜▄███▄▛▘", "  ▘▘ ▝▝"]:
+    print("rest")
+else:
+    print("".join(str(i + 1) for i, r in enumerate(rows) if r.strip()))
+'
+}
 
 # --- the greeting, on the wire -------------------------------------------
-tmux new-session -d -s "$S159" -x 80 -y 24 "$MM_APP"
+# The app starts once the recording has, so the stream holds its first frame.
+mm_go="$SMOKE_TMP/mascot.go"
+tmux new-session -d -s "$S159" -x 80 -y 24 "while [ ! -e '$mm_go' ]; do sleep 0.05; done; exec $MM_APP"
 mm_record "$S159"
+touch "$mm_go"
 if ! wait_for 10 "$S159" -E '^❯'; then
 	fail "the app never came up with the animation on"
 fi
-# A blink is the last of the greeting's three moves (the eyelid, about two and
-# a half seconds in): once its cell is on the wire the whole greeting is.
+# A blink is the last of the greeting's moves (the eyelid, about three and a
+# half seconds in): once its cell is on the wire the whole greeting is.
 if ! wait_file 10 "$MM_LOG" -aF '▆'; then
 	fail "the greeting never blinked (no eyelid cell was written)"
 fi
@@ -82,15 +138,16 @@ if [ "${mm_flare:--1}" -lt 0 ]; then
 	fail "the greeting never flared the crest's frill"
 fi
 # The sweep of light is colour only, so it shows as FRAMES: the ones written
-# between the first paint and the flare — about twenty; with no sweep the
-# flare would be the third frame of the session. (The bar is low on purpose:
-# a loaded machine draws fewer of them.)
+# between the first paint and the flare — the entrance's dozen and the
+# sweep's twenty, about thirty in all; with neither the flare would be the
+# third frame of the session. (The bar is low on purpose: a loaded machine
+# draws fewer of them.)
 if [ "${mm_flare:-0}" -lt 5 ]; then
-	fail "no sweep of light crossed the mascot before its move ($mm_flare frames ahead of the flare, expected about twenty)"
+	fail "no sweep of light crossed the mascot before its move ($mm_flare frames ahead of the flare, expected about thirty)"
 fi
 # …and frames are written when the pose changes, never on a clock: a 32ms
-# chain turning under the banner would have written eighty by now.
-if [ "${mm_blink:-0}" -gt 45 ]; then
+# chain turning under the banner would have written a hundred by now.
+if [ "${mm_blink:-0}" -gt 55 ]; then
 	fail "the idle banner wrote $mm_blink frames before its first blink — a frame chain is running instead of one frame per pose"
 fi
 # Painted in place: back at rest it is the one banner, over the one composer.
@@ -101,6 +158,30 @@ expect_eq "$(mm_banners "$S159")" "1" "the animation left more than one banner b
 expect_eq "$(count_bare_prompts "$mm_greeted")" "1" "the animation disturbed the composer"
 tmux pipe-pane -t "$S159"
 tmux kill-session -t "$S159" 2>/dev/null
+# It dropped in from above. The frame that wrote the banner showed the place
+# the mascot stands empty beside the version and the directory — the mascot
+# standing there first, and then gone, is the flash this pins — and the
+# first frame to show any of it showed it in the top row of its block alone:
+# its feet, the first of it to come down.
+mm_first="$(mm_frame 'Alter Zero (v')"
+if [ "${mm_first:--1}" -lt 0 ]; then
+	fail "the recording holds no frame that wrote the banner"
+fi
+mm_opened="$(mm_screen_after "$mm_first")"
+dump "the banner's first frame" "$mm_opened"
+expect_eq "$(mm_art <<<"$mm_opened")" "unseen" "the banner's first frame showed the mascot before it dropped in"
+mm_in=unseen
+for ((mm_at = mm_first + 1; mm_at <= mm_first + 8; mm_at++)); do
+	mm_coming="$(mm_screen_after "$mm_at")"
+	mm_in="$(mm_art <<<"$mm_coming")"
+	[ "$mm_in" = unseen ] || break
+done
+dump "the first frame that showed the mascot" "$mm_coming"
+note "the first frame to show the mascot showed: $mm_in"
+case "$mm_in" in
+1) ;;
+*) fail "the mascot did not drop in from above (the first frame that showed it showed it in rows: $mm_in)" ;;
+esac
 
 # --- the row off: an idle session writes nothing ---------------------------
 launch "$S159" 80 24
@@ -140,14 +221,26 @@ expect_eq "$mm_after" "0" "the banner (or something) kept repainting after the c
 
 # --- /clear: the empty conversation comes back, and the mascot greets it ---
 # A cleared screen opens on a fresh banner, so the animation's clock starts
-# over: the sweep, the frill, a blink — about thirty frames in the three
+# over: it drops in, the sweep, the frill — about forty frames in the three
 # seconds after the clear, where a mascot merely carrying on its rhythm would
-# write one clip's handful, or nothing.
+# write one clip's handful, or nothing. The rebuild that clears the screen
+# draws it whole in one frame, and that frame already shows the mascot out
+# of sight: written at rest and posed by the frame after, the banner showed
+# it standing there first.
+mm_record "$S159"
 submit "$S159" "/clear"
 mm_is_cleared() { ! pane_has "$S159" -F "❯ hi"; }
 if ! poll 6 mm_is_cleared; then
 	fail "/clear did not empty the conversation"
 fi
+mm_rebuilt="$(mm_purge_frame)"
+if [ "${mm_rebuilt:--1}" -lt 0 ]; then
+	fail "/clear's rebuild was not recorded"
+fi
+mm_cleared="$(mm_screen_after "$mm_rebuilt" "$mm_rebuilt")"
+dump "/clear's rebuild" "$mm_cleared"
+expect_eq "$(mm_art <<<"$mm_cleared")" "unseen" "/clear's rebuild showed the mascot before it dropped in"
+tmux pipe-pane -t "$S159"
 mm_record "$S159"
 sleep 3
 tmux pipe-pane -t "$S159"
@@ -155,7 +248,7 @@ mm_regreet="$(mm_frames)"
 mm_reflare="$(mm_frame '▙▙▙')"
 note "frames in the 3s after /clear: $mm_regreet (the frill flared in frame $mm_reflare)"
 if [ "$mm_regreet" -lt 12 ]; then
-	fail "the mascot did not greet the cleared screen ($mm_regreet frames in 3s, expected about thirty)"
+	fail "the mascot did not greet the cleared screen ($mm_regreet frames in 3s, expected about forty)"
 fi
 if [ "${mm_reflare:--1}" -lt 0 ]; then
 	fail "the greeting after /clear never flared the crest's frill"
@@ -302,8 +395,8 @@ if ! wait_for 5 "$S159" -F "Enter to choose"; then
 fi
 # The preview keeps a clock of its own, started by the frame that first
 # shows the mascot under the highlight. Searching onto the twin plays its
-# greeting there — the sweep, an ear, a blink: about thirty frames, where a
-# preview merely carrying on would write a clip's handful beside the four
+# greeting there — it drops in, the sweep, an ear: about forty frames, where
+# a preview merely carrying on would write a clip's handful beside the four
 # the typing costs.
 mm_record "$S159"
 type_text "$S159" "twin"
@@ -312,12 +405,12 @@ tmux pipe-pane -t "$S159"
 mm_preview="$(mm_frames)"
 note "frames in the 2.5s after the highlight landed on the twin: $mm_preview"
 if [ "$mm_preview" -lt 16 ]; then
-	fail "the /mascot preview did not greet as the highlight landed on a mascot ($mm_preview frames in 2.5s, expected about thirty)"
+	fail "the /mascot preview did not greet as the highlight landed on a mascot ($mm_preview frames in 2.5s, expected about forty)"
 fi
 # Choosing a mascot restarts the animation's clock, so the banner that
-# confirms the choice opens on the sweep, the mascot's own move and a blink:
-# about thirty frames again, where a mascot merely carrying on would write a
-# blink's four.
+# confirms the choice opens with the mascot dropping in, then the sweep and
+# its own move: about thirty frames in the 2.5s after it has landed, where
+# a mascot merely carrying on would write a blink's four.
 keys "$S159" Enter
 if ! wait_for 5 "$S159" -F " ██▄▄▄██   Alter Zero"; then
 	fail "the banner was not redrawn with the mascot just chosen"

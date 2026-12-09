@@ -364,12 +364,13 @@ impl Session<'_> {
     }
 
     /// Start the mascot's animation over, so the banner about to be shown
-    /// **greets** — the sweep of light, the mascot's own move, a blink
-    /// (`docs/screen/mascot-animation.md`). The three things that open a fresh
-    /// banner call it: the first frame, `/clear`, and a `/mascot` choice. A
-    /// rebuild that only redraws the banner already there — a resize, a
-    /// rewind to an empty conversation — never does, so a dragged window
-    /// edge does not greet on every step.
+    /// **greets** — the mascot drops into its place, a sweep of light
+    /// crosses it, it shows its own move and blinks
+    /// (`docs/screen/mascot-animation.md`). The things that open a fresh
+    /// banner call it: the first frame, `/clear`, a `/mascot` choice and a
+    /// `/worktree` landing. A rebuild that only redraws the banner already
+    /// there — a resize, a rewind to an empty conversation — never does, so
+    /// a dragged window edge does not greet on every step.
     pub(crate) fn greet_from_banner(&mut self) {
         self.clocks.banner_start = Some(std::time::Instant::now());
     }

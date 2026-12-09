@@ -61,6 +61,17 @@ release heading when a version is cut.
   as well. npm, the AUR packages, `cargo install` and an archive or ZIP you
   unpack yourself still install `alter-zero` alone; the installation guide
   shows how to add `az` there yourself (`docs/guides/installation.md`).
+- **The banner mascot drops in.** When Alter Zero opens, every mascot falls
+  into its place from above before its greeting, feet first and faster as
+  it falls, and lands with a squash, each in its own way: crest's frill
+  wobbles, bloom's petals droop and lift, sprout's shoot springs back
+  swaying, twin's ears fly out, skiter's legs splay, and gem turns to face
+  you as it falls. It is at rest in its place in under a second. It drops in
+  again after `/clear`, when you choose a mascot in `/mascot` (the picker's
+  preview shows it too) and when you switch to a worktree, and never on a
+  resize. The **Animate mascot** setting and `ALTER_ZERO_MASCOT_ANIMATION=0`
+  turn it off with the rest of the animation
+  (`docs/screen/mascot-animation.md`).
 
 ### Changed
 

@@ -27,10 +27,11 @@ impl Session<'_> {
     /// frame already carries the confirmation.
     ///
     /// And the mascot just chosen **greets**: its animation's clock starts
-    /// over, so on an empty conversation the new banner opens on the sweep
-    /// of light, the mascot's own move and a blink — as a banner does at
-    /// launch and after `/clear` (`docs/screen/mascot-animation.md`). Under a
-    /// conversation the banner is history and nothing moves.
+    /// over, so on an empty conversation it drops into its place, a sweep
+    /// of light crosses it, it shows its own move and blinks — as a banner's
+    /// mascot does at launch and after `/clear`
+    /// (`docs/screen/mascot-animation.md`). Under a conversation the banner
+    /// is history and nothing moves.
     pub(crate) fn select_mascot(&mut self, mascot: Mascot) -> io::Result<()> {
         config::save_look(
             config::mascot_json_path().as_deref(),

@@ -975,9 +975,11 @@ an installer.
   in `tips.json` beside the `/settings` **Show tips** switch, so every tip
   comes round before any repeats, across sessions.
 - **The banner mascot moves while the conversation is empty**
-  (`docs/screen/mascot-animation.md`): a light sweeps it as the screen opens, it
-  shows its own move (the crest flares its frill, the sprout unfurls a leaf, the
-  gem twinkles) and blinks, then works through a **repertoire** of thirty
+  (`docs/screen/mascot-animation.md`): it drops into its place as the screen
+  opens — falling in from above and landing with a squash, the gem turning
+  as it falls — a light sweeps it, it shows its own move (the
+  crest flares its frill, the sprout unfurls a leaf, the gem twinkles) and
+  blinks, then works through a **repertoire** of thirty
   moves and more — looks (a wink, a stare, crossed eyes, a daydream), its
   whole body moved half a cell (a bounce, a wiggle, a dance, a peek),
   phrases that close on a blink or a wink (a wave, a cheer), tricks (it

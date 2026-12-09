@@ -3,35 +3,35 @@
 //! naps when it is left alone, and starts awake when the user is back. See
 //! `docs/screen/mascot-animation.md`.
 //!
-//! A mascot is three rows of block glyphs ([`Mascot::art`]). Its animation is
-//! a set of **frames** — the same three rows with one part moved (the eyes
-//! shut, a crest flared, a leaf unfurled, an ear folded, a foot lifted, a
-//! spark opened, an arm raised from the body's side), the whole mascot moved
-//! half a cell (a dip, a lean) or sunk below the floor of its block, or the
-//! gem turned edge-on — played as short **clips** on a **timeline** that is
-//! mostly stillness, with light laid over some of them. Every mascot has a
-//! **repertoire** of thirty clips and more: the looks its eyes give (a
-//! blink, a glance, a wink, a stare, a daydream), the things its whole body
-//! does (a bounce, a wiggle, a little dance, a peek to one side),
-//! **phrases** that close on a blink or a wink (a wave, a cheer), the moves
-//! that are its own (the thing its catalog description says it does, and
-//! several more), and light (the greeting's sweep, a glint from either
+//! A mascot is three rows of block glyphs ([`Mascot::art`]). Its animation is a
+//! set of **frames** — the same three rows with one part moved (the eyes shut,
+//! a crest flared, a leaf unfurled, an ear folded, a foot lifted, a spark
+//! opened, an arm raised from the body's side), the whole mascot moved half a
+//! cell (a dip, a lean), sunk below the floor of its block or still partly
+//! above its top (dropping in), or the gem turned edge-on — played as short
+//! **clips** on a **timeline** that is mostly stillness, with light laid over
+//! some of them. Every mascot has a **repertoire** of thirty clips and more:
+//! the looks its eyes give (a blink, a glance, a wink, a stare, a daydream),
+//! the things its whole body does (a bounce, a wiggle, a little dance, a peek
+//! to one side), **phrases** that close on a blink or a wink (a wave, a cheer),
+//! the moves that are its own (the thing its catalog description says it does,
+//! and several more), and light (the greeting's sweep, a glint from either
 //! side, a glow). The gem, which has no eyes, twinkles at its four corners,
 //! turns its facet, spins and flashes instead.
 //!
 //! The timeline is a **pure function of a seed and a clock** — no state, no
-//! thread, nothing to advance: [`Mascot::pose`] says what the mascot looks
-//! like at an instant and [`Mascot::pose_holds`] how long that lasts, which
-//! is all the loop needs to draw a frame and sleep until the next one. It
-//! opens on a scripted **greeting** (a light sweeps the mascot, it shows its
-//! move, it blinks) and then runs in **beats** of [`BEAT_MS`], at most one
-//! clip to a beat, started at a drawn offset. What a beat plays is **dealt,
-//! not rolled**: the repertoire is a deck, shuffled afresh for every
+//! thread, nothing to advance: [`Mascot::pose`] says what the mascot looks like
+//! at an instant and [`Mascot::pose_holds`] how long that lasts, which is all
+//! the loop needs to draw a frame and sleep until the next one. It opens on a
+//! scripted **greeting** (the mascot drops into its place, a light sweeps it,
+//! it shows its move, it blinks) and then runs in **beats** of [`BEAT_MS`], at
+//! most one clip to a beat, started at a drawn offset. What a beat plays is
+//! **dealt, not rolled**: the repertoire is a deck, shuffled afresh for every
 //! **round** of some forty beats and dealt a card a beat, so two minutes show
-//! everything the mascot knows exactly as often as the deck holds it, never
-//! the same move twice running, and never two rests in a row. Two sessions
-//! never move in step, and the pose three hours in costs the same to compute
-//! as the pose three seconds in.
+//! everything the mascot knows exactly as often as the deck holds it, never the
+//! same move twice running, and never two rests in a row. Two sessions never
+//! move in step, and the pose three hours in costs the same to compute as the
+//! pose three seconds in.
 //!
 //! Over that timeline the banner's mascot keeps the user **company**
 //! ([`Company`]). While they type the first message it **watches**: its
@@ -68,7 +68,7 @@ pub const MASCOT_SHINE_FRAME: Duration = Duration::from_millis(40);
 
 /// How long the scripted greeting runs, in milliseconds, before the beats
 /// dealt from the deck begin.
-pub const MASCOT_GREETING_MS: u64 = 3_600;
+pub const MASCOT_GREETING_MS: u64 = 4_300;
 
 /// One beat of the timeline, in milliseconds: at most one clip starts in
 /// each. Three seconds gives a move every three and a half on average — the
@@ -83,14 +83,29 @@ const BEAT_BREATH_MS: u64 = 200;
 /// before it settles for waking at a beat boundary to look again.
 const BEAT_LOOKAHEAD: u64 = 8;
 
-/// When each of the greeting's three clips starts, in milliseconds after the
-/// banner appears: a moment to be seen standing still, then the sweep, the
-/// mascot's own move, and a blink.
-const GREETING_STARTS: [u64; 3] = [400, 1_500, 2_600];
+/// How many clips the greeting is: the entrance, the sweep, the mascot's
+/// own move and a blink. The timeline's first slots are theirs, one each,
+/// and the beats come after them.
+const GREETING: usize = 4;
 
-/// Where each of the greeting's three slots begins — the first holds the
+/// When each of the greeting's clips starts, in milliseconds after the
+/// banner appears: the mascot dropping in as the banner opens; a moment to
+/// be seen standing where it landed, then the sweep; its own move; a blink.
+const GREETING_STARTS: [u64; GREETING] = [0, 1_100, 2_200, 3_300];
+
+/// Where each of the greeting's slots begins — the second holds the
 /// stillness before the sweep as well.
-const GREETING_SLOTS: [u64; 3] = [0, 1_500, 2_600];
+const GREETING_SLOTS: [u64; GREETING] = [0, 1_000, 2_200, 3_300];
+
+/// The entrance (`docs/screen/mascot-animation.md` *The entrance*): how long
+/// the banner shows the place its mascot will stand, empty, before it drops
+/// in; how long it shows at each half-row of its fall, from five above its
+/// place down to standing in it — each shorter than the last, the way a
+/// thing falls; how long it lands squashed; and each step it springs back by.
+const ENTRANCE_WAIT_MS: u64 = 160;
+const FALL_MS: [u64; 6] = [90, 75, 65, 55, 45, 40];
+const SQUASH_MS: u64 = 100;
+const SPRING_MS: u64 = 70;
 
 // --- The clips' timing. A blink is quick and asymmetric, the way a real one
 // is: the lid drops faster than it lifts. ---
@@ -264,6 +279,14 @@ macro_rules! glow_clip {
         }
     };
 }
+
+/// The place a mascot stands, with nothing of it there: where its
+/// **entrance** opens, the greeting's first clip. The mascot is still above
+/// its block; it drops into its place a half-row a step ([`FALL_MS`]), each
+/// step one of its own stills moved up with the top of the block cutting off
+/// whatever is still above it, and it lands — squashed for a moment, then
+/// settling the way it moves — where it always stands.
+const UNSEEN: Art = &["", "", ""];
 
 /// A [`Clip`] of light alone: the mascot at rest, glowing through each
 /// `LEVEL for MILLISECONDS` in turn (`0` for dark between two flashes).
@@ -618,9 +641,9 @@ const TURN: u64 = 0x8EBC_6AF0_9C88_C6E3;
 /// Everything one mascot does: its greeting, and the deck its beats are
 /// dealt from.
 struct Motions {
-    /// The greeting's three clips, in order — the sweep, the mascot's own
-    /// move, and a blink (the gem's: a glint and two twinkles).
-    greeting: [&'static Clip; 3],
+    /// The greeting's clips, in order — the mascot's entrance, the sweep,
+    /// its own move, and a blink (the gem's: a glint and two twinkles).
+    greeting: [&'static Clip; GREETING],
     /// How many beats of a round the mascot stands still.
     rests: u8,
     /// The moves a round deals. The **first** card is the mascot's everyday
@@ -963,8 +986,21 @@ mod crest {
         LID for LID_DOWN_MS, SHUT for SHUT_MS, LID for LID_UP_MS,
     ];
 
+    // Dropping in: the hatchling moved up, the top of its block cutting off
+    // what is still above it, each still named for how many half-rows of it
+    // are; it lands squashed, and its frill wobbles as it straightens.
+    const ABOVE_4: Art = &["  ▘▘ ▝▝", "", ""];
+    const ABOVE_3: Art = &[" ▝▛▛▀▜▜▘", "", ""];
+    const ABOVE_2: Art = &["▝▜▄███▄▛▘", "  ▘▘ ▝▝", ""];
+    const ABOVE_1: Art = &["▗█▀███▀█▖", " ▝▛▛▀▜▜▘", ""];
+    const ENTRANCE: Clip = clip![
+        UNSEEN for ENTRANCE_WAIT_MS + FALL_MS[0], ABOVE_4 for FALL_MS[1], ABOVE_3 for FALL_MS[2],
+        ABOVE_2 for FALL_MS[3], ABOVE_1 for FALL_MS[4], REST for FALL_MS[5], DIPPED for SQUASH_MS,
+        RUFFLE for SPRING_MS,
+    ];
+
     pub(super) const MOTIONS: Motions = Motions {
-        greeting: [&SWEEP, &FLARE_FRILL, &BLINK],
+        greeting: [&ENTRANCE, &SWEEP, &FLARE_FRILL, &BLINK],
         rests: 4,
         gaze: [LOOK_LEFT, LOOK_RIGHT],
         watch_blink: Some(&BLINK),
@@ -1098,8 +1134,21 @@ mod bloom {
         REST for PHRASE_REST_MS, LID for LID_DOWN_MS, SHUT for SHUT_MS, LID for LID_UP_MS,
     ];
 
+    // Dropping in: the bloom moved up, the top of its block cutting off what
+    // is still above it, each still named for how many half-rows of it are;
+    // it lands squashed, and its petals droop as it straightens, then lift.
+    const ABOVE_4: Art = &[" ▝▝   ▘▘", "", ""];
+    const ABOVE_3: Art = &[" ▜▜▀▀▀▛▛", "", ""];
+    const ABOVE_2: Art = &["▀█▄███▄█▀", " ▝▝   ▘▘", ""];
+    const ABOVE_1: Art = &["▄█▀███▀█▄", " ▜▜▀▀▀▛▛", ""];
+    const ENTRANCE: Clip = clip![
+        UNSEEN for ENTRANCE_WAIT_MS + FALL_MS[0], ABOVE_4 for FALL_MS[1], ABOVE_3 for FALL_MS[2],
+        ABOVE_2 for FALL_MS[3], ABOVE_1 for FALL_MS[4], REST for FALL_MS[5], DIPPED for SQUASH_MS,
+        DOWN for SPRING_MS,
+    ];
+
     pub(super) const MOTIONS: Motions = Motions {
-        greeting: [&SWEEP, &FLUTTER, &BLINK],
+        greeting: [&ENTRANCE, &SWEEP, &FLUTTER, &BLINK],
         rests: 4,
         gaze: [LOOK_LEFT, LOOK_RIGHT],
         watch_blink: Some(&BLINK),
@@ -1260,8 +1309,23 @@ mod sprout {
         LEFT_ARM_UP for 140, REST for PHRASE_REST_MS, LEFT_SHUT for WINK_MS,
     ];
 
+    // Dropping in: the sprout moved up, the top of its block cutting off
+    // what is still above it, each still named for how many half-rows of it
+    // are; it lands on its shoot, squashed to a bud, and the shoot springs
+    // back up, swaying.
+    const ABOVE_5: Art = &["  ▘▘ ▝▝", "", ""];
+    const ABOVE_4: Art = &[" ▝▛▛▀▜▜▘", "", ""];
+    const ABOVE_3: Art = &["▝▜▄███▄▛▘", "  ▘▘ ▝▝", ""];
+    const ABOVE_2: Art = &["▗▟▀███▀▙▖", " ▝▛▛▀▜▜▘", ""];
+    const ABOVE_1: Art = &[" ▗▄▄█▄▄▖", "▝▜▄███▄▛▘", "  ▘▘ ▝▝"];
+    const ENTRANCE: Clip = clip![
+        UNSEEN for ENTRANCE_WAIT_MS, ABOVE_5 for FALL_MS[0], ABOVE_4 for FALL_MS[1],
+        ABOVE_3 for FALL_MS[2], ABOVE_2 for FALL_MS[3], ABOVE_1 for FALL_MS[4], REST for FALL_MS[5],
+        BUD for SQUASH_MS, TIP_RIGHT for SPRING_MS, TIP_LEFT for SPRING_MS,
+    ];
+
     pub(super) const MOTIONS: Motions = Motions {
-        greeting: [&SWEEP, &UNFURL, &BLINK],
+        greeting: [&ENTRANCE, &SWEEP, &UNFURL, &BLINK],
         rests: 4,
         gaze: [LOOK_LEFT, LOOK_RIGHT],
         watch_blink: Some(&BLINK),
@@ -1397,8 +1461,21 @@ mod twin {
         REST for PHRASE_REST_MS, LID for LID_DOWN_MS, SHUT for SHUT_MS, LID for LID_UP_MS,
     ];
 
+    // Dropping in: the pair moved up, the top of its block cutting off what
+    // is still above it, each still named for how many half-rows of it are;
+    // it lands squashed, and its ears fly out as it straightens.
+    const ABOVE_4: Art = &["  ▘▘ ▝▝", "", ""];
+    const ABOVE_3: Art = &[" ▝▛▛▀▜▜▘", "", ""];
+    const ABOVE_2: Art = &["▝▜▄███▄▛▘", "  ▘▘ ▝▝", ""];
+    const ABOVE_1: Art = &["▗█▀███▀█▖", " ▝▛▛▀▜▜▘", ""];
+    const ENTRANCE: Clip = clip![
+        UNSEEN for ENTRANCE_WAIT_MS + FALL_MS[0], ABOVE_4 for FALL_MS[1], ABOVE_3 for FALL_MS[2],
+        ABOVE_2 for FALL_MS[3], ABOVE_1 for FALL_MS[4], REST for FALL_MS[5], DIPPED for SQUASH_MS,
+        EARS_OUT for SPRING_MS,
+    ];
+
     pub(super) const MOTIONS: Motions = Motions {
-        greeting: [&SWEEP, &FLICK_RIGHT, &BLINK],
+        greeting: [&ENTRANCE, &SWEEP, &FLICK_RIGHT, &BLINK],
         rests: 4,
         gaze: [LOOK_LEFT, LOOK_RIGHT],
         watch_blink: Some(&BLINK),
@@ -1568,8 +1645,21 @@ mod skiter {
         LEANT_LEFT for 100, REST for 60, LEANT_RIGHT for 100, REST for 60, LEANT_LEFT for 100,
     ];
 
+    // Dropping in: the skitterer moved up, the top of its block cutting off
+    // what is still above it, each still named for how many half-rows of it
+    // are; it lands crouched, and its legs splay as it straightens.
+    const ABOVE_4: Art = &[" ▘▘▝ ▘▝▝", "", ""];
+    const ABOVE_3: Art = &[" ▞▛▜▀▛▜▚", "", ""];
+    const ABOVE_2: Art = &["▝▜█████▛▘", " ▘▘▝ ▘▝▝", ""];
+    const ABOVE_1: Art = &["▐█▄███▄█▌", " ▞▛▜▀▛▜▚", ""];
+    const ENTRANCE: Clip = clip![
+        UNSEEN for ENTRANCE_WAIT_MS + FALL_MS[0], ABOVE_4 for FALL_MS[1], ABOVE_3 for FALL_MS[2],
+        ABOVE_2 for FALL_MS[3], ABOVE_1 for FALL_MS[4], REST for FALL_MS[5], DIPPED for SQUASH_MS,
+        SPLAYED for SPRING_MS,
+    ];
+
     pub(super) const MOTIONS: Motions = Motions {
-        greeting: [&SWEEP, &SKITTER, &BLINK],
+        greeting: [&ENTRANCE, &SWEEP, &SKITTER, &BLINK],
         rests: 4,
         gaze: [LOOK_LEFT, LOOK_RIGHT],
         watch_blink: Some(&BLINK),
@@ -1776,8 +1866,21 @@ mod gem {
         caught: &JOLT,
     };
 
+    // Dropping in, turning to face out as it falls — edge-on, thin, narrow,
+    // whole — moved up, the top of its block cutting off what is still above
+    // it, each still named for how many half-rows of it are; it lands with a
+    // bounce.
+    const ABOVE_4: Art = &["    ▀", "", ""];
+    const ABOVE_3: Art = &["   ▝█▘", "", ""];
+    const ABOVE_2: Art = &[" ▝▜█▄█▛▘", "   ▝▀▘", ""];
+    const ABOVE_1: Art = &["▗▄██▀██▄▖", "  ▀▜█▛▀", ""];
+    const ENTRANCE: Clip = clip![
+        UNSEEN for ENTRANCE_WAIT_MS + FALL_MS[0], ABOVE_4 for FALL_MS[1], ABOVE_3 for FALL_MS[2],
+        ABOVE_2 for FALL_MS[3], ABOVE_1 for FALL_MS[4], REST for FALL_MS[5], DIPPED for SQUASH_MS,
+    ];
+
     pub(super) const MOTIONS: Motions = Motions {
-        greeting: [&SWEEP_SPARK, &TWINKLE_LOW, &TWINKLE_HIGH],
+        greeting: [&ENTRANCE, &SWEEP_SPARK, &TWINKLE_LOW, &TWINKLE_HIGH],
         rests: 4,
         gaze: [FACET_LEFT, FACET_RIGHT],
         watch_blink: None,
@@ -2036,10 +2139,10 @@ fn millis(clock: Duration) -> u64 {
     u64::try_from(clock.as_millis()).unwrap_or(u64::MAX)
 }
 
-/// The timeline slot `ms` falls in: the greeting's three, then one per beat.
+/// The timeline slot `ms` falls in: the greeting's, then one per beat.
 fn slot_at(ms: u64) -> u64 {
     if ms >= MASCOT_GREETING_MS {
-        return 3 + (ms - MASCOT_GREETING_MS) / BEAT_MS;
+        return GREETING as u64 + (ms - MASCOT_GREETING_MS) / BEAT_MS;
     }
     // The last greeting slot that has begun.
     GREETING_SLOTS
@@ -2054,7 +2157,8 @@ fn slot_start(slot: u64) -> u64 {
         .ok()
         .and_then(|slot| GREETING_SLOTS.get(slot).copied())
         .unwrap_or_else(|| {
-            MASCOT_GREETING_MS.saturating_add(slot.saturating_sub(3).saturating_mul(BEAT_MS))
+            MASCOT_GREETING_MS
+                .saturating_add(slot.saturating_sub(GREETING as u64).saturating_mul(BEAT_MS))
         })
 }
 
@@ -2129,7 +2233,7 @@ impl Mascot {
     /// The clip that plays in `slot` of the timeline `seed`, and the
     /// millisecond it starts at — `None` for a beat the mascot stands still.
     ///
-    /// The greeting's three slots are scripted. A beat plays the card its
+    /// The greeting's slots are scripted. A beat plays the card its
     /// round deals it ([`Deck::dealt`]) — a round being the mascot's deck
     /// shuffled over the seed **and the mascot**, so no two mascots play one
     /// sequence (walking the `/mascot` list, each goes on from its greeting
@@ -2140,7 +2244,7 @@ impl Mascot {
     /// cards fall.
     fn cue(self, seed: u64, slot: u64) -> Option<(u64, Reel)> {
         let table = self.table();
-        let Some(beat) = slot.checked_sub(3) else {
+        let Some(beat) = slot.checked_sub(GREETING as u64) else {
             let slot = usize::try_from(slot).ok()?;
             return Some((GREETING_STARTS[slot], table.greeting(slot)));
         };
@@ -2388,12 +2492,27 @@ impl Mascot {
         })
     }
 
+    /// Its entrance while it lasts — the clip, and how far into it `ms` is.
+    /// Nothing cuts an entrance short: a key in the first half second waits
+    /// for the mascot to land before it turns to the text, since a watch
+    /// begun then would put it on screen in one jump.
+    fn entering(self, seed: u64, ms: u64) -> Option<(Reel, u64)> {
+        let (start, entrance) = self.cue(seed, 0)?;
+        let at = ms.checked_sub(start)?;
+        (at < entrance.len()).then_some((entrance, at))
+    }
+
     /// This mascot's pose `clock` into the timeline `seed`, **in company**:
-    /// the start a key just gave it; else its eyes on the caret while it
-    /// watches; else what it does left to itself since
-    /// [`alone`](Self::alone) — its moves, and its naps.
+    /// its entrance while it drops in; the start a key just gave it; else
+    /// its eyes on the caret while it watches; else what it does left to
+    /// itself since [`alone`](Self::alone) — its moves, and its naps.
     fn company_pose(self, seed: u64, clock: Duration, company: Company, gaze: Gaze) -> MascotPose {
         let ms = millis(clock);
+        if let Some((entrance, at)) = self.entering(seed, ms) {
+            return entrance
+                .pose_at(at)
+                .unwrap_or_else(|| MascotPose::rest(self));
+        }
         if let Some((jolt, at)) = self.jolting(company, ms) {
             return jolt.pose_at(at).unwrap_or_else(|| MascotPose::rest(self));
         }
@@ -2404,13 +2523,15 @@ impl Mascot {
     }
 
     /// How long [`company_pose`](Self::company_pose) holds at `clock`:
-    /// through a start, to the end of its step; while it watches, to its
-    /// next blink's next edge or the end of the watch — the caret's moves
-    /// come with frames of their own; left alone, as
+    /// through its entrance or a start, to the end of its step; while it
+    /// watches, to its next blink's next edge or the end of the watch — the
+    /// caret's moves come with frames of their own; left alone, as
     /// [`idle_holds`](Self::idle_holds) says.
     fn company_holds(self, seed: u64, clock: Duration, company: Company) -> Duration {
         let ms = millis(clock);
-        let wait = if let Some((jolt, at)) = self.jolting(company, ms) {
+        let wait = if let Some((entrance, at)) = self.entering(seed, ms) {
+            entrance.holds_at(at).unwrap_or(1)
+        } else if let Some((jolt, at)) = self.jolting(company, ms) {
             jolt.holds_at(at).unwrap_or(1)
         } else {
             match company.watch {
@@ -2943,7 +3064,7 @@ mod tests {
         // …which is what the first round is told not to open with.
         for mascot in Mascot::ALL {
             let motions = mascot.motions();
-            let closing = motions.greeting[2];
+            let closing = motions.greeting[GREETING - 1];
             assert!(
                 motions.deck[0].moves.iter().any(|clip| same(clip, closing)),
                 "{}",
