@@ -956,7 +956,11 @@ Two more readers of a rollout went the same way. The `/resume` **listing**
 parsed up to 210 lines of each of 200 files to find one preview;
 `session::scan_head` parses only the meta and message records — a cheap
 peek at each line's `type` steps over the rest unbuilt — and returns once it
-has both, usually by line 3. And a **rewrite** (a backtrack, a refused
+has both, usually by line 3. While the rows go by thread titles it also
+reads each file's last 32 KiB for the newest one, through the file the head
+scan opened and into one buffer the whole listing reuses
+(`session::newest_title`), so a listing holds one tail at a time and never a
+file (`docs/screen/thread-title.md`). And a **rewrite** (a backtrack, a refused
 prompt) built the whole file in memory twice, a string of the items copied
 into the string of the file; it now streams a line at a time through a
 64 KiB buffer (`session::write_history_lines`) into a file beside the

@@ -1464,41 +1464,33 @@ pub fn recent_lines(
 /// tail ([`newest_title`], `docs/screen/thread-title.md`).
 pub const TITLE_REACH: u64 = 32 * 1024;
 
-/// The newest thread title in `reader` — a rollout's last [`TITLE_REACH`]
+/// The newest thread title in `tail` — a rollout's last [`TITLE_REACH`]
 /// bytes, or the whole of a short one — cleaned as a resumed title is
 /// ([`crate::thread_title::clean_title`]): the name the `/resume` picker
 /// lists the conversation under (`docs/screen/thread-title.md`). `None`
-/// when the window holds no `thread_title` record, or its newest one cleans
-/// to nothing. Read a line at a time; a record of any other type is stepped
-/// over without being built ([`scan_head`]'s peek), and so is a line that
-/// isn't UTF-8. `mid_file` says the reader starts inside the file:
+/// when the tail holds no `thread_title` record, or its newest one cleans
+/// to nothing. Lines are read newest first, and only one naming
+/// `"thread_title"` is parsed at all, until one parses as the record: the
+/// tool output around it is searched, never tokenized. A line that isn't
+/// UTF-8 is stepped over. `mid_file` says the tail starts inside the file:
 /// everything up to its first newline is a fragment, never a record.
-///
-/// # Errors
-///
-/// Whatever reading `reader` fails with.
-pub fn newest_title(mut reader: impl BufRead, mid_file: bool) -> io::Result<Option<String>> {
-    if mid_file {
-        reader.skip_until(b'\n')?;
-    }
-    let mut newest = None;
-    let mut bytes = Vec::new();
-    loop {
-        bytes.clear();
-        if reader.read_until(b'\n', &mut bytes)? == 0 {
-            break;
-        }
-        let Ok(line) = std::str::from_utf8(&bytes) else {
-            continue;
-        };
-        if record_kind(line.trim()).is_some_and(|kind| kind != "thread_title") {
-            continue;
-        }
-        if let Some(ItemRecord::ThreadTitle(record)) = parse_line(line) {
-            newest = Some(record.title);
-        }
-    }
-    Ok(newest.as_deref().and_then(crate::thread_title::clean_title))
+#[must_use]
+pub fn newest_title(tail: &[u8], mid_file: bool) -> Option<String> {
+    let whole = if mid_file {
+        let start = tail.iter().position(|&byte| byte == b'\n')? + 1;
+        &tail[start..]
+    } else {
+        tail
+    };
+    whole
+        .rsplit(|&byte| byte == b'\n')
+        .filter_map(|line| std::str::from_utf8(line).ok())
+        .filter(|line| line.contains("\"thread_title\""))
+        .find_map(|line| match parse_line(line) {
+            Some(ItemRecord::ThreadTitle(record)) => Some(record.title),
+            _ => None,
+        })
+        .and_then(|title| crate::thread_title::clean_title(&title))
 }
 
 /// A rollout line's record type, read without building its payload: the
@@ -4071,11 +4063,6 @@ mod tests {
 
     // ===== the title in /resume (docs/screen/thread-title.md) =====
 
-    /// [`newest_title`] over an in-memory tail.
-    fn tail_title(tail: &[u8], mid_file: bool) -> Option<String> {
-        newest_title(tail, mid_file).expect("an in-memory read")
-    }
-
     #[test]
     fn the_newest_title_in_a_tail_names_the_session() {
         // What the picker lists a session under: the last title record in
@@ -4092,12 +4079,12 @@ mod tests {
         ]
         .join("\n");
         assert_eq!(
-            tail_title(text.as_bytes(), false).as_deref(),
+            newest_title(text.as_bytes(), false).as_deref(),
             Some("Plan hiking trip to alps")
         );
         let unnamed = file_of(&[message(Role::User, "hi")]);
-        assert_eq!(tail_title(unnamed.as_bytes(), false), None, "never named");
-        assert_eq!(tail_title(b"", false), None);
+        assert_eq!(newest_title(unnamed.as_bytes(), false), None, "never named");
+        assert_eq!(newest_title(b"", false), None);
     }
 
     #[test]
@@ -4108,9 +4095,9 @@ mod tests {
         // byte earlier.
         let title = thread_title_line("Say hello", "t");
         let text = format!("{title}\n{}\n", item_line(&message(Role::User, "hi"), "t"));
-        assert_eq!(tail_title(text.as_bytes(), true), None);
+        assert_eq!(newest_title(text.as_bytes(), true), None);
         assert_eq!(
-            tail_title(text.as_bytes(), false).as_deref(),
+            newest_title(text.as_bytes(), false).as_deref(),
             Some("Say hello")
         );
     }
@@ -4128,7 +4115,7 @@ mod tests {
         );
         bytes.extend_from_slice(b"\xff\xfe \"thread_title\"\n");
         bytes.extend_from_slice(&quoted.as_bytes()[..quoted.len() / 2]);
-        assert_eq!(tail_title(&bytes, false).as_deref(), Some("The name"));
+        assert_eq!(newest_title(&bytes, false).as_deref(), Some("The name"));
     }
 
     #[test]
@@ -4138,7 +4125,7 @@ mod tests {
         // would name nothing on the rule (docs/screen/thread-title.md).
         let raw = "\u{1b}[31mWorld\u{202e} chess\n\"champion\".";
         let text = format!("{}\n", thread_title_line(raw, "t"));
-        let cleaned = tail_title(text.as_bytes(), false);
+        let cleaned = newest_title(text.as_bytes(), false);
         assert_eq!(cleaned, crate::thread_title::clean_title(raw));
         assert!(
             cleaned
@@ -4151,7 +4138,7 @@ mod tests {
             thread_title_line("An older name", "t"),
             thread_title_line(" \n\t ", "t")
         );
-        assert_eq!(tail_title(blank.as_bytes(), false), None);
+        assert_eq!(newest_title(blank.as_bytes(), false), None);
     }
 
     // ===== one pass over the file (docs/performance/memory.md) =====
@@ -4556,7 +4543,7 @@ mod tests {
             assert_eq!(rollout.torn, before::torn(text), "{text:?}");
         }
         assert_eq!(
-            tail_title(text.as_bytes(), false),
+            newest_title(text.as_bytes(), false),
             before::parse_thread_title(text)
                 .as_deref()
                 .and_then(crate::thread_title::clean_title),

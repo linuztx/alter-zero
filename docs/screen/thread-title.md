@@ -234,12 +234,14 @@ The search matches both, the title and what was asked.
 
 - **Read from the tail.** The listing reads each listed file's head for its
   meta line and first message (`session::scan_head`), as it always has, and
-  its last `TITLE_REACH` bytes for its newest title (`session::newest_title`
-  through `tui::resume::read_title`), where the recorder keeps it — starting
-  a byte earlier, so a title line that starts right at the reach is kept.
-  No file is read whole to list it: at most 32 KiB more of each of the 200
-  files a picker lists, and a line in that window of any other record type
-  is stepped over without being built.
+  then, through the same open file, its last `TITLE_REACH` bytes for its
+  newest title (`session::newest_title` through `tui::resume::title_in_tail`),
+  where the recorder keeps it — starting a byte earlier, so a title line
+  that starts right at the reach is kept. No file is read whole to list it:
+  at most 32 KiB more of each of the 200 files a picker lists, into one
+  buffer the listing reuses, read newest line first; only a line naming
+  `"thread_title"` is parsed, so the tool output around it is searched,
+  never tokenized.
 - **Cleaned** as a resumed title is (`thread_title::clean_title`), so a file
   edited by hand cannot put a control sequence in the list. A newest record
   that cleans to nothing names nothing, as it would on the rule.
@@ -300,7 +302,7 @@ phase's composer row; phase 184 turns it on.
 | The rollout record and its reader | `src/session.rs` (`thread_title_line`, `parse_thread_title`, `Rollout::title`, `Rollout::title_reach`) |
 | Writing it, kept within reach of the end, and bringing it back | `src/tui/recorder.rs` (`end_with_title`), `src/tui/thread_title.rs` (`sync_rollout`), `src/tui/resume.rs`, `src/tui/bootstrap.rs`, `src/tui/worktree.rs` (`carry_conversation`) |
 | The title in `/resume`: the tail read and the name (pure) | `src/session.rs` (`TITLE_REACH`, `newest_title`, `SessionSummary::name`) |
-| …the listing's read, while the row is on | `src/tui/resume.rs` (`read_title`, `name_sessions`), `src/tui/worktree.rs` (`conversation_of`) |
+| …the listing's read, while the row is on | `src/tui/resume.rs` (`Titles`, `title_in_tail`, `read_title`), `src/tui/worktree.rs` (`conversation_of`) |
 | …the rows, the preview's session line, the search and the notices | `src/ui/resume_view.rs`, `src/app/resume.rs` (`matches_query`, `session_moved`), `src/ui/worktree_view.rs` |
 | Asking, cancelling and applying at the boundary | `src/tui/thread_title.rs`, `src/tui/turn.rs`, `src/tui/stream.rs`, `src/tui/actions.rs`, `src/tui/event_loop.rs`, `src/tui/bootstrap.rs` |
 | The label on the rule | `src/ui/live.rs` (`composer_rule_label`) |

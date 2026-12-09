@@ -44,7 +44,7 @@ use alter_zero::worktree;
 use super::actions::Flow;
 use super::git_diff_loader::{git, path_from_bytes};
 use super::herdr::HerdrReporter;
-use super::resume::{list_sessions, own_pictures, read_title};
+use super::resume::{Titles, list_sessions, own_pictures, read_title};
 use super::startup::{LoadedSession, Startup, StartupSession, SystemPromptFlags, take_session};
 use super::{Session, config, host};
 
@@ -595,7 +595,9 @@ fn read_repository(
     );
     let changed = changed_in(helper, &current).unwrap_or(0);
     let paths: Vec<PathBuf> = entries.iter().map(|entry| entry.path.clone()).collect();
-    let recorded = list_sessions(sessions, shown);
+    // Heads alone: a checkout shows only its newest conversation, whose
+    // title `conversation_of` reads once it is known.
+    let recorded = list_sessions(sessions, shown, Titles::Skip);
     let newest = worktree::newest_conversations(&paths, &recorded);
     let checkouts = entries
         .into_iter()

@@ -25,7 +25,7 @@ use alter_zero::cli::{self, Cli, HelpPage, HelpStyle, SessionArgs, SessionStart,
 use alter_zero::headless;
 use alter_zero::session::{self, Rollout};
 
-use super::resume::{find_session_by_id, list_sessions, sessions_root};
+use super::resume::{Titles, find_session_by_id, list_sessions, sessions_root};
 use super::session_lock::{self, OpenElsewhere, SessionLock};
 
 /// What [`resolve_cli`] hands `run` (`docs/cli/cli.md`): the session to open —
@@ -285,10 +285,11 @@ fn resolve_session(start: SessionStart, headless: bool) -> Result<Option<Startup
             // The newest session recorded in THIS directory — the picker's
             // Cwd-filter rule: the meta line's verbatim `Path::display`
             // string. The listing's eligibility applies too, so a session
-            // never typed into doesn't continue.
+            // never typed into doesn't continue; its heads alone, since no
+            // row is shown to go by a title.
             let cwd = std::env::current_dir().unwrap_or_default();
             let root = sessions_root();
-            let sessions = list_sessions(root.as_deref(), None);
+            let sessions = list_sessions(root.as_deref(), None, Titles::Skip);
             match session::latest_for_cwd(&sessions, &cwd.display().to_string()) {
                 Some(path) => load_session(path.to_path_buf(), headless).map(Some),
                 None => Err(format!(

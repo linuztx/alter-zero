@@ -191,11 +191,12 @@ overlay machinery.
   `SessionSummary::name` is what the picker calls a session — its row, its
   transcript preview's session line, the notice of a move: the title, or
   the preview when it has none.
-- The title's read: `newest_title(reader, mid_file)` gives the newest
+- The title's read: `newest_title(tail, mid_file)` gives the newest
   `thread_title` record in a rollout's tail, cleaned as a resumed title is
-  (`thread_title::clean_title`) — `None` for a window without one, or whose
-  newest one cleans to nothing. It reads a line at a time, steps over any
-  other record without building it (`scan_head`'s peek) and over a line
+  (`thread_title::clean_title`) — `None` for a tail without one, or whose
+  newest one cleans to nothing. It reads the lines newest first and parses
+  only one naming `"thread_title"`, until one parses as the record, so the
+  tool output around it is searched, never tokenized; it steps over a line
   that isn't UTF-8, and with `mid_file` over the fragment it starts in, as
   `recent_lines` does (`docs/screen/thread-title.md`).
 - `rollout_day_dir(name)` is the `YYYY/MM/DD` folder a rollout of that name
@@ -267,14 +268,18 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   It used to read the whole window — up to 210 lines or 2 MiB — and parse every
   record in it into history, tool outputs included, for each of up to 200
   files, to find one message.
-- The listed sessions are then named, while the **Thread title** row is on:
-  each listed file's last `session::TITLE_REACH` bytes are read for its
-  newest title (`tui::resume::read_title`, through `session::newest_title`;
-  `name_sessions`), where the recorder keeps it — starting a byte earlier,
-  as the expanded row's read does, so a title line that starts right at the
-  reach is kept. A file is still never read whole to list it. With the row
-  off no title is read, and the rows show first messages
-  (`docs/screen/thread-title.md`).
+- Each listed session is named in the same pass, while the **Thread title**
+  row is on (`Titles::Read`): its file's last `session::TITLE_REACH` bytes
+  are read for its newest title, through the file the head scan opened and
+  into one buffer the whole listing reuses (`tui::resume::title_in_tail`,
+  through `session::newest_title`), where the recorder keeps it — starting a
+  byte earlier, as the expanded row's read does, so a title line that
+  starts right at the reach is kept. A file is still never read whole to
+  list it. With the row off (`Titles::Skip`) no title is read, and the rows
+  show first messages; `--continue`'s lookup and the worktree browser's
+  listing read none either, the browser naming only each checkout's newest
+  conversation (`read_title`, `docs/sessions/worktree.md`;
+  `docs/screen/thread-title.md`).
 
 ### State + keys (app/resume.rs)
 
