@@ -161,3 +161,9 @@ link instead of over the binary (`docs/distribution/update.md`).
   `run_as_az_the_page_and_the_hints_name_az`); `update::tests` pins
   `az update`, and the tips' tests the spinner tips.
 - `npm/test/launcher.test.js` runs the launcher through a link named `az`.
+- Smoke Phase 116 runs `alter-zero update` end to end and checks that it laid
+  `az` down beside the binary (or, where another `az` is on `PATH`, left it
+  alone and named it), then runs `az update` through the link: it installs
+  over the binary's own directory and keeps the link. On Linux the kernel
+  resolves the link for `current_exe` already; run on a Mac, the phase is the
+  check on `running_binary`.

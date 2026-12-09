@@ -308,5 +308,52 @@ up_version_after="$("$UP_BIN/alter-zero" --version 2>&1)"
 if [ "$up_version_after" != "alter-zero $UP_VERSION" ]; then
 	fail "the updated binary does not run: '$up_version_after'"
 fi
+# The installer lays `az` down beside it (docs/distribution/command-name.md)
+# unless another program on PATH answers to az (on GitHub's runners, the
+# Azure CLI), which it leaves alone and names.
+up_other_az="$(command -v az 2>/dev/null || true)"
+if [ -z "$up_other_az" ]; then
+	if [ "$(readlink "$UP_BIN/az" 2>/dev/null)" != "alter-zero" ]; then
+		fail "alter-zero update did not lay az down beside the binary"
+	fi
+	if [ "$("$UP_BIN/az" --version 2>&1)" != "alter-zero $UP_VERSION" ]; then
+		fail "the az beside the updated binary does not run it"
+	fi
+elif [ -e "$UP_BIN/az" ] || [ -L "$UP_BIN/az" ]; then
+	fail "alter-zero update linked az although $up_other_az answers to it"
+elif ! printf '%s' "$up_upd" | grep -qF "left alone"; then
+	fail "the installer did not say it left $up_other_az alone"
+fi
+
+# (h) `az update` through that link (made here where another az kept the
+# installer from making it): the update resolves the link and lands over the
+# binary's own directory, and the installer keeps the link, which runs the
+# new binary. On macOS, where current_exe names the link, this is what
+# update_cli::running_binary is for.
+if [ ! -L "$UP_BIN/az" ]; then
+	ln -s alter-zero "$UP_BIN/az"
+fi
+up_inode_before="$(ls -i "$UP_BIN/alter-zero" | awk '{ print $1 }')"
+up_az="$(env $UP_BASE NO_PROXY=127.0.0.1 ALTER_ZERO_UPDATE_URL="http://127.0.0.1:$UP_PORT" ALTER_ZERO_CONFIG_DIR="$UP_TMP/home" "$UP_BIN/az" update 2>&1)"
+up_az_rc=$?
+note "az update to v9.9.9 (exit $up_az_rc)"
+printf '%s\n' "$up_az"
+if [ "$up_az_rc" != "0" ]; then
+	fail "az update exited $up_az_rc"
+fi
+# The binary's real directory: a Mac's temp tree is itself reached through
+# a link (/var -> /private/var), which the update resolves too.
+if ! printf '%s' "$up_az" | grep -qF "Installing it over $(cd "$UP_BIN" && pwd -P)."; then
+	fail "az update did not install over the binary's own directory"
+fi
+if [ "$(ls -i "$UP_BIN/alter-zero" | awk '{ print $1 }')" = "$up_inode_before" ]; then
+	fail "az update did not replace the binary"
+fi
+if [ "$(readlink "$UP_BIN/az" 2>/dev/null)" != "alter-zero" ]; then
+	fail "az update did not keep its link: '$(readlink "$UP_BIN/az" 2>&1)'"
+fi
+if [ "$("$UP_BIN/az" --version 2>&1)" != "alter-zero $UP_VERSION" ]; then
+	fail "az does not run the updated binary"
+fi
 up_stop
 rm -rf "$UP_TMP"

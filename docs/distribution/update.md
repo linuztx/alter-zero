@@ -308,4 +308,8 @@ records its day.
   exit `1`, the binary left as it was, and its card naming that command),
   and against
   `v9.9.9` — the copy replaced by the served archive's binary (a new inode)
-  and still answering `--version`, since the fake release is this build.
+  and still answering `--version`, since the fake release is this build,
+  with `az` laid down beside it (or, where another `az` is on `PATH`, left
+  to that one and named) — then as `az update` through a link beside the
+  copy: installed over the binary's own directory, `pwd -P`'s, with the link
+  kept and running the new binary (`docs/distribution/command-name.md`).
