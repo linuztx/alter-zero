@@ -381,9 +381,10 @@ the name the user typed is the one sure to be on their `PATH`.
 - **Flags resolve to a `Startup` before `InlineViewport::init`** —
   `Startup { session: Option<StartupSession>, prompt: Option<String>,
   permission_mode, print, system_prompt }`, fail fast, no TUI flash:
-  - `--continue`: `list_sessions(root, None)` (the `/resume` scan —
-    eligibility included, so a session you never typed into doesn't
-    continue) filtered by `session::latest_for_cwd` against
+  - `--continue`: `list_sessions(root, None, Titles::Skip)` (the `/resume`
+    scan — eligibility included, so a session you never typed into doesn't
+    continue — of the heads alone: no row shows a thread title, so no tail
+    is read) filtered by `session::latest_for_cwd` against
     `cwd.display()` — the same verbatim string the recorder writes and the
     picker's `Cwd` filter compares. No match → stderr + exit 1.
   - `--resume {id}`: the finder above. No match → stderr + exit 1.

@@ -251,7 +251,7 @@ fn checkout_details(checkout: &WorktreeCheckout) -> String {
     if let Some(conversation) = &checkout.conversation {
         parts.push(format!(
             "Latest conversation: \"{}\", {}.",
-            conversation.preview, conversation.age
+            conversation.name, conversation.age
         ));
     }
     if checkout.unreachable > 0 {
@@ -518,7 +518,7 @@ fn actions_page(
                 .map_or_else(String::new, |conversation| {
                     format!(
                         "Moves the session to this checkout and resumes \"{}\" ({}).",
-                        conversation.preview, conversation.age
+                        conversation.name, conversation.age
                     )
                 })
         }

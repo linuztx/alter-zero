@@ -77,7 +77,7 @@ under `"projects"` in the files above.
 | Image width | `120` | `60`, `80` | Widest picture, in columns |
 | Auto-resize images | `true` | `false` | Shrink large images to fit 2000×2000 before sending them |
 | Animate mascot | `true` | `false` | Let the banner mascot move while the conversation is empty |
-| Thread title | `true` | `false` | Name the conversation on the input box's top border, asking the model after each message you send ([Everyday use](everyday-use.md#the-conversations-title)) |
+| Thread title | `true` | `false` | Name the conversation on the input box's top border, asking the model after each message you send, and list conversations by that name in `/resume` ([Everyday use](everyday-use.md#the-conversations-title)) |
 | Error retry | `3` | `0`, `1`, `2`, `5`, `10` | Retries for a failed request; `0` also stops waiting for a lost connection |
 | Tools | `true` | `false` | Offer the agent its tools. Off, it can only talk |
 | Permission mode | `auto` | `manual`, `edit`, `master` | The same switch as **Shift+Tab** |

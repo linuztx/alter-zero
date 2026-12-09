@@ -1228,6 +1228,7 @@ impl<'t> Session<'t> {
                     usage,
                     model: recorded_model,
                     title,
+                    title_reach,
                     torn,
                 } = rollout;
                 // A headless resume leaves the working tree as it is: in a
@@ -1269,6 +1270,7 @@ impl<'t> Session<'t> {
                     recorded_model,
                     model.honoured,
                     title,
+                    title_reach,
                     lock,
                 );
                 self.record_session_model(false);

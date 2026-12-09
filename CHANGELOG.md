@@ -66,19 +66,20 @@ release heading when a version is cut.
 
 - **A clearer `/resume` picker.** Each conversation still takes one line, how
   long ago it was updated (or started, sorted by **Created**) and then its
-  first message, and the line names its directory when the list holds
-  conversations from several. **Ctrl+O** switches to two lines per
-  conversation, with the directory it ran in when that isn't this one or you
-  list **All**, and the git branch it began on, under its first message; the
-  picker remembers that per directory. Inside a git checkout,
+  title, or its first message when it has none, and the line names its
+  directory when the list holds conversations from several. **Ctrl+O**
+  switches to two lines per conversation, with the directory it ran in when
+  that isn't this one or you list **All**, and the git branch it began on,
+  under its title; the picker remembers that per directory. Inside a git checkout,
   the filter also offers **Repo**: the conversations from any directory of the
   repository and any of its worktrees. Filter and sort sit on their own row,
   the footer counts your place in the list, and the key hints say what **Esc**
   will do. **Ctrl+E** expands the
   highlighted conversation: its id, when it started and was last updated, its
   directory and branch, and the last few lines of the conversation. The search
-  also finds a conversation by its branch, the start of its id, or the part
-  of its directory that sets it apart from the others listed,
+  finds a conversation by its title as well as its first message, and also by
+  its branch, the start of its id, or the part of its directory that sets it
+  apart from the others listed,
   **Ctrl+P**/**Ctrl+N** move like **↑**/**↓**, **PgUp**/**PgDn** move by
   as many conversations as the screen shows, and **Esc** keeps your place
   when it clears a search. On a short terminal the picker gives up its
@@ -94,12 +95,15 @@ release heading when a version is cut.
   it moves on. A long title is cut short with `…`, and `/clear` or a rewind
   starts without one. The title is saved with the conversation, so
   `--continue`, `--resume` and `/resume` bring it back, and a copy made by
-  `/fork` or continued in another worktree keeps it. A prompt that a
+  `/fork` or continued in another worktree keeps it. `/resume` and
+  `/worktree`'s **Browse worktrees** list each conversation under its title
+  rather than its first message. A prompt that a
   `UserPromptSubmit` hook refuses is never sent for a title. Each title is a
   small extra request to the session's model, which GitHub Copilot never
   bills as a premium request: `ALTER_ZERO_THREAD_TITLE_MODEL` names a cheaper
   one from the same provider, and **Thread title** in `/settings` (or
-  `ALTER_ZERO_THREAD_TITLE=0` for one run) turns titles off. The offline
+  `ALTER_ZERO_THREAD_TITLE=0` for one run) turns titles off, `/resume`'s
+  included. The offline
   demo titles its conversations too (`docs/screen/thread-title.md`).
 - **Help and hints name the command you ran.** Run under another name, such
   as a link called `az`, the `--help` pages, usage errors, the `mcp` and

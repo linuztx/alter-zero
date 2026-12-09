@@ -42,7 +42,7 @@ fn repo() -> WorktreeRepo {
     linked.conversation = Some(WorktreeConversation {
         path: PathBuf::from("/home/me/.alter-zero/sessions/rollout-a.jsonl"),
         cwd: PathBuf::from(LINKED),
-        preview: "Fix the login form".into(),
+        name: "Fix the login form".into(),
         age: "2h ago".into(),
     });
     let mut release = checkout("/home/me/dev/app-release");

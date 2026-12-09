@@ -322,14 +322,14 @@ fn session_lines(
                     meta_style,
                 ));
             }
-            row.push(Span::styled(ellipsize(&session.preview, room), title_style));
+            row.push(Span::styled(ellipsize(session.name(), room), title_style));
             vec![row]
         }
         ResumeDensity::Comfortable => {
             let title_room = width.saturating_sub(cols(RESUME_MARKER));
             let title = vec![
                 marker,
-                Span::styled(ellipsize(&session.preview, title_room), title_style),
+                Span::styled(ellipsize(session.name(), title_room), title_style),
             ];
             if expanded {
                 vec![title]
@@ -784,7 +784,7 @@ fn preview_title_line(picker: &ResumePicker, preview: &ResumePreview, width: u16
         .sessions
         .iter()
         .find(|session| session.path == preview.path)
-        .map_or("", |session| session.preview.as_str());
+        .map_or("", crate::session::SessionSummary::name);
     let room = usize::from(width).saturating_sub(cols(RESUME_INDENT) + cols(RESUME_MARKER));
     Line::from(vec![
         Span::raw(RESUME_INDENT),

@@ -39,18 +39,21 @@ sessions' images are removed first.
 
 The `/resume` picker lists the conversations recorded in this directory, most
 recently updated first, one line each: how long ago it was updated (or
-started, when you sort by **Created**), then its first message. When the list
-holds conversations from more than one directory, each line also names its
-directory before the message.
+started, when you sort by **Created**), then its title, the name it had on the
+input box's top border ([Everyday use](everyday-use.md#the-conversations-title)).
+A conversation without a title, or any conversation while **Thread title** is
+off in `/settings`, shows its first message instead. When the list holds
+conversations from more than one directory, each line also names its
+directory before the title.
 
-- Type to search. The search matches each conversation's first message, its
-  branch, the start of its id (from four characters), and the part of its
-  directory that sets it apart from the others listed.
+- Type to search. The search matches each conversation's title, its first
+  message, its branch, the start of its id (from four characters), and the
+  part of its directory that sets it apart from the others listed.
 - **↑/↓** (or **Ctrl+P**/**Ctrl+N**) move, and **PgUp**/**PgDn** move a page.
-- **Ctrl+O** switches to two lines per conversation, and back: the first
-  message, with its age, the directory it ran in if that isn't this one or
-  you list **All**, and the git branch it began on underneath. The picker
-  remembers your choice for the directory.
+- **Ctrl+O** switches to two lines per conversation, and back: the title
+  (or first message), with its age, the directory it ran in if that isn't
+  this one or you list **All**, and the git branch it began on underneath.
+  The picker remembers your choice for the directory.
 - **Ctrl+E** expands the highlighted conversation: its id, when it started and
   was last updated, its directory and branch, and the last few lines of the
   conversation. **Ctrl+E** again folds it.

@@ -352,7 +352,9 @@ fn shared_components(rows: &[&SessionSummary]) -> usize {
 }
 
 /// Does `session` match the lowercased `query`, by what a user might
-/// remember it by: a substring of what was asked or of the branch; the start
+/// remember it by: a substring of its title, of what was asked — which a
+/// titled row no longer shows, but which is what the user typed
+/// (`docs/screen/thread-title.md`) — or of the branch; the start
 /// of its id, from [`RESUME_ID_QUERY_MIN`] characters — a run of hex digits
 /// inside one is chance; or a substring of its directory past the `shared`
 /// components every listed row's directory begins with, which set no row
@@ -360,7 +362,8 @@ fn shared_components(rows: &[&SessionSummary]) -> usize {
 fn matches_query(session: &SessionSummary, query: &str, shared: usize) -> bool {
     let has = |field: &str| field.to_lowercase().contains(query);
     let own_dir: PathBuf = Path::new(&session.cwd).components().skip(shared).collect();
-    has(&session.preview)
+    session.title.as_deref().is_some_and(has)
+        || has(&session.preview)
         || session.branch.as_deref().is_some_and(has)
         || (query.chars().count() >= RESUME_ID_QUERY_MIN
             && session.id.to_lowercase().starts_with(query))
@@ -731,7 +734,7 @@ impl App {
         session.archived = archived;
         let done = if archived { "Archived" } else { "Restored" };
         picker.notice = Some(ResumeNotice {
-            text: format!("{done} “{}”", session.preview),
+            text: format!("{done} “{}”", session.name()),
             failed: false,
         });
         if let Some(excerpt) = picker.excerpts.remove(from) {

@@ -477,6 +477,19 @@ fn a_move_says_what_it_did_until_the_next_key() {
     assert_eq!(notice(&app), None);
 }
 
+#[test]
+fn a_move_names_a_titled_session_by_its_title() {
+    // The notice calls the session what its row does
+    // (docs/screen/thread-title.md).
+    let mut app = archive_app();
+    app.resume_picker.as_mut().unwrap().sessions[0].title = Some("Say hello".into());
+    app.session_moved(Path::new("a"), PathBuf::from("archived/a"), true);
+    assert_eq!(
+        notice(&app).map(|notice| notice.text.as_str()),
+        Some("Archived “Say hello”")
+    );
+}
+
 /// The open transcript preview of the picker.
 fn preview(app: &App) -> &ResumePreview {
     app.resume_picker
@@ -654,6 +667,18 @@ fn the_search_also_matches_a_sessions_id_branch_and_directory() {
     );
     assert_eq!(found(&mut app, "website"), [PathBuf::from("c")], "the cwd");
     assert_eq!(found(&mut app, "wrap"), [PathBuf::from("a")], "the preview");
+}
+
+#[test]
+fn the_search_matches_a_sessions_title_and_what_was_asked() {
+    // A titled row shows its title, so the search finds it by that — and
+    // still by the first message the title replaced on the row, which is
+    // what the user may remember (docs/screen/thread-title.md).
+    let mut app = picker_app(&[("a", "who is the current world chess champ"), ("b", "hi")]);
+    app.resume_picker.as_mut().unwrap().sessions[1].title = Some("Say hello".into());
+    assert_eq!(found(&mut app, "HELLO"), ["b"], "the title");
+    assert_eq!(found(&mut app, "hi"), ["b"], "what was asked");
+    assert_eq!(found(&mut app, "chess"), ["a"], "an untitled row's message");
 }
 
 /// The rows the picker lists for `query`.

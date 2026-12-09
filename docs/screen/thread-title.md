@@ -12,8 +12,9 @@ place the agent session view names its agent (`docs/agents/agent-tool.md`).
 
 It answers one question at a glance — *what is this conversation about* —
 for a terminal that holds a conversation all day, or one of several open
-side by side. Like the rest of the screen's furniture it never enters the
-conversation's history, and the model never reads it back.
+side by side, and it is the name `/resume` lists the conversation under
+later (*In `/resume`*, below). Like the rest of the screen's furniture it
+never enters the conversation's history, and the model never reads it back.
 
 ## When it is asked for
 
@@ -149,27 +150,40 @@ message asks again, and stability is asked for instead:
 
 The title rides the conversation's rollout as a sidecar record
 (`docs/sessions/resume.md`), `{"type":"thread_title","payload":{"title":…}}`
-(`session::thread_title_line`) — not a history item, so the transcript, the
-context the model reads and the picker never see it, and a build from before
-it skips the unknown record type. The newest record is the conversation's
-name (`Rollout::title`), and a file with none resumes untitled until its
-next message.
+(`session::thread_title_line`) — not a history item, so the transcript and
+the context the model reads never see it, and a build from before it skips
+the unknown record type. The newest record is the conversation's name
+(`Rollout::title`), and a file with none resumes untitled until its next
+message.
 
 - **When it is written.** The recorder (`SessionRecorder::set_title`) is
   handed `App::recorded_thread_title` before every sync — the loop bottom's,
   the turn start's and the quit's (`Session::sync_rollout`) — and keeps the
   newest one on disk as a watermark, the model record's pattern
-  (`docs/sessions/session-model.md`): a title that differs is appended after
-  the message that asked for it, an unchanged one is never written twice, and
-  a title alone never creates a file. A new file writes it after the meta
-  and model lines, and so does a rewrite.
+  (`docs/sessions/session-model.md`): a title that differs is written at the
+  next sync, after the message that asked for it, an unchanged one is not
+  written again while it is within reach (below), and a title alone never
+  creates a file. Whatever write carries it — an append, a new file's first
+  write, a rewrite — the title is that write's **last line**, after the
+  items, the usage and the checkpoints it writes.
+- **Kept within reach.** The newest title line always starts within
+  `session::TITLE_REACH` (32 KiB) of the file's end: once more than that
+  would lie between its start and the end, the write that passes the mark
+  ends with the same title again. The recorder counts the distance as each
+  write lands (`SessionRecorder::title_reach`) and takes it over from the
+  file it adopts (`Rollout::title_reach`, measured by the resume's own
+  read). That is what lets `/resume` find the name by reading only a file's
+  tail (*In `/resume`*, below): otherwise the newest title could lie
+  anywhere, after the message that renamed the conversation and before
+  megabytes of the turns since. A short conversation writes one record per
+  change; a long one, one more line every 32 KiB at most.
 - **Taken back.** A message an undo or a refusal takes back bumps the
   history generation, so the recorder rewrites the file without it, and the
-  rewrite writes the title the conversation has *now*: the one before that
-  message, or none. A rewind and `/clear` start a conversation with no title,
-  and their rewrite or new file records none. So the file never names a
-  conversation after a message that is not in it, and no record is needed to
-  say a title went.
+  rewrite writes the title the conversation has *now*, last: the one before
+  that message, or none. A rewind and `/clear` start a conversation with no
+  title, and their rewrite or new file records none. So the file never names
+  a conversation after a message that is not in it, and no record is needed
+  to say a title went.
 - **Brought back.** `--continue`, `--resume`, a `/resume` pick, the
   open-elsewhere notice's read-only view and its `f` fork all name the
   conversation they load from its file (`App::restore_thread_title`), on the
@@ -180,8 +194,8 @@ next message.
 - **The row off.** The recorded title is the conversation's whatever the
   **Thread title** row says, so a session that hides it still resumes under
   the name it had.
-- **`/fork`.** The copy's file is written under the same name, in its head
-  (`SessionRecorder::fork`); the original keeps its own.
+- **`/fork`.** The copy's file is written under the same name, after the
+  history it copies (`SessionRecorder::fork`); the original keeps its own.
 - **`/worktree`.** Continue carries the conversation on in a session built
   anew in the other checkout (`docs/sessions/worktree.md`), so the title
   crosses with it (`CarriedConversation`) and the copy's file records it
@@ -201,6 +215,52 @@ too narrow to hold the mark and one real character (`composer_rule_label`).
 Inside an agent session view the label names that agent instead; going back
 to the main conversation brings the title back. A composer-replacing page —
 a picker, a menu, a permission prompt — has no rule to carry it.
+
+## In `/resume`
+
+The picker lists each saved conversation under its title, so the name a
+conversation had on the rule is the one it is found by later
+(`docs/sessions/resume.md`): its row, the transcript preview's session line
+and the search line's `Archived “…”` all say `SessionSummary::name` — the
+title, or the first message, as before, for a conversation that has none.
+The search matches both, the title and what was asked.
+
+```
+  Resume a previous session
+
+  › 5m ago      Plan hiking trip to alps     ← its title
+    2h ago      ! cargo test                 ← no title: its first message
+```
+
+- **Read from the tail.** The listing reads each listed file's head for its
+  meta line and first message (`session::scan_head`), as it always has, and
+  then, through the same open file, its last `TITLE_REACH` bytes for its
+  newest title (`session::newest_title` through `tui::resume::title_in_tail`),
+  where the recorder keeps it — starting a byte earlier, so a title line
+  that starts right at the reach is kept. No file is read whole to list it:
+  at most 32 KiB more of each of the 200 files a picker lists, into one
+  buffer the listing reuses, read newest line first; only a line naming
+  `"thread_title"` is parsed, so the tool output around it is searched,
+  never tokenized.
+- **Cleaned** as a resumed title is (`thread_title::clean_title`), so a file
+  edited by hand cannot put a control sequence in the list. A newest record
+  that cleans to nothing names nothing, as it would on the rule.
+- **The row off.** With **Thread title** off the picker reads no titles and
+  lists first messages: no title is shown anywhere while it is off.
+- **Why the tail.** The newest title could be found by reading the whole
+  file — but the listing reads up to 200 files at every open, and usually
+  keeps to the first three lines of each (`docs/sessions/resume.md`). Codex keeps thread
+  names in an index of their own (`session_index.jsonl`): a second copy of
+  each name, which every path that writes one — a fork, a carried
+  conversation, a rewrite taking one back — would have to keep in step, a
+  copied rollout would leave behind, and every rename would grow. Here the
+  rollout stays the only record of its name, kept where a bounded read
+  finds it.
+- A file whose newest title lies further back than the reach — one a
+  development build wrote before the reach was kept — lists under its first
+  message until it is written again.
+- `/worktree`'s **Browse worktrees** names a checkout's newest conversation
+  the same way (`docs/sessions/worktree.md`).
 
 ## The offline demo
 
@@ -223,8 +283,9 @@ as a real backend never sends a refused prompt for one.
 
 `/settings` → **Thread title** (per directory, `docs/config/settings.md`),
 seeded for a run, and never saved, from `ALTER_ZERO_THREAD_TITLE`. Off, no
-request is sent and no title is shown; on again, the conversation's title is
-back if it is still the same conversation. The smoke suite pins it off
+request is sent and no title is shown, on the rule or in `/resume`; on
+again, the conversation's title is back if it is still the same
+conversation. The smoke suite pins it off
 (`scripts/smoke/lib.sh`), since a title on the rule would change every
 phase's composer row; phase 184 turns it on.
 
@@ -238,8 +299,11 @@ phase's composer row; phase 184 turns it on.
 | The seam: `ReplySource::spawn_thread_title`, defaulting to none; the clearance a turn hands out | `src/stream/source.rs`, `src/llm/backend.rs` |
 | The demo's title, and the prompt it never titles | `src/stream/dummy/title.rs`, `src/stream/dummy/mod.rs`, `src/stream/dummy/scenario.rs` |
 | The title, its round and its epoch on `App`; a taken-back message's withdrawal; the title recorded and restored | `src/app/thread_title.rs`, `src/app/turn.rs` |
-| The rollout record and its reader | `src/session.rs` (`thread_title_line`, `parse_thread_title`, `Rollout::title`) |
-| Writing it, and bringing it back | `src/tui/recorder.rs`, `src/tui/thread_title.rs` (`sync_rollout`), `src/tui/resume.rs`, `src/tui/bootstrap.rs`, `src/tui/worktree.rs` (`carry_conversation`) |
+| The rollout record and its reader | `src/session.rs` (`thread_title_line`, `parse_thread_title`, `Rollout::title`, `Rollout::title_reach`) |
+| Writing it, kept within reach of the end, and bringing it back | `src/tui/recorder.rs` (`end_with_title`), `src/tui/thread_title.rs` (`sync_rollout`), `src/tui/resume.rs`, `src/tui/bootstrap.rs`, `src/tui/worktree.rs` (`carry_conversation`) |
+| The title in `/resume`: the tail read and the name (pure) | `src/session.rs` (`TITLE_REACH`, `newest_title`, `SessionSummary::name`) |
+| …the listing's read, while the row is on | `src/tui/resume.rs` (`Titles`, `title_in_tail`, `read_title`), `src/tui/worktree.rs` (`conversation_of`) |
+| …the rows, the preview's session line, the search and the notices | `src/ui/resume_view.rs`, `src/app/resume.rs` (`matches_query`, `session_moved`), `src/ui/worktree_view.rs` |
 | Asking, cancelling and applying at the boundary | `src/tui/thread_title.rs`, `src/tui/turn.rs`, `src/tui/stream.rs`, `src/tui/actions.rs`, `src/tui/event_loop.rs`, `src/tui/bootstrap.rs` |
 | The label on the rule | `src/ui/live.rs` (`composer_rule_label`) |
 | The setting | `src/settings.rs`, `src/tui/config.rs` |
@@ -267,11 +331,30 @@ phase's composer row; phase 184 turns it on.
   the title recorded whatever the setting says.
 - `session::tests` — the record's line, the newest winning, a file without
   one, and the record invisible to the transcript and the other sidecars and
-  read by the one pass as by a pass of its own.
+  read by the one pass as by a pass of its own; the newest title's reach
+  measured by that pass; the tail read naming the newest title past the
+  records after it, stepping over the fragment a mid-file read starts in,
+  taking only a title record and cleaning it as a resume does, and naming
+  every fixture and mixed file as a resume names it; a session named by
+  its title, else its first message.
 - `cargo test --bin alter-zero recorder::` — a title appended once after its
   message and never creating a file, a rewrite writing the title the
   conversation has now, `/clear` starting untitled, an adopted title not
-  written again, and a fork carrying it into its own file.
+  written again, and a fork carrying it into its own file; the title the
+  last line of each write that carries it (a new file's first, an append, a
+  rewrite, a fork), written again by the write that would leave it out of
+  reach and by no write before — the listing's tail read finding it after
+  each — and an adopted title already out of reach written again.
+- `cargo test --bin alter-zero resume::` — a listed session named by the
+  title in its file's tail; a title line read when it starts right at the
+  reach, not a byte further back; a file that can't be read naming
+  nothing; `worktree::` — the browser's conversation by its title while
+  titles show, by its first message otherwise.
+- `app::tests::resume` — the search matching a title and what was asked; a
+  move's notice naming the session by its title. `ui::tests::resume_view` —
+  a titled session listed under its title in either density, an untitled
+  one under its first message, and the transcript preview naming it as its
+  row does.
 - `stream::tests::title` — the demo's titles through the real parse, its
   answer on the channel, none for a cancelled request or a refused prompt;
   `stream::tests::source` — a backend that cannot name a conversation shows
@@ -284,6 +367,7 @@ phase's composer row; phase 184 turns it on.
 - `scripts/smoke.sh 184` — the title arriving before the reply in the
   running app, kept across a follow-up, renamed by a new subject, one rollout
   record per change, back on the rule after `--continue` and kept by a
-  follow-up on its subject, gone after `/clear`; and carried into a new
-  worktree by `/worktree`'s Continue, on the rule as it lands and in the
-  copy's file.
+  follow-up on its subject, gone after `/clear`; `/resume` listing the
+  conversation under its title, found by its first message, and under its
+  first message once the row is off; and carried into a new worktree by
+  `/worktree`'s Continue, on the rule as it lands and in the copy's file.

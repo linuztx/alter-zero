@@ -3,8 +3,9 @@
 A port of openai/codex's `/resume`: every conversation is recorded to a
 JSONL "rollout" file as it happens, and the `/resume` slash command opens a
 full-screen picker of those saved sessions — a row each, its age then its
-first user message (two lines under Ctrl+O, the message over its age,
-directory and branch), type-to-search — whose Enter loads the chosen
+name: the conversation's thread title, or its first user message when it
+has none (two lines under Ctrl+O, the name over its age, directory and
+branch), type-to-search — whose Enter loads the chosen
 conversation back into the
 app (repainted inline, exactly as a resize repaints it) and appends the turns
 that follow to the *same* file. Codex sources: the `codex-rs/rollout` crate
@@ -146,8 +147,11 @@ overlay machinery.
   sat so a rewrite keeps it there) — and `"thread_title"`, the
   conversation's title on the composer's rule
   (`docs/screen/thread-title.md`: `session::thread_title_line`, written when
-  the title changes and after the meta and model lines when the file is
-  created or rewritten; the newest wins, `Rollout::title`).
+  the title changes, as the last line of whatever write carries it, and
+  again before more than `session::TITLE_REACH` (32 KiB) would lie past it,
+  so the listing finds it in the file's tail; the newest wins,
+  `Rollout::title`, and `Rollout::title_reach` says how far from the end it
+  starts).
 - The meta's `git` record is `{branch, repo}`, read from the checkout's own
   files when the recorder creates the file (`src/tui/git_info.rs`, never by
   running `git`): the nearest ancestor-or-self holding a `.git` entry, the
@@ -178,12 +182,23 @@ overlay machinery.
   message's text, whitespace flattened, `! ` prefix for shell) and
   `relative_age(secs)` (codex's `now`/`Ns ago`/`Nm ago`/`Nh ago`/`Nd ago`
   buckets). `SessionSummary { path, updated_secs, created_secs, cwd,
-  preview, id, branch, repo, archived }` is what the picker holds: both sort
-  keys as scan-frozen seconds-ago values (the displayed age is
+  preview, title, id, branch, repo, archived }` is what the picker holds:
+  both sort keys as scan-frozen seconds-ago values (the displayed age is
   `relative_age` of the active key's value), the meta line's recorded cwd
-  for the `Cwd` filter, its id and branch, the repository its `git` record
-  names for the `Repo` filter, and whether it was put away in the
-  `archived/` folder (the `Status` control's lists).
+  for the `Cwd` filter, the conversation's thread title, its id and branch,
+  the repository its `git` record names for the `Repo` filter, and whether
+  it was put away in the `archived/` folder (the `Status` control's lists).
+  `SessionSummary::name` is what the picker calls a session — its row, its
+  transcript preview's session line, the notice of a move: the title, or
+  the preview when it has none.
+- The title's read: `newest_title(tail, mid_file)` gives the newest
+  `thread_title` record in a rollout's tail, cleaned as a resumed title is
+  (`thread_title::clean_title`) — `None` for a tail without one, or whose
+  newest one cleans to nothing. It reads the lines newest first and parses
+  only one naming `"thread_title"`, until one parses as the record, so the
+  tool output around it is searched, never tokenized; it steps over a line
+  that isn't UTF-8, and with `mid_file` over the fragment it starts in, as
+  `recent_lines` does (`docs/screen/thread-title.md`).
 - `rollout_day_dir(name)` is the `YYYY/MM/DD` folder a rollout of that name
   is filed in — the date in its stamp, the inverse of `rollout_rel_path`'s
   folders, checked by `rollout_file_id`'s shape — where restoring an
@@ -232,7 +247,10 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   `selection_written` watermark — the checkpoint pattern): a changed
   selection flushes at the next `sync` as a new `model` line, the file's
   first write carries it right after the meta, and a rewrite re-emits the
-  current one (`docs/sessions/session-model.md`).
+  current one (`docs/sessions/session-model.md`). The title rides it the
+  same way, and the adopted file's newest one comes with how far from the
+  end it starts (`Rollout::title_reach`), so the recorder writes it again
+  before it leaves the listing's reach (`docs/screen/thread-title.md`).
 - The scan for the picker also lives here: walk `{root}` year/month/day dirs
   descending collecting candidates (bounded by `RESUME_WALK_CAP`), sort by
   mtime descending (codex's Updated sort) **before** capping the expensive
@@ -250,6 +268,18 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   It used to read the whole window — up to 210 lines or 2 MiB — and parse every
   record in it into history, tool outputs included, for each of up to 200
   files, to find one message.
+- Each listed session is named in the same pass, while the **Thread title**
+  row is on (`Titles::Read`): its file's last `session::TITLE_REACH` bytes
+  are read for its newest title, through the file the head scan opened and
+  into one buffer the whole listing reuses (`tui::resume::title_in_tail`,
+  through `session::newest_title`), where the recorder keeps it — starting a
+  byte earlier, as the expanded row's read does, so a title line that
+  starts right at the reach is kept. A file is still never read whole to
+  list it. With the row off (`Titles::Skip`) no title is read, and the rows
+  show first messages; `--continue`'s lookup and the worktree browser's
+  listing read none either, the browser naming only each checkout's newest
+  conversation (`read_title`, `docs/sessions/worktree.md`;
+  `docs/screen/thread-title.md`).
 
 ### State + keys (app/resume.rs)
 
@@ -259,7 +289,8 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   rows derive on demand (`ResumePicker::matches()` — the sessions of the
   active status, then the `Cwd`/`Repo`/`All` filter,
   then the query, case-insensitive (`matches_query`): a substring of its
-  preview or of the branch it began on, the start of its id (what
+  title, of its preview — what was asked, which a titled row no longer
+  shows — or of the branch it began on, the start of its id (what
   `--resume {id}` takes) once the query has four characters, or a
   substring of its cwd past the leading components every row left by the
   filter shares — then the active sort key's order), like the palette's
@@ -269,7 +300,7 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   id is matched by its start because ids are hex time stamps that share
   long runs of digits, so a short substring would find unrelated sessions.
   Each `SessionSummary` carries the id, branch and repository from its meta
-  line beside the cwd and preview. The
+  line beside the cwd, preview and title. The
   **Filter/Sort toolbar**: `ResumeFilter { Cwd (default), Repo, All }` —
   `Cwd` compares each session's recorded cwd to the picker's own (verbatim —
   both sides are the recorder's `Path::display` formatting); `Repo` lists
@@ -538,8 +569,10 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   Type to search                             ← or `Search: {query}`, or a
                                                refusal in red
 
-  › 5m ago      fix the wrap bug in ui.rs    ← a line a session, its age
-    2h ago      ! cargo test                   first, the selected one
+  › 5m ago      Fix wrap bug in ui           ← a line a session, its age
+    2h ago      ! cargo test                   first, then its title — or
+                                               its first message, without
+                                               one; the selected one
                                                tinted across the list
   …                                          ← or an empty state
 ─────────────────────────────── 1 / 3 · 100% ─
@@ -550,7 +583,7 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
 Ctrl+O's two-line rows, in place of those:
 
 ```
-  › fix the wrap bug in ui.rs                ← the selected session: both
+  › Fix wrap bug in ui                       ← the selected session: both
     5m ago      ⎇ main                         lines tinted across the list
 
     ! cargo test
@@ -590,7 +623,9 @@ Ctrl+O's two-line rows, in place of those:
   not, in the error colour, `…`-cut to the width.
 - **Rows** (`ResumeDensity::Dense`, the default). One line a session — the
   marker (`› `, spaces when unselected), the **active sort key's** age
-  padded to `RESUME_AGE_WIDTH` (12), the preview `…`-cut — with no blank
+  padded to `RESUME_AGE_WIDTH` (12), the session's name
+  (`SessionSummary::name`: its thread title, else its first message)
+  `…`-cut — with no blank
   rows between them, so the ages read down one column, a timeline of a
   list sorted by them, and a screen holds about three times as many as in
   two-line rows. Where the listed sessions ran in more than one directory,
@@ -603,7 +638,7 @@ Ctrl+O's two-line rows, in place of those:
   (`dense_cwd_column`). A list from one directory — the usual Cwd view —
   keeps every column for the title. Titles are the reply ink, the age dim.
 - **Two-line rows** (Ctrl+O, `ResumeDensity::Comfortable`): a blank row
-  between sessions. The first line is the marker and the preview, `…`-cut,
+  between sessions. The first line is the marker and the name, `…`-cut,
   with every column to itself. The second is the age, the directory — when
   the filter is `All` or the session ran elsewhere, as the repository's
   sessions from other directories do under `Repo`; under `Cwd` every row
@@ -797,14 +832,20 @@ Ctrl+O's two-line rows, in place of those:
   under every ceiling worth cutting at and every line limit, a meta after the
   message, blank and non-user messages, bad bytes, records it must parse
   whole to know, and mixed files — and a reader that fails the test if read
-  past the third line shows it stops there.
+  past the third line shows it stops there. The one pass measures the newest
+  title's reach as a pass of its own does, and `newest_title`, handed a
+  whole fixture or mixed file, names it as a resume does; over a tail it
+  finds the newest title past the records after it, steps over the
+  fragment a mid-file read starts in, takes only a title record (not a
+  message quoting one, a malformed record, bad bytes or a torn tail) and
+  cleans it; a session is named by its title, else its first message.
 - `app`: the `/resume` palette entry runs to `OpenResumePicker` idle and a
   `Toast(RESUME_BUSY_NOTICE)` mid-turn (2026-07-08; was `ErrorNotice`);
   `open_resume_picker` enters the view (and resets a
   primed backtrack) with the defaults (filter `Cwd`, sort `Updated`,
   focus `Filter`); picker keys — ↑/↓ and Ctrl+P/Ctrl+N wrap,
   PageUp/PageDown/Home/End, type-to-filter narrows and reseats the
-  selection, the search finding a session by its preview, its branch, the
+  selection, the search finding a session by its title, its preview, its branch, the
   start of its id (four characters or more) or the part of its cwd the
   listed rows don't all share, Backspace pops, a paste joins the query
   flattened, Esc clears-then-closes (keeping the session it had highlighted), Ctrl+C
@@ -833,7 +874,8 @@ Ctrl+O's two-line rows, in place of those:
   resume it, and an empty list asks for nothing; a moved session changes
   lists under its new path, the highlight keeping its row, takes its read
   excerpt along, lets a read still out for it go and hands back the next
-  read, and says where it went until the next key; a refusal shows until the
+  read, and says where it went, by its title when it has one, until the
+  next key; a refusal shows until the
   next key; Ctrl+T opens the highlighted
   session's transcript preview and asks for it (an empty list asks for
   nothing), the preview takes only the answer for its own session, scrolls
@@ -854,7 +896,9 @@ Ctrl+O's two-line rows, in place of those:
   default (age then title, the active sort key's age), the two-line rows
   (title over the active sort key's age and the branch; the directory under
   `All`, folded to `~` and front-cut in its column with the branch
-  surviving), the selection's tint under both lines within the list's
+  surviving), a titled session listed under its title in either density
+  and an untitled one under its first message, the selection's tint under
+  both lines within the list's
   margins, its accent bold title and lifted age, a cut title's `…`, the
   three empty states, the
   rule's ` n / total · pct% ` and its narrow forms, the centered window with
@@ -879,7 +923,7 @@ Ctrl+O's two-line rows, in place of those:
   the archived list and its
   three empty states, and the `ctrl+a` hint following the status and
   leaving an empty list; the transcript preview — the session's title over
-  its whole conversation, inset in the list's frame, a long output's
+  its whole conversation (its thread title, when it has one), inset in the list's frame, a long output's
   command pinned over a window deep in it, the window stopping at the end,
   the rule's percentage, the reading, unreadable and empty states, its gaps
   given up on a short screen, its hints narrowing, where a session
@@ -887,7 +931,11 @@ Ctrl+O's two-line rows, in place of those:
   its transcript, and a refused restore's reason in its session line, red,
   until the next key — and the `ctrl+t` hint, only over a list with rows. `wrap`: `ellipsize_start` keeps a tail by columns.
 - `tui::resume`: a listed session carries its meta line's id, branch and
-  repository; the picker reads the checkout it opened in — its repository
+  repository, and is named by the newest title in its file's tail once
+  named; the title is read only within `TITLE_REACH` of a file's end — a
+  line starting right at the reach kept, one a byte further back not — and
+  a file it can't open names nothing; the picker reads the checkout it
+  opened in — its repository
   as sessions record it and its top — and none outside one; the
   expanded row's read takes only a rollout's tail — a fragment it starts in
   dropped, a line it starts right at kept — and calls a file it can't open
@@ -940,6 +988,10 @@ Ctrl+O's two-line rows, in place of those:
   Ctrl+T with a narrowing back to 80 at once — whether it lands while the
   first read is out or after — shows the 80-column render; Esc is the list
   again, and Ctrl+T, Enter resume the session, repainted inline.
+  Phase 184 lists a conversation the running app titled under its title:
+  `/resume` shows the name it had on the rule, not its first message, and
+  the search still finds it by that message; relaunched with **Thread
+  title** off, the picker lists it by its first message.
   Phase 185 pages the picker: of thirty rollouts written by hand, an
   80×24 screen's list shows twelve once it has scrolled, so PgDn
   highlights the 13th, then the 25th (a fixed page of ten would reach the

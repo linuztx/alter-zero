@@ -67,7 +67,10 @@ Each row is a checkout: its directory, then what it has checked out (a branch,
 the first checkout the session is not in. The line under the rows gives the
 highlighted checkout's details: why it is missing or locked when git recorded a
 reason, the newest conversation recorded in it with its age, and how many
-commits only its detached HEAD reaches.
+commits only its detached HEAD reaches. A conversation goes by the name the
+`/resume` picker lists it under: its thread title, read from its file's tail
+while **Thread title** is on in `/settings`, or else its first message
+(`docs/screen/thread-title.md`).
 
 Enter opens the checkout's actions:
 

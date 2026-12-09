@@ -1,8 +1,10 @@
-//! Finding recorded sessions on disk: the `/resume` picker's listing, its
-//! archiving and restoring, the reads behind its expanded row and its
-//! transcript preview, and the `--resume {id}` / `--continue` lookups
-//! (`docs/sessions/resume.md`, `docs/cli/cli.md`) — and `/archive`'s move of
-//! the conversation being recorded (`docs/sessions/archive.md`).
+//! Finding recorded sessions on disk: the `/resume` picker's listing, the
+//! names its rows go by (each file's thread title, read from its tail:
+//! `docs/screen/thread-title.md`), its archiving and restoring, the reads
+//! behind its expanded row and its transcript preview, and the
+//! `--resume {id}` / `--continue` lookups (`docs/sessions/resume.md`,
+//! `docs/cli/cli.md`) — and `/archive`'s move of the conversation being
+//! recorded (`docs/sessions/archive.md`).
 //!
 //! The sessions root is a dated tree of rollout files
 //! (`{root}/YYYY/MM/DD/rollout-*.jsonl`), and the only hard problem here is
@@ -10,8 +12,11 @@
 //! So the scan is layered — a readdir-only walk newest-first
 //! ([`RESUME_WALK_CAP`] paths), an mtime sort, then head reads of only the
 //! newest [`RESUME_SCAN_CAP`] candidates, each bounded by
-//! [`RESUME_HEAD_LINES`]/[`RESUME_HEAD_BYTES`]. Nothing reads a whole file:
-//! that happens once, when a session is actually chosen.
+//! [`RESUME_HEAD_LINES`]/[`RESUME_HEAD_BYTES`], and — while titles show — a
+//! read of each listed one's last `session::TITLE_REACH` bytes for its name,
+//! through the file its head scan opened, into one buffer the listing
+//! reuses ([`title_in_tail`]). Nothing reads a whole file: that happens
+//! once, when a session is actually chosen.
 //!
 //! Eligibility is codex's — a session lists only if its head yields both a
 //! meta line and a first user message to preview, so a conversation that was
@@ -146,31 +151,67 @@ pub(crate) const RESUME_ARCHIVED_DIR: &str = "archived";
 /// head-read each `rollout-*.jsonl` for its meta line and first-user-message
 /// preview — files without both never list (codex's eligibility) — and stop
 /// considering files past [`RESUME_SCAN_CAP`]. `exclude` is the recorder's
-/// active file. Ages are humanized here and frozen (codex freezes its
-/// reference when the picker opens).
-pub(crate) fn list_sessions(root: Option<&Path>, exclude: Option<&Path>) -> Vec<SessionSummary> {
+/// active file; `titles` says whether each listed one is named by its thread
+/// title. Ages are humanized here and frozen (codex freezes its reference
+/// when the picker opens).
+pub(crate) fn list_sessions(
+    root: Option<&Path>,
+    exclude: Option<&Path>,
+    titles: Titles,
+) -> Vec<SessionSummary> {
     let Some(root) = root else {
         return Vec::new();
     };
-    summarize(rollout_candidates(root), exclude, false)
+    summarize(rollout_candidates(root), exclude, false, titles)
 }
 
 /// The sessions put away in the root's [`RESUME_ARCHIVED_DIR`], read the way
 /// [`list_sessions`] reads the dated folders, under the same caps, and
 /// marked archived — the `/resume` picker's `Archived` list.
-pub(crate) fn list_archived(root: Option<&Path>, exclude: Option<&Path>) -> Vec<SessionSummary> {
+pub(crate) fn list_archived(
+    root: Option<&Path>,
+    exclude: Option<&Path>,
+    titles: Titles,
+) -> Vec<SessionSummary> {
     let Some(root) = root else {
         return Vec::new();
     };
     let mut files = rollout_files_in(&root.join(RESUME_ARCHIVED_DIR));
     files.truncate(RESUME_WALK_CAP);
-    summarize(files, exclude, true)
+    summarize(files, exclude, true, titles)
+}
+
+/// Whether a listing names each session it lists by the thread title its
+/// file's tail records (`docs/screen/thread-title.md`): only one whose rows
+/// show it, while the **Thread title** row is on, reads the tails.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Titles {
+    /// Read each listed file's tail for its title ([`title_in_tail`]).
+    Read,
+    /// Leave every title `None`: no row shows one, so no tail is read.
+    Skip,
+}
+
+impl Titles {
+    /// [`Titles::Read`] while the **Thread title** row is `on`, which is
+    /// when the picker's rows go by titles.
+    pub(crate) const fn shown(on: bool) -> Self {
+        if on { Self::Read } else { Self::Skip }
+    }
 }
 
 /// The listing's per-file work over candidate `files`, less `exclude`:
 /// newest-modified first, the newest [`RESUME_SCAN_CAP`] head-read for a
-/// meta line and a preview, each found one summarized as `archived` or not.
-fn summarize(files: Vec<PathBuf>, exclude: Option<&Path>, archived: bool) -> Vec<SessionSummary> {
+/// meta line and a preview, each found one summarized as `archived` or not
+/// — and, as `titles` says, named by the title its tail records, read
+/// through the file the head scan opened into one buffer the whole listing
+/// reuses ([`title_in_tail`]).
+fn summarize(
+    files: Vec<PathBuf>,
+    exclude: Option<&Path>,
+    archived: bool,
+    titles: Titles,
+) -> Vec<SessionSummary> {
     // Order by mtime (newest-modified first — a resumed old session floats
     // back to the top, codex's Updated sort) BEFORE capping the expensive
     // head reads, so the cap can't cut a recently-touched old file.
@@ -189,6 +230,8 @@ fn summarize(files: Vec<PathBuf>, exclude: Option<&Path>, archived: bool) -> Vec
 
     let now = std::time::SystemTime::now();
     let mut sessions = Vec::new();
+    // One buffer for every file's tail, at most a tail long.
+    let mut tail = Vec::new();
     for (modified, path) in stamped {
         let Ok(file) = std::fs::File::open(&path) else {
             continue;
@@ -199,11 +242,15 @@ fn summarize(files: Vec<PathBuf>, exclude: Option<&Path>, archived: bool) -> Vec
         // have (docs/sessions/resume.md), where the whole head used to be read and
         // parsed into history for each of the files.
         let Some((meta, preview)) = session::scan_head(
-            std::io::BufReader::new(file),
+            std::io::BufReader::new(&file),
             RESUME_HEAD_LINES,
             RESUME_HEAD_BYTES,
         ) else {
             continue;
+        };
+        let title = match titles {
+            Titles::Read => title_in_tail(&file, &mut tail),
+            Titles::Skip => None,
         };
         let updated_secs = now.duration_since(modified).map_or(0, |age| age.as_secs());
         // The Created sort key comes from the meta line's session-start
@@ -222,6 +269,7 @@ fn summarize(files: Vec<PathBuf>, exclude: Option<&Path>, archived: bool) -> Vec
             created_secs,
             cwd: meta.cwd,
             preview,
+            title,
             id: meta.id,
             branch,
             repo,
@@ -528,6 +576,30 @@ fn read_excerpt_within(path: &Path, tail: u64) -> ResumeExcerpt {
     read().map_or(ResumeExcerpt::Unreadable, ResumeExcerpt::Read)
 }
 
+/// The thread title of the rollout open as `file`, from its last
+/// `session::TITLE_REACH` bytes, where the recorder keeps the newest one
+/// (`docs/screen/thread-title.md`): what the `/resume` picker lists a
+/// titled session under. The tail is read into `buf`, one buffer a whole
+/// listing reuses, and starts a byte earlier, so a title line starting
+/// right at the reach is kept: the skip of the fragment it starts in ends
+/// at that byte's newline ([`read_excerpt_within`]'s). `None` for a file
+/// never named, one whose newest title lies further back — written before
+/// the recorder kept it in reach — or one that cannot be read.
+fn title_in_tail(mut file: &std::fs::File, buf: &mut Vec<u8>) -> Option<String> {
+    let len = file.metadata().ok()?.len();
+    let start = len.saturating_sub(session::TITLE_REACH + 1);
+    file.seek(SeekFrom::Start(start)).ok()?;
+    buf.clear();
+    file.take(len - start).read_to_end(buf).ok()?;
+    session::newest_title(buf, start > 0)
+}
+
+/// [`title_in_tail`] of the rollout at `path`, for a reader with no listing
+/// around it — the worktree browser's one conversation per checkout.
+pub(crate) fn read_title(path: &Path) -> Option<String> {
+    title_in_tail(&std::fs::File::open(path).ok()?, &mut Vec::new())
+}
+
 /// The whole conversation of the rollout at `path`, rendered by `job` — the
 /// transcript preview's read, run on a worker (`docs/sessions/resume.md`).
 /// A picture whose file is gone since reserves no rows
@@ -564,9 +636,14 @@ impl Session<'_> {
     /// picker on the alternate screen, painted at once (the Ctrl+O
     /// no-black-flash pattern).
     pub(crate) fn open_resume_picker(&mut self) -> std::io::Result<()> {
-        // The archived ones wait for the Status control's first turn to them
-        // (`list_archived_sessions`).
-        let sessions = list_sessions(self.recorder.root(), self.recorder.active_path());
+        // Each under the name it had on the rule, while the row shows names
+        // (docs/screen/thread-title.md). The archived ones wait for the
+        // Status control's first turn to them (`list_archived_sessions`).
+        let sessions = list_sessions(
+            self.recorder.root(),
+            self.recorder.active_path(),
+            Titles::shown(self.app.settings().thread_title),
+        );
         // The picker's cwd seeds its default Cwd filter — the same display
         // formatting the recorder writes into each session's meta line.
         let cwd = self.cwd.display().to_string();
@@ -600,7 +677,11 @@ impl Session<'_> {
     /// list the archive here, as an open lists the dated folders, and hand
     /// it to the picker — whose expanded row may then need a read.
     pub(crate) fn list_archived_sessions(&mut self) {
-        let sessions = list_archived(self.recorder.root(), self.recorder.active_path());
+        let sessions = list_archived(
+            self.recorder.root(),
+            self.recorder.active_path(),
+            Titles::shown(self.app.settings().thread_title),
+        );
         // The listing's clock, which its ages count back from.
         let scanned_at = chrono::Utc::now().timestamp();
         if let Some(next) = self.app.set_archived_sessions(sessions, scanned_at) {
@@ -887,6 +968,7 @@ impl Session<'_> {
             usage,
             model: recorded_model,
             title,
+            title_reach,
             torn,
         } = rollout;
         let count = items.len();
@@ -930,6 +1012,7 @@ impl Session<'_> {
             recorded_model,
             model.honoured,
             title,
+            title_reach,
             lock,
         );
         self.record_session_model(false);
@@ -1214,12 +1297,78 @@ mod tests {
             session::item_line(&message, stamp)
         );
         std::fs::write(&path, text).expect("rollout");
-        let listed = list_sessions(Some(dir.path()), None);
+        let listed = list_sessions(Some(dir.path()), None, Titles::Skip);
         assert_eq!(listed.len(), 1, "{listed:?}");
         assert_eq!(listed[0].id, "id-7");
         assert_eq!(listed[0].branch.as_deref(), Some("feat/picker"));
         assert_eq!(listed[0].repo.as_deref(), Some("/repo/.git"));
         assert_eq!(listed[0].preview, "hello");
+    }
+
+    /// A listing that reads titles names each session by the newest title
+    /// its file's tail records — the name it had on the rule
+    /// (docs/screen/thread-title.md) — in the dated folders and the archive
+    /// alike, and what was asked stays its preview. One that skips them —
+    /// the **Thread title** row off, `--continue`'s, the worktree
+    /// browser's — names none.
+    #[test]
+    fn a_listed_session_is_named_by_the_title_in_its_tail() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let titled = |path: &Path, titles: &[&str]| {
+            let mut text = std::fs::read_to_string(path).expect("read");
+            for title in titles {
+                text.push_str(&session::thread_title_line(title, "t"));
+                text.push('\n');
+            }
+            std::fs::write(path, text).expect("titled");
+        };
+        let named = write_rollout(dir.path(), &dated("id-1"), "id-1");
+        titled(&named, &["Say hello", "World chess champion"]);
+        write_rollout(dir.path(), &dated("id-2"), "id-2");
+        let away = write_rollout(dir.path(), &archived("id-3"), "id-3");
+        titled(&away, &["Haiku about Rust"]);
+
+        let listed = list_sessions(Some(dir.path()), None, Titles::Read);
+        let names: Vec<&str> = listed.iter().map(SessionSummary::name).collect();
+        assert_eq!(names, ["hello from id-2", "World chess champion"]);
+        assert_eq!(listed[1].preview, "hello from id-1");
+        let archive = list_archived(Some(dir.path()), None, Titles::Read);
+        assert_eq!(archive.len(), 1, "{archive:?}");
+        assert_eq!(archive[0].title.as_deref(), Some("Haiku about Rust"));
+
+        let unnamed = list_sessions(Some(dir.path()), None, Titles::Skip);
+        assert_eq!(unnamed.len(), 2, "{unnamed:?}");
+        assert!(unnamed.iter().all(|session| session.title.is_none()));
+        let archive = list_archived(Some(dir.path()), None, Titles::Skip);
+        assert_eq!(archive.len(), 1, "{archive:?}");
+        assert_eq!(archive[0].title, None);
+    }
+
+    /// The listing reads a title only as far back as the recorder keeps
+    /// one: a line starting `session::TITLE_REACH` bytes from the end is
+    /// read whole, and one a byte further back is a fragment the read
+    /// starts inside.
+    #[test]
+    fn a_title_is_read_only_within_reach_of_the_files_end() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("rollout.jsonl");
+        let title = format!("{}\n", session::thread_title_line("Say hello", "t"));
+        let reach = usize::try_from(session::TITLE_REACH).expect("a small reach");
+        let filler = |len: usize| format!("{}\n", "x".repeat(len - 1));
+        let file = |after: usize| format!("{}{title}{}", filler(100), filler(after));
+        std::fs::write(&path, file(reach - title.len())).expect("write");
+        assert_eq!(read_title(&path).as_deref(), Some("Say hello"));
+        std::fs::write(&path, file(reach - title.len() + 1)).expect("write");
+        assert_eq!(read_title(&path), None, "out of reach");
+        // A file shorter than the reach is read whole.
+        std::fs::write(&path, &title).expect("write");
+        assert_eq!(read_title(&path).as_deref(), Some("Say hello"));
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_names_nothing() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        assert_eq!(read_title(&dir.path().join("gone.jsonl")), None);
     }
 
     /// A resumable rollout under `root` at `rel`: a meta line for `id` and a
@@ -1273,17 +1422,17 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         write_rollout(dir.path(), &dated("in-use"), "in-use");
         let put_away = write_rollout(dir.path(), &archived("put-away"), "put-away");
-        let listed = list_sessions(Some(dir.path()), None);
+        let listed = list_sessions(Some(dir.path()), None, Titles::Skip);
         assert_eq!(listed.len(), 1, "{listed:?}");
         assert_eq!(listed[0].id, "in-use");
         assert!(!listed[0].archived);
-        let listed = list_archived(Some(dir.path()), None);
+        let listed = list_archived(Some(dir.path()), None, Titles::Skip);
         assert_eq!(listed.len(), 1, "{listed:?}");
         assert_eq!(listed[0].id, "put-away");
         assert!(listed[0].archived);
         assert_eq!(listed[0].path, put_away);
-        assert!(list_archived(Some(dir.path()), Some(&put_away)).is_empty());
-        assert!(list_archived(None, None).is_empty());
+        assert!(list_archived(Some(dir.path()), Some(&put_away), Titles::Skip).is_empty());
+        assert!(list_archived(None, None, Titles::Skip).is_empty());
     }
 
     #[test]
@@ -1340,7 +1489,7 @@ mod tests {
         assert!(!path.exists(), "gone from its dated folder");
         assert_eq!(std::fs::read_to_string(&away).expect("moved"), text);
         // The picker lists it under Archived, as Ctrl+A would have left it.
-        let listed = list_archived(Some(dir.path()), None);
+        let listed = list_archived(Some(dir.path()), None, Titles::Skip);
         assert_eq!(listed.len(), 1, "{listed:?}");
         assert_eq!(listed[0].id, "mine");
         drop(lock);
@@ -1417,11 +1566,15 @@ mod tests {
         std::fs::create_dir_all(link.parent().expect("a folder")).expect("folder");
         // Up from the dated folder (`YYYY/MM/DD`) to the root, then down.
         std::os::unix::fs::symlink("../../../kept/linked.jsonl", &link).expect("symlink");
-        assert_eq!(list_sessions(Some(dir.path()), None).len(), 1, "listed");
+        assert_eq!(
+            list_sessions(Some(dir.path()), None, Titles::Skip).len(),
+            1,
+            "listed"
+        );
         let refused = archive_session(dir.path(), &link).expect_err("a relative link");
         assert!(refused.contains("relative link"), "{refused}");
         assert_eq!(
-            list_sessions(Some(dir.path()), None).len(),
+            list_sessions(Some(dir.path()), None, Titles::Skip).len(),
             1,
             "still listed"
         );
@@ -1437,9 +1590,17 @@ mod tests {
         std::fs::create_dir_all(link.parent().expect("a folder")).expect("folder");
         std::os::unix::fs::symlink(&file, &link).expect("symlink");
         let away = archive_session(dir.path(), &link).expect("archived");
-        assert_eq!(list_archived(Some(dir.path()), None).len(), 1, "listed");
+        assert_eq!(
+            list_archived(Some(dir.path()), None, Titles::Skip).len(),
+            1,
+            "listed"
+        );
         assert_eq!(restore_session(dir.path(), &away).expect("restored"), link);
-        assert_eq!(list_sessions(Some(dir.path()), None).len(), 1, "listed");
+        assert_eq!(
+            list_sessions(Some(dir.path()), None, Titles::Skip).len(),
+            1,
+            "listed"
+        );
     }
 
     #[test]
