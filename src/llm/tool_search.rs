@@ -8,15 +8,23 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde_json::{Map, Value, json};
 
-use super::tools::{ToolCallRequest, function_spec};
+use super::tools::{ToolCallRequest, ToolOutcome, function_spec};
 use crate::mcp::parse_wire_name;
 
 /// The search tool's wire name: one lowercase word, the task tools'
 /// convention.
 pub const TOOL_SEARCH_TOOL_NAME: &str = "toolsearch";
 
+/// The search tool's cell name: CamelCase, lowercasing back to the wire
+/// name, as the task tools' do.
+pub const TOOL_SEARCH_TOOL_DISPLAY: &str = "ToolSearch";
+
 /// The stable entry a generic wire calls a deferred tool through.
 pub const TOOL_CALL_TOOL_NAME: &str = "toolcall";
+
+/// The cell name of a `toolcall` that couldn't be unwrapped; one that was
+/// wears the name of the call it wrapped.
+pub const TOOL_CALL_TOOL_DISPLAY: &str = "ToolCall";
 
 /// The group the deferred built-in tools are listed under.
 pub const BUILTIN_GROUP: &str = "builtin";
@@ -46,6 +54,10 @@ const LISTING_HEADER: &str = "The following tools are deferred: their schemas ar
 
 /// The sentence the listing adds when it names an MCP tool.
 const LISTING_MCP_NAMES: &str = "An MCP tool's full name is mcp__<server>__<tool>.";
+
+/// What a `toolsearch` call with no query is answered with.
+const SEARCH_NEEDS_QUERY: &str =
+    "toolsearch needs a \"query\": \"select:<name>[,<name>…]\" or keywords.";
 
 /// BM25's term-frequency saturation and length normalization, the usual
 /// values.
@@ -469,6 +481,56 @@ pub fn listing_budget(window: Option<usize>) -> usize {
 #[must_use]
 pub fn should_defer(schema_tokens: usize, window: Option<usize>) -> bool {
     schema_tokens > window_share(window, DEFER_THRESHOLD_CAP)
+}
+
+/// The MCP specs a request offers, split (`docs/tools/tool-search.md` *When
+/// tools defer*): all of them loaded while their schemas, counted as they
+/// are sent, fit the budget the window allows ([`should_defer`]); past it
+/// none, and the catalog `toolsearch` loads them from.
+#[must_use]
+pub fn defer_mcp(specs: Vec<Value>, window: Option<usize>) -> (Vec<Value>, Catalog) {
+    let tokens: usize = specs
+        .iter()
+        .map(|spec| crate::tokens::estimate(&spec.to_string()))
+        .sum();
+    if should_defer(tokens, window) {
+        (Vec::new(), Catalog::new(specs))
+    } else {
+        (specs, Catalog::default())
+    }
+}
+
+/// A `toolsearch` call against `catalog` (`docs/tools/tool-search.md`
+/// *`toolsearch`*): the cell says what it loaded and the model reads
+/// [`result_text`], the schemas inline with `inline_schemas`. Nothing runs,
+/// so nothing asks: the `skill` tool's rule. A `max_results` the model sent
+/// as a string is read too, and anything else unreadable is the default.
+#[must_use]
+pub fn run_tool_search(
+    catalog: &Catalog,
+    call: &ToolCallRequest,
+    inline_schemas: bool,
+) -> ToolOutcome {
+    let arguments: Value = serde_json::from_str(call.arguments.trim()).unwrap_or(Value::Null);
+    let Some(query) = arguments
+        .get("query")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|query| !query.is_empty())
+    else {
+        return ToolOutcome::error(SEARCH_NEEDS_QUERY);
+    };
+    let max_results = arguments
+        .get("max_results")
+        .and_then(|value| {
+            value
+                .as_u64()
+                .or_else(|| value.as_str()?.trim().parse().ok())
+        })
+        .map_or(0, |asked| usize::try_from(asked).unwrap_or(usize::MAX));
+    let search = catalog.search(query, max_results);
+    let (display, context) = result_text(catalog, &search, inline_schemas);
+    ToolOutcome::ok(display).with_context(context)
 }
 
 /// The `toolsearch` tool's Chat Completions spec.
@@ -1117,5 +1179,101 @@ mod tests {
             context,
             "No tool loaded. The deferred tools are listed by name in the system reminder."
         );
+    }
+
+    // ===== the split and the tool's call (docs/tools/tool-search.md) =====
+
+    fn mcp_specs() -> Vec<Value> {
+        specs()
+            .into_iter()
+            .filter(|spec| crate::mcp::is_mcp_tool(spec["function"]["name"].as_str().unwrap_or("")))
+            .collect()
+    }
+
+    fn search_call(arguments: &str) -> ToolCallRequest {
+        ToolCallRequest {
+            id: "call_3".to_string(),
+            name: TOOL_SEARCH_TOOL_NAME.to_string(),
+            arguments: arguments.to_string(),
+        }
+    }
+
+    #[test]
+    fn mcp_schemas_within_the_budget_stay_loaded() {
+        let (loaded, deferred) = defer_mcp(mcp_specs(), None);
+        assert_eq!(loaded, mcp_specs());
+        assert!(deferred.is_empty());
+    }
+
+    #[test]
+    fn mcp_schemas_past_the_budget_all_defer() {
+        // A 1,000-token window holds 50 tokens of schemas: six tools
+        // outgrow it.
+        let (loaded, deferred) = defer_mcp(mcp_specs(), Some(1_000));
+        assert!(loaded.is_empty(), "{loaded:?}");
+        for spec in mcp_specs() {
+            let name = spec["function"]["name"].as_str().unwrap_or_default();
+            assert_eq!(deferred.get(name).map(|tool| &tool.spec), Some(&spec));
+        }
+    }
+
+    #[test]
+    fn the_budget_counts_the_schemas_as_they_are_sent() {
+        let specs = mcp_specs();
+        let tokens: usize = specs
+            .iter()
+            .map(|spec| crate::tokens::estimate(&spec.to_string()))
+            .sum();
+        let window = tokens * 100 / WINDOW_SHARE_PERCENT;
+        assert!(defer_mcp(specs.clone(), Some(window)).1.is_empty(), "at it");
+        assert!(
+            !defer_mcp(specs, Some(window - 100)).1.is_empty(),
+            "past it"
+        );
+    }
+
+    #[test]
+    fn a_search_call_loads_what_its_query_names_with_the_schemas_as_text() {
+        let catalog = catalog();
+        let outcome = run_tool_search(
+            &catalog,
+            &search_call(r#"{"query": "select:mcp__github__get_issue"}"#),
+            true,
+        );
+        assert!(outcome.ok);
+        assert_eq!(outcome.output, "Loaded 1 tool: get_issue");
+        let context = outcome.context.expect("the model reads the schema");
+        assert!(
+            context.contains("\"name\":\"mcp__github__get_issue\""),
+            "{context}"
+        );
+        assert!(context.contains("toolcall"), "{context}");
+    }
+
+    #[test]
+    fn a_search_call_keeps_to_its_max_results() {
+        let outcome = run_tool_search(
+            &catalog(),
+            &search_call(r#"{"query": "issue", "max_results": 1}"#),
+            true,
+        );
+        assert_eq!(
+            outcome.output.matches(", ").count(),
+            0,
+            "{}",
+            outcome.output
+        );
+        assert!(
+            outcome.output.starts_with("Loaded 1 tool: "),
+            "{}",
+            outcome.output
+        );
+    }
+
+    #[test]
+    fn a_search_call_without_a_query_is_refused_with_why() {
+        let outcome = run_tool_search(&catalog(), &search_call("{}"), true);
+        assert!(!outcome.ok);
+        assert!(outcome.output.contains("query"), "{}", outcome.output);
     }
 }

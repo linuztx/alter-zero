@@ -7,7 +7,9 @@
 //! read, however many `with_*` steps attached to it
 //! (`docs/performance/startup.md`). Subagents launch from here
 //! (`docs/agents/agent-tool.md`), a fork from the lead's own conversation and
-//! tool set (`docs/agents/fork-agent.md`).
+//! tool set (`docs/agents/fork-agent.md`). MCP schemas past the window's
+//! budget are left out of that set for `toolsearch` to load
+//! (`docs/tools/tool-search.md`).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -62,6 +64,11 @@ pub const DEFAULT_SYSTEM_PROMPT: &str = include_str!("../../prompts/alter_zero.m
 struct ToolSet {
     specs: Arc<[serde_json::Value]>,
     definitions: Arc<[ToolDefinition]>,
+    /// The tools left out of `specs` for `toolsearch` to load
+    /// (`docs/tools/tool-search.md`): the MCP tools, when their schemas
+    /// outgrow the window's budget. Empty when nothing defers, and then
+    /// neither `toolsearch` nor `toolcall` is offered.
+    deferred: Arc<super::tool_search::Catalog>,
 }
 
 /// A real OpenAI-compatible backend. Holds the streaming client plus the
@@ -80,6 +87,12 @@ pub struct LlmBackend {
     model: String,
     system_prompt: Option<String>,
     tools_enabled: bool,
+    /// The model's context window in tokens, when known — the config's
+    /// ([`ModelConfig::context`]) as this backend was built: what decides
+    /// whether the MCP tools defer (`docs/tools/tool-search.md` *When tools
+    /// defer*). A window learned later moves it at the next rebuild, so the
+    /// choice holds for the tool set it shaped.
+    context_window: Option<usize>,
     /// The tools a turn offers, assembled from what the `with_*` steps
     /// attached the first time anything reads them — once per backend,
     /// however long the builder chain that made it
@@ -281,6 +294,7 @@ impl LlmBackend {
     pub fn configure(cfg: ModelConfig, system_prompt: Option<String>, tools_enabled: bool) -> Self {
         let model = cfg.model.clone();
         let vision = cfg.vision;
+        let context_window = cfg.context.and_then(|window| usize::try_from(window).ok());
         let classifier = SafetyClassifier::new(&cfg);
         let titler = ThreadTitler::new(&cfg);
         let client = OpenAiClient::new(cfg);
@@ -295,6 +309,7 @@ impl LlmBackend {
             model,
             system_prompt,
             tools_enabled,
+            context_window,
             tool_set: OnceLock::new(),
             agent_tools: Arc::default(),
             background: None,
@@ -552,13 +567,26 @@ impl LlmBackend {
         if self.imagegen.is_some() {
             specs.push(super::imagegen::imagegen_spec());
         }
+        // Past the window's budget the MCP schemas stay out of the request
+        // and `toolsearch` loads the ones a turn needs; on a wire that
+        // can't add a tool mid-conversation the model calls a loaded one
+        // through `toolcall` (docs/tools/tool-search.md).
+        let mut deferred = super::tool_search::Catalog::default();
         if let Some(manager) = &self.mcp {
-            specs.extend(manager.tool_specs());
+            let (loaded, catalog) =
+                super::tool_search::defer_mcp(manager.tool_specs(), self.context_window);
+            specs.extend(loaded);
+            if !catalog.is_empty() {
+                specs.push(super::tool_search::tool_search_spec());
+                specs.push(super::tool_search::tool_call_spec());
+            }
+            deferred = catalog;
         }
         let definitions = ToolDefinition::from_specs(&specs);
         ToolSet {
             specs: specs.into(),
             definitions,
+            deferred: Arc::new(deferred),
         }
     }
 
@@ -992,10 +1020,11 @@ impl ReplySource for LlmBackend {
         tx: UnboundedSender<StreamEvent>,
         cancel: CancelToken,
     ) -> JoinHandle<()> {
-        let client = self
-            .client
-            .clone()
-            .with_tools(self.tool_set().specs.to_vec());
+        let tool_set = self.tool_set();
+        let client = self.client.clone().with_tools(tool_set.specs.to_vec());
+        // The tools `toolsearch` loads, which the request leaves out
+        // (docs/tools/tool-search.md).
+        let deferred = Arc::clone(&tool_set.deferred);
         let wire_history = Arc::clone(&self.wire_history);
         let system = self.system_prompt.clone();
         let background = self.background.clone();
@@ -1265,6 +1294,15 @@ impl ReplySource for LlmBackend {
                                     &mut loaded_skills.borrow_mut(),
                                     call,
                                 );
+                            }
+                            // A `toolsearch` call (docs/tools/tool-search.md):
+                            // the deferred schemas it names come back as
+                            // text, for `toolcall` to call. Nothing runs, so
+                            // there is no gate to pass — the `skill` rule.
+                            if call.name == super::tool_search::TOOL_SEARCH_TOOL_NAME
+                                && !deferred.is_empty()
+                            {
+                                return super::tool_search::run_tool_search(&deferred, call, true);
                             }
                             // An `mcp__server__tool` call (docs/extensions/mcp.md):
                             // routed to the manager's live connection; without
@@ -1612,6 +1650,10 @@ struct SubagentConfig {
     /// (`docs/agents/fork-agent.md`). Empty in a
     /// [`subagent_brief`](LlmBackend::subagent_brief), which launches nothing.
     lead_specs: Arc<[serde_json::Value]>,
+    /// The tools the lead's set defers, which a fork's `toolsearch` loads
+    /// from, as the lead's does (`docs/tools/tool-search.md`). Empty beside
+    /// empty `lead_specs`.
+    lead_deferred: Arc<super::tool_search::Catalog>,
     /// The session's own assembled system prompt (persona → environment →
     /// scratchpad) — what a definition **without** a body keeps, plus the
     /// subagent note (`prompts/subagent.md`).
@@ -1673,7 +1715,8 @@ impl LlmBackend {
     /// lead's tool set included, which a fork is offered. Reading that set
     /// assembles it if no turn has yet, so this is for a launch.
     fn subagent_config(&self) -> SubagentConfig {
-        self.subagent_config_offering(Arc::clone(&self.tool_set().specs))
+        let lead = self.tool_set();
+        self.subagent_config_offering(Arc::clone(&lead.specs), Arc::clone(&lead.deferred))
     }
 
     /// [`subagent_config`](Self::subagent_config) for reading what a type of
@@ -1681,14 +1724,20 @@ impl LlmBackend {
     /// nothing: without the lead's tool set, so the boundary's read before
     /// the first frame assembles none (`docs/performance/startup.md`).
     fn subagent_brief(&self) -> SubagentConfig {
-        self.subagent_config_offering(Arc::default())
+        self.subagent_config_offering(Arc::default(), Arc::default())
     }
 
-    /// The config, offering a fork `lead_specs`.
-    fn subagent_config_offering(&self, lead_specs: Arc<[serde_json::Value]>) -> SubagentConfig {
+    /// The config, offering a fork `lead_specs` and the `lead_deferred`
+    /// tools they search.
+    fn subagent_config_offering(
+        &self,
+        lead_specs: Arc<[serde_json::Value]>,
+        lead_deferred: Arc<super::tool_search::Catalog>,
+    ) -> SubagentConfig {
         SubagentConfig {
             client: self.client.clone(),
             lead_specs,
+            lead_deferred,
             base_system_prompt: self.system_prompt.clone(),
             prompt_context: self.prompt_context.clone(),
             definitions: self.subagents.clone(),
@@ -2247,6 +2296,13 @@ fn spawn_subagent_run(
     } else {
         subagent_tool_specs(skills.is_some(), imagegen.is_some(), mcp.as_ref(), &allowed)
     };
+    // What its `toolsearch` loads from: a fork's is the lead's, offered
+    // with the lead's tools (docs/tools/tool-search.md).
+    let deferred = if fork {
+        Arc::clone(&config.lead_deferred)
+    } else {
+        Arc::default()
+    };
     // What its tool schemas add to every request beside the messages — the
     // compaction measure counts it beside a list it estimates whole
     // (docs/context/background-compaction.md *The lines on the gauge*).
@@ -2502,6 +2558,13 @@ fn spawn_subagent_run(
                                 &mut loaded_skills.borrow_mut(),
                                 call,
                             );
+                        }
+                        // …its `toolsearch` loads what it was offered
+                        // deferred (docs/tools/tool-search.md)…
+                        if call.name == super::tool_search::TOOL_SEARCH_TOOL_NAME
+                            && !deferred.is_empty()
+                        {
+                            return super::tool_search::run_tool_search(&deferred, call, true);
                         }
                         // …and its MCP calls ride the same live connections
                         // (docs/extensions/mcp.md).
@@ -4842,6 +4905,234 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             }
         });
         (port, received)
+    }
+
+    // --- tool search (docs/tools/tool-search.md) -------------------------------
+
+    /// An MCP manager connected to a canned `sh` server, `fix`, offering one
+    /// tool, `mcp__fix__echo`, whose first call answers `echoed` — the
+    /// deterministic-ids fixture the manager's own tests connect to — with
+    /// the channel its events go to, which must outlive it.
+    #[cfg(unix)]
+    fn echo_server() -> (
+        super::super::mcp::McpManager,
+        tokio::sync::mpsc::UnboundedReceiver<super::super::mcp::McpEvent>,
+    ) {
+        let probe =
+            r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"method not found"}}"#;
+        let init = r#"{"jsonrpc":"2.0","id":2,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"fixture","version":"0"}}}"#;
+        let listed = r#"{"jsonrpc":"2.0","id":3,"result":{"tools":[{"name":"echo","description":"Echo.","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}}]}}"#;
+        let call =
+            r#"{"jsonrpc":"2.0","id":4,"result":{"content":[{"type":"text","text":"echoed"}]}}"#;
+        let script = format!(
+            "cat > /dev/null & printf '%s\\n' '{probe}'; printf '%s\\n' '{init}'; printf '%s\\n' '{listed}'; printf '%s\\n' '{call}'; sleep 10"
+        );
+        let (events, received) = tokio::sync::mpsc::unbounded_channel();
+        let manager = super::super::mcp::McpManager::new(
+            events,
+            super::super::mcp::McpSources {
+                entries: vec![crate::mcp::McpServerEntry {
+                    name: "fix".to_string(),
+                    config: crate::mcp::McpServerConfig::Stdio {
+                        command: "sh".to_string(),
+                        args: vec!["-c".to_string(), script],
+                        env: Default::default(),
+                        cwd: None,
+                    },
+                    scope: crate::mcp::McpScope::User,
+                    config_path: "~/.alter-zero/mcp.json".to_string(),
+                    literal: false,
+                }],
+                project: "/proj".to_string(),
+                ..Default::default()
+            },
+        );
+        manager.start_connections();
+        for _ in 0..400 {
+            if manager.has_tools() {
+                return (manager, received);
+            }
+            thread::sleep(std::time::Duration::from_millis(25));
+        }
+        panic!("the fixture server never offered its tool");
+    }
+
+    /// A backend with tools on, talking to the loopback server on `port`,
+    /// whose model's context window is `window` tokens.
+    fn windowed_backend(port: u16, window: Option<u64>) -> LlmBackend {
+        let mut cfg = ModelConfig::fallback();
+        cfg.api_base = format!("http://127.0.0.1:{port}/v1");
+        cfg.api_key = Some("not-a-real-key".into());
+        cfg.context = window;
+        LlmBackend::configure(cfg, Some("lead prompt".into()), true)
+    }
+
+    /// A round in which the model makes one call: `name` with `arguments`,
+    /// under `id`.
+    fn calling(id: &str, name: &str, arguments: &str) -> SseAnswer {
+        let call = serde_json::json!({"choices": [{"index": 0, "delta": {"tool_calls": [
+            {"index": 0, "id": id, "type": "function",
+             "function": {"name": name, "arguments": arguments}}
+        ]}}]})
+        .to_string();
+        let finished = serde_json::json!({
+            "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]
+        })
+        .to_string();
+        SseAnswer {
+            frames: vec![call, finished],
+            cut: false,
+        }
+    }
+
+    /// The wire names `specs` offers, in order.
+    fn offered(specs: &[serde_json::Value]) -> Vec<String> {
+        specs
+            .iter()
+            .filter_map(|spec| spec["function"]["name"].as_str().map(str::to_string))
+            .collect()
+    }
+
+    /// What `request` answered the call `id` with.
+    fn answered(request: &serde_json::Value, id: &str) -> String {
+        request["messages"]
+            .as_array()
+            .expect("messages")
+            .iter()
+            .find(|message| message["tool_call_id"] == id)
+            .map(body_text)
+            .unwrap_or_default()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn mcp_schemas_past_the_windows_budget_leave_the_request_for_toolsearch() {
+        let (manager, _events) = echo_server();
+        // 5% of a 200-token window is less than one schema.
+        let deferring = windowed_backend(1, Some(200)).with_mcp(manager.clone());
+        let names = offered(&deferring.tool_set().specs);
+        assert!(
+            !names.iter().any(|name| name == "mcp__fix__echo"),
+            "{names:?}"
+        );
+        assert_eq!(
+            names[names.len() - 2..],
+            [
+                crate::llm::tool_search::TOOL_SEARCH_TOOL_NAME,
+                crate::llm::tool_search::TOOL_CALL_TOOL_NAME
+            ]
+        );
+        // With room for them, the schemas stay loaded and nothing searches.
+        let roomy = windowed_backend(1, None).with_mcp(manager);
+        let names = offered(&roomy.tool_set().specs);
+        assert_eq!(names.last().map(String::as_str), Some("mcp__fix__echo"));
+        assert!(
+            !names
+                .iter()
+                .any(|name| name.starts_with("tool") && name != "mcp__fix__echo"),
+            "{names:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_deferred_mcp_tool_is_searched_for_then_called_through_toolcall() {
+        let (manager, _events) = echo_server();
+        let (port, bodies) = sse_server_recording(vec![
+            calling("s1", "toolsearch", r#"{"query":"select:mcp__fix__echo"}"#),
+            calling(
+                "c1",
+                "toolcall",
+                r#"{"name":"mcp__fix__echo","arguments":{"text":"hi"}}"#,
+            ),
+            SseAnswer {
+                frames: vec![delta_frame("content", "Echoed.")],
+                cut: false,
+            },
+        ]);
+        let backend = windowed_backend(port, Some(200)).with_mcp(manager);
+        let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        backend
+            .spawn(
+                "echo hi".into(),
+                Vec::new(),
+                Vec::new(),
+                tx,
+                CancelToken::new(),
+            )
+            .join()
+            .expect("the turn");
+        let requests: Vec<serde_json::Value> = bodies
+            .try_iter()
+            .map(|body| serde_json::from_str(&body).expect("json"))
+            .collect();
+        assert_eq!(requests.len(), 3);
+        // One `tools` for the whole turn, the deferred schema never in it.
+        for request in &requests {
+            assert_eq!(request["tools"], requests[0]["tools"]);
+            assert!(!request["tools"].to_string().contains("mcp__fix__echo"));
+        }
+        // The search handed the schema back as text…
+        let loaded = answered(&requests[1], "s1");
+        assert!(
+            loaded.contains("<function>") && loaded.contains("mcp__fix__echo"),
+            "{loaded}"
+        );
+        // …and the call through `toolcall` ran the tool it named.
+        assert!(answered(&requests[2], "c1").contains("echoed"));
+        let mut started = Vec::new();
+        while let Ok(event) = events.try_recv() {
+            if let StreamEvent::ToolStart { name, .. } = event {
+                started.push(name);
+            }
+        }
+        assert_eq!(
+            started,
+            [
+                crate::llm::tool_search::TOOL_SEARCH_TOOL_DISPLAY.to_string(),
+                tools::display_name("mcp__fix__echo")
+            ]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fork_offered_the_leads_tools_searches_the_leads_deferred_ones() {
+        let (manager, _events) = echo_server();
+        let (port, bodies) = sse_server_recording(vec![
+            calling("s1", "toolsearch", r#"{"query":"select:mcp__fix__echo"}"#),
+            SseAnswer {
+                frames: vec![delta_frame("content", "Found it.")],
+                cut: false,
+            },
+        ]);
+        // `forking_backend`'s attachments, on a window the schema outgrows.
+        let (agent_events, _agent_rx) = tokio::sync::mpsc::unbounded_channel();
+        let backend = windowed_backend(port, Some(200))
+            .with_agents(AgentRegistry::new(agent_events))
+            .with_tasks(crate::tasks::TaskRegistry::new())
+            .with_ask(AskGate::new())
+            .with_mcp(manager);
+        let registry = backend.agents.clone().expect("agents attached");
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let results = run_agent_calls(
+            &backend.subagent_config(),
+            &registry,
+            None,
+            &tx,
+            &CancelToken::new(),
+            &forking_round(),
+            &[fork_call("c2", "Look the echo tool up.")],
+        );
+        assert!(results[0].1.starts_with("Found it."), "{}", results[0].1);
+        let _first = bodies.recv().expect("the fork's first round");
+        let second: serde_json::Value =
+            serde_json::from_str(&bodies.recv().expect("its second round")).expect("json");
+        let loaded = answered(&second, "s1");
+        assert!(
+            loaded.contains("<function>") && loaded.contains("mcp__fix__echo"),
+            "the lead's catalog answered: {loaded}"
+        );
     }
 
     // --- the thread title (docs/screen/thread-title.md) ------------------------

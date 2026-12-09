@@ -1214,7 +1214,9 @@ a scripted `sh` stdio server, `std::net::TcpListener` HTTP servers):
 The backend follows the skills pattern:
 
 - `LlmBackend::with_mcp(manager)` (gated on `tools_enabled`) attaches the
-  manager, and the tool set ends with `manager.tool_specs()`. The set is
+  manager, and the tool set ends with `manager.tool_specs()`. Past the
+  window's budget those schemas stay out of the request, and `toolsearch`
+  loads the ones a turn needs (`docs/tools/tool-search.md`). The set is
   assembled the first time the backend's tools are read, not as the
   handles attach (`assemble_tool_set`, `docs/performance/startup.md`), so it
   holds the servers' tools as they stood then: a change after the boundary

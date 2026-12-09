@@ -119,7 +119,9 @@ A fork runs like any agent, with these differences:
 - **The lead's tools.** It is offered the lead's exact tool set
   (`SubagentConfig::lead_specs`, the backend's assembled `ToolSet` shared by
   handle), not `subagent_tool_specs`. The tools array is part of the prefix a
-  provider caches, and a fork offered a different set would miss it.
+  provider caches, and a fork offered a different set would miss it. When
+  the lead's MCP tools are deferred, its `toolsearch` loads from the lead's
+  catalog (`SubagentConfig::lead_deferred`, `docs/tools/tool-search.md`).
 - **The lead's refusals.** What it is offered is not all it may do. The
   executor refuses, as recoverable errors, what belongs to the lead: launching
   an agent (the `run_agents` closure, as for every agent), the agent

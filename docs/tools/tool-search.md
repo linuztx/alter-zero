@@ -2,13 +2,17 @@
 
 **Status: being built.** The pure core is in `src/llm/tool_search.rs`: the
 catalog, the query and its ranking, the listing and its budget, the deferral
-threshold, the two specs and the `toolcall` unwrap. The agent loop unwraps a
-`toolcall`, and the record replays it wrapped (*Permissions, hooks and the
-record*); nothing offers the two tools yet. The rest of the page records the
-design chosen after comparing four harnesses' deferred tools (*How the
-harnesses do it*). Each of the *Open questions* is
-settled by a live request before the code that depends on it lands, and the
-page becomes the feature's reference as the code does.
+threshold, the two specs, the search call and the `toolcall` unwrap. The
+lead's MCP tools defer past the budget, on every wire the generic way:
+`toolsearch` answers with the schemas as text, a call goes through
+`toolcall`, and the agent loop unwraps it, the record replaying it wrapped
+(*Permissions, hooks and the record*). A fork searches the lead's catalog.
+Still to come: the listing in the reminder, fresh subagents' split, the
+native loading on Anthropic and Responses, the companions, and the setting.
+The rest of the page records the design chosen after comparing four
+harnesses' deferred tools (*How the harnesses do it*). Each of the *Open
+questions* is settled by a live request before the code that depends on it
+lands, and the page becomes the feature's reference as the code does.
 
 Every request carries every offered tool's full schema
 (`LlmBackend::assemble_tool_set`), so a session with big MCP servers pays for
@@ -213,12 +217,15 @@ arguments as it always does, and the permission gate asks as it always does.
 - **Below it**, one search round would cost more than the schemas, so they
   stay loaded. For comparison, codex defers always and Claude Code past 10%
   of the window.
-- **When the check runs.** It runs when the session's first request is built
-  and holds for the session.
-  - If the session defers, a server that connects later is deferred as well,
-    so its schemas never touch the cached `tools`.
-  - If it doesn't, the server is loaded as today, and the next prefix
-    rebuild checks again.
+- **When the check runs.** It runs when the backend assembles its tool set
+  (`LlmBackend::assemble_tool_set`), against the window the backend was
+  built with: at the first request, and again after each rebuild, which an
+  MCP change, a `/model` switch or a setting brings.
+  - If the session defers, a server that connects later is deferred as well:
+    more schemas only grow the count, so they never touch the cached `tools`.
+  - If it doesn't, the server is loaded as today, and the rebuild its
+    connection brings checks again.
+  - A window learned after the build counts from the next rebuild.
 
 **A server can pin its choice** in `mcp.json`:
 
@@ -431,8 +438,8 @@ goes at the frontier.
 | what | where |
 | --- | --- |
 | the catalog of deferred specs, BM25 ranking, `select:` and `+word`, the listing and its budget, the two specs, the unwrap | `src/llm/tool_search.rs` (built) |
-| the split into loaded and deferred | `LlmBackend::assemble_tool_set` and `subagent_tool_specs` (`src/llm/backend.rs`) |
-| routing a `toolsearch` call | beside `is_skill_tool` and `is_mcp_tool`, in the lead's and the subagent's execute closures (`src/llm/backend.rs`) |
+| the split into loaded and deferred | `tool_search::defer_mcp`, called by `LlmBackend::assemble_tool_set` (built) and `subagent_tool_specs` (`src/llm/backend.rs`) |
+| routing a `toolsearch` call | `tool_search::run_tool_search`, beside `is_skill_tool` and `is_mcp_tool` in the lead's and the subagent's execute closures, a fork's over `SubagentConfig::lead_deferred` (`src/llm/backend.rs`, built) |
 | unwrapping `toolcall` | `llm::agent::run_agent`, before `hooks.pre_tool_use` (built) |
 | a call's `via_toolcall` | `RoundCall` (`src/stream/event.rs`), stamped on `ToolCall` by `App::start_tool_batch` and `AgentRun`, replayed by `context::record_calls`, kept by `session::ToolRecord` (built) |
 | a result's loads | a `loads` field on `ToolOutcome` (`src/llm/tools.rs`), carried by `StreamEvent::ToolAnswered` to `ToolCall` (`src/app/tools.rs`), the rollout and `ChatMessage` |
