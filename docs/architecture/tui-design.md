@@ -254,8 +254,8 @@ page — is drawn in the composer's place.
 - **Modals** — the permission prompt, the ask modal: one builder for rows
   and the cursor's seat; the two queue behind each other.
 - **Pagers** — Ctrl+O, Ctrl+D, `/resume`, `/diff`: a spaced-capitals title
-  (`T R A N S C R I P T`) or the page's title, a body that scrolls (Ctrl+O
-  marks past its end with `~`), hint rows at the foot.
+  (`T R A N S C R I P T`) or the page's title, a body that scrolls (Ctrl+O and
+  Ctrl+D fill past its end with `~`, `TOOL_VIEW_FILL`), hint rows at the foot.
 
 ### Short terminals and long pages
 
@@ -263,13 +263,16 @@ page — is drawn in the composer's place.
   hidden top **flows** into scrollback (`ui::view_flow`), signed on its rows,
   or on what it is of if it ticks between keys (`FlowSign::Frozen`). While a
   page flows, commits wait (AGENTS.md invariant 4).
-- A page whose choice sits near its top **sheds rows before it would flow**
-  (`model_view::first_page_that_fits`): descriptions to one row, then
-  description, preview and counter go and the list becomes
-  `COMPACT_LIST_ROWS` between `↑`/`↓` overflow slots
-  (`model_view::compact_page_with_header`), then the header, then the
-  `compact_page` ladder down to the search line alone — or, on a page with no
-  search line, its title in that seat.
+- A page **sheds rows before it would flow** where its family does
+  (`model_view::first_page_that_fits`): the pickers, the boxed and info
+  pages, `/secrets`, `/worktree`, the startup review and the open-elsewhere
+  notice. A picker's descriptions go to one row, then description, preview
+  and counter go and the list becomes `COMPACT_LIST_ROWS` between `↑`/`↓`
+  overflow slots (`model_view::compact_page_with_header`), then the header,
+  then the `compact_page` ladder (`COMPACT_RUNGS`) down to the search line
+  alone — or, on a page with no search line, its title in that seat.
+  `/hooks`, `/mcp`, `/export`, `/archive` and the ↓ manager don't shed; they
+  flow.
 - A page that opens on the first frame (the startup review, the
   open-elsewhere notice) never flows — a purge rebuild then would wipe the
   terminal's own scrollback — so it sheds.
@@ -309,10 +312,14 @@ it.
 - Typing filters a search-line picker; a page without one binds letters
   (`c` copy, `r` refresh, `x` stop) only to what it shows.
 - Esc clears a search first, then goes back one screen, then closes; a modal
-  takes it as no. Ctrl+C closes a page and never quits from one (the startup
-  review, before the session runs, is the exception).
-- Ctrl+O and Ctrl+D reach their overlays over a modal and an info page
-  (`App::on_key_overlay_toggle`), and the return repaints byte for byte.
+  takes it as no. The ↓ manager's details page closes on Esc and goes back
+  on ← (`docs/tools/background.md`).
+- Ctrl+C closes a page rather than quit; the permission prompt takes it as
+  Esc. Two quit: the startup review opened at startup, and the
+  open-elsewhere notice.
+- Ctrl+O and Ctrl+D reach their overlays over a modal, an info page and the
+  open-elsewhere notice (`App::on_key_overlay_toggle`), and the return
+  repaints byte for byte.
 - The page returns an `Action` for the boundary to run; it starts no work
   itself, and using it mid-turn leaves the turn running.
 
@@ -485,9 +492,8 @@ Code that breaks a rule above. Fix it when you touch it; never cite it.
 - `HOOKS_EMPTY` and the pagers' empty lines (`TOOL_VIEW_EMPTY`) end on a
   period.
 - Comments that lag: `ToolStatus::Running` says blue, `BG_MARKER` calls
-  itself the resume picker's `❯`, the `/login` code says `✓` where the row
-  shows `✔`, and `docs/rendering/theme.md` says only `/skills` among the
-  filter pickers has a title.
+  itself the resume picker's `❯`, and the `/login` code says `✓` where the
+  row shows `✔`.
 
 ## Keeping this page true
 

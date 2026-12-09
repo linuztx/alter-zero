@@ -265,13 +265,14 @@ before changing anything a user sees. The rules that drift first:
   height, between rules that hug it (`assert_frame_hugs_content`): a title in
   the title dress (`ui::header::page_title_line`) over a dim line saying what
   a choice changes, blocks one blank row apart, detail under the list, and the
-  hint last, in its family's dialect. On a short terminal it sheds rows
-  before it would flow (`model_view::first_page_that_fits`), and otherwise
-  flows its top into scrollback (`docs/architecture/view-flow.md`). Without
-  text entry it hides the cursor but keeps its seat.
+  hint last, in its family's dialect. On a short terminal it sheds rows the
+  way its family does (`model_view::first_page_that_fits`) and flows its top
+  into scrollback when it still doesn't fit (`docs/architecture/view-flow.md`).
+  Without text entry it hides the cursor but keeps its seat.
 - **A page owns every key**: ↑/↓ move and wrap, Enter acts, a digit picks,
   Esc clears the search, then goes back, then closes; Ctrl+C closes a page
-  and never quits from one (the startup review aside).
+  rather than quit (only the startup review and the open-elsewhere notice
+  quit).
 - **Words**: sentence case; no closing period on a title, row, hint or toast;
   under way reads `Running…`, settled reads in the past tense; name the
   negative and the fix.
