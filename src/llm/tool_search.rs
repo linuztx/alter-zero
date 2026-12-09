@@ -159,9 +159,11 @@ pub fn is_deferrable_builtin(name: &str) -> bool {
     ) || super::tools::is_agent_companion(name)
 }
 
-/// Whether a tool is deferred once tool search is on.
-fn is_deferred_name(name: &str) -> bool {
-    crate::mcp::is_mcp_tool(name) || is_deferrable_builtin(name)
+/// Whether a tool is deferred once tool search is on: every MCP tool, and
+/// the follow-up built-ins only where the wire loads them itself, since a
+/// result that names one loads it there for free (`native_loads`).
+fn is_deferred_name(name: &str, native: Option<NativeWire>) -> bool {
+    crate::mcp::is_mcp_tool(name) || (native.is_some() && is_deferrable_builtin(name))
 }
 
 /// The tool set split in two: what every request sends whole, and what it
@@ -175,13 +177,19 @@ pub struct Plan {
     pub deferred: Vec<Value>,
 }
 
-/// Split `specs` under `mode`, for a model whose window is `window` tokens.
+/// Split `specs` under `mode`, for a model whose window is `window` tokens
+/// and whose wire loads deferred tools itself where `native` names it.
 /// `auto` counts only the MCP tools against [`AUTO_WINDOW_PERCENT`] of the
 /// window, at most [`AUTO_MAX_TOKENS`] (all of it when the window is
-/// unknown): the follow-up built-ins ride tool search once it is on, and
-/// never turn it on.
+/// unknown): the follow-up built-ins ride tool search once it is on, on a
+/// native wire only, and never turn it on.
 #[must_use]
-pub fn plan(specs: Vec<Value>, mode: Mode, window: Option<usize>) -> Plan {
+pub fn plan(
+    specs: Vec<Value>,
+    mode: Mode,
+    window: Option<usize>,
+    native: Option<NativeWire>,
+) -> Plan {
     let on = match mode {
         Mode::Off => false,
         Mode::On => true,
@@ -205,7 +213,7 @@ pub fn plan(specs: Vec<Value>, mode: Mode, window: Option<usize>) -> Plan {
     }
     let (deferred, mut eager): (Vec<Value>, Vec<Value>) = specs
         .into_iter()
-        .partition(|spec| spec_name(spec).is_some_and(is_deferred_name));
+        .partition(|spec| spec_name(spec).is_some_and(|name| is_deferred_name(name, native)));
     if !deferred.is_empty() {
         eager.push(search_spec());
         eager.push(call_spec());
@@ -1298,7 +1306,12 @@ mod tests {
     #[test]
     fn off_keeps_every_tool_eager() {
         let specs = vec![tool("bash", "Run"), tool("mcp__gh__list_issues", "List")];
-        let plan = plan(specs.clone(), Mode::Off, Some(1_000));
+        let plan = plan(
+            specs.clone(),
+            Mode::Off,
+            Some(1_000),
+            Some(NativeWire::Messages),
+        );
         assert_eq!(plan.eager, specs);
         assert!(plan.deferred.is_empty());
     }
@@ -1315,7 +1328,7 @@ mod tests {
             tool("askuserquestion", "Ask"),
             tool("mcp__gh__list_issues", "List"),
         ];
-        let plan = plan(specs, Mode::On, None);
+        let plan = plan(specs, Mode::On, None, Some(NativeWire::Messages));
         assert_eq!(
             names(&plan.eager),
             [
@@ -1335,10 +1348,44 @@ mod tests {
         assert_eq!(plan.eager[5], call_spec());
     }
 
+    /// On the bridge a deferred follow-up costs a search and a wrapped call
+    /// each time it is first needed, and no result loads it: the few hundred
+    /// tokens its schema saves are not worth that, so it stays sent.
+    #[test]
+    fn on_the_bridge_only_the_mcp_tools_defer() {
+        let specs = vec![
+            tool("bash", "Run"),
+            tool("bashwait", "Wait"),
+            tool("agentsend", "Send"),
+            tool("tasklist", "List"),
+            tool("imagegen", "Draw"),
+            tool("mcp__gh__list_issues", "List"),
+        ];
+        let plan = plan(specs, Mode::On, None, None);
+        assert_eq!(
+            names(&plan.eager),
+            [
+                "bash",
+                "bashwait",
+                "agentsend",
+                "tasklist",
+                "imagegen",
+                TOOL_SEARCH_NAME,
+                TOOL_CALL_NAME
+            ]
+        );
+        assert_eq!(names(&plan.deferred), ["mcp__gh__list_issues"]);
+
+        let builtins_only = vec![tool("bash", "Run"), tool("bashwait", "Wait")];
+        let plan = super::plan(builtins_only.clone(), Mode::On, None, None);
+        assert_eq!(plan.eager, builtins_only);
+        assert!(plan.deferred.is_empty());
+    }
+
     #[test]
     fn on_with_nothing_to_defer_offers_no_search() {
         let specs = vec![tool("bash", "Run"), tool("read", "Read")];
-        let plan = plan(specs.clone(), Mode::On, None);
+        let plan = plan(specs.clone(), Mode::On, None, Some(NativeWire::Messages));
         assert_eq!(plan.eager, specs);
         assert!(plan.deferred.is_empty());
     }
@@ -1349,10 +1396,20 @@ mod tests {
         let tokens = tokens_of(&mcp);
         let specs = vec![tool("bash", "Run"), tool("bashwait", "Wait"), mcp];
 
-        let on = plan(specs.clone(), Mode::Auto, Some(tokens * 10));
+        let on = plan(
+            specs.clone(),
+            Mode::Auto,
+            Some(tokens * 10),
+            Some(NativeWire::Messages),
+        );
         assert_eq!(names(&on.deferred), ["bashwait", "mcp__gh__list_issues"]);
 
-        let off = plan(specs.clone(), Mode::Auto, Some(tokens * 10 + 10));
+        let off = plan(
+            specs.clone(),
+            Mode::Auto,
+            Some(tokens * 10 + 10),
+            Some(NativeWire::Messages),
+        );
         assert_eq!(off.eager, specs);
         assert!(off.deferred.is_empty());
     }
@@ -1364,7 +1421,12 @@ mod tests {
             mcp_tool_of("bashsend", 600),
             mcp_tool_of("agentoutput", 600),
         ];
-        let plan = plan(specs.clone(), Mode::Auto, Some(100));
+        let plan = plan(
+            specs.clone(),
+            Mode::Auto,
+            Some(100),
+            Some(NativeWire::Messages),
+        );
         assert_eq!(plan.eager, specs);
     }
 
@@ -1378,23 +1440,44 @@ mod tests {
             mcp_tool_of("mcp__gh__b", 6_000),
         ];
         assert_eq!(
-            names(&plan(large, Mode::Auto, Some(1_000_000)).deferred),
+            names(
+                &plan(
+                    large,
+                    Mode::Auto,
+                    Some(1_000_000),
+                    Some(NativeWire::Messages)
+                )
+                .deferred
+            ),
             ["mcp__gh__a", "mcp__gh__b"]
         );
         let small = vec![mcp_tool_of("mcp__gh__a", 6_000)];
-        assert!(plan(small, Mode::Auto, Some(1_000_000)).deferred.is_empty());
+        assert!(
+            plan(
+                small,
+                Mode::Auto,
+                Some(1_000_000),
+                Some(NativeWire::Messages)
+            )
+            .deferred
+            .is_empty()
+        );
     }
 
     #[test]
     fn auto_with_an_unknown_window_uses_the_fallback() {
         let small = vec![mcp_tool_of("mcp__gh__a", AUTO_MAX_TOKENS / 2)];
-        assert!(plan(small, Mode::Auto, None).deferred.is_empty());
+        assert!(
+            plan(small, Mode::Auto, None, Some(NativeWire::Messages))
+                .deferred
+                .is_empty()
+        );
         let large = vec![
             mcp_tool_of("mcp__gh__a", AUTO_MAX_TOKENS / 2),
             mcp_tool_of("mcp__gh__b", AUTO_MAX_TOKENS / 2 + 10),
         ];
         assert_eq!(
-            names(&plan(large, Mode::Auto, None).deferred),
+            names(&plan(large, Mode::Auto, None, Some(NativeWire::Messages)).deferred),
             ["mcp__gh__a", "mcp__gh__b"]
         );
     }

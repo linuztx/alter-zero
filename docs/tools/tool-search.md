@@ -60,7 +60,8 @@ ones, sent by name.
   their number is unbounded, and the model reaches for them because the user
   asked about their subject — a cue the catalog's names answer.
 - **The follow-up built-ins**, which only make sense after another tool's
-  result points at them:
+  result points at them — **on a native wire only** (*Native loading*),
+  where that result loads them:
 
   | tool | tokens | what points the model at it |
   | --- | --- | --- |
@@ -84,10 +85,22 @@ ones, sent by name.
   reason: a model working through a checklist calls it every few steps.
 
 The follow-up built-ins **ride** tool search; they never turn it on by
-themselves. Once the model already has the search tool for an MCP server,
-deferring them costs nothing new; with no server, the bridge, its catalog
-and its round trips would buy back under 1.5k tokens, and the weakest
-models are the ones that stumble on a bridge.
+themselves. With no server, the bridge, its catalog and its round trips
+would buy back under 1.5k tokens, and the weakest models are the ones that
+stumble on a bridge.
+
+And they defer only **where the wire loads them itself**
+(`tool_search::native_wire`; the plan's `native`). There a `bash` result
+that leaves a session running loads `bashwait` with it, so deferring costs
+no search. On the bridge nothing but a search loads a tool, so each
+follow-up would cost a `toolsearch` round and a wrapped call the first time
+a session needed it, to save a few hundred tokens a request, and hermes'
+A/B above shows what a deferred tool costs a weak model. There the
+follow-ups stay in the request and only the MCP tools defer; `on` with no
+server then defers nothing. A provider that refuses native
+loading steps its requests down to the bridge (*When a wire refuses*), but
+the set it was planned with stands: its follow-ups stay deferred, reached
+by a search, until the backend is next rebuilt.
 
 ## When it is on
 
@@ -384,8 +397,9 @@ specs, the answer, the unwrap and its failures. The seam is covered where it
 lives: `llm::agent::tests` (a bridged call reaches the hooks, the gate and
 the cell unwrapped), `app::tests::tools` (the record keeps the wrapper),
 `context::tests` (the replay sends it back), `llm::backend::tests` (the set
-defers the follow-up built-ins and offers the two tools; the library sends
-everything) and `settings::tests` (the row cycles and saves).
+defers the follow-up built-ins and offers the two tools on a native wire,
+keeps them on the bridge; the library sends everything) and
+`settings::tests` (the row cycles and saves).
 
 Native loading: `llm::tool_search::` also covers the gate (each model
 family and host), the loads (a search's names, a follow-up named once and
@@ -396,11 +410,13 @@ refused request down and keeps the step; `llm::backend::` hands the lead's
 and a fork's client the deferred set.
 
 End to end, `tests/headless.rs`'s
-`tool_search_names_a_follow_up_tool_and_runs_it_through_the_bridge` runs the
-binary with `ALTER_ZERO_TOOL_SEARCH=on` against a stand-in provider whose
-model searches `select:bashlist`, then calls it through `toolcall`: the
-first request offers the two tools and not `bashlist`, the reminder names
-it, the search answers with its schema, the call runs as `bashlist`, the
-next request replays `toolcall` as written, and the tool set never changes.
+`tool_search_names_an_mcp_tool_and_runs_it_through_the_bridge` runs the
+binary with `ALTER_ZERO_TOOL_SEARCH=on`, a user MCP server that is an `sh`
+script answering by id, and a stand-in Chat Completions provider whose
+model searches `select:mcp__stub__echo`, then calls it through `toolcall`:
+the first request offers the two tools and `bashlist` (the bridge keeps the
+follow-ups) but not `echo`, the reminder names it, the search answers with
+its schema, the call reaches the server, the next request replays
+`toolcall` as written, and the tool set never changes.
 Smoke phase `152-mcpsetting` searches `/settings` for `mcp`, which the
 **Tool search** row's description matches too.

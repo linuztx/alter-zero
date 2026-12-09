@@ -216,6 +216,12 @@ impl OpenAiClient {
         self
     }
 
+    /// The wire this client's requests load deferred tools on themselves —
+    /// `None`, the bridge.
+    pub(crate) const fn native_wire(&self) -> Option<NativeWire> {
+        self.native_wire
+    }
+
     /// How far down refusals have stepped this provider's native loading.
     pub(crate) fn native_level(&self) -> NativeLevel {
         NativeLevel::from(self.native_level.load(Ordering::Relaxed))

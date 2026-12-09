@@ -585,8 +585,15 @@ impl LlmBackend {
         }
         // Tool search (docs/tools/tool-search.md): what the plan defers stays
         // home, named in the catalog the boundary renders and loaded by
-        // `toolsearch`; the request carries the rest and the two tools.
-        let plan = super::tool_search::plan(specs, self.tool_search, self.context_window);
+        // `toolsearch`; the request carries the rest and the two tools. The
+        // follow-up built-ins defer only where the client's wire loads them
+        // itself.
+        let plan = super::tool_search::plan(
+            specs,
+            self.tool_search,
+            self.context_window,
+            self.client.native_wire(),
+        );
         let definitions = ToolDefinition::from_specs(&plan.eager);
         ToolSet {
             specs: plan.eager.into(),
@@ -4214,10 +4221,19 @@ mod tests {
         assert!(ReplySource::deferred_tools(&backend).is_empty());
     }
 
+    /// A model whose wire loads deferred tools itself: OpenAI's Responses
+    /// API with a model past its floor.
+    fn native_config() -> ModelConfig {
+        let mut cfg = ModelConfig::fallback();
+        cfg.wire_api = super::super::WireApi::Responses;
+        cfg.model = "gpt-5.5".to_string();
+        cfg
+    }
+
     #[test]
     fn tool_search_keeps_the_follow_up_tools_home_and_offers_the_two() {
         let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
-        let backend = LlmBackend::configure(ModelConfig::fallback(), None, true)
+        let backend = LlmBackend::configure(native_config(), None, true)
             .with_agents(AgentRegistry::new(events))
             .with_tasks(crate::tasks::TaskRegistry::new())
             .with_tool_search(super::super::tool_search::Mode::On, None);
@@ -4246,9 +4262,27 @@ mod tests {
         assert_eq!(ReplySource::tool_definitions(&backend).len(), names.len());
     }
 
+    /// The fallback's Chat Completions wire loads nothing itself, so no
+    /// result could load a follow-up: they stay in the request, and with no
+    /// MCP server there is nothing to defer.
+    #[test]
+    fn on_the_bridge_tool_search_leaves_the_follow_ups_in_the_request() {
+        let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let backend = LlmBackend::configure(ModelConfig::fallback(), None, true)
+            .with_agents(AgentRegistry::new(events))
+            .with_tasks(crate::tasks::TaskRegistry::new())
+            .with_tool_search(super::super::tool_search::Mode::On, None);
+        let names = tool_names(&backend);
+        for sent in ["bashwait", "agentsend", "taskget", "tasklist"] {
+            assert!(names.contains(&sent.to_string()), "{sent} is sent");
+        }
+        assert!(!names.contains(&"toolsearch".to_string()), "{names:?}");
+        assert!(ReplySource::deferred_tools(&backend).is_empty());
+    }
+
     #[test]
     fn turning_tool_search_on_rebuilds_the_set() {
-        let backend = LlmBackend::configure(ModelConfig::fallback(), None, true);
+        let backend = LlmBackend::configure(native_config(), None, true);
         let before = tool_names(&backend);
         let backend = backend.with_tool_search(super::super::tool_search::Mode::On, Some(200_000));
         assert_ne!(tool_names(&backend), before);

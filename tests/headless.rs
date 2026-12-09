@@ -873,12 +873,12 @@ fn chat_reply(body: &str) -> String {
             0 => call(
                 "call_search",
                 "toolsearch",
-                serde_json::json!({"query": "select:bashlist"}),
+                serde_json::json!({"query": "select:mcp__stub__echo"}),
             ),
             1 => call(
                 "call_bridge",
                 "toolcall",
-                serde_json::json!({"name": "bashlist", "arguments": {}}),
+                serde_json::json!({"name": "mcp__stub__echo", "arguments": {"text": "hi"}}),
             ),
             _ => vec![
                 serde_json::json!({"choices": [{"delta": {"content": "Done."}}]}),
@@ -1182,21 +1182,56 @@ fn the_system_prompt_tells_the_model_it_runs_headless() {
 
 // ===== tool search (docs/tools/tool-search.md) =====
 
-/// What makes the stand-in's model load `bashlist` with `toolsearch`, then
-/// call it through `toolcall`.
+/// What makes the stand-in's model load the stub server's `echo` with
+/// `toolsearch`, then call it through `toolcall`.
 const SEARCH: &str = "HEADLESS_SEARCH";
 
 /// A logged chat request's messages.
+#[cfg(unix)]
 fn messages(body: &str) -> Vec<serde_json::Value> {
     let request: serde_json::Value = serde_json::from_str(body).expect("a JSON request");
     request["messages"].as_array().cloned().unwrap_or_default()
 }
 
+/// A user MCP server named `stub` with one tool, `echo`: an `sh` script
+/// that answers the connect sequence and the first call by id, as
+/// `llm::mcp::manager`'s fixture does — the modern probe (1) refused, the
+/// legacy `initialize` (2), `tools/list` (3) and the call (4) — then reads
+/// until the session closes its stdin. The user's own servers are not
+/// reviewed (`docs/config/config-review.md`), so a headless run starts it.
+#[cfg(unix)]
+fn stub_mcp_server(world: &World) {
+    let lines = [
+        r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"method not found"}}"#,
+        r#"{"jsonrpc":"2.0","id":2,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"stub","version":"0"}}}"#,
+        r#"{"jsonrpc":"2.0","id":3,"result":{"tools":[{"name":"echo","description":"Echo a text back.","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}}]}}"#,
+        r#"{"jsonrpc":"2.0","id":4,"result":{"content":[{"type":"text","text":"echoed"}]}}"#,
+    ];
+    let script = format!(
+        "printf '%s\\n' {}; exec cat > /dev/null",
+        lines
+            .iter()
+            .map(|line| format!("'{line}'"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    );
+    let config = serde_json::json!({
+        "mcpServers": {"stub": {"command": "sh", "args": ["-c", script]}}
+    });
+    std::fs::write(world.dir("cfg").join("mcp.json"), config.to_string()).expect("mcp.json");
+}
+
+/// On a wire that loads nothing itself (the stand-in speaks Chat
+/// Completions), an MCP tool is named in the reminder, loaded by
+/// `toolsearch` and run through `toolcall`, while the follow-up built-ins
+/// stay in the request.
+#[cfg(unix)]
 #[test]
-fn tool_search_names_a_follow_up_tool_and_runs_it_through_the_bridge() {
+fn tool_search_names_an_mcp_tool_and_runs_it_through_the_bridge() {
     let world = World::new("search");
+    stub_mcp_server(&world);
     let stand_in = StandIn::start();
-    let mut command = world.command(&["-p", SEARCH]);
+    let mut command = world.command(&["-p", "--permission-mode", "master", SEARCH]);
     stand_in.configure(&world, &mut command);
     let out = command
         .env("ALTER_ZERO_TOOL_SEARCH", "on")
@@ -1207,18 +1242,18 @@ fn tool_search_names_a_follow_up_tool_and_runs_it_through_the_bridge() {
     let chats = stand_in.chat_requests();
     assert_eq!(chats.len(), 3, "search, call, answer: {chats:#?}");
 
-    // The first request sends the two tools and names the deferred one in
-    // the reminder instead of sending its schema.
+    // The first request sends the two tools and the follow-ups, and names
+    // the MCP tool in the reminder instead of sending its schema.
     let offered = offered_tools(&chats[0]);
-    for tool in ["bash", "toolsearch", "toolcall"] {
+    for tool in ["bash", "bashlist", "toolsearch", "toolcall"] {
         assert!(offered.iter().any(|name| name == tool), "{offered:?}");
     }
     assert!(
-        !offered.iter().any(|name| name == "bashlist"),
+        !offered.iter().any(|name| name.contains("echo")),
         "{offered:?}"
     );
     assert!(user_says(&chats[0], "Deferred tools"), "{}", chats[0]);
-    assert!(user_says(&chats[0], "bashlist"), "{}", chats[0]);
+    assert!(user_says(&chats[0], "echo"), "{}", chats[0]);
 
     // The search answers with the schema, at the frontier.
     let searched = messages(&chats[1]);
@@ -1226,21 +1261,16 @@ fn tool_search_names_a_follow_up_tool_and_runs_it_through_the_bridge() {
     assert_eq!(answer["role"], "tool");
     let schema = answer["content"].to_string();
     assert!(
-        schema.contains("<functions>") && schema.contains("bashlist"),
+        schema.contains("<functions>") && schema.contains("mcp__stub__echo"),
         "{schema}"
     );
 
-    // The bridged call ran as `bashlist`, and is replayed as the model
+    // The bridged call ran as the MCP tool, and is replayed as the model
     // wrote it; the request's tool set never changed.
     let called = messages(&chats[2]);
     let result = called.last().expect("the call's answer");
     assert_eq!(result["role"], "tool");
-    assert!(
-        result["content"]
-            .to_string()
-            .contains("No sessions are running"),
-        "{result}"
-    );
+    assert!(result["content"].to_string().contains("echoed"), "{result}");
     let replayed = called
         .iter()
         .rev()

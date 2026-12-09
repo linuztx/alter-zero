@@ -28,9 +28,10 @@ release heading when a version is cut.
   transcript still see the real tool. With GitHub's MCP server and every
   toolset on, the tool definitions each request carries drop from about
   29,500 tokens to about 4,500, which leaves a local model room to work and
-  makes a request the prompt cache can't serve much cheaper. While it is on,
-  the rarely needed built-ins — the follow-ups to a background shell, an
-  agent or the task list, and `imagegen` — are named instead of sent too.
+  makes a request the prompt cache can't serve much cheaper. While it is on
+  with a provider that loads tools itself, the rarely needed built-ins —
+  the follow-ups to a background shell, an agent or the task list, and
+  `imagegen` — are named instead of sent too.
   The `/settings` **Tool search** row (`auto`, `on`, `off`) and
   `ALTER_ZERO_TOOL_SEARCH` choose when it applies (`docs/tools/tool-search.md`).
 - **Alter Zero runs natively on Windows ARM64.** Releases include an ARM64 ZIP

@@ -88,7 +88,7 @@ under `"projects"` in the files above.
 | Skills | `true` | `false` | Offer the agent your skills |
 | MCP | `true` | `false` | Connect your MCP servers |
 | Image generation | `true` | `false` | Offer image generation, which needs a ChatGPT sign-in |
-| Tool search | `auto` | `on`, `off` | Send MCP tools and rarely needed ones by name, loading each when the agent needs it; `auto` does once MCP tools would take a tenth of the context window or 10,000 tokens ([Tool search](../tools/tool-search.md)) |
+| Tool search | `auto` | `on`, `off` | Send MCP tools by name, and rarely needed built-in ones where the provider loads tools itself, loading each when the agent needs it; `auto` does once MCP tools would take a tenth of the context window or 10,000 tokens ([Tool search](../tools/tool-search.md)) |
 | Temperature | `default` | `0.0`, `0.3`, `0.5`, `0.7`, `1.0` | Sampling temperature; `default` sends none |
 | Max tool calls | `0` | `5`, `10`, `20`, `50`, `100` | Stop a turn after this many tool calls; `0` means no limit |
 | Ask timeout | `10m` | `5m`, `20m`, `30m`, `1h`, `never` | How long a question from the agent waits for you |

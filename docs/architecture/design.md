@@ -696,7 +696,8 @@ an installer.
   tokens, whichever is less (`auto`, the
   `/settings` **Tool search** row's default) the request sends their names
   in the `<system-reminder>`'s last section, with the follow-up built-ins
-  (the shell, agent and task follow-ups, `imagegen`), and two plain tools:
+  (the shell, agent and task follow-ups, `imagegen`) on a wire that loads
+  tools itself, and two plain tools:
   `toolsearch` answers with schemas at the frontier, `toolcall` carries a
   call the agent loop unwraps before hooks, the gate, the classifier and the
   cell read it. Plain function tools on every wire; the record keeps the
