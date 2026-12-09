@@ -58,8 +58,8 @@ install finds the other `az` and leaves it alone too.
 | Message | What to do |
 | --- | --- |
 | `This installer does not run on native Windows` | [Use the PowerShell installer](installation.md#install-on-windows), or run the shell installer inside WSL |
-| `Could not download alter-zero-…-x86_64-pc-windows-msvc.zip` | Check that the release includes a Windows x64 ZIP. Older releases may not have one |
-| `Could not create SSL/TLS secure channel` | The installer needs an HTTPS connection to GitHub with TLS 1.2 or newer. Check your Windows TLS settings or [download the ZIP in your browser](installation.md#windows-x64) |
+| `Could not download alter-zero-…-pc-windows-msvc.zip` | Check that the release includes a ZIP for your Windows architecture (x64 or ARM64). Older releases may not have one |
+| `Could not create SSL/TLS secure channel` | The installer needs an HTTPS connection to GitHub with TLS 1.2 or newer. Check your Windows TLS settings or [download the ZIP in your browser](installation.md#windows-zips) |
 | `this Linux uses musl, and the release build needs glibc` | [Build from source](installation.md#build-from-source) |
 | `glibc 2.NN is older than the 2.35 the release build needs` | Build from source, or use a newer distribution |
 | `no SHA-256 tool found` | Install `sha256sum`, `shasum` or `openssl` |

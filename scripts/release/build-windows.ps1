@@ -1,15 +1,21 @@
 # Build and verify the native Windows release ZIP (docs/distribution/release.md).
 [CmdletBinding()]
-param([string]$Dist)
+param([string]$Dist, [string]$Target)
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 if (-not $Dist) { $Dist = Join-Path $root 'dist' }
 $distDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Dist)
-$target = 'x86_64-pc-windows-msvc'
 
 Push-Location -LiteralPath $root
 try {
+    if (-not $Target) {
+        $Target = rustc --print host-tuple
+        if ($LASTEXITCODE -ne 0) { throw 'Could not determine the Rust host target' }
+    }
+    if ($Target -cnotin 'x86_64-pc-windows-msvc', 'aarch64-pc-windows-msvc') {
+        throw "Unsupported Windows release target '$Target'. Use x86_64-pc-windows-msvc or aarch64-pc-windows-msvc."
+    }
     $metadata = cargo metadata --format-version 1 --no-deps --locked | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0) { throw 'cargo metadata failed' }
     $manifest = $metadata.packages | Where-Object { $_.manifest_path -eq (Join-Path $root 'Cargo.toml') }
@@ -19,22 +25,27 @@ try {
 
     # A downloaded executable must not need the Visual C++ Redistributable.
     # Keep the static CRT flag local to this build and to this target.
-    $priorFlags = $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS
+    $flagsVar = 'CARGO_TARGET_' + $Target.ToUpperInvariant().Replace('-', '_') + '_RUSTFLAGS'
+    $priorFlags = [Environment]::GetEnvironmentVariable($flagsVar)
     try {
-        $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = "$priorFlags -Ctarget-feature=+crt-static".Trim()
-        cargo build --profile dist --locked --target $target
-        if ($LASTEXITCODE -ne 0) { throw 'Windows release build failed' }
+        [Environment]::SetEnvironmentVariable($flagsVar, "$priorFlags -Ctarget-feature=+crt-static".Trim())
+        cargo build --profile dist --locked --target $Target
+        if ($LASTEXITCODE -ne 0) { throw "Windows release build failed for $Target" }
     } finally {
-        $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = $priorFlags
+        if ($null -eq $priorFlags) {
+            Remove-Item -LiteralPath "Env:$flagsVar"
+        } else {
+            [Environment]::SetEnvironmentVariable($flagsVar, $priorFlags)
+        }
     }
 } finally {
     Pop-Location
 }
 
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
-$stem = "$name-v$version-$target"
+$stem = "$name-v$version-$Target"
 $exe = "$name.exe"
-$program = Join-Path $metadata.target_directory "$target/dist/$exe"
+$program = Join-Path $metadata.target_directory "$Target/dist/$exe"
 $scratch = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString())
 New-Item -ItemType Directory -Path $scratch | Out-Null
 try {

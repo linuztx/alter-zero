@@ -44,7 +44,7 @@ Close Alter Zero and rerun the [PowerShell installer](installation.md#install-on
 if you used it. It replaces `alter-zero.exe` and makes `az.exe` again from
 the new copy; replace `alter-zero.exe` by hand instead and `az` can go on
 starting the old version until you delete `az.exe` or rerun the installer.
-If you installed by hand, [verify the new x64 ZIP](installation.md#windows-x64)
+If you installed by hand, [verify the new ZIP for your architecture](installation.md#windows-zips)
 and replace `alter-zero.exe` with the extracted copy. There is no native
 `alter-zero update`. For a source install, run `git pull` and
 `cargo install --locked --path .` in the checkout instead.
@@ -96,7 +96,7 @@ For a script install in a directory only root can write, such as
 | --- | --- |
 | Linux/macOS script or archive | `az update`, or run the install line again |
 | Windows PowerShell installer | Close Alter Zero, then [run the install line again](installation.md#install-on-windows) |
-| Windows ZIP | [Verify and extract the newer ZIP](installation.md#windows-x64), then replace `alter-zero.exe` |
+| Windows ZIP | [Verify and extract the newer ZIP](installation.md#windows-zips), then replace `alter-zero.exe` |
 | npm | `npm install -g @linuztx/alter-zero@latest` |
 | pnpm, Yarn or Bun | `pnpm add -g @linuztx/alter-zero@latest`, `yarn global add @linuztx/alter-zero@latest` or `bun add -g @linuztx/alter-zero@latest` |
 | The AUR | Your AUR helper, such as `yay -Syu` |
@@ -126,8 +126,8 @@ launch:
 | Installed with | Install a particular version |
 | --- | --- |
 | Linux/macOS installer | `ALTER_ZERO_VERSION=v0.20.0 sh -c "$(curl -fsSL https://raw.githubusercontent.com/linuztx/alter-zero/main/install.sh)"` |
-| Windows PowerShell installer | Set `$env:ALTER_ZERO_VERSION` to a tag that includes a Windows ZIP, then [rerun the installer](installation.md#install-on-windows) |
-| Windows ZIP | [Download and verify the ZIP](installation.md#windows-x64) from the desired tag, if that release has one |
+| Windows PowerShell installer | Set `$env:ALTER_ZERO_VERSION` to a tag with a ZIP for your architecture, then [rerun the installer](installation.md#install-on-windows) |
+| Windows ZIP | [Download and verify the ZIP for your architecture](installation.md#windows-zips) from the desired tag, if that release has one |
 | npm | `npm install -g @linuztx/alter-zero@0.20.0` |
 | The container | `docker/build.sh --version v0.20.0`, then `docker/run.sh --replace` |
 | Source | `git checkout v0.20.0`, then `cargo install --path .` |

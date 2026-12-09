@@ -35,8 +35,8 @@ make npm refuse an unsupported platform (Windows, a 32-bit CPU) at install
 time instead of at first run. The packages are built from the **same
 verified Unix archives** the GitHub release carries (`docs/distribution/release.md`),
 so an npm install, `install.sh` and `alter-zero-bin` all run one binary. The
-Windows x64 ZIP is a GitHub release asset only; `npm` verifies it as part of
-`dist/` but never stages a package from it.
+Windows x64 and ARM64 ZIPs are GitHub release assets only; `npm` verifies them
+as part of `dist/` but never stages packages from them.
 
 The names are Node's own words for the platform — `process.platform` and
 `process.arch` — because those are what the `os`/`cpu` fields are written in
@@ -44,8 +44,8 @@ and what the launcher looks the package up by. `scripts/release/lib.sh`'s
 `npm_platform` maps each npm target to its name, the launcher's `PLATFORMS`
 maps the name back, and `npm/package.json` names one optional dependency per
 npm target. The launcher's tests and release selftest hold all three together;
-the latter checks that the Windows ZIP is the only release asset without a
-matching npm package.
+the latter checks that the Windows ZIPs are the only release archives without
+matching npm packages.
 
 ## Why platform packages
 
@@ -313,7 +313,7 @@ published is skipped.
   `download` from `release_server.py`, the stand-in github.com — with curl
   and with wget only, refusing an unpublished version, a checksum that does
   not match, a path in `SHA256SUMS` and a directory that is not empty — and
-  a five-target fixture release with a Windows ZIP. Only the Unix archives
+  a six-target fixture release with both Windows ZIPs. Only the Unix archives
   are staged for npm. The test rehearses the packages, publishes them to
   `scripts/release/npm_registry.py`, and proves that an existing version can
   be rehearsed again or skipped during a real publish. It then installs the

@@ -20,7 +20,7 @@ scripts/release.sh prepare X.Y.Z     # bump + roll the changelog (a commit's wor
 git commit … && git tag -a vX.Y.Z -m "alter-zero vX.Y.Z" && git push origin HEAD vX.Y.Z
         │
         ▼  .github/workflows/release.yml
-   check ──► gate ──► build ×5 ──┬──► verify-release ──► publish ──┬──► npm-publish
+   check ──► gate ──► build ×6 ──┬──► verify-release ──► publish ──┬──► npm-publish
                                  └──► npm ─────────────────────────┘
 ```
 
@@ -38,7 +38,7 @@ git commit … && git tag -a vX.Y.Z -m "alter-zero vX.Y.Z" && git push origin HE
    Windows PowerShell 5.1 and PowerShell 7. Each job uploads `dist/` as a
    workflow artifact.
 4. **`verify-release`** — downloads every `dist/`, requires exactly the
-   five release targets with `verify --all-targets`, and renders the notes
+   six release targets with `verify --all-targets`, and renders the notes
    (`scripts/release.sh notes`) into the job summary. On a rehearsal this
    read-only job prints the exact `gh` commands it would have run. On a tag
    approved for publishing, the separate **`publish`** job rechecks the
@@ -57,19 +57,26 @@ npm's trusted publishing and provenance. Neither job runs during a rehearsal.
 
 ### What a release carries
 
-The Windows job builds `x86_64-pc-windows-msvc` on a native runner. It uses
-PowerShell and Windows' ZIP support to stage the four files, extracts the ZIP
-in a scratch directory and runs the packaged `alter-zero.exe --version`
-before uploading it. The Ubuntu `verify-release` job checks the ZIP's layout,
-x64 PE headers and SHA-256 alongside the Unix archives. Every archive goes
-through the existing draft-release upload and the single `SHA256SUMS`;
-a pull request rehearsal exercises this without creating a release.
+CI and the release workflow use native Windows runners for both
+`x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`. Cross-compiling from x64
+can produce an ARM64 binary, but it cannot run the Windows shell and headless
+integration tests or exercise the installer on ARM64. The `windows-11-arm`
+image already includes the MSVC ARM64 tools, Windows SDK and Clang (used by
+`ring`), so neither workflow needs a private VM or cross-toolchain setup.
+
+The same PowerShell packager builds both targets, extracts each ZIP in a
+scratch directory and runs the packaged `alter-zero.exe --version` before
+uploading it. The Ubuntu `verify-release` job checks layout, SHA-256 and the
+exact PE machine field; a runnable x64 binary under emulation or an ARM64EC
+binary is not a native ARM64 build. Every archive goes through the existing
+draft-release upload and the single `SHA256SUMS`. A pull request rehearsal
+exercises this without creating a release.
 
 A `.tar.gz` would reuse more of the Unix path, but a ZIP opens directly in
-Explorer. A separate upload after publishing would leave a partial release
-if the Windows build failed. The Windows ZIP is therefore a fifth required
-build for the release workflow. The PowerShell installer uses that same ZIP;
-there is no separate installer asset, Windows npm package, or self-updater.
+Explorer. The workflow requires both Windows ZIPs before publishing, so a
+build failure cannot leave a partial release. The PowerShell installer uses
+those same ZIPs; there is no separate installer asset, Windows npm package,
+or self-updater.
 
 | Asset | Platform | Built on |
 | --- | --- | --- |
@@ -78,6 +85,7 @@ there is no separate installer asset, Windows npm package, or self-updater.
 | `alter-zero-vX.Y.Z-x86_64-apple-darwin.tar.gz` | macOS Intel | `macos-latest` (arm64), cross-compiled by Apple's clang |
 | `alter-zero-vX.Y.Z-aarch64-apple-darwin.tar.gz` | macOS Apple silicon | `macos-latest`, native |
 | `alter-zero-vX.Y.Z-x86_64-pc-windows-msvc.zip` | Windows x64 | `windows-latest`, native |
+| `alter-zero-vX.Y.Z-aarch64-pc-windows-msvc.zip` | Windows ARM64 | `windows-11-arm`, native |
 
 Each archive unpacks to a directory of the same stem holding the binary
 (`alter-zero` in mode 755 on Unix, `alter-zero.exe` on Windows), `LICENSE`,
@@ -88,9 +96,9 @@ Beside every archive sits `{archive}.sha256`, one line in `sha256sum -c`
 form (`<hex>  <filename>`), and `SHA256SUMS` collects every such line so a
 user can check any download with one command. Assets are named by the full
 Rust target triple rather than a friendlier `linux-arm64`: the triple is
-unambiguous about the libc, it is what `rustup target add` and `cargo build
+unambiguous about the ABI, it is what `rustup target add` and `cargo build
 --target` take, and `verify` parses the target straight back out of the
-name to decide what `file(1)` must say about the binary inside.
+name to decide which binary format and CPU to expect.
 
 The binary is the one Cargo.toml documents for a packaged release —
 `cargo build --profile dist --locked --target T`. `--locked` refuses a build
@@ -241,11 +249,15 @@ The [PowerShell one-liner](../guides/installation.md#install-on-windows) uses
 second PowerShell process would leave the original shell's PATH stale. The
 script runs in a child scope in the same process so it can update `$env:Path`
 without leaving its helpers or preference changes in the caller. It works
-with inbox Windows PowerShell 5.1 and PowerShell 7 on Windows x64. An MSI would
-add a second release artifact, and a raw `.exe` download would leave PATH
-setup to the user. WSL continues to use `install.sh` and the Linux archive.
-Beside `alter-zero.exe` it makes `az.exe`, a hard link made again on every
-install, where no other `az` answers (`docs/distribution/command-name.md`).
+with inbox Windows PowerShell 5.1 and PowerShell 7 on x64 and ARM64. The
+installer reads the native machine from `IsWow64Process2`, not the shell's
+processor environment: an emulated PowerShell still selects the native ZIP.
+If the release lacks that ZIP, it stops rather than falling back to an
+emulated build. An MSI would add another artifact, and a raw `.exe` download
+would leave PATH setup to the user. WSL continues to use `install.sh` and the
+Linux archive. Beside `alter-zero.exe` it makes `az.exe`, a hard link made
+again on every install, where no other `az` answers
+(`docs/distribution/command-name.md`).
 
 Like `install.sh`, the script reads the `/releases/latest` redirect rather
 than calling the GitHub API. `ALTER_ZERO_VERSION` pins a tag (with or without
@@ -267,12 +279,14 @@ second PATH entry. If a different command takes precedence on PATH, the
 installer reports it and prints the full path to the new executable.
 `alter-zero update` still does not install on Windows.
 
-The release job runs `scripts/release/test-install-windows.ps1 -Archive <ZIP>`
-in both PowerShell versions against the actual packaged binary. With Python
-on PATH, this test serves the ZIP and the script on loopback, runs the guide's
-one-liner with that URL, and uses a disposable user registry key and install
-folder. It checks command lookup from another directory, reinstallation,
-missing and mismatched checksums, a locked executable, and PATH precedence.
+Each Windows release job runs `scripts/release/test-install-windows.ps1
+-Archive <ZIP>` in both PowerShell versions against its packaged binary.
+With Python on PATH, the test serves the ZIP and the script on loopback,
+runs the guide's one-liner with that URL, and uses a disposable user registry
+key and install folder. It overrides the process architecture variables to
+prove they cannot change the selected ZIP. It also checks a missing ZIP,
+command lookup from another directory, reinstallation, missing and mismatched
+checksums, a locked executable, and PATH precedence.
 
 ## The scripts
 
@@ -287,7 +301,7 @@ profile and artifact naming. The workflow calls these same scripts.
 | `version` | Prints Cargo.toml's `[package]` version. |
 | `check [TAG]` | The rules below; reads `GITHUB_REF_TYPE`/`GITHUB_REF_NAME` when no TAG is given. |
 | `build [TARGET] [--dist DIR]` | `rustup target add` if needed, the cross-toolchain variables for a Linux GNU target, the documented `cargo build`, then `package_dist` into `dist/`. |
-| `scripts/release/build-windows.ps1 [-Dist DIR]` | Native x64 MSVC build, ZIP and `.sha256` into `dist/` after `--version` succeeds from the extracted ZIP. |
+| `scripts/release/build-windows.ps1 [-Dist DIR] [-Target TARGET]` | MSVC build for the Rust host or the explicit x64/ARM64 target. Writes the ZIP and `.sha256` after `--version` succeeds from the extracted ZIP. |
 | `verify [DIST] [--version X] [--all-targets]` | Check each archive's checksum, layout and CPU, the Unix executable bit and `--version` on the matching host, and `SHA256SUMS` if present. `--all-targets` also requires exactly the release matrix. |
 | `notes VERSION [DIST]` | The markdown above, on stdout. |
 | `publish VERSION [DIST] [--notes FILE] [--dry-run]` | `verify`, assemble `SHA256SUMS`, then `gh release create` **as a draft** with notes and every asset, then `gh release edit --draft=false` (`--latest` unless a pre-release). |
@@ -319,13 +333,13 @@ the one about to be released, never a "next version" bumped at the start of
 a cycle, and a pull request that bumps it without a changelog section fails
 CI rather than the eventual tag.
 
-`verify`'s CPU check is what makes cross-compilation safe to automate. A
-cross build that quietly fell back to a host binary (a stale `target/`
-artifact, a mis-set linker) would upload a perfectly good archive with the
-wrong machine code inside; `file -b` on the extracted binary must name the
-target's object format and CPU (`ELF 64-bit` + `aarch64`, `Mach-O 64-bit` +
-`x86_64`, …), and the selftest proves the check fires by packaging a host
-binary under another target's name.
+`verify`'s CPU check catches a perfectly good archive with the wrong
+machine code inside (a stale `target/` artifact, a mis-set linker, or a build
+that runs under emulation). For Unix, `file -b` must name the right format and
+CPU (`ELF 64-bit` + `aarch64`, `Mach-O 64-bit` + `x86_64`, …). For Windows,
+`verify` reads the PE32+ executable header: machine `0x8664` for x64 or
+`0xaa64` for ARM64, never a hybrid or the other architecture. The selftest
+packages binaries with the wrong headers to prove they are rejected.
 
 `publish`'s order is what makes a failed upload harmless. The release is
 created as a **draft** with its notes and every asset in one `gh` call, so
@@ -352,11 +366,12 @@ an empty `[Unreleased]` — the notes would be empty too.
 
 **On GitHub, before the first tag**: run the Release workflow by hand
 (Actions → Release → *Run workflow*, `publish` off). It does everything a
-tag push does — `check`, the gate, all five builds and the combined asset
+tag push does — `check`, the gate, all six builds and the combined asset
 verification — renders the notes into the job summary, keeps every `dist/`
 and the notes as artifacts for seven days, and prints the `gh` commands it
 would have run. A pull request touching the release tooling runs the same
-rehearsal automatically.
+rehearsal automatically. Download `dist-aarch64-pc-windows-msvc` from a
+successful run to try the ARM64 ZIP before a tag is published.
 
 **Locally** (the same commands, the host's platform):
 
@@ -376,13 +391,15 @@ CPU and skips running it). The macOS assets build on a Mac, both CPUs from
 either. On Windows with the [MSVC build prerequisites](../guides/installation.md#build-on-native-windows), run:
 
 ```powershell
-rustup target add x86_64-pc-windows-msvc
 .\scripts\release\build-windows.ps1
 ```
 
-The script does not publish or need credentials. Copy the resulting ZIP and
-`.sha256` to a Unix `dist/` to exercise the aggregate verifier and
-`publish --dry-run` there.
+The script defaults to the pinned Rust toolchain's host triple. To select a
+target explicitly, pass `-Target x86_64-pc-windows-msvc` or
+`-Target aarch64-pc-windows-msvc`; the target must already be installed and
+the machine must be able to run the packaged executable. The script does not
+publish or need credentials. Copy the resulting ZIP and `.sha256` to a Unix
+`dist/` to exercise the aggregate verifier and `publish --dry-run` there.
 
 **Publishing by hand**, if the automatic run failed after the builds: run
 the workflow on the tag with `publish` on, or locally `scripts/release.sh
@@ -434,8 +451,8 @@ the reviewer who reads the commit.
 ## CI
 
 `.github/workflows/ci.yml` runs on every push to `main` and every pull
-request: **gate** (the four commands, with native macOS and Windows
-Clippy, tests and rustdoc), **smoke** (the tmux suite over the real Unix
+request: **gate** (the four commands, with native Clippy, tests and rustdoc
+on macOS and Windows x64 and ARM64), **smoke** (the tmux suite over the real Unix
 binary), **release tooling** (`shellcheck` over the scripts and
 `install.sh`, `selftest`, `check`, and the npm launcher's `node --test`),
 **telemetry** (the collector's `node --test`), and **built-in skill scripts**
@@ -520,8 +537,8 @@ other's old major — and the way out is the bump by hand that closed
 those three. Grouped, the pair moves in one pull request, and that pull
 request is exercised where it lands: `release.yml` runs as a
 **rehearsal on any pull request that touches it**, the release scripts,
-or `install.sh`. Its check job computes `publish=false` off a tag, so the
-whole pipeline — gate, five platform builds, the artifact handoff,
+or either installer. Its check job computes `publish=false` off a tag, so the
+whole pipeline — gate, six platform builds, the artifact handoff,
 `verify`, the notes, `publish --dry-run` — runs and publishes nothing.
 Without that trigger those two lines ran only on a tag, while every
 check a pull request runs came from `ci.yml`, so a half-moved pair
@@ -565,9 +582,10 @@ toolchain bump is the one edit it already is.
   with two releases, `check` on a consistent tree and then each way of
   breaking it, `package_dist` + `verify` over a real (tiny, C) binary so
   the `file` and `--version` checks run for real, the CPU check firing on
-  a mislabelled binary, a missing Windows ZIP, bad ZIP layout and checksums,
-  `notes` with and without assets, `prepare` rolling a fixture forward and a
-  first release, mixed-archive `publish --dry-run`, `install.sh` end to end
+  a mislabelled binary, missing Windows ZIPs, wrong PE machine and format,
+  bad ZIP layout and checksums, `notes` with and without assets, `prepare`
+  rolling a fixture forward and a first release, mixed-archive
+  `publish --dry-run`, `install.sh` end to end
   against the stand-in release server, `download` back from that server with
   curl or wget, and the npm packages staged, published to a stand-in registry
   and installed back with `npm install -g` ([`docs/distribution/npm.md`](npm.md)).

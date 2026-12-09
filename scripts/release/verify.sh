@@ -9,9 +9,9 @@
 # For every archive: its name is {name}-v{version}-{target} with a .tar.gz
 # or .zip extension for its target; its .sha256 names it and matches; it
 # holds just the binary, LICENSE, README.md and CHANGELOG.md under a directory
-# of the same stem. On Unix the binary is executable, and `file` reports
-# the target's object format and CPU (so a cross build that produced a host
-# binary cannot ship); and when this machine can run it, `--version` prints
+# of the same stem. The Unix binary is executable and `file` reports the
+# target's format and CPU. A Windows binary is a PE32+ executable with the
+# exact native machine field. On the matching host, `--version` prints
 # `{name} {version}`. `SHA256SUMS`, when present, must agree with the
 # per-asset files and cover every archive. Nothing else may sit in dist/ —
 # a stray file there is a packaging mistake, even though `publish` uploads
@@ -127,7 +127,13 @@ for archive in "${archives[@]}"; do
 		fi
 	fi
 
-	if words="$(binary_format_words "$target")"; then
+	if machine="$(windows_asset_machine "$target")"; then
+		actual="$(pe_executable_machine "$bin")" || actual='not a PE32+ executable'
+		if [ "$actual" != "$machine" ]; then
+			fail "$base: expected PE32+ executable with machine 0x$machine for $target (found $actual)"
+			continue
+		fi
+	elif words="$(binary_format_words "$target")"; then
 		desc="$(file -b "$bin")"
 		for w in $(printf '%s' "$words" | tr '|' ' '); do
 			case "$desc" in

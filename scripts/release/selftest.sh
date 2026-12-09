@@ -129,11 +129,16 @@ craft_header() {
 	aarch64-unknown-linux-gnu) printf '\177ELF\002\001\001\000\000\000\000\000\000\000\000\000\002\000\267\000\001\000\000\000' ;;
 	x86_64-apple-darwin) printf '\317\372\355\376\007\000\000\001\003\000\000\000\002\000\000\000' ;;
 	aarch64-apple-darwin) printf '\317\372\355\376\014\000\000\001\000\000\000\000\002\000\000\000' ;;
-	x86_64-pc-windows-msvc)
-		# DOS header (PE offset 0x40), AMD64 COFF header, PE32+ console header.
+	x86_64-pc-windows-msvc | aarch64-pc-windows-msvc)
+		# DOS header (PE offset 0x40), COFF machine, PE32+ console header.
 		printf 'MZ'
 		head -c 58 /dev/zero
-		printf '\100\000\000\000PE\000\000\144\206\001\000'
+		printf '\100\000\000\000PE\000\000'
+		case "$1" in
+		x86_64-*) printf '\144\206' ;; # 0x8664
+		aarch64-*) printf '\144\252' ;; # 0xaa64
+		esac
+		printf '\001\000'
 		head -c 12 /dev/zero
 		printf '\360\000\002\000\013\002'
 		head -c 66 /dev/zero
@@ -302,7 +307,12 @@ expect_fail "npm_platform refuses a target the release does not build" npm_platf
 expect_eq "npm package of a target" "@example/alter-zero-linux-x64" "$(npm_package_of x86_64-unknown-linux-gnu)"
 expect_eq "a release is published as latest" "latest" "$(npm_dist_tag 0.4.2)"
 expect_eq "a pre-release as next" "next" "$(npm_dist_tag 0.5.0-rc.1)"
-expect_fail "the Windows release target has no npm platform package" npm_platform x86_64-pc-windows-msvc
+expect_fail "Windows x64 has no npm platform package" npm_platform x86_64-pc-windows-msvc
+expect_fail "Windows ARM64 has no npm platform package" npm_platform aarch64-pc-windows-msvc
+for workflow in ci release; do
+	expect_eq "$workflow runs Windows ARM64 natively" "windows-11-arm" \
+		"$(awk '/- target: aarch64-pc-windows-msvc$/ { getline; print $2 }' "$CHECKOUT/.github/workflows/$workflow.yml")"
+done
 expect_eq "the release matrix agrees with the full verifier" \
 	"$(printf '%s\n' "$RELEASE_TARGETS" | tr ' ' '\n' | sort)" \
 	"$(sed -n 's/^ *- target: //p' "$CHECKOUT/.github/workflows/release.yml" | sort)"
@@ -344,6 +354,12 @@ windows_name="$windows_stem.zip"
 expect_eq "the Windows asset uses a ZIP" "$windows_name" "$(asset_archive 0.4.2 "$windows_target")"
 expect_eq "asset_target reads the Windows target" "$windows_target" "$(asset_target "$windows_name" 0.4.2)"
 expect_fail "a Windows tarball cannot masquerade as the Windows ZIP" asset_target "$windows_stem.tar.gz" 0.4.2
+arm64_target=aarch64-pc-windows-msvc
+arm64_stem="alter-zero-v0.4.2-$arm64_target"
+arm64_name="$arm64_stem.zip"
+expect_eq "the Windows ARM64 asset uses a ZIP" "$arm64_name" "$(asset_archive 0.4.2 "$arm64_target")"
+expect_eq "asset_target reads the Windows ARM64 target" "$arm64_target" "$(asset_target "$arm64_name" 0.4.2)"
+expect_fail "a Windows ARM64 tarball cannot masquerade as the ZIP" asset_target "$arm64_stem.tar.gz" 0.4.2
 expect_fail "a Linux ZIP is not a release asset" asset_target alter-zero-v0.4.2-x86_64-unknown-linux-gnu.zip 0.4.2
 expect_eq "platform label" "macOS Apple silicon" "$(platform_label aarch64-apple-darwin)"
 expect_eq "unknown platform falls back to the triple" "riscv64gc-unknown-linux-gnu" "$(platform_label riscv64gc-unknown-linux-gnu)"
@@ -419,22 +435,47 @@ if command -v python3 >/dev/null 2>&1; then
 	expect_fail "verify refuses extra files in a Windows ZIP" bash "$STEPS/verify.sh" "$T/windows-extra"
 	expect_contains "…as a ZIP layout error" "$OUT" "unexpected layout"
 
-	cp "$T/fixture.exe" "$T/arm64.exe"
-	# Set the COFF Machine field to ARM64 (0xAA64), not AMD64 (0x8664).
-	printf '\144\252' | dd of="$T/arm64.exe" bs=1 seek=68 conv=notrunc 2>/dev/null
-	windows_zip_fixture "$T/windows-wrong-cpu/$windows_name" "$T/arm64.exe"
-	expect_fail "verify refuses an ARM64 executable in the x64 ZIP" bash "$STEPS/verify.sh" "$T/windows-wrong-cpu"
-	expect_contains "…with the object format diagnostic" "$OUT" "file says"
+	arm64_archive="$windows_dist/$arm64_name"
+	craft_header "$arm64_target" "$T/arm64.exe"
+	windows_zip_fixture "$arm64_archive" "$T/arm64.exe"
+	expect_ok "verify accepts both Windows ZIPs with their matching native executables" bash "$STEPS/verify.sh" "$windows_dist"
+	expect_contains "…using the Windows ARM64 platform label" "$OUT" "Windows ARM64 (MSVC)"
+
+	windows_zip_fixture "$T/windows-wrong-x64/$windows_name" "$T/arm64.exe"
+	expect_fail "verify refuses an ARM64 executable in the x64 ZIP" bash "$STEPS/verify.sh" "$T/windows-wrong-x64"
+	expect_contains "…diagnosing the wrong Windows x64 machine" "$OUT" "expected PE32+ executable with machine 0x8664"
+	windows_zip_fixture "$T/windows-wrong-arm64/$arm64_name" "$T/fixture.exe"
+	expect_fail "verify refuses an x64 executable in the ARM64 ZIP" bash "$STEPS/verify.sh" "$T/windows-wrong-arm64"
+	expect_contains "…diagnosing the wrong Windows ARM64 machine" "$OUT" "expected PE32+ executable with machine 0xaa64"
+
+	# ARM64EC (0xa641) can be described as both ARM64 and x86-64 by file(1).
+	cp "$T/arm64.exe" "$T/arm64ec.exe"
+	printf '\101\246' | dd of="$T/arm64ec.exe" bs=1 seek=68 conv=notrunc 2>/dev/null
+	for name in "$arm64_name" "$windows_name"; do
+		windows_zip_fixture "$T/windows-hybrid/$name" "$T/arm64ec.exe"
+	done
+	expect_fail "verify refuses ARM64EC in both native ZIPs" bash "$STEPS/verify.sh" "$T/windows-hybrid"
+	expect_contains "…diagnosing ARM64EC in the ARM64 ZIP" "$OUT" "$arm64_name: expected PE32+ executable with machine 0xaa64"
+	expect_contains "…diagnosing ARM64EC in the x64 ZIP" "$OUT" "$windows_name: expected PE32+ executable with machine 0x8664"
+
+	cp "$T/arm64.exe" "$T/pe32.exe"
+	printf '\013\001' | dd of="$T/pe32.exe" bs=1 seek=88 conv=notrunc 2>/dev/null
+	windows_zip_fixture "$T/windows-wrong-format/$arm64_name" "$T/pe32.exe"
+	expect_fail "verify requires PE32+ even with the correct ARM64 machine" bash "$STEPS/verify.sh" "$T/windows-wrong-format"
+	expect_contains "…diagnosing the wrong binary format" "$OUT" "expected PE32+ executable with machine 0xaa64"
 
 	cp -R "$windows_dist" "$T/windows-bad-sum"
 	printf '%064d  %s\n' 0 "$windows_name" >"$T/windows-bad-sum/$windows_name.sha256"
 	expect_fail "verify refuses a Windows ZIP with the wrong checksum" bash "$STEPS/verify.sh" "$T/windows-bad-sum"
 	expect_contains "…naming the checksum mismatch" "$OUT" ".sha256 is missing, names another file, or does not match"
 
-	expect_ok "publish rehearses the Windows ZIP without uploading" bash "$STEPS/publish.sh" 0.4.2 "$windows_dist" --dry-run
-	expect_contains "…sending the ZIP to the draft release" "$OUT" "$windows_name "
-	expect_lacks "…leaving the ZIP's sidecar out of the release" "$OUT" "$windows_name.sha256"
-	expect_eq "…listing the ZIP in SHA256SUMS" "$(cat "$windows_archive.sha256")" "$(cat "$windows_dist/SHA256SUMS" 2>/dev/null)"
+	expect_ok "publish rehearses both Windows ZIPs without uploading" bash "$STEPS/publish.sh" 0.4.2 "$windows_dist" --dry-run
+	for archive in "$windows_archive" "$arm64_archive"; do
+		name="$(basename "$archive")"
+		expect_contains "…sending $name to the draft release" "$OUT" "$name "
+		expect_lacks "…leaving $name.sha256 out of the release" "$OUT" "$name.sha256"
+		expect_contains "…listing $name in SHA256SUMS" "$(cat "$windows_dist/SHA256SUMS" 2>/dev/null)" "$(cat "$archive.sha256")"
+	done
 else
 	warn "no python3 — skipping Windows ZIP fixtures"
 fi
@@ -585,7 +626,7 @@ EOF
 			fi
 			stop_release
 			mkdir -p "$T/dist-published"
-			cp "$T/dist"/*.tar.gz "$T/dist"/*.tar.gz.sha256 "$windows_archive" "$windows_archive.sha256" "$T/dist-published/"
+			cp "$T/dist"/*.tar.gz "$T/dist"/*.tar.gz.sha256 "$windows_dist"/*.zip "$windows_dist"/*.zip.sha256 "$T/dist-published/"
 			write_sha256sums "$T/dist-published" >/dev/null
 			rm -f "$T/dist-published"/*.sha256
 			base="http://127.0.0.1:$(serve_release "$T/dist-published" v0.4.2)"
@@ -694,8 +735,8 @@ EOF
 			section "download"
 			base="http://127.0.0.1:$(serve_release "$T/dist-published" v0.4.2)"
 			expect_ok "download fetches a mixed release and verifies it" bash "$STEPS/download.sh" 0.4.2 "$T/dl" --from "$base"
-			expect_contains "…verifying what it fetched" "$OUT" "verified 2 asset(s) for alter-zero 0.4.2"
-			for asset in "$archive" "$windows_archive"; do
+			expect_contains "…verifying what it fetched" "$OUT" "verified 3 asset(s) for alter-zero 0.4.2"
+			for asset in "$archive" "$windows_archive" "$arm64_archive"; do
 				downloaded="$T/dl/$(basename "$asset")"
 				expect_eq "$(basename "$asset"): downloaded byte for byte" "$(sha256_of "$asset")" "$(sha256_of "$downloaded")"
 				expect_eq "…and its .sha256 is the one build wrote" "$(cat "$asset.sha256")" "$(cat "$downloaded.sha256")"
@@ -767,10 +808,10 @@ EOF
 		elif ! command -v python3 >/dev/null 2>&1; then
 			warn "no python3 — skipping the npm cases"
 		else
-			# A mixed release: the host's real (fake) binary, a header for every
-			# other CPU, and the Windows ZIP, which npm verifies but doesn't stage.
+			# A mixed release: the host's real (fake) binary and a header for every
+			# other target. npm verifies both Windows ZIPs but doesn't stage them.
 			mkdir -p "$T/npm-dist"
-			cp "$windows_archive" "$windows_archive.sha256" "$T/npm-dist/"
+			cp "$windows_dist"/*.zip "$windows_dist"/*.zip.sha256 "$T/npm-dist/"
 			for target in $NPM_TARGETS; do
 				bin="$T/fake-bin"
 				if [ "$target" != "$host" ]; then
@@ -779,18 +820,22 @@ EOF
 				fi
 				package_dist "$bin" 0.4.2 "$target" "$T/npm-dist" >/dev/null
 			done
-			expect_ok "a mixed five-target fixture release verifies" bash "$STEPS/verify.sh" "$T/npm-dist" --all-targets
-			cp -R "$T/npm-dist" "$T/missing-windows-archive"
-			rm -f "$T/missing-windows-archive/$windows_name" "$T/missing-windows-archive/$windows_name.sha256"
-			expect_fail "full release verification refuses a missing Windows artifact" bash "$STEPS/verify.sh" "$T/missing-windows-archive" --all-targets
-			expect_contains "…naming the missing Windows artifact" "$OUT" "missing $windows_name"
+			expect_ok "a mixed six-target fixture release verifies" bash "$STEPS/verify.sh" "$T/npm-dist" --all-targets
+			for name in "$windows_name" "$arm64_name"; do
+				missing="$T/missing-$name"
+				cp -R "$T/npm-dist" "$missing"
+				rm -f "$missing/$name" "$missing/$name.sha256"
+				expect_fail "full release verification refuses a release without $name" bash "$STEPS/verify.sh" "$missing" --all-targets
+				expect_contains "…naming the missing artifact" "$OUT" "missing $name"
+			done
 			expect_ok "publish rehearses the combined release" bash "$STEPS/publish.sh" 0.4.2 "$T/npm-dist" --dry-run
-			expect_contains "…uploading all five archives and one checksum file" "$OUT" "v0.4.2 with 6 files (nothing published)"
-			expect_eq "…SHA256SUMS covers all five archives" "5" "$(wc -l <"$T/npm-dist/SHA256SUMS" | tr -d '[:space:]')"
+			expect_contains "…uploading all six archives and one checksum file" "$OUT" "v0.4.2 with 7 files (nothing published)"
+			expect_eq "…SHA256SUMS covers all six archives" "6" "$(wc -l <"$T/npm-dist/SHA256SUMS" | tr -d '[:space:]')"
 			cp -R "$T/npm-dist" "$T/missing-windows-sum"
 			sed '/\.zip$/d' "$T/npm-dist/SHA256SUMS" >"$T/missing-windows-sum/SHA256SUMS"
-			expect_fail "SHA256SUMS must name the Windows ZIP too" bash "$STEPS/verify.sh" "$T/missing-windows-sum"
-			expect_contains "…naming the missing ZIP" "$OUT" "SHA256SUMS does not list $windows_name"
+			expect_fail "SHA256SUMS must name both Windows ZIPs" bash "$STEPS/verify.sh" "$T/missing-windows-sum"
+			expect_contains "…naming the missing x64 ZIP" "$OUT" "SHA256SUMS does not list $windows_name"
+			expect_contains "…naming the missing ARM64 ZIP" "$OUT" "SHA256SUMS does not list $arm64_name"
 
 			expect_ok "npm --dry-run stages the same packages from a release with Windows" bash "$STEPS/npm.sh" 0.4.2 "$T/npm-dist" --out "$T/npm-out" --dry-run
 			expect_contains "…publishing nothing" "$OUT" "nothing published"

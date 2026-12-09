@@ -24,23 +24,9 @@
     function Send-EnvironmentChange {
         # Preserve REG_EXPAND_SZ ourselves instead of using SetEnvironmentVariable
         # on the user Path. Send the same notification for newly launched shells.
-        if (-not ('AlterZeroInstaller.EnvironmentChange' -as [type])) {
-            Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-
-namespace AlterZeroInstaller {
-    public static class EnvironmentChange {
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-        public static extern IntPtr SendMessageTimeout(IntPtr window, uint message,
-            UIntPtr wParam, string lParam, uint flags, uint timeout, out UIntPtr result);
-    }
-}
-'@
-        }
         $result = [UIntPtr]::Zero
         # HWND_BROADCAST, WM_SETTINGCHANGE, SMTO_ABORTIFHUNG.
-        $sent = [AlterZeroInstaller.EnvironmentChange]::SendMessageTimeout(
+        $sent = [AlterZeroInstaller.NativeMethods]::SendMessageTimeout(
             [IntPtr]0xffff, 0x001a, [UIntPtr]::Zero, 'Environment', 2, 100, [ref]$result)
         if ($sent -eq [IntPtr]::Zero) { throw 'Windows did not acknowledge the environment change' }
     }
@@ -64,9 +50,43 @@ namespace AlterZeroInstaller {
         }
     }
 
-    $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
-    if ($env:OS -ne 'Windows_NT' -or $arch -ne 'AMD64') {
-        throw 'This installer requires native Windows x64. In WSL, use install.sh instead.'
+    $unsupported = 'This installer requires native Windows x64 or ARM64. In WSL, use install.sh instead.'
+    if ($env:OS -ne 'Windows_NT') { throw $unsupported }
+
+    # The shell can be emulated; ask Windows for the native machine, not the process architecture.
+    if (-not ('AlterZeroInstaller.NativeMethods' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+namespace AlterZeroInstaller {
+    public static class NativeMethods {
+        [DllImport("kernel32.dll")]
+        private static extern IntPtr GetCurrentProcess();
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool IsWow64Process2(IntPtr process, out ushort processMachine, out ushort nativeMachine);
+
+        public static ushort GetNativeMachine() {
+            ushort processMachine, nativeMachine;
+            if (!IsWow64Process2(GetCurrentProcess(), out processMachine, out nativeMachine)) {
+                throw new InvalidOperationException("Could not determine the native Windows architecture (Win32 error "
+                    + Marshal.GetLastWin32Error() + ").");
+            }
+            return nativeMachine;
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern IntPtr SendMessageTimeout(IntPtr window, uint message,
+            UIntPtr wParam, string lParam, uint flags, uint timeout, out UIntPtr result);
+    }
+}
+'@
+    }
+    switch ([AlterZeroInstaller.NativeMethods]::GetNativeMachine()) {
+        0x8664 { $arch = 'x64'; $target = 'x86_64-pc-windows-msvc' }
+        0xaa64 { $arch = 'ARM64'; $target = 'aarch64-pc-windows-msvc' }
+        default { throw $unsupported }
     }
     if (-not $env:LOCALAPPDATA -or $env:LOCALAPPDATA.Contains(';')) {
         throw 'LOCALAPPDATA must name a Windows directory that can be added to PATH.'
@@ -94,14 +114,14 @@ namespace AlterZeroInstaller {
         throw "Invalid release tag '$tag'. Expected vX.Y.Z."
     }
     $version = $tag.Substring(1)
-    $stem = "alter-zero-$tag-x86_64-pc-windows-msvc"
+    $stem = "alter-zero-$tag-$target"
     $zipName = "$stem.zip"
     $download = "$base/releases/download/$tag"
     $id = [Guid]::NewGuid().ToString('N')
     $scratch = Join-Path ([IO.Path]::GetTempPath()) "alter-zero-install-$id"
     $staged = Join-Path $dir ".alter-zero-$id.tmp"
 
-    Write-Host "Installing Alter Zero $tag for Windows x64..."
+    Write-Host "Installing Alter Zero $tag for Windows $arch..."
     [IO.Directory]::CreateDirectory($scratch) | Out-Null
     try {
         $archive = Join-Path $scratch $zipName
@@ -109,7 +129,7 @@ namespace AlterZeroInstaller {
         try {
             Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -Uri "$download/$zipName" -OutFile $archive
         } catch {
-            throw "Could not download $zipName. Check your connection and that the release includes a Windows x64 ZIP ($download/$zipName). $($_.Exception.Message)"
+            throw "Could not download $zipName. Check your connection and that the release includes a Windows $arch ZIP ($download/$zipName). $($_.Exception.Message)"
         }
         try {
             Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -Uri "$download/SHA256SUMS" -OutFile $sums

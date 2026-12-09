@@ -213,7 +213,9 @@ The port keeps the project's pure-core / boundary split.
   docs), and the tempfile fs walk (nested docs each under their own heading,
   the override beating its directory's `AGENTS.md` *and* captioned as
   private, invalid UTF-8 surviving lossily, a `.git` *file* accepted, no
-  marker → cwd only, missing docs skipped, the body cut to the budget).
+  marker → cwd only, missing docs skipped, the body cut to the budget), and
+  this repository's own `AGENTS.md` held under the default budget, since
+  every reader stops there.
 - `reminder::tests` — the join, the wrapping under the preamble, the empty
   case, the wording.
 - `scripts/smoke.sh` Phase 52 — the boundary end to end on the dummy: a

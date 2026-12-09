@@ -85,18 +85,29 @@ jobs:
       - run: cargo doc --no-deps --lib
 
   test-windows:
-    name: clippy · test · doc (native Windows)
-    runs-on: windows-latest
+    name: clippy · test · doc (native Windows ${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            arch: x64
+          - target: aarch64-pc-windows-msvc
+            os: windows-11-arm
+            arch: ARM64
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - name: Install the pinned toolchain
         run: rustup toolchain install
+      - run: rustup target add ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: debug
-      - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked
-      - run: cargo doc --locked --no-deps --lib
+          key: ${{ matrix.target }}
+      - run: cargo clippy --locked --target ${{ matrix.target }} --all-targets -- -D warnings
+      - run: cargo test --locked --target ${{ matrix.target }}
+      - run: cargo doc --locked --target ${{ matrix.target }} --no-deps --lib
 
   smoke:
     name: smoke suite (tmux)

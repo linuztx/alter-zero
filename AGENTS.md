@@ -1,9 +1,10 @@
 # AGENTS.md
 
 Instructions for coding agents working in this repository. Claude Code loads
-this file through `CLAUDE.md` (`@AGENTS.md`); Codex, and alter-zero itself
-(`src/project_doc.rs`), read it directly and stop at **32 KiB**, so keep it
-under that: rules live here, rationale lives in `docs/`.
+this file through `CLAUDE.md`, together with the TUI design guide
+(`docs/architecture/tui-design.md`); Codex, and alter-zero itself
+(`src/project_doc.rs`), read this file alone and stop at **32 KiB**, which a
+unit test holds it under: rules live here, rationale lives in `docs/`.
 
 **Read the `docs/` page for an area before you change it.** A source file's
 header comment names its page by repo-root path; otherwise look the area up in
@@ -32,8 +33,10 @@ suite drive.
   recommendation, agree on one, then write it into `docs/`. Trivial fixes skip
   the ceremony, never the failing test.
 - **Docs move with the code.** A `docs/` page that no longer matches the code is
-  a bug; update `docs/architecture/design.md` when behaviour changes, and the
-  user guide in `docs/guides/` when a user will notice the change. A new page
+  a bug; update `docs/architecture/design.md` when behaviour changes,
+  `docs/architecture/tui-design.md` when what the screen shares changes (a
+  page, cell, band, glyph, colour role, key, hint or wording), and the user
+  guide in `docs/guides/` when a user will notice the change. A new page
   goes in the folder whose code it covers, with a row in that folder's
   `README.md` and in `docs/README.md`'s A–Z table, and is named in the header
   comment of each file it explains. A new command, page or hook trigger joins
@@ -99,7 +102,8 @@ modules is `cargo test --lib -- --skip pty:: --skip background::tests:: --skip l
 | `scripts/smoke.sh`, `scripts/smoke/lib.sh` | `bash scripts/smoke/selftest.sh` (under a second) |
 | `scripts/smoke/phases/` | `cargo build && scripts/smoke.sh <ids>`, by id |
 | `scripts/`, `install.sh`, `npm/`, `telemetry/`, `docker/`, `aur/`, skill scripts | that subtree's own suite (`CONTRIBUTING.md` *Testing*), not `cargo test` |
-| `docs/`, `CHANGELOG.md` | nothing; prose has no gate |
+| `docs/architecture/tui-design.md`, `AGENTS.md` | `cargo test --lib -- ui::tests::tui_design project_doc::` (the guide's names, inventory and size; this file's size) |
+| any other `docs/` page, `CHANGELOG.md` | nothing; prose has no gate |
 
 Also: `cargo run` (the offline demo, with no provider), `scripts/smoke.sh --list`
 (select phases by id, range `50-60` or name substring),
@@ -240,6 +244,43 @@ row leaves the screen or on a resize or `reflow`, and released once
 `App::banner_is_live` is false. Every new path that writes rows goes through
 `insert_before`, `draw` or `reflow`.
 
+## The TUI's design language
+
+Everything on screen speaks one design language, written down in
+[`docs/architecture/tui-design.md`](docs/architecture/tui-design.md). Read it
+before changing anything a user sees. The rules that drift first:
+
+- **Build from the sibling.** Find the page, cell or band closest to yours in
+  the guide's *Every page* inventory, read its builder, tests, `theme.rs`
+  section and doc page, and build from the same helpers (`src/ui/model_view.rs`
+  is every page's kit). Name the sibling in the new module's header; widen a
+  helper rather than copy a builder, and alias a sibling's const rather than
+  respell its words. Vocabulary no sibling has is a decision, recorded in the
+  guide.
+- **One glyph, one meaning**, always through its `theme.rs` const: `❯` where
+  you are, `→` a picker's or band's selection, `●` a cell, `⎿` what hangs
+  under it, `…` cut or under way, ` · ` between facts. Colours by role: dim
+  for anything secondary, the accent for what is selected or acted on, green
+  and red only for how something ended.
+- **A composer-replacing page** is one line builder whose line count is its
+  height, between rules that hug it (`assert_frame_hugs_content`): a title in
+  the title dress (`ui::header::page_title_line`) over a dim line saying what
+  a choice changes, blocks one blank row apart, detail under the list, and the
+  hint last, in its family's dialect. On a short terminal it sheds rows the
+  way its family does (`model_view::first_page_that_fits`) and flows its top
+  into scrollback when it still doesn't fit (`docs/architecture/view-flow.md`).
+  Without text entry it hides the cursor but keeps its seat.
+- **A page owns every key**: ↑/↓ move and wrap, Enter acts, a digit picks,
+  Esc clears the search, then goes back, then closes; Ctrl+C closes a page
+  rather than quit (only the startup review and the open-elsewhere notice
+  quit).
+- **Words**: sentence case; no closing period on a title, row, hint or toast;
+  under way reads `Running…`, settled reads in the past tense; name the
+  negative and the fix.
+- **Keep it true**: the commit that adds or changes any of the above updates
+  the guide (a new page adds its *Every page* row); `cargo test --lib ui::`
+  fails when the guide lags the code.
+
 ## Patterns to follow
 
 - **Pure core, injected boundary.** State and decisions live in pure modules; the
@@ -271,11 +312,6 @@ row leaves the screen or on a resize or `reflow`, and released once
   An `ALTER_ZERO_*` variable seeds one run and is never saved, a `*_DIR` variable
   replaces its default, a numeric `0` means never or no limit, and a knob the
   host can't serve is *unavailable*: shown, refusing to change, never saved.
-- **A composer-replacing page** (a picker, menu or modal) is one line builder
-  whose line count is its height. It hugs its rules (`assert_frame_hugs_content`),
-  sheds rows on a short terminal before it would flow (`model_view::compact_page`),
-  and otherwise flows its top into scrollback (`docs/architecture/view-flow.md`).
-  A page without text entry hides the cursor but keeps its seat.
 - **The offline demo is a real backend.** A scenario is a `SCENARIOS` entry, its
   turn function and its example prompt in the suite; every user-facing one ends
   on `handoff!()`; scripted calls resolve through the real executors' formatters
@@ -338,6 +374,8 @@ row leaves the screen or on a resize or `reflow`, and released once
 | a new wall-clock (frame-budget) test | add it to that `PKGBUILD`'s `check()` skip list |
 | any `PKGBUILD` | regenerate its `.SRCINFO`: `makepkg --printsrcinfo > .SRCINFO` |
 | `docs/distribution/telemetry.md` | `TELEMETRY.md` with it |
+| a page, cell, band or strip element a user sees | build it from its sibling (`docs/architecture/tui-design.md` *Every page*) and add or update its row there |
+| a `Palette` role, or a glyph, size, key, hint or wording pages share | every theme table and the role's accessor for a colour; the rule in `docs/architecture/tui-design.md` (and a colour's row in `docs/rendering/theme.md`) |
 | a new always-on behaviour that would perturb smoke phases | pin it off in `scripts/smoke/lib.sh`, as `ALTER_ZERO_TIPS=0` and `ALTER_ZERO_MASCOT_ANIMATION=0` are |
 | a public item moved or renamed | `tests/api_surface.rs` and the intra-doc links to it |
 

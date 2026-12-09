@@ -109,7 +109,8 @@ the running binary with links resolved, as the subcommand reads it below
 (`docs/distribution/npm.md` *Updating*) — because `alter-zero update`
 refuses such an install. There is no self-updater on
 native Windows: the notice points to the Windows ZIP on the linked release
-page instead of offering a command.
+page instead of offering a command. Use the ZIP for your architecture, or
+rerun the PowerShell installer.
 
 Three rules decide *when* it shows:
 

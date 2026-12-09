@@ -630,4 +630,19 @@ mod tests {
         // A tiny budget still loads (truncated) — 0 alone is the switch.
         assert!(load_user_instructions_with(&dir, 6).is_some());
     }
+
+    #[test]
+    fn this_repositorys_own_agents_md_fits_the_budget() {
+        // The repository's guide is read under the same default budget by
+        // this app and by codex, which both cut what is past it — and its tail
+        // is the table of what must change together and the list of what not
+        // to do. It grows with every rule added to it, so it is held here.
+        let guide = concat!(env!("CARGO_MANIFEST_DIR"), "/AGENTS.md");
+        let size = std::fs::metadata(guide).expect("AGENTS.md exists").len();
+        assert!(
+            size <= PROJECT_DOC_MAX_BYTES as u64,
+            "AGENTS.md is {size} bytes, over the {PROJECT_DOC_MAX_BYTES} read of it: keep the \
+             rule there and move its reasons to the page in docs/ that explains them"
+        );
+    }
 }

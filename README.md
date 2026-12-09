@@ -61,7 +61,7 @@ Alter Zero is an open-source AI coding agent written in Rust, inspired by Claude
 
 ## Quick start
 
-Alter Zero runs on **Linux** (x86_64, arm64), **macOS** (Intel, Apple silicon), and **Windows x64** in a modern terminal. The native Windows build uses PowerShell; inside WSL, use the Linux build.
+Alter Zero runs on **Linux** (x86_64, arm64), **macOS** (Intel, Apple silicon), and **Windows** (x64, ARM64) in a modern terminal. The native Windows build uses PowerShell; inside WSL, use the Linux build.
 
 ### Install
 
@@ -73,13 +73,13 @@ curl -fsSL https://raw.githubusercontent.com/linuztx/alter-zero/main/install.sh 
 
 It picks the build for your machine, verifies its SHA-256 against the checksum published with the release, installs `alter-zero` into `~/.local/bin` with `az` beside it as a shorter name, and tells you if that directory is not on your `PATH`. If another program already answers to `az`, such as the Azure CLI, the script leaves it alone.
 
-On Windows x64, run this in PowerShell:
+On Windows, run this in PowerShell:
 
 ```powershell
 irm 'https://raw.githubusercontent.com/linuztx/alter-zero/main/install.ps1' -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop | iex
 ```
 
-It verifies the release ZIP, installs `alter-zero.exe` to `%LOCALAPPDATA%\AlterZero\bin` with `az.exe` beside it, unless another `az` is on your `Path`, and adds that folder to your user `Path` and the current shell. No administrator access or separate ZIP tool is needed.
+It picks and verifies the native ZIP for your machine, installs `alter-zero.exe` to `%LOCALAPPDATA%\AlterZero\bin` with `az.exe` beside it, unless another `az` is on your `Path`, and adds that folder to your user `Path` and the current shell. No administrator access or separate ZIP tool is needed.
 
 On Linux or macOS, you can also install with npm:
 

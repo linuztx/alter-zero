@@ -125,6 +125,12 @@ folder whose code it covers and listed in that folder's `README.md` and in
 `docs/README.md`, and `docs/architecture/design.md` updated whenever behaviour
 changes.
 
+Anything a user sees is designed from its closest sibling, in the design
+language [`docs/architecture/tui-design.md`](docs/architecture/tui-design.md)
+writes down: its glyphs and colour roles, the anatomy, keys and hints every
+page shares, and which page each was built from. A change that adds a page or
+alters what pages share updates that guide in the same commit.
+
 Trivial, self-evident edits and bug fixes with an obvious cause do not need the
 ceremony. The failing test still does.
 
@@ -197,7 +203,7 @@ red run is read for what it is.
 | Whole-session stress | `cargo build --release && python3 scripts/stress_mem.py target/release/alter-zero --turns 12` (`--massif DIR` for heap snapshots per stage), and `python3 scripts/mixed_mem.py target/release/alter-zero` for a session that ends on `/resume` | you want the end-to-end figure: a real binary, a loopback stand-in for the model, large outputs, reads, edits, writes, Ctrl+O, Ctrl+D, a resize, `/clear` and `/resume` (`docs/performance/memory.md`) |
 | Telemetry collector | `(cd telemetry && node --test)` | you changed `telemetry/` |
 | Release tooling | `scripts/release.sh selftest` and `scripts/release.sh check` | you changed `scripts/release/`, `install.sh` or `npm/` |
-| Native Windows installer | `scripts/release/test-install-windows.ps1 -Archive <Windows ZIP>` (needs Python on PATH) | you changed `install.ps1`; use Windows PowerShell 5.1 and PowerShell 7 |
+| Native Windows installer | `scripts/release/test-install-windows.ps1 -Archive <Windows ZIP>` (needs Python on PATH) | you changed `install.ps1`; use Windows PowerShell 5.1 and PowerShell 7 with the ZIP for your machine |
 | npm launcher | `(cd npm && node --test)` | you changed `npm/` |
 | Container | `python3 -m unittest discover -s docker/tests -p 'test_*.py'` | you changed `docker/` |
 | Built-in skill scripts | `python3 -m unittest discover -s prompts/skills/web-search/scripts -p 'test_*.py'` | you changed `prompts/skills/web-search/scripts/` |
@@ -312,11 +318,12 @@ open the pull request:
   they will notice, not which function you renamed;
 - the diff is your change and nothing else. No drive-by reformatting.
 
-CI runs four jobs on every pull request: the gate, the smoke suite under tmux,
-the release tooling (`shellcheck`, `selftest`, and the version/changelog `check`),
-and the telemetry collector's tests. The container image has its own workflow,
-triggered by changes to `docker/`. A smoke failure uploads every phase's log as
-an artifact — start there rather than guessing.
+CI runs the gate on Linux, with native Clippy, tests and rustdoc on macOS and
+on Windows x64 and ARM64. It also runs the tmux smoke suite, release-tooling
+checks and the subtree tests ([`docs/distribution/release.md`](docs/distribution/release.md)).
+The container image has its own workflow, triggered by changes to `docker/`.
+A smoke failure uploads every phase's log as an artifact — start there rather
+than guessing.
 
 In the description, say what changed, why, and how you tested it. If a review
 comment turns out to be a design question, it is cheaper to settle it in an issue

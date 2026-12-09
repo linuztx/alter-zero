@@ -68,6 +68,7 @@ mod tool;
 mod tool_group;
 mod transcript;
 mod transcript_navigation;
+mod tui_design;
 mod usage_view;
 mod view_flow;
 mod worktree_view;
