@@ -34,6 +34,14 @@ every ticker to a distinct uppercase word, and every entry to at least one
 bare, unpadded network label — so a typo in a future entry, or an entry the
 caution could not cover, fails the build rather than the donation.
 
+**The `alter-zero` skill repeats them**, so the agent can answer a question
+about donating where it was asked (`docs/extensions/skills.md`). Its seeded
+copy is a file in the config home, the kind this page refuses to read, so it
+is held to this catalog instead: `llm::skill`'s tests require its table to
+carry every address with its coin and networks, and no other address, and
+the skill has the model copy an address whole and name this page as the copy
+to trust.
+
 ## The page
 
 ```

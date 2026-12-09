@@ -61,6 +61,20 @@ release heading when a version is cut.
   as well. npm, the AUR packages, `cargo install` and an archive or ZIP you
   unpack yourself still install `alter-zero` alone; the installation guide
   shows how to add `az` there yourself (`docs/guides/installation.md`).
+- **Ask Alter Zero about itself.** A new built-in skill, `alter-zero`, gives
+  the agent what it knows about the app it runs in: who makes it, where its
+  code and docs are, its commands, keys, options and files, and how to get
+  help or support the project, with the Discord, GitHub Sponsors and Ko-fi
+  links and the BTC, ETH and SOL addresses `/donate` shows. Ask how to resume
+  a conversation or which key cycles the permission mode, and it answers from
+  the guides of the version you run rather than from memory; ask how to
+  update, and it first checks how your copy was installed. Ask it to report a
+  bug and it gathers your version, OS and terminal, looks for an existing
+  issue and drafts one, then gives you a link that opens GitHub's form filled
+  in, for you to check and submit. It files nothing itself unless you ask, a
+  headless run prints the draft and the link, and a security problem goes to
+  the maintainer privately. `$alter-zero` loads it by name, and `/skills`
+  turns it off.
 
 ### Changed
 

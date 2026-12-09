@@ -28,21 +28,34 @@ sleep 1.2
 # The seed runs before the walk, so the session that installed it can use it —
 # a skill that appeared only on the *second* launch would be missing from
 # exactly the session that just installed the app.
-tmux send-keys -t "$S102" -l "/skills"
-sleep 0.3
-tmux send-keys -t "$S102" Enter
-sleep 0.7
-skillseed_menu="$(tmux capture-pane -t "$S102" -p)"
+submit "$S102" "/skills"
+skillseed_menu="$(wait_pane 10 "$S102" -F "enabled")" ||
+	fail "the first launch's /skills page never opened"
 echo "==== Phase 102: /skills on the first launch ===="
 printf '%s\n' "$skillseed_menu"
+# The page counts every built-in but imagegen, which is listed only while its
+# tool is offered, and its window shows the first five.
+sk_builtins=$(($(find "$SMOKE_ROOT/prompts/skills" -mindepth 1 -maxdepth 1 -type d | wc -l) - 1))
+expect_has "$skillseed_menu" -F "$sk_builtins skills · $sk_builtins enabled" \
+	"the first launch's /skills does not count all $sk_builtins built-in skills"
+expect_has "$skillseed_menu" -F "alter-zero" "the first launch's /skills does not list alter-zero"
 expect_has "$skillseed_menu" -F "flaredantic" "the first launch's /skills does not list flaredantic"
 expect_has "$skillseed_menu" -F "skill-creator" "the first launch's /skills does not list skill-creator"
-expect_has "$skillseed_menu" -F "yt-dlp" "the first launch's /skills does not list yt-dlp"
 expect_has "$skillseed_menu" -F "web-search" "the first launch's /skills does not list web-search"
+# yt-dlp sorts below the window; searching brings it up, highlighted.
+type_text "$S102" "yt-dlp"
+skillseed_search="$(wait_pane 10 "$S102" -E '→ +yt-dlp')" ||
+	fail "the first launch's /skills does not list yt-dlp"
+printf '%s\n' "$skillseed_search"
+# Esc clears the search, and only then closes the page: a /quit typed while it
+# is open would land in its search line, and the app would never exit.
+tmux send-keys -t "$S102" Escape
+wait_for 5 "$S102" -F "Search by name or description" ||
+	fail "Esc did not clear the /skills search"
 tmux send-keys -t "$S102" Escape
 sleep 0.3
 submit "$S102" "/quit"
-sleep 0.6
+wait_gone 10 "$S102" || fail "the first launch did not quit after /skills closed"
 tmux kill-session -t "$S102" 2>/dev/null
 echo "==== Phase 102: seeded skill directory ===="
 ls -1 "$SK_CFG/skills/skill-creator" 2>&1
@@ -60,6 +73,9 @@ fi
 for seeded in SKILL.md reference.md; do
 	if ! cmp -s "$SMOKE_ROOT/prompts/skills/flaredantic/$seeded" "$SK_CFG/skills/flaredantic/$seeded"; then
 		fail "the first launch did not seed the authored flaredantic/$seeded"
+	fi
+	if ! cmp -s "$SMOKE_ROOT/prompts/skills/alter-zero/$seeded" "$SK_CFG/skills/alter-zero/$seeded"; then
+		fail "the first launch did not seed the authored alter-zero/$seeded"
 	fi
 done
 # web-search's body runs the scripts seeded beside it, so they have to land
