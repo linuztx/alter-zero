@@ -137,6 +137,16 @@ impl Catalog {
         Self { tools }
     }
 
+    /// This catalog with `specs` added, the built-in companions beside the
+    /// MCP tools: still in name order, a name already here kept once.
+    #[must_use]
+    pub fn with(mut self, specs: impl IntoIterator<Item = Value>) -> Self {
+        self.tools.extend(Self::new(specs).tools);
+        self.tools.sort_by(|a, b| a.name.cmp(&b.name));
+        self.tools.dedup_by(|a, b| a.name == b.name);
+        self
+    }
+
     /// Whether nothing is deferred.
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -660,6 +670,22 @@ pub fn defer_mcp(
     }
 }
 
+/// The built-in specs a request leaves out on a wire that loads a tool
+/// itself (`docs/tools/tool-search.md` *Built-in tools*): under `auto` or
+/// `on` the companions leave `specs` for the second list, each loaded by the
+/// result that makes it usable; `off` keeps them all. The caller asks only
+/// for such a wire: elsewhere the companions stay loaded.
+#[must_use]
+pub fn defer_companions(specs: Vec<Value>, mode: ToolSearchMode) -> (Vec<Value>, Vec<Value>) {
+    if mode == ToolSearchMode::Off {
+        return (specs, Vec::new());
+    }
+    let (deferred, kept) = specs
+        .into_iter()
+        .partition(|spec| spec_name(spec).is_some_and(is_companion));
+    (kept, deferred)
+}
+
 /// A `toolsearch` call against `catalog` (`docs/tools/tool-search.md`
 /// *`toolsearch`*): the cell says what it loaded and the model reads
 /// [`result_text`], the schemas inline with `inline_schemas`. Nothing runs,
@@ -1085,16 +1111,18 @@ pub fn answered_names(text: &str) -> Vec<String> {
 }
 
 /// What each tool result of `messages` loads, by the call id it answers, in
-/// one pass front to back: every `toolsearch` result, and with `follow_ups`
-/// a pointing result's companions the first time it names them. Only tools
-/// in `catalog` load, so a tool no longer deferred never does. Derived from
-/// the conversation each time a request is rendered, so compaction, a
+/// one pass front to back: every `toolsearch` result, and with
+/// `companions_defer` a pointing result's companions the first time it
+/// makes them usable (`family_named`). Without it a companion never loads:
+/// one step down it rides every request whole (*When a wire refuses*). Only
+/// tools in `catalog` load, so a tool no longer deferred never does. Derived
+/// from the conversation each time a request is rendered, so compaction, a
 /// backtrack and a resume need nothing kept beside the record.
 #[must_use]
 pub fn native_loads(
     messages: &[ChatMessage],
     catalog: &Catalog,
-    follow_ups: bool,
+    companions_defer: bool,
 ) -> HashMap<String, Load> {
     let companions: Vec<&str> = catalog
         .tools()
@@ -1120,6 +1148,7 @@ pub fn native_loads(
             let names: Vec<String> = answered_names(&text)
                 .into_iter()
                 .filter(|name| catalog.get(name).is_some())
+                .filter(|name| companions_defer || !is_companion(name))
                 .collect();
             for name in &names {
                 if let Some(known) = catalog.get(name) {
@@ -1127,11 +1156,11 @@ pub fn native_loads(
                 }
             }
             loads.insert(id.to_string(), Load::Search(names));
-        } else if follow_ups && points_at_companions(tool) {
+        } else if companions_defer && points_at_companions(tool) {
             let named: Vec<&str> = companions
                 .iter()
                 .copied()
-                .filter(|name| !loaded.contains(name) && names_word(&text, name))
+                .filter(|name| !loaded.contains(name) && family_named(tool, &text, name))
                 .collect();
             if !named.is_empty() {
                 loaded.extend(named.iter().copied());
@@ -1143,6 +1172,52 @@ pub fn native_loads(
         }
     }
     loads
+}
+
+/// The task tools a task's existence makes usable, which no result names.
+const TASK_FAMILY: &[&str] = &[crate::tasks::TASK_GET_TOOL, crate::tasks::TASK_LIST_TOOL];
+
+/// The companions, by family: what makes one usable makes its siblings
+/// usable too — a session to type into is one to wait on, stop and list —
+/// so they load together (*Built-in tools*).
+const FAMILIES: [&[&str]; 5] = [
+    &[
+        super::tools::BASH_SEND_TOOL,
+        super::tools::BASH_WAIT_TOOL,
+        super::tools::BASH_KILL_TOOL,
+        super::tools::BASH_LIST_TOOL,
+    ],
+    &[
+        super::tools::POWERSHELL_WAIT_TOOL,
+        super::tools::POWERSHELL_KILL_TOOL,
+        super::tools::POWERSHELL_LIST_TOOL,
+    ],
+    &[
+        super::tools::AGENT_SEND_TOOL,
+        super::tools::AGENT_OUTPUT_TOOL,
+        super::tools::AGENT_KILL_TOOL,
+        super::tools::AGENT_LIST_TOOL,
+    ],
+    TASK_FAMILY,
+    &[super::imagegen::IMAGEGEN_TOOL_NAME],
+];
+
+/// Whether the result `text` of a call to `parent` makes `companion`
+/// usable: it names a member of the companion's family as a whole word,
+/// or `parent` is a task tool and `companion` a task tool too, a task
+/// existing once either answers.
+fn family_named(parent: &str, text: &str, companion: &str) -> bool {
+    let task_parent = matches!(
+        parent,
+        crate::tasks::TASK_CREATE_TOOL | crate::tasks::TASK_UPDATE_TOOL
+    );
+    FAMILIES
+        .iter()
+        .find(|family| family.contains(&companion))
+        .is_some_and(|family| {
+            family.iter().any(|member| names_word(text, member))
+                || (task_parent && *family == TASK_FAMILY)
+        })
 }
 
 /// Whether a tool's result can name a companion: a shell, `agent`, `skill`,
@@ -1209,6 +1284,9 @@ pub struct NativeRender {
     pub loads: HashMap<String, Load>,
     /// `toolcall` stays in the tools: the conversation holds a call to it.
     pub offers_tool_call: bool,
+    /// The companions defer and load natively: at `Full` only. One step
+    /// down they ride every request whole (*When a wire refuses*).
+    pub companions_defer: bool,
 }
 
 impl NativeRender {
@@ -1224,10 +1302,12 @@ impl NativeRender {
         if catalog.is_empty() || level == NativeLevel::Generic {
             return None;
         }
+        let companions_defer = level == NativeLevel::Full;
         Some(Self {
             catalog: Arc::clone(catalog),
-            loads: native_loads(messages, catalog, level == NativeLevel::Full),
+            loads: native_loads(messages, catalog, companions_defer),
             offers_tool_call: holds_tool_call(messages),
+            companions_defer,
         })
     }
 
@@ -1240,10 +1320,28 @@ impl NativeRender {
             .any(|load| matches!(load, Load::FollowUps(_)))
     }
 
-    /// The deferred tool named `name`, whole.
+    /// The tools this request defers: the catalog's, less the companions
+    /// one step down, which ride every request whole.
+    pub fn deferred(&self) -> impl Iterator<Item = &DeferredTool> {
+        self.catalog
+            .tools()
+            .iter()
+            .filter(|tool| self.defers(&tool.name))
+    }
+
+    /// The deferred tool named `name`, whole; `None` for a tool this request
+    /// sends whole.
     #[must_use]
     pub fn spec(&self, name: &str) -> Option<&Value> {
-        self.catalog.get(name).map(|tool| &tool.spec)
+        self.catalog
+            .get(name)
+            .filter(|tool| self.defers(&tool.name))
+            .map(|tool| &tool.spec)
+    }
+
+    /// Whether this request defers the catalog's tool `name`.
+    fn defers(&self, name: &str) -> bool {
+        self.companions_defer || !is_companion(name)
     }
 
     /// What the result answering `call_id` loads.
@@ -1265,23 +1363,7 @@ impl NativeRender {
 /// defers, loaded by the result that names it (*Built-in tools*).
 #[must_use]
 pub fn is_companion(name: &str) -> bool {
-    use super::tools::{
-        BASH_KILL_TOOL, BASH_LIST_TOOL, BASH_SEND_TOOL, BASH_WAIT_TOOL, POWERSHELL_KILL_TOOL,
-        POWERSHELL_LIST_TOOL, POWERSHELL_WAIT_TOOL, is_agent_companion,
-    };
-    matches!(
-        name,
-        BASH_SEND_TOOL
-            | BASH_WAIT_TOOL
-            | BASH_KILL_TOOL
-            | BASH_LIST_TOOL
-            | POWERSHELL_WAIT_TOOL
-            | POWERSHELL_KILL_TOOL
-            | POWERSHELL_LIST_TOOL
-            | crate::tasks::TASK_GET_TOOL
-            | crate::tasks::TASK_LIST_TOOL
-            | super::imagegen::IMAGEGEN_TOOL_NAME
-    ) || is_agent_companion(name)
+    FAMILIES.iter().any(|family| family.contains(&name))
 }
 
 /// A function spec's name (`{"type":"function","function":{"name":…}}`).
@@ -2237,7 +2319,7 @@ mod tests {
     }
 
     #[test]
-    fn a_result_naming_a_companion_loads_it_the_first_time() {
+    fn a_result_naming_a_companion_loads_its_family_the_first_time() {
         let deferred = Catalog::new(vec![
             spec("bashsend", "Type."),
             spec("bashwait", "Wait."),
@@ -2262,21 +2344,20 @@ mod tests {
             ),
         ];
         let loads = native_loads(&messages, &deferred, true);
+        // What makes one usable makes its siblings usable: `bashlist`,
+        // which no result names, comes with the rest.
         assert_eq!(
             loads.get("b1"),
             Some(&Load::FollowUps(vec![
                 "bashkill".to_string(),
+                "bashlist".to_string(),
                 "bashsend".to_string(),
                 "bashwait".to_string()
             ]))
         );
         // Named again, loaded already: nothing new.
         assert_eq!(loads.get("b2"), None);
-        // A companion's own result can point at a sibling.
-        assert_eq!(
-            loads.get("w1"),
-            Some(&Load::FollowUps(vec!["bashlist".to_string()]))
-        );
+        assert_eq!(loads.get("w1"), None);
         assert_eq!(
             loads.get("a1"),
             Some(&Load::FollowUps(vec!["agentoutput".to_string()]))
@@ -2301,8 +2382,150 @@ mod tests {
         assert_eq!(loads.get("b1"), None);
         assert_eq!(
             loads.get("b2"),
-            Some(&Load::FollowUps(vec!["bashwait".to_string()]))
+            Some(&Load::FollowUps(vec![
+                "bashsend".to_string(),
+                "bashwait".to_string()
+            ]))
         );
+    }
+
+    #[test]
+    fn a_task_tools_result_loads_the_task_family_whatever_it_says() {
+        // No task result names `taskget` or `tasklist`: a task existing is
+        // what makes them usable, so `taskcreate` loads them, and after a
+        // compaction dropped that round, the next `taskupdate` does.
+        let deferred = Catalog::new(vec![spec("taskget", "Get."), spec("tasklist", "List.")]);
+        let messages = vec![
+            calling(&[("r1", "read", r#"{"path":"a"}"#)]),
+            answered("r1", "fn main() {}"),
+            calling(&[("c1", "taskcreate", r#"{"subject":"Plan"}"#)]),
+            answered("c1", "Task #1 created successfully: Plan"),
+            calling(&[("c2", "taskcreate", r#"{"subject":"Build"}"#)]),
+            answered("c2", "Task #2 created successfully: Build"),
+        ];
+        let loads = native_loads(&messages, &deferred, true);
+        assert_eq!(loads.get("r1"), None);
+        let family = Load::FollowUps(vec!["taskget".to_string(), "tasklist".to_string()]);
+        assert_eq!(loads.get("c1"), Some(&family));
+        assert_eq!(loads.get("c2"), None);
+        let compacted = vec![
+            calling(&[("u1", "taskupdate", r#"{"taskId":"1"}"#)]),
+            answered("u1", "Updated task #1 status"),
+        ];
+        assert_eq!(
+            native_loads(&compacted, &deferred, true).get("u1"),
+            Some(&family)
+        );
+    }
+
+    #[test]
+    fn on_a_native_wire_the_companions_leave_the_request_unless_tool_search_is_off() {
+        let names = |specs: &[Value]| -> Vec<String> {
+            specs
+                .iter()
+                .filter_map(spec_name)
+                .map(str::to_string)
+                .collect()
+        };
+        let specs: Vec<Value> = [
+            "bash",
+            "read",
+            "bashsend",
+            "bashlist",
+            "agent",
+            "agentsend",
+            "taskcreate",
+            "taskget",
+            "taskupdate",
+            "skill",
+            "imagegen",
+        ]
+        .into_iter()
+        .map(|name| spec(name, "A tool."))
+        .collect();
+        for mode in [ToolSearchMode::Auto, ToolSearchMode::On] {
+            let (kept, deferred) = defer_companions(specs.clone(), mode);
+            assert_eq!(
+                names(&kept),
+                ["bash", "read", "agent", "taskcreate", "taskupdate", "skill"],
+                "{mode:?}"
+            );
+            assert_eq!(
+                names(&deferred),
+                ["bashsend", "bashlist", "agentsend", "taskget", "imagegen"],
+                "{mode:?}"
+            );
+        }
+        let (kept, deferred) = defer_companions(specs.clone(), ToolSearchMode::Off);
+        assert_eq!(kept, specs);
+        assert!(deferred.is_empty());
+
+        // They join the MCP tools' catalog under `builtin`, in name order.
+        let joined = Catalog::new(vec![spec("mcp__gh__get_issue", "Get.")])
+            .with(vec![spec("bashsend", "Type."), spec("agentsend", "Send.")]);
+        let listed: Vec<(&str, &str)> = joined
+            .tools()
+            .iter()
+            .map(|tool| (tool.name.as_str(), tool.group.as_str()))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("agentsend", BUILTIN_GROUP),
+                ("bashsend", BUILTIN_GROUP),
+                ("mcp__gh__get_issue", "gh")
+            ]
+        );
+    }
+
+    #[test]
+    fn one_step_down_a_companion_is_neither_deferred_nor_loaded() {
+        let deferred_specs = vec![
+            spec("bashsend", "Type."),
+            spec("bashwait", "Wait."),
+            spec("mcp__gh__get_issue", "Get."),
+        ];
+        let deferred = Arc::new(Catalog::new(deferred_specs.clone()));
+        let text = search_text(&deferred_specs, "bashwait,mcp__gh__get_issue");
+        let messages = vec![
+            calling(&[("s1", TOOL_SEARCH_TOOL_NAME, "{}")]),
+            answered("s1", &text),
+            calling(&[("b1", "bash", "{}")]),
+            answered("b1", "bashsend types into it"),
+        ];
+        let full = NativeRender::derive(&messages, &deferred, NativeLevel::Full).expect("full");
+        assert_eq!(
+            full.load("s1"),
+            Some(&Load::Search(vec![
+                "bashwait".to_string(),
+                "mcp__gh__get_issue".to_string()
+            ]))
+        );
+        assert_eq!(
+            full.load("b1"),
+            Some(&Load::FollowUps(vec!["bashsend".to_string()]))
+        );
+        assert!(full.spec("bashsend").is_some());
+        let deferred_names = |render: &NativeRender| -> Vec<String> {
+            render.deferred().map(|tool| tool.name.clone()).collect()
+        };
+        assert_eq!(
+            deferred_names(&full),
+            ["bashsend", "bashwait", "mcp__gh__get_issue"]
+        );
+
+        // The companions ride whole one step down: no load names them, no
+        // lookup finds them deferred, and the MCP tool still defers.
+        let search_only =
+            NativeRender::derive(&messages, &deferred, NativeLevel::SearchOnly).expect("search");
+        assert_eq!(
+            search_only.load("s1"),
+            Some(&Load::Search(vec!["mcp__gh__get_issue".to_string()]))
+        );
+        assert_eq!(search_only.load("b1"), None);
+        assert_eq!(search_only.spec("bashsend"), None);
+        assert!(search_only.spec("mcp__gh__get_issue").is_some());
+        assert_eq!(deferred_names(&search_only), ["mcp__gh__get_issue"]);
     }
 
     #[test]
@@ -2408,7 +2631,10 @@ mod tests {
         assert_eq!(full.spec("bash"), None);
         assert_eq!(
             full.load("b1"),
-            Some(&Load::FollowUps(vec!["bashsend".to_string()]))
+            Some(&Load::FollowUps(vec![
+                "bashsend".to_string(),
+                "bashwait".to_string()
+            ]))
         );
         assert!(full.offers(&spec("bash", "Run.")));
         assert!(!full.offers(&tool_call_spec()));

@@ -1285,6 +1285,35 @@ mod tests {
     }
 
     #[test]
+    fn one_step_down_a_call_to_a_companion_names_no_namespace() {
+        let deferred = vec![spec("bashsend"), spec("mcp__gh__get_issue")];
+        let messages = vec![
+            calls(&[
+                ("call_1", "bashsend", r#"{"session_id":"7","text":"y"}"#),
+                ("call_2", "mcp__gh__get_issue", "{}"),
+            ]),
+            result("call_1", "ok"),
+            result("call_2", "issue 7"),
+        ];
+        let full = native(&messages, deferred.clone(), NativeLevel::Full);
+        let payload = build_native_payload(&chatgpt(), &[], &messages, &full);
+        assert_eq!(
+            payload["input"][0]["namespace"],
+            tool_search::LOADED_NAMESPACE
+        );
+        // One step down the companion is an ordinary function tool, and the
+        // MCP tool is still loaded into the namespace.
+        let search_only = native(&messages, deferred, NativeLevel::SearchOnly);
+        let payload = build_native_payload(&chatgpt(), &[], &messages, &search_only);
+        assert_eq!(payload["input"][0]["name"], "bashsend");
+        assert_eq!(payload["input"][0].get("namespace"), None);
+        assert_eq!(
+            payload["input"][1]["namespace"],
+            tool_search::LOADED_NAMESPACE
+        );
+    }
+
+    #[test]
     fn a_native_request_keeps_toolcall_while_the_conversation_holds_a_call_to_it() {
         let eager = vec![
             tool_search::tool_search_spec(),

@@ -229,7 +229,7 @@ impl SettingKey {
                 "Connect the MCP servers and let the model call them — each server keeps its /mcp on/off"
             }
             Self::ToolSearch => {
-                "Leave MCP tool schemas out of requests until the model searches for them — auto past 10k tokens or 5% of the window"
+                "Leave MCP tool schemas out of requests until the model searches for them — auto past 10k tokens or 5% of the window. Where the provider loads a tool itself, the built-ins a result unlocks wait for it too"
             }
             Self::ImageGen => {
                 "Offer the imagegen tool, which makes and edits images with your ChatGPT sign-in"
@@ -290,6 +290,11 @@ pub struct SettingAvailability {
     /// project's (`docs/extensions/mcp.md`). With none there is nothing to connect, so
     /// the row reports `false (unavailable)`, the **Skills** rule.
     pub mcp: bool,
+    /// Whether the active model loads a deferred tool itself
+    /// (`docs/tools/tool-search.md` *Per wire*). Its built-in companions
+    /// defer there, so the **Tool search** row has something to decide even
+    /// with no MCP server.
+    pub native_tools: bool,
     /// Whether a ChatGPT Codex sign-in is stored for the `imagegen` tool to
     /// make images with (`docs/tools/imagegen.md`). Without one there is no tool to
     /// offer, so the row reports `false (unavailable)`.
@@ -318,6 +323,7 @@ impl Default for SettingAvailability {
             hooks: true,
             skills: true,
             mcp: true,
+            native_tools: true,
             imagegen: true,
             images: true,
             telemetry: true,
@@ -602,9 +608,9 @@ impl SessionSettings {
             SettingKey::Hooks => self.availability.hooks,
             SettingKey::Skills => self.availability.skills,
             SettingKey::Mcp => self.availability.mcp,
-            // Nothing to defer without a server: the MCP row's rule
-            // (docs/tools/tool-search.md).
-            SettingKey::ToolSearch => self.availability.mcp,
+            // Nothing to defer without a server, unless the model loads its
+            // companions itself (docs/tools/tool-search.md).
+            SettingKey::ToolSearch => self.availability.mcp || self.availability.native_tools,
             SettingKey::ImageGen => self.availability.imagegen,
             // The two display rows need a terminal that can draw; the payload
             // row does not (`docs/rendering/images.md`).

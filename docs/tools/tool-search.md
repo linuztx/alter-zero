@@ -16,8 +16,10 @@ its sibling sections, and `/context` counts the listing in its **MCP
 tools** row (*On screen*). A fresh subagent splits its own allowed MCP
 tools the same way (*Lifecycle*), and the offline demo plays a search
 (*Testing*), and the **Tool search** row picks `auto`, `on` or `off`
-(*When tools defer*). Still to come: the companions, the frozen listing and
-its notes, and `mcp.json`'s `defer`.
+(*When tools defer*). On the two native wires the built-in companions
+defer too, each family loaded by the result that makes it usable
+(*Built-in tools*). Still to come: the frozen listing and its notes, and
+`mcp.json`'s `defer`.
 The rest of the page records the design chosen after comparing four
 harnesses' deferred tools (*How the harnesses do it*). Each of the *Open
 questions* is settled by a live request before the code that depends on it
@@ -29,9 +31,9 @@ all of them on every round, whether the turn touches them or not. **Tool
 search** keeps the schemas of tools a turn rarely needs out of the request:
 the model sees their names in the `<system-reminder>`, grouped by server, and
 loads the few it needs with one `toolsearch` call. Some built-in tools defer
-too, without a search: the eleven companions (`bashsend`, `agentsend`,
-`taskupdate`, …) are loaded by their parent's own result, at the moment they
-become usable.
+too, without a search, where the wire can load a tool itself: the ten
+companions (`bashsend`, `agentsend`, `tasklist`, …) are loaded by their
+parent's own result, at the moment they become usable.
 
 ## What it saves
 
@@ -253,7 +255,7 @@ id says, can refuse what the guess sent. A request answered with a 400 or a
 - The level belongs to the client and every copy of it (the lead's, a
   fork's, a fresh agent's on the same model), and only goes down: every
   later request starts where the last refusal left it. A model switch
-  (`ChatClient::with_model`) starts the new model at `Full`.
+  (`OpenAiClient::with_model`) starts the new model at `Full`.
 - The retry renders the same messages again, so nothing recorded changes:
   the executor records the generic answer, and each wire derives its own
   form from it as the request is built (*Lifecycle*).
@@ -307,38 +309,51 @@ id says, can refuse what the guess sent. A request answered with a 400 or a
 - `off` defers nothing, which is today's request.
 
 It is seeded from `ALTER_ZERO_TOOL_SEARCH` (`auto`, or a switch's on and off
-words) and is unavailable while no MCP server is declared, the **MCP** row's
-rule, until the companions defer too. With **Tools** off it stays available,
+words) and is unavailable while no MCP server is declared and the model
+loads no tool itself (`SettingAvailability::native_tools`, from
+`ReplySource::loads_tools_natively`): with neither there is nothing to
+defer, the **MCP** row's rule. With **Tools** off it stays available,
 as **Skills** and **Image generation** do: nothing is offered, and its value
 waits. Changing it rebuilds the backend, so the next request's `tools`
 changes once. That is a prefix rewrite the user asked for, like `/model`
 (built: `ToolSearchMode`, `LlmBackend::with_tool_search`).
 
 **The built-in companions** defer whenever the row isn't `off` and the wire
-loads them for free (*Built-in tools*).
+loads them for free (*Built-in tools*). They never count toward the budget:
+it decides for the MCP tools alone.
 
 ## Built-in tools: the companions defer, the core does not
 
-Of the 2,812 tokens of built-in schemas, 1,362 are the eleven companions:
+Of the 2,812 tokens of built-in schemas, 1,112 are the ten companions:
 
 | family | parent | companions | tokens | usable once |
 | --- | --- | --- | --- | --- |
 | bash (`docs/tools/bash-tools.md`) | `bash` | `bashsend`, `bashwait`, `bashkill`, `bashlist` | 537 | a `bash` result names a session: `Running (session N…)`, or a `wait: 0` start |
 | agent (`docs/agents/agent-tools.md`) | `agent` | `agentsend`, `agentoutput`, `agentkill`, `agentlist` | 408 | an `agent` result names an agent's id: every launch, every foreground result |
-| tasks (`docs/tools/task-tools.md`) | `taskcreate` | `taskget`, `tasklist`, `taskupdate` | 417 | `taskcreate` has made a task |
+| tasks (`docs/tools/task-tools.md`) | `taskcreate`, `taskupdate` | `taskget`, `tasklist` | 167 | a task exists: either has answered |
 
 None of them can do anything before its parent has run: there is no session
-to type into, no agent to message and no task to update. Many turns never get
+to type into, no agent to message and no task to read. Many turns never get
 that far. So no search is needed: **the parent's result loads its
 companions**, by the wire's own mechanism, in the same result that makes them
 usable.
 
-- A `bash` call that exits (`Exit code: N`) loads nothing.
-- A `bash` call that leaves a session running loads the four companions. The
-  model reads `Running (session 3, waiting for input)` with `bashsend`
-  already callable.
+- **A family loads together** (`tool_search::FAMILIES`): a result that names
+  one companion as a whole word loads every companion of its family not
+  loaded yet. A `bash` call that leaves a session running names `bashsend`
+  (`Running (session 3, waiting for a password — only bashsend can type
+  it)`), so `bashwait`, `bashkill` and `bashlist`, which no result names,
+  arrive with it, callable when the model reads the result.
+- A `bash` call that exits (`Exit code: N`) names none and loads nothing.
+- No task result names `taskget` or `tasklist`, so a `taskcreate` or
+  `taskupdate` result loads them whatever it says: a task exists once
+  either answers.
 - There is no extra model call and nothing for the model to remember.
 - The Windows family's wait, kill and list companions follow the same rule.
+- **`taskupdate` stays loaded.** The model reaches for it unprompted at every
+  step of a plan to keep the checklist true, as it does `taskcreate`.
+  Deferred, it would wait on a parent's result again after every
+  compaction, and a stale checklist is one the user watches go wrong.
 
 **Where they load.**
 
@@ -346,6 +361,20 @@ usable.
   - on Anthropic, `tool_reference` blocks after the result's text;
   - on Responses, an `additional_tools` item after the
     `function_call_output`.
+
+  There the companions defer under `auto` and `on`, whatever the MCP tools
+  do, since they cost a request nothing until a turn reaches them
+  (`tool_search::defer_companions`, called by `LlmBackend::assemble_tool_set`
+  and `subagent_tool_specs` when the model the request goes to loads a tool
+  itself, `OpenAiClient::native_wire_for`). The reminder lists them under
+  `builtin`, so after a compaction a `select:` brings one back. A fresh
+  agent pinned to a model that loads nothing itself keeps its own.
+- **One step down** (*When a wire refuses*) they ride every request whole:
+  the client adds them back to `tools` (`OpenAiClient::offered_tools`), and
+  the render neither defers nor references them
+  (`NativeRender::companions_defer`). A client switched to a model that
+  loads nothing itself does the same, so a companion is never out of
+  reach.
 - **The generic wires** can only load a tool through `toolcall`, and a
   companion is the interactive path: answering a password prompt, waiting on
   a build. That is where a small local model can least afford an indirection,
@@ -353,17 +382,19 @@ usable.
   (below). There the companions stay loaded until an A/B on that wire says
   otherwise.
 
-**What it saves.** After MCP deferral the companions are about 30% of the
-request (4,253 → 2,925). When nothing else defers, `toolsearch`, the
-listing's header and its `builtin` line ride along for them (267 tokens), and
-the saving is about 1,100 tokens a request (3,448 → 2,353).
+**What it saves.** After MCP deferral the companions are about a quarter of
+the request (4,253 → 3,173 tokens). When nothing else defers, `toolsearch`,
+the listing's header and its `builtin` line ride along for them (264
+tokens), and the saving is about 850 tokens a request (3,448 → 2,600).
 
-**`imagegen` defers too** (277 tokens, offered with a ChatGPT sign-in). It is
-loaded by the result of the built-in `imagegen` skill, which teaches it and
-is listed whenever the tool is offered, or by `select:imagegen`.
+**`imagegen` defers too** (277 tokens, offered with a ChatGPT sign-in), a
+family of one. It is loaded by the result of the built-in `imagegen` skill,
+which teaches it and is listed whenever the tool is offered, or by
+`select:imagegen`.
 
 **The core stays loaded**: `bash`, `read`, `write`, `edit`, `agent`,
-`taskcreate`, `skill` and `askuserquestion`, 1,905 tokens together. The model
+`taskcreate`, `taskupdate`, `skill` and `askuserquestion`, 2,155 tokens
+together. The model
 has to reach for these unprompted, and a tool it can't see is one it forgets
 or pays a search for:
 
@@ -513,6 +544,9 @@ goes at the frontier.
     counts the loaded and the deferred tools alike; one part per server
     says how many of its tools it holds, `deferred` after the count where
     the listing only names them (`github · 98 tools deferred`);
+  - the listing's `builtin` line counts under **System tools**, as one
+    `builtin · 10 tools deferred` part, and so does the whole section when
+    it lists no server;
   - `toolsearch` and `toolcall` count under **System tools**.
 - **`/mcp`'s server page** says whether its tools are deferred and why, for
   example `deferred: 18.5k tokens of schemas is over 5% of the window`.
@@ -528,9 +562,10 @@ goes at the frontier.
 | routing a `toolsearch` call | `tool_search::run_tool_search`, beside `is_skill_tool` and `is_mcp_tool` in the lead's and the subagent's execute closures, a fresh agent's over its own catalog and a fork's over `SubagentConfig::lead_deferred` (`src/llm/backend.rs`, built) |
 | unwrapping `toolcall` | `llm::agent::run_agent`, before `hooks.pre_tool_use` (built) |
 | a call's `via_toolcall` | `RoundCall` (`src/stream/event.rs`), stamped on `ToolCall` by `App::start_tool_batch` and `AgentRun`, replayed by `context::record_calls`, kept by `session::ToolRecord` (built) |
-| a result's loads | derived as each request is built: `tool_search::native_loads` over its messages, through `NativeRender::derive` in `ChatClient::stream_chat` (`src/llm/openai.rs`, built) |
-| the native wire and its level | `tool_search::native_wire`, `tool_search::NativeLevel` and `tool_search::is_native_refusal`, held by `ChatClient`; each client gets its catalog through `ChatClient::with_deferred`, the lead's, a fork's and a fresh agent's alike (built) |
-| a parent naming its companions | the bash, agent and task executors' results; the `imagegen` skill's |
+| a result's loads | derived as each request is built: `tool_search::native_loads` over its messages, through `NativeRender::derive` in `OpenAiClient::stream_chat` (`src/llm/openai.rs`, built) |
+| the native wire and its level | `tool_search::native_wire`, `tool_search::NativeLevel` and `tool_search::is_native_refusal`, held by `OpenAiClient`; each client gets its catalog through `OpenAiClient::with_deferred`, the lead's, a fork's and a fresh agent's alike (built) |
+| a parent naming its companions | the bash and agent executors' results and the `imagegen` skill's, read by `tool_search::native_loads` through `tool_search::FAMILIES`; a task tool's result loads its family unread (built) |
+| deferring the companions | `tool_search::defer_companions`, called by `LlmBackend::assemble_tool_set` and `subagent_tool_specs` where `OpenAiClient::native_wire_for` names a wire; `OpenAiClient::offered_tools` sends them whole one step down (built) |
 | the wires | `anthropic::build_native_payload`: `defer_loading` on the deferred tools and `tool_reference` blocks in a loading result; `responses::build_native_payload`: the `tool_search` declaration and the `tool_search_call`, `tool_search_output` and `additional_tools` items; the chat wires take only the two specs (built) |
 | `/context`'s count | `context_usage::breakdown`, which cuts the section at `tool_search::LISTING_HEADER` and reads it back with `tool_search::listed_groups` (built) |
 | the listing section | `LlmBackend::deferred_tool_listing` (a `ReplySource` method), composed into the reminder by `Session::sync_listings` (`src/tui/models.rs`), before `mcp::instructions_section` (built) |
@@ -550,7 +585,15 @@ goes at the frontier.
   - the flag stamped by the batch announcement, in the main view and a
     subagent's, replayed wrapped, and on the rollout's line only when set;
   - `loads` derived across compaction, backtrack and resume;
-  - the request's estimated size for the 133-tool catalog, pinned.
+  - the request's estimated size for the 133-tool catalog, pinned;
+  - a family loaded whole by the result that names one of it, and the
+    task family by any task result;
+  - one step down, a companion neither deferred, referenced nor called in
+    the loaded namespace, and offered whole by the client;
+  - the lead's and a fresh agent's companions deferred only where their
+    own model loads a tool itself, and listed under `builtin`;
+  - `/context`'s `builtin` line under **System tools**, and the row
+    available on a native wire with no server.
 - **A headless run** (`tests/headless.rs`): a server past the window's
   budget rides as `toolsearch`, `toolcall` and its tools' names in the
   reminder, and `ALTER_ZERO_TOOL_SEARCH` sends every schema (`off`) or

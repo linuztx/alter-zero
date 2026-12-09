@@ -216,6 +216,21 @@ impl OpenAiClient {
         self
     }
 
+    /// Whether a request on `model`, this client's own when `None`, loads a
+    /// deferred tool itself, and on which wire: what decides whether the
+    /// companions defer (`docs/tools/tool-search.md` *Built-in tools*). A
+    /// model switch makes the same guess [`with_model`](Self::with_model)
+    /// does.
+    #[must_use]
+    pub fn native_wire_for(&self, model: Option<&str>) -> Option<NativeWire> {
+        let Some(model) = model else {
+            return self.native_wire;
+        };
+        let mut cfg = self.cfg.clone();
+        cfg.model = model.to_string();
+        tool_search::native_wire(&cfg)
+    }
+
     /// How far down refusals have stepped this provider's native loading.
     pub(crate) fn native_level(&self) -> NativeLevel {
         NativeLevel::from(self.native_level.load(Ordering::Relaxed))
@@ -227,14 +242,39 @@ impl OpenAiClient {
     /// stepped down to it.
     fn native_render(&self, messages: &[ChatMessage], level: NativeLevel) -> Option<NativeRender> {
         self.native_wire?;
-        if !self
-            .tools
-            .iter()
-            .any(|spec| tool_search::spec_name(spec) == Some(tool_search::TOOL_SEARCH_TOOL_NAME))
-        {
+        if !self.searches() {
             return None;
         }
         NativeRender::derive(messages, &self.deferred, level)
+    }
+
+    /// Whether this client's requests offer `toolsearch`, the only way into
+    /// its catalog: a summary's request offers no tools at all.
+    fn searches(&self) -> bool {
+        self.tools
+            .iter()
+            .any(|spec| tool_search::spec_name(spec) == Some(tool_search::TOOL_SEARCH_TOOL_NAME))
+    }
+
+    /// The tools a request offers: the client's own, then, unless `native`
+    /// loads them, the deferred companions whole — a request one step down,
+    /// or a client switched to a model that loads nothing itself, still
+    /// needs them callable (`docs/tools/tool-search.md` *When a wire
+    /// refuses*). Only the two wires that load natively ever have one
+    /// deferred.
+    fn offered_tools(&self, native: Option<&NativeRender>) -> Vec<serde_json::Value> {
+        let mut tools = self.tools.clone();
+        if native.is_some_and(|native| native.companions_defer) || !self.searches() {
+            return tools;
+        }
+        tools.extend(
+            self.deferred
+                .tools()
+                .iter()
+                .filter(|tool| tool_search::is_companion(&tool.name))
+                .map(|tool| tool.spec.clone()),
+        );
+        tools
     }
 
     /// Point this client at a different **model** on the same provider — an
@@ -503,7 +543,7 @@ impl OpenAiClient {
             super::WireApi::Responses => streamed_request(
                 super::responses::RequestSource::new(
                     self.cfg.clone(),
-                    self.tools.clone(),
+                    self.offered_tools(native.as_ref()),
                     messages,
                 )
                 .with_native(native),
@@ -511,7 +551,7 @@ impl OpenAiClient {
             super::WireApi::Anthropic => streamed_request(
                 super::anthropic::RequestSource::new(
                     self.cfg.clone(),
-                    self.tools.clone(),
+                    self.offered_tools(native.as_ref()),
                     messages,
                 )
                 .with_native(native),
@@ -3988,7 +4028,19 @@ mod native_tests {
         Arc::new(tool_search::Catalog::new(vec![
             tool("bashsend"),
             tool("bashlist"),
+            tool("mcp__gh__get_issue"),
         ]))
+    }
+
+    /// The tools a Messages body sends for the API to load.
+    fn deferred_names(body: &Value) -> Vec<String> {
+        body["tools"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|tool| tool["defer_loading"] == true)
+            .filter_map(|tool| tool["name"].as_str().map(str::to_string))
+            .collect()
     }
 
     /// A round whose result names a companion — what a full request
@@ -4108,7 +4160,17 @@ mod native_tests {
         let body = body_of(&native, messages.clone());
         assert_eq!(
             tool_names(&body),
-            ["bash", "toolsearch", "bashlist", "bashsend"]
+            [
+                "bash",
+                "toolsearch",
+                "bashlist",
+                "bashsend",
+                "mcp__gh__get_issue"
+            ]
+        );
+        assert_eq!(
+            deferred_names(&body),
+            ["bashlist", "bashsend", "mcp__gh__get_issue"]
         );
         assert!(body.to_string().contains("tool_reference"), "{body}");
 
@@ -4128,21 +4190,19 @@ mod native_tests {
         assert!(!body.to_string().contains("tool_reference"), "{body}");
 
         // A model the API serves no tool search on keeps the generic way, and so
-        // does a client switched to one.
+        // does a client switched to one: the companions it deferred are
+        // offered whole, since nothing would load them.
         let mut old = native_cfg("https://api.anthropic.com/v1");
         old.model = "claude-3-7-sonnet-20250219".to_string();
         let old = OpenAiClient::new(old)
             .with_tools(offered())
             .with_deferred(deferred());
-        assert_eq!(
-            tool_names(&body_of(&old, messages.clone())),
-            ["bash", "toolsearch", "toolcall"]
-        );
+        let generic = ["bash", "toolsearch", "toolcall", "bashlist", "bashsend"];
+        assert_eq!(tool_names(&body_of(&old, messages.clone())), generic);
         let switched = native.with_model("claude-3-7-sonnet-20250219");
-        assert_eq!(
-            tool_names(&body_of(&switched, messages)),
-            ["bash", "toolsearch", "toolcall"]
-        );
+        let body = body_of(&switched, messages);
+        assert_eq!(tool_names(&body), generic);
+        assert!(deferred_names(&body).is_empty(), "{body}");
     }
 
     #[test]
@@ -4162,12 +4222,20 @@ mod native_tests {
         assert_eq!(outcome.text.response, "ok");
         let refused = bodies.recv().unwrap();
         assert!(refused.contains("tool_reference"), "{refused}");
-        let resent = bodies.recv().unwrap();
-        assert!(!resent.contains("tool_reference"), "{resent}");
-        assert!(
-            resent.contains("defer_loading"),
-            "searches still load natively: {resent}"
+        let resent: Value = serde_json::from_str(&bodies.recv().unwrap()).unwrap();
+        assert!(!resent.to_string().contains("tool_reference"), "{resent}");
+        // The companions ride whole; searches still load natively.
+        assert_eq!(
+            tool_names(&resent),
+            [
+                "bash",
+                "toolsearch",
+                "bashlist",
+                "bashsend",
+                "mcp__gh__get_issue"
+            ]
         );
+        assert_eq!(deferred_names(&resent), ["mcp__gh__get_issue"]);
         assert_eq!(client.native_level(), NativeLevel::SearchOnly);
 
         // Kept, and shared by the client's clones: the next turn starts there.
@@ -4176,11 +4244,9 @@ mod native_tests {
             .stream_chat(running_round(), &cancel, |_| {})
             .unwrap();
         assert_eq!(next.text.response, "again");
-        let third = bodies.recv().unwrap();
-        assert!(
-            !third.contains("tool_reference") && third.contains("defer_loading"),
-            "{third}"
-        );
+        let third: Value = serde_json::from_str(&bodies.recv().unwrap()).unwrap();
+        assert!(!third.to_string().contains("tool_reference"), "{third}");
+        assert_eq!(deferred_names(&third), ["mcp__gh__get_issue"]);
     }
 
     #[test]
@@ -4197,7 +4263,10 @@ mod native_tests {
         assert_eq!(outcome.text.response, "ok");
         assert!(bodies.recv().unwrap().contains("defer_loading"));
         let resent: Value = serde_json::from_str(&bodies.recv().unwrap()).unwrap();
-        assert_eq!(tool_names(&resent), ["bash", "toolsearch", "toolcall"]);
+        assert_eq!(
+            tool_names(&resent),
+            ["bash", "toolsearch", "toolcall", "bashlist", "bashsend"]
+        );
         assert!(!resent.to_string().contains("defer_loading"), "{resent}");
         assert_eq!(client.native_level(), NativeLevel::Generic);
     }

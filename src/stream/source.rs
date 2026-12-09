@@ -105,6 +105,14 @@ pub trait ReplySource {
         String::new()
     }
 
+    /// Whether this backend's model loads a deferred tool itself
+    /// (`docs/tools/tool-search.md` *Per wire*): there its built-in
+    /// companions defer, so the **Tool search** row has something to decide
+    /// with no MCP server. `false` for a backend that offers no tools.
+    fn loads_tools_natively(&self) -> bool {
+        false
+    }
+
     /// The tools a **subagent** of `agent_type` is offered — the same
     /// allowlisted set its launch builds — for the `/context` page inside its
     /// session view, beside [`agent_system_prompt`](ReplySource::agent_system_prompt).

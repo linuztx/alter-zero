@@ -360,10 +360,14 @@ pub fn breakdown(sources: &Sources<'_>, count: &dyn Fn(&str) -> usize) -> Breakd
         }
         for (category, text) in sections {
             if category == Category::McpTools {
-                let deferred = deferred_slice(text, count);
-                match slices.iter_mut().find(|slice| slice.category == category) {
-                    Some(slice) => slice.absorb(deferred),
-                    None => slices.push(deferred),
+                for deferred in deferred_slices(text, count) {
+                    match slices
+                        .iter_mut()
+                        .find(|slice| slice.category == deferred.category)
+                    {
+                        Some(slice) => slice.absorb(deferred),
+                        None => slices.push(deferred),
+                    }
                 }
                 continue;
             }
@@ -492,21 +496,40 @@ fn server_label(server: &str, tools: usize) -> String {
 }
 
 /// The reminder's listing of the tools a request leaves out for
-/// `toolsearch` (`docs/tools/tool-search.md` *The listing*), as MCP tools:
-/// they are those all the same, named rather than described. One part per
-/// server, saying how many of its tools are deferred; the slice counts
-/// them all, and its tokens are the whole section's.
-fn deferred_slice(section: &str, count: &dyn Fn(&str) -> usize) -> Slice {
-    let listed = crate::llm::tool_search::listed_groups(section);
-    let parts = listed
-        .iter()
-        .map(|group| Part {
-            label: format!("{} deferred", server_label(group.group, group.tools)),
-            tokens: count(group.line),
-        })
-        .collect();
-    let tools = listed.iter().map(|group| group.tools).sum();
-    Slice::of(Category::McpTools, count(section), tools, parts)
+/// `toolsearch` (`docs/tools/tool-search.md` *The listing*), as the tools
+/// they are, named rather than described: one part per group, saying how
+/// many of its tools are deferred. The built-in companions' line is the
+/// system tools row's; every other token of the section, its header with
+/// it, is the MCP tools row's, or the built-ins' too when no server's tool
+/// is listed.
+fn deferred_slices(section: &str, count: &dyn Fn(&str) -> usize) -> [Slice; 2] {
+    let (built_in, servers): (Vec<_>, Vec<_>) = crate::llm::tool_search::listed_groups(section)
+        .into_iter()
+        .partition(|group| group.group == crate::llm::tool_search::BUILTIN_GROUP);
+    let slice = |category, tokens: usize, groups: &[crate::llm::tool_search::ListedGroup<'_>]| {
+        let parts = groups
+            .iter()
+            .map(|group| Part {
+                label: format!("{} deferred", server_label(group.group, group.tools)),
+                tokens: count(group.line),
+            })
+            .collect();
+        let tools = groups.iter().map(|group| group.tools).sum();
+        Slice::of(category, tokens, tools, parts)
+    };
+    let built_in_tokens = if servers.is_empty() {
+        count(section)
+    } else {
+        built_in.iter().map(|group| count(group.line)).sum()
+    };
+    [
+        slice(Category::SystemTools, built_in_tokens, &built_in),
+        slice(
+            Category::McpTools,
+            count(section).saturating_sub(built_in_tokens),
+            &servers,
+        ),
+    ]
 }
 
 /// The reminder cut into its sections. The instructions section is the
@@ -1128,6 +1151,67 @@ mod tests {
         assert_eq!(breakdown.slice(Category::McpTools).unwrap().items, 4);
         // Every token is still attributed exactly once.
         assert_eq!(breakdown.total(), text.len() + 8);
+    }
+
+    /// On a wire that loads a tool itself the built-in companions defer
+    /// too, under `builtin` (`docs/tools/tool-search.md` *Built-in tools*):
+    /// their line counts in the system tools row, beside the built-ins the
+    /// request carries, and the rest of the section stays the MCP row's.
+    #[test]
+    fn deferred_built_in_tools_count_in_the_system_tools_row() {
+        let listing = crate::llm::tool_search::listing(
+            &crate::llm::tool_search::Catalog::new([
+                deferred("bashsend"),
+                deferred("bashwait"),
+                deferred("mcp__github__get_issue"),
+            ]),
+            4_000,
+        );
+        let text = reminder(&[&listing]);
+        let tools = [tool("bash", "bbbb")];
+        let breakdown = of(Sources {
+            tools: &tools,
+            reminder: Some(&text),
+            ..Sources::default()
+        });
+        let line = "builtin: bashsend, bashwait";
+        assert_eq!(tokens(&breakdown, Category::SystemTools), 4 + line.len());
+        assert_eq!(
+            parts(&breakdown, Category::SystemTools),
+            [
+                ("builtin · 2 tools deferred".to_string(), line.len()),
+                ("bash".to_string(), 4),
+            ]
+        );
+        assert_eq!(breakdown.slice(Category::SystemTools).unwrap().items, 3);
+        assert_eq!(
+            parts(&breakdown, Category::McpTools),
+            [(
+                "github · 1 tool deferred".to_string(),
+                "github: get_issue".len()
+            )]
+        );
+        assert_eq!(breakdown.slice(Category::McpTools).unwrap().items, 1);
+        // Every token is still attributed exactly once.
+        assert_eq!(breakdown.total(), text.len() + 4);
+
+        // With no server deferred the whole section is the built-ins': no
+        // MCP tools row for a session that has none.
+        let listing = crate::llm::tool_search::listing(
+            &crate::llm::tool_search::Catalog::new([deferred("bashsend")]),
+            4_000,
+        );
+        let text = reminder(&[&listing]);
+        let breakdown = of(Sources {
+            tools: &tools,
+            reminder: Some(&text),
+            ..Sources::default()
+        });
+        assert!(
+            breakdown.slice(Category::McpTools).is_none(),
+            "{breakdown:?}"
+        );
+        assert_eq!(tokens(&breakdown, Category::SystemTools), 4 + text.len());
     }
 
     #[test]

@@ -169,6 +169,7 @@ fn cycling_an_unavailable_setting_explains_itself_instead() {
         hooks: true,
         skills: true,
         mcp: true,
+        native_tools: true,
         imagegen: true,
         images: true,
         telemetry: true,

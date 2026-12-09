@@ -554,9 +554,7 @@ fn native_tools(tools: &[Value], native: &NativeRender) -> Vec<Value> {
         .filter(|spec| native.offers(spec))
         .filter_map(anthropic_tool);
     let deferred = native
-        .catalog
-        .tools()
-        .iter()
+        .deferred()
         .filter_map(|tool| anthropic_tool(&tool.spec))
         .map(|mut tool| {
             tool["defer_loading"] = json!(true);
@@ -1583,6 +1581,30 @@ mod tests {
         let search_only = native(&messages, deferred, NativeLevel::SearchOnly);
         let payload = build_native_payload(&cfg(), &[], &messages, &search_only);
         assert_eq!(payload["messages"][1]["content"][0]["content"], running);
+    }
+
+    #[test]
+    fn one_step_down_a_companion_is_sent_whole_and_an_mcp_tool_still_defers() {
+        let deferred = vec![spec("bashsend"), spec("mcp__gh__get_issue")];
+        let messages = vec![
+            calls(&[("toolu_1", "bash", r#"{"command":"npm run dev"}"#)]),
+            tool_result("toolu_1", "bashsend types into it"),
+        ];
+        // The client offers the companions whole one step down.
+        let eager = vec![
+            spec("bash"),
+            tool_search::tool_search_spec(),
+            spec("bashsend"),
+        ];
+        let render = native(&messages, deferred, NativeLevel::SearchOnly);
+        let payload = build_native_payload(&cfg(), &eager, &messages, &render);
+        assert_eq!(
+            tool_names(&payload),
+            ["bash", "toolsearch", "bashsend", "mcp__gh__get_issue"]
+        );
+        let tools = payload["tools"].as_array().unwrap();
+        assert_eq!(tools[2].get("defer_loading"), None);
+        assert_eq!(tools[3]["defer_loading"], true);
     }
 
     #[test]

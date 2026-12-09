@@ -548,6 +548,15 @@ impl LlmBackend {
         self.tool_set.get_or_init(|| self.assemble_tool_set())
     }
 
+    /// Whether this backend's requests leave the companions out: tools on,
+    /// tool search not off, on a wire that loads a tool itself
+    /// (docs/tools/tool-search.md *Built-in tools*).
+    fn defers_companions(&self) -> bool {
+        self.tools_enabled
+            && self.tool_search != super::tool_search::ToolSearchMode::Off
+            && self.client.native_wire_for(None).is_some()
+    }
+
     /// Build the tool set from what is attached — the `agent` spec when a
     /// subagent registry is, the ask spec when an ask gate is, the task specs
     /// when a task registry is, the MCP specs when a manager is — in one
@@ -582,6 +591,16 @@ impl LlmBackend {
         if self.imagegen.is_some() {
             specs.push(super::imagegen::imagegen_spec());
         }
+        // On a wire that loads a tool itself, a companion waits for the
+        // result that makes it usable (docs/tools/tool-search.md *Built-in
+        // tools*).
+        let companions = if self.client.native_wire_for(None).is_some() {
+            let (kept, companions) = super::tool_search::defer_companions(specs, self.tool_search);
+            specs = kept;
+            companions
+        } else {
+            Vec::new()
+        };
         // Past the window's budget the MCP schemas stay out of the request
         // and `toolsearch` loads the ones a turn needs; on a wire that
         // can't add a tool mid-conversation the model calls a loaded one
@@ -594,11 +613,14 @@ impl LlmBackend {
                 self.tool_search,
             );
             specs.extend(loaded);
-            if !catalog.is_empty() {
-                specs.push(super::tool_search::tool_search_spec());
-                specs.push(super::tool_search::tool_call_spec());
-            }
             deferred = catalog;
+        }
+        if !companions.is_empty() {
+            deferred = deferred.with(companions);
+        }
+        if !deferred.is_empty() {
+            specs.push(super::tool_search::tool_search_spec());
+            specs.push(super::tool_search::tool_call_spec());
         }
         let definitions = ToolDefinition::from_specs(&specs);
         ToolSet {
@@ -1573,15 +1595,21 @@ impl ReplySource for LlmBackend {
     }
 
     /// The names of the tools the very set `spawn` hands the client leaves
-    /// out (`docs/tools/tool-search.md` *The listing*). Only MCP tools
-    /// defer, so with no server attached there is nothing to say and no set
-    /// is assembled to say it: the boundary reads this before the first
+    /// out (`docs/tools/tool-search.md` *The listing*). With no server
+    /// attached and no companion deferred there is nothing to say and no
+    /// set is assembled to say it: the boundary reads this before the first
     /// frame (`docs/performance/startup.md`).
     fn deferred_tool_listing(&self, budget: usize) -> String {
-        if self.mcp.is_none() {
+        if self.mcp.is_none() && !self.defers_companions() {
             return String::new();
         }
         super::tool_search::listing(&self.tool_set().deferred, budget)
+    }
+
+    /// Whether this backend's model loads a deferred tool itself, where its
+    /// companions defer (docs/tools/tool-search.md *Built-in tools*).
+    fn loads_tools_natively(&self) -> bool {
+        self.tools_enabled && self.client.native_wire_for(None).is_some()
     }
 
     /// The tools a subagent of `agent_type` is launched with — built by the
@@ -1602,6 +1630,10 @@ impl ReplySource for LlmBackend {
             return Arc::clone(&self.tool_set().definitions);
         }
         let window = agent_tools_window(self.context_window, definition.as_ref());
+        let native = self
+            .client
+            .native_wire_for(definition.as_ref().and_then(|def| def.model.named()))
+            .is_some();
         let allowed = definition.map_or(crate::subagents::AgentTools::All, |def| def.tools);
         let Ok(mut memo) = self.agent_tools.lock() else {
             return ToolDefinition::from_specs(
@@ -1612,6 +1644,7 @@ impl ReplySource for LlmBackend {
                     &allowed,
                     window,
                     self.tool_search,
+                    native,
                 )
                 .0,
             );
@@ -1630,6 +1663,7 @@ impl ReplySource for LlmBackend {
                 &allowed,
                 window,
                 self.tool_search,
+                native,
             )
             .0,
         );
@@ -1861,17 +1895,27 @@ impl SubagentConfig {
             return Some(fork_reminder(directive.as_deref()));
         }
         let window = agent_tools_window(self.context_window, definition.as_ref());
+        let native = self
+            .client
+            .native_wire_for(definition.as_ref().and_then(|def| def.model.named()))
+            .is_some();
         let allowed = definition.map_or(crate::subagents::AgentTools::All, |def| def.tools);
         // The tools its requests leave out for `toolsearch` to load, by name:
         // the split its launch makes (docs/tools/tool-search.md).
-        let deferred = self
-            .mcp
-            .as_ref()
-            .map(|manager| {
-                let (_, catalog) = subagent_mcp_split(manager, &allowed, window, self.tool_search);
-                super::tool_search::listing(&catalog, super::tool_search::listing_budget(window))
-            })
-            .unwrap_or_default();
+        let deferred = if self.mcp.is_some() || native {
+            let (_, catalog) = subagent_tool_specs(
+                self.skills.is_some(),
+                self.imagegen.is_some(),
+                self.mcp.as_ref(),
+                &allowed,
+                window,
+                self.tool_search,
+                native,
+            );
+            super::tool_search::listing(&catalog, super::tool_search::listing_budget(window))
+        } else {
+            String::new()
+        };
         // The instructions of the servers whose tools this type may call —
         // the lead's own reminder never reaches a subagent's fresh context.
         let mcp_instructions = self
@@ -1963,6 +2007,7 @@ fn subagent_tool_specs(
     allowed: &crate::subagents::AgentTools,
     window: Option<usize>,
     mode: super::tool_search::ToolSearchMode,
+    native: bool,
 ) -> (Vec<serde_json::Value>, super::tool_search::Catalog) {
     let mut specs = tools::subagent_tool_specs(allowed);
     let mut extras = Vec::new();
@@ -1973,11 +2018,24 @@ fn subagent_tool_specs(
         extras.push(super::imagegen::imagegen_spec());
     }
     specs.extend(tools::allowed_specs(extras, allowed));
-    let Some(manager) = mcp else {
-        return (specs, super::tool_search::Catalog::default());
+    // Its companions wait for their parents' results where its own model
+    // loads a tool itself, as the lead's do.
+    let companions = if native {
+        let (kept, companions) = super::tool_search::defer_companions(specs, mode);
+        specs = kept;
+        companions
+    } else {
+        Vec::new()
     };
-    let (loaded, deferred) = subagent_mcp_split(manager, allowed, window, mode);
-    specs.extend(loaded);
+    let mut deferred = super::tool_search::Catalog::default();
+    if let Some(manager) = mcp {
+        let (loaded, catalog) = subagent_mcp_split(manager, allowed, window, mode);
+        specs.extend(loaded);
+        deferred = catalog;
+    }
+    if !companions.is_empty() {
+        deferred = deferred.with(companions);
+    }
     if !deferred.is_empty() {
         specs.push(super::tool_search::tool_search_spec());
         specs.push(super::tool_search::tool_call_spec());
@@ -2409,7 +2467,8 @@ fn spawn_subagent_run(
         .is_some_and(crate::subagents::AgentDefinition::forks);
     // What its `toolsearch` loads from: a fork's is the lead's, offered
     // with the lead's tools; a fresh agent's, its own allowed MCP tools
-    // split the lead's way (docs/tools/tool-search.md).
+    // split the lead's way, and its companions where its own model loads
+    // a tool itself (docs/tools/tool-search.md).
     let (specs, deferred) = if fork {
         (
             config.lead_specs.to_vec(),
@@ -2423,6 +2482,10 @@ fn spawn_subagent_run(
             &allowed,
             agent_tools_window(config.context_window, definition.as_ref()),
             config.tool_search,
+            config
+                .client
+                .native_wire_for(definition.as_ref().and_then(|def| def.model.named()))
+                .is_some(),
         );
         (specs, Arc::new(deferred))
     };
@@ -5516,7 +5579,18 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             let (names, to_load) = declared_tools(request);
             assert!(names.iter().any(|name| name == "toolsearch"), "{names:?}");
             assert!(!names.iter().any(|name| name == "toolcall"), "{names:?}");
-            assert_eq!(to_load, ["mcp__fix__echo"]);
+            // `bash`'s companions wait for the result that makes them
+            // usable, beside the MCP tool.
+            assert_eq!(
+                to_load,
+                [
+                    "bashkill",
+                    "bashlist",
+                    "bashsend",
+                    "bashwait",
+                    "mcp__fix__echo"
+                ]
+            );
             assert_eq!(request["tools"], requests[0]["tools"]);
         }
         assert_eq!(
@@ -5549,14 +5623,25 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         let registry = backend.agents.clone().expect("agents attached");
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         let config = backend.subagent_config();
-        for (call, reply) in [
+        let bash = ["bashkill", "bashlist", "bashsend", "bashwait"];
+        // A fork loads from the lead's catalog, the agent tools' companions
+        // in it; `explore` from its own, which has `bash` and no `agent`.
+        let lead: Vec<&str> = ["agentkill", "agentlist", "agentoutput", "agentsend"]
+            .into_iter()
+            .chain(bash)
+            .chain(["mcp__fix__echo"])
+            .collect();
+        let explore: Vec<&str> = bash.into_iter().chain(["mcp__fix__echo"]).collect();
+        for (call, reply, expected) in [
             (
                 fork_call("c2", "Fix the first caller."),
                 "Fixed the first caller.",
+                lead,
             ),
             (
                 launch_call("c3", "explore", "Find the caller."),
                 "Found it.",
+                explore,
             ),
         ] {
             let results = run_agent_calls(
@@ -5573,8 +5658,147 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
                 serde_json::from_str(&bodies.recv().expect("the agent's request")).expect("json");
             let (names, to_load) = declared_tools(&body);
             assert!(!names.iter().any(|name| name == "toolcall"), "{names:?}");
-            assert_eq!(to_load, ["mcp__fix__echo"], "{reply}");
+            assert_eq!(to_load, expected, "{reply}");
         }
+    }
+
+    /// The companions every built-in set below offers, by name order.
+    const COMPANIONS: [&str; 10] = [
+        "agentkill",
+        "agentlist",
+        "agentoutput",
+        "agentsend",
+        "bashkill",
+        "bashlist",
+        "bashsend",
+        "bashwait",
+        "taskget",
+        "tasklist",
+    ];
+
+    /// A backend with agents and tasks on the Messages wire, under `mode`,
+    /// taken for a host that loads deferred tools itself when `native`.
+    fn companion_backend(
+        mode: crate::llm::tool_search::ToolSearchMode,
+        native: bool,
+    ) -> LlmBackend {
+        let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut cfg = ModelConfig::fallback();
+        cfg.wire_api = super::super::WireApi::Anthropic;
+        cfg.api_base = "http://127.0.0.1:9/v1".to_string();
+        let mut backend = LlmBackend::configure(cfg, None, true)
+            .with_agents(AgentRegistry::new(events))
+            .with_tasks(crate::tasks::TaskRegistry::new())
+            .with_tool_search(mode);
+        if native {
+            backend.client = backend
+                .client
+                .clone()
+                .with_native_wire(Some(crate::llm::tool_search::NativeWire::Messages));
+        }
+        backend
+    }
+
+    fn spec_names(specs: &[serde_json::Value]) -> Vec<&str> {
+        specs
+            .iter()
+            .filter_map(crate::llm::tool_search::spec_name)
+            .collect()
+    }
+
+    /// On a wire that loads a tool itself the companions wait for the
+    /// result that makes them usable, under `auto` with no MCP server at
+    /// all, and the reminder names them; `off`, and a wire that loads
+    /// nothing itself, keep them in every request (docs/tools/tool-search.md
+    /// *Built-in tools*).
+    #[test]
+    fn on_a_native_wire_the_companions_defer_and_the_reminder_names_them() {
+        use crate::llm::tool_search::ToolSearchMode;
+        let backend = companion_backend(ToolSearchMode::Auto, true);
+        assert!(ReplySource::loads_tools_natively(&backend));
+        assert!(!ReplySource::loads_tools_natively(&companion_backend(
+            ToolSearchMode::Auto,
+            false
+        )));
+        let set = backend.tool_set();
+        let offered = spec_names(&set.specs);
+        for name in COMPANIONS {
+            assert!(!offered.contains(&name), "{name} offered: {offered:?}");
+            assert!(set.deferred.get(name).is_some(), "{name} not deferred");
+        }
+        for name in [
+            "bash",
+            "read",
+            "write",
+            "edit",
+            "agent",
+            "taskcreate",
+            "taskupdate",
+            "toolsearch",
+            "toolcall",
+        ] {
+            assert!(offered.contains(&name), "{name} missing: {offered:?}");
+        }
+        let listing = ReplySource::deferred_tool_listing(&backend, 4_000);
+        let line = listing
+            .lines()
+            .find(|line| line.starts_with("builtin: "))
+            .unwrap_or_else(|| panic!("no builtin line in {listing:?}"));
+        for name in COMPANIONS {
+            assert!(line.contains(name), "{name} unlisted: {line}");
+        }
+
+        for (mode, native) in [(ToolSearchMode::Off, true), (ToolSearchMode::Auto, false)] {
+            let backend = companion_backend(mode, native);
+            let set = backend.tool_set();
+            let offered = spec_names(&set.specs);
+            assert!(set.deferred.is_empty(), "{mode:?} {native}");
+            for name in COMPANIONS {
+                assert!(offered.contains(&name), "{name} missing: {mode:?} {native}");
+            }
+            assert!(!offered.contains(&"toolsearch"), "{mode:?} {native}");
+            assert_eq!(ReplySource::deferred_tool_listing(&backend, 4_000), "");
+        }
+    }
+
+    /// A fresh agent on a native wire defers its own companions and its
+    /// briefing names them; a type pinned to a model that loads nothing
+    /// itself keeps them, whatever the lead's wire.
+    #[test]
+    fn a_fresh_agent_defers_its_companions_where_its_own_model_loads_them() {
+        use crate::llm::tool_search::ToolSearchMode;
+        // The veteran's own model runs on the stand-in's loopback base,
+        // where nothing loads a tool natively.
+        let backend = companion_backend(ToolSearchMode::Auto, true).with_subagents(agent_types(&[
+            ("digger", "Bash, Read"),
+            ("veteran", "Bash, Read\nmodel: an-older-model"),
+        ]));
+        let config = backend.subagent_config();
+        let bash_family = ["bashkill", "bashlist", "bashsend", "bashwait"];
+
+        let digger = ReplySource::agent_tool_definitions(&backend, "digger");
+        let offered: Vec<&str> = digger.iter().map(|tool| tool.name.as_str()).collect();
+        for name in bash_family {
+            assert!(!offered.contains(&name), "{name} offered: {offered:?}");
+        }
+        assert!(offered.contains(&"toolsearch"), "{offered:?}");
+        let briefing = config.briefing_for("digger").expect("a briefing");
+        assert!(
+            briefing.contains("builtin: bashkill, bashlist, bashsend, bashwait"),
+            "{briefing}"
+        );
+
+        let veteran = ReplySource::agent_tool_definitions(&backend, "veteran");
+        let offered: Vec<&str> = veteran.iter().map(|tool| tool.name.as_str()).collect();
+        for name in bash_family {
+            assert!(offered.contains(&name), "{name} missing: {offered:?}");
+        }
+        assert!(!offered.contains(&"toolsearch"), "{offered:?}");
+        assert!(
+            config
+                .briefing_for("veteran")
+                .is_none_or(|briefing| !briefing.contains("builtin:")),
+        );
     }
 
     /// A fresh agent gets the lead's split over its own allowlist

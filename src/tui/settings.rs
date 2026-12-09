@@ -212,6 +212,10 @@ impl Session<'_> {
             skills: !self.skill_registry.is_empty(),
             // …nor when no MCP server is declared anywhere (`docs/extensions/mcp.md`).
             mcp: self.mcp.has_servers(),
+            // Whether the model loads a deferred tool itself, which gives
+            // **Tool search** something to decide with no server
+            // (`docs/tools/tool-search.md`).
+            native_tools: self.models.backend().loads_tools_natively(),
             // …nor image generation without a ChatGPT Codex sign-in to make
             // images with (`docs/tools/imagegen.md`).
             imagegen: self.models.chatgpt_signed_in(),

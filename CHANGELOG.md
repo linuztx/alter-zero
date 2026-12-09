@@ -24,7 +24,11 @@ release heading when a version is cut.
   about 4,300. On Anthropic's API with Claude 4.5 and later, and on OpenAI's
   Responses API or a ChatGPT sign-in with GPT-5.4 and later, the provider loads
   the tools itself and the model calls them directly; if the provider refuses
-  that, the session falls back to the plain way and keeps going. Approval
+  that, the session falls back to the plain way and keeps going. There the
+  built-in tools that only matter once another tool has run (`bashsend`
+  after `bash`, `agentoutput` after `agent`, `imagegen` after its skill, and
+  the like) also stay out until a result calls for them, about 850 tokens
+  off every request even with no MCP server. Approval
   prompts, hooks and the transcript still see the real
   tool, and `/context` counts the names in its **MCP tools** row
   (`docs/tools/tool-search.md`). **Tool search** in `/settings`, or
