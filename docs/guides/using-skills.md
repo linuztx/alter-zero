@@ -17,11 +17,19 @@ Codex.
 | `yt-dlp` | Downloads videos, audio and subtitles | The `yt-dlp` command, and `ffmpeg` for some formats |
 | `flaredantic` | Shares a local service on a public URL through Cloudflare, Microsoft Dev Tunnels or Serveo | The `flare` command |
 | `imagegen` | Makes and edits images | A ChatGPT sign-in; hidden otherwise |
+| `alter-zero-guide` | Answers questions about Alter Zero itself, and drafts a bug report or feature request for you to file | `curl`, to read the guides |
 
 `web-search` and `jina-reader` work without a key; set `EXA_API_KEY`,
 `PARALLEL_API_KEY`, `TAVILY_API_KEY` or `JINA_API_KEY` to use your own
 account. A skill that makes something public, such as `flaredantic`, does
 exactly that, so check what you expose.
+
+Ask the agent about Alter Zero, such as who makes it, how to update it or
+where a setting lives, and `alter-zero-guide` answers from the guides for the
+version you run. To report a bug, say so or start with `$alter-zero-guide`:
+it reads your version and system, asks what happened, drafts the issue, and
+gives you a link that opens it on GitHub, filled in, for you to check and
+submit. It files nothing you haven't read and asked it to send.
 
 ## Use a skill
 

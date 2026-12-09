@@ -142,8 +142,9 @@ skills that share a name in different places are told apart.
 
 ### Built-in skills
 
-Six skills ship with the binary: **`skill-creator`**, **`jina-reader`**,
-**`web-search`**, **`yt-dlp`**, **`flaredantic`** and **`imagegen`**. All use the same seed and discovery path
+Seven skills ship with the binary: **`skill-creator`**, **`jina-reader`**,
+**`web-search`**, **`yt-dlp`**, **`flaredantic`**, **`imagegen`** and
+**`alter-zero-guide`**. All use the same seed and discovery path
 described below; `imagegen` alone is withheld from discovery while the
 session does not offer its tool.
 
@@ -445,6 +446,62 @@ It is the one built-in that is **gated**:
 - A project's own skill named `imagegen` is never withheld: the gate is the
   folder, not the name.
 - A subagent whose type may not call `ImageGen` is not briefed on it.
+
+#### `alter-zero-guide`
+
+**`alter-zero-guide`** is what the agent knows about the app it is: who made
+it, where its repository, releases, issues and Discord are, how to read the
+installed version and install method, which user guide answers which
+question, where its files live, and how to report a bug, request a feature,
+report a security problem, get help, contribute or support the project. A
+model knows none of this on its own: asked "who made you?" or "how do I report
+a bug?", it names its provider or a plausible URL it made up.
+
+It is a skill rather than system-prompt text because almost no turn needs it.
+The listing carries its description of about 240 characters, and the body,
+about 13 KB, loads only when a question is about the app
+(`seeded_alter_zero_guide_is_listed_and_loads_on_demand`).
+
+What changes between releases is read, never written in:
+- **The version.** The body has the agent run `alter-zero --version` and
+  states no number (`alter_zero_guide_reads_the_version_and_never_states_one`):
+  one written in would be wrong from the next release, or would make every
+  release edit a built-in and record its hash.
+- **The user guides.** The body maps each kind of question to its page under
+  `docs/guides/`, and the agent fetches that page at the installed version's
+  tag (`raw.githubusercontent.com/…/v<version>/docs/guides/<page>.md`, `main`
+  on a 404), or reads it from disk in a checkout. Embedding the guides, about
+  190 KB, would grow the binary, add files every launch compares, and change a
+  built-in's hash with every docs edit.
+  `alter_zero_guide_maps_every_user_guide_and_names_no_missing_page` fails
+  when a guide has no row or a page the body names is gone.
+
+The facts it does state are held to the code: the repository, its issues and
+releases, the license and the author from `Cargo.toml`, the Discord invite
+from `app::DISCORD_INVITE` and GitHub Sponsors from `app::SPONSOR_LINKS`
+(`alter_zero_guide_states_the_facts_the_app_carries`), and every slash
+command it names from `app::COMMANDS`
+(`alter_zero_guide_names_only_commands_the_app_has`). It carries no address:
+the donation addresses and the maintainer's email stay on `/donate` and
+`/sponsor`, which show the ones the binary carries, for `/donate`'s reason: a
+seeded file can be edited, and a model retyping a long address garbles it
+(`alter_zero_guide_sends_donations_to_donate_and_carries_no_address`).
+
+Filing is the user's call. An issue is public and goes out under the user's
+name, so the agent drafts it from the body's template, shows the whole text,
+and by default gives a link that opens GitHub's form filled in
+(`issues/new?title=…&body=…`, kept under about 8,000 characters, past which
+GitHub answers 414). It runs `gh issue create` only when the user asks, has
+read the final text and is signed in to `gh`; a headless `-p` run prints the
+draft and files nothing. A security problem never goes in an issue: the body
+sends it to GitHub's private vulnerability reporting, or to the maintainer's
+email on `/sponsor` where the repository doesn't offer that form.
+
+It adds no tool and runs nothing when loaded; the commands it suggests go
+through the ordinary shell and permission gate. Like the other built-ins, its
+seeded copy is editable, a project skill of the same name shadows it,
+`/skills` can disable it, and an `ALTER_ZERO_SKILLS_DIR` override is never
+seeded.
 
 ### The walk re-runs every turn
 
@@ -893,7 +950,7 @@ here unchanged (`hooks::claude_code_alias`, `docs/extensions/hooks.md`).
 | Where | What |
 |---|---|
 | `src/skills.rs` | **pure**: `SkillMetadata`, frontmatter parse, name validation, listing + budget, body render, the `SkillRegistry` handle |
-| `prompts/skills/` | embedded and seeded built-ins: `skill-creator` and `flaredantic` (`SKILL.md` + `reference.md` each), `web-search` (`SKILL.md` + five `scripts/*.py`, their unit tests beside them unseeded), `imagegen` (`SKILL.md`, `LICENSE.txt`, four `references/*.md`, two `scripts/*.py`), `jina-reader` and `yt-dlp` (one `SKILL.md` each) |
+| `prompts/skills/` | embedded and seeded built-ins: `skill-creator` and `flaredantic` (`SKILL.md` + `reference.md` each), `web-search` (`SKILL.md` + five `scripts/*.py`, their unit tests beside them unseeded), `imagegen` (`SKILL.md`, `LICENSE.txt`, four `references/*.md`, two `scripts/*.py`), `jina-reader`, `yt-dlp` and `alter-zero-guide` (one `SKILL.md` each) |
 | `src/llm/skill.rs` | root resolution, the `read_dir` walk, the built-in sync (`sync_builtin_skills`, over `crate::builtins` — `docs/extensions/builtin-updates.md`), context-derived `LoadedSkills`, and the tool executor (`run_skill_tool`) |
 | `src/llm/tools.rs` | `skill_spec()`, `display_name`, `summarize_call` |
 | `src/llm/backend.rs` | `with_skills` — the `with_tasks` pattern |

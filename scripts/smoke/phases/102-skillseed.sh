@@ -37,8 +37,16 @@ echo "==== Phase 102: /skills on the first launch ===="
 printf '%s\n' "$skillseed_menu"
 expect_has "$skillseed_menu" -F "flaredantic" "the first launch's /skills does not list flaredantic"
 expect_has "$skillseed_menu" -F "skill-creator" "the first launch's /skills does not list skill-creator"
-expect_has "$skillseed_menu" -F "yt-dlp" "the first launch's /skills does not list yt-dlp"
 expect_has "$skillseed_menu" -F "web-search" "the first launch's /skills does not list web-search"
+expect_has "$skillseed_menu" -F "alter-zero-guide" "the first launch's /skills does not list alter-zero-guide"
+# The list sorts by name and shows five rows, so yt-dlp is past the window's
+# end: search for it. The search line echoes what was typed, so only the
+# selected row's marker shows it was found.
+type_text "$S102" "yt-dlp"
+wait_pane 5 "$S102" -E '→ +yt-dlp' >/dev/null || fail "the first launch's /skills does not list yt-dlp"
+# Esc clears the search, then closes the page.
+tmux send-keys -t "$S102" Escape
+sleep 0.3
 tmux send-keys -t "$S102" Escape
 sleep 0.3
 submit "$S102" "/quit"
@@ -62,6 +70,9 @@ for seeded in SKILL.md reference.md; do
 		fail "the first launch did not seed the authored flaredantic/$seeded"
 	fi
 done
+if ! cmp -s "$SMOKE_ROOT/prompts/skills/alter-zero-guide/SKILL.md" "$SK_CFG/skills/alter-zero-guide/SKILL.md"; then
+	fail "the first launch did not seed the authored alter-zero-guide/SKILL.md"
+fi
 # web-search's body runs the scripts seeded beside it, so they have to land
 # too, and as programs that start from there: three of them import
 # mcp_http.py from their own directory. `--help` touches no network.

@@ -328,4 +328,7 @@ finish, or press **Esc** to stop it.
 - Ask in the [Discord](https://discord.gg/EDBSpmq2fV).
 - Open a [GitHub issue](https://github.com/linuztx/alter-zero/issues) with
   your terminal, your OS, `az --version` and the steps that reproduce the
-  problem. A screenshot helps with anything visual.
+  problem. A screenshot helps with anything visual. If the agent still
+  answers, ask it to report the bug: the built-in `alter-zero-guide` skill
+  gathers those details, drafts the issue and gives you a link that opens it
+  filled in, for you to check and submit.

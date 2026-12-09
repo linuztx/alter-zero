@@ -19,7 +19,9 @@ use crate::skills::{
 
 /// The built-in skills the binary carries, as `<name>/SKILL.md` → its bytes.
 ///
-/// `skill-creator` teaches this runtime's own skill format; `jina-reader`
+/// `alter-zero-guide` is what the agent knows about the app it is: who made
+/// it, where its repository, docs and issues are, and how to report a bug
+/// there; `skill-creator` teaches this runtime's own skill format; `jina-reader`
 /// teaches public webpage and PDF retrieval; `web-search` searches the web
 /// with its own scripts; `yt-dlp` teaches media downloads and `flaredantic`
 /// teaches public localhost sharing through external CLIs (`docs/extensions/skills.md`);
@@ -34,7 +36,11 @@ use crate::skills::{
 /// once it is there. Every version of each is listed in
 /// `prompts/shipped.sha256`, which is how a later release knows an unedited
 /// copy from an edit (`docs/extensions/builtin-updates.md`).
-const BUILTIN_SKILL_FILES: [(&str, &str); 20] = [
+const BUILTIN_SKILL_FILES: [(&str, &str); 21] = [
+    (
+        "alter-zero-guide/SKILL.md",
+        include_str!("../../prompts/skills/alter-zero-guide/SKILL.md"),
+    ),
     (
         "flaredantic/SKILL.md",
         include_str!("../../prompts/skills/flaredantic/SKILL.md"),
@@ -1530,6 +1536,259 @@ mod tests {
         assert!(skills.iter().any(|skill| skill.name == "yt-dlp"));
     }
 
+    // ===== alter-zero-guide: what the agent knows about the app it is =====
+
+    /// The `alter-zero-guide` built-in's `SKILL.md`, as the binary carries it.
+    fn alter_zero_guide() -> &'static str {
+        BUILTIN_SKILL_FILES
+            .iter()
+            .find(|(path, _)| *path == "alter-zero-guide/SKILL.md")
+            .map(|(_, contents)| *contents)
+            .expect("alter-zero-guide is a built-in skill")
+    }
+
+    /// `owner/name`, as `gh --repo` and the raw-file host spell the
+    /// repository `Cargo.toml` names.
+    fn repository_slug() -> &'static str {
+        env!("CARGO_PKG_REPOSITORY")
+            .strip_prefix("https://github.com/")
+            .expect("the repository is on GitHub")
+    }
+
+    #[test]
+    fn seeded_alter_zero_guide_is_listed_and_loads_on_demand() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let root = tmp.path().join("skills");
+        assert!(sync_builtin_skills(&root, true).errors.is_empty());
+        let (skills, errors) = discover_skills(std::slice::from_ref(&root));
+        assert!(errors.is_empty(), "{errors:?}");
+        let registry = SkillRegistry::new(skills);
+        let listing = registry.listing(crate::skills::listing_budget(None));
+        // The description is the only trigger the model sees: it names the
+        // app and what is asked about it, and its last words survive the
+        // listing's cut.
+        assert!(listing.contains("- alter-zero-guide: "), "{listing}");
+        for trigger in ["Alter Zero", "who made it", "report a bug", "contribute"] {
+            assert!(listing.contains(trigger), "{trigger}: {listing}");
+        }
+        assert!(!listing.contains("gh issue create"), "body stays on demand");
+
+        let outcome = run_skill_tool(
+            &registry,
+            &mut LoadedSkills::default(),
+            &call(r#"{"skill":"alter-zero-guide"}"#),
+        );
+        assert!(outcome.ok, "{}", outcome.output);
+        let body = outcome.context.expect("loaded body");
+        assert!(body.contains(&format!(
+            "Base directory for this skill: {}",
+            root.join("alter-zero-guide").display()
+        )));
+        let slug = repository_slug();
+        // The version is asked of the binary, the docs are the installed
+        // version's, and a report is drafted, then filed only on request.
+        assert!(body.contains("alter-zero --version"));
+        assert!(body.contains(&format!(
+            "https://raw.githubusercontent.com/{slug}/v<version>/docs/guides/<page>.md"
+        )));
+        assert!(body.contains(&format!(
+            "{}/issues/new?title=",
+            env!("CARGO_PKG_REPOSITORY")
+        )));
+        assert!(body.contains(&format!("gh issue create --repo {slug}")));
+        assert!(body.contains("File it only when the user says so"));
+        assert!(body.contains(&format!(
+            "{}/security/advisories/new",
+            env!("CARGO_PKG_REPOSITORY")
+        )));
+    }
+
+    #[test]
+    fn alter_zero_guide_seed_preserves_edits_and_restores_deleted_files() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let root = tmp.path().join("skills");
+        write_skill(
+            &root,
+            "alter-zero-guide",
+            &skill_md("Mine.", "my own notes about the app"),
+        );
+        assert!(sync_builtin_skills(&root, true).errors.is_empty());
+        let path = root.join("alter-zero-guide").join(SKILL_FILE_NAME);
+        assert!(
+            std::fs::read_to_string(&path)
+                .expect("read")
+                .contains("my own notes about the app")
+        );
+        std::fs::remove_file(&path).expect("delete");
+        assert!(sync_builtin_skills(&root, true).errors.is_empty());
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("restored"),
+            alter_zero_guide()
+        );
+    }
+
+    #[test]
+    fn alter_zero_guide_states_the_facts_the_app_carries() {
+        // What the skill says about the project is what the binary says
+        // elsewhere: `Cargo.toml`'s repository, license and author, the
+        // `/discord` invite and the `/sponsor` rows. A change to any of
+        // them fails here until the skill says it too.
+        let body = alter_zero_guide();
+        let repository = env!("CARGO_PKG_REPOSITORY");
+        for fact in [
+            repository.to_string(),
+            format!("{repository}/issues"),
+            format!("{repository}/releases"),
+            env!("CARGO_PKG_LICENSE").to_string(),
+            crate::app::DISCORD_INVITE.to_string(),
+        ] {
+            assert!(body.contains(&fact), "the guide does not say {fact}");
+        }
+        // The maker is named on the fact line that says so: the name also
+        // sits inside the repository's URL, which proves nothing.
+        let author = env!("CARGO_PKG_AUTHORS")
+            .split(" <")
+            .next()
+            .expect("an author");
+        let made_by = body
+            .lines()
+            .find(|line| line.contains("Made by"))
+            .expect("the guide says who made the app");
+        assert!(
+            made_by.contains(&format!("{author}, "))
+                && made_by.contains(&format!("github.com/{author})")),
+            "the guide does not name its maker, {author}: {made_by}"
+        );
+        // `/sponsor`'s links are carried; an address on it is the page's to
+        // show, as `/donate`'s are, so the guide sends the user there.
+        assert!(body.contains("`/sponsor`"));
+        for link in crate::app::SPONSOR_LINKS {
+            if link.value.starts_with("https://") {
+                assert!(
+                    body.contains(link.value),
+                    "the guide does not carry /sponsor's {} link: {}",
+                    link.label,
+                    link.value
+                );
+            } else {
+                assert!(
+                    !body.contains(link.value),
+                    "the guide carries /sponsor's {} instead of sending the user to the page",
+                    link.label
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn alter_zero_guide_sends_donations_to_donate_and_carries_no_address() {
+        // The seeded copy is a file anyone with write access to the config
+        // home can edit, `/donate`'s reason for compiling its catalog in,
+        // and a model retyping a long address garbles it: the skill sends
+        // the user to the page instead.
+        let body = alter_zero_guide();
+        assert!(body.contains("`/donate`"));
+        for donation in crate::app::DONATION_ADDRESSES {
+            assert!(
+                !body.contains(donation.address),
+                "the guide carries the {} address",
+                donation.ticker
+            );
+        }
+    }
+
+    #[test]
+    fn alter_zero_guide_reads_the_version_and_never_states_one() {
+        // A version written into the body would be wrong from the next
+        // release on, or would make every release edit a built-in and record
+        // its hash. The body has the agent ask the binary instead.
+        let body = alter_zero_guide();
+        assert!(body.contains("alter-zero --version"));
+        assert!(
+            !body.contains(env!("CARGO_PKG_VERSION")),
+            "the guide names this release's version"
+        );
+    }
+
+    #[test]
+    fn alter_zero_guide_maps_every_user_guide_and_names_no_missing_page() {
+        // How-to questions are answered from the user guides, fetched for
+        // the installed version or read from a checkout, through the body's
+        // topic → page map. A guide added without a row is a question the
+        // agent no longer knows where to look up; a page renamed or removed
+        // would send it to a 404.
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let body = alter_zero_guide();
+        let mut guides: Vec<String> = std::fs::read_dir(repo.join("docs/guides"))
+            .expect("read docs/guides")
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.ends_with(".md"))
+            .collect();
+        guides.sort();
+        assert!(!guides.is_empty(), "the walk found the user guides");
+        for guide in &guides {
+            assert!(
+                body.contains(&format!("`docs/guides/{guide}`")),
+                "the guide map has no row for docs/guides/{guide}"
+            );
+        }
+        // Every page the body names, in the map or in prose, is one the
+        // repository has; a templated one (`<page>`) is a pattern, not a page.
+        let mut named = 0;
+        for (at, _) in body.match_indices("docs/") {
+            if body[..at]
+                .chars()
+                .next_back()
+                .is_some_and(|before| before.is_ascii_alphanumeric())
+            {
+                continue;
+            }
+            let path: String = body[at..]
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || "-_./<>".contains(*c))
+                .collect();
+            let path = path.trim_end_matches('.');
+            if !path.ends_with(".md") || path.contains('<') {
+                continue;
+            }
+            named += 1;
+            assert!(
+                repo.join(path).is_file(),
+                "the guide names {path}, which the repository does not have"
+            );
+        }
+        assert!(named >= guides.len(), "the scan read the map's pages");
+    }
+
+    #[test]
+    fn alter_zero_guide_names_only_commands_the_app_has() {
+        // The body sends the user to slash commands (`/sponsor`, `/export`,
+        // `/settings`, …). One renamed or retired would leave it pointing at
+        // a command the palette no longer has.
+        let body = alter_zero_guide();
+        let mut named = 0;
+        for (at, _) in body.match_indices("`/") {
+            let rest = &body[at + 2..];
+            let name: String = rest
+                .chars()
+                .take_while(|c| c.is_ascii_lowercase() || *c == '-')
+                .collect();
+            // `/` alone, and a path such as `/usr/bin`, name no command.
+            if name.is_empty() || !rest[name.len()..].starts_with('`') {
+                continue;
+            }
+            named += 1;
+            assert!(
+                crate::app::COMMANDS
+                    .iter()
+                    .any(|command| command.name == name.as_str()),
+                "the guide names /{name}, which is not a slash command"
+            );
+        }
+        assert!(named > 0, "the scan read the body's commands");
+    }
+
     /// `web-search`'s scripts as `scripts/<file>` → the bytes the repository
     /// holds, which are the bytes the seed has to write.
     const WEB_SEARCH_SCRIPTS: [(&str, &str); 5] = [
@@ -2048,7 +2307,7 @@ mod tests {
         // The walk never mistakes the record for a skill.
         let (skills, errors) = discover_skills(std::slice::from_ref(&root));
         assert!(errors.is_empty(), "{errors:?}");
-        assert_eq!(skills.len(), 6, "{skills:?}");
+        assert_eq!(skills.len(), 7, "{skills:?}");
     }
 
     #[test]

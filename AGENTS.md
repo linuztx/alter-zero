@@ -368,7 +368,7 @@ before changing anything a user sees. The rules that drift first:
 | a file under `prompts/skills/` or `prompts/agents/` | append its new hash to `prompts/shipped.sha256`, never removing a line; a new built-in skill file joins `BUILTIN_SKILL_FILES` (`docs/extensions/builtin-updates.md`) |
 | `STATUS_VERBS` (`src/app/turn.rs`) | paste the `SUMMARY_RE`, `SUMMARY_TURN1…3` and `VERB_TURN1` lines the turn test prints into the smoke scripts (`docs/screen/status-indicator.md`) |
 | a slash command | a `COMMANDS` entry, an effect arm in `App::run_selected_command`, a row in `docs/README.md`, its row in `docs/guides/commands-and-keys.md`, and its row in the README's *Slash commands* table |
-| anything a user types or sees: a key, flag, setting, file location, `ALTER_ZERO_*` variable, sign-in, install or update step | the user guide in `docs/guides/` that describes it (`docs/guides/README.md` lists them) |
+| anything a user types or sees: a key, flag, setting, file location, `ALTER_ZERO_*` variable, sign-in, install or update step | the user guide in `docs/guides/` that describes it (`docs/guides/README.md` lists them), and `prompts/skills/alter-zero-guide/SKILL.md` where it names it |
 | code that newly runs at startup | regenerate `layout/idle-functions.txt` with `scripts/text_layout.sh profile`, never by hand; also at each release and toolchain bump |
 | a C library newly linked from `Cargo.toml` | a `depends` entry in `aur/alter-zero/PKGBUILD` (`docs/distribution/aur.md`) |
 | a new wall-clock (frame-budget) test | add it to that `PKGBUILD`'s `check()` skip list |

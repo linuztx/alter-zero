@@ -70,5 +70,9 @@ Read these four in order:
   shows the invite in the app).
 - Report a bug as a [GitHub issue](https://github.com/linuztx/alter-zero/issues)
   with your terminal, your OS, the output of `az --version` and the steps
-  that reproduce it.
+  that reproduce it, or ask the agent to report it: it gathers those
+  details and drafts the issue for you to check and submit
+  ([Skills](using-skills.md#the-built-in-skills)).
+- Ask the agent anything about Alter Zero itself, such as who makes it or how
+  to update it: it answers from these guides, for the version you run.
 - [CHANGELOG.md](../../CHANGELOG.md) records what changed in each release.

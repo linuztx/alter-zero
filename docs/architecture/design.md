@@ -659,7 +659,8 @@ an installer.
   marketplace. Not ported: Codex's six-level skill walk, `agents/openai.yaml`,
   and the read-only `.agents` its sandbox keeps.
 - **Built-in skills are editable defaults** (`docs/extensions/skills.md`): `skill-creator`,
-  `jina-reader`, `web-search`, `yt-dlp`, `flaredantic` and `imagegen` ship embedded and seed absent files
+  `jina-reader`, `web-search`, `yt-dlp`, `flaredantic`, `imagegen` and
+  `alter-zero-guide` ship embedded and seed absent files
   in the personal root before discovery. An edited file is never overwritten,
   an unedited one an older release wrote is replaced with this release's — the
   shipped history (`prompts/shipped.sha256`) is how a copy nobody edited is
@@ -673,7 +674,11 @@ an installer.
   bundled); `flaredantic` guides public tunnels through the external `flare`
   CLI, with Cloudflare HTTP by default, deliberate Serveo TCP or Microsoft
   anonymous hosting with port-inventory checks, tracked sessions, verification
-  and cleanup. None of those five adds a native tool/dependency or runs on load; shell
+  and cleanup; `alter-zero-guide` is what the agent knows about the app
+  itself (its maker, repository, docs, and filing a bug report, which only
+  the user sends), reading the version and the guides for the installed
+  release rather than carrying them. None of those six adds a native
+  tool/dependency or runs on load; shell
   permissions and public-exposure/privacy checks still apply. `imagegen`,
   OpenAI Codex's image skill, drives the native `imagegen` tool and is
   withheld from discovery while the tool is not offered (below).
