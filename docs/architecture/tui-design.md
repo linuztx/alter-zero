@@ -105,6 +105,7 @@ Reach for the role, then for the accessor a sibling already uses.
 | `diff_add_bg` / `diff_del_bg` | an added or removed row's ground |
 | `diff_add_mark_bg` / `diff_del_mark_bg` | the characters that actually changed |
 | `pulse_dim` | the low point of the `pulse` spinner's breath |
+| `shine` | the banner mascot's light: a sweep's or glint's crest, a glow, a twinkle, a spark or mark beside the art (`mascot_shine_color()`) |
 | `code` | the syntax theme of code blocks and file cells |
 
 - **A status is a fact, not an alert.** Colour only the mark the eye hunts

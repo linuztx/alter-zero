@@ -3721,7 +3721,8 @@ pub(super) fn header_gradient_at(col: usize, total: usize) -> Color {
 }
 
 // --- The mascot's sweep of light (docs/screen/mascot-animation.md): the status
-// verb's shimmer, sized for an art block nine columns wide. ---
+// verb's shimmer, sized for an art block nine columns wide and lit in the
+// theme's own light (`shine`) at full strength, so it is seen. ---
 
 /// The sweep's half-width in columns: the band lights about five of the
 /// art's nine at its widest, so it reads as a glint crossing the mascot
@@ -3750,16 +3751,19 @@ pub(super) const MASCOT_GLITTER_DENSITY: f32 = 0.32;
 /// afterglow that lets a twinkle fade instead of snapping off.
 pub(super) const MASCOT_GLITTER_AFTERGLOW: f32 = 0.35;
 
-/// The crest's blend toward [`mascot_shine_color`] — a little under the
-/// verb's ([`SHIMMER_MAX_BLEND`]), since a solid block of near-white reads
-/// far louder than a letter of it.
-pub(super) const MASCOT_SHINE_MAX_BLEND: f32 = 0.8;
+/// The crest's blend toward [`mascot_shine_color`]: all the way. A light
+/// that stops short of its colour lifts a pale cell by next to nothing —
+/// four fifths of the way to the reply's ink left the default theme's
+/// crest 1.05:1 from the cyan under it, a sweep no one saw.
+pub(super) const MASCOT_SHINE_MAX_BLEND: f32 = 1.0;
 
 /// What a sweep lifts the art toward, and what a spark beside it is drawn
-/// in: the shimmer's own highlight, so the banner's light and the status
-/// line's are one light under every theme.
+/// in: the theme's own light (`shine`) — white on a dark ground, where the
+/// status line's shimmer crests at the paler reply ink, since its sheen
+/// runs a whole turn and the mascot's light is a moment that has to be
+/// seen.
 pub(super) fn mascot_shine_color() -> Color {
-    shimmer_highlight()
+    palette().shine
 }
 
 /// The narrow badge's version, the hint's keys and a notice card's title —

@@ -274,19 +274,35 @@ cell by whichever lifts it more.
 
 The sweep: a band of light crosses the art once, left to right, in about three
 quarters of a second: each cell is lifted from its gradient colour toward
-the status line's own shimmer highlight (`mascot_shine_color()` is
-`shimmer_highlight()`) by a raised-cosine band two and a half columns
-either side of its crest, and each row sits half a column further along
-than the row above, so the band leans like a glint instead of scanning like
-a bar. It runs from a half-width before the art to a half-width past it,
-so the light arrives and leaves by degrees and no cell pops. Under
-a theme whose colours are the terminal's own (`ansi`), where there is
-nothing to mix, the band's core simply flips to the highlight.
+the theme's own light (`mascot_shine_color()`, the palette's `shine`) by a
+raised-cosine band two and a half columns either side of its crest, and
+each row sits half a column further along than the row above, so the band
+leans like a glint instead of scanning like a bar. It runs from a
+half-width before the art to a half-width past it, so the light arrives and
+leaves by degrees and no cell pops. Under a theme whose colours are the
+terminal's own (`ansi`), where there is nothing to mix, the band's core
+simply flips to the light, the terminal's own foreground.
+
+**The light has to be seen.** It is all that moves while the mascot stands
+still — a glint, a glow, a glitter between its moves — so its crest is the
+light's colour outright (`MASCOT_SHINE_MAX_BLEND` is 1), and that colour is
+a role of its own: white on a dark theme (Gruvbox's `fg0`, Solarized's
+`base3`), Latte's dark ink on the light one, where the end that stands out
+from the ground is the darker. It used to be the status line's shimmer
+highlight, the reply's ink, mixed four fifths of the way in; under the
+default theme that ink is barely brighter than the cyan the gradient
+starts at, so the crest of a sweep stood 1.05:1 from the cell under it and
+a glint crossed a still mascot unseen. The status verb keeps the quieter
+crest — its sheen runs the whole of a turn — while the mascot's light is a
+moment. A test holds every theme to it: at full strength the light lifts
+every cell of every mascot at least a third again in contrast from its
+gradient colour, at the pale end as at the deep one
+(`the_light_at_full_strength_stands_out_from_the_mascot_in_every_theme`).
 
 Every mascot gets one sweep as the screen opens, and one more a round. The
 gem — *a cut gem catching the terminal light* — **glints** instead: the
 sweep, with a spark opening as the light passes it. Its sparks are drawn in
-that same highlight, since a spark is light, not gem — as are the marks
+that same light, since a spark is light, not gem — as are the marks
 beside a sleeper, the `z` of a snore and the `!` of a start: anything in a
 frame that is not a block glyph. And its facet is never shut, since a facet
 that closes and opens is an eye.
@@ -1065,7 +1081,9 @@ seeded — every unit test's — never moves.
   (a blink: two cells); no pose moves the metadata or the banner's shape; a
   banner with nothing moving *is* the committed banner; a sweep lights the
   art under its band and nothing else, leans, and enters and leaves without
-  a jump; a glow lifts every cell of the art alike; a glint lights a narrow
+  a jump; a glow lifts every cell of the art alike; the light at full
+  strength stands out from the mascot in every theme, a third again in
+  contrast at every cell; a glint lights a narrow
   band from its own side; glitter twinkles a scatter of the art's cells —
   never a blank one, never most of the mascot, a different scatter each
   step, an afterglow behind it, thinner at its ends; a mark beside the

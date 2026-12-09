@@ -161,6 +161,7 @@ fn the_ansi_theme_names_no_rgb_colour_anywhere() {
         p.diff_add_mark_bg,
         p.diff_del_mark_bg,
         p.pulse_dim,
+        p.shine,
     ];
     for color in every {
         assert!(

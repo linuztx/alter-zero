@@ -64,6 +64,14 @@ release heading when a version is cut.
 
 ### Changed
 
+- **The banner mascot's light is easy to see.** The sweep, glints, glows
+  and glitter that cross the mascot while it stands still now light it in
+  the theme's own white, all the way at the crest, instead of mixing most of
+  the way toward the reply's text colour, which the default theme makes
+  barely brighter than the mascot's cyan. A new `shine` colour in every
+  theme carries it (Latte's is its dark ink, the terminal's foreground under
+  `ansi`), and the marks beside the mascot, a sleeper's `z` and the gem's
+  sparks, wear it too (`docs/screen/mascot-animation.md`).
 - **A clearer `/resume` picker.** Each conversation still takes one line, how
   long ago it was updated (or started, sorted by **Created**) and then its
   title, or its first message when it has none, and the line names its
