@@ -48,8 +48,9 @@ const DEFER_THRESHOLD_CAP: usize = 10_000;
 /// The share of the context window, in percent, that each budget is held to.
 const WINDOW_SHARE_PERCENT: usize = 5;
 
-/// The listing's opening sentences.
-const LISTING_HEADER: &str = "The following tools are deferred: their schemas are not loaded. \
+/// The listing's opening sentences, which `/context` finds the section by
+/// (`docs/context/context-usage.md`).
+pub const LISTING_HEADER: &str = "The following tools are deferred: their schemas are not loaded. \
      Call toolsearch with \"select:<name>[,<name>…]\" or keywords to load one before calling it.";
 
 /// The sentence the listing adds when it names an MCP tool.
@@ -448,10 +449,7 @@ pub fn listing(catalog: &Catalog, budget: usize) -> String {
         if crate::tokens::estimate(&text) <= budget {
             break;
         }
-        let hint = format!(
-            "{group}: {count} {} — toolsearch \"+{group} …\"",
-            tools_noun(count)
-        );
+        let hint = shrunk_line(group, count);
         if crate::tokens::estimate(&hint) < crate::tokens::estimate(&lines[at]) {
             lines[at] = hint;
             text = render(&lines);
@@ -460,8 +458,54 @@ pub fn listing(catalog: &Catalog, budget: usize) -> String {
     text
 }
 
+/// A server's line once the listing shrinks it: its tool count and the
+/// search that lists them.
+fn shrunk_line(group: &str, count: usize) -> String {
+    format!(
+        "{group}: {count} {} — toolsearch \"+{group} …\"",
+        tools_noun(count)
+    )
+}
+
 fn tools_noun(count: usize) -> &'static str {
     if count == 1 { "tool" } else { "tools" }
+}
+
+/// One group's line in a rendered [`listing`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ListedGroup<'a> {
+    /// The server, or `builtin`.
+    pub group: &'a str,
+    /// How many tools the line names, or counts once shrunk.
+    pub tools: usize,
+    /// The line itself, which is what the group costs.
+    pub line: &'a str,
+}
+
+/// The groups a rendered [`listing`] section names, in its order: the
+/// inverse of [`listing`], for the `/context` page, which counts what the
+/// reminder carries (`docs/context/context-usage.md`). The header's
+/// paragraph is skipped, and so is any line that is no group's, such as
+/// the reminder's closing tag.
+#[must_use]
+pub fn listed_groups(section: &str) -> Vec<ListedGroup<'_>> {
+    let Some((_, body)) = section.split_once("\n\n") else {
+        return Vec::new();
+    };
+    body.lines()
+        .filter_map(|line| {
+            let (group, names) = line.split_once(": ")?;
+            if group.is_empty() || group.contains(char::is_whitespace) {
+                return None;
+            }
+            let shrunk = names
+                .split_once(' ')
+                .and_then(|(count, _)| count.parse::<usize>().ok())
+                .filter(|&count| line == shrunk_line(group, count));
+            let tools = shrunk.unwrap_or_else(|| names.split(", ").count());
+            Some(ListedGroup { group, tools, line })
+        })
+        .collect()
 }
 
 /// The share of `window` that a budget is held to, capped at `cap`.
@@ -982,6 +1026,46 @@ mod tests {
             ),
             "{shrunk}"
         );
+    }
+
+    #[test]
+    fn a_rendered_listing_reads_back_as_its_groups_and_their_counts() {
+        // `/context` counts the section the reminder carries
+        // (docs/context/context-usage.md): each group with the tools it
+        // names, or counts once shrunk, and the line that costs them. The
+        // section it is handed runs on to the reminder's closing tag.
+        let more = specs().into_iter().chain([
+            spec("mcp__linear__update_issue", ""),
+            spec("mcp__linear__list_teams", ""),
+        ]);
+        let shrunk = format!("{}\n</system-reminder>", listing(&Catalog::new(more), 1));
+        assert_eq!(
+            listed_groups(&shrunk),
+            [
+                ListedGroup {
+                    group: "builtin",
+                    tools: 1,
+                    line: "builtin: bashsend",
+                },
+                ListedGroup {
+                    group: "github",
+                    tools: 4,
+                    line: "github: 4 tools — toolsearch \"+github …\"",
+                },
+                ListedGroup {
+                    group: "linear",
+                    tools: 4,
+                    line: "linear: 4 tools — toolsearch \"+linear …\"",
+                },
+            ]
+        );
+        let full = listing(&catalog(), 4_000);
+        let counts: Vec<(&str, usize)> = listed_groups(&full)
+            .iter()
+            .map(|listed| (listed.group, listed.tools))
+            .collect();
+        assert_eq!(counts, [("builtin", 1), ("github", 4), ("linear", 2)]);
+        assert!(listed_groups("").is_empty());
     }
 
     #[test]

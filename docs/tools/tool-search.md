@@ -8,7 +8,8 @@ lead's MCP tools defer past the budget, on every wire the generic way:
 `toolcall`, and the agent loop unwraps it, the record replaying it wrapped
 (*Permissions, hooks and the record*). A fork searches the lead's catalog.
 The reminder lists what deferred (*The listing*), for now re-rendered with
-its sibling sections. Still to come: fresh subagents' split, the native
+its sibling sections, and `/context` counts the listing in its **MCP
+tools** row (*On screen*). Still to come: fresh subagents' split, the native
 loading on Anthropic and Responses, the companions, the frozen listing and
 its notes, and the setting.
 The rest of the page records the design chosen after comparing four
@@ -434,9 +435,11 @@ goes at the frontier.
 - **A `toolcall` cell** is the unwrapped tool's own cell
   (`● Github - create_issue (MCP)(title: "…")`). Nothing on screen says the
   call came wrapped.
-- **`/context`** (`docs/context/context-usage.md`):
-  - the listing and the loaded schemas count in the **MCP tools** row, whose
-    label says how many tools are deferred and how many are loaded;
+- **`/context`** (`docs/context/context-usage.md`, built):
+  - the listing and the loaded schemas count in the **MCP tools** row, which
+    counts the loaded and the deferred tools alike; one part per server
+    says how many of its tools it holds, `deferred` after the count where
+    the listing only names them (`github · 98 tools deferred`);
   - `toolsearch` and `toolcall` count under **System tools**.
 - **`/mcp`'s server page** says whether its tools are deferred and why, for
   example `deferred: 18.5k tokens of schemas is over 5% of the window`.
@@ -455,6 +458,7 @@ goes at the frontier.
 | a result's loads | a `loads` field on `ToolOutcome` (`src/llm/tools.rs`), carried by `StreamEvent::ToolAnswered` to `ToolCall` (`src/app/tools.rs`), the rollout and `ChatMessage` |
 | a parent naming its companions | the bash, agent and task executors' results; the `imagegen` skill's |
 | the wires | `anthropic::anthropic_tools` (`defer_loading`) and its tool-result blocks; `responses::responses_tools` (the `tool_search` declaration) and the `tool_search_call`, `tool_search_output` and `additional_tools` items; the chat wires take only the two specs |
+| `/context`'s count | `context_usage::breakdown`, which cuts the section at `tool_search::LISTING_HEADER` and reads it back with `tool_search::listed_groups` (built) |
 | the listing section | `LlmBackend::deferred_tool_listing` (a `ReplySource` method), composed into the reminder by `Session::sync_listings` (`src/tui/models.rs`), before `mcp::instructions_section` (built) |
 | the budget, the row, `defer` | the token estimate, `docs/config/settings.md`'s row table, `src/mcp/config.rs` |
 

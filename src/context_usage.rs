@@ -359,6 +359,14 @@ pub fn breakdown(sources: &Sources<'_>, count: &dyn Fn(&str) -> usize) -> Breakd
             stray = count(reminder);
         }
         for (category, text) in sections {
+            if category == Category::McpTools {
+                let deferred = deferred_slice(text, count);
+                match slices.iter_mut().find(|slice| slice.category == category) {
+                    Some(slice) => slice.absorb(deferred),
+                    None => slices.push(deferred),
+                }
+                continue;
+            }
             let items = section_items(category, text);
             let parts: Vec<Part> = items
                 .iter()
@@ -399,6 +407,21 @@ impl Slice {
     fn summed(category: Category, items: usize, parts: Vec<Part>) -> Self {
         let tokens = parts.iter().map(|part| part.tokens).sum();
         Self::of(category, tokens, items, parts)
+    }
+
+    /// Fold `other` into this slice: its tokens, items and parts, the parts
+    /// sorted again largest first (ties keep this slice's ahead).
+    fn absorb(&mut self, other: Self) {
+        let parts = std::mem::take(&mut self.parts)
+            .into_iter()
+            .chain(other.parts)
+            .collect();
+        *self = Self::of(
+            self.category,
+            self.tokens + other.tokens,
+            self.items + other.items,
+            parts,
+        );
     }
 }
 
@@ -454,21 +477,45 @@ fn server_parts(tools: &[&ToolDefinition], count: &dyn Fn(&str) -> usize) -> Vec
     servers
         .into_iter()
         .map(|(server, tools, tokens)| Part {
-            label: format!(
-                "{server} · {tools} {}",
-                if tools == 1 { "tool" } else { "tools" }
-            ),
+            label: server_label(server.as_str(), tools),
             tokens,
         })
         .collect()
+}
+
+/// A server's part: its name and how many of its tools it holds.
+fn server_label(server: &str, tools: usize) -> String {
+    format!(
+        "{server} · {tools} {}",
+        if tools == 1 { "tool" } else { "tools" }
+    )
+}
+
+/// The reminder's listing of the tools a request leaves out for
+/// `toolsearch` (`docs/tools/tool-search.md` *The listing*), as MCP tools:
+/// they are those all the same, named rather than described. One part per
+/// server, saying how many of its tools are deferred; the slice counts
+/// them all, and its tokens are the whole section's.
+fn deferred_slice(section: &str, count: &dyn Fn(&str) -> usize) -> Slice {
+    let listed = crate::llm::tool_search::listed_groups(section);
+    let parts = listed
+        .iter()
+        .map(|group| Part {
+            label: format!("{} deferred", server_label(group.group, group.tools)),
+            tokens: count(group.line),
+        })
+        .collect();
+    let tools = listed.iter().map(|group| group.tools).sum();
+    Slice::of(Category::McpTools, count(section), tools, parts)
 }
 
 /// The reminder cut into its sections. The instructions section is the
 /// text the session stored (`instructions`), found whole where the reminder
 /// carries it: an `AGENTS.md` is the user's own text and may quote any
 /// header, so no header inside it may cut it. The listings after it — the
-/// skills, agent types and secrets the session renders itself, in that
-/// order — are cut at their headers, each found **from the end**, where the
+/// skills, agent types, secrets and deferred tools the session renders
+/// itself, in that order, then the MCP servers' instructions — are cut at
+/// their headers, each found **from the end**, where the
 /// session writes it. The slices cover the whole text — the wrapper's
 /// opening counts with the first section and its closing tag with the last
 /// — so the sections add up to the reminder. Empty when no section is
@@ -490,6 +537,7 @@ fn reminder_sections<'a>(
     let mut end = reminder.len();
     for (category, header) in [
         (Category::McpInstructions, crate::mcp::INSTRUCTIONS_HEADER),
+        (Category::McpTools, crate::llm::tool_search::LISTING_HEADER),
         (Category::Secrets, crate::secrets::SECRET_LISTING_HEADER),
         (Category::AgentTypes, crate::subagents::AGENT_LISTING_HEADER),
         (Category::Skills, crate::skills::SKILL_LISTING_HEADER),
@@ -1019,6 +1067,67 @@ mod tests {
         assert_eq!(breakdown.slice(Category::Secrets).unwrap().items, 2);
         assert_eq!(Category::McpInstructions.unit(), ("server", "servers"));
         assert_eq!(Category::McpInstructions.label(), "MCP instructions");
+    }
+
+    /// A deferred tool's spec, as the catalog its listing renders from
+    /// takes it.
+    fn deferred(name: &str) -> serde_json::Value {
+        serde_json::json!({"type": "function", "function": {"name": name, "parameters": {}}})
+    }
+
+    /// The tools a request leaves out for `toolsearch` ride the reminder by
+    /// name (`docs/tools/tool-search.md` *The listing*). They are MCP tools
+    /// all the same, so their section counts in that row — one part per
+    /// server saying how many of its tools are deferred, beside the servers
+    /// whose schemas the request carries — and not under the secrets it
+    /// follows.
+    #[test]
+    fn deferred_mcp_tools_count_in_the_mcp_tools_row_by_server() {
+        let secrets = secrets_section();
+        let listing = crate::llm::tool_search::listing(
+            &crate::llm::tool_search::Catalog::new([
+                deferred("mcp__github__create_issue"),
+                deferred("mcp__github__get_issue"),
+                deferred("mcp__linear__list_issues"),
+            ]),
+            4_000,
+        );
+        let text = reminder(&[&secrets, &listing]);
+        let tools = [tool("mcp__deepwiki__ask_question", "cccccccc")];
+        let breakdown = of(Sources {
+            tools: &tools,
+            reminder: Some(&text),
+            ..Sources::default()
+        });
+        let opening = text
+            .find(&secrets)
+            .expect("the secrets are in the reminder");
+        assert_eq!(
+            tokens(&breakdown, Category::Secrets),
+            opening + secrets.len() + 2
+        );
+        assert_eq!(breakdown.slice(Category::Secrets).unwrap().items, 2);
+        assert_eq!(
+            tokens(&breakdown, Category::McpTools),
+            8 + listing.len() + "\n</system-reminder>".len()
+        );
+        assert_eq!(
+            parts(&breakdown, Category::McpTools),
+            [
+                (
+                    "github · 2 tools deferred".to_string(),
+                    "github: create_issue, get_issue".len()
+                ),
+                (
+                    "linear · 1 tool deferred".to_string(),
+                    "linear: list_issues".len()
+                ),
+                ("deepwiki · 1 tool".to_string(), 8),
+            ]
+        );
+        assert_eq!(breakdown.slice(Category::McpTools).unwrap().items, 4);
+        // Every token is still attributed exactly once.
+        assert_eq!(breakdown.total(), text.len() + 8);
     }
 
     #[test]

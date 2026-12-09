@@ -144,7 +144,7 @@ sends it back to the largest.
 | --- | --- | --- |
 | System prompt | `App::system_prompt` — persona → environment → scratchpad (`docs/context/environment.md`) | one per markdown heading block (`System prompt`, `Environment`, `Scratchpad`) |
 | System tools | every built-in tool schema the next request offers | one per tool, by wire name |
-| MCP tools | every `mcp__server__tool` schema (`docs/extensions/mcp.md`) | one per server, its tool count in the label |
+| MCP tools | every `mcp__server__tool` schema (`docs/extensions/mcp.md`), and the reminder's listing of those the request leaves out for `toolsearch` (`docs/tools/tool-search.md`) | one per server, its tool count in the label, `deferred` after it where the listing only names them |
 | Project docs | the reminder's `AGENTS.md` section (`docs/context/project-doc.md`) | one per file, by path |
 | Skills | the reminder's skills section (`docs/extensions/skills.md`) | one per listed skill |
 | Agent types | the reminder's subagent-type section (`docs/agents/subagents.md`) | one per type |
@@ -175,7 +175,12 @@ headers below, so no header inside it may cut it. The listings after it are
 the session's own rendering, in a fixed order, and each is found by the
 header its contributor writes (`skills::SKILL_LISTING_HEADER`,
 `subagents::AGENT_LISTING_HEADER`, `secrets::SECRET_LISTING_HEADER`,
-`mcp::INSTRUCTIONS_HEADER`), from the end, where the session writes it. The
+`tool_search::LISTING_HEADER`, `mcp::INSTRUCTIONS_HEADER`), from the end,
+where the session writes it. The deferred tools' listing is read back line
+by line by the module that renders it (`tool_search::listed_groups`), and
+its tokens join the **MCP tools** row: the tools are those all the same,
+named rather than described, and the row counts the loaded and the deferred
+alike. The
 MCP section holds text the servers chose, so its rendering pushes every one
 of their headings two levels down: none of it can start a line the way a
 section header or a `## {server}` part does. A subagent's briefing carries no
