@@ -14,6 +14,9 @@ release heading when a version is cut.
 
 ### Added
 
+- **Alter Zero runs natively on Windows ARM64.** Releases include an ARM64 ZIP
+  alongside x64. The same PowerShell installer chooses the native build even
+  if you run it from an emulated shell.
 - **`/worktree` works in a separate git worktree of the repository.** Carry
   the conversation on in a new worktree, or start a new one there, while your
   own checkout stays exactly as it was: the new worktree checks out the commit

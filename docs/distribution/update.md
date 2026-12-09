@@ -106,7 +106,8 @@ the binary: then it is the manager's own — `npm install -g
 `update::package_manager(current_exe)` (`docs/distribution/npm.md` *Updating*) — because
 `alter-zero update` refuses such an install. There is no self-updater on
 native Windows: the notice points to the Windows ZIP on the linked release
-page instead of offering a command.
+page instead of offering a command. Use the ZIP for your architecture, or
+rerun the PowerShell installer.
 
 Three rules decide *when* it shows:
 

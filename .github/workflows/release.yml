@@ -115,6 +115,9 @@ jobs:
             os: macos-latest
           - target: x86_64-pc-windows-msvc
             os: windows-latest
+          # Build, run and install the ARM64 executable without emulation.
+          - target: aarch64-pc-windows-msvc
+            os: windows-11-arm
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -136,15 +139,15 @@ jobs:
       - name: Build and verify the Windows ZIP
         if: runner.os == 'Windows'
         shell: powershell
-        run: ./scripts/release/build-windows.ps1
+        run: ./scripts/release/build-windows.ps1 -Target ${{ matrix.target }}
       - name: Test the installer in Windows PowerShell 5.1
         if: runner.os == 'Windows'
         shell: powershell
-        run: ./scripts/release/test-install-windows.ps1 -Archive (Get-Item dist/alter-zero-*-x86_64-pc-windows-msvc.zip).FullName
+        run: ./scripts/release/test-install-windows.ps1 -Archive "dist/alter-zero-v${{ needs.check.outputs.version }}-${{ matrix.target }}.zip"
       - name: Test the installer in PowerShell 7
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./scripts/release/test-install-windows.ps1 -Archive (Get-Item dist/alter-zero-*-x86_64-pc-windows-msvc.zip).FullName
+        run: ./scripts/release/test-install-windows.ps1 -Archive "dist/alter-zero-v${{ needs.check.outputs.version }}-${{ matrix.target }}.zip"
       - uses: actions/upload-artifact@v7
         with:
           name: dist-${{ matrix.target }}

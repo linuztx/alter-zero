@@ -196,10 +196,19 @@ changelog_link() {
 # directory of the same stem with the binary, LICENSE, README.md and
 # CHANGELOG.md — beside its `.sha256` in `sha256sum -c` form.
 # ---------------------------------------------------------------------------
+# The exact PE/COFF Machine field for the Windows ZIP targets.
+windows_asset_machine() {
+	case "$1" in
+	x86_64-pc-windows-msvc) printf '8664\n' ;;
+	aarch64-pc-windows-msvc) printf 'aa64\n' ;;
+	*) return 1 ;;
+	esac
+}
+
 asset_stem() { printf '%s-v%s-%s\n' "$(manifest_name)" "$1" "$2"; }
 asset_archive() {
 	local ext=tar.gz
-	[ "$2" != x86_64-pc-windows-msvc ] || ext=zip
+	if windows_asset_machine "$2" >/dev/null; then ext=zip; fi
 	printf '%s.%s\n' "$(asset_stem "$1" "$2")" "$ext"
 }
 # The target an asset name carries, given the version it must name; fails on
@@ -223,14 +232,14 @@ asset_target() {
 
 asset_program() {
 	local suffix=""
-	[ "$1" != x86_64-pc-windows-msvc ] || suffix=.exe
+	if windows_asset_machine "$1" >/dev/null; then suffix=.exe; fi
 	printf '%s%s\n' "$(manifest_name)" "$suffix"
 }
 
 # What the archive must contain, relative to its top-level directory.
 asset_files() { printf '%s\n' "$(asset_program "$1")" LICENSE README.md CHANGELOG.md; }
 
-# The row a target gets in the release notes' assets table.
+# The platform name shown by the verifier.
 platform_label() {
 	case "$1" in
 	x86_64-unknown-linux-gnu) printf 'Linux x86_64 (glibc)\n' ;;
@@ -240,13 +249,29 @@ platform_label() {
 	x86_64-apple-darwin) printf 'macOS Intel\n' ;;
 	aarch64-apple-darwin) printf 'macOS Apple silicon\n' ;;
 	x86_64-pc-windows-msvc) printf 'Windows x64 (MSVC)\n' ;;
+	aarch64-pc-windows-msvc) printf 'Windows ARM64 (MSVC)\n' ;;
 	*) printf '%s\n' "$1" ;;
 	esac
 }
 
-# What `file` must say about a binary built for a target — the object format
-# and the CPU — so a cross build that quietly produced a host binary (a
-# stale artifact, a mis-set linker) is caught before it ships. `|`-separated
+# Return the Machine field of a PE32+ executable. Read the little-endian
+# headers directly: file(1) can describe ARM64EC as both ARM64 and x86-64.
+pe_executable_machine() {
+	local header offset
+	header="$(od -An -v -tx1 -N 64 "$1" | tr -d '[:space:]')" || return 1
+	[ "${#header}" -eq 128 ] && [[ "$header" == 4d5a* ]] || return 1
+	# The DOS header stores the PE offset at byte 0x3c.
+	offset=$((16#${header:126:2}${header:124:2}${header:122:2}${header:120:2}))
+	[ "$offset" -ge 64 ] || return 1
+	header="$(od -An -v -tx1 -j "$offset" -N 26 "$1" 2>/dev/null | tr -d '[:space:]')" || return 1
+	[ "${#header}" -eq 52 ] && [[ "$header" == 50450000* ]] || return 1
+	# COFF Characteristics (22): EXECUTABLE_IMAGE. Optional header (24): PE32+.
+	[ "$((16#${header:46:2}${header:44:2} & 2))" -eq 2 ] && [ "${header:48:4}" = 0b02 ] || return 1
+	printf '%s\n' "${header:10:2}${header:8:2}"
+}
+
+# What `file` must say about a Unix binary — the object format and the CPU —
+# so a cross build that quietly produced a host binary is caught. `|`-separated
 # words, every one of which must appear (case-insensitively).
 binary_format_words() {
 	case "$1" in
@@ -254,7 +279,6 @@ binary_format_words() {
 	aarch64-unknown-linux-*) printf 'ELF 64-bit|aarch64\n' ;;
 	x86_64-apple-darwin) printf 'Mach-O 64-bit|x86_64\n' ;;
 	aarch64-apple-darwin) printf 'Mach-O 64-bit|arm64\n' ;;
-	x86_64-pc-windows-msvc) printf 'PE32+|executable|x86-64\n' ;;
 	*) return 1 ;;
 	esac
 }
@@ -368,8 +392,8 @@ write_sha256sums() {
 }
 
 # ---------------------------------------------------------------------------
-# npm (docs/distribution/npm.md). npm/package.json is the launcher package; each release
-# target becomes a platform package named after Node's own words for its
+# npm (docs/distribution/npm.md). npm/package.json is the launcher package; each Unix
+# release target becomes a platform package named after Node's own words for its
 # OS and CPU (`process.platform-process.arch`) — what its `os`/`cpu` fields
 # say, and what the launcher (npm/bin/alter-zero.js) looks it up by. The
 # readers are line-oriented over the file's own two-space layout, which
@@ -379,7 +403,7 @@ write_sha256sums() {
 # shellcheck disable=SC2034 # read by the steps that source this file
 NPM_TARGETS="x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-apple-darwin aarch64-apple-darwin"
 # shellcheck disable=SC2034 # the full matrix is checked by verify and selftest
-RELEASE_TARGETS="$NPM_TARGETS x86_64-pc-windows-msvc"
+RELEASE_TARGETS="$NPM_TARGETS x86_64-pc-windows-msvc aarch64-pc-windows-msvc"
 npm_manifest_path() { printf '%s/npm/package.json\n' "$RELEASE_ROOT"; }
 npm_platform() {
 	case "$1" in
