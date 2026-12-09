@@ -1747,6 +1747,8 @@ pub fn display_name(name: &str) -> String {
         AGENT_OUTPUT_TOOL => AGENT_OUTPUT_DISPLAY.to_string(),
         AGENT_KILL_TOOL => AGENT_KILL_DISPLAY.to_string(),
         AGENT_LIST_TOOL => AGENT_LIST_DISPLAY.to_string(),
+        super::tool_search::TOOL_SEARCH_NAME => super::tool_search::TOOL_SEARCH_DISPLAY.to_string(),
+        super::tool_search::TOOL_CALL_NAME => super::tool_search::TOOL_CALL_DISPLAY.to_string(),
         other => other.to_string(),
     }
 }
@@ -1851,6 +1853,11 @@ pub fn summarize_call(name: &str, arguments: &str) -> String {
         // `● ImageGen(a red fox at dawn)` — the prompt, on one line
         // (`docs/tools/imagegen.md`).
         crate::llm::imagegen::IMAGEGEN_TOOL_NAME => field("prompt"),
+        // `● ToolSearch(select:mcp__gh__list_issues)` — the query; a bridge
+        // the loop could not unwrap names what it tried to call
+        // (docs/tools/tool-search.md).
+        super::tool_search::TOOL_SEARCH_NAME => field("query"),
+        super::tool_search::TOOL_CALL_NAME => field("name"),
         // The task tools' headers (Ctrl+O only — inline they render nothing,
         // docs/tools/task-tools.md): a create shows its subject, a get/update the
         // `#id` (an update's status change appended — `#1 → completed`), a
@@ -3988,6 +3995,31 @@ mod tests {
         assert_eq!(display_name("write"), "Write");
         assert_eq!(display_name("edit"), "Edit");
         assert_eq!(display_name("mystery"), "mystery");
+    }
+
+    #[test]
+    fn the_tool_search_headers_name_the_tools_and_the_query() {
+        // `● ToolSearch(select:mcp__gh__list_issues)` (docs/tools/tool-search.md);
+        // both display names lowercase back to their wire names
+        // (`context::wire_tool_name`).
+        use crate::llm::tool_search::{
+            TOOL_CALL_DISPLAY, TOOL_CALL_NAME, TOOL_SEARCH_DISPLAY, TOOL_SEARCH_NAME,
+        };
+        assert_eq!(display_name(TOOL_SEARCH_NAME), TOOL_SEARCH_DISPLAY);
+        assert_eq!(display_name(TOOL_CALL_NAME), TOOL_CALL_DISPLAY);
+        assert_eq!(TOOL_SEARCH_DISPLAY.to_ascii_lowercase(), TOOL_SEARCH_NAME);
+        assert_eq!(TOOL_CALL_DISPLAY.to_ascii_lowercase(), TOOL_CALL_NAME);
+        assert_eq!(
+            summarize_call(
+                TOOL_SEARCH_NAME,
+                r#"{"query": "select:mcp__gh__list_issues", "max_results": 3}"#
+            ),
+            "select:mcp__gh__list_issues"
+        );
+        assert_eq!(
+            summarize_call(TOOL_CALL_NAME, r#"{"name": "bashwait", "arguments": 7}"#),
+            "bashwait"
+        );
     }
 
     #[test]

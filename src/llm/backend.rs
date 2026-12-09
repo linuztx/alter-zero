@@ -61,6 +61,9 @@ pub const DEFAULT_SYSTEM_PROMPT: &str = include_str!("../../prompts/alter_zero.m
 #[derive(Debug, Clone, Default)]
 struct ToolSet {
     specs: Arc<[serde_json::Value]>,
+    /// The tools named instead of sent (`docs/tools/tool-search.md`): what
+    /// `toolsearch` loads and the reminder's catalog lists.
+    deferred: Arc<[serde_json::Value]>,
     definitions: Arc<[ToolDefinition]>,
 }
 
@@ -196,6 +199,11 @@ pub struct LlmBackend {
     /// calls** knob says otherwise, and **`0` means no limit** (the app's own
     /// default). See `docs/config/settings.md`.
     max_tool_calls: usize,
+    /// Whether the assembled tool set defers schemas, and the window `auto`
+    /// weighs the MCP schemas against (`docs/tools/tool-search.md`;
+    /// [`with_tool_search`](Self::with_tool_search)).
+    tool_search: super::tool_search::Mode,
+    context_window: Option<usize>,
     /// The run's budget of model replies — `--max-turns`, a headless run's
     /// (`docs/cli/headless.md`). `None` on every other backend: the TUI never
     /// counts, and neither does a subagent or a compaction.
@@ -321,6 +329,8 @@ impl LlmBackend {
             clearance: Arc::default(),
             max_retries: MAX_RETRIES,
             max_tool_calls: agent::MAX_TOOL_ITERATIONS,
+            tool_search: super::tool_search::Mode::Off,
+            context_window: None,
             round_budget: None,
             steer: SteerQueue::new(),
             compaction: None,
@@ -502,6 +512,24 @@ impl LlmBackend {
         self
     }
 
+    /// Whether the tool set defers schemas (`docs/tools/tool-search.md`),
+    /// and the window, in tokens, `auto` weighs the MCP schemas against —
+    /// the `/settings` **Tool search** row. The library's default is
+    /// [`Mode::Off`](super::tool_search::Mode::Off): every schema is sent.
+    #[must_use]
+    pub fn with_tool_search(
+        mut self,
+        mode: super::tool_search::Mode,
+        window: Option<usize>,
+    ) -> Self {
+        if (self.tool_search, self.context_window) != (mode, window) {
+            self.tool_search = mode;
+            self.context_window = window;
+            self.tools_changed();
+        }
+        self
+    }
+
     /// What is attached changed: the tool set is assembled afresh when next
     /// read, and the subagent sets and the request prefix kept under the old
     /// one go with it.
@@ -555,9 +583,14 @@ impl LlmBackend {
         if let Some(manager) = &self.mcp {
             specs.extend(manager.tool_specs());
         }
-        let definitions = ToolDefinition::from_specs(&specs);
+        // Tool search (docs/tools/tool-search.md): what the plan defers stays
+        // home, named in the catalog the boundary renders and loaded by
+        // `toolsearch`; the request carries the rest and the two tools.
+        let plan = super::tool_search::plan(specs, self.tool_search, self.context_window);
+        let definitions = ToolDefinition::from_specs(&plan.eager);
         ToolSet {
-            specs: specs.into(),
+            specs: plan.eager.into(),
+            deferred: plan.deferred.into(),
             definitions,
         }
     }
@@ -996,6 +1029,7 @@ impl ReplySource for LlmBackend {
             .client
             .clone()
             .with_tools(self.tool_set().specs.to_vec());
+        let deferred = Arc::clone(&self.tool_set().deferred);
         let wire_history = Arc::clone(&self.wire_history);
         let system = self.system_prompt.clone();
         let background = self.background.clone();
@@ -1245,6 +1279,14 @@ impl ReplySource for LlmBackend {
                         call,
                         on_output,
                         |call, on_output| {
+                            // Tool search (docs/tools/tool-search.md): a search
+                            // answers from the deferred specs, a bridge the
+                            // loop could not unwrap fails saying why, and a
+                            // deferred tool missing a required argument gets
+                            // its schema back.
+                            if let Some(outcome) = super::tool_search::route(&deferred, call) {
+                                return outcome;
+                            }
                             if let Some(registry) = task_list
                                 .as_ref()
                                 .filter(|_| crate::tasks::is_task_tool(&call.name))
@@ -1504,6 +1546,12 @@ impl ReplySource for LlmBackend {
         Arc::clone(&self.tool_set().definitions)
     }
 
+    /// The tools the next request names instead of sending, from the same
+    /// assembled set (`docs/tools/tool-search.md`).
+    fn deferred_tools(&self) -> Arc<[serde_json::Value]> {
+        Arc::clone(&self.tool_set().deferred)
+    }
+
     /// The tools a subagent of `agent_type` is launched with — built by the
     /// same `subagent_tool_specs` its launch calls, through the type's
     /// allowlist. Its session view's `/context` page asks at every loop
@@ -1612,6 +1660,9 @@ struct SubagentConfig {
     /// (`docs/agents/fork-agent.md`). Empty in a
     /// [`subagent_brief`](LlmBackend::subagent_brief), which launches nothing.
     lead_specs: Arc<[serde_json::Value]>,
+    /// The lead's deferred tools, beside `lead_specs`: a fork offered the
+    /// lead's `toolsearch` answers from them (`docs/tools/tool-search.md`).
+    lead_deferred: Arc<[serde_json::Value]>,
     /// The session's own assembled system prompt (persona → environment →
     /// scratchpad) — what a definition **without** a body keeps, plus the
     /// subagent note (`prompts/subagent.md`).
@@ -1673,7 +1724,10 @@ impl LlmBackend {
     /// lead's tool set included, which a fork is offered. Reading that set
     /// assembles it if no turn has yet, so this is for a launch.
     fn subagent_config(&self) -> SubagentConfig {
-        self.subagent_config_offering(Arc::clone(&self.tool_set().specs))
+        self.subagent_config_offering(
+            Arc::clone(&self.tool_set().specs),
+            Arc::clone(&self.tool_set().deferred),
+        )
     }
 
     /// [`subagent_config`](Self::subagent_config) for reading what a type of
@@ -1681,14 +1735,19 @@ impl LlmBackend {
     /// nothing: without the lead's tool set, so the boundary's read before
     /// the first frame assembles none (`docs/performance/startup.md`).
     fn subagent_brief(&self) -> SubagentConfig {
-        self.subagent_config_offering(Arc::default())
+        self.subagent_config_offering(Arc::default(), Arc::default())
     }
 
     /// The config, offering a fork `lead_specs`.
-    fn subagent_config_offering(&self, lead_specs: Arc<[serde_json::Value]>) -> SubagentConfig {
+    fn subagent_config_offering(
+        &self,
+        lead_specs: Arc<[serde_json::Value]>,
+        lead_deferred: Arc<[serde_json::Value]>,
+    ) -> SubagentConfig {
         SubagentConfig {
             client: self.client.clone(),
             lead_specs,
+            lead_deferred,
             base_system_prompt: self.system_prompt.clone(),
             prompt_context: self.prompt_context.clone(),
             definitions: self.subagents.clone(),
@@ -2247,6 +2306,13 @@ fn spawn_subagent_run(
     } else {
         subagent_tool_specs(skills.is_some(), imagegen.is_some(), mcp.as_ref(), &allowed)
     };
+    // A fork searches the lead's deferred tools; any other subagent is sent
+    // every schema whole and defers nothing (docs/tools/tool-search.md).
+    let deferred: Arc<[serde_json::Value]> = if fork {
+        Arc::clone(&config.lead_deferred)
+    } else {
+        Arc::default()
+    };
     // What its tool schemas add to every request beside the messages — the
     // compaction measure counts it beside a list it estimates whole
     // (docs/context/background-compaction.md *The lines on the gauge*).
@@ -2491,6 +2557,11 @@ fn spawn_subagent_run(
                     call,
                     on_output,
                     |call, on_output| {
+                        // A fork's search, as the lead's
+                        // (docs/tools/tool-search.md).
+                        if let Some(outcome) = super::tool_search::route(&deferred, call) {
+                            return outcome;
+                        }
                         // A subagent's `skill` call loads the same `SKILL.md`
                         // the lead would (docs/extensions/skills.md).
                         if let Some(registry) = skills
@@ -4127,6 +4198,55 @@ mod tests {
         assert!(names.contains(&"askuserquestion".to_string()), "{names:?}");
         let plain = LlmBackend::configure(ModelConfig::fallback(), None, true);
         assert!(!tool_names(&plain).contains(&"imagegen".to_string()));
+    }
+
+    #[test]
+    fn the_library_sends_every_schema_unless_told_otherwise() {
+        // Tool search is the app's choice (docs/tools/tool-search.md): a
+        // backend nobody configured defers nothing and offers no search.
+        let backend = LlmBackend::configure(ModelConfig::fallback(), None, true);
+        assert!(!tool_names(&backend).contains(&"toolsearch".to_string()));
+        assert!(ReplySource::deferred_tools(&backend).is_empty());
+    }
+
+    #[test]
+    fn tool_search_keeps_the_follow_up_tools_home_and_offers_the_two() {
+        let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let backend = LlmBackend::configure(ModelConfig::fallback(), None, true)
+            .with_agents(AgentRegistry::new(events))
+            .with_tasks(crate::tasks::TaskRegistry::new())
+            .with_tool_search(super::super::tool_search::Mode::On, None);
+        let names = tool_names(&backend);
+        for offered in [
+            "bash",
+            "read",
+            "agent",
+            "taskcreate",
+            "taskupdate",
+            "toolsearch",
+            "toolcall",
+        ] {
+            assert!(names.contains(&offered.to_string()), "{offered} is sent");
+        }
+        let deferred: Vec<String> = ReplySource::deferred_tools(&backend)
+            .iter()
+            .filter_map(super::super::tool_search::spec_name)
+            .map(str::to_string)
+            .collect();
+        for home in ["bashwait", "agentsend", "taskget", "tasklist"] {
+            assert!(deferred.contains(&home.to_string()), "{home} is deferred");
+            assert!(!names.contains(&home.to_string()), "{home} is not sent");
+        }
+        // `/context` counts what the request carries.
+        assert_eq!(ReplySource::tool_definitions(&backend).len(), names.len());
+    }
+
+    #[test]
+    fn turning_tool_search_on_rebuilds_the_set() {
+        let backend = LlmBackend::configure(ModelConfig::fallback(), None, true);
+        let before = tool_names(&backend);
+        let backend = backend.with_tool_search(super::super::tool_search::Mode::On, Some(200_000));
+        assert_ne!(tool_names(&backend), before);
     }
 
     #[test]

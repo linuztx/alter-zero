@@ -716,6 +716,20 @@ pub fn bridge_error(arguments: &str) -> String {
     }
 }
 
+/// Tool search's part of a backend's routing: a `toolsearch` call is
+/// answered from the `deferred` specs, a `toolcall` that reaches the
+/// executor (the loop could not unwrap it) fails saying why, and a deferred
+/// tool called without an argument its schema requires fails with the
+/// schema. `None` for every other call, which routes on.
+#[must_use]
+pub fn route(deferred: &[Value], call: &ToolCallRequest) -> Option<ToolOutcome> {
+    match call.name.as_str() {
+        TOOL_SEARCH_NAME => Some(answer(deferred, call)),
+        TOOL_CALL_NAME => Some(ToolOutcome::error(bridge_error(&call.arguments))),
+        _ => missing_required_error(deferred, call).map(ToolOutcome::error),
+    }
+}
+
 /// The `toolcall` a bridged record replays as: the model's own `wrapper`
 /// while it still says what ran — the tool `name` with these `arguments` —
 /// else one rebuilt around what did run, since a `PreToolUse` hook may have
@@ -1347,5 +1361,34 @@ mod tests {
             replayed_bridge("garbage", "bashlist", "{}"),
             r#"{"name":"bashlist","arguments":{}}"#
         );
+    }
+
+    #[test]
+    fn routing_answers_the_two_tools_and_guards_the_deferred_ones() {
+        let deferred = vec![tool_requiring("mcp__gh__list_issues", &["repo"])];
+        let search = route(
+            &deferred,
+            &call(
+                TOOL_SEARCH_NAME,
+                r#"{"query":"select:mcp__gh__list_issues"}"#,
+            ),
+        )
+        .expect("a search is answered here");
+        assert_eq!(search.output, "Loaded 1 tool");
+
+        let bridge = route(&deferred, &call(TOOL_CALL_NAME, "nope")).expect("a bridge fails here");
+        assert!(!bridge.ok);
+        assert_eq!(bridge.output, bridge_error("nope"));
+
+        let guessed =
+            route(&deferred, &call("mcp__gh__list_issues", "{}")).expect("the schema comes back");
+        assert!(!guessed.ok);
+        assert!(guessed.output.contains("repo"), "{}", guessed.output);
+
+        assert_eq!(
+            route(&deferred, &call("mcp__gh__list_issues", r#"{"repo":"a"}"#)),
+            None
+        );
+        assert_eq!(route(&deferred, &call("bash", r#"{"command":"ls"}"#)), None);
     }
 }

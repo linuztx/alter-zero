@@ -94,6 +94,14 @@ pub trait ReplySource {
         Arc::default()
     }
 
+    /// The tools the next request names instead of sending: their specs,
+    /// which `toolsearch` loads and the reminder's catalog lists by name
+    /// (`docs/tools/tool-search.md`). Empty for a backend that defers
+    /// nothing.
+    fn deferred_tools(&self) -> Arc<[serde_json::Value]> {
+        Arc::default()
+    }
+
     /// The tools a **subagent** of `agent_type` is offered — the same
     /// allowlisted set its launch builds — for the `/context` page inside its
     /// session view, beside [`agent_system_prompt`](ReplySource::agent_system_prompt).
