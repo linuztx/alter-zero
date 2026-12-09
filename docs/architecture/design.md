@@ -707,7 +707,9 @@ an installer.
   answer, a follow-up a result names — the model calls a loaded tool by
   name and `toolcall` is not sent; a refusal steps the provider down to the
   bridge for the session. A tool the model must think of on its own
-  (asking, delegating, planning, a skill) is never deferred.
+  (asking, delegating, planning, a skill) is never deferred. A fork shares
+  the lead's set and catalog; a fresh subagent splits its own allowed set
+  the same way, on its own model, and its briefing ends on its catalog.
 - **A release reaches the built-ins it changed** (`docs/extensions/builtin-updates.md`):
   every launch syncs the built-in skills and agent types before the walks
   read them. A copy whose bytes `prompts/shipped.sha256` lists — every

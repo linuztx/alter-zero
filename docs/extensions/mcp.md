@@ -1234,7 +1234,8 @@ The backend follows the skills pattern:
   through `toolcall`, or by its own name on a wire that loads it itself
   (*Native loading*). The loop unwraps a `toolcall` before anything else
   reads it, so the routing above, the permission prompt below, the hooks
-  and the cell all see the MCP tool itself.
+  and the cell all see the MCP tool itself. A subagent allowed a server's
+  tools defers them the same way, in its own briefing's catalog.
 - The offered set can change mid-session (a server connects late, a
   reconnect, a `/mcp` disable): the boundary re-checks a fingerprint of the
   offered tools — each wire name beside a digest of its description and

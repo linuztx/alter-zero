@@ -325,9 +325,8 @@ recorded, and a rollout replays on either.
   by answering as `toolcall`.
 
 Only a request that offers `toolsearch` and has deferred tools renders
-natively: a summary's request offers no tools and renders as it always did,
-and only the lead and its forks have deferred tools (*What it does not do
-(yet)*).
+natively: a summary's request offers no tools and renders as it always did.
+A subagent's requests render on its own model's wire (*Subagents*).
 
 ### On the Messages API
 
@@ -410,13 +409,33 @@ mechanism, a search answers the same text either way, and a call the model
 made natively to a deferred tool replays on the bridge as the ordinary call
 it was.
 
+## Subagents
+
+A **fork** is offered the lead's very set, deferred tools and all, and
+inherits the lead's reminder, catalog included: its requests share the
+lead's cached prefix (`docs/agents/fork-agent.md`), and its `toolsearch`
+answers from the lead's deferred set (`SubagentConfig::lead_deferred`).
+
+A **fresh** agent, every other type, splits its own set the lead's way
+(`subagent_tool_specs`, through `tool_search::plan`): the built-ins,
+`skill`, `imagegen` and the MCP tools its type's `tools:` line allows, under
+the session's **Tool search** row, against the model it runs on
+(`agent_tool_split`). A type on the lead's model takes the lead's window and
+wire. A type pinned to another (`model: …`) takes that model's wire and no
+window, which the session never learned, so `auto` weighs its MCP tools
+against the 10,000-token cap alone. What it leaves out is named in its own
+catalog, the last section of its briefing as the lead's is last in its
+reminder, so its view's `/context` reads it the same way. The launch, the
+briefing and that page build the set through the one function, so the three
+cannot disagree.
+
+Its `toolsearch` and `toolcall` need no grant in its `tools:` line: a fresh
+agent's deferred set holds only what the line let in. A fork's holds the
+lead's, and the line still decides what the fork may run: a loaded tool its
+type withholds is refused where the call runs, as one offered whole is.
+
 ## What it does not do (yet)
 
-- **Subagents** keep every schema eager. A subagent starts on a fresh
-  context with its own tool set (`subagent_tool_specs`) and its own
-  briefing; deferring there is the same plan applied to that set, after the
-  lead's has proved itself. A **fork** is offered the lead's very set and
-  inherits its reminder, so it searches and calls like the lead.
 - **Compaction** (step 3). The catalog survives a compaction (it is in the
   reminder); the loaded schemas do not (they were tool results). The
   summary is to name the tools loaded before it, so one `select:` brings
@@ -444,6 +463,16 @@ as a whole word, a vanished tool dropped) and the refusal test;
 and read the `tool_search_call` stream items; `llm::openai::` steps a
 refused request down and keeps the step; `llm::backend::` hands the lead's
 and a fork's client the deferred set.
+
+Subagents: `llm::backend::tests` splits a fresh agent's own set (its
+follow-ups on a native wire, never the lead's agent companions), briefs it on
+what it defers and counts the split for its `/context`, lets a type whose
+`tools:` line grants `bash` search without a grant of its own, and splits a
+type pinned to another model against that model's wire and no window.
+`tests/headless.rs`'s `a_subagent_searches_its_own_catalog_and_runs_the_tool`
+has the lead hand the search to a fresh agent, whose request names `echo` in
+its briefing instead of sending it, and whose `toolsearch` and `toolcall`
+load and run it.
 
 End to end, `tests/headless.rs`'s
 `tool_search_names_an_mcp_tool_and_runs_it_through_the_bridge` runs the

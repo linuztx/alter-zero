@@ -34,7 +34,8 @@ release heading when a version is cut.
   the follow-ups to a background shell, an agent or the task list, and
   `imagegen` — are named instead of sent too. `/context` counts the names
   in the **MCP tools** and **System tools** rows, by server
-  (`github · 96 tools deferred`).
+  (`github · 96 tools deferred`). Subagents do the same with the tools
+  their type allows.
   The `/settings` **Tool search** row (`auto`, `on`, `off`) and
   `ALTER_ZERO_TOOL_SEARCH` choose when it applies (`docs/tools/tool-search.md`).
 - **Alter Zero runs natively on Windows ARM64.** Releases include an ARM64 ZIP

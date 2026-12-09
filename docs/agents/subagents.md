@@ -126,7 +126,10 @@ directive) change anything; `parse_agent` reads its `model:` as `inherit`.
   recoverable error naming the tool and the type, so the agent picks another
   way in the same round. A type that excludes `Skill` loses the skills
   `<system-reminder>` with it, the tool-and-listing pairing `docs/extensions/skills.md`
-  keeps everywhere.
+  keeps everywhere. Once tool search is on, the set splits the lead's way
+  and the briefing ends on a catalog naming what it left out; its
+  `toolsearch` and `toolcall` need no grant, since what they reach is only
+  what the line let in (`docs/tools/tool-search.md` *Subagents*).
 - **model** — `AgentModel::Named(id)` swaps `ModelConfig::model` for this run
   (same provider, base, key and temperature) and clears the thinking mode and
   the vision flag, which describe the *session's* model and not this one.

@@ -915,6 +915,18 @@ fn chat_reply(body: &str) -> String {
         ]
     } else if said.contains(DRAW) {
         call("imagegen", serde_json::json!({"prompt": "a fox mascot"}))
+    } else if said.contains(DELEGATE) && said.contains(AGENT_SEARCHES) {
+        // The search handed to a fresh subagent, waited for: it loads and
+        // calls the tool from its own catalog (docs/tools/tool-search.md).
+        call(
+            "agent",
+            serde_json::json!({
+                "description": "Echo through the stub",
+                "prompt": format!("{SEARCH} load the echo and call it"),
+                "subagent_type": "general-purpose",
+                "run_in_background": false,
+            }),
+        )
     } else if said.contains(DELEGATE) && said.contains(AGENT_DRAWS) {
         // The drawing handed to a subagent, waited for: it draws, then edits
         // its own picture by count.
@@ -1186,6 +1198,10 @@ fn the_system_prompt_tells_the_model_it_runs_headless() {
 /// `toolsearch`, then call it through `toolcall`.
 const SEARCH: &str = "HEADLESS_SEARCH";
 
+/// What makes the stand-in's model hand that search to a fresh subagent,
+/// waited for.
+const AGENT_SEARCHES: &str = "HEADLESS_AGENT_SEARCHES";
+
 /// A logged chat request's messages.
 #[cfg(unix)]
 fn messages(body: &str) -> Vec<serde_json::Value> {
@@ -1278,6 +1294,60 @@ fn tool_search_names_an_mcp_tool_and_runs_it_through_the_bridge() {
         .expect("the call");
     assert_eq!(replayed["tool_calls"][0]["function"]["name"], "toolcall");
     assert_eq!(offered_tools(&chats[2]), offered);
+    assert!(stdout(&out).contains("Done."), "{}", stdout(&out));
+}
+
+/// A fresh subagent splits its own tools the lead's way: its request names
+/// the MCP tool in its briefing's catalog instead of sending the schema,
+/// and its `toolsearch` and `toolcall` load and run it.
+#[cfg(unix)]
+#[test]
+fn a_subagent_searches_its_own_catalog_and_runs_the_tool() {
+    let world = World::new("agent-search");
+    stub_mcp_server(&world);
+    let stand_in = StandIn::start();
+    let prompt = format!("{DELEGATE} {AGENT_SEARCHES}");
+    let mut command = world.command(&["-p", "--permission-mode", "master", prompt.as_str()]);
+    stand_in.configure(&world, &mut command);
+    let out = command
+        .env("ALTER_ZERO_TOOL_SEARCH", "on")
+        .stdin(Stdio::null())
+        .output()
+        .expect("the binary runs");
+    assert!(out.status.success(), "{}", stderr(&out));
+    let chats = stand_in.chat_requests();
+    assert_eq!(
+        chats.len(),
+        5,
+        "launch, the agent's search, call and answer, the lead's answer: {chats:#?}"
+    );
+
+    // The agent's first request: the two tools, no `echo` schema, and its
+    // briefing naming the tool.
+    let offered = offered_tools(&chats[1]);
+    for tool in ["bash", "toolsearch", "toolcall"] {
+        assert!(offered.iter().any(|name| name == tool), "{offered:?}");
+    }
+    assert!(
+        !offered
+            .iter()
+            .any(|name| name.contains("echo") || name == "agent"),
+        "{offered:?}"
+    );
+    assert!(user_says(&chats[1], "Deferred tools"), "{}", chats[1]);
+    assert!(user_says(&chats[1], "stub: echo"), "{}", chats[1]);
+
+    // Its search answers with the schema, and its bridged call runs.
+    let searched = messages(&chats[2]);
+    let answer = searched.last().expect("the search's answer");
+    assert_eq!(answer["role"], "tool");
+    assert!(
+        answer["content"].to_string().contains("mcp__stub__echo"),
+        "{answer}"
+    );
+    let called = messages(&chats[3]);
+    let result = called.last().expect("the call's answer");
+    assert!(result["content"].to_string().contains("echoed"), "{result}");
     assert!(stdout(&out).contains("Done."), "{}", stdout(&out));
 }
 
