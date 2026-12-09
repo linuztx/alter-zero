@@ -265,7 +265,7 @@ pub const MARKDOWN_TOUR: &str = concat!(
     "- [x] A finished task.\n",
     "- [ ] An open task.\n\n",
     "> A blockquote spanning\n",
-    "> two source lines, both dimmed.\n\n",
+    "> two source lines on one rail.\n\n",
     "## Code\n\n",
     "```python\n",
     "def fibonacci(n: int) -> int:\n",

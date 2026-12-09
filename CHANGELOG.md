@@ -78,6 +78,12 @@ release heading when a version is cut.
 
 ### Changed
 
+- **Quotes in a reply hang on a rail.** A quoted passage now opens every row
+  on a dim `▎` bar instead of the raw `>` marker, so it reads as one block
+  set off from the reply, the way GitHub draws a quote. Its text is in a
+  quieter ink rather than green, a nested quote adds a bar, and the bar runs
+  unbroken through the quote's paragraph breaks. `/copy` still copies the
+  quote as markdown, `>` and all.
 - **A clearer `/resume` picker.** Each conversation still takes one line, how
   long ago it was updated (or started, sorted by **Created**) and then its
   title, or its first message when it has none, and the line names its

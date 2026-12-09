@@ -352,7 +352,7 @@ fn a_block_indented_short_of_an_items_text_stays_in_the_item() {
     );
     assert_eq!(
         rows("1. Item\n  > note\n2. Next", 40),
-        vec!["● 1. Item", "     > note", "  ", "  2. Next"]
+        vec!["● 1. Item", "     ▎ note", "  ", "  2. Next"]
     );
     // The fence's code lines lose exactly the indent the fence line did, so
     // the code keeps its own indentation.
@@ -568,7 +568,13 @@ fn a_fence_strips_its_own_indent_from_its_code_lines() {
 
 #[test]
 fn assistant_renders_blockquote() {
-    assert_eq!(rows("> quoted text", 40), vec!["● > quoted text"]);
+    assert_eq!(rows("> quoted text", 40), vec!["● ▎ quoted text"]);
+    // The rail and its space take the two columns the `> ` took: a wrapped
+    // quote keeps the rail on every row, its text hung beside it.
+    assert_eq!(
+        rows("> one two three four five six", 12),
+        vec!["● ▎ one two", "  ▎ three", "  ▎ four", "  ▎ five six"]
+    );
 }
 
 #[test]
@@ -576,21 +582,30 @@ fn blockquotes_hold_lists_headings_and_paragraphs() {
     // A quote's content is markdown too: `> - a` is a bullet inside the quote
     // (the old renderer showed `> - a`), a heading keeps its style, and a
     // blank `>` line separates paragraphs inside it.
-    assert_eq!(rows("> - a\n> - b", 40), vec!["● > • a", "  > • b"]);
+    assert_eq!(rows("> - a\n> - b", 40), vec!["● ▎ • a", "  ▎ • b"]);
     assert_eq!(
         rows("> ## Note\n> body", 40),
-        vec!["● > ## Note", "  > ", "  > body"]
+        vec!["● ▎ ## Note", "  ▎ ", "  ▎ body"]
     );
-    assert_eq!(rows("> a\n>\n> b", 40), vec!["● > a", "  > ", "  > b"]);
-    assert_eq!(rows("> q\n\nafter", 40), vec!["● > q", "  ", "  after"]);
+    assert_eq!(
+        rows("> a\n>\n> b", 40),
+        vec!["● ▎ a", "  ▎ ", "  ▎ b"],
+        "the rail runs unbroken through a paragraph break inside the quote"
+    );
+    assert_eq!(rows("> q\n\nafter", 40), vec!["● ▎ q", "  ", "  after"]);
     assert_eq!(
         rows("> a\nlazy", 40),
-        vec!["● > a", "  > lazy"],
+        vec!["● ▎ a", "  ▎ lazy"],
         "a lazy line continues the quoted paragraph"
     );
     assert_eq!(
+        rows("> > nested\n> back out", 40),
+        vec!["● ▎ ▎ nested", "  ▎ ▎ back out"],
+        "a nested quote adds a rail, and a lazy line stays in it"
+    );
+    assert_eq!(
         rows("- item\n  > quoted", 40),
-        vec!["● • item", "    > quoted"],
+        vec!["● • item", "    ▎ quoted"],
         "a quote inside an item hangs under its text"
     );
 }
@@ -631,29 +646,67 @@ fn tabs_in_a_block_prefix_count_to_four_column_stops() {
 }
 
 #[test]
-fn a_blockquote_wears_codex_green() {
-    // Codex dresses a quote — its `>` column and its text — in green; inline
-    // code inside it keeps its own colour.
-    let green = crate::ui::theme::tool_ok_color();
-    let lines = message_lines(Role::Assistant, "> quoted `code` text\n> more", 40);
-    let spans: Vec<(String, Option<Color>)> = lines
-        .iter()
-        .flat_map(|l| l.spans.iter())
-        .filter(|s| !s.content.trim().is_empty())
-        .map(|s| (s.content.trim().to_string(), s.style.fg))
-        .collect();
-    assert!(
-        spans.contains(&(">".to_string(), Some(green))),
-        "the `>` column is green: {spans:?}"
-    );
-    assert!(
-        spans.contains(&("quoted".to_string(), Some(green))),
-        "the quoted text is green: {spans:?}"
-    );
-    assert!(
-        spans.contains(&("code".to_string(), Some(inline_code_color()))),
-        "inline code keeps its colour: {spans:?}"
-    );
+fn a_blockquote_hangs_on_a_dim_rail_in_the_quieter_ink() {
+    // A quote is a passage set off from the reply's own voice: a `▎` rail
+    // down its left edge in the dim the table grid's rules wear, and its
+    // text in the quieter ink, upright — italic is a thought's cue here, and
+    // an italic quote would swallow its own emphasis. Emphasis composes on
+    // the quote's ink; inline code and links keep their own colours. Every
+    // theme paints it from its own roles.
+    use crate::app::Theme;
+    use crate::ui::palette::{palette_of, with_theme};
+    for theme in Theme::ALL {
+        with_theme(theme, || {
+            let p = palette_of(theme);
+            let lines = message_lines(
+                Role::Assistant,
+                "> quoted **bold** `code` <https://x.com>\n>\n> more",
+                60,
+            );
+            let texts: Vec<String> = lines.iter().map(plain).collect();
+            assert_eq!(
+                texts,
+                vec!["● ▎ quoted bold code https://x.com", "  ▎ ", "  ▎ more"],
+                "{theme:?}"
+            );
+            for line in &lines {
+                // The bullet or the indent, then the rail.
+                let rail = &line.spans[1];
+                assert_eq!(rail.content, "▎ ", "{theme:?}: {line:?}");
+                assert_eq!(rail.style.fg, Some(p.dim), "{theme:?}: the rail is dim");
+                assert_eq!(rail.style.bg, None, "{theme:?}: the rail has no ground");
+            }
+            let style_of = |text: &str| {
+                lines
+                    .iter()
+                    .flat_map(|l| l.spans.iter())
+                    .find(|s| s.content.trim() == text)
+                    .unwrap_or_else(|| panic!("{theme:?}: no {text:?} in {lines:?}"))
+                    .style
+            };
+            for word in ["quoted", "more"] {
+                let style = style_of(word);
+                assert_eq!(style.fg, Some(p.text_muted), "{theme:?}: {word:?}");
+                assert!(
+                    !style.add_modifier.contains(Modifier::ITALIC),
+                    "{theme:?}: a quote stays upright: {word:?}"
+                );
+            }
+            let bold = style_of("bold");
+            assert_eq!(bold.fg, Some(p.text_muted), "{theme:?}: bold keeps the ink");
+            assert!(bold.add_modifier.contains(Modifier::BOLD), "{theme:?}");
+            assert_eq!(
+                style_of("code").fg,
+                Some(p.accent),
+                "{theme:?}: inline code"
+            );
+            assert_eq!(
+                style_of("https://x.com").fg,
+                Some(p.link),
+                "{theme:?}: a link"
+            );
+        });
+    }
 }
 
 #[test]
@@ -667,14 +720,14 @@ fn a_tight_item_keeps_a_quote_heading_or_table_against_its_text() {
         rows("- item one\n  > quoted under it\n- item two", 40),
         vec![
             "● • item one",
-            "    > quoted under it",
+            "    ▎ quoted under it",
             "  ",
             "  • item two"
         ]
     );
     assert_eq!(
         rows("> - parent\n>   > child", 40),
-        vec!["● > • parent", "  >   > child"]
+        vec!["● ▎ • parent", "  ▎   ▎ child"]
     );
     assert_eq!(
         rows("- item one\n  ### A heading inside\n- item two", 40),
@@ -703,12 +756,12 @@ fn a_tight_item_keeps_a_quote_heading_or_table_against_its_text() {
     );
     assert_eq!(
         rows("- item\n\n  > quoted after a blank", 40),
-        vec!["● • item", "  ", "    > quoted after a blank"],
+        vec!["● • item", "  ", "    ▎ quoted after a blank"],
         "a blank line makes the item loose"
     );
     assert_eq!(
         rows("- a\n  - b\n  > after the nested list", 40),
-        vec!["● • a", "      • b", "  ", "    > after the nested list"],
+        vec!["● • a", "      • b", "  ", "    ▎ after the nested list"],
         "only the item's own text hugs: a nested list ends a block"
     );
     assert_eq!(

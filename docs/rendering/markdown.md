@@ -20,8 +20,9 @@ common set — matching the clean codex/Claude-Code look:
   (see *Inline markdown*).
 - **Lists** in codex's look — every bullet `•`, task items `☐`/`☑`, ordered
   items `N.` renumbered from the list's start, four columns per nesting level,
-  hanging-indent wrapping — and **blockquotes** that hold lists and headings
-  (see *Lists and blockquotes* and *Block layout*).
+  hanging-indent wrapping — and **blockquotes**, drawn on a dim `▎` rail,
+  that hold lists and headings (see *Lists and blockquotes* and *Block
+  layout*).
 - **Codex's block spacing** — one blank row between blocks whatever the
   source had, loose lists compacted, a multi-row item set apart from its next
   sibling (see *Block layout*).
@@ -59,6 +60,9 @@ holdback*.
   • Key features: one row
       1. nested, four columns in                ← `  1. x` → codex's per-depth geometry
   ☑ shipped                                     ← `- [x] shipped`
+
+  ▎ Quoted, on a rail that runs down every      ← `> Quoted, …` → a dim `▎` rail,
+  ▎ row of the quote                               the text in the quieter ink
 ````
 
 ## Headings (codex parity)
@@ -421,12 +425,34 @@ codex's way:
   `1. ` is the item's text, not indented code, and a fence nested under a
   second-level item is still a fence (both used to break: code-coloured prose,
   and backticks on screen).
-- **Blockquotes** prefix every row with a green `> ` (nested quotes repeat it)
-  over green text — codex's quote dress (`blockquote: Style::new().green()`),
-  the theme's `success` role, inline code and links keeping their own colours
-  — and their content is markdown too: `> - a` is a bullet inside
-  the quote, `> ## Note` a heading, a blank `>` line separates paragraphs, and
-  a lazy line continues the quoted paragraph.
+- **Blockquotes** hang on a **rail**: every row of a quote opens on a dim
+  `▎` and a space (`QUOTE_RAIL`), one per level, so `> > x` reads `▎ ▎ x`,
+  and the quote's text wears the quieter ink (`text_muted`), upright, with
+  emphasis composing on it and inline code and links keeping their own
+  colours. Their content is markdown too: `> - a` is a bullet inside the
+  quote, `> ## Note` a heading, a blank `>` line separates paragraphs (the
+  rail runs on through the gap), and a lazy line continues the quoted
+  paragraph.
+
+**Why a rail, not codex's `>`.** Codex prints the source's `> ` and dresses
+the whole quote green (`blockquote: Style::new().green()`), which this
+renderer copied. That read as a raw marker left on screen, in a renderer
+that otherwise hides its markers (`#` excepted). It also spent `success`,
+the green that says how something ended, on content. The rail is the
+rendered look readers know from GitHub and Claude Code. `▎` is the left
+one-quarter block, which terminals draw edge to edge, so a quote's rows
+join into one unbroken bar. It is a glyph nothing else on screen uses. The
+table grid's `│` was the other candidate, and a quote would read as half a
+table beside one. The rail and its space take the two columns `> ` took,
+so wrapping, nesting and every hang are unchanged. Its colour is the table
+grid's dim (`quote_rail_color` aliases `table_border_color`): the two are
+the frames the renderer draws around content in a reply, where a `———`
+rule is content the model wrote. Claude Code sets a quote's text in
+italic; here it stays upright, because italic is a thought's cue in this
+app and an italic quote would swallow the emphasis inside it. The rail is
+screen dress only: the message keeps its `>`, so `/copy` copies the quote
+as markdown, while `/export` and a terminal selection copy the screen,
+rail included.
 
 **In — GFM pipe tables.** A header row, a **delimiter** row (`|---|:-:|`, its
 column count + alignments govern the grid), and data rows render as a box-drawing
@@ -547,21 +573,22 @@ block**, and that is all codex's spacing needs:
   hugs it (`separator_unless_tight`), while a fence and a rule keep the gap
   codex always gives them. A blank line makes the item loose, and the
   separator returns.
-- Inside a quote a separator keeps the quote's `> ` column unbroken.
+- Inside a quote a separator row carries the quote's rail, so the rail runs
+  unbroken from the quote's first row to its last.
 
-The prefix a row wears composes the containers codex's way: each quote adds
-`> `; of the items between two quotes only the innermost speaks — its marker on
-its first row, its hang after — because a nested marker already carries its
-depth's padding. A **fenced** block is lenient where CommonMark is strict: a
-code line strips a quote's `>` where present and up to an item's indent of
-columns, so a model that under-indents the code inside an item's fence still
-gets code rather than a fence torn open into prose. Then, as CommonMark says,
-it loses up to the **fence's own indent** (`fence_indent`), so a fence
-written two spaces in keeps its code where the fence is rather than two
-columns right of it — and an item the fence's line continued leniently
-strips only what it consumed there (`fence_lenient`), so the code keeps the
-indentation it was written with. These strips count a tab to its stop and
-leave the code's own tabs past them for `expand_code_tabs`.
+The prefix a row wears composes the containers codex's way: each quote adds its
+rail (`▎ `); of the items between two quotes only the innermost speaks — its
+marker on its first row, its hang after — because a nested marker already
+carries its depth's padding. A **fenced** block is lenient where CommonMark is
+strict: a code line strips a quote's `>` where present and up to an item's
+indent of columns, so a model that under-indents the code inside an item's
+fence still gets code rather than a fence torn open into prose. Then, as
+CommonMark says, it loses up to the **fence's own indent** (`fence_indent`), so
+a fence written two spaces in keeps its code where the fence is rather than two
+columns right of it — and an item the fence's line continued leniently strips
+only what it consumed there (`fence_lenient`), so the code keeps the
+indentation it was written with. These strips count a tab to its stop and leave
+the code's own tabs past them for `expand_code_tabs`.
 
 **Why it stays prefix-stable.** Every row a line renders — the separator before
 it included — depends only on the lines before it (the stack, the scopes' last

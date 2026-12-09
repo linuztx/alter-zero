@@ -90,8 +90,8 @@ Reach for the role, then for the accessor a sibling already uses.
 | role | what wears it |
 | --- | --- |
 | `text` | the reply, typed text, a tool's output, the slider's knob (`ai_color()`) |
-| `text_muted` | a list row not selected, a settings value (`model_id_color()`) |
-| `dim` | everything secondary: subtitles, descriptions, counters, hints, placeholders, the `⎿` corner, a toast, a waiting or running bullet, a settled summary (`tool_dim_color()`; `model_meta_color()` and `menu_dim_color()` over it) |
+| `text_muted` | a list row not selected, a settings value, a reply's quoted text (`model_id_color()`) |
+| `dim` | everything secondary: subtitles, descriptions, counters, hints, placeholders, the `⎿` corner, a reply's table grid and quote rail, a toast, a waiting or running bullet, a settled summary (`tool_dim_color()`; `model_meta_color()` and `menu_dim_color()` over it) |
 | `border` | every rule (`border_color()`) |
 | `user_fg` / `user_bg` | the user's message on its muted bubble |
 | `selection_bg` | `/resume`'s selected row |
@@ -146,6 +146,7 @@ Each glyph means one thing everywhere; reuse its const, never retype it.
 | `≈` | an estimate, not a count the provider gave | `SUMMARY_ESTIMATE_MARK` |
 | `!` | shell | `SHELL_BULLET` |
 | `─` `╌` `╭` | a frame's rule; the permission body's dashed rule; a rounded box | `VIEW_RULE`, `PERMISSION_BODY_RULE`, `DEVICE_BOX_TOP_LEFT` |
+| `▎` | a quote's rail in a reply, one per level, on every row of the quote | `QUOTE_RAIL` |
 | `♥` | a support or community page's title | `DONATE_HEART` |
 
 A feature's own set stays its own: the tasks' `◻ ◼ ✔` and `› blocked by`,

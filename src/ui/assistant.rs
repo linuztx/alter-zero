@@ -1114,7 +1114,8 @@ impl AssistantRenderer {
     }
 
     /// Emit one separator row: empty, or — inside a quote — the quote's prefix,
-    /// so the quote's `>` column stays unbroken (codex's blank-line rule).
+    /// so the quote's rail runs on unbroken through the gap (codex's
+    /// blank-line rule).
     fn emit_separator(&mut self) -> Vec<Vec<Span<'static>>> {
         let row: Vec<Span<'static>> = if self.in_quote() {
             self.row_prefix(false)
@@ -1156,16 +1157,16 @@ impl AssistantRenderer {
     }
 
     /// The containers' prefix for a row (`first` = a block's first row, which
-    /// carries a pending marker). Quotes add `> ` each; of the items between
-    /// two quotes only the innermost speaks — its marker on its first row, its
-    /// hang after — since a nested marker already carries its depth's padding
-    /// (codex's `prefix_spans`).
+    /// carries a pending marker). Quotes add their rail ([`QUOTE_RAIL`]) each;
+    /// of the items between two quotes only the innermost speaks — its marker
+    /// on its first row, its hang after — since a nested marker already
+    /// carries its depth's padding (codex's `prefix_spans`).
     fn row_prefix(&self, first: bool) -> Vec<(String, Style)> {
-        let quote = Style::new().fg(quote_color());
+        let rail = Style::new().fg(quote_rail_color());
         let mut out = Vec::new();
         for (i, container) in self.containers.iter().enumerate() {
             match container {
-                Container::Quote(_) => out.push(("> ".to_string(), quote)),
+                Container::Quote(_) => out.push((QUOTE_RAIL.to_string(), rail)),
                 Container::Item(item) => {
                     let innermost = self.containers[i + 1..]
                         .iter()
@@ -1222,10 +1223,11 @@ impl AssistantRenderer {
             .any(|c| matches!(c, Container::Quote(_)))
     }
 
-    /// The text style a block starts from — the quote's green inside one.
+    /// The text style a block starts from — the quote's quieter ink inside
+    /// one.
     fn base_style(&self) -> Style {
         if self.in_quote() {
-            Style::new().fg(quote_color())
+            Style::new().fg(quote_text_color())
         } else {
             Style::default()
         }

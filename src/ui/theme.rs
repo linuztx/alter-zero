@@ -129,12 +129,14 @@ pub(super) fn link_url_color() -> Color {
     palette().link
 }
 
-// --- List and blockquote styling (docs/rendering/markdown.md), codex's look: every
-// bullet renders `•` whatever its source marker, a task item a ballot box,
-// an ordered item `N.` in an accent colour, renumbered from the list's start;
-// each nesting level sits `LIST_NEST_WIDTH` columns deeper and continuation
-// rows hang under the item's text. A blockquote's `>` and text render green,
-// codex's quote dress. ---
+// --- List and blockquote styling (docs/rendering/markdown.md). Lists take codex's
+// look: every bullet renders `•` whatever its source marker, a task item a
+// ballot box, an ordered item `N.` in an accent colour, renumbered from the
+// list's start; each nesting level sits `LIST_NEST_WIDTH` columns deeper and
+// continuation rows hang under the item's text. A blockquote hangs on a dim
+// `▎` rail, its text in the quieter ink: the rendered quote of GitHub and
+// Claude Code, where codex prints a green `>`. The rail borrows the table
+// grid's dim, the other frame the renderer draws around a reply's content. ---
 /// The glyph an unordered list item renders with, at every depth (codex's
 /// `"• "`), whether the model wrote `-`, `*` or `+`.
 pub(super) const LIST_BULLET: &str = "•";
@@ -155,9 +157,24 @@ pub(super) fn list_marker_color() -> Color {
     palette().link
 }
 
-/// A blockquote's `>` marker and text — green, codex's quote dress.
-pub(super) fn quote_color() -> Color {
-    palette().success
+/// A blockquote's rail and the space after it, opening every row of the
+/// quote once per level (`> > x` reads `▎ ▎ x`). The left one-quarter block,
+/// which terminals draw edge to edge, so a quote's rows join into one
+/// unbroken bar; one column and a space, the two the `> ` it replaced took,
+/// so every wrap and hang under it is unchanged.
+pub(super) const QUOTE_RAIL: &str = "▎ ";
+
+/// The rail's colour: the table grid's dim, since the two are the frames
+/// the renderer draws around content in a reply.
+pub(super) fn quote_rail_color() -> Color {
+    table_border_color()
+}
+
+/// A quote's text: the quieter ink, upright, so a quoted passage reads as
+/// set off from the reply's own voice. Italic is a thought's cue, and would
+/// swallow the emphasis inside the quote.
+pub(super) fn quote_text_color() -> Color {
+    palette().text_muted
 }
 
 // Code syntax-highlight colours now come from the `highlight` module's theme
