@@ -249,6 +249,21 @@ pub struct InlineViewport {
     anchor: Option<anchor::Anchor>,
 }
 
+/// The block a purge rebuild ([`InlineViewport::reflow`]) writes as the last
+/// rows of its tail and keeps repaintable in place, as
+/// [`anchor_above`](InlineViewport::anchor_above) declares one — the banner
+/// over an empty conversation — with the pose the rebuild's own frame shows
+/// it in (`docs/screen/mascot-animation.md`).
+#[derive(Debug)]
+pub struct AnchoredBlock {
+    /// The block's rows as the tail writes them: what scrollback may keep.
+    pub rest: Vec<Line<'static>>,
+    /// What the rebuild's frame shows in their place, as
+    /// [`pose_anchor`](InlineViewport::pose_anchor) would ask — `None` to
+    /// show them as written.
+    pub pose: Option<Vec<Line<'static>>>,
+}
+
 /// The size a headless viewport pretends to have — what the session's
 /// renderers wrap to for rows nobody sees.
 const HEADLESS_SIZE: (u16, u16) = (100, 50);
@@ -1189,11 +1204,19 @@ impl InlineViewport {
     /// ordinary overlay return never comes here — it *flushes* its queue
     /// through [`draw`] instead, keeping the terminal's own scrollback.)
     ///
+    /// The purge takes any anchored block with it. `anchor` is the one the
+    /// rebuild writes — the tail's last rows, the banner over an empty
+    /// conversation — declared once they are written and shown in its pose
+    /// in this same frame, so the frame a rebuild paints never shows the
+    /// block in a pose the next frame takes back
+    /// (`docs/screen/mascot-animation.md` *The anchored block*).
+    ///
     /// [`insert_before`]: InlineViewport::insert_before
     /// [`draw`]: InlineViewport::draw
     pub fn reflow(
         &mut self,
         tail: Vec<Line<'static>>,
+        anchor: Option<AnchoredBlock>,
         height: u16,
         render: impl FnOnce(Rect, &mut Buffer),
         app: &App,
@@ -1208,8 +1231,8 @@ impl InlineViewport {
         // releases it — the rebuild drops the stale queue the same way.
         drop(std::mem::take(&mut self.pending));
         // The purge takes the anchored block's rows with everything else;
-        // the caller declares the banner this rebuild writes, when it still
-        // stands over an empty conversation (`docs/screen/mascot-animation.md`).
+        // the block this rebuild writes, if any, is declared once its rows
+        // are (`paint_reflow`).
         self.anchor = None;
         // A modal open right now takes its seat by this rebuild's real write —
         // note it (`modal_scrolled`): the close must purge-rebuild or its
@@ -1227,7 +1250,7 @@ impl InlineViewport {
         // even emits its clear as a bare `write!` outside the diff, so hiding
         // here is the only thing that keeps the cursor out of that jog.
         queue!(self.backend, Hide)?;
-        let painted = self.paint_reflow(tail, height, render, app);
+        let painted = self.paint_reflow(tail, anchor, height, render, app);
         let ended = queue!(self.backend, EndSynchronizedUpdate);
         self.prev = Some(painted?);
         ended?;
@@ -1235,13 +1258,15 @@ impl InlineViewport {
     }
 
     /// The body of one [`reflow`] frame, bracketed by its synchronized update:
-    /// purge, rebuild the screen from the `tail`, and paint the live region
-    /// below it. Returns the painted buffer for `prev`.
+    /// purge, rebuild the screen from the `tail`, declare the `anchor` it
+    /// ends on, and paint the live region below it — and the block in its
+    /// pose above. Returns the painted buffer for `prev`.
     ///
     /// [`reflow`]: InlineViewport::reflow
     fn paint_reflow(
         &mut self,
         tail: Vec<Line<'static>>,
+        anchor: Option<AnchoredBlock>,
         height: u16,
         render: impl FnOnce(Rect, &mut Buffer),
         app: &App,
@@ -1256,6 +1281,15 @@ impl InlineViewport {
         self.prev = None; // the screen is being rebuilt out from under `prev`
         self.view = Rect::new(0, 0, self.screen.width, height);
         self.write_above(tail)?;
+        // The tail's last rows are on screen now (or scrolled off the top,
+        // which drops the block unposed): declared and posed here, the
+        // frame's closing paint (`paint_frame`) shows the pose in place.
+        if let Some(block) = anchor {
+            self.anchor_above(block.rest);
+            if let Some(pose) = block.pose {
+                self.pose_anchor(pose);
+            }
+        }
         // `write_above` seated the viewport just below the tail; paint the live
         // region there in this same frame (a no-op repin — no scroll, no vacated
         // rows; `prev` is `None`, so `paint_frame` blits in full).
@@ -2087,7 +2121,10 @@ mod tests {
         );
         let app = crate::app::App::new();
         assert!(term.draw(5, |_, _| {}, &app).is_ok());
-        assert!(term.reflow(vec!["row".into()], 5, |_, _| {}, &app).is_ok());
+        assert!(
+            term.reflow(vec!["row".into()], None, 5, |_, _| {}, &app)
+                .is_ok()
+        );
         assert!(term.enter_overlay().is_ok());
         assert!(term.draw_overlay(|_, _| {}).is_ok());
         assert!(term.exit_overlay().is_ok());
@@ -2214,6 +2251,74 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// How many times `needle` occurs in `bytes`.
+    fn occurrences(bytes: &[u8], needle: &[u8]) -> usize {
+        bytes.windows(needle.len()).filter(|w| *w == needle).count()
+    }
+
+    #[test]
+    fn a_rebuild_shows_the_block_it_anchors_in_its_pose_in_the_same_frame() {
+        // docs/screen/mascot-animation.md *The anchored block*: a purge
+        // rebuild of an empty conversation (`/clear`, a resize) writes the
+        // banner as committed — what scrollback may keep — and shows it in
+        // the mascot's pose of the moment inside the same synchronized
+        // update. Posed only by the next frame, the rebuilt banner showed
+        // for a frame on its own a pose the mascot was not in.
+        use ratatui::text::Line;
+        let app = crate::app::App::new();
+        let (mut term, capture) = captured(20, 8);
+        let rest: Vec<Line<'static>> = vec!["▐▛▜▌ Alter".into(), "".into()];
+        let block = super::AnchoredBlock {
+            rest: rest.clone(),
+            pose: Some(vec!["     Alter".into(), "".into()]),
+        };
+        term.reflow(rest, Some(block), 2, |_, _| {}, &app)
+            .expect("the rebuild");
+        let bytes = written(&capture);
+        assert_eq!(occurrences(&bytes, b"\x1b[?2026h"), 1, "one frame");
+        let mut parser = vt100::Parser::new(8, 20, 0);
+        parser.process(&bytes);
+        assert_eq!(
+            parser.screen().contents().lines().next().map(str::trim_end),
+            Some("     Alter")
+        );
+        assert!(term.has_anchor(), "it stays repaintable");
+        // …and the frames after it find it shown so: the same pose again
+        // writes nothing.
+        term.pose_anchor(vec!["     Alter".into(), "".into()]);
+        term.draw_anchor(&app).expect("the frame");
+        assert!(written(&capture).is_empty());
+    }
+
+    #[test]
+    fn a_rebuilt_block_that_does_not_fit_reaches_scrollback_as_written() {
+        // Only the rest pose may leave the screen (`term::anchor`): a block
+        // the rebuild scrolls even partly off the top is dropped unposed,
+        // and scrollback keeps its rows as the tail wrote them.
+        use ratatui::text::Line;
+        let app = crate::app::App::new();
+        let (mut term, capture) = captured(20, 3);
+        let rest: Vec<Line<'static>> = vec!["banner one".into(), "banner two".into()];
+        let block = super::AnchoredBlock {
+            rest: rest.clone(),
+            pose: Some(vec!["posed one".into(), "posed two".into()]),
+        };
+        term.reflow(rest, Some(block), 2, |_, _| {}, &app)
+            .expect("the rebuild");
+        let mut parser = vt100::Parser::new(3, 20, 10);
+        parser.process(&written(&capture));
+        assert_eq!(
+            parser.screen().contents().lines().next().map(str::trim_end),
+            Some("banner two")
+        );
+        parser.screen_mut().set_scrollback(1);
+        assert_eq!(
+            parser.screen().contents().lines().next().map(str::trim_end),
+            Some("banner one")
+        );
+        assert!(!term.has_anchor(), "off screen is over");
     }
 
     /// Render `line` into a `width`-wide one-row buffer the way every full-cell

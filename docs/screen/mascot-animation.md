@@ -721,8 +721,13 @@ Three rules keep the note honest:
   composer it never animates at all.
 - **A moved screen is a new screen.** A resize or a purge rebuild drops the
   note; the rebuild writes the banner again, and when it wrote *only* the
-  banner (an empty conversation, no flowed page under it) the loop declares
-  it again.
+  banner (an empty conversation, no flowed page under it) it declares it
+  again — inside the rebuild's own frame, with the pose of the moment
+  (`reflow`'s `AnchoredBlock`): the rows go out as committed and the pose
+  is painted over them in the same synchronized update, so the frame a
+  rebuild paints never shows a pose the next frame takes back. A block the
+  rebuild scrolled even partly off the top is dropped unposed, so its rows
+  reach scrollback as written.
 
 And one rule belongs to the loop: the moment the conversation stops being
 empty — `App::banner_is_live()` is false: a cell recorded, or a turn in
@@ -922,9 +927,9 @@ seeded — every unit test's — never moves.
 | Where the caret is (`caret_gaze`) | `src/ui/layout.rs` |
 | The picker's moving preview | `src/ui/mascot_view.rs` |
 | The anchored block's bookkeeping and cell diff (`changed_cells`, `changed_rows`) | `src/term/anchor.rs` |
-| Declaring, posing, settling and releasing it; the frame that paints it alone | `src/term.rs` (`anchor_above`, `pose_anchor`, `still_anchor`, `release_anchor`, `paint_anchor`, `settle_anchor`, `draw_anchor`) |
+| Declaring, posing, settling and releasing it; the frame that paints it alone; a rebuild that writes it posed | `src/term.rs` (`anchor_above`, `pose_anchor`, `still_anchor`, `release_anchor`, `paint_anchor`, `settle_anchor`, `draw_anchor`, `AnchoredBlock`, `reflow`) |
 | Which frames are the banner's alone (`FrameRequester::schedule_banner_frame_in`, `FrameLedger`) | `src/frame.rs` |
-| The seed, the clock, the frame scheduling, the release | `src/tui/bootstrap.rs`, `src/tui/view.rs` (`pose_banner`, `mascot_frame_due`, `schedule_mascot_frame`, `draw_banner_frame`) |
+| The seed, the clock, the frame scheduling, the release | `src/tui/bootstrap.rs`, `src/tui/view.rs` (`pose_banner`, `banner_pose_lines`, `mascot_frame_due`, `schedule_mascot_frame`, `draw_banner_frame`, `repaint_conversation`) |
 | The row and its override | `src/settings.rs`, `src/tui/config.rs` |
 
 ## Tests
@@ -1096,6 +1101,9 @@ seeded — every unit test's — never moves.
   art to move.
 - `ui/tests/mascot_view.rs` — the preview shows the highlighted mascot
   moving; a moving preview never moves the page.
+- `term.rs` — a rebuild shows the block it anchors in its pose inside its
+  own frame, and the frame after finds nothing to write; a rebuilt block
+  that does not fit on the screen reaches scrollback as written.
 - `term/anchor.rs` — a block declared while its rows are queued seats once
   they flush; rows queued ahead of it are not under it and rows committed
   after it are; a block with a row off the top has no seat; a still block

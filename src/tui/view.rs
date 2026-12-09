@@ -41,6 +41,7 @@ use ratatui::text::Line;
 use alter_zero::app::{App, DebugPage, HistoryItem, View};
 use alter_zero::images;
 use alter_zero::paste;
+use alter_zero::term::AnchoredBlock;
 use alter_zero::ui;
 
 use super::Session;
@@ -290,15 +291,20 @@ impl Session<'_> {
         let width = self.term.screen().width;
         if !self.app.banner_is_live() {
             self.term.release_anchor();
-        } else if self.app.mascot_animates() && ui::banner_shows_art(&self.app, width) {
-            self.term
-                .pose_anchor(ui::banner_frame_lines(&self.app, width));
+        } else if let Some(pose) = self.banner_pose_lines(width) {
+            self.term.pose_anchor(pose);
         } else {
-            // Nothing of it moves — the animation is off, or the terminal
-            // too narrow for the art: the banner stands as it was
-            // committed, and no frame builds its rows to learn that.
             self.term.still_anchor();
         }
+    }
+
+    /// The banner's rows in the mascot's pose of this frame — or `None` when
+    /// nothing of it moves (the animation is off, or the terminal too narrow
+    /// for the art): the banner stands as it was committed, and no frame
+    /// builds its rows to learn that.
+    fn banner_pose_lines(&self, width: u16) -> Option<Vec<Line<'static>>> {
+        (self.app.mascot_animates() && ui::banner_shows_art(&self.app, width))
+            .then(|| ui::banner_frame_lines(&self.app, width))
     }
 
     /// Write the mascot's animation clock onto `App`: time since the banner
@@ -697,22 +703,32 @@ impl Session<'_> {
             // tick compares (`docs/architecture/view-flow.md`).
             let flow = self.current_view_flow();
             self.flowed_view = flow.as_ref().map(|flow| flow.signature);
-            // …unless a flowed page sits between it and the region.
-            let anchor = (bare && flow.is_none()).then(|| tail.clone());
+            // …unless a flowed page sits between it and the region. The
+            // rebuild's own frame shows it in the mascot's pose of this
+            // instant, as each frame after it does (`pose_banner`): written
+            // at rest and posed only by the next frame, a rebuilt banner
+            // showed for a frame a pose the mascot was not in — at rest in
+            // the middle of a move, or of its greeting.
+            let anchor = if bare && flow.is_none() {
+                self.update_mascot_clock();
+                Some(AnchoredBlock {
+                    rest: tail.clone(),
+                    pose: self.banner_pose_lines(screen.width),
+                })
+            } else {
+                None
+            };
             if let Some(flow) = flow {
                 tail.extend(flow.lines);
             }
             let app = &self.app;
             self.term.reflow(
                 tail,
+                anchor,
                 height,
                 |area, buf| ui::render_live_with_preview(area, buf, app, preview.as_deref()),
                 app,
-            )?;
-            if let Some(banner) = anchor {
-                self.term.anchor_above(banner);
-            }
-            Ok(())
+            )
         })?;
         // Catch scrollback up on the in-flight partial the purge dropped:
         // exactly the rows live streaming would have committed, queued for
@@ -791,6 +807,7 @@ impl Session<'_> {
             let app = &self.app;
             self.term.reflow(
                 tail,
+                None,
                 height,
                 |area, buf| ui::render_live_with_preview(area, buf, app, preview.as_deref()),
                 app,
