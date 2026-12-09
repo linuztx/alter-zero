@@ -34,9 +34,10 @@ which Ctrl+V reads the clipboard from.
 A [native Windows build](windows.md) runs the same inline and headless
 sessions. Its console reads the startup cursor position without consuming
 input, and its model and `!` shell use captured PowerShell instead of Bash.
-GitHub releases carry an x64 ZIP. The native PowerShell one-liner verifies
-it and adds the installed binary's directory to the user and current shell's
-`Path` without changing shell preferences (`docs/distribution/release.md`).
+GitHub releases carry native x64 and ARM64 ZIPs. The PowerShell one-liner
+selects the machine's native architecture, verifies the matching ZIP, and
+adds the installed binary's directory to the user and current shell's `Path`
+without changing shell preferences (`docs/distribution/release.md`).
 The Windows update notice still points to the release page; it does not run
 an installer.
 

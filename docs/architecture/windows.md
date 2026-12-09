@@ -68,17 +68,18 @@ would require its own prompt detection, input and process ownership; the Unix
 PTY probes cannot simply be reused. The initial native port uses captured
 PowerShell and leaves that transport as a separate feature.
 
-The native Windows CI job runs Clippy, the offline test suite, and rustdoc on
-MSVC. To check the shell and console locally, run `cargo test --test windows_shell`
-and `cargo run` in a VT-enabled Windows console. Try `!Write-Output (6 * 7)`
-(`42`), then `!Start-Sleep -Seconds 30` and Esc, and `/quit` to verify the
-terminal is restored. Native tests also cover redirected headless input,
-exit codes, and process-tree cleanup. The existing Unix gate and tmux smoke
-suite still cover Bash and the Unix viewport.
+The native Windows CI jobs run Clippy, the offline test suite, and rustdoc
+on MSVC for x64 and ARM64. To check the shell and console locally, run
+`cargo test --test windows_shell` and `cargo run` in a VT-enabled Windows
+console. Try `!Write-Output (6 * 7)` (`42`), then `!Start-Sleep -Seconds 30`
+and Esc, and `/quit` to verify the terminal is restored. Native tests also
+cover redirected headless input, exit codes, and process-tree cleanup. The
+existing Unix gate and tmux smoke suite still cover Bash and the Unix viewport.
 
-The release workflow builds the native x64 MSVC binary, runs it from the
-ZIP it publishes, and tests the native PowerShell installer against it
+The release workflow builds and runs each architecture's MSVC executable
+from its ZIP and tests the PowerShell installer against it
 (`docs/distribution/release.md`). Windows users can
 [run the one-liner](../guides/installation.md#install-on-windows),
-[download and verify the ZIP](../guides/installation.md#windows-x64), or build
-from source. `install.sh`, npm packages and the self-updater remain Unix-only.
+[download and verify their ZIP](../guides/installation.md#windows-zips), or
+build from source. `install.sh`, npm packages and the self-updater remain
+Unix-only.

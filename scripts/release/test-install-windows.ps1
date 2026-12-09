@@ -4,10 +4,11 @@ param([Parameter(Mandatory)][string]$Archive)
 $ErrorActionPreference = 'Stop'
 $root = Join-Path $PSScriptRoot '../..'
 $archiveFile = Get-Item -LiteralPath $Archive
-if ($archiveFile.Name -cnotmatch '^alter-zero-(v.+)-x86_64-pc-windows-msvc\.zip$') {
-    throw 'Pass a built Windows x64 release ZIP as -Archive'
+if ($archiveFile.Name -cnotmatch '\Aalter-zero-(v.+)-(x86_64|aarch64)-pc-windows-msvc\.zip\z') {
+    throw 'Pass a built Windows x64 or ARM64 release ZIP as -Archive'
 }
 $tag = $Matches[1]
+$archiveArch = $Matches[2]
 $installerUrl = 'https://raw.githubusercontent.com/linuztx/alter-zero/main/install.ps1'
 $guide = Get-Content -LiteralPath (Join-Path $root 'docs/guides/installation.md')
 $line = @($guide | Where-Object { $_.StartsWith('irm ') -and $_.Contains("'$installerUrl'") -and $_.EndsWith(' | iex') })
@@ -35,6 +36,8 @@ $oldPath = $env:Path
 $oldAppData = $env:LOCALAPPDATA
 $oldVersion = $env:ALTER_ZERO_VERSION
 $oldBase = $env:ALTER_ZERO_INSTALL_BASE_URL
+$oldProcessArch = $env:PROCESSOR_ARCHITECTURE
+$oldWow64Arch = $env:PROCESSOR_ARCHITEW6432
 $server = $null
 $key = $null
 $testKey = $null
@@ -92,6 +95,15 @@ try {
     }
     Set-Location -LiteralPath $scratch
 
+    # Lie about the shell's architecture: only the native machine's ZIP is served.
+    $env:PROCESSOR_ARCHITECTURE = if ($archiveArch -eq 'aarch64') { 'AMD64' } else { 'ARM64' }
+    $env:PROCESSOR_ARCHITEW6432 = $env:PROCESSOR_ARCHITECTURE
+    Move-Item -LiteralPath $zip -Destination "$zip.hidden"
+    Expect-InstallFailure "Could not download $($archiveFile.Name)."
+    Assert-Equal $false (Test-Path -LiteralPath $dir) 'Missing matching ZIP leaves no install directory'
+    Assert-Equal $userPath ($key.GetValue('Path', $null, $raw)) 'Missing matching ZIP leaves the user Path alone'
+    Move-Item -LiteralPath "$zip.hidden" -Destination $zip
+
     & $install
     Assert-Equal $exe (Get-Command alter-zero).Source 'Lookup from an unrelated directory'
     Assert-Equal "alter-zero $($tag.Substring(1))" (& alter-zero --version) 'Installed binary version'
@@ -130,13 +142,15 @@ try {
     Assert-Equal $existing ($key.GetValue('Path', $null, $raw)) 'No duplicate user Path entry on reinstall'
     Assert-Equal "$otherDir;$processPath;$dir" $env:Path 'No duplicate process Path entry on reinstall'
     Assert-Equal 1 @(Get-ChildItem -LiteralPath $dir -Force).Count 'Only the executable remains in the install directory'
-    Write-Host "Windows installer selftest passed on PowerShell $($PSVersionTable.PSVersion)"
+    Write-Host "Windows installer selftest passed for $archiveArch on PowerShell $($PSVersionTable.PSVersion)"
 } finally {
     Pop-Location
     $env:Path = $oldPath
     $env:LOCALAPPDATA = $oldAppData
     $env:ALTER_ZERO_VERSION = $oldVersion
     $env:ALTER_ZERO_INSTALL_BASE_URL = $oldBase
+    $env:PROCESSOR_ARCHITECTURE = $oldProcessArch
+    $env:PROCESSOR_ARCHITEW6432 = $oldWow64Arch
     if ($key) { $key.Dispose() }
     if ($testKey) {
         $testKey.Dispose()
