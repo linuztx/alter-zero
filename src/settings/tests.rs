@@ -1164,3 +1164,52 @@ fn a_cycled_image_generation_row_is_what_the_directory_records() {
     assert!(!file.settings_for("/a").imagegen, "the cycled key is saved");
     assert!(file.settings_for("/b").imagegen);
 }
+
+// ===== the Tool search row (docs/tools/tool-search.md) =====
+
+#[test]
+fn tool_search_starts_on_auto_and_cycles_on_then_off() {
+    // Auto defers only when the MCP schemas are large for the window, so the
+    // default changes nothing for a session without big servers.
+    let s = SessionSettings::default();
+    assert_eq!(s.tool_search, crate::llm::tool_search::Mode::Auto);
+    let seen = cycle_values(s, SettingKey::ToolSearch, 3);
+    assert_eq!(seen, ["auto", "on", "off", "auto"]);
+}
+
+#[test]
+fn the_tool_search_row_follows_image_generation_and_names_what_it_sends() {
+    let at = |key| SettingKey::ALL.iter().position(|k| *k == key).unwrap();
+    assert_eq!(at(SettingKey::ToolSearch), at(SettingKey::ImageGen) + 1);
+    assert_eq!(SettingKey::ToolSearch.label(), "Tool search");
+    let description = SettingKey::ToolSearch.description();
+    assert!(
+        description.contains("MCP") && description.contains("by name"),
+        "{description}"
+    );
+}
+
+#[test]
+fn a_cycled_tool_search_row_is_saved_and_auto_stays_off_the_file() {
+    let defaults = SessionSettings::default().to_json();
+    assert!(!defaults.contains("tool_search"), "{defaults}");
+    let mut off = SessionSettings::default();
+    assert!(off.cycle(SettingKey::ToolSearch));
+    assert!(off.cycle(SettingKey::ToolSearch));
+    let json = off.to_json();
+    assert!(json.contains("\"tool_search\": \"off\""), "{json}");
+    assert_eq!(SessionSettings::parse(&json), off);
+
+    let mut file = SettingsFile::default();
+    file.record_value("/a", SettingKey::ErrorRetry, &off);
+    assert_eq!(
+        file.settings_for("/a").tool_search,
+        crate::llm::tool_search::Mode::Auto,
+        "a run's override never sticks"
+    );
+    file.record_value("/a", SettingKey::ToolSearch, &off);
+    assert_eq!(
+        file.settings_for("/a").tool_search,
+        crate::llm::tool_search::Mode::Off
+    );
+}

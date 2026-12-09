@@ -88,6 +88,7 @@ under `"projects"` in the files above.
 | Skills | `true` | `false` | Offer the agent your skills |
 | MCP | `true` | `false` | Connect your MCP servers |
 | Image generation | `true` | `false` | Offer image generation, which needs a ChatGPT sign-in |
+| Tool search | `auto` | `on`, `off` | Send MCP tools and rarely needed ones by name, loading each when the agent needs it; `auto` does once MCP tools would take a tenth of the context window ([Tool search](../tools/tool-search.md)) |
 | Temperature | `default` | `0.0`, `0.3`, `0.5`, `0.7`, `1.0` | Sampling temperature; `default` sends none |
 | Max tool calls | `0` | `5`, `10`, `20`, `50`, `100` | Stop a turn after this many tool calls; `0` means no limit |
 | Ask timeout | `10m` | `5m`, `20m`, `30m`, `1h`, `never` | How long a question from the agent waits for you |
@@ -238,6 +239,7 @@ there when `/worktree` moves the session to another checkout.
 | `ALTER_ZERO_CHECKPOINTS` | Checkpoints |
 | `ALTER_ZERO_HOOKS`, `ALTER_ZERO_SKILLS`, `ALTER_ZERO_MCP` | Hooks, Skills, MCP |
 | `ALTER_ZERO_IMAGEGEN` | Image generation |
+| `ALTER_ZERO_TOOL_SEARCH` | Tool search: `auto`, `on` or `off` |
 | `ALTER_ZERO_PROJECT_DOC_MAX_BYTES` | The `AGENTS.md` budget; `0` turns Project docs off |
 | `ALTER_ZERO_ASK_TIMEOUT_SECS` | Ask timeout, in seconds; `0` waits forever |
 | `ALTER_ZERO_TIPS`, `ALTER_ZERO_MASCOT_ANIMATION` | Show tips, Animate mascot |

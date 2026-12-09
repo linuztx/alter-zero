@@ -9,7 +9,7 @@
 //! reads it. Nothing here touches a provider: every wire carries the two
 //! tools as plain function tools.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
@@ -83,9 +83,14 @@ const BM25_B: f64 = 0.75;
 /// `repository`); a shorter one must match whole.
 const PREFIX_MIN_CHARS: usize = 3;
 
+/// The variable that seeds the **Tool search** row for one run, never saved:
+/// a [`Mode`] as [`Mode::parse`] reads it.
+pub const TOOL_SEARCH_ENV: &str = "ALTER_ZERO_TOOL_SEARCH";
+
 /// Whether tool search runs: the `/settings` **Tool search** row, seeded
-/// from `ALTER_ZERO_TOOL_SEARCH`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// from [`TOOL_SEARCH_ENV`], and saved as its label.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Mode {
     /// On when the MCP tools' schemas are large for the window.
     #[default]

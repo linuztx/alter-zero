@@ -202,6 +202,12 @@ counts the assemblies. The set is built in one fixed order whatever order
 the handles came in, so it is the same request prefix a provider's prompt
 cache keys on (`docs/llm/prompt-caching.md`), and
 `the_tool_set_is_the_same_whatever_order_its_tools_attach_in` holds it there.
+The `<system-reminder>`'s catalog of deferred tools reads the set too
+(`docs/tools/tool-search.md`), so the boundary asks for it only when the
+build can have deferred anything (`ModelSession::tool_search_may_defer`): on
+the default `auto` that takes an MCP tool, and servers connect after the
+first frame. A launch with the **Tool search** row `on` assembles the set
+before the first frame, for the catalog its first frame's reminder carries.
 
 A backend with agents, tasks, ask and a skill took 560 µs to build one
 attachment at a time. It now takes 7 µs to build and 95 µs more to

@@ -39,14 +39,16 @@ MCPJSON
 started() { find "$MCP_DIR" -name 'started.*' | wc -l | tr -d ' '; }
 stopped() { [ -n "$(find "$MCP_DIR" -name 'stopped.*')" ]; }
 
-# Open /settings narrowed to the MCP row, cycle it with Space and read the
-# toast; the menu stays open over the row.
+# Open /settings searched for the MCP row — the Tool search row matches
+# too, by its description, so the search waits on the highlight rather than
+# a count — cycle it with Space and read the toast; the menu stays open over
+# the row.
 cycle_mcp_row() {
 	local sess="$1" want="$2"
 	submit "$sess" "/settings"
 	wait_for 5 "$sess" -F "Type to search" || fail "/settings did not open"
 	type_text "$sess" "mcp"
-	wait_for 5 "$sess" -F "(1/1)" || fail "typing 'mcp' did not narrow /settings to its row"
+	wait_for 5 "$sess" -E "→ MCP +" || fail "typing 'mcp' did not highlight the MCP row in /settings"
 	keys "$sess" Space
 	wait_for 5 "$sess" -F "MCP: $want" || fail "no 'MCP: $want' toast after Space"
 }
@@ -145,7 +147,7 @@ launch "$S152" 100 36 "env ALTER_ZERO_MCP=0 $CFG_ENV_NOHIST ALTER_ZERO_STARTUP_D
 submit "$S152" "/settings"
 wait_for 5 "$S152" -F "Type to search" || fail "/settings did not open"
 type_text "$S152" "mcp"
-env_row="$(wait_pane 5 "$S152" -F "(1/1)")"
+env_row="$(wait_pane 5 "$S152" -E "→ MCP +")"
 dump "/settings under ALTER_ZERO_MCP=0" "$env_row"
 expect_has "$env_row" -E "MCP +false" "ALTER_ZERO_MCP=0 did not seed the MCP row off"
 close_settings "$S152"
