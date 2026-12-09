@@ -856,8 +856,10 @@ fn a_sweep_runs_once_from_edge_to_edge() {
             .filter_map(|pose| pose.shine)
             .map(|shine| shine.progress)
             .collect();
+        // Slow enough for the eye to follow: about a second, drawn at the
+        // light's own 25 frames a second.
         assert!(
-            progress.len() >= 15,
+            progress.len() >= 22,
             "{}: a {}-frame sweep",
             mascot.name(),
             progress.len()
@@ -881,7 +883,7 @@ fn a_sweep_runs_once_from_edge_to_edge() {
         );
         let length = sweep.1 - sweep.0;
         assert!(
-            (500..=1_000).contains(&length),
+            (900..=1_000).contains(&length),
             "{}: {length}ms",
             mascot.name()
         );

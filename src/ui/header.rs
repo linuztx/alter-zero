@@ -51,39 +51,59 @@ pub(super) fn gradient_spans(text: &str, total: usize) -> Vec<Span<'static>> {
     colored_spans(text, |_, col| header_gradient_at(col, total))
 }
 
-/// How far a band of light lifts the art cell at (`col`, `row`) toward its
-/// highlight, `0.0..=`[`MASCOT_SHINE_MAX_BLEND`], as `shine` crosses art
-/// `total` columns wide and `rows` tall (`docs/screen/mascot-animation.md`).
+/// How far a band of light lifts the art cell at (`col`, `row`) toward the
+/// light, `0.0..=`[`MASCOT_SHINE_MAX_BLEND`], as `shine` crosses art
+/// `total` columns wide and `rows` tall (`docs/screen/mascot-animation.md`
+/// *The light*).
 ///
-/// The light is a raised-cosine band — the status verb's shimmer, sized for
-/// nine columns — and each row sits a little further along the band's way
-/// than the row above, so it crosses the art as a leaning streak rather than
-/// a bar. The greeting's **sweep** is broad and leans gently
-/// ([`MASCOT_SHINE_HALF_WIDTH`], [`MASCOT_SHINE_LEAN`]); a **glint** is
-/// narrow and steep ([`MASCOT_GLINT_HALF_WIDTH`], [`MASCOT_GLINT_LEAN`]) and
-/// enters from either side, the same streak run the other way. Either runs
-/// from a half-width before the art to a half-width past it, so it opens on
-/// the art unlit and the light arrives and leaves by degrees: no cell pops.
+/// A band is two raised cosines on one crest: a narrow **core**, lit all
+/// the way under its middle, inside a broad, soft **halo** — a gleam the
+/// eye catches coming, rather than a smear or a bar. Each row sits a little
+/// further along the band's way than the row above, so it crosses the art
+/// as a leaning streak. The greeting's **sweep** is the broad one and leans
+/// gently ([`MASCOT_SHINE_HALF_WIDTH`], [`MASCOT_SHINE_HALO_HALF_WIDTH`],
+/// [`MASCOT_SHINE_LEAN`]); a **glint** is narrow and steep
+/// ([`MASCOT_GLINT_HALF_WIDTH`], [`MASCOT_GLINT_HALO_HALF_WIDTH`],
+/// [`MASCOT_GLINT_LEAN`]) and enters from either side, the same streak run
+/// the other way. Either runs from a halo's width before the art to one
+/// past it, so it opens on the art unlit and the light arrives and leaves
+/// by degrees: no cell pops.
 fn shine_at(col: usize, row: usize, rows: usize, total: usize, shine: MascotShine) -> f32 {
-    let (half, slant, progress) = match shine.band {
+    let (core, (halo, halo_blend), slant, progress) = match shine.band {
         ShineBand::Glitter => return glitter_at(col, row, shine.progress),
-        ShineBand::Sweep => (MASCOT_SHINE_HALF_WIDTH, MASCOT_SHINE_LEAN, shine.progress),
-        ShineBand::GlintFromLeft => (MASCOT_GLINT_HALF_WIDTH, MASCOT_GLINT_LEAN, shine.progress),
+        ShineBand::Sweep => (
+            MASCOT_SHINE_HALF_WIDTH,
+            (MASCOT_SHINE_HALO_HALF_WIDTH, MASCOT_SHINE_HALO_BLEND),
+            MASCOT_SHINE_LEAN,
+            shine.progress,
+        ),
+        ShineBand::GlintFromLeft => (
+            MASCOT_GLINT_HALF_WIDTH,
+            (MASCOT_GLINT_HALO_HALF_WIDTH, MASCOT_GLINT_HALO_BLEND),
+            MASCOT_GLINT_LEAN,
+            shine.progress,
+        ),
         ShineBand::GlintFromRight => (
             MASCOT_GLINT_HALF_WIDTH,
+            (MASCOT_GLINT_HALO_HALF_WIDTH, MASCOT_GLINT_HALO_BLEND),
             MASCOT_GLINT_LEAN,
             1.0 - shine.progress,
         ),
     };
     let lean = |row: usize| slant * row as f32;
     let far = total.saturating_sub(1) as f32 + lean(rows.saturating_sub(1));
-    let crest = -half + (far + 2.0 * half) * progress;
+    let reach = core.max(halo);
+    let crest = -reach + (far + 2.0 * reach) * progress;
     let off = (col as f32 + lean(row) - crest).abs();
-    if off >= half {
-        return 0.0;
-    }
-    let lift = 0.5 * (1.0 + (std::f32::consts::PI * off / half).cos());
-    MASCOT_SHINE_MAX_BLEND * lift
+    // A raised cosine `half` columns either side of the crest.
+    let cosine = |half: f32| {
+        if off >= half {
+            0.0
+        } else {
+            0.5 * (1.0 + (std::f32::consts::PI * off / half).cos())
+        }
+    };
+    MASCOT_SHINE_MAX_BLEND * cosine(core).max(halo_blend * cosine(halo))
 }
 
 /// How far a **glitter** lifts the art cell at (`col`, `row`), `progress`
@@ -151,7 +171,7 @@ fn is_spark(glyph: &str) -> bool {
 /// each cell its gradient colour, lifted toward [`mascot_shine_color`] where
 /// a band of light is passing ([`shine_at`]) or by the pose's glow — the
 /// same share of the way for every cell, `glow` percent of
-/// [`MASCOT_SHINE_MAX_BLEND`] — whichever lifts it more; and a spark in
+/// [`MASCOT_GLOW_MAX_BLEND`] — whichever lifts it more; and a spark in
 /// that colour outright. Light falls on ink, so a blank cell keeps its
 /// colour. At rest this is [`gradient_spans`] exactly, so the banner
 /// scrollback holds is the one it always held.
@@ -168,7 +188,7 @@ fn art_spans(
     total: usize,
     pose: &MascotPose,
 ) -> Vec<Span<'static>> {
-    let glow = f32::from(pose.glow) / 100.0 * MASCOT_SHINE_MAX_BLEND;
+    let glow = f32::from(pose.glow) / 100.0 * MASCOT_GLOW_MAX_BLEND;
     styled_spans(text, |glyph, col| {
         if is_spark(glyph) {
             return Style::new().fg(mascot_shine_color());

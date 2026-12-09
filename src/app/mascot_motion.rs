@@ -68,7 +68,7 @@ pub const MASCOT_SHINE_FRAME: Duration = Duration::from_millis(40);
 
 /// How long the scripted greeting runs, in milliseconds, before the beats
 /// dealt from the deck begin.
-pub const MASCOT_GREETING_MS: u64 = 3_600;
+pub const MASCOT_GREETING_MS: u64 = 3_800;
 
 /// One beat of the timeline, in milliseconds: at most one clip starts in
 /// each. Three seconds gives a move every three and a half on average — the
@@ -86,11 +86,11 @@ const BEAT_LOOKAHEAD: u64 = 8;
 /// When each of the greeting's three clips starts, in milliseconds after the
 /// banner appears: a moment to be seen standing still, then the sweep, the
 /// mascot's own move, and a blink.
-const GREETING_STARTS: [u64; 3] = [400, 1_500, 2_600];
+const GREETING_STARTS: [u64; 3] = [400, 1_700, 2_800];
 
 /// Where each of the greeting's three slots begins — the first holds the
 /// stillness before the sweep as well.
-const GREETING_SLOTS: [u64; 3] = [0, 1_500, 2_600];
+const GREETING_SLOTS: [u64; 3] = [0, 1_700, 2_800];
 
 // --- The clips' timing. A blink is quick and asymmetric, the way a real one
 // is: the lid drops faster than it lifts. ---
@@ -129,8 +129,10 @@ const DAYDREAM_MS: u64 = 520;
 const DAYDREAM_AFTER_MS: u64 = 420;
 /// One step of pattering feet, from one pair to the other.
 const PATTER_MS: u64 = 70;
-/// One sweep of light across the mascot — nineteen [`MASCOT_SHINE_FRAME`]s.
-const SWEEP_MS: u64 = 760;
+/// One sweep of light across the mascot — twenty-four
+/// [`MASCOT_SHINE_FRAME`]s: about a second, slow enough for the eye to
+/// follow the crest across.
+const SWEEP_MS: u64 = 960;
 /// One glint across it — twelve frames: a narrow catch of the light, gone
 /// in half a second.
 const GLINT_MS: u64 = 480;
@@ -1679,10 +1681,10 @@ mod gem {
     ];
     /// The sweep, with the high spark opening as the light passes it.
     const SWEEP_SPARK: Clip = lit_clip![
-        REST for 190,
+        REST for 290,
         HIGH_1 for SPARK_MS, HIGH_2 for SPARK_MS, HIGH_3 for SPARK_OPEN_MS,
         HIGH_2 for SPARK_MS, HIGH_1 for SPARK_MS,
-        REST for 170,
+        REST for 270,
     ];
     const TURN_FACET: Clip = clip![
         FACET_HALF_LEFT for 90, FACET_LEFT for 150, FACET_HALF_LEFT for 90,

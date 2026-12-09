@@ -64,6 +64,14 @@ release heading when a version is cut.
 
 ### Changed
 
+- **The light that crosses the banner mascot is easy to see now.** It used to
+  fade toward the theme's text colour, which on the pale themes (Mocha, the
+  default, among them) is nearly the mascot's own, so the wave crossing a
+  resting mascot was easy to miss. The light now has a colour of its own,
+  white on the dark themes, and reaches it under the crest: a sharp gleam
+  inside a soft halo that crosses in about a second, a little slower than
+  before. Glints, glitter, glows and the gem's sparks use the same light
+  (`docs/screen/mascot-animation.md`).
 - **A clearer `/resume` picker.** Each conversation still takes one line, how
   long ago it was updated (or started, sorted by **Created**) and then its
   title, or its first message when it has none, and the line names its

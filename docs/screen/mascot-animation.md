@@ -247,15 +247,17 @@ Light is colour only — never a glyph — and falls on ink: a blank cell keeps
 its colour, so the wire carries no repaint of empty cells. Five kinds:
 
 - **The sweep**, the greeting's: a broad band, below.
-- **A glint**: the sweep's narrow, quick sibling — a raised-cosine band one
-  and a half columns either side of its crest, leaning a whole column a row,
-  across the art in under half a second, **entering from either side**
+- **A glint**: the sweep's narrow, quick sibling — a crest one column either
+  side inside a halo two and a half, leaning a whole column a row, across the
+  art in under half a second, **entering from either side**
   (`ShineBand::GlintFromLeft`/`GlintFromRight` — the same streak run the
   other way). Two a round, one from each side.
-- **A glow**: every cell lifted alike toward the highlight, by degrees — up
-  to a little over half the sweep's strength over nearly half a second and
-  back down the same way, eleven levels 70 ms apart. A breath of light. One
-  a round.
+- **A glow**: every cell lifted alike toward the light, by degrees — up to
+  about half its full strength over nearly half a second and back down the
+  same way, eleven levels 70 ms apart. A breath of light. One a round. A
+  glow at full strength — a flash — takes the mascot 85% of the way
+  (`MASCOT_GLOW_MAX_BLEND`), so it keeps a trace of its gradient and is
+  still the mascot, not a blank block of light.
 - **A flash**, the gem's own: to full strength, dark, and full again — a cut
   stone catching the light.
 - **Glitter**: no band at all — a scatter of the mascot's cells twinkles at
@@ -272,21 +274,36 @@ A pose carries the band (`MascotPose::shine`, its kind and progress) and the
 glow (`MascotPose::glow`, in percent); `ui::header::art_spans` lifts each
 cell by whichever lifts it more.
 
-The sweep: a band of light crosses the art once, left to right, in about three
-quarters of a second: each cell is lifted from its gradient colour toward
-the status line's own shimmer highlight (`mascot_shine_color()` is
-`shimmer_highlight()`) by a raised-cosine band two and a half columns
-either side of its crest, and each row sits half a column further along
-than the row above, so the band leans like a glint instead of scanning like
-a bar. It runs from a half-width before the art to a half-width past it,
-so the light arrives and leaves by degrees and no cell pops. Under
-a theme whose colours are the terminal's own (`ansi`), where there is
-nothing to mix, the band's core simply flips to the highlight.
+The sweep: a band of light crosses the art once, left to right, in about a
+second — twenty-four frames, slow enough for the eye to follow its crest.
+Each cell is lifted from its gradient colour toward **the light**, the
+theme's `shine` role (`mascot_shine_color()`), by two raised cosines on one
+crest: a sharp **core** a column and a half either side, lit all the way
+under its middle (`MASCOT_SHINE_MAX_BLEND`), inside a soft **halo** four
+columns either side that lifts half way at most — so a cell or two of a row
+are near full at once while the halo reaches most of the mascot, and the
+eye catches the band coming before the crest arrives. Each row sits half a
+column further along than the row above, so the band leans like a glint
+instead of scanning like a bar. It runs from a halo's width before the art
+to one past it, so the light arrives and leaves by degrees and no cell
+pops. Under a theme whose colours are the terminal's own (`ansi`), where
+there is nothing to mix, the band's core simply flips to the light.
+
+**The light has a colour of its own.** It used to be the status line's
+shimmer highlight — the theme's `text` — which on the pale themes is nearly
+the mascot's own colour: on Mocha the crest of a sweep moved a cell a
+quarter as far as it does now, it stopped short of the highlight at 80%,
+and a wave crossed a resting mascot that nobody noticed. The `shine` role
+is set well apart from the gradient on every theme — white on the cool dark
+themes, the theme's own cream on Gruvbox and Solarized, Latte's darkest ink
+on its light ground — and a test holds every inked cell of every mascot,
+under every theme, to being lit well clear of its colour at rest as the
+crest passes over it.
 
 Every mascot gets one sweep as the screen opens, and one more a round. The
 gem — *a cut gem catching the terminal light* — **glints** instead: the
 sweep, with a spark opening as the light passes it. Its sparks are drawn in
-that same highlight, since a spark is light, not gem — as are the marks
+that same light, since a spark is light, not gem — as are the marks
 beside a sleeper, the `z` of a snore and the `!` of a start: anything in a
 frame that is not a block glyph. And its facet is never shut, since a facet
 that closes and opens is an eye.
@@ -298,9 +315,9 @@ Mostly, it doesn't. Awake, its timeline is stillness with short clips in it
 fifths of the time:
 
 1. **The greeting**, scripted, the same in every session: 0.4 s after the
-   banner appears the light sweeps it; at 1.5 s the mascot shows its own
-   move; at 2.6 s it blinks. (The gem: a glint, then two twinkles.)
-2. **Beats** of three seconds from 3.6 s on, at most one clip to a beat,
+   banner appears the light sweeps it; at 1.7 s the mascot shows its own
+   move; at 2.8 s it blinks. (The gem: a glint, then two twinkles.)
+2. **Beats** of three seconds from 3.8 s on, at most one clip to a beat,
    started wherever a drawn offset puts it — anywhere that leaves the clip
    whole inside its beat with 200 ms of stillness to spare, so two clips
    never run together and the gaps between them never repeat.
@@ -724,7 +741,7 @@ frame for exactly then:
 
 - a blink is four frames (lid, shut, lid, open), a bounce four, a dance
   eight — then the loop sleeps until the next clip;
-- the sweep is nineteen frames, 40 ms apart, at launch and once a round; a
+- the sweep is twenty-four frames, 40 ms apart, at launch and once a round; a
   glint twelve; a glow eleven, one for each of its levels; a glitter nine
   scatters (a frame that finds the scatter unchanged writes nothing);
 - while the user types, a keystroke brings its frame with it — the mascot
@@ -735,8 +752,8 @@ frame for exactly then:
   breathed with its body wrote 28 frames and 7.6 kB), far less than the
   same twenty seconds awake;
 - a start is three frames, on top of the one the key itself asked for;
-- the greeting — sweep, move, blink — is under thirty frames in all, where a
-  32 ms chain would have written a hundred in the same three seconds.
+- the greeting — sweep, move, blink — is about thirty-five frames in all, where a
+  32 ms chain would have written over a hundred in the same three seconds.
 
 Nothing is scheduled for a banner that is not on screen (scrolled off,
 behind an alternate-screen overlay, or the narrow text badge, which has no
@@ -1066,7 +1083,10 @@ seeded — every unit test's — never moves.
   banner with nothing moving *is* the committed banner; a sweep lights the
   art under its band and nothing else, leans, and enters and leaves without
   a jump; a glow lifts every cell of the art alike; a glint lights a narrow
-  band from its own side; glitter twinkles a scatter of the art's cells —
+  band from its own side; the light crossing the mascot stands out on every
+  theme — every inked cell of every mascot lit well clear of its colour at
+  rest as the crest passes; a sweep is a sharp crest inside a soft halo —
+  a cell or two near full, most of a row reached; glitter twinkles a scatter of the art's cells —
   never a blank one, never most of the mascot, a different scatter each
   step, an afterglow behind it, thinner at its ends; a mark beside the
   mascot — a snore, a start — is drawn in the light; a sleeper's lid is cut

@@ -3720,22 +3720,33 @@ pub(super) fn header_gradient_at(col: usize, total: usize) -> Color {
     lerp_color(header_gradient_start(), header_gradient_end(), t)
 }
 
-// --- The mascot's sweep of light (docs/screen/mascot-animation.md): the status
-// verb's shimmer, sized for an art block nine columns wide. ---
+// --- The mascot's light (docs/screen/mascot-animation.md *The light*): a band
+// that crosses it — a sharp crest inside a soft halo — or a glow, a glitter, in
+// a colour of its own, sized for an art block nine columns wide. ---
 
-/// The sweep's half-width in columns: the band lights about five of the
-/// art's nine at its widest, so it reads as a glint crossing the mascot
-/// rather than the whole mascot flashing.
-pub(super) const MASCOT_SHINE_HALF_WIDTH: f32 = 2.5;
+/// The sweep's crest: the half-width in columns of the bright core, lit to
+/// full under its middle — a cell or two of a row near full at once, so it
+/// reads as a gleam crossing the mascot rather than a bar.
+pub(super) const MASCOT_SHINE_HALF_WIDTH: f32 = 1.5;
+
+/// The sweep's halo: the half-width in columns of the soft light around the
+/// crest, and how far toward the light it lifts at most. It reaches most of
+/// the art's nine columns at once, so the eye catches the band coming
+/// before the crest arrives.
+pub(super) const MASCOT_SHINE_HALO_HALF_WIDTH: f32 = 4.0;
+pub(super) const MASCOT_SHINE_HALO_BLEND: f32 = 0.5;
 
 /// How many columns further along the sweep each art row sits than the row
 /// above it — the band's lean. Half a column a row draws it as a slanted
 /// streak, the way light catches a surface.
 pub(super) const MASCOT_SHINE_LEAN: f32 = 0.5;
 
-/// A glint's half-width in columns: the band lights two or three cells of
-/// a row, a narrow catch of the light rather than the sweep's broad wash.
-pub(super) const MASCOT_GLINT_HALF_WIDTH: f32 = 1.5;
+/// A glint's crest and halo: narrower than the sweep's — a cell under the
+/// crest, its halo two or three cells of a row — a quick catch of the light
+/// rather than the sweep's wash.
+pub(super) const MASCOT_GLINT_HALF_WIDTH: f32 = 1.0;
+pub(super) const MASCOT_GLINT_HALO_HALF_WIDTH: f32 = 2.5;
+pub(super) const MASCOT_GLINT_HALO_BLEND: f32 = 0.45;
 
 /// A glint's lean — a column a row, steeper than the sweep's, so the quick
 /// streak reads as light glancing off the mascot.
@@ -3750,16 +3761,21 @@ pub(super) const MASCOT_GLITTER_DENSITY: f32 = 0.32;
 /// afterglow that lets a twinkle fade instead of snapping off.
 pub(super) const MASCOT_GLITTER_AFTERGLOW: f32 = 0.35;
 
-/// The crest's blend toward [`mascot_shine_color`] — a little under the
-/// verb's ([`SHIMMER_MAX_BLEND`]), since a solid block of near-white reads
-/// far louder than a letter of it.
-pub(super) const MASCOT_SHINE_MAX_BLEND: f32 = 0.8;
+/// How far toward [`mascot_shine_color`] a band's crest and a twinkle lift
+/// a cell: all the way. A light short of its own colour was the faint wave
+/// nobody saw.
+pub(super) const MASCOT_SHINE_MAX_BLEND: f32 = 1.0;
 
-/// What a sweep lifts the art toward, and what a spark beside it is drawn
-/// in: the shimmer's own highlight, so the banner's light and the status
-/// line's are one light under every theme.
+/// How far a **glow** at full strength lifts the whole mascot toward the
+/// light — short of all the way, so the brightest flash keeps a trace of
+/// the gradient and is still the mascot, not a blank block of light.
+pub(super) const MASCOT_GLOW_MAX_BLEND: f32 = 0.85;
+
+/// What the mascot's light lifts the art toward, and what a spark or mark
+/// beside it is drawn in: the theme's `shine` role, set well apart from the
+/// gradient it crosses (`docs/rendering/theme.md`).
 pub(super) fn mascot_shine_color() -> Color {
-    shimmer_highlight()
+    palette().shine
 }
 
 /// The narrow badge's version, the hint's keys and a notice card's title —
