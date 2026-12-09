@@ -1827,7 +1827,9 @@ offered contributes (its instructions are about tools; with **Tools** off
 none are offered, so none ride), in name order so the reminder holds still
 across reconnects, each cut at `MAX_INSTRUCTIONS_CHARS` (4,096). Last,
 because servers come and go and only what follows a changed section
-re-renders into the prompt cache. The text is the server's, so it is held
+re-renders into the prompt cache. Just ahead of them, when the schemas
+defer, sits the list of the tools' names `toolsearch` loads
+(`docs/tools/tool-search.md` *The listing*). The text is the server's, so it is held
 inside its part: every line that starts with a heading's `#`s is pushed two
 levels down — inside a code fence too, since a reader of the raw text can't
 tell a fenced `# …` from a section, while a `#` comment stays a comment —

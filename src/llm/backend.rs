@@ -1542,6 +1542,18 @@ impl ReplySource for LlmBackend {
         Arc::clone(&self.tool_set().definitions)
     }
 
+    /// The names of the tools the very set `spawn` hands the client leaves
+    /// out (`docs/tools/tool-search.md` *The listing*). Only MCP tools
+    /// defer, so with no server attached there is nothing to say and no set
+    /// is assembled to say it: the boundary reads this before the first
+    /// frame (`docs/performance/startup.md`).
+    fn deferred_tool_listing(&self, budget: usize) -> String {
+        if self.mcp.is_none() {
+            return String::new();
+        }
+        super::tool_search::listing(&self.tool_set().deferred, budget)
+    }
+
     /// The tools a subagent of `agent_type` is launched with — built by the
     /// same `subagent_tool_specs` its launch calls, through the type's
     /// allowlist. Its session view's `/context` page asks at every loop
@@ -5032,6 +5044,31 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
                 .any(|name| name.starts_with("tool") && name != "mcp__fix__echo"),
             "{names:?}"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_reminder_lists_by_name_the_tools_the_request_leaves_out() {
+        let (manager, _events) = echo_server();
+        let deferring = windowed_backend(1, Some(200)).with_mcp(manager.clone());
+        let listing = ReplySource::deferred_tool_listing(&deferring, 4_000);
+        assert!(
+            listing.starts_with("The following tools are deferred"),
+            "{listing}"
+        );
+        assert!(listing.ends_with("\n\nfix: echo"), "{listing}");
+        let roomy = windowed_backend(1, None).with_mcp(manager);
+        assert_eq!(ReplySource::deferred_tool_listing(&roomy, 4_000), "");
+    }
+
+    #[test]
+    fn with_no_mcp_server_the_listing_assembles_no_tool_set() {
+        // The boundary reads the listing before the first frame, when no
+        // server has connected yet (docs/performance/startup.md).
+        let backend = windowed_backend(1, Some(200));
+        let builds = tool_set_builds();
+        assert_eq!(ReplySource::deferred_tool_listing(&backend, 4_000), "");
+        assert_eq!(tool_set_builds(), builds);
     }
 
     #[cfg(unix)]

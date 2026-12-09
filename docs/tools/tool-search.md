@@ -7,8 +7,10 @@ lead's MCP tools defer past the budget, on every wire the generic way:
 `toolsearch` answers with the schemas as text, a call goes through
 `toolcall`, and the agent loop unwraps it, the record replaying it wrapped
 (*Permissions, hooks and the record*). A fork searches the lead's catalog.
-Still to come: the listing in the reminder, fresh subagents' split, the
-native loading on Anthropic and Responses, the companions, and the setting.
+The reminder lists what deferred (*The listing*), for now re-rendered with
+its sibling sections. Still to come: fresh subagents' split, the native
+loading on Anthropic and Responses, the companions, the frozen listing and
+its notes, and the setting.
 The rest of the page records the design chosen after comparing four
 harnesses' deferred tools (*How the harnesses do it*). Each of the *Open
 questions* is settled by a live request before the code that depends on it
@@ -111,6 +113,14 @@ linear: create_issue, list_issues, update_issue, …
   server shrinks to one line, its name, tool count and a search hint
   (`github: 98 tools — toolsearch "+github …"`). Then the next largest
   shrinks, and so on until the listing fits.
+- **Built so far: re-rendered with its siblings.** `Session::sync_listings`
+  reads the section from the backend that left the tools out
+  (`ReplySource::deferred_tool_listing`), so it names exactly what the
+  request lacks, and renders it again whenever it renders the skills, the
+  agent types and the servers' instructions. A server that connects
+  mid-session rewrites the prefix from the reminder on, as its
+  instructions, and before tool search its schemas, already did. The two
+  rules below are still to come.
 - **Frozen.** The section is rendered when the session's first request is
   built. It is re-rendered only where the prefix is rebuilt anyway:
   compaction, `/clear`, `/resume`, a model switch.
@@ -445,7 +455,7 @@ goes at the frontier.
 | a result's loads | a `loads` field on `ToolOutcome` (`src/llm/tools.rs`), carried by `StreamEvent::ToolAnswered` to `ToolCall` (`src/app/tools.rs`), the rollout and `ChatMessage` |
 | a parent naming its companions | the bash, agent and task executors' results; the `imagegen` skill's |
 | the wires | `anthropic::anthropic_tools` (`defer_loading`) and its tool-result blocks; `responses::responses_tools` (the `tool_search` declaration) and the `tool_search_call`, `tool_search_output` and `additional_tools` items; the chat wires take only the two specs |
-| the listing section | the reminder `context::context_messages_full` composes, before `mcp::instructions_section` |
+| the listing section | `LlmBackend::deferred_tool_listing` (a `ReplySource` method), composed into the reminder by `Session::sync_listings` (`src/tui/models.rs`), before `mcp::instructions_section` (built) |
 | the budget, the row, `defer` | the token estimate, `docs/config/settings.md`'s row table, `src/mcp/config.rs` |
 
 ## Testing
@@ -462,6 +472,9 @@ goes at the frontier.
     subagent's, replayed wrapped, and on the rollout's line only when set;
   - `loads` derived across compaction, backtrack and resume;
   - the request's estimated size for the 133-tool catalog, pinned.
+- **A headless run** (`tests/headless.rs`): a server past the window's
+  budget rides as `toolsearch`, `toolcall` and its tools' names in the
+  reminder.
 - **Wire tests** (`tests/wire_history.rs`, the loopback stand-in), on each
   wire:
   - a deferred MCP tool is searched, loaded and called;

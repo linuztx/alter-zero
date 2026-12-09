@@ -94,6 +94,17 @@ pub trait ReplySource {
         Arc::default()
     }
 
+    /// The reminder's section naming the tools the next request leaves out
+    /// for `toolsearch` to load, kept within `budget` tokens
+    /// (`docs/tools/tool-search.md` *The listing*) — surfaced so the
+    /// boundary composes it into the reminder beside the other listings.
+    /// Empty when nothing defers, which is always for a backend that offers
+    /// no tools.
+    fn deferred_tool_listing(&self, budget: usize) -> String {
+        let _ = budget;
+        String::new()
+    }
+
     /// The tools a **subagent** of `agent_type` is offered — the same
     /// allowlisted set its launch builds — for the `/context` page inside its
     /// session view, beside [`agent_system_prompt`](ReplySource::agent_system_prompt).

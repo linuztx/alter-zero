@@ -2224,9 +2224,19 @@ impl Session<'_> {
         } else {
             String::new()
         };
+        // The names of the tools the request leaves out for `toolsearch` to
+        // load (docs/tools/tool-search.md), from the backend that left them
+        // out: just ahead of the servers' instructions, since both move with
+        // the servers. `refresh_mcp` has rebuilt the backend before any MCP
+        // change gets here.
+        let deferred = self
+            .models
+            .backend()
+            .deferred_tool_listing(alter_zero::llm::tool_search::listing_budget(window));
         let listings = alter_zero::reminder::join_sections(&[
             &alter_zero::subagents::listing_sections(&skills, &agents),
             &alter_zero::secrets::secret_section(&secrets),
+            &deferred,
             &mcp_instructions,
         ]);
         self.app

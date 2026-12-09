@@ -2584,3 +2584,84 @@ fn the_image_generation_row_off_withdraws_the_tool_for_the_run() {
     );
     assert!(chatgpt.requests().is_empty(), "{:?}", chatgpt.requests());
 }
+
+// ===== MCP tools left out for tool search (docs/tools/tool-search.md) =====
+
+/// An MCP server that answers each request by its method, as the client's
+/// own tests' servers do, so the ids the client numbers its requests with
+/// never matter. Its tools list is the script's first argument; a request
+/// it doesn't know — the newer handshake's probe — it refuses, and the
+/// client falls back to `initialize`.
+#[cfg(unix)]
+const LISTED_TOOLS_SERVER: &str = r#"
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"wide","version":"0"}}}\n' "$id" ;;
+    *'"method":"tools/list"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$1" ;;
+    *)
+      if [ -n "$id" ]; then
+        printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"method not found"}}\n' "$id"
+      fi ;;
+  esac
+done
+"#;
+
+/// The world's user `mcp.json` names one server, `wide`, offering `count`
+/// lookup tools whose schemas together run to about 100 tokens a tool.
+#[cfg(unix)]
+fn serve_wide_mcp(world: &World, count: usize) {
+    let tools: Vec<serde_json::Value> = (0..count)
+        .map(|n| {
+            serde_json::json!({
+                "name": format!("lookup_{n:02}"),
+                "description": "Look a record up by its key and return every field it holds, newest revision first.",
+                "inputSchema": {"type": "object", "properties": {
+                    "key": {"type": "string", "description": "The key of the record."},
+                    "revision": {"type": "integer", "description": "Which revision to read; the newest when left out."}
+                }, "required": ["key"]}
+            })
+        })
+        .collect();
+    let listed = serde_json::json!({ "tools": tools }).to_string();
+    let file = serde_json::json!({"mcpServers": {"wide": {
+        "command": "sh",
+        "args": ["-c", LISTED_TOOLS_SERVER, "wide", listed],
+    }}});
+    std::fs::write(world.dir("cfg").join("mcp.json"), file.to_string()).expect("the MCP file");
+}
+
+/// Schemas past 5% of the window are left out of the request but for their
+/// tools' names: `toolsearch` and `toolcall` ride in their place, and the
+/// reminder lists what they load — composed by the run from the backend
+/// that left them out.
+#[cfg(unix)]
+#[test]
+fn tools_past_the_windows_budget_ride_as_their_names_in_the_reminder() {
+    let world = World::new("tool-search");
+    let stand_in = StandIn::start();
+    // 40 tools at about 100 tokens each, past the 3,000 a 60k window allows.
+    serve_wide_mcp(&world, 40);
+    let mut command = world.command(&["-p", "--permission-mode", "manual", "make it"]);
+    stand_in.configure(&world, &mut command);
+    let out = command
+        .env("ALTER_ZERO_CONTEXT_WINDOW", "60000")
+        .stdin(Stdio::null())
+        .output()
+        .expect("the binary runs");
+    assert!(out.status.success(), "{}", stderr(&out));
+    let chats = stand_in.chat_requests();
+    let first = chats.first().expect("a chat request");
+    let tools = offered_tools(first);
+    assert!(tools.contains(&"toolsearch".to_string()), "{tools:?}");
+    assert!(tools.contains(&"toolcall".to_string()), "{tools:?}");
+    assert!(
+        !tools.iter().any(|name| name.starts_with("mcp__")),
+        "{tools:?}"
+    );
+    let said = serde_json::to_string(&wire_messages(first)).expect("the messages");
+    assert!(said.contains("The following tools are deferred"), "{said}");
+    assert!(said.contains("wide: lookup_00, lookup_01, "), "{said}");
+}

@@ -32,9 +32,13 @@ session's `<system-reminder>` leads it — one block (`reminder::reminder_messag
 `docs/context/project-doc.md`) composed *at derivation* from the two sections `App`
 holds: the project's AGENTS.md instructions (`App::user_instructions`,
 `project_doc::instructions_section`), then the skills it can load, the
-subagent types it can launch and the secrets its tools can use by placeholder
-(`App::listings`, `subagents::listing_sections` + `secrets::secret_section`,
-`docs/extensions/skills.md`, `docs/agents/subagents.md`, `docs/slash-commands/secrets.md`);
+subagent types it can launch, the secrets its tools can use by placeholder,
+the tools the request leaves out for `toolsearch` to load and the MCP
+servers' instructions (`App::listings`, `subagents::listing_sections` +
+`secrets::secret_section` + `tool_search::listing` +
+`mcp::instructions_section`, `docs/extensions/skills.md`,
+`docs/agents/subagents.md`, `docs/slash-commands/secrets.md`,
+`docs/tools/tool-search.md`, `docs/extensions/mcp.md`);
 `context_messages_with(instructions,
 &app.history)` is the instructions-only case the tools-free `/compact` turn
 sends, and `context_messages_behind(fragment, &app.history)` takes an
