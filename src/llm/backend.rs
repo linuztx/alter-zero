@@ -1362,7 +1362,7 @@ impl ReplySource for LlmBackend {
                             if call.name == super::tool_search::TOOL_SEARCH_TOOL_NAME
                                 && !deferred.is_empty()
                             {
-                                return super::tool_search::run_tool_search(&deferred, call, true);
+                                return super::tool_search::run_tool_search(&deferred, call);
                             }
                             // An `mcp__server__tool` call (docs/extensions/mcp.md):
                             // routed to the manager's live connection; without
@@ -2812,7 +2812,7 @@ fn spawn_subagent_run(
                         if call.name == super::tool_search::TOOL_SEARCH_TOOL_NAME
                             && !deferred.is_empty()
                         {
-                            return super::tool_search::run_tool_search(&deferred, call, true);
+                            return super::tool_search::run_tool_search(&deferred, call);
                         }
                         // …and its MCP calls ride the same live connections
                         // (docs/extensions/mcp.md).

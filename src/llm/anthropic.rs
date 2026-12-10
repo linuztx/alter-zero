@@ -1454,7 +1454,7 @@ mod tests {
             name: tool_search::TOOL_SEARCH_TOOL_NAME.to_string(),
             arguments: format!(r#"{{"query":"select:{names}"}}"#),
         };
-        tool_search::run_tool_search(&tool_search::Catalog::new(deferred.to_vec()), &call, true)
+        tool_search::run_tool_search(&tool_search::Catalog::new(deferred.to_vec()), &call)
             .context_text()
             .to_string()
     }

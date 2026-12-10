@@ -1471,7 +1471,7 @@ pub(in crate::stream) fn tool_search_turn(cue: &Cue) -> Vec<StreamEvent> {
         name: TOOL_SEARCH_TOOL_NAME.to_string(),
         arguments: serde_json::json!({"query": "github issue", "max_results": 2}).to_string(),
     };
-    let outcome = run_tool_search(&catalog, &call, true);
+    let outcome = run_tool_search(&catalog, &call);
     let (first, second) = reply_parts(TOOL_SEARCH_REPLY);
     let mut events = opening(cue);
     events.extend(say(&first));

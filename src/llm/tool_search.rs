@@ -732,15 +732,11 @@ pub fn defer_companions(specs: Vec<Value>, mode: ToolSearchMode) -> (Vec<Value>,
 
 /// A `toolsearch` call against `catalog` (`docs/tools/tool-search.md`
 /// *`toolsearch`*): the cell says what it loaded and the model reads
-/// [`result_text`], the schemas inline with `inline_schemas`. Nothing runs,
+/// [`result_text`], the schemas inline. Nothing runs,
 /// so nothing asks: the `skill` tool's rule. A `max_results` the model sent
 /// as a string is read too, and anything else unreadable is the default.
 #[must_use]
-pub fn run_tool_search(
-    catalog: &Catalog,
-    call: &ToolCallRequest,
-    inline_schemas: bool,
-) -> ToolOutcome {
+pub fn run_tool_search(catalog: &Catalog, call: &ToolCallRequest) -> ToolOutcome {
     let arguments: Value = serde_json::from_str(call.arguments.trim()).unwrap_or(Value::Null);
     let Some(query) = arguments
         .get("query")
@@ -759,7 +755,7 @@ pub fn run_tool_search(
         })
         .map_or(0, |asked| usize::try_from(asked).unwrap_or(usize::MAX));
     let search = catalog.search(query, max_results);
-    let (display, context) = result_text(catalog, &search, inline_schemas);
+    let (display, context) = result_text(catalog, &search);
     ToolOutcome::ok(display).with_context(context)
 }
 
@@ -946,12 +942,12 @@ fn direct_line(names: &[&str]) -> String {
     )
 }
 
-/// A `toolsearch` result: the cell's one line and the text the model reads.
-/// With `inline_schemas`, the generic wires' form, the model's text carries
-/// each loaded tool's schema; without it the wire loads them its own way.
-/// Names the search couldn't resolve are said after what it loaded.
+/// A `toolsearch` result: the cell's one line and the text the model reads,
+/// which carries each loaded tool's schema — the generic wires' form, from
+/// which a native wire derives its own ([`native_answer`]). Names the search
+/// couldn't resolve are said after what it loaded.
 #[must_use]
-pub fn result_text(catalog: &Catalog, search: &Search, inline_schemas: bool) -> (String, String) {
+pub fn result_text(catalog: &Catalog, search: &Search) -> (String, String) {
     let count = search.loaded.len();
     let (display, mut context) = if count == 0 {
         let hint = if search.unknown.is_empty() && search.ambiguous.is_empty() {
@@ -978,26 +974,21 @@ pub fn result_text(catalog: &Catalog, search: &Search, inline_schemas: bool) -> 
             tools_noun(count),
             shorts.join(", ")
         );
-        let context = if inline_schemas {
-            let mut text = if count == 1 {
-                format!(
-                    "Loaded 1 tool. Call it through {TOOL_CALL_TOOL_NAME}, with its full name \
-                     and arguments that match its schema."
-                )
-            } else {
-                format!(
-                    "Loaded {count} tools. Call them through {TOOL_CALL_TOOL_NAME}, with their \
-                     full names and arguments that match their schemas."
-                )
-            };
-            text.push('\n');
-            text.push_str(&functions_block(
-                search.loaded.iter().filter_map(|name| catalog.get(name)),
-            ));
-            text
+        let mut context = if count == 1 {
+            format!(
+                "Loaded 1 tool. Call it through {TOOL_CALL_TOOL_NAME}, with its full name \
+                 and arguments that match its schema."
+            )
         } else {
-            direct_line(&search.loaded.iter().map(String::as_str).collect::<Vec<_>>())
+            format!(
+                "Loaded {count} tools. Call them through {TOOL_CALL_TOOL_NAME}, with their \
+                 full names and arguments that match their schemas."
+            )
         };
+        context.push('\n');
+        context.push_str(&functions_block(
+            search.loaded.iter().filter_map(|name| catalog.get(name)),
+        ));
         (display, context)
     };
     for (asked, names) in &search.ambiguous {
@@ -2036,7 +2027,7 @@ mod tests {
     fn a_generic_result_carries_each_loaded_schema_as_json() {
         let catalog = catalog();
         let search = catalog.search("select:mcp__github__get_issue", 5);
-        let (display, context) = result_text(&catalog, &search, true);
+        let (display, context) = result_text(&catalog, &search);
         assert_eq!(display, "Loaded 1 tool: get_issue");
         let spec = &catalog.get("mcp__github__get_issue").expect("listed").spec["function"];
         assert_eq!(
@@ -2049,22 +2040,10 @@ mod tests {
     }
 
     #[test]
-    fn a_native_result_names_what_it_loaded_without_schemas() {
-        let catalog = catalog();
-        let search = catalog.search("select:mcp__github__get_issue,bashsend", 5);
-        let (display, context) = result_text(&catalog, &search, false);
-        assert_eq!(display, "Loaded 2 tools: get_issue, bashsend");
-        assert_eq!(
-            context,
-            "Loaded 2 tools: mcp__github__get_issue, bashsend. Call them directly."
-        );
-    }
-
-    #[test]
     fn a_result_says_which_names_it_did_not_know_or_could_not_tell_apart() {
         let catalog = catalog();
         let search = catalog.search("select:create_issue,delete_repo", 5);
-        let (display, context) = result_text(&catalog, &search, true);
+        let (display, context) = result_text(&catalog, &search);
         assert_eq!(display, "No matching tools");
         assert_eq!(
             context,
@@ -2080,7 +2059,7 @@ mod tests {
         let catalog = catalog();
         let search = catalog.search("select:create_pull_requests", 5);
         assert_eq!(search.unknown, ["create_pull_requests"]);
-        let (_, context) = result_text(&catalog, &search, true);
+        let (_, context) = result_text(&catalog, &search);
         let line = context
             .lines()
             .find(|line| line.starts_with("No deferred tool is named"))
@@ -2106,7 +2085,7 @@ mod tests {
             .unknown_tool("mcp__github__get_isue", nowhere)
             .expect("a name near a deferred one");
         let search = catalog.search("select:mcp__github__get_isue", 5);
-        let (_, context) = result_text(&catalog, &search, true);
+        let (_, context) = result_text(&catalog, &search);
         assert_eq!(context.lines().last(), Some(answer.as_str()));
         assert!(
             answer.starts_with(
@@ -2139,7 +2118,7 @@ mod tests {
     #[test]
     fn a_keyword_search_that_found_nothing_points_back_at_the_listing() {
         let catalog = catalog();
-        let (display, context) = result_text(&catalog, &catalog.search("kubernetes", 5), true);
+        let (display, context) = result_text(&catalog, &catalog.search("kubernetes", 5));
         assert_eq!(display, "No matching tools");
         assert_eq!(
             context,
@@ -2264,7 +2243,6 @@ mod tests {
         let outcome = run_tool_search(
             &catalog,
             &search_call(r#"{"query": "select:mcp__github__get_issue"}"#),
-            true,
         );
         assert!(outcome.ok);
         assert_eq!(outcome.output, "Loaded 1 tool: get_issue");
@@ -2281,7 +2259,6 @@ mod tests {
         let outcome = run_tool_search(
             &catalog(),
             &search_call(r#"{"query": "issue", "max_results": 1}"#),
-            true,
         );
         assert_eq!(
             outcome.output.matches(", ").count(),
@@ -2298,7 +2275,7 @@ mod tests {
 
     #[test]
     fn a_search_call_without_a_query_is_refused_with_why() {
-        let outcome = run_tool_search(&catalog(), &search_call("{}"), true);
+        let outcome = run_tool_search(&catalog(), &search_call("{}"));
         assert!(!outcome.ok);
         assert!(outcome.output.contains("query"), "{}", outcome.output);
     }
@@ -2432,7 +2409,7 @@ mod tests {
             name: TOOL_SEARCH_TOOL_NAME.to_string(),
             arguments: format!(r#"{{"query":"select:{names}"}}"#),
         };
-        run_tool_search(&Catalog::new(specs.to_vec()), &call, true)
+        run_tool_search(&Catalog::new(specs.to_vec()), &call)
             .context_text()
             .to_string()
     }
@@ -2665,9 +2642,8 @@ mod tests {
         ]);
         let search = r#"{"name":"toolsearch","arguments":{"query":"issue"}}"#;
         let task = r#"{"name":"taskcreate","arguments":{"subject":"Fix it"}}"#;
-        let refusal = |wrapper| {
-            unwrap_tool_call(&called(TOOL_CALL_TOOL_NAME, wrapper)).expect_err("refused")
-        };
+        let refusal =
+            |wrapper| unwrap_tool_call(&called(TOOL_CALL_TOOL_NAME, wrapper)).expect_err("refused");
         let messages = vec![
             calling(&[
                 ("w1", TOOL_CALL_TOOL_NAME, search),
