@@ -1876,6 +1876,41 @@ fn persist_disabled(
         .map_err(|e| format!("couldn't write {}: {e}", path.display()))
 }
 
+/// The deterministic-ids stdio fixture server the manager's tests and the
+/// backend's tool search tests connect to, named `name`: a LEGACY server
+/// (the modern `server/discover` probe = 1 is answered -32601, `initialize`
+/// = 2, `tools/list` = 3) offering one tool, `echo`, whose first
+/// `tools/call` (id 4) is answered `echoed` from a canned line. A scripted
+/// `sh` on Unix; on Windows the test executable itself
+/// (`client::stdio_fixture`).
+#[cfg(test)]
+pub(crate) fn stdio_entry(name: &str) -> McpServerEntry {
+    let probe = r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"method not found"}}"#;
+    let init = r#"{"jsonrpc":"2.0","id":2,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"fixture","version":"0"}}}"#;
+    let tools = r#"{"jsonrpc":"2.0","id":3,"result":{"tools":[{"name":"echo","description":"Echo.","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}}]}}"#;
+    let call = r#"{"jsonrpc":"2.0","id":4,"result":{"content":[{"type":"text","text":"echoed"}]}}"#;
+    #[cfg(unix)]
+    let script = format!(
+        "cat > /dev/null & printf '%s\\n' '{probe}'; printf '%s\\n' '{init}'; printf '%s\\n' '{tools}'; printf '%s\\n' '{call}'; sleep 10"
+    );
+    #[cfg(unix)]
+    let config = McpServerConfig::Stdio {
+        command: "sh".to_string(),
+        args: vec!["-c".to_string(), script],
+        env: Default::default(),
+        cwd: None,
+    };
+    #[cfg(windows)]
+    let config = super::client::stdio_fixture::canned(&[probe, init, tools, call], None);
+    McpServerEntry {
+        name: name.to_string(),
+        config,
+        scope: McpScope::User,
+        config_path: "~/.alter-zero/mcp.json".to_string(),
+        literal: false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2029,39 +2064,6 @@ mod tests {
                 });
             }
             case => panic!("unknown MCP manager fixture: {case}"),
-        }
-    }
-
-    fn stdio_entry(name: &str) -> McpServerEntry {
-        // The deterministic-ids `sh` fixture, a LEGACY server: the modern
-        // server/discover probe = 1 (answered -32601), initialize = 2,
-        // tools/list = 3, then the first tools/call (id 4) is answered from
-        // a canned line.
-        let probe =
-            r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"method not found"}}"#;
-        let init = r#"{"jsonrpc":"2.0","id":2,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"fixture","version":"0"}}}"#;
-        let tools = r#"{"jsonrpc":"2.0","id":3,"result":{"tools":[{"name":"echo","description":"Echo.","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}}]}}"#;
-        let call =
-            r#"{"jsonrpc":"2.0","id":4,"result":{"content":[{"type":"text","text":"echoed"}]}}"#;
-        #[cfg(unix)]
-        let script = format!(
-            "cat > /dev/null & printf '%s\\n' '{probe}'; printf '%s\\n' '{init}'; printf '%s\\n' '{tools}'; printf '%s\\n' '{call}'; sleep 10"
-        );
-        #[cfg(unix)]
-        let config = McpServerConfig::Stdio {
-            command: "sh".to_string(),
-            args: vec!["-c".to_string(), script],
-            env: Default::default(),
-            cwd: None,
-        };
-        #[cfg(windows)]
-        let config = stdio_fixture::canned(&[probe, init, tools, call], None);
-        McpServerEntry {
-            name: name.to_string(),
-            config,
-            scope: McpScope::User,
-            config_path: "~/.alter-zero/mcp.json".to_string(),
-            literal: false,
         }
     }
 

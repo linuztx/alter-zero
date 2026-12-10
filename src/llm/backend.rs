@@ -5131,40 +5131,18 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
 
     // --- tool search (docs/tools/tool-search.md) -------------------------------
 
-    /// An MCP manager connected to a canned `sh` server, `fix`, offering one
-    /// tool, `mcp__fix__echo`, whose first call answers `echoed` — the
-    /// deterministic-ids fixture the manager's own tests connect to — with
-    /// the channel its events go to, which must outlive it.
-    #[cfg(unix)]
+    /// An MCP manager connected to the manager tests' fixture server, `fix`,
+    /// offering one tool, `mcp__fix__echo`, whose first call answers
+    /// `echoed`, with the channel its events go to, which must outlive it.
     fn echo_server() -> (
         super::super::mcp::McpManager,
         tokio::sync::mpsc::UnboundedReceiver<super::super::mcp::McpEvent>,
     ) {
-        let probe =
-            r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"method not found"}}"#;
-        let init = r#"{"jsonrpc":"2.0","id":2,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"fixture","version":"0"}}}"#;
-        let listed = r#"{"jsonrpc":"2.0","id":3,"result":{"tools":[{"name":"echo","description":"Echo.","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}}]}}"#;
-        let call =
-            r#"{"jsonrpc":"2.0","id":4,"result":{"content":[{"type":"text","text":"echoed"}]}}"#;
-        let script = format!(
-            "cat > /dev/null & printf '%s\\n' '{probe}'; printf '%s\\n' '{init}'; printf '%s\\n' '{listed}'; printf '%s\\n' '{call}'; sleep 10"
-        );
         let (events, received) = tokio::sync::mpsc::unbounded_channel();
         let manager = super::super::mcp::McpManager::new(
             events,
             super::super::mcp::McpSources {
-                entries: vec![crate::mcp::McpServerEntry {
-                    name: "fix".to_string(),
-                    config: crate::mcp::McpServerConfig::Stdio {
-                        command: "sh".to_string(),
-                        args: vec!["-c".to_string(), script],
-                        env: Default::default(),
-                        cwd: None,
-                    },
-                    scope: crate::mcp::McpScope::User,
-                    config_path: "~/.alter-zero/mcp.json".to_string(),
-                    literal: false,
-                }],
+                entries: vec![super::super::mcp::stdio_entry("fix")],
                 project: "/proj".to_string(),
                 ..Default::default()
             },
@@ -5191,7 +5169,6 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
 
     /// A round in which the model makes one call: `name` with `arguments`,
     /// under `id`.
-    #[cfg(unix)]
     fn calling(id: &str, name: &str, arguments: &str) -> SseAnswer {
         let call = serde_json::json!({"choices": [{"index": 0, "delta": {"tool_calls": [
             {"index": 0, "id": id, "type": "function",
@@ -5209,7 +5186,6 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     }
 
     /// The wire names `specs` offers, in order.
-    #[cfg(unix)]
     fn offered(specs: &[serde_json::Value]) -> Vec<String> {
         specs
             .iter()
@@ -5218,7 +5194,6 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     }
 
     /// What `request` answered the call `id` with.
-    #[cfg(unix)]
     fn answered(request: &serde_json::Value, id: &str) -> String {
         request["messages"]
             .as_array()
@@ -5229,7 +5204,6 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             .unwrap_or_default()
     }
 
-    #[cfg(unix)]
     #[test]
     fn mcp_schemas_past_the_windows_budget_leave_the_request_for_toolsearch() {
         let (manager, _events) = echo_server();
@@ -5259,7 +5233,6 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         );
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_tool_search_setting_defers_every_mcp_tool_or_none() {
         // docs/tools/tool-search.md *When tools defer*: `on` defers a server
@@ -5283,7 +5256,6 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         assert!(!names.iter().any(|name| name == "toolsearch"), "{names:?}");
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_reminder_lists_by_name_the_tools_the_request_leaves_out() {
         let (manager, _events) = echo_server();
@@ -5308,7 +5280,6 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         assert_eq!(tool_set_builds(), builds);
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_deferred_mcp_tool_is_searched_for_then_called_through_toolcall() {
         let (manager, _events) = echo_server();
@@ -5372,7 +5343,6 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     /// A gate that refuses every call it would ask about, as a headless run's
     /// does (docs/cli/headless.md *Permissions*): manual mode asks about an
     /// MCP call, and nobody is there to answer.
-    #[cfg(unix)]
     fn refusing_gate() -> PermissionGate {
         let gate = PermissionGate::new();
         gate.set_mode(crate::permission::PermissionMode::Manual);
@@ -5386,7 +5356,6 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     /// tool called before it was loaded*) — before any hook or gate is asked
     /// about a call that can't run: under a gate that refuses every call it
     /// would ask about, the schema still comes back and the gate never saw it.
-    #[cfg(unix)]
     #[test]
     fn a_deferred_tool_called_without_a_required_argument_is_answered_with_its_schema() {
         let (manager, _events) = echo_server();
@@ -5466,7 +5435,6 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     /// read only "unknown MCP tool" (docs/tools/tool-search.md
     /// *`toolcall`*) — before any hook or gate is asked, as a guessed
     /// argument is: a gate that refuses every call never sees it.
-    #[cfg(unix)]
     #[test]
     fn a_toolcall_naming_no_tool_on_offer_is_answered_with_the_nearest_names() {
         let (manager, _events) = echo_server();
@@ -5540,7 +5508,6 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         assert_eq!(answer(bodies), lead);
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_fork_offered_the_leads_tools_searches_the_leads_deferred_ones() {
         let (manager, _events) = echo_server();
@@ -5620,7 +5587,6 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
 
     /// A Messages stream of one content block, `block` filled by `delta`,
     /// stopping for `stop`.
-    #[cfg(unix)]
     fn messages_stream(
         block: serde_json::Value,
         delta: serde_json::Value,
@@ -5643,7 +5609,6 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     }
 
     /// A Messages round that says `text`.
-    #[cfg(unix)]
     fn messages_text(text: &str) -> SseAnswer {
         messages_stream(
             serde_json::json!({"type": "text", "text": ""}),
@@ -5653,7 +5618,6 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     }
 
     /// A Messages round that calls `name` with `input` under `id`.
-    #[cfg(unix)]
     fn messages_call(id: &str, name: &str, input: &str) -> SseAnswer {
         messages_stream(
             serde_json::json!({"type": "tool_use", "id": id, "name": name, "input": {}}),
@@ -5664,7 +5628,6 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
 
     /// The names a Messages body's `tools` declare, and those it declares
     /// for the provider to load.
-    #[cfg(unix)]
     fn declared_tools(body: &serde_json::Value) -> (Vec<String>, Vec<String>) {
         let tools = body["tools"].as_array().cloned().unwrap_or_default();
         let name = |tool: &serde_json::Value| tool["name"].as_str().unwrap_or_default().to_string();
@@ -5679,7 +5642,6 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     }
 
     /// The content a Messages body's `tool_result` for `id` carries.
-    #[cfg(unix)]
     fn messages_result(body: &serde_json::Value, id: &str) -> serde_json::Value {
         body["messages"]
             .as_array()
@@ -5696,7 +5658,6 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     /// *Native loading*): every request sends the deferred tool for the API
     /// to load and offers no `toolcall`, the search's result references
     /// what it loaded, and the model calls the tool by its own name.
-    #[cfg(unix)]
     #[test]
     fn a_native_turn_loads_a_deferred_tool_by_reference_and_calls_it_by_name() {
         let (manager, _events) = echo_server();
@@ -5750,7 +5711,6 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
 
     /// A fork sends the lead's deferred tools to load, and a fresh agent its
     /// own, both without `toolcall`.
-    #[cfg(unix)]
     #[test]
     fn a_fork_and_a_fresh_agent_send_their_deferred_tools_to_load() {
         let (manager, _events) = echo_server();
@@ -6035,7 +5995,6 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     /// search answers from its own catalog, though `explore`'s `tools:` line
     /// doesn't name `toolsearch`, and a call through `toolcall` runs the
     /// tool it names.
-    #[cfg(unix)]
     #[test]
     fn a_fresh_agent_searches_its_own_deferred_tools_and_calls_one() {
         let (manager, _events) = echo_server();
@@ -6103,7 +6062,6 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     /// pinned to another model against the 10,000-token cap alone, since
     /// that model's window was never learned, and a type not allowed the
     /// server's tools is offered no search for them.
-    #[cfg(unix)]
     #[test]
     fn an_agents_tools_are_split_against_the_window_of_the_model_it_runs_on() {
         let (manager, _events) = echo_server();
@@ -6138,7 +6096,6 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         assert_eq!(names("reader"), ["read"]);
     }
 
-    #[cfg(unix)]
     #[test]
     fn an_agents_tools_follow_the_tool_search_setting() {
         use crate::llm::tool_search::ToolSearchMode;
