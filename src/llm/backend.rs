@@ -5586,11 +5586,12 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             assert!(names.iter().any(|name| name == "toolsearch"), "{names:?}");
             assert!(!names.iter().any(|name| name == "toolcall"), "{names:?}");
             // The shell's companions wait for the result that makes them
-            // usable, beside the MCP tool.
-            let expected: Vec<&str> = SHELL_COMPANIONS
+            // usable, beside the MCP tool, all in name order.
+            let mut expected: Vec<&str> = SHELL_COMPANIONS
                 .into_iter()
                 .chain(["mcp__fix__echo"])
                 .collect();
+            expected.sort_unstable();
             assert_eq!(to_load, expected);
             assert_eq!(request["tools"], requests[0]["tools"]);
         }
@@ -5625,15 +5626,18 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         let config = backend.subagent_config();
         // A fork loads from the lead's catalog, the agent tools' companions
         // in it; `explore` from its own, which has `bash` and no `agent`.
-        let lead: Vec<&str> = ["agentkill", "agentlist", "agentoutput", "agentsend"]
+        // Both in name order.
+        let mut lead: Vec<&str> = ["agentkill", "agentlist", "agentoutput", "agentsend"]
             .into_iter()
             .chain(SHELL_COMPANIONS)
             .chain(["mcp__fix__echo"])
             .collect();
-        let explore: Vec<&str> = SHELL_COMPANIONS
+        lead.sort_unstable();
+        let mut explore: Vec<&str> = SHELL_COMPANIONS
             .into_iter()
             .chain(["mcp__fix__echo"])
             .collect();
+        explore.sort_unstable();
         for (call, reply, expected) in [
             (
                 fork_call("c2", "Fix the first caller."),
