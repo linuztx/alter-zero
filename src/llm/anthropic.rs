@@ -39,6 +39,7 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 
 use super::config::ModelConfig;
+use super::flatten_text;
 use super::openai::Delta;
 use super::reasoning::ThinkingMode;
 use super::tool_search::{self, Load, NativeRender};
@@ -465,25 +466,6 @@ fn image_source(url: &str) -> Option<Source<'_>> {
         return Some(Source::Url { url });
     }
     None
-}
-
-/// A message's text, with any image parts dropped — what a `tool_result` and
-/// an assistant echo need. Borrowed when the content is one string, joined
-/// (and so owned) when it is parts.
-fn flatten_text(content: &MessageContent) -> Cow<'_, str> {
-    match content {
-        MessageContent::Text(text) => Cow::Borrowed(text.as_str()),
-        MessageContent::Parts(parts) => Cow::Owned(
-            parts
-                .iter()
-                .filter_map(|part| match part {
-                    ContentPart::Text { text, .. } => Some(text.as_str()),
-                    ContentPart::ImageUrl { .. } => None,
-                })
-                .collect::<Vec<_>>()
-                .join("\n"),
-        ),
-    }
 }
 
 /// `Some(text)` when it carries anything — an empty text block is a 400 here.

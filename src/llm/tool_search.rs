@@ -14,7 +14,7 @@ use serde_json::{Map, Value, json};
 
 use super::config::ModelConfig;
 use super::tools::{ToolCallRequest, ToolOutcome, function_spec};
-use super::{ChatMessage, ContentPart, MessageContent, WireApi};
+use super::{ChatMessage, WireApi, flatten_text};
 use crate::mcp::parse_wire_name;
 
 /// The search tool's wire name: one lowercase word, the task tools'
@@ -1308,7 +1308,7 @@ pub fn native_loads(
         let Some(tool) = called.get(id).map(Cow::as_ref) else {
             continue;
         };
-        let text = plain_text(&message.content);
+        let text = flatten_text(&message.content);
         if tool == TOOL_SEARCH_TOOL_NAME {
             let names: Vec<String> = answered_names(&text)
                 .into_iter()
@@ -1426,23 +1426,6 @@ fn names_word(text: &str, word: &str) -> bool {
         let after = text[at + word.len()..].chars().next();
         !before.is_some_and(is_word) && !after.is_some_and(is_word)
     })
-}
-
-/// A tool result's text, its pictures left out.
-fn plain_text(content: &MessageContent) -> Cow<'_, str> {
-    match content {
-        MessageContent::Text(text) => Cow::Borrowed(text.as_str()),
-        MessageContent::Parts(parts) => Cow::Owned(
-            parts
-                .iter()
-                .filter_map(|part| match part {
-                    ContentPart::Text { text, .. } => Some(text.as_str()),
-                    ContentPart::ImageUrl { .. } => None,
-                })
-                .collect::<Vec<_>>()
-                .join("\n"),
-        ),
-    }
 }
 
 /// Whether the conversation holds a call to `toolcall`, one made on a

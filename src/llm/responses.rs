@@ -29,6 +29,7 @@ use std::borrow::Cow;
 use serde_json::{Value, json};
 
 use super::config::ModelConfig;
+use super::flatten_text;
 use super::tool_search::{self, Load, NativeRender};
 use super::tools::ToolCallRequest;
 use super::{ChatMessage, ContentPart, MessageContent};
@@ -406,25 +407,6 @@ fn user_content(content: &MessageContent) -> Vec<Part<'_>> {
 fn assistant_content(content: &MessageContent) -> Option<Vec<Part<'_>>> {
     let text = flatten_text(content);
     (!text.is_empty()).then(|| vec![Part::OutputText { text }])
-}
-
-/// A message's text, with any image parts dropped — what a `function_call_output`
-/// and an assistant echo need. Borrowed when the content is one string,
-/// joined (and so owned) when it is parts.
-fn flatten_text(content: &MessageContent) -> Cow<'_, str> {
-    match content {
-        MessageContent::Text(text) => Cow::Borrowed(text.as_str()),
-        MessageContent::Parts(parts) => Cow::Owned(
-            parts
-                .iter()
-                .filter_map(|part| match part {
-                    ContentPart::Text { text, .. } => Some(text.as_str()),
-                    ContentPart::ImageUrl { .. } => None,
-                })
-                .collect::<Vec<_>>()
-                .join("\n"),
-        ),
-    }
 }
 
 /// Flatten Chat Completions tool specs into the Responses shape: the
