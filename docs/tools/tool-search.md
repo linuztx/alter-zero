@@ -423,9 +423,9 @@ usable.
 
   There the companions defer under `auto` and `on`, whatever the MCP tools
   do, since they cost a request nothing until a turn reaches them
-  (`tool_search::defer_companions`, called by `LlmBackend::assemble_tool_set`
-  and `subagent_tool_specs` when the model the request goes to loads a tool
-  itself, `OpenAiClient::native_wire_for`). The reminder lists them under
+  (`tool_search::defer_companions`, through `split_for_search`, when the
+  model the request goes to loads a tool itself,
+  `OpenAiClient::loads_companions_natively`). The reminder lists them under
   `builtin`, so after a compaction a `select:` brings one back. A fresh
   agent pinned to a model that loads nothing itself keeps its own.
 - **One step down** (*When a wire refuses*) they ride every request whole:
@@ -600,7 +600,7 @@ unless what they are built from does, and what is new goes at the frontier.
   - A fresh agent's allowed MCP tools defer against the lead's window when
     its type runs on the lead's model, and against the 10,000-token cap
     alone when its type pins another model, whose window the session never
-    learned (`agent_tools_window`).
+    learned (`agent_split`).
   - Its briefing names what it left out last, after its servers'
     instructions, as the lead's reminder does; its `toolsearch`
     loads from its own catalog, and needs no `tools:` grant of its own: the
@@ -647,7 +647,7 @@ unless what they are built from does, and what is new goes at the frontier.
 | what | where |
 | --- | --- |
 | the catalog of deferred specs, BM25 ranking, `select:` and `+word`, the listing and its budget, the two specs, the unwrap | `src/llm/tool_search.rs` (built) |
-| the split into loaded and deferred | `tool_search::defer_mcp`, called by `LlmBackend::assemble_tool_set` and, through `subagent_mcp_split`, by `subagent_tool_specs` and `SubagentConfig::briefing_for` (`src/llm/backend.rs`, built) |
+| the split into loaded and deferred | `tool_search::defer_mcp`, through `split_for_search`, which `LlmBackend::assemble_tool_set` calls for the lead and `subagent_tool_specs` for a fresh agent's launch, briefing and `/context` count (`src/llm/backend.rs`, built) |
 | routing a `toolsearch` call | `tool_search::run_tool_search`, beside `is_skill_tool` and `is_mcp_tool` in the lead's and the subagent's execute closures, a fresh agent's over its own catalog and a fork's over `SubagentConfig::lead_deferred` (`src/llm/backend.rs`, built) |
 | unwrapping `toolcall` | `llm::agent::run_agent`, before `hooks.pre_tool_use` (built) |
 | answering a call that can't run | the `precheck` the lead's and the subagent's `run_agent` calls pass (`Catalog::missing_arguments`, then `Catalog::unknown_tool`), asked by `llm::agent::run_agent` after the unwrap and before `hooks.pre_tool_use` (`src/llm/backend.rs`, built) |
@@ -655,7 +655,7 @@ unless what they are built from does, and what is new goes at the frontier.
 | a result's loads | derived as each request is built: `tool_search::native_loads` over its messages, through `NativeRender::derive` in `OpenAiClient::stream_chat` (`src/llm/openai.rs`, built) |
 | the native wire and its level | `tool_search::native_wire`, `tool_search::NativeLevel` and `tool_search::is_native_refusal`, held by `OpenAiClient`; the session's `tool_search::NativeLevels`, which `ModelSession` hands every build through `LlmBackend::with_native_levels`; each client gets its catalog through `OpenAiClient::with_deferred`, the lead's, a fork's and a fresh agent's alike (built) |
 | a parent naming its companions | the bash and agent executors' results and the `imagegen` skill's, read by `tool_search::native_loads` through `tool_search::FAMILIES`; a task tool's result loads its family unread (built) |
-| deferring the companions | `tool_search::defer_companions`, called by `LlmBackend::assemble_tool_set` and `subagent_tool_specs` where `OpenAiClient::native_wire_for` names a wire; `OpenAiClient::offered_tools` sends them whole one step down (built) |
+| deferring the companions | `tool_search::defer_companions`, through `split_for_search`, where `OpenAiClient::loads_companions_natively` says the model loads a tool itself; `OpenAiClient::offered_tools` sends them whole one step down (built) |
 | the wires | `anthropic::build_native_payload`: `defer_loading` on the deferred tools and `tool_reference` blocks in a loading result; `responses::build_native_payload`: the `tool_search` declaration and the `tool_search_call`, `tool_search_output` and `additional_tools` items; the chat wires take only the two specs (built) |
 | `/context`'s count | `context_usage::breakdown`, which cuts the section at `tool_search::LISTING_HEADER`, found from the end, only where `tool_search::listed_groups` reads it back whole (built) |
 | the listing section | `LlmBackend::deferred_tool_listing` (a `ReplySource` method), composed into the reminder by `Session::sync_listings` (`src/tui/models.rs`), after `mcp::instructions_section` (built) |

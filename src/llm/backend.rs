@@ -603,37 +603,18 @@ impl LlmBackend {
         if self.imagegen.is_some() {
             specs.push(super::imagegen::imagegen_spec());
         }
-        // On a wire that loads a tool itself, a companion waits for the
-        // result that makes it usable (docs/tools/tool-search.md *Built-in
-        // tools*).
-        let companions = if self.client.loads_companions_natively(None) {
-            let (kept, companions) = super::tool_search::defer_companions(specs, self.tool_search);
-            specs = kept;
-            companions
-        } else {
-            Vec::new()
-        };
-        // Past the window's budget the MCP schemas stay out of the request
-        // and `toolsearch` loads the ones a turn needs; on a wire that
-        // can't add a tool mid-conversation the model calls a loaded one
-        // through `toolcall` (docs/tools/tool-search.md).
-        let mut deferred = super::tool_search::Catalog::default();
-        if let Some(manager) = &self.mcp {
-            let (loaded, catalog) = super::tool_search::defer_mcp(
-                manager.tool_specs(),
-                self.context_window,
-                self.tool_search,
-            );
-            specs.extend(loaded);
-            deferred = catalog;
-        }
-        if !companions.is_empty() {
-            deferred = deferred.with(companions);
-        }
-        if !deferred.is_empty() {
-            specs.push(super::tool_search::tool_search_spec());
-            specs.push(super::tool_search::tool_call_spec());
-        }
+        let mcp = self
+            .mcp
+            .as_ref()
+            .map(super::mcp::McpManager::tool_specs)
+            .unwrap_or_default();
+        let (specs, deferred) = split_for_search(
+            specs,
+            mcp,
+            self.context_window,
+            self.tool_search,
+            self.defers_companions(),
+        );
         let definitions = ToolDefinition::from_specs(&specs);
         ToolSet {
             specs: specs.into(),
@@ -1668,50 +1649,38 @@ impl ReplySource for LlmBackend {
         {
             return Arc::clone(&self.tool_set().definitions);
         }
-        let window = agent_tools_window(self.context_window, definition.as_ref());
-        let native = self
-            .client
-            .loads_companions_natively(definition.as_ref().and_then(|def| def.model.named()));
+        let (window, companions_defer) =
+            agent_split(&self.client, self.context_window, definition.as_ref());
         let allowed = definition.map_or(crate::subagents::AgentTools::All, |def| def.tools);
-        let Ok(mut memo) = self.agent_tools.lock() else {
-            return ToolDefinition::from_specs(
-                &subagent_tool_specs(
-                    self.skills.is_some(),
-                    self.imagegen.is_some(),
-                    self.mcp.as_ref(),
-                    &allowed,
-                    window,
-                    self.tool_search,
-                    native,
-                )
-                .0,
-            );
-        };
-        if let Some(kept) = memo.as_ref()
-            && kept.agent_type == agent_type
-            && kept.allowed == allowed
-            && kept.window == window
-            && kept.native == native
-        {
-            return Arc::clone(&kept.tools);
-        }
-        let tools = ToolDefinition::from_specs(
-            &subagent_tool_specs(
+        let build = || {
+            let (specs, _) = subagent_tool_specs(
                 self.skills.is_some(),
                 self.imagegen.is_some(),
                 self.mcp.as_ref(),
                 &allowed,
                 window,
                 self.tool_search,
-                native,
-            )
-            .0,
-        );
+                companions_defer,
+            );
+            ToolDefinition::from_specs(&specs)
+        };
+        let Ok(mut memo) = self.agent_tools.lock() else {
+            return build();
+        };
+        if let Some(kept) = memo.as_ref()
+            && kept.agent_type == agent_type
+            && kept.allowed == allowed
+            && kept.window == window
+            && kept.companions_defer == companions_defer
+        {
+            return Arc::clone(&kept.tools);
+        }
+        let tools = build();
         *memo = Some(AgentToolsMemo {
             agent_type: agent_type.to_string(),
             allowed,
             window,
-            native,
+            companions_defer,
             tools: Arc::clone(&tools),
         });
         tools
@@ -1936,27 +1905,22 @@ impl SubagentConfig {
         {
             return Some(fork_reminder(directive.as_deref()));
         }
-        let window = agent_tools_window(self.context_window, definition.as_ref());
-        let native = self
-            .client
-            .loads_companions_natively(definition.as_ref().and_then(|def| def.model.named()));
+        let (window, companions_defer) =
+            agent_split(&self.client, self.context_window, definition.as_ref());
         let allowed = definition.map_or(crate::subagents::AgentTools::All, |def| def.tools);
         // The tools its requests leave out for `toolsearch` to load, by name:
         // the split its launch makes (docs/tools/tool-search.md).
-        let deferred = if self.mcp.is_some() || native {
-            let (_, catalog) = subagent_tool_specs(
-                self.skills.is_some(),
-                self.imagegen.is_some(),
-                self.mcp.as_ref(),
-                &allowed,
-                window,
-                self.tool_search,
-                native,
-            );
-            super::tool_search::listing(&catalog, super::tool_search::listing_budget(window))
-        } else {
-            String::new()
-        };
+        let (_, catalog) = subagent_tool_specs(
+            self.skills.is_some(),
+            self.imagegen.is_some(),
+            self.mcp.as_ref(),
+            &allowed,
+            window,
+            self.tool_search,
+            companions_defer,
+        );
+        let deferred =
+            super::tool_search::listing(&catalog, super::tool_search::listing_budget(window));
         // The instructions of the servers whose tools this type may call —
         // the lead's own reminder never reaches a subagent's fresh context.
         let mcp_instructions = self
@@ -2027,22 +1991,19 @@ struct AgentToolsMemo {
     agent_type: String,
     allowed: crate::subagents::AgentTools,
     window: Option<usize>,
-    native: bool,
+    companions_defer: bool,
     tools: Arc<[ToolDefinition]>,
 }
 
 /// A subagent's tool set: the built-ins its definition's `allowed` list
 /// permits (never `agent` — no nesting), plus the `skill` tool when the
 /// session found any (`docs/extensions/skills.md`) and the MCP servers' tools
-/// (`docs/extensions/mcp.md`), both through the same allowlist. One function, because
-/// two answer the same question: the launch that **sends** it
-/// ([`spawn_subagent_run`]) and the agent view's `/context` page that
-/// **counts** it (`ReplySource::agent_tool_definitions`).
-///
-/// The MCP tools split as the lead's do (`docs/tools/tool-search.md`): past
-/// the budget `window` allows, or always or never as `mode` says, the
-/// allowed ones leave the specs for the catalog returned beside them, and
-/// `toolsearch` and `toolcall` take their place.
+/// (`docs/extensions/mcp.md`), both through the same allowlist, split as the
+/// lead's are ([`split_for_search`]). One function, because three answer the
+/// same question: the launch that **sends** it ([`spawn_subagent_run`]), the
+/// briefing that **names** what it leaves out (`SubagentConfig::briefing_for`)
+/// and the agent view's `/context` page that **counts** it
+/// (`ReplySource::agent_tool_definitions`).
 fn subagent_tool_specs(
     skills: bool,
     imagegen: bool,
@@ -2050,7 +2011,7 @@ fn subagent_tool_specs(
     allowed: &crate::subagents::AgentTools,
     window: Option<usize>,
     mode: super::tool_search::ToolSearchMode,
-    native: bool,
+    companions_defer: bool,
 ) -> (Vec<serde_json::Value>, super::tool_search::Catalog) {
     let mut specs = tools::subagent_tool_specs(allowed);
     let mut extras = Vec::new();
@@ -2061,24 +2022,34 @@ fn subagent_tool_specs(
         extras.push(super::imagegen::imagegen_spec());
     }
     specs.extend(tools::allowed_specs(extras, allowed));
-    // Its companions wait for their parents' results where its own model
-    // loads a tool itself, as the lead's do.
-    let companions = if native {
-        let (kept, companions) = super::tool_search::defer_companions(specs, mode);
-        specs = kept;
-        companions
+    let mcp = mcp
+        .map(|manager| tools::allowed_specs(manager.tool_specs(), allowed))
+        .unwrap_or_default();
+    split_for_search(specs, mcp, window, mode, companions_defer)
+}
+
+/// A request's tools split for tool search, the lead's and a fresh agent's
+/// alike (`docs/tools/tool-search.md`): the built-in `specs`, less the
+/// companions where `companions_defer` says the model loads a tool itself
+/// (*Built-in tools*), then the `mcp` specs, all loaded or, past the budget
+/// `window` allows or as `mode` says, none (*When tools defer*). What stays
+/// out is the catalog returned beside them, and `toolsearch` and `toolcall`
+/// join the specs whenever it holds anything.
+fn split_for_search(
+    specs: Vec<serde_json::Value>,
+    mcp: Vec<serde_json::Value>,
+    window: Option<usize>,
+    mode: super::tool_search::ToolSearchMode,
+    companions_defer: bool,
+) -> (Vec<serde_json::Value>, super::tool_search::Catalog) {
+    let (mut specs, companions) = if companions_defer {
+        super::tool_search::defer_companions(specs, mode)
     } else {
-        Vec::new()
+        (specs, Vec::new())
     };
-    let mut deferred = super::tool_search::Catalog::default();
-    if let Some(manager) = mcp {
-        let (loaded, catalog) = subagent_mcp_split(manager, allowed, window, mode);
-        specs.extend(loaded);
-        deferred = catalog;
-    }
-    if !companions.is_empty() {
-        deferred = deferred.with(companions);
-    }
+    let (loaded, deferred) = super::tool_search::defer_mcp(mcp, window, mode);
+    specs.extend(loaded);
+    let deferred = deferred.with(companions);
     if !deferred.is_empty() {
         specs.push(super::tool_search::tool_search_spec());
         specs.push(super::tool_search::tool_call_spec());
@@ -2086,32 +2057,18 @@ fn subagent_tool_specs(
     (specs, deferred)
 }
 
-/// The MCP tools a subagent's `allowed` list permits, split against
-/// `window` and `mode` into those its requests carry and those they leave
-/// out: one function for the launch that sends them and the briefing that
-/// names them.
-fn subagent_mcp_split(
-    manager: &super::mcp::McpManager,
-    allowed: &crate::subagents::AgentTools,
-    window: Option<usize>,
-    mode: super::tool_search::ToolSearchMode,
-) -> (Vec<serde_json::Value>, super::tool_search::Catalog) {
-    super::tool_search::defer_mcp(
-        tools::allowed_specs(manager.tool_specs(), allowed),
-        window,
-        mode,
-    )
-}
-
-/// The window a subagent of `definition` defers its MCP tools against: the
-/// lead's (`lead`) for a type on the lead's model, none for a type pinned
-/// to another, whose window this session never learned.
-fn agent_tools_window(
+/// What a fresh subagent of `definition` splits its tools against: the
+/// lead's window (`lead`) for a type on the lead's model, none for a type
+/// pinned to another, whose window this session never learned; and whether
+/// the model it runs on loads its companions natively.
+fn agent_split(
+    client: &OpenAiClient,
     lead: Option<usize>,
     definition: Option<&crate::subagents::AgentDefinition>,
-) -> Option<usize> {
-    let pinned = definition.is_some_and(|def| def.model.named().is_some());
-    if pinned { None } else { lead }
+) -> (Option<usize>, bool) {
+    let pinned = definition.and_then(|def| def.model.named());
+    let window = if pinned.is_some() { None } else { lead };
+    (window, client.loads_companions_natively(pinned))
 }
 
 /// A subagent's whole briefing — the skills it may load and, behind them,
@@ -2520,16 +2477,16 @@ fn spawn_subagent_run(
             Arc::clone(&config.lead_deferred),
         )
     } else {
+        let (window, companions_defer) =
+            agent_split(&config.client, config.context_window, definition.as_ref());
         let (specs, deferred) = subagent_tool_specs(
             skills.is_some(),
             imagegen.is_some(),
             mcp.as_ref(),
             &allowed,
-            agent_tools_window(config.context_window, definition.as_ref()),
+            window,
             config.tool_search,
-            config
-                .client
-                .loads_companions_natively(definition.as_ref().and_then(|def| def.model.named())),
+            companions_defer,
         );
         (specs, Arc::new(deferred))
     };
