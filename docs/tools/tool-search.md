@@ -536,6 +536,12 @@ goes at the frontier.
     `App::start_tool_batch` in the main view, `AgentRun` in a subagent's,
     whose Ctrl+D derives from its records. `context::record_calls` replays
     a flagged record as the wrapper.
+  - A request that no longer offers `toolcall` (tool search turned off, or
+    nothing left to defer) sends those calls as the calls they wrap
+    (`tool_search::unwrap_held_calls`), so the conversation names only tools
+    the model could call. A native request keeps offering `toolcall` while
+    the conversation holds a call to it. The offer changes the tools, so the
+    cached prefix is lost once either way.
   - A subagent's continuation resumes from its stored messages, which keep
     the wrapper as it was sent.
   - The rollout's `tool` line stores `via_toolcall: true`, and only when

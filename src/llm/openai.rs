@@ -285,9 +285,14 @@ impl OpenAiClient {
     /// Whether this client's requests offer `toolsearch`, the only way into
     /// its catalog: a summary's request offers no tools at all.
     fn searches(&self) -> bool {
+        self.offers(tool_search::TOOL_SEARCH_TOOL_NAME)
+    }
+
+    /// Whether this client's own tools include `name`.
+    fn offers(&self, name: &str) -> bool {
         self.tools
             .iter()
-            .any(|spec| tool_search::spec_name(spec) == Some(tool_search::TOOL_SEARCH_TOOL_NAME))
+            .any(|spec| tool_search::spec_name(spec) == Some(name))
     }
 
     /// The tools a request offers: the client's own, then, unless `native`
@@ -566,10 +571,17 @@ impl OpenAiClient {
     /// Responses and Messages wires take.
     fn request_body(
         &self,
-        messages: Vec<ChatMessage>,
+        mut messages: Vec<ChatMessage>,
         project: Option<&str>,
         native: Option<NativeRender>,
     ) -> Result<(BodyReader, u64)> {
+        // Calls made through `toolcall` go as the calls they wrap once the
+        // request offers it no more; a native request offers it while the
+        // conversation holds one (`docs/tools/tool-search.md` *Permissions,
+        // hooks and the record*).
+        if native.is_none() && !self.offers(tool_search::TOOL_CALL_TOOL_NAME) {
+            tool_search::unwrap_held_calls(&mut messages);
+        }
         match self.cfg.wire_api {
             super::WireApi::Chat => {
                 streamed_request(self.chat_request(Cow::Owned(messages)).into_owned())
@@ -4180,6 +4192,47 @@ mod native_tests {
             .with_tools(offered())
             .with_deferred(deferred())
             .with_native_wire(Some(NativeWire::Messages))
+    }
+
+    /// A conversation holding a call made through `toolcall` sends it as
+    /// the call it wraps once the request no longer offers `toolcall` —
+    /// tool search turned off, or nothing left to defer — on every wire,
+    /// and as the wrapper while it does (`docs/tools/tool-search.md`
+    /// *Permissions, hooks and the record*).
+    #[test]
+    fn a_held_toolcall_is_sent_unwrapped_by_a_request_that_no_longer_offers_it() {
+        use super::super::WireApi::{Anthropic, Chat, CloudCode, Ollama, Responses};
+        let conversation = vec![
+            ChatMessage::user("look at issue 7"),
+            ChatMessage::assistant_tool_calls(
+                "",
+                vec![ToolCallSpec::function(
+                    "t1",
+                    tool_search::TOOL_CALL_TOOL_NAME,
+                    tool_search::wrap_tool_call("mcp__gh__get_issue", r#"{"number":7}"#),
+                )],
+            ),
+            ChatMessage::tool_result("t1", "issue 7"),
+        ];
+        let named = |body: &Value| body.to_string().matches("\"toolcall\"").count();
+        for wire in [Chat, Responses, Anthropic, Ollama, CloudCode] {
+            let mut cfg = ModelConfig::fallback();
+            cfg.wire_api = wire;
+            let off = OpenAiClient::new(cfg.clone()).with_tools(vec![tool("bash")]);
+            let body = body_of(&off, conversation.clone());
+            assert_eq!(named(&body), 0, "{wire:?}: {body}");
+            assert!(
+                body.to_string().contains("mcp__gh__get_issue"),
+                "{wire:?}: {body}"
+            );
+            // Offered, the tool names it, and so does the call still
+            // wrapped (and Ollama's result, which names its call's tool).
+            let on = OpenAiClient::new(cfg)
+                .with_tools(offered())
+                .with_deferred(deferred());
+            let body = body_of(&on, conversation.clone());
+            assert!(named(&body) >= 2, "{wire:?}: {body}");
+        }
     }
 
     #[test]

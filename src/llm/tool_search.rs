@@ -1459,6 +1459,28 @@ pub fn holds_tool_call(messages: &[ChatMessage]) -> bool {
         .any(|call| call.function.name == TOOL_CALL_TOOL_NAME)
 }
 
+/// The calls a conversation made through `toolcall`, sent as the calls
+/// they wrap: for a request that no longer offers `toolcall` — tool search
+/// turned off, or nothing left to defer — so the conversation names only
+/// tools a model could call. A wrapper its round refused stays as it was.
+pub fn unwrap_held_calls(messages: &mut [ChatMessage]) {
+    for call in messages
+        .iter_mut()
+        .flat_map(|message| message.tool_calls.iter_mut())
+        .filter(|call| call.function.name == TOOL_CALL_TOOL_NAME)
+    {
+        let wrapper = ToolCallRequest {
+            id: call.id.clone(),
+            name: TOOL_CALL_TOOL_NAME.to_string(),
+            arguments: call.function.arguments.to_string(),
+        };
+        if let Ok(inner) = unwrap_tool_call(&wrapper) {
+            call.function.name = inner.name;
+            call.function.arguments = inner.arguments.into();
+        }
+    }
+}
+
 /// What a native request renders with.
 #[derive(Debug, Clone)]
 pub struct NativeRender {
