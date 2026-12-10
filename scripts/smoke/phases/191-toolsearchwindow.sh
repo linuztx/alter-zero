@@ -13,7 +13,8 @@ smoke_begin
 #   1. the server connects and the first message goes out before the window
 #      is known, so the request offers its tools themselves;
 #   2. the list is released: the footer's gauge learns the 100k window;
-#   3. the next request offers `toolsearch` in their place, its reminder
+#   3. Ctrl+D lists the tools by name at once, before another message;
+#   4. the next request offers `toolsearch` in their place, its reminder
 #      listing them by name.
 S191="${S}_toolsearchwindow"
 WORK="$(work_dir toolsearchwindow)"
@@ -136,7 +137,14 @@ touch "$RELEASE"
 footer="$(wait_pane 15 "$S191" -F "/100k")" || fail "the footer never learned the 100k window"
 dump "the footer once the window is known" "$footer"
 
-# 3. 5% of 100k is less than the tools' schemas: they now wait for a search.
+# 3. The context the next request derives lists them already.
+keys "$S191" C-d
+listing="$(wait_pane 5 "$S191" -F "fixture: echo_text")" || fail "Ctrl+D does not list the tools the learned window deferred"
+dump "Ctrl+D once the window is known" "$listing"
+keys "$S191" q
+wait_for 5 "$S191" -E '^❯' || fail "q did not close Ctrl+D"
+
+# 4. 5% of 100k is less than the tools' schemas: they now wait for a search.
 ask "$S191" "second message"
 last="$(tail -n 1 "$STUB_LOG")"
 expect_has "$last" -F '"toolsearch"' "the window learned late did not defer the server's tools"

@@ -2598,6 +2598,10 @@ impl Session<'_> {
             self.app.set_speed(speed);
             let window = self.models.context_window();
             self.app.set_context_window(window);
+            // …and the listings: their budget follows the window, and a
+            // window learned late may have split the tools again
+            // (docs/tools/tool-search.md *When tools defer*).
+            self.sync_listings();
             // An inheriting subagent's gauge shares that window
             // (`docs/agents/agent-context-gauge.md`).
             self.sync_agent_view_context();
