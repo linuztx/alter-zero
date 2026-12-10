@@ -108,7 +108,8 @@ pub trait ReplySource {
     /// Whether this backend's model loads a deferred tool itself
     /// (`docs/tools/tool-search.md` *Per wire*): there its built-in
     /// companions defer, so the **Tool search** row has something to decide
-    /// with no MCP server. `false` for a backend that offers no tools.
+    /// with no MCP server — with the tools off too, where the row waits.
+    /// `false` for a backend that never offers a tool.
     fn loads_tools_natively(&self) -> bool {
         false
     }

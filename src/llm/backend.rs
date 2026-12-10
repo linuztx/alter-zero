@@ -1617,9 +1617,11 @@ impl ReplySource for LlmBackend {
     }
 
     /// Whether this backend's model loads a deferred tool itself, where its
-    /// companions defer (docs/tools/tool-search.md *Built-in tools*).
+    /// companions defer (docs/tools/tool-search.md *Built-in tools*) — the
+    /// tools off or not: the **Tool search** row then waits, as **Skills**
+    /// does (docs/config/settings.md).
     fn loads_tools_natively(&self) -> bool {
-        self.tools_enabled && self.client.native_wire_for(None).is_some()
+        self.client.native_wire_for(None).is_some()
     }
 
     /// The tools a subagent of `agent_type` is launched with — built by the
@@ -5727,6 +5729,24 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
                 .with_native_wire(Some(crate::llm::tool_search::NativeWire::Messages));
         }
         backend
+    }
+
+    /// The **Tool search** row rides **Tools** the way **Skills** does: with
+    /// the tools off it stays available and waits, so the backend still
+    /// says its model loads a tool itself (docs/config/settings.md).
+    #[test]
+    fn a_model_that_loads_tools_itself_says_so_with_the_tools_off() {
+        let mut cfg = ModelConfig::fallback();
+        cfg.wire_api = super::super::WireApi::Anthropic;
+        cfg.api_base = "http://127.0.0.1:9/v1".to_string();
+        let mut backend = LlmBackend::configure(cfg, None, false);
+        backend.client = backend
+            .client
+            .clone()
+            .with_native_wire(Some(crate::llm::tool_search::NativeWire::Messages));
+        assert!(ReplySource::loads_tools_natively(&backend));
+        // ...though nothing defers while no tool is offered.
+        assert_eq!(ReplySource::deferred_tool_listing(&backend, 4_000), "");
     }
 
     fn spec_names(specs: &[serde_json::Value]) -> Vec<&str> {
