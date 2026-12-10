@@ -498,6 +498,13 @@ pub enum PendingInput {
 /// announced, above its prompt and on a refused cell alike
 /// (`docs/tools/interactive-shell.md`). One that knows no sessions keeps the id.
 ///
+/// `precheck` answers an ordinary call the backend can tell won't run — a
+/// deferred tool called without an argument its schema requires, or a name
+/// on offer nowhere (`docs/tools/tool-search.md`) — once its `toolcall` is
+/// unwrapped and before the `PreToolUse` hook and `approve`, so nobody is
+/// asked about a call that won't run: its answer is the red cell and what
+/// the model reads. `None` lets the call on.
+///
 /// A round that ends **unfinished** — an empty reply, or one the provider
 /// cut off at its output cap ([`RoundOutcome::CutOff`]) — does not end the
 /// turn: the loop keeps what it said and asks for the rest in a new user
@@ -516,6 +523,7 @@ pub fn run_agent(
     mut approve: impl FnMut(&ToolCallRequest, bool) -> Approval,
     hooks: &dyn HookSink,
     session_command: &dyn Fn(&str) -> Option<String>,
+    mut precheck: impl FnMut(&ToolCallRequest) -> Option<String>,
 ) {
     let mut used_calls = 0usize;
     // True from the first Stop/SubagentStop-forced continuation on — the
@@ -905,14 +913,21 @@ pub fn run_agent(
                         results.push((call.id.clone(), result));
                         continue;
                     }
-                    // A `toolcall` still wrapped is one that couldn't be
-                    // unwrapped: it names no tool it may call, or carries
-                    // arguments that are no object. Nothing to hook, gate or
-                    // run, so it is answered with why, the cell and the
-                    // result one line, as a call over the ceiling is
-                    // (docs/tools/tool-search.md).
-                    if call.name == TOOL_CALL_TOOL_NAME {
-                        let refusal = unwrap_tool_call(call).err().unwrap_or_default();
+                    // A call that can't run: a `toolcall` still wrapped,
+                    // which couldn't be unwrapped (it names no tool it may
+                    // call, or carries arguments that are no object), or a
+                    // call `precheck` answers (a deferred tool called without
+                    // an argument its schema requires, a name on offer
+                    // nowhere). Nothing to hook, gate or run, so it is
+                    // answered with why before anyone is asked about it, the
+                    // cell and the result one line, as a call over the
+                    // ceiling is (docs/tools/tool-search.md).
+                    let unrunnable = if call.name == TOOL_CALL_TOOL_NAME {
+                        Some(unwrap_tool_call(call).err().unwrap_or_default())
+                    } else {
+                        precheck(call)
+                    };
+                    if let Some(refusal) = unrunnable {
                         let _ = tx.send(tool_start_event(call, session_command));
                         let _ = tx.send(StreamEvent::ToolEnd {
                             output: refusal.clone(),
@@ -1326,6 +1341,10 @@ mod tests {
         None
     }
 
+    fn no_precheck(_: &ToolCallRequest) -> Option<String> {
+        None
+    }
+
     fn call(id: &str, name: &str, args: &str) -> ToolCallRequest {
         ToolCallRequest {
             id: id.to_string(),
@@ -1431,6 +1450,7 @@ mod tests {
             |_, _| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         assert_eq!(seen.len(), 2, "the round is asked again: {seen:?}");
         assert_eq!(seen[1], compacted, "on the compacted list");
@@ -1458,9 +1478,12 @@ mod tests {
         messages: Vec<ChatMessage>,
     }
 
-    /// One turn whose first round makes `calls`, every call allowed and
-    /// answered `issue 7`.
-    fn through_toolcall(calls: Vec<ToolCallRequest>) -> Turn {
+    /// One turn whose first round makes `calls`, every call `precheck` lets
+    /// through allowed and answered `issue 7`.
+    fn through_toolcall(
+        calls: Vec<ToolCallRequest>,
+        precheck: impl FnMut(&ToolCallRequest) -> Option<String>,
+    ) -> Turn {
         let (tx, mut rx) = unbounded_channel();
         let mut messages = vec![ChatMessage::user("go")];
         let mut rounds = vec![calls].into_iter();
@@ -1498,6 +1521,7 @@ mod tests {
             },
             &hooks,
             &no_sessions,
+            precheck,
         );
         Turn {
             events: drain(&mut rx),
@@ -1516,7 +1540,7 @@ mod tests {
             gated,
             hooked,
             ..
-        } = through_toolcall(vec![call("c1", TOOL_CALL_TOOL_NAME, WRAPPED)]);
+        } = through_toolcall(vec![call("c1", TOOL_CALL_TOOL_NAME, WRAPPED)], no_precheck);
         let inner = (
             "mcp__github__get_issue".to_string(),
             r#"{"id":"7"}"#.to_string(),
@@ -1547,7 +1571,7 @@ mod tests {
     #[test]
     fn a_toolcall_goes_back_to_the_model_in_the_wrapper_its_replay_rebuilds() {
         let Turn { messages, .. } =
-            through_toolcall(vec![call("c1", TOOL_CALL_TOOL_NAME, WRAPPED)]);
+            through_toolcall(vec![call("c1", TOOL_CALL_TOOL_NAME, WRAPPED)], no_precheck);
         let round = messages
             .iter()
             .find(|message| !message.tool_calls.is_empty())
@@ -1569,7 +1593,7 @@ mod tests {
             gated,
             hooked,
             messages,
-        } = through_toolcall(vec![call("c1", TOOL_CALL_TOOL_NAME, wrapper)]);
+        } = through_toolcall(vec![call("c1", TOOL_CALL_TOOL_NAME, wrapper)], no_precheck);
         assert!(executed.is_empty() && gated.is_empty() && hooked.is_empty());
         assert!(
             events.contains(&StreamEvent::RoundCalls(vec![RoundCall {
@@ -1597,6 +1621,68 @@ mod tests {
                         crate::llm::MessageContent::Text(text) if text.as_str() == refusal)
             }),
             "the model reads why: {messages:?}"
+        );
+    }
+
+    /// A call the backend can tell won't run — a deferred tool called
+    /// without an argument its schema requires, or a name on offer nowhere —
+    /// is answered by `precheck`, which sees it unwrapped, before any hook or
+    /// gate is asked about it: nothing to hook, gate or run
+    /// (docs/tools/tool-search.md *Permissions, hooks and the record*).
+    #[test]
+    fn a_call_the_precheck_answers_is_neither_hooked_gated_nor_run() {
+        let answer = "Missing required argument for mcp__github__get_issue: id.";
+        let guessed = r#"{"name": "mcp__github__get_issue", "arguments": {}}"#;
+        let prechecked = RefCell::new(Vec::new());
+        let Turn {
+            events,
+            executed,
+            gated,
+            hooked,
+            messages,
+        } = through_toolcall(
+            vec![
+                call("c1", TOOL_CALL_TOOL_NAME, guessed),
+                call("c2", TOOL_CALL_TOOL_NAME, WRAPPED),
+            ],
+            |call| {
+                prechecked
+                    .borrow_mut()
+                    .push((call.name.clone(), call.arguments.clone()));
+                (call.arguments == "{}").then(|| answer.to_string())
+            },
+        );
+        let ran = (
+            "mcp__github__get_issue".to_string(),
+            r#"{"id":"7"}"#.to_string(),
+        );
+        assert_eq!(
+            prechecked.into_inner(),
+            [
+                ("mcp__github__get_issue".to_string(), "{}".to_string()),
+                ran.clone()
+            ],
+            "both calls, unwrapped"
+        );
+        assert_eq!(hooked, std::slice::from_ref(&ran), "only the other one");
+        assert_eq!(gated, std::slice::from_ref(&ran));
+        assert_eq!(executed, [("c2".to_string(), ran.0.clone(), ran.1.clone())]);
+        assert!(
+            events.iter().any(|event| matches!(event,
+            StreamEvent::ToolEnd { output, ok: false, run, .. }
+                if output == answer
+                    && *run == crate::stream::ToolRun::refused(
+                        crate::stream::ToolErrorKind::ToolError,
+                    ))),
+            "a red cell saying why: {events:?}"
+        );
+        assert!(
+            messages.iter().any(|message| {
+                message.tool_call_id.as_deref() == Some("c1")
+                    && matches!(&message.content,
+                        crate::llm::MessageContent::Text(text) if text.as_str() == answer)
+            }),
+            "the model reads it: {messages:?}"
         );
     }
 
@@ -1632,6 +1718,7 @@ mod tests {
             approve,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         drain(&mut rx)
     }
@@ -1870,6 +1957,7 @@ mod tests {
             |_, _| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         assert_eq!(asked, 1);
         let events = drain(&mut rx);
@@ -1907,6 +1995,7 @@ mod tests {
             |_, _| Approval::Allow,
             hooks,
             &no_sessions,
+            no_precheck,
         );
         drain(&mut rx)
     }
@@ -2047,6 +2136,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         assert_eq!(drain(&mut rx), vec![StreamEvent::StreamDone]);
     }
@@ -2080,6 +2170,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             hooks,
             &no_sessions,
+            no_precheck,
         );
         (drain(&mut rx), messages, ran.into_inner())
     }
@@ -2423,6 +2514,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         assert_eq!(*ran.borrow(), 1);
         assert!(drain(&mut rx).is_empty(), "a cancel is a silent stop");
@@ -2635,6 +2727,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             hooks,
             &no_sessions,
+            no_precheck,
         );
         let result = messages
             .iter()
@@ -2684,6 +2777,7 @@ mod tests {
             |_call, _force| approval.clone(),
             hooks,
             &no_sessions,
+            no_precheck,
         );
         let result = messages
             .iter()
@@ -2744,6 +2838,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &hooks,
             &no_sessions,
+            no_precheck,
         );
         let events = drain(&mut rx);
         assert!(
@@ -2816,6 +2911,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &hooks,
             &no_sessions,
+            no_precheck,
         );
         assert_eq!(
             *rounds.borrow(),
@@ -2905,6 +3001,7 @@ mod tests {
                 |_call, _force| Approval::Allow,
                 &hooks,
                 &no_sessions,
+                no_precheck,
             );
             assert_eq!(hooks.stop_seen(), Vec::<(bool, String)>::new());
         }
@@ -2995,6 +3092,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &hooks,
             &no_sessions,
+            no_precheck,
         );
         assert_eq!(
             hooks.stop_failures(),
@@ -3051,6 +3149,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             hooks,
             &no_sessions,
+            no_precheck,
         );
         (drain(&mut rx), messages)
     }
@@ -3144,6 +3243,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &Interrupted(cancel.clone()),
             &no_sessions,
+            no_precheck,
         );
         assert!(hook_notes(&drain(&mut rx)).is_empty());
     }
@@ -3192,6 +3292,7 @@ mod tests {
                 |_call, _force| Approval::Allow,
                 &Interrupted(cancel.clone(), block.clone()),
                 &no_sessions,
+                no_precheck,
             );
             let events = drain(&mut rx);
             assert!(hook_notes(&events).is_empty(), "{block:?}: {events:?}");
@@ -3233,6 +3334,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &hooks,
             &no_sessions,
+            no_precheck,
         );
         let events = drain(&mut rx);
         assert_eq!(hook_notes(&events), vec![(String::new(), Some(broke))]);
@@ -3264,6 +3366,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &hooks,
             &no_sessions,
+            no_precheck,
         );
         let failures = hooks.stop_failures();
         assert_eq!(failures.len(), 1, "{failures:?}");
@@ -3286,6 +3389,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &hooks,
             &no_sessions,
+            no_precheck,
         );
         assert_eq!(hooks.stop_failures(), Vec::<(String, String)>::new());
     }
@@ -3678,6 +3782,7 @@ mod tests {
                 |_call, _force| Approval::Allow,
                 &hooks,
                 &no_sessions,
+                no_precheck,
             );
             let events = drain(&mut rx);
             let truncated = events.iter().find_map(|e| match e {
@@ -3748,6 +3853,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         let events = unclocked(drain(&mut rx));
         assert_eq!(
@@ -3866,6 +3972,7 @@ mod tests {
                 |_call, _force| Approval::Allow,
                 &NoHooks,
                 &no_sessions,
+                no_precheck,
             );
             let events = unclocked(drain(&mut rx));
             assert!(
@@ -3935,6 +4042,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         let events = drain(&mut rx);
         let start = events
@@ -4007,6 +4115,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         let events = drain(&mut rx);
         let start = events
@@ -4073,6 +4182,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         let events = drain(&mut rx);
         // Right after the round's identity (its own test), the batch is
@@ -4161,6 +4271,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         drain(&mut rx);
         // Round 1 saw [user]; round 2 saw [user, assistant(tool_calls), tool].
@@ -4183,6 +4294,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         let events = drain(&mut rx);
         assert_eq!(events.len(), 1);
@@ -4205,6 +4317,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         assert!(drain(&mut rx).is_empty(), "a cancel is a silent stop");
     }
@@ -4226,6 +4339,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         assert!(drain(&mut rx).is_empty());
     }
@@ -4260,6 +4374,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         assert_eq!(
             *ran.borrow(),
@@ -4309,6 +4424,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         let results: Vec<&ChatMessage> = messages.iter().filter(|m| m.role == "tool").collect();
         assert_eq!(
@@ -4342,6 +4458,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         let events = drain(&mut rx);
         let errors: Vec<_> = events
@@ -4431,6 +4548,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         let events = drain(&mut rx);
         let ran = events
@@ -4497,6 +4615,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         let events = drain(&mut rx);
         assert!(
@@ -4548,6 +4667,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         let events = drain(&mut rx);
         assert!(
@@ -4621,6 +4741,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         drain(&mut rx);
         let seen = seen_round2.borrow();
@@ -4686,6 +4807,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         let events = drain(&mut rx);
         let delivered = events
@@ -4738,6 +4860,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         drain(&mut rx);
         assert_eq!(
@@ -4795,6 +4918,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         let seen = seen_round2.borrow();
         assert_eq!(
@@ -4849,6 +4973,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         assert_eq!(
             *seen.borrow(),
@@ -4894,6 +5019,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         assert!(drain(&mut rx).is_empty());
     }
@@ -4951,6 +5077,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         drain(&mut rx);
         let seen = seen_round2.borrow();
@@ -5026,6 +5153,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         drain(&mut rx);
         let seen = seen_round2.into_inner();
@@ -5095,6 +5223,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         drain(&mut rx);
         let roles: Vec<String> = seen_round2
@@ -5145,6 +5274,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         let events = drain(&mut rx);
         assert!(
@@ -5204,6 +5334,7 @@ mod tests {
             },
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         let events = drain(&mut rx);
         assert!(
@@ -5286,6 +5417,7 @@ mod tests {
             },
             &NoHooks,
             &|id: &str| (id == "b5xg4o2w0").then(|| "sudo pacman -Syy".to_string()),
+            no_precheck,
         );
         let events = drain(&mut rx);
         let header = "sudo pacman -Syy ← password123⏎";
@@ -5343,6 +5475,7 @@ mod tests {
             },
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         let events = drain(&mut rx);
         let notes: Vec<&str> = events
@@ -5409,6 +5542,7 @@ mod tests {
             },
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         let events = drain(&mut rx);
         let start = events
@@ -5468,6 +5602,7 @@ mod tests {
             },
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         drain(&mut rx);
         assert_eq!(*log.borrow(), vec!["approve", "execute"]);
@@ -5516,6 +5651,7 @@ mod tests {
             |_call, _force| panic!("task calls never consult the permission gate"),
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         let events = drain(&mut rx);
         assert!(
@@ -5617,6 +5753,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         let events = drain(&mut rx);
         let StreamEvent::RoundCalls(round) = &events[0] else {
@@ -5676,6 +5813,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         let events = drain(&mut rx);
         let batch = events
@@ -5739,6 +5877,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         let events = drain(&mut rx);
         assert_eq!(
@@ -5806,6 +5945,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         let events = drain(&mut rx);
         // The ordinary batch announces only the bash call.
@@ -5886,6 +6026,7 @@ mod tests {
             |_call, _force| Approval::Allow,
             &NoHooks,
             &no_sessions,
+            no_precheck,
         );
         let handed = handed.into_inner();
         assert_eq!(handed[..2], sent[..], "everything sent before the round");

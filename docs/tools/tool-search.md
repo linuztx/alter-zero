@@ -195,17 +195,18 @@ The wire name is one lowercase word and the cell's name is CamelCase
 ### A deferred tool called before it was loaded
 
 The call is routed like any other, by the tool's own name or through
-`toolcall`: the hooks and the permission gate see it as they always do, and
-an MCP tool's server validates the arguments it gets. One check runs first,
-where an MCP tool's call is executed: a call that leaves out an argument the
-tool's schema requires was guessed from the name, so it is answered with the
-names it left out and the schema, in the `<functions>` form a search returns
-(`Catalog::missing_arguments`), and the next round repairs the call without
-a search. Arguments that don't parse as an object count as none given. A
-complete call runs. A deferred built-in tool skips the check: its executor
-reads every spelling the tool accepts (`bashwait` takes `shell_id` for
-`session_id`, `docs/tools/bash-tools.md`) and words its own error, so the
-schema's `required` list would refuse calls that run.
+`toolcall`, and an MCP tool's server validates the arguments it gets. One
+check runs first, before the `PreToolUse` hook and the permission gate are
+asked about the call (*Permissions, hooks and the record*): a call that
+leaves out an argument the tool's schema requires was guessed from the name,
+so it is answered with the names it left out and the schema, in the
+`<functions>` form a search returns (`Catalog::missing_arguments`), and the
+next round repairs the call without a search. Arguments that don't parse as
+an object count as none given. A complete call goes on to the hooks and the
+gate, which see it as they see any call. A deferred built-in tool skips the
+check: its executor reads every spelling the tool accepts (`bashwait` takes
+`shell_id` for `session_id`, `docs/tools/bash-tools.md`) and words its own
+error, so the schema's `required` list would refuse calls that run.
 
 ## Per wire
 
@@ -519,17 +520,28 @@ unless what they are built from does, and what is new goes at the frontier.
   - So a rule, a hook matcher, the prompt, auto mode's classifier and the cell
     all see `mcp__github__create_issue` and its own arguments, never a
     `toolcall` that a rule can't match (Hermes's rule).
+- **A call that can't run is answered before anyone is asked about it.**
+  Once the calls are unwrapped, the loop answers a wrapper it couldn't
+  unwrap and asks the backend's `precheck` about the rest
+  (`llm::agent::run_agent`), ahead of the `PreToolUse` hook and the gate. So
+  no hook, prompt or auto mode reviewer is asked about a call that won't
+  run, and a refusal can't take the place of the answer that repairs it. Its
+  cell is red, and its result tells the model why (`error_kind: tool_error`).
   - A wrapper that names no tool, whose `arguments` is not an object, or that
     wraps a tool its round runs its own way (`toolcall`, `toolsearch`,
-    `agent`, a task tool) runs nothing. No hook or prompt sees it; its cell
-    is red, and its result tells the model why (`error_kind: tool_error`).
+    `agent`, a task tool) runs nothing.
+  - A deferred tool called without an argument its schema requires gets the
+    schema (*A deferred tool called before it was loaded*).
   - A call naming a tool that is neither in the request nor deferred, through
-    `toolcall` or directly, is answered where it runs with the note a search
-    gives a name it doesn't hold: `No deferred tool is named "…". Nearest
-    names: …` (`Catalog::unknown_tool`), the lead's and a subagent's alike.
-    A name near no deferred one keeps its executor's `unknown tool` answer,
-    and the legacy `bash_session`, which no request offers, still runs
+    `toolcall` or directly, gets the note a search gives a name it doesn't
+    hold: `No deferred tool is named "…". Nearest names: …`
+    (`Catalog::unknown_tool`), the lead's and a subagent's alike. A name near
+    no deferred one goes on to its executor's `unknown tool` answer, and the
+    legacy `bash_session`, which no request offers, still runs
     (`docs/tools/bash-tools.md`).
+  - The one cost: a `PreToolUse` hook that rewrites a call's arguments
+    (`updatedInput`) can't supply one the schema requires, since the answer
+    comes first.
 - **A load is not an action.** `toolsearch` and a parent's loads run nothing,
   so they ask nothing. The loaded tool asks when it is called, as it always
   did: `bashsend` as session input, an MCP tool by its server's rules.
@@ -638,6 +650,7 @@ unless what they are built from does, and what is new goes at the frontier.
 | the split into loaded and deferred | `tool_search::defer_mcp`, called by `LlmBackend::assemble_tool_set` and, through `subagent_mcp_split`, by `subagent_tool_specs` and `SubagentConfig::briefing_for` (`src/llm/backend.rs`, built) |
 | routing a `toolsearch` call | `tool_search::run_tool_search`, beside `is_skill_tool` and `is_mcp_tool` in the lead's and the subagent's execute closures, a fresh agent's over its own catalog and a fork's over `SubagentConfig::lead_deferred` (`src/llm/backend.rs`, built) |
 | unwrapping `toolcall` | `llm::agent::run_agent`, before `hooks.pre_tool_use` (built) |
+| answering a call that can't run | the `precheck` the lead's and the subagent's `run_agent` calls pass (`Catalog::missing_arguments`, then `Catalog::unknown_tool`), asked by `llm::agent::run_agent` after the unwrap and before `hooks.pre_tool_use` (`src/llm/backend.rs`, built) |
 | a call's `via_toolcall` | `RoundCall` (`src/stream/event.rs`), stamped on `ToolCall` by `App::start_tool_batch` and `AgentRun`, replayed by `context::record_calls`, kept by `session::ToolRecord` (built) |
 | a result's loads | derived as each request is built: `tool_search::native_loads` over its messages, through `NativeRender::derive` in `OpenAiClient::stream_chat` (`src/llm/openai.rs`, built) |
 | the native wire and its level | `tool_search::native_wire`, `tool_search::NativeLevel` and `tool_search::is_native_refusal`, held by `OpenAiClient`; the session's `tool_search::NativeLevels`, which `ModelSession` hands every build through `LlmBackend::with_native_levels`; each client gets its catalog through `OpenAiClient::with_deferred`, the lead's, a fork's and a fresh agent's alike (built) |
@@ -659,6 +672,10 @@ unless what they are built from does, and what is new goes at the frontier.
     refuses;
   - a `toolcall` hooked, gated and run as the call it wraps, and the
     wrapper it goes back in (`llm::agent`'s tests);
+  - a call `precheck` answers neither hooked, gated nor run, the one beside
+    it run as ever (`llm::agent`'s tests), and a guessed and a misspelt call
+    answered under a gate that refuses every call it would ask about, which
+    never sees them, for the lead and a fresh agent (`llm::backend`'s tests);
   - the flag stamped by the batch announcement, in the main view and a
     subagent's, replayed wrapped, and on the rollout's line only when set;
   - `loads` derived across compaction, backtrack and resume;

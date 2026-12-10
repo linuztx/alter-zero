@@ -20,8 +20,10 @@ release heading when a version is cut.
   sees each tool's name, grouped by server, and loads the few a task needs
   with one `toolsearch` call before calling them; a call that skips the search
   and leaves out an argument gets the tool's description back, and one that
-  misspells a name gets the nearest names, so the next try fixes it. With 133 tools that takes a request from about 22,000 tokens to
-  about 4,300. On Anthropic's API with Claude 4.5 and later, and on OpenAI's
+  misspells a name gets the nearest names, before you or auto mode's reviewer
+  are asked about a call that can't run, so the next try fixes it. With 133
+  tools that takes a request from about 22,000 tokens to about 4,300. On
+  Anthropic's API with Claude 4.5 and later, and on OpenAI's
   Responses API or a ChatGPT sign-in with GPT-5.4 and later, the provider loads
   the tools itself and the model calls them directly; if the provider refuses
   that, the session falls back to the plain way and keeps going. There the

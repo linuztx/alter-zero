@@ -1362,23 +1362,6 @@ impl ReplySource for LlmBackend {
                             {
                                 return super::tool_search::run_tool_search(&deferred, call, true);
                             }
-                            // A deferred tool called without an argument its
-                            // schema requires was likely never loaded: the
-                            // error carries the schema, so the next round
-                            // repairs the call.
-                            if let Some(missing) = deferred.missing_arguments(call) {
-                                return tools::ToolOutcome::error(missing);
-                            }
-                            // A call naming no tool on offer, deferred or not
-                            // — a misspelt `toolcall`, most often — is
-                            // answered with the deferred names nearest it.
-                            if let Some(unknown) = deferred.unknown_tool(&call.name, |name| {
-                                offered
-                                    .iter()
-                                    .any(|spec| super::tool_search::spec_name(spec) == Some(name))
-                            }) {
-                                return tools::ToolOutcome::error(unknown);
-                            }
                             // An `mcp__server__tool` call (docs/extensions/mcp.md):
                             // routed to the manager's live connection; without
                             // one the call is declined recoverably.
@@ -1532,6 +1515,23 @@ impl ReplySource for LlmBackend {
                                 .as_ref()
                                 .and_then(|registry| registry.description(id))
                         })
+                },
+                // A call that can't run, answered before the hook and the
+                // gate are asked about it (docs/tools/tool-search.md
+                // *Permissions, hooks and the record*): a deferred tool
+                // called without an argument its schema requires was likely
+                // never loaded, so the answer carries the schema and the next
+                // round repairs the call; a call naming no tool on offer,
+                // deferred or not — a misspelt `toolcall`, most often — gets
+                // the deferred names nearest it.
+                |call| {
+                    deferred.missing_arguments(call).or_else(|| {
+                        deferred.unknown_tool(&call.name, |name| {
+                            offered
+                                .iter()
+                                .any(|spec| super::tool_search::spec_name(spec) == Some(name))
+                        })
+                    })
                 },
             );
         })
@@ -2806,17 +2806,6 @@ fn spawn_subagent_run(
                         {
                             return super::tool_search::run_tool_search(&deferred, call, true);
                         }
-                        // …a deferred call it guessed comes back with the
-                        // schema, as the lead's does…
-                        if let Some(missing) = deferred.missing_arguments(call) {
-                            return tools::ToolOutcome::error(missing);
-                        }
-                        // …one naming no tool on offer, the nearest names…
-                        if let Some(unknown) = deferred
-                            .unknown_tool(&call.name, |name| offered.iter().any(|own| own == name))
-                        {
-                            return tools::ToolOutcome::error(unknown);
-                        }
                         // …and its MCP calls ride the same live connections
                         // (docs/extensions/mcp.md).
                         if crate::mcp::is_mcp_tool(&call.name) {
@@ -2897,6 +2886,14 @@ fn spawn_subagent_run(
                     .as_ref()
                     .and_then(|registry| registry.session(id))
                     .map(|session| session.command)
+            },
+            // A call that can't run, answered before the hook and the gate,
+            // as the lead's is: a deferred one it guessed with the schema, one
+            // naming no tool on offer with the nearest names.
+            |call| {
+                deferred.missing_arguments(call).or_else(|| {
+                    deferred.unknown_tool(&call.name, |name| offered.iter().any(|own| own == name))
+                })
             },
         );
         // A summary that finished is billed, one still being written stopped:
@@ -2986,6 +2983,7 @@ fn spawn_agent_summary(
             |_, _| crate::permission::Approval::Allow,
             &NoHooks,
             &|_| None,
+            |_| None,
         );
         drop(tx);
         let mut stream = crate::compaction::SummaryStream::default();
@@ -5403,10 +5401,22 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         );
     }
 
+    /// A gate that refuses every call it would ask about, as a headless run's
+    /// does (docs/cli/headless.md *Permissions*): manual mode asks about an
+    /// MCP call, and nobody is there to answer.
+    fn refusing_gate() -> PermissionGate {
+        let gate = PermissionGate::new();
+        gate.set_mode(crate::permission::PermissionMode::Manual);
+        gate.set_unattended();
+        gate
+    }
+
     /// A model that calls a deferred tool it never loaded guesses the
     /// arguments; one it left out is answered with the schema, by the lead
     /// and by a fresh agent alike (docs/tools/tool-search.md *A deferred
-    /// tool called before it was loaded*).
+    /// tool called before it was loaded*) — before any hook or gate is asked
+    /// about a call that can't run: under a gate that refuses every call it
+    /// would ask about, the schema still comes back and the gate never saw it.
     #[cfg(unix)]
     #[test]
     fn a_deferred_tool_called_without_a_required_argument_is_answered_with_its_schema() {
@@ -5433,7 +5443,10 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             answered(&requests[1], "c1")
         };
         let (port, bodies) = sse_server_recording(guessed());
-        let backend = windowed_backend(port, Some(200)).with_mcp(manager.clone());
+        let gate = refusing_gate();
+        let backend = windowed_backend(port, Some(200))
+            .with_mcp(manager.clone())
+            .with_permissions(gate.clone());
         let (tx, _events) = tokio::sync::mpsc::unbounded_channel();
         backend
             .spawn(
@@ -5445,6 +5458,10 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             )
             .join()
             .expect("the turn");
+        assert!(
+            gate.take_unattended_refusals().is_empty(),
+            "the gate never saw it"
+        );
         let lead = schema_answer(bodies);
         assert!(
             lead.starts_with("Missing required argument for mcp__fix__echo: text.")
@@ -5455,7 +5472,8 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         let (agent_events, _agent_rx) = tokio::sync::mpsc::unbounded_channel();
         let backend = windowed_backend(port, Some(200))
             .with_agents(AgentRegistry::new(agent_events))
-            .with_mcp(manager);
+            .with_mcp(manager)
+            .with_permissions(gate.clone());
         let registry = backend.agents.clone().expect("agents attached");
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         run_agent_calls(
@@ -5467,13 +5485,18 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             &[],
             &[launch_call("a1", "explore", "Echo through the fix server.")],
         );
+        assert!(
+            gate.take_unattended_refusals().is_empty(),
+            "nor the agent's"
+        );
         assert_eq!(schema_answer(bodies), lead);
     }
 
     /// A `toolcall` naming no tool on offer is answered with the deferred
     /// names nearest it, by the lead and by a fresh agent alike, where it
     /// read only "unknown MCP tool" (docs/tools/tool-search.md
-    /// *`toolcall`*).
+    /// *`toolcall`*) — before any hook or gate is asked, as a guessed
+    /// argument is: a gate that refuses every call never sees it.
     #[cfg(unix)]
     #[test]
     fn a_toolcall_naming_no_tool_on_offer_is_answered_with_the_nearest_names() {
@@ -5500,7 +5523,10 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             answered(&requests[1], "c1")
         };
         let (port, bodies) = sse_server_recording(misspelt());
-        let backend = windowed_backend(port, Some(200)).with_mcp(manager.clone());
+        let gate = refusing_gate();
+        let backend = windowed_backend(port, Some(200))
+            .with_mcp(manager.clone())
+            .with_permissions(gate.clone());
         let (tx, _events) = tokio::sync::mpsc::unbounded_channel();
         backend
             .spawn(
@@ -5512,6 +5538,10 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             )
             .join()
             .expect("the turn");
+        assert!(
+            gate.take_unattended_refusals().is_empty(),
+            "the gate never saw it"
+        );
         let lead = answer(bodies);
         assert_eq!(
             lead,
@@ -5521,7 +5551,8 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         let (agent_events, _agent_rx) = tokio::sync::mpsc::unbounded_channel();
         let backend = windowed_backend(port, Some(200))
             .with_agents(AgentRegistry::new(agent_events))
-            .with_mcp(manager);
+            .with_mcp(manager)
+            .with_permissions(gate.clone());
         let registry = backend.agents.clone().expect("agents attached");
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         run_agent_calls(
@@ -5532,6 +5563,10 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             &CancelToken::new(),
             &[],
             &[launch_call("a1", "explore", "Echo through the fix server.")],
+        );
+        assert!(
+            gate.take_unattended_refusals().is_empty(),
+            "nor the agent's"
         );
         assert_eq!(answer(bodies), lead);
     }
