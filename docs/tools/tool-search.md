@@ -674,7 +674,9 @@ unless what they are built from does, and what is new goes at the frontier.
 - **A headless run** (`tests/headless.rs`): a server past the window's
   budget rides as `toolsearch`, `toolcall` and its tools' names, which
   close the reminder right after the server's instructions, and
-  `ALTER_ZERO_TOOL_SEARCH` sends every schema (`off`) or none (`on`).
+  `ALTER_ZERO_TOOL_SEARCH` sends every schema (`off`) or none (`on`). A
+  deferred tool is searched for and run through `toolcall` on a scripted
+  server, by the lead and by a fresh subagent from its own catalog.
 - **The row** (`smoke.sh` Phase 190): cycled against a stub provider, it
   changes the next request's `tools` and the reminder's listing at once.
 - **A window learned late** (`smoke.sh` Phase 191): a stub provider holds
