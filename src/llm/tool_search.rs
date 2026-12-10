@@ -1015,11 +1015,14 @@ const MESSAGES_FLOOR: (u32, u32) = (4, 5);
 /// The oldest GPT the Responses API serves a client-run tool search on.
 const RESPONSES_FLOOR: (u32, u32) = (5, 4);
 /// The words of a refusal that names one of tool search's own fields.
-const REFUSAL_FIELDS: [&str; 6] = [
-    "tool_reference",
-    "tool reference",
+/// What a refusal names, per wire: the fields and types its native request
+/// sends that the plain one doesn't, as an error spells them.
+const MESSAGES_REFUSALS: [&str; 3] = ["defer_loading", "tool_reference", "tool reference"];
+const RESPONSES_REFUSALS: [&str; 6] = [
     "defer_loading",
     "tool_search",
+    "tool_search_call",
+    "tool_search_output",
     "additional_tools",
     "namespace",
 ];
@@ -1169,16 +1172,59 @@ impl NativeLevels {
     }
 }
 
-/// Whether a provider's answer refuses one of tool search's own fields: a
-/// 400 or 422 whose body names one. Any other failure is not native
-/// loading's to answer.
+/// Whether a provider's answer refuses one of the fields `wire`'s native
+/// request sends: a 400 or 422 whose error names one as a word of its own —
+/// never inside a longer name, such as an MCP tool's. Any other failure is
+/// not native loading's to answer.
 #[must_use]
-pub fn is_native_refusal(status: u16, body: &str) -> bool {
+pub fn is_native_refusal(wire: NativeWire, status: u16, body: &str) -> bool {
     if !matches!(status, 400 | 422) {
         return false;
     }
-    let body = body.to_ascii_lowercase();
-    REFUSAL_FIELDS.iter().any(|field| body.contains(field))
+    let fields: &[&str] = match wire {
+        NativeWire::Messages => &MESSAGES_REFUSALS,
+        NativeWire::Responses => &RESPONSES_REFUSALS,
+    };
+    error_words(body).iter().any(|words| {
+        let words = words.to_ascii_lowercase();
+        fields.iter().any(|field| names_word(&words, field))
+    })
+}
+
+/// What an error body says of itself: the message and the parameter it
+/// blames, where it is a provider's JSON error, so a request a gateway
+/// echoes beside it is never read; else the whole body, a plain-text error.
+fn error_words(body: &str) -> Vec<String> {
+    #[derive(Deserialize)]
+    struct Body {
+        error: Option<Error>,
+        message: Option<String>,
+    }
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Error {
+        Said(String),
+        Fields {
+            message: Option<String>,
+            param: Option<String>,
+        },
+    }
+    let Ok(parsed) = serde_json::from_str::<Body>(body) else {
+        return vec![body.to_string()];
+    };
+    let words: Vec<String> = match parsed.error {
+        Some(Error::Said(message)) => vec![message],
+        Some(Error::Fields { message, param }) => message.into_iter().chain(param).collect(),
+        None => Vec::new(),
+    }
+    .into_iter()
+    .chain(parsed.message)
+    .collect();
+    if words.is_empty() {
+        vec![body.to_string()]
+    } else {
+        words
+    }
 }
 
 /// What one tool result loads on a native wire.
@@ -2722,30 +2768,80 @@ mod tests {
 
     #[test]
     fn a_refusal_names_a_tool_search_field() {
-        for (status, body) in [
+        use NativeWire::{Messages, Responses};
+        for (wire, status, body) in [
             (
+                Messages,
                 400,
                 r#"{"error":{"message":"Tool reference 'x' not found in available tools"}}"#,
             ),
-            (400, "tools.3.defer_loading: Extra inputs are not permitted"),
-            (400, "At least one tool must have defer_loading=false."),
             (
+                Messages,
+                400,
+                "tools.3.defer_loading: Extra inputs are not permitted",
+            ),
+            (
+                Messages,
+                400,
+                "At least one tool must have defer_loading=false.",
+            ),
+            (
+                Messages,
                 400,
                 "messages.2.content.0.tool_result.content.1: unknown type tool_reference",
             ),
-            (422, "Unsupported tool type: tool_search"),
-            (400, "Unknown input item type: additional_tools"),
-            (400, "function_call.namespace is not supported"),
+            (Responses, 422, "Unsupported tool type: tool_search"),
+            (Responses, 400, "Invalid value: 'tool_search_output'."),
+            (Responses, 400, "Unknown input item type: additional_tools"),
+            (Responses, 400, "function_call.namespace is not supported"),
+            (
+                Responses,
+                400,
+                r#"{"error":{"message":"Unknown parameter.","param":"input[3].namespace"}}"#,
+            ),
         ] {
-            assert!(is_native_refusal(status, body), "{status} {body}");
+            assert!(is_native_refusal(wire, status, body), "{status} {body}");
         }
-        for (status, body) in [
-            (400, "prompt is too long: 250000 tokens > 200000 maximum"),
-            (401, "tool_reference: invalid x-api-key"),
-            (429, "rate limited while loading defer_loading tools"),
-            (500, "tool_search exploded"),
+        for (wire, status, body) in [
+            (
+                Messages,
+                400,
+                "prompt is too long: 250000 tokens > 200000 maximum",
+            ),
+            (Messages, 401, "tool_reference: invalid x-api-key"),
+            (
+                Messages,
+                429,
+                "rate limited while loading defer_loading tools",
+            ),
+            (Responses, 500, "tool_search exploded"),
+            // A field inside a longer name is that name: an MCP tool's.
+            (
+                Responses,
+                400,
+                r#"{"error":{"message":"Invalid schema for function 'mcp__k8s__list_namespace'.","param":"tools[3].parameters"}}"#,
+            ),
+            (
+                Responses,
+                400,
+                "Invalid schema for function 'mcp__docs__tool_search_api'.",
+            ),
+            // A field this wire never sends refuses nothing of ours.
+            (Messages, 400, "namespace: field not permitted"),
+            (
+                Responses,
+                400,
+                "messages.1: tool_reference is not supported",
+            ),
+            // A gateway that echoes the request beside its error names our
+            // fields without refusing them.
+            (
+                Messages,
+                400,
+                r#"{"error":{"message":"prompt is too long"},"request":{"tools":[{"name":"x","defer_loading":true}]}}"#,
+            ),
         ] {
-            assert!(!is_native_refusal(status, body), "{status} {body}");
+            assert!(!is_native_refusal(wire, status, body), "{status} {body}");
         }
     }
 

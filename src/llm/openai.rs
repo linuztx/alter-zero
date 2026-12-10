@@ -746,7 +746,9 @@ impl OpenAiClient {
             };
             match (outcome, kept) {
                 (Err(LlmError::Api { status, body }), Some(kept))
-                    if tool_search::is_native_refusal(status, &body) =>
+                    if self.native_wire.is_some_and(|wire| {
+                        tool_search::is_native_refusal(wire, status, &body)
+                    }) =>
                 {
                     let down = level.after_refusal(had_follow_ups);
                     self.native_level.fetch_max(down.into(), Ordering::Relaxed);

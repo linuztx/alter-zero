@@ -265,10 +265,22 @@ A native row is a guess from the host and the model id
 tool search docs list, `chatgpt.com` or `api.openai.com` for `gpt-5.4` and
 later. A gateway in front of either, or a model served differently than its
 id says, can refuse what the guess sent. A request answered with a 400 or a
-422 whose body names one of tool search's own fields (`tool_reference`,
-`defer_loading`, `tool_search`, `additional_tools`, `namespace`;
-`tool_search::is_native_refusal`) is sent again at once, one level down
-(`tool_search::NativeLevel`):
+422 whose error names a field its wire's native request sends is sent again
+at once, one level down (`tool_search::NativeLevel`). The fields are
+`defer_loading` and `tool_reference` on Messages, and `defer_loading`,
+`tool_search` and its two items, `additional_tools` and `namespace` on
+Responses (`tool_search::is_native_refusal`). Three rules keep an unrelated
+400 from stepping a session down:
+
+- A field must be a word of its own: `namespace` inside an MCP tool's
+  `list_namespaces` doesn't count.
+- Only the wire's own fields count: a Messages error about a `namespace` is
+  someone else's.
+- Of a JSON error, only its message and the parameter it blames are read, so
+  a gateway that echoes the request beside a "prompt is too long" isn't
+  mistaken for a refusal.
+
+The levels:
 
 | level | a search loads | a parent's companions load |
 | --- | --- | --- |
