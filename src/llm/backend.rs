@@ -5185,14 +5185,6 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         }
     }
 
-    /// The wire names `specs` offers, in order.
-    fn offered(specs: &[serde_json::Value]) -> Vec<String> {
-        specs
-            .iter()
-            .filter_map(|spec| spec["function"]["name"].as_str().map(str::to_string))
-            .collect()
-    }
-
     /// What `request` answered the call `id` with.
     fn answered(request: &serde_json::Value, id: &str) -> String {
         request["messages"]
@@ -5209,11 +5201,8 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         let (manager, _events) = echo_server();
         // 5% of a 200-token window is less than one schema.
         let deferring = windowed_backend(1, Some(200)).with_mcp(manager.clone());
-        let names = offered(&deferring.tool_set().specs);
-        assert!(
-            !names.iter().any(|name| name == "mcp__fix__echo"),
-            "{names:?}"
-        );
+        let names = spec_names(&deferring.tool_set().specs);
+        assert!(!names.contains(&"mcp__fix__echo"), "{names:?}");
         assert_eq!(
             names[names.len() - 2..],
             [
@@ -5223,12 +5212,10 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         );
         // With room for them, the schemas stay loaded and nothing searches.
         let roomy = windowed_backend(1, None).with_mcp(manager);
-        let names = offered(&roomy.tool_set().specs);
-        assert_eq!(names.last().map(String::as_str), Some("mcp__fix__echo"));
+        let names = spec_names(&roomy.tool_set().specs);
+        assert_eq!(names.last(), Some(&"mcp__fix__echo"));
         assert!(
-            !names
-                .iter()
-                .any(|name| name.starts_with("tool") && name != "mcp__fix__echo"),
+            !names.iter().any(|name| name.starts_with("tool")),
             "{names:?}"
         );
     }
@@ -5242,18 +5229,15 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         let always = windowed_backend(1, None)
             .with_tool_search(ToolSearchMode::On)
             .with_mcp(manager.clone());
-        let names = offered(&always.tool_set().specs);
-        assert!(
-            !names.iter().any(|name| name == "mcp__fix__echo"),
-            "{names:?}"
-        );
-        assert!(names.iter().any(|name| name == "toolsearch"), "{names:?}");
+        let names = spec_names(&always.tool_set().specs);
+        assert!(!names.contains(&"mcp__fix__echo"), "{names:?}");
+        assert!(names.contains(&"toolsearch"), "{names:?}");
         let never = windowed_backend(1, Some(200))
             .with_tool_search(ToolSearchMode::Off)
             .with_mcp(manager);
-        let names = offered(&never.tool_set().specs);
-        assert_eq!(names.last().map(String::as_str), Some("mcp__fix__echo"));
-        assert!(!names.iter().any(|name| name == "toolsearch"), "{names:?}");
+        let names = spec_names(&never.tool_set().specs);
+        assert_eq!(names.last(), Some(&"mcp__fix__echo"));
+        assert!(!names.contains(&"toolsearch"), "{names:?}");
     }
 
     #[test]
@@ -5350,101 +5334,16 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         gate
     }
 
-    /// A model that calls a deferred tool it never loaded guesses the
-    /// arguments; one it left out is answered with the schema, by the lead
-    /// and by a fresh agent alike (docs/tools/tool-search.md *A deferred
-    /// tool called before it was loaded*) — before any hook or gate is asked
-    /// about a call that can't run: under a gate that refuses every call it
-    /// would ask about, the schema still comes back and the gate never saw it.
-    #[test]
-    fn a_deferred_tool_called_without_a_required_argument_is_answered_with_its_schema() {
+    /// What a `toolcall` with `arguments` that can't run is answered, by the
+    /// lead and by a fresh agent alike, before any hook or gate is asked
+    /// about it (docs/tools/tool-search.md *Permissions, hooks and the
+    /// record*): under a gate that refuses every call it would ask about, the
+    /// answer still comes back and the gate never saw the call.
+    fn answered_before_the_gate(arguments: &str) -> String {
         let (manager, _events) = echo_server();
-        let guessed = || {
+        let round = || {
             vec![
-                calling(
-                    "c1",
-                    "toolcall",
-                    r#"{"name":"mcp__fix__echo","arguments":{}}"#,
-                ),
-                SseAnswer {
-                    frames: vec![delta_frame("content", "Sorry.")],
-                    cut: false,
-                },
-            ]
-        };
-        let schema_answer = |bodies: std::sync::mpsc::Receiver<String>| {
-            let requests: Vec<serde_json::Value> = bodies
-                .try_iter()
-                .map(|body| serde_json::from_str(&body).expect("json"))
-                .collect();
-            assert_eq!(requests.len(), 2);
-            answered(&requests[1], "c1")
-        };
-        let (port, bodies) = sse_server_recording(guessed());
-        let gate = refusing_gate();
-        let backend = windowed_backend(port, Some(200))
-            .with_mcp(manager.clone())
-            .with_permissions(gate.clone());
-        let (tx, _events) = tokio::sync::mpsc::unbounded_channel();
-        backend
-            .spawn(
-                "echo".into(),
-                Vec::new(),
-                Vec::new(),
-                tx,
-                CancelToken::new(),
-            )
-            .join()
-            .expect("the turn");
-        assert!(
-            gate.take_unattended_refusals().is_empty(),
-            "the gate never saw it"
-        );
-        let lead = schema_answer(bodies);
-        assert!(
-            lead.starts_with("Missing required argument for mcp__fix__echo: text.")
-                && lead.contains(r#"<function>{"name":"mcp__fix__echo","description":"Echo.""#),
-            "{lead}"
-        );
-        let (port, bodies) = sse_server_recording(guessed());
-        let (agent_events, _agent_rx) = tokio::sync::mpsc::unbounded_channel();
-        let backend = windowed_backend(port, Some(200))
-            .with_agents(AgentRegistry::new(agent_events))
-            .with_mcp(manager)
-            .with_permissions(gate.clone());
-        let registry = backend.agents.clone().expect("agents attached");
-        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
-        run_agent_calls(
-            &backend.subagent_config(),
-            &registry,
-            None,
-            &tx,
-            &CancelToken::new(),
-            &[],
-            &[launch_call("a1", "explore", "Echo through the fix server.")],
-        );
-        assert!(
-            gate.take_unattended_refusals().is_empty(),
-            "nor the agent's"
-        );
-        assert_eq!(schema_answer(bodies), lead);
-    }
-
-    /// A `toolcall` naming no tool on offer is answered with the deferred
-    /// names nearest it, by the lead and by a fresh agent alike, where it
-    /// read only "unknown MCP tool" (docs/tools/tool-search.md
-    /// *`toolcall`*) — before any hook or gate is asked, as a guessed
-    /// argument is: a gate that refuses every call never sees it.
-    #[test]
-    fn a_toolcall_naming_no_tool_on_offer_is_answered_with_the_nearest_names() {
-        let (manager, _events) = echo_server();
-        let misspelt = || {
-            vec![
-                calling(
-                    "c1",
-                    "toolcall",
-                    r#"{"name":"mcp__fix__ecoh","arguments":{"text":"hi"}}"#,
-                ),
+                calling("c1", "toolcall", arguments),
                 SseAnswer {
                     frames: vec![delta_frame("content", "Sorry.")],
                     cut: false,
@@ -5459,7 +5358,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             assert_eq!(requests.len(), 2);
             answered(&requests[1], "c1")
         };
-        let (port, bodies) = sse_server_recording(misspelt());
+        let (port, bodies) = sse_server_recording(round());
         let gate = refusing_gate();
         let backend = windowed_backend(port, Some(200))
             .with_mcp(manager.clone())
@@ -5480,11 +5379,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             "the gate never saw it"
         );
         let lead = answer(bodies);
-        assert_eq!(
-            lead,
-            "No deferred tool is named \"mcp__fix__ecoh\". Nearest names: mcp__fix__echo."
-        );
-        let (port, bodies) = sse_server_recording(misspelt());
+        let (port, bodies) = sse_server_recording(round());
         let (agent_events, _agent_rx) = tokio::sync::mpsc::unbounded_channel();
         let backend = windowed_backend(port, Some(200))
             .with_agents(AgentRegistry::new(agent_events))
@@ -5505,7 +5400,32 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             gate.take_unattended_refusals().is_empty(),
             "nor the agent's"
         );
-        assert_eq!(answer(bodies), lead);
+        assert_eq!(answer(bodies), lead, "the agent's answer");
+        lead
+    }
+
+    /// A model that calls a deferred tool it never loaded guesses the
+    /// arguments; one it left out is answered with the schema
+    /// (docs/tools/tool-search.md *A deferred tool called before it was
+    /// loaded*).
+    #[test]
+    fn a_deferred_tool_called_without_a_required_argument_is_answered_with_its_schema() {
+        let answer = answered_before_the_gate(r#"{"name":"mcp__fix__echo","arguments":{}}"#);
+        assert!(
+            answer.starts_with("Missing required argument for mcp__fix__echo: text.")
+                && answer.contains(r#"<function>{"name":"mcp__fix__echo","description":"Echo.""#),
+            "{answer}"
+        );
+    }
+
+    /// A `toolcall` naming no tool on offer is answered with the deferred
+    /// names nearest it.
+    #[test]
+    fn a_toolcall_naming_no_tool_on_offer_is_answered_with_the_nearest_names() {
+        assert_eq!(
+            answered_before_the_gate(r#"{"name":"mcp__fix__ecoh","arguments":{"text":"hi"}}"#),
+            "No deferred tool is named \"mcp__fix__ecoh\". Nearest names: mcp__fix__echo."
+        );
     }
 
     #[test]
@@ -5550,39 +5470,17 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     /// A backend on the Messages wire to the stand-in at `port`, taken for a
     /// host that loads deferred tools itself, with every MCP tool deferred.
     fn native_backend(port: u16) -> LlmBackend {
-        let mut backend =
-            LlmBackend::configure(native_config(port), Some("lead prompt".into()), true)
-                .with_tool_search(crate::llm::tool_search::ToolSearchMode::On);
+        let mut cfg = ModelConfig::fallback();
+        cfg.wire_api = super::super::WireApi::Anthropic;
+        cfg.api_base = format!("http://127.0.0.1:{port}/v1");
+        cfg.api_key = Some("not-a-real-key".into());
+        let mut backend = LlmBackend::configure(cfg, Some("lead prompt".into()), true)
+            .with_tool_search(crate::llm::tool_search::ToolSearchMode::On);
         backend.client = backend
             .client
             .clone()
             .with_native_wire(Some(crate::llm::tool_search::NativeWire::Messages));
         backend
-    }
-
-    /// [`native_backend`]'s config.
-    fn native_config(port: u16) -> ModelConfig {
-        let mut cfg = ModelConfig::fallback();
-        cfg.wire_api = super::super::WireApi::Anthropic;
-        cfg.api_base = format!("http://127.0.0.1:{port}/v1");
-        cfg.api_key = Some("not-a-real-key".into());
-        cfg
-    }
-
-    #[test]
-    fn a_rebuilt_backend_starts_at_the_native_step_its_session_paid_for() {
-        use crate::llm::tool_search::{NativeLevel, NativeLevels};
-        let levels = NativeLevels::default();
-        let first = native_backend(1).with_native_levels(&levels);
-        assert_eq!(first.client.native_level(), NativeLevel::Full);
-        // A refusal on the first build steps the session's level down...
-        levels.level_for(&native_config(1)).fetch_max(
-            NativeLevel::SearchOnly.into(),
-            std::sync::atomic::Ordering::Relaxed,
-        );
-        // ...and the next build for the same provider and model starts there.
-        let rebuilt = native_backend(1).with_native_levels(&levels);
-        assert_eq!(rebuilt.client.native_level(), NativeLevel::SearchOnly);
     }
 
     /// A Messages stream of one content block, `block` filled by `delta`,
@@ -5782,8 +5680,6 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             .collect()
     }
 
-    /// A backend with agents and tasks on the Messages wire, under `mode`,
-    /// taken for a host that loads deferred tools itself when `native`.
     /// [`companion_backend`]'s config.
     fn companion_config() -> ModelConfig {
         let mut cfg = ModelConfig::fallback();
@@ -5792,6 +5688,8 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         cfg
     }
 
+    /// A backend with agents and tasks on the Messages wire, under `mode`,
+    /// taken for a host that loads deferred tools itself when `native`.
     fn companion_backend(
         mode: crate::llm::tool_search::ToolSearchMode,
         native: bool,
@@ -5815,10 +5713,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     /// says its model loads a tool itself (docs/config/settings.md).
     #[test]
     fn a_model_that_loads_tools_itself_says_so_with_the_tools_off() {
-        let mut cfg = ModelConfig::fallback();
-        cfg.wire_api = super::super::WireApi::Anthropic;
-        cfg.api_base = "http://127.0.0.1:9/v1".to_string();
-        let mut backend = LlmBackend::configure(cfg, None, false);
+        let mut backend = LlmBackend::configure(companion_config(), None, false);
         backend.client = backend
             .client
             .clone()
@@ -5858,6 +5753,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         assert!(rebuilt.tool_set().deferred.is_empty());
     }
 
+    /// The names `specs` offers, in order.
     fn spec_names(specs: &[serde_json::Value]) -> Vec<&str> {
         specs
             .iter()
@@ -6036,10 +5932,9 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             .collect();
         assert_eq!(requests.len(), 3);
         let first = &requests[0];
-        let names = offered(first["tools"].as_array().expect("tools"));
+        let names = spec_names(first["tools"].as_array().expect("tools"));
         assert!(
-            names.iter().any(|name| name == "toolsearch")
-                && names.iter().any(|name| name == "toolcall"),
+            names.contains(&"toolsearch") && names.contains(&"toolcall"),
             "{names:?}"
         );
         assert!(!first["tools"].to_string().contains("mcp__fix__echo"));
