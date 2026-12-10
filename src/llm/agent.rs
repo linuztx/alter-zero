@@ -913,17 +913,14 @@ pub fn run_agent(
                         results.push((call.id.clone(), result));
                         continue;
                     }
-                    // A call that can't run: a `toolcall` still wrapped,
-                    // which couldn't be unwrapped (it names no tool it may
-                    // call, or carries arguments that are no object), or a
-                    // call `precheck` answers (a deferred tool called without
-                    // an argument its schema requires, a name on offer
-                    // nowhere). Nothing to hook, gate or run, so it is
-                    // answered with why before anyone is asked about it, the
-                    // cell and the result one line, as a call over the
-                    // ceiling is (docs/tools/tool-search.md).
+                    // A call that can't run — a `toolcall` still wrapped
+                    // because the unwrap above failed, or one `precheck`
+                    // answers — is answered with why before any hook or gate
+                    // is asked about it, the cell and the result one line, as
+                    // a call over the ceiling is (docs/tools/tool-search.md
+                    // *Permissions, hooks and the record*).
                     let unrunnable = if call.name == TOOL_CALL_TOOL_NAME {
-                        Some(unwrap_tool_call(call).err().unwrap_or_default())
+                        unwrap_tool_call(call).err()
                     } else {
                         precheck(call)
                     };
