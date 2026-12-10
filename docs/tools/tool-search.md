@@ -1,29 +1,9 @@
 # Tool search — deferred tools, loaded when the model needs them
 
-**Status: being built.** The pure core is in `src/llm/tool_search.rs`: the
-catalog, the query and its ranking, the listing and its budget, the deferral
-threshold, the two specs, the search call and the `toolcall` unwrap. The
-lead's MCP tools defer past the budget. On the two wires that load a
-deferred tool themselves, Anthropic's Messages and OpenAI's Responses for the
-models *Per wire* names, the request sends them for the API to load, a
-search's result loads them, and the model calls one by its own name; a wire
-that refuses steps down (*When a wire refuses*). Everywhere else
-`toolsearch` answers with the schemas as text, a call goes through
-`toolcall`, and the agent loop unwraps it, the record replaying it wrapped
-(*Permissions, hooks and the record*). A fork searches the lead's catalog.
-The reminder lists what deferred (*The listing*), for now re-rendered with
-its sibling sections, and `/context` counts the listing in its **MCP
-tools** row (*On screen*). A fresh subagent splits its own allowed MCP
-tools the same way (*Lifecycle*), and the offline demo plays a search
-(*Testing*), and the **Tool search** row picks `auto`, `on` or `off`
-(*When tools defer*). On the two native wires the built-in companions
-defer too, each family loaded by the result that makes it usable
-(*Built-in tools*). Still to come: the frozen listing and its notes, and
-`mcp.json`'s `defer`.
-The rest of the page records the design chosen after comparing four
-harnesses' deferred tools (*How the harnesses do it*). Each of the *Open
-questions* is settled by a live request before the code that depends on it
-lands, and the page becomes the feature's reference as the code does.
+**Not built yet:** the frozen listing and its notes (*The listing*),
+`mcp.json`'s per-server `defer` (*When tools defer*), and on screen the
+`/mcp` page's deferral line and the `toolsearch` cell folding into its
+group (*On screen*).
 
 Every request carries every offered tool's full schema
 (`LlmBackend::assemble_tool_set`), so a session with big MCP servers pays for
@@ -39,23 +19,30 @@ parent's own result, at the moment they become usable.
 
 One request's tokens:
 
-| the session offers | today | MCP tools deferred | the companions too |
+| the session offers | nothing deferred | MCP tools deferred | the companions too |
 | --- | --- | --- | --- |
-| the built-in tools alone | 3,448 | 3,448 (nothing to defer) | 2,353 (−32%) |
-| and 133 MCP tools, on the Anthropic or Responses wire | 21,961 | 4,253 (−81%) | 2,925 (−87%) |
-| and 133 MCP tools, on a generic wire | 21,961 | 4,340 (−80%) | 4,340 (the companions stay loaded) |
+| the built-in tools alone | 3,491 | 3,491 (nothing to defer) | 2,586 (−26%) |
+| and 133 MCP tools, on the Anthropic or Responses wire | 22,002 | 4,232 (−81%) | 3,178 (−86%) |
+| and 133 MCP tools, on a generic wire | 22,002 | 4,304 (−80%) | 4,304 (the companions stay loaded) |
 
-Measured on alter-zero built from this repository (`3401938`), its requests
-captured by a loopback stand-in, as o200k token counts of each request's
-compact JSON, with 133 GitHub- and Linear-style MCP tools. The figures count
-what the model reads: on Anthropic the deferred definitions still travel in
-`tools`, outside the prompt until loaded. A provider's own count differs with
-its tokenizer and template; the proportions hold.
+Measured on `alter-zero -p` built at `d63a94e`, with 133 GitHub- and
+Linear-style MCP tools, as o200k token counts of each request body. A
+loopback stand-in captured the generic wire's requests with **Tool search**
+`off` and `on`. The native rows are the generic request without `toolcall`;
+for the companions, without their ten schemas and with a `builtin` line in
+the listing (and, with no MCP tools, with `toolsearch` and the listing's
+header too). The figures count what the model reads: on Anthropic the
+deferred definitions still travel in `tools`, outside the prompt until
+loaded. A provider's own count differs with its tokenizer and template; the
+proportions hold. A run with someone to answer also offers
+`askuserquestion`, 443 tokens more in every column.
 
 - The MCP schemas are 18,513 tokens, 84% of that request. On a 32k-token
   local model they fill 56% of the window before the first message; the
-  listing and the two tools that replace them fill 2.7%.
-- Of the 2,812 tokens of built-in schemas, the companions are 1,362 (48%).
+  listing and the two tools that replace them fill 2.5%.
+- Of the 2,769 tokens of built-in schemas, the companions are 1,096 (40%).
+  With no MCP tools, `toolsearch` and a one-line listing (181 tokens) come
+  in with their deferral.
 - The price: the first use of a deferred MCP tool costs one more model round
   (its `toolsearch`), and on a generic wire its calls go through `toolcall`.
 - Loading a companion costs no round at all.
@@ -69,8 +56,7 @@ its tokenizer and template; the proportions hold.
 | opencode | nothing: one `execute` tool runs JavaScript with a `search()` global | `search()` in the script, field-weighted BM25 | from the script | all |
 | Claude Code | its name, in a system reminder | `ToolSearch`: `select:` names, keywords, `+term` | directly (`tool_reference`) | Anthropic |
 
-Ranked for a port to alter-zero: **Hermes**, then codex, then opencode.
-Only Hermes both works on every wire alter-zero speaks and keeps every call
+Only Hermes's both works on every wire alter-zero speaks and keeps every call
 visible to the permission gate and the hooks as the tool it really is.
 codex's is the cleanest where it applies, but it applies on one wire of five.
 opencode's puts every call inside a script the model writes, so a call is no
@@ -114,32 +100,32 @@ The following tools are deferred: their schemas are not loaded. Call
 toolsearch with "select:<name>[,<name>…]" or keywords to load one before
 calling it. An MCP tool's full name is mcp__<server>__<tool>.
 
-builtin: bashsend, bashwait, bashkill, bashlist, agentsend, agentoutput, …
+builtin: agentkill, agentlist, agentoutput, agentsend, bashkill, bashlist, …
 github: add_issue_comment, create_issue, create_pull_request, get_file_contents, …
 linear: create_issue, list_issues, update_issue, …
 ```
 
-- **Size.** About 4 tokens a name: 133 MCP tools list in 628 tokens.
+- **Size.** About 4 tokens a name: 133 MCP tools list in 625 tokens.
 - **Budget.** The listing gets the smaller of 4,000 tokens and 5% of the
   context window (Hermes's budget). When the names don't fit, the largest
   server shrinks to one line, its name, tool count and a search hint
   (`github: 98 tools — toolsearch "+github …"`). Then the next largest
   shrinks, and so on until the listing fits.
-- **Built so far: re-rendered with its siblings.** `Session::sync_listings`
-  reads the section from the backend that left the tools out
+- **Re-rendered with its siblings.** `Session::sync_listings` reads the
+  section from the backend that left the tools out
   (`ReplySource::deferred_tool_listing`), so it names exactly what the
   request lacks, and renders it again whenever it renders the skills, the
   agent types and the servers' instructions. A server that connects
   mid-session rewrites the prefix from the reminder on, as its
-  instructions, and before tool search its schemas, already did. The two
-  rules below are still to come.
-- **Frozen.** The section is rendered when the session's first request is
-  built. It is re-rendered only where the prefix is rebuilt anyway:
-  compaction, `/clear`, `/resume`, a model switch.
-- **Later changes ride a note.** A server connecting after the first request,
-  a `tools/list_changed` or a server going away appends one note to `history`
-  at the frontier, wrapped in a `<system-reminder>`, the shape a hook's
-  additional context already takes (`docs/extensions/hooks.md`). It reads
+  instructions, and before tool search its schemas, already did.
+- **Frozen (not built yet).** The section is rendered when the session's
+  first request is built. It is re-rendered only where the prefix is rebuilt
+  anyway: compaction, `/clear`, `/resume`, a model switch.
+- **Later changes ride a note (not built yet).** A server connecting after
+  the first request, a `tools/list_changed` or a server going away appends
+  one note to `history` at the frontier, wrapped in a `<system-reminder>`,
+  the shape a hook's additional context already takes
+  (`docs/extensions/hooks.md`). It reads
   `Deferred tools now available: github: create_gist, …` or
   `No longer available: …`.
   - The summarizer never reads the note (`reminder::is_reminder`).
@@ -221,6 +207,9 @@ error, so the schema's `required` list would refuse calls that run.
     requires it: a reference to a tool missing from `tools` is a 400.
   - At least one tool must stay loaded, and `toolsearch` itself never defers.
   - The API takes up to 10,000 deferred tools.
+  - The feature is generally available and takes no beta header, so this
+    wire keeps `anthropic-version: 2023-06-01` (`providers.toml`); a version
+    that refused it would step down (*When a wire refuses*).
   - A search's result is its references alone, the shape the docs show.
     When it loads nothing here, it is its answer in this wire's words
     (*A search's answer, natively*). So a note on a name it missed reaches
@@ -333,7 +322,7 @@ The levels:
   MCP change, a `/model` switch or a setting brings.
   - If the session defers, a server that connects later is deferred as well:
     more schemas only grow the count, so they never touch the cached `tools`.
-  - If it doesn't, the server is loaded as today, and the rebuild its
+  - If it doesn't, the server's tools are loaded whole, and the rebuild its
     connection brings checks again.
   - A window learned after the build rebuilds the backend under `auto`:
     MCP servers often connect before the startup probe hears back, so their
@@ -342,8 +331,8 @@ The levels:
     `ALTER_ZERO_CONTEXT_WINDOW` pin, `on` and `off` never re-split, and a
     window gone unknown keeps the split it had.
 
-**A server can pin its choice** in `mcp.json` (still to come: today the
-budget and the row decide for every server):
+**A server can pin its choice** in `mcp.json` (not built yet: the budget
+and the row decide for every server):
 
 - `"defer": false` keeps its tools loaded, whatever the budget says. Use it
   for a server the session uses every turn: the tool search guide's advice is
@@ -362,7 +351,7 @@ budget and the row decide for every server):
 
 - `auto` follows the rules above.
 - `on` defers every MCP tool.
-- `off` defers nothing, which is today's request.
+- `off` defers nothing.
 
 It is seeded from `ALTER_ZERO_TOOL_SEARCH` (`auto`, or a switch's on and off
 words) and is unavailable while no MCP server is declared and the model
@@ -372,7 +361,7 @@ defer, the **MCP** row's rule. With **Tools** off it stays available,
 as **Skills** and **Image generation** do: nothing is offered, and its value
 waits. Changing it rebuilds the backend, so the next request's `tools`
 changes once. That is a prefix rewrite the user asked for, like `/model`
-(built: `ToolSearchMode`, `LlmBackend::with_tool_search`).
+(`ToolSearchMode`, `LlmBackend::with_tool_search`).
 
 **The built-in companions** defer whenever the row isn't `off` and the wire
 loads them for free (*Built-in tools*). They never count toward the budget:
@@ -380,12 +369,12 @@ it decides for the MCP tools alone.
 
 ## Built-in tools: the companions defer, the core does not
 
-Of the 2,812 tokens of built-in schemas, 1,112 are the ten companions:
+Of the 2,769 tokens of built-in schemas, 1,096 are the ten companions:
 
 | family | parent | companions | tokens | usable once |
 | --- | --- | --- | --- | --- |
-| bash (`docs/tools/bash-tools.md`) | `bash` | `bashsend`, `bashwait`, `bashkill`, `bashlist` | 537 | a `bash` result names a session: `Running (session N…)`, or a `wait: 0` start |
-| agent (`docs/agents/agent-tools.md`) | `agent` | `agentsend`, `agentoutput`, `agentkill`, `agentlist` | 408 | an `agent` result names an agent's id: every launch, every foreground result |
+| bash (`docs/tools/bash-tools.md`) | `bash` | `bashsend`, `bashwait`, `bashkill`, `bashlist` | 527 | a `bash` result names a session: `Running (session N…)`, or a `wait: 0` start |
+| agent (`docs/agents/agent-tools.md`) | `agent` | `agentsend`, `agentoutput`, `agentkill`, `agentlist` | 402 | an `agent` result names an agent's id: every launch, every foreground result |
 | tasks (`docs/tools/task-tools.md`) | `taskcreate`, `taskupdate` | `taskget`, `tasklist` | 167 | a task exists: either has answered |
 
 None of them can do anything before its parent has run: there is no session
@@ -441,21 +430,16 @@ usable.
   (below). There the companions stay loaded until an A/B on that wire says
   otherwise.
 
-**What it saves.** After MCP deferral the companions are about a quarter of
-the request (4,253 → 3,173 tokens). When nothing else defers, `toolsearch`,
-the listing's header and its `builtin` line ride along for them (264
-tokens), and the saving is about 850 tokens a request (3,448 → 2,600).
-
 **`imagegen` defers too** (277 tokens, offered with a ChatGPT sign-in), a
 family of one. It is loaded by the result of the built-in `imagegen` skill,
 which teaches it and is listed whenever the tool is offered, or by
 `select:imagegen`.
 
 **The core stays loaded**: `bash`, `read`, `write`, `edit`, `agent`,
-`taskcreate`, `taskupdate`, `skill` and `askuserquestion`, 2,155 tokens
-together. The model
-has to reach for these unprompted, and a tool it can't see is one it forgets
-or pays a search for:
+`taskcreate`, `taskupdate` and `skill`, 1,673 tokens together, and
+`askuserquestion`'s 443 wherever someone can answer it. The model has to
+reach for these unprompted, and a tool it can't see is one it forgets or
+pays a search for:
 
 - **Hermes's A/B of deferring its built-ins behind search.**
   - Gains: 7–23% fewer tokens a task.
@@ -496,6 +480,9 @@ unless what they are built from does, and what is new goes at the frontier.
 - **Loaded definitions are part of the conversation.** A replay must send
   them again exactly where they were, which the results' own text makes
   derivable (*Lifecycle*).
+- **On Anthropic, deferred tools are left out of the cached prefix** (the
+  tool search docs), so a deferred tool that joins `tools` leaves the cached
+  `tools` as they were.
 - **On Anthropic, no `cache_control` on a deferred tool.** The API refuses one
   with a 400. This wire's breakpoints are on the system block and two
   messages (`anthropic::apply_cache_breakpoints`), never on a tool, and they
@@ -593,10 +580,12 @@ unless what they are built from does, and what is new goes at the frontier.
 - **`/resume`** derives from the record, so a resumed session has what it
   had loaded.
 - **The Esc-Esc backtrack** truncates history, and the loads go with it.
-- **A list change** appends a note (*The listing*). A loaded tool whose server
-  dropped it answers that it is gone.
+- **A list change** rebuilds the backend, and the listing with it; the note
+  that would carry it without a rebuild is not built yet (*The listing*). A
+  call to a tool whose server dropped it reads `unknown MCP tool`, or the
+  nearest deferred names (*The prompt cache*).
 - **Subagents** get the same split over their allowlist
-  (`subagent_tool_specs`, built).
+  (`subagent_tool_specs`).
   - A fresh agent's allowed MCP tools defer against the lead's window when
     its type runs on the lead's model, and against the 10,000-token cap
     alone when its type pins another model, whose window the session never
@@ -619,16 +608,16 @@ unless what they are built from does, and what is new goes at the frontier.
 - **A `toolsearch` cell** is built from the `skill` cell, its sibling:
   `● ToolSearch(github pull request)` over
   `⎿  Loaded 2 tools: create_pull_request, get_pull_request`, while the
-  schemas it loaded reach only the model and Ctrl+D (built). For now it
-  stands on its own in every view, as the `skill` cell does; folding it,
-  without **Verbose output**, into its group's line as `loaded 2 tools` is
-  still to come (`docs/tools/tool-groups.md`).
+  schemas it loaded reach only the model and Ctrl+D. It stands on its own in
+  every view, as the `skill` cell does; folding it into its group's line as
+  `loaded 2 tools`, without **Verbose output**, is not built yet
+  (`docs/tools/tool-groups.md`).
 - **A parent's loads are silent.** They are part of the result that the
   parent's cell already shows.
 - **A `toolcall` cell** is the unwrapped tool's own cell
   (`● Github - create_issue (MCP)(title: "…")`). Nothing on screen says the
   call came wrapped.
-- **`/context`** (`docs/context/context-usage.md`, built):
+- **`/context`** (`docs/context/context-usage.md`):
   - the listing and the loaded schemas count in the **MCP tools** row, which
     counts the loaded and the deferred tools alike; one part per server
     says how many of its tools it holds, `deferred` after the count where
@@ -637,30 +626,29 @@ unless what they are built from does, and what is new goes at the frontier.
     `builtin · 10 tools deferred` part, and so does the whole section when
     it lists no server;
   - `toolsearch` and `toolcall` count under **System tools**.
-- **`/mcp`'s server page** says whether its tools are deferred and why, for
-  example `deferred: 18.5k tokens of schemas is over 5% of the window`.
-- **The TUI design guide** gets the new cell's row in the same commit as the
-  cell (`docs/architecture/tui-design.md`).
+- **`/mcp`'s server page (not built yet)** says whether its tools are
+  deferred and why, for example
+  `deferred: 18.5k tokens of schemas is over 5% of the window`.
 
 ## Where it plugs in
 
 | what | where |
 | --- | --- |
-| the catalog of deferred specs, BM25 ranking, `select:` and `+word`, the listing and its budget, the two specs, the unwrap | `src/llm/tool_search.rs` (built) |
-| the split into loaded and deferred | `tool_search::defer_mcp`, through `split_for_search`, which `LlmBackend::assemble_tool_set` calls for the lead and `subagent_tool_specs` for a fresh agent's launch, briefing and `/context` count (`src/llm/backend.rs`, built) |
-| routing a `toolsearch` call | `tool_search::run_tool_search`, beside `is_skill_tool` and `is_mcp_tool` in the lead's and the subagent's execute closures, a fresh agent's over its own catalog and a fork's over `SubagentConfig::lead_deferred` (`src/llm/backend.rs`, built) |
-| unwrapping `toolcall` | `llm::agent::run_agent`, before `hooks.pre_tool_use` (built) |
-| answering a call that can't run | the `precheck` the lead's and the subagent's `run_agent` calls pass (`Catalog::missing_arguments`, then `Catalog::unknown_tool`), asked by `llm::agent::run_agent` after the unwrap and before `hooks.pre_tool_use` (`src/llm/backend.rs`, built) |
-| a call's `via_toolcall` | `RoundCall` (`src/stream/event.rs`), stamped on `ToolCall` by `App::start_tool_batch` and `AgentRun`, replayed by `context::record_calls`, kept by `session::ToolRecord` (built) |
-| a result's loads | derived as each request is built: `tool_search::native_loads` over its messages, through `NativeRender::derive` in `OpenAiClient::stream_chat` (`src/llm/openai.rs`, built) |
-| the native wire and its level | `tool_search::native_wire`, `tool_search::NativeLevel` and `tool_search::is_native_refusal`, held by `OpenAiClient`; the session's `tool_search::NativeLevels`, which `ModelSession` hands every build through `LlmBackend::with_native_levels`; each client gets its catalog through `OpenAiClient::with_deferred`, the lead's, a fork's and a fresh agent's alike (built) |
-| a parent naming its companions | the bash and agent executors' results and the `imagegen` skill's, read by `tool_search::native_loads` through `tool_search::FAMILIES`; a task tool's result loads its family unread (built) |
-| deferring the companions | `tool_search::defer_companions`, through `split_for_search`, where `OpenAiClient::loads_companions_natively` says the model loads a tool itself; `OpenAiClient::offered_tools` sends them whole one step down (built) |
-| the wires | `anthropic::build_native_payload`: `defer_loading` on the deferred tools and `tool_reference` blocks in a loading result; `responses::build_native_payload`: the `tool_search` declaration and the `tool_search_call`, `tool_search_output` and `additional_tools` items; the chat wires take only the two specs (built) |
-| `/context`'s count | `context_usage::breakdown`, which cuts the section at `tool_search::LISTING_HEADER`, found from the end, only where `tool_search::listed_groups` reads it back whole (built) |
-| the listing section | `LlmBackend::deferred_tool_listing` (a `ReplySource` method), composed into the reminder by `Session::sync_listings` (`src/tui/models.rs`), after `mcp::instructions_section` (built) |
-| the row | `SettingKey::ToolSearch` and `SessionSettings::tool_search` (`src/settings.rs`), seeded by `tui::config::apply_setting_overrides`, applied by `ModelSession::set_tool_search` and read by `tool_search::defer_mcp` (built) |
-| `defer` | `src/mcp/config.rs` (still to come) |
+| the catalog of deferred specs, BM25 ranking, `select:` and `+word`, the listing and its budget, the two specs, the unwrap | `src/llm/tool_search.rs` |
+| the split into loaded and deferred | `tool_search::defer_mcp`, through `split_for_search`, which `LlmBackend::assemble_tool_set` calls for the lead and `subagent_tool_specs` for a fresh agent's launch, briefing and `/context` count (`src/llm/backend.rs`) |
+| routing a `toolsearch` call | `tool_search::run_tool_search`, beside `is_skill_tool` and `is_mcp_tool` in the lead's and the subagent's execute closures, a fresh agent's over its own catalog and a fork's over `SubagentConfig::lead_deferred` (`src/llm/backend.rs`) |
+| unwrapping `toolcall` | `llm::agent::run_agent`, before `hooks.pre_tool_use` |
+| answering a call that can't run | the `precheck` the lead's and the subagent's `run_agent` calls pass (`Catalog::missing_arguments`, then `Catalog::unknown_tool`), asked by `llm::agent::run_agent` after the unwrap and before `hooks.pre_tool_use` (`src/llm/backend.rs`) |
+| a call's `via_toolcall` | `RoundCall` (`src/stream/event.rs`), stamped on `ToolCall` by `App::start_tool_batch` and `AgentRun`, replayed by `context::record_calls`, kept by `session::ToolRecord` |
+| a result's loads | derived as each request is built: `tool_search::native_loads` over its messages, through `NativeRender::derive` in `OpenAiClient::stream_chat` (`src/llm/openai.rs`) |
+| the native wire and its level | `tool_search::native_wire`, `tool_search::NativeLevel` and `tool_search::is_native_refusal`, held by `OpenAiClient`; the session's `tool_search::NativeLevels`, which `ModelSession` hands every build through `LlmBackend::with_native_levels`; each client gets its catalog through `OpenAiClient::with_deferred`, the lead's, a fork's and a fresh agent's alike |
+| a parent naming its companions | the bash and agent executors' results and the `imagegen` skill's, read by `tool_search::native_loads` through `tool_search::FAMILIES`; a task tool's result loads its family unread |
+| deferring the companions | `tool_search::defer_companions`, through `split_for_search`, where `OpenAiClient::loads_companions_natively` says the model loads a tool itself; `OpenAiClient::offered_tools` sends them whole one step down |
+| the wires | `anthropic::build_native_payload`: `defer_loading` on the deferred tools and `tool_reference` blocks in a loading result; `responses::build_native_payload`: the `tool_search` declaration and the `tool_search_call`, `tool_search_output` and `additional_tools` items; the chat wires take only the two specs |
+| `/context`'s count | `context_usage::breakdown`, which cuts the section at `tool_search::LISTING_HEADER`, found from the end, only where `tool_search::listed_groups` reads it back whole |
+| the listing section | `LlmBackend::deferred_tool_listing` (a `ReplySource` method), composed into the reminder by `Session::sync_listings` (`src/tui/models.rs`), after `mcp::instructions_section` |
+| the row | `SettingKey::ToolSearch` and `SessionSettings::tool_search` (`src/settings.rs`), seeded by `tui::config::apply_setting_overrides`, applied by `ModelSession::set_tool_search` and read by `tool_search::defer_mcp` |
+| `defer` | `src/mcp/config.rs` (not built yet) |
 
 ## Testing
 
@@ -678,8 +666,9 @@ unless what they are built from does, and what is new goes at the frontier.
     never sees them, for the lead and a fresh agent (`llm::backend`'s tests);
   - the flag stamped by the batch announcement, in the main view and a
     subagent's, replayed wrapped, and on the rollout's line only when set;
-  - `loads` derived across compaction, backtrack and resume;
-  - the request's estimated size for the 133-tool catalog, pinned;
+  - the loads derived from a request's messages alone: what a search's
+    answer named, the companions a wrapped call's result names, and nothing
+    for a wrapped call the loop refused or a tool no longer deferred;
   - a family loaded whole by the result that names one of it, and the
     task family by any task result;
   - one step down, a companion neither deferred, referenced nor called in
@@ -708,21 +697,21 @@ unless what they are built from does, and what is new goes at the frontier.
   references and replays what a search loaded; a refusal steps one level
   down and the next request starts there; the lead, a fork and a fresh agent
   each send their own deferred tools to load and offer no `toolcall`.
-- **Wire tests, still to come** (`tests/wire_history.rs`, the loopback
+- **Wire tests, not built yet** (`tests/wire_history.rs`, the loopback
   stand-in), on each wire:
   - a deferred MCP tool is searched, loaded and called;
   - a `bash` call leaves a session and `bashsend` is then called;
   - the next turn's request carries each load where the provider saw it,
     with the prefix byte-identical.
-- **The offline demo** (built): the `tool-search` scenario searches six
+- **The offline demo**: the `tool-search` scenario searches six
   deferred tools through the real `run_tool_search` and loads two
   (`docs/testing/dummy-backend.md`), and `smoke.sh` Phase 189 checks that
   the cell shows the loaded names while the schemas reach only Ctrl+D. It
   calls neither: the demo has no server to answer.
-- **Live tests, `#[ignore]`d, still to come:** one per open question below,
+- **Live tests, `#[ignore]`d, not built yet:** one per open question below,
   each a request against the real API.
-- **An A/B in Hermes's shape, still to come,** before the companions defer
-  on a generic wire.
+- **An A/B in Hermes's shape, not run yet,** before the companions defer on
+  a generic wire.
 
 ## Open questions
 
@@ -732,27 +721,19 @@ unless what they are built from does, and what is new goes at the frontier.
    - If they can't mix, the companions stay loaded on Anthropic, and a
      `toolsearch` result carries references alone, the cell keeping its
      summary.
-2. **Anthropic: does the feature need a newer `anthropic-version` or a beta
-   header?** Settled by the docs: tool search is generally available and
-   takes no beta header. This wire keeps `2023-06-01` (`providers.toml`); a
-   version that turned out to refuse it would step down (*When a wire
-   refuses*).
-3. **Anthropic: does a change to deferred entries in `tools` invalidate the
-   cache?** Settled by the docs: deferred tools are left out of the cached
-   prefix, so a server connecting later costs nothing.
-4. **Responses: which models and endpoints take `tool_search` and
+2. **Responses: which models and endpoints take `tool_search` and
    `additional_tools`?**
    - The question covers the ChatGPT sign-in's endpoint, where codex sends
      `tool_search`.
    - It also covers the stateless replay this wire uses (`store: false`,
      every item sent again).
-5. **The generic wires: do small models use `toolcall` reliably?** The A/B
+3. **The generic wires: do small models use `toolcall` reliably?** The A/B
    compares a small local model calling the companions through `toolcall`
    with calling them directly, by Hermes's measures: turns, wall time and
    success.
-6. **What does each provider do with a call to a deferred tool that was never
+4. **What does each provider do with a call to a deferred tool that was never
    loaded?**
-7. **Responses: is a loaded tool called in the `functions` namespace?**
+5. **Responses: is a loaded tool called in the `functions` namespace?**
    - codex declares what a search loaded inside a `functions` namespace and
      reads the call's `namespace` back, as this wire does
      (`tool_search::LOADED_NAMESPACE`).
