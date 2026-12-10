@@ -171,7 +171,8 @@ linear: create_issue, list_issues, update_issue, …
   in one line what it loaded.
 - A name `select:` doesn't know is answered with the nearest names, the
   tools its words rank highest; a keyword search that loads nothing points
-  back at the listing.
+  back at the listing. On Anthropic a note beside a load is dropped
+  (*Per wire*).
 - Nothing runs, so nothing asks permission: the `skill` tool's rule.
 
 The wire name is one lowercase word and the cell's name is CamelCase
@@ -219,10 +220,17 @@ schema's `required` list would refuse calls that run.
     requires it: a reference to a tool missing from `tools` is a 400.
   - At least one tool must stay loaded, and `toolsearch` itself never defers.
   - The API takes up to 10,000 deferred tools.
+  - A search's result is its references alone, the shape the docs show, or
+    its text when it loaded nothing. So a note on a name it missed reaches
+    the model here only when nothing loaded.
 - **Responses.**
   - Deferred tools are not in `tools`. Our search answers the model's
     `tool_search_call` with a `tool_search_output` holding the loaded
     definitions.
+  - That output has no text, so what our answer says beyond its load follows
+    it as a `developer` message (`tool_search::answer_notes`): all of it when
+    nothing loaded, else its notes on the names it missed. The bridge's
+    advice to call through `toolcall` is never sent.
   - A parent's companions arrive in an `additional_tools` item (role
     `developer`), placed after the parent's `function_call_output`. Its tools
     "become available only after that item appears in the input".

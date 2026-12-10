@@ -269,12 +269,29 @@ fn items_of<'a>(
                 // `call_id` — there is no `role: "tool"` message here.
                 let call_id = message.tool_call_id.as_deref().unwrap_or("");
                 match native.and_then(|native| Some((native, native.load(call_id)?))) {
-                    Some((native, Load::Search(names))) => input.push(Item::ToolSearchOutput {
-                        call_id,
-                        execution: CLIENT_EXECUTION,
-                        status: COMPLETED,
-                        tools: declared(native, names, true),
-                    }),
+                    Some((native, Load::Search(names))) => {
+                        input.push(Item::ToolSearchOutput {
+                            call_id,
+                            execution: CLIENT_EXECUTION,
+                            status: COMPLETED,
+                            tools: declared(native, names, true),
+                        });
+                        // The output carries no text, so what the answer
+                        // says beyond what it loads follows it.
+                        let notes = match flatten_text(&message.content) {
+                            Cow::Borrowed(answer) => {
+                                tool_search::answer_notes(answer).map(Cow::Borrowed)
+                            }
+                            Cow::Owned(answer) => tool_search::answer_notes(&answer)
+                                .map(|notes| Cow::Owned(notes.to_string())),
+                        };
+                        if let Some(text) = notes {
+                            input.push(Item::Message {
+                                role: "developer",
+                                content: vec![Part::InputText { text }],
+                            });
+                        }
+                    }
                     Some((native, Load::FollowUps(names))) => {
                         input.push(Item::FunctionCallOutput {
                             call_id,
@@ -1232,24 +1249,71 @@ mod tests {
         assert_eq!(input[5]["call_id"], "call_2");
     }
 
+    /// A developer message carrying `text`, as the wire reads one.
+    fn developer_note(text: &str) -> Value {
+        json!({
+            "type": "message",
+            "role": "developer",
+            "content": [{"type": "input_text", "text": text}],
+        })
+    }
+
     #[test]
-    fn a_native_search_that_loaded_nothing_declares_no_tools() {
+    fn a_native_search_that_loaded_nothing_still_says_why() {
+        let deferred = vec![spec("mcp__gh__list_issues")];
+        let answer = search_answer(&deferred, "mcp__gh__list_isues");
         let messages = vec![
             calls(&[(
                 "call_1",
                 tool_search::TOOL_SEARCH_TOOL_NAME,
-                r#"{"query":"weather"}"#,
+                r#"{"query":"select:mcp__gh__list_isues"}"#,
             )]),
-            result("call_1", "No deferred tool matches \"weather\"."),
+            result("call_1", &answer),
         ];
-        let native = native(
-            &messages,
-            vec![spec("mcp__gh__list_issues")],
-            NativeLevel::Full,
-        );
+        let native = native(&messages, deferred, NativeLevel::Full);
         let payload = build_native_payload(&chatgpt(), &[], &messages, &native);
-        assert_eq!(payload["input"][1]["type"], "tool_search_output");
-        assert_eq!(payload["input"][1]["tools"], json!([]));
+        let input = payload["input"].as_array().unwrap();
+        assert_eq!(input[1]["type"], "tool_search_output");
+        assert_eq!(input[1]["tools"], json!([]));
+        // The output has no text of its own, so the answer follows it: the
+        // model learns the name was wrong and which ones are near it.
+        assert!(
+            answer.contains("Nearest names: mcp__gh__list_issues"),
+            "{answer}"
+        );
+        assert_eq!(input[2], developer_note(&answer));
+        assert_eq!(input.len(), 3, "{input:?}");
+    }
+
+    #[test]
+    fn a_native_search_says_which_names_it_missed_beside_what_it_loaded() {
+        let deferred = vec![spec("mcp__gh__list_issues"), spec("mcp__gh__get_issue")];
+        let answer = search_answer(&deferred, "mcp__gh__list_issues,mcp__gh__close_issue");
+        let messages = vec![
+            calls(&[(
+                "call_1",
+                tool_search::TOOL_SEARCH_TOOL_NAME,
+                r#"{"query":"select:mcp__gh__list_issues,mcp__gh__close_issue"}"#,
+            )]),
+            result("call_1", &answer),
+        ];
+        let native = native(&messages, deferred, NativeLevel::SearchOnly);
+        let payload = build_native_payload(&chatgpt(), &[], &messages, &native);
+        let input = payload["input"].as_array().unwrap();
+        assert_eq!(
+            input[1]["tools"],
+            json!([in_namespace(vec![declared("mcp__gh__list_issues", true)])])
+        );
+        // Only the note: the schemas are the output's, and the bridge's
+        // advice to call through `toolcall` is not this wire's.
+        let note = input[2]["content"][0]["text"].as_str().unwrap();
+        assert!(
+            note.starts_with("No deferred tool is named \"mcp__gh__close_issue\"."),
+            "{note}"
+        );
+        assert!(!note.contains("<function"), "{note}");
+        assert!(!note.contains(tool_search::TOOL_CALL_TOOL_NAME), "{note}");
+        assert_eq!(input[2]["role"], "developer");
     }
 
     #[test]

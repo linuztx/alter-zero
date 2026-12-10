@@ -851,16 +851,35 @@ pub fn wrap_tool_call(name: &str, arguments: &str) -> String {
     )
 }
 
+/// What opens and closes a search answer's schemas ([`functions_block`]).
+const FUNCTIONS_OPEN: &str = "<functions>";
+const FUNCTIONS_CLOSE: &str = "</functions>";
+
 /// The schemas of `tools` as the generic wires carry them: one
 /// `<function>` line each, a tool's Chat Completions `function` object as
 /// JSON, inside `<functions>`.
 fn functions_block<'a>(tools: impl IntoIterator<Item = &'a DeferredTool>) -> String {
-    let mut block = String::from("<functions>");
+    let mut block = String::from(FUNCTIONS_OPEN);
     for tool in tools {
         block.push_str(&format!("\n<function>{}</function>", tool.spec["function"]));
     }
-    block.push_str("\n</functions>");
+    block.push('\n');
+    block.push_str(FUNCTIONS_CLOSE);
     block
+}
+
+/// What a search's answer says beyond the tools it loads, for a wire that
+/// declares them its own way: all of it when it loaded none — why, and what
+/// to try — else the notes after its schemas, on the names it couldn't
+/// resolve. Its first line, the bridge's advice to call through
+/// `toolcall`, is never one. None when the load says everything.
+#[must_use]
+pub fn answer_notes(answer: &str) -> Option<&str> {
+    let notes = answer
+        .find(FUNCTIONS_CLOSE)
+        .map_or(answer, |at| &answer[at + FUNCTIONS_CLOSE.len()..])
+        .trim();
+    (!notes.is_empty()).then_some(notes)
 }
 
 /// A `toolsearch` result: the cell's one line and the text the model reads.
