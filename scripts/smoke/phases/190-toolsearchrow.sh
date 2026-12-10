@@ -148,4 +148,3 @@ dump "Ctrl+D with Tool search off" "$off_context"
 expect_lacks "$off_context" -F "The following tools are deferred" "the listing outlived Tool search off"
 keys "$S190" q
 wait_for 5 "$S190" -E '^❯' || fail "q did not close Ctrl+D"
-tmux kill-session -t "$S190" 2>/dev/null || true

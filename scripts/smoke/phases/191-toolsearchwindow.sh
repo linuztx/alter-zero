@@ -90,12 +90,10 @@ PY
 STUB_PID=$!
 smoke_on_exit kill "$STUB_PID"
 # The probe asks once, at startup: a stub not yet listening would fail it.
-for _ in $(seq 1 30); do
-	if python3 -c "import socket, sys; s = socket.socket(); s.settimeout(0.2); sys.exit(0 if s.connect_ex(('127.0.0.1', $STUB_PORT)) == 0 else 1)" 2>/dev/null; then
-		break
-	fi
-	sleep 0.1
-done
+stub_up() { python3 -c "import socket; socket.create_connection(('127.0.0.1', $STUB_PORT), 0.2)" 2>/dev/null; }
+if ! poll 5 stub_up; then
+	fail "the stub provider never came up on port $STUB_PORT"
+fi
 PROVIDERS="$SMOKE_TMP/providers191.toml"
 cat >"$PROVIDERS" <<EOF
 [providers.stub]
@@ -150,4 +148,3 @@ last="$(tail -n 1 "$STUB_LOG")"
 expect_has "$last" -F '"toolsearch"' "the window learned late did not defer the server's tools"
 expect_lacks "$last" -F '"mcp__fixture__echo_text"' "the request after the window was learned still offers the tools"
 expect_has "$last" -F 'fixture: echo_text, echo_text_10' "the request's reminder does not list the deferred tools"
-tmux kill-session -t "$S191" 2>/dev/null || true

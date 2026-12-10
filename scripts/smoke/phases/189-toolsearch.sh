@@ -44,4 +44,3 @@ expect_has "$transcript" -F "Loaded 2 tools: create_issue, get_issue" "the trans
 expect_lacks "$transcript" -F "<function>" "the transcript dumped the schemas (they belong to ctrl+d)"
 keys "$S189" q
 wait_for 5 "$S189" -F "dummy_model_name" || fail "the composer did not come back after Ctrl+O"
-tmux kill-session -t "$S189" 2>/dev/null || true
