@@ -80,7 +80,7 @@ by default.
 The design takes:
 
 - from **Hermes**:
-  - a tool list frozen for the session;
+  - a tool list that holds still from request to request;
   - on the wires with no native loading, one stable `toolcall` entry,
     unwrapped before the gate and the hooks;
   - a budget for the listing;
@@ -474,14 +474,17 @@ or pays a search for:
 ## The prompt cache
 
 The rule of `docs/llm/prompt-caching.md` holds: the tools and the reminder
-at the head of every request don't change within a session, and what is new
-goes at the frontier.
+at the head of every request don't change from one request to the next
+unless what they are built from does, and what is new goes at the frontier.
 
-- **The `tools` array is frozen for the session.**
-  - Whether a tool is deferred or loaded is decided when the first request is
-    built.
-  - It changes only where the prefix is rewritten anyway: compaction,
-    `/clear`, `/resume`, a model switch or the **Tool search** row.
+- **The `tools` array holds until the backend is rebuilt.**
+  - Whether a tool is deferred or loaded is decided when the backend
+    assembles its tool set (*When the check runs*), and every request until
+    the next rebuild offers the same `tools`.
+  - A rebuild changes them only with what they are built from: an MCP
+    change, a `/model` switch, a setting (the **Tool search** row among
+    them), a window learned late under `auto`, or a refusal's step down
+    (*When a wire refuses*).
 - **Loading a tool never adds to `tools`.**
   - On Anthropic, its definition is expanded where its `tool_reference` sits.
     In the docs' words, "The prefix is untouched, so prompt caching is
@@ -495,10 +498,14 @@ goes at the frontier.
   with a 400. This wire's breakpoints are on the system block and two
   messages (`anthropic::apply_cache_breakpoints`), never on a tool, and they
   stay so.
-- **On Anthropic, a server that goes away keeps its deferred entries in
-  `tools`** until the next prefix rewrite.
-  - Every earlier `tool_reference` to its tools still resolves.
-  - A call answers that the server is gone.
+- **A server that goes away leaves the catalog at the rebuild its change
+  brings.**
+  - A result that loaded one of its tools then renders with no reference
+    to it: `tool_search::native_loads` keeps only the names the catalog
+    holds, so no request references a tool missing from `tools`, which
+    Anthropic refuses with a 400.
+  - A call to one of its tools reads `unknown MCP tool`, or the nearest
+    deferred names (*Permissions, hooks and the record*).
 - **MCP definitions keep their stable name order** (`McpManager::tool_specs`),
   with the deferred ones after the loaded set.
 
@@ -525,7 +532,8 @@ goes at the frontier.
   did: `bashsend` as session input, an MCP tool by its server's rules.
 - **The record keeps what the provider saw.**
   - The wrapper goes back to the provider in one canonical form,
-    `{"name":"…","arguments":…}` with the model's inner arguments verbatim
+    `{"name":"…","arguments":…}` holding the inner arguments as the loop
+    parsed them, written compactly in the order the model gave its keys
     (`tool_search::wrap_tool_call`). The loop rewrites the round's assistant
     message to it, and the replay rebuilds the same bytes, so the next
     request's prefix is the one the provider cached
@@ -678,8 +686,8 @@ goes at the frontier.
   references and replays what a search loaded; a refusal steps one level
   down and the next request starts there; the lead, a fork and a fresh agent
   each send their own deferred tools to load and offer no `toolcall`.
-- **Wire tests** (`tests/wire_history.rs`, the loopback stand-in), on each
-  wire:
+- **Wire tests, still to come** (`tests/wire_history.rs`, the loopback
+  stand-in), on each wire:
   - a deferred MCP tool is searched, loaded and called;
   - a `bash` call leaves a session and `bashsend` is then called;
   - the next turn's request carries each load where the provider saw it,
@@ -689,9 +697,10 @@ goes at the frontier.
   (`docs/testing/dummy-backend.md`), and `smoke.sh` Phase 189 checks that
   the cell shows the loaded names while the schemas reach only Ctrl+D. It
   calls neither: the demo has no server to answer.
-- **Live tests, `#[ignore]`d:** one per open question below, each a request
-  against the real API.
-- **An A/B in Hermes's shape** before the companions defer on a generic wire.
+- **Live tests, `#[ignore]`d, still to come:** one per open question below,
+  each a request against the real API.
+- **An A/B in Hermes's shape, still to come,** before the companions defer
+  on a generic wire.
 
 ## Open questions
 
