@@ -1426,10 +1426,10 @@ fn points_at_companions(name: &str) -> bool {
         )
 }
 
-/// Whether `text` names `word` as a whole word: no letter, digit or `_`
-/// against either end.
+/// Whether `text` names `word` as a whole word: no letter, digit, `_` or
+/// `-` against either end, the characters of a tool's name.
 fn names_word(text: &str, word: &str) -> bool {
-    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    let is_word = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
     text.match_indices(word).any(|(at, _)| {
         let before = text[..at].chars().next_back();
         let after = text[at + word.len()..].chars().next();
@@ -2990,6 +2990,12 @@ mod tests {
                 Responses,
                 400,
                 "Invalid schema for function 'mcp__docs__tool_search_api'.",
+            ),
+            // MCP names keep their hyphens (`mcp::names::normalize_name`).
+            (
+                Responses,
+                400,
+                r#"{"error":{"message":"Invalid schema for function 'mcp__k8s__get-namespace'.","param":"tools[3].parameters"}}"#,
             ),
             // A field this wire never sends refuses nothing of ours.
             (Messages, 400, "namespace: field not permitted"),
