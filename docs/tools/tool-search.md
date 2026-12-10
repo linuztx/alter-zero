@@ -266,10 +266,16 @@ id says, can refuse what the guess sent. A request answered with a 400 or a
 - A refused request that carried a companion's load steps to `SearchOnly`;
   one that carried none steps straight to `Generic`. The step drops what
   the refusal could have been about, and nothing more.
-- The level belongs to the client and every copy of it (the lead's, a
-  fork's, a fresh agent's on the same model), and only goes down: every
-  later request starts where the last refusal left it. A model switch
-  (`OpenAiClient::with_model`) starts the new model at `Full`.
+- The level belongs to the session, one per provider and model
+  (`tool_search::NativeLevels`), and only goes down: every later request
+  starts where the last refusal left it.
+  - Every build of the session's backend binds the same levels
+    (`LlmBackend::with_native_levels`), so a rebuild (a setting changed, a
+    server connecting, a `/model` switch) never pays a refusal again.
+  - Every copy of the client shares them: the lead's, a fork's, a fresh
+    agent's.
+  - A model not refused yet starts at `Full`, and one switched back to
+    keeps its step (`OpenAiClient::with_model`).
 - The retry renders the same messages again, so nothing recorded changes:
   the executor records the generic answer, and each wire derives its own
   form from it as the request is built (*Lifecycle*).
@@ -577,7 +583,7 @@ goes at the frontier.
 | unwrapping `toolcall` | `llm::agent::run_agent`, before `hooks.pre_tool_use` (built) |
 | a call's `via_toolcall` | `RoundCall` (`src/stream/event.rs`), stamped on `ToolCall` by `App::start_tool_batch` and `AgentRun`, replayed by `context::record_calls`, kept by `session::ToolRecord` (built) |
 | a result's loads | derived as each request is built: `tool_search::native_loads` over its messages, through `NativeRender::derive` in `OpenAiClient::stream_chat` (`src/llm/openai.rs`, built) |
-| the native wire and its level | `tool_search::native_wire`, `tool_search::NativeLevel` and `tool_search::is_native_refusal`, held by `OpenAiClient`; each client gets its catalog through `OpenAiClient::with_deferred`, the lead's, a fork's and a fresh agent's alike (built) |
+| the native wire and its level | `tool_search::native_wire`, `tool_search::NativeLevel` and `tool_search::is_native_refusal`, held by `OpenAiClient`; the session's `tool_search::NativeLevels`, which `ModelSession` hands every build through `LlmBackend::with_native_levels`; each client gets its catalog through `OpenAiClient::with_deferred`, the lead's, a fork's and a fresh agent's alike (built) |
 | a parent naming its companions | the bash and agent executors' results and the `imagegen` skill's, read by `tool_search::native_loads` through `tool_search::FAMILIES`; a task tool's result loads its family unread (built) |
 | deferring the companions | `tool_search::defer_companions`, called by `LlmBackend::assemble_tool_set` and `subagent_tool_specs` where `OpenAiClient::native_wire_for` names a wire; `OpenAiClient::offered_tools` sends them whole one step down (built) |
 | the wires | `anthropic::build_native_payload`: `defer_loading` on the deferred tools and `tool_reference` blocks in a loading result; `responses::build_native_payload`: the `tool_search` declaration and the `tool_search_call`, `tool_search_output` and `additional_tools` items; the chat wires take only the two specs (built) |

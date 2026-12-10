@@ -522,6 +522,16 @@ impl LlmBackend {
         self
     }
 
+    /// Bind the session's native levels (`docs/tools/tool-search.md` *When a
+    /// wire refuses*): every build of its backend binds the same ones, so a
+    /// refusal one build paid for is not paid again by the next — a `/model`
+    /// switch, a setting changed, a server connecting all rebuild.
+    #[must_use]
+    pub fn with_native_levels(mut self, levels: &super::tool_search::NativeLevels) -> Self {
+        self.client = self.client.with_native_levels(levels);
+        self
+    }
+
     /// Set whether the MCP tools defer past the window's budget, always or
     /// never — the `/settings` **Tool search** row
     /// (`docs/tools/tool-search.md` *When tools defer*). Defaults to `auto`.
@@ -5461,17 +5471,39 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     /// A backend on the Messages wire to the stand-in at `port`, taken for a
     /// host that loads deferred tools itself, with every MCP tool deferred.
     fn native_backend(port: u16) -> LlmBackend {
-        let mut cfg = ModelConfig::fallback();
-        cfg.wire_api = super::super::WireApi::Anthropic;
-        cfg.api_base = format!("http://127.0.0.1:{port}/v1");
-        cfg.api_key = Some("not-a-real-key".into());
-        let mut backend = LlmBackend::configure(cfg, Some("lead prompt".into()), true)
-            .with_tool_search(crate::llm::tool_search::ToolSearchMode::On);
+        let mut backend =
+            LlmBackend::configure(native_config(port), Some("lead prompt".into()), true)
+                .with_tool_search(crate::llm::tool_search::ToolSearchMode::On);
         backend.client = backend
             .client
             .clone()
             .with_native_wire(Some(crate::llm::tool_search::NativeWire::Messages));
         backend
+    }
+
+    /// [`native_backend`]'s config.
+    fn native_config(port: u16) -> ModelConfig {
+        let mut cfg = ModelConfig::fallback();
+        cfg.wire_api = super::super::WireApi::Anthropic;
+        cfg.api_base = format!("http://127.0.0.1:{port}/v1");
+        cfg.api_key = Some("not-a-real-key".into());
+        cfg
+    }
+
+    #[test]
+    fn a_rebuilt_backend_starts_at_the_native_step_its_session_paid_for() {
+        use crate::llm::tool_search::{NativeLevel, NativeLevels};
+        let levels = NativeLevels::default();
+        let first = native_backend(1).with_native_levels(&levels);
+        assert_eq!(first.client.native_level(), NativeLevel::Full);
+        // A refusal on the first build steps the session's level down...
+        levels.level_for(&native_config(1)).fetch_max(
+            NativeLevel::SearchOnly.into(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        // ...and the next build for the same provider and model starts there.
+        let rebuilt = native_backend(1).with_native_levels(&levels);
+        assert_eq!(rebuilt.client.native_level(), NativeLevel::SearchOnly);
     }
 
     /// A Messages stream of one content block, `block` filled by `delta`,

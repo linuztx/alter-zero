@@ -191,6 +191,11 @@ pub(crate) struct ModelSession {
     /// on the backend a `/model` switch built still compacts against the
     /// session's one job.
     compaction: alter_zero::compaction::CompactionSlot,
+    /// How far refusals have stepped native tool loading, per provider and
+    /// model (`docs/tools/tool-search.md` *When a wire refuses*) — re-attached
+    /// on every rebuild, so a refusal one build paid for is not paid again by
+    /// the next.
+    native_levels: alter_zero::llm::tool_search::NativeLevels,
     permissions: Option<PermissionGate>,
     /// The `AskUserQuestion` gate — `None` in a headless run, where nobody
     /// could answer, so the tool is never offered (`docs/cli/headless.md`).
@@ -525,6 +530,7 @@ impl ModelSession {
             && imagegen
                 .as_ref()
                 .is_some_and(|setup| setup.signin.get().is_some());
+        let native_levels = alter_zero::llm::tool_search::NativeLevels::default();
         let backend: Box<dyn ReplySource> = match (stall_ms, real_config) {
             (Some(ms), _) => Box::new(stream::StallAi::new(Duration::from_millis(ms))),
             (None, Some(cfg)) => Box::new(session_backend(
@@ -539,6 +545,7 @@ impl ModelSession {
                 agents,
                 steer,
                 compaction,
+                &native_levels,
                 permissions,
                 ask,
                 tasks,
@@ -651,6 +658,7 @@ impl ModelSession {
             agents: agents.clone(),
             steer: steer.clone(),
             compaction: compaction.clone(),
+            native_levels,
             permissions: permissions.cloned(),
             ask: ask.cloned(),
             round_budget: round_budget.cloned(),
@@ -991,6 +999,7 @@ impl ModelSession {
             &self.agents,
             &self.steer,
             &self.compaction,
+            &self.native_levels,
             self.permissions.as_ref(),
             self.ask.as_ref(),
             &self.tasks,
@@ -2033,6 +2042,7 @@ fn session_backend(
     agents: &AgentRegistry,
     steer: &alter_zero::steer::SteerQueue,
     compaction: &alter_zero::compaction::CompactionSlot,
+    native_levels: &alter_zero::llm::tool_search::NativeLevels,
     permissions: Option<&PermissionGate>,
     ask: Option<&alter_zero::ask::AskGate>,
     tasks: &alter_zero::tasks::TaskRegistry,
@@ -2056,6 +2066,9 @@ fn session_backend(
         // The **Tool search** row, before the MCP tools attach: whether
         // their schemas wait for a search (docs/tools/tool-search.md).
         .with_tool_search(tool_search)
+        // …and how far refusals stepped loading them natively, kept over
+        // every rebuild (docs/tools/tool-search.md *When a wire refuses*).
+        .with_native_levels(native_levels)
         // The runtime half of the prompt, for a subagent definition whose
         // body replaces the persona (docs/agents/subagents.md).
         .with_prompt_context(prompt_context)

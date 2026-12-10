@@ -20,7 +20,7 @@ use serde_json::json;
 use super::body::{BodyReader, BodySource, streamed_request};
 use super::config::ModelConfig;
 use super::thinking::ThinkingSplitter;
-use super::tool_search::{self, NativeLevel, NativeRender, NativeWire};
+use super::tool_search::{self, NativeLevel, NativeLevels, NativeRender, NativeWire};
 use super::tools::ToolCallRequest;
 use super::{ChatMessage, LlmError, Result};
 use crate::stream::{CancelToken, TokenUsage, ToolCallFragment};
@@ -153,19 +153,24 @@ pub struct OpenAiClient {
     /// [`NativeLevel`], shared by every clone (a turn's, a fork's), so a
     /// refusal is paid once a session, not once a request.
     native_level: Arc<AtomicU8>,
+    /// Where that level comes from: the session's levels, by provider and
+    /// model ([`OpenAiClient::with_native_levels`]), or this client's own.
+    native_levels: NativeLevels,
 }
 
 impl OpenAiClient {
     #[must_use]
     pub fn new(cfg: ModelConfig) -> Self {
         let native_wire = tool_search::native_wire(&cfg);
+        let native_levels = NativeLevels::default();
         Self {
+            native_level: native_levels.level_for(&cfg),
             cfg,
             tools: Vec::new(),
             side_request: false,
             deferred: Arc::default(),
             native_wire,
-            native_level: fresh_level(),
+            native_levels,
         }
     }
 
@@ -205,6 +210,15 @@ impl OpenAiClient {
     #[must_use]
     pub fn with_deferred(mut self, deferred: Arc<tool_search::Catalog>) -> Self {
         self.deferred = deferred;
+        self
+    }
+
+    /// Share the session's native levels: a client built for a provider and
+    /// model a refusal already stepped down starts at that step.
+    #[must_use]
+    pub fn with_native_levels(mut self, levels: &NativeLevels) -> Self {
+        self.native_levels = levels.clone();
+        self.native_level = levels.level_for(&self.cfg);
         self
     }
 
@@ -295,7 +309,7 @@ impl OpenAiClient {
         self.cfg.service_tier = None;
         // Native loading is the model's too, and so is a refusal of it.
         self.native_wire = tool_search::native_wire(&self.cfg);
-        self.native_level = fresh_level();
+        self.native_level = self.native_levels.level_for(&self.cfg);
         self
     }
 
@@ -884,11 +898,6 @@ impl OpenAiClient {
             None => error,
         }
     }
-}
-
-/// A provider's level before any refusal: native loading in full.
-fn fresh_level() -> Arc<AtomicU8> {
-    Arc::new(AtomicU8::new(NativeLevel::default().into()))
 }
 
 /// The Chat Completions request as it is serialized: the model, the
@@ -3999,7 +4008,7 @@ mod native_tests {
 
     use super::*;
     use crate::llm::ToolCallSpec;
-    use crate::llm::tool_search::{self, NativeLevel, NativeWire};
+    use crate::llm::tool_search::{self, NativeLevel, NativeLevels, NativeWire};
     use crate::llm::tools::function_spec;
     use serde_json::Value;
 
@@ -4247,6 +4256,49 @@ mod native_tests {
         let third: Value = serde_json::from_str(&bodies.recv().unwrap()).unwrap();
         assert!(!third.to_string().contains("tool_reference"), "{third}");
         assert_eq!(deferred_names(&third), ["mcp__gh__get_issue"]);
+    }
+
+    #[test]
+    fn a_rebuilt_client_starts_at_the_step_its_session_already_paid_for() {
+        let refusal = r#"{"type":"error","error":{"type":"invalid_request_error",
+            "message":"messages.1.content.0.content.1: tool_reference is not supported here"}}"#;
+        let (base, bodies) = answering(vec![
+            (400, refusal.to_string()),
+            (200, messages_stream("ok")),
+            (200, messages_stream("again")),
+        ]);
+        let levels = NativeLevels::default();
+        let cancel = CancelToken::new();
+        stand_in_client(&base)
+            .with_native_levels(&levels)
+            .stream_chat(running_round(), &cancel, |_| {})
+            .expect("the request one step down is answered");
+        assert!(bodies.recv().unwrap().contains("tool_reference"));
+        bodies.recv().unwrap();
+
+        // The session rebuilds its backend — a server connected, a setting
+        // changed — and the new client starts one step down: the refusal is
+        // not paid again.
+        let rebuilt = stand_in_client(&base).with_native_levels(&levels);
+        assert_eq!(rebuilt.native_level(), NativeLevel::SearchOnly);
+        let next = rebuilt
+            .clone()
+            .stream_chat(running_round(), &cancel, |_| {})
+            .unwrap();
+        assert_eq!(next.text.response, "again");
+        let sent = bodies.recv().unwrap();
+        assert!(!sent.contains("tool_reference"), "{sent}");
+
+        // The step is the model's: another starts in full, and the first
+        // keeps its step when the session switches back to it.
+        let other = rebuilt.with_model("claude-sonnet-5");
+        assert_eq!(other.native_level(), NativeLevel::Full);
+        assert_eq!(
+            other.with_model("claude-opus-5").native_level(),
+            NativeLevel::SearchOnly
+        );
+        // A client no session binds starts in full, as a side request's does.
+        assert_eq!(stand_in_client(&base).native_level(), NativeLevel::Full);
     }
 
     #[test]

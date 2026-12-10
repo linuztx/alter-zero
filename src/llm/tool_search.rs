@@ -6,7 +6,8 @@
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::atomic::AtomicU8;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -1107,6 +1108,27 @@ impl From<u8> for NativeLevel {
             1 => Self::SearchOnly,
             _ => Self::Generic,
         }
+    }
+}
+
+/// How far refusals have stepped native loading, per provider and model,
+/// for one session: every build of its backend binds the same set, so a
+/// refusal is paid once a session, not once a build — and a model switched
+/// back to keeps the step it was refused at (*When a wire refuses*).
+#[derive(Debug, Clone, Default)]
+pub struct NativeLevels(Arc<Mutex<HashMap<String, Arc<AtomicU8>>>>);
+
+impl NativeLevels {
+    /// The level the provider and model `cfg` names share — the wire, the
+    /// base and the model are what a refusal was about — starting in full.
+    pub(crate) fn level_for(&self, cfg: &ModelConfig) -> Arc<AtomicU8> {
+        let key = format!("{:?}\n{}\n{}", cfg.wire_api, cfg.api_base, cfg.model);
+        let mut levels = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(
+            levels
+                .entry(key)
+                .or_insert_with(|| Arc::new(AtomicU8::new(NativeLevel::default().into()))),
+        )
     }
 }
 
