@@ -229,7 +229,7 @@ impl SettingKey {
                 "Connect the MCP servers and let the model call them — each server keeps its /mcp on/off"
             }
             Self::ToolSearch => {
-                "Leave MCP tool schemas out of requests until the model searches for them — auto past 10k tokens or 5% of the window. Where the provider loads a tool itself, the built-ins a result unlocks wait for it too"
+                "Leave MCP tool schemas out of requests until the model searches for them — auto past 10k tokens or 5% of the window, whichever is smaller"
             }
             Self::ImageGen => {
                 "Offer the imagegen tool, which makes and edits images with your ChatGPT sign-in"

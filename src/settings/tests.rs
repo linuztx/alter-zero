@@ -171,7 +171,7 @@ fn a_tool_search_row_is_available_with_no_mcp_server_where_the_model_loads_tools
 }
 
 #[test]
-fn a_cycled_tool_search_row_is_saved_by_name_and_auto_stays_off_the_wire() {
+fn an_env_seeded_tool_search_is_saved_by_name_only_once_its_row_is_cycled() {
     // `ALTER_ZERO_TOOL_SEARCH=off` rides the live blob for one run: cycling
     // another row must not write it, cycling this one does.
     let live = SessionSettings {
