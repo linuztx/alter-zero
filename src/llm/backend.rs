@@ -1075,6 +1075,9 @@ impl ReplySource for LlmBackend {
         // on a wire that loads them itself, sends for the API to load
         // (docs/tools/tool-search.md).
         let deferred = Arc::clone(&tool_set.deferred);
+        // What the request carries, for the answer to a call that names
+        // neither one of these nor a deferred tool.
+        let offered = Arc::clone(&tool_set.specs);
         let client = self
             .client
             .clone()
@@ -1365,6 +1368,16 @@ impl ReplySource for LlmBackend {
                             // repairs the call.
                             if let Some(missing) = deferred.missing_arguments(call) {
                                 return tools::ToolOutcome::error(missing);
+                            }
+                            // A call naming no tool on offer, deferred or not
+                            // — a misspelt `toolcall`, most often — is
+                            // answered with the deferred names nearest it.
+                            if let Some(unknown) = deferred.unknown_tool(&call.name, |name| {
+                                offered
+                                    .iter()
+                                    .any(|spec| super::tool_search::spec_name(spec) == Some(name))
+                            }) {
+                                return tools::ToolOutcome::error(unknown);
                             }
                             // An `mcp__server__tool` call (docs/extensions/mcp.md):
                             // routed to the manager's live connection; without
@@ -2540,6 +2553,18 @@ fn spawn_subagent_run(
         .and_then(|def| def.model.named())
         .is_none();
     let compaction = config.compaction.clone();
+    // The names its request carries, for the answer to a call that names
+    // neither one of these nor a deferred tool; with nothing deferred,
+    // nothing is asked of them.
+    let offered: Vec<String> = if deferred.is_empty() {
+        Vec::new()
+    } else {
+        specs
+            .iter()
+            .filter_map(super::tool_search::spec_name)
+            .map(str::to_owned)
+            .collect()
+    };
     let client = client
         .with_tools(specs)
         .with_deferred(Arc::clone(&deferred));
@@ -2785,6 +2810,12 @@ fn spawn_subagent_run(
                         // schema, as the lead's does…
                         if let Some(missing) = deferred.missing_arguments(call) {
                             return tools::ToolOutcome::error(missing);
+                        }
+                        // …one naming no tool on offer, the nearest names…
+                        if let Some(unknown) = deferred
+                            .unknown_tool(&call.name, |name| offered.iter().any(|own| own == name))
+                        {
+                            return tools::ToolOutcome::error(unknown);
                         }
                         // …and its MCP calls ride the same live connections
                         // (docs/extensions/mcp.md).
@@ -5437,6 +5468,72 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             &[launch_call("a1", "explore", "Echo through the fix server.")],
         );
         assert_eq!(schema_answer(bodies), lead);
+    }
+
+    /// A `toolcall` naming no tool on offer is answered with the deferred
+    /// names nearest it, by the lead and by a fresh agent alike, where it
+    /// read only "unknown MCP tool" (docs/tools/tool-search.md
+    /// *`toolcall`*).
+    #[cfg(unix)]
+    #[test]
+    fn a_toolcall_naming_no_tool_on_offer_is_answered_with_the_nearest_names() {
+        let (manager, _events) = echo_server();
+        let misspelt = || {
+            vec![
+                calling(
+                    "c1",
+                    "toolcall",
+                    r#"{"name":"mcp__fix__ecoh","arguments":{"text":"hi"}}"#,
+                ),
+                SseAnswer {
+                    frames: vec![delta_frame("content", "Sorry.")],
+                    cut: false,
+                },
+            ]
+        };
+        let answer = |bodies: std::sync::mpsc::Receiver<String>| {
+            let requests: Vec<serde_json::Value> = bodies
+                .try_iter()
+                .map(|body| serde_json::from_str(&body).expect("json"))
+                .collect();
+            assert_eq!(requests.len(), 2);
+            answered(&requests[1], "c1")
+        };
+        let (port, bodies) = sse_server_recording(misspelt());
+        let backend = windowed_backend(port, Some(200)).with_mcp(manager.clone());
+        let (tx, _events) = tokio::sync::mpsc::unbounded_channel();
+        backend
+            .spawn(
+                "echo".into(),
+                Vec::new(),
+                Vec::new(),
+                tx,
+                CancelToken::new(),
+            )
+            .join()
+            .expect("the turn");
+        let lead = answer(bodies);
+        assert_eq!(
+            lead,
+            "No deferred tool is named \"mcp__fix__ecoh\". Nearest names: mcp__fix__echo."
+        );
+        let (port, bodies) = sse_server_recording(misspelt());
+        let (agent_events, _agent_rx) = tokio::sync::mpsc::unbounded_channel();
+        let backend = windowed_backend(port, Some(200))
+            .with_agents(AgentRegistry::new(agent_events))
+            .with_mcp(manager);
+        let registry = backend.agents.clone().expect("agents attached");
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        run_agent_calls(
+            &backend.subagent_config(),
+            &registry,
+            None,
+            &tx,
+            &CancelToken::new(),
+            &[],
+            &[launch_call("a1", "explore", "Echo through the fix server.")],
+        );
+        assert_eq!(answer(bodies), lead);
     }
 
     #[cfg(unix)]

@@ -515,8 +515,11 @@ goes at the frontier.
     wraps a tool its round runs its own way (`toolcall`, `toolsearch`,
     `agent`, a task tool) runs nothing. No hook or prompt sees it; its cell
     is red, and its result tells the model why (`error_kind: tool_error`).
-  - A `toolcall` naming a tool that is not on offer is answered as an unknown
-    tool.
+  - A call naming a tool that is neither in the request nor deferred, through
+    `toolcall` or directly, is answered where it runs with the note a search
+    gives a name it doesn't hold: `No deferred tool is named "…". Nearest
+    names: …` (`Catalog::unknown_tool`), the lead's and a subagent's alike.
+    A name near no deferred one keeps its executor's `unknown tool` answer.
 - **A load is not an action.** `toolsearch` and a parent's loads run nothing,
   so they ask nothing. The loaded tool asks when it is called, as it always
   did: `bashsend` as session input, an MCP tool by its server's rules.

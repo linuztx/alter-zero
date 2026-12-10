@@ -190,6 +190,22 @@ impl Catalog {
         ))
     }
 
+    /// The answer to a call naming a tool that is neither deferred nor
+    /// among the request's tools (`offered`) while a deferred one is named
+    /// like it — a misspelt `toolcall`, most often: the note a search gives
+    /// a name it doesn't hold, so the next round loads or calls the right
+    /// tool. `None` when nothing is deferred, for a name the catalog holds
+    /// or the request carries, and for a name near no deferred one: such a
+    /// call keeps its usual answer.
+    #[must_use]
+    pub fn unknown_tool(&self, name: &str, offered: impl Fn(&str) -> bool) -> Option<String> {
+        if self.is_empty() || self.get(name).is_some() || offered(name) {
+            return None;
+        }
+        let nearest = self.nearest(name);
+        (!nearest.is_empty()).then(|| unknown_note(name, &nearest))
+    }
+
     /// Every deferred tool, in name order.
     #[must_use]
     pub fn tools(&self) -> &[DeferredTool] {
@@ -986,13 +1002,20 @@ pub fn result_text(catalog: &Catalog, search: &Search, inline_schemas: bool) -> 
         ));
     }
     for asked in &search.unknown {
-        context.push_str(&format!("\nNo deferred tool is named \"{asked}\"."));
-        let nearest = catalog.nearest(asked);
-        if !nearest.is_empty() {
-            context.push_str(&format!(" Nearest names: {}.", nearest.join(", ")));
-        }
+        context.push('\n');
+        context.push_str(&unknown_note(asked, &catalog.nearest(asked)));
     }
     (display, context)
+}
+
+/// What a search, or a call, reads for a name no deferred tool has: the
+/// miss, then the deferred names nearest it, if any.
+fn unknown_note(asked: &str, nearest: &[String]) -> String {
+    let mut note = format!("No deferred tool is named \"{asked}\".");
+    if !nearest.is_empty() {
+        note.push_str(&format!(" Nearest names: {}.", nearest.join(", ")));
+    }
+    note
 }
 
 // ---------------------------------------------------------------------------
@@ -2042,6 +2065,41 @@ mod tests {
             .expect(line);
         assert!(nearest.ends_with('.'), "{line}");
         assert!(nearest.matches("mcp__").count() <= 2, "{line}");
+    }
+
+    /// A call naming no tool on offer, deferred or not — a misspelt
+    /// `toolcall`, most often — reads the note a search gives a name it
+    /// doesn't hold (docs/tools/tool-search.md *`toolcall`*).
+    #[test]
+    fn a_call_to_no_tool_on_offer_is_answered_with_the_nearest_deferred_names() {
+        let catalog = catalog();
+        let nowhere = |_: &str| false;
+        let answer = catalog
+            .unknown_tool("mcp__github__get_isue", nowhere)
+            .expect("a name near a deferred one");
+        let search = catalog.search("select:mcp__github__get_isue", 5);
+        let (_, context) = result_text(&catalog, &search, true);
+        assert_eq!(context.lines().last(), Some(answer.as_str()));
+        assert!(
+            answer.starts_with(
+                "No deferred tool is named \"mcp__github__get_isue\". Nearest names: \
+                 mcp__github__get_issue"
+            ),
+            "{answer}"
+        );
+        // A deferred tool, and one the request carries, keep their answers…
+        assert_eq!(
+            catalog.unknown_tool("mcp__github__get_issue", nowhere),
+            None
+        );
+        assert_eq!(catalog.unknown_tool("read", |name| name == "read"), None);
+        // …and so does a name near nothing deferred, or any name when
+        // nothing is.
+        assert_eq!(catalog.unknown_tool("kubernetes", nowhere), None);
+        assert_eq!(
+            Catalog::default().unknown_tool("mcp__github__get_isue", nowhere),
+            None
+        );
     }
 
     #[test]
