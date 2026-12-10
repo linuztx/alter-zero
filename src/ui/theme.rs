@@ -159,8 +159,10 @@ pub(super) fn list_marker_color() -> Color {
 /// The bar a blockquote draws down its left edge, and the column of padding
 /// after it — Claude Code's quote border (`▎`, U+258E), drawn once per
 /// nesting level on every row the quote takes, the blank row between two of
-/// its paragraphs included, so it reads as one border. Two columns, as the
-/// source's `> ` is, so a quote wraps where it always did.
+/// its paragraphs included, so it reads as one border: a block element,
+/// which most terminals draw edge to edge, so its rows join into one line.
+/// Two columns, as the source's `> ` is, so a quote wraps where it always
+/// did.
 pub(super) const QUOTE_BAR: &str = "▎ ";
 
 /// The quote bar's colour: the `dim` role a reply's table borders wear

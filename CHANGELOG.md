@@ -133,7 +133,9 @@ release heading when a version is cut.
   nest, and the quote's text is in italic in the reply's own colour, with
   any emphasis in it set upright so it still stands out. A list, heading or
   code block inside a quote keeps its own look, and nothing moves: the bar
-  takes the two columns `> ` did (`docs/rendering/markdown.md`).
+  takes the two columns `> ` did. `/copy` still copies the quote as
+  markdown, `>` and all, while `/export` saves it as the screen shows it
+  (`docs/rendering/markdown.md`).
 
 ### Fixed
 

@@ -573,7 +573,7 @@ fn a_blockquote_draws_a_bar_down_its_left_edge() {
     // marker the renderer still showed. The bar runs down every row the
     // quote takes, so it reads as one border: a wrapped row, the blank row
     // between two paragraphs, and a nested quote's own bar beside its
-    // parent's.
+    // parent's, a lazy line in the nested quote included.
     assert_eq!(rows("> quoted text", 40), vec!["● ▎ quoted text"]);
     assert_eq!(
         rows("> a quote long enough to wrap onto rows", 20),
@@ -584,6 +584,11 @@ fn a_blockquote_draws_a_bar_down_its_left_edge() {
         rows("> outer\n> > inner", 40),
         vec!["● ▎ outer", "  ▎ ", "  ▎ ▎ inner"]
     );
+    assert_eq!(
+        rows("> > nested\n> back out", 40),
+        vec!["● ▎ ▎ nested", "  ▎ ▎ back out"],
+        "a lazy line continues the nested quote's paragraph, both bars down it"
+    );
 }
 
 #[test]
@@ -592,15 +597,17 @@ fn a_blockquote_wears_a_dim_bar_over_italic_text() {
     // reply's table borders do, and the quote's words keep the reply's own
     // ink, set in italic — Claude Code's quote. Codex dressed the whole
     // quote in green, which this app keeps for how something ended
-    // (`docs/architecture/tui-design.md`). Inline code keeps its colour, and
-    // a fence inside the quote stays upright: code reads verbatim.
+    // (`docs/architecture/tui-design.md`). Strong composes on the quote's
+    // italic, inline code and links keep their colours, and a fence inside
+    // the quote stays upright: code reads verbatim.
     use crate::app::Theme;
     use crate::ui::palette::{palette_of, with_theme};
-    let reply = "> quoted `code` text\n>\n> ```rust\n> let answer = 42;\n> ```";
+    let reply = "> quoted **bold** `code` <https://x.com> text\n>\n\
+                 > ```rust\n> let answer = 42;\n> ```";
     for theme in Theme::ALL {
         with_theme(theme, || {
-            let dim = palette_of(theme).dim;
-            let lines = message_lines(Role::Assistant, reply, 40);
+            let palette = palette_of(theme);
+            let lines = message_lines(Role::Assistant, reply, 60);
             assert_eq!(lines.len(), 3, "{theme:?}: {lines:?}");
             for line in &lines {
                 let bar = line
@@ -608,7 +615,9 @@ fn a_blockquote_wears_a_dim_bar_over_italic_text() {
                     .iter()
                     .find(|span| span.content.contains('▎'))
                     .unwrap_or_else(|| panic!("{theme:?}: every row is barred: {line:?}"));
-                assert_eq!(bar.style.fg, Some(dim), "{theme:?}: the bar is dim");
+                assert_eq!(bar.content, "▎ ", "{theme:?}: the bar is its own span");
+                assert_eq!(bar.style.fg, Some(palette.dim), "{theme:?}: the bar is dim");
+                assert_eq!(bar.style.bg, None, "{theme:?}: the bar has no ground");
             }
             let span = |text: &str| {
                 lines
@@ -627,10 +636,23 @@ fn a_blockquote_wears_a_dim_bar_over_italic_text() {
                 quoted.style.fg, None,
                 "{theme:?}: the quoted text keeps the reply's own ink"
             );
+            let bold = span("bold");
+            assert!(
+                bold.style
+                    .add_modifier
+                    .contains(Modifier::BOLD | Modifier::ITALIC),
+                "{theme:?}: strong composes on the quote's italic: {bold:?}"
+            );
+            assert_eq!(bold.style.fg, None, "{theme:?}: and keeps its ink");
             assert_eq!(
                 span("code").style.fg,
                 Some(inline_code_color()),
                 "{theme:?}: inline code keeps its colour"
+            );
+            assert_eq!(
+                span("https://x.com").style.fg,
+                Some(palette.link),
+                "{theme:?}: a link keeps its colour"
             );
             let code = span("answer");
             assert!(

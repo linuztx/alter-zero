@@ -451,6 +451,14 @@ codex's way:
   shows nothing), and this app keeps green for how something ended
   (`docs/architecture/tui-design.md`).
 
+  `▎` is a block element, which most terminals draw edge to edge, so a
+  quote's rows join into one unbroken bar; the table grid's `│` was the
+  other candidate, and a quote drawn with it would read as half a table
+  beside one. (`/diff` marks its selected file with the same glyph, drift
+  the design guide records.) The bar is screen dress only: the message
+  keeps its `>`, so `/copy` copies the quote as markdown, while `/export`
+  and a terminal selection copy what the screen shows, bar included.
+
 **In — GFM pipe tables.** A header row, a **delimiter** row (`|---|:-:|`, its
 column count + alignments govern the grid), and data rows render as a box-drawing
 grid (dim borders, bold header cells, per-column alignment, a `├──┼──┤` rule
