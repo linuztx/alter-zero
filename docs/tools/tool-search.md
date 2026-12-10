@@ -527,7 +527,9 @@ unless what they are built from does, and what is new goes at the frontier.
     `toolcall` or directly, is answered where it runs with the note a search
     gives a name it doesn't hold: `No deferred tool is named "…". Nearest
     names: …` (`Catalog::unknown_tool`), the lead's and a subagent's alike.
-    A name near no deferred one keeps its executor's `unknown tool` answer.
+    A name near no deferred one keeps its executor's `unknown tool` answer,
+    and the legacy `bash_session`, which no request offers, still runs
+    (`docs/tools/bash-tools.md`).
 - **A load is not an action.** `toolsearch` and a parent's loads run nothing,
   so they ask nothing. The loaded tool asks when it is called, as it always
   did: `bashsend` as session input, an MCP tool by its server's rules.

@@ -195,11 +195,16 @@ impl Catalog {
     /// like it — a misspelt `toolcall`, most often: the note a search gives
     /// a name it doesn't hold, so the next round loads or calls the right
     /// tool. `None` when nothing is deferred, for a name the catalog holds
-    /// or the request carries, and for a name near no deferred one: such a
-    /// call keeps its usual answer.
+    /// or the request carries, for the legacy `bash_session`, which the
+    /// executor still runs for a model that remembers it, and for a name near
+    /// no deferred one: such a call keeps its usual answer.
     #[must_use]
     pub fn unknown_tool(&self, name: &str, offered: impl Fn(&str) -> bool) -> Option<String> {
-        if self.is_empty() || self.get(name).is_some() || offered(name) {
+        if self.is_empty()
+            || self.get(name).is_some()
+            || offered(name)
+            || name == super::tools::BASH_SESSION_TOOL_NAME
+        {
             return None;
         }
         let nearest = self.nearest(name);
@@ -2109,12 +2114,18 @@ mod tests {
             ),
             "{answer}"
         );
-        // A deferred tool, and one the request carries, keep their answers…
+        // A deferred tool, one the request carries, and the legacy session
+        // tool its executor still runs, near `bashsend`'s "session", keep
+        // their answers…
         assert_eq!(
             catalog.unknown_tool("mcp__github__get_issue", nowhere),
             None
         );
         assert_eq!(catalog.unknown_tool("read", |name| name == "read"), None);
+        assert_eq!(
+            catalog.unknown_tool(super::super::tools::BASH_SESSION_TOOL_NAME, nowhere),
+            None
+        );
         // …and so does a name near nothing deferred, or any name when
         // nothing is.
         assert_eq!(catalog.unknown_tool("kubernetes", nowhere), None);
