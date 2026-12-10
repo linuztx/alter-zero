@@ -289,6 +289,15 @@ id says, can refuse what the guess sent. A request answered with a 400 or a
     agent's.
   - A model not refused yet starts at `Full`, and one switched back to
     keeps its step (`OpenAiClient::with_model`).
+- Below `Full` the companions ride every request whole, and a backend built
+  from then on keeps them loaded (`OpenAiClient::loads_companions_natively`):
+  - The set built before the refusal still defers them, so the next turn
+    rebuilds the backend first (`ReplySource::tool_split_is_stale`, checked
+    in `Session::start_turn`). Its listing and `/context` then drop them.
+  - A fresh agent launched after the refusal on the same model sends its own
+    whole.
+  - The rebuild rewrites the prompt cache's prefix once more, on the turn
+    after the refusal.
 - The retry renders the same messages again, so nothing recorded changes:
   the executor records the generic answer, and each wire derives its own
   form from it as the request is built (*Lifecycle*).

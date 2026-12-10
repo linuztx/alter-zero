@@ -114,6 +114,16 @@ pub trait ReplySource {
         false
     }
 
+    /// Whether the tool set this backend built no longer says what its
+    /// requests send: a refusal stepped its provider down past deferring
+    /// the companions, which now ride every request whole
+    /// (`docs/tools/tool-search.md` *When a wire refuses*). The boundary
+    /// rebuilds the backend at the turn's end, so the listing and
+    /// `/context` follow. `false` for a backend that defers nothing.
+    fn tool_split_is_stale(&self) -> bool {
+        false
+    }
+
     /// The tools a **subagent** of `agent_type` is offered — the same
     /// allowlisted set its launch builds — for the `/context` page inside its
     /// session view, beside [`agent_system_prompt`](ReplySource::agent_system_prompt).

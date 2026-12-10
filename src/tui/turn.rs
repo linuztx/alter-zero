@@ -128,6 +128,15 @@ impl Session<'_> {
         // Re-renders the listing this turn's context is about to carry.
         self.rescan_skills();
         self.rescan_agents();
+        // A refusal in an earlier turn stepped native tool loading down past
+        // deferring the companions, which since ride every request whole:
+        // rebuild, so this turn's request, the listing it carries and
+        // `/context` all say what is sent (docs/tools/tool-search.md *When a
+        // wire refuses*). Once a session, and never otherwise.
+        if self.models.backend().tool_split_is_stale() {
+            self.models.resplit();
+            self.sync_listings();
+        }
         // The daily ping's day rollover (`docs/distribution/telemetry.md`): a session left
         // open across midnight counts on the new day too — this app idles in
         // a terminal all day, so pinging only at bootstrap undercounts

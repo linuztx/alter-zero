@@ -559,12 +559,12 @@ impl LlmBackend {
     }
 
     /// Whether this backend's requests leave the companions out: tools on,
-    /// tool search not off, on a wire that loads a tool itself
-    /// (docs/tools/tool-search.md *Built-in tools*).
+    /// tool search not off, on a wire that loads a tool itself at a level no
+    /// refusal stepped down (docs/tools/tool-search.md *Built-in tools*).
     fn defers_companions(&self) -> bool {
         self.tools_enabled
             && self.tool_search != super::tool_search::ToolSearchMode::Off
-            && self.client.native_wire_for(None).is_some()
+            && self.client.loads_companions_natively(None)
     }
 
     /// Build the tool set from what is attached — the `agent` spec when a
@@ -604,7 +604,7 @@ impl LlmBackend {
         // On a wire that loads a tool itself, a companion waits for the
         // result that makes it usable (docs/tools/tool-search.md *Built-in
         // tools*).
-        let companions = if self.client.native_wire_for(None).is_some() {
+        let companions = if self.client.loads_companions_natively(None) {
             let (kept, companions) = super::tool_search::defer_companions(specs, self.tool_search);
             specs = kept;
             companions
@@ -1616,6 +1616,18 @@ impl ReplySource for LlmBackend {
         super::tool_search::listing(&self.tool_set().deferred, budget)
     }
 
+    /// Whether the set this backend built still defers a companion that a
+    /// refusal since sends whole (docs/tools/tool-search.md *When a wire
+    /// refuses*). Levels only step down, so the other way never happens.
+    fn tool_split_is_stale(&self) -> bool {
+        self.tool_set.get().is_some_and(|set| {
+            set.deferred
+                .tools()
+                .iter()
+                .any(|tool| super::tool_search::is_companion(&tool.name))
+        }) && !self.defers_companions()
+    }
+
     /// Whether this backend's model loads a deferred tool itself, where its
     /// companions defer (docs/tools/tool-search.md *Built-in tools*) — the
     /// tools off or not: the **Tool search** row then waits, as **Skills**
@@ -1644,8 +1656,7 @@ impl ReplySource for LlmBackend {
         let window = agent_tools_window(self.context_window, definition.as_ref());
         let native = self
             .client
-            .native_wire_for(definition.as_ref().and_then(|def| def.model.named()))
-            .is_some();
+            .loads_companions_natively(definition.as_ref().and_then(|def| def.model.named()));
         let allowed = definition.map_or(crate::subagents::AgentTools::All, |def| def.tools);
         let Ok(mut memo) = self.agent_tools.lock() else {
             return ToolDefinition::from_specs(
@@ -1909,8 +1920,7 @@ impl SubagentConfig {
         let window = agent_tools_window(self.context_window, definition.as_ref());
         let native = self
             .client
-            .native_wire_for(definition.as_ref().and_then(|def| def.model.named()))
-            .is_some();
+            .loads_companions_natively(definition.as_ref().and_then(|def| def.model.named()));
         let allowed = definition.map_or(crate::subagents::AgentTools::All, |def| def.tools);
         // The tools its requests leave out for `toolsearch` to load, by name:
         // the split its launch makes (docs/tools/tool-search.md).
@@ -2498,8 +2508,7 @@ fn spawn_subagent_run(
             config.tool_search,
             config
                 .client
-                .native_wire_for(definition.as_ref().and_then(|def| def.model.named()))
-                .is_some(),
+                .loads_companions_natively(definition.as_ref().and_then(|def| def.model.named())),
         );
         (specs, Arc::new(deferred))
     };
@@ -5710,15 +5719,20 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
 
     /// A backend with agents and tasks on the Messages wire, under `mode`,
     /// taken for a host that loads deferred tools itself when `native`.
+    /// [`companion_backend`]'s config.
+    fn companion_config() -> ModelConfig {
+        let mut cfg = ModelConfig::fallback();
+        cfg.wire_api = super::super::WireApi::Anthropic;
+        cfg.api_base = "http://127.0.0.1:9/v1".to_string();
+        cfg
+    }
+
     fn companion_backend(
         mode: crate::llm::tool_search::ToolSearchMode,
         native: bool,
     ) -> LlmBackend {
         let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
-        let mut cfg = ModelConfig::fallback();
-        cfg.wire_api = super::super::WireApi::Anthropic;
-        cfg.api_base = "http://127.0.0.1:9/v1".to_string();
-        let mut backend = LlmBackend::configure(cfg, None, true)
+        let mut backend = LlmBackend::configure(companion_config(), None, true)
             .with_agents(AgentRegistry::new(events))
             .with_tasks(crate::tasks::TaskRegistry::new())
             .with_tool_search(mode);
@@ -5747,6 +5761,36 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         assert!(ReplySource::loads_tools_natively(&backend));
         // ...though nothing defers while no tool is offered.
         assert_eq!(ReplySource::deferred_tool_listing(&backend, 4_000), "");
+    }
+
+    /// A refusal one step down sends the companions whole, so the set a
+    /// backend built before it — and the listing and `/context` read from
+    /// that set — is stale until the next build, which sends them whole and
+    /// lists none (docs/tools/tool-search.md *When a wire refuses*).
+    #[test]
+    fn a_step_down_stales_the_companion_split_until_the_next_build() {
+        use crate::llm::tool_search::{NativeLevel, NativeLevels, ToolSearchMode};
+        let levels = NativeLevels::default();
+        let build = || companion_backend(ToolSearchMode::Auto, true).with_native_levels(&levels);
+        let first = build();
+        let listing = ReplySource::deferred_tool_listing(&first, 4_000);
+        assert!(listing.contains("builtin: "), "{listing}");
+        assert!(!ReplySource::tool_split_is_stale(&first));
+
+        levels.level_for(&companion_config()).fetch_max(
+            NativeLevel::SearchOnly.into(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        assert!(ReplySource::tool_split_is_stale(&first));
+
+        let rebuilt = build();
+        assert!(!ReplySource::tool_split_is_stale(&rebuilt));
+        assert_eq!(ReplySource::deferred_tool_listing(&rebuilt, 4_000), "");
+        let offered = spec_names(&rebuilt.tool_set().specs);
+        for name in COMPANIONS {
+            assert!(offered.contains(&name), "{name} not offered: {offered:?}");
+        }
+        assert!(rebuilt.tool_set().deferred.is_empty());
     }
 
     fn spec_names(specs: &[serde_json::Value]) -> Vec<&str> {
@@ -5847,6 +5891,33 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         assert!(
             config
                 .briefing_for("veteran")
+                .is_none_or(|briefing| !briefing.contains("builtin:")),
+        );
+    }
+
+    /// A refusal one step down reaches a fresh agent on the same model at its
+    /// launch: its companions ride whole and its briefing lists none
+    /// (docs/tools/tool-search.md *When a wire refuses*).
+    #[test]
+    fn a_fresh_agent_launched_after_a_step_down_sends_its_companions_whole() {
+        use crate::llm::tool_search::{NativeLevel, NativeLevels, ToolSearchMode};
+        let levels = NativeLevels::default();
+        let backend = companion_backend(ToolSearchMode::Auto, true)
+            .with_native_levels(&levels)
+            .with_subagents(agent_types(&[("digger", "Bash, Read")]));
+        levels.level_for(&companion_config()).fetch_max(
+            NativeLevel::SearchOnly.into(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        let digger = ReplySource::agent_tool_definitions(&backend, "digger");
+        let offered: Vec<&str> = digger.iter().map(|tool| tool.name.as_str()).collect();
+        for name in ["bashkill", "bashlist", "bashsend", "bashwait"] {
+            assert!(offered.contains(&name), "{name} missing: {offered:?}");
+        }
+        assert!(
+            backend
+                .subagent_config()
+                .briefing_for("digger")
                 .is_none_or(|briefing| !briefing.contains("builtin:")),
         );
     }

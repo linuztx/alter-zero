@@ -1036,6 +1036,15 @@ impl ModelSession {
         }
     }
 
+    /// Rebuild the backend so its tool split says what its requests send
+    /// again: a refusal stepped native loading down past deferring the
+    /// companions (`docs/tools/tool-search.md` *When a wire refuses*). The
+    /// session's native levels ride the rebuild, so it starts where the
+    /// refusal left it.
+    pub(crate) fn resplit(&mut self) {
+        self.rebuild_current();
+    }
+
     /// The `/settings` **Tools** knob: offer (or withhold) the tool set from
     /// here on. See `docs/config/settings.md`.
     pub(crate) fn set_tools(&mut self, tools: bool) {

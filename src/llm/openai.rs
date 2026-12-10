@@ -250,6 +250,26 @@ impl OpenAiClient {
         NativeLevel::from(self.native_level.load(Ordering::Relaxed))
     }
 
+    /// Whether a request on `model`, this client's own when `None`, loads the
+    /// built-in companions natively: a wire that loads a tool itself, at a
+    /// level no refusal has stepped below `Full`. Where it doesn't, they
+    /// ride every request whole (`docs/tools/tool-search.md` *When a wire
+    /// refuses*).
+    pub(crate) fn loads_companions_natively(&self, model: Option<&str>) -> bool {
+        if self.native_wire_for(model).is_none() {
+            return false;
+        }
+        let level = match model {
+            None => self.native_level(),
+            Some(model) => {
+                let mut cfg = self.cfg.clone();
+                cfg.model = model.to_string();
+                NativeLevel::from(self.native_levels.level_for(&cfg).load(Ordering::Relaxed))
+            }
+        };
+        level == NativeLevel::Full
+    }
+
     /// A request's native rendering at `level`: `None` keeps the generic way —
     /// a wire, host or model that loads nothing itself, a request offering
     /// no search (a summary's), nothing deferred, or a provider refusals
