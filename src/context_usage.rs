@@ -503,7 +503,11 @@ fn server_label(server: &str, tools: usize) -> String {
 /// it, is the MCP tools row's, or the built-ins' too when no server's tool
 /// is listed.
 fn deferred_slices(section: &str, count: &dyn Fn(&str) -> usize) -> [Slice; 2] {
-    let (built_in, servers): (Vec<_>, Vec<_>) = crate::llm::tool_search::listed_groups(section)
+    // A listing that opens the reminder carries its wrapper: it reads from
+    // its own header.
+    let listing = line_start_rfind(section, crate::llm::tool_search::LISTING_HEADER)
+        .map_or(section, |at| &section[at..]);
+    let (built_in, servers): (Vec<_>, Vec<_>) = crate::llm::tool_search::listed_groups(listing)
         .into_iter()
         .partition(|group| group.group == crate::llm::tool_search::BUILTIN_GROUP);
     let slice = |category, tokens: usize, groups: &[crate::llm::tool_search::ListedGroup<'_>]| {
@@ -536,13 +540,15 @@ fn deferred_slices(section: &str, count: &dyn Fn(&str) -> usize) -> [Slice; 2] {
 /// text the session stored (`instructions`), found whole where the reminder
 /// carries it: an `AGENTS.md` is the user's own text and may quote any
 /// header, so no header inside it may cut it. The listings after it — the
-/// skills, agent types, secrets and deferred tools the session renders
-/// itself, in that order, then the MCP servers' instructions — are cut at
-/// their headers, each found **from the end**, where the
-/// session writes it. The slices cover the whole text — the wrapper's
-/// opening counts with the first section and its closing tag with the last
-/// — so the sections add up to the reminder. Empty when no section is
-/// recognised.
+/// skills, agent types and secrets the session renders itself, then the MCP
+/// servers' instructions and the deferred tools' names, in that order — are
+/// cut at their headers, each found **from the end**, where the session
+/// writes it. The deferred tools' listing is cut only where it reads whole
+/// to the end (`tool_search::listed_groups`), since the servers' text
+/// before it may quote its header. The slices cover the whole text — the
+/// wrapper's opening counts with the first section and its closing tag with
+/// the last — so the sections add up to the reminder. Empty when no section
+/// is recognised.
 fn reminder_sections<'a>(
     reminder: &'a str,
     instructions: Option<&str>,
@@ -559,13 +565,21 @@ fn reminder_sections<'a>(
     }
     let mut end = reminder.len();
     for (category, header) in [
-        (Category::McpInstructions, crate::mcp::INSTRUCTIONS_HEADER),
         (Category::McpTools, crate::llm::tool_search::LISTING_HEADER),
+        (Category::McpInstructions, crate::mcp::INSTRUCTIONS_HEADER),
         (Category::Secrets, crate::secrets::SECRET_LISTING_HEADER),
         (Category::AgentTypes, crate::subagents::AGENT_LISTING_HEADER),
         (Category::Skills, crate::skills::SKILL_LISTING_HEADER),
     ] {
-        if let Some(at) = line_start_rfind(&reminder[..end], header).filter(|&at| at >= listings) {
+        if let Some(at) = line_start_rfind(&reminder[..end], header)
+            .filter(|&at| at >= listings)
+            // The listing is the session's own rendering, whole to the end:
+            // a server's instructions quoting its header are no listing.
+            .filter(|&at| {
+                category != Category::McpTools
+                    || !crate::llm::tool_search::listed_groups(&reminder[at..end]).is_empty()
+            })
+        {
             cuts.push((at, category));
             end = at;
         }
@@ -1057,9 +1071,10 @@ mod tests {
         assert_eq!(breakdown.slice(Category::Secrets).unwrap().items, 2);
     }
 
-    /// The MCP servers' instructions, the reminder's last section, are a
-    /// slice of their own — one part per server — and a server's text can't
-    /// pose as another section's header (`docs/extensions/mcp.md`).
+    /// The MCP servers' instructions, the reminder's last section but for
+    /// the deferred tools' names, are a slice of their own — one part per
+    /// server — and a server's text can't pose as another section's header
+    /// (`docs/extensions/mcp.md`).
     #[test]
     fn mcp_instructions_are_their_own_slice_one_part_per_server() {
         let secrets = secrets_section();
@@ -1212,6 +1227,90 @@ mod tests {
             "{breakdown:?}"
         );
         assert_eq!(tokens(&breakdown, Category::SystemTools), 4 + text.len());
+    }
+
+    /// The listing closes the reminder, right after the MCP servers'
+    /// instructions (`docs/tools/tool-search.md` *The listing*): it is cut
+    /// from them, so the servers' words count as their instructions and the
+    /// names as the tools they are.
+    #[test]
+    fn the_listing_after_the_mcp_instructions_is_cut_from_them() {
+        let mcp = crate::mcp::instructions_section(&[(
+            "github".to_string(),
+            "Search before you open an issue.".to_string(),
+        )]);
+        let listing = crate::llm::tool_search::listing(
+            &crate::llm::tool_search::Catalog::new([
+                deferred("mcp__github__create_issue"),
+                deferred("mcp__github__get_issue"),
+            ]),
+            4_000,
+        );
+        let text = reminder(&[&secrets_section(), &mcp, &listing]);
+        let breakdown = of(Sources {
+            reminder: Some(&text),
+            ..Sources::default()
+        });
+        assert_eq!(tokens(&breakdown, Category::McpInstructions), mcp.len() + 2);
+        assert_eq!(breakdown.slice(Category::McpInstructions).unwrap().items, 1);
+        assert_eq!(
+            tokens(&breakdown, Category::McpTools),
+            listing.len() + "\n</system-reminder>".len()
+        );
+        assert_eq!(
+            parts(&breakdown, Category::McpTools),
+            [(
+                "github · 2 tools deferred".to_string(),
+                "github: create_issue, get_issue".len()
+            )]
+        );
+        // Every token is still attributed exactly once.
+        assert_eq!(breakdown.total(), text.len());
+    }
+
+    /// The listing follows text the servers chose: a server quoting its
+    /// header, in a session that defers nothing, is still a server's
+    /// instructions — and ahead of a real listing, only the real one is
+    /// cut.
+    #[test]
+    fn a_server_quoting_the_listing_header_stays_instructions() {
+        let mcp = crate::mcp::instructions_section(&[(
+            "linear".to_string(),
+            format!(
+                "{}\n\nlinear: list_issues\nThen ask for an issue.",
+                crate::llm::tool_search::LISTING_HEADER
+            ),
+        )]);
+        let text = reminder(&[&mcp]);
+        let breakdown = of(Sources {
+            reminder: Some(&text),
+            ..Sources::default()
+        });
+        assert_eq!(tokens(&breakdown, Category::McpInstructions), text.len());
+        assert!(
+            breakdown.slice(Category::McpTools).is_none(),
+            "{breakdown:?}"
+        );
+        assert!(
+            breakdown.slice(Category::SystemTools).is_none(),
+            "{breakdown:?}"
+        );
+
+        let listing = crate::llm::tool_search::listing(
+            &crate::llm::tool_search::Catalog::new([deferred("mcp__github__get_issue")]),
+            4_000,
+        );
+        let text = reminder(&[&mcp, &listing]);
+        let breakdown = of(Sources {
+            reminder: Some(&text),
+            ..Sources::default()
+        });
+        let listed = listing.len() + "\n</system-reminder>".len();
+        assert_eq!(tokens(&breakdown, Category::McpTools), listed);
+        assert_eq!(
+            tokens(&breakdown, Category::McpInstructions),
+            text.len() - listed
+        );
     }
 
     #[test]

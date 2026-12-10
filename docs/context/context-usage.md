@@ -149,7 +149,7 @@ sends it back to the largest.
 | Skills | the reminder's skills section (`docs/extensions/skills.md`) | one per listed skill |
 | Agent types | the reminder's subagent-type section (`docs/agents/subagents.md`) | one per type |
 | Secrets | the reminder's secrets section (`docs/slash-commands/secrets.md`) — names and context only, never a value | one per secret |
-| MCP instructions | the reminder's last section: the connected MCP servers' own instructions (`docs/extensions/mcp.md`) | one per server, by its `## {server}` heading |
+| MCP instructions | the connected MCP servers' own instructions, the reminder's last section but for the deferred tools' names (`docs/extensions/mcp.md`) | one per server, by its `## {server}` heading |
 | Messages | the derived conversation (`context::context_messages`, `docs/context/context.md`) | your messages, shell commands, app notices, the compaction summary, replies, tool calls, tool results, images |
 
 The reminder's wrapper — the tags and its one-line preamble, a few tokens —
@@ -175,9 +175,12 @@ headers below, so no header inside it may cut it. The listings after it are
 the session's own rendering, in a fixed order, and each is found by the
 header its contributor writes (`skills::SKILL_LISTING_HEADER`,
 `subagents::AGENT_LISTING_HEADER`, `secrets::SECRET_LISTING_HEADER`,
-`tool_search::LISTING_HEADER`, `mcp::INSTRUCTIONS_HEADER`), from the end,
-where the session writes it. The deferred tools' listing is read back line
-by line by the module that renders it (`tool_search::listed_groups`), and
+`mcp::INSTRUCTIONS_HEADER`, `tool_search::LISTING_HEADER`), from the end,
+where the session writes it. The deferred tools' listing closes the
+reminder, after the servers' instructions, whose text may quote its header,
+so it is cut only where it reads back whole to the end — its own header,
+then nothing but group lines — and a quote stays the server's. It is read
+back line by line by the module that renders it (`tool_search::listed_groups`), and
 its tokens join the **MCP tools** row: the tools are those all the same,
 named rather than described, and the row counts the loaded and the deferred
 alike. The one exception is the `builtin` line, the built-in companions a

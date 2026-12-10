@@ -2257,8 +2257,9 @@ impl Session<'_> {
         };
         // The names of the tools the request leaves out for `toolsearch` to
         // load (docs/tools/tool-search.md), from the backend that left them
-        // out: just ahead of the servers' instructions, since both move with
-        // the servers. `refresh_mcp` has rebuilt the backend before any MCP
+        // out: last, right after the servers' instructions — both move with
+        // the servers, and the names follow the servers' own words on how
+        // to use them. `refresh_mcp` has rebuilt the backend before any MCP
         // change gets here.
         let deferred = self
             .models
@@ -2267,8 +2268,8 @@ impl Session<'_> {
         let listings = alter_zero::reminder::join_sections(&[
             &alter_zero::subagents::listing_sections(&skills, &agents),
             &alter_zero::secrets::secret_section(&secrets),
-            &deferred,
             &mcp_instructions,
+            &deferred,
         ]);
         self.app
             .set_listings((!listings.is_empty()).then_some(listings));

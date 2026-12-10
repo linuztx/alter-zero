@@ -191,8 +191,8 @@ scripts its agent demo rather than being offered a spec, so it sends no agent
 section and every offline context is byte-identical to before.
 
 A **subagent** gets the skills it may load, the secrets its tools can use,
-the MCP tools its requests leave out for `toolsearch` and its servers'
-instructions, each only when its type's `tools:` reaches them
+its servers' instructions and the MCP tools its requests leave out for
+`toolsearch`, each only when its type's `tools:` reaches them
 (`SubagentConfig::briefing_for`, over `subagent_briefing`), and no agent
 types: it has no `agent` tool, so naming types to it would be a roster it
 cannot use. It gets no AGENTS.md section either, since its instructions

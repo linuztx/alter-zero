@@ -1942,8 +1942,8 @@ impl SubagentConfig {
                 .filter(|_| allowed.allows(crate::skills::SKILL_TOOL_NAME)),
             &hidden,
             self.secrets.as_ref().filter(|_| allowed.reaches_secrets()),
-            &deferred,
             &mcp_instructions,
+            &deferred,
         )
     }
 
@@ -2072,10 +2072,12 @@ fn agent_tools_window(
 }
 
 /// A subagent's whole briefing — the skills it may load and, behind them,
-/// the secrets its tools can use (the lead's reminder order,
-/// `docs/slash-commands/secrets.md`) — wrapped as one `<system-reminder>`, `None` when
-/// neither has anything to say (no registry, every skill turned off, no
-/// secrets).
+/// the secrets its tools can use, the instructions of the MCP servers it
+/// may call and the names of the tools its requests leave out (the lead's
+/// reminder order, `docs/slash-commands/secrets.md`,
+/// `docs/tools/tool-search.md`) — wrapped as one `<system-reminder>`,
+/// `None` when none has anything to say (no registry, every skill turned
+/// off, no secrets, no server, nothing deferred).
 ///
 /// A subagent starts on a **fresh** context, so the lead's listing never
 /// reaches it; without this it would carry a `skill` spec whose own
@@ -2086,8 +2088,8 @@ fn subagent_briefing(
     skills: Option<&crate::skills::SkillRegistry>,
     hidden: &[&std::path::Path],
     secrets: Option<&crate::secrets::SecretRegistry>,
-    deferred: &str,
     mcp_instructions: &str,
+    deferred: &str,
 ) -> Option<String> {
     let skills = skills
         .map(|skills| skills.listing_except(crate::skills::listing_budget(None), hidden))
@@ -2098,8 +2100,8 @@ fn subagent_briefing(
     let rendered = crate::reminder::reminder_message(&[
         &crate::skills::skill_section(&skills),
         &crate::secrets::secret_section(&secrets),
-        deferred,
         mcp_instructions,
+        deferred,
     ]);
     (!rendered.is_empty()).then_some(rendered)
 }
@@ -4591,34 +4593,30 @@ mod tests {
 
     /// A subagent allowed an MCP server's tools is told how that server
     /// wants them used — the lead's reminder never reaches its fresh context
-    /// — and the instructions close its briefing, as they close the lead's.
+    /// — and the instructions close its briefing, as they close the lead's,
+    /// but for the names of the tools it leaves out, which follow them.
     #[test]
     fn a_subagent_with_mcp_tools_gets_their_servers_instructions() {
         let section = crate::mcp::instructions_section(&[(
             "deepwiki".to_string(),
             "Ask about one repo at a time.".to_string(),
         )]);
-        let reminder = subagent_briefing(None, &[], None, "", &section).expect("a reminder");
+        let reminder = subagent_briefing(None, &[], None, &section, "").expect("a reminder");
         assert!(
             reminder.contains("## deepwiki\nAsk about one repo at a time."),
             "{reminder}"
         );
-        // The tools it leaves out are named ahead of them, the lead's order.
+        assert!(
+            reminder.ends_with(&format!("{section}\n</system-reminder>")),
+            "{reminder}"
+        );
+        // The tools it leaves out are named right after them, the lead's
+        // order: the servers' own words, then the names of their tools.
         let listed =
-            subagent_briefing(None, &[], None, "deferred: echo", &section).expect("a reminder");
+            subagent_briefing(None, &[], None, &section, "deferred: echo").expect("a reminder");
         assert!(
-            listed.find("deferred: echo") < listed.find("## deepwiki"),
+            listed.ends_with(&format!("{section}\n\ndeferred: echo\n</system-reminder>")),
             "{listed}"
-        );
-        assert!(
-            listed
-                .trim_end()
-                .ends_with(&format!("{section}\n</system-reminder>"))
-        );
-        assert!(
-            reminder
-                .trim_end()
-                .ends_with(&format!("{section}\n</system-reminder>"))
         );
         assert!(subagent_briefing(None, &[], None, "", "").is_none());
     }

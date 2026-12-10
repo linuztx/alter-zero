@@ -537,28 +537,46 @@ pub struct ListedGroup<'a> {
 
 /// The groups a rendered [`listing`] section names, in its order: the
 /// inverse of [`listing`], for the `/context` page, which counts what the
-/// reminder carries (`docs/context/context-usage.md`). The header's
-/// paragraph is skipped, and so is any line that is no group's, such as
-/// the reminder's closing tag.
+/// reminder carries (`docs/context/context-usage.md`). Only a whole listing
+/// reads: its own header, a blank line, then nothing but group lines, the
+/// reminder's closing tag allowed last. Anything else — an MCP server's
+/// instructions quoting the header, which the listing follows — reads as
+/// no groups at all.
 #[must_use]
 pub fn listed_groups(section: &str) -> Vec<ListedGroup<'_>> {
-    let Some((_, body)) = section.split_once("\n\n") else {
+    let Some((header, body)) = section.split_once("\n\n") else {
         return Vec::new();
     };
+    let headed = header == LISTING_HEADER
+        || header
+            .strip_prefix(LISTING_HEADER)
+            .and_then(|rest| rest.strip_prefix(' '))
+            == Some(LISTING_MCP_NAMES);
+    if !headed {
+        return Vec::new();
+    }
+    let body = body
+        .strip_suffix(crate::reminder::REMINDER_CLOSE)
+        .map_or(body, |rest| rest.strip_suffix('\n').unwrap_or(rest));
     body.lines()
-        .filter_map(|line| {
-            let (group, names) = line.split_once(": ")?;
-            if group.is_empty() || group.contains(char::is_whitespace) {
-                return None;
-            }
-            let shrunk = names
-                .split_once(' ')
-                .and_then(|(count, _)| count.parse::<usize>().ok())
-                .filter(|&count| line == shrunk_line(group, count));
-            let tools = shrunk.unwrap_or_else(|| names.split(", ").count());
-            Some(ListedGroup { group, tools, line })
-        })
-        .collect()
+        .map(listed_group)
+        .collect::<Option<Vec<_>>>()
+        .unwrap_or_default()
+}
+
+/// One line of a rendered [`listing`] read back: a group's names, or its
+/// count once shrunk.
+fn listed_group(line: &str) -> Option<ListedGroup<'_>> {
+    let (group, names) = line.split_once(": ")?;
+    if group.is_empty() || group.contains(char::is_whitespace) || names.trim().is_empty() {
+        return None;
+    }
+    let shrunk = names
+        .split_once(' ')
+        .and_then(|(count, _)| count.parse::<usize>().ok())
+        .filter(|&count| line == shrunk_line(group, count));
+    let tools = shrunk.unwrap_or_else(|| names.split(", ").count());
+    Some(ListedGroup { group, tools, line })
 }
 
 /// The share of `window` that a budget is held to, capped at `cap`.
@@ -1675,6 +1693,26 @@ mod tests {
             .collect();
         assert_eq!(counts, [("builtin", 1), ("github", 4), ("linear", 2)]);
         assert!(listed_groups("").is_empty());
+    }
+
+    #[test]
+    fn only_a_whole_listing_reads_back() {
+        // The listing follows the MCP servers' instructions, which may quote
+        // its header: only the session's own rendering — its header, then
+        // nothing but group lines to the reminder's closing tag — reads as
+        // groups (docs/context/context-usage.md).
+        let quoted = format!(
+            "{LISTING_HEADER}\n\nlinear: list_issues\nThen ask for an issue.\n</system-reminder>"
+        );
+        assert!(listed_groups(&quoted).is_empty());
+        assert!(listed_groups("Deferred elsewhere\n\nlinear: list_issues").is_empty());
+        assert!(
+            listed_groups(&format!("{LISTING_HEADER}\n\nlinear: \n</system-reminder>")).is_empty()
+        );
+        let whole = format!("{}\n</system-reminder>", listing(&catalog(), 4_000));
+        assert_eq!(listed_groups(&whole).len(), 3);
+        let bare = listing(&Catalog::new([spec("bashsend", "")]), 4_000);
+        assert_eq!(listed_groups(&bare).len(), 1);
     }
 
     #[test]

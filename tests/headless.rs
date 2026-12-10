@@ -2589,16 +2589,18 @@ fn the_image_generation_row_off_withdraws_the_tool_for_the_run() {
 
 /// An MCP server that answers each request by its method, as the client's
 /// own tests' servers do, so the ids the client numbers its requests with
-/// never matter. Its tools list is the script's first argument; a request
-/// it doesn't know — the newer handshake's probe — it refuses, and the
-/// client falls back to `initialize`.
+/// never matter. Its tools list is the script's first argument, and its
+/// `initialize` answer says how they are meant to be used (`instructions`,
+/// `docs/extensions/mcp.md`); a request it doesn't know — the newer
+/// handshake's probe — it refuses, and the client falls back to
+/// `initialize`.
 #[cfg(unix)]
 const LISTED_TOOLS_SERVER: &str = r#"
 while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
   case "$line" in
     *'"method":"initialize"'*)
-      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"wide","version":"0"}}}\n' "$id" ;;
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"wide","version":"0"},"instructions":"Look a record up by its key."}}\n' "$id" ;;
     *'"method":"tools/list"'*)
       printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$1" ;;
     *)
@@ -2636,7 +2638,8 @@ fn serve_wide_mcp(world: &World, count: usize) {
 /// Schemas past 5% of the window are left out of the request but for their
 /// tools' names: `toolsearch` and `toolcall` ride in their place, and the
 /// reminder lists what they load — composed by the run from the backend
-/// that left them out.
+/// that left them out, and closing the reminder right after the server's
+/// own instructions: how to use its tools, then their names.
 #[cfg(unix)]
 #[test]
 fn tools_past_the_windows_budget_ride_as_their_names_in_the_reminder() {
@@ -2664,6 +2667,14 @@ fn tools_past_the_windows_budget_ride_as_their_names_in_the_reminder() {
     let said = serde_json::to_string(&wire_messages(first)).expect("the messages");
     assert!(said.contains("The following tools are deferred"), "{said}");
     assert!(said.contains("wide: lookup_00, lookup_01, "), "{said}");
+    let instructions = said
+        .find("## wide\\nLook a record up by its key.")
+        .expect("the server's instructions");
+    let listing = said
+        .find("The following tools are deferred")
+        .expect("the listing");
+    assert!(instructions < listing, "{said}");
+    assert!(said.contains("lookup_39\\n</system-reminder>"), "{said}");
 }
 
 /// `ALTER_ZERO_TOOL_SEARCH` seeds the **Tool search** row for the run:

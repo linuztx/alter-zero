@@ -101,10 +101,13 @@ The design takes:
 
 ### The listing
 
-The reminder (`reminder::reminder_message`) gains one section. It goes after
-the secrets and before the MCP servers' instructions, which stay last
-(`mcp::instructions_section`). The section is a header, then one line per
-group: `builtin` first, then each server in name order.
+The reminder (`reminder::reminder_message`) gains one section, its last:
+right after the MCP servers' instructions (`mcp::instructions_section`), so
+the tools' names follow their servers' own words on how to use them. It
+changes more often than they do — a server's `tools/list_changed`, the
+**Tool search** row, a window learned late — and only what follows a changed
+section re-renders into the prompt cache. The section is a header, then one
+line per group: `builtin` first, then each server in name order.
 
 ```
 The following tools are deferred: their schemas are not loaded. Call
@@ -512,8 +515,8 @@ goes at the frontier.
     its type runs on the lead's model, and against the 10,000-token cap
     alone when its type pins another model, whose window the session never
     learned (`agent_tools_window`).
-  - Its briefing names what it left out, between the secrets and its
-    servers' instructions, as the lead's reminder does; its `toolsearch`
+  - Its briefing names what it left out last, after its servers'
+    instructions, as the lead's reminder does; its `toolsearch`
     loads from its own catalog, and needs no `tools:` grant of its own: the
     catalog holds only what the allowlist let in.
   - The agent view's `/context` counts the same split
@@ -567,8 +570,8 @@ goes at the frontier.
 | a parent naming its companions | the bash and agent executors' results and the `imagegen` skill's, read by `tool_search::native_loads` through `tool_search::FAMILIES`; a task tool's result loads its family unread (built) |
 | deferring the companions | `tool_search::defer_companions`, called by `LlmBackend::assemble_tool_set` and `subagent_tool_specs` where `OpenAiClient::native_wire_for` names a wire; `OpenAiClient::offered_tools` sends them whole one step down (built) |
 | the wires | `anthropic::build_native_payload`: `defer_loading` on the deferred tools and `tool_reference` blocks in a loading result; `responses::build_native_payload`: the `tool_search` declaration and the `tool_search_call`, `tool_search_output` and `additional_tools` items; the chat wires take only the two specs (built) |
-| `/context`'s count | `context_usage::breakdown`, which cuts the section at `tool_search::LISTING_HEADER` and reads it back with `tool_search::listed_groups` (built) |
-| the listing section | `LlmBackend::deferred_tool_listing` (a `ReplySource` method), composed into the reminder by `Session::sync_listings` (`src/tui/models.rs`), before `mcp::instructions_section` (built) |
+| `/context`'s count | `context_usage::breakdown`, which cuts the section at `tool_search::LISTING_HEADER`, found from the end, only where `tool_search::listed_groups` reads it back whole (built) |
+| the listing section | `LlmBackend::deferred_tool_listing` (a `ReplySource` method), composed into the reminder by `Session::sync_listings` (`src/tui/models.rs`), after `mcp::instructions_section` (built) |
 | the row | `SettingKey::ToolSearch` and `SessionSettings::tool_search` (`src/settings.rs`), seeded by `tui::config::apply_setting_overrides`, applied by `ModelSession::set_tool_search` and read by `tool_search::defer_mcp` (built) |
 | `defer` | `src/mcp/config.rs` |
 
@@ -593,11 +596,14 @@ goes at the frontier.
   - the lead's and a fresh agent's companions deferred only where their
     own model loads a tool itself, and listed under `builtin`;
   - `/context`'s `builtin` line under **System tools**, and the row
-    available on a native wire with no server.
+    available on a native wire with no server;
+  - the listing read back only whole, so `/context` cuts it from the
+    servers' instructions it follows and leaves a server's quote of its
+    header to them.
 - **A headless run** (`tests/headless.rs`): a server past the window's
-  budget rides as `toolsearch`, `toolcall` and its tools' names in the
-  reminder, and `ALTER_ZERO_TOOL_SEARCH` sends every schema (`off`) or
-  none (`on`).
+  budget rides as `toolsearch`, `toolcall` and its tools' names, which
+  close the reminder right after the server's instructions, and
+  `ALTER_ZERO_TOOL_SEARCH` sends every schema (`off`) or none (`on`).
 - **The row** (`smoke.sh` Phase 190): cycled against a stub provider, it
   changes the next request's `tools` and the reminder's listing at once.
 - **A window learned late** (`smoke.sh` Phase 191): a stub provider holds
