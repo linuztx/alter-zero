@@ -510,7 +510,7 @@ fn result_content<'a>(text: Cow<'a, str>, load: Option<&Load>) -> ResultContent<
         Some(Load::Search(names)) => {
             ResultContent::Text(tool_search::native_answer(text, names).unwrap_or_default())
         }
-        Some(Load::FollowUps(names)) if !names.is_empty() => {
+        Some(Load::Companions(names)) => {
             let mut blocks: Vec<ResultBlock<'a>> = non_empty(text)
                 .map(|text| ResultBlock::Text { text })
                 .into_iter()
@@ -518,7 +518,7 @@ fn result_content<'a>(text: Cow<'a, str>, load: Option<&Load>) -> ResultContent<
             blocks.extend(references(names));
             ResultContent::Blocks(blocks)
         }
-        _ => ResultContent::Text(text),
+        None => ResultContent::Text(text),
     }
 }
 

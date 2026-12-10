@@ -2773,7 +2773,7 @@ const LOOKED_UP: &str = "record k7: found";
 /// On a wire that loads nothing itself (the stand-in speaks Chat
 /// Completions), a deferred MCP tool is loaded by `toolsearch` and run
 /// through `toolcall` on the real server, while the request's tools never
-/// change and the follow-up built-ins stay in them; the call goes back as
+/// change and the built-in companions stay in them; the call goes back as
 /// the wrapper the model sent.
 #[cfg(unix)]
 #[test]

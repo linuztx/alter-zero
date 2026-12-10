@@ -724,7 +724,7 @@ impl OpenAiClient {
         let mut messages = messages;
         loop {
             let kept = native.as_ref().map(|_| messages.clone());
-            let had_follow_ups = native.as_ref().is_some_and(NativeRender::has_follow_ups);
+            let loaded_companions = native.as_ref().is_some_and(NativeRender::loads_companions);
             let req = self.request_builder(&client, &url, &auth, &messages);
             // The body streams out of a serializer thread as the transport
             // uploads it — never held whole (`docs/performance/memory.md`).
@@ -762,7 +762,7 @@ impl OpenAiClient {
                         tool_search::is_native_refusal(wire, status, &body)
                     }) =>
                 {
-                    let down = level.after_refusal(had_follow_ups);
+                    let down = level.after_refusal(loaded_companions);
                     self.native_level.fetch_max(down.into(), Ordering::Relaxed);
                     level = self.native_level();
                     native = self.native_render(&kept, level);

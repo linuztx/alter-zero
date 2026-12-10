@@ -287,7 +287,7 @@ fn items_of<'a>(
                             });
                         }
                     }
-                    Some((native, Load::FollowUps(names))) => {
+                    Some((native, Load::Companions(names))) => {
                         input.push(Item::FunctionCallOutput {
                             call_id,
                             output: flatten_text(&message.content),

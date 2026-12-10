@@ -1140,9 +1140,9 @@ impl NativeLevel {
     /// The level a refused request is sent again at: without the
     /// companions' loads when it carried any, else the generic way.
     #[must_use]
-    pub const fn after_refusal(self, had_follow_ups: bool) -> Self {
+    pub const fn after_refusal(self, loaded_companions: bool) -> Self {
         match self {
-            Self::Full if had_follow_ups => Self::SearchOnly,
+            Self::Full if loaded_companions => Self::SearchOnly,
             _ => Self::Generic,
         }
     }
@@ -1253,7 +1253,7 @@ pub enum Load {
     /// found none.
     Search(Vec<String>),
     /// A result that names companions: those not loaded before it.
-    FollowUps(Vec<String>),
+    Companions(Vec<String>),
 }
 
 /// The tools a `toolsearch` answer loaded: the names of its `<function>`
@@ -1331,7 +1331,7 @@ pub fn native_loads(
                 loaded.extend(named.iter().copied());
                 loads.insert(
                     id.to_string(),
-                    Load::FollowUps(named.into_iter().map(str::to_string).collect()),
+                    Load::Companions(named.into_iter().map(str::to_string).collect()),
                 );
             }
         }
@@ -1517,10 +1517,10 @@ impl NativeRender {
     /// Whether any result loads companions, which a refusal steps down past
     /// first.
     #[must_use]
-    pub fn has_follow_ups(&self) -> bool {
+    pub fn loads_companions(&self) -> bool {
         self.loads
             .values()
-            .any(|load| matches!(load, Load::FollowUps(_)))
+            .any(|load| matches!(load, Load::Companions(_)))
     }
 
     /// The tools this request defers: the catalog's, less the companions
@@ -2621,7 +2621,7 @@ mod tests {
         ];
         assert_eq!(
             native_loads(&messages, &deferred, true).get("t1"),
-            Some(&Load::FollowUps(vec![
+            Some(&Load::Companions(vec![
                 "bashkill".to_string(),
                 "bashlist".to_string(),
                 "bashsend".to_string(),
@@ -2685,7 +2685,7 @@ mod tests {
         // which no result names, comes with the rest.
         assert_eq!(
             loads.get("b1"),
-            Some(&Load::FollowUps(vec![
+            Some(&Load::Companions(vec![
                 "bashkill".to_string(),
                 "bashlist".to_string(),
                 "bashsend".to_string(),
@@ -2697,7 +2697,7 @@ mod tests {
         assert_eq!(loads.get("w1"), None);
         assert_eq!(
             loads.get("a1"),
-            Some(&Load::FollowUps(vec!["agentoutput".to_string()]))
+            Some(&Load::Companions(vec!["agentoutput".to_string()]))
         );
         // Without the companions, only searches load.
         assert!(native_loads(&messages, &deferred, false).is_empty());
@@ -2719,7 +2719,7 @@ mod tests {
         assert_eq!(loads.get("b1"), None);
         assert_eq!(
             loads.get("b2"),
-            Some(&Load::FollowUps(vec![
+            Some(&Load::Companions(vec![
                 "bashsend".to_string(),
                 "bashwait".to_string()
             ]))
@@ -2742,7 +2742,7 @@ mod tests {
         ];
         let loads = native_loads(&messages, &deferred, true);
         assert_eq!(loads.get("r1"), None);
-        let family = Load::FollowUps(vec!["taskget".to_string(), "tasklist".to_string()]);
+        let family = Load::Companions(vec!["taskget".to_string(), "tasklist".to_string()]);
         assert_eq!(loads.get("c1"), Some(&family));
         assert_eq!(loads.get("c2"), None);
         let compacted = vec![
@@ -2840,7 +2840,7 @@ mod tests {
         );
         assert_eq!(
             full.load("b1"),
-            Some(&Load::FollowUps(vec!["bashsend".to_string()]))
+            Some(&Load::Companions(vec!["bashsend".to_string()]))
         );
         assert!(full.spec("bashsend").is_some());
         let deferred_names = |render: &NativeRender| -> Vec<String> {
@@ -3018,13 +3018,13 @@ mod tests {
         ];
         let full = NativeRender::derive(&messages, &deferred, NativeLevel::Full)
             .expect("a full level renders natively");
-        assert!(full.has_follow_ups());
+        assert!(full.loads_companions());
         assert!(!full.offers_tool_call);
         assert_eq!(full.spec("bashwait").and_then(spec_name), Some("bashwait"));
         assert_eq!(full.spec("bash"), None);
         assert_eq!(
             full.load("b1"),
-            Some(&Load::FollowUps(vec![
+            Some(&Load::Companions(vec![
                 "bashsend".to_string(),
                 "bashwait".to_string()
             ]))
@@ -3034,7 +3034,7 @@ mod tests {
 
         let search_only = NativeRender::derive(&messages, &deferred, NativeLevel::SearchOnly)
             .expect("a search-only level renders natively");
-        assert!(!search_only.has_follow_ups());
+        assert!(!search_only.loads_companions());
         assert!(NativeRender::derive(&messages, &deferred, NativeLevel::Generic).is_none());
         assert!(
             NativeRender::derive(&messages, &Arc::new(Catalog::default()), NativeLevel::Full)
