@@ -41,7 +41,7 @@ use serde_json::{Value, json};
 use super::config::ModelConfig;
 use super::openai::Delta;
 use super::reasoning::ThinkingMode;
-use super::tool_search::{Load, NativeRender};
+use super::tool_search::{self, Load, NativeRender};
 use super::tools::ToolCallRequest;
 use super::{CacheControl, ChatMessage, ContentPart, MessageContent};
 use crate::stream::{TokenUsage, ToolCallFragment};
@@ -493,9 +493,9 @@ fn non_empty(text: Cow<'_, str>) -> Option<Cow<'_, str>> {
 
 /// A tool result's content: its text, unless what it loads natively makes
 /// it blocks. A search's answer becomes its references alone — the schemas
-/// in its text are what the API now loads — and keeps its text when it
-/// loaded nothing; a result that names companions keeps its text, then
-/// references them.
+/// in its text are what the API now loads — or, when it loads nothing here,
+/// its answer in this wire's words ([`tool_search::native_answer`]); a
+/// result that names companions keeps its text, then references them.
 fn result_content<'a>(text: Cow<'a, str>, load: Option<&Load>) -> ResultContent<'a> {
     let references = |names: &[String]| {
         names
@@ -507,6 +507,9 @@ fn result_content<'a>(text: Cow<'a, str>, load: Option<&Load>) -> ResultContent<
     };
     match load {
         Some(Load::Search(names)) if !names.is_empty() => ResultContent::Blocks(references(names)),
+        Some(Load::Search(names)) => {
+            ResultContent::Text(tool_search::native_answer(text, names).unwrap_or_default())
+        }
         Some(Load::FollowUps(names)) if !names.is_empty() => {
             let mut blocks: Vec<ResultBlock<'a>> = non_empty(text)
                 .map(|text| ResultBlock::Text { text })
@@ -1532,6 +1535,29 @@ mod tests {
                 {"type": "tool_reference", "tool_name": "mcp__gh__get_issue"},
                 {"type": "tool_reference", "tool_name": "mcp__gh__list_issues"},
             ])
+        );
+    }
+
+    #[test]
+    fn one_step_down_a_search_for_a_companion_says_to_call_it_directly() {
+        let deferred = vec![spec("bashsend"), spec("mcp__gh__get_issue")];
+        let answer = search_answer(&deferred, "bashsend");
+        let messages = vec![
+            calls(&[(
+                "toolu_1",
+                tool_search::TOOL_SEARCH_TOOL_NAME,
+                r#"{"query":"select:bashsend"}"#,
+            )]),
+            tool_result("toolu_1", &answer),
+        ];
+        // One step down the companion rides every request whole, so the
+        // search loads nothing here, and the request offers no `toolcall`:
+        // the answer says what is now callable, in this wire's words.
+        let render = native(&messages, deferred, NativeLevel::SearchOnly);
+        let payload = build_native_payload(&cfg(), &[], &messages, &render);
+        assert_eq!(
+            payload["messages"][1]["content"][0]["content"],
+            "Loaded 1 tool: bashsend. Call it directly."
         );
     }
 

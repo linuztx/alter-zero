@@ -869,18 +869,60 @@ fn functions_block<'a>(tools: impl IntoIterator<Item = &'a DeferredTool>) -> Str
     block
 }
 
-/// What a search's answer says beyond the tools it loads, for a wire that
-/// declares them its own way: all of it when it loaded none — why, and what
-/// to try — else the notes after its schemas, on the names it couldn't
-/// resolve. Its first line, the bridge's advice to call through
-/// `toolcall`, is never one. None when the load says everything.
+/// What a search's answer says that its native load (`loaded`) doesn't, in
+/// the words of a wire that loads tools itself (*Per wire*): the tools it
+/// named that the load leaves out — companions, which one step down ride
+/// every request whole — to be called directly, then its notes on the
+/// names it couldn't resolve; all of it when it loaded nothing. Never the
+/// bridge's schemas, nor its advice to call through `toolcall`, a tool such
+/// a request doesn't offer. None when the load says everything.
 #[must_use]
-pub fn answer_notes(answer: &str) -> Option<&str> {
+pub fn native_answer<'a>(answer: Cow<'a, str>, loaded: &[String]) -> Option<Cow<'a, str>> {
+    match answer {
+        Cow::Borrowed(answer) => native_answer_of(answer, loaded),
+        Cow::Owned(answer) => {
+            native_answer_of(&answer, loaded).map(|text| Cow::Owned(text.into_owned()))
+        }
+    }
+}
+
+/// [`native_answer`] over a borrowed answer.
+fn native_answer_of<'a>(answer: &'a str, loaded: &[String]) -> Option<Cow<'a, str>> {
+    let named = answered_names(answer);
+    if named.is_empty() {
+        let whole = answer.trim();
+        return (!whole.is_empty()).then_some(Cow::Borrowed(whole));
+    }
     let notes = answer
         .find(FUNCTIONS_CLOSE)
-        .map_or(answer, |at| &answer[at + FUNCTIONS_CLOSE.len()..])
-        .trim();
-    (!notes.is_empty()).then_some(notes)
+        .map(|at| answer[at + FUNCTIONS_CLOSE.len()..].trim())
+        .filter(|notes| !notes.is_empty());
+    let direct: Vec<&str> = named
+        .iter()
+        .map(String::as_str)
+        .filter(|name| !loaded.iter().any(|known| known == name))
+        .collect();
+    if direct.is_empty() {
+        return notes.map(Cow::Borrowed);
+    }
+    let mut text = direct_line(&direct);
+    if let Some(notes) = notes {
+        text.push('\n');
+        text.push_str(notes);
+    }
+    Some(Cow::Owned(text))
+}
+
+/// The line saying `names` loaded, for a wire whose request calls them by
+/// their own names.
+fn direct_line(names: &[&str]) -> String {
+    let count = names.len();
+    let pronoun = if count == 1 { "it" } else { "them" };
+    format!(
+        "Loaded {count} {}: {}. Call {pronoun} directly.",
+        tools_noun(count),
+        names.join(", ")
+    )
 }
 
 /// A `toolsearch` result: the cell's one line and the text the model reads.
@@ -933,12 +975,7 @@ pub fn result_text(catalog: &Catalog, search: &Search, inline_schemas: bool) -> 
             ));
             text
         } else {
-            let pronoun = if count == 1 { "it" } else { "them" };
-            format!(
-                "Loaded {count} {}: {}. Call {pronoun} directly.",
-                tools_noun(count),
-                search.loaded.join(", ")
-            )
+            direct_line(&search.loaded.iter().map(String::as_str).collect::<Vec<_>>())
         };
         (display, context)
     };

@@ -278,14 +278,9 @@ fn items_of<'a>(
                         });
                         // The output carries no text, so what the answer
                         // says beyond what it loads follows it.
-                        let notes = match flatten_text(&message.content) {
-                            Cow::Borrowed(answer) => {
-                                tool_search::answer_notes(answer).map(Cow::Borrowed)
-                            }
-                            Cow::Owned(answer) => tool_search::answer_notes(&answer)
-                                .map(|notes| Cow::Owned(notes.to_string())),
-                        };
-                        if let Some(text) = notes {
+                        if let Some(text) =
+                            tool_search::native_answer(flatten_text(&message.content), names)
+                        {
                             input.push(Item::Message {
                                 role: "developer",
                                 content: vec![Part::InputText { text }],
@@ -1283,6 +1278,30 @@ mod tests {
         );
         assert_eq!(input[2], developer_note(&answer));
         assert_eq!(input.len(), 3, "{input:?}");
+    }
+
+    #[test]
+    fn one_step_down_a_search_for_a_companion_says_to_call_it_directly() {
+        let deferred = vec![spec("bashsend"), spec("mcp__gh__get_issue")];
+        let answer = search_answer(&deferred, "bashsend");
+        let messages = vec![
+            calls(&[(
+                "call_1",
+                tool_search::TOOL_SEARCH_TOOL_NAME,
+                r#"{"query":"select:bashsend"}"#,
+            )]),
+            result("call_1", &answer),
+        ];
+        let render = native(&messages, deferred, NativeLevel::SearchOnly);
+        let payload = build_native_payload(&chatgpt(), &[], &messages, &render);
+        let input = payload["input"].as_array().unwrap();
+        // The companion rides whole one step down, so the output declares
+        // nothing, and the note says what is callable.
+        assert_eq!(input[1]["tools"], json!([]));
+        assert_eq!(
+            input[2],
+            developer_note("Loaded 1 tool: bashsend. Call it directly.")
+        );
     }
 
     #[test]

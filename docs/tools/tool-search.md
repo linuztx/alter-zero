@@ -220,17 +220,16 @@ schema's `required` list would refuse calls that run.
     requires it: a reference to a tool missing from `tools` is a 400.
   - At least one tool must stay loaded, and `toolsearch` itself never defers.
   - The API takes up to 10,000 deferred tools.
-  - A search's result is its references alone, the shape the docs show, or
-    its text when it loaded nothing. So a note on a name it missed reaches
+  - A search's result is its references alone, the shape the docs show.
+    When it loads nothing here, it is its answer in this wire's words
+    (*A search's answer, natively*). So a note on a name it missed reaches
     the model here only when nothing loaded.
 - **Responses.**
   - Deferred tools are not in `tools`. Our search answers the model's
     `tool_search_call` with a `tool_search_output` holding the loaded
     definitions.
   - That output has no text, so what our answer says beyond its load follows
-    it as a `developer` message (`tool_search::answer_notes`): all of it when
-    nothing loaded, else its notes on the names it missed. The bridge's
-    advice to call through `toolcall` is never sent.
+    it as a `developer` message (*A search's answer, natively*).
   - A parent's companions arrive in an `additional_tools` item (role
     `developer`), placed after the parent's `function_call_output`. Its tools
     "become available only after that item appears in the input".
@@ -244,6 +243,20 @@ schema's `required` list would refuse calls that run.
 - **Choosing the row.**
   - The wire picks its row per model, from a list kept beside the wire.
   - A model that isn't on the list gets the generic row.
+
+**A search's answer, natively.** The executor records the generic answer:
+what loaded, the bridge's advice to call it through `toolcall`, its
+schemas, then notes on the names it couldn't resolve (*Lifecycle*). A
+native wire loads the schemas its own way and offers no `toolcall`, so
+what it adds to its load is derived from that record
+(`tool_search::native_answer`):
+
+- the tools the answer named that the native load leaves out, to be called
+  directly. One step down these are the companions, which ride every
+  request whole (*When a wire refuses*);
+- then its notes;
+- all of it when it loaded nothing;
+- never its schemas or the `toolcall` advice.
 
 ### When a wire refuses
 
