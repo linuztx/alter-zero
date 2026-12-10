@@ -1349,18 +1349,19 @@ pub fn native_loads(
 }
 
 /// The tool a call runs: the one a `toolcall` wraps — what a conversation
-/// the bridge started replays — else its own.
+/// the bridge started replays — else its own, as for a wrapper the loop
+/// refused ([`unwrap_tool_call`]), which ran nothing.
 fn called_tool(call: &super::ToolCallSpec) -> Cow<'_, str> {
-    #[derive(Deserialize)]
-    struct Wrapped {
-        name: String,
-    }
     let own = Cow::Borrowed(call.function.name.as_str());
     if call.function.name != TOOL_CALL_TOOL_NAME {
         return own;
     }
-    serde_json::from_str::<Wrapped>(&call.function.arguments)
-        .map_or(own, |wrapped| Cow::Owned(wrapped.name))
+    let wrapper = ToolCallRequest {
+        id: String::new(),
+        name: call.function.name.clone(),
+        arguments: call.function.arguments.to_string(),
+    };
+    unwrap_tool_call(&wrapper).map_or(own, |inner| Cow::Owned(inner.name))
 }
 
 /// The task tools a task's existence makes usable, which no result names.
@@ -2650,6 +2651,32 @@ mod tests {
                 "bashwait".to_string()
             ]))
         );
+    }
+
+    #[test]
+    fn a_wrapped_call_the_loop_refused_loads_nothing() {
+        // The loop answers a `toolcall` naming a tool only ever called
+        // directly with a refusal and runs nothing, so the record keeps the
+        // `toolcall` and its answer, which a wire must pair as such.
+        let deferred = Catalog::new(vec![
+            spec("mcp__gh__get_issue", "Get an issue."),
+            spec("taskget", "Get a task."),
+            spec("tasklist", "List tasks."),
+        ]);
+        let search = r#"{"name":"toolsearch","arguments":{"query":"issue"}}"#;
+        let task = r#"{"name":"taskcreate","arguments":{"subject":"Fix it"}}"#;
+        let refusal = |wrapper| {
+            unwrap_tool_call(&called(TOOL_CALL_TOOL_NAME, wrapper)).expect_err("refused")
+        };
+        let messages = vec![
+            calling(&[
+                ("w1", TOOL_CALL_TOOL_NAME, search),
+                ("w2", TOOL_CALL_TOOL_NAME, task),
+            ]),
+            answered("w1", &refusal(search)),
+            answered("w2", &refusal(task)),
+        ];
+        assert_eq!(native_loads(&messages, &deferred, true), HashMap::new());
     }
 
     #[test]
