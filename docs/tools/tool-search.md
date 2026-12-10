@@ -341,7 +341,8 @@ The levels:
     `ALTER_ZERO_CONTEXT_WINDOW` pin, `on` and `off` never re-split, and a
     window gone unknown keeps the split it had.
 
-**A server can pin its choice** in `mcp.json`:
+**A server can pin its choice** in `mcp.json` (still to come: today the
+budget and the row decide for every server):
 
 - `"defer": false` keeps its tools loaded, whatever the budget says. Use it
   for a server the session uses every turn: the tool search guide's advice is
@@ -644,7 +645,7 @@ unless what they are built from does, and what is new goes at the frontier.
 | `/context`'s count | `context_usage::breakdown`, which cuts the section at `tool_search::LISTING_HEADER`, found from the end, only where `tool_search::listed_groups` reads it back whole (built) |
 | the listing section | `LlmBackend::deferred_tool_listing` (a `ReplySource` method), composed into the reminder by `Session::sync_listings` (`src/tui/models.rs`), after `mcp::instructions_section` (built) |
 | the row | `SettingKey::ToolSearch` and `SessionSettings::tool_search` (`src/settings.rs`), seeded by `tui::config::apply_setting_overrides`, applied by `ModelSession::set_tool_search` and read by `tool_search::defer_mcp` (built) |
-| `defer` | `src/mcp/config.rs` |
+| `defer` | `src/mcp/config.rs` (still to come) |
 
 ## Testing
 
