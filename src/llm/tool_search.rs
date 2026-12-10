@@ -153,15 +153,19 @@ impl Catalog {
         self.tools.is_empty()
     }
 
-    /// The error a call to a deferred tool is answered with when it leaves
-    /// out an argument the tool's schema requires: the names it left out,
-    /// then the schema, so a model that called the tool without loading it
-    /// repairs the call in one round. Arguments that don't parse as an
-    /// object count as none given. `None` for a complete call, or for a
-    /// tool this catalog doesn't hold.
+    /// The error a call to a deferred MCP tool is answered with when it
+    /// leaves out an argument the tool's schema requires: the names it left
+    /// out, then the schema, so a model that called the tool without loading
+    /// it repairs the call in one round. Arguments that don't parse as an
+    /// object count as none given. `None` for a complete call, for a tool
+    /// this catalog doesn't hold, and for a built-in tool, which its own
+    /// executor checks: it reads every spelling the tool accepts
+    /// (`shell_id` for `session_id`) and words its own error.
     #[must_use]
     pub fn missing_arguments(&self, call: &ToolCallRequest) -> Option<String> {
-        let tool = self.get(&call.name)?;
+        let tool = self
+            .get(&call.name)
+            .filter(|tool| tool.server().is_some())?;
         let required = tool.spec["function"]["parameters"]["required"].as_array()?;
         let given = serde_json::from_str::<Value>(&call.arguments).unwrap_or(Value::Null);
         let missing: Vec<&str> = required
@@ -2131,6 +2135,36 @@ mod tests {
             None
         );
         assert_eq!(catalog.missing_arguments(&called("read", "{}")), None);
+    }
+
+    #[test]
+    fn a_deferred_built_in_tool_is_left_to_its_executor() {
+        // A built-in companion's executor reads every spelling it accepts
+        // (`shell_id` for `session_id`, docs/tools/bash-tools.md) and words
+        // its own error: only an MCP tool, whose server reads its schema as
+        // written, is answered with the schema here.
+        let wait = crate::llm::tools::tool_specs()
+            .into_iter()
+            .find(|spec| {
+                spec["function"]["name"]
+                    .as_str()
+                    .is_some_and(|name| name.ends_with("wait"))
+            })
+            .expect("the shell's wait tool");
+        let name = wait["function"]["name"]
+            .as_str()
+            .expect("a name")
+            .to_string();
+        assert_eq!(
+            wait["function"]["parameters"]["required"],
+            json!(["session_id"])
+        );
+        let catalog = Catalog::new([wait]);
+        assert_eq!(
+            catalog.missing_arguments(&called(&name, r#"{"shell_id": "b7"}"#)),
+            None
+        );
+        assert_eq!(catalog.missing_arguments(&called(&name, "{}")), None);
     }
 
     // --- native loading (docs/tools/tool-search.md *Native loading*) ---

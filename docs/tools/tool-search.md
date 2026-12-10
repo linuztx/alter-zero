@@ -196,12 +196,15 @@ The wire name is one lowercase word and the cell's name is CamelCase
 The call is routed like any other, by the tool's own name or through
 `toolcall`: the hooks and the permission gate see it as they always do, and
 an MCP tool's server validates the arguments it gets. One check runs first,
-where the call is executed: a call that leaves out an argument the tool's
-schema requires was guessed from the name, so it is answered with the names
-it left out and the schema, in the `<functions>` form a search returns
+where an MCP tool's call is executed: a call that leaves out an argument the
+tool's schema requires was guessed from the name, so it is answered with the
+names it left out and the schema, in the `<functions>` form a search returns
 (`Catalog::missing_arguments`), and the next round repairs the call without
 a search. Arguments that don't parse as an object count as none given. A
-complete call runs.
+complete call runs. A deferred built-in tool skips the check: its executor
+reads every spelling the tool accepts (`bashwait` takes `shell_id` for
+`session_id`, `docs/tools/bash-tools.md`) and words its own error, so the
+schema's `required` list would refuse calls that run.
 
 ## Per wire
 
