@@ -1029,8 +1029,6 @@ const MESSAGES_HOST: &str = "api.anthropic.com";
 /// The hosts a native Responses request goes to: the ChatGPT backend, and
 /// OpenAI's own API under a provider configured for this wire.
 const RESPONSES_HOSTS: [&str; 2] = ["chatgpt.com", "api.openai.com"];
-/// The base a config with none talks to (`OpenAiClient`'s own fallback).
-const DEFAULT_BASE: &str = "https://api.openai.com/v1";
 /// The oldest Opus, Sonnet or Haiku the Messages API serves tool search on.
 const MESSAGES_FLOOR: (u32, u32) = (4, 5);
 /// The oldest GPT the Responses API serves a client-run tool search on.
@@ -1065,7 +1063,7 @@ pub enum NativeWire {
 pub fn native_wire(cfg: &ModelConfig) -> Option<NativeWire> {
     let base = Some(cfg.api_base.trim())
         .filter(|base| !base.is_empty())
-        .unwrap_or(DEFAULT_BASE);
+        .unwrap_or(super::openai::DEFAULT_API_BASE);
     let host = url::Url::parse(base).ok()?.host_str()?.to_ascii_lowercase();
     let model = cfg.model.trim().to_ascii_lowercase();
     match cfg.wire_api {

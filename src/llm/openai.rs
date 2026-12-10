@@ -52,6 +52,9 @@ pub(crate) const NET_OP_TIMEOUT: Duration = Duration::from_secs(120);
 /// latency, matching `retry::sleep_cancellable`'s slice.
 const CANCEL_POLL_INTERVAL: Duration = Duration::from_millis(50);
 
+/// The base a config with none talks to: OpenAI itself.
+pub(crate) const DEFAULT_API_BASE: &str = "https://api.openai.com/v1";
+
 /// A split delta surfaced to the caller each SSE frame: the visible response
 /// text and the (hidden) reasoning text, already peeled apart by the
 /// [`ThinkingSplitter`], plus the tool-call pieces streamed this frame — each
@@ -355,7 +358,7 @@ impl OpenAiClient {
             .filter(|b| !b.is_empty())
             .unwrap_or(&self.cfg.api_base);
         if base.is_empty() {
-            "https://api.openai.com/v1".to_string()
+            DEFAULT_API_BASE.to_string()
         } else {
             base.trim_end_matches('/').to_string()
         }
