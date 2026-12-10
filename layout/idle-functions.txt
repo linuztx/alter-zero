@@ -301,6 +301,7 @@ _ZN10alter_zero3llm10classifier16SafetyClassifier3new17h*
 _ZN10alter_zero3llm11antigravity11set_setting17h*
 _ZN10alter_zero3llm11antigravity14set_store_path17h*
 _ZN10alter_zero3llm11tool_search11native_wire17h*
+_ZN10alter_zero3llm11tool_search12NativeLevels9level_for17h*
 _ZN10alter_zero3llm11tool_search14listing_budget17h*
 _ZN10alter_zero3llm12service_tier10SpeedState3new17h*
 _ZN10alter_zero3llm12thread_title12ThreadTitler3new17h*
@@ -351,6 +352,8 @@ _ZN10alter_zero3llm6config1_93_$LT$impl$u20$serde_core..de..Deserialize$u20$for$
 _ZN10alter_zero3llm6config8Provider10extra_body17h*
 _ZN10alter_zero3llm6config8Provider7key_env17h*
 _ZN10alter_zero3llm6openai12OpenAiClient15native_wire_for17h*
+_ZN10alter_zero3llm6openai12OpenAiClient18with_native_levels17h*
+_ZN10alter_zero3llm6openai12OpenAiClient25loads_companions_natively17h*
 _ZN10alter_zero3llm6openai12OpenAiClient3new17h*
 _ZN10alter_zero3llm7backend10LlmBackend10with_steer17h*
 _ZN10alter_zero3llm7backend10LlmBackend10with_tasks17h*
@@ -366,6 +369,7 @@ _ZN10alter_zero3llm7backend10LlmBackend16with_max_retries17h*
 _ZN10alter_zero3llm7backend10LlmBackend16with_permissions17h*
 _ZN10alter_zero3llm7backend10LlmBackend16with_tool_search17h*
 _ZN10alter_zero3llm7backend10LlmBackend17assemble_tool_set17h*
+_ZN10alter_zero3llm7backend10LlmBackend18with_native_levels17h*
 _ZN10alter_zero3llm7backend10LlmBackend19with_max_tool_calls17h*
 _ZN10alter_zero3llm7backend10LlmBackend19with_prompt_context17h*
 _ZN10alter_zero3llm7backend10LlmBackend24subagent_config_offering17h*
@@ -1266,6 +1270,7 @@ _ZN67_$LT$toml..value..Value$u20$as$u20$serde_core..de..Deserializer$GT$15deseri
 _ZN68_$LT$alloc..sync..Arc$LT$T$GT$$u20$as$u20$core..default..Default$GT$7default17h*
 _ZN68_$LT$core..option..Option$LT$T$GT$$u20$as$u20$core..clone..Clone$GT$5clone17h*
 _ZN68_$LT$serde_json..read..StrRead$u20$as$u20$serde_json..read..Read$GT$9parse_str17h*
+_ZN69_$LT$alter_zero..llm..config..WireApi$u20$as$u20$core..fmt..Debug$GT$3fmt17h*
 _ZN69_$LT$alter_zero..tips..TipsFile$u20$as$u20$core..default..Default$GT$7default17h*
 _ZN6chrono5naive4date9NaiveDate25from_num_days_from_ce_opt17h*
 _ZN6chrono5naive8datetime13NaiveDateTime22overflowing_add_offset17h*
@@ -1430,8 +1435,10 @@ _ZN9crossterm8terminal3sys4unix15enable_raw_mode17h*
 _ZN9crossterm8terminal3sys4unix4size17h*
 _ZN9crossterm8terminal4size17h*
 _ZN9getrandom8backends27linux_android_with_fallback4init17h*
+_ZN9hashbrown11rustc_entry62_$LT$impl$u20$hashbrown..map..HashMap$LT$K$C$V$C$S$C$A$GT$$GT$11rustc_entry17h*
 _ZN9hashbrown3map28HashMap$LT$K$C$V$C$S$C$A$GT$6insert17h*
 _ZN9hashbrown3map28HashMap$LT$K$C$V$C$S$C$A$GT$6retain17h*
+_ZN9hashbrown3raw13RawTableInner16drop_inner_table17h*
 _ZN9hashbrown3raw13RawTableInner17find_insert_index17h*
 _ZN9hashbrown3raw13RawTableInner22fallible_with_capacity17h*
 _ZN9hashbrown3raw21RawTable$LT$T$C$A$GT$14reserve_rehash17h*
@@ -1484,7 +1491,7 @@ _ZN10alter_zero6stream5dummy7DummyAi8with_ask17h*
 _ZN10alter_zero6stream6source11ReplySource11agent_model17h*
 _ZN10alter_zero6stream6source11ReplySource13system_prompt17h*
 _ZN10alter_zero6stream6source11ReplySource16tool_definitions17h*
-_ZN10alter_zero6stream6source11ReplySource20loads_tools_natively17h*
+_ZN10alter_zero6stream6source11ReplySource19tool_split_is_stale17h*
 _ZN10alter_zero6stream6source11ReplySource21deferred_tool_listing17h*
 _ZN80_$LT$alter_zero..settings..SessionSettings$u20$as$u20$core..default..Default$GT$7default17h*
 _ZN94_$LT$alter_zero..stream..dummy..DummyAi$u20$as$u20$alter_zero..stream..source..ReplySource$GT$10model_name17h*
