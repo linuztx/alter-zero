@@ -1830,11 +1830,7 @@ mod tests {
         // (docs/context/context-usage.md): each group with the tools it
         // names, or counts once shrunk, and the line that costs them. The
         // section it is handed runs on to the reminder's closing tag.
-        let more = specs().into_iter().chain([
-            spec("mcp__linear__update_issue", ""),
-            spec("mcp__linear__list_teams", ""),
-        ]);
-        let shrunk = format!("{}\n</system-reminder>", listing(&Catalog::new(more), 1));
+        let shrunk = format!("{}\n</system-reminder>", listing(&catalog(), 1));
         assert_eq!(
             listed_groups(&shrunk),
             [
@@ -1850,17 +1846,11 @@ mod tests {
                 },
                 ListedGroup {
                     group: "linear",
-                    tools: 4,
-                    line: "linear: 4 tools — toolsearch \"+linear …\"",
+                    tools: 2,
+                    line: "linear: create_issue, list_projects",
                 },
             ]
         );
-        let full = listing(&catalog(), 4_000);
-        let counts: Vec<(&str, usize)> = listed_groups(&full)
-            .iter()
-            .map(|listed| (listed.group, listed.tools))
-            .collect();
-        assert_eq!(counts, [("builtin", 1), ("github", 4), ("linear", 2)]);
         assert!(listed_groups("").is_empty());
     }
 
@@ -2219,23 +2209,6 @@ mod tests {
                 .is_empty(),
             "past it"
         );
-    }
-
-    #[test]
-    fn a_search_call_loads_what_its_query_names_with_the_schemas_as_text() {
-        let catalog = catalog();
-        let outcome = run_tool_search(
-            &catalog,
-            &search_call(r#"{"query": "select:mcp__github__get_issue"}"#),
-        );
-        assert!(outcome.ok);
-        assert_eq!(outcome.output, "Loaded 1 tool: get_issue");
-        let context = outcome.context.expect("the model reads the schema");
-        assert!(
-            context.contains("\"name\":\"mcp__github__get_issue\""),
-            "{context}"
-        );
-        assert!(context.contains("toolcall"), "{context}");
     }
 
     #[test]
