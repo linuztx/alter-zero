@@ -641,13 +641,13 @@ struct Motions {
     /// How it **arrives** on a banner that opens a session, before it
     /// greets (`docs/screen/mascot-animation.md` *The entrance*) — each
     /// mascot its own way: the crest rolls in as an egg and bursts out of
-    /// it, the bloom pops like popcorn, the sprout grows from a seed, the
-    /// twin comes up ears first, the skitterer glitches in, the gem falls
-    /// like a star. Its stills are drawn in the mascot's own block, but
-    /// they are not held to the frame rule the timeline's are (one part
-    /// moved, or all of it half a cell): an egg is no part of the crest,
-    /// and a burst's sparks ring a mascot that keeps its own in its eyes.
-    /// Its last still is the mascot, arrived, and unlit.
+    /// it, the bloom pops like popcorn, the sprout grows from a seed in a
+    /// time-lapse, the twin comes up ears first, the skitterer glitches in,
+    /// the gem falls like a star. Its stills are drawn in the mascot's own
+    /// block, but they are not held to the frame rule the timeline's are
+    /// (one part moved, or all of it half a cell): an egg is no part of the
+    /// crest, and a burst's sparks ring a mascot that keeps its own in its
+    /// eyes. Its last still is the mascot, arrived, and unlit.
     entrance: &'static Clip,
 }
 
@@ -1329,21 +1329,32 @@ mod sprout {
         LEFT_ARM_UP for 140, REST for PHRASE_REST_MS, LEFT_SHUT for WINK_MS,
     ];
 
-    /// Its entrance: it **grows from a seed**. A seed lies on the floor in
-    /// the middle of its block — a speck — and sprouts: a mound, a stem
-    /// over its first feet, the lower half of its body, the whole of it
-    /// with its shoot's tip, each as even on both sides as the sprout
-    /// itself and its eyes shut. Once it is grown it opens them, and two
-    /// leaves open from the tip of its shoot and spread.
+    /// Its entrance: it **grows from a seed in a time-lapse**. A seed lies
+    /// on the floor in the middle of its block — a speck — and sprouts: a
+    /// mound, a stem over its first feet, the lower half of its body, the
+    /// whole of it with its shoot's tip, each as even on both sides as the
+    /// sprout itself and its eyes shut, while days and nights flicker past
+    /// — every stage seen dark, then lit. Grown, it turns its stem after
+    /// the sun, one way and then the other, and opens its eyes in the last
+    /// day's light; then two leaves open from the tip of its shoot and
+    /// spread.
     const SEED: Art = &["", "", "    ·"];
     // Sprouting, in the order it grows.
     const SPROUTING_1: Art = &["", "", "   ▗▄▖"];
     const SPROUTING_2: Art = &["", "    ▄", "  ▝█▀█▘"];
     const SPROUTING_3: Art = &["", "  ▗▄█▄▖", " ▝▜▜▀▛▛▘"];
     const SPROUTING_4: Art = &["    ▄", " ▄▄▄█▄▄▄", "  ▜▛▀▜▛"];
-    const ENTRANCE: Clip = clip![
-        SEED for 200, SPROUTING_1 for 130, SPROUTING_2 for 130, SPROUTING_3 for 130,
-        SPROUTING_4 for 130, SHUT for 120, REST for 140, BUDDING for 120, LEAVES_SPREAD for 320,
+    // Grown, its eyes still shut, its stem turned after the sun.
+    const SHUT_TIPPED_LEFT: Art = &[TIP_LEFT[0], SHUT[1], SHUT[2]];
+    const SHUT_TIPPED_RIGHT: Art = &[TIP_RIGHT[0], SHUT[1], SHUT[2]];
+    const ENTRANCE: Clip = glow_clip![
+        SEED at 0 for 110, SEED at 45 for 70,
+        SPROUTING_1 at 0 for 100, SPROUTING_1 at 45 for 70,
+        SPROUTING_2 at 0 for 100, SPROUTING_2 at 45 for 70,
+        SPROUTING_3 at 0 for 100, SPROUTING_3 at 45 for 70,
+        SPROUTING_4 at 0 for 100, SPROUTING_4 at 45 for 70,
+        SHUT at 0 for 90, SHUT_TIPPED_LEFT at 45 for 70, SHUT_TIPPED_RIGHT at 0 for 90,
+        REST at 45 for 70, REST at 0 for 120, BUDDING at 0 for 110, LEAVES_SPREAD at 0 for 300,
     ];
 
     pub(super) const MOTIONS: Motions = Motions {

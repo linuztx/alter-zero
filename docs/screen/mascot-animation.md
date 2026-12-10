@@ -325,10 +325,10 @@ two, and then greets:
     ▄            ▗▖            ▝█▘        ✢▝▝   ▘▘✢     ·▝▝   ▘▘·      ▝▝   ▘▘
  a kernel      it jiggles    it swells     pop           it settles    petals up
 
-                                              ▄             █           ▝▀█▀▘
-                              ▗▄█▄▖        ▄▄▄█▄▄▄      ▗▟█████▙▖     ▗▟▀███▀▙▖
-    ·            ▗▄▖         ▝▜▜▀▛▛▘        ▜▛▀▜▛        ▝▛▛▀▜▜▘       ▝▛▛▀▜▜▘
- a seed        it sprouts    it grows      …and grows    grown         leaves out
+                                              █            ▝▙           ▝▀█▀▘
+                              ▗▄█▄▖       ▗▟█████▙▖     ▗▟█████▙▖     ▗▟▀███▀▙▖
+    ·            ▗▄▖         ▝▜▜▀▛▛▘       ▝▛▛▀▜▜▘       ▝▛▛▀▜▜▘       ▝▛▛▀▜▜▘
+ a seed        it sprouts    …day by day   grown         to the sun    leaves out
 
                                                          ▄▄   ▄▄      ▐█▄▄▄▄▄█▌
                                            ██▄▄▄██      ▗█▀███▀█▖     ▝▜▄███▄▛▘
@@ -358,11 +358,14 @@ two, and then greets:
   cell to either side, twice; it swells, and pops into the bloom puffed
   out to its block's edges. It settles to its size as the light fades,
   and throws its petals up.
-- **The sprout grows from a seed.** A speck on the floor in the middle of
-  its block sprouts: a mound, a stem over its first feet, the lower half
-  of its body, the whole of it — more of it at every step, each as even
-  on both sides as the sprout itself, its eyes shut. Grown, it opens
-  them, and two leaves open from the tip of its shoot and spread.
+- **The sprout grows from a seed in a time-lapse.** A speck on the floor
+  in the middle of its block sprouts: a mound, a stem over its first feet,
+  the lower half of its body, the whole of it — more of it at every step,
+  each as even on both sides as the sprout itself, its eyes shut — while
+  days and nights flicker past, every stage of it seen dark, then lit.
+  Grown, it turns its stem after the sun, one way and then the other, and
+  opens its eyes in the last day's light; then two leaves open from the
+  tip of its shoot and spread.
 - **The twin comes up ears first.** The tips of its ears poke up out of
   the floor of its block, then the ears to their roots, the top of its
   head between them; they twitch there, in and out, twice, as if it were
@@ -381,9 +384,10 @@ Three of them arrive in a **burst** — the crest out of its shell, the
 bloom out of its kernel, the gem out of its star: dark until a flash at
 full strength that shows the mascot whole, sparks open around it, which
 shrink to specks where they were and go while the light only falls. The
-skitterer flickers in, and the sprout and the twin arrive unlit. Every
-entrance **ends unlit**: the light is gone by its last still, so nothing
-goes out all at once as the timeline takes over.
+skitterer flickers in, the sprout grows under days that come and go, dark
+and lit by turns, and the twin arrives unlit. Every entrance **ends
+unlit**: the light is gone by its last still, so nothing goes out all at
+once as the timeline takes over.
 
 Three banners open a session, and each makes the entrance
 (`Session::enter_from_banner`): the launch, a worktree switch's first
@@ -417,7 +421,7 @@ The last still is the mascot in, unlit: its rest art, or a frame of its
 own repertoire. Each entrance is one more clip in the mascot's packed
 table, the one after its nap (*Written as tables, kept as integers*), and
 its frames are booked like any clip's, one a still: seventeen for the
-crest's not quite two seconds, nine for the sprout's one and a half.
+crest's not quite two seconds, ten for the twin's one and a third.
 
 ## When it moves
 
@@ -1080,7 +1084,9 @@ seeded — every unit test's — never moves.
   bursts out of it with its frill up; the bloom's kernel jiggles both
   ways twice, swells and pops puffed out, and it ends with its petals up;
   the sprout grows from a speck on the floor, more of it every still and
-  even on both sides, opens its eyes once grown and spreads its leaves;
+  even on both sides, each stage seen dark and lit as its days flicker
+  past, turns its stem one way and then the other, opens its eyes and
+  spreads its leaves;
   the twin's ears come up first and twitch twice, then it hops out,
   lands half a cell low and splays them; the skitterer flickers in torn,
   lit and dark, each tear no wider than the last, snaps into place lit,

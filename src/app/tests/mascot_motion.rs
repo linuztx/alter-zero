@@ -1512,12 +1512,14 @@ fn the_bloom_pops_like_popcorn() {
 }
 
 #[test]
-fn the_sprout_grows_from_a_seed() {
-    // It grows the way a seedling does: a seed lies on the floor of its
-    // block, in the middle — a speck — and grows into it, more of it at
-    // every step and as even on both sides as the sprout itself, standing
-    // on the floor all the while, its eyes shut; it opens them once it is
-    // grown, and spreads its leaves.
+fn the_sprout_grows_from_a_seed_in_a_time_lapse() {
+    // It grows the way a seedling does in a time-lapse: a seed lies on the
+    // floor of its block, in the middle — a speck — and grows into it,
+    // more of it at every step and as even on both sides as the sprout
+    // itself, standing on the floor all the while, its eyes shut, as days
+    // and nights flicker past. Grown, it turns its stem after the sun, one
+    // way and then the other; then it opens its eyes and spreads its
+    // leaves.
     let (sprout, width) = (Mascot::Sprout, Mascot::Sprout.art_width());
     let stills = entrance_stills(sprout);
     let middle = " ".repeat((width - 1) / 2);
@@ -1548,10 +1550,47 @@ fn the_sprout_grows_from_a_seed() {
             "{still:?} uneven"
         );
     }
+    // Days and nights flicker past: until its eyes open its light comes
+    // and goes by turns, dark first, and every stage of it, the seed to the
+    // grown sprout, is seen by night and by day.
+    let spans = entrance(sprout);
+    let woken = spans
+        .iter()
+        .position(|span| span.pose.art == sprout.art())
+        .expect("its eyes open");
+    let days: Vec<u8> = spans[..=woken].iter().map(|span| span.pose.glow).collect();
+    assert!(
+        days[0] == 0 && days.windows(2).all(|pair| (pair[0] > 0) != (pair[1] > 0)),
+        "no days flicker past: {days:?}"
+    );
+    for still in &stills[..grown] {
+        let seen: BTreeSet<bool> = spans
+            .iter()
+            .filter(|span| span.pose.art[..] == still[..])
+            .map(|span| span.pose.glow > 0)
+            .collect();
+        assert_eq!(seen, BTreeSet::from([false, true]), "{still:?}: {days:?}");
+    }
+    // Grown, it turns its stem after the sun — bent one way, then the other
+    // way as far — the rest of it as it grew, its eyes still shut.
+    let turned = &stills[grown + 1..=grown + 2];
+    for still in turned {
+        assert_eq!(still[1..], stills[grown][1..], "{turned:?}");
+        assert_ne!(still[0], stills[grown][0], "a stem that never bends");
+    }
+    let mirrored: BTreeSet<(usize, usize)> = inked(&turned[0], width)
+        .into_iter()
+        .map(|(y, x)| (y, edge - x))
+        .collect();
     assert_eq!(
-        stills[grown + 1],
+        mirrored,
+        inked(&turned[1], width).into_iter().collect(),
+        "not one way and then the other: {turned:?}"
+    );
+    assert_eq!(
+        stills[grown + 3],
         sprout.art(),
-        "its eyes open once it is grown"
+        "its eyes open once it has turned"
     );
     let last = stills.last().expect("stills");
     assert_eq!(last[1..], sprout.art()[1..], "{last:?}");
