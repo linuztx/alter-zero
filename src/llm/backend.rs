@@ -5112,9 +5112,14 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
                 let _ = reader.read_exact(&mut body);
                 let _ = requests.send(String::from_utf8_lossy(&body).into_owned());
                 let mut stream = reader.into_inner();
+                // One answer per connection, closed after it, as the head
+                // says: a client that pooled the connection could send its
+                // next round down the closed socket, and the failed send's
+                // reachability probe (docs/llm/offline.md) would take the
+                // answer that round was owed.
                 let _ = stream.write_all(
                     b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\
-                      transfer-encoding: chunked\r\n\r\n",
+                      transfer-encoding: chunked\r\nconnection: close\r\n\r\n",
                 );
                 let mut frames = answer.frames;
                 if !answer.cut {
