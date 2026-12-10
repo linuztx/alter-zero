@@ -5558,7 +5558,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     }
 
     /// On a wire that loads deferred tools itself (docs/tools/tool-search.md
-    /// *Native loading*): every request sends the deferred tool for the API
+    /// *Per wire*): every request sends the deferred tool for the API
     /// to load and offers no `toolcall`, the search's result references
     /// what it loaded, and the model calls the tool by its own name.
     #[test]

@@ -143,8 +143,10 @@ pub struct OpenAiClient {
     /// message rather than for it ([`OpenAiClient::as_side_request`]).
     side_request: bool,
     /// The tools the session defers ([`OpenAiClient::with_deferred`]): sent
-    /// for the provider to load where the wire does that itself, and never
-    /// sent anywhere else (`docs/tools/tool-search.md`).
+    /// for the provider to load where the wire does that itself; where it
+    /// doesn't, the companions among them ride whole
+    /// ([`offered_tools`](Self::offered_tools)) and the rest are sent nowhere
+    /// (`docs/tools/tool-search.md`).
     deferred: Arc<tool_search::Catalog>,
     /// Whether the wire, the host and the model load deferred tools
     /// themselves ([`tool_search::native_wire`]), fixed by the config.
@@ -206,7 +208,7 @@ impl OpenAiClient {
     /// itself, a request that offers `toolsearch` sends them for the
     /// provider to load, and the model calls them by name; on every other
     /// wire they stay behind the catalog and `toolcall`
-    /// (`docs/tools/tool-search.md` *Native loading*).
+    /// (`docs/tools/tool-search.md` *Per wire*).
     #[must_use]
     pub fn with_deferred(mut self, deferred: Arc<tool_search::Catalog>) -> Self {
         self.deferred = deferred;
@@ -567,7 +569,7 @@ impl OpenAiClient {
     /// adds to the body — the Cloud Code project a Google Antigravity sign-in
     /// bills to (`docs/providers/antigravity.md`), the one wire whose request
     /// names the account it is made on — and the tool search rendering it is
-    /// sent at (`docs/tools/tool-search.md` *Native loading*), which only the
+    /// sent at (`docs/tools/tool-search.md` *Per wire*), which only the
     /// Responses and Messages wires take.
     fn request_body(
         &self,
@@ -4035,8 +4037,8 @@ mod body_tests {
 #[cfg(test)]
 mod native_tests {
     //! Native tool search through the client (`docs/tools/tool-search.md`
-    //! *Native loading*): which requests render natively, and the step down
-    //! a refusal takes.
+    //! *Per wire*, *When a wire refuses*): which requests render natively,
+    //! and the step down a refusal takes.
 
     use std::sync::Arc;
 

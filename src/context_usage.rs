@@ -120,9 +120,11 @@ pub fn cache_share(usage: &TokenUsage) -> Option<f64> {
 pub enum Category {
     /// The backend's system prompt — persona, environment, scratchpad.
     SystemPrompt,
-    /// The built-in tool schemas.
+    /// The built-in tool schemas, and the names of the deferred ones the
+    /// reminder lists.
     SystemTools,
-    /// The MCP servers' tool schemas (`mcp__server__tool`).
+    /// The MCP servers' tool schemas (`mcp__server__tool`), and the names of
+    /// the deferred ones the reminder lists.
     McpTools,
     /// The reminder's `AGENTS.md` instructions section.
     ProjectDocs,

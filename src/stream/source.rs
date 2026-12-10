@@ -118,8 +118,9 @@ pub trait ReplySource {
     /// requests send: a refusal stepped its provider down past deferring
     /// the companions, which now ride every request whole
     /// (`docs/tools/tool-search.md` *When a wire refuses*). The boundary
-    /// rebuilds the backend at the turn's end, so the listing and
-    /// `/context` follow. `false` for a backend that defers nothing.
+    /// asks at the start of every turn and rebuilds the backend, so the
+    /// listing and `/context` follow. `false` for a backend that defers
+    /// nothing.
     fn tool_split_is_stale(&self) -> bool {
         false
     }

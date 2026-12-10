@@ -81,7 +81,7 @@ pub fn build_payload(cfg: &ModelConfig, tools: &[Value], messages: &[ChatMessage
 }
 
 /// [`build_payload`] for a request that loads deferred tools natively
-/// (`docs/tools/tool-search.md` *Native loading*): the deferred tools ride
+/// (`docs/tools/tool-search.md` *Per wire*): the deferred tools ride
 /// with `defer_loading`, and a result that loads tools references them.
 #[must_use]
 pub fn build_native_payload(
@@ -1404,7 +1404,7 @@ mod tests {
         assert_eq!(payload.to_string().matches("cache_control").count(), 3);
     }
 
-    // --- native tool search (docs/tools/tool-search.md *Native loading*) ---
+    // --- native tool search (docs/tools/tool-search.md *Per wire*) ---
 
     fn spec(name: &str) -> Value {
         crate::llm::tools::function_spec(

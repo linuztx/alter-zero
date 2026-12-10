@@ -19,10 +19,11 @@ pub const INTERRUPT_TOOL_OUTPUT: &str = "Interrupted by user";
 pub const ERROR_TOOL_OUTPUT: &str = "Interrupted by a backend error";
 
 /// A call's wire identity as a batch announcement stamps it — the provider's
-/// id, the call's position in its round and the model's verbatim arguments —
-/// all `None` for a batch no round announced. Named fields rather than a
-/// tuple: the id and the arguments are both `Option<String>`, and a swap
-/// between them would still compile.
+/// id, the call's position in its round, the model's verbatim arguments and
+/// whether they came wrapped in a `toolcall` — `None` and `false` for a batch
+/// no round announced. Named fields rather than a tuple: the id and the
+/// arguments are both `Option<String>`, and a swap between them would still
+/// compile.
 #[derive(Debug, Clone, Default)]
 struct Identity {
     call_id: Option<String>,

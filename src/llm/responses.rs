@@ -2,7 +2,7 @@
 //! speaks, and the only one it speaks, and the one xAI's API serves the Grok
 //! sign-in on, with three differences [`super::xai::serves`] decides. See
 //! `docs/providers/chatgpt.md` and `docs/providers/xai.md`, and
-//! `docs/tools/tool-search.md` *Native loading* for the wire's own tool
+//! `docs/tools/tool-search.md` *Per wire* for the wire's own tool
 //! search.
 //!
 //! Everything here is a **translation**, in both directions, between that
@@ -49,7 +49,7 @@ pub fn build_payload(cfg: &ModelConfig, tools: &[Value], messages: &[ChatMessage
 }
 
 /// [`build_payload`] for a request that loads deferred tools natively
-/// (`docs/tools/tool-search.md` *Native loading*): the search is the wire's
+/// (`docs/tools/tool-search.md` *Per wire*): the search is the wire's
 /// own `tool_search`, and what a result loads is declared by an item after
 /// it.
 #[must_use]
@@ -354,7 +354,7 @@ fn call_item<'a>(call: &'a super::ToolCallSpec, native: Option<&NativeRender>) -
 
 /// The tools a load declares: `names`, whole, in the namespace a call to
 /// them names ([`tool_search::LOADED_NAMESPACE`], codex's shape) — marked
-/// `defer_loading` in a search's output, as the wire expects there. None
+/// `defer_loading` in a search's output, as the wire expects there. Empty
 /// when the load found none.
 fn declared(native: &NativeRender, names: &[String], deferred: bool) -> Vec<Value> {
     let tools: Vec<Value> = names
@@ -721,7 +721,7 @@ fn is_client_run(item: &Value) -> bool {
 }
 
 /// One completed client-run `tool_search_call` as the `toolsearch` call it
-/// is (`docs/tools/tool-search.md` *Native loading*): its arguments, an
+/// is (`docs/tools/tool-search.md` *Per wire*): its arguments, an
 /// object on this wire, become the JSON text every call carries.
 fn tool_search_call_of(item: &Value) -> Option<ToolCallRequest> {
     if item.get("type").and_then(Value::as_str)? != "tool_search_call" || !is_client_run(item) {
@@ -1064,7 +1064,7 @@ mod tests {
         );
     }
 
-    // --- native tool search (docs/tools/tool-search.md *Native loading*) ---
+    // --- native tool search (docs/tools/tool-search.md *Per wire*) ---
 
     fn chatgpt() -> ModelConfig {
         let mut cfg = ModelConfig::fallback();
@@ -1114,7 +1114,7 @@ mod tests {
     }
 
     /// A deferred tool's definition as a load declares it.
-    fn declared(name: &str, deferred: bool) -> Value {
+    fn definition(name: &str, deferred: bool) -> Value {
         let mut tool = json!({
             "type": "function",
             "name": name,
@@ -1206,7 +1206,7 @@ mod tests {
                 "call_id": "call_1",
                 "execution": "client",
                 "status": "completed",
-                "tools": [in_namespace(vec![declared("mcp__gh__list_issues", true)])],
+                "tools": [in_namespace(vec![definition("mcp__gh__list_issues", true)])],
             })
         );
         // A loaded tool is called in the namespace its load declared it in;
@@ -1303,7 +1303,7 @@ mod tests {
         let input = payload["input"].as_array().unwrap();
         assert_eq!(
             input[1]["tools"],
-            json!([in_namespace(vec![declared("mcp__gh__list_issues", true)])])
+            json!([in_namespace(vec![definition("mcp__gh__list_issues", true)])])
         );
         // Only the note: the schemas are the output's, and the bridge's
         // advice to call through `toolcall` is not this wire's.
@@ -1337,9 +1337,9 @@ mod tests {
                 "type": "additional_tools",
                 "role": "developer",
                 "tools": [in_namespace(vec![
-                    declared("bashkill", false),
-                    declared("bashsend", false),
-                    declared("bashwait", false),
+                    definition("bashkill", false),
+                    definition("bashsend", false),
+                    definition("bashwait", false),
                 ])],
             })
         );

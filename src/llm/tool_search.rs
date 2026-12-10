@@ -1,7 +1,9 @@
 //! Tool search's pure core (`docs/tools/tool-search.md`): the deferred tools'
 //! catalog, the `toolsearch` query and its ranking, the reminder's listing,
 //! the budgets that decide when tools defer, the `toolsearch` and `toolcall`
-//! specs, and the `toolcall` unwrap. Nothing here reads a clock, a file or the
+//! specs, and the `toolcall` unwrap; and for the wires that load a tool
+//! themselves, which ones do, how far a refusal steps them down, and what a
+//! request's results loaded. Nothing here reads a clock, a file or the
 //! network; the backend hands it specs and gets back text and names.
 
 use std::borrow::Cow;
@@ -1015,7 +1017,7 @@ fn unknown_note(asked: &str, nearest: &[String]) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// Native loading (`docs/tools/tool-search.md` *Native loading*)
+// Native loading (`docs/tools/tool-search.md` *Per wire*)
 // ---------------------------------------------------------------------------
 
 /// The namespace a native Responses request declares every loaded tool in:
@@ -1033,7 +1035,6 @@ const DEFAULT_BASE: &str = "https://api.openai.com/v1";
 const MESSAGES_FLOOR: (u32, u32) = (4, 5);
 /// The oldest GPT the Responses API serves a client-run tool search on.
 const RESPONSES_FLOOR: (u32, u32) = (5, 4);
-/// The words of a refusal that names one of tool search's own fields.
 /// What a refusal names, per wire: the fields and types its native request
 /// sends that the plain one doesn't, as an error spells them.
 const MESSAGES_REFUSALS: [&str; 3] = ["defer_loading", "tool_reference", "tool reference"];
@@ -1082,7 +1083,7 @@ pub fn native_wire(cfg: &ModelConfig) -> Option<NativeWire> {
 
 /// Whether a Messages model id names one the API serves tool search on:
 /// `claude-{opus|sonnet|haiku}-X[-Y]` at or past [`MESSAGES_FLOOR`] (a date
-/// where the minor would be reads as `.0`), or any Fable or Mythos.
+/// where the minor would be is read as `.0`), or any Fable or Mythos.
 fn messages_model_searches(model: &str) -> bool {
     let Some(rest) = model.strip_prefix("claude-") else {
         return false;
@@ -2358,7 +2359,7 @@ mod tests {
         assert_eq!(catalog.missing_arguments(&called(&name, "{}")), None);
     }
 
-    // --- native loading (docs/tools/tool-search.md *Native loading*) ---
+    // --- native loading (docs/tools/tool-search.md *Per wire*) ---
 
     fn wire_cfg(wire: WireApi, base: &str, model: &str) -> ModelConfig {
         let mut cfg = ModelConfig::fallback();
