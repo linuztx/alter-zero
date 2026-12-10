@@ -403,6 +403,9 @@ usable.
   `taskupdate` result loads them whatever it says: a task exists once
   either answers.
 - There is no extra model call and nothing for the model to remember.
+- A parent called through `toolcall`, which a conversation the bridge
+  started replays, is read as the tool it wraps, so its result loads the
+  same family.
 - The Windows family's wait, kill and list companions follow the same rule.
 - **`taskupdate` stays loaded.** The model reaches for it unprompted at every
   step of a plan to keep the checklist true, as it does `taskcreate`.

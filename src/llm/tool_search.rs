@@ -1276,17 +1276,17 @@ pub fn native_loads(
         .map(|tool| tool.name.as_str())
         .filter(|name| is_companion(name))
         .collect();
-    let mut called: HashMap<&str, &str> = HashMap::new();
+    let mut called: HashMap<&str, Cow<'_, str>> = HashMap::new();
     let mut loaded: HashSet<&str> = HashSet::new();
     let mut loads = HashMap::new();
     for message in messages {
         for call in &message.tool_calls {
-            called.insert(&call.id, &call.function.name);
+            called.insert(&call.id, called_tool(call));
         }
         let (Some(id), "tool") = (message.tool_call_id.as_deref(), message.role.as_str()) else {
             continue;
         };
-        let Some(&tool) = called.get(id) else {
+        let Some(tool) = called.get(id).map(Cow::as_ref) else {
             continue;
         };
         let text = plain_text(&message.content);
@@ -1318,6 +1318,21 @@ pub fn native_loads(
         }
     }
     loads
+}
+
+/// The tool a call runs: the one a `toolcall` wraps — what a conversation
+/// the bridge started replays — else its own.
+fn called_tool(call: &super::ToolCallSpec) -> Cow<'_, str> {
+    #[derive(Deserialize)]
+    struct Wrapped {
+        name: String,
+    }
+    let own = Cow::Borrowed(call.function.name.as_str());
+    if call.function.name != TOOL_CALL_TOOL_NAME {
+        return own;
+    }
+    serde_json::from_str::<Wrapped>(&call.function.arguments)
+        .map_or(own, |wrapped| Cow::Owned(wrapped.name))
 }
 
 /// The task tools a task's existence makes usable, which no result names.
@@ -2512,6 +2527,38 @@ mod tests {
         // that pairs its own search items answers it as one.
         assert_eq!(loads.get("s2"), Some(&Load::Search(Vec::new())));
         assert_eq!(loads.len(), 2);
+    }
+
+    #[test]
+    fn a_result_of_a_wrapped_call_loads_the_companions_it_names() {
+        let deferred = Catalog::new(vec![
+            spec("bashsend", "Type."),
+            spec("bashwait", "Wait."),
+            spec("bashkill", "Kill."),
+            spec("bashlist", "List."),
+        ]);
+        // A conversation the bridge started: its calls went through
+        // `toolcall`, and a native request later replays them so.
+        let messages = vec![
+            calling(&[(
+                "t1",
+                TOOL_CALL_TOOL_NAME,
+                r#"{"name":"bash","arguments":{"command":"npm run dev"}}"#,
+            )]),
+            answered(
+                "t1",
+                "[Still running as session 7: bashsend types into it.]",
+            ),
+        ];
+        assert_eq!(
+            native_loads(&messages, &deferred, true).get("t1"),
+            Some(&Load::FollowUps(vec![
+                "bashkill".to_string(),
+                "bashlist".to_string(),
+                "bashsend".to_string(),
+                "bashwait".to_string()
+            ]))
+        );
     }
 
     #[test]
