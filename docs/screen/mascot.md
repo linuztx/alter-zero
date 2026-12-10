@@ -28,20 +28,23 @@ own accent → link gradient (`header_gradient_start()` →
 `header_gradient_end()` — the theme's, `docs/rendering/theme.md`), keyed by display
 column across the art block's width.
 
-Each mascot also **moves** — a repertoire of thirty moves and more: it
-blinks, glances, winks and stares, bounces and wiggles and peeks, and has
-moves of its own (the crest flares its frill, the sprout unfurls a leaf, the
-gem twinkles) — while the conversation under the banner is empty, and in the
-picker's preview. On a launch it **arrives** first, each mascot its own
+Each mascot also **moves** — a repertoire of forty moves or so (the gem's
+twenty-eight): it blinks, glances, winks and stares, bounces and wiggles
+and peeks, sneezes, and has moves of its own (the crest flares its frill,
+the sprout unfurls a leaf, the gem twinkles) — while the conversation under
+the banner is empty, and in the picker's preview. Once a round, about every
+three minutes, it makes each of its two to five **big moves**, on the
+scale of its entrance (the crest marches off and back, the gem shoots off
+as a star). On a launch it **arrives** first, each mascot its own
 way — the crest rolls in as an egg and bursts out of it, the bloom pops
 like popcorn, the sprout grows from a seed in a time-lapse, the twin comes
 up ears first, the skitterer glitches in, the gem falls like a star. Over
 that empty conversation it also keeps the user company: it watches what is
 typed, naps when it is left alone, and starts awake at a key. The frames
 live beside the art (`app/mascot_motion.rs`), each the rest art with one
-part moved, or the whole of it moved half a cell — an entrance's aside —
-and all held to the same rules: the art's three rows, never wider than
-it, single-width glyphs. A new mascot's art should leave a half-row free under
+part moved, or the whole of it moved half a cell — an entrance's and a big
+move's aside — and all held to the same rules: the art's three rows, never
+wider than it, single-width glyphs. A new mascot's art should leave a half-row free under
 it or a half-column at its sides, or it will have nothing to bounce or lean
 into. The whole design is `docs/screen/mascot-animation.md`.
 

@@ -75,6 +75,18 @@ release heading when a version is cut.
   what you're typing once it has arrived. **Animate mascot** in `/settings`
   turns the entrance off along with the rest of the animation
   (`docs/screen/mascot-animation.md`).
+- **The banner mascot knows more moves, and a few big ones.** The five
+  mascots with eyes can now sneeze and play peekaboo, popping up with a
+  boo. Most of them also shake themselves off like a wet dog, and some land
+  a somersault in a ta-da. Each mascot has new moves of its own too: the
+  crest waddles, the bloom tries to fly, the sprout sunbathes, the twin
+  twirls its ears, the skitterer does push-ups and plays dead, and the gem
+  catches the light like a prism. Once a round, about every three minutes,
+  the mascot also makes each of its **big moves**, on the scale of its
+  entrance. The crest marches off and back, the twin flies off on its ears,
+  the skitterer rolls away like a pill bug, and the gem shoots off as a
+  star. One of each mascot's big moves replays its entrance
+  (`docs/screen/mascot-animation.md`).
 
 ### Changed
 

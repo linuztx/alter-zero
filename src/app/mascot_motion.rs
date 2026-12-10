@@ -10,14 +10,17 @@
 //! half a cell (a dip, a lean) or sunk below the floor of its block, or the
 //! gem turned edge-on — played as short **clips** on a **timeline** that is
 //! mostly stillness, with light laid over some of them. Every mascot has a
-//! **repertoire** of thirty clips and more: the looks its eyes give (a
-//! blink, a glance, a wink, a stare, a daydream), the things its whole body
-//! does (a bounce, a wiggle, a little dance, a peek to one side),
-//! **phrases** that close on a blink or a wink (a wave, a cheer), the moves
-//! that are its own (the thing its catalog description says it does, and
+//! **repertoire** of forty clips or so: the looks its eyes give (a blink, a
+//! glance, a wink, a stare, a daydream), the things its whole body does (a
+//! bounce, a wiggle, a little dance, a peek to one side), **phrases** that
+//! close on a blink or a wink (a wave, a cheer, a sneeze), the moves that
+//! are its own (the thing its catalog description says it does, and
 //! several more), and light (the greeting's sweep, a glint from either
 //! side, a glow). The gem, which has no eyes, twinkles at its four corners,
-//! turns its facet, spins and flashes instead.
+//! turns its facet, spins and flashes instead, with twenty-eight. And each
+//! has two to five **big moves**, on the scale of its entrance — the crest
+//! marches off and back, the gem shoots off as a star — drawn to the
+//! entrance's rule rather than the frame rule, and played once a round.
 //!
 //! The timeline is a **pure function of a seed and a clock** — no state, no
 //! thread, nothing to advance: [`Mascot::pose`] says what the mascot looks
@@ -27,9 +30,10 @@
 //! move, it blinks) and then runs in **beats** of [`BEAT_MS`], at most one
 //! clip to a beat, started at a drawn offset. What a beat plays is **dealt,
 //! not rolled**: the repertoire is a deck, shuffled afresh for every
-//! **round** of some forty beats and dealt a card a beat, so two minutes show
-//! everything the mascot knows exactly as often as the deck holds it, never
-//! the same move twice running, and never two rests in a row. Two sessions
+//! **round** of some sixty beats (the gem's forty-two) and dealt a card a
+//! beat, so a round of about three minutes shows everything the mascot
+//! knows exactly as often as the deck holds it, never the same move twice
+//! running, and never two rests in a row. Two sessions
 //! never move in step, and the pose three hours in costs the same to compute
 //! as the pose three seconds in.
 //!
@@ -197,6 +201,18 @@ const CROUCH_MS: u64 = 80;
 const UPSIDE_DOWN_MS: u64 = 150;
 /// Each side of a pump — a limb up on one side, then the other.
 const PUMP_MS: u64 = 120;
+/// A sneeze: the crossed eyes it builds behind, the catch of its breath
+/// between, the crossed eyes again — and the pause after it is out.
+const SNEEZE_BUILD_MS: u64 = 260;
+const SNEEZE_CATCH_MS: u64 = 100;
+const SNEEZE_HOLD_MS: u64 = 180;
+const SNEEZE_AFTER_MS: u64 = 160;
+/// Each lean of a shake — the wiggle's, quicker.
+const SHAKE_MS: u64 = 55;
+/// The pose a trick lands in: a peekaboo's start, a somersault's ta-da.
+const LANDED_MS: u64 = 380;
+/// A peekaboo's boo, up from hiding.
+const BOO_MS: u64 = 360;
 /// A glitter: [`MASCOT_GLITTER_STEPS`] scatters of 80 ms each.
 const GLITTER_MS: u64 = 80 * MASCOT_GLITTER_STEPS as u64;
 
@@ -501,6 +517,75 @@ macro_rules! pump {
     };
 }
 
+/// A **sneeze**: its eyes cross as it builds, cross again after a catch of
+/// its breath — and out it comes, in the mascot's own stills given as
+/// `$achoo for $ms`: dipped, its eyes squeezed shut and a `!` beside its
+/// head (the lidded three wide-eyed for an instant first; the sprout's
+/// shoot whips over) — then a blink, its own given the same way.
+macro_rules! sneeze {
+    ($($achoo:ident for $achoo_ms:expr),+; $($blink:ident for $blink_ms:expr),+) => {
+        const SNEEZE: Clip = clip![
+            CROSSED for SNEEZE_BUILD_MS, REST for SNEEZE_CATCH_MS, CROSSED for SNEEZE_HOLD_MS,
+            $($achoo for $achoo_ms,)+ REST for SNEEZE_AFTER_MS, $($blink for $blink_ms),+
+        ];
+    };
+}
+
+/// **Shaking itself off** like a wet dog: the wiggle's leans, quicker and
+/// twice as many, and a blink — the mascot's own, as `$art for $ms`.
+macro_rules! shake_off {
+    ($($blink:ident for $ms:expr),+) => {
+        const SHAKE_OFF: Clip = clip![
+            LEANT_LEFT for SHAKE_MS, LEANT_RIGHT for SHAKE_MS,
+            LEANT_LEFT for SHAKE_MS, LEANT_RIGHT for SHAKE_MS,
+            LEANT_LEFT for SHAKE_MS, LEANT_RIGHT for SHAKE_MS,
+            LEANT_LEFT for SHAKE_MS, LEANT_RIGHT for SHAKE_MS,
+            REST for PHRASE_REST_MS, $($blink for $ms),+
+        ];
+    };
+}
+
+/// **Peekaboo**, for the four that [`hide`]: the hide as far as its look
+/// both ways over the edge — and then up with a start, wide-eyed with a `!`
+/// beside its head (`STARTLED`, the start a key gives it asleep), and a
+/// blink, its own given as `$art for $ms`.
+macro_rules! peekaboo {
+    ($($blink:ident for $ms:expr),+) => {
+        const PEEKABOO: Clip = clip![
+            SUNK for SINK_MS, HIDDEN for HIDDEN_MS, SUNK for SURFACE_MS,
+            PEEKING_OVER_LEFT for PEEK_OVER_MS, PEEKING_OVER_RIGHT for PEEK_OVER_MS,
+            STARTLED for BOO_MS, REST for PHRASE_REST_MS, $($blink for $ms),+
+        ];
+    };
+}
+
+/// A somersault that lands in a **ta-da**: the [`somersault`], and then a
+/// pose of the mascot's own (`$pose`: the bloom's petals up, the twin's ears
+/// splayed, the skitterer puffed up) held a moment, and a blink, its own
+/// given as `$art for $ms`.
+macro_rules! ta_da {
+    ($pose:ident; $($blink:ident for $ms:expr),+) => {
+        const TA_DA: Clip = clip![
+            DIPPED for CROUCH_MS, UPSIDE_DOWN for UPSIDE_DOWN_MS, DIPPED for CROUCH_MS,
+            $pose for LANDED_MS, REST for PHRASE_REST_MS, $($blink for $ms),+
+        ];
+    };
+}
+
+/// A **brighter glow**: the [`lights`]' glow, swelling higher and held a
+/// moment at its height before it fades.
+macro_rules! bright_glow {
+    () => {
+        const BRIGHT_GLOW: Clip = glowing![
+            12 for GLOW_STEP_MS, 26 for GLOW_STEP_MS, 42 for GLOW_STEP_MS,
+            58 for GLOW_STEP_MS, 72 for GLOW_STEP_MS, 84 for GLOW_STEP_MS,
+            90 for 220,
+            84 for GLOW_STEP_MS, 72 for GLOW_STEP_MS, 58 for GLOW_STEP_MS,
+            42 for GLOW_STEP_MS, 26 for GLOW_STEP_MS, 12 for GLOW_STEP_MS,
+        ];
+    };
+}
+
 /// One **breath** of a mascot asleep, from its own stills: a quiet moment
 /// (`$asleep` — settled where it sleeps, its eyes closed, each a lid
 /// ([`MASCOT_LIDS`]) where the eye was), then a `z` in the top corner of
@@ -609,9 +694,9 @@ const fn card(copies: u8, moves: &'static [&'static Clip]) -> Card {
     Card { copies, moves }
 }
 
-/// The most kinds of card a deck holds — the size of the hand a deal works
-/// in.
-const DECK_KINDS: usize = 32;
+/// The most kinds of card a deck holds, its big moves' among them — the
+/// size of the hand a deal works in.
+const DECK_KINDS: usize = 40;
 
 // What tells the three draws a round makes from one seed apart.
 const DEAL: u64 = 0xA076_1D64_78BD_642F;
@@ -638,6 +723,15 @@ struct Motions {
     watch_blink: Option<&'static Clip>,
     /// How it sleeps, left alone.
     nap: Nap,
+    /// Its **big moves** (`docs/screen/mascot-animation.md` *Big moves*):
+    /// moves on the scale of its entrance — the crest back into its egg,
+    /// the twin off on its ears, the gem off as a shooting star. Each is a
+    /// card of one copy, numbered after the deck's and shuffled into the
+    /// round with them, so it plays once a round; its stills are held to
+    /// the entrance's rule, not the frame rule. Each starts
+    /// from the mascot as it stands and ends with it home again: its rest
+    /// art, or a frame of its own moves.
+    big_moves: &'static [&'static Clip],
     /// How it **arrives** on a banner that opens a session, before it
     /// greets (`docs/screen/mascot-animation.md` *The entrance*) — each
     /// mascot its own way: the crest rolls in as an egg and bursts out of
@@ -810,52 +904,74 @@ fn turn(seed: u64, round: u64, kind: usize, nth: u8, count: usize) -> Option<usi
 /// what the dealer's tests read.
 #[cfg(test)]
 impl Motions {
+    /// Every card a round deals: the deck's, then one of one copy for each
+    /// big move.
+    fn cards(&'static self) -> Vec<Card> {
+        self.deck
+            .iter()
+            .copied()
+            .chain(
+                self.big_moves
+                    .iter()
+                    .map(|big| card(1, std::slice::from_ref(big))),
+            )
+            .collect()
+    }
+
     /// The deck as a round deals it.
-    fn dealing(&self) -> Deck {
+    fn dealing(&'static self) -> Deck {
+        let cards = self.cards();
         let mut copies = [0; DECK_KINDS];
-        for (kind, card) in self.deck.iter().enumerate().take(DECK_KINDS) {
+        for (kind, card) in cards.iter().enumerate().take(DECK_KINDS) {
             copies[kind] = card.copies;
         }
         Deck {
             copies,
-            kinds: self.deck.len().min(DECK_KINDS),
+            kinds: cards.len().min(DECK_KINDS),
             rests: self.rests,
         }
     }
 
     /// How many copies of each kind a round deals.
-    fn copies(&self) -> [u8; DECK_KINDS] {
+    fn copies(&'static self) -> [u8; DECK_KINDS] {
         self.dealing().copies
     }
 
     /// How many beats a round lasts: one a card, and its rests.
-    fn beats(&self) -> u64 {
+    fn beats(&'static self) -> u64 {
         self.dealing().beats()
     }
 
     /// The kind `round` closes on ([`Deck::closer`]).
-    fn closer(&self, seed: u64, round: u64) -> usize {
+    fn closer(&'static self, seed: u64, round: u64) -> usize {
         self.dealing().closer(seed, round)
     }
 
     /// The card dealt `at` beats into `round` ([`Deck::dealt`]).
-    fn dealt(&self, seed: u64, round: u64, at: u64) -> Option<(usize, u8)> {
+    fn dealt(&'static self, seed: u64, round: u64, at: u64) -> Option<(usize, u8)> {
         self.dealing().dealt(seed, round, at)
     }
 
     /// The clip the `nth` copy of card `kind` plays in `round` ([`turn`]).
-    fn played(&self, seed: u64, round: u64, kind: usize, nth: u8) -> Option<&'static Clip> {
-        let moves = self.deck.get(kind)?.moves;
+    fn played(&'static self, seed: u64, round: u64, kind: usize, nth: u8) -> Option<&'static Clip> {
+        let moves = self.cards().get(kind)?.moves;
         moves
             .get(turn(seed, round, kind, nth, moves.len())?)
             .copied()
     }
 
-    /// Every clip of the mascot's timeline: its greeting, and its deck.
-    fn clips(&self) -> impl Iterator<Item = &'static Clip> {
+    /// The clips of its repertoire: its greeting, and its deck — what the
+    /// frame rule holds it to.
+    fn repertoire(&self) -> impl Iterator<Item = &'static Clip> {
         self.greeting
             .into_iter()
             .chain(self.deck.iter().flat_map(|card| card.moves.iter().copied()))
+    }
+
+    /// Every clip of the mascot's timeline: its repertoire, and its big
+    /// moves.
+    fn clips(&self) -> impl Iterator<Item = &'static Clip> {
+        self.repertoire().chain(self.big_moves.iter().copied())
     }
 }
 
@@ -977,6 +1093,40 @@ mod crest {
         LID for LID_DOWN_MS, SHUT for SHUT_MS, LID for LID_UP_MS,
     ];
 
+    // Its sneeze, dipped with its eyes squeezed shut and a `!` beside it;
+    // its frill raised a spike at a time; and a waddle, half a cell off on
+    // one foot.
+    const ACHOO: Art = &[FLINCH[0], DIPPED_SHUT[1], DIPPED_SHUT[2]];
+    const ONE_SPIKE: Art = &[" ▙▄▄▄▄▄▄", REST[1], REST[2]];
+    const TWO_SPIKES: Art = &[" ▙▄▙▄▄▄▄", REST[1], REST[2]];
+    const WADDLE_LEFT: Art = &[LEANT_LEFT[0], LEANT_LEFT[1], " ▝▝  ▘"];
+    const WADDLE_RIGHT: Art = &[LEANT_RIGHT[0], LEANT_RIGHT[1], "   ▝  ▘▘"];
+    sneeze!(WIDE for 140, ACHOO for 170; LID for LID_DOWN_MS, SHUT for SHUT_MS, LID for LID_UP_MS);
+    shake_off!(LID for LID_DOWN_MS, SHUT for SHUT_MS, LID for LID_UP_MS);
+    peekaboo!(LID for LID_DOWN_MS, SHUT for SHUT_MS, LID for LID_UP_MS);
+    /// Its frill **raised** from flat, a spike at a time, and flared.
+    const FAN_UP: Clip = clip![
+        FLAT for 200, ONE_SPIKE for 90, TWO_SPIKES for 90, DROP_4 for 90, REST for 90,
+        FLARE for 340, RUFFLE for 70,
+    ];
+    /// A ripple that runs on into a flare: each spike drops in turn, there
+    /// and back, quicker than the ripple, and the frill flares.
+    const RIPPLE_FLARE: Clip = clip![
+        DROP_1 for 60, DROP_2 for 60, DROP_3 for 60, DROP_4 for 60, DROP_3 for 60, DROP_2 for 60,
+        DROP_1 for 60, FLARE for 320, RUFFLE for 70,
+    ];
+    /// A waddle, like a penguin: half a cell to one side on one foot, half
+    /// a cell to the other on the other, twice.
+    const WADDLE: Clip = clip![
+        WADDLE_LEFT for 150, REST for 60, WADDLE_RIGHT for 150, REST for 60, WADDLE_LEFT for 150,
+        REST for 60, WADDLE_RIGHT for 150,
+    ];
+    /// A stretch: both arms high and held there, and a slow, sleepy blink.
+    const STRETCH: Clip = clip![
+        ARMS_UP for 120, ARMS_HIGH for 640, ARMS_UP for 120, REST for PHRASE_REST_MS, LID for 120,
+        SHUT for 300, LID for 160,
+    ];
+
     /// Its entrance: it **rolls in as an egg**. The egg rolls in from the
     /// edge of the screen a cell at a time, rocking as it rolls — upright,
     /// its top tipped one way, upright, tipped the other — and stops where
@@ -1010,15 +1160,102 @@ mod crest {
         RUFFLE at 0 for 90, FLARE at 0 for 260,
     ];
 
+    // Its big moves (`docs/screen/mascot-animation.md` *Big moves*): each
+    // drawn to its entrance's rule, not the frame rule, and dealt once a round.
+
+    // Its frill tucked in and its eyes shut; and the egg in a flash,
+    // sparks at its corners that dim to specks.
+    const TUCKED: Art = &[FLAT[0], SHUT[1], SHUT[2]];
+    const EGG_FLASH: Art = &["✢  ▟█▙  ✢", EGG[1], "✶ ▝███▘ ✶"];
+    const EGG_FLASH_FADING: Art = &["·  ▟█▙  ·", EGG[1], "· ▝███▘ ·"];
+    /// Back **into its egg**: it tucks its frill in and shuts its eyes, and
+    /// pops back into its shell in a flash; the egg rocks, cracks, and the
+    /// crest bursts out of it again, its frill flared — its entrance, from
+    /// the egg on.
+    const BACK_INTO_ITS_EGG: Clip = glow_clip![
+        TUCKED at 0 for 180, EGG_FLASH at 100 for 120, EGG_FLASH_FADING at 55 for 110,
+        EGG at 20 for 100, EGG at 0 for 200, EGG_TIPPED_LEFT at 0 for 80, EGG at 0 for 80,
+        EGG_TIPPED_RIGHT at 0 for 80, EGG at 0 for 140, EGG_CRACKED at 0 for 180,
+        BURST at 100 for 120, BURST_FADING at 60 for 120, FLARE at 25 for 120, RUFFLE at 0 for 90,
+        FLARE at 0 for 220,
+    ];
+
+    // Marching off, each named for the cells it has gone, and back, for
+    // the cells it has still to go — and gone, between.
+    const MARCH_OUT_1: Art = &["  ▙▄▙▄▟▄▟", " ▝▜▙███▙▛", "   ▘▘ ▝"];
+    const MARCH_OUT_2: Art = &["   ▙▄▙▄▟▄", "  ▝▜▙███▙", "    ▘ ▝▝"];
+    const MARCH_OUT_3: Art = &["    ▙▄▙▄▟", "   ▝▜▙███", "     ▘▘ ▝"];
+    const MARCH_OUT_4: Art = &["     ▙▄▙▄", "    ▝▜▙██", "      ▘ ▝"];
+    const MARCH_OUT_5: Art = &["      ▙▄▙", "     ▝▜▙█", "       ▘▘"];
+    const MARCH_OUT_6: Art = &["       ▙▄", "      ▝▜▙", "        ▘"];
+    const MARCH_OUT_7: Art = &["        ▙", "       ▝▜", ""];
+    const MARCH_OUT_8: Art = &["", "        ▝", ""];
+    const GONE: Art = &["", "", ""];
+    const MARCH_IN_6: Art = &["       ▙▄", "      ▝▜▟", ""];
+    const MARCH_IN_5: Art = &["      ▙▄▙", "     ▝▜▟█", "       ▘▘"];
+    const MARCH_IN_4: Art = &["     ▙▄▙▄", "    ▝▜▟██", "       ▘"];
+    const MARCH_IN_3: Art = &["    ▙▄▙▄▟", "   ▝▜▟███", "     ▘▘ ▝"];
+    const MARCH_IN_2: Art = &["   ▙▄▙▄▟▄", "  ▝▜▟███▟", "     ▘ ▝▝"];
+    const MARCH_IN_1: Art = &["  ▙▄▙▄▟▄▟", " ▝▜▟███▟▛", "   ▘▘ ▝"];
+    /// A **march**: it turns to the title and marches off that way, a cell
+    /// a step, its feet going; gone a moment, it marches back in looking the
+    /// other way, faces the composer and flares its frill.
+    const MARCH_OFF: Clip = clip![
+        LOOK_RIGHT for 160, MARCH_OUT_1 for 85, MARCH_OUT_2 for 85, MARCH_OUT_3 for 85,
+        MARCH_OUT_4 for 85, MARCH_OUT_5 for 85, MARCH_OUT_6 for 85, MARCH_OUT_7 for 85,
+        MARCH_OUT_8 for 85, GONE for 260, MARCH_OUT_8 for 85, MARCH_OUT_7 for 85, MARCH_IN_6 for 85,
+        MARCH_IN_5 for 85, MARCH_IN_4 for 85, MARCH_IN_3 for 85, MARCH_IN_2 for 85,
+        MARCH_IN_1 for 85, LOOK_LEFT for 145, REST for 160, FLARE for 305,
+    ];
+
+    // The fin, a cell further off each time, and coming round again — each
+    // named for the cells it has still to go — then up through the floor
+    // in a splash.
+    const FIN_1: Art = &["", "", "  ▙▄▙▄▟▄▟"];
+    const FIN_2: Art = &["", "", "   ▙▄▙▄▟▄"];
+    const FIN_3: Art = &["", "", "    ▙▄▙▄▟"];
+    const FIN_4: Art = &["", "", "     ▙▄▙▄"];
+    const FIN_5: Art = &["", "", "      ▙▄▙"];
+    const FIN_6: Art = &["", "", "       ▙▄"];
+    const FIN_7: Art = &["", "", "        ▙"];
+    const FIN_IN_6: Art = &["", "", "▄▟"];
+    const FIN_IN_4: Art = &["", "", "▄▟▄▟"];
+    const FIN_IN_2: Art = &["", "", "▄▙▄▟▄▟"];
+    const SURFACING: Art = &["", DIPPED[0], DIPPED[1]];
+    const SPLASH: Art = &["·▖ ▖ ▗ ▗·", DIPPED[1], DIPPED[2]];
+    /// A **shark fin**: it sinks until only its frill shows above the floor
+    /// of its block, glides off like a fin, comes round again from the other
+    /// side, and surfaces with a splash.
+    const SHARK_FIN: Clip = clip![
+        SUNK for 90, HIDDEN for 200, FIN_1 for 70, FIN_2 for 70, FIN_3 for 70, FIN_4 for 70,
+        FIN_5 for 70, FIN_6 for 70, FIN_7 for 70, GONE for 200, FIN_IN_6 for 115, FIN_IN_4 for 115,
+        FIN_IN_2 for 115, HIDDEN for 290, SURFACING for 65, SUNK for 65, SPLASH for 80,
+        DIPPED for 100, REST for 80, FLARE for 290,
+    ];
+
+    // The crest turned three quarters, side on, and edge on.
+    const TURNING: Art = &[" ▐▄▄▄▄▄▌", " ▝▙▟█▙▟▘", "  ▝   ▘"];
+    const SIDE_ON: Art = &["   ▄▄▄", "  ▝▙█▟▘", ""];
+    const EDGE_ON: Art = &["    ▄", "    ▄", ""];
+    /// A **spin**, like a top: three turns, the second the quickest, the
+    /// third slowing to a stop — and it flares its frill.
+    const SPIN_LIKE_A_TOP: Clip = clip![
+        TURNING for 70, SIDE_ON for 60, EDGE_ON for 55, SIDE_ON for 50, TURNING for 50, REST for 50,
+        TURNING for 45, SIDE_ON for 45, EDGE_ON for 45, SIDE_ON for 45, TURNING for 45, REST for 50,
+        TURNING for 55, SIDE_ON for 65, EDGE_ON for 80, SIDE_ON for 95, TURNING for 110,
+        REST for 130, RUFFLE for 100, FLARE for 260,
+    ];
+
     pub(super) const MOTIONS: Motions = Motions {
         greeting: [&SWEEP, &FLARE_FRILL, &BLINK],
-        rests: 4,
+        rests: 8,
         entrance: &ENTRANCE,
+        big_moves: &[&BACK_INTO_ITS_EGG, &MARCH_OFF, &SHARK_FIN, &SPIN_LIKE_A_TOP],
         gaze: [LOOK_LEFT, LOOK_RIGHT],
         watch_blink: Some(&BLINK),
         nap: NAP,
         deck: &[
-            card(3, &[&BLINK, &BLINK_TWICE, &BLINK]),
+            card(4, &[&BLINK, &BLINK_TWICE, &BLINK, &BLINK]),
             card(2, &[&GLANCE_LEFT, &GLANCE_RIGHT]),
             card(2, &[&DAYDREAM_RIGHT, &DAYDREAM_LEFT]),
             card(2, &[&WINK_LEFT, &WINK_RIGHT]),
@@ -1030,11 +1267,11 @@ mod crest {
             card(1, &[&CHEER]),
             card(1, &[&LOOK_AROUND]),
             card(1, &[&SHIFTY]),
-            card(1, &[&WIGGLE]),
+            card(2, &[&WIGGLE, &SHAKE_OFF]),
             card(1, &[&DANCE]),
-            card(1, &[&RIPPLE]),
+            card(2, &[&RIPPLE, &RIPPLE_FLARE]),
             card(1, &[&DUCK]),
-            card(1, &[&HIDE]),
+            card(2, &[&HIDE, &PEEKABOO]),
             card(2, &[&SOMERSAULT, &CARTWHEEL]),
             card(1, &[&PUMP]),
             card(2, &[&TAP, &PATTER]),
@@ -1042,6 +1279,10 @@ mod crest {
             card(1, &[&GLOW]),
             card(2, &[&GLINT_LEFT, &GLINT_RIGHT]),
             card(1, &[&GLITTER]),
+            card(1, &[&SNEEZE]),
+            card(1, &[&FAN_UP]),
+            card(1, &[&WADDLE]),
+            card(1, &[&STRETCH]),
         ],
     };
 
@@ -1146,6 +1387,33 @@ mod bloom {
         REST for PHRASE_REST_MS, LID for LID_DOWN_MS, SHUT for SHUT_MS, LID for LID_UP_MS,
     ];
 
+    // Its sneeze, dipped with its eyes squeezed shut and a `!` beside it.
+    const ACHOO: Art = &[FLINCH[0], DIPPED_SHUT[1], DIPPED_SHUT[2]];
+    sneeze!(WIDE for 140, ACHOO for 170; LID for LID_DOWN_MS, SHUT for SHUT_MS, LID for LID_UP_MS);
+    peekaboo!(LID for LID_DOWN_MS, SHUT for SHUT_MS, LID for LID_UP_MS);
+    ta_da!(PETALS_UP; LID for LID_DOWN_MS, SHUT for SHUT_MS, LID for LID_UP_MS);
+    bright_glow!();
+    /// A deep breath: it puffs up its head, swells out to the edges of its
+    /// block and holds it, lets it go, and blinks.
+    const DEEP_BREATH: Clip = clip![
+        PUFFING for 140, PUFFED for 200, SWOLLEN for 440, SWELLING for 110, REST for PHRASE_REST_MS,
+        LID for LID_DOWN_MS, SHUT for SHUT_MS, LID for LID_UP_MS,
+    ];
+    /// Trying to fly: it flaps its petals faster and faster, as if to lift
+    /// off, lands with a bump, eyes shut, and blinks.
+    const TRY_TO_FLY: Clip = clip![
+        PETALS_UP for 80, DOWN for 80, PETALS_UP for 60, DOWN for 60, PETALS_UP for 45, DOWN for 45,
+        PETALS_UP for 45, DOWN for 45, DIPPED_SHUT for 150, REST for PHRASE_REST_MS,
+        LID for LID_DOWN_MS, SHUT for SHUT_MS, LID for LID_UP_MS,
+    ];
+    /// A shiver through its crown: the wobble, quicker, three times over,
+    /// and a blink.
+    const SHIVER: Clip = clip![
+        TILT_LEFT for 65, TILT_RIGHT for 65, TILT_LEFT for 65, TILT_RIGHT for 65, TILT_LEFT for 65,
+        TILT_RIGHT for 65, REST for PHRASE_REST_MS, LID for LID_DOWN_MS, SHUT for SHUT_MS,
+        LID for LID_UP_MS,
+    ];
+
     /// Its entrance: it **pops like popcorn**. A kernel lies on the floor
     /// in the middle of its block — the lower half of one cell — and
     /// jiggles, half a cell to one side and the other, twice; it swells,
@@ -1166,36 +1434,88 @@ mod bloom {
         REST at 40 for 120, REST at 15 for 110, PETALS_UP at 0 for 300,
     ];
 
+    // Its big moves (`docs/screen/mascot-animation.md` *Big moves*): each
+    // drawn to its entrance's rule, not the frame rule, and dealt once a round.
+
+    // Curling up into a bud, and the bud shrinking.
+    const CURLED_UP: Art = &["   ▄█▄", "  ▐███▌", "   ▀▀▀"];
+    const SHRINKING: Art = &["   ▗█▖", "   ███", "   ▝▀▘"];
+    /// **Pops again**: it shuts its eyes, curls up into a bud and shrinks
+    /// back to the kernel it arrived as; the kernel jiggles, swells, and
+    /// pops — its entrance, from the kernel on — and it throws its petals up.
+    const POP_AGAIN: Clip = glow_clip![
+        SHUT at 0 for 140, CURLED_UP at 0 for 100, SHRINKING at 0 for 90,
+        KERNEL_SWOLLEN at 0 for 80, KERNEL at 0 for 240, KERNEL_LEFT at 0 for 90,
+        KERNEL_RIGHT at 0 for 90, KERNEL at 0 for 90, KERNEL_LEFT at 0 for 70,
+        KERNEL_RIGHT at 0 for 70, KERNEL_SWOLLEN at 0 for 60, POPPED at 100 for 130,
+        POPPED_FADING at 70 for 120, REST at 40 for 120, REST at 15 for 110, PETALS_UP at 0 for 300,
+    ];
+
+    // The bloom turned three quarters, side on, and edge on.
+    const TURNING: Art = &["  ▟███▙", " ▝▙▟█▙▟▘", "   ▘ ▝"];
+    const SIDE_ON: Art = &["   ▟█▙", "  ▝▙█▟▘", "   ▝ ▘"];
+    const EDGE_ON: Art = &["    █", "    ▄", "    ▀"];
+    /// A **pinwheel**: it spins round three times, slower each time, and
+    /// throws its petals up.
+    const PINWHEEL: Clip = clip![
+        TURNING for 60, SIDE_ON for 55, EDGE_ON for 50, SIDE_ON for 50, TURNING for 50, REST for 55,
+        TURNING for 50, SIDE_ON for 50, EDGE_ON for 50, SIDE_ON for 55, TURNING for 60, REST for 70,
+        TURNING for 80, SIDE_ON for 95, EDGE_ON for 110, SIDE_ON for 120, TURNING for 130,
+        REST for 150, PETALS_UP for 300,
+    ];
+
+    // Floating up, each named for the half-rows it has risen, and drifting
+    // down, for the half-rows it has still to fall; gone between.
+    const FLOATING_1: Art = &["▀█▀███▀█▀", " ▜▜▀▀▀▛▛", ""];
+    const FLOATING_2: Art = &[" █▄███▄█", " ▝▝   ▘▘", ""];
+    const FLOATING_3: Art = &[" ▜▜▀▀▀▛▛", "", ""];
+    const FLOATING_4: Art = &[" ▝▝   ▘▘", "", ""];
+    const GONE: Art = &["", "", ""];
+    const DRIFTING_4: Art = &[" ▘▘  ▝▝", "", ""];
+    const DRIFTING_3: Art = &[" ▝▛▛▀▀▜▜▘", "", ""];
+    const DRIFTING_2: Art = &["▜▙▟██▙▟▛▘", " ▘▘  ▝▝", ""];
+    const DRIFTING_1: Art = &["▄█▀███▀█▄", " ▜▜▀▀▀▛▛", ""];
+    /// **Floats away**: it lifts its petals and floats up out of its block
+    /// half a row at a time, gone a moment; then it drifts back down like a
+    /// petal, rocking from side to side, and lands.
+    const FLOAT_AWAY: Clip = clip![
+        PETALS_UP for 160, FLOATING_1 for 85, FLOATING_2 for 85, FLOATING_3 for 85,
+        FLOATING_4 for 85, GONE for 365, DRIFTING_4 for 160, DRIFTING_3 for 160, DRIFTING_2 for 160,
+        DRIFTING_1 for 160, REST for 70, DIPPED for 110, REST for 90, PETALS_UP for 270,
+    ];
+
     pub(super) const MOTIONS: Motions = Motions {
         greeting: [&SWEEP, &FLUTTER, &BLINK],
-        rests: 4,
+        rests: 8,
         entrance: &ENTRANCE,
+        big_moves: &[&POP_AGAIN, &PINWHEEL, &FLOAT_AWAY],
         gaze: [LOOK_LEFT, LOOK_RIGHT],
         watch_blink: Some(&BLINK),
         nap: NAP,
         deck: &[
-            card(3, &[&BLINK, &BLINK_TWICE, &BLINK]),
+            card(4, &[&BLINK, &BLINK_TWICE, &BLINK, &BLINK]),
             card(2, &[&GLANCE_LEFT, &GLANCE_RIGHT]),
             card(2, &[&DAYDREAM_RIGHT, &DAYDREAM_LEFT]),
             card(2, &[&WINK_LEFT, &WINK_RIGHT]),
             card(4, &[&STARTLE, &SQUINT, &HUH, &CROSS_BLINK]),
             card(4, &[&BOB, &HAPPY, &BOB, &HAPPY]),
-            card(2, &[&FLUTTER, &FLAP]),
+            card(3, &[&FLUTTER, &FLAP, &TRY_TO_FLY]),
             card(2, &[&SEESAW]),
-            card(2, &[&PUFF, &SWELL]),
-            card(2, &[&WOBBLE_LEFT, &WOBBLE_RIGHT]),
+            card(3, &[&PUFF, &SWELL, &DEEP_BREATH]),
+            card(3, &[&WOBBLE_LEFT, &WOBBLE_RIGHT, &SHIVER]),
             card(1, &[&CHEER]),
             card(1, &[&LOOK_AROUND]),
             card(1, &[&SHIFTY]),
             card(1, &[&SHY]),
-            card(1, &[&HIDE]),
-            card(1, &[&SOMERSAULT]),
+            card(2, &[&HIDE, &PEEKABOO]),
+            card(2, &[&SOMERSAULT, &TA_DA]),
             card(1, &[&PUMP]),
             card(2, &[&TAP, &PATTER]),
             card(1, &[&SWEEP]),
-            card(1, &[&GLOW]),
+            card(2, &[&GLOW, &BRIGHT_GLOW]),
             card(2, &[&GLINT_LEFT, &GLINT_RIGHT]),
             card(1, &[&GLITTER]),
+            card(1, &[&SNEEZE]),
         ],
     };
 
@@ -1329,6 +1649,39 @@ mod sprout {
         LEFT_ARM_UP for 140, REST for PHRASE_REST_MS, LEFT_SHUT for WINK_MS,
     ];
 
+    // Its sneeze, its shoot whipped over and a `!` beside it; a double
+    // take's start, its eyes as they were; and basking, its leaves spread
+    // and its eyes closed.
+    const ACHOO: Art = &["   ▝▙   !", SHUT[1], SHUT[2]];
+    const SURPRISED: Art = &[STARTLED[0], REST[1], REST[2]];
+    const BASKING: Art = &[LEAVES_SPREAD[0], SHUT[1], SHUT[2]];
+    sneeze!(ACHOO for 120, SHUT_TIPPED_RIGHT for 110; SHUT for BLINK_MS);
+    shake_off!(SHUT for BLINK_MS);
+    peekaboo!(SHUT for BLINK_MS);
+    /// A double take: a look to one side, back, and a snap round to look
+    /// again, startled — a `!` beside its head — and a blink.
+    const DOUBLE_TAKE_RIGHT: Clip = clip![
+        LOOK_RIGHT for 300, REST for PHRASE_REST_MS, LOOK_RIGHT for 140, SURPRISED for 380,
+        REST for PHRASE_REST_MS, SHUT for BLINK_MS,
+    ];
+    const DOUBLE_TAKE_LEFT: Clip = clip![
+        LOOK_LEFT for 300, REST for PHRASE_REST_MS, LOOK_LEFT for 140, SURPRISED for 380,
+        REST for PHRASE_REST_MS, SHUT for BLINK_MS,
+    ];
+    /// Sunbathing: it spreads its leaves to the sun, its eyes closed, and
+    /// glows a while before it opens them.
+    const SUNBATHE: Clip = glow_clip![
+        BUDDING at 0 for 90, LEAVES at 0 for 90, BASKING at 20 for 200, BASKING at 40 for 260,
+        BASKING at 58 for 320, BASKING at 35 for 220, BASKING at 12 for 160,
+        LEAVES_SPREAD at 0 for 200, LEAVES at 0 for 90,
+    ];
+    /// A breeze: its shoot sways further than its sway, the leaf fluttering
+    /// out on either side.
+    const BREEZE: Clip = clip![
+        TIP_RIGHT for 130, LEAF for 120, TIP_RIGHT for 90, REST for 90, TIP_LEFT for 130,
+        LEAF_LEFT for 120, TIP_LEFT for 90,
+    ];
+
     /// Its entrance: it **grows from a seed in a time-lapse**. A seed lies
     /// on the floor in the middle of its block — a speck — and sprouts: a
     /// mound, a stem over its first feet, the lower half of its body, the
@@ -1357,22 +1710,69 @@ mod sprout {
         REST at 45 for 70, REST at 0 for 120, BUDDING at 0 for 110, LEAVES_SPREAD at 0 for 300,
     ];
 
+    // Its big moves (`docs/screen/mascot-animation.md` *Big moves*): each
+    // drawn to its entrance's rule, not the frame rule, and dealt once a round.
+
+    // Wilting: its shoot down to a stub.
+    const WILTING: Art = &["    ▄", SHUT[1], SHUT[2]];
+    /// **Grows again**: it shuts its eyes and wilts, back down into the
+    /// ground to the seed it came from — and grows from it again in a
+    /// time-lapse, as it arrived, and spreads its leaves.
+    const GROW_AGAIN: Clip = glow_clip![
+        SHUT at 0 for 120, WILTING at 0 for 90, SPROUTING_4 at 0 for 90, SPROUTING_3 at 0 for 90,
+        SPROUTING_2 at 0 for 90, SPROUTING_1 at 0 for 100, SEED at 0 for 95, SEED at 45 for 60,
+        SPROUTING_1 at 0 for 85, SPROUTING_1 at 45 for 60, SPROUTING_2 at 0 for 85,
+        SPROUTING_2 at 45 for 60, SPROUTING_3 at 0 for 85, SPROUTING_3 at 45 for 60,
+        SPROUTING_4 at 0 for 85, SPROUTING_4 at 45 for 60, SHUT at 0 for 75,
+        SHUT_TIPPED_LEFT at 45 for 60, SHUT_TIPPED_RIGHT at 0 for 75, REST at 45 for 60,
+        REST at 0 for 100, BUDDING at 0 for 95, LEAVES_SPREAD at 0 for 255,
+    ];
+
+    // A gust, and the sprout blown off, each named for the cells it has
+    // gone; blown back in, for the cells it has still to come; gone
+    // between.
+    const GUST: Art = &["·   █", REST[1], "·▝▛▛▀▜▜▘"];
+    const BLOWN_1: Art = &[" ·  ▐▌", " ▄▛▜██▛▜▄", "· ▜▜▀▀▛▛"];
+    const BLOWN_2: Art = &["  ·  ▐▌", "  ▄▛▜██▛▜", " · ▜▜▀▀▛▛"];
+    const BLOWN_3: Art = &["   ·  ▐▌", "   ▄▛▜██▛", "  · ▜▜▀▀▛"];
+    const BLOWN_4: Art = &["    ·  ▐▌", "    ▄▛▜██", "   · ▜▜▀▀"];
+    const BLOWN_5: Art = &["     ·  ▐", "     ▄▛▜█", "    · ▜▜▀"];
+    const BLOWN_6: Art = &["      ·", "      ▄▛▜", "     · ▜▜"];
+    const BLOWN_7: Art = &["       ·", "       ▄▛", "      · ▜"];
+    const BLOWN_OFF: Art = &["        ·", "", ""];
+    const GONE: Art = &["", "", ""];
+    const BLOWN_IN_4: Art = &["   ·", "▛▜▄", "▛▛   ·"];
+    const BLOWN_IN_3: Art = &["▐▌    ·", "██▛▜▄·", "▀▀▛▛   ·"];
+    const BLOWN_IN_2: Art = &["  █    ·", "▀███▀▙▖ ·", "▛▛▀▜▜▘  ·"];
+    const BLOWN_IN_1: Art = &["   █    ·", "▟▀███▀▙▖", "▝▛▛▀▜▜▘"];
+    /// **Blown away**: a gust catches it and blows it off one side of its
+    /// block, specks of the wind streaming past; the wind brings it back in
+    /// from the other, and it rocks to a stop and spreads its leaves.
+    const BLOWN_AWAY: Clip = clip![
+        GUST for 80, BLOWN_1 for 80, BLOWN_2 for 80, BLOWN_3 for 70, BLOWN_4 for 70, BLOWN_5 for 70,
+        BLOWN_6 for 70, BLOWN_7 for 70, BLOWN_OFF for 70, GONE for 150, BLOWN_IN_4 for 70,
+        BLOWN_IN_3 for 70, BLOWN_IN_2 for 75, BLOWN_IN_1 for 85, LEANT_LEFT for 95, REST for 110,
+        LEANT_RIGHT for 135, PATTER_ONE for 75, PATTER_TWO for 75, LEANT_LEFT for 95, REST for 100,
+        LEAVES_SPREAD for 270,
+    ];
+
     pub(super) const MOTIONS: Motions = Motions {
         greeting: [&SWEEP, &UNFURL, &BLINK],
-        rests: 4,
+        rests: 8,
         entrance: &ENTRANCE,
+        big_moves: &[&GROW_AGAIN, &BLOWN_AWAY],
         gaze: [LOOK_LEFT, LOOK_RIGHT],
         watch_blink: Some(&BLINK),
         nap: NAP,
         deck: &[
-            card(3, &[&BLINK, &BLINK_TWICE, &BLINK]),
+            card(4, &[&BLINK, &BLINK_TWICE, &BLINK, &BLINK]),
             card(2, &[&GLANCE_LEFT, &GLANCE_RIGHT]),
             card(2, &[&DAYDREAM_RIGHT, &DAYDREAM_LEFT]),
             card(2, &[&WINK_LEFT, &WINK_RIGHT]),
             card(2, &[&PEEK_LEFT, &PEEK_RIGHT]),
-            card(2, &[&WIGGLE]),
+            card(3, &[&WIGGLE, &SHAKE_OFF, &WIGGLE]),
             card(2, &[&UNFURL, &UNFURL_LEFT]),
-            card(2, &[&SWAY]),
+            card(3, &[&SWAY, &BREEZE, &SWAY]),
             card(2, &[&WAVE_RIGHT, &WAVE_LEFT]),
             card(2, &[&HELLO_LEFT, &HELLO_RIGHT]),
             card(1, &[&LOOK_AROUND]),
@@ -1382,13 +1782,16 @@ mod sprout {
             card(1, &[&GROW]),
             card(1, &[&CHEER]),
             card(1, &[&PATTER]),
-            card(1, &[&HIDE]),
+            card(2, &[&HIDE, &PEEKABOO]),
             card(1, &[&CARTWHEEL]),
             card(1, &[&PUMP]),
             card(1, &[&SWEEP]),
             card(1, &[&GLOW]),
             card(2, &[&GLINT_LEFT, &GLINT_RIGHT]),
             card(1, &[&GLITTER]),
+            card(1, &[&SNEEZE]),
+            card(2, &[&DOUBLE_TAKE_RIGHT, &DOUBLE_TAKE_LEFT]),
+            card(1, &[&SUNBATHE]),
         ],
     };
 
@@ -1495,6 +1898,37 @@ mod twin {
         REST for PHRASE_REST_MS, LID for LID_DOWN_MS, SHUT for SHUT_MS, LID for LID_UP_MS,
     ];
 
+    // Its sneeze, dipped with its eyes squeezed shut and a `!` beside it.
+    const ACHOO: Art = &[FLINCH[0], DIPPED_SHUT[1], DIPPED_SHUT[2]];
+    sneeze!(WIDE for 140, ACHOO for 170; LID for LID_DOWN_MS, SHUT for SHUT_MS, LID for LID_UP_MS);
+    shake_off!(LID for LID_DOWN_MS, SHUT for SHUT_MS, LID for LID_UP_MS);
+    peekaboo!(LID for LID_DOWN_MS, SHUT for SHUT_MS, LID for LID_UP_MS);
+    ta_da!(EARS_SPLAYED; LID for LID_DOWN_MS, SHUT for SHUT_MS, LID for LID_UP_MS);
+    /// An ear twirl: its ears round and round, twice, and splayed wide.
+    const EAR_TWIRL: Clip = clip![
+        EARS_LEFT for 70, EARS_IN for 70, EARS_RIGHT for 70, EARS_OUT for 70, EARS_LEFT for 70,
+        EARS_IN for 70, EARS_RIGHT for 70, EARS_OUT for 70, EARS_SPLAYED for 220,
+    ];
+    /// Listening: its ears prick up and turn to a sound, and its eyes
+    /// follow — one way, then the other.
+    const LISTEN: Clip = clip![
+        EARS_PRICKED for 300, EARS_LEFT for 260, LOOK_LEFT for 320, REST for 120,
+        EARS_RIGHT for 260, LOOK_RIGHT for 320,
+    ];
+    /// A scratch: a foot lifts and the ear above it flicks, three times,
+    /// and it blinks.
+    const SCRATCH: Clip = clip![
+        LEFT_FOOT_UP for 90, LEFT_HALF for 90, LEFT_FOOT_UP for 90, LEFT_HALF for 90,
+        LEFT_FOOT_UP for 90, LEFT_HALF for 90, REST for PHRASE_REST_MS, LID for LID_DOWN_MS,
+        SHUT for SHUT_MS, LID for LID_UP_MS,
+    ];
+    /// An ear flop: one ear flops, then the other, and both spring back up
+    /// and splay.
+    const EAR_FLOP: Clip = clip![
+        LEFT_HALF for 80, LEFT_FLAT for 260, EARS_FLAT for 340, EARS_PRICKED for 160,
+        EARS_SPLAYED for 140,
+    ];
+
     /// Its entrance: it **comes up ears first**. The tips of its ears poke
     /// up out of the floor of its block, then the ears to their roots, the
     /// top of its head between them; they twitch there, in and out, twice,
@@ -1509,15 +1943,112 @@ mod twin {
         SUNK for 70, REST for 80, DIPPED for 130, EARS_SPLAYED for 260,
     ];
 
+    // Its big moves (`docs/screen/mascot-animation.md` *Big moves*): each
+    // drawn to its entrance's rule, not the frame rule, and dealt once a round.
+
+    // Gone from its block a moment: nothing of it on screen.
+    const GONE: Art = &["", "", ""];
+    /// **Dives**, and comes up **ears first**: it crouches, springs with its
+    /// ears splayed and dives into the floor of its block; gone a moment,
+    /// the tips of its ears poke up, twitch, and it hops out — its entrance,
+    /// from the ear tips on.
+    const EARS_FIRST: Clip = clip![
+        DIPPED for 100, EARS_SPLAYED for 90, SUNK for 70, HIDDEN for 70, GONE for 220,
+        EAR_TIPS for 160, HIDDEN for 160, EARS_IN_UNDER for 120, EARS_OUT_UNDER for 120,
+        EARS_IN_UNDER for 120, EARS_OUT_UNDER for 120, SUNK for 70, REST for 80, DIPPED for 130,
+        EARS_SPLAYED for 260,
+    ];
+
+    // The hat over it, and on the floor rocking — and its ears out of the
+    // top; and the puff it jumps out in.
+    const UNDER_THE_HAT: Art = &["  ▐███▌", " ▗▟███▙▖", REST[2]];
+    const HAT: Art = &["", "  ▐███▌", " ▗▟███▙▖"];
+    const HAT_ROCKED_LEFT: Art = &["", "  ████", " ▄████▄"];
+    const HAT_ROCKED_RIGHT: Art = &["", "   ████", "  ▄████▄"];
+    const HAT_EAR_TIPS: Art = &["   ▄ ▄", HAT[1], HAT[2]];
+    const HAT_EARS: Art = &["   █ █", HAT[1], HAT[2]];
+    const HAT_EARS_TWITCH: Art = &["   ▙ ▟", HAT[1], HAT[2]];
+    const POOF: Art = &["✶██▄▄▄██✶", WIDE[1], "✢ ▘▘ ▝▝ ✢"];
+    const POOF_FADING: Art = &["·██▄▄▄██·", WIDE[1], "· ▘▘ ▝▝ ·"];
+    /// A **magic hat**: wide-eyed, it watches a top hat drop over it; the
+    /// hat rocks on the floor, its ears poke out of the top and twitch, and
+    /// it jumps back out in a puff of sparks.
+    const MAGIC_HAT: Clip = glow_clip![
+        WIDE at 0 for 140, UNDER_THE_HAT at 0 for 120, HAT at 0 for 220,
+        HAT_ROCKED_LEFT at 0 for 70, HAT at 0 for 55, HAT_ROCKED_RIGHT at 0 for 70,
+        HAT at 0 for 125, HAT_EAR_TIPS at 0 for 160, HAT_EARS at 0 for 155,
+        HAT_EARS_TWITCH at 0 for 80, HAT_EARS at 0 for 80, POOF at 100 for 110,
+        POOF_FADING at 60 for 110, DIPPED at 20 for 100, REST at 0 for 80,
+        EARS_SPLAYED at 0 for 250,
+    ];
+
+    // Its two halves, each named for how far they have come apart.
+    const SPLIT_1: Art = &["██▄▖ ▗▄██", "▜▄█▌ ▐█▄▛", " ▘▘   ▝▝"];
+    const SPLIT_2: Art = &["█▄▖   ▗▄█", "▄█▌   ▐█▄", "▘▘     ▝▝"];
+    const SPLIT_3: Art = &["▄▖     ▗▄", "█▌     ▐█", "▘       ▝"];
+    const SPLIT_4: Art = &["▖       ▗", "▌       ▐", ""];
+    /// **Splits in two**: its eyes shut, it comes apart down the middle and
+    /// its halves slide off either side; gone a moment, they slide back and
+    /// click together in a flash, and its ears prick up and splay.
+    const SPLIT_IN_TWO: Clip = glow_clip![
+        SHUT at 0 for 120, SPLIT_1 at 0 for 110, SPLIT_2 at 0 for 100, SPLIT_3 at 0 for 100,
+        SPLIT_4 at 0 for 100, GONE at 0 for 160, SPLIT_4 at 0 for 120, SPLIT_3 at 0 for 120,
+        SPLIT_2 at 0 for 120, SPLIT_1 at 0 for 120, REST at 100 for 90, REST at 60 for 90,
+        REST at 30 for 90, EARS_PRICKED at 0 for 130, EARS_SPLAYED at 0 for 260,
+    ];
+
+    // Lifting off, each named for the half-rows it has risen; and flying
+    // back in, its ears flapping, in the order it comes.
+    const FLYING_1: Art = &["▗█▀███▀█▖", " ▝▛▛▀▜▜▘", ""];
+    const FLYING_2: Art = &["▝▜▄███▄▛▘", "  ▘▘ ▝▝", ""];
+    const FLYING_3: Art = &[" ▝▛▛▀▜▜▘", "", ""];
+    const FLYING_4: Art = &["  ▘▘ ▝▝", "", ""];
+    const FLYING_IN_1: Art = &["▌", "", ""];
+    const FLYING_IN_2: Art = &["▄", "▛▘", ""];
+    const FLYING_IN_3: Art = &["▀█▌", "▜▘", ""];
+    const FLYING_IN_4: Art = &["▄▄▄", "█▄▛▘", "▝▝"];
+    const FLYING_IN_5: Art = &["██▀█▌", "▀▜▜▘", ""];
+    const FLYING_IN_6: Art = &["▄▄▄▄▄", "███▄▛▘", "▘ ▝▝"];
+    const FLYING_IN_7: Art = &["▀███▀█▌", "▛▛▀▜▜▘", ""];
+    const FLYING_IN_8: Art = &["▄▄▄▄▄▄▄", "▜▄███▄▛▘", " ▘▘ ▝▝"];
+    const FLYING_IN_9: Art = &["▐█▀███▀█▌", " ▝▛▛▀▜▜▘", ""];
+    /// **Flies off** on its ears: it flaps them like wings and lifts off, up
+    /// out of its block; gone a moment, it flies back in from the edge,
+    /// flapping, and lands.
+    const FLY_OFF: Clip = clip![
+        EARS_SPLAYED for 90, EARS_FLAT for 80, EARS_SPLAYED for 80, EARS_FLAT for 70,
+        FLYING_1 for 70, FLYING_2 for 70, FLYING_3 for 70, FLYING_4 for 70, GONE for 290,
+        FLYING_IN_1 for 75, FLYING_IN_2 for 75, FLYING_IN_3 for 75, FLYING_IN_4 for 75,
+        FLYING_IN_5 for 75, FLYING_IN_6 for 75, FLYING_IN_7 for 75, FLYING_IN_8 for 75,
+        FLYING_IN_9 for 80, EARS_FLAT for 70, DIPPED for 110, REST for 80, EARS_PRICKED for 100,
+        EARS_SPLAYED for 235,
+    ];
+
+    // The twin turned three quarters, side on, and edge on.
+    const TURNING: Art = &[" ▐▙▄▄▄▟▌", " ▝▙▟█▙▟▘", "  ▝   ▘"];
+    const SIDE_ON: Art = &["  ▐▙▄▟▌", "  ▝▙█▟▘", ""];
+    const EDGE_ON: Art = &["    ▄", "    ▄", ""];
+    /// **Spins till it is dizzy**: it whirls round with its ears flung out,
+    /// slower and slower, sways cross-eyed, and shakes it off.
+    const DIZZY: Clip = clip![
+        TURNING for 55, SIDE_ON for 50, EDGE_ON for 50, SIDE_ON for 50, TURNING for 50,
+        EARS_SPLAYED for 55, TURNING for 55, EARS_SPLAYED for 60, TURNING for 60, SIDE_ON for 65,
+        EDGE_ON for 70, SIDE_ON for 75, TURNING for 85, EARS_SPLAYED for 95, CROSSED for 260,
+        LEANT_LEFT for 130, LEANT_RIGHT for 130, CROSSED for 120, LOOK_LEFT for 70,
+        LOOK_RIGHT for 70, LOOK_LEFT for 70, REST for 90, EARS_PRICKED for 110,
+        EARS_SPLAYED for 260,
+    ];
+
     pub(super) const MOTIONS: Motions = Motions {
         greeting: [&SWEEP, &FLICK_RIGHT, &BLINK],
-        rests: 4,
+        rests: 8,
         entrance: &ENTRANCE,
+        big_moves: &[&EARS_FIRST, &MAGIC_HAT, &SPLIT_IN_TWO, &FLY_OFF, &DIZZY],
         gaze: [LOOK_LEFT, LOOK_RIGHT],
         watch_blink: Some(&BLINK),
         nap: NAP,
         deck: &[
-            card(3, &[&BLINK, &BLINK_TWICE, &BLINK]),
+            card(4, &[&BLINK, &BLINK_TWICE, &BLINK, &BLINK]),
             card(2, &[&GLANCE_LEFT, &GLANCE_RIGHT]),
             card(2, &[&DAYDREAM_RIGHT, &DAYDREAM_LEFT]),
             card(2, &[&WINK_LEFT, &WINK_RIGHT]),
@@ -1528,19 +2059,23 @@ mod twin {
             card(1, &[&CHEER]),
             card(1, &[&LOOK_AROUND]),
             card(1, &[&SHIFTY]),
-            card(1, &[&WIGGLE]),
+            card(2, &[&WIGGLE, &SHAKE_OFF]),
             card(1, &[&DANCE]),
             card(2, &[&EAR_WIGGLE, &SPLAY]),
             card(1, &[&EAR_SWAY]),
-            card(1, &[&DROOP]),
-            card(1, &[&HIDE]),
-            card(2, &[&SOMERSAULT, &CARTWHEEL]),
+            card(2, &[&DROOP, &EAR_FLOP]),
+            card(2, &[&HIDE, &PEEKABOO]),
+            card(3, &[&SOMERSAULT, &CARTWHEEL, &TA_DA]),
             card(1, &[&PUMP]),
             card(2, &[&TAP, &PATTER]),
             card(1, &[&SWEEP]),
             card(1, &[&GLOW]),
             card(2, &[&GLINT_LEFT, &GLINT_RIGHT]),
             card(1, &[&GLITTER]),
+            card(1, &[&SNEEZE]),
+            card(1, &[&EAR_TWIRL]),
+            card(1, &[&LISTEN]),
+            card(1, &[&SCRATCH]),
         ],
     };
 
@@ -1681,6 +2216,43 @@ mod skiter {
         LEANT_LEFT for 100, REST for 60, LEANT_RIGHT for 100, REST for 60, LEANT_LEFT for 100,
     ];
 
+    // Its sneeze, dipped with its eyes squeezed shut and a `!` beside it;
+    // and a scurry, half a cell off, its legs one way and then the other.
+    const ACHOO: Art = &[" ▗▄▄▄▄▄▖!", DIPPED_SHUT[1], DIPPED_SHUT[2]];
+    const SCURRY_LEFT: Art = &[LEANT_LEFT[0], LEANT_LEFT[1], "▘▘▝ ▘▝▝"];
+    const SCURRY_LEFT_LEGS: Art = &[LEANT_LEFT[0], LEANT_LEFT[1], REST[2]];
+    const SCURRY_RIGHT: Art = &[LEANT_RIGHT[0], LEANT_RIGHT[1], "  ▘▘▝ ▘▝▝"];
+    const SCURRY_RIGHT_LEGS: Art = &[LEANT_RIGHT[0], LEANT_RIGHT[1], REST[2]];
+    sneeze!(ACHOO for 170; SHUT for BLINK_MS);
+    shake_off!(SHUT for BLINK_MS);
+    ta_da!(PUFFED; SHUT for BLINK_MS);
+    /// Playing dead: over onto its back, legs in the air, a long moment —
+    /// and back on its feet, and a blink.
+    const PLAY_DEAD: Clip = clip![
+        LEANT_LEFT for 80, UPSIDE_DOWN for 900, LEANT_RIGHT for 80, REST for PHRASE_REST_MS,
+        SHUT for BLINK_MS,
+    ];
+    /// Push-ups: down half a cell and up, three times, and it puffs itself
+    /// up, proud.
+    const PUSH_UPS: Clip = clip![
+        DIPPED for 150, REST for 120, DIPPED for 150, REST for 120, DIPPED for 150,
+        REST for PHRASE_REST_MS, PUFFED for 280,
+    ];
+    /// Peekaboo: it sinks to its eyes as it hides, peeks both ways over
+    /// the edge, and pops up puffed with a boo, and blinks.
+    const PEEKABOO: Clip = clip![
+        SUNK for SINK_MS, SUNK_TO_EYES for HIDDEN_MS, SUNK_LOOKING_LEFT for PEEK_OVER_MS,
+        SUNK_LOOKING_RIGHT for PEEK_OVER_MS, SUNK_TO_EYES for SURFACE_MS, PUFFED for BOO_MS,
+        REST for PHRASE_REST_MS, SHUT for BLINK_MS,
+    ];
+    /// A scurry: half a cell to one side, its legs a blur, and half a cell
+    /// to the other.
+    const SCURRY: Clip = clip![
+        SCURRY_LEFT for 65, SCURRY_LEFT_LEGS for 65, SCURRY_LEFT for 65, SCURRY_LEFT_LEGS for 65,
+        REST for 80, SCURRY_RIGHT for 65, SCURRY_RIGHT_LEGS for 65, SCURRY_RIGHT for 65,
+        SCURRY_RIGHT_LEGS for 65,
+    ];
+
     /// Its entrance: it **glitches in**, like a picture off a bad signal.
     /// It flickers in torn — each half-row of it slid out of line, or gone
     /// — lit and dark by turns, every tear no wider than the one before,
@@ -1700,22 +2272,125 @@ mod skiter {
         REST at 60 for 90, REST at 25 for 90, SHUT at 0 for 120, LOOK_RIGHT at 0 for 240,
     ];
 
+    // Its big moves (`docs/screen/mascot-animation.md` *Big moves*): each
+    // drawn to its entrance's rule, not the frame rule, and dealt once a round.
+
+    // Gone from its block a moment: nothing of it on screen.
+    const GONE: Art = &["", "", ""];
+    /// A **glitch**, like a picture off a bad signal: it tears, flickers and
+    /// drops out; gone a moment, it flickers back in torn and snaps into
+    /// place in a glow — its entrance — and blinks, and looks about.
+    const GLITCH: Clip = glow_clip![
+        TORN_8 at 70 for 70, TORN_7 at 0 for 70, TORN_4 at 70 for 70, TORN_2 at 0 for 70,
+        GONE at 0 for 120, TORN_1 at 0 for 75, TORN_2 at 70 for 75, TORN_3 at 0 for 75,
+        TORN_4 at 0 for 75, TORN_5 at 70 for 75, TORN_6 at 0 for 75, TORN_7 at 0 for 75,
+        TORN_8 at 70 for 75, REST at 60 for 90, REST at 25 for 90, SHUT at 0 for 120,
+        LOOK_RIGHT at 0 for 240,
+    ];
+
+    // The ball, and turned a quarter as it rolls; rolling off, each named
+    // for the cells it has gone, and back in, for the cells it has still
+    // to come.
+    const BALL: Art = &["  ▗▟█▙▖", "  ▟████", "  ▝▜█▛▘"];
+    const ROLLING_1: Art = &["    ▗██▄", "   ▐████▌", "    ▀██▀"];
+    const ROLLING_2: Art = &["    ▗▟█▙▖", "    ▟████", "    ▝▜█▛▘"];
+    const ROLLING_3: Art = &["      ▗██", "     ▐███", "      ▀██"];
+    const ROLLING_4: Art = &["      ▗▟█", "      ▟██", "      ▝▜█"];
+    const ROLLING_5: Art = &["        ▗", "       ▐█", "        ▀"];
+    const ROLLING_6: Art = &["        ▗", "        ▟", "        ▝"];
+    const ROLLING_IN_6: Art = &["▖", "█", "▘"];
+    const ROLLING_IN_5: Art = &["▙", "██", "▛▘"];
+    const ROLLING_IN_4: Art = &["█▙▖", "██▛", "█▛▘"];
+    const ROLLING_IN_3: Art = &["▟█▙▖", "████", "▜█▛"];
+    const ROLLING_IN_2: Art = &["▗▟█▙▖", "█████", "▝▜▜▛▘"];
+    const ROLLING_IN_1: Art = &[" ▗▟█▙▖", " █████", "  ▜█▛▘"];
+    const BALL_TURNED: Art = &["   ▗██▄", "  ▐████▌", "   ▀██▀"];
+    const UNCURLING: Art = &["   ▟█▙▖", "  █████", "  ▝▜█▛▘"];
+    /// **Rolls away**, like a pill bug: it crouches, curls up into a ball and
+    /// rolls off one side of its block; gone a moment, it rolls back in from
+    /// the other, uncurls, and stretches its legs.
+    const ROLL_AWAY: Clip = clip![
+        DIPPED for 110, BALL for 140, ROLLING_1 for 75, ROLLING_2 for 75, ROLLING_3 for 75,
+        ROLLING_4 for 70, ROLLING_5 for 70, ROLLING_6 for 70, GONE for 140, ROLLING_IN_6 for 70,
+        ROLLING_IN_5 for 70, ROLLING_IN_4 for 70, ROLLING_IN_3 for 70, ROLLING_IN_2 for 70,
+        ROLLING_IN_1 for 70, BALL for 70, BALL_TURNED for 100, BALL for 115, UNCURLING for 135,
+        DIPPED for 125, REST for 100, SPLAYED for 250,
+    ];
+
+    // The mound it pushes up as it tunnels, here and either side.
+    const MOUND: Art = &["", "", " ▗▄▄▄▄▄▖"];
+    const MOUND_RIGHT: Art = &["", "", "  ▗▄▄▄▄▄▖"];
+    const MOUND_LEFT: Art = &["", "", "▗▄▄▄▄▄▖"];
+    /// **Burrows**: it digs down out of sight, a mound of earth moving about
+    /// under the floor of its block; it comes up to its eyes, looks both
+    /// ways, climbs out and puffs itself up.
+    const BURROW: Clip = clip![
+        DIPPED for 90, SUNK for 100, SUNK_TO_EYES for 100, MOUND for 160, MOUND_RIGHT for 110,
+        MOUND for 110, MOUND_LEFT for 110, MOUND for 110, SUNK_TO_EYES for 220,
+        SUNK_LOOKING_LEFT for 260, SUNK_LOOKING_RIGHT for 260, SUNK_TO_EYES for 100, SUNK for 90,
+        REST for 80, PUFFED for 260,
+    ];
+
+    // Scattered, a little further each time, down to the one last speck.
+    const SCATTERED_1: Art = &["▖▞▀███▀▙▖", REST[1], REST[2]];
+    const SCATTERED_2: Art = &["▝▞▝▙▜█▀▙▖", "▐▐▜█▐██▛▘", "▝▘ ▝ ▘▝▝"];
+    const SCATTERED_3: Art = &["▘▙▌▗▛▛▚▚▖", "▝▜▀▙▐▞█▛▘", " ▘▀ ▝ ▝"];
+    const SCATTERED_4: Art = &["▙ ▗▄▀▛▘▚▖", "▐▞▛▜▚▟▙▀▘", "▝▘▘▘ ▘▝"];
+    const SCATTERED_5: Art = &["▗▞ ▟▗▝▘▙", "▙▀▀▖▀▄▗▀", "▘▀ ▘▝ ▘"];
+    const SCATTERED_6: Art = &["▗▞▌▖▘▖▘▖", "▝▘▄▄▖▞ ▘", " ▘ ▘▘"];
+    const SCATTERED_7: Art = &["▘▌▝▐▖▖", "▝▝▗▌▘▝▘", ""];
+    const SCATTERED_8: Art = &["▝▝▗▘", " ▐  ▞", ""];
+    const SCATTERED_9: Art = &["   ▖", "", ""];
+    /// Breaks into a **swarm**: it scatters into specks that stream off the
+    /// edge of its block until none is left; and they swarm back the way
+    /// they went and pull together into it, and it blinks and skitters.
+    const SWARM: Clip = clip![
+        SCATTERED_1 for 65, SCATTERED_2 for 65, SCATTERED_3 for 65, SCATTERED_4 for 65,
+        SCATTERED_5 for 65, SCATTERED_6 for 65, SCATTERED_7 for 65, SCATTERED_8 for 65,
+        SCATTERED_9 for 65, GONE for 120, SCATTERED_9 for 70, SCATTERED_8 for 70,
+        SCATTERED_7 for 70, SCATTERED_6 for 70, SCATTERED_5 for 70, SCATTERED_4 for 70,
+        SCATTERED_3 for 70, SCATTERED_2 for 70, SCATTERED_1 for 70, REST for 110, SHUT for 80,
+        REST for 70, LEGS_LEFT for 70, LEGS_RIGHT for 70, SPLAYED for 250,
+    ];
+
+    // Its wings open, and buzzing off, a frame at a time.
+    const WINGS_OPEN: Art = &["██▄███▄██", "▝▜▜▜▀▛▛▛▘", ""];
+    const BUZZING_1: Art = &[" ▐█▄███▄█", "  ▐▜▜▀▛▛▌", ""];
+    const BUZZING_2: Art = &["  ██▄███▄", "  ▝▜▜▜▀▛▛", ""];
+    const BUZZING_3: Art = &["   ▐█▄███", "    ▐▜▜▀▛", ""];
+    const BUZZING_4: Art = &["    ██▄██", "    ▝▜▜▜▀", ""];
+    const BUZZING_5: Art = &["     ▐█▄█", "      ▐▜▜", ""];
+    const BUZZING_6: Art = &["      ██▄", "      ▝▜▜", ""];
+    const BUZZING_7: Art = &["       ▐█", "        ▐", ""];
+    const BUZZING_8: Art = &["        █", "        ▝", ""];
+    /// **Flies off** like a beetle: it opens its wings and buzzes off towards
+    /// the title; gone a moment, it buzzes back the way it went, folds its
+    /// wings, lands and skitters.
+    const BEETLE: Clip = clip![
+        WINGS_OPEN for 140, BUZZING_1 for 60, BUZZING_2 for 60, BUZZING_3 for 60, BUZZING_4 for 60,
+        BUZZING_5 for 60, BUZZING_6 for 60, BUZZING_7 for 60, BUZZING_8 for 60, GONE for 200,
+        BUZZING_8 for 60, BUZZING_7 for 60, BUZZING_6 for 60, BUZZING_5 for 60, BUZZING_4 for 60,
+        BUZZING_3 for 60, BUZZING_2 for 60, BUZZING_1 for 60, WINGS_OPEN for 65, TUCKED for 65,
+        SPLAYED for 125, REST for 80, LEGS_LEFT for 70, LEGS_RIGHT for 70, LOOK_RIGHT for 250,
+    ];
+
     pub(super) const MOTIONS: Motions = Motions {
         greeting: [&SWEEP, &SKITTER, &BLINK],
-        rests: 4,
+        rests: 8,
         entrance: &ENTRANCE,
+        big_moves: &[&GLITCH, &ROLL_AWAY, &BURROW, &SWARM, &BEETLE],
         gaze: [LOOK_LEFT, LOOK_RIGHT],
         watch_blink: Some(&BLINK),
         nap: NAP,
         deck: &[
-            card(3, &[&BLINK, &BLINK_TWICE, &BLINK]),
+            card(4, &[&BLINK, &BLINK_TWICE, &BLINK, &BLINK]),
             card(2, &[&GLANCE_LEFT, &GLANCE_RIGHT]),
             card(2, &[&DAYDREAM_RIGHT, &DAYDREAM_LEFT]),
             card(2, &[&WINK_LEFT, &WINK_RIGHT]),
             card(2, &[&PEEK_LEFT, &PEEK_RIGHT]),
             card(3, &[&BOB, &HAPPY, &BOB]),
-            card(2, &[&SKITTER]),
-            card(2, &[&WIGGLE, &SCUTTLE]),
+            card(3, &[&SKITTER, &SCURRY, &SKITTER]),
+            card(3, &[&WIGGLE, &SCUTTLE, &SHAKE_OFF]),
             card(2, &[&LEG_WAVE]),
             card(1, &[&PUFF]),
             card(1, &[&CHEER]),
@@ -1724,13 +2399,16 @@ mod skiter {
             card(1, &[&CROSS_BLINK]),
             card(1, &[&DANCE]),
             card(1, &[&STRETCH]),
-            card(1, &[&HIDE]),
-            card(2, &[&SOMERSAULT, &CARTWHEEL]),
+            card(2, &[&HIDE, &PEEKABOO]),
+            card(3, &[&SOMERSAULT, &CARTWHEEL, &TA_DA]),
             card(1, &[&PUMP]),
             card(1, &[&SWEEP]),
             card(1, &[&GLOW]),
             card(2, &[&GLINT_LEFT, &GLINT_RIGHT]),
             card(1, &[&GLITTER]),
+            card(1, &[&SNEEZE]),
+            card(1, &[&PLAY_DEAD]),
+            card(1, &[&PUSH_UPS]),
         ],
     };
 
@@ -1911,6 +2589,36 @@ mod gem {
         caught: &JOLT,
     };
 
+    bright_glow!();
+    /// A double spin, like a coin settling: round once, quick, and again,
+    /// slower.
+    const DOUBLE_SPIN: Clip = clip![
+        NARROW for 60, THIN for 50, EDGE_ON for 45, THIN for 50, NARROW for 60, REST for 60,
+        NARROW for 80, THIN for 90, EDGE_ON for 100, THIN for 110, NARROW for 130,
+    ];
+    /// A prism: its facet turns through the light, glowing where it catches
+    /// it — to one side, and the other.
+    const PRISM: Clip = glow_clip![
+        FACET_HALF_LEFT at 20 for 90, FACET_LEFT at 45 for 150, FACET_HALF_LEFT at 20 for 90,
+        REST at 0 for 110, FACET_HALF_RIGHT at 20 for 90, FACET_RIGHT at 45 for 150,
+        FACET_HALF_RIGHT at 20 for 90,
+    ];
+    /// A spin that throws off a spark: edge-on and back, and a spark opens
+    /// and closes high on its right.
+    const SPIN_AND_SPARK: Clip = clip![
+        NARROW for 90, THIN for 80, EDGE_ON for 70, THIN for 80, NARROW for 90, HIGH_1 for 60,
+        HIGH_2 for 60, HIGH_3 for 130, HIGH_2 for 60, HIGH_1 for 60,
+    ];
+    /// A pulse in a glow: its facet beats tall twice, glowing each time.
+    const PULSE_GLOWING: Clip = glow_clip![
+        FACET_TALL at 45 for 140, REST at 0 for 100, FACET_TALL at 60 for 160, REST at 20 for 90,
+    ];
+    /// A shiver: half a cell either way, quick, four times.
+    const SHIVER: Clip = clip![
+        LEANT_LEFT for 50, LEANT_RIGHT for 50, LEANT_LEFT for 50, LEANT_RIGHT for 50,
+        LEANT_LEFT for 50, LEANT_RIGHT for 50, LEANT_LEFT for 50, LEANT_RIGHT for 50,
+    ];
+
     /// Its entrance: it **falls like a star**. A spark streaks down from
     /// the top corner of its block to its middle, where the stone will
     /// stand, a speck trailing it, and bursts into the stone in a flash,
@@ -1930,10 +2638,69 @@ mod gem {
         REST at 50 for 130, REST at 25 for 130, FACET_TALL at 0 for 120,
     ];
 
+    // Its big moves (`docs/screen/mascot-animation.md` *Big moves*): each
+    // drawn to its entrance's rule, not the frame rule, and dealt once a round.
+
+    // The spark shooting off, a speck trailing it, and gone.
+    const SHOOTING_1: Art = &["     ✶", "    ·", ""];
+    const SHOOTING_2: Art = &["       ✶", "      ·", ""];
+    const GONE: Art = &["", "", ""];
+    /// A **shooting star**: it spins down into a spark, brightening, and
+    /// shoots off up and out of its block; gone a moment, it falls back down
+    /// as a star and bursts into the stone — its entrance, from the star on.
+    const SHOOTING_STAR: Clip = glow_clip![
+        REST at 45 for 70, NARROW at 65 for 55, THIN at 80 for 55, EDGE_ON at 100 for 60,
+        STAR_5 at 0 for 80, SHOOTING_1 at 0 for 70, SHOOTING_2 at 0 for 70, STAR_1 at 0 for 70,
+        GONE at 0 for 200, STAR_1 at 0 for 100, STAR_2 at 0 for 90, STAR_3 at 0 for 90,
+        STAR_4 at 0 for 90, STAR_5 at 0 for 80, STARBURST at 100 for 160,
+        STARBURST_FADING at 75 for 140, REST at 50 for 130, REST at 25 for 130,
+        FACET_TALL at 0 for 120,
+    ];
+
+    // The stone white-hot, every cell of it.
+    const WHITE_HOT: Art = &["  ▓▓▓▓▓", "▓▓▓▓▓▓▓▓▓", "   ▓▓▓"];
+    /// **White-hot**: it heats up until it glows white, then cools, sparks
+    /// flying off its corners one after another as it dims.
+    const WHITE_HEAT: Clip = glow_clip![
+        REST at 30 for 90, REST at 60 for 90, REST at 85 for 90, WHITE_HOT at 100 for 180,
+        HIGH_3 at 100 for 130, LOW_3 at 90 for 130, FAR_3 at 78 for 130, NEAR_3 at 66 for 130,
+        HIGH_1 at 54 for 130, REST at 42 for 150, REST at 28 for 150, REST at 14 for 150,
+    ];
+
+    // Crumbling from the top, each named for the half-rows gone, and the
+    // speck it comes to.
+    const CRUMBLING_1: Art = &["  ▄▄▄▄▄", REST[1], REST[2]];
+    const CRUMBLING_2: Art = &["", REST[1], REST[2]];
+    const CRUMBLING_3: Art = &["", "  ▄▄▄▄▄", REST[2]];
+    const CRUMBLING_4: Art = &["", "", REST[2]];
+    const CRUMBLED: Art = &["", "", "    ·"];
+    /// **Regrows** like a crystal: it crumbles away from the top, down to a
+    /// speck, and grows back up from its point, layer by layer, in a glow.
+    const REGROW: Clip = glow_clip![
+        CRUMBLING_1 at 20 for 90, CRUMBLING_2 at 40 for 90, CRUMBLING_3 at 20 for 90,
+        CRUMBLING_4 at 40 for 90, CRUMBLED at 0 for 100, GONE at 0 for 140, GONE at 45 for 130,
+        CRUMBLING_4 at 15 for 130, CRUMBLING_3 at 45 for 130, CRUMBLING_2 at 15 for 130,
+        CRUMBLING_1 at 45 for 130, REST at 60 for 130, FACET_TALL at 35 for 130, REST at 10 for 140,
+    ];
+
+    // The spark dimming, and dying to a speck.
+    const SPARK_DIMMING: Art = &["", "    ✢", ""];
+    const SPARK_DYING: Art = &["", "    ·", ""];
+    /// **Spins into a spark**: it spins down to a spark that flares and goes
+    /// out; and it spins back out of it, glowing brighter, in a flash.
+    const INTO_A_SPARK: Clip = glow_clip![
+        NARROW at 0 for 60, THIN at 0 for 55, EDGE_ON at 0 for 55, STAR_5 at 0 for 100,
+        SPARK_DIMMING at 0 for 90, SPARK_DYING at 0 for 90, GONE at 0 for 120, EDGE_ON at 30 for 80,
+        THIN at 40 for 80, NARROW at 50 for 90, REST at 60 for 90, NARROW at 66 for 70,
+        THIN at 72 for 60, EDGE_ON at 78 for 60, THIN at 84 for 60, NARROW at 90 for 70,
+        REST at 100 for 110, REST at 60 for 90, REST at 30 for 80, REST at 12 for 110,
+    ];
+
     pub(super) const MOTIONS: Motions = Motions {
         greeting: [&SWEEP_SPARK, &TWINKLE_LOW, &TWINKLE_HIGH],
-        rests: 4,
+        rests: 8,
         entrance: &ENTRANCE,
+        big_moves: &[&SHOOTING_STAR, &WHITE_HEAT, &REGROW, &INTO_A_SPARK],
         gaze: [FACET_LEFT, FACET_RIGHT],
         watch_blink: None,
         nap: NAP,
@@ -1943,20 +2710,21 @@ mod gem {
                 &[&TWINKLE_HIGH, &TWINKLE_LOW, &TWINKLE_FAR, &TWINKLE_NEAR],
             ),
             card(2, &[&TWINKLE_BOTH, &SPARKLE_ROUND]),
-            card(2, &[&TURN_FACET]),
+            card(3, &[&TURN_FACET, &PRISM, &TURN_FACET]),
             card(2, &[&BOB, &FLOAT]),
-            card(1, &[&SPIN]),
+            card(2, &[&SPIN, &SPIN_AND_SPARK]),
             card(1, &[&SET]),
             card(2, &[&SWEEP_SPARK]),
-            card(1, &[&GLOW]),
+            card(2, &[&GLOW, &BRIGHT_GLOW]),
             card(2, &[&GLINT_LEFT, &GLINT_RIGHT]),
             card(1, &[&GLITTER]),
             card(1, &[&FLASH]),
             card(1, &[&GLEAM]),
-            card(1, &[&PULSE]),
-            card(1, &[&WIGGLE]),
+            card(2, &[&PULSE, &PULSE_GLOWING]),
+            card(2, &[&WIGGLE, &SHIVER]),
             card(1, &[&DANCE]),
             card(1, &[&ROCK]),
+            card(1, &[&DOUBLE_SPIN]),
         ],
     };
 
@@ -2270,11 +3038,34 @@ impl Mascot {
         let mut frames: Vec<Art> = Vec::new();
         let motions = self.motions();
         for step in motions
-            .clips()
+            .repertoire()
             .chain(motions.nap.clips())
             .flat_map(|clip| clip.steps)
         {
             if step.art != self.art() && !frames.contains(&step.art) {
+                frames.push(step.art);
+            }
+        }
+        frames
+    }
+
+    /// Every frame **only its nap** draws, each once — falling asleep, a
+    /// breath, waking, the two starts — and no move of its own: read off
+    /// the tables as written, like [`motion_frames`](Self::motion_frames).
+    /// What tells a snore or a start from a move's own `!` (a sneeze, a
+    /// double take, or a peekaboo's boo, which wears the start's face).
+    #[cfg(test)]
+    #[must_use]
+    pub fn nap_only_frames(self) -> Vec<&'static [&'static str]> {
+        let motions = self.motions();
+        let moves: Vec<Art> = motions
+            .clips()
+            .flat_map(|clip| clip.steps)
+            .map(|step| step.art)
+            .collect();
+        let mut frames: Vec<Art> = Vec::new();
+        for step in motions.nap.clips().iter().flat_map(|clip| clip.steps) {
+            if step.art != self.art() && !moves.contains(&step.art) && !frames.contains(&step.art) {
                 frames.push(step.art);
             }
         }
@@ -2296,6 +3087,27 @@ impl Mascot {
             }
         }
         frames
+    }
+
+    /// This mascot's big moves, each as the steps it plays — its still,
+    /// how long it stays up, and how brightly the mascot glows meanwhile:
+    /// read off the tables as written, like
+    /// [`motion_frames`](Self::motion_frames), and held to the art's own
+    /// rules and the entrance's, but not to the frame rule
+    /// (`docs/screen/mascot-animation.md` *Big moves*).
+    #[cfg(test)]
+    #[must_use]
+    pub fn big_moves(self) -> Vec<Vec<(&'static [&'static str], u64, u8)>> {
+        self.motions()
+            .big_moves
+            .iter()
+            .map(|clip| {
+                clip.steps
+                    .iter()
+                    .map(|step| (step.art, step.ms, step.glow))
+                    .collect()
+            })
+            .collect()
     }
 
     /// How long this mascot's entrance lasts, in milliseconds.
@@ -2972,9 +3784,10 @@ mod tests {
         // The moves are written as tables of references and folded, at
         // compile time, into the integer tables the timeline plays
         // (`packed`). Everything the written ones say must be in them:
-        // every clip in the order it is listed, step for step; the deck and
-        // what each copy of each card plays; the stills it watches with;
-        // and its nap.
+        // every clip in the order it is listed, step for step, its big
+        // moves and its entrance among them; the deck, the big moves' cards
+        // after it, and what each copy of each card plays; the stills it
+        // watches with; and its nap.
         for mascot in Mascot::ALL {
             let (motions, table) = (mascot.motions(), mascot.table());
             let name = mascot.name();
@@ -2997,7 +3810,7 @@ mod tests {
             assert_eq!(table.deck(), motions.dealing(), "{name}");
             for seed in SEEDS {
                 for number in 0..ROUNDS {
-                    for (kind, card) in motions.deck.iter().enumerate() {
+                    for (kind, card) in motions.cards().iter().enumerate() {
                         for nth in 0..card.copies {
                             let written = motions.played(seed, number, kind, nth).expect("a move");
                             let kept = table.played(seed, number, kind, nth).expect("a move");
@@ -3010,7 +3823,7 @@ mod tests {
                 }
             }
             assert!(
-                table.played(0, 0, motions.deck.len(), 0).is_none(),
+                table.played(0, 0, motions.cards().len(), 0).is_none(),
                 "{name}: a card past the deck"
             );
             let gaze = table.gaze();
@@ -3034,7 +3847,7 @@ mod tests {
     }
 
     /// Every card `round` deals, in order — `None` a rest.
-    fn round(motions: &Motions, seed: u64, round: u64) -> Vec<Option<(usize, u8)>> {
+    fn round(motions: &'static Motions, seed: u64, round: u64) -> Vec<Option<(usize, u8)>> {
         (0..motions.beats())
             .map(|at| motions.dealt(seed, round, at))
             .collect()
@@ -3044,8 +3857,8 @@ mod tests {
     fn every_deck_fits_the_dealers_hand() {
         for mascot in Mascot::ALL {
             let motions = mascot.motions();
-            assert!(motions.deck.len() <= DECK_KINDS, "{}", mascot.name());
-            for card in motions.deck {
+            assert!(motions.cards().len() <= DECK_KINDS, "{}", mascot.name());
+            for card in motions.cards() {
                 assert!(card.copies >= 1, "{}: a card never dealt", mascot.name());
                 assert!(
                     !card.moves.is_empty(),
@@ -3142,7 +3955,7 @@ mod tests {
             let motions = mascot.motions();
             for seed in SEEDS {
                 for number in 0..ROUNDS {
-                    for (kind, card) in motions.deck.iter().enumerate() {
+                    for (kind, card) in motions.cards().iter().enumerate() {
                         let played: Vec<&Clip> = (0..card.copies)
                             .map(|nth| motions.played(seed, number, kind, nth).expect("a move"))
                             .collect();
@@ -3175,7 +3988,7 @@ mod tests {
         // left does not always lead its right.
         for mascot in Mascot::ALL {
             let motions = mascot.motions();
-            for (kind, card) in motions.deck.iter().enumerate() {
+            for (kind, card) in motions.cards().iter().enumerate() {
                 let distinct = (1..card.moves.len())
                     .filter(|&i| !same(card.moves[i], card.moves[0]))
                     .count();
@@ -3293,7 +4106,7 @@ mod tests {
     #[test]
     fn no_two_cards_play_the_same_move() {
         for mascot in Mascot::ALL {
-            let deck = mascot.motions().deck;
+            let deck = mascot.motions().cards();
             for (a, first) in deck.iter().enumerate() {
                 for second in &deck[a + 1..] {
                     for x in first.moves {
@@ -3301,6 +4114,41 @@ mod tests {
                             assert!(!same(x, y), "{}: one move on two cards", mascot.name());
                         }
                     }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_round_deals_every_big_move_once_after_the_decks_cards() {
+        // A big move is a card of its own, one copy, after the deck's: once
+        // a round, every two or three minutes, and never twice in one.
+        for mascot in Mascot::ALL {
+            let motions = mascot.motions();
+            let name = mascot.name();
+            let deck = motions.deck.len();
+            assert!(!motions.big_moves.is_empty(), "{name}");
+            assert_eq!(
+                motions.cards().len(),
+                deck + motions.big_moves.len(),
+                "{name}"
+            );
+            for (nth, big) in motions.big_moves.iter().enumerate() {
+                assert_eq!(motions.copies()[deck + nth], 1, "{name}");
+                for seed in SEEDS {
+                    for number in 0..ROUNDS {
+                        let played = motions.played(seed, number, deck + nth, 0);
+                        assert!(played.is_some_and(|clip| same(clip, big)), "{name}");
+                    }
+                }
+            }
+            // …and the deck's own cards are none of them.
+            for card in motions.deck {
+                for clip in card.moves {
+                    assert!(
+                        !motions.big_moves.iter().any(|big| same(big, clip)),
+                        "{name}: a big move in the deck"
+                    );
                 }
             }
         }
@@ -3453,8 +4301,9 @@ mod tests {
 
     #[test]
     fn every_mascot_knows_a_score_of_moves() {
-        // The repertoire the timeline is dealt from: the gem, with no eyes
-        // to make faces with, a score; the rest thirty and more.
+        // The repertoire the timeline is dealt from, its big moves aside:
+        // the gem, with no eyes to make faces with, twenty-eight; the rest
+        // thirty-nine and more.
         for mascot in Mascot::ALL {
             let mut known: Vec<&Clip> = Vec::new();
             for clip in mascot.motions().deck.iter().flat_map(|card| card.moves) {
@@ -3462,7 +4311,7 @@ mod tests {
                     known.push(clip);
                 }
             }
-            let wanted = if mascot == Mascot::Gem { 20 } else { 30 };
+            let wanted = if mascot == Mascot::Gem { 28 } else { 39 };
             assert!(
                 known.len() >= wanted,
                 "{} knows {} moves",

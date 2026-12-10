@@ -732,16 +732,19 @@ fn no_pose_moves_the_metadata_or_the_banners_shape() {
     // Whatever a frame draws, the title, the cwd and the hint stay on their
     // rows at their column, and the banner keeps its height: the composer
     // under it never shifts for a blink — nor for an entrance, one of
-    // whose frames is a block with only a spark in it.
+    // whose frames is a block with only a spark in it, nor for a big move,
+    // one of whose frames is an empty block.
     for mascot in Mascot::ALL {
         let mut app = with_session();
         app.set_mascot(mascot);
         let rest = header_lines(&app, 90);
         let column = mascot.art_width();
+        let big_moves = mascot.big_moves().into_iter().flatten();
         for art in mascot
             .motion_frames()
             .into_iter()
             .chain(mascot.entrance_frames())
+            .chain(big_moves.map(|(art, _, _)| art))
         {
             let pose = MascotPose {
                 art: art.try_into().expect("three rows"),

@@ -389,11 +389,17 @@ fn turns(mascot: Mascot, frame: &[&str]) -> bool {
 /// How many whole rows `frame` has **sunk** below the floor of its block:
 /// the rest art moved down that many rows — the rows above it blank, what
 /// is left of it above the floor as drawn, at most one row of that redrawn
-/// (eyes turned to one side) — or `None` when it is not the mascot sunk.
+/// in place, as wide as it was (eyes turned to one side) — or `None` when
+/// it is not the mascot sunk. A block left empty, or holding a speck, is
+/// the mascot gone, not sunk.
 fn sunk(mascot: Mascot, frame: &[&str]) -> Option<usize> {
     let rest = mascot.art();
     (1..rest.len()).find(|&rows| {
         frame[..rows].iter().all(|row| row.is_empty())
+            && frame[rows..]
+                .iter()
+                .zip(rest)
+                .all(|(now, was)| cols(now) == cols(was))
             && frame[rows..]
                 .iter()
                 .zip(rest)
@@ -636,19 +642,39 @@ fn the_skitterer_puffs_up_where_the_others_throw_their_arms_up() {
 #[test]
 fn the_gem_spins_edge_on_and_back() {
     // Narrower, thin, edge-on — a single column — and back the way it went:
-    // the stone turning, not a frame of something else.
+    // the stone turning, not a frame of something else. A spin may turn
+    // twice, a breath at rest between (a double spin), or end on a spark
+    // high on its right; each turn retraces itself. (Its big moves spin it
+    // down into a spark or a star: their own rule.)
     let gem = Mascot::Gem;
-    let edge_on = |art: &[&str]| art.iter().all(|row| row.trim().chars().count() <= 1);
-    let spin = clips(gem, SEED, MASCOT_GREETING_MS, 900_000)
+    let edge_on = |art: &[&str]| {
+        art.iter().all(|row| row.trim().chars().count() <= 1)
+            && art.iter().any(|row| !row.trim().is_empty())
+    };
+    let frames = gem.motion_frames();
+    let its_own = |art: &[&str]| art == gem.art() || frames.contains(&art);
+    let spins: Vec<_> = clips(gem, SEED, MASCOT_GREETING_MS, 900_000)
         .into_iter()
-        .find(|clip| clip.2.iter().any(|pose| edge_on(&pose.art)))
-        .expect("the gem spins");
-    let arts: Vec<[&str; 3]> = spin.2.iter().map(|pose| pose.art).collect();
-    let mut back = arts.clone();
-    back.reverse();
-    assert_eq!(arts, back, "the way back retraces the way there");
-    assert!(arts.iter().all(|art| turns(gem, art)), "{arts:?}");
-    assert!(arts.len() >= 5, "{arts:?}");
+        .filter(|clip| {
+            clip.2.iter().all(|pose| its_own(&pose.art))
+                && clip.2.iter().any(|pose| edge_on(&pose.art))
+        })
+        .collect();
+    assert!(spins.len() >= 3, "the gem spins {} times", spins.len());
+    for spin in spins {
+        let turning = spin
+            .2
+            .split(|pose| !turns(gem, &pose.art))
+            .filter(|turn| !turn.is_empty());
+        for turn in turning {
+            let arts: Vec<[&str; 3]> = turn.iter().map(|pose| pose.art).collect();
+            let mut back = arts.clone();
+            back.reverse();
+            assert_eq!(arts, back, "the way back retraces the way there");
+            assert!(arts.iter().any(|art| edge_on(art)), "{arts:?}");
+            assert!(arts.len() >= 5, "{arts:?}");
+        }
+    }
 }
 
 #[test]
@@ -941,9 +967,10 @@ fn every_mascot_glows_and_fades() {
                 "{}: {levels:?} fades by degrees",
                 mascot.name()
             );
-            // Bright enough to see swell, short of a flash.
+            // Bright enough to see swell, short of a flash: two thirds of
+            // the light, or nine tenths in a brighter glow.
             assert!(
-                (60..=70).contains(&peak),
+                (60..=90).contains(&peak),
                 "{}: a glow, not a flash: {levels:?}",
                 mascot.name()
             );
@@ -1182,43 +1209,49 @@ fn an_entrance_holds_each_pose_exactly_as_long_as_it_says() {
     }
 }
 
+/// Holds `frame`, one of `mascot`'s `what`s, to its banner's shape — the
+/// rule an entrance's stills and a big move's are drawn to, in place of the
+/// frame rule (`docs/screen/mascot-animation.md` *The entrance*, *Big
+/// moves*): three rows, none wider than the art, so the banner's metadata
+/// column and its height hold still through it; drawn in the art's block
+/// glyphs and the three sparks; no row trailing a blank. Nothing of it is
+/// asleep or startled — no lid, no mark.
+fn assert_banner_shape(mascot: Mascot, frame: &[&str], what: &str) {
+    let name = mascot.name();
+    assert_eq!(
+        frame.len(),
+        mascot.art().len(),
+        "{name}'s {what}: {frame:?}"
+    );
+    assert_ne!(frame, mascot.art(), "{name}'s {what}: a frame at rest");
+    assert_eq!(lids(frame), 0, "{name}'s {what}: a lid in {frame:?}");
+    for row in frame {
+        assert!(
+            cols(row) <= mascot.art_width(),
+            "{name}'s {what}: {row:?} is wider than the art"
+        );
+        assert_eq!(cols(row), row.chars().count(), "{row:?}");
+        assert_eq!(row.trim_end(), *row, "{name}'s {what}: {row:?}");
+        for glyph in row.chars() {
+            assert!(
+                glyph == ' '
+                    || ('\u{2580}'..='\u{259F}').contains(&glyph)
+                    || SPARKS.contains(&glyph),
+                "{name}'s {what}: {glyph:?} in {row:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn every_entrance_frame_keeps_the_banners_shape_and_the_arts_glyphs() {
-    // An entrance is drawn in the mascot's own block: three rows, none
-    // wider than its art, so the banner's metadata column and its height
-    // hold still through it; in the glyphs the art and its moves are drawn
-    // in; and no row trails a blank. Nothing of it is asleep or startled —
-    // no lid, no mark.
+    // An entrance is drawn in the mascot's own block, in the banner's
+    // shape (`assert_banner_shape`).
     for mascot in Mascot::ALL {
         let frames = mascot.entrance_frames();
         assert!(frames.len() >= 4, "{}: {frames:?}", mascot.name());
         for frame in frames {
-            assert_eq!(frame.len(), mascot.art().len(), "{}", mascot.name());
-            assert_ne!(frame, mascot.art(), "{}: a frame at rest", mascot.name());
-            assert_eq!(
-                lids(frame),
-                0,
-                "{}: a sleeper's lid in {frame:?}",
-                mascot.name()
-            );
-            for row in frame {
-                assert!(
-                    cols(row) <= mascot.art_width(),
-                    "{}: {row:?} is wider than the art",
-                    mascot.name()
-                );
-                assert_eq!(cols(row), row.chars().count(), "{row:?}");
-                assert_eq!(row.trim_end(), *row, "{}: {row:?}", mascot.name());
-                for glyph in row.chars() {
-                    assert!(
-                        glyph == ' '
-                            || ('\u{2580}'..='\u{259F}').contains(&glyph)
-                            || "·✢✶".contains(glyph),
-                        "{}: {glyph:?} in {row:?}",
-                        mascot.name()
-                    );
-                }
-            }
+            assert_banner_shape(mascot, frame, "entrance");
         }
         // …and they are the frames the entrance shows.
         let shown: Vec<Vec<&str>> = entrance_stills(mascot)
@@ -1773,6 +1806,97 @@ fn the_gem_falls_like_a_star_and_bursts_into_the_stone() {
     );
 }
 
+// ===== the big moves =====
+
+/// How many big moves each mascot makes: the ones picked for it.
+const BIG_MOVES: [(Mascot, usize); 6] = [
+    (Mascot::Crest, 4),
+    (Mascot::Bloom, 3),
+    (Mascot::Sprout, 2),
+    (Mascot::Twin, 5),
+    (Mascot::Skiter, 5),
+    (Mascot::Gem, 4),
+];
+
+#[test]
+fn every_mascot_makes_big_moves_in_its_banners_shape() {
+    // Now and then a mascot does something on the scale of its entrance
+    // (`docs/screen/mascot-animation.md` *Big moves*): the crest goes back
+    // into its egg, the twin flies off on its ears, the gem shoots off as
+    // a star. Its stills are drawn to the entrance's rule, not the frame
+    // rule — an egg is no part of a crest — but no wider and no taller
+    // than the banner it is drawn in.
+    for (mascot, count) in BIG_MOVES {
+        let name = mascot.name();
+        let moves = mascot.big_moves();
+        assert_eq!(moves.len(), count, "{name}");
+        for steps in &moves {
+            for &(art, _, _) in steps {
+                if art != mascot.art() {
+                    assert_banner_shape(mascot, art, "big move");
+                }
+            }
+            // Long enough to be watched, and whole inside its beat.
+            let length: u64 = steps.iter().map(|step| step.1).sum();
+            assert!(
+                (1_200..=2_600).contains(&length),
+                "{name}: a {length}ms big move"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_big_move_goes_where_no_idle_move_goes_and_comes_back() {
+    // What makes it big is a still no idle move strikes; what keeps it a
+    // move is the end — the mascot home again, standing as it stands or in
+    // a pose of its own moves.
+    for (mascot, _) in BIG_MOVES {
+        let name = mascot.name();
+        let rest = mascot.art();
+        let frames = mascot.motion_frames();
+        for steps in mascot.big_moves() {
+            assert!(
+                steps
+                    .iter()
+                    .any(|&(art, _, _)| art != rest && !frames.contains(&art)),
+                "{name}: a big move an idle one could make: {steps:?}"
+            );
+            let (last, _, _) = steps.last().copied().expect("steps");
+            assert!(
+                last == rest || frames.contains(&last),
+                "{name}: a big move that ends on {last:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_big_move_comes_round_in_the_timeline() {
+    // Dealt once a round, like a card of one copy: half an hour shows every
+    // one of them, again and again.
+    for (mascot, _) in BIG_MOVES {
+        let clips = clips(mascot, SEED, MASCOT_GREETING_MS, 1_800_000);
+        for steps in mascot.big_moves() {
+            // What it shows, as the timeline shows it: a run of one still
+            // in one light is one pose.
+            let mut wanted: Vec<(Vec<&str>, Option<ShineBand>, u8)> = Vec::new();
+            for &(art, _, glow) in &steps {
+                let pose = (art.to_vec(), None, glow);
+                if wanted.last() != Some(&pose) {
+                    wanted.push(pose);
+                }
+            }
+            let shows = clips.iter().filter(|clip| shown(clip) == wanted).count();
+            assert!(
+                shows >= 5,
+                "{}: a big move shown {shows} times",
+                mascot.name()
+            );
+        }
+    }
+}
+
 // ===== the rhythm =====
 
 #[test]
@@ -2003,6 +2127,12 @@ fn every_frame_reaches_the_screen_sooner_or_later() {
         );
         for frame in mascot.motion_frames() {
             assert!(shown.contains(frame), "{}: {frame:?}", mascot.name());
+        }
+        // …and every still of its big moves.
+        for steps in mascot.big_moves() {
+            for (frame, _, _) in steps {
+                assert!(shown.contains(frame), "{}: {frame:?}", mascot.name());
+            }
         }
     }
 }
@@ -2831,40 +2961,57 @@ fn the_gem_sets_like_a_sun_and_rises_glowing() {
 fn a_mascot_flips_head_over_heels() {
     // Upside down for an instant — the rest art turned top to bottom, legs
     // in the air — between a crouch and a landing (a somersault) or a lean
-    // to one side and a lean to the other (a cartwheel).
+    // to one side and a lean to the other (a cartwheel). What it does once
+    // it has landed is its own: a ta-da, say. Only the skitterer stays
+    // on its back longer, playing dead for most of a second, over sideways
+    // and back up the other way.
     for mascot in EYED {
-        let (mut somersaults, mut cartwheels) = (0, 0);
-        for clip in clips(mascot, SEED, MASCOT_GREETING_MS, 900_000) {
-            let Some(at) = clip
-                .2
-                .iter()
-                .position(|pose| is_upside_down(mascot, &pose.art))
-            else {
+        let (mut somersaults, mut cartwheels, mut played_dead) = (0, 0, 0);
+        let spans = spans(mascot, SEED, MASCOT_GREETING_MS, 900_000);
+        for (at, span) in spans.iter().enumerate() {
+            if !is_upside_down(mascot, &span.pose.art) {
                 continue;
-            };
+            }
             assert!(
-                at > 0 && at + 1 < clip.2.len(),
+                at > 0 && at + 1 < spans.len(),
                 "{}: a flip with no take-off or no landing",
                 mascot.name()
             );
-            let (before, after) = (clip.2[at - 1].art, clip.2[at + 1].art);
+            let (before, after) = (spans[at - 1], spans[at + 1]);
+            let (take_off, landing) = (before.pose.art, after.pose.art);
             assert!(
-                is_moved_half_a_cell(mascot, &before) && is_moved_half_a_cell(mascot, &after),
-                "{}: {before:?} … {after:?}",
+                is_moved_half_a_cell(mascot, &take_off) && is_moved_half_a_cell(mascot, &landing),
+                "{}: {take_off:?} … {landing:?}",
                 mascot.name()
             );
-            if before == after {
+            let down = span.to - span.from;
+            if down > 400 {
+                assert!(
+                    mascot == Mascot::Skiter && take_off != landing && down <= 1_000,
+                    "{}: on its back for {down}ms",
+                    mascot.name()
+                );
+                played_dead += 1;
+                continue;
+            }
+            if take_off == landing {
                 somersaults += 1;
             } else {
                 cartwheels += 1;
             }
             assert!(
-                clip.1 - clip.0 <= 400,
+                after.to - before.from <= 400,
                 "{}: a {}ms flip",
                 mascot.name(),
-                clip.1 - clip.0
+                after.to - before.from
             );
         }
+        assert_eq!(
+            played_dead > 0,
+            mascot == Mascot::Skiter,
+            "{}: played dead {played_dead} times",
+            mascot.name()
+        );
         // The bloom fills its block and cannot lean; the seedling stands on
         // the floor and cannot crouch.
         let wanted = match mascot {
@@ -3140,6 +3287,14 @@ fn marks(art: &[&str]) -> String {
         .chars()
         .filter(|glyph| MARKS.contains(glyph))
         .collect()
+}
+
+/// Whether `art` wears a mark **only the nap** makes: a snore over the
+/// mascot, or the `!` of a start on a frame no move shows. A move may carry
+/// a `!` of its own — a sneeze, a double take, a peekaboo's boo, which
+/// wears the start's face — and that is no sign of the nap.
+fn nap_mark(mascot: Mascot, art: &[&str]) -> bool {
+    !marks(art).is_empty() && mascot.nap_only_frames().contains(&art)
 }
 
 #[test]
@@ -4053,7 +4208,7 @@ fn any_key_wakes_it_even_one_that_types_nothing() {
         // start, nothing as long as a nap.
         let after = banner_spans(&mut app, at + 800, at + 40_000);
         assert!(
-            after.iter().all(|span| marks(&span.pose.art).is_empty()),
+            after.iter().all(|span| !nap_mark(mascot, &span.pose.art)),
             "{}",
             mascot.name()
         );
@@ -4150,7 +4305,7 @@ fn a_key_keeps_a_wakeful_mascot_up_and_gives_it_no_start() {
         app.set_mascot_clock(ms(40_008));
         let after = banner_spans(&mut app, 40_008, 84_000);
         assert!(
-            after.iter().all(|span| marks(&span.pose.art).is_empty()),
+            after.iter().all(|span| !nap_mark(mascot, &span.pose.art)),
             "{}: a start, or a snore",
             mascot.name()
         );
@@ -4246,7 +4401,7 @@ fn a_key_as_a_nap_nears_never_joins_a_move_half_way() {
             // next moves whole.
             let after = banner_spans(&mut app, left_out.1, left_out.1 + 30_000);
             assert!(
-                after.iter().all(|span| marks(&span.pose.art).is_empty()),
+                after.iter().all(|span| !nap_mark(mascot, &span.pose.art)),
                 "{} (seed {seed:#x})",
                 mascot.name()
             );

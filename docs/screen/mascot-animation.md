@@ -9,7 +9,10 @@ it, it shows the one move its catalog line promises, it blinks — and from
 then on it works through everything it knows, a move every few seconds. It
 bounces, wiggles, peeks to one side, waves and winks, cheers, stares, taps
 its feet, pumps its arms, catches the light, daydreams, ducks out of sight
-and peeks back over the edge, turns a somersault.
+and peeks back over the edge, turns a somersault, sneezes. And once a round
+— about every three minutes — it makes each of its **big moves**, on the
+scale of its entrance: the crest marches off and back, the twin flies off
+on its ears, the gem shoots off as a star (*Big moves*).
 
 And it keeps the user **company**. While the first message is typed it
 **watches**: its eyes turn to the text — to its right, where the line runs
@@ -35,14 +38,17 @@ greeting as the highlight lands on it.
 
 ## What each mascot does
 
-Each mascot has a **repertoire** of thirty moves and more (the gem, with no
-eyes to make faces with, a score). The first version had six, and three
+Each mascot has a **repertoire** of thirty-nine to forty-six moves (the
+gem, with no eyes to make faces with, twenty-eight), and two to five big
+moves besides (*Big moves*, below). The first version had six, and three
 beats in five were a blink; "it's always just blinking" was a fair review.
 The second gave each a score; the third — ported in part from another
 branch's take on the same feature — added limbs, phrases and light; the
 fourth, tricks; the fifth took the stars out of its eyes and taught it to
 sleep (*The nap*, below); the sixth stilled the sleeper and gave the
-skitterer its legs to gesture with. The moves come in six families:
+skitterer its legs to gesture with; the seventh, picked from takes played
+side by side, added a sneeze, a shake and a peekaboo, a few more of each
+mascot's own, and the big moves. The moves come in six families:
 
 - **Looks** — what a pair of eyes does: a **blink** (and a double), a
   **glance** to either side, a **look around**, a **shifty** dart from side
@@ -56,19 +62,24 @@ skitterer its legs to gesture with. The moves come in six families:
   **cheer** — a spring with the arms (petals, ears) thrown up, twice, the
   skitterer puffing itself up — and a blink, a startled stare or
   crossed eyes that collect themselves
-  with a blink. A phrase pauses inside itself for a beat (150 ms), less
-  than the breath that parts two moves, so it reads as one.
+  with a blink, and a **sneeze**: its eyes cross as it builds, a catch of
+  its breath, and out it comes — dipped, its eyes squeezed shut, a `!`
+  beside its head — and a blink. A phrase pauses inside itself for a beat
+  (150 ms), less than the breath that parts two moves, so it reads as one.
 - **The whole body, half a cell** — a **bounce** (it dips and is up again,
   twice), a **happy bounce** (three, eyes squeezed shut on every landing), a
   **wiggle** from side to side, a little **dance** (down to the left, down
-  to the right), and a **peek**: the eyes go to one side and the mascot
-  leans after them.
+  to the right), a **peek**: the eyes go to one side and the mascot
+  leans after them, and a **shake**, like a wet dog — the wiggle, quicker
+  and twice as long, and a blink.
 - **Tricks** — the whole mascot somewhere it does not usually go. It
   **hides**: sinks below the floor of its block until only its top shows,
-  comes back up to its eyes, looks both ways over the edge, and pops up.
-  And it **flips**: a **somersault** — a crouch, an instant upside down
-  with its legs in the air, the landing — or a **cartwheel**, a lean to one
-  side, upside down, and down on the other.
+  comes back up to its eyes, looks both ways over the edge, and pops up —
+  or, in a **peekaboo**, pops up wide-eyed with a `!`, a boo. And it
+  **flips**: a **somersault** — a crouch, an instant upside down with its
+  legs in the air, the landing — or a **cartwheel**, a lean to one side,
+  upside down, and down on the other; a somersault may land in a
+  **ta-da**, a pose of its own held a moment.
 - **Its own moves** — the thing its catalog description says it does, and
   three or four more (the table below) — among them a **pump**, a little
   victory dance every eyed mascot has in its own limbs: one goes up on one
@@ -76,17 +87,18 @@ skitterer its legs to gesture with. The moves come in six families:
   raise, puffing out one side of itself and then the other.
 - **Light** — the sweep that opens the greeting comes back once a round; a
   **glint**, a narrow catch of the light, crosses from either side; a
-  **glow** swells through the whole mascot and fades, a breath of light;
-  and it **glitters**, a scatter of its cells twinkling.
+  **glow** swells through the whole mascot and fades, a breath of light
+  (the bloom's and the gem's sometimes brighter, held a moment at its
+  height); and it **glitters**, a scatter of its cells twinkling.
 
 | mascot | its own moves | its whole body |
 |---|---|---|
-| `crest` | **flares its frill** (the spikes pull in, fan out to six, settle); a **ripple** runs along it, each spike dropping in turn, there and back; it **ducks** — frill flat — and springs up flared; it **waves** an arm from the shoulder and winks; it **cheers**, both arms high, or **pumps** them, one then the other; it **taps** or **patters** its feet | bounces, wiggles, dances, peeks, hides, somersaults, cartwheels |
-| `bloom` | **flutters** its petals (down and up, three times) or **flaps** them (up to the head, down to the hem); **seesaws** them; **puffs up** its head, or **swells** it out to the block's edges; its crown **wobbles** from side to side; **tucks** its petals in, shy; **cheers** with them up, or lifts each in turn; taps or patters its feet | bounces, hides, somersaults — it fills its block from edge to edge, so it never leans, and never cartwheels |
-| `sprout` | its shoot **sways**; it **unfurls a leaf** to either side, or **spreads both**, or **blossoms** — two leaves opening as wide as they go; it **sinks to a bud and pushes up again**; it throws its **arms up**, three times, and blinks; it **waves** one, and sometimes winks after, or **pumps** them, one then the other; it **patters** its feet | wiggles, peeks, hides, cartwheels — its feet stand on the block's last half-row, so it never bounces, and never somersaults |
-| `twin` | **flicks an ear** (either one, twice); **wiggles** both out and in, or **splays** them to the corners; **sways** them; they **droop** and spring up pricked; they **see-saw**, one folding as the other stands; it **cheers** with them splayed; it taps or patters its feet | bounces, wiggles, dances, peeks, hides, somersaults, cartwheels |
-| `skiter` | **skitters**; a **wave** runs down its six legs, twice; it **stretches** them — drawn in, then spread wide; it **puffs up**, its body swollen to the edges of its block, twice; it puffs out **one side and then the other**; it **cheers**, springing from a crouch and puffing itself up | bounces, wiggles, **scuttles** (half a cell each way, stopping between), dances, peeks, somersaults, cartwheels, and hides as far as its eyes — they are on its top row, so that is as deep as it goes |
-| `gem` | a **spark** opens at any of its four corners, at two in turn, or **all round**; its **facet slides** from side to side as the stone turns, stands tall when it **gleams**, **pulses**; it **spins** — narrower, thin, edge-on and back; a sweep crosses it with a spark; it **flashes** — to full strength, dark, and again | bounces, **floats** (a slow bob), wiggles, dances, rocks slowly from side to side, and **sets like a sun** — half down, down to its tip — to rise glowing. Upside down it is itself, so it never flips |
+| `crest` | **flares its frill** (the spikes pull in, fan out to six, settle); a **ripple** runs along it, each spike dropping in turn, there and back — and sometimes on into a flare; it **raises** it from flat, a spike at a time; it **ducks** — frill flat — and springs up flared; it **waves** an arm from the shoulder and winks; it **cheers**, both arms high, or **pumps** them, one then the other; it **stretches** both arms high and blinks, sleepily; it **taps** or **patters** its feet | bounces, wiggles, shakes, dances, peeks, **waddles** (half a cell each way on one foot, twice), hides, plays peekaboo, somersaults, cartwheels |
+| `bloom` | **flutters** its petals (down and up, three times) or **flaps** them (up to the head, down to the hem), or flaps faster and faster as if to **fly**, and lands with a bump; **seesaws** them; **puffs up** its head, or **swells** it out to the block's edges, or takes a **deep breath** — puffed, swollen, held — and lets it go; its crown **wobbles** from side to side, or **shivers**; **tucks** its petals in, shy; **cheers** with them up, or lifts each in turn; taps or patters its feet | bounces, hides, plays peekaboo, somersaults, lands a ta-da, petals up — it fills its block from edge to edge, so it never leans, and never cartwheels |
+| `sprout` | its shoot **sways**, or a **breeze** sways it further, its leaf fluttering out; it **unfurls a leaf** to either side, or **spreads both**, or **blossoms** — two leaves opening as wide as they go; it **sinks to a bud and pushes up again**; it **sunbathes**, leaves spread and eyes closed, glowing; it throws its **arms up**, three times, and blinks; it **waves** one, and sometimes winks after, or **pumps** them, one then the other; it does a **double take**, a `!` beside its head; it **patters** its feet | wiggles, shakes, peeks, hides, plays peekaboo, cartwheels — its feet stand on the block's last half-row, so it never bounces, and never somersaults |
+| `twin` | **flicks an ear** (either one, twice); **wiggles** both out and in, or **splays** them to the corners, or **twirls** them round, twice; **sways** them; they **droop** and spring up pricked, or **flop**, one and then the other; they **see-saw**, one folding as the other stands; it **listens**, its ears turning to a sound and its eyes after them; it **scratches**, a foot lifted and the ear above it flicking; it **cheers** with them splayed; it taps or patters its feet | bounces, wiggles, shakes, dances, peeks, hides, plays peekaboo, somersaults, lands a ta-da, ears splayed, cartwheels |
+| `skiter` | **skitters**, or **scurries** half a cell each way, its legs a blur; a **wave** runs down its six legs, twice; it **stretches** them — drawn in, then spread wide; it **puffs up**, its body swollen to the edges of its block, twice; it puffs out **one side and then the other**; it **cheers**, springing from a crouch and puffing itself up; it does **push-ups**, three, and puffs itself up, proud | bounces, wiggles, **scuttles** (half a cell each way, stopping between), shakes, dances, peeks, somersaults, lands a ta-da, puffed up, cartwheels, **plays dead** on its back for most of a second, and hides as far as its eyes — they are on its top row, so that is as deep as it goes — or plays peekaboo from there |
+| `gem` | a **spark** opens at any of its four corners, at two in turn, or **all round**; its **facet slides** from side to side as the stone turns, stands tall when it **gleams**, **pulses** — sometimes glowing as it beats; it catches the light like a **prism**, glowing to one side and the other; it **spins** — narrower, thin, edge-on and back — or spins twice, like a coin settling, or throws off a spark, high on its right, as it comes round; a sweep crosses it with a spark; it **flashes** — to full strength, dark, and again | bounces, **floats** (a slow bob), wiggles, **shivers** (half a cell either way, quick, four times), dances, rocks slowly from side to side, and **sets like a sun** — half down, down to its tip — to rise glowing. Upside down it is itself, so it never flips |
 
 ### One part moved, or the whole mascot
 
@@ -130,7 +142,8 @@ it would be awake. Closed for sleep, each eye is its **lid** (*Eyes*,
 below): a line in the eye's own cell, so the eyes still redraw one row.
 
 Beside any of these a **mark** may ride in the block's top right corner —
-the `z` and `Z` of a snore, the `!` of a start: light, not mascot, in the
+the `z` and `Z` of a snore, the `!` of a start, a sneeze, a double take or a
+peekaboo's boo: light, not mascot, in the
 one cell beside its head every mascot leaves empty when it is down, and
 never anywhere else.
 
@@ -257,7 +270,10 @@ its colour, so the wire carries no repaint of empty cells. Five kinds:
   other way). Two a round, one from each side.
 - **A glow**: every cell lifted alike toward the light, by degrees — up to
   two thirds of the sweep's strength over nearly half a second and back down
-  the same way, eleven levels 70 ms apart. A breath of light. One a round.
+  the same way, eleven levels 70 ms apart. A breath of light. One a round —
+  and the bloom and the gem have a **brighter** one too, up to nine tenths
+  of the light and held a fifth of a second at its height, thirteen levels
+  in all.
 - **A flash**, the gem's own: to full strength, dark, and full again — a cut
   stone catching the light.
 - **Glitter**: no band at all — a scatter of the mascot's cells twinkles at
@@ -304,9 +320,9 @@ Every mascot gets one sweep as the screen opens, and one more a round. The
 gem — *a cut gem catching the terminal light* — **glints** instead: the
 sweep, with a spark opening as the light passes it. Its sparks are drawn in
 that same light, since a spark is light, not gem — as are the marks
-beside a sleeper, the `z` of a snore and the `!` of a start: anything in a
-frame that is not a block glyph. And its facet is never shut, since a facet
-that closes and opens is an eye.
+beside any mascot, the `z` of a snore and the `!` of a start or a sneeze:
+anything in a frame that is not a block glyph. And its facet is never shut, since a
+facet that closes and opens is an eye.
 
 ## The entrance
 
@@ -423,11 +439,81 @@ table, the one after its nap (*Written as tables, kept as integers*), and
 its frames are booked like any clip's, one a still: seventeen for the
 crest's not quite two seconds, ten for the twin's one and a third.
 
+## Big moves
+
+Once a round the mascot does something on the scale of its entrance: it
+leaves its block and comes back, turns into something else, or comes apart
+and back together, and ends at home. Each of the six has two to five of
+these **big moves**:
+
+```
+ ▙▄▙▄▟▄▟            ▙▄▙                         ▙▄▙      ▙▄▙▄▟▄▟       ▙▙▙▄▟▟▟
+▝▜▙███▙▛▘          ▝▜▙█                        ▝▜▟█     ▝▜▟███▟▛▘     ▝▜▄███▄▛▘
+  ▘▘ ▝▝              ▘▘                          ▘▘       ▘▘ ▝▝         ▘▘ ▝▝
+ it turns      marches off   …gone         and back      home          frill up
+
+ ▄▄▄▄▄▄▄      ▝▜▄███▄▛▘                   ▄▄▄▄▄          ▄▄   ▄▄      ▐█▄▄▄▄▄█▌
+▝▜▄███▄▛▘       ▘▘ ▝▝                     ███▄▛▘        ▗█▀███▀█▖     ▝▜▄███▄▛▘
+  ▘▘ ▝▝                                   ▘ ▝▝           ▝▛▛▀▜▜▘        ▘▘ ▝▝
+ it flaps      lifts off     …gone         flies back    it lands      splayed
+
+   ▗█▖                             ✶             ✢·     ✢ ▄▟█▙▄ ✢       ▄▟█▙▄
+   ▜█▛            ✶               ·                     ▝▀██▄██▀▘     ▝▀██▂██▀▘
+    ▀                                                    ✢ ▝▀▘ ✢         ▝▀▘
+ it spins      a spark       shoots off    falls back    a burst       a gleam
+```
+
+| mascot | its big moves |
+|---|---|
+| `crest` | goes **back into its egg** in a flash, and the egg rocks, cracks and the crest bursts out of it again; **marches off** towards the title a cell a step, and marches back in looking the other way; sinks to a **shark fin**, only its frill above the floor of its block, glides off, comes round from the other side and surfaces with a splash; **spins like a top**, three turns, the third slowing to a stop |
+| `bloom` | curls up into a bud, shrinks to the kernel it arrived as and **pops again**; spins like a **pinwheel**, slower each turn; **floats away** up out of its block and drifts back down like a petal, rocking from side to side |
+| `sprout` | wilts back into the ground to its seed and **grows again** in a time-lapse; is **blown away** off one side of its block by a gust, specks of the wind streaming past, and blown back in from the other |
+| `twin` | **dives** into the floor of its block and comes up **ears first**; a **magic hat** drops over it, its ears poke out of the top, and it jumps out in a puff of sparks; **splits in two** down the middle, its halves sliding off either side and back together in a flash; **flies off** on its ears and flaps back in from the edge; **spins till it is dizzy**, sways cross-eyed and shakes it off |
+| `skiter` | **glitches** out and flickers back in torn; curls up and **rolls away** like a pill bug, and back in from the other side; **burrows**, a mound of earth moving about under the floor, and climbs back out; breaks into a **swarm** of specks that stream off its block and back; **flies off** like a beetle towards the title, and buzzes back |
+| `gem` | spins down to a spark and shoots off as a **shooting star**, then falls back and bursts into the stone; heats up **white-hot** and cools, sparks flying off its corners; crumbles from the top to a speck and **regrows** like a crystal, layer by layer; **spins into a spark** that flares and goes out, and spins back out of it in a flash |
+
+- **Once a round, each.** A big move is a card of one copy, shuffled into
+  the round with the deck's cards (*Dealt, not rolled*), so a round shows
+  each of them once: about every three minutes, or a little over two for
+  the gem. They are rare on purpose: a move the size of an entrance would
+  wear thin every few beats.
+- **One of each mascot's replays its entrance.** It goes back to what it
+  arrived as and arrives again: the crest into its egg, the bloom down to
+  its kernel, the sprout to its seed, the twin under the floor until only
+  its ear tips show, the skitterer torn to static, the gem off and back as
+  a star. A session long past its launch is shown again how the mascot
+  arrived.
+- **A second and a half to nearly two and a half long**, and still inside
+  its beat with a breath to spare.
+- **Drawn to the entrance's rule, not the frame rule** (*One part moved,
+  or the whole mascot*). An egg, a hat or a swarm of specks is no part of
+  the mascot, and a mascot halfway out of its block has not moved half a
+  cell. The stills keep the banner's shape as an entrance's do (*The
+  entrance*): three rows, none wider than the art, the art's block glyphs
+  and the three sparks, no blank ending a row, no mark beside it and no
+  sleeper's lid. The metadata beside the art never moves, and the anchored
+  block repaints a big move as it does any pose. A burst may light it at
+  full strength, as an entrance's burst does, which among the idle moves
+  only the gem's flash does.
+- **Somewhere no idle move goes, and home again.** Each shows at least one
+  still that no move of the deck shows, which is what makes it big, and
+  ends where the mascot can stand: its rest art, or a pose of its own
+  moves (a flared frill, ears splayed, a gleam).
+- **Otherwise it is a move like any other.** It starts on a beat at a drawn
+  offset, a nap never cuts it in two, a key that types nothing leaves it
+  alone, and typing takes the mascot from it to watch the draft. The
+  `/mascot` preview deals it too.
+
+Each big move is one more clip in the mascot's packed table, after the
+deck's, and one more card after the deck's cards (*Written as tables, kept
+as integers*); a deck holds at most forty kinds of card, its big moves
+among them.
+
 ## When it moves
 
 Mostly, it doesn't. Awake, its timeline is stillness with short clips in it
-— a move about every three seconds, and the mascot at rest about four
-fifths of the time:
+— a move about every three seconds, and the mascot at rest more than
+three quarters of the time:
 
 1. **The greeting**, scripted, the same in every session: 0.4 s after the
    banner appears — after its mascot is in, on a banner that makes an
@@ -446,12 +532,12 @@ memory, so a fair table still plays one move twice running and leaves
 another unseen for minutes. The repertoire is a **deck** instead:
 
 - every move is a **card**, with as many copies as a round should play it —
-  the blink three, the mascot's signature two, most moves one — and four
-  **rests**;
-- a **round** is the deck, shuffled: some forty-four beats, a little over
-  two minutes (the gem's twenty-eight, under a minute and a half). In it the mascot does everything it
-  knows exactly as often as the deck holds it, so any two minutes show
-  fifteen different moves or more;
+  the blink four, the mascot's signature two, most moves one, each big
+  move one — and eight **rests**;
+- a **round** is the deck, shuffled: fifty-five to sixty-two beats, about
+  three minutes (the gem's forty-two, a little over two). In it the mascot
+  does everything it knows exactly as often as the deck holds it, so any
+  two minutes show fifteen different moves or more;
 - **never the same move twice running** — not across a rest, and not from
   the end of one round into the start of the next. A card with a left and
   a right (a glance, a wink, a peek) or a set of variants (the three
@@ -461,10 +547,11 @@ another unseen for minutes. The repertoire is a **deck** instead:
 - **never two rests in a row**, so however the cards fall it is never still
   for more than about eight and a half seconds.
 
-For the crest that is three blinks in forty moves — one in thirteen, where
-it was three in five — seven of the whole body, three tricks (a hide, a
-somersault, a cartwheel), a cheer, two waves and a pump of its arms, six of
-its frill and feet, and five of light.
+For the crest that is four blinks in fifty-two moves — one in thirteen,
+where it was three in five — twelve more looks, nine of the whole body, four
+tricks (a hide, a peekaboo, a somersault, a cartwheel), a cheer, two waves,
+a stretch and a pump of its arms, a sneeze, eight of its frill and feet,
+five of light, and its four big moves.
 
 A round is dealt by `Deck::dealt(seed, round, beat)`, and three things
 make it a function rather than a shuffle that has to be remembered:
@@ -556,12 +643,12 @@ where it is read. The timeline reads it through a `Table` and plays a clip
 of it as a `Reel`; a pose's art is three `&str` cut from that run of bytes.
 
 A test holds every mascot's packed table, step for step, to the tables it
-was written as — every clip in the order it is listed, the deck and what
-each copy of each card plays over sixty rounds, the stills it watches
-with, its nap — so the moves stay something one edits as text, and the
-compiler does the rest. A table that outgrows what its indices can name
-(256 rows of art, 255 clips, a step held for over a minute) fails the
-build with a sentence saying which.
+was written as — every clip in the order it is listed, its big moves and
+its entrance among them, the deck and what each copy of each card plays
+over sixty rounds, the stills it watches with, its nap — so the moves stay
+something one edits as text, and the compiler does the rest. A table that
+outgrows what its indices can name (256 rows of art, 255 clips, a step held
+for over a minute) fails the build with a sentence saying which.
 
 ## Watching the user type
 
@@ -1037,7 +1124,7 @@ seeded — every unit test's — never moves.
 
 | | |
 |---|---|
-| The frames, the clips and the decks as written (`Step`, `Clip`, `Card`, `Motions`), the deal (`Deck::dealt`, `turn`), the timeline (`pose`, `pose_between`), the entrance (`entering_pose`, `entering_holds`), the nap (`Nap`, `Sleep`, `Idle`, `nap`, `idle`, `sleeping`), the company kept (`Gaze`, `Watch`, `Woke`, `Company`, `Alone`, `alone`, `startled`, `start`, `moving`, `company_pose`, `company_holds`), the session's side (`banner_is_live`, `banner_pose_watching`, `set_mascot_entrance`, `keep_company`, `mascot_frame_in`) | `src/app/mascot_motion.rs` |
+| The frames, the clips, the decks and the big moves as written (`Step`, `Clip`, `Card`, `Motions`), the deal (`Deck::dealt`, `turn`), the timeline (`pose`, `pose_between`), the entrance (`entering_pose`, `entering_holds`), the nap (`Nap`, `Sleep`, `Idle`, `nap`, `idle`, `sleeping`), the company kept (`Gaze`, `Watch`, `Woke`, `Company`, `Alone`, `alone`, `startled`, `start`, `moving`, `company_pose`, `company_holds`), the session's side (`banner_is_live`, `banner_pose_watching`, `set_mascot_entrance`, `keep_company`, `mascot_frame_in`) | `src/app/mascot_motion.rs` |
 | The tables the binary keeps and how they are folded (`build`, `Built::fit`, `Packed`), read (`Table`, `Table::entrance`) and played (`Reel`) | `src/app/mascot_motion/packed.rs` |
 | The count of keys and pastes taken (`keys_taken`) | `src/app/keys.rs` (`on_key`), `src/app/composer.rs` (`on_paste`) |
 | The posed banner and its light (`header_lines_posed`, `banner_frame_lines`, `banner_block_lines`, `banner_shows_art`, `shine_at`, `glitter_at`, `art_spans`) | `src/ui/header.rs`; the look (`MASCOT_SHINE_*`, `MASCOT_GLINT_*`, `MASCOT_GLITTER_*`) in `src/ui/theme.rs` |
@@ -1067,7 +1154,8 @@ seeded — every unit test's — never moves.
   sides, or one, its eyes and legs as drawn — raises nothing at its sides
   and stretches no leg to the floor, and is puffed up in a move of its own,
   in its cheer and at the end of its start, never for less than 150 ms; the
-  gem spins edge-on and back the way it went);
+  gem spins edge-on and back the way it went, each turn of a double spin
+  too);
   the timeline (opens at rest; a pose holds exactly as long as it says,
   checked a millisecond at a time; the same seed the same timeline, another
   seed another; two mascots on one seed out of step); the greeting (the same
@@ -1093,9 +1181,15 @@ seeded — every unit test's — never moves.
   blinks and looks about; the gem's star streaks from the top corner to
   the middle, a speck trailing it; and the three that burst are dark
   until a flash at full strength that shows them whole, ringed by sparks
-  that shrink to specks and go as the light falls); the light (every mascot glows and fades by degrees, never
-  as bright as a flash; a glint crosses from either side, quicker than the
-  sweep; the gem flashes twice, dark between, and nothing else flashes;
+  that shrink to specks and go as the light falls); the big moves (two to
+  five a mascot, each long enough to be watched and whole inside its beat,
+  every still in the banner's shape; each shows a still no idle move does
+  and ends home, at rest or in a pose of its own moves; each comes round
+  again and again in half an hour); the light (every mascot glows and fades
+  by degrees, to two thirds of the light or nine tenths in a brighter glow,
+  never as bright as a flash; a glint crosses from either side, quicker
+  than the sweep; the gem flashes twice, dark between, and nothing else
+  flashes;
   every mascot glitters);
   the rhythm (at rest far more than moving, a move every few
   seconds, never still past nine; a clip never runs into the next; every
@@ -1121,8 +1215,9 @@ seeded — every unit test's — never moves.
   sight — down to its deepest and back up the way it went — and looks both
   ways over the edge; the gem sets like a sun and rises glowing; a mascot
   flips head over heels, upside down between a crouch and a landing or a
-  lean and a lean, the bloom never cartwheeling and the seedling never
-  somersaulting; every eyed mascot pumps its limbs, one side and then the
+  lean and a lean, the bloom never cartwheeling, the seedling never
+  somersaulting, and only the skitterer staying on its back, playing dead;
+  every eyed mascot pumps its limbs, one side and then the
   other — the skitterer its two sides — its eyes where they were); the nap
   (a mascot left alone nods off
   three quarters of a minute to a minute in — all six, under six seeds —
@@ -1162,9 +1257,10 @@ seeded — every unit test's — never moves.
   one that lands in an open search and leaves the draft alone included;
   woken it stays up three quarters of a minute; it naps again only after
   the typing stops, counted from when it looked away; a key keeps a
-  wakeful mascot up and gives it no start; a key that types nothing
-  leaves a move under way alone, and one as a nap nears never joins a move
-  half way; caught nodding off it starts
+  wakeful mascot up and gives it no start — a `!` a move wears of its own,
+  a sneeze's, a double take's or a peekaboo's, is none; a key that types
+  nothing leaves a move under way alone, and one as a nap nears never
+  joins a move half way; caught nodding off it starts
   too; a key as it wakes by itself is no surprise; it can be woken from
   the sleep that has no end, and the count begins again; a frame is due at
   every change through a start; a clock that starts over forgets it was
@@ -1202,8 +1298,10 @@ seeded — every unit test's — never moves.
   greeting closes on, which the first round never opens with; every clip
   fits a beat with a breath to spare and never pauses as long as one; no
   card crowds its round; every round has several moves it can close on; no
-  two cards play the same move; every round is shuffled afresh; every
-  mascot knows a score of moves. Five ways of breaking the dealer — a move
+  two cards play the same move; a round deals every big move once, a card
+  of one copy after the deck's; every round is shuffled afresh; every
+  mascot knows twenty-eight moves and more, the eyed ones thirty-nine. Five
+  ways of breaking the dealer — a move
   allowed to follow itself, no crowding rule, a round forgetting how the
   last one closed, rests falling anywhere, a card always leading with its
   first move — each fail these. And the nap's schedule: a nap is over, with
@@ -1215,7 +1313,8 @@ seeded — every unit test's — never moves.
   rest art — the nod never ending on the sleeper's own still, and either
   start three fifths of a second. And the tables the binary keeps are the
   tables as written: every clip in the order it is listed, step for step —
-  its stills, their times, their glow, its band of light — the deck, what
+  its stills, their times, their glow, its band of light — the deck and
+  the big moves' cards after it, what
   each copy of each card plays over sixty rounds and six seeds, the stills
   it watches with, the blink of its watch, its nap, its entrance.
 - `app/mascot_motion/packed.rs` — a row of art is kept once however many
@@ -1224,8 +1323,9 @@ seeded — every unit test's — never moves.
   a band of light reads back as it was written.
 - `ui/tests/header.rs` — the committed banner wears the rest pose whatever
   the clock says; the live banner draws the pose beside unmoved metadata
-  (a blink: two cells); no pose — of the repertoire or an entrance — moves
-  the metadata or the banner's shape; a banner with nothing moving *is*
+  (a blink: two cells); no pose — of the repertoire, an entrance or a big
+  move — moves the metadata or the banner's shape; a banner with nothing
+  moving *is*
   the committed banner; a sweep lights the art under its band and nothing
   else, leans, and enters and leaves without a jump; a glow lifts every
   cell of the art alike; a glint lights a narrow
