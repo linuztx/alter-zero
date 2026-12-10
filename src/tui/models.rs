@@ -1036,13 +1036,16 @@ impl ModelSession {
         }
     }
 
-    /// Rebuild the backend so its tool split says what its requests send
-    /// again: a refusal stepped native loading down past deferring the
-    /// companions (`docs/tools/tool-search.md` *When a wire refuses*). The
-    /// session's native levels ride the rebuild, so it starts where the
-    /// refusal left it.
-    pub(crate) fn resplit(&mut self) {
-        self.rebuild_current();
+    /// Rebuild the backend when its tool split no longer says what its
+    /// requests send: a refusal stepped native loading down past deferring
+    /// the companions, which since ride every request whole
+    /// (`docs/tools/tool-search.md` *When a wire refuses*). The session's
+    /// native levels ride the rebuild, so it starts where the refusal left
+    /// it; `refresh_imagegen`'s posture.
+    pub(crate) fn refresh_tool_split(&mut self) {
+        if self.backend().tool_split_is_stale() {
+            self.rebuild_current();
+        }
     }
 
     /// The `/settings` **Tools** knob: offer (or withhold) the tool set from

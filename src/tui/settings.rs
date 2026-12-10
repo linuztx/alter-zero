@@ -122,6 +122,9 @@ impl Session<'_> {
         // since the last turn turns it on, and with it the seeded skill that
         // drives it, which the walk withholds while the tool is not offered.
         self.models.refresh_imagegen();
+        // …and the tool split a refusal left stale, so the listing synced
+        // below says what the next request sends.
+        self.models.refresh_tool_split();
         let (mut skills, errors) = alter_zero::llm::skill::load_skills(
             &self.cwd,
             config::config_home().as_deref(),
