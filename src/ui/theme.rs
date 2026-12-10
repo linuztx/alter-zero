@@ -129,12 +129,13 @@ pub(super) fn link_url_color() -> Color {
     palette().link
 }
 
-// --- List and blockquote styling (docs/rendering/markdown.md), codex's look: every
-// bullet renders `•` whatever its source marker, a task item a ballot box,
-// an ordered item `N.` in an accent colour, renumbered from the list's start;
-// each nesting level sits `LIST_NEST_WIDTH` columns deeper and continuation
-// rows hang under the item's text. A blockquote's `>` and text render green,
-// codex's quote dress. ---
+// --- List and blockquote styling (docs/rendering/markdown.md). Lists take codex's
+// look: every bullet renders `•` whatever its source marker, a task item a
+// ballot box, an ordered item `N.` in an accent colour, renumbered from the
+// list's start; each nesting level sits `LIST_NEST_WIDTH` columns deeper and
+// continuation rows hang under the item's text. A blockquote takes Claude
+// Code's: a dim `QUOTE_BAR` down its left edge, one per level, over italic
+// text in the reply's own ink — where codex shows the source's `>` in green. ---
 /// The glyph an unordered list item renders with, at every depth (codex's
 /// `"• "`), whether the model wrote `-`, `*` or `+`.
 pub(super) const LIST_BULLET: &str = "•";
@@ -155,10 +156,24 @@ pub(super) fn list_marker_color() -> Color {
     palette().link
 }
 
-/// A blockquote's `>` marker and text — green, codex's quote dress.
-pub(super) fn quote_color() -> Color {
-    palette().success
+/// The bar a blockquote draws down its left edge, and the column of padding
+/// after it — Claude Code's quote border (`▎`, U+258E), drawn once per
+/// nesting level on every row the quote takes, the blank row between two of
+/// its paragraphs included, so it reads as one border: a block element,
+/// which most terminals draw edge to edge, so its rows join into one line.
+/// Two columns, as the source's `> ` is, so a quote wraps where it always
+/// did.
+pub(super) const QUOTE_BAR: &str = "▎ ";
+
+/// The quote bar's colour: the `dim` role a reply's table borders wear
+/// ([`table_border_color`]) — structure, not content.
+pub(super) fn quote_bar_color() -> Color {
+    tool_dim_color()
 }
+
+/// A blockquote's text: italic, over the reply's own ink — Claude Code's
+/// quote. A fenced block inside the quote stays upright.
+pub(super) const QUOTE_TEXT_MODIFIER: Modifier = Modifier::ITALIC;
 
 // Code syntax-highlight colours now come from the `highlight` module's theme
 // (syntect + two_face, Catppuccin Mocha — codex parity), baked into each

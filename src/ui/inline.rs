@@ -9,9 +9,10 @@ use super::wrap::cols;
 use super::*;
 
 /// Flatten a parsed inline tree ([`markdown::parse_inline`]) into styled text
-/// segments under `base`. Emphasis adds a modifier, `code` a colour, an image
-/// its alt text; a `[text](url)` link is [`link_spans`]' — its label alone
-/// where the terminal opens hyperlinks, `text (url)` anywhere else. Nesting
+/// segments under `base`. Strong and strike add a modifier, emphasis flips
+/// the slant ([`emphasis`]), `code` adds a colour, an image its alt text; a
+/// `[text](url)` link is [`link_spans`]' — its label alone where the
+/// terminal opens hyperlinks, `text (url)` anywhere else. Nesting
 /// composes styles. URLs — a link's target and every bare `http(s)://…` in
 /// plain text — additionally carry the link **carrier** ([`links::linked`]),
 /// so each wrapped fragment still opens the whole target at the paint
@@ -26,7 +27,7 @@ pub(super) fn inline_spans(nodes: &[markdown::Inline], base: Style) -> Vec<(Stri
                 out.extend(inline_spans(inner, base.add_modifier(Modifier::BOLD)));
             }
             markdown::Inline::Italic(inner) => {
-                out.extend(inline_spans(inner, base.add_modifier(Modifier::ITALIC)));
+                out.extend(inline_spans(inner, emphasis(base)));
             }
             markdown::Inline::Strike(inner) => {
                 out.extend(inline_spans(
@@ -50,6 +51,18 @@ pub(super) fn inline_spans(nodes: &[markdown::Inline], base: Style) -> Vec<(Stri
         }
     }
     out
+}
+
+/// Emphasis over `base`: italic, or upright where `base` is already italic (a
+/// reply's quote, an h3–h6 heading), as LaTeX's `\emph` sets it, since italic
+/// added to italic would hide the stress among the words around it. Only the
+/// slant flips; every other modifier stays.
+fn emphasis(base: Style) -> Style {
+    if base.add_modifier.contains(Modifier::ITALIC) {
+        base.remove_modifier(Modifier::ITALIC)
+    } else {
+        base.add_modifier(Modifier::ITALIC)
+    }
 }
 
 /// The link dress over `style`: the link colour, underlined — what a bare

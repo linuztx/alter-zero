@@ -91,7 +91,7 @@ Reach for the role, then for the accessor a sibling already uses.
 | --- | --- |
 | `text` | the reply, typed text, a tool's output, the slider's knob (`ai_color()`) |
 | `text_muted` | a list row not selected, a settings value (`model_id_color()`) |
-| `dim` | everything secondary: subtitles, descriptions, counters, hints, placeholders, the `⎿` corner, a toast, a waiting or running bullet, a settled summary (`tool_dim_color()`; `model_meta_color()` and `menu_dim_color()` over it) |
+| `dim` | everything secondary: subtitles, descriptions, counters, hints, placeholders, the `⎿` corner, a toast, a waiting or running bullet, a settled summary, a reply's table borders and quote bar (`tool_dim_color()`; `model_meta_color()` and `menu_dim_color()` over it) |
 | `border` | every rule (`border_color()`) |
 | `user_fg` / `user_bg` | the user's message on its muted bubble |
 | `selection_bg` | `/resume`'s selected row |
@@ -119,9 +119,10 @@ Reach for the role, then for the accessor a sibling already uses.
   removed diff row's text (`ui::file_cell`).
 - **Modifiers**: bold for a title, a bullet, the selected row's label, the
   characters a filter matched, the task in progress, markdown's strong;
-  italic for a thought and markdown's emphasis; underline for exactly a
-  link's clickable run; reverse for the Ctrl+R match (`SEARCH_HIGHLIGHT`);
-  strike for a completed task.
+  italic for a thought, a reply's quote and markdown's emphasis, which
+  stands upright in italic text so it still shows; underline for exactly a
+  link's clickable run; reverse for the Ctrl+R match
+  (`SEARCH_HIGHLIGHT`); strike for a completed task.
 - **A page title wears the title dress**: bold, washed `accent` → `link`
   across its width (`ui::header::page_title_line`), as the status verb does.
   A modal's title is bold accent; nothing else is a flat accent title.
@@ -146,6 +147,7 @@ Each glyph means one thing everywhere; reuse its const, never retype it.
 | `≈` | an estimate, not a count the provider gave | `SUMMARY_ESTIMATE_MARK` |
 | `!` | shell | `SHELL_BULLET` |
 | `─` `╌` `╭` | a frame's rule; the permission body's dashed rule; a rounded box | `VIEW_RULE`, `PERMISSION_BODY_RULE`, `DEVICE_BOX_TOP_LEFT` |
+| `▎` | a quote in a reply: a bar down its left edge, one per level, on every row it takes | `QUOTE_BAR` |
 | `♥` | a support or community page's title | `DONATE_HEART` |
 
 A feature's own set stays its own: the tasks' `◻ ◼ ✔` and `› blocked by`,
@@ -361,9 +363,10 @@ sits flush on its output), each opening on its bullet's two columns and
 wrapping under it (`INDENT`, `BULLET_WIDTH`).
 
 - **Messages** (`ui::message_lines`): the user's words as typed on the muted
-  bubble behind `❯`; the reply's markdown behind `●`
-  (`docs/rendering/markdown.md`); a system notice behind the accent `●`; a
-  failure behind the red `●`; a `!` command behind the red `!`.
+  bubble behind `❯`; the reply's markdown behind `●`, a quote in it behind
+  a dim `▎` bar (`docs/rendering/markdown.md`); a system notice behind the
+  accent `●`; a failure behind the red `●`; a `!` command behind the red
+  `!`.
 - **A tool cell** is a bold `● Name(args)` over a `⎿` result
   (`ui::tool_header_lines`). The bullet is its state: dim while it waits
   (`⎿ Waiting…`), blinking grey while it runs, then green or red. A path
@@ -539,6 +542,8 @@ Code that breaks a rule above. Fix it when you touch it; never cite it.
   for a shared helper; the `>99%`/`<1%` rule is written twice.
 - `HOOKS_EMPTY` and the pagers' empty lines (`TOOL_VIEW_EMPTY`) end on a
   period.
+- `/diff` marks its selected file with the quote's `▎` (`DIFF_SELECTED`),
+  where a highlighted row takes `❯` or `→`.
 - Comments that lag: `ToolStatus::Running` says blue, `BG_MARKER` calls
   itself the resume picker's `❯`, and the `/login` code says `✓` where the
   row shows `✔`.
