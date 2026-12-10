@@ -104,10 +104,12 @@ pub struct LlmBackend {
     /// empties it ([`tools_changed`](Self::tools_changed)).
     tool_set: OnceLock<ToolSet>,
     /// The last subagent tool set `agent_tool_definitions` built, kept with
-    /// the type and the allowlist it was built from — the one input a
-    /// rescan rewrites in place. The skills verdict and the MCP set are this
-    /// backend's as built, and the boundary rebuilds the backend when either
-    /// moves, so neither needs a key. Reset with the client's own set.
+    /// what it was built from that moves under a built backend: the type and
+    /// its allowlist, which a rescan rewrites in place, and the window and
+    /// companion verdict of its model, whose native level a refusal steps
+    /// down. The skills verdict and the MCP set are this backend's as built,
+    /// and the boundary rebuilds the backend when either moves, so neither
+    /// needs a key. Reset with the client's own set.
     agent_tools: Arc<Mutex<Option<AgentToolsMemo>>>,
     /// The shared background-shell registry, when the boundary attached one —
     /// enables the `bash` tool's `run_in_background` and Ctrl+B handoff
@@ -1688,6 +1690,8 @@ impl ReplySource for LlmBackend {
         if let Some(kept) = memo.as_ref()
             && kept.agent_type == agent_type
             && kept.allowed == allowed
+            && kept.window == window
+            && kept.native == native
         {
             return Arc::clone(&kept.tools);
         }
@@ -1706,6 +1710,8 @@ impl ReplySource for LlmBackend {
         *memo = Some(AgentToolsMemo {
             agent_type: agent_type.to_string(),
             allowed,
+            window,
+            native,
             tools: Arc::clone(&tools),
         });
         tools
@@ -2020,6 +2026,8 @@ impl SubagentConfig {
 struct AgentToolsMemo {
     agent_type: String,
     allowed: crate::subagents::AgentTools,
+    window: Option<usize>,
+    native: bool,
     tools: Arc<[ToolDefinition]>,
 }
 
@@ -6034,8 +6042,9 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     }
 
     /// A refusal one step down reaches a fresh agent on the same model at its
-    /// launch: its companions ride whole and its briefing lists none
-    /// (docs/tools/tool-search.md *When a wire refuses*).
+    /// launch, though its set was counted before: its companions ride whole
+    /// and its briefing lists none (docs/tools/tool-search.md *When a wire
+    /// refuses*).
     #[test]
     fn a_fresh_agent_launched_after_a_step_down_sends_its_companions_whole() {
         use crate::llm::tool_search::{NativeLevel, NativeLevels, ToolSearchMode};
@@ -6043,6 +6052,8 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         let backend = companion_backend(ToolSearchMode::Auto, true)
             .with_native_levels(&levels)
             .with_subagents(agent_types(&[("digger", "Bash, Read")]));
+        let counted = ReplySource::agent_tool_definitions(&backend, "digger");
+        assert!(!counted.iter().any(|tool| tool.name == SHELL_COMPANIONS[0]));
         levels.level_for(&companion_config()).fetch_max(
             NativeLevel::SearchOnly.into(),
             std::sync::atomic::Ordering::Relaxed,
