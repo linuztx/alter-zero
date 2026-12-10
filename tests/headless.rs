@@ -2767,6 +2767,7 @@ const AGENT_SEARCHES: &str = "HEADLESS_AGENT_SEARCHES";
 const LOOKUP: &str = "mcp__wide__lookup_00";
 
 /// What the `wide` server answers a call with ([`LISTED_TOOLS_SERVER`]).
+#[cfg(unix)]
 const LOOKED_UP: &str = "record k7: found";
 
 /// On a wire that loads nothing itself (the stand-in speaks Chat

@@ -5226,6 +5226,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
 
     /// A round in which the model makes one call: `name` with `arguments`,
     /// under `id`.
+    #[cfg(unix)]
     fn calling(id: &str, name: &str, arguments: &str) -> SseAnswer {
         let call = serde_json::json!({"choices": [{"index": 0, "delta": {"tool_calls": [
             {"index": 0, "id": id, "type": "function",
@@ -5243,6 +5244,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     }
 
     /// The wire names `specs` offers, in order.
+    #[cfg(unix)]
     fn offered(specs: &[serde_json::Value]) -> Vec<String> {
         specs
             .iter()
@@ -5251,6 +5253,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     }
 
     /// What `request` answered the call `id` with.
+    #[cfg(unix)]
     fn answered(request: &serde_json::Value, id: &str) -> String {
         request["messages"]
             .as_array()
@@ -5404,6 +5407,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     /// A gate that refuses every call it would ask about, as a headless run's
     /// does (docs/cli/headless.md *Permissions*): manual mode asks about an
     /// MCP call, and nobody is there to answer.
+    #[cfg(unix)]
     fn refusing_gate() -> PermissionGate {
         let gate = PermissionGate::new();
         gate.set_mode(crate::permission::PermissionMode::Manual);
@@ -5651,6 +5655,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
 
     /// A Messages stream of one content block, `block` filled by `delta`,
     /// stopping for `stop`.
+    #[cfg(unix)]
     fn messages_stream(
         block: serde_json::Value,
         delta: serde_json::Value,
@@ -5673,6 +5678,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     }
 
     /// A Messages round that says `text`.
+    #[cfg(unix)]
     fn messages_text(text: &str) -> SseAnswer {
         messages_stream(
             serde_json::json!({"type": "text", "text": ""}),
@@ -5682,6 +5688,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     }
 
     /// A Messages round that calls `name` with `input` under `id`.
+    #[cfg(unix)]
     fn messages_call(id: &str, name: &str, input: &str) -> SseAnswer {
         messages_stream(
             serde_json::json!({"type": "tool_use", "id": id, "name": name, "input": {}}),
@@ -5692,6 +5699,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
 
     /// The names a Messages body's `tools` declare, and those it declares
     /// for the provider to load.
+    #[cfg(unix)]
     fn declared_tools(body: &serde_json::Value) -> (Vec<String>, Vec<String>) {
         let tools = body["tools"].as_array().cloned().unwrap_or_default();
         let name = |tool: &serde_json::Value| tool["name"].as_str().unwrap_or_default().to_string();
@@ -5706,6 +5714,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     }
 
     /// The content a Messages body's `tool_result` for `id` carries.
+    #[cfg(unix)]
     fn messages_result(body: &serde_json::Value, id: &str) -> serde_json::Value {
         body["messages"]
             .as_array()
@@ -5752,18 +5761,13 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             let (names, to_load) = declared_tools(request);
             assert!(names.iter().any(|name| name == "toolsearch"), "{names:?}");
             assert!(!names.iter().any(|name| name == "toolcall"), "{names:?}");
-            // `bash`'s companions wait for the result that makes them
+            // The shell's companions wait for the result that makes them
             // usable, beside the MCP tool.
-            assert_eq!(
-                to_load,
-                [
-                    "bashkill",
-                    "bashlist",
-                    "bashsend",
-                    "bashwait",
-                    "mcp__fix__echo"
-                ]
-            );
+            let expected: Vec<&str> = SHELL_COMPANIONS
+                .into_iter()
+                .chain(["mcp__fix__echo"])
+                .collect();
+            assert_eq!(to_load, expected);
             assert_eq!(request["tools"], requests[0]["tools"]);
         }
         assert_eq!(
@@ -5796,15 +5800,17 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         let registry = backend.agents.clone().expect("agents attached");
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         let config = backend.subagent_config();
-        let bash = ["bashkill", "bashlist", "bashsend", "bashwait"];
         // A fork loads from the lead's catalog, the agent tools' companions
         // in it; `explore` from its own, which has `bash` and no `agent`.
         let lead: Vec<&str> = ["agentkill", "agentlist", "agentoutput", "agentsend"]
             .into_iter()
-            .chain(bash)
+            .chain(SHELL_COMPANIONS)
             .chain(["mcp__fix__echo"])
             .collect();
-        let explore: Vec<&str> = bash.into_iter().chain(["mcp__fix__echo"]).collect();
+        let explore: Vec<&str> = SHELL_COMPANIONS
+            .into_iter()
+            .chain(["mcp__fix__echo"])
+            .collect();
         for (call, reply, expected) in [
             (
                 fork_call("c2", "Fix the first caller."),
@@ -5835,19 +5841,21 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         }
     }
 
+    /// This platform's shell companions, by name order (`tools::TOOL_NAMES`).
+    #[cfg(not(windows))]
+    const SHELL_COMPANIONS: [&str; 4] = ["bashkill", "bashlist", "bashsend", "bashwait"];
+    /// This platform's shell companions, by name order (`tools::TOOL_NAMES`).
+    #[cfg(windows)]
+    const SHELL_COMPANIONS: [&str; 3] = ["powershellkill", "powershelllist", "powershellwait"];
+
     /// The companions every built-in set below offers, by name order.
-    const COMPANIONS: [&str; 10] = [
-        "agentkill",
-        "agentlist",
-        "agentoutput",
-        "agentsend",
-        "bashkill",
-        "bashlist",
-        "bashsend",
-        "bashwait",
-        "taskget",
-        "tasklist",
-    ];
+    fn companions() -> Vec<&'static str> {
+        ["agentkill", "agentlist", "agentoutput", "agentsend"]
+            .into_iter()
+            .chain(SHELL_COMPANIONS)
+            .chain(["taskget", "tasklist"])
+            .collect()
+    }
 
     /// A backend with agents and tasks on the Messages wire, under `mode`,
     /// taken for a host that loads deferred tools itself when `native`.
@@ -5919,7 +5927,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         assert!(!ReplySource::tool_split_is_stale(&rebuilt));
         assert_eq!(ReplySource::deferred_tool_listing(&rebuilt, 4_000), "");
         let offered = spec_names(&rebuilt.tool_set().specs);
-        for name in COMPANIONS {
+        for name in companions() {
             assert!(offered.contains(&name), "{name} not offered: {offered:?}");
         }
         assert!(rebuilt.tool_set().deferred.is_empty());
@@ -5948,12 +5956,12 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         )));
         let set = backend.tool_set();
         let offered = spec_names(&set.specs);
-        for name in COMPANIONS {
+        for name in companions() {
             assert!(!offered.contains(&name), "{name} offered: {offered:?}");
             assert!(set.deferred.get(name).is_some(), "{name} not deferred");
         }
         for name in [
-            "bash",
+            crate::llm::tools::SHELL_TOOL,
             "read",
             "write",
             "edit",
@@ -5970,7 +5978,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             .lines()
             .find(|line| line.starts_with("builtin: "))
             .unwrap_or_else(|| panic!("no builtin line in {listing:?}"));
-        for name in COMPANIONS {
+        for name in companions() {
             assert!(line.contains(name), "{name} unlisted: {line}");
         }
 
@@ -5979,7 +5987,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             let set = backend.tool_set();
             let offered = spec_names(&set.specs);
             assert!(set.deferred.is_empty(), "{mode:?} {native}");
-            for name in COMPANIONS {
+            for name in companions() {
                 assert!(offered.contains(&name), "{name} missing: {mode:?} {native}");
             }
             assert!(!offered.contains(&"toolsearch"), "{mode:?} {native}");
@@ -6000,23 +6008,21 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             ("veteran", "Bash, Read\nmodel: an-older-model"),
         ]));
         let config = backend.subagent_config();
-        let bash_family = ["bashkill", "bashlist", "bashsend", "bashwait"];
-
         let digger = ReplySource::agent_tool_definitions(&backend, "digger");
         let offered: Vec<&str> = digger.iter().map(|tool| tool.name.as_str()).collect();
-        for name in bash_family {
+        for name in SHELL_COMPANIONS {
             assert!(!offered.contains(&name), "{name} offered: {offered:?}");
         }
         assert!(offered.contains(&"toolsearch"), "{offered:?}");
         let briefing = config.briefing_for("digger").expect("a briefing");
         assert!(
-            briefing.contains("builtin: bashkill, bashlist, bashsend, bashwait"),
+            briefing.contains(&format!("builtin: {}", SHELL_COMPANIONS.join(", "))),
             "{briefing}"
         );
 
         let veteran = ReplySource::agent_tool_definitions(&backend, "veteran");
         let offered: Vec<&str> = veteran.iter().map(|tool| tool.name.as_str()).collect();
-        for name in bash_family {
+        for name in SHELL_COMPANIONS {
             assert!(offered.contains(&name), "{name} missing: {offered:?}");
         }
         assert!(!offered.contains(&"toolsearch"), "{offered:?}");
@@ -6043,7 +6049,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         );
         let digger = ReplySource::agent_tool_definitions(&backend, "digger");
         let offered: Vec<&str> = digger.iter().map(|tool| tool.name.as_str()).collect();
-        for name in ["bashkill", "bashlist", "bashsend", "bashwait"] {
+        for name in SHELL_COMPANIONS {
             assert!(offered.contains(&name), "{name} missing: {offered:?}");
         }
         assert!(
