@@ -19,8 +19,8 @@ release heading when a version is cut.
   10,000 tokens if that is less, they stay out of the requests: the model
   sees each tool's name, grouped by server, and loads the few a task needs
   with one `toolsearch` call before calling them; a call that skips the search
-  and leaves out an argument gets the tool's description back, so the next try
-  fixes it. With 133 tools that takes a request from about 22,000 tokens to
+  and leaves out an argument gets the tool's description back, and one that
+  misspells a name gets the nearest names, so the next try fixes it. With 133 tools that takes a request from about 22,000 tokens to
   about 4,300. On Anthropic's API with Claude 4.5 and later, and on OpenAI's
   Responses API or a ChatGPT sign-in with GPT-5.4 and later, the provider loads
   the tools itself and the model calls them directly; if the provider refuses
@@ -30,8 +30,8 @@ release heading when a version is cut.
   the like) also stay out until a result calls for them, about 850 tokens
   off every request even with no MCP server. Approval
   prompts, hooks and the transcript still see the real
-  tool, and `/context` counts the names in its **MCP tools** row
-  (`docs/tools/tool-search.md`). **Tool search** in `/settings`, or
+  tool, and `/context` counts the names, the servers' under **MCP tools** and
+  the built-in ones under **System tools** (`docs/tools/tool-search.md`). **Tool search** in `/settings`, or
   `ALTER_ZERO_TOOL_SEARCH`, sets it to `on` for every server or `off` for
   none. Type *show me tool search* in the offline demo to watch a search.
 - **Alter Zero runs natively on Windows ARM64.** Releases include an ARM64 ZIP
