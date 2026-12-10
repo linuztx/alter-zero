@@ -66,8 +66,9 @@ struct ToolSet {
     definitions: Arc<[ToolDefinition]>,
     /// The tools left out of `specs` for `toolsearch` to load
     /// (`docs/tools/tool-search.md`): the MCP tools, when their schemas
-    /// outgrow the window's budget. Empty when nothing defers, and then
-    /// neither `toolsearch` nor `toolcall` is offered.
+    /// outgrow the window's budget, and the built-in companions on a wire
+    /// that loads a tool itself. Empty when nothing defers, and then neither
+    /// `toolsearch` nor `toolcall` is offered.
     deferred: Arc<super::tool_search::Catalog>,
 }
 
@@ -94,8 +95,8 @@ pub struct LlmBackend {
     /// choice holds for the tool set it shaped.
     context_window: Option<usize>,
     /// The `/settings` **Tool search** row: whether the MCP tools defer past
-    /// the window's budget, always or never (`docs/tools/tool-search.md`
-    /// *When tools defer*).
+    /// the window's budget, always or never, and whether the companions may
+    /// defer at all (`docs/tools/tool-search.md` *When tools defer*).
     tool_search: super::tool_search::ToolSearchMode,
     /// The tools a turn offers, assembled from what the `with_*` steps
     /// attached the first time anything reads them — once per backend,
@@ -535,8 +536,9 @@ impl LlmBackend {
     }
 
     /// Set whether the MCP tools defer past the window's budget, always or
-    /// never — the `/settings` **Tool search** row
-    /// (`docs/tools/tool-search.md` *When tools defer*). Defaults to `auto`.
+    /// never, `off` keeping the companions loaded too — the `/settings`
+    /// **Tool search** row (`docs/tools/tool-search.md` *When tools defer*).
+    /// Defaults to `auto`.
     #[must_use]
     pub fn with_tool_search(mut self, mode: super::tool_search::ToolSearchMode) -> Self {
         self.tool_search = mode;
@@ -1755,8 +1757,8 @@ struct SubagentConfig {
     /// The lead's context window, which a fresh agent on the lead's model
     /// defers its MCP tools against (`docs/tools/tool-search.md`).
     context_window: Option<usize>,
-    /// The lead's **Tool search** row, which a fresh agent's MCP tools
-    /// follow too.
+    /// The lead's **Tool search** row, which a fresh agent's split follows
+    /// too.
     tool_search: super::tool_search::ToolSearchMode,
     /// The session's own assembled system prompt (persona → environment →
     /// scratchpad) — what a definition **without** a body keeps, plus the
@@ -1878,10 +1880,11 @@ impl SubagentConfig {
     }
 
     /// The **briefing** a subagent of `agent_type` opens on: the
-    /// `<system-reminder>` naming the skills it can load (`docs/extensions/skills.md`)
-    /// and the secrets its tools can use (`docs/slash-commands/secrets.md`) — `None` when
-    /// neither section has anything to say, because this session has none
-    /// or the type's `tools:` withholds every tool that would use them.
+    /// `<system-reminder>` naming the skills it can load (`docs/extensions/skills.md`),
+    /// the secrets its tools can use (`docs/slash-commands/secrets.md`), the
+    /// instructions of the MCP servers it may call and the tools its requests
+    /// leave out (`docs/tools/tool-search.md`) — [`subagent_briefing`], `None`
+    /// when no section has anything to say.
     ///
     /// A subagent starts on a fresh context, so the lead's reminder never
     /// reaches it: with the spec but no roster it would have to guess a name
@@ -2082,8 +2085,8 @@ fn agent_split(
 /// A subagent starts on a **fresh** context, so the lead's listing never
 /// reaches it; without this it would carry a `skill` spec whose own
 /// description says the available names are listed in a system-reminder
-/// that isn't there. The budget is the default rather than the model's
-/// window: `SubagentConfig` does not carry one, and a roster is small.
+/// that isn't there. The skills' budget is the default rather than the
+/// model's window: a roster is small.
 fn subagent_briefing(
     skills: Option<&crate::skills::SkillRegistry>,
     hidden: &[&std::path::Path],
@@ -2730,8 +2733,10 @@ fn spawn_subagent_run(
                 // a tool it was never given, and a `tools:` line that only
                 // shaped the request would be a promise the executor doesn't
                 // keep (`docs/agents/subagents.md`).
-                // A search reaches only what the allowlist let into its
-                // catalog, so it needs no grant of its own.
+                // A search runs nothing, so it needs no grant of its own: a
+                // fresh agent's catalog holds only what the allowlist let in,
+                // and a tool a fork loads from the lead's is checked here when
+                // it is called.
                 let searching =
                     call.name == super::tool_search::TOOL_SEARCH_TOOL_NAME && !deferred.is_empty();
                 if !searching && !allowed.allows(&call.name) {
