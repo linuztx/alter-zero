@@ -97,9 +97,48 @@ release heading when a version is cut.
   headless run prints the draft and the link, and a security problem goes to
   the maintainer privately. `$alter-zero` loads it by name, and `/skills`
   turns it off.
+- **The banner mascot makes an entrance.** When you open Alter Zero, the
+  mascot arrives in its own way before it greets you. The crest rolls in as
+  an egg, which cracks, and bursts out of it in a flash. The bloom pops like
+  popcorn. The sprout grows from a seed in a time-lapse, with days and
+  nights flickering past, then turns its stem to follow the sun. The twin's
+  ears come up first and twitch before it hops out. The skitterer glitches
+  in. The gem falls like a star and bursts into the stone. Each entrance
+  takes a second or two. The mascot also makes its entrance when you switch
+  to a worktree and when you choose it in `/mascot`, whose preview shows
+  each one. `/clear` keeps the same session, so the mascot only greets. A
+  key pressed during the entrance doesn't cut it short: the mascot turns to
+  what you're typing once it has arrived. **Animate mascot** in `/settings`
+  turns the entrance off along with the rest of the animation
+  (`docs/screen/mascot-animation.md`).
+- **The banner mascot knows more moves, and a few big ones.** The five
+  mascots with eyes can now sneeze and play peekaboo, popping up with a
+  boo. Most of them also shake themselves off like a wet dog, and some land
+  a somersault in a ta-da. Each mascot has new moves of its own too: the
+  crest waddles, the bloom tries to fly, the sprout sunbathes, the twin
+  twirls its ears, the skitterer does push-ups and plays dead, and the gem
+  catches the light like a prism. Once a round, about every three minutes,
+  the mascot also makes each of its four to six **big moves**, on the scale
+  of its entrance. The crest blasts off like a rocket, the bloom puffs up
+  like a balloon until it pops, the sprout pogos off on its root, the twin
+  flies off on its ears, the skitterer rolls away like a pill bug, and the
+  gem shoots off as a star. One of each mascot's big moves replays its
+  entrance (`docs/screen/mascot-animation.md`).
 
 ### Changed
 
+- **Only the gem glows.** The other five banner mascots no longer light up
+  from inside once a round. The light still crosses them in the sweep and
+  the glints, they still glitter, and their entrances keep their light. A
+  glow suits the gem, a stone that catches the light and holds it
+  (`docs/screen/mascot-animation.md`).
+- **The light that crosses the banner mascot is easy to see.** The sweep, the
+  glints, the glow and the gem's sparkle used to lift the mascot toward the
+  reply text, which under most dark themes is about as bright as the mascot's
+  own cyan, so the light changed its hue and barely its brightness. It now
+  lifts it toward white (each theme's own warm white where it has one, its
+  darkest ink on the light Latte theme), and the sweep is broader and a little
+  slower, so you can watch it cross.
 - **A clearer `/resume` picker.** Each conversation still takes one line, how
   long ago it was updated (or started, sorted by **Created**) and then its
   title, or its first message when it has none, and the line names its

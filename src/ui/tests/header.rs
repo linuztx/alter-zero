@@ -731,13 +731,21 @@ fn the_live_banner_draws_the_pose_beside_unmoved_metadata() {
 fn no_pose_moves_the_metadata_or_the_banners_shape() {
     // Whatever a frame draws, the title, the cwd and the hint stay on their
     // rows at their column, and the banner keeps its height: the composer
-    // under it never shifts for a blink.
+    // under it never shifts for a blink — nor for an entrance, one of
+    // whose frames is a block with only a spark in it, nor for a big move,
+    // one of whose frames is an empty block.
     for mascot in Mascot::ALL {
         let mut app = with_session();
         app.set_mascot(mascot);
         let rest = header_lines(&app, 90);
         let column = mascot.art_width();
-        for art in mascot.motion_frames() {
+        let big_moves = mascot.big_moves().into_iter().flatten();
+        for art in mascot
+            .motion_frames()
+            .into_iter()
+            .chain(mascot.entrance_frames())
+            .chain(big_moves.map(|(art, _, _)| art))
+        {
             let pose = MascotPose {
                 art: art.try_into().expect("three rows"),
                 ..MascotPose::rest(mascot)
@@ -794,7 +802,7 @@ fn a_banner_with_nothing_moving_is_the_committed_banner() {
 
 #[test]
 fn a_sweep_lights_the_art_under_its_band_and_nothing_else() {
-    use crate::ui::theme::{header_gradient_at, shimmer_highlight};
+    use crate::ui::theme::{header_gradient_at, mascot_shine_color};
     let mascot = Mascot::Crest;
     let middle = pose_time(mascot, |pose| pose.shine.is_some_and(|s| s.progress >= 0.5));
     let app = animated(mascot, middle);
@@ -807,7 +815,7 @@ fn a_sweep_lights_the_art_under_its_band_and_nothing_else() {
     let (lit, unlit) = (cells(&frame[1]), cells(&rest[1]));
     // The band is over the art's middle: those cells sit nearer the
     // highlight than their own gradient colour, the far edges do not move…
-    let highlight = shimmer_highlight();
+    let highlight = mascot_shine_color();
     assert!(
         distance(lit[width / 2].1, highlight) < distance(unlit[width / 2].1, highlight) / 2,
         "{lit:?}"
@@ -823,6 +831,32 @@ fn a_sweep_lights_the_art_under_its_band_and_nothing_else() {
     assert!(glow[peak..].windows(2).all(|p| p[0] >= p[1]), "{glow:?}");
     // The metadata beside it is untouched.
     assert_eq!(&lit[width..], &unlit[width..]);
+}
+
+#[test]
+fn a_sweep_is_broad_enough_to_be_seen_crossing() {
+    // At its crest the sweep lights a good part of the art at once — five
+    // of the nine columns a fifth of the way to the light or more — so the
+    // eye follows a band across the mascot, not a cell or two that flicker.
+    use crate::ui::theme::{header_gradient_at, mascot_shine_color};
+    // The bloom's middle row is inked edge to edge.
+    let mascot = Mascot::Bloom;
+    let mut app = with_session();
+    app.set_mascot(mascot);
+    let width = mascot.art_width();
+    let pose = MascotPose {
+        shine: Some(sweep(0.5)),
+        ..MascotPose::rest(mascot)
+    };
+    let lines = header_lines_posed(&app, mascot, &pose, 90);
+    let row = cells(&lines[1]);
+    let lit = (0..width)
+        .filter(|&col| {
+            let base = header_gradient_at(col, width);
+            distance(row[col].1, base) * 5 >= distance(Some(mascot_shine_color()), base)
+        })
+        .count();
+    assert!(lit >= 5, "{lit} of {width} columns lit: {row:?}");
 }
 
 #[test]
@@ -884,7 +918,7 @@ fn a_glow_lifts_every_cell_of_the_art_alike() {
     // A glow is the light swelling through the whole mascot, not crossing
     // it: every cell of the art is lifted the same share of the way toward
     // the highlight, the glyphs and the metadata beside them untouched.
-    use crate::ui::theme::{MASCOT_SHINE_MAX_BLEND, header_gradient_at, shimmer_highlight};
+    use crate::ui::theme::{MASCOT_SHINE_MAX_BLEND, header_gradient_at, mascot_shine_color};
     use crate::ui::wrap::lerp_color;
     for mascot in Mascot::ALL {
         let mut app = with_session();
@@ -906,13 +940,61 @@ fn a_glow_lifts_every_cell_of_the_art_alike() {
                 }
                 let want = lerp_color(
                     header_gradient_at(col, width),
-                    shimmer_highlight(),
+                    mascot_shine_color(),
                     0.5 * MASCOT_SHINE_MAX_BLEND,
                 );
                 assert_eq!(*color, Some(want), "{}: column {col}", mascot.name());
             }
             assert_eq!(&now[width.min(now.len())..], &was[width.min(was.len())..]);
         }
+    }
+}
+
+#[test]
+fn the_light_lifts_the_mascot_clear_of_its_own_colour_under_every_theme() {
+    // Light is brightness. The banner's light once lifted the art toward
+    // the reply text, which under the default theme is about as bright as
+    // the cyan end of the gradient: at full strength a lit cell stood
+    // 1.05:1 against the colour it had — a change of hue that nobody saw
+    // cross the mascot. At the band's crest (a glow at full strength lifts
+    // every cell that far) each inked cell now stands clear of its own
+    // colour, under every theme.
+    use crate::ui::wrap::contrast_ratio;
+    for theme in crate::app::Theme::ALL {
+        with_theme(theme, || {
+            for mascot in Mascot::ALL {
+                let mut app = with_session();
+                app.set_mascot(mascot);
+                let rest = header_lines(&app, 90);
+                let lit = MascotPose {
+                    glow: 100,
+                    ..MascotPose::rest(mascot)
+                };
+                let lines = header_lines_posed(&app, mascot, &lit, 90);
+                let width = mascot.art_width();
+                for (line, was) in lines.iter().zip(&rest) {
+                    for ((glyph, now), (_, then)) in cells(line).iter().zip(cells(was)).take(width)
+                    {
+                        if glyph == " " {
+                            continue;
+                        }
+                        let (Some(now), Some(then)) = (*now, then) else {
+                            panic!("{theme:?} {}: an uncoloured cell", mascot.name());
+                        };
+                        match contrast_ratio(now, then) {
+                            Some(ratio) => assert!(
+                                ratio >= 1.3,
+                                "{theme:?} {}: {glyph} lit {ratio:.2}:1 against its own colour",
+                                mascot.name()
+                            ),
+                            // The terminal's own colours have no components
+                            // to measure; the light still changes them.
+                            None => assert_ne!(now, then, "{theme:?} {}", mascot.name()),
+                        }
+                    }
+                }
+            }
+        });
     }
 }
 
@@ -1123,7 +1205,7 @@ fn a_mark_beside_the_mascot_is_drawn_in_the_light() {
     // The `z` of a snore and the `!` of a start are light, not mascot: they
     // wear the highlight, like the gem's sparks.
     use crate::app::MASCOT_LIDS;
-    use crate::ui::theme::shimmer_highlight;
+    use crate::ui::theme::mascot_shine_color;
     let mascot = Mascot::Crest;
     let mut app = with_session();
     app.set_mascot(mascot);
@@ -1141,7 +1223,7 @@ fn a_mark_beside_the_mascot_is_drawn_in_the_light() {
                         .chars()
                         .all(|c| ('\u{2580}'..='\u{259F}').contains(&c) || MASCOT_LIDS.contains(&c))
                 {
-                    assert_eq!(color, Some(shimmer_highlight()), "{glyph}");
+                    assert_eq!(color, Some(mascot_shine_color()), "{glyph}");
                     seen.insert(glyph);
                 }
             }
@@ -1158,7 +1240,7 @@ fn a_sleepers_lid_is_cut_out_of_the_ink() {
     // the colour the body wears at that column, and the line is left in the
     // ground's. So a lid is drawn in reverse; nothing else of the art is.
     use crate::app::MASCOT_LIDS;
-    use crate::ui::theme::shimmer_highlight;
+    use crate::ui::theme::mascot_shine_color;
     let styled = |line: &Line| -> Vec<(String, Style)> {
         line.spans
             .iter()
@@ -1203,7 +1285,7 @@ fn a_sleepers_lid_is_cut_out_of_the_ink() {
                         );
                         if lid {
                             assert_eq!(style.fg, body.fg, "{}: {art:?}", mascot.name());
-                            assert_ne!(style.fg, Some(shimmer_highlight()), "{}", mascot.name());
+                            assert_ne!(style.fg, Some(mascot_shine_color()), "{}", mascot.name());
                             lids += 1;
                         }
                     }
@@ -1224,7 +1306,7 @@ fn a_sleepers_lid_is_cut_out_of_the_ink() {
 fn a_spark_is_drawn_in_the_sweeps_light() {
     // The gem's twinkle is light, not gem: its spark wears the highlight the
     // sweep lifts the art toward, whatever column it opens in.
-    use crate::ui::theme::shimmer_highlight;
+    use crate::ui::theme::mascot_shine_color;
     let mascot = Mascot::Gem;
     let at = pose_time(mascot, |pose| pose.art[2].contains('✶'));
     let frame = banner_frame_lines(&animated(mascot, at), 90);
@@ -1232,13 +1314,13 @@ fn a_spark_is_drawn_in_the_sweeps_light() {
         .into_iter()
         .find(|(glyph, _)| glyph == "✶")
         .expect("the open spark");
-    assert_eq!(spark.1, Some(shimmer_highlight()));
+    assert_eq!(spark.1, Some(mascot_shine_color()));
     // The stone beside it keeps the gradient.
     let stone = cells(&frame[2])
         .into_iter()
         .find(|(glyph, _)| glyph == "▀")
         .expect("the gem's tip");
-    assert_ne!(stone.1, Some(shimmer_highlight()));
+    assert_ne!(stone.1, Some(mascot_shine_color()));
 }
 
 #[test]

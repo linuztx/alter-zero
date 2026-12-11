@@ -979,19 +979,26 @@ an installer.
   in `tips.json` beside the `/settings` **Show tips** switch, so every tip
   comes round before any repeats, across sessions.
 - **The banner mascot moves while the conversation is empty**
-  (`docs/screen/mascot-animation.md`): a light sweeps it as the screen opens, it
-  shows its own move (the crest flares its frill, the sprout unfurls a leaf, the
-  gem twinkles) and blinks, then works through a **repertoire** of thirty
-  moves and more — looks (a wink, a stare, crossed eyes, a daydream), its
-  whole body moved half a cell (a bounce, a wiggle, a dance, a peek),
-  phrases that close on a blink or a wink (a wave, a cheer), tricks (it
-  ducks below the floor of its block and peeks back over; it turns a
-  somersault or a cartwheel, upside down for an instant), moves of its own
-  (a pump of its limbs, one side and then the other, among them), and light
-  (a sweep, a glint from either side, a glow, a glitter of twinkling cells)
-  — **dealt like a deck** rather than rolled, so two minutes show
-  everything it knows, never the same move twice running; at rest about
-  four fifths of the time, never still for more than about eight seconds.
+  (`docs/screen/mascot-animation.md`): a banner that opens a session — the
+  launch, a worktree switch, a `/mascot` choice — opens on its **entrance**,
+  each mascot arriving its own way in a second or two (the crest rolls in
+  as an egg and bursts out of it, the twin comes up ears first, the gem
+  falls like a star); then a light sweeps it, it shows its own move (the crest flares its frill, the sprout unfurls a leaf, the
+  gem twinkles) and blinks, then works through a **repertoire** of forty
+  moves or so — looks (a wink, a stare, crossed eyes, a daydream), its
+  whole body moved half a cell (a bounce, a wiggle, a dance, a peek, a
+  shake), phrases that close on a blink or a wink (a wave, a cheer, a
+  sneeze), tricks (it ducks below the floor of its block and peeks back
+  over, or pops up with a boo; it turns a somersault or a cartwheel, upside
+  down for an instant), moves of its own (a pump of its limbs, one side and
+  then the other, among them), and light (a sweep, a glint from either
+  side, a glitter of twinkling cells, and the gem's glow) — and four to six
+  **big moves** on the scale of its entrance (the crest marches off and
+  back, the twin flies off on its ears, the gem shoots off as a star), each
+  once a round. It is all **dealt like a deck** rather than rolled, so a
+  round of about three minutes shows everything it knows, never the same
+  move twice running; at rest more than three quarters of the time, never
+  still for more than about eight seconds.
   And it keeps the user **company**. While the first message is typed it
   **watches**: its eyes turn to the text — right, where the line runs and
   the rest of the screen is, read from where the mascot stands — and a few
@@ -1015,8 +1022,9 @@ an installer.
   the banner stills it for good — put back to its rest art in the same
   frame — as do a scroll that would carry it off the screen and the quit;
   `/clear` brings the empty conversation back and the mascot greets it
-  again, as does a mascot just chosen in `/mascot`. The `/mascot` picker's
-  preview moves too, on a clock of its own: each mascot greets as the
+  again, without an entrance; a mascot just chosen in `/mascot` makes its
+  entrance and greets. The `/mascot` picker's preview moves too, on a
+  clock of its own: each mascot makes its entrance and greets as the
   highlight lands on it. Off with the `/settings`
   **Animate mascot** row or `ALTER_ZERO_MASCOT_ANIMATION=0`.
 - **Waiting for a lost connection** (`docs/llm/offline.md`): a request no

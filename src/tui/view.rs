@@ -359,13 +359,29 @@ impl Session<'_> {
 
     /// Start the mascot's animation over, so the banner about to be shown
     /// **greets** — the sweep of light, the mascot's own move, a blink
-    /// (`docs/screen/mascot-animation.md`). The three things that open a fresh
-    /// banner call it: the first frame, `/clear`, and a `/mascot` choice. A
-    /// rebuild that only redraws the banner already there — a resize, a
-    /// rewind to an empty conversation — never does, so a dragged window
-    /// edge does not greet on every step.
+    /// (`docs/screen/mascot-animation.md`). `/clear` calls it: its fresh
+    /// banner is the same session's. A rebuild that only redraws the banner
+    /// already there — a resize, a rewind to an empty conversation — never
+    /// does, so a dragged window edge does not greet on every step.
     pub(crate) fn greet_from_banner(&mut self) {
+        self.start_banner(false);
+    }
+
+    /// Start the mascot's animation over, so the banner about to be shown
+    /// makes its mascot's **entrance** and then greets
+    /// (`docs/screen/mascot-animation.md` *The entrance*): the crest
+    /// hatching, the gem spinning in out of a spark. The banners that open
+    /// a session call it — the first frame, a worktree switch's first
+    /// frame, and a `/mascot` choice, whose mascot arrives.
+    pub(crate) fn enter_from_banner(&mut self) {
+        self.start_banner(true);
+    }
+
+    /// Take the epoch of the mascot's animation clock now, and tell `App`
+    /// whether the banner it counts from makes an entrance.
+    fn start_banner(&mut self, entrance: bool) {
         self.clocks.banner_start = Some(std::time::Instant::now());
+        self.app.set_mascot_entrance(entrance);
     }
 
     /// Render the full-screen tool-output overlay. Resolves the ←/→ steps
