@@ -432,13 +432,13 @@ pub(super) const REASONING_PEEK_LINES: usize = 3;
 /// the stored output (the model-facing launch text) is never shown.
 pub(super) const TOOL_BACKGROUNDED: &str = "Running in the background (↓ to manage)";
 
-/// The dim live-only hint under a running command's preview cell: Ctrl+B
-/// moves it to the background. Never committed to scrollback.
+/// The dim live-only hint on a running command's last preview row (or below
+/// a foreground agent group's cell): Ctrl+B moves it to the background.
+/// Never committed to scrollback.
 pub(super) const TOOL_BACKGROUND_HINT: &str = "(ctrl+b to run in background)";
 
-/// The same hint under a running `bashwait` or `bashsend`, whose session
-/// already runs in the background: there Ctrl+B ends the wait, not the
-/// command.
+/// The same hint for a call waiting on a session or agent that already runs
+/// in the background: Ctrl+B ends the wait, not the work.
 pub(super) const TOOL_STOP_WAITING_HINT: &str = "(ctrl+b to stop waiting)";
 
 /// How long a command must have been running before its preview shows the

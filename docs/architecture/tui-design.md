@@ -414,6 +414,9 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   modes in purple, the cwd green, the context gauge dim, then amber, then
   red, `· N shells`; the permission mode is pinned right and warms with its
   autonomy, and only the left chain is `…`-cut (`docs/screen/footer.md`).
+- A running tool's delayed Ctrl+B hint is dim and shares its last preview
+  row when it fits. Omit the hint rather than grow the cell or cut its clock
+  (`docs/tools/background.md`).
 - The region is never blanked to repaint it: commits ride inside the
   synchronized frame (`docs/architecture/flicker.md`).
 

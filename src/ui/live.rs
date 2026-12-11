@@ -16,8 +16,7 @@ use super::layout::{
 use super::reasoning::live_reasoning_lines;
 use super::theme::*;
 use super::tool::{
-    ctrl_b_hint, is_command_tool, live_tool_lines, result_row, running_command_lines,
-    shell_running_line,
+    ctrl_b_hint, is_command_tool, live_tool_lines, running_command_lines, shell_running_line,
 };
 use super::wrap::{cols, truncate_cols};
 use super::*;
@@ -385,16 +384,9 @@ pub(super) fn preview_tool_lines(app: &App, width: u16) -> Vec<Line<'static>> {
             lines.push(Line::default());
         }
         lines.extend(group);
-        // A long command can go to the background like any other — its
-        // cell is the group's, so the hint hangs off the group's.
-        if let Some(front) = app.tool_queue().front().filter(|_| grouped > 0)
-            && front.status == ToolStatus::Running
-            && let Some(hint) = ctrl_b_hint(front)
-            && app
-                .background_hint_elapsed()
-                .is_some_and(|elapsed| elapsed >= TOOL_BACKGROUND_HINT_DELAY)
-        {
-            lines.push(result_row(1, hint.to_string()));
+        // A grouped call's cell is the group's, so its hint rides that cell.
+        if let Some(front) = app.tool_queue().front().filter(|_| grouped > 0) {
+            append_ctrl_b_hint(app, front, lines.last_mut(), width);
         }
     }
     // Each queued previewed call owns the next adopted draft, in queue order
@@ -422,27 +414,26 @@ pub(super) fn preview_tool_lines(app: &App, width: u16) -> Vec<Line<'static>> {
             width,
             app.path_display(),
         ));
-        // A running command (a model `bash` call or the `!` shell) can be
-        // moved to the background with Ctrl+B, and a wait on a session that
-        // already runs there ended — hint what the key does under the live
-        // cell (`ctrl_b_hint`), but only once the command has been running a
-        // few seconds (`TOOL_BACKGROUND_HINT_DELAY`), Claude-Code-style: a
-        // command that finishes right away never flashes the hint (Ctrl+B
-        // still works the whole time — only the hint waits). The command's
-        // own elapsed is boundary-injected each frame
-        // (`App::command_elapsed`). Live-only by construction: this renderer
-        // never feeds scrollback commits, so the hint is never committed
-        // (docs/tools/background.md).
-        if tool.status == ToolStatus::Running
-            && let Some(hint) = ctrl_b_hint(tool)
-            && app
-                .background_hint_elapsed()
-                .is_some_and(|elapsed| elapsed >= TOOL_BACKGROUND_HINT_DELAY)
-        {
-            lines.push(result_row(1, hint.to_string()));
-        }
+        append_ctrl_b_hint(app, tool, lines.last_mut(), width);
     }
     lines
+}
+
+/// Show Ctrl+B on an existing live row or not at all. A draw can reach the
+/// hint's delay just before the command resolves (`sleep 3`); adding a row
+/// there would move the composer for a single frame. The key works even when
+/// the hint is delayed, masked by a picker, or too wide (docs/tools/background.md).
+fn append_ctrl_b_hint(app: &App, tool: &ToolCall, row: Option<&mut Line<'static>>, width: u16) {
+    if tool.status == ToolStatus::Running
+        && let Some(hint) = ctrl_b_hint(tool)
+        && app
+            .background_hint_elapsed()
+            .is_some_and(|elapsed| elapsed >= TOOL_BACKGROUND_HINT_DELAY)
+        && let Some(row) = row
+        && row.width() + 1 + cols(hint) <= usize::from(width)
+    {
+        row.push_span(Span::styled(format!(" {hint}"), tool_dim_color()));
+    }
 }
 
 /// The previewed calls a round is still generating — a `write` streaming

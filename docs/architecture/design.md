@@ -1440,7 +1440,10 @@ burst must finish rendering near-instantly) and Phase 15 (a raw byte recording o
 streaming turn must show every live-region clear inside a sync block) — and,
 since a commit repaints the region **in place** rather than blanking it first,
 Phase 121 pins that a token-paced 65 s turn records no live-region clear at all
-(`docs/architecture/slow-stream.md`).
+(`docs/architecture/slow-stream.md`). A synchronized update can't hide a
+layout change between two complete frames: when a command's delayed Ctrl+B
+hint becomes eligible, it shares an existing tool row if it fits instead of
+growing the strip for a tick (`docs/tools/background.md` *Ctrl+B*).
 
 ```
 keyboard / resize ──► EventStream ─┐

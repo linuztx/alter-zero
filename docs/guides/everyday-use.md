@@ -146,9 +146,10 @@ your terminal as usual.
 ## Run things in the background
 
 A long command doesn't have to hold up the conversation. While it runs, press
-**Ctrl+B** (the hint `ctrl+b to run in background` appears after three
-seconds). The command keeps running, the agent carries on, and the footer
-counts it as `· 1 shell`.
+**Ctrl+B**. After three seconds the command shows `ctrl+b to run in background`
+on the same row if there's room; the shortcut works right away, even if the
+hint is hidden. The command keeps running, the agent carries on, and the
+footer counts it as `· 1 shell`.
 
 - **↓** on an empty composer highlights that count, and **Enter** opens the
   list. Pick a shell to see its live output; **x** stops it.

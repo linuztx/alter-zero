@@ -161,6 +161,10 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **The composer no longer jumps when a command like `sleep 3` finishes.**
+  The delayed Ctrl+B hint shares the command's existing row when it fits,
+  instead of briefly adding a row just as the command exits.
+
 - **The exit hint resumes in the directory the session ran in.** After a
   `-C` launch or a `/worktree` switch, the `Resume this session with:`
   command now includes `-C <dir>`, since `--resume` resumes wherever it is

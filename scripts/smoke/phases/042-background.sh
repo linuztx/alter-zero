@@ -37,9 +37,9 @@ sleep 0.6
 bg_early_pane="$(tmux capture-pane -t "$S42" -p)"
 echo "==== Phase 42: early in the run — Running… but no Ctrl+B hint yet ===="
 printf '%s\n' "$bg_early_pane"
-# The running `!` cell shows the live-only Ctrl+B hint under its Running row —
-# but only after the command has run a few seconds, Claude-Code-style, so a
-# fast command never flashes it. Poll well past the delay.
+# The running `!` cell shows the delayed Ctrl+B hint on its Running row. A
+# separate row moved the composer for a tick when a command like `sleep 3`
+# reached the hint delay just before it resolved.
 bg_hint_pane="$(wait_pane 8 "$S42" -F "(ctrl+b to run in background)")"
 echo "==== Phase 42: running ! command with the Ctrl+B hint ===="
 printf '%s\n' "$bg_hint_pane"
@@ -118,7 +118,11 @@ tmux kill-session -t "$S42" 2>/dev/null
 
 expect_lacks "$bg_early_pane" -F "(ctrl+b to run in background)" "the Ctrl+B hint showed immediately (it must wait a few seconds so a fast command never flashes it)"
 expect_has "$bg_early_pane" -F "Running…" "the ! command was not visibly running early in its run (can't trust the no-hint check)"
-expect_has "$bg_hint_pane" -F "(ctrl+b to run in background)" "the running ! command never showed the Ctrl+B hint (even after the delay)"
+expect_has "$bg_hint_pane" -E 'Running… .*\(ctrl\+b to run in background\)' "the Ctrl+B hint did not share the Running… row"
+bg_early_prompt="$(printf '%s\n' "$bg_early_pane" | grep -nE '^❯' | tail -1 | cut -d: -f1)"
+bg_hint_prompt="$(printf '%s\n' "$bg_hint_pane" | grep -nE '^❯' | tail -1 | cut -d: -f1)"
+[ -n "$bg_early_prompt" ] || fail "no composer before the Ctrl+B hint"
+expect_eq "$bg_hint_prompt" "$bg_early_prompt" "showing the delayed Ctrl+B hint moved the composer"
 expect_has "$bg_cell_pane" -F "Running in the background (↓ to manage)" "Ctrl+B did not resolve the cell as backgrounded"
 expect_has "$bg_cell_pane" -F "· 1 shell" "the footer never counted the running background shell"
 # ↓ must FOCUS the footer's count, not open the band: the whole footer row
