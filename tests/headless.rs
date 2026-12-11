@@ -824,15 +824,16 @@ fn chat_reply(body: &str) -> String {
     if last["role"] == "user" && said.contains(STALL) && !said.contains(DELEGATE) {
         std::thread::sleep(Duration::from_secs(30));
     }
-    let call = |name: &str, arguments: serde_json::Value| {
+    let call_as = |id: &str, name: &str, arguments: serde_json::Value| {
         vec![
             serde_json::json!({"choices": [{"delta": {"tool_calls": [{
-                "index": 0, "id": "call_1", "type": "function",
+                "index": 0, "id": id, "type": "function",
                 "function": {"name": name, "arguments": arguments.to_string()},
             }]}}]}),
             serde_json::json!({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}),
         ]
     };
+    let call = |name: &str, arguments: serde_json::Value| call_as("call_1", name, arguments);
     // A request offering no tools is a `/compact` summarization: it is
     // answered in text, never with a call it could not make.
     let offers_tools = request["tools"]
@@ -854,6 +855,28 @@ fn chat_reply(body: &str) -> String {
             serde_json::json!({"choices": [{"delta": {"content": STAND_IN_SUMMARY}}]}),
             serde_json::json!({"choices": [{"delta": {}, "finish_reason": "stop"}]}),
         ]
+    } else if user_says(body, SEARCH) {
+        // A deferred tool loaded by name, then called through the bridge
+        // (docs/tools/tool-search.md); each round answers the one before.
+        let answered = request["messages"].as_array().map_or(0, |messages| {
+            messages.iter().filter(|m| m["role"] == "tool").count()
+        });
+        match answered {
+            0 => call_as(
+                "call_search",
+                "toolsearch",
+                serde_json::json!({"query": format!("select:{LOOKUP}")}),
+            ),
+            1 => call_as(
+                "call_bridge",
+                "toolcall",
+                serde_json::json!({"name": LOOKUP, "arguments": {"key": "k7"}}),
+            ),
+            _ => vec![
+                serde_json::json!({"choices": [{"delta": {"content": "Done."}}]}),
+                serde_json::json!({"choices": [{"delta": {}, "finish_reason": "stop"}]}),
+            ],
+        }
     } else if said.contains(GENERATED_NOTE)
         && body.contains(EDIT_NEWEST)
         && body.matches(GENERATED_NOTE).count() == 1
@@ -884,6 +907,18 @@ fn chat_reply(body: &str) -> String {
         ]
     } else if said.contains(DRAW) {
         call("imagegen", serde_json::json!({"prompt": "a fox mascot"}))
+    } else if said.contains(DELEGATE) && said.contains(AGENT_SEARCHES) {
+        // The search handed to a fresh subagent, waited for: it loads and
+        // calls the tool from its own catalog (docs/tools/tool-search.md).
+        call(
+            "agent",
+            serde_json::json!({
+                "description": "Look a record up",
+                "prompt": format!("{SEARCH} load the lookup and call it"),
+                "subagent_type": "general-purpose",
+                "run_in_background": false,
+            }),
+        )
     } else if said.contains(DELEGATE) && said.contains(AGENT_DRAWS) {
         // The drawing handed to a subagent, waited for: it draws, then edits
         // its own picture by count.
@@ -2583,4 +2618,270 @@ fn the_image_generation_row_off_withdraws_the_tool_for_the_run() {
         offered_tools(&chats[0])
     );
     assert!(chatgpt.requests().is_empty(), "{:?}", chatgpt.requests());
+}
+
+// ===== MCP tools left out for tool search (docs/tools/tool-search.md) =====
+
+/// An MCP server that answers each request by its method, as the client's
+/// own tests' servers do, so the ids the client numbers its requests with
+/// never matter. Its tools list is the script's first argument, and its
+/// `initialize` answer says how they are meant to be used (`instructions`,
+/// `docs/extensions/mcp.md`); a call it answers with [`LOOKED_UP`]
+/// whatever it names, and a request it doesn't know — the newer
+/// handshake's probe — it refuses, and the client falls back to
+/// `initialize`.
+#[cfg(unix)]
+const LISTED_TOOLS_SERVER: &str = r#"
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"wide","version":"0"},"instructions":"Look a record up by its key."}}\n' "$id" ;;
+    *'"method":"tools/list"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$1" ;;
+    *'"method":"tools/call"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"record k7: found"}]}}\n' "$id" ;;
+    *)
+      if [ -n "$id" ]; then
+        printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"method not found"}}\n' "$id"
+      fi ;;
+  esac
+done
+"#;
+
+/// The world's user `mcp.json` names one server, `wide`, offering `count`
+/// lookup tools whose schemas together run to about 100 tokens a tool.
+#[cfg(unix)]
+fn serve_wide_mcp(world: &World, count: usize) {
+    let tools: Vec<serde_json::Value> = (0..count)
+        .map(|n| {
+            serde_json::json!({
+                "name": format!("lookup_{n:02}"),
+                "description": "Look a record up by its key and return every field it holds, newest revision first.",
+                "inputSchema": {"type": "object", "properties": {
+                    "key": {"type": "string", "description": "The key of the record."},
+                    "revision": {"type": "integer", "description": "Which revision to read; the newest when left out."}
+                }, "required": ["key"]}
+            })
+        })
+        .collect();
+    let listed = serde_json::json!({ "tools": tools }).to_string();
+    let file = serde_json::json!({"mcpServers": {"wide": {
+        "command": "sh",
+        "args": ["-c", LISTED_TOOLS_SERVER, "wide", listed],
+    }}});
+    std::fs::write(world.dir("cfg").join("mcp.json"), file.to_string()).expect("the MCP file");
+}
+
+/// Schemas past 5% of the window are left out of the request but for their
+/// tools' names: `toolsearch` and `toolcall` ride in their place, and the
+/// reminder lists what they load — composed by the run from the backend
+/// that left them out, and closing the reminder right after the server's
+/// own instructions: how to use its tools, then their names.
+#[cfg(unix)]
+#[test]
+fn tools_past_the_windows_budget_ride_as_their_names_in_the_reminder() {
+    let world = World::new("tool-search");
+    let stand_in = StandIn::start();
+    // 40 tools at about 100 tokens each, past the 3,000 a 60k window allows.
+    serve_wide_mcp(&world, 40);
+    let mut command = world.command(&["-p", "--permission-mode", "manual", "make it"]);
+    stand_in.configure(&world, &mut command);
+    let out = command
+        .env("ALTER_ZERO_CONTEXT_WINDOW", "60000")
+        .stdin(Stdio::null())
+        .output()
+        .expect("the binary runs");
+    assert!(out.status.success(), "{}", stderr(&out));
+    let chats = stand_in.chat_requests();
+    let first = chats.first().expect("a chat request");
+    let tools = offered_tools(first);
+    assert!(tools.contains(&"toolsearch".to_string()), "{tools:?}");
+    assert!(tools.contains(&"toolcall".to_string()), "{tools:?}");
+    assert!(
+        !tools.iter().any(|name| name.starts_with("mcp__")),
+        "{tools:?}"
+    );
+    let said = serde_json::to_string(&wire_messages(first)).expect("the messages");
+    assert!(said.contains("The following tools are deferred"), "{said}");
+    assert!(said.contains("wide: lookup_00, lookup_01, "), "{said}");
+    let instructions = said
+        .find("## wide\\nLook a record up by its key.")
+        .expect("the server's instructions");
+    let listing = said
+        .find("The following tools are deferred")
+        .expect("the listing");
+    assert!(instructions < listing, "{said}");
+    assert!(said.contains("lookup_39\\n</system-reminder>"), "{said}");
+}
+
+/// `ALTER_ZERO_TOOL_SEARCH` seeds the **Tool search** row for the run:
+/// `off` sends every schema however far past the budget, and `on` defers a
+/// server whose schemas would fit it.
+#[cfg(unix)]
+#[test]
+fn the_tool_search_variable_sends_every_schema_or_none() {
+    let offered_with = |mode: &str, count: usize| -> Vec<String> {
+        let world = World::new(&format!("tool-search-{mode}"));
+        let stand_in = StandIn::start();
+        serve_wide_mcp(&world, count);
+        let mut command = world.command(&["-p", "--permission-mode", "manual", "make it"]);
+        stand_in.configure(&world, &mut command);
+        let out = command
+            .env("ALTER_ZERO_CONTEXT_WINDOW", "60000")
+            .env("ALTER_ZERO_TOOL_SEARCH", mode)
+            .stdin(Stdio::null())
+            .output()
+            .expect("the binary runs");
+        assert!(out.status.success(), "{}", stderr(&out));
+        let chats = stand_in.chat_requests();
+        offered_tools(chats.first().expect("a chat request"))
+    };
+    let never = offered_with("off", 40);
+    assert!(!never.contains(&"toolsearch".to_string()), "{never:?}");
+    assert_eq!(
+        never
+            .iter()
+            .filter(|name| name.starts_with("mcp__wide__"))
+            .count(),
+        40,
+        "{never:?}"
+    );
+    let always = offered_with("on", 2);
+    assert!(always.contains(&"toolsearch".to_string()), "{always:?}");
+    assert!(
+        !always.iter().any(|name| name.starts_with("mcp__")),
+        "{always:?}"
+    );
+}
+
+/// What makes the stand-in's model load [`LOOKUP`] with `toolsearch`, then
+/// call it through `toolcall`.
+const SEARCH: &str = "HEADLESS_SEARCH";
+
+/// What makes the stand-in's model hand that search to a fresh subagent,
+/// waited for.
+const AGENT_SEARCHES: &str = "HEADLESS_AGENT_SEARCHES";
+
+/// The deferred tool the search loads and calls: the `wide` server's first.
+const LOOKUP: &str = "mcp__wide__lookup_00";
+
+/// What the `wide` server answers a call with ([`LISTED_TOOLS_SERVER`]).
+#[cfg(unix)]
+const LOOKED_UP: &str = "record k7: found";
+
+/// On a wire that loads nothing itself (the stand-in speaks Chat
+/// Completions), a deferred MCP tool is loaded by `toolsearch` and run
+/// through `toolcall` on the real server, while the request's tools never
+/// change and the built-in companions stay in them; the call goes back as
+/// the wrapper the model sent.
+#[cfg(unix)]
+#[test]
+fn a_deferred_mcp_tool_is_searched_for_then_run_through_toolcall() {
+    let world = World::new("search");
+    let stand_in = StandIn::start();
+    serve_wide_mcp(&world, 2);
+    let mut command = world.command(&["-p", "--permission-mode", "master", SEARCH]);
+    stand_in.configure(&world, &mut command);
+    let out = command
+        .env("ALTER_ZERO_TOOL_SEARCH", "on")
+        .stdin(Stdio::null())
+        .output()
+        .expect("the binary runs");
+    assert!(out.status.success(), "{}", stderr(&out));
+    let chats = stand_in.chat_requests();
+    assert_eq!(chats.len(), 3, "search, call, answer: {chats:#?}");
+    let offered = offered_tools(&chats[0]);
+    for tool in [SHELL_TOOL, "bashlist", "toolsearch", "toolcall"] {
+        assert!(offered.iter().any(|name| name == tool), "{offered:?}");
+    }
+    assert!(
+        !offered.iter().any(|name| name.starts_with("mcp__")),
+        "{offered:?}"
+    );
+    // The search answers with the schema, at the frontier.
+    let searched = wire_messages(&chats[1]);
+    let answer = searched.last().expect("the search's answer");
+    assert_eq!(answer["role"], "tool");
+    let schema = answer["content"].to_string();
+    assert!(
+        schema.contains("<functions>") && schema.contains(LOOKUP),
+        "{schema}"
+    );
+    // The bridged call ran on the server, and goes back as the wrapper.
+    let called = wire_messages(&chats[2]);
+    let result = called.last().expect("the call's answer");
+    assert_eq!(result["role"], "tool");
+    assert!(
+        result["content"].to_string().contains(LOOKED_UP),
+        "{result}"
+    );
+    let replayed = called
+        .iter()
+        .rev()
+        .find(|message| message["role"] == "assistant")
+        .expect("the call");
+    assert_eq!(replayed["tool_calls"][0]["function"]["name"], "toolcall");
+    assert_eq!(offered_tools(&chats[2]), offered);
+    assert!(stdout(&out).contains("Done."), "{}", stdout(&out));
+}
+
+/// A fresh subagent splits its own tools the lead's way: its request names
+/// the MCP tool in its briefing's listing instead of sending the schema,
+/// and its own `toolsearch` and `toolcall` load and run it on the server.
+#[cfg(unix)]
+#[test]
+fn a_fresh_subagent_searches_its_own_catalog_and_runs_the_tool() {
+    let world = World::new("agent-search");
+    let stand_in = StandIn::start();
+    serve_wide_mcp(&world, 2);
+    let prompt = format!("{DELEGATE} {AGENT_SEARCHES}");
+    let mut command = world.command(&["-p", "--permission-mode", "master", prompt.as_str()]);
+    stand_in.configure(&world, &mut command);
+    let out = command
+        .env("ALTER_ZERO_TOOL_SEARCH", "on")
+        .stdin(Stdio::null())
+        .output()
+        .expect("the binary runs");
+    assert!(out.status.success(), "{}", stderr(&out));
+    let chats = stand_in.chat_requests();
+    assert_eq!(
+        chats.len(),
+        5,
+        "launch, the agent's search, call and answer, the lead's answer: {chats:#?}"
+    );
+    // The agent's first request: the two tools, no MCP schema, and its
+    // briefing naming the tools they load.
+    let offered = offered_tools(&chats[1]);
+    for tool in [SHELL_TOOL, "toolsearch", "toolcall"] {
+        assert!(offered.iter().any(|name| name == tool), "{offered:?}");
+    }
+    assert!(
+        !offered
+            .iter()
+            .any(|name| name.starts_with("mcp__") || name == "agent"),
+        "{offered:?}"
+    );
+    assert!(
+        user_says(&chats[1], "The following tools are deferred"),
+        "{}",
+        chats[1]
+    );
+    assert!(
+        user_says(&chats[1], "wide: lookup_00, lookup_01"),
+        "{}",
+        chats[1]
+    );
+    // Its search answers with the schema, and its bridged call runs.
+    let searched = wire_messages(&chats[2]);
+    let answer = searched.last().expect("the search's answer");
+    assert_eq!(answer["role"], "tool");
+    assert!(answer["content"].to_string().contains(LOOKUP), "{answer}");
+    let called = wire_messages(&chats[3]);
+    let result = called.last().expect("the call's answer");
+    assert!(
+        result["content"].to_string().contains(LOOKED_UP),
+        "{result}"
+    );
+    assert!(stdout(&out).contains("Done."), "{}", stdout(&out));
 }

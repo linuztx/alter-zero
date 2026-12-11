@@ -1302,7 +1302,7 @@ fn a_listing_of_the_sessions_says_on_the_row_what_it_found() {
 }
 
 #[test]
-fn a_long_command_running_in_the_group_hangs_its_ctrl_b_hint_off_the_cell() {
+fn a_long_command_running_in_the_group_shows_its_ctrl_b_hint_on_the_command_row() {
     let mut app = App::new();
     app.begin_stream();
     app.start_tool("Bash", "cargo build", Some(r#"{"command":"cargo build"}"#));
@@ -1312,8 +1312,7 @@ fn a_long_command_running_in_the_group_hangs_its_ctrl_b_hint_off_the_cell() {
         lines,
         [
             "● Running 1 shell command… (ctrl+o to expand)",
-            "  ⎿  $ cargo build (5s)",
-            "     (ctrl+b to run in background)",
+            "  ⎿  $ cargo build (5s) (ctrl+b to run in background)",
         ]
     );
     // A wait on a session already in the background stops waiting instead.
@@ -1322,8 +1321,8 @@ fn a_long_command_running_in_the_group_hangs_its_ctrl_b_hint_off_the_cell() {
     app.start_tool("BashWait", "cargo build", Some(r#"{"session_id":"b1"}"#));
     app.set_command_elapsed(Some(Duration::from_secs(5)));
     assert_eq!(
-        texts(&crate::ui::live::preview_tool_lines(&app, 80))[2],
-        "     (ctrl+b to stop waiting)"
+        texts(&crate::ui::live::preview_tool_lines(&app, 80))[1],
+        "  ⎿  $ cargo build (5s) (ctrl+b to stop waiting)"
     );
 }
 

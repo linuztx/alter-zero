@@ -15,8 +15,7 @@ Running (live, in the strip above the box):        Finished (committed to scroll
      64 bytes from … icmp_seq=7 … time=247 ms             64 bytes from … icmp_seq=1 … time=32.1 ms
      64 bytes from … icmp_seq=8 … time=332 ms             64 bytes from … icmp_seq=2 … time=71.1 ms
      64 bytes from … icmp_seq=9 … time=144 ms             … +11 lines (ctrl+o to expand)
-     +5 lines (9s · wait 2m)
-     (ctrl+b to run in background)
+     +5 lines (9s · wait 2m) (ctrl+b to run in background)
 
 ● Bash(ping -c 10 facebook.com)                     (a parallel batch's not-yet-run
   ⎿  Waiting…                                        siblings stay `⎿ Waiting…` until
@@ -226,19 +225,19 @@ under**, in every shape the running cell takes:
      20
      21
      22
-     +18 lines (22s · wait 1m 50s)             ← rows hidden above the window
-     (ctrl+b to run in background)
+     +18 lines (22s · wait 1m 50s) (ctrl+b to run in background)
 
 ● Bash(python3 -u -c "
       import time…)
   ⎿  hello world
-     (10s · wait 10m)                          ← output that fits: the clause alone
-     (ctrl+b to run in background)
+     (10s · wait 10m) (ctrl+b to run in background)
 
 ● Bash(python3 -c "import time; time.sleep(100)")
-  ⎿  Running… (10s · wait 2m)                 ← nothing printed yet
-     (ctrl+b to run in background)
+  ⎿  Running… (10s · wait 2m) (ctrl+b to run in background)
 ```
+
+The delayed Ctrl+B hint never takes a row of its own. At narrow widths the
+clock takes priority (`docs/tools/background.md` *Ctrl+B*).
 
 The wait is the model's own: `llm::tools::bash_wait_ms` reads the `wait`
 (seconds — or the old `timeout`/`timeout_ms`, milliseconds) off the call's

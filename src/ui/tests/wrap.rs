@@ -429,21 +429,20 @@ fn running_command_lines_wraps_a_long_tail_line_instead_of_clipping() {
 #[test]
 fn preview_rows_counts_a_wrapped_running_tail() {
     // Strip sizing and paint agree when the tail wraps: preview_rows
-    // counts the wrapped rows (header + windowed tail + the clock row + the
-    // Ctrl+B hint), not one row per source line.
+    // counts the wrapped rows (header + windowed tail + the clock row), not
+    // one row per source line. The Ctrl+B hint never adds a row.
     let mut app = App::new();
     // The per-call cell: a reading command collapses into the read/search
     // group's cell otherwise (docs/tools/tool-groups.md).
     app.settings_mut().verbose = true;
     app.begin_stream();
     app.start_tool("Bash", "cat log", None);
-    // Past the hint delay so the Ctrl+B hint row is part of the preview.
     app.set_command_elapsed(Some(Duration::from_secs(3)));
     app.push_tool_output(&"y".repeat(70)); // 35 content cols → 2 rows
     assert_eq!(
         preview_rows(&app, 40),
-        5,
-        "header + 2 wrapped tail rows + the clock row + the Ctrl+B hint"
+        4,
+        "header + 2 wrapped tail rows + the clock row"
     );
 }
 

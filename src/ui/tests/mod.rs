@@ -242,6 +242,7 @@ pub(super) fn stamped_history() -> Vec<HistoryItem> {
             call_id: None,
             position: None,
             run: crate::stream::ToolRun::default(),
+            via_toolcall: false,
         }),
         HistoryItem::Message(Message {
             role: Role::Assistant,
@@ -320,6 +321,7 @@ pub(super) fn tool(name: &str, args: &str, status: ToolStatus, output: &str) -> 
         call_id: None,
         position: None,
         run: crate::stream::ToolRun::default(),
+        via_toolcall: false,
     }
 }
 

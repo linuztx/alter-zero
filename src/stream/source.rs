@@ -94,6 +94,37 @@ pub trait ReplySource {
         Arc::default()
     }
 
+    /// The reminder's section naming the tools the next request leaves out
+    /// for `toolsearch` to load, kept within `budget` tokens
+    /// (`docs/tools/tool-search.md` *The listing*) — surfaced so the
+    /// boundary composes it into the reminder beside the other listings.
+    /// Empty when nothing defers, which is always for a backend that offers
+    /// no tools.
+    fn deferred_tool_listing(&self, budget: usize) -> String {
+        let _ = budget;
+        String::new()
+    }
+
+    /// Whether this backend's model loads a deferred tool itself
+    /// (`docs/tools/tool-search.md` *Per wire*): there its built-in
+    /// companions defer, so the **Tool search** row has something to decide
+    /// with no MCP server — with the tools off too, where the row waits.
+    /// `false` for a backend that never offers a tool.
+    fn loads_tools_natively(&self) -> bool {
+        false
+    }
+
+    /// Whether the tool set this backend built no longer says what its
+    /// requests send: a refusal stepped its provider down past deferring
+    /// the companions, which now ride every request whole
+    /// (`docs/tools/tool-search.md` *When a wire refuses*). The boundary
+    /// asks at the start of every turn and rebuilds the backend, so the
+    /// listing and `/context` follow. `false` for a backend that defers
+    /// nothing.
+    fn tool_split_is_stale(&self) -> bool {
+        false
+    }
+
     /// The tools a **subagent** of `agent_type` is offered — the same
     /// allowlisted set its launch builds — for the `/context` page inside its
     /// session view, beside [`agent_system_prompt`](ReplySource::agent_system_prompt).

@@ -126,7 +126,9 @@ directive) change anything; `parse_agent` reads its `model:` as `inherit`.
   recoverable error naming the tool and the type, so the agent picks another
   way in the same round. A type that excludes `Skill` loses the skills
   `<system-reminder>` with it, the tool-and-listing pairing `docs/extensions/skills.md`
-  keeps everywhere.
+  keeps everywhere. Past the window's budget the allowed MCP tools leave the
+  specs for `toolsearch` to load, as the lead's do, and the briefing names
+  them (`docs/tools/tool-search.md`).
 - **model** — `AgentModel::Named(id)` swaps `ModelConfig::model` for this run
   (same provider, base, key and temperature) and clears the thinking mode and
   the vision flag, which describe the *session's* model and not this one.
@@ -188,10 +190,13 @@ listing/tool mismatch `skills_offered` exists to prevent. The offline dummy
 scripts its agent demo rather than being offered a spec, so it sends no agent
 section and every offline context is byte-identical to before.
 
-A **subagent** gets the skills section only (`subagent_skill_reminder`, over
-`skills::listing_message`): it has no `agent` tool, so naming types to it
-would be a roster it cannot use, and no AGENTS.md section, since its
-instructions ride its system prompt. That
+A **subagent** gets the skills it may load, the secrets its tools can use,
+its servers' instructions and the MCP tools its requests leave out for
+`toolsearch`, each only when its type's `tools:` reaches them
+(`SubagentConfig::briefing_for`, over `subagent_briefing`), and no agent
+types: it has no `agent` tool, so naming types to it would be a roster it
+cannot use. It gets no AGENTS.md section either, since its instructions
+ride its system prompt. That
 briefing **leads its context**, ahead of the launch prompt, exactly as the
 lead's reminder leads its own: it is standing information about the session,
 not an answer to the task, and a roster read after the instruction it should

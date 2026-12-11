@@ -53,7 +53,7 @@ SLOW_MARKERS=(
 	"A finished task"
 	"An open task"
 	"A blockquote spanning"
-	"two source lines, both dimmed"
+	"two source lines, one bar down both"
 	"## Code"
 	"def fibonacci"
 	"The n-th Fibonacci number"

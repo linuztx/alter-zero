@@ -129,12 +129,13 @@ pub(super) fn link_url_color() -> Color {
     palette().link
 }
 
-// --- List and blockquote styling (docs/rendering/markdown.md), codex's look: every
-// bullet renders `•` whatever its source marker, a task item a ballot box,
-// an ordered item `N.` in an accent colour, renumbered from the list's start;
-// each nesting level sits `LIST_NEST_WIDTH` columns deeper and continuation
-// rows hang under the item's text. A blockquote's `>` and text render green,
-// codex's quote dress. ---
+// --- List and blockquote styling (docs/rendering/markdown.md). Lists take codex's
+// look: every bullet renders `•` whatever its source marker, a task item a
+// ballot box, an ordered item `N.` in an accent colour, renumbered from the
+// list's start; each nesting level sits `LIST_NEST_WIDTH` columns deeper and
+// continuation rows hang under the item's text. A blockquote takes Claude
+// Code's: a dim `QUOTE_BAR` down its left edge, one per level, over italic
+// text in the reply's own ink — where codex shows the source's `>` in green. ---
 /// The glyph an unordered list item renders with, at every depth (codex's
 /// `"• "`), whether the model wrote `-`, `*` or `+`.
 pub(super) const LIST_BULLET: &str = "•";
@@ -155,10 +156,24 @@ pub(super) fn list_marker_color() -> Color {
     palette().link
 }
 
-/// A blockquote's `>` marker and text — green, codex's quote dress.
-pub(super) fn quote_color() -> Color {
-    palette().success
+/// The bar a blockquote draws down its left edge, and the column of padding
+/// after it — Claude Code's quote border (`▎`, U+258E), drawn once per
+/// nesting level on every row the quote takes, the blank row between two of
+/// its paragraphs included, so it reads as one border: a block element,
+/// which most terminals draw edge to edge, so its rows join into one line.
+/// Two columns, as the source's `> ` is, so a quote wraps where it always
+/// did.
+pub(super) const QUOTE_BAR: &str = "▎ ";
+
+/// The quote bar's colour: the `dim` role a reply's table borders wear
+/// ([`table_border_color`]) — structure, not content.
+pub(super) fn quote_bar_color() -> Color {
+    tool_dim_color()
 }
+
+/// A blockquote's text: italic, over the reply's own ink — Claude Code's
+/// quote. A fenced block inside the quote stays upright.
+pub(super) const QUOTE_TEXT_MODIFIER: Modifier = Modifier::ITALIC;
 
 // Code syntax-highlight colours now come from the `highlight` module's theme
 // (syntect + two_face, Catppuccin Mocha — codex parity), baked into each
@@ -417,13 +432,13 @@ pub(super) const REASONING_PEEK_LINES: usize = 3;
 /// the stored output (the model-facing launch text) is never shown.
 pub(super) const TOOL_BACKGROUNDED: &str = "Running in the background (↓ to manage)";
 
-/// The dim live-only hint under a running command's preview cell: Ctrl+B
-/// moves it to the background. Never committed to scrollback.
+/// The dim live-only hint on a running command's last preview row (or below
+/// a foreground agent group's cell): Ctrl+B moves it to the background.
+/// Never committed to scrollback.
 pub(super) const TOOL_BACKGROUND_HINT: &str = "(ctrl+b to run in background)";
 
-/// The same hint under a running `bashwait` or `bashsend`, whose session
-/// already runs in the background: there Ctrl+B ends the wait, not the
-/// command.
+/// The same hint for a call waiting on a session or agent that already runs
+/// in the background: Ctrl+B ends the wait, not the work.
 pub(super) const TOOL_STOP_WAITING_HINT: &str = "(ctrl+b to stop waiting)";
 
 /// How long a command must have been running before its preview shows the

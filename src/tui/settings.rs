@@ -122,6 +122,9 @@ impl Session<'_> {
         // since the last turn turns it on, and with it the seeded skill that
         // drives it, which the walk withholds while the tool is not offered.
         self.models.refresh_imagegen();
+        // …and the tool split a refusal left stale, so the listing synced
+        // below says what the next request sends.
+        self.models.refresh_tool_split();
         let (mut skills, errors) = alter_zero::llm::skill::load_skills(
             &self.cwd,
             config::config_home().as_deref(),
@@ -212,6 +215,10 @@ impl Session<'_> {
             skills: !self.skill_registry.is_empty(),
             // …nor when no MCP server is declared anywhere (`docs/extensions/mcp.md`).
             mcp: self.mcp.has_servers(),
+            // Whether the model loads a deferred tool itself, which gives
+            // **Tool search** something to decide with no server
+            // (`docs/tools/tool-search.md`).
+            native_tools: self.models.backend().loads_tools_natively(),
             // …nor image generation without a ChatGPT Codex sign-in to make
             // images with (`docs/tools/imagegen.md`).
             imagegen: self.models.chatgpt_signed_in(),
@@ -339,6 +346,14 @@ impl Session<'_> {
             SettingKey::ImageGen => {
                 self.models.set_imagegen(settings.imagegen);
                 self.rescan_skills();
+            }
+            // The split rides the backend build and the listing of what it
+            // left out rides the context, so the row rebuilds, then
+            // re-renders the listing from the new tool set
+            // (docs/tools/tool-search.md).
+            SettingKey::ToolSearch => {
+                self.models.set_tool_search(settings.tool_search);
+                self.sync_listings();
             }
             // The picture geometry: republish the policy, drop the encoded
             // pictures, and rebuild so the committed ones change with it.

@@ -397,18 +397,27 @@ inside the band.
 
 ### Ctrl+B
 
-The running `bash` cell's live preview appends a dim
-`(ctrl+b to run in background)` row (live-only — never committed); the
-running `!` shell cell gets the same row. A running `bashwait` or `bashsend`
-cell gets `(ctrl+b to stop waiting)` instead: its session already runs in the
-background, so there the key ends the wait and the command keeps going. A
-`bashkill` gets no row at all, since the key does nothing to a kill
+The running `bash` or `!` shell cell appends a dim
+`(ctrl+b to run in background)` to its last preview row if it fits (live-only —
+never committed). A running `bashwait` or `bashsend` cell gets
+`(ctrl+b to stop waiting)` instead: its session already runs in the
+background, so there the key ends the wait and the command keeps going.
+`bashkill` shows no hint because the key does nothing to a kill
 (`ui::tool::ctrl_b_hint` picks which). The hint is **delayed**,
 Claude-Code-style: it appears only once the command has been running for
-`ui::TOOL_BACKGROUND_HINT_DELAY` (3s), so a command that finishes right away
-never flashes it (it isn't needed for a fast command). The gate is the
-command's **own** elapsed — `App::background_hint_elapsed`, boundary-injected each
-frame from `StatusClocks::command_start` (the `set_status_times` pattern): a
+`ui::TOOL_BACKGROUND_HINT_DELAY` (3s). A foreground agent launched as a group
+keeps its hint under the agent cell or tree.
+
+A due draw can see `sleep 3` still running just before its exit event reaches
+the loop. The hint used to add a row for that one frame and remove it in the
+next, jolting the composer even though both frames painted atomically. Keeping
+the hint on an existing row avoids the height change without delaying the key
+or reserving a blank row. If the hint doesn't fit, the command or clock takes
+priority and the `?` shortcuts band still lists the key.
+
+The gate is the command's **own** elapsed — `App::background_hint_elapsed`,
+boundary-injected each frame from `StatusClocks::command_start`
+(the `set_status_times` pattern): a
 model `bash` call's clock starts at its `ToolStart`, a `!` shell run's in
 `run_shell`, cleared at the command's resolution and each turn start. Turn
 elapsed won't do — a model tool can start deep into a turn. The same clock

@@ -32,6 +32,7 @@ const EXAMPLES: &[&str] = &[
     "demo the todo tool and finish every task",
     "demo the todo tool i want to see how it works",
     "load a skill for me",
+    "show me tool search",
     "refresh the package databases with pacman",
     "run some shell commands",
     "run an interactive installer",
@@ -827,6 +828,44 @@ fn the_finished_twin_ends_with_every_task_ticked() {
         last.running_form(),
         None,
         "nothing is in progress, so the spinner keeps the turn's own verb"
+    );
+}
+
+#[test]
+fn the_tool_search_demo_loads_deferred_tools_through_the_real_search() {
+    // docs/tools/tool-search.md: the `ToolSearch` cell over the line the
+    // search writes, and the schemas the model reads behind it, both from
+    // `run_tool_search` over a demo catalog, so the demo can never show a
+    // cell the live tool wouldn't (docs/testing/dummy-backend.md).
+    let scenario = SCENARIOS
+        .iter()
+        .find(|s| s.name == "tool-search")
+        .expect("the tool search demo is registered");
+    let Play::Script(script) = scenario.play else {
+        panic!("the tool search demo is a script");
+    };
+    let events = script(&Cue::new("show me tool search", 0));
+    let started: Vec<(&str, &str)> = events
+        .iter()
+        .filter_map(|e| match e {
+            StreamEvent::ToolStart { name, args, .. } => Some((name.as_str(), args.as_str())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(started, [("ToolSearch", "github issue")]);
+    let (display, result) = events
+        .iter()
+        .find_map(|e| match e {
+            StreamEvent::ToolAnswered {
+                display, result, ..
+            } => Some((display.as_str(), result.as_str())),
+            _ => None,
+        })
+        .expect("the search is answered");
+    assert_eq!(display, "Loaded 2 tools: create_issue, get_issue");
+    assert!(
+        result.contains("<function>") && result.contains("mcp__github__get_issue"),
+        "{result}"
     );
 }
 

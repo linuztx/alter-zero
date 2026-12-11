@@ -838,12 +838,11 @@ fn preview_rows_counts_the_running_backend_tool_cell() {
         "a streaming reply previews one row"
     );
     app.start_tool("Bash", "sleep 1", None);
-    // Past the hint delay so the Ctrl+B hint row is part of the preview.
     app.set_command_elapsed(Some(Duration::from_secs(3)));
     assert_eq!(
         preview_rows(&app, 40),
-        3,
-        "a running backend tool previews header + ⎿ Running… + the Ctrl+B hint"
+        2,
+        "a running backend tool previews header + ⎿ Running…"
     );
 }
 
@@ -871,6 +870,7 @@ fn a_rejected_cell_shows_the_amended_instructions_and_never_the_model_text() {
         call_id: None,
         position: None,
         run: crate::stream::ToolRun::default(),
+        via_toolcall: false,
     };
     for lines in [
         tool_lines(&tool, 80, &PathDisplay::VERBATIM),
@@ -923,6 +923,7 @@ fn a_backgrounded_tool_cell_shows_the_fixed_row_not_its_output() {
         call_id: None,
         position: None,
         run: crate::stream::ToolRun::default(),
+        via_toolcall: false,
     };
     for lines in [
         tool_lines(&tool, 60, &PathDisplay::VERBATIM),
@@ -966,6 +967,7 @@ fn a_backgrounded_shell_cell_is_the_headerless_fixed_row() {
         call_id: None,
         position: None,
         run: crate::stream::ToolRun::default(),
+        via_toolcall: false,
     };
     let texts: Vec<String> = tool_lines(&tool, 60, &PathDisplay::VERBATIM)
         .iter()

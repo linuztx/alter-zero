@@ -38,7 +38,7 @@ pub(super) struct Palette {
     pub text_muted: Color,
     /// The dim everything secondary wears: the `⎿` corners and placeholders,
     /// the footer, the hints, the counters, a waiting or resting-running
-    /// bullet, the timestamps.
+    /// bullet, the timestamps, a reply's table borders and quote bar.
     pub dim: Color,
     /// The composer box's rules and every framed view's.
     pub border: Color,
@@ -64,7 +64,7 @@ pub(super) struct Palette {
     pub link: Color,
     /// Success: the finished tool bullet, a diff's `+`, the active model's
     /// ✓, a completed task, a background notice that went well, the path in
-    /// the footer and the banner — and a reply's blockquotes, codex's green.
+    /// the footer and the banner.
     pub success: Color,
     /// Failure: the error bullet, a failed tool, a diff's `-`, the `!` shell
     /// mode's red, the footer's `master` mode and a context gauge past the

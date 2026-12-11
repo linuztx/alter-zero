@@ -1734,6 +1734,12 @@ pub fn display_name(name: &str) -> String {
         crate::llm::imagegen::IMAGEGEN_TOOL_NAME => {
             crate::llm::imagegen::IMAGEGEN_TOOL_DISPLAY.to_string()
         }
+        crate::llm::tool_search::TOOL_SEARCH_TOOL_NAME => {
+            crate::llm::tool_search::TOOL_SEARCH_TOOL_DISPLAY.to_string()
+        }
+        crate::llm::tool_search::TOOL_CALL_TOOL_NAME => {
+            crate::llm::tool_search::TOOL_CALL_TOOL_DISPLAY.to_string()
+        }
         BASH_SEND_TOOL => BASH_SEND_DISPLAY.to_string(),
         BASH_WAIT_TOOL => BASH_WAIT_DISPLAY.to_string(),
         BASH_KILL_TOOL => BASH_KILL_DISPLAY.to_string(),
@@ -1851,6 +1857,9 @@ pub fn summarize_call(name: &str, arguments: &str) -> String {
         // `● ImageGen(a red fox at dawn)` — the prompt, on one line
         // (`docs/tools/imagegen.md`).
         crate::llm::imagegen::IMAGEGEN_TOOL_NAME => field("prompt"),
+        // `● ToolSearch(github pull request)` — the query, the skill
+        // header's shape (`docs/tools/tool-search.md`).
+        crate::llm::tool_search::TOOL_SEARCH_TOOL_NAME => field("query"),
         // The task tools' headers (Ctrl+O only — inline they render nothing,
         // docs/tools/task-tools.md): a create shows its subject, a get/update the
         // `#id` (an update's status change appended — `#1 → completed`), a
@@ -3607,6 +3616,26 @@ mod tests {
             params["properties"].as_object().map(serde_json::Map::len),
             Some(1),
             "`skill` is the only parameter: {params}"
+        );
+    }
+
+    #[test]
+    fn the_tool_search_headers_name_their_tools_and_a_search_its_query() {
+        // `● ToolSearch(github pull request)`, CamelCase like the task tools,
+        // and each display name lowercases back to its wire name
+        // (`context::wire_tool_name`, docs/tools/tool-search.md).
+        let search = crate::llm::tool_search::TOOL_SEARCH_TOOL_NAME;
+        let call = crate::llm::tool_search::TOOL_CALL_TOOL_NAME;
+        assert_eq!(display_name(search), "ToolSearch");
+        assert_eq!(display_name(call), "ToolCall");
+        assert_eq!(display_name(search).to_ascii_lowercase(), search);
+        assert_eq!(display_name(call).to_ascii_lowercase(), call);
+        assert_eq!(
+            summarize_call(
+                search,
+                r#"{"query": "github pull request", "max_results": 3}"#
+            ),
+            "github pull request"
         );
     }
 

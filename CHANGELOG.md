@@ -14,6 +14,28 @@ release heading when a version is cut.
 
 ### Added
 
+- **Big MCP servers no longer fill every request.** When your MCP servers'
+  tool descriptions add up to more than 5% of the model's context window, or
+  10,000 tokens if that is less, they stay out of the requests: the model
+  sees each tool's name, grouped by server, and loads the few a task needs
+  with one `toolsearch` call before calling them. With 133 tools that takes a
+  request from about 22,000 tokens to about 4,300. A call that skips the
+  search and leaves out an argument gets the tool's description back, and
+  one that misspells a name gets the nearest names, so the next try fixes it;
+  neither you nor auto mode's reviewer is asked about a call that can't run.
+  On Anthropic's API with Claude 4.5 and later, and on OpenAI's Responses API
+  or a ChatGPT sign-in with GPT-5.4 and later, the provider loads the tools
+  itself and the model calls them directly; if the provider refuses that, the
+  session falls back to the plain way and keeps going. There the
+  built-in tools that only matter once another tool has run (`bashsend`
+  after `bash`, `agentoutput` after `agent`, `imagegen` after its skill, and
+  the like) also stay out until a result calls for them, about 900 tokens
+  off every request even with no MCP server. Approval prompts, hooks and the
+  transcript still see the real tool, and `/context` counts the names, the
+  servers' under **MCP tools** and the built-in ones under **System tools**
+  (`docs/tools/tool-search.md`). **Tool search** in `/settings`, or
+  `ALTER_ZERO_TOOL_SEARCH`, sets it to `on` for every server or `off` for
+  none. Type *show me tool search* in the offline demo to watch a search.
 - **Alter Zero runs natively on Windows ARM64.** Releases include an ARM64 ZIP
   alongside x64. The same PowerShell installer chooses the native build even
   if you run it from an emulated shell.
@@ -61,6 +83,20 @@ release heading when a version is cut.
   as well. npm, the AUR packages, `cargo install` and an archive or ZIP you
   unpack yourself still install `alter-zero` alone; the installation guide
   shows how to add `az` there yourself (`docs/guides/installation.md`).
+- **Ask Alter Zero about itself.** A new built-in skill, `alter-zero`, gives
+  the agent what it knows about the app it runs in: who makes it, where its
+  code and docs are, its commands, keys, options and files, and how to get
+  help or support the project, with the Discord, GitHub Sponsors and Ko-fi
+  links and the BTC, ETH and SOL addresses `/donate` shows. Ask how to resume
+  a conversation or which key cycles the permission mode, and it answers from
+  the guides of the version you run rather than from memory; ask how to
+  update, and it first checks how your copy was installed. Ask it to report a
+  bug and it gathers your version, OS and terminal, looks for an existing
+  issue and drafts one, then gives you a link that opens GitHub's form filled
+  in, for you to check and submit. It files nothing itself unless you ask, a
+  headless run prints the draft and the link, and a security problem goes to
+  the maintainer privately. `$alter-zero` loads it by name, and `/skills`
+  turns it off.
 - **The banner mascot makes an entrance.** When you open Alter Zero, the
   mascot arrives in its own way before it greets you. The crest rolls in as
   an egg, which cracks, and bursts out of it in a flash. The bloom pops like
@@ -151,8 +187,22 @@ release heading when a version is cut.
   already did, including through a link to the command an npm install
   puts on your `PATH`. On Windows the name leaves off `.exe`. `--version`
   still prints `alter-zero` and the version (`docs/cli/cli.md`).
+- **A quote in a reply has a bar down its left edge.** A reply that quoted
+  something with `>` showed the `>` on every row, in green over green text.
+  Now a dim `▎` bar runs down the quote's left edge, through the blank line
+  between two of its paragraphs, with one bar for each level when quotes
+  nest, and the quote's text is in italic in the reply's own colour, with
+  any emphasis in it set upright so it still stands out. A list, heading or
+  code block inside a quote keeps its own look, and nothing moves: the bar
+  takes the two columns `> ` did. `/copy` still copies the quote as
+  markdown, `>` and all, while `/export` saves it as the screen shows it
+  (`docs/rendering/markdown.md`).
 
 ### Fixed
+
+- **The composer no longer jumps when a command like `sleep 3` finishes.**
+  The delayed Ctrl+B hint shares the command's existing row when it fits,
+  instead of briefly adding a row just as the command exits.
 
 - **The exit hint resumes in the directory the session ran in.** After a
   `-C` launch or a `/worktree` switch, the `Resume this session with:`
@@ -178,6 +228,10 @@ release heading when a version is cut.
 - **`update` replaces the binary a link points to.** On macOS, run through
   a link in another directory, such as an `az` you linked by hand, it
   installed the release beside the link instead of over the binary.
+
+- **Emphasis shows in a small heading.** A `###` to `######` heading in a
+  reply is set in italic, so `*emphasis*` inside one looked like the rest of
+  the heading. It now stands upright there.
 
 ## [0.22.0] - 2026-12-07
 

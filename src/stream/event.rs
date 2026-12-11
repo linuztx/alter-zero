@@ -22,6 +22,10 @@ pub struct RoundCall {
     pub id: String,
     pub name: String,
     pub arguments: String,
+    /// Whether the model made the call through `toolcall`
+    /// (`docs/tools/tool-search.md`): `name` and `arguments` are then the call
+    /// it wrapped, and its record replays it wrapped again.
+    pub via_toolcall: bool,
 }
 
 /// One streamed piece of a tool call the model is still **generating** — the

@@ -56,11 +56,13 @@ pub mod task;
 pub mod thinking;
 pub mod thread_title;
 mod tool_arguments;
+pub mod tool_search;
 pub mod tools;
 pub mod usage;
 mod wire_history;
 pub mod xai;
 
+use std::borrow::Cow;
 use std::time::Duration;
 
 pub use crate::images::AttachmentUrl;
@@ -141,6 +143,25 @@ impl ToolCallSpec {
 pub enum MessageContent {
     Text(MessageText),
     Parts(Vec<ContentPart>),
+}
+
+/// A message's text, with any image parts dropped — what a tool result and
+/// an assistant echo carry on a wire that takes no picture there. Borrowed
+/// when the content is one string, joined (and so owned) when it is parts.
+pub(crate) fn flatten_text(content: &MessageContent) -> Cow<'_, str> {
+    match content {
+        MessageContent::Text(text) => Cow::Borrowed(text.as_str()),
+        MessageContent::Parts(parts) => Cow::Owned(
+            parts
+                .iter()
+                .filter_map(|part| match part {
+                    ContentPart::Text { text, .. } => Some(text.as_str()),
+                    ContentPart::ImageUrl { .. } => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
+        ),
+    }
 }
 
 /// One element of a multimodal content array — OpenAI's

@@ -40,13 +40,15 @@ started() { find "$MCP_DIR" -name 'started.*' | wc -l | tr -d ' '; }
 stopped() { [ -n "$(find "$MCP_DIR" -name 'stopped.*')" ]; }
 
 # Open /settings narrowed to the MCP row, cycle it with Space and read the
-# toast; the menu stays open over the row.
+# toast; the menu stays open over the row. `/mcp` is in its description
+# alone: `mcp` would match the Tool search row too, which names the MCP
+# tools, and a query can't hold a space, the menu's cycle key.
 cycle_mcp_row() {
 	local sess="$1" want="$2"
 	submit "$sess" "/settings"
 	wait_for 5 "$sess" -F "Type to search" || fail "/settings did not open"
-	type_text "$sess" "mcp"
-	wait_for 5 "$sess" -F "(1/1)" || fail "typing 'mcp' did not narrow /settings to its row"
+	type_text "$sess" "/mcp"
+	wait_for 5 "$sess" -F "(1/1)" || fail "typing '/mcp' did not narrow /settings to its row"
 	keys "$sess" Space
 	wait_for 5 "$sess" -F "MCP: $want" || fail "no 'MCP: $want' toast after Space"
 }
@@ -144,7 +146,7 @@ launched="$(started)"
 launch "$S152" 100 36 "env ALTER_ZERO_MCP=0 $CFG_ENV_NOHIST ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS $BIN"
 submit "$S152" "/settings"
 wait_for 5 "$S152" -F "Type to search" || fail "/settings did not open"
-type_text "$S152" "mcp"
+type_text "$S152" "/mcp"
 env_row="$(wait_pane 5 "$S152" -F "(1/1)")"
 dump "/settings under ALTER_ZERO_MCP=0" "$env_row"
 expect_has "$env_row" -E "MCP +false" "ALTER_ZERO_MCP=0 did not seed the MCP row off"

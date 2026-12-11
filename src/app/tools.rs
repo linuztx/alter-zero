@@ -19,15 +19,17 @@ pub const INTERRUPT_TOOL_OUTPUT: &str = "Interrupted by user";
 pub const ERROR_TOOL_OUTPUT: &str = "Interrupted by a backend error";
 
 /// A call's wire identity as a batch announcement stamps it — the provider's
-/// id, the call's position in its round and the model's verbatim arguments —
-/// all `None` for a batch no round announced. Named fields rather than a
-/// tuple: the id and the arguments are both `Option<String>`, and a swap
-/// between them would still compile.
+/// id, the call's position in its round, the model's verbatim arguments and
+/// whether they came wrapped in a `toolcall` — `None` and `false` for a batch
+/// no round announced. Named fields rather than a tuple: the id and the
+/// arguments are both `Option<String>`, and a swap between them would still
+/// compile.
 #[derive(Debug, Clone, Default)]
 struct Identity {
     call_id: Option<String>,
     position: Option<usize>,
     arguments: Option<String>,
+    via_toolcall: bool,
 }
 
 /// A tool round as the backend announced it ([`StreamEvent::RoundCalls`]):
@@ -44,6 +46,15 @@ pub(crate) struct OpenRound {
     tasks_taken: usize,
 }
 
+/// Whether a round's call gets a cell: everything but a task call (no cell
+/// anywhere, `docs/tools/task-tools.md`) and an agent launch (its own group
+/// cell, `docs/agents/agent-tool.md`). The calls that do are what a batch
+/// announcement lists, in the model's order — the main view's rule and a
+/// subagent view's (`crate::agents::AgentRun`).
+pub(crate) fn has_cell(call: &RoundCall) -> bool {
+    !crate::tasks::is_task_tool(&call.name) && call.name != crate::llm::tools::AGENT_TOOL_NAME
+}
+
 impl OpenRound {
     /// The next task call of the round, in the model's order — task calls
     /// resolve through their own events, one per call, in that order
@@ -58,16 +69,14 @@ impl OpenRound {
             .nth(index)
     }
 
-    /// The round's calls that get a cell — everything but a task call (no
-    /// cell anywhere, `docs/tools/task-tools.md`) and an agent launch (its own
-    /// group cell, `docs/agents/agent-tool.md`) — in the model's order, which is
-    /// the order the batch announcement lists them in, each with its
-    /// position in the round.
+    /// The round's calls that get a cell ([`has_cell`]) in the model's order,
+    /// which is the order the batch announcement lists them in, each with
+    /// its position in the round.
     fn visible(&self) -> impl Iterator<Item = (usize, &RoundCall)> {
-        self.calls.iter().enumerate().filter(|(_, call)| {
-            !crate::tasks::is_task_tool(&call.name)
-                && call.name != crate::llm::tools::AGENT_TOOL_NAME
-        })
+        self.calls
+            .iter()
+            .enumerate()
+            .filter(|(_, call)| has_cell(call))
     }
 
     /// Where the call `id` sits in the round — how a subagent launch, which
@@ -135,6 +144,7 @@ impl App {
                             call_id: Some(call.id.clone()),
                             position: Some(*position),
                             arguments: Some(call.arguments.clone()),
+                            via_toolcall: call.via_toolcall,
                         })
                         .collect()
                 } else {
@@ -175,6 +185,7 @@ impl App {
                 call_id: identity.call_id,
                 position: identity.position,
                 run: crate::stream::ToolRun::default(),
+                via_toolcall: identity.via_toolcall,
             })
             .collect();
     }
@@ -244,6 +255,7 @@ impl App {
             call_id: None,
             position: None,
             run: crate::stream::ToolRun::default(),
+            via_toolcall: false,
         });
     }
 
@@ -931,6 +943,14 @@ pub struct ToolCall {
     /// `[bash, agent, read]` records as `[agent, bash, read]`
     /// (`docs/llm/prompt-caching.md`). `None` wherever `call_id` is.
     pub position: Option<usize>,
+    /// Whether the model made this call through `toolcall`, the generic
+    /// wires' entry to a deferred tool (`docs/tools/tool-search.md`): the
+    /// record holds the call it wrapped, and the replay wraps it again, so
+    /// the request says what the provider saw. Stamped from the round by its
+    /// batch announcement ([`App::start_tool_batch`], and a subagent view's
+    /// [`AgentRun`](crate::agents::AgentRun)); on the rollout's `tool` line
+    /// only when set.
+    pub via_toolcall: bool,
     /// How the call ran — its exit code, how long it ran, and why it failed
     /// (`docs/sessions/rollout-records.md`). Stated by the event that resolved it
     /// ([`App::set_tool_run`]), or stamped here when the app resolves the

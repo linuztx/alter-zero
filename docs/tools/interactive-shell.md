@@ -1211,9 +1211,9 @@ name one by its wire name (`bashsend`) or by the name its cell shows
   (it keeps running, the model is told its id); on a `bashsend` or
   `bashwait` call it ends the *wait* — the session was already in the
   background — and the model is told the user moved on. The cell's hint says
-  which: `(ctrl+b to run in background)` under a launch,
-  `(ctrl+b to stop waiting)` under a wait, and nothing under a `bashkill`,
-  which the key does not reach.
+  which when there is room on its last row: `(ctrl+b to run in background)`
+  for a launch, `(ctrl+b to stop waiting)` for a wait, and nothing for a
+  `bashkill`, which the key does not reach.
 - The ↓ manager's details page shows a TTY shell's current screen.
 
 ## Offline demo and tests

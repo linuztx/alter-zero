@@ -171,9 +171,9 @@ rides the command's last row while it fits there, and moves to a row of its
 own under the command when it does not. The clock is the command's own
 (`App::command_elapsed`) and rides only its own value: while the row is still
 showing an earlier call, it shows no clock at all. A command running long
-enough for Ctrl+B keeps that hint too, hung off the group's cell — or, under
-a `bashwait` or `bashsend`, whose session already runs in the background,
-`(ctrl+b to stop waiting)`. A running `bashwait` and `bashsend` wear the
+enough for Ctrl+B shows that hint on the group's last row if it fits. For
+`bashwait` or `bashsend`, whose session already runs in the background, the hint
+reads `(ctrl+b to stop waiting)`. A running `bashwait` and `bashsend` wear the
 clock like a command: they stream their session's output the same way.
 
 Once a shell command or a session step has resolved, the same slot says how

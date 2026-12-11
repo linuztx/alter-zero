@@ -46,9 +46,8 @@ fn render_live_tails_a_running_bash_tool_with_its_streamed_output() {
 fn a_silent_running_command_shows_its_clock_and_timeout_live() {
     // The reported ask, third shape: a command that has printed nothing
     // shows how long it has run and how long it may on its Running row —
-    // `⎿ Running… (10s · wait 2m)` — with the delayed Ctrl+B hint under
-    // it, instead of a bare `⎿ Running…` that said nothing for as long as
-    // the command took (docs/tools/tool-streaming.md).
+    // `⎿ Running… (10s · wait 2m)` with the delayed Ctrl+B hint on the
+    // same row, instead of a bare `⎿ Running…` (docs/tools/tool-streaming.md).
     let mut app = verbose_app();
     app.begin_stream();
     let command = r#"python3 -c "import time; time.sleep(100)""#;
@@ -63,11 +62,10 @@ fn a_silent_running_command_shows_its_clock_and_timeout_live() {
         preview,
         [
             format!("● Bash({command})"),
-            "  ⎿  Running… (10s · wait 2m)".to_string(),
-            "     (ctrl+b to run in background)".to_string(),
+            "  ⎿  Running… (10s · wait 2m) (ctrl+b to run in background)".to_string(),
         ]
     );
-    // The strip is sized off the same walk, so the row it gained is reserved.
+    // The strip is sized off the same walk; the hint needs no extra row.
     assert_eq!(usize::from(preview_rows(&app, 80)), preview.len());
 }
 
@@ -114,8 +112,7 @@ fn a_running_command_whose_output_fits_shows_the_clock_row_under_it() {
         preview[1..],
         [
             "  ⎿  hello world",
-            "     (10s · wait 10m)",
-            "     (ctrl+b to run in background)",
+            "     (10s · wait 10m) (ctrl+b to run in background)",
         ],
         "{preview:?}"
     );
@@ -154,7 +151,7 @@ fn the_running_tails_footer_counts_from_the_commands_own_start() {
     };
     assert_eq!(
         footer(&app),
-        "+5 lines (9s · wait 2m)",
+        "+5 lines (9s · wait 2m) (ctrl+b to run in background)",
         "the command's own runtime, never the turn's 60s"
     );
     // A clock to *display*, not the Ctrl+B hint's gate: a composer-replacing
@@ -408,14 +405,12 @@ fn preview_shows_the_whole_parallel_batch_running_plus_waiting() {
             .collect();
     app.start_tool_batch(&batch);
     app.start_tool("Bash", "ping google.com", None); // the front call → Running
-    // Past the hint delay so the running cell's Ctrl+B hint row shows.
     app.set_command_elapsed(Some(Duration::from_secs(3)));
-    // Three 2-row cells (header + peek) with two blank separators, plus
-    // the running cell's Ctrl+B hint row = 9 rows.
+    // Three 2-row cells (header + peek) with two blank separators.
     assert_eq!(
         preview_rows(&app, 40),
-        9,
-        "the whole batch (3 cells + 2 gaps + the running cell's hint) is previewed"
+        8,
+        "the whole batch (3 cells + 2 gaps) is previewed"
     );
     let pv = preview_rows(&app, 40);
     let h = live_height(&app.input, 40, 30, true, pv, 0, 0, 0, 0, 0, 0);
@@ -651,7 +646,7 @@ fn the_running_shell_preview_is_the_flush_running_peek() {
     render_live(buf.area, &mut buf, &app);
     assert_eq!(
         row(&buf, 0, 60).trim_end(),
-        "  ⎿  Running… (5s)",
+        "  ⎿  Running… (5s) (ctrl+b to run in background)",
         "the strip preview is the cell's running peek with its elapsed, flush \
          under the committed `! sleep 5` header just above the live region"
     );
@@ -789,18 +784,16 @@ fn cursor_position_stays_in_the_live_region_when_the_box_collapses() {
 
 #[test]
 fn the_running_preview_hints_ctrl_b_but_the_committed_cell_does_not() {
-    // The hint is live-only: the preview renderer appends it under the
+    // The hint is live-only: the preview renderer appends it to the
     // running cell; the committed `tool_lines` never carry it. The hint
     // waits a few seconds (see below), so inject an elapsed past the delay.
     let mut app = App::new();
     app.begin_stream();
     app.start_tool("Bash", "ping google.com -c 50", None);
     app.set_command_elapsed(Some(Duration::from_secs(5)));
-    let preview: Vec<String> = preview_tool_lines(&app, 60).iter().map(plain).collect();
+    let preview: Vec<String> = preview_tool_lines(&app, 80).iter().map(plain).collect();
     assert!(
-        preview
-            .iter()
-            .any(|l| l.trim() == "(ctrl+b to run in background)"),
+        preview.iter().any(|l| l.ends_with(TOOL_BACKGROUND_HINT)),
         "the running preview hints Ctrl+B: {preview:?}"
     );
     let committed: Vec<String> =
@@ -815,6 +808,56 @@ fn the_running_preview_hints_ctrl_b_but_the_committed_cell_does_not() {
 }
 
 #[test]
+fn the_ctrl_b_hint_does_not_move_the_composer_as_a_silent_command_finishes() {
+    // `sleep 3` can be drawn just as Ctrl+B becomes eligible, before ToolEnd
+    // reaches the loop. That frame must not grow the strip for one tick.
+    for (mut app, shell) in [
+        (App::new(), false),
+        (verbose_app(), false),
+        (App::new(), true),
+    ] {
+        if shell {
+            app.begin_shell("sleep 3");
+        } else {
+            app.begin_stream();
+            app.start_tool(
+                "Bash",
+                "sleep 3",
+                Some(r#"{"command":"sleep 3","description":"Run sleep for three seconds"}"#),
+            );
+        }
+        for width in [30, 100] {
+            let shows_hint = |app: &App| {
+                preview_tool_lines(app, width)
+                    .iter()
+                    .any(|line| plain(line).contains(TOOL_BACKGROUND_HINT))
+            };
+            app.set_command_elapsed(Some(Duration::from_millis(2999)));
+            let before = preview_rows(&app, width);
+            assert!(!shows_hint(&app));
+
+            app.set_command_elapsed(Some(Duration::from_secs(3)));
+            assert_eq!(
+                preview_rows(&app, width),
+                before,
+                "Ctrl+B must not add a preview row at width {width}"
+            );
+            assert_eq!(shows_hint(&app), width == 100, "at width {width}");
+            assert!(preview_tool_lines(&app, width).iter().all(|line| {
+                !plain(line).contains(TOOL_BACKGROUND_HINT) || line.width() <= usize::from(width)
+            }));
+        }
+        assert!(app.end_tool("Exit code: 0\n(no output)", true).is_some());
+        let _ = app.place_resolved_tool();
+        assert!(
+            preview_tool_lines(&app, 100)
+                .iter()
+                .all(|line| !plain(line).contains(TOOL_BACKGROUND_HINT))
+        );
+    }
+}
+
+#[test]
 fn the_ctrl_b_hint_waits_a_few_seconds_before_showing() {
     // Like Claude Code: a command that finishes right away never shows the
     // Ctrl+B hint (it isn't needed) — the hint appears only once the
@@ -825,10 +868,10 @@ fn the_ctrl_b_hint_waits_a_few_seconds_before_showing() {
     app.begin_stream();
     app.start_tool("Bash", "ping google.com -c 50", None);
     let shows_hint = |app: &App| {
-        preview_tool_lines(app, 60)
+        preview_tool_lines(app, 80)
             .iter()
             .map(plain)
-            .any(|l| l.trim() == TOOL_BACKGROUND_HINT)
+            .any(|l| l.ends_with(TOOL_BACKGROUND_HINT))
     };
 
     // Freshly started — no elapsed injected yet: no hint.
@@ -858,7 +901,7 @@ fn a_running_shell_only_hints_ctrl_b_after_the_delay() {
         preview_tool_lines(app, 60)
             .iter()
             .map(plain)
-            .any(|l| l.trim() == TOOL_BACKGROUND_HINT)
+            .any(|l| l.ends_with(TOOL_BACKGROUND_HINT))
     };
     app.set_command_elapsed(Some(Duration::from_secs(1)));
     assert!(!shows_hint(&app), "a fast `!` command shows no hint");
@@ -880,11 +923,10 @@ fn a_wait_on_a_session_hints_that_ctrl_b_stops_waiting() {
         app.begin_stream();
         app.start_tool(name, "gh run watch 36209800650", None);
         app.set_command_elapsed(Some(TOOL_BACKGROUND_HINT_DELAY));
-        preview_tool_lines(&app, 60)
+        preview_tool_lines(&app, 100)
             .iter()
             .map(plain)
-            .filter(|l| l.contains("ctrl+b"))
-            .map(|l| l.trim().to_string())
+            .filter_map(|line| line.find("(ctrl+b").map(|start| line[start..].to_owned()))
             .collect::<Vec<_>>()
     };
     assert_eq!(hints("Bash"), ["(ctrl+b to run in background)"]);

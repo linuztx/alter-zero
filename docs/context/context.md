@@ -32,9 +32,13 @@ session's `<system-reminder>` leads it — one block (`reminder::reminder_messag
 `docs/context/project-doc.md`) composed *at derivation* from the two sections `App`
 holds: the project's AGENTS.md instructions (`App::user_instructions`,
 `project_doc::instructions_section`), then the skills it can load, the
-subagent types it can launch and the secrets its tools can use by placeholder
-(`App::listings`, `subagents::listing_sections` + `secrets::secret_section`,
-`docs/extensions/skills.md`, `docs/agents/subagents.md`, `docs/slash-commands/secrets.md`);
+subagent types it can launch, the secrets its tools can use by placeholder,
+the MCP servers' instructions and the tools the request leaves out for
+`toolsearch` to load (`App::listings`, `subagents::listing_sections` +
+`secrets::secret_section` + `mcp::instructions_section` +
+`tool_search::listing`, `docs/extensions/skills.md`,
+`docs/agents/subagents.md`, `docs/slash-commands/secrets.md`,
+`docs/tools/tool-search.md`, `docs/extensions/mcp.md`);
 `context_messages_with(instructions,
 &app.history)` is the instructions-only case the tools-free `/compact` turn
 sends, and `context_messages_behind(fragment, &app.history)` takes an
@@ -116,7 +120,11 @@ stays consistent within the request; it is a round of its own. The replayed
 alongside the one-line header summary (`● Write(a.py)`) every call records the
 raw JSON it was made with (`ToolCall::arguments`, carried on
 `StreamEvent::ToolStart`, round-tripped through the rollout), and
-`reconstruct_arguments` returns it whenever it parses as an object.
+`reconstruct_arguments` returns it whenever it parses as an object. A call
+the model made through `toolcall` is recorded as the call it wrapped, marked
+`ToolCall::via_toolcall`, and replays as that wrapper again, in the
+canonical form the agent loop sent back in its turn
+(`docs/tools/tool-search.md`).
 
 That used to be a *reconstruction* from the summary — `{"command": …}` for
 `bash`, `{"file_path": …}` for the file tools — which is lossy in a way that

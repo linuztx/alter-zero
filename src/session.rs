@@ -684,6 +684,13 @@ struct ToolRecord {
     batch: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     position: Option<usize>,
+    /// Whether the model made the call through `toolcall`
+    /// ([`crate::app::ToolCall::via_toolcall`], `docs/tools/tool-search.md`),
+    /// so a resumed session's replay wraps it again. Written only when set,
+    /// so every other line keeps its shape and an older one reads as a
+    /// direct call.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    via_toolcall: bool,
 }
 
 /// A [`BackgroundNotice`] on disk — a background shell's completion notice
@@ -917,6 +924,7 @@ fn item_record(item: &HistoryItem) -> ItemRecord {
             batch: tool.batch,
             call_id: tool.call_id.clone(),
             position: tool.position,
+            via_toolcall: tool.via_toolcall,
         }),
         HistoryItem::Summary(summary) => ItemRecord::Summary(SummaryRecord {
             verb: summary.verb.to_string(),
@@ -1598,6 +1606,7 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
                     .as_deref()
                     .and_then(crate::stream::ToolErrorKind::from_wire),
             },
+            via_toolcall: tool.via_toolcall,
         })),
         ItemRecord::Summary(summary) => items.push(HistoryItem::Summary(TurnSummary {
             verb: done_verb(&summary.verb),
@@ -2266,6 +2275,7 @@ mod tests {
             call_id: Some("call_provider_1".into()),
             position: Some(2),
             run: crate::stream::ToolRun::default(),
+            via_toolcall: false,
         });
         let task = HistoryItem::TaskCall(crate::app::TaskCallRecord {
             name: "TaskUpdate".into(),
@@ -2306,6 +2316,42 @@ mod tests {
             let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&item))).expect("parses");
             assert_eq!(parsed, vec![item]);
         }
+    }
+
+    #[test]
+    fn a_call_made_through_toolcall_says_so_on_its_line_and_only_then() {
+        // The replay wraps such a call again (docs/tools/tool-search.md), so
+        // the flag survives a `/resume`; every other call keeps its line's
+        // shape, and a line from before the field reads as a direct call.
+        let call = |via_toolcall| ToolCall {
+            name: "github - get_issue (MCP)".into(),
+            args: "id: 7".into(),
+            status: ToolStatus::Ok,
+            output: "issue 7".into(),
+            timestamp: "t".into(),
+            shell: false,
+            truncated: false,
+            context_output: None,
+            arguments: Some(r#"{"id":"7"}"#.into()),
+            approval_note: None,
+            batch: Some(1),
+            call_id: Some("call_provider_1".into()),
+            position: Some(0),
+            run: crate::stream::ToolRun::default(),
+            via_toolcall,
+        };
+        let wrapped = HistoryItem::Tool(call(true));
+        let value: serde_json::Value =
+            serde_json::from_str(&item_line(&wrapped, "t")).expect("valid JSON");
+        assert_eq!(value["payload"]["via_toolcall"], true);
+        let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&wrapped))).expect("parses");
+        assert_eq!(parsed, vec![wrapped]);
+        let direct = HistoryItem::Tool(call(false));
+        let value: serde_json::Value =
+            serde_json::from_str(&item_line(&direct, "t")).expect("valid JSON");
+        assert!(value["payload"].get("via_toolcall").is_none(), "{value}");
+        let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&direct))).expect("parses");
+        assert_eq!(parsed, vec![direct]);
     }
 
     #[test]
@@ -2550,6 +2596,7 @@ mod tests {
                 call_id: None,
                 position: None,
                 run: crate::stream::ToolRun::default(),
+                via_toolcall: false,
             }),
             message(Role::Assistant, "All green."),
             HistoryItem::Summary(TurnSummary {
@@ -2888,6 +2935,7 @@ mod tests {
             call_id: None,
             position: None,
             run: crate::stream::ToolRun::default(),
+            via_toolcall: false,
         });
         let failed_shell = HistoryItem::Tool(ToolCall {
             name: "tree ~/".into(),
@@ -2904,6 +2952,7 @@ mod tests {
             call_id: None,
             position: None,
             run: crate::stream::ToolRun::default(),
+            via_toolcall: false,
         });
         let (_, parsed) =
             parse_session(&file_of(&[ok_tool.clone(), failed_shell.clone()])).expect("parses");
@@ -2934,6 +2983,7 @@ mod tests {
             call_id: None,
             position: None,
             run: crate::stream::ToolRun::default(),
+            via_toolcall: false,
         });
         let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&rejected))).expect("parses");
         assert_eq!(parsed, vec![rejected]);
@@ -2961,6 +3011,7 @@ mod tests {
             call_id: None,
             position: None,
             run: crate::stream::ToolRun::default(),
+            via_toolcall: false,
         });
         let file = file_of(std::slice::from_ref(&tool));
         let (_, parsed) = parse_session(&file).expect("parses");
@@ -2983,6 +3034,7 @@ mod tests {
                 call_id: None,
                 position: None,
                 run: crate::stream::ToolRun::default(),
+                via_toolcall: false,
             })])
             .contains("arguments"),
             "an empty field is omitted from the record"
@@ -3013,6 +3065,7 @@ mod tests {
                 duration_ms: Some(48_213),
                 error_kind: Some(crate::stream::ToolErrorKind::ToolError),
             },
+            via_toolcall: false,
         })
     }
 
@@ -3103,6 +3156,7 @@ mod tests {
             call_id: None,
             position: None,
             run: crate::stream::ToolRun::default(),
+            via_toolcall: false,
         });
         let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&tool))).expect("parses");
         assert_eq!(parsed, vec![tool]);
@@ -3122,6 +3176,7 @@ mod tests {
             call_id: None,
             position: None,
             run: crate::stream::ToolRun::default(),
+            via_toolcall: false,
         });
         assert!(!item_line(&plain, "t").contains("approval_note"));
     }
@@ -3146,6 +3201,7 @@ mod tests {
             call_id: None,
             position: None,
             run: crate::stream::ToolRun::default(),
+            via_toolcall: false,
         });
         let line = item_line(&tool, "t");
         assert!(!line.contains("context_output"), "not recorded: {line}");
@@ -3559,6 +3615,7 @@ mod tests {
             call_id: None,
             position: None,
             run: crate::stream::ToolRun::default(),
+            via_toolcall: false,
         });
         let line = item_line(&tool, "t");
         let value: serde_json::Value = serde_json::from_str(&line).expect("valid JSON");
@@ -3586,6 +3643,7 @@ mod tests {
             call_id: None,
             position: None,
             run: crate::stream::ToolRun::default(),
+            via_toolcall: false,
         });
         let line = item_line(&tool, "t");
         assert!(
