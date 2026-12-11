@@ -15,7 +15,11 @@
 #      command settles;
 #   3. a HEAD detached behind the app's back — another terminal — shows from
 #      the next turn: no branch and no dangling mark, while that turn's
-#      context fills the bar's first cell.
+#      context fills the bar's first cell;
+#   4. Shift+Tab steps through edit, auto, master and back to manual, each
+#      painted behind its `⏵⏵` at the row's end. The check is here and not in
+#      phase 64, which runs in the suite's own directory, where a long path
+#      and branch can leave too little room for the mark.
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
@@ -54,5 +58,13 @@ dump "after a turn on a detached HEAD" "$f192_detached"
 expect_has "$f192_detached" -E '^  ~/repo +⏵⏵ manual$' "a detached HEAD still shows a branch, or a dangling mark"
 expect_lacks "$f192_detached" -F "⎇" "the mark stayed with no branch after it"
 expect_has "$f192_detached" -E '^  dummy_model_name +▰▱▱▱▱▱▱▱ [0-9.]+k?/100k \((<1|[0-9]+)%\)$' "the turn's context did not fill the gauge's first cell"
+
+# 4. Shift+Tab around the whole cycle: every mode is painted behind its `⏵⏵`.
+for mode192 in edit auto master manual; do
+	keys "$S192" BTab
+	f192_mode="$(wait_pane 5 "$S192" -E "^  ~/repo +⏵⏵ $mode192\$")" ||
+		fail "the workspace row did not land on '⏵⏵ $mode192' after a Shift+Tab step"
+done
+dump "after a Shift+Tab around the cycle" "$f192_mode"
 
 tmux kill-session -t "$S192" 2>/dev/null

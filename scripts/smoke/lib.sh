@@ -692,11 +692,12 @@ FOOTER_RE='^  dummy_model_name( |$)'
 # right, or nothing. A page that names the model on its own row
 # (`stub-model · ≈12k of 200k tokens`) goes on with ` · `, so it never matches.
 footer_model_re() { printf '^  %s( {2,}|$)' "$1"; }
-# footer_mode_re MODE — the workspace row ending on MODE, behind its `⏵⏵`
-# mark where the row has room for it: a phase run in the suite's own
-# directory names that path and branch, which can be wide enough to shed the
-# mark (phase 192, in `~/repo`, holds the mark itself).
-footer_mode_re() { printf '^  (~|/|…).* (⏵⏵ )?%s$' "$1"; }
+# footer_mode_re MODE — the workspace row ending on MODE. The `⏵⏵` before it,
+# shed by a row too narrow for it, is taken in by `.*`: a phase run in the
+# suite's own directory names that path and its branch, which can be wide
+# enough to shed it. Pass `'⏵⏵ auto'` to require it only where the directory
+# is the phase's own (phase 192 walks every mode's mark in `~/repo`).
+footer_mode_re() { printf '^  (~|/|…).* %s$' "$1"; }
 # footer_end CAPTURE — the line number of the footer's LAST row (the workspace
 # row, right under the last model row) in CAPTURE; empty when none shows. The
 # rows a phase measures "flush at the bottom" by.

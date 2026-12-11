@@ -346,4 +346,5 @@ accounts for both rows.
   workspace row under the box; opening the palette (`/`) hides them;
   dismissing brings them back; phase 111 opens a subagent's session view
   under a forced window and reads that agent's gauge, not the lead's; phase
-  192 names the branch and follows a `!git switch -c`.
+  192 names the branch, follows a `!git checkout -b`, and steps Shift+Tab
+  through all four modes, each painted behind its `⏵⏵`.
