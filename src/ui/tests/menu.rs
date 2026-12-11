@@ -1501,8 +1501,8 @@ fn the_palette_replaces_the_footer() {
         .join("\n");
     assert!(all.contains("/clear"), "palette shown: {all:?}");
     assert!(
-        !all.contains("dummy_model_name"),
-        "the footer yields its slot: {all:?}"
+        !all.contains("dummy_model_name") && !all.contains("~/alter-zero"),
+        "the footer yields both its rows: {all:?}"
     );
 }
 

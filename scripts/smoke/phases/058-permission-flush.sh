@@ -66,7 +66,7 @@ sleep 0.5
 permflush_after="$(tmux capture-pane -t "$S58" -p)"
 echo "==== Phase 58: pane after answering (the box must be back flush at the bottom) ===="
 printf '%s\n' "$permflush_after"
-permflush_after_row=$(printf '%s\n' "$permflush_after" | grep -nF 'dummy_model_name ·' | tail -1 | cut -d: -f1)
+permflush_after_row=$(footer_end "$permflush_after")
 # …and the conversation is whole and committed EXACTLY once: the close's purge
 # rebuild replaces screen and scrollback together, so nothing the prompt's
 # growth scrolled away can come back a second time.

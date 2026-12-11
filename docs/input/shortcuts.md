@@ -74,8 +74,8 @@ to `ui::live_height`.
 Each entry is codex's `{key} for {thing}` / `{key} to {verb}`, the key cyan
 and the label dim (`shortcuts_key_color()` / `shortcuts_text_color()`), and
 every row opens on the blank `MENU_INDENT` inset. The band takes the footer's
-slot, and the footer row is inset by the same two columns
-(`  {model} · {cwd}`), so the help opens where the line it replaces began —
+slot, and both footer rows are inset by the same two columns (`  {model}`
+over `  {cwd}`), so the help opens where the rows it replaces began —
 codex's overlay, one of its footer's modes, wears its footer's indent too. It
 is also the column every other band below the box starts its names in, after
 the palette's and the pickers' `→ ` marker.
@@ -234,7 +234,7 @@ backtrack to.
 
 - **No persistent `? for shortcuts` hint**: codex has an always-present
   footer line to put it on; we deliberately keep the idle live region at its
-  minimum (one box, nothing else), so discoverability costs a row we don't
+  minimum (the box and the footer), so discoverability costs a row we don't
   want to spend. The startup banner names the key instead, once, at launch:
   its hint row is three of this band's entries in its terse wording and
   dress, `/ commands  @ files  ? shortcuts` (`docs/screen/header.md`). The band

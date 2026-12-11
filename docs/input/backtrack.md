@@ -11,7 +11,7 @@ the composer to edit and resend.
 ```
 idle, empty composer, a previous user message exists:
 
-  Esc            → primed: the footer slot shows "esc again to edit previous message"
+  Esc            → primed: the footer's first row shows "esc again to edit previous message"
   Esc (again)    → the Ctrl+O transcript overlay opens as a *preview*, the last
                    user message highlighted (reversed video)
   Esc / ←        → step the highlight to the next-older user message (stops at the oldest)
@@ -137,11 +137,12 @@ re-attach.
   `tool_scroll` (only when `scroll_pending`): scroll up just enough to show
   the highlight's top, or down just enough to show its bottom, else stay put.
   `tui::view::Session::draw_tool_view` applies it before the settle/clamp.
-- **Footer hint** — while primed, the footer slot (the search-line / shell-hint
-  slot, `docs/screen/footer.md`) shows `esc again to edit previous message` — the
-  `esc` key cyan-bold like the search hints, the label dim (codex's
-  `esc_backtrack_hint` footer). It takes the slot over the session footer and
-  shows even with no session info injected, like the search line.
+- **Footer hint** — while primed, `esc again to edit previous message` takes
+  the footer's model row (the search line's and the shell hint's place,
+  `docs/screen/footer.md`) — the `esc` key cyan-bold like the search hints,
+  the label dim (codex's `esc_backtrack_hint` footer). The workspace row stays
+  under it, and it shows even with no session info injected, like the search
+  line.
 - **Overlay hints** — while previewing, the overlay's second key-hint row
   swaps to the backtrack hints (`esc/← to edit prev · → to edit next ·
   enter to edit message · q to cancel`), codex's highlighted-pager footer.

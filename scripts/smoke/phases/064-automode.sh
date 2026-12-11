@@ -31,7 +31,7 @@ APP64_EDIT="env ALTER_ZERO_PERMISSION_MODE=edit $ENV64 $BIN"
 launch "$S64" 100 44 "$APP64"
 start_pane="$(pane "$S64")"
 dump "captured pane (a fresh session, no key pressed)" "$start_pane"
-expect_has "$start_pane" -E "dummy_model_name · .*auto$" "a session with no saved mode and no seed did not start in auto, the default"
+expect_has "$start_pane" -E "$(footer_mode_re auto)" "a session with no saved mode and no seed did not start in auto, the default"
 
 submit "$S64" "auto permission demo"
 auto_done="$(wait_pane 15 "$S64" -F "the delete was blocked")" ||
@@ -81,14 +81,14 @@ wait_gone 10 "$S64" || fail "the app did not quit on Ctrl+C"
 launch "$S64" 100 44 "$APP64"
 restart_pane="$(pane "$S64")"
 dump "captured pane (relaunched in the same directory)" "$restart_pane"
-expect_has "$restart_pane" -E "dummy_model_name · .*manual$" "a project saved in manual did not come back in manual after a restart"
+expect_has "$restart_pane" -E "$(footer_mode_re manual)" "a project saved in manual did not come back in manual after a restart"
 keys "$S64" C-c
 wait_gone 10 "$S64" || fail "the relaunched app did not quit on Ctrl+C"
 
 # A seeded run: the seed outranks the saved manual for this launch alone.
 launch "$S64" 100 44 "$APP64_EDIT"
 seeded_pane="$(pane "$S64")"
-expect_has "$seeded_pane" -E "dummy_model_name · .*edit$" "ALTER_ZERO_PERMISSION_MODE=edit did not seed the run over the saved manual"
+expect_has "$seeded_pane" -E "$(footer_mode_re edit)" "ALTER_ZERO_PERMISSION_MODE=edit did not seed the run over the saved manual"
 # Edit mode covers file changes, not commands, so the demo's listing asks
 # (the read-only fast path is auto mode's alone): option 2 saves a rule while
 # the gate's live mode is the seed. The test run asks next and is allowed

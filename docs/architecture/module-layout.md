@@ -123,8 +123,8 @@ widened for the split.
 | `compaction_row.rs` | The row that hangs off the status line while a summary is written in the background (`docs/context/background-compaction.md`). |
 | `agent.rs` | Subagent trees, cells, and the footer roster. |
 | `menu.rs` | The palette / `@` picker / `?` shortcuts bands. |
-| `footer.rs` | The footer row, the toast, the queued rows, and what displaces the footer. |
-| `meter.rs` | A share as the screen shows it — a whole percent and a bar's filled cells — one rule for `/usage`'s limits and `/context`'s cache line. |
+| `footer.rs` | The footer's two rows — the model row with its context gauge over the workspace row with the branch and the mode (`docs/screen/footer.md`) — what takes the model row's place, the toast, and the queued rows. |
+| `meter.rs` | A share as the screen shows it — a whole percent and a bar's filled cells — one rule for `/usage`'s limits, `/context`'s cache line and the footer's gauge. |
 | `header.rs` | The startup banner — the gradient mascot beside the metadata column (`docs/screen/mascot.md`) — at rest for everything committed, and in the mascot's current pose, sweep of light included, for the live block the boundary repaints (`docs/screen/mascot-animation.md`). |
 | `mascot_view.rs` | The inline `/mascot` picker with its live, moving banner preview (`docs/screen/mascot.md`). |
 | `spinner_view.rs` | The inline `/spinner` picker — live spinner rows over a sample status-line preview (`docs/screen/spinner.md`). |
@@ -190,7 +190,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `view.rs` | Drawing: the draw tick, the overlays, the repaints, `live_region_height`, the injected clocks. |
 | `diff.rs` | The `/diff` review's off-thread Git reads and its alternate-screen lifecycle (`docs/slash-commands/diff.md`). |
 | `git_diff_loader.rs` | The read-only Git and file I/O behind that worker (`docs/slash-commands/diff.md`), and the `git` command `/diff`'s and `/worktree`'s runs start from. |
-| `git_info.rs` | The checkout a directory lies in — its branch and shared repository — read from its `.git` files without running `git`, for a session's meta line and the `/resume` picker (`docs/sessions/resume.md`). |
+| `git_info.rs` | The checkout a directory lies in — its branch and shared repository — read from its `.git` files without running `git`, for a session's meta line and the `/resume` picker (`docs/sessions/resume.md`), and the branch the footer names, re-read as turns and tools settle (`Session::sync_git_branch`, `docs/screen/footer.md`). |
 | `worktree.rs` | `/worktree`'s boundary: the git runs on workers (the read, a creation, a removal, a late checkout's discard) under time limits, each in a process group stopped on cancel; the switch, the hand-over to the next session and its landing (`docs/sessions/worktree.md`). |
 | `commit.rs` | Scrollback commits — the one place invariant 4 is enforced — and the toast. |
 | `models.rs` | `ModelSession`: the backend and every knob that selects it, plus the `/model`, Ctrl+T and probe arms (`docs/llm/llm.md`) — and the `/model` fetches still out (its `FetchLedger`), each answer kept as it settles, a `/login` save retiring the fetch its key replaced (`docs/llm/model-cache.md`). |

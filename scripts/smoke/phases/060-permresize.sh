@@ -63,7 +63,7 @@ sleep 0.6
 permresize_final="$(tmux capture-pane -t "$S60" -p)"
 echo "==== Phase 60: final pane (the box must be back flush at the bottom) ===="
 printf '%s\n' "$permresize_final"
-permresize_footer=$(printf '%s\n' "$permresize_final" | grep -nF 'dummy_model_name ·' | tail -1 | cut -d: -f1)
+permresize_footer=$(footer_end "$permresize_final")
 permresize_hist="$(tmux capture-pane -t "$S60" -p -S -200)"
 permresize_dupes=$(printf '%s\n' "$permresize_hist" | grep -cF '❯ permission demo please')
 tmux kill-session -t "$S60" 2>/dev/null

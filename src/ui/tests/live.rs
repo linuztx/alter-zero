@@ -5,7 +5,7 @@ use super::*;
 use crate::ui::frame_memo::live_cell_builds;
 use crate::ui::live::{preview_lines, preview_tool_lines};
 use crate::ui::theme::{
-    INPUT_CHROME_ROWS, STATUS_GAP_ROWS, STATUS_ROWS, TOOL_BACKGROUND_HINT,
+    FOOTER_ROWS, INPUT_CHROME_ROWS, STATUS_GAP_ROWS, STATUS_ROWS, TOOL_BACKGROUND_HINT,
     TOOL_BACKGROUND_HINT_DELAY, TOOL_PULSE_PERIOD, footer_focus_bg, footer_focus_fg,
     tool_running_color,
 };
@@ -492,18 +492,26 @@ fn render_live_draws_the_queue_above_the_box_as_a_user_message() {
 }
 
 #[test]
-fn render_live_paints_the_footer_on_the_last_row() {
+fn render_live_paints_the_footer_on_the_last_rows() {
     let app = with_session();
-    let h = live_height(&app.input, 60, 24, false, 0, 0, 0, 0, 0, 1, 0);
+    let h = live_height(&app.input, 60, 24, false, 0, 0, 0, 0, 0, FOOTER_ROWS, 0);
     let mut buf = buffer(60, h);
     render_live(buf.area, &mut buf, &app);
-    let last = row(&buf, h - 1, 60);
-    assert!(
-        last.contains("dummy_model_name · ~/alter-zero"),
-        "footer under the box: {last:?}"
+    assert_eq!(
+        row(&buf, h - 2, 60).trim_end(),
+        "  dummy_model_name",
+        "the model row right under the box, inset two columns"
     );
-    assert!(last.starts_with("  dummy"), "two-column inset: {last:?}");
-    assert_eq!(buf[(0, h - 2)].symbol(), "─", "bottom rule right above it");
+    assert_eq!(
+        row(&buf, h - 1, 60).trim_end(),
+        "  ~/alter-zero",
+        "the workspace row on the region's last row"
+    );
+    assert_eq!(
+        buf[(0, h - 3)].symbol(),
+        "─",
+        "bottom rule right above them"
+    );
 }
 
 #[test]
@@ -661,12 +669,17 @@ fn render_live_paints_the_hint_in_the_footer_slot() {
     let h = live_height(&app.input, 60, 24, false, 0, 0, 0, 0, 0, footer, 0);
     let mut buf = buffer(60, h);
     render_live(buf.area, &mut buf, &app);
-    let last = row(&buf, h - 1, 60);
+    let first = row(&buf, h - 2, 60);
     assert!(
-        last.contains("esc again to edit previous message"),
-        "the hint takes the footer slot: {last:?}"
+        first.contains("esc again to edit previous message"),
+        "the hint takes the model row's place: {first:?}"
     );
-    assert!(!last.contains("model"), "the session footer made way");
+    assert!(!first.contains("model"), "the model row made way");
+    assert_eq!(
+        row(&buf, h - 1, 60).trim_end(),
+        "  ~/repo",
+        "the workspace row stays under the hint"
+    );
 }
 
 #[test]
@@ -995,7 +1008,7 @@ fn a_waiting_batch_sibling_gets_no_ctrl_b_hint() {
 #[test]
 fn render_live_paints_the_focused_count_on_the_footer_row() {
     // The painted cells, not just the styled spans: the tint must cover
-    // exactly the `1 shell` columns on the live region's last row — the
+    // exactly the `1 shell` columns on the footer's model row — the
     // ` · ` separator before it stays untinted, so the highlight hugs the
     // indicator instead of bleeding across the footer.
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -1003,24 +1016,23 @@ fn render_live_paints_the_focused_count_on_the_footer_row() {
     app.set_session_info("kimi-k2", "~/repo");
     app.bg_started("bash_1", "ping x.com", None, true, None);
     app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
-    let h = live_height(&app.input, 60, 24, false, 0, 0, 0, 0, 0, 1, 0);
+    let footer = footer_rows(&app, 0);
+    let h = live_height(&app.input, 60, 24, false, 0, 0, 0, 0, 0, footer, 0);
     let mut buf = buffer(60, h);
     render_live(buf.area, &mut buf, &app);
-    let last = row(&buf, h - 1, 60);
-    assert!(last.starts_with("  kimi-k2 · ~/repo · 1 shell"), "{last:?}");
+    // The model row: the region's second-to-last, over the workspace row.
+    let y = h - 2;
+    let model_row = row(&buf, y, 60);
+    assert_eq!(model_row.trim_end(), "  kimi-k2 · 1 shell", "{model_row:?}");
     // Column, not byte offset — the ` · ` separators are multi-byte.
-    let byte = last.find("1 shell").expect("the count");
-    let start = u16::try_from(cols(&last[..byte])).unwrap();
+    let byte = model_row.find("1 shell").expect("the count");
+    let start = u16::try_from(cols(&model_row[..byte])).unwrap();
     for x in start..start + u16::try_from(cols("1 shell")).unwrap() {
-        assert_eq!(
-            buf[(x, h - 1)].bg,
-            footer_focus_bg(),
-            "tinted at column {x}"
-        );
-        assert_eq!(buf[(x, h - 1)].fg, footer_focus_fg(), "ink at column {x}");
+        assert_eq!(buf[(x, y)].bg, footer_focus_bg(), "tinted at column {x}");
+        assert_eq!(buf[(x, y)].fg, footer_focus_fg(), "ink at column {x}");
     }
     assert_ne!(
-        buf[(start - 1, h - 1)].bg,
+        buf[(start - 1, y)].bg,
         footer_focus_bg(),
         "the separator before the count stays clean"
     );

@@ -88,7 +88,7 @@ the turn):
    committed row that changed, moved or was written twice shows up here.
    And **the box never hops up**: the region is content-anchored, so a
    commit pushes the footer down until it reaches the bottom and nothing
-   pulls it back — a sample whose footer row is above the previous
+   pulls it back — a sample whose footer's last row is above the previous
    sample's is a bounce.
 2. **No content row is on screen twice.** Thirty-three phrases, one per line
    of the tour, are counted across history plus the visible screen; any
@@ -107,7 +107,7 @@ the turn):
    all**.
 
 Then the settled transcript must carry all thirty-three phrases exactly once,
-in document order, with the footer on the last row and one composer on
+in document order, with the footer ending on the last row and one composer on
 screen, and every grid row the same width.
 
 ## What the run showed
@@ -161,7 +161,7 @@ slow model's pace — with the tour streaming the fence one backtick at a
 time, then a newline, then the next opener — the box sits up there for
 half a second on every code block.
 
-A watch for exactly that — the footer's row must never move *up* between
+A watch for exactly that — the footer's last row must never move *up* between
 two samples — then caught the smaller sibling once the first was fixed: a
 one-row hop at every fence **opener**. After a paragraph break the strip
 holds the break's blank row plus the trailing line; streamed one backtick

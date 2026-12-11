@@ -310,9 +310,9 @@ impl App {
     }
 
     /// Is the footer's shell indicator lit (↓ pressed, Enter pending)?
-    /// [`ui::footer_line`] paints that segment on cyan while it is.
+    /// [`ui::footer_model_line`] paints that segment on cyan while it is.
     ///
-    /// [`ui::footer_line`]: crate::ui::footer_line
+    /// [`ui::footer_model_line`]: crate::ui::footer_model_line
     #[must_use]
     pub const fn background_focused(&self) -> bool {
         self.background_focus

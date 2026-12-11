@@ -149,7 +149,8 @@ fn share_text(part: u64, whole: u64) -> String {
 }
 
 /// A cache share (`0.0..=1.0`) as a whole percent that never claims all or
-/// none it is not — `ui::meter`'s rule, the one `/usage` reads too.
+/// none it is not — `ui::meter`'s rule, the one `/usage` and the footer's
+/// gauge read too.
 fn cache_percent(share: f64) -> String {
     super::meter::percent_text(share * 100.0)
 }

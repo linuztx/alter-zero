@@ -35,5 +35,5 @@ done
 expect_has "$hole_free" -E "$SUMMARY_RE" "the turn summary never reached the terminal after the overlay return (the scrollback hole)"
 hole_screen="$(tmux capture-pane -t "$S81" -p)"
 expect_has "$hole_screen" "^❯" "the composer is missing from the returned screen"
-expect_has "$hole_screen" -E "dummy_model_name · .*manual$" "the session footer is missing from the returned screen"
+expect_has "$hole_screen" -E "$(footer_mode_re manual)" "the session footer is missing from the returned screen"
 tmux kill-session -t "$S81" 2>/dev/null

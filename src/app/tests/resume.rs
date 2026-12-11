@@ -23,6 +23,20 @@ fn set_session_info_stores_the_display_strings() {
 }
 
 #[test]
+fn the_git_branch_is_unset_until_the_boundary_reads_one() {
+    // The footer's `⎇ {branch}` (docs/screen/footer.md): the boundary reads
+    // the checkout's HEAD and injects what it names; the pure core never
+    // touches the filesystem, so a bare `App` names none.
+    let mut app = App::new();
+    assert_eq!(app.git_branch(), None);
+    app.set_git_branch(Some("feat/two-row-footer".to_string()));
+    assert_eq!(app.git_branch(), Some("feat/two-row-footer"));
+    // A detached HEAD, or a directory outside any checkout, names none.
+    app.set_git_branch(None);
+    assert_eq!(app.git_branch(), None);
+}
+
+#[test]
 fn resume_at_seats_arrow_browsing_at_the_entry() {
     let mut history = history_of(&["oldest", "middle", "newest"]);
     history.resume_at(1);

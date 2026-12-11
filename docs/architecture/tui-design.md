@@ -56,7 +56,8 @@ never repainted; only the live region at the bottom is redrawn.
 ─────────────────────────────── fix the wrap bug ─  the composer; its top rule
 ❯ type here                                         carries the thread's title
 ──────────────────────────────────────────────────
-  gpt-5.5 medium · ~/src/alter-zero             auto  the footer, or one band
+  gpt-5.5 medium · 1 shell  ▰▱▱▱▱▱▱▱ 18k/300k (6%)  the footer: what the session
+  ~/src/alter-zero ⎇ main                     auto  talks to and where; or one band
 ```
 
 - A page replaces the box and nothing else: the strip keeps its rows above
@@ -64,8 +65,9 @@ never repainted; only the live region at the bottom is redrawn.
   nothing of the turn.
 - At most one band sits below the box — the `/` palette, `@` files, `$`
   skills, `?` shortcuts — and displaces the footer; the Ctrl+R search line,
-  the Esc-Esc hint and the `!` shell hint take the footer's own slot. What
-  sits below the box is reserved below it, so the box and caret never move.
+  the Esc-Esc hint, the `!` shell hint and the roster's hints take the
+  footer's model row, its workspace row staying under them. What sits below
+  the box is reserved below it, so the box and caret never move.
 - A modal (the permission prompt, the ask modal) replaces the whole region,
   never the cells that raised it. The pagers — Ctrl+O, Ctrl+D, `/resume`,
   `/diff` — take the alternate screen.
@@ -90,7 +92,7 @@ Reach for the role, then for the accessor a sibling already uses.
 | role | what wears it |
 | --- | --- |
 | `text` | the reply, typed text, a tool's output, the slider's knob (`ai_color()`) |
-| `text_muted` | a list row not selected, a settings value (`model_id_color()`) |
+| `text_muted` | a list row not selected, a settings value, the footer's branch and its gauge's resting fill (`model_id_color()`) |
 | `dim` | everything secondary: subtitles, descriptions, counters, hints, placeholders, the `⎿` corner, a toast, a waiting or running bullet, a settled summary, a reply's table borders and quote bar (`tool_dim_color()`; `model_meta_color()` and `menu_dim_color()` over it) |
 | `border` | every rule (`border_color()`) |
 | `user_fg` / `user_bg` | the user's message on its muted bubble |
@@ -139,6 +141,7 @@ Each glyph means one thing everywhere; reuse its const, never retype it.
 | `⎿` | a result or detail hung under a header or the status line | `TOOL_RESULT_PREFIX`, `TIP_LABEL` |
 | `…` | cut, or still under way (`Running…`); one character, never `...` | `TOOL_HEADER_ELLIPSIS`, `TOOL_MORE_PREFIX` |
 | `·` | between facts on one row, spaced | `FOOTER_SEPARATOR` |
+| `⎇` | a git branch follows: `~/repo ⎇ main` | `FOOTER_BRANCH_SEPARATOR` |
 | `—` | before a consequence or next step, spaced: `Checkpoints off — {reason}` | |
 | `✓` | the active model, the current level | `MODEL_ACTIVE_MARK` |
 | `✔` `◯` | on and off, configured and not; `✔` done | `LOGIN_CONFIGURED_MARK`, `LOGIN_UNCONFIGURED_MARK` |
@@ -152,7 +155,7 @@ Each glyph means one thing everywhere; reuse its const, never retype it.
 
 A feature's own set stays its own: the tasks' `◻ ◼ ✔` and `› blocked by`,
 the ask chips' `☐ ☒`, the effort track's `●━◉─○`, `/resume`'s `›`, the agent
-tree's `├ └ │`, the theme swatches' `●`.
+tree's `├ └ │`, the theme swatches' `●`, the footer gauge's `▰ ▱`.
 
 ### Geometry
 
@@ -410,10 +413,14 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   whole selected row in the accent, a centred window over a dim `(n/total)`
   (`ui::menu_rows`). The `?` band is a grid of accent keys over dim labels
   (`docs/input/shortcuts.md`).
-- **The footer** is one row: the model in the accent, its thinking and speed
-  modes in purple, the cwd green, the context gauge dim, then amber, then
-  red, `· N shells`; the permission mode is pinned right and warms with its
-  autonomy, and only the left chain is `…`-cut (`docs/screen/footer.md`).
+- **The footer** is two rows. The model row: the model in the accent, its
+  thinking and speed modes in purple, `· N shells`, and pinned right the
+  context gauge — a bar of `▰` over `▱`, the counts, the whole percent — dim,
+  then amber, then red. The workspace row: the cwd green, ` ⎇ ` and the
+  branch in the muted ink, and pinned right the permission mode, warming
+  with its autonomy. What is pinned is never cut: the gauge sheds its counts,
+  then its bar, and the path and branch share their row
+  (`docs/screen/footer.md`).
 - A running tool's delayed Ctrl+B hint is dim and shares its last preview
   row when it fits. Omit the hint rather than grow the cell or cut its clock
   (`docs/tools/background.md`).

@@ -293,8 +293,10 @@ TOML
 	press Enter
 	wait_screen "layout-model" 30
 	press Enter
-	# The footer names the model once the session runs on it.
-	wait_screen "^ *layout-model .*·" 30
+	# The footer's model row names the model once the session runs on it: the
+	# name at the row's inset, then the gap before the gauge, or nothing (the
+	# picker's row goes on with its provider).
+	wait_screen "^  layout-model( {2,}|$)" 30
 	type_text "hello"
 	press Enter
 	wait_screen "Stub reply" 60

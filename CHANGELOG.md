@@ -100,6 +100,17 @@ release heading when a version is cut.
 
 ### Changed
 
+- **A two-row footer, with your branch and a bar for the context.** The
+  footer under the composer now takes two rows. The top one names the model,
+  its thinking level and speed tier and any background shells, and ends on a
+  bar of how full the context window is, beside the counts and a whole
+  percent (`▰▱▱▱▱▱▱▱ 18k/300k (6%)`); on a narrow terminal it drops the
+  counts, then the bar, before it cuts anything else. The row under it names
+  the directory and, inside a git checkout, the branch you're on
+  (`~/repo ⎇ main`), with the permission mode at its end. The branch follows
+  a switch you or the model make as soon as the command finishes, and one
+  made in another terminal from your next message; a detached HEAD shows no
+  branch (`docs/screen/footer.md`).
 - **A clearer `/resume` picker.** Each conversation still takes one line, how
   long ago it was updated (or started, sorted by **Created**) and then its
   title, or its first message when it has none, and the line names its

@@ -122,6 +122,10 @@ impl Session<'_> {
             self.app
                 .set_user_instructions(project_doc::load_user_instructions(&cwd));
         }
+        // The branch may have moved while the app idled — another terminal's
+        // `git switch` — and the footer names it under this turn
+        // (docs/screen/footer.md).
+        self.sync_git_branch();
         // …and re-walk the skill roots for the same reason (docs/extensions/skills.md):
         // the turn that just ended may have written a `SKILL.md`, and a skill
         // the user drops in mid-session must not need a restart to be seen.
@@ -370,6 +374,9 @@ impl Session<'_> {
         // state before any queued follow-up starts editing again
         // (docs/sessions/checkpoint.md).
         self.checkpoint_turn_end();
+        // …and the footer's branch, which the turn may have switched
+        // (docs/screen/footer.md).
+        self.sync_git_branch();
         self.settle_bg_completions();
         // A plan whose every task is completed retires here — the turn that
         // finished it showed the all-green rows, and from now on the list is

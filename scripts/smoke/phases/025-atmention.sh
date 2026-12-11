@@ -94,7 +94,7 @@ expect_has "$at_open" -F "alpha_smoke.txt" "typing '@alpha' did not list the mat
 expect_lacks "$at_open" -F "dummy_model_name" "the session footer is still shown while the @ file picker is open (the band must displace it)"
 expect_has "$at_inserted" -F "❯ see alpha_smoke.txt" "Enter did not insert the highlighted file path into the composer (expected '❯ see alpha_smoke.txt')"
 # The picker closed on accept: the session footer returns to its row.
-expect_has "$at_inserted" -F "dummy_model_name ·" "the session footer did not return after the @ file picker closed on accept"
+expect_has "$at_inserted" -E "$FOOTER_RE" "the session footer did not return after the @ file picker closed on accept"
 # The columned row layout (docs/input/file-search.md): the selected row carries the
 # `→` marker, then the name, the `./` parent column, and the `File` kind label.
 expect_has "$at_open" -E "→ alpha_smoke\.txt +\./ +File" "the @ picker row is not the columned '→ name  ./  File' layout"

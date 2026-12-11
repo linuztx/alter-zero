@@ -1,6 +1,7 @@
 //! A share drawn as a whole percent and as a bar's filled cells — the one
-//! rule `/usage`'s limits and `/context`'s cache share read
-//! (`docs/architecture/tui-design.md` *Copy*).
+//! rule `/usage`'s limits, `/context`'s cache share and the footer's context
+//! gauge read (`docs/screen/footer.md`, `docs/architecture/tui-design.md`
+//! *Copy*).
 
 use crate::ui::meter::{filled_cells, percent_text};
 
@@ -16,8 +17,8 @@ fn a_percent_is_whole_and_never_claims_all_or_none_it_is_not() {
         (99.5, ">99%"),
         (99.7, ">99%"),
         (100.0, "100%"),
-        // An allowance run into overage reads as the whole of it — never
-        // more.
+        // An allowance run into overage, and a context past its window,
+        // read as the whole of it — never more.
         (104.5, "100%"),
         (-3.0, "0%"),
     ] {

@@ -151,7 +151,7 @@ expect_has "$toggled" -F "Show tips: false" "no 'Show tips: false' toast after S
 keys "$S125" Escape
 sleep 0.2
 keys "$S125" Escape
-wait_for 3 "$S125" -F "dummy_model_name ·" || fail "the menu did not close back to the composer"
+wait_for 3 "$S125" -E "$FOOTER_RE" || fail "the menu did not close back to the composer"
 wait_file 3 "$TIPS_JSON" -F '"enabled": false' || fail "tips.json does not record the switch: $(cat "$TIPS_JSON" 2>/dev/null)"
 expect_file_has "$TIPS_JSON" -F '"next": 3' "the switch's write lost the walk's position"
 if [ -f "$SMOKE_CFG/settings.json" ] && grep -q "tips" "$SMOKE_CFG/settings.json"; then

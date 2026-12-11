@@ -87,7 +87,7 @@ if ! donate_caption_under "Gwhv5c6uAa6aAz1MjwzV9QJpbm7CJWy2kuCeZ75mFc94" "Networ
 	fail "the SOL networks caption is not under its box"
 fi
 # The page replaces the composer: its footer is off screen while it is up.
-expect_lacks "$donate_open" -F "dummy_model_name ·" "the footer is still on screen under the page"
+expect_lacks "$donate_open" -E "$FOOTER_RE" "the footer is still on screen under the page"
 # ↓ moves the ❯ to ETH.
 tmux send-keys -t "$S112" Down
 sleep 0.4
@@ -129,6 +129,6 @@ sleep 0.4
 donate_closed="$(tmux capture-pane -t "$S112" -p)"
 echo "==== Phase 112: after Esc ===="
 printf '%s\n' "$donate_closed"
-expect_has "$donate_closed" -F "dummy_model_name ·" "the composer and footer did not come back after Esc"
+expect_has "$donate_closed" -E "$FOOTER_RE" "the composer and footer did not come back after Esc"
 expect_lacks "$donate_closed" -F "bc1qhwamfrwuhz64pk00l75ykfff2ang22ns64chf7" "the page is still on screen after Esc"
 tmux kill-session -t "$S112" 2>/dev/null

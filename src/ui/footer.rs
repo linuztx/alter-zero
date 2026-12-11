@@ -1,10 +1,11 @@
-//! The live region's last row: the session footer and everything that takes
-//! its slot (the Ctrl+R search line, the `!` shell hint, the backtrack hint),
-//! plus the toast above the box and the queued-message rows.
+//! The live region's last rows: the session footer — the model row over the
+//! workspace row — and everything that takes the model row's place (the
+//! Ctrl+R search line, the `!` shell hint, the backtrack hint, the roster's
+//! hints), plus the toast above the box and the queued-message rows.
 //! See `docs/screen/footer.md`, `docs/screen/toast.md`, `docs/input/queue.md`.
 
 use super::theme::*;
-use super::wrap::{cols, truncate_cols};
+use super::wrap::{clamp_spans, cols, ellipsize, ellipsize_start, truncate_cols};
 use super::*;
 use std::cell::{Cell, RefCell};
 use std::collections::hash_map::DefaultHasher;
@@ -214,43 +215,89 @@ fn indent_queued_line(line: Line<'static>) -> Line<'static> {
     Line::from(spans)
 }
 
-/// Rows the session-context footer occupies under the box: one once `main.rs`
-/// has injected the session info ([`crate::app::App::set_session_info`]) and
-/// no band is open — the palette / `?` shortcuts band **displaces** the footer
-/// (codex's popups and shortcut overlay take its row the same way) — else
-/// zero. [`live_height`] adds this; [`render_live`] paints exactly this many —
-/// the two must agree, like [`menu_rows`].
+/// What takes the model row's place under the box, in the order they win.
+/// Each holds the slot even with no session info injected, and no band can
+/// be open beside any of them: the Ctrl+R search line
+/// (`docs/input/history-search.md`), the `!` shell-mode hint
+/// (`docs/input/shell-command.md`), a primed backtrack's hint — priming
+/// requires an empty composer (`docs/input/backtrack.md`) — and the roster
+/// selection's hints (`docs/agents/agent-tool.md`).
+enum Occupant<'a> {
+    Search(&'a HistorySearch),
+    Shell,
+    Backtrack,
+    Roster,
+}
+
+impl Occupant<'_> {
+    /// Whoever holds the model row's place now, if anyone.
+    fn of(app: &App) -> Option<Occupant<'_>> {
+        if let Some(search) = &app.history_search {
+            Some(Occupant::Search(search))
+        } else if app.shell_mode {
+            Some(Occupant::Shell)
+        } else if app.backtrack.primed {
+            Some(Occupant::Backtrack)
+        } else if app.agent_selection().is_some() {
+            Some(Occupant::Roster)
+        } else {
+            None
+        }
+    }
+
+    fn line(&self, app: &App) -> Line<'static> {
+        match self {
+            Occupant::Search(search) => search_line(search),
+            Occupant::Shell => shell_mode_line(),
+            Occupant::Backtrack => backtrack_hint_line(),
+            Occupant::Roster => agent_hint_line(app),
+        }
+    }
+}
+
+/// Rows the footer slot under the box occupies: `FOOTER_ROWS` — the model
+/// row over the workspace row — once `main.rs` has injected the session info
+/// ([`crate::app::App::set_session_info`]) and no band is open; the palette /
+/// `?` shortcuts band **displaces** both (codex's popups and shortcut overlay
+/// take its place the same way). An occupant takes the model row's place and
+/// leaves the workspace row, so it adds a row of its own only where there is
+/// no session info. [`live_height`] adds this and [`render_live`] paints
+/// [`footer_lines`], as many — the two must agree, like [`menu_rows`].
 #[must_use]
 pub fn footer_rows(app: &App, band_rows: u16) -> u16 {
-    // The Ctrl+R search line takes the slot whenever a search is open — even
-    // with no session info injected, unlike the ambient footer (no band can be
-    // open during a search; see docs/input/history-search.md).
-    if app.history_search.is_some() {
-        return 1;
+    let session = u16::from(app.session.is_some() && band_rows == 0);
+    if Occupant::of(app).is_some() {
+        1 + session
+    } else {
+        session * FOOTER_ROWS
     }
-    // The `!` shell-mode hint takes the slot the same way (no band can be open
-    // in shell mode either; see docs/input/shell-command.md).
-    if app.shell_mode {
-        return 1;
+}
+
+/// The footer slot's rows, top to bottom — as many as [`footer_rows`]
+/// reserves while no band is open: the occupant's line ([`search_line`],
+/// [`shell_mode_line`], [`backtrack_hint_line`], the roster's
+/// [`agent_hint_line`]) or else the [`footer_model_line`], then the
+/// [`footer_workspace_line`]. The session's rows need its info injected; an
+/// occupant shows whenever it is up. See `docs/screen/footer.md`.
+#[must_use]
+pub fn footer_lines(app: &App, width: u16) -> Vec<Line<'static>> {
+    let mut lines = Vec::with_capacity(usize::from(FOOTER_ROWS));
+    if let Some(occupant) = Occupant::of(app) {
+        lines.push(occupant.line(app));
+    } else if app.session.is_some() {
+        lines.push(footer_model_line(app, width));
     }
-    // A primed backtrack's "esc again…" hint likewise (priming requires an
-    // empty composer, so no band/search/shell can be open with it; see
-    // docs/input/backtrack.md).
-    if app.backtrack.primed {
-        return 1;
+    if app.session.is_some() {
+        lines.push(footer_workspace_line(app, width));
     }
-    // The roster selection's hint line likewise (its gate requires an empty
-    // composer with no palette/picker open; see docs/agents/agent-tool.md).
-    if app.agent_selection().is_some() {
-        return 1;
-    }
-    u16::from(app.session.is_some() && band_rows == 0)
+    lines
 }
 
 /// The primed-backtrack footer line (codex's `esc_backtrack_hint`): the
 /// `FOOTER_INDENT`, the `esc` key bold-cyan like the search-line hint keys,
-/// then the dim ` again to edit previous message` label. Takes the footer
-/// slot while [`crate::app::Backtrack::primed`]. See `docs/input/backtrack.md`.
+/// then the dim ` again to edit previous message` label. Takes the model
+/// row's place while [`crate::app::Backtrack::primed`]. See
+/// `docs/input/backtrack.md`.
 #[must_use]
 pub fn backtrack_hint_line() -> Line<'static> {
     Line::from(vec![
@@ -265,39 +312,30 @@ pub fn backtrack_hint_line() -> Line<'static> {
     ])
 }
 
-/// The footer's single line: the `FOOTER_INDENT`, then `{model} · {cwd}` —
-/// codex's status line with theme colours on: the model in the accent, the
-/// path in green, the ` · ` separators dim (`docs/screen/footer.md`) — cut with a
-/// trailing `…` when it overflows `width` (codex's
-/// `truncate_line_with_ellipsis_if_overflow`). A reasoning-capable model
-/// carries its thinking mode right beside the name (`{model} {mode}`, Ctrl+T
-/// cycles it — `docs/llm/reasoning.md`), in the status line's thinking colour.
-/// Empty when no session info has been injected.
+/// The footer's model row — what the session talks to: the
+/// `FOOTER_INDENT`, the model in the accent (codex's status line with theme
+/// colours on), a reasoning-capable model's thinking mode (Ctrl+T,
+/// `docs/llm/reasoning.md`) and a selected speed tier
+/// (`docs/llm/fast-mode.md`) beside it in the status line's thinking colour,
+/// then ` · {n} shell(s)` while background shells run — and the context
+/// gauge pinned at the right edge, over the permission mode. Too narrow, the
+/// gauge sheds its counts, then its bar, and only then is the left chain cut
+/// with a trailing `…` (`docs/screen/footer.md`). Empty when no session info
+/// has been injected.
 #[must_use]
-pub fn footer_line(app: &App, width: u16) -> Line<'static> {
+pub fn footer_model_line(app: &App, width: u16) -> Line<'static> {
     let Some(session) = &app.session else {
         return Line::default();
     };
     let dim = Style::new().fg(footer_color());
     let model_style = Style::new().fg(footer_model_color());
     let qualifier = Style::new().fg(footer_qualifier_color());
-    // The permission mode is pinned flush at the row's RIGHT edge — its own
-    // zone, like the transcript separator's right-aligned percentage, not
-    // another ` · ` segment — so however long the model/cwd/gauge chain
-    // grows, the ellipsis truncation below eats the left content and never
-    // the one segment with a safety meaning (docs/tools/permissions.md). Its
-    // columns (plus a gap) come off the chain's budget up front. Absent
-    // while permissions are disabled: nothing asks, and a mode would be a
-    // lie. Its colour warms with what the mode runs unasked — manual dim,
-    // edit blue, auto amber, master red (`footer_mode_color`).
-    let mode = app.permission_mode();
-    let reserved = mode.map_or(0, |mode| cols(mode.label()) + FOOTER_MODE_GAP);
-    // The model segment names the conversation on screen: inside a subagent's
-    // session view, a type pinned to another model shows that model — and no
+    // The row names the conversation on screen: inside a subagent's session
+    // view, a type pinned to another model shows that model — and no
     // thinking mode, which the launch dropped along with the session's model
-    // (`docs/agents/subagents.md`) — while an inheriting type keeps the session's
-    // pair (`docs/agents/agent-context-gauge.md`).
-    let mut segments = match app.viewed_agent_model() {
+    // (`docs/agents/subagents.md`) — while an inheriting type keeps the
+    // session's pair (`docs/agents/agent-context-gauge.md`).
+    let mut chain = match app.viewed_agent_model() {
         Some(pinned) => vec![Span::styled(pinned.to_string(), model_style)],
         None => {
             let mut model = vec![Span::styled(session.model.clone(), model_style)];
@@ -315,43 +353,10 @@ pub fn footer_line(app: &App, width: u16) -> Line<'static> {
             model
         }
     };
-    segments.extend([
-        Span::styled(FOOTER_SEPARATOR.to_string(), dim),
-        Span::styled(session.cwd.clone(), Style::new().fg(footer_cwd_color())),
-    ]);
-    // The context gauge — `{used}/{window} ({pct}%)` (e.g. `1.3k/160k
-    // (0.8%)`) — whenever the window of the conversation ON SCREEN is known,
-    // so the user sees both the raw context size and auto-compact approaching
-    // (docs/context/compact.md): the main session's pair, or — inside a subagent's
-    // session view — that agent's own context against its model's window
-    // (`App::context_gauge`, docs/agents/agent-context-gauge.md; reading the lead's
-    // pair there was the reported bug). Both counts are humanized by the
-    // status line's token formatter; the share keeps one decimal. It rests
-    // dim and turns amber, then red, as the window fills — the `/context`
-    // page's rule (`footer_gauge_color`), against the threshold that page
-    // reads for the conversation on screen.
-    if let Some((used, window)) = app.context_gauge() {
-        #[allow(clippy::cast_precision_loss)] // display only — one decimal
-        let pct = used as f64 * 100.0 / window as f64;
-        segments.push(Span::styled(FOOTER_SEPARATOR.to_string(), dim));
-        segments.push(Span::styled(
-            format!(
-                "{}/{} ({pct:.1}%)",
-                format_token_count(usize::try_from(used).unwrap_or(usize::MAX)),
-                format_token_count(usize::try_from(window).unwrap_or(usize::MAX))
-            ),
-            Style::new().fg(footer_gauge_color(
-                used,
-                window,
-                app.context_usage_threshold(),
-            )),
-        ));
-    }
     // Running background shells append a `· {n} shell(s)` count — the ↓
-    // manager's ambient reminder (docs/tools/background.md). ↓ *focuses* that
-    // segment: it lights up on cyan and waits for the Enter that opens the
-    // manager band, while every other segment keeps its dim styling, so the
-    // row loses none of its context.
+    // manager's ambient reminder (docs/tools/background.md). ↓ *focuses* it:
+    // it lights up on cyan and waits for the Enter that opens the manager
+    // band, while everything else on the row keeps its own styling.
     let shells = app.background().len();
     if shells > 0 {
         let plural = if shells == 1 { "" } else { "s" };
@@ -360,48 +365,207 @@ pub fn footer_line(app: &App, width: u16) -> Line<'static> {
         } else {
             dim
         };
-        segments.push(Span::styled(FOOTER_SEPARATOR.to_string(), dim));
-        segments.push(Span::styled(format!("{shells} shell{plural}"), style));
+        chain.push(Span::styled(FOOTER_SEPARATOR.to_string(), dim));
+        chain.push(Span::styled(format!("{shells} shell{plural}"), style));
     }
-    let mut budget = (width as usize).saturating_sub(cols(FOOTER_INDENT) + reserved);
-    let mut spans = vec![Span::raw(FOOTER_INDENT)];
-    if segments.iter().map(|s| cols(&s.content)).sum::<usize>() <= budget {
-        spans.extend(segments);
+    // The context gauge of the conversation ON SCREEN — the main session's
+    // pair, or a subagent's own context against its model's window inside
+    // its session view (`App::context_gauge`,
+    // docs/agents/agent-context-gauge.md) — against the threshold `/context`
+    // reads for it, so the row says when auto-compact is near
+    // (docs/context/compact.md).
+    let gauge = app
+        .context_gauge()
+        .map(|(used, window)| gauge_forms(used, window, app.context_usage_threshold()));
+    let forms = gauge.as_ref().map_or(&[][..], |forms| &forms[..]);
+    let (form, budget) = pin(spans_cols(&chain), forms, width);
+    seat(cut_chain(chain, budget), form, width)
+}
+
+/// The footer's workspace row — where the work happens: the
+/// `FOOTER_INDENT`, the cwd in green, then ` ⎇ {branch}` while it is a
+/// checkout on a branch ([`App::git_branch`]) — and the permission mode
+/// pinned at the right edge, under the gauge. Too narrow, the path and the
+/// branch share what room the mode leaves (`workspace_chain`); the mode is
+/// never cut (`docs/tools/permissions.md`). Absent while permissions are
+/// disabled: nothing asks, and a mode would be a lie. An agent's session
+/// view keeps this row: the agent works in the session's checkout. Empty
+/// when no session info has been injected.
+#[must_use]
+pub fn footer_workspace_line(app: &App, width: u16) -> Line<'static> {
+    let Some(session) = &app.session else {
+        return Line::default();
+    };
+    let branch = app.git_branch().filter(|branch| !branch.is_empty());
+    let chain_cols = cols(&session.cwd)
+        + branch.map_or(0, |branch| cols(FOOTER_BRANCH_SEPARATOR) + cols(branch));
+    // The mode's colour warms with what it runs unasked — manual dim, edit
+    // blue, auto amber, master red (`footer_mode_color`).
+    let mode = app.permission_mode().map(|mode| {
+        [vec![Span::styled(
+            mode.label().to_string(),
+            Style::new().fg(footer_mode_color(mode)),
+        )]]
+    });
+    let forms = mode.as_ref().map_or(&[][..], |forms| &forms[..]);
+    let (form, budget) = pin(chain_cols, forms, width);
+    seat(workspace_chain(&session.cwd, branch, budget), form, width)
+}
+
+/// The context gauge's forms, widest first, for `used` of a `window`-token
+/// window that compacts at `threshold` — the order a narrowing row sheds
+/// them in: the bar, the humanized counts and the whole percent
+/// (`▰▱▱▱▱▱▱▱ 18k/300k (6%)`); the bar and the percent (`▰▱▱▱▱▱▱▱ 6%`); the
+/// percent alone (`6%`). The share is `ui::meter`'s, `/usage`'s rule; the
+/// bar's filled cells wear [`footer_gauge_fill_color`] and its hollow ones
+/// the row's dim, the words [`footer_gauge_color`] — dim, then amber, then
+/// red as the window fills.
+fn gauge_forms(used: u64, window: u64, threshold: Option<u64>) -> [Vec<Span<'static>>; 3] {
+    let percent = used as f64 * 100.0 / window.max(1) as f64;
+    let filled = meter::filled_cells(percent, FOOTER_GAUGE_CELLS);
+    let words = Style::new().fg(footer_gauge_color(used, window, threshold));
+    let mut bar = Vec::with_capacity(3);
+    if filled > 0 {
+        bar.push(Span::styled(
+            FOOTER_GAUGE_FILLED.repeat(filled),
+            Style::new().fg(footer_gauge_fill_color(used, window, threshold)),
+        ));
+    }
+    if filled < FOOTER_GAUGE_CELLS {
+        bar.push(Span::styled(
+            FOOTER_GAUGE_EMPTY.repeat(FOOTER_GAUGE_CELLS - filled),
+            Style::new().fg(footer_color()),
+        ));
+    }
+    let percent = meter::percent_text(percent);
+    let tokens = |count: u64| format_token_count(usize::try_from(count).unwrap_or(usize::MAX));
+    let mut full = bar.clone();
+    full.push(Span::styled(
+        format!(" {}/{} ({percent})", tokens(used), tokens(window)),
+        words,
+    ));
+    let mut compact = bar;
+    compact.push(Span::styled(format!(" {percent}"), words));
+    [full, compact, vec![Span::styled(percent, words)]]
+}
+
+/// The workspace row's left chain in `budget` columns: the cwd in green and,
+/// behind a dim `⎇`, the branch in its own ink. When the two don't both fit
+/// they share the room: each may take half of what the mark leaves, and the
+/// shorter keeps all of itself and hands the rest to the other — the path
+/// cut from its start (its last components say the most), the branch from
+/// its end. Where there is no room for a `…` of each, the path goes alone.
+fn workspace_chain(cwd: &str, branch: Option<&str>, budget: usize) -> Vec<Span<'static>> {
+    let path = |text: String| Span::styled(text, Style::new().fg(footer_cwd_color()));
+    let Some(branch) = branch else {
+        return vec![path(ellipsize_start(cwd, budget))];
+    };
+    let (path_cols, branch_cols) = (cols(cwd), cols(branch));
+    let room = budget.saturating_sub(cols(FOOTER_BRANCH_SEPARATOR));
+    let (path_room, branch_room) = if path_cols + branch_cols <= room {
+        (path_cols, branch_cols)
     } else {
-        // Overflow: keep whole leading segments while they fit, cut the first
-        // that doesn't, and close with the ellipsis.
-        budget = budget.saturating_sub(cols(STATUS_ELLIPSIS));
-        for segment in segments {
-            let w = cols(&segment.content);
-            if w <= budget {
-                budget -= w;
-                spans.push(segment);
-            } else {
-                let cut = truncate_cols(&segment.content, budget);
-                if !cut.is_empty() {
-                    spans.push(Span::styled(cut, segment.style));
-                }
-                break;
-            }
+        let branch_share = room / 2;
+        let path_share = room - branch_share;
+        if path_cols <= path_share {
+            (path_cols, room - path_cols)
+        } else if branch_cols <= branch_share {
+            (room - branch_cols, branch_cols)
+        } else {
+            (path_share, branch_share)
         }
-        spans.push(Span::styled(STATUS_ELLIPSIS.to_string(), dim));
+    };
+    if path_room == 0 || branch_room == 0 {
+        return vec![path(ellipsize_start(cwd, budget))];
     }
-    // Seat the mode flush against the right edge: pad the gap the reservation
-    // held back (at least [`FOOTER_MODE_GAP`]), then the label in its
-    // mode's colour.
-    if let Some(mode) = mode {
-        let label = mode.label();
-        let used: usize = spans.iter().map(|s| cols(&s.content)).sum();
-        let pad = (width as usize).saturating_sub(used + cols(label));
+    vec![
+        path(ellipsize_start(cwd, path_room)),
+        Span::styled(FOOTER_BRANCH_SEPARATOR, Style::new().fg(footer_color())),
+        Span::styled(
+            ellipsize(branch, branch_room),
+            Style::new().fg(footer_branch_color()),
+        ),
+    ]
+}
+
+/// Choose what a footer row pins at its right edge: the widest of `forms`
+/// (widest first) beside which a left chain `chain_cols` wide fits whole
+/// after the `FOOTER_INDENT` and [`FOOTER_EDGE_GAP`], else the narrowest —
+/// and the columns that leaves the chain. No forms, no reservation.
+fn pin<'a>(
+    chain_cols: usize,
+    forms: &'a [Vec<Span<'static>>],
+    width: u16,
+) -> (Option<&'a [Span<'static>]>, usize) {
+    let room = usize::from(width).saturating_sub(cols(FOOTER_INDENT));
+    let reserve = |form: &[Span<'static>]| spans_cols(form) + FOOTER_EDGE_GAP;
+    let form = forms
+        .iter()
+        .find(|form| chain_cols + reserve(form) <= room)
+        .or(forms.last())
+        .map(Vec::as_slice);
+    (form, room.saturating_sub(form.map_or(0, reserve)))
+}
+
+/// A footer row: the `FOOTER_INDENT`, the `left` chain, and the pinned
+/// `right` segment seated flush at the right edge. Never wider than `width`:
+/// where even the pinned segment can't fit, the row is cut with a `…`.
+fn seat(left: Vec<Span<'static>>, right: Option<&[Span<'static>]>, width: u16) -> Line<'static> {
+    let mut spans = Vec::with_capacity(left.len() + 3);
+    spans.push(Span::raw(FOOTER_INDENT));
+    spans.extend(left);
+    if let Some(right) = right {
+        let pad = usize::from(width).saturating_sub(spans_cols(&spans) + spans_cols(right));
         if pad > 0 {
             spans.push(Span::raw(" ".repeat(pad)));
         }
-        spans.push(Span::styled(
-            label.to_string(),
-            Style::new().fg(footer_mode_color(mode)),
-        ));
+        spans.extend(right.iter().cloned());
     }
-    Line::from(spans)
+    clamp_spans(spans, usize::from(width))
+}
+
+/// `chain` in `budget` columns: whole when it fits; else whole leading
+/// segments while they fit, the first that doesn't cut, and a dim `…`
+/// against the last word kept — never after a space or a dangling ` · `.
+/// Nothing at all in no room.
+fn cut_chain(chain: Vec<Span<'static>>, budget: usize) -> Vec<Span<'static>> {
+    if spans_cols(&chain) <= budget {
+        return chain;
+    }
+    if budget == 0 {
+        return Vec::new();
+    }
+    let mut room = budget.saturating_sub(cols(STATUS_ELLIPSIS));
+    let mut kept: Vec<Span<'static>> = Vec::new();
+    for span in chain {
+        let w = cols(&span.content);
+        if w <= room {
+            room -= w;
+            kept.push(span);
+        } else {
+            kept.push(Span::styled(truncate_cols(&span.content, room), span.style));
+            break;
+        }
+    }
+    // The `…` sits against its word: shed what would leave it floating.
+    while let Some(last) = kept.pop() {
+        let trimmed = last.content.trim_end();
+        if trimmed.is_empty() || trimmed == FOOTER_SEPARATOR.trim() {
+            continue;
+        }
+        kept.push(Span::styled(trimmed.to_string(), last.style));
+        break;
+    }
+    kept.push(Span::styled(
+        STATUS_ELLIPSIS.to_string(),
+        Style::new().fg(footer_color()),
+    ));
+    kept
+}
+
+/// Display columns a run of spans takes.
+fn spans_cols(spans: &[Span<'_>]) -> usize {
+    spans.iter().map(|span| cols(&span.content)).sum()
 }
 
 /// How many rows the transient toast reserves above the box: 0 when none is

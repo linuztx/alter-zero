@@ -3407,7 +3407,7 @@ pub(super) const SKILL_MENU_NO_MATCH: &str = "No matching skills";
 // input box** (the palette's slot — the two never show together), toggled by
 // `?` from an empty composer — a port of codex's footer shortcut overlay
 // (`footer.rs::shortcut_overlay_lines`): `{key} for {thing}` entries, keys
-// cyan, labels dim, inset by `MENU_INDENT` like the footer row whose slot it
+// cyan, labels dim, inset by `MENU_INDENT` like the footer rows whose slot it
 // takes (codex's overlay, a footer mode, wears its footer's indent too). The
 // entries run down **as many columns as the terminal holds whole** — up to
 // six on a wide one; two with each label's `for`/`to` dropped on a narrow
@@ -3522,14 +3522,37 @@ pub(super) const SHORTCUTS_BACKTRACK: (&str, &str) = ("esc esc", " to edit previ
 /// left edge; the dark user-message block starts after it.
 pub(super) const QUEUED_INDENT: &str = "  ";
 
-// --- The session-context footer: the dim `{model} · {cwd}` row pinned under
-// the input box (codex's footer status line). See docs/screen/footer.md. ---
+// --- The session-context footer: two rows pinned under the input box (codex's
+// footer status line, grown a row). The model row names what the session
+// talks to — the model, its modes, the running shells — with the context
+// gauge pinned at its right edge; the workspace row under it names where the
+// work happens — the cwd and the branch checked out there — with the
+// permission mode pinned under the gauge. See docs/screen/footer.md. ---
 
-/// Indent prefixed to the footer row (codex's `FOOTER_INDENT_COLS`).
+/// How many rows the session footer takes: the model row over the
+/// workspace row. An occupant (the Ctrl+R line, the `Shell mode` hint, the
+/// Esc-Esc hint, the roster's hints) takes the model row's place, so the
+/// slot keeps this height whoever is in it.
+pub(super) const FOOTER_ROWS: u16 = 2;
+
+/// Indent prefixed to the footer rows (codex's `FOOTER_INDENT_COLS`).
 pub(super) const FOOTER_INDENT: &str = "  ";
 
 /// Separator between the footer's segments (codex's dim ` · `).
 pub(super) const FOOTER_SEPARATOR: &str = " · ";
+
+/// Between the cwd and the branch checked out there — `~/repo ⎇ main`. The
+/// `⎇` (alternative key) is the prompts' and editors' branch mark, and on
+/// this row it means exactly that: what follows is a git branch. Dim, like
+/// the ` · ` punctuation.
+pub(super) const FOOTER_BRANCH_SEPARATOR: &str = " ⎇ ";
+
+/// The context gauge's bar: its cells, filled for the share of the window
+/// the conversation holds ([`super::meter::filled_cells`]) and hollow for
+/// the rest — `▰▰▱▱▱▱▱▱`, a shape that reads without colour.
+pub(super) const FOOTER_GAUGE_CELLS: usize = 8;
+pub(super) const FOOTER_GAUGE_FILLED: &str = "▰";
+pub(super) const FOOTER_GAUGE_EMPTY: &str = "▱";
 
 /// The footer's text colour — every segment dim, codex's no-theme-colours
 /// status-line style.
@@ -3559,19 +3582,36 @@ pub(super) fn footer_cwd_color() -> Color {
     tool_ok_color()
 }
 
-/// The context gauge for `used` of a `window`-token window that compacts at
-/// `threshold` — the `/context` page's share rule ([`context_fill_color`]),
-/// resting on the row's dim while there is room.
+/// The branch checked out in the cwd — the muted ink a settings value
+/// wears ([`model_id_color`]): a value read off the checkout, apart from
+/// the green path before it and from every colour the mode after it can
+/// take. Codex's branch is magenta, which here means *reasoning*.
+pub(super) fn footer_branch_color() -> Color {
+    model_id_color()
+}
+
+/// The context gauge's words for `used` of a `window`-token window that
+/// compacts at `threshold` — the `/context` page's share rule
+/// ([`context_fill_color`]), resting on the row's dim while there is room.
 pub(super) fn footer_gauge_color(used: u64, window: u64, threshold: Option<u64>) -> Color {
     context_fill_color(used, window, threshold).unwrap_or_else(footer_color)
 }
 
-/// The permission mode pinned at the row's right edge, warming with what the
-/// mode lets the agent do unasked (`docs/tools/permissions.md`): `manual` asks
-/// before everything and stays dim with the rest of the row, `edit` (file
-/// changes unasked) takes the link blue, `auto` (the classifier approves
-/// commands) the caution amber, and `master` (asks nothing) the error red,
-/// Claude Code's bypass-permissions dress. Four hues every theme paints apart.
+/// The gauge bar's filled cells — the words' amber and red as the window
+/// fills, and while there is room the muted ink rather than a hue, so the
+/// fill stands out from the dim hollow cells without a resting gauge
+/// looking like a warning.
+pub(super) fn footer_gauge_fill_color(used: u64, window: u64, threshold: Option<u64>) -> Color {
+    context_fill_color(used, window, threshold).unwrap_or_else(model_id_color)
+}
+
+/// The permission mode pinned at the workspace row's right edge, warming
+/// with what the mode lets the agent do unasked (`docs/tools/permissions.md`):
+/// `manual` asks before everything and stays dim with the rest of the row,
+/// `edit` (file changes unasked) takes the link blue, `auto` (the classifier
+/// approves commands) the caution amber, and `master` (asks nothing) the
+/// error red, Claude Code's bypass-permissions dress. Four hues every theme
+/// paints apart.
 pub(super) fn footer_mode_color(mode: crate::permission::PermissionMode) -> Color {
     use crate::permission::PermissionMode;
     match mode {
@@ -3582,11 +3622,11 @@ pub(super) fn footer_mode_color(mode: crate::permission::PermissionMode) -> Colo
     }
 }
 
-/// The least gap kept between the footer's left chain and the permission
-/// mode pinned at the row's right edge — the mode's reservation is its own
-/// columns plus this, so the left content's `…` cut can never run into it
-/// (`docs/tools/permissions.md`).
-pub(super) const FOOTER_MODE_GAP: usize = 2;
+/// The least gap kept between a footer row's left chain and what is pinned
+/// at its right edge — the gauge, the permission mode. The pinned segment's
+/// reservation is its own columns plus this, so the left content's `…` cut
+/// can never run into it (`docs/tools/permissions.md`).
+pub(super) const FOOTER_EDGE_GAP: usize = 2;
 
 /// The **focused** shell indicator's fill: ↓ lights the footer's `{n} shell(s)`
 /// segment on the palette-selection cyan and waits for the Enter that opens the
@@ -3633,8 +3673,9 @@ pub(super) fn toast_error_color() -> Color {
 
 // --- The Ctrl+R reverse history search line (codex's reverse-i-search footer,
 // `chat_composer/history_search.rs::history_search_footer_line`). It takes the
-// session footer's slot while a search is open, and the previewed match in the
-// composer highlights the query occurrences. See docs/input/history-search.md. ---
+// session footer's model row while a search is open, and the previewed match in
+// the composer highlights the query occurrences. See
+// docs/input/history-search.md. ---
 
 /// The dim prompt opening the search line.
 pub(super) const SEARCH_PROMPT: &str = "reverse-i-search: ";
@@ -3654,9 +3695,9 @@ pub(super) const SEARCH_NO_MATCH: &str = "  no match";
 pub(super) const SEARCH_HIGHLIGHT: Modifier = Modifier::REVERSED.union(Modifier::BOLD);
 
 // --- The `!` shell-mode footer hint. While the composer holds a `!command`
-// the footer slot reads `Shell mode` in red (codex's light-red
-// `shell_mode_footer_line`), displacing the `{model} · {cwd}` line. See
-// docs/input/shell-command.md. ---
+// the footer's model row reads `Shell mode` in red (codex's light-red
+// `shell_mode_footer_line`), the cwd the command runs in staying under it.
+// See docs/input/shell-command.md. ---
 
 /// The shell-mode hint text.
 pub(super) const SHELL_MODE_LABEL: &str = "Shell mode";

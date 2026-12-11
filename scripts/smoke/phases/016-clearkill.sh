@@ -53,7 +53,7 @@ expect_lacks "$cleared_now" -F "❯ hello there" "the old conversation ('❯ hel
 expect_lacks "$cleared_scrollback" -F "❯ hello there" "/clear did not purge scrollback — the old conversation ('❯ hello there') is still one scroll up (the ED3 purge is missing)"
 expect_lacks "$cleared_now" -F "esc to interrupt" "the live status line is still up after a mid-turn /clear"
 expect_lacks "$cleared_now" -F "Conversation interrupted" "/clear recorded the interrupt notice — it must wipe, not interrupt"
-expect_has "$cleared_now" -F "dummy_model_name ·" "the idle input box + footer did not reseat after a mid-turn /clear"
+expect_has "$cleared_now" -E "$FOOTER_RE" "the idle input box + footer did not reseat after a mid-turn /clear"
 # … and the backend is dead: nothing recommitted while the remainder of the
 # turn's schedule played out (reply text, tool peeks, a summary).
 for leak in "Happy" "⎿" "esc to interrupt"; do

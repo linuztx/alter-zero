@@ -56,7 +56,7 @@ is exactly the metadata's height *with* a session; the live case is the
 Art rows without a metadata neighbour render alone (no trailing pad), and
 metadata rows past the art (nothing in today's catalog) would keep their
 column. Every row is clamped to the width with a trailing `…`, exactly like
-`footer_line`.
+`footer_model_line`.
 
 ## Why the hint names keys, not commands
 
@@ -155,13 +155,14 @@ everything else by `RESIZE_REFLOW_MAX_ROWS`.
 ## Why borderless
 
 The `smoke.sh` resize check (Phase 17) counts an input box by its parts —
-`^─+$` rule rows == 2, bare `^❯ *$` prompt rows == 1, `dummy_model_name ·`
-footers == 1. A *framed* header (a `╭──╮ … ╰──╯` box) would add `─`-only rule
-rows and inflate that count. The borderless design draws no full-width
-rule, no bare prompt, and no model name, so it is invisible to those structural
-counters — it only ever adds mascot/metadata rows. The header text is likewise
-kept clear of the strings other phases key on (`for commands`,
-`dummy_model_name ·`, `Happy`, `⎿`, `Done for`, `esc to interrupt`).
+`^─+$` rule rows == 2, bare `^❯ *$` prompt rows == 1, footer model rows
+(`dummy_model_name` at the two-column inset, `FOOTER_RE`) == 1. A *framed*
+header (a `╭──╮ … ╰──╯` box) would add `─`-only rule rows and inflate that
+count. The borderless design draws no full-width rule, no bare prompt, and no
+model name, so it is invisible to those structural counters — it only ever adds
+mascot/metadata rows. The header text is likewise kept clear of the strings
+other phases key on (`for commands`, `dummy_model_name`, `Happy`, `⎿`,
+`Done for`, `esc to interrupt`).
 
 ## API (all pure, in `ui/header.rs`)
 

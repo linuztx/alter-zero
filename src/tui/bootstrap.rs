@@ -991,6 +991,9 @@ impl<'t> Session<'t> {
         // would be a lie.
         let mode = self.permissions.mode();
         self.app.set_permission_mode(mode);
+        // The branch the footer's workspace row names after the cwd
+        // (docs/screen/footer.md); a `/worktree` switch seeds its own.
+        self.sync_git_branch();
         // The project's AGENTS.md instructions (codex's project doc,
         // docs/context/project-doc.md): discovered root→cwd and injected like the system
         // prompt — the context derivation prepends them, the Ctrl+D view and the

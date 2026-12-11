@@ -33,10 +33,12 @@ expect_has "$pane" -F "$EXPECT_REPLY" "streamed reply '$EXPECT_REPLY' not found"
 # While the reply streams, the live status line shows a running token count (the
 # pane was captured mid-stream above, so text — and so tokens — is flowing).
 expect_has "$pane" -F "tokens" "the live status line (token count) was not shown while streaming"
-# The session-context footer ("{model} · {cwd}", docs/screen/footer.md) sits under the
-# box from startup — including mid-stream, when this pane was captured. The cwd
-# half varies by environment, so assert on the model name + separator.
-expect_has "$pane" -E "dummy_model_name · .*manual$" "the session footer ('dummy_model_name · … manual' — the mode flush at the right edge) is not shown under the input box"
+# The session-context footer (docs/screen/footer.md) sits under the box from
+# startup — including mid-stream, when this pane was captured: the model row
+# over the workspace row, whose cwd varies by environment, so assert on the
+# model name at the inset and the mode flush at the workspace row's end.
+expect_has "$pane" -E "$FOOTER_RE" "the session footer's model row ('  dummy_model_name') is not shown under the input box"
+expect_has "$pane" -E "$(footer_mode_re manual)" "the session footer's workspace row ('  … manual' — the mode flush at the right edge) is not shown under the input box"
 # The cursor stays visible ON THE PROMPT ROW while the reply streams (probed
 # live during Phase 1): the box keeps focus mid-turn so typing/queueing has a
 # blinking cursor, codex-style. Before the fix the cursor was hidden
@@ -291,4 +293,4 @@ if [ "${top_n:-}" != 1 ] || [ "${top_total:-}" != "${open_total:-}" ]; then
 fi
 expect_has "$clear_before" -F "❯ $USER_MSG" "the first message is not in the pane's history before /clear runs, so the wipe check below would prove nothing"
 expect_lacks "$clear_ran" -F "❯ $USER_MSG" "Enter on the highlighted /clear did not wipe the conversation"
-expect_has "$clear_ran" -F "dummy_model_name ·" "running /clear did not close the palette (the footer it displaces is not back)"
+expect_has "$clear_ran" -E "$FOOTER_RE" "running /clear did not close the palette (the footer it displaces is not back)"

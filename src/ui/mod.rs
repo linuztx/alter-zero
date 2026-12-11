@@ -129,8 +129,9 @@ pub use self::export_view::{
     export_picker_height, export_text, export_view_lines, render_export_picker,
 };
 pub use self::footer::{
-    backtrack_hint_line, display_cwd, footer_line, footer_rows, queued_lines, queued_rows,
-    search_line, shell_mode_line, toast_line, toast_rows,
+    backtrack_hint_line, display_cwd, footer_lines, footer_model_line, footer_rows,
+    footer_workspace_line, queued_lines, queued_rows, search_line, shell_mode_line, toast_line,
+    toast_rows,
 };
 pub use self::frame_memo::frame;
 pub use self::header::{

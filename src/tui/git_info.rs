@@ -2,13 +2,15 @@
 //! checkout's own files — never by running `git` — for the session record
 //! and the `/resume` picker (`docs/sessions/resume.md`): the branch a
 //! conversation began on, and the repository it belongs to, which every
-//! worktree of one repository shares.
+//! worktree of one repository shares; and for the footer's workspace row,
+//! the branch checked out now (`docs/screen/footer.md`).
 //!
 //! A few small reads, so a recorder can take them when it creates a
-//! session's file and the picker when it opens: one `stat` per ancestor to
-//! find the `.git` entry, then `HEAD` (and, in a linked worktree, its
-//! `.git` file and `commondir`).
+//! session's file, the picker when it opens and the footer as each tool
+//! settles: one `stat` per ancestor to find the `.git` entry, then `HEAD`
+//! (and, in a linked worktree, its `.git` file and `commondir`).
 
+use super::Session;
 use std::path::{Path, PathBuf};
 
 /// A working directory's git checkout, as its files describe it.
@@ -29,34 +31,72 @@ pub(crate) struct Checkout {
 /// directory (`gitdir: …`, relative to the checkout when not absolute).
 /// `None` outside any checkout, or where a `.git` file names nothing.
 pub(crate) fn checkout(cwd: &Path) -> Option<Checkout> {
-    let (root, dot_git) = cwd
-        .ancestors()
-        .map(|dir| (dir, dir.join(".git")))
-        .find(|(_, dot_git)| dot_git.exists())?;
-    let git_dir = if dot_git.is_dir() {
-        dot_git
-    } else {
-        let text = std::fs::read_to_string(&dot_git).ok()?;
-        let named = text.lines().next()?.strip_prefix("gitdir:")?.trim();
-        if named.is_empty() {
-            return None;
-        }
-        root.join(named)
-    };
+    let (root, git_dir) = locate(cwd)?;
     // A linked worktree's git directory says where the shared one is; the
     // main checkout's is the shared one.
     let common = std::fs::read_to_string(git_dir.join("commondir"))
         .ok()
         .map(|common| git_dir.join(common.trim()))
         .unwrap_or_else(|| git_dir.clone());
-    let branch = std::fs::read_to_string(git_dir.join("HEAD"))
-        .ok()
-        .and_then(|head| branch_of(&head));
     Some(Checkout {
         root: root.to_path_buf(),
         repo: common.canonicalize().unwrap_or(common),
-        branch,
+        branch: head_branch(&git_dir),
     })
+}
+
+/// The branch checked out in `cwd` — [`checkout`]'s `branch` without its
+/// repository, which the footer has no use for: the footer re-reads this as
+/// each tool settles, since a command may have switched it
+/// (`docs/screen/footer.md`). `None` outside a checkout and on a detached
+/// `HEAD`.
+pub(crate) fn branch(cwd: &Path) -> Option<String> {
+    let (_, git_dir) = locate(cwd)?;
+    head_branch(&git_dir)
+}
+
+impl Session<'_> {
+    /// Name the branch checked out in the session's directory on the
+    /// footer's workspace row (`docs/screen/footer.md`): read at startup, as
+    /// each turn starts and ends, and as each tool settles — a command, or
+    /// the model, may have switched it — but never while the app idles,
+    /// which wakes no thread. A frame only when it changed.
+    pub(crate) fn sync_git_branch(&mut self) {
+        let branch = branch(&self.cwd);
+        if self.app.git_branch() != branch.as_deref() {
+            self.app.set_git_branch(branch);
+            self.frame.schedule_frame();
+        }
+    }
+}
+
+/// The checkout `cwd` lies in, as its top directory and its own git
+/// directory: the nearest ancestor-or-self holding a `.git` entry — a
+/// directory, or a linked worktree's file naming its git directory
+/// (`gitdir: …`, relative to the checkout when not absolute). `None` outside
+/// any checkout, or where a `.git` file names nothing.
+fn locate(cwd: &Path) -> Option<(&Path, PathBuf)> {
+    let (root, dot_git) = cwd
+        .ancestors()
+        .map(|dir| (dir, dir.join(".git")))
+        .find(|(_, dot_git)| dot_git.exists())?;
+    if dot_git.is_dir() {
+        return Some((root, dot_git));
+    }
+    let text = std::fs::read_to_string(&dot_git).ok()?;
+    let named = text.lines().next()?.strip_prefix("gitdir:")?.trim();
+    if named.is_empty() {
+        return None;
+    }
+    Some((root, root.join(named)))
+}
+
+/// The branch the `HEAD` in `git_dir` names; `None` on a detached or
+/// unreadable `HEAD`.
+fn head_branch(git_dir: &Path) -> Option<String> {
+    std::fs::read_to_string(git_dir.join("HEAD"))
+        .ok()
+        .and_then(|head| branch_of(&head))
 }
 
 /// The branch a `HEAD` file's text names: `ref: refs/heads/{branch}`. A
@@ -155,6 +195,49 @@ mod tests {
             Some(canonical(&main.join(".git"))),
             "one repository for both checkouts"
         );
+    }
+
+    #[test]
+    fn the_footers_branch_is_the_checkouts_from_any_depth_and_any_worktree() {
+        // The footer re-reads the branch after every tool call, so it reads
+        // HEAD alone — but whatever layout the checkout has, it names the
+        // branch `checkout` would (docs/screen/footer.md).
+        let dir = tempfile::tempdir().expect("tempdir");
+        let main = dir.path().join("main");
+        git_dir(&main.join(".git"), "ref: refs/heads/feat/two-row-footer\n");
+        let deep = main.join("src").join("ui");
+        std::fs::create_dir_all(&deep).expect("subdir");
+        let admin = main.join(".git").join("worktrees").join("linked");
+        git_dir(&admin, "ref: refs/heads/fix/wrap\n");
+        std::fs::write(admin.join("commondir"), "../..\n").expect("commondir");
+        let linked = dir.path().join("linked");
+        std::fs::create_dir_all(&linked).expect("worktree");
+        std::fs::write(
+            linked.join(".git"),
+            "gitdir: ../main/.git/worktrees/linked\n",
+        )
+        .expect(".git");
+        for (cwd, named) in [
+            (&main, Some("feat/two-row-footer")),
+            (&deep, Some("feat/two-row-footer")),
+            (&linked, Some("fix/wrap")),
+        ] {
+            assert_eq!(branch(cwd).as_deref(), named, "{}", cwd.display());
+            assert_eq!(
+                branch(cwd),
+                checkout(cwd).and_then(|found| found.branch),
+                "{}",
+                cwd.display()
+            );
+        }
+        // Detached, and outside any checkout: no branch.
+        git_dir(
+            &main.join(".git"),
+            "8d2f0c4e9a1b7c3d5e6f708192a3b4c5d6e7f809\n",
+        );
+        assert_eq!(branch(&deep), None);
+        let outside = tempfile::tempdir().expect("tempdir");
+        assert_eq!(branch(outside.path()), None);
     }
 
     #[test]

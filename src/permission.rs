@@ -19,7 +19,8 @@ use serde::{Deserialize, Serialize};
 use crate::stream::CancelToken;
 
 /// The session's permission posture — which tool calls ask before running.
-/// Pinned at the footer's right edge (`{model} · {cwd}      auto`), cycled
+/// Pinned at the right edge of the footer's workspace row
+/// (`{cwd} ⎇ {branch}      auto`), cycled
 /// with **Shift+Tab** in increasing autonomy (option 2 on a `write`/`edit`
 /// prompt switches to `Edit` too), and persisted per project in
 /// `permissions.json`. A session starts in [`Auto`](Self::Auto), the default,

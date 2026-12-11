@@ -105,16 +105,17 @@ older instead.
 
 ### Rendering (`ui/footer.rs`)
 
-The search line takes the **session footer's slot** — codex renders it in its
-footer hint line: `footer_rows` returns 1 whenever a search is active (even
-with no session info injected — unlike the `{model} · {cwd}` line it must
-always show), `render_live` paints `search_line` there instead of
-`footer_line`, and `cursor_position` moves the hardware cursor to the end of
-the query in that row (clamped inside the width, codex's
-`history_search_cursor_pos`). No band can be open during a search (opening
-closes the palette; the band keys never reach the band), so the slot is free
-by construction. Geometry (`live_height`/`live_layout`) is untouched: the
-search row *is* the footer row.
+The search line takes the **footer's model row** — codex renders it in its
+footer hint line — and the workspace row (cwd, branch, mode) stays under it,
+so with session info the slot keeps its two rows. `footer_rows` counts the
+search row whenever a search is active (even with no session info injected —
+unlike the model row it must always show), `footer_lines` puts `search_line`
+where `footer_model_line` would go, and `cursor_position` moves the hardware
+cursor to the end of the query in the slot's first row (clamped inside the
+width, codex's `history_search_cursor_pos`). No band can be open during a
+search (opening closes the palette; the band keys never reach the band), so
+the slot is free by construction. Geometry (`live_height`/`live_layout`) is
+untouched: the search row *is* the model row.
 
 Match highlighting: `App::search_highlight_ranges` ports codex's
 `case_insensitive_match_ranges` (char-fold mapping, so multi-char lowercase
@@ -143,12 +144,12 @@ through the existing pure helpers.
   it; accepting a bare `/token` reopens the palette; with no history typing
   shows NoMatch; the highlight ranges are case-insensitive and only exposed
   while a match is previewed.
-- `ui`: the footer slot shows `reverse-i-search: {query}` while searching
-  (displacing the session footer, present even with no session info); Match
-  appends the accept/cancel hints and NoMatch appends `no match`; the cursor
-  sits at the end of the query in the footer row; the previewed match's query
-  occurrences render `REVERSED` in the input box; the shortcuts band lists
-  `ctrl+r`.
+- `ui`: the footer's first row shows `reverse-i-search: {query}` while
+  searching (in the model row's place, the workspace row kept under it,
+  present even with no session info); Match appends the accept/cancel hints
+  and NoMatch appends `no match`; the cursor sits at the end of the query in
+  that row; the previewed match's query occurrences render `REVERSED` in the
+  input box; the shortcuts band lists `ctrl+r`.
 - `src/tui/` (smoke, Phase 18): drive the real binary — Ctrl+R shows the search
   line, typing a query previews the matching history entry in the composer,
   Ctrl+R steps to the older match, Enter accepts it (search line gone, footer

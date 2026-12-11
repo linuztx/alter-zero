@@ -23,10 +23,11 @@ context — under a roster row saying the agent itself had used 64.9k tokens.
 
 ## What was actually happening
 
-`ui::footer_line` built its gauge from `App::context_window()` and
-`App::context_used()` — the main session's pair, the one `apply_usage` snaps
-to the lead's usage frames and background compaction reads
-(`docs/context/compact.md`). Nothing about it knew which conversation was on screen.
+`ui::footer_line` (today `footer_model_line`) built its gauge from
+`App::context_window()` and `App::context_used()` — the main session's pair,
+the one `apply_usage` snaps to the lead's usage frames and background
+compaction reads (`docs/context/compact.md`). Nothing about it knew which
+conversation was on screen.
 The agent session view (`docs/agents/agent-tool.md`) swaps the transcript, the strip,
 the queue rows, Ctrl+O and Ctrl+D to the viewed agent's —
 `docs/agents/agent-view-streaming.md` is the story of every one of those that lagged
@@ -93,13 +94,13 @@ Three small pieces, each the main session's own rule one level down:
 - `app`: `context_gauge` follows the viewed agent and comes back to the lead's
   pair on close; a viewed agent with no known window has no gauge;
   `viewed_agent_model` answers only inside a view.
-- `ui`: `footer_line` inside an agent session view shows `64.9k/1M (6.5%)` and
-  never the lead's `23.7k`; a pinned model is named without the session's
+- `ui`: `footer_model_line` inside an agent session view shows `64.9k/1M (6%)`
+  and never the lead's `23.7k`; a pinned model is named without the session's
   thinking mode, and an inheriting type keeps `kimi-k3 medium`.
 - `llm::backend`: `agent_model` is the definition's pinned model, `None` for
   the inheriting built-in and for an unknown type.
 - `scripts/smoke.sh` Phase 111: under `ALTER_ZERO_CONTEXT_WINDOW`, the
-  agent-stream demo's session view opens on `0/100k (0.0%)` — the agent's true
+  agent-stream demo's session view opens on `0/100k (0%)` — the agent's true
   zero, never the lead's count — reads a non-zero estimate of its own
   transcript once the agent settles, and the main footer's gauge, a different
   number, is back in the main view.

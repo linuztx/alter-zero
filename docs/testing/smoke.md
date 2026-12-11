@@ -158,8 +158,9 @@ was not a safe transformation until each carried its own.
 | `expect_has CONTENT [grep opts] PATTERN MESSAGE` / `expect_lacks` / `expect_eq` / `expect_ne` / `expect_file_has` | one assertion each: on a miss, `fail MESSAGE` |
 | `fail MESSAGE` | record a failed check — `FAIL: Phase N — MESSAGE` on stderr — and keep going: a phase is a scenario, and the later checks usually say more about what broke |
 | `note TITLE` / `dump TITLE CONTENT` | a `==== Phase N: TITLE ====` section marker (over a captured pane) in the log |
-| `work_dir [NAME]` | a short working directory under the phase's isolated HOME, so the footer renders the cwd as `~/{NAME}`. A phase asserting the footer's **tail** (the `· N shells` count, the context gauge) must launch in one, with `$APP_ABS`/`$BIN_ABS` |
+| `work_dir [NAME]` | a short working directory under the phase's isolated HOME, so the footer's workspace row renders the cwd as `~/{NAME}`. A phase asserting that row's path or the branch after it must launch in one, with `$APP_ABS`/`$BIN_ABS` |
 | `smoke_on_exit CMD…` | run at teardown — a stub server to kill |
+| `FOOTER_RE` / `footer_model_re CHAIN` / `footer_mode_re MODE` / `footer_end CAPTURE` | the session footer's rows (`docs/screen/footer.md`): the dummy's model row; a model row whose left side reads exactly CHAIN, which a page naming the model on its own row (`stub-model · ≈…`) never matches; the workspace row ending on a permission mode; the line number of the footer's last row, for "flush at the bottom" |
 | `count_bare_prompts` / `count_rules` / `count_footers` / `count_msg_lines` | the "exactly one input box on screen" counters the resize phases share |
 
 A turn's summary wears the past tense of the status verb it ended on
@@ -215,7 +216,7 @@ dump "the /foo page" "$page"
 expect_has "$page" -F "❯ 1. First row" "the page did not list its first row"
 expect_lacks "$page" -F "dummy_model_name" "the page did not displace the footer"
 keys "$S116" Escape
-wait_for 3 "$S116" -F "dummy_model_name ·" || fail "Esc did not close the page"
+wait_for 3 "$S116" -E "$FOOTER_RE" || fail "Esc did not close the page"
 ```
 
 - Name the file `NNN-slug.sh` with the next free number; the id, slug and
@@ -233,14 +234,21 @@ wait_for 3 "$S116" -F "dummy_model_name ·" || fail "Esc did not close the page"
 - A phase that needs the app in a temp cwd passes `-c "$dir"` to `launch`
   and uses `$BIN_ABS`/`$APP_ABS`; one that re-enables checkpoints must do so
   only in such a cwd (docs/sessions/checkpoint.md — a restore runs `git clean`).
-- **A phase that reads the footer's tail launches in `work_dir`.** The footer
-  lays the cwd out ahead of the `· N shells` count and the context gauge and
-  truncates the row from the right, and since each phase's HOME is its own
-  temp tree the repo cwd no longer abbreviates to `~/…`: it renders absolute,
-  so those assertions would pass or fail on how deep the developer happened to
-  clone. A 43-character checkout path already cut `· 1 shell` to `· 1 sh…` at
-  80 columns, failing Phase 42 and silently timing out Phase 43's wait for the
-  same text. `~/work` is six columns wherever the repo lives.
+- **A phase that reads the footer's path or branch launches in `work_dir`.**
+  Each phase's HOME is its own temp tree, so the repo cwd no longer
+  abbreviates to `~/…`: it renders absolute, and the workspace row cuts it
+  from its start to keep the permission mode whole. An assertion on the path,
+  or on the branch that shares its row, would then pass or fail on how deep
+  the developer happened to clone. `~/work` is six columns wherever the repo
+  lives. It cost more when the footer was one row: a 43-character checkout
+  path cut `· 1 shell` to `· 1 sh…` at 80 columns, failing Phase 42 and
+  silently timing out Phase 43's wait for the same text.
+- **Anchor on the footer's rows, not on what used to sit beside them.** The
+  model row ends on the model's modes, ` · N shells` or the gap before the
+  gauge; the workspace row starts with the cwd. A pattern that leans on a
+  neighbour (`stub-model · ~/ctx`, from the one-row footer) times out the day
+  the neighbour moves. `FOOTER_RE`, `footer_model_re` and `footer_mode_re`
+  name each row by its own shape.
 - **Wait for the row a key moves, not for text it brings into view.** A
   scroll or a step in a pager shows text that was often on screen already —
   the key before it left it there — so a `wait_for` that text returns before

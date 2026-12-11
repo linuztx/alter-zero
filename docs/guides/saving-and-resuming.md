@@ -231,8 +231,9 @@ Every model reads a limited amount of text at once, its context window. Each
 request carries the system prompt, your project instructions, the tools on
 offer, and the conversation so far.
 
-The footer shows how full the window is, for example `48.2k/200k (24.1%)`. It
-turns amber from 75%, and red as automatic compaction approaches.
+The footer's top row shows how full the window is at its right edge, for
+example `▰▰▱▱▱▱▱▱ 48.2k/200k (24%)`. It turns amber from 75%, and red as
+automatic compaction approaches.
 
 `/context` breaks the total down: the system prompt, the tools, MCP tools,
 project docs, skills, agent types, secrets, MCP instructions and the messages

@@ -61,7 +61,7 @@ for expect in "Export conversation" "as plain text" \
 	"↑↓ navigate  enter select  esc close"; do
 	expect_has "$export_open" -F "$expect" "the open page is missing '$expect'"
 done
-expect_lacks "$export_open" -F "dummy_model_name ·" "the footer is still on screen under the page"
+expect_lacks "$export_open" -E "$FOOTER_RE" "the footer is still on screen under the page"
 # A row is its label and nothing more (read as the whole trimmed row).
 for label in "❯ 1. Copy to clipboard" "2. Save to file"; do
 	if ! printf '%s\n' "$export_open" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -qxF "$label"; then
@@ -87,7 +87,7 @@ echo "==== Phase 122: after Enter on the file row — the toast ===="
 printf '%s\n' "$export_saved"
 expect_has "$export_saved" -E "Saved the conversation to conversation-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}\.txt" "Enter on the file row did not confirm with a toast naming the file"
 expect_lacks "$export_saved" -F "Export conversation" "the pick did not close the page"
-expect_has "$export_saved" -F "dummy_model_name ·" "the composer and footer did not come back after the pick"
+expect_has "$export_saved" -E "$FOOTER_RE" "the composer and footer did not come back after the pick"
 # The file is in the cwd, named as the toast said, opens with the startup
 # banner exactly as the terminal did (its title row first, its hint row
 # under it), and holds the conversation — the user's message and the
@@ -159,7 +159,7 @@ export_closed="$(tmux capture-pane -t "$S122" -p)"
 echo "==== Phase 122: after Esc ===="
 printf '%s\n' "$export_closed"
 expect_lacks "$export_closed" -F "Export conversation" "the page is still on screen after Esc"
-expect_has "$export_closed" -F "dummy_model_name ·" "the composer and footer did not come back after Esc"
+expect_has "$export_closed" -E "$FOOTER_RE" "the composer and footer did not come back after Esc"
 export_files="$(ls "$EXDIR"/conversation-*.txt 2>/dev/null | wc -l | tr -d ' ')"
 expect_eq "$export_files" "1" "the cwd holds a different number of export files than the one pick wrote"
 tmux kill-session -t "$S122" 2>/dev/null

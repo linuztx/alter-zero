@@ -35,7 +35,7 @@ dump "/effort on the dummy" "$none"
 expect_has "$none" -F "dummy_model_name does not support thinking" "/effort on a model with no thinking did not explain"
 expect_lacks "$none" -F "Thinking effort" "/effort opened a slider on a model with no thinking"
 expect_lacks "$none" -F "❯ /effort" "/effort was left in the composer or sent as a message"
-expect_has "$none" -F "dummy_model_name ·" "the composer and its footer are gone"
+expect_has "$none" -E "$FOOTER_RE" "the composer and its footer are gone"
 tmux kill-session -t "$S176" 2>/dev/null
 
 # ---- half two: a listing that describes its levels ----
@@ -149,9 +149,9 @@ E_APP="env NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 ALTER_ZERO_OPENAI_ISSUER=$E_BAS
 launch -c "$E_DIR" "$S176B" 100 30 "$E_APP"
 
 # The file's own mode leads the session from the first frame…
-seeded="$(wait_pane 8 "$S176B" -F "gpt-5.6-sol high ·")"
+seeded="$(wait_pane 8 "$S176B" -E "$(footer_model_re 'gpt-5\.6-sol high')")"
 dump "the launch on the older file" "$seeded"
-expect_has "$seeded" -F "gpt-5.6-sol high ·" "the saved mode did not seed the footer"
+expect_has "$seeded" -E "$(footer_model_re 'gpt-5\.6-sol high')" "the saved mode did not seed the footer"
 # …and the probe that file is owed writes the record's descriptions and its
 # default back, under the mode that was chosen.
 if ! poll 10 grep -q "Stub says: greater depth" "$E_SETTINGS"; then
@@ -165,7 +165,7 @@ expect_has "$learned" -F '"xhigh"' "the fresh ladder did not replace the file's"
 expect_has "$learned" -F '"mode": "high"' "the probe did not keep the chosen mode"
 expect_lacks "$learned" -F '"mode": "medium"' "the probe reset the chosen mode to the default"
 kept="$(pane "$S176B")"
-expect_has "$kept" -F "gpt-5.6-sol high ·" "the footer lost the chosen mode to the probe"
+expect_has "$kept" -E "$(footer_model_re 'gpt-5\.6-sol high')" "the footer lost the chosen mode to the probe"
 
 # The page: the whole ladder on one track, the knob on the session's level,
 # that level checked, the record's default tagged, and under it the record's
@@ -226,7 +226,7 @@ keys "$S176B" Enter
 confirmed="$(wait_pane 8 "$S176B" -F "Thinking: medium")"
 dump "after Enter" "$confirmed"
 expect_has "$confirmed" -F "Thinking: medium — Stub says: a balance for everyday tasks" "the confirm's toast does not repeat the record's description"
-expect_has "$confirmed" -F "gpt-5.6-sol medium ·" "the footer does not wear the confirmed level"
+expect_has "$confirmed" -E "$(footer_model_re 'gpt-5\.6-sol medium')" "the footer does not wear the confirmed level"
 expect_lacks "$confirmed" -F "Thinking effort" "the page stayed open after the confirm"
 expect_has "$confirmed" -E "^❯" "the composer did not come back"
 if ! poll 5 grep -q '"mode": "medium"' "$E_SETTINGS"; then
@@ -247,7 +247,7 @@ keys "$S176B" Escape
 cancelled="$(wait_pane 5 "$S176B" -E "^❯")"
 dump "after Esc" "$cancelled"
 expect_lacks "$cancelled" -F "Thinking effort" "Esc did not close the page"
-expect_has "$cancelled" -F "gpt-5.6-sol medium ·" "Esc changed the session's level"
+expect_has "$cancelled" -E "$(footer_model_re 'gpt-5\.6-sol medium')" "Esc changed the session's level"
 expect_lacks "$cancelled" -F "Thinking: high" "Esc confirmed the level the knob was on"
 expect_file_has "$E_SETTINGS" -F '"mode": "medium"' "Esc wrote a level to config.json"
 
@@ -257,7 +257,7 @@ keys "$S176B" C-t
 cycled="$(wait_pane 8 "$S176B" -F "Thinking: high")"
 dump "after Ctrl+T" "$cycled"
 expect_has "$cycled" -F "Thinking: high — Stub says: greater depth for complex problems" "Ctrl+T's toast does not repeat the record's description"
-expect_has "$cycled" -F "gpt-5.6-sol high ·" "Ctrl+T did not move the footer's level"
+expect_has "$cycled" -E "$(footer_model_re 'gpt-5\.6-sol high')" "Ctrl+T did not move the footer's level"
 if ! poll 5 grep -q '"mode": "high"' "$E_SETTINGS"; then
 	fail "the cycled level was not written to config.json"
 fi
@@ -270,9 +270,9 @@ tmux kill-session -t "$S176B" 2>/dev/null
 # ---- a second launch asks nothing: the descriptions are on file ----
 S176C="${S}_effort2"
 launch -c "$E_DIR" "$S176C" 100 30 "$E_APP"
-again="$(wait_pane 8 "$S176C" -F "gpt-5.6-sol high ·")"
+again="$(wait_pane 8 "$S176C" -E "$(footer_model_re 'gpt-5\.6-sol high')")"
 dump "the second launch" "$again"
-expect_has "$again" -F "gpt-5.6-sol high ·" "the second launch did not start on the saved level"
+expect_has "$again" -E "$(footer_model_re 'gpt-5\.6-sol high')" "the second launch did not start on the saved level"
 type_text "$S176C" "/effort"
 sleep 0.3
 keys "$S176C" Enter

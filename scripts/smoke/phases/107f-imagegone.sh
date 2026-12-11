@@ -127,7 +127,7 @@ poll 3 gone_overlay_closed
 gone_overlay_between="$(gone_between "$gone_overlay")"
 dump "Ctrl+O over the resumed session — rows between: $gone_overlay_between" "$gone_overlay"
 keys "$S107F" C-o
-wait_for 4 "$S107F" -F "dummy_model_name ·" || fail "Ctrl+O did not close"
+wait_for 4 "$S107F" -E "$FOOTER_RE" || fail "Ctrl+O did not close"
 
 # 3. The file comes back, and the rebuild a resize runs finds it.
 printf '%s' "$IMG_PNG64" | base64 -d >"$IMG_DIR/shot.png"

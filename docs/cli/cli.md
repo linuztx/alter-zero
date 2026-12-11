@@ -76,7 +76,8 @@ Print mode:
 ────────────────────────────────────────────────────────────────────────────
 ❯
 ────────────────────────────────────────────────────────────────────────────
-  dummy_model_name · ~/repo
+  dummy_model_name
+  ~/repo ⎇ main                                                         auto
 
 Resume this session with:
 alter-zero --resume 18a9f2c33d41e5b6-1a2b

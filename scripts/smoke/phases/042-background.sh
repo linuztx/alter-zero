@@ -125,10 +125,10 @@ bg_hint_prompt="$(printf '%s\n' "$bg_hint_pane" | grep -nE '^❯' | tail -1 | cu
 expect_eq "$bg_hint_prompt" "$bg_early_prompt" "showing the delayed Ctrl+B hint moved the composer"
 expect_has "$bg_cell_pane" -F "Running in the background (↓ to manage)" "Ctrl+B did not resolve the cell as backgrounded"
 expect_has "$bg_cell_pane" -F "· 1 shell" "the footer never counted the running background shell"
-# ↓ must FOCUS the footer's count, not open the band: the whole footer row
-# survives (model · cwd · 1 shell), the count is painted on the cyan
-# background, and the manager's list is nowhere on screen yet.
-expect_has "$bg_focus_pane" -E 'dummy_model_name · .* · 1 shell' "↓ did not keep the whole footer row (model · cwd · 1 shell) while highlighting the indicator"
+# ↓ must FOCUS the footer's count, not open the band: the whole model row
+# survives (model · 1 shell), the count is painted on the cyan background,
+# and the manager's list is nowhere on screen yet.
+expect_has "$bg_focus_pane" -E '^  dummy_model_name · 1 shell' "↓ did not keep the whole model row (model · 1 shell) while highlighting the indicator"
 expect_lacks "$bg_focus_pane" -F "1 active shell" "↓ opened the manager band outright (it must light the footer indicator and wait for Enter)"
 expect_has "$bg_focus_ansi" '48;2;137;220;235' "the focused shell indicator is not painted on the cyan background"
 if ! printf '%s' "$bg_list_pane" | grep -qF "Background" \
@@ -152,5 +152,5 @@ if printf '%s' "$bg_closed_pane" | grep -qF "No tasks currently running" \
 	|| printf '%s' "$bg_closed_pane" | grep -qF "active shell"; then
 	fail "stopping the last shell left the manager band open (it must close itself, not sit on an empty page)"
 fi
-expect_has "$bg_closed_pane" -E 'dummy_model_name · ' "the composer/footer did not come back after the band closed"
+expect_has "$bg_closed_pane" -E "$FOOTER_RE" "the composer/footer did not come back after the band closed"
 expect_lacks "$bg_closed_pane" -F "· 1 shell" "the footer still counts a shell after the stop"

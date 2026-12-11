@@ -272,22 +272,23 @@ unfixed build fails all three).
 
 ### The footer's shell indicator, and ↓ focusing it (`App::background_focus`)
 
-The footer's running count (`{model} · {cwd} · {n} shell(s)`) is also the
-**entry point**, Claude-Code-style: ↓ does not jump straight into the manager,
-it **steps onto the indicator** — that one segment lights up on the palette
-cyan (`ui`'s `footer_focus_bg()`/`footer_focus_fg()`) and waits, while every other
-footer segment keeps its text *and* its dim styling:
+The running count on the footer's model row (`{model} · {n} shell(s)`) is
+also the **entry point**, Claude-Code-style: ↓ does not jump straight into
+the manager, it **steps onto the indicator** — that one segment lights up on
+the palette cyan (`ui`'s `footer_focus_bg()`/`footer_focus_fg()`) and waits,
+while every other footer segment keeps its text *and* its own styling:
 
 ```
 ────────────────────────────────────────────────────────────────────
 ❯
 ────────────────────────────────────────────────────────────────────
-  kimi-k3 medium · ~/Codes/rust/alter-zero · 1.8k/1M (0.2%) · 1 shell
-                                                              ▔▔▔▔▔▔▔ cyan
+  kimi-k3 medium · 1 shell                    ▰▱▱▱▱▱▱▱ 1.8k/1M (<1%)
+                   ▔▔▔▔▔▔▔ cyan
+  ~/Codes/rust/alter-zero ⎇ main                                auto
 ```
 
-- `App::background_focus` is the pure flag (`App::background_focused()` is what
-  `ui::footer_line` paints from). It is set by ↓ from an idle composer, gated
+- `App::background_focus` is the pure flag (`App::background_focused()` feeds
+  `ui::footer_model_line`). It is set by ↓ from an idle composer, gated
   by `background_focusable`: an empty composer, no palette/file-picker/search/
   shell-mode, history recall tried first — **and a shell actually running**.
   The highlight lands *on* the footer's count, so you can only focus an
@@ -392,8 +393,8 @@ inside the band.
 - `x` returns `Action::KillBackground(id)`; the loop kills via the registry
   and the resulting `Exited` event removes the row (details falls back to the
   list; stopping the last shell closes the band — see above).
-- The footer gains a running count: `{model} · {cwd} · {n} shell(s)` — which
-  doubles as the band's entry point (see above).
+- The footer's model row gains a running count: `{model} · {n} shell(s)` —
+  which doubles as the band's entry point (see above).
 
 ### Ctrl+B
 
@@ -505,5 +506,5 @@ exit*).
   Enter/Esc/↑/↓/Ctrl+C and lets every other key through (after clearing
   itself), so no keystroke can be stranded on it and no existing key loses its
   meaning — the newline keys included. It also changes no geometry — the
-  footer row it paints is the one `ui::footer_rows` already reserved, so
+  footer's model row it paints is one `ui::footer_rows` already reserved, so
   `live_height`, the cursor seat, and the scrollback commits are untouched.

@@ -37,7 +37,7 @@ expect_lacks "$band_closed" -F "for commands" "a second '?' did not close the sh
 # The shortcuts band displaces the session footer too; dismissing it brings the
 # footer back (same slot, codex's shortcut-overlay behaviour).
 expect_lacks "$band_open" -F "dummy_model_name" "the session footer is still shown while the shortcuts band is open"
-expect_has "$band_closed" -F "dummy_model_name ·" "the session footer did not return after the shortcuts band closed"
+expect_has "$band_closed" -E "$FOOTER_RE" "the session footer did not return after the shortcuts band closed"
 expect_has "$band_typed" -F "❯ really?" "'?' inside a draft was not typed as a literal character"
 expect_lacks "$band_typed" -F "for commands" "typing a draft ending in '?' re-opened the shortcuts band"
 

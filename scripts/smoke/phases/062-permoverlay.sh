@@ -38,7 +38,7 @@ for permoverlay_msg in "hello there" "tell me more about it" "and a little more"
 	sleep 0.3
 done
 permoverlay_before="$(tmux capture-pane -t "$S62" -p)"
-permoverlay_before_row=$(printf '%s\n' "$permoverlay_before" | grep -nF 'dummy_model_name ·' | tail -1 | cut -d: -f1)
+permoverlay_before_row=$(footer_end "$permoverlay_before")
 submit "$S62" "permission demo please"
 sleep 0.2
 # Into the transcript overlay while the dummy still pauses — the permission
@@ -82,7 +82,7 @@ sleep 0.6
 permoverlay_final="$(tmux capture-pane -t "$S62" -p)"
 echo "==== Phase 62: final pane (the box must be back flush at the bottom) ===="
 printf '%s\n' "$permoverlay_final"
-permoverlay_footer=$(printf '%s\n' "$permoverlay_final" | grep -nF 'dummy_model_name ·' | tail -1 | cut -d: -f1)
+permoverlay_footer=$(footer_end "$permoverlay_final")
 permoverlay_hist="$(tmux capture-pane -t "$S62" -p -S -200)"
 permoverlay_dupes=$(printf '%s\n' "$permoverlay_hist" | grep -cF '❯ permission demo please')
 tmux kill-session -t "$S62" 2>/dev/null

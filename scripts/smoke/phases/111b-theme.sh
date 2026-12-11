@@ -151,7 +151,7 @@ fi
 if printf '%s\n' "$theme_after_raw" | grep -F "$THEME_HINT_WORD" | grep -qF "$THEME_MOCHA_SGR"; then
 	fail "the banner hint still carries Mocha's accent after the switch"
 fi
-expect_has "$theme_after" -F "dummy_model_name ·" "the composer and footer did not come back after the switch"
+expect_has "$theme_after" -E "$FOOTER_RE" "the composer and footer did not come back after the switch"
 submit "$S111" "/quit"
 sleep 0.6
 tmux kill-session -t "$S111" 2>/dev/null
