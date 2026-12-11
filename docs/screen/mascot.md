@@ -33,7 +33,7 @@ twenty-eight): it blinks, glances, winks and stares, bounces and wiggles
 and peeks, sneezes, and has moves of its own (the crest flares its frill,
 the sprout unfurls a leaf, the gem twinkles) — while the conversation under
 the banner is empty, and in the picker's preview. Once a round, about every
-three minutes, it makes each of its two to five **big moves**, on the
+three minutes, it makes each of its four to six **big moves**, on the
 scale of its entrance (the crest marches off and back, the gem shoots off
 as a star). On a launch it **arrives** first, each mascot its own
 way — the crest rolls in as an egg and bursts out of it, the bloom pops

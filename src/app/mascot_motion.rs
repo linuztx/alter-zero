@@ -18,7 +18,7 @@
 //! several more), and light (the greeting's sweep, a glint from either
 //! side, a glow). The gem, which has no eyes, twinkles at its four corners,
 //! turns its facet, spins and flashes instead, with twenty-eight. And each
-//! has two to five **big moves**, on the scale of its entrance — the crest
+//! has four to six **big moves**, on the scale of its entrance — the crest
 //! marches off and back, the gem shoots off as a star — drawn to the
 //! entrance's rule rather than the frame rule, and played once a round.
 //!
@@ -1227,11 +1227,88 @@ mod crest {
         REST for 130, RUFFLE for 100, FLARE for 260,
     ];
 
+    // Specks of dust at its feet, then sparks, under its crouch; lifting
+    // off on a trail of sparks, each named for the half-rows it has risen;
+    // and floating down with its arms high, for the half-rows it has still
+    // to fall.
+    const DUST: Art = &[DIPPED[0], DIPPED[1], "·▝▛▛▀▜▜▘·"];
+    const IGNITION: Art = &[DIPPED[0], DIPPED[1], "✶▝▛▛▀▜▜▘✶"];
+    const LIFTING_OFF_1: Art = &["▝█▀███▀█▘", " ▝▛▛▀▜▜▘", "   ✢✶✢"];
+    const LIFTING_OFF_2: Art = &[" ▜▄███▄▛", "  ▘▘ ▝▝", "   ·✶·"];
+    const LIFTING_OFF_3: Art = &[" ▝▛▛▀▜▜▘", "    ✶", "    ✢"];
+    const LIFTING_OFF_4: Art = &["  ▘▘ ▝▝", "    ✢", "    ·"];
+    const LIFTING_OFF_5: Art = &["", "    ·", "    ·"];
+    const LIFTED_OFF: Art = &["    ·", "", ""];
+    const LANDING_4: Art = &["  ▘▘ ▝▝", "", ""];
+    const LANDING_3: Art = &[" ▝▛▛▀▜▜▘", "", ""];
+    const LANDING_2: Art = &[" ▜▄███▄▛", "  ▘▘ ▝▝", ""];
+    const LANDING_1: Art = &[" █▀███▀█", " ▝▛▛▀▜▜▘", ""];
+    /// **Blasts off like a rocket**: it crouches, sparks flare under its
+    /// feet, and it shoots up out of its block on a trail of them; gone a
+    /// moment, it floats back down with its arms high, lands in a puff of
+    /// dust, and flares its frill.
+    const BLAST_OFF: Clip = clip![
+        DIPPED for 150, DUST for 90, IGNITION for 90, LIFTING_OFF_1 for 70, LIFTING_OFF_2 for 65,
+        LIFTING_OFF_3 for 60, LIFTING_OFF_4 for 60, LIFTING_OFF_5 for 60, LIFTED_OFF for 90,
+        GONE for 320, LANDING_4 for 100, LANDING_3 for 100, LANDING_2 for 100, LANDING_1 for 100,
+        ARMS_HIGH for 120, DUST for 120, RUFFLE for 90, FLARE for 260,
+    ];
+
+    // A skateboard rolling in under its feet, and the crest on it: riding,
+    // pushing off, and rolling off with a speck of dust behind, each named
+    // for the cells it has gone, and back, for the cells it has still to
+    // go; braking, and hopping off as the board rolls on.
+    const BOARD_COMING: Art = &[REST[0], REST[1], "▄▄▙▘ ▝▝"];
+    const BOARD_UNDER: Art = &[REST[0], REST[1], "▗▄▙▙▄▟▝"];
+    const ON_A_BOARD: Art = &[REST[0], REST[1], " ▗▙▙▄▟▟▖"];
+    const PUSHING_OFF: Art = &[REST[0], REST[1], " ▗▙▙▄▟▄▖"];
+    const SKATING_OUT_1: Art = &["  ▙▄▙▄▟▄▟", " ▝▜▄███▄▛", " ·▗▙▙▄▟▟▖"];
+    const SKATING_OUT_2: Art = &["   ▙▄▙▄▟▄", "  ▝▜▄███▄", "  ·▗▙▙▄▟▟"];
+    const SKATING_OUT_3: Art = &["    ▙▄▙▄▟", "   ▝▜▄███", "   ·▗▙▙▄▟"];
+    const SKATING_OUT_4: Art = &["     ▙▄▙▄", "    ▝▜▄██", "    ·▗▙▙▄"];
+    const SKATING_OUT_5: Art = &["      ▙▄▙", "     ▝▜▄█", "     ·▗▙▙"];
+    const SKATING_OUT_6: Art = &["       ▙▄", "      ▝▜▄", "      ·▗▙"];
+    const SKATING_OUT_7: Art = &["        ▙", "       ▝▜", "       ·▗"];
+    const SKATING_OUT_8: Art = &["", "        ▝", "        ·"];
+    const SKATING_IN_8: Art = &["", "▘", ""];
+    const SKATING_IN_7: Art = &["▟", "▛▘", "▖"];
+    const SKATING_IN_6: Art = &["▄▟", "▄▛▘", "▟▖"];
+    const SKATING_IN_5: Art = &["▟▄▟", "█▄▛▘", "▟▟▖"];
+    const SKATING_IN_4: Art = &["▄▟▄▟", "██▄▛▘", "▄▟▟▖"];
+    const SKATING_IN_3: Art = &["▙▄▟▄▟", "███▄▛▘", "▙▄▟▟▖"];
+    const SKATING_IN_2: Art = &["▄▙▄▟▄▟", "▄███▄▛▘", "▙▙▄▟▟▖"];
+    const SKATING_IN_1: Art = &["▙▄▙▄▟▄▟", "▜▄███▄▛▘", "▗▙▙▄▟▟▖"];
+    const BRAKING: Art = &[REST[0], REST[1], " ▗▙▙▄▟▟▖·"];
+    const HOPPING_OFF: Art = &[DIPPED[1], DIPPED[2], " ▗▄▄▄▄▄▖"];
+    const BOARD_ROLLING_ON: Art = &[DIPPED[1], DIPPED[2], "    ▗▄▄▄▄"];
+    /// **Skates off on a board**: a skateboard rolls in under its feet; it
+    /// pushes off and rolls out of its block, a cell at a time, rolls back
+    /// in from the other side and brakes, hops off as the board rolls on,
+    /// and flares its frill.
+    const SKATE_OFF: Clip = clip![
+        LOOK_LEFT for 140, BOARD_COMING for 70, BOARD_UNDER for 70, ON_A_BOARD for 120,
+        PUSHING_OFF for 110, ON_A_BOARD for 90, SKATING_OUT_1 for 70, SKATING_OUT_2 for 70,
+        SKATING_OUT_3 for 55, SKATING_OUT_4 for 55, SKATING_OUT_5 for 55, SKATING_OUT_6 for 55,
+        SKATING_OUT_7 for 55, SKATING_OUT_8 for 55, GONE for 150, SKATING_IN_8 for 55,
+        SKATING_IN_7 for 55, SKATING_IN_6 for 55, SKATING_IN_5 for 55, SKATING_IN_4 for 55,
+        SKATING_IN_3 for 70, SKATING_IN_2 for 70, SKATING_IN_1 for 70, BRAKING for 130,
+        HOPPING_OFF for 90, BOARD_ROLLING_ON for 70, DIPPED for 100, RUFFLE for 90, FLARE for 260,
+    ];
+
     pub(super) const MOTIONS: Motions = Motions {
         greeting: [&SWEEP, &FLARE_FRILL, &BLINK],
-        rests: 8,
+        // Eleven, where most rest eight: six big moves make a round of it
+        // move more, and the rests keep it still three quarters of the time.
+        rests: 11,
         entrance: &ENTRANCE,
-        big_moves: &[&BACK_INTO_ITS_EGG, &MARCH_OFF, &SHARK_FIN, &SPIN_LIKE_A_TOP],
+        big_moves: &[
+            &BACK_INTO_ITS_EGG,
+            &MARCH_OFF,
+            &SHARK_FIN,
+            &SPIN_LIKE_A_TOP,
+            &BLAST_OFF,
+            &SKATE_OFF,
+        ],
         gaze: [LOOK_LEFT, LOOK_RIGHT],
         watch_blink: Some(&BLINK),
         nap: NAP,
@@ -1463,11 +1540,63 @@ mod bloom {
         DRIFTING_1 for 160, REST for 70, DIPPED for 110, REST for 90, PETALS_UP for 270,
     ];
 
+    // Puffed up round into a balloon; the balloon rising, each named for
+    // the half-rows it has risen, a speck of its string trailing; and
+    // popping.
+    const BALLOON: Art = &["▄███████▄", "██▄███▄██", "▝▀█████▀▘"];
+    const BALLOON_RISING_1: Art = &["██▀███▀██", "▜███████▛", "  ▀▀▀▀▀"];
+    const BALLOON_RISING_2: Art = &["██▄███▄██", "▝▀█████▀▘", "    ·"];
+    const BALLOON_RISING_3: Art = &["▜███████▛", "  ▀▀▀▀▀", ""];
+    const BALLOON_RISING_4: Art = &["▝▀█████▀▘", "", ""];
+    const BALLOON_RISING_5: Art = &["  ▀▀▀▀▀", "", ""];
+    const BALLOON_POPPING: Art = &["  ✶ ✢ ✶", "", ""];
+    const BALLOON_POPPED: Art = &[" ·     ·", "    ·", ""];
+    /// **Puffs up like a balloon**: it takes a deep breath and puffs up
+    /// rounder and rounder until it floats up out of its block; it pops,
+    /// drops back in with a bump, wide-eyed, and throws its petals up.
+    const PUFF_INTO_A_BALLOON: Clip = clip![
+        PUFFING for 100, SWELLING for 100, SWOLLEN for 130, BALLOON for 220,
+        BALLOON_RISING_1 for 85, BALLOON_RISING_2 for 85, BALLOON_RISING_3 for 85,
+        BALLOON_RISING_4 for 85, BALLOON_RISING_5 for 85, GONE for 160, BALLOON_POPPING for 90,
+        BALLOON_POPPED for 80, GONE for 55, FLOATING_4 for 55, FLOATING_3 for 55, FLOATING_2 for 55,
+        FLOATING_1 for 55, DIPPED for 110, WIDE for 120, PETALS_UP for 280,
+    ];
+
+    // A sneeze too big for it: the atchoo, a spark beside it; the bloom
+    // blown backwards out of its block, each named for the cells it has
+    // gone; and pattering back in, its feet going, for the cells it has
+    // still to go.
+    const BIG_ACHOO: Art = &["  ▄▄▄▄▄ ✶", DIPPED_SHUT[1], DIPPED_SHUT[2]];
+    const BLOWN_BACK_2: Art = &["▄▄▄▄▄   ✢", "██████▄ ·", "▜▀▀▀▛▛"];
+    const BLOWN_BACK_5: Art = &["██▄    ·", "█▄█", " ▘▘"];
+    const PATTERING_IN_7: Art = &["▄", "█▀", "▘"];
+    const PATTERING_IN_6: Art = &["█▄", "▄█▀", "▘"];
+    const PATTERING_IN_5: Art = &["██▄", "█▄█▀", "  ▘"];
+    const PATTERING_IN_4: Art = &["███▄", "██▄█▀", "  ▘"];
+    const PATTERING_IN_3: Art = &["████▄", "███▄█▀", "    ▘"];
+    const PATTERING_IN_2: Art = &["█████▄", "▄███▄█▀", "    ▘"];
+    const PATTERING_IN_1: Art = &["▄█████▄", "█▄███▄█▀", " ▝    ▘"];
+    /// **Sneezes itself away**: a sneeze builds — ah, ah — and the atchoo
+    /// blows it backwards right out of its block; gone a moment, it
+    /// patters back in, blinks, and tucks its petals in, sheepish.
+    const SNEEZE_AWAY: Clip = clip![
+        CROSSED for 140, PUFFING for 110, CROSSED for 90, SWELLING for 120, BIG_ACHOO for 90,
+        BLOWN_BACK_2 for 60, BLOWN_BACK_5 for 55, GONE for 275, PATTERING_IN_7 for 70,
+        PATTERING_IN_6 for 70, PATTERING_IN_5 for 70, PATTERING_IN_4 for 70, PATTERING_IN_3 for 70,
+        PATTERING_IN_2 for 70, PATTERING_IN_1 for 70, REST for 120, SHUT for 90, TUCKED for 300,
+    ];
+
     pub(super) const MOTIONS: Motions = Motions {
         greeting: [&SWEEP, &FLUTTER, &BLINK],
         rests: 8,
         entrance: &ENTRANCE,
-        big_moves: &[&POP_AGAIN, &PINWHEEL, &FLOAT_AWAY],
+        big_moves: &[
+            &POP_AGAIN,
+            &PINWHEEL,
+            &FLOAT_AWAY,
+            &PUFF_INTO_A_BALLOON,
+            &SNEEZE_AWAY,
+        ],
         gaze: [LOOK_LEFT, LOOK_RIGHT],
         watch_blink: Some(&BLINK),
         nap: NAP,
@@ -1730,11 +1859,88 @@ mod sprout {
         LEAVES_SPREAD for 270,
     ];
 
+    // Its leaves spun out flat as rotor blades; and the sprout off the
+    // ground, each named for the half-rows it has risen — lifting off or
+    // pulled up — or has still to fall.
+    const ROTOR: Art = &["▀▀▀▀█▀▀▀▀", REST[1], REST[2]];
+    const RISEN_1: Art = &[" ▗▄▄█▄▄▖", "▝▜▄███▄▛▘", "  ▘▘ ▝▝"];
+    const RISEN_2: Art = &["▗▟▀███▀▙▖", " ▝▛▛▀▜▜▘", ""];
+    const RISEN_3: Art = &["▝▜▄███▄▛▘", "  ▘▘ ▝▝", ""];
+    const RISEN_4: Art = &[" ▝▛▛▀▜▜▘", "", ""];
+    const RISEN_5: Art = &["  ▘▘ ▝▝", "", ""];
+    /// **Flies off like a helicopter**: it spins its leaves faster and
+    /// faster, like a rotor, and lifts off out of the top of its block;
+    /// gone a moment, it hovers back down, its rotor slowing, and lands
+    /// with its leaves spread.
+    const HELICOPTER: Clip = clip![
+        LEAVES for 90, LEAVES_SPREAD for 90, ROTOR for 75, LEAVES_SPREAD for 70, REST for 65,
+        LEAVES_SPREAD for 60, ROTOR for 55, LEAVES_SPREAD for 50, RISEN_1 for 55, RISEN_2 for 55,
+        RISEN_3 for 55, RISEN_4 for 55, RISEN_5 for 55, GONE for 170, RISEN_5 for 95,
+        RISEN_4 for 95, RISEN_3 for 95, RISEN_2 for 95, RISEN_1 for 95, ROTOR for 90,
+        LEAVES_SPREAD for 110, REST for 130, LEAVES_SPREAD for 390,
+    ];
+
+    // Tugged at, specks of soil at its feet, then harder; pulled clear in
+    // a spray of soil and flung up; a crumb of soil falling back; and
+    // planted, half a cell into the ground.
+    const TUGGED: Art = &[RISEN_1[0], RISEN_1[1], " ·▘▘ ▝▝·"];
+    const TUGGED_HARDER: Art = &[RISEN_1[0], RISEN_1[1], "· ▘▘ ▝▝ ·"];
+    const UPROOTED: Art = &[RISEN_2[0], RISEN_2[1], " ✢  ·  ✢"];
+    const FLUNG_UP: Art = &[RISEN_3[0], RISEN_3[1], "·       ·"];
+    const CRUMB_FALLING: Art = &["", "   ·", ""];
+    const CRUMB_FALLEN: Art = &["", "", "   ·"];
+    const PLANTED: Art = &["    ▄", " ▗▄▄█▄▄▖", "▝▜▄███▄▛▘"];
+    /// **Pulled up like a radish**: something tugs at its shoot — it slips
+    /// back once — and it pops out of the ground in a spray of soil and
+    /// off the top of its block; a crumb of soil falls back, then the
+    /// sprout drops back in, plants itself, and shakes out its leaves.
+    const PULLED_UP: Clip = clip![
+        TIP_RIGHT for 110, TUGGED for 100, REST for 110, TIP_RIGHT for 80, TUGGED_HARDER for 80,
+        UPROOTED for 70, FLUNG_UP for 60, RISEN_4 for 55, RISEN_5 for 55, CRUMB_FALLING for 90,
+        CRUMB_FALLEN for 90, GONE for 110, RISEN_5 for 50, RISEN_4 for 50, RISEN_3 for 50,
+        RISEN_2 for 50, RISEN_1 for 50, PLANTED for 140, REST for 90, TIP_LEFT for 80,
+        TIP_RIGHT for 80, LEAVES_SPREAD for 260,
+    ];
+
+    // Its roots twisted into a pogo stick, and squashed down on it; and
+    // boinging off, up on the stick and down with a speck of dust, each
+    // named for the cells it has gone, and back, for the cells it has
+    // still to go.
+    const ON_A_POGO: Art = &[REST[0], REST[1], "   ▝█▘"];
+    const POGO_DOWN: Art = &["    ▄", " ▗▄▄█▄▄▖", "▝▀ ▜█▛ ▀▘"];
+    const BOING_OUT_1: Art = &[" ▗▟▀███▀▙", "     █", ""];
+    const BOING_OUT_2: Art = &["      █", "  ▗▟▀███▀", "·    ▝█▘"];
+    const BOING_OUT_3: Art = &["   ▗▟▀███", "       █", ""];
+    const BOING_OUT_4: Art = &["        █", "    ▗▟▀██", "  ·    ▝█"];
+    const BOING_OUT_5: Art = &["     ▗▟▀█", "", ""];
+    const BOING_OUT_6: Art = &["", "      ▗▟▀", "    ·"];
+    const BOING_OUT_7: Art = &["       ▗▟", "", ""];
+    const BOING_OUT_8: Art = &["", "        ▗", ""];
+    const BOING_IN_7: Art = &["▙▖", "", ""];
+    const BOING_IN_6: Art = &["", "▀▙▖", ""];
+    const BOING_IN_5: Art = &["█▀▙▖", "", ""];
+    const BOING_IN_4: Art = &["█", "██▀▙▖", "█▘"];
+    const BOING_IN_3: Art = &["███▀▙▖", " █", ""];
+    const BOING_IN_2: Art = &["  █", "▀███▀▙▖", " ▝█▘"];
+    const BOING_IN_1: Art = &["▟▀███▀▙▖", "   █", ""];
+    /// **Pogos off on its root**: it twists its roots into a pogo stick and
+    /// boings off out of its block, a hop at a time; it boings back in from
+    /// the other side and throws its arms up.
+    const POGO_OFF: Clip = clip![
+        SHUT for 110, ON_A_POGO for 120, POGO_DOWN for 80, BOING_OUT_1 for 70, BOING_OUT_2 for 60,
+        BOING_OUT_3 for 70, BOING_OUT_4 for 60, BOING_OUT_5 for 70, BOING_OUT_6 for 60,
+        BOING_OUT_7 for 70, BOING_OUT_8 for 60, GONE for 160, BOING_IN_7 for 70, BOING_IN_6 for 60,
+        BOING_IN_5 for 70, BOING_IN_4 for 60, BOING_IN_3 for 70, BOING_IN_2 for 60,
+        BOING_IN_1 for 70, ON_A_POGO for 60, POGO_DOWN for 80, REST for 100, ARMS_UP for 280,
+    ];
+
     pub(super) const MOTIONS: Motions = Motions {
         greeting: [&SWEEP, &UNFURL, &BLINK],
-        rests: 8,
+        // Eleven, where most rest eight: five big moves make a round of it
+        // move more, and the rests keep it still three quarters of the time.
+        rests: 11,
         entrance: &ENTRANCE,
-        big_moves: &[&GROW_AGAIN, &BLOWN_AWAY],
+        big_moves: &[&GROW_AGAIN, &BLOWN_AWAY, &HELICOPTER, &PULLED_UP, &POGO_OFF],
         gaze: [LOOK_LEFT, LOOK_RIGHT],
         watch_blink: Some(&BLINK),
         nap: NAP,

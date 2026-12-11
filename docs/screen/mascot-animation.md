@@ -39,7 +39,7 @@ greeting as the highlight lands on it.
 ## What each mascot does
 
 Each mascot has a **repertoire** of thirty-eight to forty-five moves (the
-gem, with no eyes to make faces with, twenty-eight), and two to five big
+gem, with no eyes to make faces with, twenty-eight), and four to six big
 moves besides (*Big moves*, below). The first version had six, and three
 beats in five were a blink; "it's always just blinking" was a fair review.
 The second gave each a score; the third — ported in part from another
@@ -48,8 +48,9 @@ fourth, tricks; the fifth took the stars out of its eyes and taught it to
 sleep (*The nap*, below); the sixth stilled the sleeper and gave the
 skitterer its legs to gesture with; the seventh, picked from takes played
 side by side, added a sneeze, a shake and a peekaboo, a few more of each
-mascot's own and the big moves, and left the glow to the gem. The moves
-come in six families:
+mascot's own and the big moves, and left the glow to the gem; the eighth
+gave the crest, the bloom and the sprout more big moves, five or six
+each. The moves come in six families:
 
 - **Looks** — what a pair of eyes does: a **blink** (and a double), a
   **glance** to either side, a **look around**, a **shifty** dart from side
@@ -449,7 +450,7 @@ crest's not quite two seconds, ten for the twin's one and a third.
 
 Once a round the mascot does something on the scale of its entrance: it
 leaves its block and comes back, turns into something else, or comes apart
-and back together, and ends at home. Each of the six has two to five of
+and back together, and ends at home. Each of the six has four to six of
 these **big moves**:
 
 ```
@@ -471,9 +472,9 @@ these **big moves**:
 
 | mascot | its big moves |
 |---|---|
-| `crest` | goes **back into its egg** in a shower of sparks, and the egg rocks, cracks and the crest bursts out of it again; **marches off** towards the title a cell a step, and marches back in looking the other way; sinks to a **shark fin**, only its frill above the floor of its block, glides off, comes round from the other side and surfaces with a splash; **spins like a top**, three turns, the third slowing to a stop |
-| `bloom` | curls up into a bud, shrinks to the kernel it arrived as and **pops again**; spins like a **pinwheel**, slower each turn; **floats away** up out of its block and drifts back down like a petal, rocking from side to side |
-| `sprout` | wilts back into the ground to its seed and **grows again**, stage by stage; is **blown away** off one side of its block by a gust, specks of the wind streaming past, and blown back in from the other |
+| `crest` | goes **back into its egg** in a shower of sparks, and the egg rocks, cracks and the crest bursts out of it again; **marches off** towards the title a cell a step, and marches back in looking the other way; sinks to a **shark fin**, only its frill above the floor of its block, glides off, comes round from the other side and surfaces with a splash; **spins like a top**, three turns, the third slowing to a stop; **blasts off like a rocket**, sparks flaring under its feet, and floats back down with its arms high to land in a puff of dust; **skates off** on a board that rolls in under its feet, rolls back in from the other side, and hops off as the board rolls on |
+| `bloom` | curls up into a bud, shrinks to the kernel it arrived as and **pops again**; spins like a **pinwheel**, slower each turn; **floats away** up out of its block and drifts back down like a petal, rocking from side to side; **puffs up like a balloon** until it floats up out of its block, pops, and drops back in; **sneezes itself away**, blown backwards out of its block, and patters back in, sheepish |
+| `sprout` | wilts back into the ground to its seed and **grows again**, stage by stage; is **blown away** off one side of its block by a gust, specks of the wind streaming past, and blown back in from the other; spins its leaves like a rotor and **flies off like a helicopter**, then hovers back down; is **pulled up like a radish** in a spray of soil, drops back and plants itself; twists its roots into a pogo stick and **pogos off**, boinging back in from the other side |
 | `twin` | **dives** into the floor of its block and comes up **ears first**; a **magic hat** drops over it, its ears poke out of the top, and it jumps out in a puff of sparks; **splits in two** down the middle, its halves sliding off either side and back together, and pricks up its ears; **flies off** on its ears and flaps back in from the edge; **spins till it is dizzy**, sways cross-eyed and shakes it off |
 | `skiter` | **glitches** out and flickers back in torn; curls up and **rolls away** like a pill bug, and back in from the other side; **burrows**, a mound of earth moving about under the floor, and climbs back out; breaks into a **swarm** of specks that stream off its block and back; **flies off** like a beetle towards the title, and buzzes back |
 | `gem` | spins down to a spark and shoots off as a **shooting star**, then falls back and bursts into the stone; heats up **white-hot** and cools, sparks flying off its corners; crumbles from the top to a speck and **regrows** like a crystal, layer by layer; **spins into a spark** that flares and goes out, and spins back out of it in a flash |
@@ -542,8 +543,9 @@ another unseen for minutes. The repertoire is a **deck** instead:
 
 - every move is a **card**, with as many copies as a round should play it —
   the blink four, the mascot's signature two, most moves one, each big
-  move one — and eight **rests**;
-- a **round** is the deck, shuffled: fifty-four to sixty-one beats, about
+  move one — and eight **rests**, or eleven for the crest and the sprout,
+  whose big moves would otherwise keep them moving a quarter of the time;
+- a **round** is the deck, shuffled: fifty-six to sixty-four beats, about
   three minutes (the gem's forty-two, a little over two). In it the mascot
   does everything it knows exactly as often as the deck holds it, so any
   two minutes show fifteen different moves or more;
@@ -556,11 +558,11 @@ another unseen for minutes. The repertoire is a **deck** instead:
 - **never two rests in a row**, so however the cards fall it is never still
   for more than about eight and a half seconds.
 
-For the crest that is four blinks in fifty-one moves — about one in
+For the crest that is four blinks in fifty-three moves — about one in
 thirteen, where it was three in five — twelve more looks, nine of the whole
 body, four tricks (a hide, a peekaboo, a somersault, a cartwheel), a cheer,
 two waves, a stretch and a pump of its arms, a sneeze, eight of its frill
-and feet, four of light, and its four big moves.
+and feet, four of light, and its six big moves.
 
 A round is dealt by `Deck::dealt(seed, round, beat)`, and three things
 make it a function rather than a shuffle that has to be remembered:
@@ -1191,8 +1193,8 @@ seeded — every unit test's — never moves.
   blinks and looks about; the gem's star streaks from the top corner to
   the middle, a speck trailing it; and the three that burst are dark
   until a flash at full strength that shows them whole, ringed by sparks
-  that shrink to specks and go as the light falls); the big moves (two to
-  five a mascot, each long enough to be watched and whole inside its beat,
+  that shrink to specks and go as the light falls); the big moves (four to
+  six a mascot, each long enough to be watched and whole inside its beat,
   every still in the banner's shape; each shows a still no idle move does
   and ends home, at rest or in a pose of its own moves; each comes round
   again and again in half an hour); the light (the gem glows and fades by
@@ -1201,8 +1203,9 @@ seeded — every unit test's — never moves.
   arrived, in a move or a big move; a glint crosses from either side,
   quicker than the sweep; the gem flashes twice, dark between, and nothing
   else flashes; every mascot glitters);
-  the rhythm (at rest far more than moving, a move every few
-  seconds, never still past nine; a clip never runs into the next; every
+  the rhythm (at rest three quarters of the time or more in each of
+  sixty-eight sessions, not only on average, a move every few seconds,
+  never still past nine; a clip never runs into the next; every
   frame reaches the screen); the repertoire (never the same move twice
   running; blinks under fifteen moves in a hundred, where they were seventy;
   any two minutes show fifteen different moves or more and none of them

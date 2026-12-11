@@ -988,7 +988,7 @@ an installer.
   over, or pops up with a boo; it turns a somersault or a cartwheel, upside
   down for an instant), moves of its own (a pump of its limbs, one side and
   then the other, among them), and light (a sweep, a glint from either
-  side, a glitter of twinkling cells, and the gem's glow) — and two to five
+  side, a glitter of twinkling cells, and the gem's glow) — and four to six
   **big moves** on the scale of its entrance (the crest marches off and
   back, the twin flies off on its ears, the gem shoots off as a star), each
   once a round. It is all **dealt like a deck** rather than rolled, so a

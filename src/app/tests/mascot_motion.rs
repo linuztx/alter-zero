@@ -1838,9 +1838,9 @@ fn the_gem_falls_like_a_star_and_bursts_into_the_stone() {
 
 /// How many big moves each mascot makes: the ones picked for it.
 const BIG_MOVES: [(Mascot, usize); 6] = [
-    (Mascot::Crest, 4),
-    (Mascot::Bloom, 3),
-    (Mascot::Sprout, 2),
+    (Mascot::Crest, 6),
+    (Mascot::Bloom, 5),
+    (Mascot::Sprout, 5),
     (Mascot::Twin, 5),
     (Mascot::Skiter, 5),
     (Mascot::Gem, 4),
@@ -1930,15 +1930,19 @@ fn every_big_move_comes_round_in_the_timeline() {
 #[test]
 fn a_mascot_rests_far_more_than_it_moves_and_never_for_long() {
     // Alive, not restless: a move every few seconds, the rest of the time
-    // still — and never so still that it reads as frozen.
+    // still — and never so still that it reads as frozen. In any session,
+    // not just on average: a mascot whose round is full of long moves
+    // stays under a quarter only with rests to spare, and four seeds
+    // passed a crest that moved a quarter of the time in one session in
+    // four.
     for mascot in Mascot::ALL {
-        for seed in [SEED, 1, 0xDEAD_BEEF, u64::MAX] {
+        for seed in SEEDS.into_iter().chain(2..64) {
             let window = 600_000u64;
             let clips = clips(mascot, seed, MASCOT_GREETING_MS, window);
             let moving: u64 = clips.iter().map(|clip| clip.1 - clip.0).sum();
             assert!(
                 moving * 100 < (window - MASCOT_GREETING_MS) * 25,
-                "{} moves {}% of the time",
+                "{} moves {}% of the time (seed {seed:#x})",
                 mascot.name(),
                 moving * 100 / window
             );

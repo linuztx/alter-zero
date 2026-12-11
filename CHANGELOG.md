@@ -82,11 +82,12 @@ release heading when a version is cut.
   crest waddles, the bloom tries to fly, the sprout sunbathes, the twin
   twirls its ears, the skitterer does push-ups and plays dead, and the gem
   catches the light like a prism. Once a round, about every three minutes,
-  the mascot also makes each of its **big moves**, on the scale of its
-  entrance. The crest marches off and back, the twin flies off on its ears,
-  the skitterer rolls away like a pill bug, and the gem shoots off as a
-  star. One of each mascot's big moves replays its entrance
-  (`docs/screen/mascot-animation.md`).
+  the mascot also makes each of its four to six **big moves**, on the scale
+  of its entrance. The crest blasts off like a rocket, the bloom puffs up
+  like a balloon until it pops, the sprout pogos off on its root, the twin
+  flies off on its ears, the skitterer rolls away like a pill bug, and the
+  gem shoots off as a star. One of each mascot's big moves replays its
+  entrance (`docs/screen/mascot-animation.md`).
 
 ### Changed
 
