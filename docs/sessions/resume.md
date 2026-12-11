@@ -155,15 +155,17 @@ overlay machinery.
 - The meta's `git` record is `{branch, repo}`, read from the checkout's own
   files when the recorder creates the file (`src/tui/git_info.rs`, never by
   running `git`): the nearest ancestor-or-self holding a `.git` entry, the
-  branch its `HEAD` names (`ref: refs/heads/…`; omitted on a detached
-  `HEAD`, and on a reftable repository's stub `refs/heads/.invalid` — no
-  component of a branch git allows begins with a dot), and the repository — the path of the shared git directory, which a
-  linked worktree's `.git` file and `commondir` lead back to, so every
-  worktree of one repository records the same `repo`. Omitted outside a
-  checkout, and on files from before it (`SessionGit`, both fields
-  optional). It is read once, so a branch switched mid-conversation leaves
-  the one the conversation began on; the `/resume` picker shows that branch
-  and its `Repo` filter compares `repo`.
+  branch its `HEAD` names (`ref: refs/heads/…`; omitted on a detached `HEAD`,
+  and on a name git never allows a branch, `git check-ref-format`'s rules — a
+  reftable repository's stub `refs/heads/.invalid`, whose component begins
+  with a dot, or a hand-written `HEAD` holding a control character that would
+  reach the screen), and the repository — the path of the shared git
+  directory, which a linked worktree's `.git` file and `commondir` lead back
+  to, so every worktree of one repository records the same `repo`. Omitted
+  outside a checkout, and on files from before it (`SessionGit`, both fields
+  optional). It is read once, so a branch switched mid-conversation leaves the
+  one the conversation began on; the `/resume` picker shows that branch and
+  its `Repo` filter compares `repo`.
 - Serialization is `serde`/`serde_json` on **module-local record types**
   (`SessionMeta`, a tagged line enum) mapped to/from the app types, so the
   on-disk format is decoupled from `app/` and the app types stay
