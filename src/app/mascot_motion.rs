@@ -572,20 +572,6 @@ macro_rules! ta_da {
     };
 }
 
-/// A **brighter glow**: the [`lights`]' glow, swelling higher and held a
-/// moment at its height before it fades.
-macro_rules! bright_glow {
-    () => {
-        const BRIGHT_GLOW: Clip = glowing![
-            12 for GLOW_STEP_MS, 26 for GLOW_STEP_MS, 42 for GLOW_STEP_MS,
-            58 for GLOW_STEP_MS, 72 for GLOW_STEP_MS, 84 for GLOW_STEP_MS,
-            90 for 220,
-            84 for GLOW_STEP_MS, 72 for GLOW_STEP_MS, 58 for GLOW_STEP_MS,
-            42 for GLOW_STEP_MS, 26 for GLOW_STEP_MS, 12 for GLOW_STEP_MS,
-        ];
-    };
-}
-
 /// One **breath** of a mascot asleep, from its own stills: a quiet moment
 /// (`$asleep` — settled where it sleeps, its eyes closed, each a lid
 /// ([`MASCOT_LIDS`]) where the eye was), then a `z` in the top corner of
@@ -639,18 +625,13 @@ macro_rules! lidded_nap {
     };
 }
 
-/// The light every mascot catches besides the greeting's sweep: a glow that
-/// swells through the whole of it by degrees and fades the same way — a
-/// breath of light — and a glint, a narrow catch of it that crosses in half
-/// a second from either side.
+/// The light every mascot catches besides the greeting's sweep: a glint, a
+/// narrow catch of it that crosses in half a second from either side, and a
+/// glitter, a scatter of its cells twinkling. Light that crosses it or
+/// twinkles on it, never light it gives off: a glow is the gem's alone
+/// (`gem::GLOW`), once a mascot has arrived.
 macro_rules! lights {
     () => {
-        const GLOW: Clip = glowing![
-            10 for GLOW_STEP_MS, 20 for GLOW_STEP_MS, 32 for GLOW_STEP_MS,
-            44 for GLOW_STEP_MS, 56 for GLOW_STEP_MS, 66 for GLOW_STEP_MS,
-            56 for GLOW_STEP_MS, 44 for GLOW_STEP_MS, 32 for GLOW_STEP_MS,
-            20 for GLOW_STEP_MS, 10 for GLOW_STEP_MS,
-        ];
         const GLINT_LEFT: Clip = Clip {
             steps: &[Step {
                 art: REST,
@@ -1163,21 +1144,21 @@ mod crest {
     // Its big moves (`docs/screen/mascot-animation.md` *Big moves*): each
     // drawn to its entrance's rule, not the frame rule, and dealt once a round.
 
-    // Its frill tucked in and its eyes shut; and the egg in a flash,
-    // sparks at its corners that dim to specks.
+    // Its frill tucked in and its eyes shut; and the egg in a shower of
+    // sparks at its corners that shrink to specks.
     const TUCKED: Art = &[FLAT[0], SHUT[1], SHUT[2]];
-    const EGG_FLASH: Art = &["✢  ▟█▙  ✢", EGG[1], "✶ ▝███▘ ✶"];
-    const EGG_FLASH_FADING: Art = &["·  ▟█▙  ·", EGG[1], "· ▝███▘ ·"];
+    const EGG_SPARKS: Art = &["✢  ▟█▙  ✢", EGG[1], "✶ ▝███▘ ✶"];
+    const EGG_SPARKS_FADING: Art = &["·  ▟█▙  ·", EGG[1], "· ▝███▘ ·"];
     /// Back **into its egg**: it tucks its frill in and shuts its eyes, and
-    /// pops back into its shell in a flash; the egg rocks, cracks, and the
-    /// crest bursts out of it again, its frill flared — its entrance, from
-    /// the egg on.
-    const BACK_INTO_ITS_EGG: Clip = glow_clip![
-        TUCKED at 0 for 180, EGG_FLASH at 100 for 120, EGG_FLASH_FADING at 55 for 110,
-        EGG at 20 for 100, EGG at 0 for 200, EGG_TIPPED_LEFT at 0 for 80, EGG at 0 for 80,
-        EGG_TIPPED_RIGHT at 0 for 80, EGG at 0 for 140, EGG_CRACKED at 0 for 180,
-        BURST at 100 for 120, BURST_FADING at 60 for 120, FLARE at 25 for 120, RUFFLE at 0 for 90,
-        FLARE at 0 for 220,
+    /// pops back into its shell in a shower of sparks; the egg rocks,
+    /// cracks, and the crest bursts out of it again, its frill flared — its
+    /// entrance from the egg on, without the entrance's light: glow is the
+    /// gem's.
+    const BACK_INTO_ITS_EGG: Clip = clip![
+        TUCKED for 180, EGG_SPARKS for 120, EGG_SPARKS_FADING for 110, EGG for 300,
+        EGG_TIPPED_LEFT for 80, EGG for 80, EGG_TIPPED_RIGHT for 80, EGG for 140,
+        EGG_CRACKED for 180, BURST for 120, BURST_FADING for 120, FLARE for 120, RUFFLE for 90,
+        FLARE for 220,
     ];
 
     // Marching off, each named for the cells it has gone, and back, for
@@ -1276,7 +1257,6 @@ mod crest {
             card(1, &[&PUMP]),
             card(2, &[&TAP, &PATTER]),
             card(1, &[&SWEEP]),
-            card(1, &[&GLOW]),
             card(2, &[&GLINT_LEFT, &GLINT_RIGHT]),
             card(1, &[&GLITTER]),
             card(1, &[&SNEEZE]),
@@ -1392,7 +1372,6 @@ mod bloom {
     sneeze!(WIDE for 140, ACHOO for 170; LID for LID_DOWN_MS, SHUT for SHUT_MS, LID for LID_UP_MS);
     peekaboo!(LID for LID_DOWN_MS, SHUT for SHUT_MS, LID for LID_UP_MS);
     ta_da!(PETALS_UP; LID for LID_DOWN_MS, SHUT for SHUT_MS, LID for LID_UP_MS);
-    bright_glow!();
     /// A deep breath: it puffs up its head, swells out to the edges of its
     /// block and holds it, lets it go, and blinks.
     const DEEP_BREATH: Clip = clip![
@@ -1442,13 +1421,13 @@ mod bloom {
     const SHRINKING: Art = &["   ▗█▖", "   ███", "   ▝▀▘"];
     /// **Pops again**: it shuts its eyes, curls up into a bud and shrinks
     /// back to the kernel it arrived as; the kernel jiggles, swells, and
-    /// pops — its entrance, from the kernel on — and it throws its petals up.
-    const POP_AGAIN: Clip = glow_clip![
-        SHUT at 0 for 140, CURLED_UP at 0 for 100, SHRINKING at 0 for 90,
-        KERNEL_SWOLLEN at 0 for 80, KERNEL at 0 for 240, KERNEL_LEFT at 0 for 90,
-        KERNEL_RIGHT at 0 for 90, KERNEL at 0 for 90, KERNEL_LEFT at 0 for 70,
-        KERNEL_RIGHT at 0 for 70, KERNEL_SWOLLEN at 0 for 60, POPPED at 100 for 130,
-        POPPED_FADING at 70 for 120, REST at 40 for 120, REST at 15 for 110, PETALS_UP at 0 for 300,
+    /// pops in a ring of sparks — its entrance from the kernel on, without
+    /// the entrance's light — and it throws its petals up.
+    const POP_AGAIN: Clip = clip![
+        SHUT for 140, CURLED_UP for 100, SHRINKING for 90, KERNEL_SWOLLEN for 80,
+        KERNEL for 240, KERNEL_LEFT for 90, KERNEL_RIGHT for 90, KERNEL for 90,
+        KERNEL_LEFT for 70, KERNEL_RIGHT for 70, KERNEL_SWOLLEN for 60, POPPED for 130,
+        POPPED_FADING for 120, REST for PHRASE_REST_MS, PETALS_UP for 300,
     ];
 
     // The bloom turned three quarters, side on, and edge on.
@@ -1512,7 +1491,6 @@ mod bloom {
             card(1, &[&PUMP]),
             card(2, &[&TAP, &PATTER]),
             card(1, &[&SWEEP]),
-            card(2, &[&GLOW, &BRIGHT_GLOW]),
             card(2, &[&GLINT_LEFT, &GLINT_RIGHT]),
             card(1, &[&GLITTER]),
             card(1, &[&SNEEZE]),
@@ -1668,12 +1646,10 @@ mod sprout {
         LOOK_LEFT for 300, REST for PHRASE_REST_MS, LOOK_LEFT for 140, SURPRISED for 380,
         REST for PHRASE_REST_MS, SHUT for BLINK_MS,
     ];
-    /// Sunbathing: it spreads its leaves to the sun, its eyes closed, and
-    /// glows a while before it opens them.
-    const SUNBATHE: Clip = glow_clip![
-        BUDDING at 0 for 90, LEAVES at 0 for 90, BASKING at 20 for 200, BASKING at 40 for 260,
-        BASKING at 58 for 320, BASKING at 35 for 220, BASKING at 12 for 160,
-        LEAVES_SPREAD at 0 for 200, LEAVES at 0 for 90,
+    /// Sunbathing: it spreads its leaves to the sun and basks a while, its
+    /// eyes closed, before it opens them. It basks unlit: glow is the gem's.
+    const SUNBATHE: Clip = clip![
+        BUDDING for 90, LEAVES for 90, BASKING for 900, LEAVES_SPREAD for 200, LEAVES for 90,
     ];
     /// A breeze: its shoot sways further than its sway, the leaf fluttering
     /// out on either side.
@@ -1716,16 +1692,14 @@ mod sprout {
     // Wilting: its shoot down to a stub.
     const WILTING: Art = &["    ▄", SHUT[1], SHUT[2]];
     /// **Grows again**: it shuts its eyes and wilts, back down into the
-    /// ground to the seed it came from — and grows from it again in a
-    /// time-lapse, as it arrived, and spreads its leaves.
-    const GROW_AGAIN: Clip = glow_clip![
-        SHUT at 0 for 120, WILTING at 0 for 90, SPROUTING_4 at 0 for 90, SPROUTING_3 at 0 for 90,
-        SPROUTING_2 at 0 for 90, SPROUTING_1 at 0 for 100, SEED at 0 for 95, SEED at 45 for 60,
-        SPROUTING_1 at 0 for 85, SPROUTING_1 at 45 for 60, SPROUTING_2 at 0 for 85,
-        SPROUTING_2 at 45 for 60, SPROUTING_3 at 0 for 85, SPROUTING_3 at 45 for 60,
-        SPROUTING_4 at 0 for 85, SPROUTING_4 at 45 for 60, SHUT at 0 for 75,
-        SHUT_TIPPED_LEFT at 45 for 60, SHUT_TIPPED_RIGHT at 0 for 75, REST at 45 for 60,
-        REST at 0 for 100, BUDDING at 0 for 95, LEAVES_SPREAD at 0 for 255,
+    /// ground to the seed it came from — and grows from it again, its
+    /// entrance from the seed on without the days and nights its arrival
+    /// flickers through, and spreads its leaves.
+    const GROW_AGAIN: Clip = clip![
+        SHUT for 120, WILTING for 90, SPROUTING_4 for 90, SPROUTING_3 for 90, SPROUTING_2 for 90,
+        SPROUTING_1 for 100, SEED for 155, SPROUTING_1 for 145, SPROUTING_2 for 145,
+        SPROUTING_3 for 145, SPROUTING_4 for 145, SHUT for 75, SHUT_TIPPED_LEFT for 60,
+        SHUT_TIPPED_RIGHT for 75, REST for PHRASE_REST_MS, BUDDING for 95, LEAVES_SPREAD for 255,
     ];
 
     // A gust, and the sprout blown off, each named for the cells it has
@@ -1786,7 +1760,6 @@ mod sprout {
             card(1, &[&CARTWHEEL]),
             card(1, &[&PUMP]),
             card(1, &[&SWEEP]),
-            card(1, &[&GLOW]),
             card(2, &[&GLINT_LEFT, &GLINT_RIGHT]),
             card(1, &[&GLITTER]),
             card(1, &[&SNEEZE]),
@@ -1973,13 +1946,11 @@ mod twin {
     /// A **magic hat**: wide-eyed, it watches a top hat drop over it; the
     /// hat rocks on the floor, its ears poke out of the top and twitch, and
     /// it jumps back out in a puff of sparks.
-    const MAGIC_HAT: Clip = glow_clip![
-        WIDE at 0 for 140, UNDER_THE_HAT at 0 for 120, HAT at 0 for 220,
-        HAT_ROCKED_LEFT at 0 for 70, HAT at 0 for 55, HAT_ROCKED_RIGHT at 0 for 70,
-        HAT at 0 for 125, HAT_EAR_TIPS at 0 for 160, HAT_EARS at 0 for 155,
-        HAT_EARS_TWITCH at 0 for 80, HAT_EARS at 0 for 80, POOF at 100 for 110,
-        POOF_FADING at 60 for 110, DIPPED at 20 for 100, REST at 0 for 80,
-        EARS_SPLAYED at 0 for 250,
+    const MAGIC_HAT: Clip = clip![
+        WIDE for 140, UNDER_THE_HAT for 120, HAT for 220, HAT_ROCKED_LEFT for 70, HAT for 55,
+        HAT_ROCKED_RIGHT for 70, HAT for 125, HAT_EAR_TIPS for 160, HAT_EARS for 155,
+        HAT_EARS_TWITCH for 80, HAT_EARS for 80, POOF for 110, POOF_FADING for 110, DIPPED for 100,
+        REST for 80, EARS_SPLAYED for 250,
     ];
 
     // Its two halves, each named for how far they have come apart.
@@ -1988,13 +1959,12 @@ mod twin {
     const SPLIT_3: Art = &["▄▖     ▗▄", "█▌     ▐█", "▘       ▝"];
     const SPLIT_4: Art = &["▖       ▗", "▌       ▐", ""];
     /// **Splits in two**: its eyes shut, it comes apart down the middle and
-    /// its halves slide off either side; gone a moment, they slide back and
-    /// click together in a flash, and its ears prick up and splay.
-    const SPLIT_IN_TWO: Clip = glow_clip![
-        SHUT at 0 for 120, SPLIT_1 at 0 for 110, SPLIT_2 at 0 for 100, SPLIT_3 at 0 for 100,
-        SPLIT_4 at 0 for 100, GONE at 0 for 160, SPLIT_4 at 0 for 120, SPLIT_3 at 0 for 120,
-        SPLIT_2 at 0 for 120, SPLIT_1 at 0 for 120, REST at 100 for 90, REST at 60 for 90,
-        REST at 30 for 90, EARS_PRICKED at 0 for 130, EARS_SPLAYED at 0 for 260,
+    /// its halves slide off either side; gone a moment, they slide back
+    /// together, and its ears prick up and splay.
+    const SPLIT_IN_TWO: Clip = clip![
+        SHUT for 120, SPLIT_1 for 110, SPLIT_2 for 100, SPLIT_3 for 100, SPLIT_4 for 100,
+        GONE for 160, SPLIT_4 for 120, SPLIT_3 for 120, SPLIT_2 for 120, SPLIT_1 for 120,
+        REST for PHRASE_REST_MS, EARS_PRICKED for 130, EARS_SPLAYED for 260,
     ];
 
     // Lifting off, each named for the half-rows it has risen; and flying
@@ -2069,7 +2039,6 @@ mod twin {
             card(1, &[&PUMP]),
             card(2, &[&TAP, &PATTER]),
             card(1, &[&SWEEP]),
-            card(1, &[&GLOW]),
             card(2, &[&GLINT_LEFT, &GLINT_RIGHT]),
             card(1, &[&GLITTER]),
             card(1, &[&SNEEZE]),
@@ -2279,13 +2248,12 @@ mod skiter {
     const GONE: Art = &["", "", ""];
     /// A **glitch**, like a picture off a bad signal: it tears, flickers and
     /// drops out; gone a moment, it flickers back in torn and snaps into
-    /// place in a glow — its entrance — and blinks, and looks about.
-    const GLITCH: Clip = glow_clip![
-        TORN_8 at 70 for 70, TORN_7 at 0 for 70, TORN_4 at 70 for 70, TORN_2 at 0 for 70,
-        GONE at 0 for 120, TORN_1 at 0 for 75, TORN_2 at 70 for 75, TORN_3 at 0 for 75,
-        TORN_4 at 0 for 75, TORN_5 at 70 for 75, TORN_6 at 0 for 75, TORN_7 at 0 for 75,
-        TORN_8 at 70 for 75, REST at 60 for 90, REST at 25 for 90, SHUT at 0 for 120,
-        LOOK_RIGHT at 0 for 240,
+    /// place — its entrance, without the entrance's light — and blinks, and
+    /// looks about.
+    const GLITCH: Clip = clip![
+        TORN_8 for 70, TORN_7 for 70, TORN_4 for 70, TORN_2 for 70, GONE for 120, TORN_1 for 75,
+        TORN_2 for 75, TORN_3 for 75, TORN_4 for 75, TORN_5 for 75, TORN_6 for 75, TORN_7 for 75,
+        TORN_8 for 75, REST for PHRASE_REST_MS, SHUT for 120, LOOK_RIGHT for 240,
     ];
 
     // The ball, and turned a quarter as it rolls; rolling off, each named
@@ -2403,7 +2371,6 @@ mod skiter {
             card(3, &[&SOMERSAULT, &CARTWHEEL, &TA_DA]),
             card(1, &[&PUMP]),
             card(1, &[&SWEEP]),
-            card(1, &[&GLOW]),
             card(2, &[&GLINT_LEFT, &GLINT_RIGHT]),
             card(1, &[&GLITTER]),
             card(1, &[&SNEEZE]),
@@ -2589,7 +2556,25 @@ mod gem {
         caught: &JOLT,
     };
 
-    bright_glow!();
+    /// A **glow**, the gem's own: the light swells through the whole stone
+    /// by degrees and fades the same way, a breath of light. No other
+    /// mascot glows once it has arrived (`docs/screen/mascot-animation.md`
+    /// *Light*).
+    const GLOW: Clip = glowing![
+        10 for GLOW_STEP_MS, 20 for GLOW_STEP_MS, 32 for GLOW_STEP_MS,
+        44 for GLOW_STEP_MS, 56 for GLOW_STEP_MS, 66 for GLOW_STEP_MS,
+        56 for GLOW_STEP_MS, 44 for GLOW_STEP_MS, 32 for GLOW_STEP_MS,
+        20 for GLOW_STEP_MS, 10 for GLOW_STEP_MS,
+    ];
+    /// A **brighter glow**: the glow, swelling higher and held a moment at
+    /// its height before it fades.
+    const BRIGHT_GLOW: Clip = glowing![
+        12 for GLOW_STEP_MS, 26 for GLOW_STEP_MS, 42 for GLOW_STEP_MS,
+        58 for GLOW_STEP_MS, 72 for GLOW_STEP_MS, 84 for GLOW_STEP_MS,
+        90 for 220,
+        84 for GLOW_STEP_MS, 72 for GLOW_STEP_MS, 58 for GLOW_STEP_MS,
+        42 for GLOW_STEP_MS, 26 for GLOW_STEP_MS, 12 for GLOW_STEP_MS,
+    ];
     /// A double spin, like a coin settling: round once, quick, and again,
     /// slower.
     const DOUBLE_SPIN: Clip = clip![
@@ -4303,7 +4288,7 @@ mod tests {
     fn every_mascot_knows_a_score_of_moves() {
         // The repertoire the timeline is dealt from, its big moves aside:
         // the gem, with no eyes to make faces with, twenty-eight; the rest
-        // thirty-nine and more.
+        // thirty-eight and more.
         for mascot in Mascot::ALL {
             let mut known: Vec<&Clip> = Vec::new();
             for clip in mascot.motions().deck.iter().flat_map(|card| card.moves) {
@@ -4311,7 +4296,7 @@ mod tests {
                     known.push(clip);
                 }
             }
-            let wanted = if mascot == Mascot::Gem { 28 } else { 39 };
+            let wanted = if mascot == Mascot::Gem { 28 } else { 38 };
             assert!(
                 known.len() >= wanted,
                 "{} knows {} moves",

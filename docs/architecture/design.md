@@ -988,13 +988,13 @@ an installer.
   over, or pops up with a boo; it turns a somersault or a cartwheel, upside
   down for an instant), moves of its own (a pump of its limbs, one side and
   then the other, among them), and light (a sweep, a glint from either
-  side, a glow, a glitter of twinkling cells) — and two to five **big
-  moves** on the scale of its entrance (the crest marches off and back, the
-  twin flies off on its ears, the gem shoots off as a star), each once a
-  round. It is all **dealt like a deck** rather than rolled, so a round of
-  about three minutes shows everything it knows, never the same move twice
-  running; at rest more than three quarters of the time, never still for
-  more than about eight seconds.
+  side, a glitter of twinkling cells, and the gem's glow) — and two to five
+  **big moves** on the scale of its entrance (the crest marches off and
+  back, the twin flies off on its ears, the gem shoots off as a star), each
+  once a round. It is all **dealt like a deck** rather than rolled, so a
+  round of about three minutes shows everything it knows, never the same
+  move twice running; at rest more than three quarters of the time, never
+  still for more than about eight seconds.
   And it keeps the user **company**. While the first message is typed it
   **watches**: its eyes turn to the text — right, where the line runs and
   the rest of the screen is, read from where the mascot stands — and a few

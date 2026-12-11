@@ -38,7 +38,7 @@ greeting as the highlight lands on it.
 
 ## What each mascot does
 
-Each mascot has a **repertoire** of thirty-nine to forty-six moves (the
+Each mascot has a **repertoire** of thirty-eight to forty-five moves (the
 gem, with no eyes to make faces with, twenty-eight), and two to five big
 moves besides (*Big moves*, below). The first version had six, and three
 beats in five were a blink; "it's always just blinking" was a fair review.
@@ -48,7 +48,8 @@ fourth, tricks; the fifth took the stars out of its eyes and taught it to
 sleep (*The nap*, below); the sixth stilled the sleeper and gave the
 skitterer its legs to gesture with; the seventh, picked from takes played
 side by side, added a sneeze, a shake and a peekaboo, a few more of each
-mascot's own, and the big moves. The moves come in six families:
+mascot's own and the big moves, and left the glow to the gem. The moves
+come in six families:
 
 - **Looks** — what a pair of eyes does: a **blink** (and a double), a
   **glance** to either side, a **look around**, a **shifty** dart from side
@@ -86,16 +87,17 @@ mascot's own, and the big moves. The moves come in six families:
   side, then the other, and again — the skitterer, which has none to
   raise, puffing out one side of itself and then the other.
 - **Light** — the sweep that opens the greeting comes back once a round; a
-  **glint**, a narrow catch of the light, crosses from either side; a
-  **glow** swells through the whole mascot and fades, a breath of light
-  (the bloom's and the gem's sometimes brighter, held a moment at its
-  height); and it **glitters**, a scatter of its cells twinkling.
+  **glint**, a narrow catch of the light, crosses from either side; and it
+  **glitters**, a scatter of its cells twinkling. The gem **glows** as
+  well, a breath of light swelling through the stone and fading, sometimes
+  brighter and held a moment at its height: light that falls on a mascot
+  is every mascot's, light it gives off the gem's alone (*Light*, below).
 
 | mascot | its own moves | its whole body |
 |---|---|---|
 | `crest` | **flares its frill** (the spikes pull in, fan out to six, settle); a **ripple** runs along it, each spike dropping in turn, there and back — and sometimes on into a flare; it **raises** it from flat, a spike at a time; it **ducks** — frill flat — and springs up flared; it **waves** an arm from the shoulder and winks; it **cheers**, both arms high, or **pumps** them, one then the other; it **stretches** both arms high and blinks, sleepily; it **taps** or **patters** its feet | bounces, wiggles, shakes, dances, peeks, **waddles** (half a cell each way on one foot, twice), hides, plays peekaboo, somersaults, cartwheels |
 | `bloom` | **flutters** its petals (down and up, three times) or **flaps** them (up to the head, down to the hem), or flaps faster and faster as if to **fly**, and lands with a bump; **seesaws** them; **puffs up** its head, or **swells** it out to the block's edges, or takes a **deep breath** — puffed, swollen, held — and lets it go; its crown **wobbles** from side to side, or **shivers**; **tucks** its petals in, shy; **cheers** with them up, or lifts each in turn; taps or patters its feet | bounces, hides, plays peekaboo, somersaults, lands a ta-da, petals up — it fills its block from edge to edge, so it never leans, and never cartwheels |
-| `sprout` | its shoot **sways**, or a **breeze** sways it further, its leaf fluttering out; it **unfurls a leaf** to either side, or **spreads both**, or **blossoms** — two leaves opening as wide as they go; it **sinks to a bud and pushes up again**; it **sunbathes**, leaves spread and eyes closed, glowing; it throws its **arms up**, three times, and blinks; it **waves** one, and sometimes winks after, or **pumps** them, one then the other; it does a **double take**, a `!` beside its head; it **patters** its feet | wiggles, shakes, peeks, hides, plays peekaboo, cartwheels — its feet stand on the block's last half-row, so it never bounces, and never somersaults |
+| `sprout` | its shoot **sways**, or a **breeze** sways it further, its leaf fluttering out; it **unfurls a leaf** to either side, or **spreads both**, or **blossoms** — two leaves opening as wide as they go; it **sinks to a bud and pushes up again**; it **sunbathes**, leaves spread and eyes closed; it throws its **arms up**, three times, and blinks; it **waves** one, and sometimes winks after, or **pumps** them, one then the other; it does a **double take**, a `!` beside its head; it **patters** its feet | wiggles, shakes, peeks, hides, plays peekaboo, cartwheels — its feet stand on the block's last half-row, so it never bounces, and never somersaults |
 | `twin` | **flicks an ear** (either one, twice); **wiggles** both out and in, or **splays** them to the corners, or **twirls** them round, twice; **sways** them; they **droop** and spring up pricked, or **flop**, one and then the other; they **see-saw**, one folding as the other stands; it **listens**, its ears turning to a sound and its eyes after them; it **scratches**, a foot lifted and the ear above it flicking; it **cheers** with them splayed; it taps or patters its feet | bounces, wiggles, shakes, dances, peeks, hides, plays peekaboo, somersaults, lands a ta-da, ears splayed, cartwheels |
 | `skiter` | **skitters**, or **scurries** half a cell each way, its legs a blur; a **wave** runs down its six legs, twice; it **stretches** them — drawn in, then spread wide; it **puffs up**, its body swollen to the edges of its block, twice; it puffs out **one side and then the other**; it **cheers**, springing from a crouch and puffing itself up; it does **push-ups**, three, and puffs itself up, proud | bounces, wiggles, **scuttles** (half a cell each way, stopping between), shakes, dances, peeks, somersaults, lands a ta-da, puffed up, cartwheels, **plays dead** on its back for most of a second, and hides as far as its eyes — they are on its top row, so that is as deep as it goes — or plays peekaboo from there |
 | `gem` | a **spark** opens at any of its four corners, at two in turn, or **all round**; its **facet slides** from side to side as the stone turns, stands tall when it **gleams**, **pulses** — sometimes glowing as it beats; it catches the light like a **prism**, glowing to one side and the other; it **spins** — narrower, thin, edge-on and back — or spins twice, like a coin settling, or throws off a spark, high on its right, as it comes round; a sweep crosses it with a spark; it **flashes** — to full strength, dark, and again | bounces, **floats** (a slow bob), wiggles, **shivers** (half a cell either way, quick, four times), dances, rocks slowly from side to side, and **sets like a sun** — half down, down to its tip — to rise glowing. Upside down it is itself, so it never flips |
@@ -268,12 +270,16 @@ its colour, so the wire carries no repaint of empty cells. Five kinds:
   art in a little over half a second, **entering from either side**
   (`ShineBand::GlintFromLeft`/`GlintFromRight` — the same streak run the
   other way). Two a round, one from each side.
-- **A glow**: every cell lifted alike toward the light, by degrees — up to
-  two thirds of the sweep's strength over nearly half a second and back down
-  the same way, eleven levels 70 ms apart. A breath of light. One a round —
-  and the bloom and the gem have a **brighter** one too, up to nine tenths
-  of the light and held a fifth of a second at its height, thirteen levels
-  in all.
+- **A glow**, the gem's own: every cell lifted alike toward the light, by
+  degrees — up to two thirds of the sweep's strength over nearly half a
+  second and back down the same way, eleven levels 70 ms apart. A breath of
+  light. One a round, and a **brighter** one, up to nine tenths of the
+  light and held a fifth of a second at its height, thirteen levels in all.
+  Every mascot used to glow, the bloom brighter too; now only the gem does
+  once it has arrived. A glow is light given off, which suits a stone
+  that catches and holds the light, not a creature the light falls on: the
+  other five keep the sweep, the glints and the glitter, and the light of
+  their entrances (*The entrance*).
 - **A flash**, the gem's own: to full strength, dark, and full again — a cut
   stone catching the light.
 - **Glitter**: no band at all — a scatter of the mascot's cells twinkles at
@@ -465,10 +471,10 @@ these **big moves**:
 
 | mascot | its big moves |
 |---|---|
-| `crest` | goes **back into its egg** in a flash, and the egg rocks, cracks and the crest bursts out of it again; **marches off** towards the title a cell a step, and marches back in looking the other way; sinks to a **shark fin**, only its frill above the floor of its block, glides off, comes round from the other side and surfaces with a splash; **spins like a top**, three turns, the third slowing to a stop |
+| `crest` | goes **back into its egg** in a shower of sparks, and the egg rocks, cracks and the crest bursts out of it again; **marches off** towards the title a cell a step, and marches back in looking the other way; sinks to a **shark fin**, only its frill above the floor of its block, glides off, comes round from the other side and surfaces with a splash; **spins like a top**, three turns, the third slowing to a stop |
 | `bloom` | curls up into a bud, shrinks to the kernel it arrived as and **pops again**; spins like a **pinwheel**, slower each turn; **floats away** up out of its block and drifts back down like a petal, rocking from side to side |
-| `sprout` | wilts back into the ground to its seed and **grows again** in a time-lapse; is **blown away** off one side of its block by a gust, specks of the wind streaming past, and blown back in from the other |
-| `twin` | **dives** into the floor of its block and comes up **ears first**; a **magic hat** drops over it, its ears poke out of the top, and it jumps out in a puff of sparks; **splits in two** down the middle, its halves sliding off either side and back together in a flash; **flies off** on its ears and flaps back in from the edge; **spins till it is dizzy**, sways cross-eyed and shakes it off |
+| `sprout` | wilts back into the ground to its seed and **grows again**, stage by stage; is **blown away** off one side of its block by a gust, specks of the wind streaming past, and blown back in from the other |
+| `twin` | **dives** into the floor of its block and comes up **ears first**; a **magic hat** drops over it, its ears poke out of the top, and it jumps out in a puff of sparks; **splits in two** down the middle, its halves sliding off either side and back together, and pricks up its ears; **flies off** on its ears and flaps back in from the edge; **spins till it is dizzy**, sways cross-eyed and shakes it off |
 | `skiter` | **glitches** out and flickers back in torn; curls up and **rolls away** like a pill bug, and back in from the other side; **burrows**, a mound of earth moving about under the floor, and climbs back out; breaks into a **swarm** of specks that stream off its block and back; **flies off** like a beetle towards the title, and buzzes back |
 | `gem` | spins down to a spark and shoots off as a **shooting star**, then falls back and bursts into the stone; heats up **white-hot** and cools, sparks flying off its corners; crumbles from the top to a speck and **regrows** like a crystal, layer by layer; **spins into a spark** that flares and goes out, and spins back out of it in a flash |
 
@@ -482,7 +488,10 @@ these **big moves**:
   its kernel, the sprout to its seed, the twin under the floor until only
   its ear tips show, the skitterer torn to static, the gem off and back as
   a star. A session long past its launch is shown again how the mascot
-  arrived.
+  arrived — all but the light, which only the gem's keeps (glow is the
+  gem's, *Light*): the crest and the bloom burst out unlit, their sparks
+  drawn in the light as ever, the sprout grows without its days and
+  nights, and the skitterer snaps into place unlit.
 - **A second and a half to nearly two and a half long**, and still inside
   its beat with a breath to spare.
 - **Drawn to the entrance's rule, not the frame rule** (*One part moved,
@@ -492,9 +501,9 @@ these **big moves**:
   entrance*): three rows, none wider than the art, the art's block glyphs
   and the three sparks, no blank ending a row, no mark beside it and no
   sleeper's lid. The metadata beside the art never moves, and the anchored
-  block repaints a big move as it does any pose. A burst may light it at
-  full strength, as an entrance's burst does, which among the idle moves
-  only the gem's flash does.
+  block repaints a big move as it does any pose. Only the gem's are lit —
+  a burst at full strength, as its entrance's is, or a white heat cooling;
+  the other five's are as unlit as their idle moves.
 - **Somewhere no idle move goes, and home again.** Each shows at least one
   still that no move of the deck shows, which is what makes it big, and
   ends where the mascot can stand: its rest art, or a pose of its own
@@ -534,7 +543,7 @@ another unseen for minutes. The repertoire is a **deck** instead:
 - every move is a **card**, with as many copies as a round should play it —
   the blink four, the mascot's signature two, most moves one, each big
   move one — and eight **rests**;
-- a **round** is the deck, shuffled: fifty-five to sixty-two beats, about
+- a **round** is the deck, shuffled: fifty-four to sixty-one beats, about
   three minutes (the gem's forty-two, a little over two). In it the mascot
   does everything it knows exactly as often as the deck holds it, so any
   two minutes show fifteen different moves or more;
@@ -547,11 +556,11 @@ another unseen for minutes. The repertoire is a **deck** instead:
 - **never two rests in a row**, so however the cards fall it is never still
   for more than about eight and a half seconds.
 
-For the crest that is four blinks in fifty-two moves — one in thirteen,
-where it was three in five — twelve more looks, nine of the whole body, four
-tricks (a hide, a peekaboo, a somersault, a cartwheel), a cheer, two waves,
-a stretch and a pump of its arms, a sneeze, eight of its frill and feet,
-five of light, and its four big moves.
+For the crest that is four blinks in fifty-one moves — about one in
+thirteen, where it was three in five — twelve more looks, nine of the whole
+body, four tricks (a hide, a peekaboo, a somersault, a cartwheel), a cheer,
+two waves, a stretch and a pump of its arms, a sneeze, eight of its frill
+and feet, four of light, and its four big moves.
 
 A round is dealt by `Deck::dealt(seed, round, beat)`, and three things
 make it a function rather than a shuffle that has to be remembered:
@@ -946,8 +955,9 @@ frame for exactly then:
 - a blink is four frames (lid, shut, lid, open), a bounce four, a dance
   eight — then the loop sleeps until the next clip;
 - the sweep is twenty-two frames, 40 ms apart, at launch and once a round; a
-  glint fourteen; a glow eleven, one for each of its levels; a glitter nine
-  scatters (a frame that finds the scatter unchanged writes nothing);
+  glint fourteen; the gem's glow eleven, one for each of its levels; a
+  glitter nine scatters (a frame that finds the scatter unchanged writes
+  nothing);
 - while the user types, a keystroke brings its frame with it — the mascot
   adds only its blinks and the frame that looks away;
 - asleep, a breath is three frames of one cell each — three and a half
@@ -1185,12 +1195,12 @@ seeded — every unit test's — never moves.
   five a mascot, each long enough to be watched and whole inside its beat,
   every still in the banner's shape; each shows a still no idle move does
   and ends home, at rest or in a pose of its own moves; each comes round
-  again and again in half an hour); the light (every mascot glows and fades
-  by degrees, to two thirds of the light or nine tenths in a brighter glow,
-  never as bright as a flash; a glint crosses from either side, quicker
-  than the sweep; the gem flashes twice, dark between, and nothing else
-  flashes;
-  every mascot glitters);
+  again and again in half an hour); the light (the gem glows and fades by
+  degrees, to two thirds of the light or nine tenths in a brighter glow,
+  never as bright as a flash, and no other mascot glows once it has
+  arrived, in a move or a big move; a glint crosses from either side,
+  quicker than the sweep; the gem flashes twice, dark between, and nothing
+  else flashes; every mascot glitters);
   the rhythm (at rest far more than moving, a move every few
   seconds, never still past nine; a clip never runs into the next; every
   frame reaches the screen); the repertoire (never the same move twice
@@ -1300,7 +1310,7 @@ seeded — every unit test's — never moves.
   card crowds its round; every round has several moves it can close on; no
   two cards play the same move; a round deals every big move once, a card
   of one copy after the deck's; every round is shuffled afresh; every
-  mascot knows twenty-eight moves and more, the eyed ones thirty-nine. Five
+  mascot knows twenty-eight moves and more, the eyed ones thirty-eight. Five
   ways of breaking the dealer — a move
   allowed to follow itself, no crowding rule, a round forgetting how the
   last one closed, rests falling anywhere, a card always leading with its

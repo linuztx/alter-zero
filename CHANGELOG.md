@@ -90,6 +90,11 @@ release heading when a version is cut.
 
 ### Changed
 
+- **Only the gem glows.** The other five banner mascots no longer light up
+  from inside once a round. The light still crosses them in the sweep and
+  the glints, they still glitter, and their entrances keep their light. A
+  glow suits the gem, a stone that catches the light and holds it
+  (`docs/screen/mascot-animation.md`).
 - **The light that crosses the banner mascot is easy to see.** The sweep, the
   glints, the glow and the gem's sparkle used to lift the mascot toward the
   reply text, which under most dark themes is about as bright as the mascot's

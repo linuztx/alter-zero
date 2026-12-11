@@ -918,12 +918,15 @@ fn a_sweep_runs_once_from_edge_to_edge() {
 }
 
 /// The clips over ten minutes of `mascot`'s timeline that are light and
-/// nothing else: the art at rest throughout, something lit on it.
+/// nothing else: the art at rest throughout, something lit on it. A clip
+/// still playing when the ten minutes end is left out, not read cut short.
 fn light_clips(mascot: Mascot) -> Vec<(u64, u64, Vec<MascotPose>)> {
-    clips(mascot, SEED, MASCOT_GREETING_MS, 600_000)
+    const WINDOW: u64 = 600_000;
+    clips(mascot, SEED, MASCOT_GREETING_MS, WINDOW)
         .into_iter()
         .filter(|clip| {
-            clip.2.iter().all(|pose| pose.art == mascot.art())
+            clip.1 <= WINDOW
+                && clip.2.iter().all(|pose| pose.art == mascot.art())
                 && clip
                     .2
                     .iter()
@@ -933,11 +936,12 @@ fn light_clips(mascot: Mascot) -> Vec<(u64, u64, Vec<MascotPose>)> {
 }
 
 #[test]
-fn every_mascot_glows_and_fades() {
-    // A breath of light: the whole mascot brightens by degrees and dims the
+fn the_gem_glows_and_fades() {
+    // A breath of light: the whole stone brightens by degrees and dims the
     // same way, its art unmoved — the light swelling through it rather than
-    // crossing it.
-    for mascot in Mascot::ALL {
+    // crossing it. Glow is the gem's alone; the others never glow once they
+    // have arrived (`only_the_gem_glows_once_it_has_arrived`).
+    for mascot in [Mascot::Gem] {
         let glows: Vec<Vec<u8>> = light_clips(mascot)
             .iter()
             .filter(|clip| {
@@ -978,6 +982,29 @@ fn every_mascot_glows_and_fades() {
                 levels[0] <= 20 && levels[levels.len() - 1] <= 20,
                 "{}: {levels:?} starts and ends faint",
                 mascot.name()
+            );
+        }
+    }
+}
+
+#[test]
+fn only_the_gem_glows_once_it_has_arrived() {
+    // Glow is the gem's, a cut stone catching the light. A sweep, a glint or
+    // a glitter crosses the others, and their entrances keep their light;
+    // but once they are in, none of them glows — not in a move of its own,
+    // not in a big move.
+    for mascot in EYED {
+        let name = mascot.name();
+        for (from, _, poses) in clips(mascot, SEED, 0, 1_800_000) {
+            assert!(
+                poses.iter().all(|pose| pose.glow == 0),
+                "{name} glows at {from}ms: {poses:?}"
+            );
+        }
+        for steps in mascot.big_moves() {
+            assert!(
+                steps.iter().all(|&(_, _, glow)| glow == 0),
+                "{name}: a big move that glows: {steps:?}"
             );
         }
     }
@@ -1055,7 +1082,8 @@ fn the_gem_catches_the_light_in_two_flashes() {
             "{levels:?} goes dark between its flashes"
         );
     }
-    // A flash is the gem's alone: the others glow, never at full strength.
+    // A flash is the gem's alone, as a glow is: the others never light up
+    // at all once they have arrived.
     for mascot in EYED {
         assert!(
             light_clips(mascot)
@@ -4362,11 +4390,12 @@ fn a_key_that_types_nothing_leaves_a_move_under_way_alone() {
 fn a_key_as_a_nap_nears_never_joins_a_move_half_way() {
     // A move the coming nap left out — it would have been cut in two —
     // stays left out when a key puts the nap off half way through it: it
-    // does not start from its middle.
+    // does not start from its middle. Few naps begin with a move under way,
+    // so twelve seeds, to find enough of them.
     let mut tried = 0;
     for mascot in Mascot::ALL {
         let rest = MascotPose::rest(mascot);
-        for seed in SEEDS {
+        for seed in SEEDS.into_iter().chain(2..8) {
             let nap = naps(&mut left_alone(mascot, seed), 0, 120_000).remove(0);
             let Some(left_out) = clips(mascot, seed, nap.0 - 5_000, nap.0 + 5_000)
                 .into_iter()
