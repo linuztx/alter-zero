@@ -7,8 +7,8 @@ directly below the input box's bottom rule, giving ambient session context —
 ──────────────────────────────────────── Ping google.com 50 times in background ─
 ❯
 ─────────────────────────────────────────────────────────────────────────────────
-  gpt-6.1-terra low fast · 1 shell                       ▰▱▱▱▱▱▱▱ 4.75k/475k (1%)
-  ~/Codes/rust/alter-zero ⎇ feat/two-row-footer                            master
+  gpt-6.1-terra low fast · 1 shell                        ▰▱▱▱▱▱▱▱ 4.8k/475k (1%)
+  ~/Codes/rust/alter-zero ⎇ feat/two-row-footer                         ⏵⏵ master
 ```
 
 — the **model row** names what the session talks to: the model, its
@@ -17,11 +17,11 @@ flush at its **right edge** the **context gauge**, a bar of how full the
 window is beside the counts and the percent. The **workspace row** under it
 names where the work happens: the working directory, the git branch checked
 out there, and pinned under the gauge the session's **permission mode**
-(`auto` until a project saves another, the posture Shift+Tab cycles —
-`docs/tools/permissions.md`; hidden when permissions are disabled). The right
-column pairs the two states a glance looks for: how full, and how much runs
-unasked. See `docs/architecture/design.md` for where this sits in the runtime
-model.
+behind Claude Code's `⏵⏵` mark (`⏵⏵ auto` until a project saves another,
+the posture Shift+Tab cycles — `docs/tools/permissions.md`; hidden when
+permissions are disabled). The right column pairs the two states a glance
+looks for: how full, and how much runs unasked. See
+`docs/architecture/design.md` for where this sits in the runtime model.
 
 ## What codex does (findings)
 
@@ -173,7 +173,7 @@ takes the widest form beside which the chain fits whole.
 
 ### The workspace row
 
-`{cwd} ⎇ {branch}` on the left, the mode at the right edge:
+`{cwd} ⎇ {branch}` on the left, the mode behind its mark at the right edge:
 
 - The **cwd** is `display_cwd`'s form; cut, it gives way from its start
   (`…ust/alter-zero` — `wrap::ellipsize_start`), since its last components say
@@ -191,7 +191,14 @@ takes the widest form beside which the chain fits whole.
 - The **permission mode** (`auto`/`manual`/`edit`/`master` —
   `App::permission_mode`, injected by the boundary and `None` while
   permissions are disabled, which drops it; `docs/tools/permissions.md`) is
-  pinned flush at the right edge, under the gauge.
+  pinned flush at the right edge, under the gauge, behind
+  `FOOTER_MODE_MARK` (`⏵⏵ `): Claude Code's mode mark, so `⏵⏵ master` reads
+  as what it is to anyone who has met that footer. Every mode wears it,
+  `manual` too, so the column keeps one shape as Shift+Tab cycles it.
+- A row too narrow for `{cwd} ⎇ {branch}` whole beside `⏵⏵ master` sheds
+  the mark (`master`) before it cuts either name, as the gauge sheds its
+  counts and its bar before the model is cut: whole facts first, and the
+  mark is the one thing on the row that says nothing the label doesn't.
 
 ### The branch
 
@@ -257,7 +264,10 @@ the banner does (`docs/rendering/theme.md`). Colour marks what the rows
   the riskiest one is the loudest. The alternatives were mocked first and
   lost on the same rows' own colours: a purple `edit` (Claude Code's
   accept-edits colour) repeats the thinking mode's purple, a cyan one the
-  model's accent, and a green one the path's.
+  model's accent, and a green one the path's. The `⏵⏵` mark wears the
+  label's colour, as Claude Code's does: it is the indicator, not
+  punctuation between names, so the posture's colour sits on a shape the
+  eye finds without reading the word.
 - the ` · ` and ` ⎇ ` separators, the bar's hollow cells, the `…` cut and an
   unfocused shell count stay `footer_color()`.
 
@@ -321,7 +331,9 @@ accounts for both rows.
   the workspace row's cwd in green, the branch after it in its own ink apart
   from everything else on the row in every theme, no mark without a branch,
   the path and branch sharing a narrow row; the mode pinned at the workspace
-  row's right edge, whole beside a long path or branch, in its four colours;
+  row's right edge, whole beside a long path or branch, in its four colours,
+  behind its `⏵⏵` mark in the same colour, which a narrow row sheds before
+  it cuts a name;
   a ↓-focused shell count lights up on cyan while every other segment keeps
   its text and its own styling; inside an agent session view the gauge is
   the viewed agent's own context and a pinned model is named without the

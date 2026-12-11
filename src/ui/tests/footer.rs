@@ -9,11 +9,11 @@ use crate::ui::layout::strip_rows;
 use crate::ui::palette::{palette, with_theme};
 use crate::ui::theme::{
     FOOTER_BRANCH_SEPARATOR, FOOTER_GAUGE_CELLS, FOOTER_GAUGE_EMPTY, FOOTER_GAUGE_FILLED,
-    FOOTER_INDENT, FOOTER_ROWS, SEARCH_PROMPT, context_usage_full_color, context_usage_warn_color,
-    error_color, footer_branch_color, footer_color, footer_cwd_color, footer_focus_bg,
-    footer_focus_fg, footer_gauge_fill_color, footer_mode_color, footer_model_color,
-    footer_qualifier_color, search_query_color, shell_mode_color, status_thinking_color,
-    toast_color, toast_error_color,
+    FOOTER_INDENT, FOOTER_MODE_MARK, FOOTER_ROWS, SEARCH_PROMPT, context_usage_full_color,
+    context_usage_warn_color, error_color, footer_branch_color, footer_color, footer_cwd_color,
+    footer_focus_bg, footer_focus_fg, footer_gauge_fill_color, footer_mode_color,
+    footer_model_color, footer_qualifier_color, search_query_color, shell_mode_color,
+    status_thinking_color, toast_color, toast_error_color,
 };
 use crate::ui::wrap::cols;
 
@@ -157,6 +157,69 @@ fn each_permission_mode_warms_with_what_it_runs_unasked() {
             }
         });
     }
+}
+
+#[test]
+fn the_mode_wears_its_mark_in_its_own_colour() {
+    // Claude Code's mode indicator: `⏵⏵` before the label, one space
+    // between, flush at the right edge — on every mode, so the column keeps
+    // one shape as Shift+Tab cycles it — and in the label's own colour: the
+    // posture's colour on a shape the eye finds without reading the word.
+    use crate::permission::PermissionMode;
+    let mut app = with_session();
+    app.set_git_branch(Some("feat/two-row-footer".to_string()));
+    for mode in [
+        PermissionMode::Manual,
+        PermissionMode::Edit,
+        PermissionMode::Auto,
+        PermissionMode::Master,
+    ] {
+        app.set_permission_mode(Some(mode));
+        let line = footer_workspace_line(&app, 80);
+        let text = plain(&line);
+        assert_eq!(cols(&text), 80, "{text:?}");
+        assert!(
+            text.ends_with(&format!("  ⏵⏵ {}", mode.label())),
+            "{text:?}"
+        );
+        let [.., mark, label] = line.spans.as_slice() else {
+            panic!("the mark and the label: {line:?}");
+        };
+        assert_eq!(mark.content, FOOTER_MODE_MARK);
+        assert_eq!(label.content, mode.label());
+        for span in [mark, label] {
+            assert_eq!(span.style.fg, Some(footer_mode_color(mode)), "{mode:?}");
+        }
+    }
+    assert_eq!(FOOTER_MODE_MARK, "⏵⏵ ");
+}
+
+#[test]
+fn a_narrow_workspace_row_sheds_the_modes_mark_before_it_cuts_a_name() {
+    // The mark is the clause least needed: where `{cwd} ⎇ {branch}` fits
+    // whole beside the bare label but not beside the mark too, the mark goes
+    // and both names stay whole; narrower still, the names share what is
+    // left and the label stays whole (`docs/screen/footer.md`).
+    let mut app = with_session();
+    app.set_git_branch(Some("main".to_string()));
+    app.set_permission_mode(Some(crate::permission::PermissionMode::Master));
+    // `  ~/alter-zero ⎇ main`, the gap and `⏵⏵ master`: 21 + 2 + 9 columns.
+    assert_eq!(
+        plain(&footer_workspace_line(&app, 32)),
+        "  ~/alter-zero ⎇ main  ⏵⏵ master"
+    );
+    assert_eq!(
+        plain(&footer_workspace_line(&app, 31)),
+        "  ~/alter-zero ⎇ main    master"
+    );
+    assert_eq!(
+        plain(&footer_workspace_line(&app, 29)),
+        "  ~/alter-zero ⎇ main  master"
+    );
+    assert_eq!(
+        plain(&footer_workspace_line(&app, 28)),
+        "  …alter-zero ⎇ main  master"
+    );
 }
 
 #[test]

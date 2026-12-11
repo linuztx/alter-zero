@@ -398,12 +398,13 @@ scope is the exact command.
 ## Permission modes (manual · edit · auto · master)
 
 The session has a **permission posture**, `permission::PermissionMode`, pinned
-flush at the **right edge** of the footer's workspace row, under the gauge
-(`{cwd} ⎇ {branch}      auto` — its own zone, reserved off the left chain's
-truncation budget so a long cwd's `…` cut can never eat it;
+flush at the **right edge** of the footer's workspace row, under the gauge,
+behind Claude Code's `⏵⏵` mode mark (`{cwd} ⎇ {branch}   ⏵⏵ auto` — its own
+zone, reserved off the left chain's truncation budget so a long cwd's `…`
+cut can never eat it, and shedding its mark before it cuts either name;
 `docs/screen/footer.md`) and **cycled** with **Shift+Tab** from the
-composer, one step per press in increasing autonomy. The label's colour
-warms the same way (`footer_mode_color`): `manual` dim with the rest of the
+composer, one step per press in increasing autonomy. The label and its mark
+warm the same way (`footer_mode_color`): `manual` dim with the rest of the
 row, `edit` blue, `auto` amber, and `master` red — Claude Code's
 bypass-permissions dress, so the one posture that asks nothing is the loudest
 thing on the row:
@@ -1520,8 +1521,9 @@ explains itself with a toast instead of pretending to toggle anything, and
   reads `q/esc/ctrl+o to quit`, so what the row promises and what Esc does
   agree by construction.
 - `ui/tests/footer.rs` — the mode segment at the right edge of the footer's
-  workspace row (flush at the row's edge, in its four colours, the path and
-  branch truncating first at narrow widths; absent when no mode is injected).
+  workspace row (flush at the row's edge behind its `⏵⏵` mark, the two in
+  the mode's four colours, the mark shed and then the path and branch
+  truncating first at narrow widths; absent when no mode is injected).
 - `ui/tests/permission_view.rs` — a long remember rule wraps instead of
   hiding its tail (every token survives, continuations aligned and
   marker-free), a pathological one caps at `PERMISSION_OPTION_MAX_ROWS` with

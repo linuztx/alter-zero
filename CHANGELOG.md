@@ -134,10 +134,11 @@ release heading when a version is cut.
   percent (`▰▱▱▱▱▱▱▱ 18k/300k (6%)`); on a narrow terminal it drops the
   counts, then the bar, before it cuts anything else. The row under it names
   the directory and, inside a git checkout, the branch you're on
-  (`~/repo ⎇ main`), with the permission mode at its end. The branch follows
-  a switch you or the model make as soon as the command finishes, and one
-  made in another terminal from your next message; a detached HEAD shows no
-  branch (`docs/screen/footer.md`).
+  (`~/repo ⎇ main`), with the permission mode at its end behind a `⏵⏵` in
+  the mode's colour (`⏵⏵ auto`). The branch follows a switch you or the
+  model make as soon as the command finishes, and one made in another
+  terminal from your next message; a detached HEAD shows no branch
+  (`docs/screen/footer.md`).
 - **Only the gem glows.** The other five banner mascots no longer light up
   from inside once a round. The light still crosses them in the sweep and
   the glints, they still glitter, and their entrances keep their light. A

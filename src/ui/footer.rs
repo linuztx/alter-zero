@@ -385,9 +385,10 @@ pub fn footer_model_line(app: &App, width: u16) -> Line<'static> {
 /// The footer's workspace row — where the work happens: the
 /// `FOOTER_INDENT`, the cwd in green, then ` ⎇ {branch}` while it is a
 /// checkout on a branch ([`App::git_branch`]) — and the permission mode
-/// pinned at the right edge, under the gauge. Too narrow, the path and the
-/// branch share what room the mode leaves (`workspace_chain`); the mode is
-/// never cut (`docs/tools/permissions.md`). Absent while permissions are
+/// pinned at the right edge, under the gauge, behind its `⏵⏵` mark
+/// (`FOOTER_MODE_MARK`). Too narrow, the mark goes first, then the path and
+/// the branch share what room the mode leaves (`workspace_chain`); the mode
+/// is never cut (`docs/tools/permissions.md`). Absent while permissions are
 /// disabled: nothing asks, and a mode would be a lie. An agent's session
 /// view keeps this row: the agent works in the session's checkout. Empty
 /// when no session info has been injected.
@@ -400,12 +401,16 @@ pub fn footer_workspace_line(app: &App, width: u16) -> Line<'static> {
     let chain_cols = cols(&session.cwd)
         + branch.map_or(0, |branch| cols(FOOTER_BRANCH_SEPARATOR) + cols(branch));
     // The mode's colour warms with what it runs unasked — manual dim, edit
-    // blue, auto amber, master red (`footer_mode_color`).
+    // blue, auto amber, master red (`footer_mode_color`) — and its `⏵⏵`
+    // mark wears it too. Widest first: a row too narrow sheds the mark
+    // before it cuts a name.
     let mode = app.permission_mode().map(|mode| {
-        [vec![Span::styled(
-            mode.label().to_string(),
-            Style::new().fg(footer_mode_color(mode)),
-        )]]
+        let style = Style::new().fg(footer_mode_color(mode));
+        let label = Span::styled(mode.label().to_string(), style);
+        [
+            vec![Span::styled(FOOTER_MODE_MARK, style), label.clone()],
+            vec![label],
+        ]
     });
     let forms = mode.as_ref().map_or(&[][..], |forms| &forms[..]);
     let (form, budget) = pin(chain_cols, forms, width);

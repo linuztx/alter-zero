@@ -57,7 +57,7 @@ never repainted; only the live region at the bottom is redrawn.
 ❯ type here                                         carries the thread's title
 ──────────────────────────────────────────────────
   gpt-5.5 medium · 1 shell  ▰▱▱▱▱▱▱▱ 18k/300k (6%)  the footer: what the session
-  ~/src/alter-zero ⎇ main                     auto  talks to and where; or one band
+  ~/src/alter-zero ⎇ main                  ⏵⏵ auto  talks to and where; or one band
 ```
 
 - A page replaces the box and nothing else: the strip keeps its rows above
@@ -143,6 +143,7 @@ Each glyph means one thing everywhere; reuse its const, never retype it.
 | `…` | cut, or still under way (`Running…`); one character, never `...` | `TOOL_HEADER_ELLIPSIS`, `TOOL_MORE_PREFIX` |
 | `·` | between facts on one row, spaced | `FOOTER_SEPARATOR` |
 | `⎇` | a git branch follows: `~/repo ⎇ main` | `FOOTER_BRANCH_SEPARATOR`, `RESUME_BRANCH_GLYPH` |
+| `⏵⏵` | the permission mode follows, in its colour: `⏵⏵ auto` | `FOOTER_MODE_MARK` |
 | `—` | before a consequence or next step, spaced: `Checkpoints off — {reason}` | |
 | `✓` | the active model, the current level | `MODEL_ACTIVE_MARK` |
 | `✔` `◯` | on and off, configured and not; `✔` done | `LOGIN_CONFIGURED_MARK`, `LOGIN_UNCONFIGURED_MARK` |
@@ -418,10 +419,10 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   thinking and speed modes in purple, `· N shells`, and pinned right the
   context gauge — a bar of `▰` over `▱`, the counts, the whole percent — dim,
   then amber, then red. The workspace row: the cwd green, ` ⎇ ` and the
-  branch in the muted ink, and pinned right the permission mode, warming
-  with its autonomy. What is pinned is never cut: the gauge sheds its counts,
-  then its bar, and the path and branch share their row
-  (`docs/screen/footer.md`).
+  branch in the muted ink, and pinned right the permission mode behind its
+  `⏵⏵`, both warming with its autonomy. What is pinned is never cut: the
+  gauge sheds its counts, then its bar, the mode its mark, and the path and
+  branch share their row (`docs/screen/footer.md`).
 - A running tool's delayed Ctrl+B hint is dim and shares its last preview
   row when it fits. Omit the hint rather than grow the cell or cut its clock
   (`docs/tools/background.md`).

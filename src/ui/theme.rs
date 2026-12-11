@@ -3554,6 +3554,13 @@ pub(super) const FOOTER_GAUGE_CELLS: usize = 8;
 pub(super) const FOOTER_GAUGE_FILLED: &str = "▰";
 pub(super) const FOOTER_GAUGE_EMPTY: &str = "▱";
 
+/// Before the permission mode pinned under the gauge — `⏵⏵ auto`, Claude
+/// Code's mode mark — in the mode's own colour ([`footer_mode_color`]): the
+/// posture's colour on a shape the eye finds without reading the word.
+/// Every mode wears it, so the column keeps one shape as Shift+Tab cycles
+/// it, and a row too narrow sheds it before it cuts a name.
+pub(super) const FOOTER_MODE_MARK: &str = "⏵⏵ ";
+
 /// The footer's text colour — every segment dim, codex's no-theme-colours
 /// status-line style.
 pub(super) fn footer_color() -> Color {
