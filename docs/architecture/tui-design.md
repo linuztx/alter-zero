@@ -141,7 +141,7 @@ Each glyph means one thing everywhere; reuse its const, never retype it.
 | `⎿` | a result or detail hung under a header or the status line | `TOOL_RESULT_PREFIX`, `TIP_LABEL` |
 | `…` | cut, or still under way (`Running…`); one character, never `...` | `TOOL_HEADER_ELLIPSIS`, `TOOL_MORE_PREFIX` |
 | `·` | between facts on one row, spaced | `FOOTER_SEPARATOR` |
-| `⎇` | a git branch follows: `~/repo ⎇ main` | `FOOTER_BRANCH_SEPARATOR` |
+| `⎇` | a git branch follows: `~/repo ⎇ main` | `FOOTER_BRANCH_SEPARATOR`, `RESUME_BRANCH_GLYPH` |
 | `⏵⏵` | a permission mode follows: `⏵⏵ auto` | `FOOTER_MODE_MARK` |
 | `—` | before a consequence or next step, spaced: `Checkpoints off — {reason}` | |
 | `✓` | the active model, the current level | `MODEL_ACTIVE_MARK` |
