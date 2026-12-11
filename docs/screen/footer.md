@@ -180,8 +180,9 @@ takes the widest form beside which the chain fits whole.
   the most.
 - The **branch** follows `FOOTER_BRANCH_SEPARATOR` (` ⎇ `): the alternative
   key symbol, the branch mark of shell prompts and editors, in a font every
-  terminal has. No branch — outside a checkout, a detached `HEAD`, a
-  reftable stub — leaves the cwd alone, with no dangling mark.
+  terminal has. No branch — outside a checkout, a detached `HEAD`, a name
+  git never allows a branch (*The branch*) — leaves the cwd alone, with no
+  dangling mark.
 - When `{cwd} ⎇ {branch}` overflows, neither name eats the other: each may
   take half of what the mark leaves, and the shorter keeps all of itself and
   hands the rest to the other — the path cut from its start, the branch from
@@ -206,6 +207,16 @@ worktree's `gitdir:` file), then its `HEAD` — never by running `git`. It is
 the reader the session record and the `/resume` picker already use
 (`tui::git_info::checkout`, `docs/sessions/resume.md`), so the footer and a
 session's meta line can't disagree about what a checkout is on.
+
+`HEAD` is a file anyone can write — an unpacked archive, a hand edit — so
+what it names is a branch only if git could have made it. A name
+`git check-ref-format` refuses (a component that begins with a dot or ends
+in `.lock`, `..`, `@{`, a space, an ASCII control, any of `~^:?*[\`) names
+none, and neither does one holding a C1 control, which git allows but a
+terminal may take for an escape. That is how a reftable repository's stub
+`refs/heads/.invalid` reads as no branch, and why a crafted `HEAD` puts no
+control character on the row: painted as nothing but measured as a column,
+it left the row short and the rest of its sequence on show (`[2J`).
 
 The boundary re-reads it (`Session::sync_git_branch`) only when something can
 have moved it: at startup — and so after a `/worktree` switch, which starts a
@@ -302,7 +313,10 @@ accounts for both rows.
   `set_session_info` stores the display strings, `set_git_branch` the branch.
 - `tui::git_info` (`cargo test --bin alter-zero git_info`): `branch` names
   what `checkout` names from any depth of a plain checkout and in a linked
-  worktree, and nothing on a detached `HEAD` or outside a checkout.
+  worktree, and nothing on a detached `HEAD`, outside a checkout, or for a
+  name git never allows a branch — a control character, a reftable stub,
+  each of `check-ref-format`'s rules — while non-ASCII names git allows
+  stay.
 - `ui::meter`: the whole percent and the bar's cells at their edges.
 - `ui` (`src/ui/tests/footer.rs`): `footer_rows` is 0 without session info,
   `FOOTER_ROWS` with it, 0 when a band is open, and an occupant's row (plus

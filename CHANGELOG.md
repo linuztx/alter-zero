@@ -205,6 +205,13 @@ release heading when a version is cut.
   reply is set in italic, so `*emphasis*` inside one looked like the rest of
   the heading. It now stands upright there.
 
+- **`/resume` names only a branch git could have made.** The branch a
+  conversation began on is read from the checkout's `HEAD` file, which
+  anyone can write, and a name git never allows, such as one holding a
+  control character, still showed in the picker. Such a name now counts as
+  no branch, like a detached `HEAD`, in the picker and the footer alike
+  (`docs/sessions/resume.md`).
+
 ## [0.22.0] - 2026-12-07
 
 ### Added

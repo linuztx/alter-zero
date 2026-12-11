@@ -100,18 +100,31 @@ fn head_branch(git_dir: &Path) -> Option<String> {
 }
 
 /// The branch a `HEAD` file's text names: `ref: refs/heads/{branch}`. A
-/// detached `HEAD` holds a commit id and names none, and so does a
-/// reftable repository's stub, `refs/heads/.invalid`: no component of a
-/// branch git allows begins with a dot (`git check-ref-format`).
+/// detached `HEAD` holds a commit id and names none, and neither does a
+/// name git never allows a branch (`git check-ref-format`): a reftable
+/// repository's stub, `refs/heads/.invalid`, whose component begins with a
+/// dot — or a `HEAD` written by hand, whose control characters would
+/// otherwise reach the footer and the `/resume` picker. A C1 control is
+/// refused too, though git allows any character past ASCII: a terminal may
+/// read one as the start of an escape.
 fn branch_of(head: &str) -> Option<String> {
+    /// What no ref name holds anywhere, besides a control character.
+    const REFUSED: [char; 8] = [' ', '~', '^', ':', '?', '*', '[', '\\'];
     let branch = head
         .trim()
         .strip_prefix("ref:")?
         .trim_start()
         .strip_prefix("refs/heads/")?;
-    let allowed = branch
-        .split('/')
-        .all(|part| !part.is_empty() && !part.starts_with('.'));
+    let allowed = branch != "@"
+        && !branch.ends_with('.')
+        && !branch.contains("..")
+        && !branch.contains("@{")
+        && !branch
+            .chars()
+            .any(|ch| ch.is_control() || REFUSED.contains(&ch))
+        && branch
+            .split('/')
+            .all(|part| !part.is_empty() && !part.starts_with('.') && !part.ends_with(".lock"));
     allowed.then(|| branch.to_string())
 }
 
@@ -257,6 +270,55 @@ mod tests {
         assert_eq!(branch_of("8d2f0c4e9a1b7c3d5e6f708192a3b4c5d6e7f809"), None);
         assert_eq!(branch_of("ref: refs/heads/\n"), None);
         assert_eq!(branch_of(""), None);
+    }
+
+    #[test]
+    fn a_head_naming_a_branch_git_never_allows_names_none() {
+        // `HEAD` is a file anyone can write — an unpacked archive, a hand
+        // edit — and the branch it names is painted on the footer and in the
+        // `/resume` picker. A name `git check-ref-format` refuses is no
+        // branch, and neither is one holding a C1 control, which git allows
+        // past ASCII but a terminal may read as an escape: no control
+        // character reaches the screen that way, and every name shown is one
+        // git could check out.
+        for head in [
+            "ref: refs/heads/evil\x1b[2J",
+            "ref: refs/heads/two\nlines",
+            "ref: refs/heads/tab\there",
+            "ref: refs/heads/del\x7f",
+            "ref: refs/heads/c1\u{9b}31m",
+            "ref: refs/heads/with space",
+            "ref: refs/heads/a..b",
+            "ref: refs/heads/topic.lock",
+            "ref: refs/heads/topic/x.lock",
+            "ref: refs/heads/ends.",
+            "ref: refs/heads/a@{1}",
+            "ref: refs/heads/@",
+            "ref: refs/heads/til~de",
+            "ref: refs/heads/ca^ret",
+            "ref: refs/heads/co:lon",
+            "ref: refs/heads/q?",
+            "ref: refs/heads/st*r",
+            "ref: refs/heads/br[acket",
+            "ref: refs/heads/back\\slash",
+            "ref: refs/heads/a//b",
+            "ref: refs/heads/trailing/",
+        ] {
+            assert_eq!(branch_of(head), None, "{head:?}");
+        }
+        // What git allows stays a branch, non-ASCII included.
+        for (head, named) in [
+            (
+                "ref: refs/heads/feat/two-row-footer\n",
+                "feat/two-row-footer",
+            ),
+            ("ref: refs/heads/fix/über-wrap", "fix/über-wrap"),
+            ("ref: refs/heads/v1.2.3", "v1.2.3"),
+            ("ref: refs/heads/a@b", "a@b"),
+            ("ref: refs/heads/topic.locked", "topic.locked"),
+        ] {
+            assert_eq!(branch_of(head).as_deref(), Some(named), "{head:?}");
+        }
     }
 
     #[test]
