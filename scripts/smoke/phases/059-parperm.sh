@@ -74,7 +74,7 @@ sleep 0.5
 parperm_final="$(tmux capture-pane -t "$S59" -p)"
 echo "==== Phase 59: final pane (the conversation must be whole) ===="
 printf '%s\n' "$parperm_final"
-parperm_footer=$(printf '%s\n' "$parperm_final" | grep -nF 'dummy_model_name ·' | tail -1 | cut -d: -f1)
+parperm_footer=$(footer_end "$parperm_final")
 parperm_hist="$(tmux capture-pane -t "$S59" -p -S -200)"
 parperm_dupes=$(printf '%s\n' "$parperm_hist" | grep -cF '❯ parallel permission demo')
 tmux kill-session -t "$S59" 2>/dev/null

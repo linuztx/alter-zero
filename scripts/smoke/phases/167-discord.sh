@@ -41,7 +41,7 @@ done
 # One row: the hint offers no arrows to navigate with.
 expect_lacks "$discord_open" -F "↑↓ navigate" "the hint offers navigation on a one-row page"
 # The page replaces the composer: its footer is off screen while it is up.
-expect_lacks "$discord_open" -F "dummy_model_name ·" "the footer is still on screen under the page"
+expect_lacks "$discord_open" -E "$FOOTER_RE" "the footer is still on screen under the page"
 # Enter copies the invite, and the page stays open.
 while tmux delete-buffer 2>/dev/null; do :; done
 tmux send-keys -t "$S167" Enter
@@ -66,9 +66,9 @@ poll 3 buffer_holds_invite ||
 	fail "1 did not put the invite in the clipboard verbatim: '$(tmux show-buffer 2>/dev/null)'"
 # Esc closes: the composer and its footer come back, the page is gone.
 tmux send-keys -t "$S167" Escape
-discord_closed="$(wait_pane 5 "$S167" -F "dummy_model_name ·")"
+discord_closed="$(wait_pane 5 "$S167" -E "$FOOTER_RE")"
 echo "==== Phase 167: after Esc ===="
 printf '%s\n' "$discord_closed"
-expect_has "$discord_closed" -F "dummy_model_name ·" "the composer and footer did not come back after Esc"
+expect_has "$discord_closed" -E "$FOOTER_RE" "the composer and footer did not come back after Esc"
 expect_lacks "$discord_closed" -F "discord.gg" "the page is still on screen after Esc"
 tmux kill-session -t "$S167" 2>/dev/null

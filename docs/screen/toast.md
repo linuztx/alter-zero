@@ -138,11 +138,11 @@ scheduled frame fires on its own.
 
 ## The layout (`ui/footer.rs`)
 
-The toast is a single row (truncated with `…` at the width, like the footer)
-pinned **at the bottom of the strip, directly above the box's top rule** — below
-the status/gap and any queued messages when a turn streams, and directly above
-the box when idle. It is reserved by `toast_rows(app)` (0 or 1) and threaded
-through `live_height` / `live_layout` / `input_box` /
+The toast is a single row (truncated with `…` at the width, like the footer's
+model row) pinned **at the bottom of the strip, directly above the box's top
+rule** — below the status/gap and any queued messages when a turn streams, and
+directly above the box when idle. It is reserved by `toast_rows(app)` (0 or 1)
+and threaded through `live_height` / `live_layout` / `input_box` /
 `render_live_with_preview` / `cursor_position` beside `queued_rows` — the same
 "rows above the box" the strip already grows by. Because it lives *above* the
 box, showing/clearing it grows/shrinks the region from the top exactly as the

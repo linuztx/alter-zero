@@ -8,8 +8,10 @@ use crate::ui::layout::live_layout;
 use crate::ui::layout::strip_rows;
 use crate::ui::palette::{palette, with_theme};
 use crate::ui::theme::{
-    FOOTER_INDENT, SEARCH_PROMPT, context_usage_full_color, context_usage_warn_color, error_color,
-    footer_color, footer_cwd_color, footer_focus_bg, footer_focus_fg, footer_mode_color,
+    FOOTER_BRANCH_SEPARATOR, FOOTER_GAUGE_CELLS, FOOTER_GAUGE_EMPTY, FOOTER_GAUGE_FILLED,
+    FOOTER_INDENT, FOOTER_MODE_MARK, FOOTER_ROWS, SEARCH_PROMPT, context_usage_full_color,
+    context_usage_warn_color, error_color, footer_branch_color, footer_color, footer_cwd_color,
+    footer_focus_bg, footer_focus_fg, footer_gauge_fill_color, footer_mode_color,
     footer_model_color, footer_qualifier_color, search_query_color, shell_mode_color,
     status_thinking_color, toast_color, toast_error_color,
 };
@@ -21,7 +23,7 @@ use crate::ui::wrap::cols;
 fn live_layout_splits_the_area_into_the_strip_box_band_and_footer() {
     // The strip takes its rows (preview + gap while streaming, none when
     // idle); the band takes its fixed rows below the box; the footer the
-    // very last row; the input box takes everything left — the four always
+    // very last rows; the input box takes everything left — the four always
     // tile the whole area, at the minimum height and beyond, streaming or
     // not, band open or closed, footer shown or not.
     for streaming in [false, true] {
@@ -29,13 +31,14 @@ fn live_layout_splits_the_area_into_the_strip_box_band_and_footer() {
         // tool's multi-row cell (wrapped header + `⎿ Running…`).
         for preview_rows in [0u16, 1, 2] {
             for band_rows in [0, 3] {
-                for footer_rows in [0, 1] {
+                // None, an occupant's one row alone, and the session's two.
+                for footer_rows in [0, 1, FOOTER_ROWS] {
                     // The smallest height still fits the tallest strip (a
                     // 2-row preview cell → 2 + gap + status + gap = 5) +
-                    // the box (LIVE_MIN_HEIGHT) + band (3) + footer (1) = 12.
+                    // the box (LIVE_MIN_HEIGHT) + band (3) + footer (2) = 13.
                     // Below that the split holds the box's floor back and the
                     // strip gives way instead — `live_layout_never_evicts_the_box`.
-                    for h in [LIVE_MIN_HEIGHT + 9, 13, 24] {
+                    for h in [LIVE_MIN_HEIGHT + 10, LIVE_MIN_HEIGHT + 11, 24] {
                         let [strip, input, band, footer, _] = live_layout(
                             Rect::new(0, 0, 40, h),
                             streaming,
@@ -66,26 +69,30 @@ fn live_layout_splits_the_area_into_the_strip_box_band_and_footer() {
 // --- the permission-mode segment (docs/tools/permissions.md) ---
 
 #[test]
-fn the_footer_pins_the_permission_mode_at_the_right_edge() {
-    // The mode gets its own zone flush at the row's right edge — the
-    // transcript separator's right-aligned percentage, not another ` · `
-    // segment — so however long the model/cwd/gauge chain grows, truncation
-    // eats the left content and never the one segment with a safety meaning.
-    // With permissions disabled (no mode injected) the row keeps its old
+fn the_footer_pins_the_permission_mode_at_the_workspace_rows_right_edge() {
+    // The mode gets its own zone flush at the workspace row's right edge —
+    // the transcript separator's right-aligned percentage, not another
+    // segment — so however long the cwd and branch grow, truncation eats
+    // the left content and never the one segment with a safety meaning.
+    // With permissions disabled (no mode injected) the row keeps its
     // shape: nothing asks, so a mode would be a lie.
     let mut app = App::new();
     app.set_session_info("kimi-k3", "~/Codes/rust/project/alter-zero");
-    let text = plain(&footer_line(&app, 120));
+    let text = plain(&footer_workspace_line(&app, 120));
     assert!(
         !text.contains("manual"),
         "no mode injected → no segment: {text}"
     );
     app.set_permission_mode(Some(crate::permission::PermissionMode::Manual));
-    let line = footer_line(&app, 120);
+    assert!(
+        !plain(&footer_model_line(&app, 120)).contains("manual"),
+        "the mode sits under the gauge, not beside the model"
+    );
+    let line = footer_workspace_line(&app, 120);
     let text = plain(&line);
     assert!(
-        text.starts_with("  kimi-k3 · ~/Codes/rust/project/alter-zero"),
-        "the left chain keeps its old shape: {text}"
+        text.starts_with("  ~/Codes/rust/project/alter-zero"),
+        "the left chain keeps its shape: {text}"
     );
     assert!(text.ends_with("manual"), "{text}");
     assert_eq!(cols(&text), 120, "flush at the right edge: {text:?}");
@@ -102,7 +109,7 @@ fn the_footer_pins_the_permission_mode_at_the_right_edge() {
         (crate::permission::PermissionMode::Master, "master"),
     ] {
         app.set_permission_mode(Some(mode));
-        let text = plain(&footer_line(&app, 120));
+        let text = plain(&footer_workspace_line(&app, 120));
         assert!(text.ends_with(label), "{text}");
         assert_eq!(cols(&text), 120);
     }
@@ -125,7 +132,7 @@ fn each_permission_mode_warms_with_what_it_runs_unasked() {
         (PermissionMode::Master, error_color()),
     ] {
         app.set_permission_mode(Some(mode));
-        let line = footer_line(&app, 80);
+        let line = footer_workspace_line(&app, 80);
         let span = line.spans.last().expect("the mode span");
         assert_eq!(span.content, mode.label());
         assert_eq!(span.style.fg, Some(color), "{mode:?}");
@@ -153,85 +160,281 @@ fn each_permission_mode_warms_with_what_it_runs_unasked() {
 }
 
 #[test]
+fn every_permission_mode_leads_with_the_mode_mark() {
+    // `⏵⏵` says a permission mode follows, as ` ⎇ ` says a branch does: every
+    // mode leads with it, manual included, one space before the name and in
+    // the mode's own colour, so the segment reads as the mode whichever it
+    // is, and the colour says how much runs unasked.
+    use crate::permission::PermissionMode;
+    assert_eq!(FOOTER_MODE_MARK, "⏵⏵");
+    assert_eq!(cols(FOOTER_MODE_MARK), 2, "a column a triangle");
+    let mut app = with_session();
+    for mode in [
+        PermissionMode::Manual,
+        PermissionMode::Edit,
+        PermissionMode::Auto,
+        PermissionMode::Master,
+    ] {
+        app.set_permission_mode(Some(mode));
+        let line = footer_workspace_line(&app, 60);
+        let text = plain(&line);
+        let pinned = format!("  {FOOTER_MODE_MARK} {}", mode.label());
+        assert!(text.ends_with(&pinned), "{mode:?}: {text}");
+        assert_eq!(cols(&text), 60, "flush at the right edge: {text:?}");
+        let mark = line
+            .spans
+            .iter()
+            .find(|span| span.content.contains(FOOTER_MODE_MARK))
+            .unwrap_or_else(|| panic!("{mode:?}: the mark's span in {line:?}"));
+        assert_eq!(
+            mark.style.fg,
+            Some(footer_mode_color(mode)),
+            "{mode:?}: the mark wears the mode's colour"
+        );
+    }
+}
+
+#[test]
 fn a_narrow_footer_truncates_the_left_content_never_the_mode() {
     // The reservation comes off the left chain's budget, so the cwd gets the
-    // `…` cut while the right-edge mode survives whole, a gap still between
-    // them.
+    // `…` cut — from its start, like every path, keeping the directory the
+    // session is in — while the right-edge mode survives whole, a gap still
+    // between them.
     let mut app = App::new();
     app.set_session_info(
         "a-rather-long-model-name",
         "~/a/deeply/nested/working/directory",
     );
     app.set_permission_mode(Some(crate::permission::PermissionMode::Edit));
-    let text = plain(&footer_line(&app, 40));
-    assert_eq!(cols(&text), 40, "{text:?}");
-    assert!(text.ends_with(" edit"), "the mode survives whole: {text}");
-    assert!(text.contains('…'), "the left content gave way: {text}");
+    let text = plain(&footer_workspace_line(&app, 30));
+    assert_eq!(cols(&text), 30, "{text:?}");
+    assert!(
+        text.ends_with(&format!("  {FOOTER_MODE_MARK} edit")),
+        "the mode survives whole, its mark too: {text}"
+    );
+    assert!(
+        text.starts_with("  …") && text.contains("working/directory"),
+        "the path gave way from its start: {text}"
+    );
+}
+
+// --- the git branch on the workspace row (docs/screen/footer.md) ---
+
+#[test]
+fn the_workspace_row_names_the_branch_after_the_cwd() {
+    // `{cwd} ⎇ {branch}`: the branch the checkout is on follows the path it
+    // is checked out at, the `⎇` dim like the row's other punctuation, the
+    // branch in its own ink — and no branch (outside a checkout, a detached
+    // HEAD) leaves the cwd alone, with no dangling mark.
+    let mut app = with_session();
+    assert_eq!(plain(&footer_workspace_line(&app, 60)), "  ~/alter-zero");
+    app.set_git_branch(Some("feat/two-row-footer".to_string()));
+    let line = footer_workspace_line(&app, 60);
+    assert_eq!(plain(&line), "  ~/alter-zero ⎇ feat/two-row-footer");
+    assert_eq!(FOOTER_BRANCH_SEPARATOR, " ⎇ ");
+    let span = |text: &str| {
+        line.spans
+            .iter()
+            .find(|span| span.content == text)
+            .unwrap_or_else(|| panic!("the {text:?} span: {line:?}"))
+            .style
+            .fg
+    };
+    assert_eq!(span("~/alter-zero"), Some(footer_cwd_color()));
+    assert_eq!(span(FOOTER_BRANCH_SEPARATOR), Some(footer_color()));
+    assert_eq!(span("feat/two-row-footer"), Some(footer_branch_color()));
+    app.set_git_branch(None);
+    assert_eq!(plain(&footer_workspace_line(&app, 60)), "  ~/alter-zero");
+}
+
+#[test]
+fn the_branch_reads_apart_from_everything_else_on_its_row() {
+    // The branch shares its row with the green path, the dim punctuation and
+    // the mode in whichever of its four colours: every theme paints the
+    // branch apart from all of them.
+    use crate::permission::PermissionMode;
+    for theme in Theme::ALL {
+        with_theme(theme, || {
+            let branch = footer_branch_color();
+            assert_ne!(branch, footer_cwd_color(), "{theme:?}: the path");
+            assert_ne!(branch, footer_color(), "{theme:?}: the dim");
+            for mode in [
+                PermissionMode::Manual,
+                PermissionMode::Edit,
+                PermissionMode::Auto,
+                PermissionMode::Master,
+            ] {
+                assert_ne!(branch, footer_mode_color(mode), "{theme:?}: {mode:?}");
+            }
+        });
+    }
+}
+
+#[test]
+fn the_mode_stays_whole_beside_a_branch_too_long_for_the_row() {
+    let mut app = with_session();
+    app.set_git_branch(Some(
+        "feature/an-extraordinarily-long-branch-name-for-a-footer".to_string(),
+    ));
+    app.set_permission_mode(Some(crate::permission::PermissionMode::Master));
+    let text = plain(&footer_workspace_line(&app, 50));
+    assert_eq!(cols(&text), 50, "{text:?}");
+    assert!(
+        text.ends_with(&format!("  {FOOTER_MODE_MARK} master")),
+        "the mode survives whole, its mark too: {text}"
+    );
+    assert!(
+        text.starts_with("  ~/alter-zero ⎇ feature/"),
+        "the short path stays whole and the long branch gives way: {text}"
+    );
+    assert!(text.contains('…'), "the cut says so: {text}");
+}
+
+#[test]
+fn a_narrow_workspace_row_shares_its_room_between_the_path_and_the_branch() {
+    // When `{cwd} ⎇ {branch}` overflows, neither name eats the other: each
+    // keeps at least half the room, the shorter one whole. The path gives
+    // way from its start (its last components say the most), the branch
+    // from its end.
+    let mut app = App::new();
+    app.set_session_info("model", "~/Codes/rust/alter-zero");
+    app.set_git_branch(Some("feat/two-row-footer".to_string()));
+    // Room for 30 columns of names: the 23-column path and 19-column branch
+    // can't both stay whole, so each gets 15 — half of what the mark leaves.
+    let text = plain(&footer_workspace_line(&app, 35));
+    assert_eq!(text, "  …ust/alter-zero ⎇ feat/two-row-f…");
+    // A short path keeps all of itself and hands the rest to the branch.
+    app.set_session_info("model", "~/x");
+    let text = plain(&footer_workspace_line(&app, 30));
+    assert_eq!(text, "  ~/x ⎇ feat/two-row-footer");
+    let text = plain(&footer_workspace_line(&app, 20));
+    assert_eq!(text, "  ~/x ⎇ feat/two-ro…");
 }
 
 // --- the footer context gauge (docs/context/compact.md) ---
 
-#[test]
-fn the_footer_shows_the_context_gauge_when_the_window_is_known() {
+/// An app on `model` at `~/x` whose context holds `input` tokens of a
+/// `window`-token window — what the boundary injects and the first usage
+/// frame reports.
+fn gauged(model: &str, input: u64, window: u64) -> App {
     let mut app = App::new();
-    app.set_session_info("some-model", "~/x");
-    app.set_context_window(Some(300_000));
+    app.set_session_info(model, "~/x");
+    app.set_context_window(Some(window));
     app.begin_stream();
     app.apply_usage(&crate::stream::TokenUsage {
-        input: 18_000,
-        output: 100,
+        input,
+        output: 10,
         cached: 0,
         cache_write: 0,
         ..crate::stream::TokenUsage::default()
     });
-    let text = plain(&footer_line(&app, 120));
-    assert!(text.contains("18k/300k (6.0%)"), "{text}");
+    app
+}
+
+#[test]
+fn the_footer_shows_the_context_gauge_when_the_window_is_known() {
+    // Pinned at the model row's right edge, as the mode is under it: the
+    // share as a bar, then the counts and the whole percent.
+    let app = gauged("some-model", 18_000, 300_000);
+    let text = plain(&footer_model_line(&app, 120));
+    assert!(text.ends_with("▰▱▱▱▱▱▱▱ 18k/300k (6%)"), "{text}");
+    assert_eq!(cols(&text), 120, "flush at the right edge: {text:?}");
+    assert!(text.starts_with("  some-model "), "{text}");
+    assert!(
+        !plain(&footer_workspace_line(&app, 120)).contains('%'),
+        "the gauge sits beside the model, not the path"
+    );
 }
 
 #[test]
 fn the_footer_gauge_humanizes_the_used_tokens_beside_the_window() {
     // The numerator is the live context size, humanized like the window
-    // (`1.3k/160k (0.8%)`) — the raw count the percentage alone hid.
-    let mut app = App::new();
-    app.set_session_info("deepseek-v3.2", "~/Codes/tmp");
-    app.set_context_window(Some(160_000));
-    app.begin_stream();
-    app.apply_usage(&crate::stream::TokenUsage {
-        input: 1_250,
-        output: 50,
-        cached: 0,
-        cache_write: 0,
-        ..crate::stream::TokenUsage::default()
-    });
-    let text = plain(&footer_line(&app, 120));
-    assert!(text.contains("1.3k/160k (0.8%)"), "{text}");
+    // (`1.3k/160k`) — the raw count the percentage alone hid.
+    let app = gauged("deepseek-v3.2", 1_250, 160_000);
+    let text = plain(&footer_model_line(&app, 120));
+    assert!(text.ends_with(" 1.3k/160k (1%)"), "{text}");
 }
 
 #[test]
 fn the_footer_gauge_shows_a_small_context_bare() {
     // Under a thousand the formatter stays bare (`842`), so a fresh
-    // session reads `842/160k (0.5%)` rather than `0.8k/160k`.
-    let mut app = App::new();
-    app.set_session_info("deepseek-v3.2", "~/Codes/tmp");
-    app.set_context_window(Some(160_000));
-    app.begin_stream();
-    app.apply_usage(&crate::stream::TokenUsage {
-        input: 842,
-        output: 42,
-        cached: 0,
-        cache_write: 0,
-        ..crate::stream::TokenUsage::default()
-    });
-    let text = plain(&footer_line(&app, 120));
-    assert!(text.contains("842/160k (0.5%)"), "{text}");
+    // session reads `842/160k` rather than `0.8k/160k` — and a share under
+    // half a percent says `<1%`, never `0%`.
+    let app = gauged("deepseek-v3.2", 842, 160_000);
+    let text = plain(&footer_model_line(&app, 120));
+    assert!(text.ends_with(" 842/160k (1%)"), "{text}");
+    let app = gauged("deepseek-v3.2", 600, 1_000_000);
+    let text = plain(&footer_model_line(&app, 120));
+    assert!(text.ends_with(" 600/1M (<1%)"), "{text}");
 }
 
 #[test]
 fn the_footer_omits_the_gauge_without_a_window() {
     let mut app = App::new();
     app.set_session_info("some-model", "~/x");
-    let text = plain(&footer_line(&app, 120));
-    assert!(!text.contains('%'), "{text}");
+    let text = plain(&footer_model_line(&app, 120));
+    assert_eq!(text, "  some-model", "no window, no gauge: {text:?}");
+}
+
+#[test]
+fn the_gauge_draws_the_share_as_a_bar_of_filled_and_empty_cells() {
+    // Eight cells, the share's filled ones solid and the rest hollow — a
+    // shape that reads without colour — filled in the gauge's fill ink and
+    // empty in the row's dim (`docs/screen/footer.md`).
+    assert_eq!(FOOTER_GAUGE_CELLS, 8);
+    assert_eq!((FOOTER_GAUGE_FILLED, FOOTER_GAUGE_EMPTY), ("▰", "▱"));
+    assert_eq!(cols(FOOTER_GAUGE_FILLED), 1);
+    assert_eq!(cols(FOOTER_GAUGE_EMPTY), 1);
+    for (input, bar) in [
+        (0, "▱▱▱▱▱▱▱▱"),
+        (1_000, "▰▱▱▱▱▱▱▱"),
+        (50_000, "▰▰▰▰▱▱▱▱"),
+        (60_000, "▰▰▰▰▰▱▱▱"),
+        (99_900, "▰▰▰▰▰▰▰▱"),
+        (100_000, "▰▰▰▰▰▰▰▰"),
+    ] {
+        let app = gauged("m", input, 100_000);
+        let text = plain(&footer_model_line(&app, 80));
+        assert!(text.contains(&format!("{bar} ")), "{input}: {text}");
+    }
+    let app = gauged("m", 50_000, 100_000);
+    let line = footer_model_line(&app, 80);
+    let filled = line
+        .spans
+        .iter()
+        .find(|span| span.content == "▰▰▰▰")
+        .expect("the filled cells");
+    let empty = line
+        .spans
+        .iter()
+        .find(|span| span.content == "▱▱▱▱")
+        .expect("the empty cells");
+    assert_eq!(
+        filled.style.fg,
+        Some(footer_gauge_fill_color(50_000, 100_000, None))
+    );
+    assert_eq!(empty.style.fg, Some(footer_color()));
+}
+
+#[test]
+fn the_gauge_rests_uncoloured_and_its_fill_reads_apart_from_the_track() {
+    // While there is room the gauge carries no hue — a gauge in colour is a
+    // gauge saying compaction is near — yet its filled cells stand out from
+    // the dim empty ones in every theme, so the bar reads at a glance.
+    for theme in Theme::ALL {
+        with_theme(theme, || {
+            let rest = footer_gauge_fill_color(10, 100, Some(90));
+            assert_ne!(rest, footer_color(), "{theme:?}");
+            for hue in [
+                palette().success,
+                palette().warning,
+                palette().error,
+                palette().accent,
+            ] {
+                assert_ne!(rest, hue, "{theme:?}: a resting gauge wears no hue");
+            }
+        });
+    }
 }
 
 #[test]
@@ -239,30 +442,53 @@ fn the_footer_gauge_turns_amber_then_red_as_the_window_fills() {
     // The `/context` page's share rule, shared (docs/context/context-usage.md): the
     // gauge rests on the footer's dim while there is room, turns amber from
     // 75% and red from the auto-compact threshold — so the footer itself
-    // says compaction is near.
+    // says compaction is near. The bar's filled cells warm with the words.
     for (input, color) in [
         (10_000, footer_color()),
         (80_000, context_usage_warn_color()),
         (95_000, context_usage_full_color()),
     ] {
-        let mut app = App::new();
-        app.set_session_info("some-model", "~/x");
-        app.set_context_window(Some(100_000));
-        app.begin_stream();
-        app.apply_usage(&crate::stream::TokenUsage {
-            input,
-            output: 0,
-            cached: 0,
-            cache_write: 0,
-            ..crate::stream::TokenUsage::default()
-        });
-        let line = footer_line(&app, 120);
+        let app = gauged("some-model", input, 100_000);
+        let line = footer_model_line(&app, 120);
         let gauge = line
             .spans
             .iter()
             .find(|s| s.content.contains('%'))
             .expect("the gauge segment");
         assert_eq!(gauge.style.fg, Some(color), "{input} of 100k: {gauge:?}");
+        let filled = line
+            .spans
+            .iter()
+            .find(|s| s.content.starts_with(FOOTER_GAUGE_FILLED))
+            .expect("the bar's filled cells");
+        let fill = footer_gauge_fill_color(input, 100_000, app.context_usage_threshold());
+        assert_eq!(filled.style.fg, Some(fill), "{input} of 100k");
+        if input >= 80_000 {
+            assert_eq!(fill, color, "past 75% the bar and the words warm together");
+        }
+    }
+}
+
+#[test]
+fn a_narrow_model_row_sheds_the_gauges_counts_then_its_bar_before_cutting_the_model() {
+    // A row too narrow gives up whole clauses in a fixed order: the counts
+    // first (the bar and the percent say the same share), then the bar —
+    // and only once the gauge is down to its percent does the model's name
+    // give way to a `…`.
+    let app = gauged("kimi-k3", 18_000, 300_000);
+    let at = |width: u16| plain(&footer_model_line(&app, width));
+    assert_eq!(at(33), "  kimi-k3  ▰▱▱▱▱▱▱▱ 18k/300k (6%)");
+    assert_eq!(at(32), format!("  kimi-k3{}▰▱▱▱▱▱▱▱ 6%", " ".repeat(12)));
+    assert_eq!(at(22), "  kimi-k3  ▰▱▱▱▱▱▱▱ 6%");
+    assert_eq!(at(21), format!("  kimi-k3{}6%", " ".repeat(10)));
+    assert_eq!(at(13), "  kimi-k3  6%");
+    assert_eq!(at(12), "  kimi-…  6%");
+    for width in 1..40 {
+        assert!(
+            cols(&at(width)) <= usize::from(width),
+            "{width}: {:?}",
+            at(width)
+        );
     }
 }
 
@@ -293,17 +519,17 @@ fn an_agent_session_view_gauges_that_agents_own_context() {
             ..crate::stream::TokenUsage::default()
         }),
     );
-    let main = plain(&footer_line(&app, 120));
-    assert!(main.contains("23.7k/1M (2.4%)"), "{main}");
+    let main = plain(&footer_model_line(&app, 120));
+    assert!(main.ends_with(" 23.7k/1M (2%)"), "{main}");
     app.set_agent_context_window(Some(1_000_000));
     app.open_agent_view("a1");
-    let view = plain(&footer_line(&app, 120));
-    assert!(view.contains("64.9k/1M (6.5%)"), "the agent's own: {view}");
+    let view = plain(&footer_model_line(&app, 120));
+    assert!(view.ends_with(" 64.9k/1M (6%)"), "the agent's own: {view}");
     assert!(!view.contains("23.7k"), "never the lead's: {view}");
     // Back in the main view the lead's gauge is back.
     app.close_agent_view();
-    let back = plain(&footer_line(&app, 120));
-    assert!(back.contains("23.7k/1M (2.4%)"), "{back}");
+    let back = plain(&footer_model_line(&app, 120));
+    assert!(back.ends_with(" 23.7k/1M (2%)"), "{back}");
 }
 
 #[test]
@@ -329,21 +555,24 @@ fn an_agent_pinned_to_another_model_names_it_in_its_views_footer() {
     app.start_agent_group(false, &[spec("a1", "Review the diff", false)]);
     app.set_agent_model(Some("deepseek-v3.2".to_string()));
     app.open_agent_view("a1");
-    let view_line = footer_line(&app, 120);
+    let view_line = footer_model_line(&app, 120);
     assert_eq!(
         view_line.spans[1].style.fg,
         Some(footer_model_color()),
         "the pinned model wears the model colour"
     );
     let view = plain(&view_line);
-    assert!(view.starts_with("  deepseek-v3.2 · ~"), "{view}");
+    assert_eq!(view, "  deepseek-v3.2", "{view}");
     assert!(
         !view.contains("medium"),
         "no mode beside a pinned model: {view}"
     );
     app.set_agent_model(None);
-    let inherit = plain(&footer_line(&app, 120));
-    assert!(inherit.starts_with("  kimi-k3 medium · ~"), "{inherit}");
+    let inherit = plain(&footer_model_line(&app, 120));
+    assert_eq!(inherit, "  kimi-k3 medium", "{inherit}");
+    // The workspace row is the session's whoever is on screen: an agent
+    // works in the session's checkout.
+    assert_eq!(plain(&footer_workspace_line(&app, 120)), "  ~");
 }
 
 // --- message queue (docs/input/queue.md) ---
@@ -646,29 +875,75 @@ fn queued_lines_list_the_whole_backlog_uncapped() {
 }
 
 #[test]
-fn footer_rows_is_zero_without_session_info_and_one_with_it() {
+fn footer_rows_is_zero_without_session_info_and_two_with_it() {
     assert_eq!(footer_rows(&App::new(), 0), 0, "no session info → no row");
-    assert_eq!(footer_rows(&with_session(), 0), 1);
+    assert_eq!(FOOTER_ROWS, 2, "the model row over the workspace row");
+    assert_eq!(footer_rows(&with_session(), 0), FOOTER_ROWS);
 }
 
 #[test]
 fn footer_rows_yields_to_an_open_band() {
     // codex's popups / shortcut overlay take the footer's place; our
-    // palette and `?` shortcuts band displace it the same way.
+    // palette and `?` shortcuts band displace both rows the same way.
     assert_eq!(footer_rows(&with_session(), 3), 0);
 }
 
 #[test]
-fn footer_line_names_the_model_in_the_accent_and_the_cwd_in_green() {
-    let line = footer_line(&with_session(), 60);
-    assert_eq!(plain(&line), "  dummy_model_name · ~/alter-zero");
-    // spans = [indent, model, separator, cwd] — codex's status line with
-    // theme colours on: the model in the accent, the path in green, the
-    // separator dim, the indent unstyled (docs/screen/footer.md).
+fn the_footers_lines_are_as_many_as_the_rows_it_reserves() {
+    // One builder for the slot, whose length is the slot's height — so the
+    // rows `live_height` reserves and the rows `render_live` paints cannot
+    // disagree in any state: bare, with session info, and under each of the
+    // occupants that take the model row's place.
+    let mut states = vec![App::new(), with_session()];
+    for session in [false, true] {
+        let mut search = searching(&["git status"], "git");
+        let mut shell = shelling("ls");
+        let mut primed = App::new();
+        primed.backtrack.primed = true;
+        if session {
+            for app in [&mut search, &mut shell, &mut primed] {
+                app.set_session_info("dummy_model_name", "~/alter-zero");
+            }
+        }
+        states.extend([search, shell, primed]);
+    }
+    for app in &states {
+        for width in [1, 20, 80] {
+            assert_eq!(
+                footer_lines(app, width).len(),
+                usize::from(footer_rows(app, 0)),
+                "{width} columns"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_occupant_takes_the_model_row_and_leaves_the_workspace_row() {
+    // The Ctrl+R line, the `Shell mode` hint, the Esc-Esc hint and the
+    // roster's hints take the row under the box; the cwd, branch and mode
+    // stay under them, so opening one never changes the region's height.
+    let mut app = shelling("ls");
+    app.set_session_info("dummy_model_name", "~/alter-zero");
+    app.set_git_branch(Some("main".to_string()));
+    let lines: Vec<String> = footer_lines(&app, 60).iter().map(plain).collect();
+    assert_eq!(lines, ["  Shell mode", "  ~/alter-zero ⎇ main"]);
+    assert_eq!(footer_rows(&app, 0), FOOTER_ROWS);
+}
+
+#[test]
+fn the_footer_names_the_model_in_the_accent_and_the_cwd_in_green() {
+    let app = with_session();
+    let line = footer_model_line(&app, 60);
+    assert_eq!(plain(&line), "  dummy_model_name");
+    // codex's status line with theme colours on: the model in the accent,
+    // the path in green, the indent unstyled (docs/screen/footer.md).
     assert_eq!(line.spans[0].style.fg, None);
     assert_eq!(line.spans[1].style.fg, Some(footer_model_color()));
-    assert_eq!(line.spans[2].style.fg, Some(footer_color()));
-    assert_eq!(line.spans[3].style.fg, Some(footer_cwd_color()));
+    let line = footer_workspace_line(&app, 60);
+    assert_eq!(plain(&line), "  ~/alter-zero");
+    assert_eq!(line.spans[0].style.fg, None);
+    assert_eq!(line.spans[1].style.fg, Some(footer_cwd_color()));
     // Every theme paints the two apart from each other and from the dim.
     for theme in Theme::ALL {
         with_theme(theme, || {
@@ -680,19 +955,17 @@ fn footer_line_names_the_model_in_the_accent_and_the_cwd_in_green() {
 }
 
 #[test]
-fn footer_line_truncates_with_an_ellipsis_when_narrow() {
-    let line = footer_line(&with_session(), 20);
+fn the_model_row_truncates_with_an_ellipsis_when_narrow() {
+    let line = footer_model_line(&with_session(), 12);
     let text = plain(&line);
-    assert!(cols(&text) <= 20, "fits the width: {text:?}");
-    assert!(text.ends_with('…'), "cut is visible: {text:?}");
-    assert!(text.starts_with("  dummy_model"), "head kept: {text:?}");
+    assert_eq!(text, "  dummy_mod…", "the cut is visible, the head kept");
 }
 
 #[test]
-fn footer_line_shows_the_thinking_mode_beside_the_model() {
+fn the_model_row_shows_the_thinking_mode_beside_the_model() {
     // A reasoning-capable model carries its mode right after the model
-    // name — `{model} {mode} · {cwd}` — so the current thinking level is
-    // always visible (docs/llm/reasoning.md).
+    // name — `{model} {mode}` — so the current thinking level is always
+    // visible (docs/llm/reasoning.md).
     use crate::llm::{ReasoningEffort, ReasoningSupport, ThinkingMode};
     let mut app = with_session();
     app.set_thinking(Some((
@@ -704,8 +977,8 @@ fn footer_line_shows_the_thinking_mode_beside_the_model() {
         },
         ThinkingMode::Effort(ReasoningEffort::Medium),
     )));
-    let line = footer_line(&app, 60);
-    assert_eq!(plain(&line), "  dummy_model_name medium · ~/alter-zero");
+    let line = footer_model_line(&app, 60);
+    assert_eq!(plain(&line), "  dummy_model_name medium");
     // The mode wears the status line's thinking colour, so the effort and
     // the `Thinking for` clause it buys read as one fact.
     let mode = line
@@ -719,8 +992,8 @@ fn footer_line_shows_the_thinking_mode_beside_the_model() {
     // Off is a mode too — the user must see thinking is disabled.
     app.thinking.as_mut().unwrap().mode = ThinkingMode::Off;
     assert_eq!(
-        plain(&footer_line(&app, 60)),
-        "  dummy_model_name off · ~/alter-zero"
+        plain(&footer_model_line(&app, 60)),
+        "  dummy_model_name off"
     );
 }
 
@@ -773,14 +1046,21 @@ fn display_cwd_relates_nothing_to_a_home_that_is_not_absolute() {
 #[test]
 fn the_footer_stays_while_a_turn_streams() {
     let mut app = with_session();
+    app.set_git_branch(Some("main".to_string()));
     app.begin_stream();
     app.push_chunk("hello");
-    let h = live_height(&app.input, 60, 24, true, 1, 0, 0, 0, 0, 1, 0);
+    let h = live_height(&app.input, 60, 24, true, 1, 0, 0, 0, 0, FOOTER_ROWS, 0);
     let mut buf = buffer(60, h);
     render_live(buf.area, &mut buf, &app);
-    assert!(
-        row(&buf, h - 1, 60).contains("dummy_model_name"),
+    assert_eq!(
+        row(&buf, h - 2, 60).trim_end(),
+        "  dummy_model_name",
         "the footer is ambient — present mid-turn too"
+    );
+    assert_eq!(
+        row(&buf, h - 1, 60).trim_end(),
+        "  ~/alter-zero ⎇ main",
+        "the workspace row under the model row, on the region's last row"
     );
 }
 
@@ -832,9 +1112,9 @@ fn the_cursor_stays_put_when_the_footer_shows() {
     let bare_h = live_height(&app.input, 40, 24, false, 0, 0, 0, 0, 0, 0, 0);
     let bare = cursor_position(Rect::new(0, 0, 40, bare_h), &app);
     app.set_session_info("dummy_model_name", "~/alter-zero");
-    let footer_h = live_height(&app.input, 40, 24, false, 0, 0, 0, 0, 0, 1, 0);
+    let footer_h = live_height(&app.input, 40, 24, false, 0, 0, 0, 0, 0, FOOTER_ROWS, 0);
     let with_footer = cursor_position(Rect::new(0, 0, 40, footer_h), &app);
-    assert_eq!(with_footer, bare, "cursor unchanged by the footer row");
+    assert_eq!(with_footer, bare, "cursor unchanged by the footer rows");
 }
 
 #[test]
@@ -848,21 +1128,23 @@ fn search_rows_take_the_footer_slot_even_without_session_info() {
 }
 
 #[test]
-fn the_search_line_displaces_the_session_footer() {
+fn the_search_line_displaces_the_model_row() {
     let mut app = searching(&["git status"], "git");
     app.set_session_info("dummy_model_name", "~/alter-zero");
-    let h = live_height(&app.input, 60, 24, false, 0, 0, 0, 0, 0, 1, 0);
+    let h = live_height(&app.input, 60, 24, false, 0, 0, 0, 0, 0, FOOTER_ROWS, 0);
     let mut buf = buffer(60, h);
     render_live(buf.area, &mut buf, &app);
-    let last = row(&buf, h - 1, 60);
+    let first = row(&buf, h - 2, 60);
     assert!(
-        last.starts_with("  reverse-i-search: git"),
-        "the query line sits in the footer slot: {last:?}"
+        first.starts_with("  reverse-i-search: git"),
+        "the query line sits in the footer's first row: {first:?}"
     );
+    let rows: Vec<String> = (0..h).map(|y| row(&buf, y, 60)).collect();
     assert!(
-        !last.contains("dummy_model_name"),
-        "the session footer is displaced: {last:?}"
+        rows.iter().all(|row| !row.contains("dummy_model_name")),
+        "the model row is displaced: {rows:#?}"
     );
+    assert_eq!(row(&buf, h - 1, 60).trim_end(), "  ~/alter-zero");
 }
 
 #[test]
@@ -915,13 +1197,20 @@ fn the_search_line_is_bare_while_idle() {
 
 #[test]
 fn the_cursor_sits_at_the_end_of_the_query_in_the_search_line() {
-    let app = searching(&["git status"], "git");
-    let h = live_height(&app.input, 60, 24, false, 0, 0, 0, 0, 0, 1, 0);
-    let area = Rect::new(0, 0, 60, h);
-    let (x, y) = cursor_position(area, &app);
-    assert_eq!(y, h - 1, "on the footer row, not in the textarea");
-    let expected = cols(FOOTER_INDENT) + cols(SEARCH_PROMPT) + cols("git");
-    assert_eq!(x as usize, expected);
+    let mut app = searching(&["git status"], "git");
+    for footer in [1, FOOTER_ROWS] {
+        let h = live_height(&app.input, 60, 24, false, 0, 0, 0, 0, 0, footer, 0);
+        let area = Rect::new(0, 0, 60, h);
+        let (x, y) = cursor_position(area, &app);
+        assert_eq!(
+            y,
+            h - footer,
+            "on the footer's first row, not in the textarea"
+        );
+        let expected = cols(FOOTER_INDENT) + cols(SEARCH_PROMPT) + cols("git");
+        assert_eq!(x as usize, expected);
+        app.set_session_info("dummy_model_name", "~/alter-zero");
+    }
 }
 
 #[test]
@@ -935,17 +1224,25 @@ fn shell_mode_takes_the_footer_slot_even_without_session_info() {
 }
 
 #[test]
-fn the_shell_mode_line_displaces_the_session_footer() {
+fn the_shell_mode_line_displaces_the_model_row() {
     let mut app = shelling("ls -la");
     app.set_session_info("dummy_model_name", "~/alter-zero");
-    let h = live_height(&app.input, 60, 24, false, 0, 0, 0, 0, 0, 1, 0);
+    let h = live_height(&app.input, 60, 24, false, 0, 0, 0, 0, 0, FOOTER_ROWS, 0);
     let mut buf = buffer(60, h);
     render_live(buf.area, &mut buf, &app);
-    let last = row(&buf, h - 1, 60);
-    assert!(last.starts_with("  Shell mode"), "the hint shows: {last:?}");
+    let first = row(&buf, h - 2, 60);
     assert!(
-        !last.contains("dummy_model_name"),
-        "the session footer is displaced: {last:?}"
+        first.starts_with("  Shell mode"),
+        "the hint shows: {first:?}"
+    );
+    assert!(
+        !first.contains("dummy_model_name"),
+        "the model row is displaced: {first:?}"
+    );
+    assert_eq!(
+        row(&buf, h - 1, 60).trim_end(),
+        "  ~/alter-zero",
+        "the cwd the command runs in stays under the hint"
     );
 }
 
@@ -992,6 +1289,10 @@ fn footer_rows_reserves_the_slot_while_primed() {
     assert_eq!(footer_rows(&app, 0), 0);
     app.backtrack.primed = true;
     assert_eq!(footer_rows(&app, 0), 1);
+    // With session info the hint takes the model row and the workspace
+    // row stays: the slot keeps its two rows.
+    app.set_session_info("dummy_model_name", "~/alter-zero");
+    assert_eq!(footer_rows(&app, 0), FOOTER_ROWS);
 }
 
 #[test]
@@ -1009,23 +1310,19 @@ fn backtrack_hint_line_names_the_second_esc() {
 }
 
 #[test]
-fn the_footer_appends_the_running_shell_count() {
+fn the_model_row_appends_the_running_shell_count() {
     let mut app = App::new();
     app.set_session_info("kimi-k2", "~/repo");
-    assert_eq!(
-        plain(&footer_line(&app, 80)).trim_end(),
-        "  kimi-k2 · ~/repo"
-    );
+    assert_eq!(plain(&footer_model_line(&app, 80)), "  kimi-k2");
     app.bg_started("bash_1", "ping x.com", None, true, None);
-    assert_eq!(
-        plain(&footer_line(&app, 80)).trim_end(),
-        "  kimi-k2 · ~/repo · 1 shell"
-    );
+    assert_eq!(plain(&footer_model_line(&app, 80)), "  kimi-k2 · 1 shell");
     app.bg_started("bash_2", "ping y.com", None, true, None);
-    assert_eq!(
-        plain(&footer_line(&app, 80)).trim_end(),
-        "  kimi-k2 · ~/repo · 2 shells"
-    );
+    assert_eq!(plain(&footer_model_line(&app, 80)), "  kimi-k2 · 2 shells");
+    // The count sits with the model, ahead of a gauge pinned right.
+    app.set_context_window(Some(100_000));
+    let text = plain(&footer_model_line(&app, 80));
+    assert!(text.starts_with("  kimi-k2 · 2 shells  "), "{text}");
+    assert!(text.ends_with(" 0/100k (0%)"), "{text}");
 }
 
 #[test]
@@ -1040,17 +1337,17 @@ fn the_focused_footer_shell_count_lights_up_on_cyan() {
             .expect("the footer carries a shell segment")
             .clone()
     };
-    let idle = shell_span(&footer_line(&app, 80));
+    let idle = shell_span(&footer_model_line(&app, 80));
     assert_eq!(idle.style.bg, None, "unfocused it stays dim like the rest");
     assert_eq!(idle.style.fg, Some(footer_color()));
-    // ↓ focuses the indicator: only that segment lights up — the model,
-    // cwd and gauge segments keep their text and their own styling.
+    // ↓ focuses the indicator: only that segment lights up — the model and
+    // gauge segments keep their text and their own styling.
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
-    let focused = footer_line(&app, 80);
+    let focused = footer_model_line(&app, 80);
     assert_eq!(
-        plain(&focused).trim_end(),
-        "  kimi-k2 · ~/repo · 1 shell",
+        plain(&focused),
+        "  kimi-k2 · 1 shell",
         "the other footer segments stay put"
     );
     let lit = shell_span(&focused);
@@ -1092,7 +1389,15 @@ fn the_roster_selection_marks_rows_and_swaps_the_footer_hint() {
         plain(&agent_hint_line(&app)),
         "  ↑/↓ to select · Enter to view"
     );
-    assert_eq!(footer_rows(&app, 0), 1, "the hint takes the footer slot");
+    assert_eq!(
+        footer_rows(&app, 0),
+        FOOTER_ROWS,
+        "the hint takes the model row's place"
+    );
+    assert_eq!(
+        plain(&footer_lines(&app, 100)[0]),
+        "  ↑/↓ to select · Enter to view"
+    );
     // ↓ moves onto the agent row; the hint gains the stop key.
     app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
     let texts: Vec<String> = agent_list_lines(&app, 100).iter().map(plain).collect();
@@ -1143,9 +1448,9 @@ fn the_queued_memo_rebuilds_when_the_theme_changes() {
 }
 
 #[test]
-fn footer_line_shows_the_speed_tier_beside_the_thinking_mode() {
+fn the_model_row_shows_the_speed_tier_beside_the_thinking_mode() {
     // A selected speed tier wears its name right after the thinking mode —
-    // `{model} {mode} {tier} · {cwd}` — so fast mode is always visible
+    // `{model} {mode} {tier}` — so fast mode is always visible
     // (docs/llm/fast-mode.md); standard shows nothing.
     use crate::llm::{ReasoningEffort, ReasoningSupport, ServiceTier, SpeedState, ThinkingMode};
     let mut app = with_session();
@@ -1161,16 +1466,13 @@ fn footer_line_shows_the_speed_tier_beside_the_thinking_mode() {
     let fast = ServiceTier::new("priority", "Fast", "1.5x speed, increased usage");
     app.set_speed(SpeedState::new(vec![fast], None));
     assert_eq!(
-        plain(&footer_line(&app, 60)),
-        "  dummy_model_name medium · ~/alter-zero",
+        plain(&footer_model_line(&app, 60)),
+        "  dummy_model_name medium",
         "standard: no tier word"
     );
     app.speed.as_mut().unwrap().toggle("priority");
-    let line = footer_line(&app, 60);
-    assert_eq!(
-        plain(&line),
-        "  dummy_model_name medium fast · ~/alter-zero"
-    );
+    let line = footer_model_line(&app, 60);
+    assert_eq!(plain(&line), "  dummy_model_name medium fast");
     // Both qualifiers — what Ctrl+T and the tier's command turn — wear one
     // colour beside the model's.
     for word in [" medium", " fast"] {
@@ -1184,8 +1486,8 @@ fn footer_line_shows_the_speed_tier_beside_the_thinking_mode() {
     // Without a thinking mode the tier still follows the model name.
     app.set_thinking(None);
     assert_eq!(
-        plain(&footer_line(&app, 60)),
-        "  dummy_model_name fast · ~/alter-zero"
+        plain(&footer_model_line(&app, 60)),
+        "  dummy_model_name fast"
     );
     // Whatever tier a record lists wears its own name there — the word is
     // the selection's label, so a new tier needs nothing of the footer.
@@ -1198,7 +1500,7 @@ fn footer_line_shows_the_speed_tier_beside_the_thinking_mode() {
         Some("ultrafast".to_string()),
     ));
     assert_eq!(
-        plain(&footer_line(&app, 60)),
-        "  dummy_model_name ultrafast · ~/alter-zero"
+        plain(&footer_model_line(&app, 60)),
+        "  dummy_model_name ultrafast"
     );
 }

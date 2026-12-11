@@ -480,8 +480,9 @@ pub(super) fn lerp_color(a: Color, b: Color, t: f32) -> Color {
 }
 
 /// Clamp a run of spans to `width` display columns, appending a dim `…` when
-/// they overflow — the header metadata rows, truncated exactly like
-/// [`footer_line`]. Preserves each kept span's style.
+/// they overflow — the header metadata rows, and a footer row too narrow
+/// for even what it pins ([`footer_model_line`]). Preserves each kept span's
+/// style.
 pub(super) fn clamp_spans(spans: Vec<Span<'static>>, width: usize) -> Line<'static> {
     let total: usize = spans.iter().map(|s| cols(&s.content)).sum();
     if total <= width {

@@ -866,11 +866,18 @@ pub struct App {
     /// The session context shown in the footer under the input box (codex's
     /// footer status line), injected at the I/O boundary
     /// ([`App::set_session_info`]). `None` — the unit-test default — means no
-    /// footer row. See `docs/screen/footer.md`.
+    /// footer rows. See `docs/screen/footer.md`.
     pub session: Option<SessionInfo>,
     /// The directory the per-directory rules are kept for, `~`-relative, when
     /// it is not the one the footer names ([`App::set_rules_dir`]).
     rules_dir: Option<String>,
+    /// The branch checked out in the working directory, named on the
+    /// footer's workspace row after the cwd — injected at the I/O boundary
+    /// ([`App::set_git_branch`]), which reads it from the checkout at
+    /// startup, as each turn starts and ends and as each tool settles.
+    /// `None` outside a checkout and on a detached HEAD, and in unit tests.
+    /// See `docs/screen/footer.md`.
+    git_branch: Option<String>,
     /// How a file tool's path reads on screen — the cwd-relative /
     /// `~`-relative / absolute rule of [`PathDisplay`], injected once at the
     /// I/O boundary ([`App::set_path_display`]) beside the session info. The
@@ -1190,6 +1197,19 @@ impl App {
     /// with the directory the run started in (`docs/sessions/worktree.md`).
     pub fn set_rules_dir(&mut self, dir: Option<String>) {
         self.rules_dir = dir;
+    }
+
+    /// Name the branch checked out in the working directory, or `None` when
+    /// it is not a checkout or its HEAD is detached — the boundary reads it
+    /// (`docs/screen/footer.md`).
+    pub fn set_git_branch(&mut self, branch: Option<String>) {
+        self.git_branch = branch;
+    }
+
+    /// The branch the footer's workspace row names after the cwd, if any.
+    #[must_use]
+    pub fn git_branch(&self) -> Option<&str> {
+        self.git_branch.as_deref()
     }
 
     pub fn set_session_info(&mut self, model: impl Into<String>, cwd: impl Into<String>) {

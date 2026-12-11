@@ -148,7 +148,7 @@ if [ -z "$perm_done" ]; then
 	fail "approving did not commit the cell with the draft restored"
 fi
 # The footer's right-edge mode flipped with the option-2 mode switch.
-expect_has "$perm_done" -E "dummy_model_name · .*edit$" "the footer's right-edge mode did not flip to edit after option 2"
+expect_has "$perm_done" -E "$(footer_mode_re edit)" "the footer's right-edge mode did not flip to edit after option 2"
 if [ -z "$perm_silent" ]; then
 	fail "the allow-listed second request asked again"
 fi

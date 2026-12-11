@@ -69,7 +69,7 @@ expect_has "$a186_asked" -F "❯ 1. No, don't archive" "No is not highlighted wh
 expect_has "$a186_asked" -F "2. Yes, archive" "the Yes row is missing"
 expect_has "$a186_asked" -F "Return to the current conversation." "No's description is missing"
 keys "$S186" Enter
-a186_kept="$(wait_pane 5 "$S186" -F "dummy_model_name ·")" || fail "No did not bring the composer back"
+a186_kept="$(wait_pane 5 "$S186" -E "$FOOTER_RE")" || fail "No did not bring the composer back"
 dump "No — the conversation kept" "$a186_kept"
 expect_lacks "$a186_kept" -F "$A186_TITLE" "No left the page open"
 # The conversation is longer than the screen: its first message is in the
@@ -134,7 +134,7 @@ tmux kill-session -t "$S186B" 2>/dev/null
 expect_eq "$a186_files_empty" "0" "a refused /archive recorded a file"
 expect_lacks "$a186_done" -F "❯ $USER_MSG" "the archived conversation is still on screen"
 expect_lacks "$a186_done_scrollback" -F "❯ $USER_MSG" "the archived conversation is still one scroll up"
-expect_has "$a186_done" -F "dummy_model_name ·" "the composer did not come back after the archive"
+expect_has "$a186_done" -E "$FOOTER_RE" "the composer did not come back after the archive"
 expect_ne "${a186_away:-}" "" "no file in the archive"
 expect_eq "$(basename "${a186_away:-/nonexistent}")" "$(basename "${a186_original:-/nonexistent}")" "the archive holds another file than the conversation's"
 expect_file_has "${a186_away:-/nonexistent}" -F "\"text\":\"$USER_MSG\"" "the archived file lost its conversation"

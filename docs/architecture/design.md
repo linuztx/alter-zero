@@ -440,14 +440,20 @@ an installer.
   (codex keeps the composer cursor during a running task; only the Ctrl+O
   overlay hides it).
 - **A session-context footer under the box** (codex's footer status line — see
-  `docs/screen/footer.md`): the live region's last row shows `{model} · {cwd}` — the
-  backend's `ReplySource::model_name()` and the home-relativized working
-  directory (`display_cwd`: `~`, `~/rel`, or absolute) — dim, inset two
-  columns, ellipsis-truncated at narrow widths. Present from startup, idle and
-  mid-stream alike; the palette / `?` shortcuts band **displaces** it (codex's
-  popups take the row the same way), and it returns when the band closes. The
-  strings are injected once at the I/O boundary (`App::set_session_info`, the
-  `set_clock` pattern) so the pure core never reads the environment.
+  `docs/screen/footer.md`): the live region's last two rows. The model row
+  shows the backend's `ReplySource::model_name()` with its thinking mode,
+  speed tier and running shells, and the context gauge — a bar, the counts,
+  the whole percent — pinned at its right edge; the workspace row under it
+  the home-relativized working directory (`display_cwd`: `~`, `~/rel`, or
+  absolute), the git branch checked out there and the permission mode
+  pinned under the gauge — inset two columns, a narrow row shedding the
+  gauge's counts and bar before it cuts anything with `…`. Present from
+  startup, idle and mid-stream alike; a band **displaces** both rows
+  (codex's popups take its row the same way), and they return when the band
+  closes; the Ctrl+R line and the other occupants take the model row's
+  place. The strings are injected at the I/O boundary
+  (`App::set_session_info`, `App::set_git_branch`, the `set_clock` pattern)
+  so the pure core never reads the environment.
 - **Backend errors & cancellation.** A reply backend (`ReplySource`) may end with
   `Error(msg)` instead of `StreamDone`; the partial reply (if any) is kept and a
   red error notice is shown below it. The built-in `DummyAi` never errors — this is
@@ -534,7 +540,7 @@ an installer.
   mid-turn. The status line's `esc to interrupt` hint advertises this.
 - **Esc Esc edits a previous message** (codex's backtrack — see
   `docs/input/backtrack.md`): from an idle, empty composer with a previous user
-  message, the first Esc **arms** the gesture (the footer slot shows
+  message, the first Esc **arms** the gesture (the footer's model row shows
   `esc again to edit previous message`; any other key disarms), the second
   opens the Ctrl+O transcript overlay as a **preview** with the newest user
   message highlighted (reversed video, scrolled into view), Esc/← step
@@ -561,7 +567,7 @@ an installer.
   (`docs/input/history-persistence.md`); recalling a bare `/token` re-derives the
   palette like typing it.
 - **Ctrl+R reverse-searches that history** (codex's reverse incremental
-  search — see `docs/input/history-search.md`): the footer slot becomes a
+  search — see `docs/input/history-search.md`): the footer's model row becomes a
   `reverse-i-search: {query}` line (query cyan; on a match `enter accept ·
   esc cancel` hints; on a miss a red `no match`), the hardware cursor moves to
   the end of the query, and **every key belongs to the search** while it's
@@ -1122,7 +1128,7 @@ logic is unit-testable without a real terminal.
 | `markdown.rs` | The **pure markdown parser for assistant replies** (`docs/rendering/markdown.md`): `BlockScanner` (the incremental fence/indented-code state machine; `parse_blocks` its test-only batch twin), `fence_lang`, `heading_level` (ATX, closing `#`s dropped), `list_item`/`task_box`/`block_quote` (the container markers the renderer's block layout opens), `expand_prefix_tabs` (a line's block-prefix tabs read at four-column stops), GFM table rows, the streaming withholds (`has_unsettled_block_prefix`, `has_open_inline`), and `parse_inline` — CommonMark's delimiter-run emphasis plus code spans, links, images, autolinks, escapes and entities. `ui::AssistantRenderer` renders these codex's way: `#`s kept, `•` bullets, `☐`/`☑` tasks, renumbered `N.`, one blank row between blocks, code byte-for-byte. | Yes |
 | `highlight.rs` | **Syntax highlighting** for code blocks (`docs/rendering/markdown.md`): `syntect` over `two_face`'s grammars with oniguruma regexes, the active theme's code theme resolving scopes to styles; `Highlighter` carries a block's parse state line to line (prefix-stable, `Clone` for the streaming peek), a line over 4 KB stays plain, and an unknown language renders in the theme's plain style. | Yes |
 | `links.rs` | **Clickable links** (`docs/rendering/links.md`): `find_urls` (bare `http(s)://` detection with boundary/trim/paren-balance rules, control bytes excluded), the process-global URL **interner** (same URL → same 24-bit id for the process's life), the `Style::underline_color` id **carrier** (`linked` stamps, `carrier_id`/`link_url`/`style_link` decode — nothing else sets an underline colour, id 0 reserved), the OSC 8 **framing** (`osc8_open` percent-encodes every unsafe byte, `OSC8_CLOSE`), `file_url` (a file tool header's `file://` target — cwd-resolved, lexically normalized, percent-encoded), `is_whole_url` (a text that *is* one `http(s)://` URL, linked verbatim — the `/mcp` sign-in page's authorize URL), the `ALTER_ZERO_HYPERLINKS` predicate, and **how a labelled link shows its target** — `TargetDisplay` (`Shown`/`Hidden`), its per-thread cell, and `detect_target_display`, the pure decision over the terminal's own variables and the name it answered the startup read with, with the `ALTER_ZERO_LINK_TARGETS` override. `ui::inline` marks prose and renders a link as its label alone where the target is hidden, `ui::tool` stamps the header's file target, `ui::model_view`'s builders link the sign-in pages' URLs, `term::draw_cells` strips + brackets. | Yes |
-| `ui/`       | Pure rendering, split one module per area (`docs/architecture/module-layout.md`; every styling/geometry `const` lives in `ui/theme.rs`, the colours as accessor functions over the active theme's palette in `ui/palette.rs` — `docs/rendering/theme.md`): `wrap_text` (display-width via `cols`, for **messages**), `message_lines`, `tool_lines` (collapsed inline) / `transcript_lines` (full conversation + expanded tools), `stable_commit`/`final_commit`, `conversation_lines`/`repaint_lines`, the growing-input geometry (`live_height`, `repin`, `cursor_position` + `cursor_visible`, `restore_cursor_row`, `input_scroll` — follows the textarea cursor), the **command-palette band** (`menu_rows`, `centered_window_rows`, `command_menu_lines`), the **`?` shortcuts band** sharing its slot (`shortcuts_rows`, `shortcuts_lines`), the **`@` file picker** sharing it too (`file_menu_rows`, `file_menu_lines`, `file_menu_row` — selected row cyan, query-matched chars bolded; `docs/input/file-search.md`), the **queued messages** rendered above the box in user-message style (`queued_rows`, `queued_lines`), the **session footer** on the region's last row (`footer_rows`, `footer_line`, `display_cwd`), the **Ctrl+R search line** taking that slot while a search is open (`search_line`, the query-end cursor in `cursor_position`, `highlight_row_spans` for the reversed match preview), the **`!` shell-mode hint** taking the same slot (`shell_mode_line`; the red `SHELL_BULLET` composer prompt; `message_lines(Role::Shell…)` exec-cell headers, headerless shell `tool_lines`, and `conversation_lines`' flush shell cells), `render_live`, `render_tool_view`, the **`/resume` picker overlay** (`render_resume_picker` — the page title, the Filter/Status/Sort toolbar, two-line or one-line session rows, the expanded row's details and latest messages, and the `rule_with_label` count; `docs/sessions/resume.md`), and the **view flow** (`view_flow` — `view_body_skip`'s bottom anchor for every content-driven framed view plus `view_flow`/`view_flow_signature`, the decision that flows a screen-tall `/mcp`/`/hooks` page's top into real scrollback and the signature the boundary tracks; `docs/architecture/view-flow.md`), and the **inline image blocks** (`image_block_lines`/`image_lines` — the rows a picture reserves under the cell that produced it, marked for the boundary to draw into, and `item_image_paths`, the files the boundary looks for again before it lays history out; `docs/rendering/images.md`). | Yes |
+| `ui/`       | Pure rendering, split one module per area (`docs/architecture/module-layout.md`; every styling/geometry `const` lives in `ui/theme.rs`, the colours as accessor functions over the active theme's palette in `ui/palette.rs` — `docs/rendering/theme.md`): `wrap_text` (display-width via `cols`, for **messages**), `message_lines`, `tool_lines` (collapsed inline) / `transcript_lines` (full conversation + expanded tools), `stable_commit`/`final_commit`, `conversation_lines`/`repaint_lines`, the growing-input geometry (`live_height`, `repin`, `cursor_position` + `cursor_visible`, `restore_cursor_row`, `input_scroll` — follows the textarea cursor), the **command-palette band** (`menu_rows`, `centered_window_rows`, `command_menu_lines`), the **`?` shortcuts band** sharing its slot (`shortcuts_rows`, `shortcuts_lines`), the **`@` file picker** sharing it too (`file_menu_rows`, `file_menu_lines`, `file_menu_row` — selected row cyan, query-matched chars bolded; `docs/input/file-search.md`), the **queued messages** rendered above the box in user-message style (`queued_rows`, `queued_lines`), the **session footer** on the region's last two rows (`footer_rows`, `footer_lines` — `footer_model_line` over `footer_workspace_line` — and `display_cwd`), the **Ctrl+R search line** taking the model row's place while a search is open (`search_line`, the query-end cursor in `cursor_position`, `highlight_row_spans` for the reversed match preview), the **`!` shell-mode hint** taking the same slot (`shell_mode_line`; the red `SHELL_BULLET` composer prompt; `message_lines(Role::Shell…)` exec-cell headers, headerless shell `tool_lines`, and `conversation_lines`' flush shell cells), `render_live`, `render_tool_view`, the **`/resume` picker overlay** (`render_resume_picker` — the page title, the Filter/Status/Sort toolbar, two-line or one-line session rows, the expanded row's details and latest messages, and the `rule_with_label` count; `docs/sessions/resume.md`), and the **view flow** (`view_flow` — `view_body_skip`'s bottom anchor for every content-driven framed view plus `view_flow`/`view_flow_signature`, the decision that flows a screen-tall `/mcp`/`/hooks` page's top into real scrollback and the signature the boundary tracks; `docs/architecture/view-flow.md`), and the **inline image blocks** (`image_block_lines`/`image_lines` — the rows a picture reserves under the cell that produced it, marked for the boundary to draw into, and `item_image_paths`, the files the boundary looks for again before it lays history out; `docs/rendering/images.md`). | Yes |
 | `frame.rs`  | Frame scheduling (codex-style): `FrameRateLimiter` (120 fps floor) + `soonest` request-coalescing (pure), and the async `FrameRequester`/`run_scheduler` task that turns a flood of `schedule_frame` calls into one rate-limited draw tick; `FrameLedger` tells the ticks only the banner mascot asked for, which repaint the banner alone (`docs/screen/mascot-animation.md`). | Pure parts: yes (async task: smoke) |
 | `paste.rs`  | Two pure paste jobs (`docs/input/paste.md`): **burst detection** — `PasteBurst`, a pure state machine (a run of characters within `BURST_CHAR_INTERVAL` is a burst once `BURST_MIN_CHARS` pile up, so the loop relaxes the run's redraws) — and the **paste placeholders** — `LARGE_PASTE_CHAR_THRESHOLD` + `next_paste_placeholder` (`[Pasted Content N chars]`, collision-suffixed), `next_image_placeholder` (`[Image #N]`) + `annotate_image_placeholders` (the wire form `[Image #N: {path}]`, `docs/input/image-paste.md`), `expand_pastes` (splice the real text back on send), and `placeholder_to_delete` (Backspace removes a placeholder atomically). | Yes |
 | `clipboard.rs` (+ `clipboard/copy.rs`, `clipboard/linux.rs`, `clipboard/macos.rs`) | Clipboard I/O — the boundary for **Ctrl+V image paste** (`read_clipboard_image`: clipboard image or copied image file → the session's paste folder, `{config_home}/image-cache/{session}/N.{ext}`, numbered in paste order and staged + header-checked before it takes its number — the path the backend reads and the model is told, `docs/input/image-paste.md`; on Linux `linux.rs` streams the owner's own encoded bytes into that folder before arboard is constructed — `image/png` then `jpeg`/`gif`/`webp`, a Wayland pipe or 1 MiB X11 property slices with `INCR` segments, capped at 256 MiB — so a paste decodes nothing — `docs/performance/memory.md`; on macOS `macos.rs` is the fallback for the one shape arboard cannot read — a 16-bit floating-point `public.tiff`, i.e. a screenshot copied with ⌃⇧⌘4 — which AppKit coerces to PNG through `osascript` because `objc2-app-kit`'s PNG export is `unsafe` and this crate forbids it, the paste keeping only the chunks that draw the picture (`store_png_without_metadata`, never a decode) — `docs/input/image-paste.md`) and **`/copy`** (`copy_to_clipboard`, `clipboard/copy.rs`: arboard, then the user's terminal — `tmux load-buffer -w` inside tmux, an OSC 52 escape elsewhere — always inside a multiplexer and over SSH, else as the fallback — `docs/slash-commands/copy.md`). The copy's routing and the `base64`/OSC 52 framing are a tested pure core; the clipboard/filesystem I/O is smoke-covered like `term.rs`. | Pure parts: yes (I/O: smoke) |
@@ -1741,7 +1747,7 @@ file-search worker ► tokio mpsc ───┘                           draw ti
 - `ui` (Ctrl+R search): `footer_rows` reserves the slot whenever a search is
   open (session info or not); the search line shows the dim prompt, cyan
   query, bold-cyan accept/cancel hint keys on a match, and a red `no match`;
-  `cursor_position` tracks the end of the query in the footer row (clamped at
+  `cursor_position` tracks the end of the query on the footer's first row (clamped at
   narrow widths); the previewed match renders the query occurrences reversed
   in the input box; the shortcuts band lists `ctrl+r`.
 - `app` (`!` shell): typing `!` first absorbs into the mode (mid-text it's a
@@ -1796,14 +1802,17 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   wrapping long ones; `live_height` grows with the queue; `render_live` draws it
   *above* the box, in its own strip slot independent of the shortcuts band below.
 - `stream`/`app`/`ui` (session footer): `DummyAi` reports its `model_name`;
-  `App.session` defaults unset and `set_session_info` stores the strings;
-  `footer_rows` 0 without session info / 1 with it / 0 when a band is open;
-  `footer_line` renders `  {model} · {cwd}` — the model in the accent, the
-  cwd green, the separator dim (`docs/screen/footer.md` *Colour*) — and truncates
-  with `…` at narrow widths; `display_cwd` maps home → `~`, under-home → `~/sub`
-  (component-wise), else absolute; `live_height` adds the row; `render_live`
-  paints it on the last row (idle and mid-stream, never with the palette);
-  the cursor stays put when it shows.
+  `App.session` and the branch default unset and their setters store the
+  strings; `footer_rows` 0 without session info / `FOOTER_ROWS` with it / 0
+  when a band is open, and `footer_lines` as many; `footer_model_line`
+  renders `  {model}` in the accent with its modes and the gauge's bar,
+  counts and whole percent pinned right, shedding the counts, then the bar,
+  at narrow widths; `footer_workspace_line` renders `  {cwd} ⎇ {branch}` — the
+  cwd green, the branch in the muted ink (`docs/screen/footer.md` *Colour*) —
+  with the mode pinned right; `display_cwd` maps home → `~`, under-home →
+  `~/sub` (component-wise), else absolute; `live_height` adds the rows;
+  `render_live` paints them on the last two rows (idle and mid-stream, never
+  with the palette); the cursor stays put when they show.
 - `ui`: `wrap_text` (word wrap, hard-break long words, newlines, width 0, **wide
   & zero-width chars**); `message_lines` (bullet on first line, indented
   continuation; user lines carry a dark background padded to the full display
@@ -1849,7 +1858,7 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   it below the box with the cursor unmoved; the
   growing-input geometry — `live_height` grows a row per wrapped line, adds the
   preview + gap + status + gap strip only while streaming, the palette band
-  below the box, and the session footer on the last row, and clamps to the
+  below the box, and the session footer on the last two rows, and clamps to the
   screen; `render_live` grows the box, scrolls the input to
   keep the end visible, stacks the streaming preview (or a running tool's grey
   header), a blank gap, the status line, then another blank gap above the box, and

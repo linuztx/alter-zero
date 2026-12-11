@@ -49,8 +49,8 @@ chrome paints is one of these or derived from one:
 | role | what wears it |
 | --- | --- |
 | `text` | the reply text, the composer prompt, a tool's name/arguments/output, the shimmer's crest, the comet's head |
-| `text_muted` | an unselected model id, a settings value, the comet's mid-tail, the thinking header's shimmer floor |
-| `dim` | the `⎿` corners and placeholders, the footer's separators and its gauge while there is room, the hints, the counters, a waiting or running bullet (the one grey it blinks in), timestamps, a reply's table borders and the bar down a quote's left edge |
+| `text_muted` | an unselected model id, a settings value, the footer's branch and its gauge's filled cells while there is room, the comet's mid-tail, the thinking header's shimmer floor |
+| `dim` | the `⎿` corners and placeholders, the footer's separators, its gauge's hollow cells and the gauge's words while there is room, the hints, the counters, a waiting or running bullet (the one grey it blinks in), timestamps, a reply's table borders and the bar down a quote's left edge |
 | `border` | the composer box's rules and every framed view's |
 | `user_fg` / `user_bg` | the `❯ …` user bubble (and a `!` command's header) — muted on purpose; `user_bg` is also the ground of the `/resume` toolbar's unfocused chosen value |
 | `selection_bg` | the `/resume` picker's selected row |
@@ -76,7 +76,8 @@ view or the main conversation (`docs/screen/thread-title.md`), whose
 and `header_gradient_at(col, total)` the wash between them that the mascot,
 every page title and the status verb's resting colour
 (`status_verb_color()`) all read, `status_thinking_color()` is `purple`,
-`footer_model_color()` is `accent` and `footer_cwd_color()` `success`,
+`footer_model_color()` is `accent`, `footer_cwd_color()` `success` and
+`footer_branch_color()` `text_muted` (as `model_id_color()` is),
 `shimmer_highlight()` is `text`, `mascot_shine_color()` is `shine`,
 `tool_pulse_bright()` is `dim`,
 `toast_error_color()` is `error` mixed a third of the way to `dim`

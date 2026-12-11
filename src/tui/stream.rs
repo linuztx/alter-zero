@@ -188,6 +188,9 @@ impl Session<'_> {
                 // The command resolved — stop its Ctrl+B-hint clock (the turn may
                 // continue with more text/tools).
                 self.clocks.command_start = None;
+                // It may have switched the branch (`git switch`, a `!`
+                // command): the footer follows at once (docs/screen/footer.md).
+                self.sync_git_branch();
                 false
             }
             StreamEvent::ToolRejected {

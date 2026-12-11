@@ -243,7 +243,7 @@ expect_has "$page" -F "Details at https://app.cline.bot/dashboard/subscription?p
 [ "$(printf '%s\n' "$page" | grep -c "Details at")" -eq 1 ] || fail "the page links more than the highlighted section"
 expect_has "$page" -F "↑↓ select  r refresh  c copy link  esc close" "the hint does not name c"
 expect_lacks "$page" -F "cline-pass/glm-5.3 medium" "the footer is still showing under the page"
-expect_lacks "$page" -F "cline-pass/glm-5.3 ·" "the footer is still showing under the page"
+expect_lacks "$page" -E "$(footer_model_re 'cline-pass/glm-5\.3')" "the footer is still showing under the page"
 # The spent window is red, its `limit reached` too, and the 81% one amber —
 # read off the raw SGR.
 sgr="$(tmux capture-pane -t "$S145" -p -e)"

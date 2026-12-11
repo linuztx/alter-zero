@@ -148,18 +148,11 @@ fn share_text(part: u64, whole: u64) -> String {
     }
 }
 
-/// A cache share as a whole percent that never claims all or none it is
-/// not: `>99%` for a share that would round up to all of it, `<1%` for one
-/// that would round down to nothing.
+/// A cache share (`0.0..=1.0`) as a whole percent that never claims all or
+/// none it is not — `ui::meter`'s rule, the one `/usage` and the footer's
+/// gauge read too.
 fn cache_percent(share: f64) -> String {
-    let percent = share * 100.0;
-    if share > 0.0 && percent < 0.5 {
-        "<1%".to_string()
-    } else if share < 1.0 && percent >= 99.5 {
-        ">99%".to_string()
-    } else {
-        format!("{percent:.0}%")
-    }
+    super::meter::percent_text(share * 100.0)
 }
 
 /// `text` padded with spaces to `width` display columns.

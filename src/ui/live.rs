@@ -1152,25 +1152,15 @@ pub fn render_live_with_preview(
         Paragraph::new(skill_menu_lines(app, band_area.width)).render(band_area, buf);
     }
 
-    // The session-context footer on the region's last row — only when no band
-    // is open (the band takes its place; see docs/screen/footer.md). An open Ctrl+R
-    // search (docs/input/history-search.md), a `!command` shell mode
-    // (docs/input/shell-command.md), a primed backtrack (docs/input/backtrack.md), or the
-    // roster selection's hints (docs/agents/agent-tool.md) take the same slot with
-    // their own line.
+    // The session-context footer on the region's last rows — only when no
+    // band is open (the band takes its place; see docs/screen/footer.md). An
+    // open Ctrl+R search (docs/input/history-search.md), a `!command` shell
+    // mode (docs/input/shell-command.md), a primed backtrack
+    // (docs/input/backtrack.md) or the roster selection's hints
+    // (docs/agents/agent-tool.md) take the model row's place with their own
+    // line; `footer_lines` picks, as many rows as `footer_rows` reserved.
     if footer > 0 {
-        let line = if let Some(search) = app.history_search.as_ref() {
-            search_line(search)
-        } else if app.shell_mode {
-            shell_mode_line()
-        } else if app.backtrack.primed {
-            backtrack_hint_line()
-        } else if app.agent_selection().is_some() {
-            agent_hint_line(app)
-        } else {
-            footer_line(app, footer_area.width)
-        };
-        Paragraph::new(line).render(footer_area, buf);
+        Paragraph::new(footer_lines(app, footer_area.width)).render(footer_area, buf);
     }
 
     // The agent roster below the footer — the persistent `● main` + `◯ …`

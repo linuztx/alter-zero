@@ -130,6 +130,10 @@ cat >"$SMOKE_CFG/mcp.json" <<MCPJSON
 MCPJSON
 
 C_APP="env NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 $CFG_ENV_NOHIST ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS ALTER_ZERO_PROJECT_DOC_MAX_BYTES=32768 ALTER_ZERO_PROVIDERS_FILE=$C_PROVIDERS ALTER_ZERO_PROVIDER=stub ALTER_ZERO_MODEL=stub-model STUB_API_KEY=smoke-144 $BIN_ABS"
+# The footer's model row. The page's subtitle names the model at the same
+# inset (`stub-model · ≈…`), which this never matches, so it tells the composer
+# from the page.
+C_FOOTER="$(footer_model_re stub-model)"
 
 # c_select SESSION LABEL — press ↓ until LABEL's row is the selected one
 # (its detail heading `LABEL · …` beside the legend), printing the page.
@@ -184,7 +188,7 @@ for line in sys.stdin:
 
 # ---- (a) the palette lists /context, and it opens before any turn ----
 launch -c "$C_DIR" "$S144" 110 40 "$C_APP"
-wait_for 10 "$S144" -F "stub-model · ~/ctx" || fail "the stub provider's model never reached the footer"
+wait_for 10 "$S144" -E "$C_FOOTER" || fail "the stub provider's model never reached the footer"
 type_text "$S144" "/cont"
 palette="$(wait_pane 5 "$S144" -F "Show what fills the context window")" ||
 	fail "/context is missing from the slash-command palette"
@@ -208,7 +212,7 @@ expect_has "$first" -E "System tools · [0-9]+ tools" "the selected slice's deta
 expect_has "$first" -E "bash +[0-9.]+k?" "the tool detail does not list bash's schema cost"
 expect_has "$first" -F "Last request" "the usage rows are missing"
 expect_has "$first" -F "no usage reported yet" "the usage rows claim a request before any was made"
-expect_lacks "$first" -F "stub-model · ~/ctx" "the footer is still showing under the page"
+expect_lacks "$first" -E "$C_FOOTER" "the footer is still showing under the page"
 expect_lacks "$first" -F "MCP tools" "the MCP server's tools were counted before it answered"
 
 # ---- (b) live: the MCP server's tools land on the open page; ↓ walks it ----
@@ -248,7 +252,7 @@ keys "$S144" Escape
 back="$(wait_pane 5 "$S144" -F "Context usage")" || fail "Esc from Ctrl+D did not come back to the page"
 dump "back from Ctrl+D" "$back"
 keys "$S144" Escape
-closed="$(wait_pane 5 "$S144" -F "stub-model · ~/ctx")" || fail "Esc did not close the page back to the composer"
+closed="$(wait_pane 5 "$S144" -E "$C_FOOTER")" || fail "Esc did not close the page back to the composer"
 dump "the page closed" "$closed"
 expect_lacks "$closed" -F "Context usage" "the page is still on screen after Esc"
 
@@ -285,7 +289,7 @@ expect_has "$short" -F "↑↓ select" "the short page lost its hint"
 tmux resize-window -t "$S144" -x 110 -y 40
 wait_for 5 "$S144" -F "Since launch" || fail "the page did not grow back with the pane"
 keys "$S144" Escape
-wait_for 5 "$S144" -F "stub-model · ~/ctx" || fail "Esc did not close the reopened page"
+wait_for 5 "$S144" -E "$C_FOOTER" || fail "Esc did not close the reopened page"
 # The bar moves with the conversation: a long answer grows its run — the
 # Messages cells, in Mocha's sky accent — to its own share of the 200k
 # window across the 106-cell bar. The slivers ahead of it (the system
@@ -307,7 +311,7 @@ if [ -z "$long_cells" ] || [ "$long_cells" -lt $((long_want - 1)) ] || [ "$long_
 	fail "the conversation's run is ${long_cells:-missing} cells, not its own share of the window ($long_want)"
 fi
 keys "$S144" Escape
-wait_for 5 "$S144" -F "stub-model · ~/ctx" || fail "Esc did not close the page after the long answer"
+wait_for 5 "$S144" -E "$C_FOOTER" || fail "Esc did not close the page after the long answer"
 # The last request described the conversation /clear removes; the session's
 # spend stays.
 c_cleared() { ! pane_has "$S144" -S -200 -- -F "second question"; }
@@ -319,7 +323,7 @@ dump "the page after /clear" "$cleared"
 expect_has "$cleared" -F "no usage reported yet" "the last request outlived the conversation /clear removed"
 expect_has "$cleared" -E "Since launch +3 requests" "/clear reset the total since launch"
 keys "$S144" Escape
-wait_for 5 "$S144" -F "stub-model · ~/ctx" || fail "Esc did not close the page after /clear"
+wait_for 5 "$S144" -E "$C_FOOTER" || fail "Esc did not close the page after /clear"
 tmux kill-session -t "$S144" 2>/dev/null
 
 # ---- (e) the dummy, mid-turn: the status line above, the page live ----
@@ -340,5 +344,5 @@ dump "the page after the turn settled" "$after_page"
 after="$(c_tokens "$after_page" "Messages")"
 expect_ne "$after" "$before" "the page did not re-count the conversation as the turn streamed"
 keys "$S144D" Escape
-wait_for 5 "$S144D" -F "dummy_model_name ·" || fail "Esc did not close the page after the dummy's turn"
+wait_for 5 "$S144D" -E "$FOOTER_RE" || fail "Esc did not close the page after the dummy's turn"
 tmux kill-session -t "$S144D" 2>/dev/null

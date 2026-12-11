@@ -127,6 +127,17 @@ release heading when a version is cut.
 
 ### Changed
 
+- **A two-row footer, with your branch and a bar for the context.** The
+  footer under the composer now takes two rows. The top one names the model,
+  its thinking level and speed tier and any background shells, and ends on a
+  bar of how full the context window is, beside the counts and a whole
+  percent (`▰▱▱▱▱▱▱▱ 18k/300k (6%)`); on a narrow terminal it drops the
+  counts, then the bar, before it cuts anything else. The row under it names
+  the directory and, inside a git checkout, the branch you're on
+  (`~/repo ⎇ main`), with the permission mode at its end behind `⏵⏵`
+  (`⏵⏵ auto`). The branch follows a switch you or the model make as soon as
+  the command finishes, and one made in another terminal from your next
+  message; a detached HEAD shows no branch (`docs/screen/footer.md`).
 - **Only the gem glows.** The other five banner mascots no longer light up
   from inside once a round. The light still crosses them in the sweep and
   the glints, they still glitter, and their entrances keep their light. A
@@ -232,6 +243,13 @@ release heading when a version is cut.
 - **Emphasis shows in a small heading.** A `###` to `######` heading in a
   reply is set in italic, so `*emphasis*` inside one looked like the rest of
   the heading. It now stands upright there.
+
+- **`/resume` names only a branch git could have made.** The branch a
+  conversation began on is read from the checkout's `HEAD` file, which
+  anyone can write, and a name git never allows, such as one holding a
+  control character, still showed in the picker. Such a name now counts as
+  no branch, like a detached `HEAD`, in the picker and the footer alike
+  (`docs/sessions/resume.md`).
 
 ## [0.22.0] - 2026-12-07
 

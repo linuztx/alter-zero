@@ -34,7 +34,7 @@ for expect in "♥ Sponsor Alter Zero" "built and maintained by one developer" \
 	expect_has "$sponsor_open" -F "$expect" "the open page is missing '$expect'"
 done
 # The page replaces the composer: its footer is off screen while it is up.
-expect_lacks "$sponsor_open" -F "dummy_model_name ·" "the footer is still on screen under the page"
+expect_lacks "$sponsor_open" -E "$FOOTER_RE" "the footer is still on screen under the page"
 # Enter copies the sponsor page's URL.
 while tmux delete-buffer 2>/dev/null; do :; done
 tmux send-keys -t "$S156" Enter
@@ -67,9 +67,9 @@ sleep 0.4
 expect_has "$(pane "$S156")" -F "❯ 1. GitHub Sponsors" "↓ past the last row did not wrap"
 # Esc closes: the composer and its footer come back, the page is gone.
 tmux send-keys -t "$S156" Escape
-sponsor_closed="$(wait_pane 5 "$S156" -F "dummy_model_name ·")"
+sponsor_closed="$(wait_pane 5 "$S156" -E "$FOOTER_RE")"
 echo "==== Phase 156: after Esc ===="
 printf '%s\n' "$sponsor_closed"
-expect_has "$sponsor_closed" -F "dummy_model_name ·" "the composer and footer did not come back after Esc"
+expect_has "$sponsor_closed" -E "$FOOTER_RE" "the composer and footer did not come back after Esc"
 expect_lacks "$sponsor_closed" -F "github.com/sponsors" "the page is still on screen after Esc"
 tmux kill-session -t "$S156" 2>/dev/null

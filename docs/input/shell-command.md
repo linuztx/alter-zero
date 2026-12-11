@@ -234,13 +234,15 @@ multi-byte char yields a single `U+FFFD`.
 
 ### Footer — the `Shell mode` line (`ui/footer.rs`)
 
-Like the Ctrl+R search line, the shell-mode hint takes the **footer slot**:
-`footer_rows` returns 1 whenever `app.shell_mode` is on (even with no session
-info), and `render_live` paints `  Shell mode` (red `shell_mode_color()`,
-`FOOTER_INDENT`) there instead of the `{model} · {cwd}` line. The cursor stays
-in the input box (unlike search, which owns the footer cursor). A band can't be
-open in shell mode (the palette is suppressed, the shortcuts band needs a
-non-shell empty composer), so the slot is always free.
+Like the Ctrl+R search line, the shell-mode hint takes the **footer's model
+row**: `footer_rows` counts its row whenever `app.shell_mode` is on (even with
+no session info), and `footer_lines` puts `  Shell mode` (red
+`shell_mode_color()`, `FOOTER_INDENT`) where the model row would go. The
+workspace row stays under it, so the cwd a `!` command runs in stays in
+sight. The cursor stays in the input box (unlike search, which owns the
+footer cursor). A band can't be open in shell mode (the palette is
+suppressed, the shortcuts band needs a non-shell empty composer), so the slot
+is always free.
 
 The `?` shortcuts band gains a `! for shell command` entry.
 
@@ -280,8 +282,9 @@ The `?` shortcuts band gains a `! for shell command` entry.
   `transcript_lines` keep the
   cell flush (no spacer after the Shell header); shell mode swaps the
   composer prompt to a red `! `; `footer_rows` is 1 in the mode without session
-  info; the footer slot shows the red `Shell mode`, displacing
-  `{model} · {cwd}`; the cursor stays in the box; the shortcuts band lists `!`;
+  info; the footer's first row shows the red `Shell mode` in the model row's
+  place, the cwd kept under it; the cursor stays in the box; the shortcuts
+  band lists `!`;
   `tool_header` still omits `()` for an empty-args backend tool.
 - `app`: `set_tool_truncated` flags the running tool and the flag survives
   `end_tool`; it is a no-op when no tool is running.

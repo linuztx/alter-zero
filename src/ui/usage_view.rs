@@ -27,6 +27,7 @@
 use chrono::{DateTime, Datelike, FixedOffset};
 
 use super::header::{page_title_line, page_title_spans};
+use super::meter::{filled_cells, percent_text};
 use super::model_view::{
     age_text, compact_page, first_page_that_fits, list_window, model_placeholder_row, model_rule,
     model_wrapped_rows, placeholder_window,
@@ -59,20 +60,6 @@ fn row_indent() -> String {
     format!("{MODEL_INDENT}{USAGE_SECTION_INDENT}")
 }
 
-/// A share used as the page shows it — a whole percent that never claims
-/// all or none it isn't: `<1%` for a sliver, `>99%` short of the whole, and
-/// a share past the whole (an allowance run into overage) as `100%`.
-fn percent_text(used: f64) -> String {
-    let used = used.clamp(0.0, 100.0);
-    if used > 0.0 && used < 0.5 {
-        "<1%".to_string()
-    } else if (99.5..100.0).contains(&used) {
-        ">99%".to_string()
-    } else {
-        format!("{:.0}%", used.round())
-    }
-}
-
 /// The colour a share is drawn in: the success green while it is healthy,
 /// amber past [`USAGE_WARN_PERCENT`], red past [`USAGE_FULL_PERCENT`] — or
 /// red once the provider says the limit is spent, whatever its share.
@@ -84,20 +71,6 @@ fn share_color(used: f64, reached: bool) -> Color {
     } else {
         usage_meter_color()
     }
-}
-
-/// The spent cells of a `length`-cell bar at `used` percent: its share,
-/// rounded — any use at all keeps one cell, a share short of the whole never
-/// fills the bar, and a limit used up always does.
-fn filled_cells(used: f64, length: usize) -> usize {
-    if length == 0 || used <= 0.0 {
-        return 0;
-    }
-    if used >= 100.0 {
-        return length;
-    }
-    let cells = (used / 100.0 * length as f64).round() as usize;
-    cells.clamp(1, length.saturating_sub(1).max(1))
 }
 
 /// How long until `at`, from `now` (both Unix seconds): `<1m`, `26m`,

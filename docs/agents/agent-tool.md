@@ -21,7 +21,8 @@ user can **enter a subagent's own inline session and chat with it**.
 ──────────────────────────────────────────────────────────────
 ❯
 ──────────────────────────────────────────────────────────────
-  kimi-k3 medium · ~/repo · 1.8k/1M (0.2%)
+  kimi-k3 medium                        ▰▱▱▱▱▱▱▱ 1.8k/1M (<1%)
+  ~/repo ⎇ main                                        ⏵⏵ auto
 
   ● main
   ◯ general-purpose  Fetch current weather and time in… 48s · ↓ 16.5k tokens
@@ -190,10 +191,10 @@ again (`docs/agents/agent-tools.md` *A resume is news when it starts*).
   answer would reach nobody (`docs/tools/permissions.md`) — and, on a row that
   has already settled, **clears** it (below), Esc
   dismisses, any other key falls through after clearing (the
-  `background_focus` contract). The footer line swaps to the hint
+  `background_focus` contract). The footer's model row swaps to the hint
   (`↑/↓ to select · Enter to view` on main, `Enter to view · x to stop` on a
   running agent, `x to clear` once it has settled) while the selection is
-  active.
+  active; the workspace row stays under it.
 - `App::agent_selection_memory: Option<String>` — the **last picked** row, so
   the roster is a cursor rather than a menu that reopens at the top: ↓ lands
   on the remembered agent (`App::agent_selection_start`, consulted by both

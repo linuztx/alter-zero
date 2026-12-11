@@ -133,7 +133,7 @@ while :; do
 	# dropped its preview slot between two tokens used to lift the box two
 	# rows and drop it again a token later, the bounce a slow model makes
 	# visible on every closing fence (docs/architecture/slow-stream.md).
-	footer_now=$(printf '%s\n' "$vis" | grep -nF 'dummy_model_name ·' | tail -1 | cut -d: -f1)
+	footer_now=$(footer_end "$vis")
 	if [ "${footer_now:-0}" -gt 0 ] && [ "$footer_now" -lt "$footer_prev" ]; then
 		# A capture can read a frame half-parsed — the screen scrolled, the
 		# region not yet repainted, the old footer a row up — so confirm
@@ -141,7 +141,7 @@ while :; do
 		# next token (at least the chunk delay), a torn frame microseconds.
 		sleep 0.03
 		again="$(tmux capture-pane -t "$S121" -p)"
-		footer_again=$(printf '%s\n' "$again" | grep -nF 'dummy_model_name ·' | tail -1 | cut -d: -f1)
+		footer_again=$(footer_end "$again")
 		if [ "${footer_again:-0}" -gt 0 ] && [ "$footer_again" -lt "$footer_prev" ]; then
 			hops=$((hops + 1))
 			if [ "$hops" -le 2 ]; then
@@ -237,7 +237,7 @@ for m in "${SLOW_MARKERS[@]}"; do
 	last_at=$at
 done
 # The box is flush at the bottom: the footer on the pane's last row.
-footer_row=$(printf '%s\n' "$final_vis" | grep -nF 'dummy_model_name ·' | tail -1 | cut -d: -f1)
+footer_row=$(footer_end "$final_vis")
 if [ "${footer_row:-0}" -lt 24 ]; then
 	fail "after the slow turn the footer sits on row ${footer_row:-none} of the 24-row pane: the box rose off the bottom"
 fi
@@ -265,7 +265,7 @@ for m in "A markdown tour" "def fibonacci" "fn very_long_function_name" "Two com
 		fail "narrow: '$m' appears $c times in the settled transcript (expected exactly once)"
 	fi
 done
-narrow_footer=$(printf '%s\n' "$narrow_vis" | grep -nF 'dummy_model_name ·' | tail -1 | cut -d: -f1)
+narrow_footer=$(footer_end "$narrow_vis")
 if [ "${narrow_footer:-0}" -lt 12 ]; then
 	fail "narrow: the footer sits on row ${narrow_footer:-none} of the 12-row pane after the turn"
 fi

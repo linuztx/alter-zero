@@ -28,7 +28,7 @@ printf '%s\n' "$tableflush_pane"
 # capture-pane trims trailing blank rows, so judge the footer's ABSOLUTE row
 # against the 24-row pane: flush-at-bottom puts it on the last row; the bug
 # left it floating ~a strip-height higher with blank rows beneath.
-tableflush_footer_row=$(printf '%s\n' "$tableflush_pane" | grep -nF 'dummy_model_name ·' | tail -1 | cut -d: -f1)
+tableflush_footer_row=$(footer_end "$tableflush_pane")
 # The EMOJI half of the table bug (docs/rendering/table-streaming.md): the demo table's
 # Description cells open with a two-column ✅/❌, and every grid row on screen
 # must still be exactly as wide as the border rows. Pre-fix the draw paths also

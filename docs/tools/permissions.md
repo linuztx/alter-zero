@@ -398,14 +398,17 @@ scope is the exact command.
 ## Permission modes (manual · edit · auto · master)
 
 The session has a **permission posture**, `permission::PermissionMode`, pinned
-flush at the footer's **right edge** (`{model} · {cwd}      auto` — its own
-zone, reserved off the left chain's truncation budget so a long cwd's `…` cut
-can never eat it; `docs/screen/footer.md`) and **cycled** with **Shift+Tab** from the
+flush at the **right edge** of the footer's workspace row, under the gauge
+(`{cwd} ⎇ {branch}   ⏵⏵ auto` — its own zone, reserved off the left chain's
+truncation budget so a long cwd's `…` cut can never eat it;
+`docs/screen/footer.md`) and **cycled** with **Shift+Tab** from the
 composer, one step per press in increasing autonomy. The label's colour
 warms the same way (`footer_mode_color`): `manual` dim with the rest of the
 row, `edit` blue, `auto` amber, and `master` red — Claude Code's
 bypass-permissions dress, so the one posture that asks nothing is the loudest
-thing on the row:
+thing on the row. Every mode, manual included, leads with `⏵⏵` in its own
+colour, the mark Claude Code puts before its permission modes, so the
+segment reads as the mode whichever it is:
 
 - **manual** — every `write`/`edit` and every `bash` command asks, as above.
   The most cautious posture, and the one a mode that can't be read degrades
@@ -1417,7 +1420,7 @@ and then run unattended.
 gate attached, and every tool runs as it did before this feature. The
 `LlmBackend` only asks when a gate was installed, so an embedder (and the live
 integration tests) that builds a backend directly is unaffected. With no gate
-there is no mode either: the footer's right-edge segment disappears, Shift+Tab
+there is no mode either: the footer's mode segment disappears, Shift+Tab
 explains itself with a toast instead of pretending to toggle anything, and
 `ALTER_ZERO_PERMISSION_MODE` has nothing to seed.
 
@@ -1518,8 +1521,9 @@ explains itself with a toast instead of pretending to toggle anything, and
   prompt: a background agent's request (idle, with a backtrack target) still
   reads `q/esc/ctrl+o to quit`, so what the row promises and what Esc does
   agree by construction.
-- `ui/tests/footer.rs` — the footer's right-edge mode segment (flush at the
-  row's edge, dim, the left content truncating first at narrow widths; absent
+- `ui/tests/footer.rs` — the mode segment at the right edge of the footer's
+  workspace row (flush at the row's edge, in its four colours, `⏵⏵` before
+  every mode, the path and branch truncating first at narrow widths; absent
   when no mode is injected).
 - `ui/tests/permission_view.rs` — a long remember rule wraps instead of
   hiding its tail (every token survives, continuations aligned and

@@ -90,7 +90,7 @@ sleep 0.5
 stagperm_final="$(tmux capture-pane -t "$S63" -p)"
 echo "==== Phase 63: final pane (the box must be back flush at the bottom) ===="
 printf '%s\n' "$stagperm_final"
-stagperm_footer=$(printf '%s\n' "$stagperm_final" | grep -nF 'dummy_model_name ·' | tail -1 | cut -d: -f1)
+stagperm_footer=$(footer_end "$stagperm_final")
 stagperm_hist="$(tmux capture-pane -t "$S63" -p -S -300)"
 stagperm_dupes=$(printf '%s\n' "$stagperm_hist" | grep -cF '❯ staggered permission demo')
 stagperm_cell_dupes=$(printf '%s\n' "$stagperm_hist" | grep -cF 'Wrote 60 lines to big_module.py')
