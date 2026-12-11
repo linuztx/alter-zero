@@ -6495,6 +6495,12 @@ mod tests {
         (registry, id, board)
     }
 
+    /// How long `exited_shell`'s shell has to start, say `done` and exit
+    /// before the test calls it hung: a guard, not a measure. A cold
+    /// `powershell.exe` takes 3–5 s on CI's Windows runners, and has taken
+    /// over 10 s on the ARM64 one.
+    const SHELL_EXIT_LIMIT: Duration = Duration::from_secs(60);
+
     /// A captured shell `agent` launched and nobody observed exiting — its
     /// notice still unread. No terminal or interactive input is involved.
     fn exited_shell(
@@ -6521,7 +6527,7 @@ mod tests {
         let task = board
             .launch_from(command, None, true, Some(origin))
             .expect("launches");
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + SHELL_EXIT_LIMIT;
         loop {
             match rx.try_recv() {
                 Ok(crate::background::BgEvent::Exited {
