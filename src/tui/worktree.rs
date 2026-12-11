@@ -532,9 +532,11 @@ impl Session<'_> {
 
     /// A switch's first frame: the screen the last session left rebuilt
     /// whole — the banner on top, naming the new directory — rather than a
-    /// launch's rows added under it (AGENTS.md invariant 3).
+    /// launch's rows added under it (AGENTS.md invariant 3). It opens a
+    /// session as a launch does, so over an empty conversation its mascot
+    /// makes its entrance (`docs/screen/mascot-animation.md`).
     pub(crate) fn paint_landing(&mut self, toast: Option<(String, ToastKind)>) -> io::Result<()> {
-        self.greet_from_banner();
+        self.enter_from_banner();
         self.repaint_conversation()?;
         self.frame.schedule_frame();
         if let Some((text, kind)) = toast {

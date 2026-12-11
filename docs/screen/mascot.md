@@ -28,16 +28,23 @@ own accent → link gradient (`header_gradient_start()` →
 `header_gradient_end()` — the theme's, `docs/rendering/theme.md`), keyed by display
 column across the art block's width.
 
-Each mascot also **moves** — a repertoire of thirty moves and more: it
-blinks, glances, winks and stares, bounces and wiggles and peeks, and has
-moves of its own (the crest flares its frill, the sprout unfurls a leaf, the
-gem twinkles) — while the conversation under the banner is empty, and in the
-picker's preview. Over that empty conversation it also keeps the user
-company: it watches what is typed, naps when it is left alone, and starts
-awake at a key. The frames live beside the art (`app/mascot_motion.rs`),
-each the rest art with one part moved, or the whole of it moved half a
-cell, held to the same rules: the art's three rows, never wider than it,
-single-width glyphs. A new mascot's art should leave a half-row free under
+Each mascot also **moves** — a repertoire of forty moves or so (the gem's
+twenty-eight): it blinks, glances, winks and stares, bounces and wiggles
+and peeks, sneezes, and has moves of its own (the crest flares its frill,
+the sprout unfurls a leaf, the gem twinkles) — while the conversation under
+the banner is empty, and in the picker's preview. Once a round, about every
+three minutes, it makes each of its four to six **big moves**, on the
+scale of its entrance (the crest marches off and back, the gem shoots off
+as a star). On a launch it **arrives** first, each mascot its own
+way — the crest rolls in as an egg and bursts out of it, the bloom pops
+like popcorn, the sprout grows from a seed in a time-lapse, the twin comes
+up ears first, the skitterer glitches in, the gem falls like a star. Over
+that empty conversation it also keeps the user company: it watches what is
+typed, naps when it is left alone, and starts awake at a key. The frames
+live beside the art (`app/mascot_motion.rs`), each the rest art with one
+part moved, or the whole of it moved half a cell — an entrance's and a big
+move's aside — and all held to the same rules: the art's three rows, never
+wider than it, single-width glyphs. A new mascot's art should leave a half-row free under
 it or a half-column at its sides, or it will have nothing to bounce or lean
 into. The whole design is `docs/screen/mascot-animation.md`.
 
@@ -109,9 +116,10 @@ cwd, the version, the hint and the gradient all preview exactly. And it
 animation is in now (`header_lines_posed` over `App::mascot_pose_for`), so
 a mascot can be chosen for how it behaves, not only how it stands. It runs
 on a clock of its own, started by the frame that first shows a mascot
-under the highlight, so each one **greets** as the highlight lands on it —
-a light, the move its description names, a blink — and never moves in step
-with the banner above it (`docs/screen/mascot-animation.md`). A frame changes cells inside the art block and
+under the highlight, so each one **makes its entrance and greets** as the
+highlight lands on it — it arrives its own way, then a light, the move its
+description names, a blink — and never moves in step with the banner above
+it (`docs/screen/mascot-animation.md`). A frame changes cells inside the art block and
 nothing else, so the page holds still around it. Over it
 sits `/theme`'s caption: the mascot's name as a bold title (`Crest`) over
 its description in the frame's dim.
@@ -221,8 +229,8 @@ and closed the picker; the boundary (`tui::mascot::Session::select_mascot`):
    resize's repaint; a mid-turn switch keeps the in-flight partial through
    the standard rebuild path (invariant 3).
 4. **restarts the animation's clock**, so over an empty conversation the
-   mascot just chosen greets — the sweep of light, its own move, a blink
-   (`docs/screen/mascot-animation.md`).
+   mascot just chosen arrives — its entrance — and greets: the sweep of
+   light, its own move, a blink (`docs/screen/mascot-animation.md`).
 
 At startup `tui::bootstrap` seeds `App::mascot` from `mascot.json` before the
 first frame commits the header — the directory's own entry, or, launched in

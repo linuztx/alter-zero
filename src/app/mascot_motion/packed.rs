@@ -161,9 +161,12 @@ const fn band_of(code: u8) -> Option<ShineBand> {
     }
 }
 
+/// How many clips a nap is made of ([`Naps`]).
+const NAP_CLIPS: usize = 5;
+
 /// How many clips `motions` comes to, each listing counted: the greeting's
-/// three, every card's moves, the blink of its watch if it has one, and the
-/// nap's five.
+/// three, every card's moves, the big moves, the blink of its watch if it
+/// has one, the nap's five, and the entrance.
 const fn clip_count(motions: &Motions) -> usize {
     let mut count = motions.greeting.len();
     let mut kind = 0;
@@ -171,10 +174,11 @@ const fn clip_count(motions: &Motions) -> usize {
         count += motions.deck[kind].moves.len();
         kind += 1;
     }
+    count += motions.big_moves.len();
     if motions.watch_blink.is_some() {
         count += 1;
     }
-    count + 5
+    count + NAP_CLIPS + 1
 }
 
 /// Clip `id` of `motions`, in the order [`clip_count`] counts them — the
@@ -193,6 +197,10 @@ const fn clip_at(motions: &Motions, id: usize) -> &'static super::Clip {
         first += moves.len();
         kind += 1;
     }
+    if id < first + motions.big_moves.len() {
+        return motions.big_moves[id - first];
+    }
+    first += motions.big_moves.len();
     if let Some(blink) = motions.watch_blink {
         if id == first {
             return blink;
@@ -200,7 +208,14 @@ const fn clip_at(motions: &Motions, id: usize) -> &'static super::Clip {
         first += 1;
     }
     let nap = &motions.nap;
-    [nap.nod_off, nap.breath, nap.wake_up, nap.jolt, nap.caught][id - first]
+    [
+        nap.nod_off,
+        nap.breath,
+        nap.wake_up,
+        nap.jolt,
+        nap.caught,
+        motions.entrance,
+    ][id - first]
 }
 
 /// One mascot's tables folded, in arrays large enough for any of them: the
@@ -228,9 +243,11 @@ pub(super) struct Built {
 /// Fold `motions` — one mascot's tables as written — into integers.
 ///
 /// Clips are numbered in the order they are listed: the greeting's three,
-/// each card's moves in turn (so a card's are consecutive), the blink of
-/// its watch, the nap's five. A clip listed twice is two clips; a row of
-/// art is kept once however many stills are made of it.
+/// each card's moves in turn (so a card's are consecutive), the big moves,
+/// the blink of its watch, the nap's five, the entrance. A clip listed
+/// twice is two clips; a row of art is kept once however many stills are
+/// made of it. The deck's cards are followed by one of one copy for each
+/// big move.
 pub(super) const fn build(motions: &Motions) -> Built {
     let mut rows = Interner {
         seen: [""; MAX_ROWS],
@@ -278,7 +295,8 @@ pub(super) const fn build(motions: &Motions) -> Built {
         id += 1;
     }
 
-    assert!(motions.deck.len() <= DECK_KINDS, "a deck of too many kinds");
+    let kinds = motions.deck.len() + motions.big_moves.len();
+    assert!(kinds <= DECK_KINDS, "a deck of too many kinds");
     let mut cards = [PackedCard {
         copies: 0,
         moves: 0,
@@ -286,14 +304,20 @@ pub(super) const fn build(motions: &Motions) -> Built {
     }; DECK_KINDS];
     let mut first = motions.greeting.len();
     let mut kind = 0;
-    while kind < motions.deck.len() {
-        let card = motions.deck[kind];
+    while kind < kinds {
+        // A big move is a card of one copy, after the deck's.
+        let (copies, moves) = if kind < motions.deck.len() {
+            let card = motions.deck[kind];
+            (card.copies, card.moves.len())
+        } else {
+            (1, 1)
+        };
         cards[kind] = PackedCard {
-            copies: card.copies,
-            moves: card.moves.len() as u8,
+            copies,
+            moves: moves as u8,
             first: first as u8,
         };
-        first += card.moves.len();
+        first += moves;
         kind += 1;
     }
     let (watch_blink, nap) = if motions.watch_blink.is_some() {
@@ -336,7 +360,7 @@ pub(super) const fn build(motions: &Motions) -> Built {
         step_table,
         clip_table,
         cards,
-        kinds: motions.deck.len() as u8,
+        kinds: kinds as u8,
         rests: motions.rests,
         gaze,
         watch_blink,
@@ -425,6 +449,7 @@ pub(super) struct Packed<
     watch_blink: u8,
     /// The first of its nap's five clips: nodding off, a breath, waking,
     /// the start of one found asleep, the start of one caught nodding off.
+    /// Its entrance is the clip after them, the last.
     nap: u8,
 }
 
@@ -561,6 +586,12 @@ impl Table {
     /// no eyes to blink.
     pub(super) fn watch_blink(&self) -> Option<Reel> {
         (self.watch_blink != NO_CLIP).then(|| self.reel(usize::from(self.watch_blink)))
+    }
+
+    /// How it arrives on a banner that opens a session: the clip after
+    /// its nap's, the last of them.
+    pub(super) fn entrance(&self) -> Reel {
+        self.reel(usize::from(self.nap) + NAP_CLIPS)
     }
 
     /// How it naps.

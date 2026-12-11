@@ -3786,19 +3786,20 @@ pub(super) fn header_gradient_at(col: usize, total: usize) -> Color {
 // --- The mascot's sweep of light (docs/screen/mascot-animation.md): the status
 // verb's shimmer, sized for an art block nine columns wide. ---
 
-/// The sweep's half-width in columns: the band lights about five of the
-/// art's nine at its widest, so it reads as a glint crossing the mascot
-/// rather than the whole mascot flashing.
-pub(super) const MASCOT_SHINE_HALF_WIDTH: f32 = 2.5;
+/// The sweep's half-width in columns: the band lights five or six of the
+/// art's nine at its widest — three of them well past half its strength —
+/// so the eye follows a band across the mascot, where one that lit three
+/// lit too little to be seen, and never the whole mascot flashing.
+pub(super) const MASCOT_SHINE_HALF_WIDTH: f32 = 3.0;
 
 /// How many columns further along the sweep each art row sits than the row
 /// above it — the band's lean. Half a column a row draws it as a slanted
 /// streak, the way light catches a surface.
 pub(super) const MASCOT_SHINE_LEAN: f32 = 0.5;
 
-/// A glint's half-width in columns: the band lights two or three cells of
+/// A glint's half-width in columns: the band lights three or four cells of
 /// a row, a narrow catch of the light rather than the sweep's broad wash.
-pub(super) const MASCOT_GLINT_HALF_WIDTH: f32 = 1.5;
+pub(super) const MASCOT_GLINT_HALF_WIDTH: f32 = 2.0;
 
 /// A glint's lean — a column a row, steeper than the sweep's, so the quick
 /// streak reads as light glancing off the mascot.
@@ -3813,16 +3814,22 @@ pub(super) const MASCOT_GLITTER_DENSITY: f32 = 0.32;
 /// afterglow that lets a twinkle fade instead of snapping off.
 pub(super) const MASCOT_GLITTER_AFTERGLOW: f32 = 0.35;
 
-/// The crest's blend toward [`mascot_shine_color`] — a little under the
-/// verb's ([`SHIMMER_MAX_BLEND`]), since a solid block of near-white reads
-/// far louder than a letter of it.
-pub(super) const MASCOT_SHINE_MAX_BLEND: f32 = 0.8;
+/// The crest's blend toward [`mascot_shine_color`] — the verb's own
+/// ([`SHIMMER_MAX_BLEND`]). It was held a little under it while the light
+/// was the reply text's, as bright as the cyan it lit: a blend that could
+/// barely be seen. Toward the theme's `shine` a lit cell stands clear of
+/// its own colour, under every theme.
+pub(super) const MASCOT_SHINE_MAX_BLEND: f32 = SHIMMER_MAX_BLEND;
 
-/// What a sweep lifts the art toward, and what a spark beside it is drawn
-/// in: the shimmer's own highlight, so the banner's light and the status
-/// line's are one light under every theme.
+/// What the banner's light lifts the mascot toward — a sweep, a glint, a
+/// glow — and what a spark beside it is drawn in: the theme's `shine`, the
+/// brightest it can lay on its ink. The status verb's shimmer lifts toward
+/// the reply text, which is bright beside the dim of the line it rides
+/// in; beside the cyan the mascot wears that text is no brighter, and the
+/// light read as a change of hue nobody noticed
+/// (`docs/screen/mascot-animation.md` *Light*).
 pub(super) fn mascot_shine_color() -> Color {
-    shimmer_highlight()
+    palette().shine
 }
 
 /// The narrow badge's version, the hint's keys and a notice card's title —

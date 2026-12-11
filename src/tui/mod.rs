@@ -566,11 +566,14 @@ pub(crate) struct StatusClocks {
     /// mascot's animation clock (`App::set_mascot_clock`,
     /// `docs/screen/mascot-animation.md`). Its own reading rather than
     /// `loop_start`, which is taken before the session-start checkpoint and
-    /// can be seconds older: the mascot's greeting is scripted from the
-    /// moment the user can see it. Taken by `Session::greet_from_banner` —
-    /// at the first frame, on `/clear` and on a `/mascot` choice, so each
-    /// fresh banner greets — and never by a resize or a rewind, which only
-    /// redraw the banner already there and pick the animation up where it is.
+    /// can be seconds older: the mascot's entrance and greeting are scripted
+    /// from the moment the user can see them. Taken by
+    /// `Session::enter_from_banner` — at the first frame, a worktree
+    /// switch's and on a `/mascot` choice, so the mascot of a banner that
+    /// opens a session arrives — and by `Session::greet_from_banner` on
+    /// `/clear`, so its fresh banner greets; never by a resize or a rewind,
+    /// which only redraw the banner already there and pick the animation up
+    /// where it is.
     banner_start: Option<Instant>,
 }
 

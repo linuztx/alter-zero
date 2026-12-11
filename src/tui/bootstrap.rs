@@ -1322,11 +1322,11 @@ impl<'t> Session<'t> {
         // Over an empty conversation the banner stays repaintable where it
         // lands, so its mascot can move until the first cell is committed
         // under it (docs/screen/mascot-animation.md) — and its animation's clock
-        // starts with the frame that shows it.
+        // starts with the frame that shows it, its mascot arriving.
         if self.app.banner_is_live() {
             self.term.anchor_above(banner);
         }
-        self.greet_from_banner();
+        self.enter_from_banner();
         // A --continue/--resume load commits the loaded conversation under the
         // banner through the same pipeline (docs/cli/cli.md) — insert_before, never a
         // Purge: a fresh launch must not wipe the user's terminal scrollback (the

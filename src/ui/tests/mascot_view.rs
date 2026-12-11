@@ -778,7 +778,8 @@ fn a_tiny_terminal_keeps_the_mascot_search_line() {
 
 /// The picker open over mascots that animate, with the highlight on
 /// `selected` and that mascot's preview `at` milliseconds into its
-/// timeline — which starts with the frame that first shows it.
+/// entrance and the timeline after it — counted from the frame that first
+/// shows it.
 fn moving_app(at: u64, selected: usize) -> App {
     let mut app = open_app();
     app.seed_mascot_motion(0x5EED);
@@ -788,12 +789,18 @@ fn moving_app(at: u64, selected: usize) -> App {
     app
 }
 
-/// The first millisecond of the greeting at which `mascot`'s pose is off
-/// its rest art.
+/// How long a preview of `mascot` takes to show all of what it opens on:
+/// its entrance, and the greeting after it.
+fn opening_ms(mascot: Mascot) -> u64 {
+    mascot.entrance_ms() + crate::app::MASCOT_GREETING_MS
+}
+
+/// The first millisecond of its entrance or its greeting at which
+/// `mascot`'s preview shows art `wanted`.
 fn moves_at(mascot: Mascot, wanted: impl Fn(&[&str]) -> bool) -> u64 {
-    (0..crate::app::MASCOT_GREETING_MS)
-        .find(|&at| wanted(&mascot.pose(0x5EED, Duration::from_millis(at)).art))
-        .expect("the greeting shows it")
+    (0..opening_ms(mascot))
+        .find(|&at| wanted(&mascot.entering_pose(0x5EED, Duration::from_millis(at)).art))
+        .expect("the entrance or the greeting shows it")
 }
 
 #[test]
@@ -823,18 +830,26 @@ fn the_preview_shows_the_highlighted_mascot_moving() {
 fn a_moving_preview_never_moves_the_page() {
     // A frame changes cells inside the art block and nothing else: the page
     // keeps its height, every row its width, and every row outside the art
-    // its text — so the picker holds still around a mascot that does not.
+    // its text — so the picker holds still around a mascot that does not,
+    // through its entrance as through its greeting.
     for (selected, mascot) in Mascot::ALL.into_iter().enumerate() {
         for width in [WIDE, NARROW] {
             let mut still = open_app();
             select(&mut still, selected);
             let rest = texts(&still, width);
-            for at in (0..crate::app::MASCOT_GREETING_MS).step_by(20) {
+            for at in (0..opening_ms(mascot)).step_by(20) {
                 let page = texts(&moving_app(at, selected), width);
                 assert_eq!(page.len(), rest.len(), "{} at {at}ms", mascot.name());
                 let moved: Vec<usize> = (0..page.len()).filter(|&i| page[i] != rest[i]).collect();
+                // Inside the art's three rows, though not always side by
+                // side: the crest bursting out of its egg keeps its middle
+                // row.
+                let span = moved
+                    .first()
+                    .zip(moved.last())
+                    .map_or(0, |(first, last)| last - first + 1);
                 assert!(
-                    moved.len() <= 1,
+                    span <= mascot.art().len(),
                     "{} at {at}ms: rows {moved:?} moved",
                     mascot.name()
                 );

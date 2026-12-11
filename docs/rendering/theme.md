@@ -41,7 +41,7 @@ every other styling decision (`src/ui/palette.rs`), and the syntect half in
 `highlight::CodeTheme`, one variant per catalog entry, paired by position
 (`every_theme_pairs_its_chrome_with_its_own_code_theme` pins the pairing).
 
-## The palette: twenty roles
+## The palette: twenty-one roles
 
 A theme is a `Palette` — a table of colours by **role**. Every colour the
 chrome paints is one of these or derived from one:
@@ -64,6 +64,7 @@ chrome paints is one of these or derived from one:
 | `diff_add_bg` / `diff_del_bg` | an added / removed numbered row's ground |
 | `diff_add_mark_bg` / `diff_del_mark_bg` | the brighter marks under the characters that actually changed (`docs/rendering/inline-diff.md`); a changed run's ink is held to 3:1 against them, lifted toward `text` where the code theme's colour won't read |
 | `pulse_dim` | the bottom of the `pulse` spinner style's breath |
+| `shine` | the light that crosses the banner mascot — its sweep, a glint, a glow, a spark or mark beside it (`mascot_shine_color()`, `docs/screen/mascot-animation.md` *Light*): white over a dark ground (Gruvbox's `fg0`, Solarized's `base3`, where the theme has a warm white of its own), `text` on Latte, the terminal's own foreground under ANSI. Never the reply text on a dark theme: that is about as bright as the cyan the mascot wears, and a lit cell stood 1.05:1 against it |
 | `code` | the `highlight::CodeTheme` the code blocks and file cells are coloured with |
 
 The **derivations** are the accessor functions in `ui/theme.rs`
@@ -77,14 +78,17 @@ every page title and the status verb's resting colour
 (`status_verb_color()`) all read, `status_thinking_color()` is `purple`,
 `footer_model_color()` is `accent`, `footer_cwd_color()` `success` and
 `footer_branch_color()` `text_muted` (as `model_id_color()` is),
-`shimmer_highlight()` is `text`, `tool_pulse_bright()` is `dim`,
+`shimmer_highlight()` is `text`, `mascot_shine_color()` is `shine`,
+`tool_pulse_bright()` is `dim`,
 `toast_error_color()` is `error` mixed a third of the way to `dim`
 (`docs/screen/toast.md`), and so
 on): the roles are what `theme.rs` has always named, the palette is what
-each theme paints them with, so a new theme is one table of twenty
-values and nothing else. (There were twenty-one until the status verb left
-codex's grey for the page titles' gradient, `docs/screen/status-indicator.md`: its
-`shimmer_base` role had nothing left to paint.) The Catppuccin flavours take
+each theme paints them with, so a new theme is one table of twenty-one
+values and nothing else. (There were twenty-one once before, until the
+status verb left codex's grey for the page titles' gradient,
+`docs/screen/status-indicator.md`: its `shimmer_base` role had nothing left
+to paint. The twenty-first now is `shine`, the banner mascot's light, which
+had lifted the art toward `text` and could barely be seen doing it.) The Catppuccin flavours take
 the flavour's own roles (`text`/`subtext1` inks, `overlay1`/`overlay2` for the dim and the
 rules, `surface0`/`surface1` grounds, `sky` for the accent, `blue` for the
 link, `mauve` for the purple) and Catppuccin's own DiffAdd/DiffDelete rule
