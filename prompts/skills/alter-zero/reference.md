@@ -68,8 +68,8 @@ that starts with `!` runs a shell command.
 
 ## Permission modes
 
-The last word in the footer. Shift+Tab steps through them in this order, and
-`--permission-mode` sets one for a single run.
+The last word in the footer, after `⏵⏵` (`⏵⏵ auto`). Shift+Tab steps through
+them in this order, and `--permission-mode` sets one for a single run.
 
 | Mode | File changes | Shell commands | MCP tool calls |
 | --- | --- | --- | --- |

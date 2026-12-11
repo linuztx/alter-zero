@@ -38,7 +38,7 @@ expect_has "$pane" -F "tokens" "the live status line (token count) was not shown
 # over the workspace row, whose cwd varies by environment, so assert on the
 # model name at the inset and the mode flush at the workspace row's end.
 expect_has "$pane" -E "$FOOTER_RE" "the session footer's model row ('  dummy_model_name') is not shown under the input box"
-expect_has "$pane" -E "$(footer_mode_re manual)" "the session footer's workspace row ('  … manual' — the mode flush at the right edge) is not shown under the input box"
+expect_has "$pane" -E "$(footer_mode_re '⏵⏵ manual')" "the session footer's workspace row ('  … ⏵⏵ manual' — the mode flush at the right edge) is not shown under the input box"
 # The cursor stays visible ON THE PROMPT ROW while the reply streams (probed
 # live during Phase 1): the box keeps focus mid-turn so typing/queueing has a
 # blinking cursor, codex-style. Before the fix the cursor was hidden

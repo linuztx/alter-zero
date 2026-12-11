@@ -399,13 +399,15 @@ pub fn footer_workspace_line(app: &App, width: u16) -> Line<'static> {
     let branch = app.git_branch().filter(|branch| !branch.is_empty());
     let chain_cols = cols(&session.cwd)
         + branch.map_or(0, |branch| cols(FOOTER_BRANCH_SEPARATOR) + cols(branch));
-    // The mode's colour warms with what it runs unasked — manual dim, edit
-    // blue, auto amber, master red (`footer_mode_color`).
+    // `⏵⏵` and the mode's name, in a colour that warms with what the mode
+    // runs unasked — manual dim, edit blue, auto amber, master red
+    // (`footer_mode_color`). Pinned whole, mark and all.
     let mode = app.permission_mode().map(|mode| {
-        [vec![Span::styled(
-            mode.label().to_string(),
-            Style::new().fg(footer_mode_color(mode)),
-        )]]
+        let style = Style::new().fg(footer_mode_color(mode));
+        [vec![
+            Span::styled(format!("{FOOTER_MODE_MARK} "), style),
+            Span::styled(mode.label().to_string(), style),
+        ]]
     });
     let forms = mode.as_ref().map_or(&[][..], |forms| &forms[..]);
     let (form, budget) = pin(chain_cols, forms, width);

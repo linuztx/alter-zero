@@ -399,14 +399,16 @@ scope is the exact command.
 
 The session has a **permission posture**, `permission::PermissionMode`, pinned
 flush at the **right edge** of the footer's workspace row, under the gauge
-(`{cwd} ⎇ {branch}      auto` — its own zone, reserved off the left chain's
+(`{cwd} ⎇ {branch}   ⏵⏵ auto` — its own zone, reserved off the left chain's
 truncation budget so a long cwd's `…` cut can never eat it;
 `docs/screen/footer.md`) and **cycled** with **Shift+Tab** from the
 composer, one step per press in increasing autonomy. The label's colour
 warms the same way (`footer_mode_color`): `manual` dim with the rest of the
 row, `edit` blue, `auto` amber, and `master` red — Claude Code's
 bypass-permissions dress, so the one posture that asks nothing is the loudest
-thing on the row:
+thing on the row. Every mode, manual included, leads with `⏵⏵` in its own
+colour, the mark Claude Code puts before its permission modes, so the
+segment reads as the mode whichever it is:
 
 - **manual** — every `write`/`edit` and every `bash` command asks, as above.
   The most cautious posture, and the one a mode that can't be read degrades
@@ -1520,8 +1522,9 @@ explains itself with a toast instead of pretending to toggle anything, and
   reads `q/esc/ctrl+o to quit`, so what the row promises and what Esc does
   agree by construction.
 - `ui/tests/footer.rs` — the mode segment at the right edge of the footer's
-  workspace row (flush at the row's edge, in its four colours, the path and
-  branch truncating first at narrow widths; absent when no mode is injected).
+  workspace row (flush at the row's edge, in its four colours, `⏵⏵` before
+  every mode, the path and branch truncating first at narrow widths; absent
+  when no mode is injected).
 - `ui/tests/permission_view.rs` — a long remember rule wraps instead of
   hiding its tail (every token survives, continuations aligned and
   marker-free), a pathological one caps at `PERMISSION_OPTION_MAX_ROWS` with

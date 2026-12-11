@@ -33,14 +33,14 @@ launch -c "$W192" "$S192" 100 24 "env ALTER_ZERO_CONTEXT_WINDOW=100000 $APP_ABS"
 f192_start="$(wait_pane 5 "$S192" -E "$F192_MODEL")" || fail "the model row never showed the hollow gauge"
 dump "the footer at startup" "$f192_start"
 expect_has "$f192_start" -E "$F192_MODEL" "the model row does not end on the gauge's bar, counts and whole percent"
-expect_has "$f192_start" -E '^  ~/repo ⎇ main +manual$' "the workspace row does not read '~/repo ⎇ main' with the mode last"
+expect_has "$f192_start" -E '^  ~/repo ⎇ main +⏵⏵ manual$' "the workspace row does not read '~/repo ⎇ main' with the mode last, behind its ⏵⏵"
 f192_model_at="$(printf '%s\n' "$f192_start" | grep -nE "$F192_MODEL" | tail -1 | cut -d: -f1)"
 expect_eq "$(printf '%s\n' "$f192_start" | sed -n "$((f192_model_at - 1))p" | grep -cE '^(─)+$')" 1 "the box's bottom rule is not right above the model row"
-expect_eq "$(printf '%s\n' "$f192_start" | sed -n "$((f192_model_at + 1))p" | grep -cE '^  ~/repo ⎇ main +manual$')" 1 "the workspace row is not right under the model row"
+expect_eq "$(printf '%s\n' "$f192_start" | sed -n "$((f192_model_at + 1))p" | grep -cE '^  ~/repo ⎇ main +⏵⏵ manual$')" 1 "the workspace row is not right under the model row"
 
 # 2. A `!` command moves the branch; the row follows as it settles.
 submit "$S192" "!git checkout -b feat/smoke-192"
-f192_moved="$(wait_pane 10 "$S192" -E '^  ~/repo ⎇ feat/smoke-192 +manual$')" ||
+f192_moved="$(wait_pane 10 "$S192" -E '^  ~/repo ⎇ feat/smoke-192 +⏵⏵ manual$')" ||
 	fail "the workspace row did not follow the branch the ! command checked out"
 dump "after !git checkout -b" "$f192_moved"
 expect_lacks "$f192_moved" -E '⎇ main' "the old branch is still named"
@@ -50,7 +50,7 @@ printf '%s\n' "8d2f0c4e9a1b7c3d5e6f708192a3b4c5d6e7f809" >"$W192/.git/HEAD"
 submit "$S192" "$USER_MSG"
 f192_detached="$(wait_summaries 20 "$S192" 1)" || fail "the turn never settled"
 dump "after a turn on a detached HEAD" "$f192_detached"
-expect_has "$f192_detached" -E '^  ~/repo +manual$' "a detached HEAD still shows a branch, or a dangling mark"
+expect_has "$f192_detached" -E '^  ~/repo +⏵⏵ manual$' "a detached HEAD still shows a branch, or a dangling mark"
 expect_lacks "$f192_detached" -F "⎇" "the mark stayed with no branch after it"
 expect_has "$f192_detached" -E '^  dummy_model_name +▰▱▱▱▱▱▱▱ [0-9.]+k?/100k \((<1|[0-9]+)%\)$' "the turn's context did not fill the gauge's first cell"
 

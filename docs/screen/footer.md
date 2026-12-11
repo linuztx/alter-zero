@@ -8,7 +8,7 @@ directly below the input box's bottom rule, giving ambient session context —
 ❯
 ─────────────────────────────────────────────────────────────────────────────────
   gpt-6.1-terra low fast · 1 shell                       ▰▱▱▱▱▱▱▱ 4.75k/475k (1%)
-  ~/Codes/rust/alter-zero ⎇ feat/two-row-footer                            master
+  ~/Codes/rust/alter-zero ⎇ feat/two-row-footer                         ⏵⏵ master
 ```
 
 — the **model row** names what the session talks to: the model, its
@@ -18,10 +18,10 @@ window is beside the counts and the percent. The **workspace row** under it
 names where the work happens: the working directory, the git branch checked
 out there, and pinned under the gauge the session's **permission mode**
 (`auto` until a project saves another, the posture Shift+Tab cycles —
-`docs/tools/permissions.md`; hidden when permissions are disabled). The right
-column pairs the two states a glance looks for: how full, and how much runs
-unasked. See `docs/architecture/design.md` for where this sits in the runtime
-model.
+`docs/tools/permissions.md`; hidden when permissions are disabled), behind
+`⏵⏵`. The right column pairs the two states a glance looks for: how full,
+and how much runs unasked. See `docs/architecture/design.md` for where this
+sits in the runtime model.
 
 ## What codex does (findings)
 
@@ -190,7 +190,13 @@ takes the widest form beside which the chain fits whole.
 - The **permission mode** (`auto`/`manual`/`edit`/`master` —
   `App::permission_mode`, injected by the boundary and `None` while
   permissions are disabled, which drops it; `docs/tools/permissions.md`) is
-  pinned flush at the right edge, under the gauge.
+  pinned flush at the right edge, under the gauge, behind
+  `FOOTER_MODE_MARK` (`⏵⏵ auto`, `⏵⏵ manual`): the mark Claude Code puts
+  before its own modes (`⏵⏵ accept edits on`). It says what follows is the
+  permission mode, as ` ⎇ ` says a branch follows, so every mode wears it,
+  manual included, and the colour says how much runs unasked. The mark is
+  part of what is pinned: it is never shed or cut, and the path and branch
+  give way to it like the name.
 
 ### The branch
 
@@ -245,8 +251,9 @@ the banner does (`docs/rendering/theme.md`). Colour marks what the rows
   `auto` (the classifier approves commands) the caution amber; and `master`,
   which asks nothing, the error red (Claude Code's bypass-permissions dress).
   Four hues every theme paints apart, so the posture reads at a glance and
-  the riskiest one is the loudest. The alternatives were mocked first and
-  lost on the same rows' own colours: a purple `edit` (Claude Code's
+  the riskiest one is the loudest. The `⏵⏵` before the name wears the
+  mode's colour too. The alternatives were mocked first and lost on the
+  same rows' own colours: a purple `edit` (Claude Code's
   accept-edits colour) repeats the thinking mode's purple, a cyan one the
   model's accent, and a green one the path's.
 - the ` · ` and ` ⎇ ` separators, the bar's hollow cells, the `…` cut and an
@@ -309,7 +316,8 @@ accounts for both rows.
   the workspace row's cwd in green, the branch after it in its own ink apart
   from everything else on the row in every theme, no mark without a branch,
   the path and branch sharing a narrow row; the mode pinned at the workspace
-  row's right edge, whole beside a long path or branch, in its four colours;
+  row's right edge, whole beside a long path or branch, in its four colours,
+  `⏵⏵` before every mode, manual included, in the mode's colour;
   a ↓-focused shell count lights up on cyan while every other segment keeps
   its text and its own styling; inside an agent session view the gauge is
   the viewed agent's own context and a pinned model is named without the

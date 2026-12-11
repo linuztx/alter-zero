@@ -29,7 +29,7 @@ under it:
 ❯
 ──────────────────────────────────────────────────────────────
   dummy_model_name
-  ~/projects/my-app ⎇ main                                auto
+  ~/projects/my-app ⎇ main                             ⏵⏵ auto
 ```
 
 The footer has two rows. The top one names the model and, once its context

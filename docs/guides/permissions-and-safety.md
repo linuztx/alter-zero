@@ -8,8 +8,9 @@ sees, and undoing file changes with checkpoints.
 
 ## Choose a permission mode
 
-The mode is the last word in the footer. **Shift+Tab** steps through the four
-modes in this order: `manual` → `edit` → `auto` → `master`.
+The mode is the last word in the footer, after `⏵⏵` (`⏵⏵ auto`).
+**Shift+Tab** steps through the four modes in this order: `manual` → `edit`
+→ `auto` → `master`.
 
 | Mode | File changes | Shell commands | MCP tool calls |
 | --- | --- | --- | --- |

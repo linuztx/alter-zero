@@ -31,7 +31,7 @@ APP64_EDIT="env ALTER_ZERO_PERMISSION_MODE=edit $ENV64 $BIN"
 launch "$S64" 100 44 "$APP64"
 start_pane="$(pane "$S64")"
 dump "captured pane (a fresh session, no key pressed)" "$start_pane"
-expect_has "$start_pane" -E "$(footer_mode_re auto)" "a session with no saved mode and no seed did not start in auto, the default"
+expect_has "$start_pane" -E "$(footer_mode_re '⏵⏵ auto')" "a session with no saved mode and no seed did not start in auto, the default, behind its ⏵⏵"
 
 submit "$S64" "auto permission demo"
 auto_done="$(wait_pane 15 "$S64" -F "the delete was blocked")" ||
@@ -55,6 +55,7 @@ keys "$S64" BTab
 master_footer="$(wait_pane 5 "$S64" -E "master\s*$")" ||
 	fail "one Shift+Tab step from auto did not land the footer on master"
 expect_has "$master_footer" -F "Mode: master" "the master toast is missing"
+expect_has "$master_footer" -E "$(footer_mode_re '⏵⏵ master')" "master does not lead with the mode mark"
 wait_file 5 "$PERMS64" -F '"mode": "master"' ||
 	fail "the master mode did not persist to permissions.json"
 submit "$S64" "auto permission demo again"
@@ -64,8 +65,10 @@ dump "captured pane (master — everything ran silently)" "$master_done"
 
 # A second step: master → manual, which is written out explicitly.
 keys "$S64" BTab
-wait_for 5 "$S64" -E "manual\s*$" ||
+manual_pane="$(wait_pane 5 "$S64" -E "manual\s*$")" ||
 	fail "a second Shift+Tab step did not land the footer on manual"
+# Manual, the mode that asks before everything, wears the mark too.
+expect_has "$manual_pane" -E "$(footer_mode_re '⏵⏵ manual')" "manual does not lead with the mode mark"
 wait_file 5 "$PERMS64" -F '"mode": "manual"' ||
 	fail "manual was not written to permissions.json — absent means auto now, so it would read back as auto"
 modes_scroll="$(pane "$S64" -S -400)"
@@ -88,7 +91,7 @@ wait_gone 10 "$S64" || fail "the relaunched app did not quit on Ctrl+C"
 # A seeded run: the seed outranks the saved manual for this launch alone.
 launch "$S64" 100 44 "$APP64_EDIT"
 seeded_pane="$(pane "$S64")"
-expect_has "$seeded_pane" -E "$(footer_mode_re edit)" "ALTER_ZERO_PERMISSION_MODE=edit did not seed the run over the saved manual"
+expect_has "$seeded_pane" -E "$(footer_mode_re '⏵⏵ edit')" "ALTER_ZERO_PERMISSION_MODE=edit did not seed the run over the saved manual"
 # Edit mode covers file changes, not commands, so the demo's listing asks
 # (the read-only fast path is auto mode's alone): option 2 saves a rule while
 # the gate's live mode is the seed. The test run asks next and is allowed

@@ -692,7 +692,8 @@ FOOTER_RE='^  dummy_model_name( |$)'
 # right, or nothing. A page that names the model on its own row
 # (`stub-model · ≈12k of 200k tokens`) goes on with ` · `, so it never matches.
 footer_model_re() { printf '^  %s( {2,}|$)' "$1"; }
-# footer_mode_re MODE — the workspace row ending on MODE.
+# footer_mode_re MODE — the workspace row ending on MODE. Every mode leads
+# with `⏵⏵`, which `.*` takes in; pass `'⏵⏵ auto'` to require it.
 footer_mode_re() { printf '^  (~|/|…).* %s$' "$1"; }
 # footer_end CAPTURE — the line number of the footer's LAST row (the workspace
 # row, right under the last model row) in CAPTURE; empty when none shows. The

@@ -3622,6 +3622,13 @@ pub(super) fn footer_mode_color(mode: crate::permission::PermissionMode) -> Colo
     }
 }
 
+/// Before the permission mode's name — `⏵⏵ auto` — in the mode's own colour,
+/// one space between: what follows is the permission mode, as what follows
+/// [`FOOTER_BRANCH_SEPARATOR`] is a branch. The mark Claude Code puts before
+/// its own modes (`⏵⏵ accept edits on`), worn by every mode here, manual
+/// included, so the segment reads as the mode whichever it is.
+pub(super) const FOOTER_MODE_MARK: &str = "⏵⏵";
+
 /// The least gap kept between a footer row's left chain and what is pinned
 /// at its right edge — the gauge, the permission mode. The pinned segment's
 /// reservation is its own columns plus this, so the left content's `…` cut

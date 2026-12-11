@@ -9,11 +9,11 @@ use crate::ui::layout::strip_rows;
 use crate::ui::palette::{palette, with_theme};
 use crate::ui::theme::{
     FOOTER_BRANCH_SEPARATOR, FOOTER_GAUGE_CELLS, FOOTER_GAUGE_EMPTY, FOOTER_GAUGE_FILLED,
-    FOOTER_INDENT, FOOTER_ROWS, SEARCH_PROMPT, context_usage_full_color, context_usage_warn_color,
-    error_color, footer_branch_color, footer_color, footer_cwd_color, footer_focus_bg,
-    footer_focus_fg, footer_gauge_fill_color, footer_mode_color, footer_model_color,
-    footer_qualifier_color, search_query_color, shell_mode_color, status_thinking_color,
-    toast_color, toast_error_color,
+    FOOTER_INDENT, FOOTER_MODE_MARK, FOOTER_ROWS, SEARCH_PROMPT, context_usage_full_color,
+    context_usage_warn_color, error_color, footer_branch_color, footer_color, footer_cwd_color,
+    footer_focus_bg, footer_focus_fg, footer_gauge_fill_color, footer_mode_color,
+    footer_model_color, footer_qualifier_color, search_query_color, shell_mode_color,
+    status_thinking_color, toast_color, toast_error_color,
 };
 use crate::ui::wrap::cols;
 
@@ -160,6 +160,41 @@ fn each_permission_mode_warms_with_what_it_runs_unasked() {
 }
 
 #[test]
+fn every_permission_mode_leads_with_the_mode_mark() {
+    // `⏵⏵` says a permission mode follows, as ` ⎇ ` says a branch does: every
+    // mode leads with it, manual included, one space before the name and in
+    // the mode's own colour, so the segment reads as the mode whichever it
+    // is, and the colour says how much runs unasked.
+    use crate::permission::PermissionMode;
+    assert_eq!(FOOTER_MODE_MARK, "⏵⏵");
+    assert_eq!(cols(FOOTER_MODE_MARK), 2, "a column a triangle");
+    let mut app = with_session();
+    for mode in [
+        PermissionMode::Manual,
+        PermissionMode::Edit,
+        PermissionMode::Auto,
+        PermissionMode::Master,
+    ] {
+        app.set_permission_mode(Some(mode));
+        let line = footer_workspace_line(&app, 60);
+        let text = plain(&line);
+        let pinned = format!("  {FOOTER_MODE_MARK} {}", mode.label());
+        assert!(text.ends_with(&pinned), "{mode:?}: {text}");
+        assert_eq!(cols(&text), 60, "flush at the right edge: {text:?}");
+        let mark = line
+            .spans
+            .iter()
+            .find(|span| span.content.contains(FOOTER_MODE_MARK))
+            .unwrap_or_else(|| panic!("{mode:?}: the mark's span in {line:?}"));
+        assert_eq!(
+            mark.style.fg,
+            Some(footer_mode_color(mode)),
+            "{mode:?}: the mark wears the mode's colour"
+        );
+    }
+}
+
+#[test]
 fn a_narrow_footer_truncates_the_left_content_never_the_mode() {
     // The reservation comes off the left chain's budget, so the cwd gets the
     // `…` cut — from its start, like every path, keeping the directory the
@@ -173,7 +208,10 @@ fn a_narrow_footer_truncates_the_left_content_never_the_mode() {
     app.set_permission_mode(Some(crate::permission::PermissionMode::Edit));
     let text = plain(&footer_workspace_line(&app, 30));
     assert_eq!(cols(&text), 30, "{text:?}");
-    assert!(text.ends_with("  edit"), "the mode survives whole: {text}");
+    assert!(
+        text.ends_with(&format!("  {FOOTER_MODE_MARK} edit")),
+        "the mode survives whole, its mark too: {text}"
+    );
     assert!(
         text.starts_with("  …") && text.contains("working/directory"),
         "the path gave way from its start: {text}"
@@ -242,8 +280,8 @@ fn the_mode_stays_whole_beside_a_branch_too_long_for_the_row() {
     let text = plain(&footer_workspace_line(&app, 50));
     assert_eq!(cols(&text), 50, "{text:?}");
     assert!(
-        text.ends_with("  master"),
-        "the mode survives whole: {text}"
+        text.ends_with(&format!("  {FOOTER_MODE_MARK} master")),
+        "the mode survives whole, its mark too: {text}"
     );
     assert!(
         text.starts_with("  ~/alter-zero ⎇ feature/"),
