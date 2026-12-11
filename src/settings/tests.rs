@@ -112,6 +112,90 @@ fn the_mcp_row_follows_hooks_and_skills() {
 }
 
 #[test]
+fn the_tool_search_row_closes_the_extension_switches_and_cycles_auto_on_off() {
+    // docs/tools/tool-search.md *When tools defer*: whether the MCP row's
+    // servers send their schemas with every request, read after the
+    // switches that decide which tools there are.
+    let at = |key| SettingKey::ALL.iter().position(|k| *k == key).unwrap();
+    assert_eq!(at(SettingKey::ToolSearch), at(SettingKey::ImageGen) + 1);
+    assert_eq!(SettingKey::ToolSearch.label(), "Tool search");
+    let s = SessionSettings::default();
+    assert_eq!(s.tool_search, ToolSearchMode::Auto);
+    assert_eq!(
+        cycle_values(s, SettingKey::ToolSearch, 3),
+        ["auto", "on", "off", "auto"]
+    );
+}
+
+#[test]
+fn a_tool_search_row_with_no_mcp_server_is_unavailable_and_keeps_its_value() {
+    // Nothing to defer, with no server and a model that loads no tool
+    // itself: the MCP row's rule. With Tools off it stays available, as
+    // Skills and Image generation do — nothing is offered, and its value
+    // waits for Tools to come back.
+    let mut s = SessionSettings {
+        tool_search: ToolSearchMode::On,
+        ..SessionSettings::default()
+    };
+    s.availability.mcp = false;
+    s.availability.native_tools = false;
+    assert!(!s.is_available(SettingKey::ToolSearch, MANUAL));
+    assert_eq!(
+        s.value_text(SettingKey::ToolSearch, MANUAL),
+        format!("on{UNAVAILABLE_SUFFIX}")
+    );
+    assert!(!s.cycle(SettingKey::ToolSearch), "unavailable rows refuse");
+    assert_eq!(
+        s.tool_search,
+        ToolSearchMode::On,
+        "…and leave the value alone"
+    );
+    let mut s = SessionSettings {
+        tools: false,
+        ..SessionSettings::default()
+    };
+    assert!(s.is_available(SettingKey::ToolSearch, MANUAL));
+    assert!(s.cycle(SettingKey::ToolSearch));
+}
+
+#[test]
+fn a_tool_search_row_is_available_with_no_mcp_server_where_the_model_loads_tools_itself() {
+    // docs/tools/tool-search.md *Built-in tools*: there the companions
+    // defer, so the row has something to decide without a server.
+    let mut s = SessionSettings::default();
+    s.availability.mcp = false;
+    s.availability.native_tools = true;
+    assert!(s.is_available(SettingKey::ToolSearch, MANUAL));
+    assert!(s.cycle(SettingKey::ToolSearch));
+    assert_eq!(s.tool_search, ToolSearchMode::On);
+}
+
+#[test]
+fn an_env_seeded_tool_search_is_saved_by_name_only_once_its_row_is_cycled() {
+    // `ALTER_ZERO_TOOL_SEARCH=off` rides the live blob for one run: cycling
+    // another row must not write it, cycling this one does.
+    let live = SessionSettings {
+        tool_search: ToolSearchMode::Off,
+        ..SessionSettings::default()
+    };
+    let json = live.to_json();
+    assert!(json.contains(r#""tool_search": "off""#), "{json}");
+    assert_eq!(
+        SessionSettings::parse(&json).tool_search,
+        ToolSearchMode::Off
+    );
+    let mut file = SettingsFile::default();
+    file.record_value("/a", SettingKey::ErrorRetry, &live);
+    assert_eq!(
+        file.settings_for("/a").tool_search,
+        ToolSearchMode::Auto,
+        "the override did not stick"
+    );
+    file.record_value("/a", SettingKey::ToolSearch, &live);
+    assert_eq!(file.settings_for("/a").tool_search, ToolSearchMode::Off);
+}
+
+#[test]
 fn an_mcp_row_with_no_servers_is_unavailable_and_keeps_its_preference() {
     // No server declared anywhere: nothing to connect, so the row says so
     // rather than offering a toggle that can never do anything — the Hooks
@@ -354,6 +438,7 @@ fn an_unavailable_checkpoint_row_shows_its_effective_value_not_the_stored_one() 
             hooks: true,
             skills: true,
             mcp: true,
+            native_tools: true,
             imagegen: true,
             images: true,
             telemetry: true,
@@ -379,6 +464,7 @@ fn an_unavailable_setting_says_so_and_refuses_to_cycle() {
             hooks: true,
             skills: true,
             mcp: true,
+            native_tools: true,
             imagegen: true,
             images: true,
             telemetry: true,
@@ -509,6 +595,7 @@ fn availability_is_never_persisted() {
             hooks: true,
             skills: true,
             mcp: true,
+            native_tools: true,
             imagegen: true,
             images: true,
             telemetry: true,
@@ -537,6 +624,7 @@ fn skills_are_not_offered_with_tools_off() {
             hooks: true,
             skills: true,
             mcp: true,
+            native_tools: true,
             imagegen: true,
             images: true,
             telemetry: true,

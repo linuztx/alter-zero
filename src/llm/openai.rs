@@ -3,10 +3,14 @@
 //! Talks to anything accepting the `/chat/completions` shape (OpenAI, OpenRouter,
 //! Groq, Together, Sambanova, Ollama, …). The endpoint/payload builders and the
 //! SSE frame parse are pure and unit-tested; [`OpenAiClient::stream_chat`] is the
-//! boundary that opens the blocking request and drains it. See `docs/llm/llm.md`.
+//! boundary that opens the blocking request and drains it. See `docs/llm/llm.md`,
+//! and `docs/tools/tool-search.md` *When a wire refuses* for the request a
+//! wire refused for its tool search, sent again one step down.
 
 use std::borrow::Cow;
 use std::io::Read;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::Duration;
 
@@ -16,6 +20,7 @@ use serde_json::json;
 use super::body::{BodyReader, BodySource, streamed_request};
 use super::config::ModelConfig;
 use super::thinking::ThinkingSplitter;
+use super::tool_search::{self, NativeLevel, NativeLevels, NativeRender, NativeWire};
 use super::tools::ToolCallRequest;
 use super::{ChatMessage, LlmError, Result};
 use crate::stream::{CancelToken, TokenUsage, ToolCallFragment};
@@ -46,6 +51,9 @@ pub(crate) const NET_OP_TIMEOUT: Duration = Duration::from_secs(120);
 /// transport channel is quiet — the Esc-interrupt/quit acknowledgement
 /// latency, matching `retry::sleep_cancellable`'s slice.
 const CANCEL_POLL_INTERVAL: Duration = Duration::from_millis(50);
+
+/// The base a config with none talks to: OpenAI itself.
+pub(crate) const DEFAULT_API_BASE: &str = "https://api.openai.com/v1";
 
 /// A split delta surfaced to the caller each SSE frame: the visible response
 /// text and the (hidden) reasoning text, already peeled apart by the
@@ -137,15 +145,37 @@ pub struct OpenAiClient {
     /// Every request is one the app makes on its own, beside the user's
     /// message rather than for it ([`OpenAiClient::as_side_request`]).
     side_request: bool,
+    /// The tools the session defers ([`OpenAiClient::with_deferred`]): sent
+    /// for the provider to load where the wire does that itself; where it
+    /// doesn't, the companions among them ride whole
+    /// ([`offered_tools`](Self::offered_tools)) and the rest are sent nowhere
+    /// (`docs/tools/tool-search.md`).
+    deferred: Arc<tool_search::Catalog>,
+    /// Whether the wire, the host and the model load deferred tools
+    /// themselves ([`tool_search::native_wire`]), fixed by the config.
+    native_wire: Option<NativeWire>,
+    /// How far down this provider's refusals have stepped native loading — a
+    /// [`NativeLevel`], shared by every clone (a turn's, a fork's), so a
+    /// refusal is paid once a session, not once a request.
+    native_level: Arc<AtomicU8>,
+    /// Where that level comes from: the session's levels, by provider and
+    /// model ([`OpenAiClient::with_native_levels`]), or this client's own.
+    native_levels: NativeLevels,
 }
 
 impl OpenAiClient {
     #[must_use]
     pub fn new(cfg: ModelConfig) -> Self {
+        let native_wire = tool_search::native_wire(&cfg);
+        let native_levels = NativeLevels::default();
         Self {
+            native_level: native_levels.level_for(&cfg),
             cfg,
             tools: Vec::new(),
             side_request: false,
+            deferred: Arc::default(),
+            native_wire,
+            native_levels,
         }
     }
 
@@ -177,6 +207,120 @@ impl OpenAiClient {
         self
     }
 
+    /// The tools the session defers. Where the wire loads deferred tools
+    /// itself, a request that offers `toolsearch` sends them for the
+    /// provider to load, and the model calls them by name; on every other
+    /// wire they stay behind the catalog and `toolcall`
+    /// (`docs/tools/tool-search.md` *Per wire*).
+    #[must_use]
+    pub fn with_deferred(mut self, deferred: Arc<tool_search::Catalog>) -> Self {
+        self.deferred = deferred;
+        self
+    }
+
+    /// Share the session's native levels: a client built for a provider and
+    /// model a refusal already stepped down starts at that step.
+    #[must_use]
+    pub fn with_native_levels(mut self, levels: &NativeLevels) -> Self {
+        self.native_levels = levels.clone();
+        self.native_level = levels.level_for(&self.cfg);
+        self
+    }
+
+    /// Load deferred tools natively (or not) whatever the host — for a
+    /// stand-in provider on `localhost`.
+    #[cfg(test)]
+    pub(crate) fn with_native_wire(mut self, wire: Option<NativeWire>) -> Self {
+        self.native_wire = wire;
+        self
+    }
+
+    /// Whether a request on `model`, this client's own when `None`, loads a
+    /// deferred tool itself, and on which wire: what decides whether the
+    /// companions defer (`docs/tools/tool-search.md` *Built-in tools*). A
+    /// model switch makes the same guess [`with_model`](Self::with_model)
+    /// does.
+    #[must_use]
+    pub fn native_wire_for(&self, model: Option<&str>) -> Option<NativeWire> {
+        let Some(model) = model else {
+            return self.native_wire;
+        };
+        let mut cfg = self.cfg.clone();
+        cfg.model = model.to_string();
+        tool_search::native_wire(&cfg)
+    }
+
+    /// How far down refusals have stepped this provider's native loading.
+    pub(crate) fn native_level(&self) -> NativeLevel {
+        NativeLevel::from(self.native_level.load(Ordering::Relaxed))
+    }
+
+    /// Whether a request on `model`, this client's own when `None`, loads the
+    /// built-in companions natively: a wire that loads a tool itself, at a
+    /// level no refusal has stepped below `Full`. Where it doesn't, they
+    /// ride every request whole (`docs/tools/tool-search.md` *When a wire
+    /// refuses*).
+    pub(crate) fn loads_companions_natively(&self, model: Option<&str>) -> bool {
+        if self.native_wire_for(model).is_none() {
+            return false;
+        }
+        let level = match model {
+            None => self.native_level(),
+            Some(model) => {
+                let mut cfg = self.cfg.clone();
+                cfg.model = model.to_string();
+                NativeLevel::from(self.native_levels.level_for(&cfg).load(Ordering::Relaxed))
+            }
+        };
+        level == NativeLevel::Full
+    }
+
+    /// A request's native rendering at `level`: `None` keeps the generic way —
+    /// a wire, host or model that loads nothing itself, a request offering
+    /// no search (a summary's), nothing deferred, or a provider refusals
+    /// stepped down to it.
+    fn native_render(&self, messages: &[ChatMessage], level: NativeLevel) -> Option<NativeRender> {
+        self.native_wire?;
+        if !self.searches() {
+            return None;
+        }
+        NativeRender::derive(messages, &self.deferred, level)
+    }
+
+    /// Whether this client's requests offer `toolsearch`, the only way into
+    /// its catalog: a summary's request offers no tools at all.
+    fn searches(&self) -> bool {
+        self.offers(tool_search::TOOL_SEARCH_TOOL_NAME)
+    }
+
+    /// Whether this client's own tools include `name`.
+    fn offers(&self, name: &str) -> bool {
+        self.tools
+            .iter()
+            .any(|spec| tool_search::spec_name(spec) == Some(name))
+    }
+
+    /// The tools a request offers: the client's own, then, unless `native`
+    /// loads them, the deferred companions whole — a request one step down,
+    /// or a client switched to a model that loads nothing itself, still
+    /// needs them callable (`docs/tools/tool-search.md` *When a wire
+    /// refuses*). Only the two wires that load natively ever have one
+    /// deferred.
+    fn offered_tools(&self, native: Option<&NativeRender>) -> Vec<serde_json::Value> {
+        let mut tools = self.tools.clone();
+        if native.is_some_and(|native| native.companions_defer) || !self.searches() {
+            return tools;
+        }
+        tools.extend(
+            self.deferred
+                .tools()
+                .iter()
+                .filter(|tool| tool_search::is_companion(&tool.name))
+                .map(|tool| tool.spec.clone()),
+        );
+        tools
+    }
+
     /// Point this client at a different **model** on the same provider — an
     /// agent definition's `model:` (`docs/agents/subagents.md`).
     ///
@@ -193,6 +337,9 @@ impl OpenAiClient {
         self.cfg.thinking = None;
         self.cfg.vision = None;
         self.cfg.service_tier = None;
+        // Native loading is the model's too, and so is a refusal of it.
+        self.native_wire = tool_search::native_wire(&self.cfg);
+        self.native_level = self.native_levels.level_for(&self.cfg);
         self
     }
 
@@ -211,7 +358,7 @@ impl OpenAiClient {
             .filter(|b| !b.is_empty())
             .unwrap_or(&self.cfg.api_base);
         if base.is_empty() {
-            "https://api.openai.com/v1".to_string()
+            DEFAULT_API_BASE.to_string()
         } else {
             base.trim_end_matches('/').to_string()
         }
@@ -417,32 +564,49 @@ impl OpenAiClient {
     /// # Errors
     /// A message that can't be serialized — which no [`ChatMessage`] is.
     pub fn request_stream(&self, messages: Vec<ChatMessage>) -> Result<(BodyReader, u64)> {
-        self.request_body(messages, None)
+        let native = self.native_render(&messages, self.native_level());
+        self.request_body(messages, None, native)
     }
 
     /// [`request_stream`](Self::request_stream) with what the credential
-    /// adds to the body: the Cloud Code project a Google Antigravity sign-in
-    /// bills to (`docs/providers/antigravity.md`) — the one wire whose request names
-    /// the account it is made on. Every other wire ignores it.
+    /// adds to the body — the Cloud Code project a Google Antigravity sign-in
+    /// bills to (`docs/providers/antigravity.md`), the one wire whose request
+    /// names the account it is made on — and the tool search rendering it is
+    /// sent at (`docs/tools/tool-search.md` *Per wire*), which only the
+    /// Responses and Messages wires take.
     fn request_body(
         &self,
-        messages: Vec<ChatMessage>,
+        mut messages: Vec<ChatMessage>,
         project: Option<&str>,
+        native: Option<NativeRender>,
     ) -> Result<(BodyReader, u64)> {
+        // Calls made through `toolcall` go as the calls they wrap once the
+        // request offers it no more; a native request offers it while the
+        // conversation holds one (`docs/tools/tool-search.md` *Permissions,
+        // hooks and the record*).
+        if native.is_none() && !self.offers(tool_search::TOOL_CALL_TOOL_NAME) {
+            tool_search::unwrap_held_calls(&mut messages);
+        }
         match self.cfg.wire_api {
             super::WireApi::Chat => {
                 streamed_request(self.chat_request(Cow::Owned(messages)).into_owned())
             }
-            super::WireApi::Responses => streamed_request(super::responses::RequestSource::new(
-                self.cfg.clone(),
-                self.tools.clone(),
-                messages,
-            )),
-            super::WireApi::Anthropic => streamed_request(super::anthropic::RequestSource::new(
-                self.cfg.clone(),
-                self.tools.clone(),
-                messages,
-            )),
+            super::WireApi::Responses => streamed_request(
+                super::responses::RequestSource::new(
+                    self.cfg.clone(),
+                    self.offered_tools(native.as_ref()),
+                    messages,
+                )
+                .with_native(native),
+            ),
+            super::WireApi::Anthropic => streamed_request(
+                super::anthropic::RequestSource::new(
+                    self.cfg.clone(),
+                    self.offered_tools(native.as_ref()),
+                    messages,
+                )
+                .with_native(native),
+            ),
             super::WireApi::Ollama => streamed_request(super::ollama::RequestSource::new(
                 self.cfg.clone(),
                 self.tools.clone(),
@@ -541,7 +705,7 @@ impl OpenAiClient {
         &self,
         messages: Vec<ChatMessage>,
         cancel: &CancelToken,
-        on_delta: impl FnMut(Delta),
+        mut on_delta: impl FnMut(Delta),
     ) -> Result<StreamOutcome> {
         if cancel.is_cancelled() {
             return Err(LlmError::Cancelled);
@@ -555,9 +719,74 @@ impl OpenAiClient {
         // than the file names. See `docs/providers/copilot.md`.
         let auth = super::auth::request_auth(&self.cfg)?;
         let url = self.request_url(auth.base.as_deref());
-        // Where a failed send is checked against the host (`docs/llm/offline.md`):
-        // this same client, so the probe goes the way the request went.
-        let reach = Reachability::new(client.clone(), &url);
+        // A request a wire refuses for its tool search goes again at once, one
+        // step down, and every later request of the provider starts there
+        // (`docs/tools/tool-search.md` *When a wire refuses*). The messages
+        // are kept for it — a shallow copy, the text and pictures shared —
+        // only while a step is left to take.
+        let mut level = self.native_level();
+        let mut native = self.native_render(&messages, level);
+        let mut messages = messages;
+        loop {
+            let kept = native.as_ref().map(|_| messages.clone());
+            let loaded_companions = native.as_ref().is_some_and(NativeRender::loads_companions);
+            let req = self.request_builder(&client, &url, &auth, &messages);
+            // The body streams out of a serializer thread as the transport
+            // uploads it — never held whole (`docs/performance/memory.md`).
+            let (body, len) = self.request_body(messages, auth.project.as_deref(), native)?;
+            let req = req.body(reqwest::blocking::Body::sized(body, len));
+            // Where a failed send is checked against the host
+            // (`docs/llm/offline.md`): this same client, so the probe goes
+            // the way the request went.
+            let reach = Reachability::new(client.clone(), &url);
+
+            // All blocking network I/O — the send/header exchange and every
+            // body read — runs on a detached transport thread feeding this
+            // channel, so the drain below can poll `cancel` every
+            // CANCEL_POLL_INTERVAL no matter how long the network blocks (a
+            // megabyte image upload, a provider sitting on the headers, a
+            // mid-stream stall). On cancel the receiver drops; the transport
+            // exits at its next channel send — or when its current network
+            // operation hits NET_OP_TIMEOUT on a silent socket — detached and
+            // bounded, never joined (the loop's detach-don't-join discipline,
+            // docs/input/interrupt.md).
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || run_transport(req, &tx, &reach));
+            let outcome = match self.cfg.wire_api {
+                super::WireApi::Responses => drain_responses(&rx, cancel, &mut on_delta),
+                super::WireApi::Anthropic => drain_anthropic(&rx, cancel, &mut on_delta),
+                super::WireApi::Ollama => drain_ollama(&rx, cancel, &mut on_delta),
+                super::WireApi::CloudCode => {
+                    drain_cloud_code(&rx, cancel, &mut on_delta, &self.cfg.model)
+                }
+                super::WireApi::Chat => drain_stream(&rx, cancel, &mut on_delta),
+            };
+            match (outcome, kept) {
+                (Err(LlmError::Api { status, body }), Some(kept))
+                    if self.native_wire.is_some_and(|wire| {
+                        tool_search::is_native_refusal(wire, status, &body)
+                    }) =>
+                {
+                    let down = level.after_refusal(loaded_companions);
+                    self.native_level.fetch_max(down.into(), Ordering::Relaxed);
+                    level = self.native_level();
+                    native = self.native_render(&kept, level);
+                    messages = kept;
+                }
+                (outcome, _) => return outcome.map_err(|e| self.explain(e)),
+            }
+        }
+    }
+
+    /// One request's headers, every attempt's alike: the stream it accepts,
+    /// the credential, the provider's static and per-request headers.
+    fn request_builder(
+        &self,
+        client: &reqwest::blocking::Client,
+        url: &str,
+        auth: &super::auth::RequestAuth,
+        messages: &[ChatMessage],
+    ) -> reqwest::blocking::RequestBuilder {
         // Ollama streams NDJSON rather than SSE; the header names which.
         let accept = match self.cfg.wire_api {
             super::WireApi::Ollama => "application/x-ndjson",
@@ -578,32 +807,8 @@ impl OpenAiClient {
         for (k, v) in &auth.headers {
             req = req.header(k, v);
         }
-        req = self.copilot_request_headers(req, &messages);
-        req = self.chatgpt_request_headers(req);
-        // The body streams out of a serializer thread as the transport
-        // uploads it — never held whole (`docs/performance/memory.md`).
-        let (body, len) = self.request_body(messages, auth.project.as_deref())?;
-        req = req.body(reqwest::blocking::Body::sized(body, len));
-
-        // All blocking network I/O — the send/header exchange and every body
-        // read — runs on a detached transport thread feeding this channel, so
-        // the drain below can poll `cancel` every CANCEL_POLL_INTERVAL no
-        // matter how long the network blocks (a megabyte image upload, a
-        // provider sitting on the headers, a mid-stream stall). On cancel the
-        // receiver drops; the transport exits at its next channel send — or
-        // when its current network operation hits NET_OP_TIMEOUT on a silent
-        // socket — detached and bounded, never joined (the loop's
-        // detach-don't-join discipline, docs/input/interrupt.md).
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || run_transport(req, &tx, &reach));
-        let outcome = match self.cfg.wire_api {
-            super::WireApi::Responses => drain_responses(&rx, cancel, on_delta),
-            super::WireApi::Anthropic => drain_anthropic(&rx, cancel, on_delta),
-            super::WireApi::Ollama => drain_ollama(&rx, cancel, on_delta),
-            super::WireApi::CloudCode => drain_cloud_code(&rx, cancel, on_delta, &self.cfg.model),
-            super::WireApi::Chat => drain_stream(&rx, cancel, on_delta),
-        };
-        outcome.map_err(|e| self.explain(e))
+        req = self.copilot_request_headers(req, messages);
+        self.chatgpt_request_headers(req)
     }
 
     /// Rewrite a failure the provider explains badly. The subscriptions have
@@ -3829,5 +4034,395 @@ mod body_tests {
             tree["request"]["contents"][0]["parts"][1]["inlineData"],
             json!({"mimeType": "image/png", "data": "AAAA"})
         );
+    }
+}
+
+#[cfg(test)]
+mod native_tests {
+    //! Native tool search through the client (`docs/tools/tool-search.md`
+    //! *Per wire*, *When a wire refuses*): which requests render natively,
+    //! and the step down a refusal takes.
+
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::llm::ToolCallSpec;
+    use crate::llm::tool_search::{self, NativeLevel, NativeLevels, NativeWire};
+    use crate::llm::tools::function_spec;
+    use serde_json::Value;
+
+    fn native_cfg(base: &str) -> ModelConfig {
+        let mut cfg = ModelConfig::fallback();
+        cfg.wire_api = super::super::WireApi::Anthropic;
+        cfg.api_base = base.to_string();
+        cfg.model = "claude-opus-5".to_string();
+        cfg.api_key = Some("not-a-real-key".into());
+        cfg
+    }
+
+    fn tool(name: &str) -> Value {
+        function_spec(name, "A tool.", json!({"type": "object", "properties": {}}))
+    }
+
+    fn offered() -> Vec<Value> {
+        vec![
+            tool("bash"),
+            tool_search::tool_search_spec(),
+            tool_search::tool_call_spec(),
+        ]
+    }
+
+    fn deferred() -> Arc<tool_search::Catalog> {
+        Arc::new(tool_search::Catalog::new(vec![
+            tool("bashsend"),
+            tool("bashlist"),
+            tool("mcp__gh__get_issue"),
+        ]))
+    }
+
+    /// The tools a Messages body sends for the API to load.
+    fn deferred_names(body: &Value) -> Vec<String> {
+        body["tools"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|tool| tool["defer_loading"] == true)
+            .filter_map(|tool| tool["name"].as_str().map(str::to_string))
+            .collect()
+    }
+
+    /// A round whose result names a companion — what a full request
+    /// references.
+    fn running_round() -> Vec<ChatMessage> {
+        vec![
+            ChatMessage::user("start the server"),
+            ChatMessage::assistant_tool_calls(
+                "",
+                vec![ToolCallSpec::function(
+                    "toolu_1",
+                    "bash",
+                    r#"{"command":"npm run dev"}"#,
+                )],
+            ),
+            ChatMessage::tool_result(
+                "toolu_1",
+                "[Still running as session 7: bashsend types into it.]",
+            ),
+        ]
+    }
+
+    fn body_of(client: &OpenAiClient, messages: Vec<ChatMessage>) -> Value {
+        let (mut reader, _) = client.request_stream(messages).unwrap();
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes).unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    fn tool_names(body: &Value) -> Vec<String> {
+        body["tools"]
+            .as_array()
+            .map(|tools| {
+                tools
+                    .iter()
+                    .filter_map(|tool| tool["name"].as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// A provider stand-in answering its `n`th request with `answers[n]` — a
+    /// status and a body, an event stream when the status is 200 — and
+    /// handing each request's body back.
+    fn answering(answers: Vec<(u16, String)>) -> (String, std::sync::mpsc::Receiver<String>) {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}/v1", listener.local_addr().unwrap());
+        let (sent, received) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for (status, body) in answers {
+                let Ok((stream, _)) = listener.accept() else {
+                    return;
+                };
+                let mut reader = BufReader::new(stream);
+                let mut length = 0usize;
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                        break;
+                    }
+                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = value.trim().parse().unwrap_or(0);
+                    }
+                }
+                let mut request = vec![0u8; length];
+                let _ = reader.read_exact(&mut request);
+                let _ = sent.send(String::from_utf8_lossy(&request).into_owned());
+                let kind = if status == 200 {
+                    "text/event-stream"
+                } else {
+                    "application/json"
+                };
+                let reply = format!(
+                    "HTTP/1.1 {status} X\r\ncontent-type: {kind}\r\ncontent-length: {}\r\n\
+                     connection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let mut stream = reader.into_inner();
+                let _ = stream.write_all(reply.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+        (base, received)
+    }
+
+    /// A whole Messages stream saying `text`.
+    fn messages_stream(text: &str) -> String {
+        [
+            json!({"type": "message_start", "message": {"usage": {"input_tokens": 10, "output_tokens": 0}}}),
+            json!({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
+            json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}}),
+            json!({"type": "content_block_stop", "index": 0}),
+            json!({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 1}}),
+            json!({"type": "message_stop"}),
+        ]
+        .iter()
+        .map(|frame| format!("data: {frame}\n\n"))
+        .collect()
+    }
+
+    /// A client of the stand-in at `base`, speaking the Messages wire as
+    /// natively as the real host would be spoken to.
+    fn stand_in_client(base: &str) -> OpenAiClient {
+        OpenAiClient::new(native_cfg(base))
+            .with_tools(offered())
+            .with_deferred(deferred())
+            .with_native_wire(Some(NativeWire::Messages))
+    }
+
+    /// A conversation holding a call made through `toolcall` sends it as
+    /// the call it wraps once the request no longer offers `toolcall` —
+    /// tool search turned off, or nothing left to defer — on every wire,
+    /// and as the wrapper while it does (`docs/tools/tool-search.md`
+    /// *Permissions, hooks and the record*).
+    #[test]
+    fn a_held_toolcall_is_sent_unwrapped_by_a_request_that_no_longer_offers_it() {
+        use super::super::WireApi::{Anthropic, Chat, CloudCode, Ollama, Responses};
+        let conversation = vec![
+            ChatMessage::user("look at issue 7"),
+            ChatMessage::assistant_tool_calls(
+                "",
+                vec![ToolCallSpec::function(
+                    "t1",
+                    tool_search::TOOL_CALL_TOOL_NAME,
+                    tool_search::wrap_tool_call("mcp__gh__get_issue", r#"{"number":7}"#),
+                )],
+            ),
+            ChatMessage::tool_result("t1", "issue 7"),
+        ];
+        let named = |body: &Value| body.to_string().matches("\"toolcall\"").count();
+        for wire in [Chat, Responses, Anthropic, Ollama, CloudCode] {
+            let mut cfg = ModelConfig::fallback();
+            cfg.wire_api = wire;
+            let off = OpenAiClient::new(cfg.clone()).with_tools(vec![tool("bash")]);
+            let body = body_of(&off, conversation.clone());
+            assert_eq!(named(&body), 0, "{wire:?}: {body}");
+            assert!(
+                body.to_string().contains("mcp__gh__get_issue"),
+                "{wire:?}: {body}"
+            );
+            // Offered, the tool names it, and so does the call still
+            // wrapped (and Ollama's result, which names its call's tool).
+            let on = OpenAiClient::new(cfg)
+                .with_tools(offered())
+                .with_deferred(deferred());
+            let body = body_of(&on, conversation.clone());
+            assert!(named(&body) >= 2, "{wire:?}: {body}");
+        }
+    }
+
+    #[test]
+    fn a_client_renders_natively_where_its_wire_its_model_and_its_tools_allow() {
+        let messages = running_round();
+        let native = OpenAiClient::new(native_cfg("https://api.anthropic.com/v1"))
+            .with_tools(offered())
+            .with_deferred(deferred());
+        let body = body_of(&native, messages.clone());
+        assert_eq!(
+            tool_names(&body),
+            [
+                "bash",
+                "toolsearch",
+                "bashlist",
+                "bashsend",
+                "mcp__gh__get_issue"
+            ]
+        );
+        assert_eq!(
+            deferred_names(&body),
+            ["bashlist", "bashsend", "mcp__gh__get_issue"]
+        );
+        assert!(body.to_string().contains("tool_reference"), "{body}");
+
+        // Nothing deferred: the generic request.
+        let plain =
+            OpenAiClient::new(native_cfg("https://api.anthropic.com/v1")).with_tools(offered());
+        assert_eq!(
+            tool_names(&body_of(&plain, messages.clone())),
+            ["bash", "toolsearch", "toolcall"]
+        );
+
+        // No search offered — a summary's request — loads nothing natively,
+        // where every tool deferred would be refused.
+        let summary = native.clone().with_tools(Vec::new());
+        let body = body_of(&summary, messages.clone());
+        assert!(body.get("tools").is_none(), "{body}");
+        assert!(!body.to_string().contains("tool_reference"), "{body}");
+
+        // A model the API serves no tool search on keeps the generic way, and so
+        // does a client switched to one: the companions it deferred are
+        // offered whole, since nothing would load them.
+        let mut old = native_cfg("https://api.anthropic.com/v1");
+        old.model = "claude-3-7-sonnet-20250219".to_string();
+        let old = OpenAiClient::new(old)
+            .with_tools(offered())
+            .with_deferred(deferred());
+        let generic = ["bash", "toolsearch", "toolcall", "bashlist", "bashsend"];
+        assert_eq!(tool_names(&body_of(&old, messages.clone())), generic);
+        let switched = native.with_model("claude-3-7-sonnet-20250219");
+        let body = body_of(&switched, messages);
+        assert_eq!(tool_names(&body), generic);
+        assert!(deferred_names(&body).is_empty(), "{body}");
+    }
+
+    #[test]
+    fn a_refused_native_request_is_sent_again_one_step_down_and_the_step_is_kept() {
+        let refusal = r#"{"type":"error","error":{"type":"invalid_request_error",
+            "message":"messages.1.content.0.content.1: tool_reference is not supported here"}}"#;
+        let (base, bodies) = answering(vec![
+            (400, refusal.to_string()),
+            (200, messages_stream("ok")),
+            (200, messages_stream("again")),
+        ]);
+        let client = stand_in_client(&base);
+        let cancel = CancelToken::new();
+        let outcome = client
+            .stream_chat(running_round(), &cancel, |_| {})
+            .expect("the request one step down is answered");
+        assert_eq!(outcome.text.response, "ok");
+        let refused = bodies.recv().unwrap();
+        assert!(refused.contains("tool_reference"), "{refused}");
+        let resent: Value = serde_json::from_str(&bodies.recv().unwrap()).unwrap();
+        assert!(!resent.to_string().contains("tool_reference"), "{resent}");
+        // The companions ride whole; searches still load natively.
+        assert_eq!(
+            tool_names(&resent),
+            [
+                "bash",
+                "toolsearch",
+                "bashlist",
+                "bashsend",
+                "mcp__gh__get_issue"
+            ]
+        );
+        assert_eq!(deferred_names(&resent), ["mcp__gh__get_issue"]);
+        assert_eq!(client.native_level(), NativeLevel::SearchOnly);
+
+        // Kept, and shared by the client's clones: the next turn starts there.
+        let next = client
+            .clone()
+            .stream_chat(running_round(), &cancel, |_| {})
+            .unwrap();
+        assert_eq!(next.text.response, "again");
+        let third: Value = serde_json::from_str(&bodies.recv().unwrap()).unwrap();
+        assert!(!third.to_string().contains("tool_reference"), "{third}");
+        assert_eq!(deferred_names(&third), ["mcp__gh__get_issue"]);
+    }
+
+    #[test]
+    fn a_rebuilt_client_starts_at_the_step_its_session_already_paid_for() {
+        let refusal = r#"{"type":"error","error":{"type":"invalid_request_error",
+            "message":"messages.1.content.0.content.1: tool_reference is not supported here"}}"#;
+        let (base, bodies) = answering(vec![
+            (400, refusal.to_string()),
+            (200, messages_stream("ok")),
+            (200, messages_stream("again")),
+        ]);
+        let levels = NativeLevels::default();
+        let cancel = CancelToken::new();
+        stand_in_client(&base)
+            .with_native_levels(&levels)
+            .stream_chat(running_round(), &cancel, |_| {})
+            .expect("the request one step down is answered");
+        assert!(bodies.recv().unwrap().contains("tool_reference"));
+        bodies.recv().unwrap();
+
+        // The session rebuilds its backend — a server connected, a setting
+        // changed — and the new client starts one step down: the refusal is
+        // not paid again.
+        let rebuilt = stand_in_client(&base).with_native_levels(&levels);
+        assert_eq!(rebuilt.native_level(), NativeLevel::SearchOnly);
+        let next = rebuilt
+            .clone()
+            .stream_chat(running_round(), &cancel, |_| {})
+            .unwrap();
+        assert_eq!(next.text.response, "again");
+        let sent = bodies.recv().unwrap();
+        assert!(!sent.contains("tool_reference"), "{sent}");
+
+        // The step is the model's: another starts in full, and the first
+        // keeps its step when the session switches back to it.
+        let other = rebuilt.with_model("claude-sonnet-5");
+        assert_eq!(other.native_level(), NativeLevel::Full);
+        assert_eq!(
+            other.with_model("claude-opus-5").native_level(),
+            NativeLevel::SearchOnly
+        );
+        // A client no session binds starts in full, as a side request's does.
+        assert_eq!(stand_in_client(&base).native_level(), NativeLevel::Full);
+    }
+
+    #[test]
+    fn a_refusal_with_no_companions_to_shed_steps_down_to_the_generic_way() {
+        let refusal = r#"{"type":"error","error":{"message":"tools.3.defer_loading: Extra inputs are not permitted"}}"#;
+        let (base, bodies) = answering(vec![
+            (400, refusal.to_string()),
+            (200, messages_stream("ok")),
+        ]);
+        let client = stand_in_client(&base);
+        let outcome = client
+            .stream_chat(vec![ChatMessage::user("hi")], &CancelToken::new(), |_| {})
+            .expect("the generic request is answered");
+        assert_eq!(outcome.text.response, "ok");
+        assert!(bodies.recv().unwrap().contains("defer_loading"));
+        let resent: Value = serde_json::from_str(&bodies.recv().unwrap()).unwrap();
+        assert_eq!(
+            tool_names(&resent),
+            ["bash", "toolsearch", "toolcall", "bashlist", "bashsend"]
+        );
+        assert!(!resent.to_string().contains("defer_loading"), "{resent}");
+        assert_eq!(client.native_level(), NativeLevel::Generic);
+    }
+
+    #[test]
+    fn a_failure_that_is_no_refusal_of_tool_search_is_not_sent_again() {
+        let (base, bodies) = answering(vec![
+            (
+                400,
+                r#"{"error":{"message":"prompt is too long"}}"#.to_string(),
+            ),
+            (200, messages_stream("never")),
+        ]);
+        let client = stand_in_client(&base);
+        let error = client
+            .stream_chat(vec![ChatMessage::user("hi")], &CancelToken::new(), |_| {})
+            .unwrap_err();
+        assert!(
+            matches!(error, LlmError::Api { status: 400, .. }),
+            "{error:?}"
+        );
+        assert!(bodies.recv().is_ok());
+        // `stream_chat` returned: a request sent again would be here by now.
+        assert!(bodies.try_recv().is_err(), "one request only");
+        assert_eq!(client.native_level(), NativeLevel::Full);
     }
 }

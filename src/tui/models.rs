@@ -46,6 +46,7 @@ use alter_zero::app::{
 };
 use alter_zero::background::BackgroundRegistry;
 use alter_zero::llm::model_cache::{CachedListing, FetchLedger, FetchPlan, Freshness};
+use alter_zero::llm::tool_search::ToolSearchMode;
 use alter_zero::llm::{
     self, AuthScheme, EnvFile, LlmBackend, ModelConfig, ModelEntry, ModelSelection, ProvidersFile,
     ReasoningSupport, STANDARD_LABEL, ServiceTier, SpeedSettings, SpeedState, ThinkingMode,
@@ -117,6 +118,10 @@ pub(crate) struct ModelSession {
     /// The tool-round ceiling every turn carries — the `/settings` **Max tool
     /// calls** knob, `0` (the default) being no limit at all.
     max_tool_calls: usize,
+    /// Whether the MCP tools defer past the window's budget, always or
+    /// never — the `/settings` **Tool search** knob
+    /// (`docs/tools/tool-search.md`). Every rebuild reads it.
+    tool_search: ToolSearchMode,
     /// The persona + environment system prompt every rebuild inherits.
     system_prompt: Option<String>,
     /// Its runtime half alone — the environment and scratchpad blocks — for a
@@ -186,6 +191,11 @@ pub(crate) struct ModelSession {
     /// on the backend a `/model` switch built still compacts against the
     /// session's one job.
     compaction: alter_zero::compaction::CompactionSlot,
+    /// How far refusals have stepped native tool loading, per provider and
+    /// model (`docs/tools/tool-search.md` *When a wire refuses*) — re-attached
+    /// on every rebuild, so a refusal one build paid for is not paid again by
+    /// the next.
+    native_levels: alter_zero::llm::tool_search::NativeLevels,
     permissions: Option<PermissionGate>,
     /// The `AskUserQuestion` gate — `None` in a headless run, where nobody
     /// could answer, so the tool is never offered (`docs/cli/headless.md`).
@@ -377,6 +387,7 @@ impl ModelSession {
         let tools = settings.tools;
         let max_retries = settings.error_retry;
         let max_tool_calls = settings.max_tool_calls;
+        let tool_search = settings.tool_search;
         // The **Skills** knob and the discovered set are separate: an empty
         // registry attaches nothing either way, but holding it through an off
         // spell means turning the row back on needs no rescan.
@@ -519,6 +530,7 @@ impl ModelSession {
             && imagegen
                 .as_ref()
                 .is_some_and(|setup| setup.signin.get().is_some());
+        let native_levels = alter_zero::llm::tool_search::NativeLevels::default();
         let backend: Box<dyn ReplySource> = match (stall_ms, real_config) {
             (Some(ms), _) => Box::new(stream::StallAi::new(Duration::from_millis(ms))),
             (None, Some(cfg)) => Box::new(session_backend(
@@ -528,10 +540,12 @@ impl ModelSession {
                 tools,
                 max_retries,
                 max_tool_calls,
+                tool_search,
                 registry,
                 agents,
                 steer,
                 compaction,
+                &native_levels,
                 permissions,
                 ask,
                 tasks,
@@ -623,6 +637,7 @@ impl ModelSession {
             tools,
             max_retries,
             max_tool_calls,
+            tool_search,
             system_prompt,
             prompt_context,
             stall_ms,
@@ -643,6 +658,7 @@ impl ModelSession {
             agents: agents.clone(),
             steer: steer.clone(),
             compaction: compaction.clone(),
+            native_levels,
             permissions: permissions.cloned(),
             ask: ask.cloned(),
             round_budget: round_budget.cloned(),
@@ -978,10 +994,12 @@ impl ModelSession {
             self.tools,
             self.max_retries,
             self.max_tool_calls,
+            self.tool_search,
             &self.registry,
             &self.agents,
             &self.steer,
             &self.compaction,
+            &self.native_levels,
             self.permissions.as_ref(),
             self.ask.as_ref(),
             &self.tasks,
@@ -1015,6 +1033,18 @@ impl ModelSession {
                 .filter(ModelConfig::is_usable)
         {
             self.rebuild(cfg);
+        }
+    }
+
+    /// Rebuild the backend when its tool split no longer says what its
+    /// requests send: a refusal stepped native loading down past deferring
+    /// the companions, which since ride every request whole
+    /// (`docs/tools/tool-search.md` *When a wire refuses*). The session's
+    /// native levels ride the rebuild, so it starts where the refusal left
+    /// it; `refresh_imagegen`'s posture.
+    pub(crate) fn refresh_tool_split(&mut self) {
+        if self.backend().tool_split_is_stale() {
+            self.rebuild_current();
         }
     }
 
@@ -1310,6 +1340,15 @@ impl ModelSession {
         self.rebuild_current();
     }
 
+    /// The `/settings` **Tool search** knob: whether the MCP tools defer past
+    /// the window's budget, always or never (`docs/tools/tool-search.md`).
+    /// The rebuild changes the next request's `tools` once, a prefix rewrite
+    /// the user asked for, like a `/model` switch.
+    pub(crate) fn set_tool_search(&mut self, mode: ToolSearchMode) {
+        self.tool_search = mode;
+        self.rebuild_current();
+    }
+
     /// Switch to a `/model` picker row: rebuild the backend for the chosen
     /// provider/model and adopt its capabilities, persisting the choice so it
     /// is the default next run. `false` when the config isn't usable (no key) —
@@ -1595,8 +1634,17 @@ impl ModelSession {
         // ride it, a known-blind model whose attachments must degrade
         // (Some(true)/None both attach — nothing to rebind for), a selected
         // tier the record no longer lists, or — on the one wire that sends
-        // it — a window now known (docs/providers/ollama.md).
-        let window_matters = context.is_some() && self.wire_sends_context(provider);
+        // it — a window now known (docs/providers/ollama.md). A new window
+        // also moves `auto` tool search's budget: MCP servers that connected
+        // first were split against the 10,000-token cap alone
+        // (docs/tools/tool-search.md *When tools defer*).
+        let splits_again = self.tool_search.splits_again(
+            self.env_context_window.is_some(),
+            self.active_context,
+            context,
+        );
+        let window_matters =
+            (context.is_some() && self.wire_sends_context(provider)) || splits_again;
         let tier_dropped = tier != self.active_tier();
         if (thinking.is_some() || vision == Some(false) || window_matters || tier_dropped)
             && let Some(cfg) = self
@@ -2001,10 +2049,12 @@ fn session_backend(
     tools: bool,
     max_retries: u32,
     max_tool_calls: usize,
+    tool_search: ToolSearchMode,
     registry: &BackgroundRegistry,
     agents: &AgentRegistry,
     steer: &alter_zero::steer::SteerQueue,
     compaction: &alter_zero::compaction::CompactionSlot,
+    native_levels: &alter_zero::llm::tool_search::NativeLevels,
     permissions: Option<&PermissionGate>,
     ask: Option<&alter_zero::ask::AskGate>,
     tasks: &alter_zero::tasks::TaskRegistry,
@@ -2025,6 +2075,12 @@ fn session_backend(
     let mut backend = LlmBackend::configure(cfg, system_prompt, tools)
         .with_max_retries(max_retries)
         .with_max_tool_calls(max_tool_calls)
+        // The **Tool search** row, before the MCP tools attach: whether
+        // their schemas wait for a search (docs/tools/tool-search.md).
+        .with_tool_search(tool_search)
+        // …and how far refusals stepped loading them natively, kept over
+        // every rebuild (docs/tools/tool-search.md *When a wire refuses*).
+        .with_native_levels(native_levels)
         // The runtime half of the prompt, for a subagent definition whose
         // body replaces the persona (docs/agents/subagents.md).
         .with_prompt_context(prompt_context)
@@ -2224,10 +2280,21 @@ impl Session<'_> {
         } else {
             String::new()
         };
+        // The names of the tools the request leaves out for `toolsearch` to
+        // load (docs/tools/tool-search.md), from the backend that left them
+        // out: last, right after the servers' instructions — both move with
+        // the servers, and the names follow the servers' own words on how
+        // to use them. `refresh_mcp` has rebuilt the backend before any MCP
+        // change gets here.
+        let deferred = self
+            .models
+            .backend()
+            .deferred_tool_listing(alter_zero::llm::tool_search::listing_budget(window));
         let listings = alter_zero::reminder::join_sections(&[
             &alter_zero::subagents::listing_sections(&skills, &agents),
             &alter_zero::secrets::secret_section(&secrets),
             &mcp_instructions,
+            &deferred,
         ]);
         self.app
             .set_listings((!listings.is_empty()).then_some(listings));
@@ -2531,6 +2598,10 @@ impl Session<'_> {
             self.app.set_speed(speed);
             let window = self.models.context_window();
             self.app.set_context_window(window);
+            // …and the listings: their budget follows the window, and a
+            // window learned late may have split the tools again
+            // (docs/tools/tool-search.md *When tools defer*).
+            self.sync_listings();
             // An inheriting subagent's gauge shares that window
             // (`docs/agents/agent-context-gauge.md`).
             self.sync_agent_view_context();

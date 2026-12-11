@@ -163,7 +163,10 @@ past it. So the derived request *is* the cached one
 after a `/resume`, a `/settings` or `/model` rebuild of the backend, or a
 restart; a record from a rollout written before the fields gets a synthetic
 id minted clear of the recorded ones, so an old session's later turns still
-pair. The **retained** one is the previous request itself: the active
+pair. A call made through `toolcall` keeps its prefix the same way: the
+loop rewrites the round's wrapper to a canonical form, and the record's
+`via_toolcall` replays exactly those bytes (`docs/tools/tool-search.md`).
+The **retained** one is the previous request itself: the active
 backend keeps its last request and restores that exact prefix when the
 rebuilt history has matching text, images, ordered tool names, arguments and
 results — which still covers what no record can, a whitespace-only lead

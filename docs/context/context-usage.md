@@ -143,13 +143,13 @@ sends it back to the largest.
 | category | what it counts | its parts |
 | --- | --- | --- |
 | System prompt | `App::system_prompt` — persona → environment → scratchpad (`docs/context/environment.md`) | one per markdown heading block (`System prompt`, `Environment`, `Scratchpad`) |
-| System tools | every built-in tool schema the next request offers | one per tool, by wire name |
-| MCP tools | every `mcp__server__tool` schema (`docs/extensions/mcp.md`) | one per server, its tool count in the label |
+| System tools | every built-in tool schema the next request offers, and the reminder's `builtin` line naming the companions it leaves out (`docs/tools/tool-search.md` *Built-in tools*) | one per tool, by wire name; `builtin · N tools deferred` for that line |
+| MCP tools | every `mcp__server__tool` schema (`docs/extensions/mcp.md`), and the reminder's listing of those the request leaves out for `toolsearch` (`docs/tools/tool-search.md`) | one per server, its tool count in the label, `deferred` after it where the listing only names them |
 | Project docs | the reminder's `AGENTS.md` section (`docs/context/project-doc.md`) | one per file, by path |
 | Skills | the reminder's skills section (`docs/extensions/skills.md`) | one per listed skill |
 | Agent types | the reminder's subagent-type section (`docs/agents/subagents.md`) | one per type |
 | Secrets | the reminder's secrets section (`docs/slash-commands/secrets.md`) — names and context only, never a value | one per secret |
-| MCP instructions | the reminder's last section: the connected MCP servers' own instructions (`docs/extensions/mcp.md`) | one per server, by its `## {server}` heading |
+| MCP instructions | the connected MCP servers' own instructions, the reminder's last section but for the deferred tools' names (`docs/extensions/mcp.md`) | one per server, by its `## {server}` heading |
 | Messages | the derived conversation (`context::context_messages`, `docs/context/context.md`) | your messages, shell commands, app notices, the compaction summary, replies, tool calls, tool results, images |
 
 The reminder's wrapper — the tags and its one-line preamble, a few tokens —
@@ -175,7 +175,18 @@ headers below, so no header inside it may cut it. The listings after it are
 the session's own rendering, in a fixed order, and each is found by the
 header its contributor writes (`skills::SKILL_LISTING_HEADER`,
 `subagents::AGENT_LISTING_HEADER`, `secrets::SECRET_LISTING_HEADER`,
-`mcp::INSTRUCTIONS_HEADER`), from the end, where the session writes it. The
+`mcp::INSTRUCTIONS_HEADER`, `tool_search::LISTING_HEADER`), from the end,
+where the session writes it. The deferred tools' listing closes the
+reminder, after the servers' instructions, whose text may quote its header,
+so it is cut only where it reads back whole to the end — its own header,
+then nothing but group lines — and a quote stays the server's. It is read
+back line by line by the module that renders it (`tool_search::listed_groups`), and
+its tokens join the **MCP tools** row: the tools are those all the same,
+named rather than described, and the row counts the loaded and the deferred
+alike. The one exception is the `builtin` line, the built-in companions a
+provider that loads tools itself leaves out: its tokens join **System
+tools**, and when it is the listing's only line the whole section does, so
+no **MCP tools** row shows with no tools in it. The
 MCP section holds text the servers chose, so its rendering pushes every one
 of their headings two levels down: none of it can start a line the way a
 section header or a `## {server}` part does. A subagent's briefing carries no

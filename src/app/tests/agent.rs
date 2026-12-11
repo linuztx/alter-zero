@@ -1237,6 +1237,7 @@ fn an_agent_launch_carries_the_call_it_answers_into_the_group_record() {
         id: "call_agent".to_string(),
         name: "agent".to_string(),
         arguments: arguments.to_string(),
+        via_toolcall: false,
     }]);
     let batch = app.open_round_batch().expect("a round is open");
     app.start_agent_group(

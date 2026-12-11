@@ -120,9 +120,11 @@ pub fn cache_share(usage: &TokenUsage) -> Option<f64> {
 pub enum Category {
     /// The backend's system prompt — persona, environment, scratchpad.
     SystemPrompt,
-    /// The built-in tool schemas.
+    /// The built-in tool schemas, and the names of the deferred ones the
+    /// reminder lists.
     SystemTools,
-    /// The MCP servers' tool schemas (`mcp__server__tool`).
+    /// The MCP servers' tool schemas (`mcp__server__tool`), and the names of
+    /// the deferred ones the reminder lists.
     McpTools,
     /// The reminder's `AGENTS.md` instructions section.
     ProjectDocs,
@@ -359,6 +361,18 @@ pub fn breakdown(sources: &Sources<'_>, count: &dyn Fn(&str) -> usize) -> Breakd
             stray = count(reminder);
         }
         for (category, text) in sections {
+            if category == Category::McpTools {
+                for deferred in deferred_slices(text, count) {
+                    match slices
+                        .iter_mut()
+                        .find(|slice| slice.category == deferred.category)
+                    {
+                        Some(slice) => slice.absorb(deferred),
+                        None => slices.push(deferred),
+                    }
+                }
+                continue;
+            }
             let items = section_items(category, text);
             let parts: Vec<Part> = items
                 .iter()
@@ -399,6 +413,21 @@ impl Slice {
     fn summed(category: Category, items: usize, parts: Vec<Part>) -> Self {
         let tokens = parts.iter().map(|part| part.tokens).sum();
         Self::of(category, tokens, items, parts)
+    }
+
+    /// Fold `other` into this slice: its tokens, items and parts, the parts
+    /// sorted again largest first (ties keep this slice's ahead).
+    fn absorb(&mut self, other: Self) {
+        let parts = std::mem::take(&mut self.parts)
+            .into_iter()
+            .chain(other.parts)
+            .collect();
+        *self = Self::of(
+            self.category,
+            self.tokens + other.tokens,
+            self.items + other.items,
+            parts,
+        );
     }
 }
 
@@ -454,25 +483,74 @@ fn server_parts(tools: &[&ToolDefinition], count: &dyn Fn(&str) -> usize) -> Vec
     servers
         .into_iter()
         .map(|(server, tools, tokens)| Part {
-            label: format!(
-                "{server} · {tools} {}",
-                if tools == 1 { "tool" } else { "tools" }
-            ),
+            label: server_label(server.as_str(), tools),
             tokens,
         })
         .collect()
+}
+
+/// A server's part: its name and how many of its tools it holds.
+fn server_label(server: &str, tools: usize) -> String {
+    format!(
+        "{server} · {tools} {}",
+        if tools == 1 { "tool" } else { "tools" }
+    )
+}
+
+/// The reminder's listing of the tools a request leaves out for
+/// `toolsearch` (`docs/tools/tool-search.md` *The listing*), as the tools
+/// they are, named rather than described: one part per group, saying how
+/// many of its tools are deferred. The built-in companions' line is the
+/// system tools row's; every other token of the section, its header with
+/// it, is the MCP tools row's, or the built-ins' too when no server's tool
+/// is listed.
+fn deferred_slices(section: &str, count: &dyn Fn(&str) -> usize) -> [Slice; 2] {
+    // A listing that opens the reminder carries its wrapper: it reads from
+    // its own header.
+    let listing = line_start_rfind(section, crate::llm::tool_search::LISTING_HEADER)
+        .map_or(section, |at| &section[at..]);
+    let (built_in, servers): (Vec<_>, Vec<_>) = crate::llm::tool_search::listed_groups(listing)
+        .into_iter()
+        .partition(|group| group.group == crate::llm::tool_search::BUILTIN_GROUP);
+    let slice = |category, tokens: usize, groups: &[crate::llm::tool_search::ListedGroup<'_>]| {
+        let parts = groups
+            .iter()
+            .map(|group| Part {
+                label: format!("{} deferred", server_label(group.group, group.tools)),
+                tokens: count(group.line),
+            })
+            .collect();
+        let tools = groups.iter().map(|group| group.tools).sum();
+        Slice::of(category, tokens, tools, parts)
+    };
+    let built_in_tokens = if servers.is_empty() {
+        count(section)
+    } else {
+        built_in.iter().map(|group| count(group.line)).sum()
+    };
+    [
+        slice(Category::SystemTools, built_in_tokens, &built_in),
+        slice(
+            Category::McpTools,
+            count(section).saturating_sub(built_in_tokens),
+            &servers,
+        ),
+    ]
 }
 
 /// The reminder cut into its sections. The instructions section is the
 /// text the session stored (`instructions`), found whole where the reminder
 /// carries it: an `AGENTS.md` is the user's own text and may quote any
 /// header, so no header inside it may cut it. The listings after it — the
-/// skills, agent types and secrets the session renders itself, in that
-/// order — are cut at their headers, each found **from the end**, where the
-/// session writes it. The slices cover the whole text — the wrapper's
-/// opening counts with the first section and its closing tag with the last
-/// — so the sections add up to the reminder. Empty when no section is
-/// recognised.
+/// skills, agent types and secrets the session renders itself, then the MCP
+/// servers' instructions and the deferred tools' names, in that order — are
+/// cut at their headers, each found **from the end**, where the session
+/// writes it. The deferred tools' listing is cut only where it reads whole
+/// to the end (`tool_search::listed_groups`), since the servers' text
+/// before it may quote its header. The slices cover the whole text — the
+/// wrapper's opening counts with the first section and its closing tag with
+/// the last — so the sections add up to the reminder. Empty when no section
+/// is recognised.
 fn reminder_sections<'a>(
     reminder: &'a str,
     instructions: Option<&str>,
@@ -489,12 +567,21 @@ fn reminder_sections<'a>(
     }
     let mut end = reminder.len();
     for (category, header) in [
+        (Category::McpTools, crate::llm::tool_search::LISTING_HEADER),
         (Category::McpInstructions, crate::mcp::INSTRUCTIONS_HEADER),
         (Category::Secrets, crate::secrets::SECRET_LISTING_HEADER),
         (Category::AgentTypes, crate::subagents::AGENT_LISTING_HEADER),
         (Category::Skills, crate::skills::SKILL_LISTING_HEADER),
     ] {
-        if let Some(at) = line_start_rfind(&reminder[..end], header).filter(|&at| at >= listings) {
+        if let Some(at) = line_start_rfind(&reminder[..end], header)
+            .filter(|&at| at >= listings)
+            // The listing is the session's own rendering, whole to the end:
+            // a server's instructions quoting its header are no listing.
+            .filter(|&at| {
+                category != Category::McpTools
+                    || !crate::llm::tool_search::listed_groups(&reminder[at..end]).is_empty()
+            })
+        {
             cuts.push((at, category));
             end = at;
         }
@@ -986,9 +1073,10 @@ mod tests {
         assert_eq!(breakdown.slice(Category::Secrets).unwrap().items, 2);
     }
 
-    /// The MCP servers' instructions, the reminder's last section, are a
-    /// slice of their own — one part per server — and a server's text can't
-    /// pose as another section's header (`docs/extensions/mcp.md`).
+    /// The MCP servers' instructions, the reminder's last section but for
+    /// the deferred tools' names, are a slice of their own — one part per
+    /// server — and a server's text can't pose as another section's header
+    /// (`docs/extensions/mcp.md`).
     #[test]
     fn mcp_instructions_are_their_own_slice_one_part_per_server() {
         let secrets = secrets_section();
@@ -1019,6 +1107,212 @@ mod tests {
         assert_eq!(breakdown.slice(Category::Secrets).unwrap().items, 2);
         assert_eq!(Category::McpInstructions.unit(), ("server", "servers"));
         assert_eq!(Category::McpInstructions.label(), "MCP instructions");
+    }
+
+    /// A deferred tool's spec, as the catalog its listing renders from
+    /// takes it.
+    fn deferred(name: &str) -> serde_json::Value {
+        serde_json::json!({"type": "function", "function": {"name": name, "parameters": {}}})
+    }
+
+    /// The tools a request leaves out for `toolsearch` ride the reminder by
+    /// name (`docs/tools/tool-search.md` *The listing*). They are MCP tools
+    /// all the same, so their section counts in that row — one part per
+    /// server saying how many of its tools are deferred, beside the servers
+    /// whose schemas the request carries — and not under the secrets it
+    /// follows.
+    #[test]
+    fn deferred_mcp_tools_count_in_the_mcp_tools_row_by_server() {
+        let secrets = secrets_section();
+        let listing = crate::llm::tool_search::listing(
+            &crate::llm::tool_search::Catalog::new([
+                deferred("mcp__github__create_issue"),
+                deferred("mcp__github__get_issue"),
+                deferred("mcp__linear__list_issues"),
+            ]),
+            4_000,
+        );
+        let text = reminder(&[&secrets, &listing]);
+        let tools = [tool("mcp__deepwiki__ask_question", "cccccccc")];
+        let breakdown = of(Sources {
+            tools: &tools,
+            reminder: Some(&text),
+            ..Sources::default()
+        });
+        let opening = text
+            .find(&secrets)
+            .expect("the secrets are in the reminder");
+        assert_eq!(
+            tokens(&breakdown, Category::Secrets),
+            opening + secrets.len() + 2
+        );
+        assert_eq!(breakdown.slice(Category::Secrets).unwrap().items, 2);
+        assert_eq!(
+            tokens(&breakdown, Category::McpTools),
+            8 + listing.len() + "\n</system-reminder>".len()
+        );
+        assert_eq!(
+            parts(&breakdown, Category::McpTools),
+            [
+                (
+                    "github · 2 tools deferred".to_string(),
+                    "github: create_issue, get_issue".len()
+                ),
+                (
+                    "linear · 1 tool deferred".to_string(),
+                    "linear: list_issues".len()
+                ),
+                ("deepwiki · 1 tool".to_string(), 8),
+            ]
+        );
+        assert_eq!(breakdown.slice(Category::McpTools).unwrap().items, 4);
+        // Every token is still attributed exactly once.
+        assert_eq!(breakdown.total(), text.len() + 8);
+    }
+
+    /// On a wire that loads a tool itself the built-in companions defer
+    /// too, under `builtin` (`docs/tools/tool-search.md` *Built-in tools*):
+    /// their line counts in the system tools row, beside the built-ins the
+    /// request carries, and the rest of the section stays the MCP row's.
+    #[test]
+    fn deferred_built_in_tools_count_in_the_system_tools_row() {
+        let listing = crate::llm::tool_search::listing(
+            &crate::llm::tool_search::Catalog::new([
+                deferred("bashsend"),
+                deferred("bashwait"),
+                deferred("mcp__github__get_issue"),
+            ]),
+            4_000,
+        );
+        let text = reminder(&[&listing]);
+        let tools = [tool("bash", "bbbb")];
+        let breakdown = of(Sources {
+            tools: &tools,
+            reminder: Some(&text),
+            ..Sources::default()
+        });
+        let line = "builtin: bashsend, bashwait";
+        assert_eq!(tokens(&breakdown, Category::SystemTools), 4 + line.len());
+        assert_eq!(
+            parts(&breakdown, Category::SystemTools),
+            [
+                ("builtin · 2 tools deferred".to_string(), line.len()),
+                ("bash".to_string(), 4),
+            ]
+        );
+        assert_eq!(breakdown.slice(Category::SystemTools).unwrap().items, 3);
+        assert_eq!(
+            parts(&breakdown, Category::McpTools),
+            [(
+                "github · 1 tool deferred".to_string(),
+                "github: get_issue".len()
+            )]
+        );
+        assert_eq!(breakdown.slice(Category::McpTools).unwrap().items, 1);
+        // Every token is still attributed exactly once.
+        assert_eq!(breakdown.total(), text.len() + 4);
+
+        // With no server deferred the whole section is the built-ins': no
+        // MCP tools row for a session that has none.
+        let listing = crate::llm::tool_search::listing(
+            &crate::llm::tool_search::Catalog::new([deferred("bashsend")]),
+            4_000,
+        );
+        let text = reminder(&[&listing]);
+        let breakdown = of(Sources {
+            tools: &tools,
+            reminder: Some(&text),
+            ..Sources::default()
+        });
+        assert!(
+            breakdown.slice(Category::McpTools).is_none(),
+            "{breakdown:?}"
+        );
+        assert_eq!(tokens(&breakdown, Category::SystemTools), 4 + text.len());
+    }
+
+    /// The listing closes the reminder, right after the MCP servers'
+    /// instructions (`docs/tools/tool-search.md` *The listing*): it is cut
+    /// from them, so the servers' words count as their instructions and the
+    /// names as the tools they are.
+    #[test]
+    fn the_listing_after_the_mcp_instructions_is_cut_from_them() {
+        let mcp = crate::mcp::instructions_section(&[(
+            "github".to_string(),
+            "Search before you open an issue.".to_string(),
+        )]);
+        let listing = crate::llm::tool_search::listing(
+            &crate::llm::tool_search::Catalog::new([
+                deferred("mcp__github__create_issue"),
+                deferred("mcp__github__get_issue"),
+            ]),
+            4_000,
+        );
+        let text = reminder(&[&secrets_section(), &mcp, &listing]);
+        let breakdown = of(Sources {
+            reminder: Some(&text),
+            ..Sources::default()
+        });
+        assert_eq!(tokens(&breakdown, Category::McpInstructions), mcp.len() + 2);
+        assert_eq!(breakdown.slice(Category::McpInstructions).unwrap().items, 1);
+        assert_eq!(
+            tokens(&breakdown, Category::McpTools),
+            listing.len() + "\n</system-reminder>".len()
+        );
+        assert_eq!(
+            parts(&breakdown, Category::McpTools),
+            [(
+                "github · 2 tools deferred".to_string(),
+                "github: create_issue, get_issue".len()
+            )]
+        );
+        // Every token is still attributed exactly once.
+        assert_eq!(breakdown.total(), text.len());
+    }
+
+    /// The listing follows text the servers chose: a server quoting its
+    /// header, in a session that defers nothing, is still a server's
+    /// instructions — and ahead of a real listing, only the real one is
+    /// cut.
+    #[test]
+    fn a_server_quoting_the_listing_header_stays_instructions() {
+        let mcp = crate::mcp::instructions_section(&[(
+            "linear".to_string(),
+            format!(
+                "{}\n\nlinear: list_issues\nThen ask for an issue.",
+                crate::llm::tool_search::LISTING_HEADER
+            ),
+        )]);
+        let text = reminder(&[&mcp]);
+        let breakdown = of(Sources {
+            reminder: Some(&text),
+            ..Sources::default()
+        });
+        assert_eq!(tokens(&breakdown, Category::McpInstructions), text.len());
+        assert!(
+            breakdown.slice(Category::McpTools).is_none(),
+            "{breakdown:?}"
+        );
+        assert!(
+            breakdown.slice(Category::SystemTools).is_none(),
+            "{breakdown:?}"
+        );
+
+        let listing = crate::llm::tool_search::listing(
+            &crate::llm::tool_search::Catalog::new([deferred("mcp__github__get_issue")]),
+            4_000,
+        );
+        let text = reminder(&[&mcp, &listing]);
+        let breakdown = of(Sources {
+            reminder: Some(&text),
+            ..Sources::default()
+        });
+        let listed = listing.len() + "\n</system-reminder>".len();
+        assert_eq!(tokens(&breakdown, Category::McpTools), listed);
+        assert_eq!(
+            tokens(&breakdown, Category::McpInstructions),
+            text.len() - listed
+        );
     }
 
     #[test]

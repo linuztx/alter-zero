@@ -282,6 +282,7 @@ fn rendered_cell(prompt: &str, name: &str) -> Vec<ratatui::text::Line<'static>> 
         call_id: None,
         position: None,
         run: crate::stream::ToolRun::default(),
+        via_toolcall: false,
     };
     crate::ui::tool_lines(&call, 80, &PathDisplay::VERBATIM)
 }
@@ -327,6 +328,7 @@ fn the_hooks_demo_s_refusal_names_the_event_the_hook_and_its_file() {
         call_id: None,
         position: None,
         run: crate::stream::ToolRun::default(),
+        via_toolcall: false,
     };
     let rows: Vec<String> = crate::ui::tool_lines(&call, 80, &PathDisplay::VERBATIM)
         .iter()

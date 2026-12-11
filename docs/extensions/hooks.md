@@ -174,6 +174,13 @@ and the other non-tool queries are never aliased.
 | `PreCompact`         | the compact spawn's top, via the `CompactHooks` wrapper          |
 | `PostCompact`        | the compact spawn's completion, via the same wrapper             |
 
+No tool event sees a call answered before it could run: one past the turn's
+tool-call ceiling (`docs/config/settings.md`), one cut off at the output cap
+(`docs/llm/unfinished-replies.md`), and one tool search answers first — a
+`toolcall` that can't be unwrapped, a deferred tool called without an
+argument its schema requires, a name on offer nowhere
+(`docs/tools/tool-search.md` *Permissions, hooks and the record*).
+
 Every one of the fourteen fires. None runs on the tokio loop: the tool,
 turn and compact events run on a **backend thread**, `Notification` on the
 notification lane's worker (the loop only hands it over), and the

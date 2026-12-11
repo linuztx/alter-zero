@@ -1214,7 +1214,9 @@ a scripted `sh` stdio server, `std::net::TcpListener` HTTP servers):
 The backend follows the skills pattern:
 
 - `LlmBackend::with_mcp(manager)` (gated on `tools_enabled`) attaches the
-  manager, and the tool set ends with `manager.tool_specs()`. The set is
+  manager, and the tool set ends with `manager.tool_specs()`. Past the
+  window's budget those schemas stay out of the request, and `toolsearch`
+  loads the ones a turn needs (`docs/tools/tool-search.md`). The set is
   assembled the first time the backend's tools are read, not as the
   handles attach (`assemble_tool_set`, `docs/performance/startup.md`), so it
   holds the servers' tools as they stood then: a change after the boundary
@@ -1815,7 +1817,7 @@ tools replace what the model is offered, the boundary re-attaches the
 backend when the set moved, and the change reaches the next request. The
 sink holds the manager weakly: the transport lives inside the manager. Server
 `instructions` — the spec's hint for how a server's tools are meant to be
-used — ride the `<system-reminder>` as its **last section**
+used — ride the `<system-reminder>` at its **end**
 (`mcp::instructions_section`, the reference client's shape: `# MCP Server
 Instructions` over one `## {server}` part each), built at the boundary by
 `sync_listings` from `McpManager::instructions` and re-rendered on every MCP
@@ -1823,9 +1825,11 @@ event, so a server that connects after the first frame is in the next
 turn's context. Only a connected server with at least one tool the model is
 offered contributes (its instructions are about tools; with **Tools** off
 none are offered, so none ride), in name order so the reminder holds still
-across reconnects, each cut at `MAX_INSTRUCTIONS_CHARS` (4,096). Last,
-because servers come and go and only what follows a changed section
-re-renders into the prompt cache. The text is the server's, so it is held
+across reconnects, each cut at `MAX_INSTRUCTIONS_CHARS` (4,096). At the
+end, because servers come and go and only what follows a changed section
+re-renders into the prompt cache. Only the list of the tools' names
+`toolsearch` loads follows them, when the schemas defer: it changes more
+often still (`docs/tools/tool-search.md` *The listing*). The text is the server's, so it is held
 inside its part: every line that starts with a heading's `#`s is pushed two
 levels down — inside a code fence too, since a reader of the raw text can't
 tell a fenced `# …` from a section, while a `#` comment stays a comment —

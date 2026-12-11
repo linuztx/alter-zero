@@ -36,6 +36,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::config::ModelConfig;
+use super::flatten_text;
 use super::models::ModelEntry;
 use super::openai::Delta;
 use super::reasoning::{LevelDescriptions, ReasoningEffort, ReasoningSupport, ThinkingMode};
@@ -397,24 +398,6 @@ fn base64_payload(url: &str) -> Option<&str> {
     let rest = url.strip_prefix("data:")?;
     let (_, payload) = rest.split_once(";base64,")?;
     (!payload.is_empty()).then_some(payload)
-}
-
-/// A message's text, with any image parts dropped. Borrowed when the
-/// content is one string, joined (and so owned) when it is parts.
-fn flatten_text(content: &MessageContent) -> Cow<'_, str> {
-    match content {
-        MessageContent::Text(text) => Cow::Borrowed(text.as_str()),
-        MessageContent::Parts(parts) => Cow::Owned(
-            parts
-                .iter()
-                .filter_map(|part| match part {
-                    ContentPart::Text { text, .. } => Some(text.as_str()),
-                    ContentPart::ImageUrl { .. } => None,
-                })
-                .collect::<Vec<_>>()
-                .join("\n"),
-        ),
-    }
 }
 
 // ---------------------------------------------------------------------------

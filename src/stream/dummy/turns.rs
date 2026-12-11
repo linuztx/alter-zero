@@ -1409,6 +1409,89 @@ pub(in crate::stream) fn skills_turn(cue: &Cue) -> Vec<StreamEvent> {
     events
 }
 
+/// The **tool search** demo's narration (`docs/tools/tool-search.md`).
+const TOOL_SEARCH_REPLY: &str = concat!(
+    "When your MCP servers' tool schemas outgrow 10,000 tokens, or 5% of my \
+     context window if that is less, they stay out of my requests: I see \
+     each tool's name, grouped by server, and load the few a task needs. Let \
+     me load GitHub's issue tools.\n\n",
+    "Two tools loaded, out of six. Their full schemas came back in the \
+     search's result, and **ctrl+d** shows them, so I could call \
+     `create_issue` next through `toolcall`; its cell would read like any \
+     MCP call. The other four stay names in my reminder until a turn needs \
+     them. This demo has no server to call, so I'll stop here.\n\n",
+    handoff!()
+);
+
+/// The deferred tools the **tool search** demo searches: a GitHub server
+/// and a Linear one, as `mcp__server__tool` specs.
+const TOOL_SEARCH_CATALOG: [(&str, &str); 6] = [
+    (
+        "mcp__github__create_issue",
+        "Open a new issue in a GitHub repository.",
+    ),
+    (
+        "mcp__github__get_issue",
+        "Get one issue of a GitHub repository, with its comments.",
+    ),
+    (
+        "mcp__github__create_pull_request",
+        "Open a pull request from one branch into another.",
+    ),
+    ("mcp__github__list_commits", "List the commits of a branch."),
+    (
+        "mcp__linear__create_issue",
+        "Create an issue in a Linear team.",
+    ),
+    (
+        "mcp__linear__list_projects",
+        "List the projects of a Linear workspace.",
+    ),
+];
+
+/// The **tool search** demo (`docs/tools/tool-search.md`): the model loading
+/// two deferred MCP tools by keyword. The cell's line and the schemas the
+/// model reads are what `run_tool_search` writes over the demo's catalog,
+/// and the header is the live loop's summary of the call.
+pub(in crate::stream) fn tool_search_turn(cue: &Cue) -> Vec<StreamEvent> {
+    use crate::llm::tool_search::{
+        Catalog, TOOL_SEARCH_TOOL_DISPLAY, TOOL_SEARCH_TOOL_NAME, run_tool_search,
+    };
+    let catalog = Catalog::new(TOOL_SEARCH_CATALOG.iter().map(|(name, description)| {
+        crate::llm::tools::function_spec(
+            name,
+            description,
+            serde_json::json!({"type": "object", "properties": {
+                "owner": {"type": "string"}, "repo": {"type": "string"}
+            }}),
+        )
+    }));
+    let call = crate::llm::tools::ToolCallRequest {
+        id: "demo-search".to_string(),
+        name: TOOL_SEARCH_TOOL_NAME.to_string(),
+        arguments: serde_json::json!({"query": "github issue", "max_results": 2}).to_string(),
+    };
+    let outcome = run_tool_search(&catalog, &call);
+    let (first, second) = reply_parts(TOOL_SEARCH_REPLY);
+    let mut events = opening(cue);
+    events.extend(say(&first));
+    events.push(StreamEvent::ToolStart {
+        name: TOOL_SEARCH_TOOL_DISPLAY.to_string(),
+        args: crate::llm::tools::summarize_call(TOOL_SEARCH_TOOL_NAME, &call.arguments),
+        detail: None,
+        arguments: Some(call.arguments.clone()),
+    });
+    events.push(StreamEvent::ToolAnswered {
+        display: outcome.output,
+        result: outcome.context.unwrap_or_default(),
+        truncated: false,
+        run: crate::stream::ToolRun::default(),
+    });
+    events.extend(say(&second));
+    events.push(StreamEvent::StreamDone);
+    events
+}
+
 /// The file the **scratchpad** demo drafts (`docs/tools/tool-groups.md`
 /// *Scratchpad edits*).
 const DUMMY_GUESS_NAME: &str = "guess_the_number.py";
