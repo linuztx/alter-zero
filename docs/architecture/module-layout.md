@@ -124,6 +124,7 @@ widened for the split.
 | `agent.rs` | Subagent trees, cells, and the footer roster. |
 | `menu.rs` | The palette / `@` picker / `?` shortcuts bands. |
 | `footer.rs` | The footer row, the toast, the queued rows, and what displaces the footer. |
+| `meter.rs` | A share as the screen shows it — a whole percent and a bar's filled cells — one rule for `/usage`'s limits and `/context`'s cache line. |
 | `header.rs` | The startup banner — the gradient mascot beside the metadata column (`docs/screen/mascot.md`) — at rest for everything committed, and in the mascot's current pose, sweep of light included, for the live block the boundary repaints (`docs/screen/mascot-animation.md`). |
 | `mascot_view.rs` | The inline `/mascot` picker with its live, moving banner preview (`docs/screen/mascot.md`). |
 | `spinner_view.rs` | The inline `/spinner` picker — live spinner rows over a sample status-line preview (`docs/screen/spinner.md`). |

@@ -71,6 +71,7 @@ mod mascot_view;
 mod mcp_view;
 mod menu;
 mod message;
+mod meter;
 mod model_view;
 mod offline;
 mod open_elsewhere_view;

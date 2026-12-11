@@ -448,8 +448,9 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   `format_token_count()` (`1.5k`), durations `format_elapsed()` (`1m 30s`),
   limits `format_timeout()` (whole: `2m`), ages `model_view::age_text`
   (`updated 3m ago`); dates read `resets in 1d 23h · Tue 2:36 PM`. A count
-  agrees with its noun (`1 line`); `>99%` and `<1%` mean nearly all or
-  none; the status line leaves out a count still at 0.
+  agrees with its noun (`1 line`); a share is a whole percent, `>99%` and
+  `<1%` meaning nearly all or none (`meter::percent_text`); the status line
+  leaves out a count still at 0.
 - The app names itself through `alter_zero::APP_NAME`, never a literal.
   A command it suggests (a tip, the update card) names the program as it
   was run, `App::program_name()` and `update::update_command()`, so a
@@ -542,7 +543,7 @@ Code that breaks a rule above. Fix it when you touch it; never cite it.
   (`live::composer_rule_label` trims it); `+1 lines` and `1 tokens` are
   reachable.
 - Ten copies of the frame's block-join loop and four keyed-hint builders wait
-  for a shared helper; the `>99%`/`<1%` rule is written twice.
+  for a shared helper.
 - `HOOKS_EMPTY` and the pagers' empty lines (`TOOL_VIEW_EMPTY`) end on a
   period.
 - `/diff` marks its selected file with the quote's `▎` (`DIFF_SELECTED`),
