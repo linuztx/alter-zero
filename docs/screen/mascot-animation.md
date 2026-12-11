@@ -903,11 +903,11 @@ it the banner in its current pose (`pose_anchor`) — or asks it to stand as
 it was committed (`still_anchor`) when nothing of it can move: the
 animation off, a terminal too narrow for the art — and the frame writes the
 cells that differ, inside one synchronized update, before the cursor is
-seated. A blink is two cells — 95 bytes on the wire;
-the skitterer's puff is the eight cells at its sides, 260 bytes;
+seated. A blink is two cells — 115 bytes on the wire;
+the skitterer's puff is the eight cells at its sides, some 280 bytes;
 a frame that moves the whole mascot redraws its three rows, some 550 bytes;
-and a round of everything a mascot knows, a minute and a half of idling,
-comes to about 40 kB.
+and a round of everything a mascot knows, two to three minutes of idling,
+comes to 85 to 120 kB.
 
 **The cells are looked for where they can be, and nowhere else**
 (`changed_cells`). Only the rows whose text changed are rendered, and each
