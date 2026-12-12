@@ -654,7 +654,8 @@ renders `[Image #N]` as a text marker. The `?` shortcuts band gains a
   a JPEG (and declines `image/png`) must land its bytes verbatim as `1.jpg`,
   and an owner with no picture at all must fail with `NO_IMAGE_ON_CLIPBOARD`
   and leave the folder empty. CI runs it under `Xvfb` (the *clipboard (X11)*
-  job); by hand:
+  job), using the copy already on the Ubuntu runner so an unrelated APT
+  repository failure can't stop the test. To run it by hand:
 
   ```
   Xvfb :99 & DISPLAY=:99 cargo test --test clipboard_linux -- --ignored

@@ -200,7 +200,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: debug
-      - run: sudo apt-get update && sudo apt-get install -y xvfb
+      # ubuntu-latest already ships Xvfb; an APT refresh would make this test
+      # depend on unrelated package repositories on the runner image.
       - name: Start a virtual X server
         run: |
           Xvfb :99 -screen 0 1280x800x24 &
