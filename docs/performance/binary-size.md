@@ -232,6 +232,14 @@ profile.dist.strip=true` on the build line is the knob if it ever matters
 more. The symbol table is never mapped into memory, so it costs disk and
 download only, never RSS.
 
+The later type-specific idle layout (`docs/performance/text-layout.md`)
+trades disk space for fewer resident code pages on Linux. Against
+`d4c228ab` on x86_64, the `dist` executable grew from 21,828,808 to
+22,386,360 bytes (+544 KiB), almost entirely in `.strtab`: v0 names spell
+out generic type arguments. The same executables compressed with
+`gzip -n -9` went from 9,937,319 to 9,830,289 bytes (−105 KiB). That is the
+compressed binary, not a release archive or a promise about download size.
+
 ### `panic = "abort"`: −2.4 MB, and a crash where there was an error
 
 Measured on top of fat LTO it is the next largest saving: 16,792,288 bytes

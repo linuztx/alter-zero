@@ -2,8 +2,9 @@
 
 Alter Zero is a long-lived foreground process in the user's terminal, so its
 resident set is a feature: it sits idle between turns and whatever it holds it
-holds for the whole session. Startup is **~16 MB**. Opening `/model` once used
-to take that to **25 MB** and leave it there — climbing past 26 MB on repeat
+holds for the whole session. In the original measurement, before the idle
+layout (`docs/performance/text-layout.md`), startup was **~16 MB**. Opening
+`/model` once took that to **25 MB** and left it there — climbing past 26 MB on repeat
 opens — because the picker's model list was parsed in a way that cost ten
 times the body it read, and none of it came back.
 
@@ -538,11 +539,18 @@ separate string and a full style, even while the overlay was closed. Keeping
 the warm cache is necessary for fast opens (`docs/rendering/tool-view-performance.md`).
 
 The cache now keeps one UTF-8 text slab, an interned style table and encoded
-span lengths/indexes. The pager borrows text for only its visible rows. It
-still highlights each committed item once, retains every recorded row,
+span lengths/indexes. With the high bit set, a byte holds a 1–4 byte token's
+length minus one and a style index of 0–31. Otherwise it holds a length of
+0–126 or, for a longer span, 127 followed by the full base-128 length; the
+style index follows as a base-128 integer. This saves one byte per short
+common token and costs one extra byte for a span of 127 bytes or more.
+Worker results are encoded with the destination's style IDs when appended.
+The pager borrows text for only its visible rows. It still highlights each
+committed item once, retains every recorded row,
 preserves line alignment and image/link carriers, and restyles backtrack
 selection without highlighting again. Full owned rows remain available for
-explicit callers, including export; ordinary pager draws never build them.
+explicit callers; ordinary pager draws never build them, and export reads
+the text slab a row at a time.
 
 Refreshing the live tail now decrements the style references held by removed
 rows and spans, then releases unused trailing styles. This prevents unique
@@ -559,6 +567,13 @@ existing numbered-output cap, which the change leaves intact. The regression
 test first failed on the old representation, then passed on the compact one.
 Round-trip tests preserve every span/line property, and buffer comparisons
 exercise themes, Unicode, short/narrow terminals, scrolling and backtracking.
+
+Packing short spans reduced the median resident growth in that same test
+from 1,996 to 1,904 KiB (five alternating runs per build on x86_64 Linux).
+The unit test counts the metadata directly: 32 three-byte tokens in 32
+styles take 32 bytes rather than 64, including after a worker splice with
+the style IDs in reverse order. This is a saving in the span stream, not a
+halving of the transcript's text or of the session's memory.
 
 The rewrite path had another substantial temporary allocation:
 `llm::tools::diff_lines` filled up to a million `usize` LCS scores in a vector
@@ -635,7 +650,10 @@ byte-for-byte, opens Ctrl+O and Ctrl+D, resizes both directions, and clears
 the conversation. `--output work/codegen.json` saves RSS, anonymous/file
 resident memory and sampled high-water readings. No generated application is
 started. Automatic compaction is disabled in the fixture to retain the whole
-stress history; normal application defaults are unchanged.
+stress history. The fixture also turns automatic titles off: the stand-in
+counts a request ending on a user message as a new revision, and a title
+request would advance that count twice. Normal application defaults are
+unchanged.
 
 Matched release builds of pristine `main` (`e98680d`, v0.15.0) and the initial
 compact-cache/diff change (`774ff7c`), on Linux x86_64 with glibc, after four
@@ -686,6 +704,32 @@ particular live model. Fixed costs such as the grammar database and
 HTTP/TLS state remain, and raw conversation history still grows as work
 is recorded. A single item's temporary expanded rows and the allocator's
 retained pages can also affect RSS, so the reduction varies with the session.
+
+### A hundred small revisions
+
+To check the short-span encoding and type-specific layout against `d4c228ab`,
+run the same fixture on each `dist` executable:
+
+```sh
+python3 scripts/codegen_mem.py target/dist/alter-zero --lines 40 --turns 100 --pace-ms 0
+```
+
+Medians in KiB, three runs per build on Linux x86_64, with both binaries on
+tmpfs. The six runs verified the files at every turn and recorded the same
+sequence of 200 requests. This fixture is not the idle benchmark: it uses
+its own settings and has already exercised the tools and highlighter.
+
+| After | RSS before → after | Anonymous before → after |
+|---|---:|---:|
+| 10 turns | 25,536 → 25,320 | 9,968 → 9,892 |
+| 50 turns | 29,284 → 28,996 | 13,764 → 13,568 |
+| 100 turns | 34,052 → 33,624 | 18,420 → 18,040 |
+| Opening Ctrl+O | 34,244 → 33,752 | 18,420 → 18,040 |
+| Opening Ctrl+D | 35,440 → 35,108 | 19,700 → 19,332 |
+
+The difference at turn 100 was modest: 428 KiB, with overlapping ranges
+(33,704–34,452 before, 33,104–33,904 after). The span stream is smaller,
+but these trials do not establish a fixed saving for an active session.
 
 ## The Ctrl+D window
 
@@ -1078,12 +1122,13 @@ runs without a plugin, moved a configured session's idle figure by
 The fix is a layout, not a diet: `build.rs` has the linker put the
 functions an idle session runs side by side (`.text.idle`), and a
 configured session of the shipped binary went from 13.96 to
-8.02 MB at rest (15.86 to 8.90 MB once
-read back from disk). `docs/performance/text-layout.md` holds the measurement, the
-mechanism, what it costs and what it leaves. Its consequence for everything
-else on this page: **an idle figure is only comparable between two builds
-laid out the same way and measured in the same page-cache state** —
-`scripts/text_layout.sh measure` does both.
+8.02 MB at rest (15.86 to 8.90 MB once read back from disk). In a later
+comparison against a binary that already had this layout, selecting generic
+functions by type took the configured Linux `dist` median from 9.86 to
+**8.30 MiB**. The saving was in file-backed code, not the heap. See
+`docs/performance/text-layout.md` for both measurements. When comparing
+allocations between builds, **keep the layout and page-cache state the
+same**; `scripts/text_layout.sh measure` reports both cache states.
 
 ## The rule
 
@@ -1126,11 +1171,11 @@ transient that was harmless on the loop thread, where the next allocation
 filled the hole it left, is a high-water mark of its own on a worker. Build
 the final form directly, in pieces the size of a line.
 
-And a seventh for the code itself: **what runs at startup is resident for
-good, with whatever the linker left beside it.** Keep the functions an idle
-session runs listed (`layout/idle-functions.txt`, `docs/performance/text-layout.md`),
-so a session keeps in memory the megabyte it runs and not the eight around
-it, and take the list again when startup changes.
+And a seventh for the code itself: **what runs at startup can stay resident
+with whatever the linker left beside it.** Keep the functions an idle
+session runs listed in both `layout/idle-functions.txt` and
+`layout/idle-functions-legacy.txt` (`docs/performance/text-layout.md`), and
+refresh both profiles when startup changes.
 
 And an eighth for anything a session reads: **read what you need, a line at a
 time, never the whole file to take a part of it.** A log the model reads

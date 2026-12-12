@@ -1,0 +1,5 @@
+# Name generic functions by type so the idle layout can select just the
+# instances a session runs. Builds overriding these flags use the legacy
+# profile instead (docs/performance/text-layout.md).
+[target.'cfg(target_os = "linux")']
+rustflags = ["-Csymbol-mangling-version=v0"]
