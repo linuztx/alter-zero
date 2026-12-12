@@ -179,10 +179,19 @@ binary's `--version` — is quick and runs in the foreground between frames.
   `EXIT` trap, leaving the cursor hidden and the fetch running. A
   background job ignores both keys — `sh` starts it that way — so the trap
   stops it, or it would go on downloading into a deleted directory.
-- **Nothing else may print while it is live.** curl's own error goes to a
-  file, a note (`az` left alone, a version the binary reports differently)
-  waits until the banner has settled, and the closing block — the command to
-  start it with, the `PATH` line, how to uninstall — follows unchanged.
+- **Nothing else may print while it is live.** A row the banner doesn't
+  count moves the cursor under it, and the next repaint lands a row low,
+  leaving a copy of the banner above. curl's own error goes to a file, a
+  note (`az` left alone, a version the binary reports differently) waits
+  until the banner has settled, and the closing block — the command to
+  start it with, the `PATH` line, how to uninstall — follows unchanged. The
+  shell's own standard error goes to a file in the temp directory until the
+  banner settles: a key that ends the install also ends the program the
+  shell was running, and dash, bash and busybox `sh` each report some such
+  ends there (`Quit`, for a `sleep` or a `$(…)`). `tar` and the copy have
+  their errors captured where they can fail, and the first line that says
+  something becomes the failure's reason. A way out no step planned, as
+  `set -e` takes, shows what the shell said under the banner.
 
 ## Failures
 
@@ -202,7 +211,9 @@ characters.
 Any other failure after the banner (no asset for the machine, a `glibc`
 too old, a directory that isn't writable) puts its first line in row 1,
 `✘` and the reason with its first letter capitalized, with `Nothing was
-installed.` under it, and its explanation below the banner. A reason too long for the row becomes
+installed.` under it, and its explanation below the banner; where a tool
+said why (`tar` on an archive it can't read, `cp` on a full disk), its
+first line is the explanation. A reason too long for the row becomes
 `✘ Couldn't install Alter Zero` there and is printed in full below. A
 mistake in the options fails before the banner and reads as it always did.
 
@@ -239,8 +250,9 @@ runs every path through the installer against the stand-in github.com
 banner is tested on a terminal of its own: `scripts/release/pty_run.py`
 runs the installer on a pseudo-terminal of a given size and keeps every byte
 it wrote, and the selftest reads those bytes for the egg, the crack and the
-crest, `Hatched in`, the hidden cursor shown again, the checksum failure in
-the banner, no escape codes under `TERM=dumb`, no colour under `NO_COLOR`,
+crest, `Hatched in`, the hidden cursor shown again, the checksum failure and
+an archive `tar` can't read in the banner (the latter with `tar`'s reason
+under it), no escape codes under `TERM=dumb`, no colour under `NO_COLOR`,
 nothing but ASCII in the C locale, a live banner under `cat install.sh |
 sh`, and the plain transcript where `stty` can't measure. For the frames
 between, the stand-in server can be slowed: `RELEASE_SERVER_RATE` (bytes a
@@ -249,8 +261,10 @@ to the archives it serves, so one run shows the gauge, the meter and the
 stall, and the bytes counted before it. `pty_run.py --type WHEN KEYS` types
 on the terminal once the installer has written `WHEN`, as a person would:
 the slow run gets two Enters and a word, which must not reach the banner,
-and two more runs are stopped with Ctrl+C and Ctrl+\\ while they download.
-Each reports `stty -a` after it, so a run that leaves echo off fails. One
+and two more runs are stopped with Ctrl+C and Ctrl+\\ while they download,
+where neither the key nor the shell's report of what it ended (`Quit`) may
+reach the screen. Each reports `stty -a` after it, so a run that leaves echo
+off fails. One
 more run has a stand-in turn canonical input off while the banner is live,
 as a shell taking the terminal back would, and the installer must leave it
 off.

@@ -510,11 +510,23 @@ open_banner() {
 		fi
 	} <&1 || tty_state=''
 	printf '\n%s[?25l' "$esc"
+	# And the shell's own standard error goes to a file: a key that ends the
+	# install ends the program the shell was running too, and dash, bash and
+	# busybox each report some such ends there (`Quit`), on a row under the
+	# banner that its repaint doesn't count. The tools that can fail a step
+	# have their errors captured and given as the failure's reason instead.
+	exec 3>&2 2>"$tmp/stderr"
+	captured=1
 	paint
 }
 
-# finish_live — the banner stops repainting; the cursor and echo come back.
+# finish_live — the banner stops repainting; standard error, the cursor and
+# echo come back.
 finish_live() {
+	if [ "$captured" -eq 1 ]; then
+		captured=0
+		exec 2>&3 3>&-
+	fi
 	painting=0
 	if [ "$cursor_off" -eq 1 ]; then
 		printf '%s[?25h' "$esc"
@@ -800,6 +812,12 @@ sentence() {
 	esac
 }
 
+# reason_in FILE — the first line of a tool's errors that says something
+# (gzip opens its complaint on a blank one): a failure's reason, on one row.
+reason_in() {
+	sed -n '/[^[:space:]]/{p;q;}' "$1" 2>/dev/null || :
+}
+
 # line SGR TEXT — a step of the plain transcript: the bullet in SGR (dim while
 # under way, green once done), then TEXT.
 line() {
@@ -831,9 +849,17 @@ fail() {
 }
 
 # cleanup — every way out: stop a fetch still running, show the cursor, put
-# echo back, remove the temp directory.
+# echo back, remove the temp directory. A way out no step planned while the
+# banner is live, as `set -e` takes, shows what the shell said meanwhile under
+# the banner.
 cleanup() {
 	if [ -n "${job:-}" ]; then kill "$job" 2>/dev/null || :; fi
+	if [ "${captured:-0}" -eq 1 ]; then
+		captured=0
+		exec 2>&3 3>&-
+		printf '\n'
+		cat "$tmp/stderr" >&2 || :
+	fi
 	if [ "${cursor_off:-0}" -eq 1 ]; then printf '%s[?25h' "$esc"; fi
 	restore_tty
 	if [ -n "${tmp:-}" ]; then rm -rf "$tmp"; fi
@@ -1126,7 +1152,7 @@ main() {
 	phase=start tag='' machine='' expected='' actual='' previous='' size='' short=''
 	fixed='' look='' glow=0 ent=0 wob=0 wob_t=0 ticks=0 drawn=0 now=0 t0=0
 	got=0 total=0 speed=0 stalled=0 s1='' s2=''
-	job='' tmp='' placed=0 opened=0 painting=0 cursor_off=0 tty_state='' tty_quiet='' gap=0
+	job='' tmp='' placed=0 opened=0 painting=0 cursor_off=0 captured=0 tty_state='' tty_quiet='' gap=0
 	shown=$(pretty "$dir/$BIN")
 	trap cleanup EXIT
 	trap 'interrupted 130' INT
@@ -1207,7 +1233,7 @@ main() {
 
 	phase=install
 	paint
-	tar -xzf "$archive" -C "$tmp" || fail "could not extract $asset.tar.gz"
+	tar -xzf "$archive" -C "$tmp" 2>"$tmp/err" || fail "could not extract $asset.tar.gz" "$(reason_in "$tmp/err")"
 	src="$tmp/$asset/$BIN"
 	[ -f "$src" ] || fail "the archive does not contain $asset/$BIN"
 
@@ -1220,9 +1246,9 @@ main() {
 	# Land beside the old binary, then move over it: a running alter-zero
 	# keeps its mapped file and the new one appears whole, never half-written.
 	staged="$dir/.$BIN.$$"
-	if ! { cp "$src" "$staged" && chmod 755 "$staged" && mv -f "$staged" "$dir/$BIN"; }; then
+	if ! { cp "$src" "$staged" && chmod 755 "$staged" && mv -f "$staged" "$dir/$BIN"; } 2>"$tmp/err"; then
 		rm -f "$staged"
-		fail "could not write $shown"
+		fail "could not write $shown" "$(reason_in "$tmp/err")"
 	fi
 	placed=1
 

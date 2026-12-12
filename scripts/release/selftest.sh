@@ -781,6 +781,20 @@ EOF
 			expect_contains "…the cursor shown again" "${TTY##*"${esc}[?25l"}" "${esc}[?25h"
 			if [ ! -e "$T/home/bin-tty-bad/alter-zero" ]; then pass "…and nothing installed"; else flunk "…but left a binary behind"; fi
 			stop_release
+			# An archive that matches its sum and still isn't one fails where
+			# tar does, with tar's own words under the settled banner rather
+			# than loose under the live one.
+			mkdir -p "$T/dist-garbled"
+			printf 'not an archive\n' >"$T/dist-garbled/alter-zero-v0.4.2-$host.tar.gz"
+			printf '%s  %s\n' "$(sha256_of "$T/dist-garbled/alter-zero-v0.4.2-$host.tar.gz")" "alter-zero-v0.4.2-$host.tar.gz" >"$T/dist-garbled/SHA256SUMS"
+			base="http://127.0.0.1:$(serve_release "$T/dist-garbled" v0.4.2)"
+			expect_eq "…an archive tar cannot read, in the banner" 1 "$(on_tty garbled env -u NO_COLOR -u COLORFGBG -u ALTER_ZERO_MASCOT_ANIMATION TERM=xterm-256color COLORTERM=truecolor LC_ALL=C.UTF-8 ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-tty-bad" sh "$CHECKOUT/install.sh")"
+			TXT="$(tty_text garbled)"
+			expect_contains "…naming it" "$TXT" "Could not extract alter-zero-v0.4.2-$host.tar.gz"
+			garbled="${TXT#*"Could not extract alter-zero-v0.4.2-$host.tar.gz"}"
+			garbled="${garbled#*"Nothing was installed."}"
+			if [[ $garbled =~ (gzip|tar):\  ]]; then pass "…with tar's reason under it"; else flunk "…but not tar's reason under it"; fi
+			stop_release
 			base="http://127.0.0.1:$(serve_release "$T/dist" v0.4.2)"
 			expect_eq "install.sh on a terminal installs" 0 "$(on_tty live env -u NO_COLOR -u COLORFGBG -u ALTER_ZERO_MASCOT_ANIMATION TERM=xterm-256color COLORTERM=truecolor LC_ALL=C.UTF-8 ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-tty" sh "$CHECKOUT/install.sh" --no-az)"
 			TTY="$(cat "$T/live.tty")" TXT="$(tty_text live)"
@@ -874,6 +888,11 @@ EOF
 				TTY="$(cat "$T/$name.tty")" TXT="$(tty_text "$name")"
 				expect_contains "…settling the banner" "$TXT" "Cancelled — nothing was installed"
 				expect_lacks "…with no echo of the key in it" "${TXT%%"[terminal after]"*}" "^"
+				# The key also ends whatever the shell was running, and dash,
+				# bash and busybox each report some such ends on standard
+				# error (`Quit`): a row the banner doesn't count, which would
+				# leave a copy of the banner a row above where it settles.
+				expect_lacks "…nor the shell's report of the step it cut short" "${TXT%%"[terminal after]"*}" "Quit"
 				expect_contains "…the cursor shown again" "${TTY##*"${esc}[?25l"}" "${esc}[?25h"
 				if [[ ${TXT#*"[terminal after]"} =~ (^|[[:space:]])echo([[:space:]]|$) ]]; then pass "…echo on again"; else flunk "…but left echo off"; fi
 				if [ ! -e "$T/home/bin-$name/alter-zero" ]; then pass "…and nothing installed"; else flunk "…but installed $T/home/bin-$name/alter-zero"; fi
