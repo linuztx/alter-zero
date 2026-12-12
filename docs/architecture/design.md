@@ -1808,9 +1808,9 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   renders `  ◆ {model}` in the accent with its modes and the gauge's bar,
   counts and whole percent pinned right, shedding the counts, then the bar,
   at narrow widths; `footer_workspace_line` renders
-  `  ▸ {cwd} ⎇ {branch}` — the `▸` and the cwd's name bold in the link blue,
-  its folders and the branch dim (`docs/screen/footer.md` *Colour*) — with
-  the mode pinned right; `display_cwd` maps home → `~`, under-home →
+  `  ▸ {cwd} ⎇ {branch}` — the `▸` in the link blue and the cwd's name bold
+  in it, its folders and the branch dim (`docs/screen/footer.md` *Colour*) —
+  with the mode pinned right; `display_cwd` maps home → `~`, under-home →
   `~/sub` (component-wise), else absolute; `live_height` adds the rows;
   `render_live` paints them on the last two rows (idle and mid-stream, never
   with the palette); the cursor stays put when they show.

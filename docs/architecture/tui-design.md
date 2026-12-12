@@ -422,11 +422,11 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   it leads. The model row: `◆` and the model in the accent, its thinking and
   speed modes in purple, `· N shells`, and pinned right the context gauge — a
   bar of `▰` over `▱`, the counts, the whole percent — dim, then amber, then
-  red. The workspace row: `▸` and the cwd's name bold in the link blue, its
-  folders, ` ⎇ ` and the branch dim (the banner's cwd wears the same), and
-  pinned right the permission mode, warming with its autonomy, behind
-  `⏵⏵`. A mark and what is pinned are never cut: the gauge sheds its
-  counts, then its bar, and the path and branch share their row
+  red. The workspace row: `▸` in the link blue and the cwd's name bold in
+  it, its folders, ` ⎇ ` and the branch dim (the banner's cwd wears the
+  same), and pinned right the permission mode, warming with its autonomy,
+  behind `⏵⏵`. A mark and what is pinned are never cut: the gauge sheds
+  its counts, then its bar, and the path and branch share their row
   (`docs/screen/footer.md`).
 - A running tool's delayed Ctrl+B hint is dim and shares its last preview
   row when it fits. Omit the hint rather than grow the cell or cut its clock
