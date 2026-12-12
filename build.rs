@@ -9,11 +9,11 @@
 //!
 //! **The layout** (`docs/performance/text-layout.md`): one linker script,
 //! asked for on the `alter-zero` binary's link. The script gathers the
-//! functions an idle session runs (`layout/idle-functions.txt`) into a
-//! section of their own, so the code a session keeps in memory is the code
-//! it runs: a third less resident memory at rest, and a figure that stops
-//! moving by a megabyte whenever an unrelated change shifts the default
-//! order.
+//! functions an idle session runs into a section of their own, so an idle
+//! session does not bring in the pages of code the linker would otherwise
+//! leave beside them. The profile follows the build's symbol names:
+//! `layout/idle-functions.txt` for v0, `layout/idle-functions-legacy.txt`
+//! when the checkout's Linux rustflags are overridden.
 //!
 //! It applies to the builds people run — `release` and `dist`, on a Linux
 //! target, where GNU ld or lld reads the script — and stands aside
@@ -33,9 +33,6 @@ use std::path::{Path, PathBuf};
 #[path = "layout/script.rs"]
 mod script;
 
-/// The list, relative to the package root (a build script's cwd).
-const LIST: &str = "layout/idle-functions.txt";
-
 /// The variable that turns the layout off for a build.
 const SWITCH: &str = "ALTER_ZERO_TEXT_LAYOUT";
 
@@ -46,16 +43,18 @@ fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     builtin_hashes();
     println!("cargo::rerun-if-changed=layout/script.rs");
-    println!("cargo::rerun-if-changed={LIST}");
+    let flags = env::var("CARGO_ENCODED_RUSTFLAGS").unwrap_or_default();
+    let path = script::profile_path(&flags);
+    println!("cargo::rerun-if-changed={path}");
     println!("cargo::rerun-if-env-changed={SWITCH}");
-    if let Some(why) = stand_aside() {
+    if let Some(why) = stand_aside(&flags) {
         if !why.is_empty() {
             println!("cargo::warning=the idle text layout is off for this build: {why}");
         }
         return;
     }
-    let list = fs::read_to_string(LIST).unwrap_or_else(|err| panic!("{LIST}: {err}"));
-    let groups = script::groups(&list).unwrap_or_else(|err| panic!("{LIST}: {err}"));
+    let list = fs::read_to_string(path).unwrap_or_else(|err| panic!("{path}: {err}"));
+    let groups = script::groups(&list).unwrap_or_else(|err| panic!("{path}: {err}"));
     if groups.iter().all(|group| group.patterns.is_empty()) {
         return;
     }
@@ -132,7 +131,7 @@ fn collect(dir: &Path, files: &mut Vec<PathBuf>) {
 /// Why this build is not laid out, when it is not: `Some("")` for a reason
 /// that needs no saying (another OS, a `dev` build, the switch), `Some(why)`
 /// for one worth a warning, `None` to go ahead.
-fn stand_aside() -> Option<String> {
+fn stand_aside(flags: &str) -> Option<String> {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("linux") {
         return Some(String::new());
     }
@@ -151,8 +150,7 @@ fn stand_aside() -> Option<String> {
     }
     // gold and mold cannot read the script; when the flags name one, say so
     // and link as before rather than fail.
-    let flags = env::var("CARGO_ENCODED_RUSTFLAGS").unwrap_or_default();
-    if let Some(linker) = script::unsupported_linker(&flags) {
+    if let Some(linker) = script::unsupported_linker(flags) {
         return Some(format!(
             "the flags select {linker}, which cannot read the linker script ({SWITCH}=0 says the same without this warning)"
         ));

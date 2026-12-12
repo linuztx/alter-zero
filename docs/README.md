@@ -104,7 +104,7 @@ For a whole area:
 | `src/thread_title.rs`, `src/llm/thread_title.rs`, `src/app/thread_title.rs`, `src/tui/thread_title.rs`, `src/stream/dummy/title.rs` | [screen/thread-title](screen/thread-title.md) |
 | `src/herdr.rs` | [cli/herdr](cli/herdr.md) |
 | `src/update.rs`, `src/telemetry.rs` | [distribution/update](distribution/update.md), [distribution/telemetry](distribution/telemetry.md) |
-| `build.rs`, `layout/` | [performance/text-layout](performance/text-layout.md), [extensions/builtin-updates](extensions/builtin-updates.md) |
+| `.cargo/config.toml`, `build.rs`, `layout/` | [performance/text-layout](performance/text-layout.md), [extensions/builtin-updates](extensions/builtin-updates.md) |
 | `providers.toml` | [llm/llm](llm/llm.md), [providers/user-providers](providers/user-providers.md) |
 | `prompts/` (persona, environment, classifier, compaction, the thread title, the subagent and fork notes) | [context/environment](context/environment.md), [context/system-prompt](context/system-prompt.md), [tools/permissions](tools/permissions.md), [context/compact](context/compact.md), [screen/thread-title](screen/thread-title.md), [agents/agent-tool](agents/agent-tool.md), [agents/fork-agent](agents/fork-agent.md) |
 | `scripts/smoke.sh`, `scripts/smoke/` | [testing/smoke](testing/smoke.md) |

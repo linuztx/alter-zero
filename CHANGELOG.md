@@ -219,8 +219,10 @@ release heading when a version is cut.
 ### Fixed
 
 - **Lower idle memory on Linux.** Checking the built-in skills at launch
-  no longer pulls hundreds of kilobytes of unused sorting code into memory
-  (`docs/performance/text-layout.md`).
+  no longer pulls hundreds of kilobytes of unused sorting code into memory.
+  Linux release binaries also group the specific JSON readers, vector
+  builders and thread starters used at launch, leaving most unused copies
+  off the startup pages (`docs/performance/text-layout.md`).
 
 - **The composer no longer jumps when a command like `sleep 3` finishes.**
   The delayed Ctrl+B hint shares the command's existing row when it fits,

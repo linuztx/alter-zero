@@ -2,7 +2,8 @@
 # scripts/text_layout.sh — the idle text layout's tooling (docs/performance/text-layout.md).
 #
 #   scripts/text_layout.sh profile [--idle SECS] [--no-build] [--names DIR]
-#       Rewrite layout/idle-functions.txt from what an idle session runs:
+#       Rewrite layout/idle-functions.txt (idle-functions-legacy.txt for
+#       legacy symbols) from what an idle session runs:
 #       build the release and the dist binary, run each idle under
 #       valgrind's callgrind in every scenario below, and list what each
 #       executed, one group a scenario. Build again afterwards and the
@@ -460,8 +461,8 @@ HEADER = """\
 #
 # A [group] is one run of code, in this order: what a configured session
 # runs, then what only a first run adds, then what a session with plugins
-# adds. One symbol pattern a line, sorted within its group; a legacy-mangled
-# Rust name keeps its path and leaves its hash to the `*`.
+# adds. One symbol pattern a line, sorted within its group. A v0 name keeps
+# its type arguments; a legacy name keeps its path. `*` covers build details.
 #
 # Written by scripts/text_layout.sh profile from idle sessions of the
 # release and the dist build — take it again there, never edit it by hand.
@@ -488,41 +489,48 @@ def pattern(name):
     if legacy:
         return legacy.group(1) + "*"
     if name.startswith("_R"):
-        # A v0 name's crate disambiguators (the allocator shims have them).
-        return re.sub(r"Cs[0-9A-Za-z]+_", "Cs*_", name)
+        # Keep the type arguments. Crate hashes can change length, moving
+        # v0's base-62 backreferences to earlier parts of the same name.
+        # A local LLVM suffix (.llvm.123, .6455) can change or disappear.
+        stem = re.sub(r"Cs[0-9A-Za-z]+_", "Cs*_", name.split(".", 1)[0])
+        return re.sub(r"B[0-9A-Za-z]{1,2}_", "B*_", stem) + "*"
     return name
 
 
-SIZES = {}
+BODIES = {}
 
 
 def functions(binary):
-    """The functions the binary itself defines (not libc's), with their sizes."""
-    if binary not in SIZES:
+    """Group the binary's own names by (address, size), counting shared code once."""
+    if binary not in BODIES:
         out = subprocess.run(
             ["nm", "--defined-only", "-S", binary], capture_output=True, text=True, check=True
         ).stdout
-        sizes = {}
+        bodies = {}
         for row in (line.split() for line in out.splitlines()):
             if len(row) == 4 and row[2] in "tTwW":
-                sizes[row[3]] = int(row[1], 16)
-        SIZES[binary] = sizes
-    return SIZES[binary]
+                bodies.setdefault((row[0], int(row[1], 16)), set()).add(row[3])
+        BODIES[binary] = bodies
+    return BODIES[binary]
 
 
 ran_by = {key: set() for key, _ in GROUPS}
 for run in sys.argv[2:]:
     scenario, names, binary = run.split(":", 2)
     defined = functions(binary)
-    ran = [line.strip() for line in open(names) if line.strip()]
-    own = [name for name in ran if name in defined]
-    usable = {pattern(name) for name in own if PATTERN.match(pattern(name))}
-    # What the patterns take along: a generic function's instances share a
-    # name but for the hash, so the one an idle session runs brings the rest.
-    taken = sum(size for name, size in defined.items() if pattern(name) in usable)
+    ran = {line.strip() for line in open(names) if line.strip()}
+    # LLVM can fold identical functions together. Callgrind sees one name,
+    # but the input section may be named after any alias of the same body.
+    own = [body for body, aliases in defined.items() if not aliases.isdisjoint(ran)]
+    usable = {pattern(name) for body in own for name in defined[body]}
+    usable = {p for p in usable if PATTERN.fullmatch(p)}
+    # Estimate from normalized names: legacy patterns include a generic
+    # function's whole family, v0 normally only copies of the same instance.
+    taken = sum(size for (_, size), aliases in defined.items()
+                if any(pattern(name) in usable for name in aliases))
     print(
         f"{binary}, {scenario}: ran {len(ran)} functions, {len(own)} its own"
-        f" ({sum(defined[name] for name in own) // 1024} kB);"
+        f" ({sum(size for _, size in own) // 1024} kB);"
         f" {len(usable)} patterns, which take {taken // 1024} kB of it",
         file=sys.stderr,
     )
@@ -535,7 +543,16 @@ for key, title in GROUPS:
     groups.append((title, fresh))
 if len(groups[0][1]) < 500:
     sys.exit(f"only {len(groups[0][1])} functions found: the profile did not work")
-with open(sys.argv[1], "w") as out:
+# Inspect the actual binaries, not this shell's flags (--no-build). Even
+# legacy builds have v0 allocator shims; look at this crate's own names.
+formats = {any(n.startswith("_R") and "10alter_zero" in n
+               for aliases in bodies.values() for n in aliases)
+           for bodies in BODIES.values()}
+if len(formats) != 1:
+    sys.exit("release and dist use different mangling; rebuild both before profiling")
+path = sys.argv[1] if formats.pop() else sys.argv[1].removesuffix(".txt") + "-legacy.txt"
+print(f"writing {path}", file=sys.stderr)
+with open(path, "w") as out:
     out.write(HEADER)
     for title, patterns in groups:
         out.write(f"[{title}]\n" + "".join(f"{p}\n" for p in patterns))

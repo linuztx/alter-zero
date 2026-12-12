@@ -2,8 +2,9 @@
 
 Alter Zero is a long-lived foreground process in the user's terminal, so its
 resident set is a feature: it sits idle between turns and whatever it holds it
-holds for the whole session. Startup is **~16 MB**. Opening `/model` once used
-to take that to **25 MB** and leave it there — climbing past 26 MB on repeat
+holds for the whole session. In the original measurement, before the idle
+layout (`docs/performance/text-layout.md`), startup was **~16 MB**. Opening
+`/model` once took that to **25 MB** and left it there — climbing past 26 MB on repeat
 opens — because the picker's model list was parsed in a way that cost ten
 times the body it read, and none of it came back.
 
@@ -1078,12 +1079,13 @@ runs without a plugin, moved a configured session's idle figure by
 The fix is a layout, not a diet: `build.rs` has the linker put the
 functions an idle session runs side by side (`.text.idle`), and a
 configured session of the shipped binary went from 13.96 to
-8.02 MB at rest (15.86 to 8.90 MB once
-read back from disk). `docs/performance/text-layout.md` holds the measurement, the
-mechanism, what it costs and what it leaves. Its consequence for everything
-else on this page: **an idle figure is only comparable between two builds
-laid out the same way and measured in the same page-cache state** —
-`scripts/text_layout.sh measure` does both.
+8.02 MB at rest (15.86 to 8.90 MB once read back from disk). In a later
+comparison against a binary that already had this layout, selecting generic
+functions by type took the configured Linux `dist` median from 9.86 to
+**8.30 MiB**. The saving was in file-backed code, not the heap. See
+`docs/performance/text-layout.md` for both measurements. When comparing
+allocations between builds, **keep the layout and page-cache state the
+same**; `scripts/text_layout.sh measure` reports both cache states.
 
 ## The rule
 
@@ -1126,11 +1128,11 @@ transient that was harmless on the loop thread, where the next allocation
 filled the hole it left, is a high-water mark of its own on a worker. Build
 the final form directly, in pieces the size of a line.
 
-And a seventh for the code itself: **what runs at startup is resident for
-good, with whatever the linker left beside it.** Keep the functions an idle
-session runs listed (`layout/idle-functions.txt`, `docs/performance/text-layout.md`),
-so a session keeps in memory the megabyte it runs and not the eight around
-it, and take the list again when startup changes.
+And a seventh for the code itself: **what runs at startup can stay resident
+with whatever the linker left beside it.** Keep the functions an idle
+session runs listed in both `layout/idle-functions.txt` and
+`layout/idle-functions-legacy.txt` (`docs/performance/text-layout.md`), and
+refresh both profiles when startup changes.
 
 And an eighth for anything a session reads: **read what you need, a line at a
 time, never the whole file to take a part of it.** A log the model reads

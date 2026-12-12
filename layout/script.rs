@@ -6,8 +6,8 @@
 //! each one touched, so the scatter decides how much of the code stays in
 //! memory: eight megabytes of it, give or take a megabyte for every
 //! unrelated change that moved a hot function. The script names the
-//! functions an idle session runs — `layout/idle-functions.txt`, written by
-//! `scripts/text_layout.sh` from a profile of one — and has the linker put
+//! functions an idle session runs — the matching profile in `layout/`,
+//! written by `scripts/text_layout.sh` — and has the linker put
 //! them side by side in an output section of their own, ahead of the rest.
 //!
 //! Pure, and included by path from two places: `build.rs`, which writes the
@@ -17,6 +17,23 @@
 /// The output section the listed functions are gathered in. A name under
 /// `.text` so every tool that tells code by its section's name still does.
 pub const SECTION: &str = ".text.idle";
+
+/// Cargo's environment flags replace the checkout's Linux rustflags, and
+/// builds outside the checkout may not read its config at all. Follow the
+/// last mangling option rustc sees, in joined or split `-C` form.
+#[must_use]
+pub fn profile_path(flags: &str) -> &'static str {
+    let mangling = flags.split('\x1f').rev().find_map(|flag| {
+        flag.strip_prefix("-C")
+            .unwrap_or(flag)
+            .strip_prefix("symbol-mangling-version=")
+    });
+    if mangling == Some("v0") {
+        "layout/idle-functions.txt"
+    } else {
+        "layout/idle-functions-legacy.txt"
+    }
+}
 
 /// One group of the list: functions the linker lays out as one run of code.
 ///
@@ -114,7 +131,7 @@ pub fn groups(list: &str) -> Result<Vec<Group<'_>>, String> {
 #[must_use]
 pub fn linker_script(groups: &[Group<'_>]) -> String {
     let mut script = String::from(
-        "/* Written by build.rs from layout/idle-functions.txt: the functions an\n   \
+        "/* Written by build.rs from the idle profile: the functions an\n   \
          idle session runs, side by side (docs/performance/text-layout.md). */\n\
          SECTIONS\n{\n",
     );

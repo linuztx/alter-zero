@@ -1,5 +1,5 @@
 //! The idle text layout (`docs/performance/text-layout.md`): the linker script the build
-//! script writes from `layout/idle-functions.txt`, and — on Linux, where it
+//! script writes from the profiles in `layout/`, and — on Linux, where it
 //! is used — that the binary this suite runs was really linked with it.
 //!
 //! The generator is the build script's own module, included here by path so
@@ -10,8 +10,27 @@ mod script;
 
 use script::{Group, SECTION, groups, linker_script, unsupported_linker};
 
-/// The checked-in list.
 const LIST: &str = include_str!("../layout/idle-functions.txt");
+const LEGACY: &str = include_str!("../layout/idle-functions-legacy.txt");
+
+#[test]
+fn the_layout_follows_cargos_actual_flags() {
+    let v0 = "layout/idle-functions.txt";
+    let legacy = "layout/idle-functions-legacy.txt";
+    let flag = "-Csymbol-mangling-version=v0";
+    assert_eq!(script::profile_path(flag), v0);
+    assert_eq!(script::profile_path("-C\x1fsymbol-mangling-version=v0"), v0);
+    assert_eq!(script::profile_path(""), legacy);
+    assert_eq!(script::profile_path("--cap-lints=warn"), legacy);
+    assert_eq!(
+        script::profile_path(&format!("{flag}\x1f--cap-lints=warn")),
+        v0
+    );
+    assert_eq!(
+        script::profile_path(&format!("{flag}\x1f-Csymbol-mangling-version=legacy")),
+        legacy
+    );
+}
 
 /// The groups' names and patterns, for comparing.
 fn shape<'a>(groups: &'a [Group<'a>]) -> Vec<(&'a str, &'a [&'a str])> {
@@ -155,7 +174,13 @@ fn a_linker_that_cannot_read_the_script_is_told_from_the_flags() {
 
 #[test]
 fn the_checked_in_list_is_valid_sorted_and_names_no_instance_by_its_hash() {
-    let listed = groups(LIST).unwrap_or_else(|error| panic!("idle-functions.txt: {error}"));
+    for list in [LIST, LEGACY] {
+        check_profile(list);
+    }
+}
+
+fn check_profile(list: &str) {
+    let listed = groups(list).unwrap();
     // What a configured session runs comes first and is the bulk of it.
     let first = listed.first().expect("the list has a group");
     assert_eq!(first.name, "a configured session");
@@ -185,14 +210,60 @@ fn the_checked_in_list_is_valid_sorted_and_names_no_instance_by_its_hash() {
 }
 
 #[test]
+fn the_linux_profile_selects_generic_instances_not_whole_families() {
+    let listed = groups(LIST).unwrap();
+    let configured = &listed[0].patterns;
+    for family in ["deserialize_struct", "spawn_unchecked", "from_iter"] {
+        assert!(
+            configured
+                .iter()
+                .any(|name| name.starts_with("_R") && name.contains(family)),
+            "no type-specific startup instance for {family}"
+        );
+        assert!(
+            !configured
+                .iter()
+                .any(|name| name.starts_with("_ZN") && name.contains(family)),
+            "the generic family {family} was also selected by its legacy name"
+        );
+    }
+    for name in listed.iter().flat_map(|group| &group.patterns) {
+        if name.starts_with("_R") {
+            assert!(
+                name.split("Cs").skip(1).all(|s| s.starts_with("*_")),
+                "unmasked crate hash: {name}"
+            );
+            assert!(!name.contains('.'), "build-specific LLVM suffix: {name}");
+        }
+    }
+}
+
+#[test]
+fn the_profile_covers_both_names_of_a_shared_startup_body() {
+    // In the pinned release build Callgrind reports Instant, but LLVM
+    // names the single input section shared by the two after SystemTime.
+    let listed = groups(LIST).unwrap();
+    for clock in ["7Instant", "10SystemTime"] {
+        let pattern = format!("_ZN3std4time{clock}11checked_add17h*");
+        assert!(
+            listed[0].patterns.contains(&pattern.as_str()),
+            "missing alias of the clock addition at startup: {pattern}"
+        );
+    }
+}
+
+#[test]
 fn the_idle_profile_does_not_pull_in_every_stable_sort() {
     // Collecting 22 built-in skill files into a BTreeMap crossed the
     // insertion-sort threshold. One driftsort then brought 86 copies of
     // its code along. Check the generated profile, not a noisy RSS limit.
-    for group in groups(LIST).unwrap() {
+    for group in [LIST, LEGACY]
+        .into_iter()
+        .flat_map(|list| groups(list).unwrap())
+    {
         for pattern in group.patterns {
             assert!(
-                !pattern.starts_with("_ZN4core5slice4sort6stable"),
+                !pattern.contains("4core5slice4sort6stable"),
                 "[{}] includes {pattern}: check the startup sort and reprofile (docs/performance/text-layout.md)",
                 group.name
             );

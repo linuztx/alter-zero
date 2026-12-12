@@ -14,10 +14,9 @@ plugin. This page is that measurement, the fix, and what the fix leaves.
 The fix is one linker script. The functions an idle session runs are listed
 in `layout/idle-functions.txt`; `build.rs` has the linker put them side by
 side in a section of their own, `.text.idle`, ahead of the rest of the code.
-At rest, a configured session of the shipped binary goes from
-**13.96 MB to 8.02 MB** just installed, and
-from **15.86 MB to 8.90 MB** once it has been
-read back from disk.
+The original comparison below measured that change against no layout at
+all. [Selecting generic functions by type](#selecting-generic-functions-by-type)
+measures the next change against a binary that already had the layout.
 
 ## The measurement
 
@@ -155,20 +154,37 @@ version of the list, without it, left 67 of them where they were.
 **The list** is `layout/idle-functions.txt`, written by
 `scripts/text_layout.sh profile` from the two builds people run — `release`
 and `dist`, whose function names differ where one inlined what the other
-did not — as the union of what each executed. A legacy-mangled Rust name
-ends in a hash, `17h{16 hex}E`, which changes with the compiler, the crate's
-version and the crate an instance was made in; the list keeps the path and
-leaves the hash to a `*`, so one list serves every build until the code it
-names is renamed.
+did not — as the union of what each executed. Linux builds from the checkout
+use Rust's **v0** symbol names (`.cargo/config.toml`). They spell out the
+type arguments, so a startup JSON reader can sit with the other startup
+code without bringing every other JSON reader along. The profile keeps the
+types but masks the crate disambiguators (`Cs…_`) and short base-62
+backreferences (`B…_`) whose offsets can move when a hash changes length.
+A final `*` covers optional local suffixes such as `.llvm.123` and `.6455`.
+
+LLVM sometimes gives several names to one body. Callgrind can report
+`Instant::checked_add`, for example, when the input section is named for
+`SystemTime::checked_add`. The generator uses `nm -S` to include all names
+at the same address and size, counting their bytes once. Without that step
+twelve of the configured `release` session's shared bodies stayed scattered
+outside `.text.idle` even though their reported names were listed.
+
+**The fallback** is `layout/idle-functions-legacy.txt`. Cargo's environment
+flags can replace the checkout's flags, and a package built from another
+working directory may not read them. `build.rs` uses the flags Cargo actually
+passed, not the presence of the config file, to choose the list. Legacy Rust
+names end in `17h{16 hex}E`; only that hash distinguishes instances, and it
+changes with the crate version. Keep the old path-and-wildcard layout for
+these builds and for the precompiled standard library in a v0 build. Neither
+layout changes which code is linked or when anything runs.
 
 **The list is in groups, and a group is one run of code.** A linker places
 the sections one input statement matches together, so each `[group]` of the
 list is a statement of its own, in the list's order: `[a configured
-session]` first — everything such a session runs, 1,497 patterns — then
-`[a first run]`, the 21 only the offline demo adds, then `[with plugins]`,
-the 125 a session with a plugin on adds. A session keeps resident the
-groups it runs: a configured one the first, one with plugins the first and
-the last, and neither pays for the other's. That is also how a new
+session]` first — 2,159 patterns in the v0 profile — then `[a first run]`,
+the 30 only the offline demo adds, then `[with plugins]`, the 298 a session
+with a plugin on adds. The aim is for a configured session to touch the
+first group, and one with plugins the first and the last. That is also how a new
 always-on feature should join the list — as a group, profiled in a scenario
 of its own in the script — rather than by widening the first.
 
@@ -187,7 +203,7 @@ example), and stands aside where it does not apply:
 The binary behaves the same either way. Only where its functions sit
 differs.
 
-## What it bought
+## What the original layout bought
 
 `scripts/text_layout.sh measure`, the median of five launches (three for a
 first run), megabytes resident at rest — just written, then read from disk —
@@ -232,7 +248,7 @@ The "default order" rows are what the plugin system would have shipped as:
 its code is in them, unlaid, and the figure is above `main`'s by whatever
 the linker's order happened to cost that day.
 
-## What it costs
+## What the original layout cost
 
 - **Link time.** Rebuilding the `release` binary after an edit to
   `src/main.rs`: 1.07 s without the script, 1.84 s with it (rustc's bundled
@@ -281,21 +297,44 @@ than the section shrank because the newly grouped functions no longer
 bring in the pages that used to surround them. The exact saving depends
 on the page cache; it is not a test threshold.
 
-## What it leaves
+## Selecting generic functions by type
 
-**Look-alikes come along.** The legacy mangling spells every instance of a
-generic function the same but for the hash — `RawVec<T,A>::grow_one` is one
-name for hundreds of functions — so the pattern for the instance an idle
-session runs takes the rest with it. In the `dist` binary the functions a
-configured session ran are 1.43 MB and their patterns take 2.73 MB (1.25 MB
-and 3.71 MB in `release`, where every crate keeps its own copy of each
-instance): half of `.text.idle` and more is code that did not run and is
-resident anyway. The `v0` mangling names an instance by its type arguments,
-which would let the list name exactly what ran. It was weighed and left: it
-is a compiler flag for every crate (a `.cargo/config.toml` that any
-`RUSTFLAGS` in the environment silently replaces — the AUR build sets one),
-and its names are longer, in a symbol table this binary deliberately keeps
-(`docs/performance/binary-size.md`).
+Legacy names differ only in the hash for many instances of one generic
+function. In `release`, 12 of the 139 JSON struct decoders and 4 of the
+93 thread spawners ran in a configured session, but whole families ended
+up on the startup pages. The v0 profile selects by type instead. In `dist`
+the configured trace matched 1,709 KiB of bodies and their patterns took
+an estimated 1,759 KiB, against 1,708 and 3,184 KiB with legacy names.
+These are symbol-size estimates, not RSS: multiple local definitions can
+share a name, and `.text.idle` also includes the other scenarios.
+
+Against `d4c228ab` on Linux x86_64 (kernel 7.3, Btrfs, rustc 1.94.1), the
+same alternating fresh-copy procedure as for the sort above gave these
+medians. Each configured row uses nine pairs, the other rows three pairs
+each. The mascot was on. The earlier 10,040 KiB reading is not the baseline
+for this run: even copies of the same file vary with the page cache.
+
+| Build and session | `.text.idle` (KiB) | Idle RSS (KiB) | Anonymous (KiB) |
+|---|---:|---:|---:|
+| `dist`, configured | 3,510 → 2,020 | 10,092 → **8,496** | 1,208 → 1,216 |
+| `release`, configured | 4,650 → 1,955 | 11,308 → **8,984** | 1,444 → 1,444 |
+| `dist`, first run | 3,510 → 2,020 | 9,940 → 8,212 | 1,096 → 1,096 |
+| `dist`, with plugins | 3,510 → 2,020 | 10,192 → 8,612 | 1,248 → 1,248 |
+
+The configured `dist` median fell **15.8%**, from 9.86 to **8.30 MiB**;
+the nine new readings ranged from 8.01 to 8.81 MiB. The resident executable
+mapping alone fell from 3,768 to 2,236 KiB. In a separate check with
+`scripts/text_layout.sh measure --runs 3` on Btrfs, the medians after
+reading back from disk were 9,244 → 7,644 KiB. Neither cache state sets a
+ceiling for other machines or configurations.
+
+The trade-off is longer names in the unmapped symbol table, about 544 KiB
+more on disk for `dist` (`docs/performance/binary-size.md`). The Linux
+flag applies to dependencies and development builds too, but the linker
+script still runs only for the builds in the table above. This needs no
+change to startup work, provider or plugin discovery, or the mascot.
+
+## What it leaves
 
 **It is one profile of three states.** A session with MCP servers running,
 with hooks of its own, or signed in to a provider whose wire format has a
@@ -309,13 +348,21 @@ longer exists matches nothing. A function that newly runs at startup and is
 not listed sits in the ordinary code and costs what any scattered function
 costs — a 64 kB window — until the list is taken again, so the figure creeps
 back toward the old one a window at a time rather than falling off a cliff.
-Take the list again at each release and after a toolchain bump:
+Take both lists again after a startup change, at each release and after a
+toolchain bump. Start without `RUSTFLAGS` or `CARGO_ENCODED_RUSTFLAGS` set:
 
 ```bash
-scripts/text_layout.sh profile            # builds release and dist, profiles both, rewrites the list
-cargo build --release                     # links with it
-scripts/text_layout.sh measure target/release/alter-zero
+scripts/text_layout.sh profile               # checkout default: v0
+RUSTFLAGS='' scripts/text_layout.sh profile  # legacy fallback
+cargo build --release                        # link the default again
+cargo build --profile dist --locked
+scripts/text_layout.sh measure target/release/alter-zero target/dist/alter-zero
 ```
+
+`profile` inspects both binaries, including with `--no-build`. It looks for
+v0 names containing the application crate, not just any `_R` symbol (even
+legacy binaries have v0 allocator shims). It refuses a mixed pair rather
+than writing a union of the two formats over either list.
 
 What cannot degrade quietly is the mechanism: `tests/text_layout.rs` checks
 the list's form and the generator in every run of the gate, and, where the
@@ -326,11 +373,10 @@ that check runs on every pull request and the suite drives a binary linked
 the way a shipped one is. A toolchain that mangled names another way would
 show up there as a near-empty section.
 
-**The rest of what is resident stays.** After the layout a configured
-session of the `dist` binary is, read from disk, 3.30 MB
-of code, 4.49 MB of other file-backed pages and
-1.11 MB anonymous. Two parts of the binary's file were
-looked at:
+**The rest of what is resident stays.** In the original comparison a
+configured session of `dist`, read from disk, had 3.30 MB of code, 4.49 MB
+of other file-backed pages and 1.11 MB anonymous. Two parts of the binary's
+file were looked at:
 
 - `.rela.dyn` (0.47 MB; 0.78 MB in `release`) is read whole by the dynamic
   loader at startup, and `.data.rel.ro` (0.35 MB; 0.53 MB) is written by it
