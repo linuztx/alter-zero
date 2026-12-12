@@ -8,12 +8,12 @@ use crate::ui::layout::live_layout;
 use crate::ui::layout::strip_rows;
 use crate::ui::palette::{palette, with_theme};
 use crate::ui::theme::{
-    FOOTER_BRANCH_SEPARATOR, FOOTER_GAUGE_CELLS, FOOTER_GAUGE_EMPTY, FOOTER_GAUGE_FILLED,
-    FOOTER_INDENT, FOOTER_MODE_MARK, FOOTER_ROWS, SEARCH_PROMPT, context_usage_full_color,
-    context_usage_warn_color, error_color, footer_branch_color, footer_color, footer_cwd_color,
-    footer_focus_bg, footer_focus_fg, footer_gauge_fill_color, footer_mode_color,
-    footer_model_color, footer_qualifier_color, search_query_color, shell_mode_color,
-    status_thinking_color, toast_color, toast_error_color,
+    FOOTER_BRANCH_SEPARATOR, FOOTER_CWD_MARK, FOOTER_GAUGE_CELLS, FOOTER_GAUGE_EMPTY,
+    FOOTER_GAUGE_FILLED, FOOTER_INDENT, FOOTER_MODE_MARK, FOOTER_MODEL_MARK, FOOTER_ROWS,
+    SEARCH_PROMPT, context_usage_full_color, context_usage_warn_color, error_color,
+    footer_branch_color, footer_color, footer_cwd_color, footer_focus_bg, footer_focus_fg,
+    footer_gauge_fill_color, footer_mode_color, footer_model_color, footer_qualifier_color,
+    search_query_color, shell_mode_color, status_thinking_color, toast_color, toast_error_color,
 };
 use crate::ui::wrap::cols;
 
@@ -91,7 +91,7 @@ fn the_footer_pins_the_permission_mode_at_the_workspace_rows_right_edge() {
     let line = footer_workspace_line(&app, 120);
     let text = plain(&line);
     assert!(
-        text.starts_with("  ~/Codes/rust/project/alter-zero"),
+        text.starts_with("  ▸ ~/Codes/rust/project/alter-zero"),
         "the left chain keeps its shape: {text}"
     );
     assert!(text.ends_with("manual"), "{text}");
@@ -206,14 +206,14 @@ fn a_narrow_footer_truncates_the_left_content_never_the_mode() {
         "~/a/deeply/nested/working/directory",
     );
     app.set_permission_mode(Some(crate::permission::PermissionMode::Edit));
-    let text = plain(&footer_workspace_line(&app, 30));
-    assert_eq!(cols(&text), 30, "{text:?}");
+    let text = plain(&footer_workspace_line(&app, 32));
+    assert_eq!(cols(&text), 32, "{text:?}");
     assert!(
         text.ends_with(&format!("  {FOOTER_MODE_MARK} edit")),
         "the mode survives whole, its mark too: {text}"
     );
     assert!(
-        text.starts_with("  …") && text.contains("working/directory"),
+        text.starts_with("  ▸ …") && text.contains("working/directory"),
         "the path gave way from its start: {text}"
     );
 }
@@ -227,10 +227,10 @@ fn the_workspace_row_names_the_branch_after_the_cwd() {
     // branch in its own ink — and no branch (outside a checkout, a detached
     // HEAD) leaves the cwd alone, with no dangling mark.
     let mut app = with_session();
-    assert_eq!(plain(&footer_workspace_line(&app, 60)), "  ~/alter-zero");
+    assert_eq!(plain(&footer_workspace_line(&app, 60)), "  ▸ ~/alter-zero");
     app.set_git_branch(Some("feat/two-row-footer".to_string()));
     let line = footer_workspace_line(&app, 60);
-    assert_eq!(plain(&line), "  ~/alter-zero ⎇ feat/two-row-footer");
+    assert_eq!(plain(&line), "  ▸ ~/alter-zero ⎇ feat/two-row-footer");
     assert_eq!(FOOTER_BRANCH_SEPARATOR, " ⎇ ");
     let span = |text: &str| {
         line.spans
@@ -244,7 +244,7 @@ fn the_workspace_row_names_the_branch_after_the_cwd() {
     assert_eq!(span(FOOTER_BRANCH_SEPARATOR), Some(footer_color()));
     assert_eq!(span("feat/two-row-footer"), Some(footer_branch_color()));
     app.set_git_branch(None);
-    assert_eq!(plain(&footer_workspace_line(&app, 60)), "  ~/alter-zero");
+    assert_eq!(plain(&footer_workspace_line(&app, 60)), "  ▸ ~/alter-zero");
 }
 
 #[test]
@@ -284,7 +284,7 @@ fn the_mode_stays_whole_beside_a_branch_too_long_for_the_row() {
         "the mode survives whole, its mark too: {text}"
     );
     assert!(
-        text.starts_with("  ~/alter-zero ⎇ feature/"),
+        text.starts_with("  ▸ ~/alter-zero ⎇ feature/"),
         "the short path stays whole and the long branch gives way: {text}"
     );
     assert!(text.contains('…'), "the cut says so: {text}");
@@ -301,14 +301,14 @@ fn a_narrow_workspace_row_shares_its_room_between_the_path_and_the_branch() {
     app.set_git_branch(Some("feat/two-row-footer".to_string()));
     // Room for 30 columns of names: the 23-column path and 19-column branch
     // can't both stay whole, so each gets 15 — half of what the mark leaves.
-    let text = plain(&footer_workspace_line(&app, 35));
-    assert_eq!(text, "  …ust/alter-zero ⎇ feat/two-row-f…");
+    let text = plain(&footer_workspace_line(&app, 37));
+    assert_eq!(text, "  ▸ …ust/alter-zero ⎇ feat/two-row-f…");
     // A short path keeps all of itself and hands the rest to the branch.
     app.set_session_info("model", "~/x");
-    let text = plain(&footer_workspace_line(&app, 30));
-    assert_eq!(text, "  ~/x ⎇ feat/two-row-footer");
-    let text = plain(&footer_workspace_line(&app, 20));
-    assert_eq!(text, "  ~/x ⎇ feat/two-ro…");
+    let text = plain(&footer_workspace_line(&app, 32));
+    assert_eq!(text, "  ▸ ~/x ⎇ feat/two-row-footer");
+    let text = plain(&footer_workspace_line(&app, 22));
+    assert_eq!(text, "  ▸ ~/x ⎇ feat/two-ro…");
 }
 
 // --- the footer context gauge (docs/context/compact.md) ---
@@ -339,7 +339,7 @@ fn the_footer_shows_the_context_gauge_when_the_window_is_known() {
     let text = plain(&footer_model_line(&app, 120));
     assert!(text.ends_with("▰▱▱▱▱▱▱▱ 18k/300k (6%)"), "{text}");
     assert_eq!(cols(&text), 120, "flush at the right edge: {text:?}");
-    assert!(text.starts_with("  some-model "), "{text}");
+    assert!(text.starts_with("  ◆ some-model "), "{text}");
     assert!(
         !plain(&footer_workspace_line(&app, 120)).contains('%'),
         "the gauge sits beside the model, not the path"
@@ -373,7 +373,7 @@ fn the_footer_omits_the_gauge_without_a_window() {
     let mut app = App::new();
     app.set_session_info("some-model", "~/x");
     let text = plain(&footer_model_line(&app, 120));
-    assert_eq!(text, "  some-model", "no window, no gauge: {text:?}");
+    assert_eq!(text, "  ◆ some-model", "no window, no gauge: {text:?}");
 }
 
 #[test]
@@ -474,15 +474,15 @@ fn a_narrow_model_row_sheds_the_gauges_counts_then_its_bar_before_cutting_the_mo
     // A row too narrow gives up whole clauses in a fixed order: the counts
     // first (the bar and the percent say the same share), then the bar —
     // and only once the gauge is down to its percent does the model's name
-    // give way to a `…`.
+    // give way to a `…`, behind a `◆` that never does.
     let app = gauged("kimi-k3", 18_000, 300_000);
     let at = |width: u16| plain(&footer_model_line(&app, width));
-    assert_eq!(at(33), "  kimi-k3  ▰▱▱▱▱▱▱▱ 18k/300k (6%)");
-    assert_eq!(at(32), format!("  kimi-k3{}▰▱▱▱▱▱▱▱ 6%", " ".repeat(12)));
-    assert_eq!(at(22), "  kimi-k3  ▰▱▱▱▱▱▱▱ 6%");
-    assert_eq!(at(21), format!("  kimi-k3{}6%", " ".repeat(10)));
-    assert_eq!(at(13), "  kimi-k3  6%");
-    assert_eq!(at(12), "  kimi-…  6%");
+    assert_eq!(at(35), "  ◆ kimi-k3  ▰▱▱▱▱▱▱▱ 18k/300k (6%)");
+    assert_eq!(at(34), format!("  ◆ kimi-k3{}▰▱▱▱▱▱▱▱ 6%", " ".repeat(12)));
+    assert_eq!(at(24), "  ◆ kimi-k3  ▰▱▱▱▱▱▱▱ 6%");
+    assert_eq!(at(23), format!("  ◆ kimi-k3{}6%", " ".repeat(10)));
+    assert_eq!(at(15), "  ◆ kimi-k3  6%");
+    assert_eq!(at(14), "  ◆ kimi-…  6%");
     for width in 1..40 {
         assert!(
             cols(&at(width)) <= usize::from(width),
@@ -556,23 +556,28 @@ fn an_agent_pinned_to_another_model_names_it_in_its_views_footer() {
     app.set_agent_model(Some("deepseek-v3.2".to_string()));
     app.open_agent_view("a1");
     let view_line = footer_model_line(&app, 120);
+    let pinned = view_line
+        .spans
+        .iter()
+        .find(|s| s.content == "deepseek-v3.2")
+        .expect("the pinned model's span");
     assert_eq!(
-        view_line.spans[1].style.fg,
+        pinned.style.fg,
         Some(footer_model_color()),
         "the pinned model wears the model colour"
     );
     let view = plain(&view_line);
-    assert_eq!(view, "  deepseek-v3.2", "{view}");
+    assert_eq!(view, "  ◆ deepseek-v3.2", "{view}");
     assert!(
         !view.contains("medium"),
         "no mode beside a pinned model: {view}"
     );
     app.set_agent_model(None);
     let inherit = plain(&footer_model_line(&app, 120));
-    assert_eq!(inherit, "  kimi-k3 medium", "{inherit}");
+    assert_eq!(inherit, "  ◆ kimi-k3 medium", "{inherit}");
     // The workspace row is the session's whoever is on screen: an agent
     // works in the session's checkout.
-    assert_eq!(plain(&footer_workspace_line(&app, 120)), "  ~");
+    assert_eq!(plain(&footer_workspace_line(&app, 120)), "  ▸ ~");
 }
 
 // --- message queue (docs/input/queue.md) ---
@@ -927,7 +932,7 @@ fn an_occupant_takes_the_model_row_and_leaves_the_workspace_row() {
     app.set_session_info("dummy_model_name", "~/alter-zero");
     app.set_git_branch(Some("main".to_string()));
     let lines: Vec<String> = footer_lines(&app, 60).iter().map(plain).collect();
-    assert_eq!(lines, ["  Shell mode", "  ~/alter-zero ⎇ main"]);
+    assert_eq!(lines, ["  Shell mode", "  ▸ ~/alter-zero ⎇ main"]);
     assert_eq!(footer_rows(&app, 0), FOOTER_ROWS);
 }
 
@@ -935,15 +940,26 @@ fn an_occupant_takes_the_model_row_and_leaves_the_workspace_row() {
 fn the_footer_names_the_model_in_the_accent_and_the_cwd_in_green() {
     let app = with_session();
     let line = footer_model_line(&app, 60);
-    assert_eq!(plain(&line), "  dummy_model_name");
+    assert_eq!(plain(&line), "  ◆ dummy_model_name");
     // codex's status line with theme colours on: the model in the accent,
-    // the path in green, the indent unstyled (docs/screen/footer.md).
+    // the path in green, each behind its row's mark in the same colour, the
+    // indent unstyled (docs/screen/footer.md).
+    let fg = |line: &Line<'static>, text: &str| {
+        line.spans
+            .iter()
+            .find(|span| span.content == text)
+            .unwrap_or_else(|| panic!("the {text:?} span: {line:?}"))
+            .style
+            .fg
+    };
     assert_eq!(line.spans[0].style.fg, None);
-    assert_eq!(line.spans[1].style.fg, Some(footer_model_color()));
+    assert_eq!(fg(&line, FOOTER_MODEL_MARK), Some(footer_model_color()));
+    assert_eq!(fg(&line, "dummy_model_name"), Some(footer_model_color()));
     let line = footer_workspace_line(&app, 60);
-    assert_eq!(plain(&line), "  ~/alter-zero");
+    assert_eq!(plain(&line), "  ▸ ~/alter-zero");
     assert_eq!(line.spans[0].style.fg, None);
-    assert_eq!(line.spans[1].style.fg, Some(footer_cwd_color()));
+    assert_eq!(fg(&line, FOOTER_CWD_MARK), Some(footer_cwd_color()));
+    assert_eq!(fg(&line, "~/alter-zero"), Some(footer_cwd_color()));
     // Every theme paints the two apart from each other and from the dim.
     for theme in Theme::ALL {
         with_theme(theme, || {
@@ -955,10 +971,59 @@ fn the_footer_names_the_model_in_the_accent_and_the_cwd_in_green() {
 }
 
 #[test]
+fn each_footer_row_leads_with_its_mark_in_its_first_names_colour() {
+    // The model row leads with `◆` and the workspace row with `▸`, one
+    // space before the row's first name and in that name's colour: each
+    // row's bullet, as a cell's `●` wears the colour of what it is
+    // (`docs/screen/footer.md`).
+    let mut app = with_session();
+    app.set_git_branch(Some("main".to_string()));
+    app.set_permission_mode(Some(crate::permission::PermissionMode::Auto));
+    let model = footer_model_line(&app, 60);
+    assert_eq!(plain(&model), "  ◆ dummy_model_name");
+    let workspace = footer_workspace_line(&app, 60);
+    let text = plain(&workspace);
+    assert!(text.starts_with("  ▸ ~/alter-zero ⎇ main "), "{text:?}");
+    assert!(text.ends_with("  ⏵⏵ auto"), "{text:?}");
+    assert_eq!(cols(&text), 60, "{text:?}");
+    for (line, mark, colour) in [
+        (&model, "◆", footer_model_color()),
+        (&workspace, "▸", footer_cwd_color()),
+    ] {
+        // The indent, then the mark in its row's colour, then one space.
+        assert_eq!(line.spans[1].content, mark, "{line:?}");
+        assert_eq!(line.spans[1].style.fg, Some(colour), "{line:?}");
+        assert_eq!(line.spans[2].content, " ", "{line:?}");
+        assert_eq!(cols(mark), 1, "{mark:?}");
+    }
+    assert_eq!((FOOTER_MODEL_MARK, FOOTER_CWD_MARK), ("◆", "▸"));
+}
+
+#[test]
+fn a_narrow_footer_cuts_the_names_behind_each_rows_mark_never_the_mark() {
+    // The mark is the row's bullet, not a clause to shed: a row too narrow
+    // for its names cuts them behind it — the model from its end, the path
+    // from its start — and leaves the mark whole (`docs/screen/footer.md`).
+    let mut app = with_session();
+    app.set_git_branch(Some("main".to_string()));
+    app.set_permission_mode(Some(crate::permission::PermissionMode::Master));
+    assert_eq!(plain(&footer_model_line(&app, 14)), "  ◆ dummy_mod…");
+    // `  ▸ ~/alter-zero ⎇ main`, the gap and `⏵⏵ master`: 23 + 2 + 9.
+    assert_eq!(
+        plain(&footer_workspace_line(&app, 34)),
+        "  ▸ ~/alter-zero ⎇ main  ⏵⏵ master"
+    );
+    assert_eq!(
+        plain(&footer_workspace_line(&app, 33)),
+        "  ▸ …alter-zero ⎇ main  ⏵⏵ master"
+    );
+}
+
+#[test]
 fn the_model_row_truncates_with_an_ellipsis_when_narrow() {
-    let line = footer_model_line(&with_session(), 12);
+    let line = footer_model_line(&with_session(), 14);
     let text = plain(&line);
-    assert_eq!(text, "  dummy_mod…", "the cut is visible, the head kept");
+    assert_eq!(text, "  ◆ dummy_mod…", "the cut is visible, the head kept");
 }
 
 #[test]
@@ -978,7 +1043,7 @@ fn the_model_row_shows_the_thinking_mode_beside_the_model() {
         ThinkingMode::Effort(ReasoningEffort::Medium),
     )));
     let line = footer_model_line(&app, 60);
-    assert_eq!(plain(&line), "  dummy_model_name medium");
+    assert_eq!(plain(&line), "  ◆ dummy_model_name medium");
     // The mode wears the status line's thinking colour, so the effort and
     // the `Thinking for` clause it buys read as one fact.
     let mode = line
@@ -988,12 +1053,17 @@ fn the_model_row_shows_the_thinking_mode_beside_the_model() {
         .expect("the mode span");
     assert_eq!(mode.style.fg, Some(footer_qualifier_color()));
     assert_eq!(footer_qualifier_color(), status_thinking_color());
-    assert_eq!(line.spans[1].style.fg, Some(footer_model_color()));
+    let model = line
+        .spans
+        .iter()
+        .find(|s| s.content == "dummy_model_name")
+        .expect("the model span");
+    assert_eq!(model.style.fg, Some(footer_model_color()));
     // Off is a mode too — the user must see thinking is disabled.
     app.thinking.as_mut().unwrap().mode = ThinkingMode::Off;
     assert_eq!(
         plain(&footer_model_line(&app, 60)),
-        "  dummy_model_name off"
+        "  ◆ dummy_model_name off"
     );
 }
 
@@ -1054,12 +1124,12 @@ fn the_footer_stays_while_a_turn_streams() {
     render_live(buf.area, &mut buf, &app);
     assert_eq!(
         row(&buf, h - 2, 60).trim_end(),
-        "  dummy_model_name",
+        "  ◆ dummy_model_name",
         "the footer is ambient — present mid-turn too"
     );
     assert_eq!(
         row(&buf, h - 1, 60).trim_end(),
-        "  ~/alter-zero ⎇ main",
+        "  ▸ ~/alter-zero ⎇ main",
         "the workspace row under the model row, on the region's last row"
     );
 }
@@ -1144,7 +1214,7 @@ fn the_search_line_displaces_the_model_row() {
         rows.iter().all(|row| !row.contains("dummy_model_name")),
         "the model row is displaced: {rows:#?}"
     );
-    assert_eq!(row(&buf, h - 1, 60).trim_end(), "  ~/alter-zero");
+    assert_eq!(row(&buf, h - 1, 60).trim_end(), "  ▸ ~/alter-zero");
 }
 
 #[test]
@@ -1241,7 +1311,7 @@ fn the_shell_mode_line_displaces_the_model_row() {
     );
     assert_eq!(
         row(&buf, h - 1, 60).trim_end(),
-        "  ~/alter-zero",
+        "  ▸ ~/alter-zero",
         "the cwd the command runs in stays under the hint"
     );
 }
@@ -1313,15 +1383,18 @@ fn backtrack_hint_line_names_the_second_esc() {
 fn the_model_row_appends_the_running_shell_count() {
     let mut app = App::new();
     app.set_session_info("kimi-k2", "~/repo");
-    assert_eq!(plain(&footer_model_line(&app, 80)), "  kimi-k2");
+    assert_eq!(plain(&footer_model_line(&app, 80)), "  ◆ kimi-k2");
     app.bg_started("bash_1", "ping x.com", None, true, None);
-    assert_eq!(plain(&footer_model_line(&app, 80)), "  kimi-k2 · 1 shell");
+    assert_eq!(plain(&footer_model_line(&app, 80)), "  ◆ kimi-k2 · 1 shell");
     app.bg_started("bash_2", "ping y.com", None, true, None);
-    assert_eq!(plain(&footer_model_line(&app, 80)), "  kimi-k2 · 2 shells");
+    assert_eq!(
+        plain(&footer_model_line(&app, 80)),
+        "  ◆ kimi-k2 · 2 shells"
+    );
     // The count sits with the model, ahead of a gauge pinned right.
     app.set_context_window(Some(100_000));
     let text = plain(&footer_model_line(&app, 80));
-    assert!(text.starts_with("  kimi-k2 · 2 shells  "), "{text}");
+    assert!(text.starts_with("  ◆ kimi-k2 · 2 shells  "), "{text}");
     assert!(text.ends_with(" 0/100k (0%)"), "{text}");
 }
 
@@ -1347,7 +1420,7 @@ fn the_focused_footer_shell_count_lights_up_on_cyan() {
     let focused = footer_model_line(&app, 80);
     assert_eq!(
         plain(&focused),
-        "  kimi-k2 · 1 shell",
+        "  ◆ kimi-k2 · 1 shell",
         "the other footer segments stay put"
     );
     let lit = shell_span(&focused);
@@ -1467,12 +1540,12 @@ fn the_model_row_shows_the_speed_tier_beside_the_thinking_mode() {
     app.set_speed(SpeedState::new(vec![fast], None));
     assert_eq!(
         plain(&footer_model_line(&app, 60)),
-        "  dummy_model_name medium",
+        "  ◆ dummy_model_name medium",
         "standard: no tier word"
     );
     app.speed.as_mut().unwrap().toggle("priority");
     let line = footer_model_line(&app, 60);
-    assert_eq!(plain(&line), "  dummy_model_name medium fast");
+    assert_eq!(plain(&line), "  ◆ dummy_model_name medium fast");
     // Both qualifiers — what Ctrl+T and the tier's command turn — wear one
     // colour beside the model's.
     for word in [" medium", " fast"] {
@@ -1487,7 +1560,7 @@ fn the_model_row_shows_the_speed_tier_beside_the_thinking_mode() {
     app.set_thinking(None);
     assert_eq!(
         plain(&footer_model_line(&app, 60)),
-        "  dummy_model_name fast"
+        "  ◆ dummy_model_name fast"
     );
     // Whatever tier a record lists wears its own name there — the word is
     // the selection's label, so a new tier needs nothing of the footer.
@@ -1501,6 +1574,6 @@ fn the_model_row_shows_the_speed_tier_beside_the_thinking_mode() {
     ));
     assert_eq!(
         plain(&footer_model_line(&app, 60)),
-        "  dummy_model_name ultrafast"
+        "  ◆ dummy_model_name ultrafast"
     );
 }

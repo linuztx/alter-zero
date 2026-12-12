@@ -7,21 +7,21 @@ directly below the input box's bottom rule, giving ambient session context —
 ──────────────────────────────────────── Ping google.com 50 times in background ─
 ❯
 ─────────────────────────────────────────────────────────────────────────────────
-  gpt-6.1-terra low fast · 1 shell                       ▰▱▱▱▱▱▱▱ 4.75k/475k (1%)
-  ~/Codes/rust/alter-zero ⎇ feat/two-row-footer                         ⏵⏵ master
+  ◆ gpt-6.1-terra low fast · 1 shell                     ▰▱▱▱▱▱▱▱ 4.75k/475k (1%)
+  ▸ ~/Codes/rust/alter-zero ⎇ feat/two-row-footer                       ⏵⏵ master
 ```
 
-— the **model row** names what the session talks to: the model, its
-thinking mode and speed tier, the running background shells, and pinned
-flush at its **right edge** the **context gauge**, a bar of how full the
-window is beside the counts and the percent. The **workspace row** under it
-names where the work happens: the working directory, the git branch checked
-out there, and pinned under the gauge the session's **permission mode**
-(`auto` until a project saves another, the posture Shift+Tab cycles —
-`docs/tools/permissions.md`; hidden when permissions are disabled), behind
-`⏵⏵`. The right column pairs the two states a glance looks for: how full,
-and how much runs unasked. See `docs/architecture/design.md` for where this
-sits in the runtime model.
+— the **model row**, behind its `◆`, names what the session talks to: the
+model, its thinking mode and speed tier, the running background shells, and
+pinned flush at its **right edge** the **context gauge**, a bar of how full
+the window is beside the counts and the percent. The **workspace row** under
+it, behind its `▸`, names where the work happens: the working directory, the
+git branch checked out there, and pinned under the gauge the session's
+**permission mode** (`auto` until a project saves another, the posture
+Shift+Tab cycles — `docs/tools/permissions.md`; hidden when permissions are
+disabled), behind `⏵⏵`. The right column pairs the two states a glance looks
+for: how full, and how much runs unasked. See `docs/architecture/design.md`
+for where this sits in the runtime model.
 
 ## What codex does (findings)
 
@@ -104,12 +104,13 @@ things pinned right line up as one column.
   as many as `footer_rows` reserves: the occupant's line or the model row,
   then the workspace row. `render_live` paints exactly these.
 - `footer_model_line(app, width)` and `footer_workspace_line(app, width)` —
-  each `FOOTER_INDENT` (two spaces, codex's `FOOTER_INDENT_COLS`), a left
-  chain, and what it pins flush at the right edge with at least
-  `FOOTER_EDGE_GAP` columns between them. The pinned segment's columns and
-  the gap come off the chain's budget up front, so a narrow row cuts the left
-  content and never what is pinned; a row too narrow for even that is cut
-  with a `…` (`wrap::clamp_spans`) and is never wider than the terminal.
+  each `FOOTER_INDENT` (two spaces, codex's `FOOTER_INDENT_COLS`), the row's
+  mark (*The marks*), a left chain, and what it pins flush at the right edge
+  with at least `FOOTER_EDGE_GAP` columns between them. The mark's columns,
+  the pinned segment's and the gap come off the chain's budget up front, so
+  a narrow row cuts the left content and never the mark or what is pinned; a
+  row too narrow for even that is cut with a `…` (`wrap::clamp_spans`) and
+  is never wider than the terminal.
 - `display_cwd(path, home) -> String` — codex's `format_directory_display`
   relativization: `~` for home itself, `~/sub` under home, the absolute path
   otherwise (or when no home is known). Pure — the boundary passes the cwd
@@ -119,10 +120,32 @@ things pinned right line up as one column.
   stay put whether or not the footer (or the band that replaces it) shows. A
   Ctrl+R search seats the cursor on the slot's first row.
 
+### The marks
+
+Each row opens on a mark, one space before its first name, the way a
+transcript cell opens on its `●`: `FOOTER_MODEL_MARK` (`◆`) before the
+model, `FOOTER_CWD_MARK` (`▸`) before the cwd. The rows hold two kinds of
+fact — what the session talks to, where the work happens — and the marks
+tell them apart before a name is read, as ` ⎇ ` says a branch follows and
+`⏵⏵` a mode.
+
+- Each mark wears the colour of the name it leads: `◆` the model's accent,
+  `▸` the cwd's green (*Colour*).
+- A mark is never shed or cut. Its two columns count toward the room the
+  gauge's form is chosen in, so a narrow row sheds the gauge's clauses and
+  then cuts the names behind the mark (`◆ dummy_mod…`,
+  `▸ …alter-zero ⎇ main`), never the mark.
+- Both are one column in `wrap::cols`. `◆` is East Asian *ambiguous* width,
+  like the cells' `●`, so a terminal that draws ambiguous glyphs wide draws
+  both wide alike; `▸` is narrow everywhere.
+- The marks belong to the session's rows: an occupant that takes the model
+  row (the Ctrl+R search line, the `!` shell hint, the Esc-Esc hint, the
+  roster's hints) keeps its own lead.
+
 ### The model row
 
-`{model} {mode} {tier} · {n} shell(s)` on the left — a full row reads
-`deepseek-v3.2 medium · 1 shell` — and the gauge at the right edge:
+`◆ {model} {mode} {tier} · {n} shell(s)` on the left — a full row reads
+`◆ deepseek-v3.2 medium · 1 shell` — and the gauge at the right edge:
 
 - The **thinking mode** follows the model's name on a reasoning-capable
   model (Ctrl+T cycles it, `docs/llm/reasoning.md`), and a selected **speed
@@ -168,12 +191,12 @@ pins `▰▱▱▱▱▱▱▱ 18k/300k (6%)` at its right edge (`docs/context/c
 
 A row too narrow gives up whole clauses in a fixed order: the counts first
 (`▰▱▱▱▱▱▱▱ 6%` — the bar and the percent say the same share), then the bar
-(`6%`), and only then is the left chain cut with a trailing `…`. The row
-takes the widest form beside which the chain fits whole.
+(`6%`), and only then are the names behind `◆` cut with a trailing `…`.
+The row takes the widest form beside which the mark and the chain fit whole.
 
 ### The workspace row
 
-`{cwd} ⎇ {branch}` on the left, the mode at the right edge:
+`▸ {cwd} ⎇ {branch}` on the left, the mode at the right edge:
 
 - The **cwd** is `display_cwd`'s form; cut, it gives way from its start
   (`…ust/alter-zero` — `wrap::ellipsize_start`), since its last components say
@@ -184,10 +207,10 @@ takes the widest form beside which the chain fits whole.
   git never allows a branch (*The branch*) — leaves the cwd alone, with no
   dangling mark.
 - When `{cwd} ⎇ {branch}` overflows, neither name eats the other: each may
-  take half of what the mark leaves, and the shorter keeps all of itself and
-  hands the rest to the other — the path cut from its start, the branch from
-  its end (`feat/two-row-f…`). Where there is no room for a `…` of each, the
-  path goes alone.
+  take half of what `▸` and ` ⎇ ` leave, and the shorter keeps all of itself
+  and hands the rest to the other — the path cut from its start, the branch
+  from its end (`feat/two-row-f…`). Where there is no room for a `…` of
+  each, the path goes alone.
 - The **permission mode** (`auto`/`manual`/`edit`/`master` —
   `App::permission_mode`, injected by the boundary and `None` while
   permissions are disabled, which drops it; `docs/tools/permissions.md`) is
@@ -234,7 +257,8 @@ the banner does (`docs/rendering/theme.md`). Colour marks what the rows
 **name**; the punctuation between the names stays dim:
 
 - **model** — `footer_model_color()`, the accent: what the session talks to
-  is the first fact. A subagent's pinned model wears it too.
+  is the first fact. A subagent's pinned model wears it too, and so does the
+  `◆` before either.
 - **thinking mode and speed tier** — `footer_qualifier_color()`, the status
   line's thinking purple (`status_thinking_color()`), one colour for what
   Ctrl+T and a tier's command turn; the `Thinking for Ns` clause above the
@@ -242,7 +266,8 @@ the banner does (`docs/rendering/theme.md`). Colour marks what the rows
   fact (`docs/screen/status-indicator.md`).
 - **cwd** — `footer_cwd_color()`, the success green, codex's path colour; the
   banner's cwd row wears it too (`header_cwd_color()`, `docs/screen/header.md`),
-  so the path is one colour wherever the app names it.
+  so the path is one colour wherever the app names it. The `▸` before it
+  wears it as well.
 - **branch** — `footer_branch_color()`, the muted ink a settings value wears
   (`model_id_color()`): a value read off the checkout, apart in every theme
   from the green path before it and from each colour the mode after it can
@@ -289,6 +314,8 @@ accounts for both rows.
   its theme colours off; ours is a fixed set — model, modes, shells and gauge
   over cwd, branch and mode — always in theme colour, painted from the active
   `/theme` palette.
+- **A mark on each row.** Codex's items stand bare; each of our rows leads
+  with a mark, `◆` before the model and `▸` before the path (*The marks*).
 - **A bar for the context.** Codex's context items are words (`Context 73%
   left`); ours is a bar beside the counts and the share used, which sheds to
   the share alone on a narrow row.
@@ -321,27 +348,29 @@ accounts for both rows.
 - `ui` (`src/ui/tests/footer.rs`): `footer_rows` is 0 without session info,
   `FOOTER_ROWS` with it, 0 when a band is open, and an occupant's row (plus
   the workspace row with session info); `footer_lines` is as long as
-  `footer_rows` in every state; an occupant takes the model row and leaves the
-  workspace row; the model row names the model in the accent with its
-  thinking mode and speed tier in the thinking colour; the gauge's bar,
-  counts and whole percent, its colours resting and warming, its fill apart
-  from its track and from every hue in every theme; a narrow model row sheds
-  the counts, then the bar, then cuts the model, never wider than the width;
-  the workspace row's cwd in green, the branch after it in its own ink apart
+  `footer_rows` in every state; an occupant takes the model row and leaves
+  the workspace row; each row leads with its mark, one column wide, in the
+  colour of the name behind it, and a narrow row cuts those names, never the
+  mark; the model row names the model in the accent with its thinking mode
+  and speed tier in the thinking colour; the gauge's bar, counts and whole
+  percent, its colours resting and warming, its fill apart from its track
+  and from every hue in every theme; a narrow model row sheds the counts,
+  then the bar, then cuts the model, never wider than the width; the
+  workspace row's cwd in green, the branch after it in its own ink apart
   from everything else on the row in every theme, no mark without a branch,
   the path and branch sharing a narrow row; the mode pinned at the workspace
   row's right edge, whole beside a long path or branch, in its four colours,
-  `⏵⏵` before every mode, manual included, in the mode's colour;
-  a ↓-focused shell count lights up on cyan while every other segment keeps
-  its text and its own styling; inside an agent session view the gauge is
-  the viewed agent's own context and a pinned model is named without the
-  session's thinking mode (`docs/agents/agent-context-gauge.md`);
-  `display_cwd` maps home → `~`, under-home → `~/sub`, outside or unknown
-  home → absolute; `render_live` paints the rows on the region's last two
-  rows (and not while the palette is open) and the cursor doesn't move when
-  they show.
+  `⏵⏵` before every mode, manual included, in the mode's colour; a ↓-focused
+  shell count lights up on cyan while every other segment keeps its text and
+  its own styling; inside an agent session view the gauge is the viewed
+  agent's own context and a pinned model is named without the session's
+  thinking mode (`docs/agents/agent-context-gauge.md`); `display_cwd` maps
+  home → `~`, under-home → `~/sub`, outside or unknown home → absolute;
+  `render_live` paints the rows on the region's last two rows (and not while
+  the palette is open) and the cursor doesn't move when they show.
 - `scripts/smoke.sh`: the startup frame shows the model row and the
   workspace row under the box; opening the palette (`/`) hides them;
-  dismissing brings them back; phase 111 opens a subagent's session view
-  under a forced window and reads that agent's gauge, not the lead's; phase
-  192 names the branch and follows a `!git switch -c`.
+  dismissing brings them back, each behind its mark; phase 111 opens a
+  subagent's session view under a forced window and reads that agent's
+  gauge, not the lead's; phase 192 names the branch and follows a
+  `!git switch -c`.

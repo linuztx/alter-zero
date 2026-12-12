@@ -28,16 +28,16 @@ under it:
 ──────────────────────────────────────────────────────────────
 ❯
 ──────────────────────────────────────────────────────────────
-  dummy_model_name
-  ~/projects/my-app ⎇ main                             ⏵⏵ auto
+  ◆ dummy_model_name
+  ▸ ~/projects/my-app ⎇ main                           ⏵⏵ auto
 ```
 
-The footer has two rows. The top one names the model and, once its context
-window's size is known, how full that window is; the bottom one names the
-directory, its git branch if it has one, and the permission mode (`auto`
-until you change it). Three keys are worth knowing from the start: `/` lists
-the commands, `@` picks a file, and `?` on an empty composer shows every
-shortcut.
+The footer has two rows. The top one, behind `◆`, names the model and, once
+its context window's size is known, how full that window is; the bottom one,
+behind `▸`, names the directory, its git branch if it has one, and the
+permission mode (`auto` until you change it). Three keys are worth knowing
+from the start: `/` lists the commands, `@` picks a file, and `?` on an
+empty composer shows every shortcut.
 
 ## 2. Look around in the offline demo
 

@@ -56,8 +56,8 @@ never repainted; only the live region at the bottom is redrawn.
 ─────────────────────────────── fix the wrap bug ─  the composer; its top rule
 ❯ type here                                         carries the thread's title
 ──────────────────────────────────────────────────
-  gpt-5.5 medium · 1 shell  ▰▱▱▱▱▱▱▱ 18k/300k (6%)  the footer: what the session
-  ~/src/alter-zero ⎇ main                  ⏵⏵ auto  talks to and where; or one band
+  ◆ gpt-5.5 high · 1 shell  ▰▱▱▱▱▱▱▱ 18k/300k (6%)  the footer: what the session
+  ▸ ~/src/alter-zero ⎇ main                ⏵⏵ auto  talks to and where; or one band
 ```
 
 - A page replaces the box and nothing else: the strip keeps its rows above
@@ -97,10 +97,10 @@ Reach for the role, then for the accessor a sibling already uses.
 | `border` | every rule (`border_color()`) |
 | `user_fg` / `user_bg` | the user's message on its muted bubble |
 | `selection_bg` | `/resume`'s selected row |
-| `accent` | what is selected or acted on: a selection, a hint's key, the system `●`, the footer's model, inline code (`menu_selected_color()`); the title gradient's near end |
+| `accent` | what is selected or acted on: a selection, a hint's key, the system `●`, the footer's `◆` and model, inline code (`menu_selected_color()`); the title gradient's near end |
 | `on_accent` | ink on an `accent` chip: the ↓-focused footer chip, the composer rule's label, Ctrl+D's role chip |
 | `link` | a link, a list marker; the title gradient's far end |
-| `success` | done or accepted: a finished tool's `●`, `✔`/`✓`, a diff's `+`, the cwd (`tool_ok_color()`) |
+| `success` | done or accepted: a finished tool's `●`, `✔`/`✓`, a diff's `+`, the cwd and its `▸` (`tool_ok_color()`) |
 | `error` | someone said no or something broke: a failed tool, a rejection, a diff's `-`, shell mode, a page's error (`error_color()`) |
 | `warning` | attention while nothing has failed: waiting for input, retrying or offline, a gauge past its first threshold, an unanswered question (`status_retry_color()`) |
 | `purple` | reasoning: `Thinking for`, the thinking and speed modes (`status_thinking_color()`) |
@@ -142,6 +142,8 @@ Each glyph means one thing everywhere; reuse its const, never retype it.
 | `⎿` | a result or detail hung under a header or the status line | `TOOL_RESULT_PREFIX`, `TIP_LABEL` |
 | `…` | cut, or still under way (`Running…`); one character, never `...` | `TOOL_HEADER_ELLIPSIS`, `TOOL_MORE_PREFIX` |
 | `·` | between facts on one row, spaced | `FOOTER_SEPARATOR` |
+| `◆` | the model follows, leading the footer's model row: `◆ gpt-5.5` | `FOOTER_MODEL_MARK` |
+| `▸` | the working directory follows, leading the footer's workspace row: `▸ ~/repo` | `FOOTER_CWD_MARK` |
 | `⎇` | a git branch follows: `~/repo ⎇ main` | `FOOTER_BRANCH_SEPARATOR`, `RESUME_BRANCH_GLYPH` |
 | `⏵⏵` | a permission mode follows: `⏵⏵ auto` | `FOOTER_MODE_MARK` |
 | `—` | before a consequence or next step, spaced: `Checkpoints off — {reason}` | |
@@ -415,12 +417,13 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   whole selected row in the accent, a centred window over a dim `(n/total)`
   (`ui::menu_rows`). The `?` band is a grid of accent keys over dim labels
   (`docs/input/shortcuts.md`).
-- **The footer** is two rows. The model row: the model in the accent, its
-  thinking and speed modes in purple, `· N shells`, and pinned right the
-  context gauge — a bar of `▰` over `▱`, the counts, the whole percent — dim,
-  then amber, then red. The workspace row: the cwd green, ` ⎇ ` and the
-  branch in the muted ink, and pinned right the permission mode, warming
-  with its autonomy, behind `⏵⏵`. What is pinned is never cut: the gauge
+- **The footer** is two rows, each led by its mark in the colour of the name
+  it leads. The model row: `◆` and the model in the accent, its thinking and
+  speed modes in purple, `· N shells`, and pinned right the context gauge — a
+  bar of `▰` over `▱`, the counts, the whole percent — dim, then amber, then
+  red. The workspace row: `▸` and the cwd green, ` ⎇ ` and the branch in the
+  muted ink, and pinned right the permission mode, warming with its
+  autonomy, behind `⏵⏵`. A mark and what is pinned are never cut: the gauge
   sheds its counts, then its bar, and the path and branch share their row
   (`docs/screen/footer.md`).
 - A running tool's delayed Ctrl+B hint is dim and shares its last preview

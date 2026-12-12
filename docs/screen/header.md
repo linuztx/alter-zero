@@ -156,7 +156,7 @@ everything else by `RESIZE_REFLOW_MAX_ROWS`.
 
 The `smoke.sh` resize check (Phase 17) counts an input box by its parts —
 `^─+$` rule rows == 2, bare `^❯ *$` prompt rows == 1, footer model rows
-(`dummy_model_name` at the two-column inset, `FOOTER_RE`) == 1. A *framed*
+(`◆ dummy_model_name` at the two-column inset, `FOOTER_RE`) == 1. A *framed*
 header (a `╭──╮ … ╰──╯` box) would add `─`-only rule rows and inflate that
 count. The borderless design draws no full-width rule, no bare prompt, and no
 model name, so it is invisible to those structural counters — it only ever adds

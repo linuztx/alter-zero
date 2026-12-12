@@ -499,12 +499,12 @@ fn render_live_paints_the_footer_on_the_last_rows() {
     render_live(buf.area, &mut buf, &app);
     assert_eq!(
         row(&buf, h - 2, 60).trim_end(),
-        "  dummy_model_name",
+        "  ◆ dummy_model_name",
         "the model row right under the box, inset two columns"
     );
     assert_eq!(
         row(&buf, h - 1, 60).trim_end(),
-        "  ~/alter-zero",
+        "  ▸ ~/alter-zero",
         "the workspace row on the region's last row"
     );
     assert_eq!(
@@ -677,7 +677,7 @@ fn render_live_paints_the_hint_in_the_footer_slot() {
     assert!(!first.contains("model"), "the model row made way");
     assert_eq!(
         row(&buf, h - 1, 60).trim_end(),
-        "  ~/repo",
+        "  ▸ ~/repo",
         "the workspace row stays under the hint"
     );
 }
@@ -1023,7 +1023,11 @@ fn render_live_paints_the_focused_count_on_the_footer_row() {
     // The model row: the region's second-to-last, over the workspace row.
     let y = h - 2;
     let model_row = row(&buf, y, 60);
-    assert_eq!(model_row.trim_end(), "  kimi-k2 · 1 shell", "{model_row:?}");
+    assert_eq!(
+        model_row.trim_end(),
+        "  ◆ kimi-k2 · 1 shell",
+        "{model_row:?}"
+    );
     // Column, not byte offset — the ` · ` separators are multi-byte.
     let byte = model_row.find("1 shell").expect("the count");
     let start = u16::try_from(cols(&model_row[..byte])).unwrap();

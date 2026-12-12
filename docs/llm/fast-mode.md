@@ -17,8 +17,8 @@ rides the request, and how it persists.
 ```
   ❯ ask something…
 ────────────────────────────────────────────────
-  gpt-5.5 medium fast                               (the footer's model row: {model} {mode} {tier})
-  ~/alter-zero ⎇ main
+  ◆ gpt-5.5 medium fast                             (the footer's model row: {model} {mode} {tier})
+  ▸ ~/alter-zero ⎇ main
 ```
 
 Every speed tier the active model's listing names is a slash command of

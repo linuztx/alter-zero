@@ -3629,6 +3629,18 @@ pub(super) fn footer_mode_color(mode: crate::permission::PermissionMode) -> Colo
 /// included, so the segment reads as the mode whichever it is.
 pub(super) const FOOTER_MODE_MARK: &str = "⏵⏵";
 
+/// Before the model on the footer's model row — `◆ gpt-5.5` — in the
+/// model's accent, one space between: the row's bullet, saying what follows
+/// is the model the session talks to, as a cell's `●` wears the colour of
+/// what it is. Never shed or cut: a row too narrow cuts the names behind it.
+pub(super) const FOOTER_MODEL_MARK: &str = "◆";
+
+/// Before the working directory on the footer's workspace row —
+/// `▸ ~/repo ⎇ main` — in the cwd's green, one space between: the row's
+/// bullet, saying what follows is where the work happens, as
+/// [`FOOTER_MODEL_MARK`] says what it talks to. Never shed or cut.
+pub(super) const FOOTER_CWD_MARK: &str = "▸";
+
 /// The least gap kept between a footer row's left chain and what is pinned
 /// at its right edge — the gauge, the permission mode. The pinned segment's
 /// reservation is its own columns plus this, so the left content's `…` cut

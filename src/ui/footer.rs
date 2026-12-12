@@ -313,15 +313,15 @@ pub fn backtrack_hint_line() -> Line<'static> {
 }
 
 /// The footer's model row — what the session talks to: the
-/// `FOOTER_INDENT`, the model in the accent (codex's status line with theme
-/// colours on), a reasoning-capable model's thinking mode (Ctrl+T,
-/// `docs/llm/reasoning.md`) and a selected speed tier
+/// `FOOTER_INDENT`, `◆` (`FOOTER_MODEL_MARK`) and the model in the accent
+/// (codex's status line with theme colours on), a reasoning-capable model's
+/// thinking mode (Ctrl+T, `docs/llm/reasoning.md`) and a selected speed tier
 /// (`docs/llm/fast-mode.md`) beside it in the status line's thinking colour,
 /// then ` · {n} shell(s)` while background shells run — and the context
 /// gauge pinned at the right edge, over the permission mode. Too narrow, the
-/// gauge sheds its counts, then its bar, and only then is the left chain cut
-/// with a trailing `…` (`docs/screen/footer.md`). Empty when no session info
-/// has been injected.
+/// gauge sheds its counts, then its bar, and only then is the chain behind
+/// the mark cut with a trailing `…`; the mark never is
+/// (`docs/screen/footer.md`). Empty when no session info has been injected.
 #[must_use]
 pub fn footer_model_line(app: &App, width: u16) -> Line<'static> {
     let Some(session) = &app.session else {
@@ -378,19 +378,26 @@ pub fn footer_model_line(app: &App, width: u16) -> Line<'static> {
         .context_gauge()
         .map(|(used, window)| gauge_forms(used, window, app.context_usage_threshold()));
     let forms = gauge.as_ref().map_or(&[][..], |forms| &forms[..]);
-    let (form, budget) = pin(spans_cols(&chain), forms, width);
-    seat(cut_chain(chain, budget), form, width)
+    // `◆` leads the row in the model's accent, one space before the chain:
+    // the row's bullet, never shed or cut, so it counts toward the room the
+    // gauge's form is chosen in, and the names behind it take any cut.
+    let mut left = vec![Span::styled(FOOTER_MODEL_MARK, model_style), Span::raw(" ")];
+    let mark_cols = spans_cols(&left);
+    let (form, budget) = pin(mark_cols + spans_cols(&chain), forms, width);
+    left.extend(cut_chain(chain, budget.saturating_sub(mark_cols)));
+    seat(left, form, width)
 }
 
 /// The footer's workspace row — where the work happens: the
-/// `FOOTER_INDENT`, the cwd in green, then ` ⎇ {branch}` while it is a
-/// checkout on a branch ([`App::git_branch`]) — and the permission mode
-/// pinned at the right edge, under the gauge. Too narrow, the path and the
-/// branch share what room the mode leaves (`workspace_chain`); the mode is
-/// never cut (`docs/tools/permissions.md`). Absent while permissions are
-/// disabled: nothing asks, and a mode would be a lie. An agent's session
-/// view keeps this row: the agent works in the session's checkout. Empty
-/// when no session info has been injected.
+/// `FOOTER_INDENT`, `▸` (`FOOTER_CWD_MARK`) and the cwd in green, then
+/// ` ⎇ {branch}` while it is a checkout on a branch ([`App::git_branch`]) —
+/// and the permission mode pinned at the right edge, under the gauge. Too
+/// narrow, the path and the branch share what room the mark and the mode
+/// leave (`workspace_chain`); the mode is never cut
+/// (`docs/tools/permissions.md`). Absent while permissions are disabled:
+/// nothing asks, and a mode would be a lie. An agent's session view keeps
+/// this row: the agent works in the session's checkout. Empty when no
+/// session info has been injected.
 #[must_use]
 pub fn footer_workspace_line(app: &App, width: u16) -> Line<'static> {
     let Some(session) = &app.session else {
@@ -410,8 +417,20 @@ pub fn footer_workspace_line(app: &App, width: u16) -> Line<'static> {
         ]]
     });
     let forms = mode.as_ref().map_or(&[][..], |forms| &forms[..]);
-    let (form, budget) = pin(chain_cols, forms, width);
-    seat(workspace_chain(&session.cwd, branch, budget), form, width)
+    // `▸` leads the row in the cwd's green, as `◆` leads the model row:
+    // never shed or cut, so the path and branch share what it leaves.
+    let mut left = vec![
+        Span::styled(FOOTER_CWD_MARK, Style::new().fg(footer_cwd_color())),
+        Span::raw(" "),
+    ];
+    let mark_cols = spans_cols(&left);
+    let (form, budget) = pin(mark_cols + chain_cols, forms, width);
+    left.extend(workspace_chain(
+        &session.cwd,
+        branch,
+        budget.saturating_sub(mark_cols),
+    ));
+    seat(left, form, width)
 }
 
 /// The context gauge's forms, widest first, for `used` of a `window`-token

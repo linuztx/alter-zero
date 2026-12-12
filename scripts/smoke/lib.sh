@@ -679,22 +679,24 @@ expect_file_lacks() {
 	return 0
 }
 
-# The session footer (docs/screen/footer.md): the MODEL row — the dummy's
-# model name at the two-column inset, then nothing, its modes, ` · N shells`
-# or the context gauge pinned right — over the WORKSPACE row, the cwd at the
-# same inset (`~`, `/`, or `…` when cut from its start), its branch, and the
-# permission mode pinned right. `$FOOTER_RE` finds the model row; nothing
-# else on screen starts with the bare name at that inset (a picker's rows sit
-# behind a marker's two more columns).
-FOOTER_RE='^  dummy_model_name( |$)'
-# footer_model_re CHAIN — the model row whose left side reads exactly CHAIN (an
-# ERE: escape its dots, `gpt-5\.6-sol high`), then the gap before what it pins
-# right, or nothing. A page that names the model on its own row
-# (`stub-model · ≈12k of 200k tokens`) goes on with ` · `, so it never matches.
-footer_model_re() { printf '^  %s( {2,}|$)' "$1"; }
-# footer_mode_re MODE — the workspace row ending on MODE. Every mode leads
-# with `⏵⏵`, which `.*` takes in; pass `'⏵⏵ auto'` to require it.
-footer_mode_re() { printf '^  (~|/|…).* %s$' "$1"; }
+# The session footer (docs/screen/footer.md): the MODEL row — `◆` and the
+# dummy's model name at the two-column inset, then nothing, its modes,
+# ` · N shells` or the context gauge pinned right — over the WORKSPACE row,
+# `▸` and the cwd at the same inset (`~`, `/`, or `…` when cut from its
+# start), its branch, and the permission mode pinned right. `$FOOTER_RE`
+# finds the model row; nothing else on screen leads a row with `◆` (a picker
+# that names the model sits behind its own marker).
+FOOTER_RE='^  ◆ dummy_model_name( |$)'
+# footer_model_re CHAIN — the model row whose names behind its `◆` read
+# exactly CHAIN (an ERE: escape its dots, `gpt-5\.6-sol high`), then the gap
+# before what it pins right, or nothing. A page that names the model on its
+# own row (`stub-model · ≈12k of 200k tokens`) has no `◆`, so it never
+# matches.
+footer_model_re() { printf '^  ◆ %s( {2,}|$)' "$1"; }
+# footer_mode_re MODE — the workspace row, behind its `▸`, ending on MODE.
+# Every mode leads with `⏵⏵`, which `.*` takes in; pass `'⏵⏵ auto'` to
+# require it.
+footer_mode_re() { printf '^  ▸ (~|/|…).* %s$' "$1"; }
 # footer_end CAPTURE — the line number of the footer's LAST row (the workspace
 # row, right under the last model row) in CAPTURE; empty when none shows. The
 # rows a phase measures "flush at the bottom" by.
