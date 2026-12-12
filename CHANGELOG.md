@@ -219,8 +219,13 @@ release heading when a version is cut.
 ### Fixed
 
 - **Lower idle memory on Linux.** Checking the built-in skills at launch
-  no longer pulls hundreds of kilobytes of unused sorting code into memory
-  (`docs/performance/text-layout.md`).
+  no longer pulls hundreds of kilobytes of unused sorting code into memory,
+  and functions the compiler merged with an identical one no longer each
+  keep a block of code around them in memory. Built from source
+  (`cargo install`, the `alter-zero` AUR package), a session signed in to a
+  provider and waiting at its prompt takes 10.4 MB where 0.22.0 took 11.0,
+  and 11.0 MB where it took 13.3 once read back from disk, as after a
+  reboot (`docs/performance/text-layout.md`).
 
 - **The composer no longer jumps when a command like `sleep 3` finishes.**
   The delayed Ctrl+B hint shares the command's existing row when it fits,

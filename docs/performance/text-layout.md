@@ -178,9 +178,9 @@ too.
 **The list is in groups, and a group is one run of code.** A linker places
 the sections one input statement matches together, so each `[group]` of the
 list is a statement of its own, in the list's order: `[a configured
-session]` first — everything such a session runs, 1,497 patterns — then
-`[a first run]`, the 21 only the offline demo adds, then `[with plugins]`,
-the 125 a session with a plugin on adds. A session keeps resident the
+session]` first — everything such a session runs, 1,509 patterns — then
+`[a first run]`, the 26 only the offline demo adds, then `[with plugins]`,
+the 126 a session with a plugin on adds. A session keeps resident the
 groups it runs: a configured one the first, one with plugins the first and
 the last, and neither pays for the other's. That is also how a new
 always-on feature should join the list — as a group, profiled in a scenario
@@ -320,10 +320,37 @@ function there and one more group in the list.
 
 **A stale list degrades, it does not break.** A listed function that no
 longer exists matches nothing. A function that newly runs at startup and is
-not listed sits in the ordinary code and costs what any scattered function
-costs — a 64 kB window — until the list is taken again, so the figure creeps
-back toward the old one a window at a time rather than falling off a cliff.
-Take the list again at each release and after a toolchain bump:
+not listed sits in the ordinary code and keeps the block of page cache
+around it resident — 128 to 256 kB on a 6.18 kernel — until the list is
+taken again, so the figure creeps back toward the old one a block at a time
+rather than falling off a cliff. On the way to 0.23.0 it crept by a
+megabyte: the banner mascots' entrances and the footer's dimmed path
+brought functions to startup after the list was last taken, the last list
+named the stable sort (*When a small sort brings in a large one*), and two
+merged functions had never been gathered (*A merged function is listed
+under each of its names*). A configured session at rest, measured as the
+original comparison was (kernel 6.18, ext4), in megabytes just written /
+read from disk:
+
+| | `dist` | `release` |
+|---|---|---|
+| 0.22.0 | 8.46 / 9.01 | 10.95 / 13.30 |
+| before 0.23.0, the list as it was | 9.74 / 11.04 | 11.66 / 12.70 |
+| the sort off startup, the list taken again | 8.60 / 9.69 | 10.62 / 11.14 |
+| every name of a merged function listed too | **8.59 / 9.63** | **10.40 / 11.07** |
+
+0.22.0's `dist` row is the released binary; the rest were built here. The
+last two rows were measured side by side, the first two in another sitting,
+in which the last row's builds took 8.63 / 9.66 and 10.43 / 11.02. 0.22.0's
+`release` build had gone stale already: the merged functions were among
+what it ran from `.text`, and listing them takes a block of code off
+`release` (252 kB just written) and nothing measurable off `dist`. The
+`dist` binary stays above 0.22.0 for the code the new features run —
+`.text.idle` is 0.2 MB larger — and for where the section ended: `.text`
+opens with the C runtime's startup code, so the block holding it is
+resident whatever the list says, and this build's block held 253 kB of
+code that never runs where 0.22.0's held 56. Take the list again at each
+release and after a toolchain bump:
 
 ```bash
 scripts/text_layout.sh profile            # builds release and dist, profiles both, rewrites the list
@@ -371,3 +398,9 @@ ALTER_ZERO_TEXT_LAYOUT=1 cargo test --test text_layout   # the binary check, on 
 `profile` needs valgrind; everything needs tmux, python3 and binutils. A
 `profile` is six sessions under callgrind, about a quarter of an hour once
 the two binaries are built.
+
+To compare with an older release, build it in a checkout of its own with a
+`target/` of its own. Two checkouts of the same version sharing one
+`target/` are one package to cargo: the second build overwrites the
+first's, and cargo, going by timestamps, then calls the first up to date —
+so `profile` or `measure` run on the other version's code without a word.
