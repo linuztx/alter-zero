@@ -86,7 +86,10 @@ seconds.
 A row too wide for the terminal gives up whole facts, the least needed
 first: row 0 its machine; the meter `left`, then the speed; the done row
 `sha256 verified`, then the size; the path is cut from its start with `…`.
-The gauge is 40 cells, fewer to fit, and gone below 8.
+The gauge is 40 cells, fewer to fit, and gone below 8. What the rows are
+given can't widen them either: a tag too long for row 0 is cut at its end,
+and where from, like the path, at a `/`, or within its last name where that
+alone is too long (a mirror's host with no path).
 
 Under way, the meter's units follow the total: `MB` to one decimal from a
 mebibyte, whole `KB` from a kibibyte, else bytes. Without a `Content-Length`
@@ -271,9 +274,11 @@ to the archives it serves, so one run shows the gauge, the meter and the
 stall, and the bytes counted before it. `RELEASE_SERVER_HOLD` (seconds)
 makes it take every connection and answer nothing: a run against it holds
 the banner on the lookup, beside an address given with credentials that
-must not reach the screen, and fails in curl's words. `pty_run.py --type
-WHEN KEYS` types on the terminal once the installer has written `WHEN`, as a
-person would:
+must not reach the screen, and fails in curl's words; on a 60-column
+terminal a mirror path and a pinned tag too long for their rows must still
+fit them, every painted row's width read from the bytes. `pty_run.py
+--type WHEN KEYS` types on the terminal once the installer has written
+`WHEN`, as a person would:
 the slow run gets two Enters and a word, which must not reach the banner,
 and two more runs are stopped with Ctrl+C and Ctrl+\\ while they download,
 where neither the key nor the shell's report of what it ended (`Quit`) may

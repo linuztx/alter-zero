@@ -404,7 +404,15 @@ meter() {
 # or what the banner settled on (s1 s2).
 rows() {
 	r=$title w=10
-	if [ -n "$tag" ]; then put "$dim" " $tag"; fi
+	if [ -n "$tag" ]; then
+		if [ $((w + 1 + ${#tag})) -le "$room" ]; then
+			put "$dim" " $tag"
+		else
+			t=$tag
+			while [ -n "$t" ] && [ $((w + 1 + ${#t} + ell_w)) -gt "$room" ]; do t=${t%?}; done
+			put "$dim" " $t$ell" $((1 + ${#t} + ell_w))
+		fi
+	fi
 	if [ -n "$machine" ] && [ $((w + 3 + ${#machine})) -le "$room" ]; then
 		put "$dim" "$dot$machine" $((3 + ${#machine}))
 	fi
@@ -772,7 +780,8 @@ took() {
 }
 
 # fit_path PATH COLUMNS — in `h`, PATH where it fits in COLUMNS, else cut from
-# its start at a `/`, the cut marked with the ellipsis.
+# its start at a `/`, or within its last name where that alone is too long,
+# the cut marked with the ellipsis.
 fit_path() {
 	h=$1
 	if [ "${#h}" -le "$2" ]; then return 0; fi
@@ -782,9 +791,14 @@ fit_path() {
 		*/*) fp=${fp#*/} ;;
 		*) break ;;
 		esac
-		if [ $((ell_w + 1 + ${#fp})) -le "$2" ]; then break; fi
+		if [ $((ell_w + 1 + ${#fp})) -le "$2" ]; then
+			h="$ell/$fp"
+			return 0
+		fi
 	done
-	h="$ell/$fp"
+	# One name longer than the row (a host, a folder): its end.
+	while [ -n "$fp" ] && [ $((ell_w + ${#fp})) -gt "$2" ]; do fp=${fp#?}; done
+	h="$ell$fp"
 }
 
 # public_url URL — in `h`, URL without the user:password@ a mirror's address

@@ -144,6 +144,21 @@ tty_text() {
 	esc="$(printf '\033')"
 	tr -d '\r' <"$T/$1.tty" | sed "s/${esc}\[[0-9;?]*[A-Za-z]//g"
 }
+# wide_rows NAME LIMIT — every row of the live banner in $T/NAME.tty wider
+# than LIMIT columns, with its width; nothing when all fit. A row is painted
+# from a carriage return to the clear-to-end that closes it.
+wide_rows() {
+	python3 - "$T/$1.tty" "$2" <<'PY'
+import re
+import sys
+
+data = open(sys.argv[1], "rb").read().decode("utf-8", "replace")
+for row in re.findall(r"\r([^\r\n]*?)\x1b\[K", data):
+    text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", row)
+    if len(text) > int(sys.argv[2]):
+        print(f"{len(text)}: {text}")
+PY
+}
 
 # craft_header TARGET FILE — an executable whose first bytes file(1) reads as
 # TARGET's (an ELF, Mach-O, or PE header and zeros): a binary `verify` accepts
@@ -823,6 +838,12 @@ EOF
 			expect_contains "…beside where it asked" "$TXT" "127.0.0.1:$held"
 			expect_lacks "…without the credentials in its address" "$TTY" "s3cret"
 			expect_contains "…and failing in curl's words" "$TXT" "curl: (52)"
+			# The rows stop a column short of the edge whatever they are given,
+			# here a path too long for its row: a row that wrapped would move
+			# every repaint after it.
+			python3 "$STEPS/pty_run.py" 60 30 "$T/held-narrow.tty" env -u NO_COLOR -u COLORFGBG -u ALTER_ZERO_MASCOT_ANIMATION TERM=xterm-256color COLORTERM=truecolor LC_ALL=C.UTF-8 ALTER_ZERO_INSTALL_BASE_URL="http://127.0.0.1:$held/a-mirror-folder-whose-name-is-longer-than-the-row" ALTER_ZERO_INSTALL_DIR="$T/home/bin-held" sh "$CHECKOUT/install.sh" >/dev/null 2>&1
+			expect_contains "…on a 60-column terminal" "$(tty_text held-narrow)" "Resolving the latest release"
+			expect_eq "…keeps a path too long for its row inside it" "" "$(wide_rows held-narrow 59)"
 			stop_release
 			base="http://127.0.0.1:$(serve_release "$T/dist" v0.4.2)"
 			expect_eq "install.sh on a terminal installs" 0 "$(on_tty live env -u NO_COLOR -u COLORFGBG -u ALTER_ZERO_MASCOT_ANIMATION TERM=xterm-256color COLORTERM=truecolor LC_ALL=C.UTF-8 ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-tty" sh "$CHECKOUT/install.sh" --no-az)"
@@ -840,6 +861,9 @@ EOF
 			expect_lacks "…and no plain transcript" "$TXT" "● Detected"
 			expect_contains "…then what to do next" "$TXT" "is ready. Start it with"
 			expect_eq "…and the binary runs" "alter-zero 0.4.2" "$("$T/home/bin-tty/alter-zero" --version 2>&1)"
+			python3 "$STEPS/pty_run.py" 60 30 "$T/longtag.tty" env -u NO_COLOR -u COLORFGBG -u ALTER_ZERO_MASCOT_ANIMATION TERM=xterm-256color COLORTERM=truecolor LC_ALL=C.UTF-8 ALTER_ZERO_VERSION=v0.4.2-nightly.20261212.0123456789abcdef ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-longtag" sh "$CHECKOUT/install.sh" >/dev/null 2>&1
+			expect_contains "install.sh on a 60-column terminal with a long pinned tag" "$(tty_text longtag)" "no release asset"
+			expect_eq "…keeps the tag inside the title's row" "" "$(wide_rows longtag 59)"
 			expect_eq "install.sh under NO_COLOR keeps the motion" 0 "$(on_tty nocolor env -u COLORFGBG -u ALTER_ZERO_MASCOT_ANIMATION NO_COLOR=1 TERM=xterm-256color COLORTERM=truecolor LC_ALL=C.UTF-8 ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-tty" sh "$CHECKOUT/install.sh" --no-az)"
 			TTY="$(cat "$T/nocolor.tty")" TXT="$(tty_text nocolor)"
 			expect_contains "…live" "$TTY" "${esc}[?25l"
