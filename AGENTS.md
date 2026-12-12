@@ -95,7 +95,7 @@ modules is `cargo test --lib -- --skip pty:: --skip background::tests:: --skip l
 | `src/plugins/`, the `plugin` CLI | `cargo test --lib plugins::` + `cargo test --test plugin_cli` |
 | `prompts/*.md` | the tests of the module that `include_str!`s it (`grep -rn 'prompts/<file>' src`) |
 | `prompts/skills/`, `prompts/agents/` | `scripts/shipped_history.sh --check` + `cargo test --lib -- llm::skill:: llm::subagent::` |
-| `build.rs`, `layout/`, `scripts/text_layout.sh` | `cargo test --test text_layout` (`ALTER_ZERO_TEXT_LAYOUT=1` relinks a dev binary with the layout and checks the section) |
+| `build.rs`, `layout/`, `scripts/text_layout.sh` | `cargo test --test text_layout` (`ALTER_ZERO_TEXT_LAYOUT=1` relinks a dev binary with the layout and checks the section); the script's list writer, `scripts/text_layout.sh selftest` (under a second) |
 | a per-turn, per-request or per-picture allocation | the matching `tests/*_memory.rs` gate |
 | work at startup, a new always-on thread or channel | a measurement, not a gate: `cargo build --release && scripts/text_layout.sh measure target/release/alter-zero` (`docs/performance/text-layout.md`) |
 | what a keystroke waits behind (`src/frame.rs`, the loop's order, per-frame work) | unit tests count the work; time it with `cargo run --release --example latency_probe -- --scenario <shape>` (`docs/performance/input-latency.md`) |

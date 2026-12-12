@@ -16,6 +16,9 @@
 #       starts from a copy of DIR instead (--env adds to the environment).
 #   scripts/text_layout.sh section BINARY...
 #       The idle section's size beside the rest of the code.
+#   scripts/text_layout.sh selftest
+#       The tests of what `profile` decides from a profile: how a symbol
+#       becomes a pattern, and which names of what ran are listed.
 #
 # The scenarios, each a config home the binary under test makes for itself by
 # being driven through a short session, so no file here is in a format this
@@ -448,7 +451,16 @@ cmd_profile() {
 			runs+=("$name:$names/$profile-$name.txt:$bin")
 		done
 	done
-	python3 -I - "$LIST" "${runs[@]}" <<'PY'
+	python3 -I -c "$(list_writer)" "$LIST" "${runs[@]}"
+	[ -n "$keep" ] || rm -rf "$names"
+	printf 'build again (cargo build --release) and the binary is linked with the new list\n' >&2
+}
+
+# The program that turns callgrind's lists into layout/idle-functions.txt:
+# `python3 -c "$(list_writer)" LIST SCENARIO:NAMES:BINARY...` writes the list,
+# `… --selftest` tests its pure parts (cmd_selftest).
+list_writer() {
+	cat <<'PY'
 import re
 import subprocess
 import sys
@@ -461,7 +473,9 @@ HEADER = """\
 # A [group] is one run of code, in this order: what a configured session
 # runs, then what only a first run adds, then what a session with plugins
 # adds. One symbol pattern a line, sorted within its group; a legacy-mangled
-# Rust name keeps its path and leaves its hash to the `*`.
+# Rust name keeps its path and leaves its hash to the `*`. A function the
+# compiler merged with an identical one is listed under each of its names,
+# since its code sits in the section of only one of them.
 #
 # Written by scripts/text_layout.sh profile from idle sessions of the
 # release and the dist build — take it again there, never edit it by hand.
@@ -493,57 +507,227 @@ def pattern(name):
     return name
 
 
-SIZES = {}
+class Functions:
+    """The functions a binary defines itself (not libc's), as
+    `nm --defined-only -S` lists them: each name's size and address, and the
+    names each body answers to — more than one where LLVM merged identical
+    functions into one and kept the others as aliases of it."""
+
+    def __init__(self, listing):
+        self.sizes, self.places, self.names = {}, {}, {}
+        for row in (line.split() for line in listing.splitlines()):
+            if len(row) == 4 and row[2] in "tTwW":
+                place = (int(row[0], 16), int(row[1], 16))
+                self.sizes[row[3]] = place[1]
+                self.places[row[3]] = place
+                self.names.setdefault(place, []).append(row[3])
+
+    def aliases(self, name):
+        """Every name of `name`'s body, `name` among them: the names at its
+        address with its size, which a label sharing the address lacks."""
+        return self.names[self.places[name]]
+
+
+FUNCTIONS = {}
 
 
 def functions(binary):
-    """The functions the binary itself defines (not libc's), with their sizes."""
-    if binary not in SIZES:
-        out = subprocess.run(
-            ["nm", "--defined-only", "-S", binary], capture_output=True, text=True, check=True
-        ).stdout
-        sizes = {}
-        for row in (line.split() for line in out.splitlines()):
-            if len(row) == 4 and row[2] in "tTwW":
-                sizes[row[3]] = int(row[1], 16)
-        SIZES[binary] = sizes
-    return SIZES[binary]
+    """The binary's own functions ([Functions]), read once."""
+    if binary not in FUNCTIONS:
+        FUNCTIONS[binary] = Functions(
+            subprocess.run(
+                ["nm", "--defined-only", "-S", binary], capture_output=True, text=True, check=True
+            ).stdout
+        )
+    return FUNCTIONS[binary]
 
 
-ran_by = {key: set() for key, _ in GROUPS}
-for run in sys.argv[2:]:
-    scenario, names, binary = run.split(":", 2)
-    defined = functions(binary)
-    ran = [line.strip() for line in open(names) if line.strip()]
-    own = [name for name in ran if name in defined]
-    usable = {pattern(name) for name in own if PATTERN.match(pattern(name))}
-    # What the patterns take along: a generic function's instances share a
-    # name but for the hash, so the one an idle session runs brings the rest.
-    taken = sum(size for name, size in defined.items() if pattern(name) in usable)
-    print(
-        f"{binary}, {scenario}: ran {len(ran)} functions, {len(own)} its own"
-        f" ({sum(defined[name] for name in own) // 1024} kB);"
-        f" {len(usable)} patterns, which take {taken // 1024} kB of it",
-        file=sys.stderr,
+def patterns_ran(ran, defined):
+    """The patterns of the functions in `ran` the binary defines, under every
+    name their bodies answer to: the linker gathers input sections, and a
+    merged function's section is named after one of its names, which need
+    not be the one callgrind reported. Leaves out any a linker script could
+    not hold."""
+    usable = set()
+    for name in ran:
+        if name not in defined.sizes:
+            continue
+        for alias in defined.aliases(name):
+            if PATTERN.match(pattern(alias)):
+                usable.add(pattern(alias))
+    return usable
+
+
+def size_taken(usable, defined):
+    """What the patterns take along: a generic function's instances share a
+    name but for the hash, so the one an idle session runs brings the rest.
+    A body is counted once, whichever of its names brought it."""
+    return sum(
+        size
+        for (_, size), names in defined.names.items()
+        if any(pattern(name) in usable for name in names)
     )
-    ran_by[scenario] |= usable
 
-listed, groups = set(), []
-for key, title in GROUPS:
-    fresh = sorted(ran_by[key] - listed)
-    listed |= set(fresh)
-    groups.append((title, fresh))
-if len(groups[0][1]) < 500:
-    sys.exit(f"only {len(groups[0][1])} functions found: the profile did not work")
-with open(sys.argv[1], "w") as out:
-    out.write(HEADER)
+
+def write_list(path, runs):
+    ran_by = {key: set() for key, _ in GROUPS}
+    for run in runs:
+        scenario, names, binary = run.split(":", 2)
+        defined = functions(binary)
+        ran = [line.strip() for line in open(names) if line.strip()]
+        own = [name for name in ran if name in defined.sizes]
+        usable = patterns_ran(ran, defined)
+        taken = size_taken(usable, defined)
+        print(
+            f"{binary}, {scenario}: ran {len(ran)} functions, {len(own)} its own"
+            f" ({sum(defined.sizes[name] for name in own) // 1024} kB);"
+            f" {len(usable)} patterns, which take {taken // 1024} kB of it",
+            file=sys.stderr,
+        )
+        ran_by[scenario] |= usable
+
+    listed, groups = set(), []
+    for key, title in GROUPS:
+        fresh = sorted(ran_by[key] - listed)
+        listed |= set(fresh)
+        groups.append((title, fresh))
+    if len(groups[0][1]) < 500:
+        sys.exit(f"only {len(groups[0][1])} functions found: the profile did not work")
+    with open(path, "w") as out:
+        out.write(HEADER)
+        for title, patterns in groups:
+            out.write(f"[{title}]\n" + "".join(f"{p}\n" for p in patterns))
     for title, patterns in groups:
-        out.write(f"[{title}]\n" + "".join(f"{p}\n" for p in patterns))
-for title, patterns in groups:
-    print(f"[{title}]: {len(patterns)} functions", file=sys.stderr)
+        print(f"[{title}]: {len(patterns)} functions", file=sys.stderr)
+
+
+def selftest():
+    failures = []
+
+    def check(what, got, want):
+        if got != want:
+            failures.append(f"{what}:\n    got  {got!r}\n    want {want!r}")
+
+    # A legacy name keeps its path and leaves the hash, and whatever a local
+    # symbol gained after it, to the `*`; a v0 name its crate disambiguators.
+    check(
+        "a legacy name",
+        pattern("_ZN3std4time7Instant11checked_add17h2c5363114fb42b6aE"),
+        "_ZN3std4time7Instant11checked_add17h*",
+    )
+    check(
+        "a local legacy name",
+        pattern("_ZN4core3fmt5write17h0123456789abcdefE.llvm.4438875629283493609"),
+        "_ZN4core3fmt5write17h*",
+    )
+    check("a v0 name", pattern("_RNvCs1a2B3c_7___rustc12___rust_alloc"), "_RNvCs*_7___rustc12___rust_alloc")
+    check("a C name", pattern("ecp_nistz256_point_add"), "ecp_nistz256_point_add")
+
+    # nm's listing: code only (t, T, w, W), and only rows with a size.
+    listing = "\n".join(
+        [
+            "0000000000001000 0000000000000040 T _ZN3std4time10SystemTime11checked_add17h8915af58135ed459E",
+            "0000000000001000 0000000000000040 T _ZN3std4time7Instant11checked_add17h2c5363114fb42b6aE",
+            "0000000000001000 0000000000000000 t .Lfunc_begin0",
+            "0000000000002000 0000000000000080 t _ZN10alter_zero2ui6footer9cwd_spans17h9cd64d8d49f35dfdE",
+            "0000000000003000 0000000000000010 W weak_symbol",
+            "0000000000004000 0000000000000020 r _ZN10alter_zero3app5TABLE17h0123456789abcdefE",
+            "0000000000005000 T no_size_column",
+            "0000000000006000 0000000000000010 t _ZN5alloc3fmt6format17haaaaaaaaaaaaaaaaE",
+            "0000000000006000 0000000000000010 t _ZN3odd$u7b$name$u7d$17hbbbbbbbbbbbbbbbbE",
+            "0000000000006000 0000000000000010 t has\"quote",
+        ]
+    )
+    defined = Functions(listing)
+    check(
+        "the functions nm lists",
+        sorted(defined.sizes),
+        sorted(
+            [
+                "_ZN3std4time10SystemTime11checked_add17h8915af58135ed459E",
+                "_ZN3std4time7Instant11checked_add17h2c5363114fb42b6aE",
+                ".Lfunc_begin0",
+                "_ZN10alter_zero2ui6footer9cwd_spans17h9cd64d8d49f35dfdE",
+                "weak_symbol",
+                "_ZN5alloc3fmt6format17haaaaaaaaaaaaaaaaE",
+                "_ZN3odd$u7b$name$u7d$17hbbbbbbbbbbbbbbbbE",
+                'has"quote',
+            ]
+        ),
+    )
+    check("a function's size", defined.sizes["_ZN10alter_zero2ui6footer9cwd_spans17h9cd64d8d49f35dfdE"], 0x80)
+
+    # What ran: the binary's own functions (not libc's malloc) that a linker
+    # script can name.
+    check(
+        "the patterns of what ran",
+        patterns_ran(["_ZN10alter_zero2ui6footer9cwd_spans17h9cd64d8d49f35dfdE", "malloc"], defined),
+        {"_ZN10alter_zero2ui6footer9cwd_spans17h*"},
+    )
+    # A function LLVM merged with an identical one is an alias of it: one
+    # body, at one address, under several names, in the input section named
+    # after whichever of them the compiler kept — libstd's
+    # Instant::checked_add sits in `.text._ZN3std4time10SystemTime11checked_add17h…E`.
+    # callgrind reports one of the names, not necessarily that one, so every
+    # name of the body is listed: one of them is its section's. A label at
+    # the same address (no size) is no name of the body.
+    check(
+        "the patterns of a merged function that ran",
+        patterns_ran(["_ZN3std4time7Instant11checked_add17h2c5363114fb42b6aE"], defined),
+        {"_ZN3std4time7Instant11checked_add17h*", "_ZN3std4time10SystemTime11checked_add17h*"},
+    )
+    # …leaving out a name a linker script could not hold, alias or not.
+    check(
+        "the patterns of a merged function with an unusable name",
+        patterns_ran(["_ZN5alloc3fmt6format17haaaaaaaaaaaaaaaaE"], defined),
+        {"_ZN5alloc3fmt6format17h*", "_ZN3odd$u7b$name$u7d$17h*"},
+    )
+    # What the patterns take along counts a merged body once, however many
+    # of its names are listed.
+    check(
+        "the size a merged function takes along",
+        size_taken({"_ZN3std4time7Instant11checked_add17h*", "_ZN3std4time10SystemTime11checked_add17h*"}, defined),
+        0x40,
+    )
+    check(
+        "the size what ran takes along",
+        size_taken(
+            patterns_ran(
+                [
+                    "_ZN3std4time7Instant11checked_add17h2c5363114fb42b6aE",
+                    "_ZN10alter_zero2ui6footer9cwd_spans17h9cd64d8d49f35dfdE",
+                ],
+                defined,
+            ),
+            defined,
+        ),
+        0x40 + 0x80,
+    )
+
+    if failures:
+        sys.exit("text_layout selftest: " + str(len(failures)) + " failed\n  " + "\n  ".join(failures))
+    print("text_layout selftest: ok")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--selftest"]:
+        selftest()
+    else:
+        write_list(sys.argv[1], sys.argv[2:])
 PY
-	[ -n "$keep" ] || rm -rf "$names"
-	printf 'build again (cargo build --release) and the binary is linked with the new list\n' >&2
+}
+
+# ---------------------------------------------------------------------------
+# selftest
+# ---------------------------------------------------------------------------
+
+# The list writer's pure parts — how a symbol becomes a pattern, what nm's
+# listing is read as, what of a run is listed — on made-up input, in a
+# second. The rest of `profile` drives real sessions; this is what it
+# decides from them.
+cmd_selftest() {
+	need python3
+	python3 -I -c "$(list_writer)" --selftest
 }
 
 # ---------------------------------------------------------------------------
@@ -706,6 +890,10 @@ measure)
 section)
 	shift
 	cmd_section "$@"
+	;;
+selftest)
+	shift
+	cmd_selftest "$@"
 	;;
 *)
 	# The header comment, as the usage.

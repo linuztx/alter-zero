@@ -138,6 +138,13 @@ jobs:
       # runs the same tests under BSD sed.
       - name: The phase readers and the selector
         run: bash scripts/smoke/selftest.sh
+      # What `scripts/text_layout.sh profile` decides from callgrind's lists:
+      # which names of what ran go into layout/idle-functions.txt. A function
+      # LLVM had merged with an identical one was listed under the name
+      # callgrind reported, not the one its section carries, and its code
+      # stayed out of `.text.idle` with nothing failing.
+      - name: The idle list's writer
+        run: scripts/text_layout.sh selftest
       - run: cargo build
       - name: The binary is laid out
         run: cargo test --test text_layout

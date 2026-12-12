@@ -161,6 +161,20 @@ version and the crate an instance was made in; the list keeps the path and
 leaves the hash to a `*`, so one list serves every build until the code it
 names is renamed.
 
+**A merged function is listed under each of its names.** LLVM folds
+functions whose code is identical into one body and keeps the other names
+as aliases of it — 777 bodies of the `release` binary answer to more than
+one name — and the body sits in the input section of the name it kept.
+callgrind reports a body under whichever name it picks, so a list of the
+names it reported can name a function without gathering its code. The list
+named libstd's `Instant::checked_add`, whose body is
+`SystemTime::checked_add`'s and sits in that function's section, and
+`Wtf8::into_box`, one body with `CString::from(&CStr)` and
+`CStr::to_owned`; both ran from the ordinary code. `profile` now lists every
+name found at a body's address with its size, one of which is its
+section's, and `scripts/text_layout.sh selftest` holds it to that, in CI
+too.
+
 **The list is in groups, and a group is one run of code.** A linker places
 the sections one input statement matches together, so each `[group]` of the
 list is a statement of its own, in the list's order: `[a configured
@@ -349,6 +363,7 @@ scripts/text_layout.sh profile [--idle SECS] [--no-build] [--names DIR]
 scripts/text_layout.sh measure [--runs N] [--first-run | --plugins] BINARY…
 scripts/text_layout.sh measure --config-home DIR [--env KEY=VALUE]… BINARY…   # your own config home, copied
 scripts/text_layout.sh section BINARY…    # .text.idle beside the rest of the code
+scripts/text_layout.sh selftest           # which names of what ran profile lists, in a second
 ALTER_ZERO_TEXT_LAYOUT=0 cargo build --release   # the same build without it, to compare
 ALTER_ZERO_TEXT_LAYOUT=1 cargo test --test text_layout   # the binary check, on a dev build
 ```
