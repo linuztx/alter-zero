@@ -229,7 +229,10 @@ Anything else — no connection, a proxy, TLS — couldn't be downloaded
 …/releases/latest`), and curl's first line says why: `curl: (6) Could not
 resolve host: github.com`. wget, run with `-q`, says nothing, so the
 address takes its place. An address is always shown without the
-`user:password@` a mirror's can carry.
+`user:password@` a mirror's address can carry, found where curl finds it:
+curl takes `http:///user:pw@host`, `http:/user:pw@host`,
+`http:user:pw@host` and a bare `user:pw@host` alike (a scheme counts only
+where a `/` follows its colon), and none of them shows the password.
 
 ## The plain transcript
 
@@ -275,7 +278,8 @@ to the archives it serves, so one run shows the gauge, the meter and the
 stall, and the bytes counted before it. `RELEASE_SERVER_HOLD` (seconds)
 makes it take every connection and answer nothing: a run against it holds
 the banner on the lookup, beside an address given with credentials that
-must not reach the screen, and fails in curl's words; on a 60-column
+must not reach the screen (again with three slashes after its scheme), and
+fails in curl's words; on a 60-column
 terminal a mirror path and a pinned tag too long for their rows must still
 fit them, every painted row's width read from the bytes. `pty_run.py
 --type WHEN KEYS` types on the terminal once the installer has written

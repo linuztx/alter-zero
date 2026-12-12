@@ -692,6 +692,19 @@ EOF
 			expect_fail "install.sh with credentials in the mirror's address" env ALTER_ZERO_INSTALL_BASE_URL="http://mirror:s3cret@${base#http://}" ALTER_ZERO_VERSION=v9.9.9 ALTER_ZERO_INSTALL_DIR="$T/home/bin3" sh "$CHECKOUT/install.sh"
 			expect_contains "…names where it looked" "$OUT" "Looked for $base/releases/download/v9.9.9/"
 			expect_lacks "…without them" "$OUT" "s3cret"
+			# However the address spells them: curl takes one to three slashes
+			# after the scheme, none, or no scheme at all.
+			for spelling in 'three slashes' 'one slash' 'no slashes' 'no scheme'; do
+				case "$spelling" in
+				'three slashes') mirror="http:///mirror:s3cret@${base#http://}" ;;
+				'one slash') mirror="http:/mirror:s3cret@${base#http://}" ;;
+				'no slashes') mirror="http:mirror:s3cret@${base#http://}" ;;
+				'no scheme') mirror="mirror:s3cret@${base#http://}" ;;
+				esac
+				expect_fail "…spelled with $spelling" env ALTER_ZERO_INSTALL_BASE_URL="$mirror" ALTER_ZERO_VERSION=v9.9.9 ALTER_ZERO_INSTALL_DIR="$T/home/bin3" sh "$CHECKOUT/install.sh"
+				expect_contains "…which curl still reaches" "$OUT" "no release asset"
+				expect_lacks "…keeping them off the screen" "$OUT" "s3cret"
+			done
 			# A transfer that fails for want of a connection says so in curl's
 			# words, and doesn't blame the release.
 			expect_fail "install.sh where the download can't connect" env ALTER_ZERO_INSTALL_BASE_URL=http://127.0.0.1:1 ALTER_ZERO_VERSION=v0.4.2 ALTER_ZERO_INSTALL_DIR="$T/home/bin3" sh "$CHECKOUT/install.sh"
@@ -838,6 +851,9 @@ EOF
 			expect_contains "…beside where it asked" "$TXT" "127.0.0.1:$held"
 			expect_lacks "…without the credentials in its address" "$TTY" "s3cret"
 			expect_contains "…and failing in curl's words" "$TXT" "curl: (52)"
+			expect_eq "…and from one given three slashes after its scheme, as curl takes it" 1 "$(on_tty held3 env -u NO_COLOR -u COLORFGBG -u ALTER_ZERO_MASCOT_ANIMATION TERM=xterm-256color COLORTERM=truecolor LC_ALL=C.UTF-8 ALTER_ZERO_INSTALL_BASE_URL="http:///mirror:s3cret@127.0.0.1:$held" ALTER_ZERO_INSTALL_DIR="$T/home/bin-held" sh "$CHECKOUT/install.sh")"
+			expect_contains "…waiting on the lookup" "$(tty_text held3)" "Resolving the latest release"
+			expect_lacks "…without the credentials" "$(cat "$T/held3.tty")" "s3cret"
 			# The rows stop a column short of the edge whatever they are given,
 			# here a path too long for its row: a row that wrapped would move
 			# every repaint after it.

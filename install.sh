@@ -503,7 +503,6 @@ open_banner() {
 		printf '\n'
 		return 0
 	fi
-	from=${base_shown#*://}
 	clock
 	t0=$now painting=1 cursor_off=1
 	# Echo is off while the banner is live: a key typed meanwhile would echo
@@ -802,18 +801,35 @@ fit_path() {
 }
 
 # public_url URL — in `h`, URL without the user:password@ a mirror's address
-# can carry: the credentials are for the request, never the screen.
+# can carry, and in `bare` the same without its scheme: the credentials are
+# for the request, never the screen. The address is read as curl reads it: a
+# scheme only where a `/` follows its colon, any number of slashes after it
+# (curl takes `http:///host` and `http:/host`; `http:host` and a bare
+# `host` have no scheme here, the colon going with the credentials), and
+# the authority up to the next `/`, `?` or `#`, its credentials up to its
+# last `@`.
 public_url() {
-	h=$1
-	case "$1" in
-	*://*@*)
-		pu_rest=${1#*://}
-		pu_host=${pu_rest%%/*}
-		case "$pu_host" in
-		*@*) h="${1%%://*}://${pu_host##*@}${pu_rest#"$pu_host"}" ;;
+	pu_head='' pu_rest=$1
+	pu_scheme=${1%%:*}
+	case "$pu_scheme" in
+	'' | *[!A-Za-z0-9+.-]*) ;;
+	*)
+		case "${1#"$pu_scheme":}" in
+		/*) pu_head="$pu_scheme:" pu_rest=${1#"$pu_scheme":} ;;
 		esac
 		;;
 	esac
+	while :; do
+		case "$pu_rest" in
+		/*) pu_head="$pu_head/" pu_rest=${pu_rest#/} ;;
+		*) break ;;
+		esac
+	done
+	pu_auth=${pu_rest%%[/?#]*}
+	case "$pu_auth" in
+	*@*) pu_rest="${pu_auth##*@}${pu_rest#"$pu_auth"}" ;;
+	esac
+	h="$pu_head$pu_rest" bare=$pu_rest
 }
 
 # short_hash HASH HEAD TAIL — in `h`, HASH's first HEAD and last TAIL digits
@@ -1201,7 +1217,7 @@ main() {
 	job='' tmp='' placed=0 opened=0 painting=0 cursor_off=0 captured=0 tty_state='' tty_quiet='' gap=0
 	shown=$(pretty "$dir/$BIN")
 	public_url "$BASE_URL"
-	base_shown=$h
+	base_shown=$h from=$bare
 	trap cleanup EXIT
 	trap 'interrupted 130' INT
 	trap 'interrupted 131' QUIT
