@@ -1550,6 +1550,7 @@ _ZN10alter_zero6stream6source11ReplySource20loads_tools_natively17h*
 _ZN10alter_zero6stream6source11ReplySource21agent_system_reminder17h*
 _ZN10alter_zero6stream6source11ReplySource21deferred_tool_listing17h*
 _ZN10alter_zero6stream6source11ReplySource24classifier_system_prompt17h*
+_ZN11parking_lot9raw_mutex8RawMutex11unlock_slow17h*
 _ZN80_$LT$alter_zero..settings..SessionSettings$u20$as$u20$core..default..Default$GT$7default17h*
 _ZN94_$LT$alter_zero..stream..dummy..DummyAi$u20$as$u20$alter_zero..stream..source..ReplySource$GT$10model_name17h*
 [with plugins]

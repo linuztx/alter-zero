@@ -12,6 +12,8 @@ release heading when a version is cut.
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-13
+
 ### Added
 
 - **Big MCP servers no longer fill every request.** When your MCP servers'
@@ -3560,7 +3562,8 @@ release heading when a version is cut.
   release whose notes come from this file — driven end to end by
   `scripts/release.sh`, which also rehearses a release locally.
 
-[Unreleased]: https://github.com/linuztx/alter-zero/compare/v0.22.0...HEAD
+[Unreleased]: https://github.com/linuztx/alter-zero/compare/v0.23.0...HEAD
+[0.23.0]: https://github.com/linuztx/alter-zero/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/linuztx/alter-zero/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/linuztx/alter-zero/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/linuztx/alter-zero/compare/v0.19.0...v0.20.0
