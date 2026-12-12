@@ -225,10 +225,11 @@ release heading when a version is cut.
   that doesn't match, or any other failure, is told in the banner, and Ctrl+C
   leaves `✘ Cancelled — nothing was installed` and the terminal as it was.
   This replaces curl's plain `####… 100.0%` bar; with wget, which showed
-  nothing, you see the same progress. In a pipe or a log, as in CI, and in a
-  terminal narrower than 60 columns, the script writes one line per step
-  instead, without colour. `NO_COLOR` turns the colours off and keeps the
-  animation, and `ALTER_ZERO_MASCOT_ANIMATION=0` keeps the egg still.
+  nothing, you see the same progress. In a pipe or a log, as in CI, the
+  script writes one line per step instead, without colour; a terminal
+  narrower than 60 columns gets the same lines, in colour. `NO_COLOR` turns
+  the colours off and keeps the animation, and
+  `ALTER_ZERO_MASCOT_ANIMATION=0` keeps the egg still.
   `alter-zero update` runs the same script
   (`docs/distribution/installer-hatching.md`).
 

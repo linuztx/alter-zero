@@ -137,12 +137,13 @@ sixteen colours throughout.
 ## Driving it from `sh`
 
 `sh` has no threads, so the slow steps run in the background and the
-script animates while it waits for them (`animate`): resolving the latest
-tag, the archive, and `SHA256SUMS`. Every 80 ms it reads what it needs,
-repaints, and sleeps; a job that is done is gone from `kill -0` (dash,
-busybox `sh` and bash all reap it while the loop sleeps) and `wait` still
-hands back its exit status. Everything else — the checksum, the copy, the
-binary's `--version` — is quick and runs in the foreground between frames.
+script animates while it waits for them (`bg` runs the step, `tick` draws
+each frame): resolving the latest tag, the archive, and `SHA256SUMS`. Every
+80 ms it reads what it needs, repaints, and sleeps; a job that is done is
+gone from `kill -0` (dash, busybox `sh` and bash all reap it while the loop
+sleeps) and `wait` still hands back its exit status. Everything else — the
+checksum, the copy, the binary's `--version` — is quick and runs in the
+foreground between frames.
 
 - **Progress** is the archive's size on disk (`wc -c`), and the total is the
   `Content-Length` of the last `2xx` response in the headers the fetch
@@ -299,7 +300,8 @@ off. `pty_run.py` kills a command still running at its deadline (60 s,
 - Without `/proc/uptime` the times are counted in ticks, so `Hatched in` and
   the speed read a little low.
 - An installer killed outright (`kill -9`) can't put the terminal back: the
-  cursor stays hidden and echo off until `reset` or `stty sane`.
+  cursor stays hidden and echo off until `reset` puts both back. `stty
+  sane` brings back echo alone; `printf '\033[?25h'` shows the cursor.
 - Ctrl+C under `alter-zero update` ends the parent at once (Rust's
   `Command::status` doesn't ignore it while it waits, as `system(3)` does),
   so the shell's prompt can come back before the installer has settled. The
