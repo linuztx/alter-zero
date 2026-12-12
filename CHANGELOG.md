@@ -139,6 +139,12 @@ release heading when a version is cut.
   or the model make as soon as the command finishes, and one made in another
   terminal from your next message; a detached HEAD shows no branch
   (`docs/screen/footer.md`).
+- **Your directory's name stands out in blue.** The footer and the banner
+  used to show the whole working directory in green, the colour of a
+  finished tool and of a line added in a diff. Now the folders above it are
+  dim and the directory's own name is bold in blue (`~/src/` dim,
+  `alter-zero` bold), and the footer's branch is dim too, so the name is what
+  your eye lands on (`docs/screen/footer.md`).
 - **Only the gem glows.** The other five banner mascots no longer light up
   from inside once a round. The light still crosses them in the sweep and
   the glints, they still glitter, and their entrances keep their light. A

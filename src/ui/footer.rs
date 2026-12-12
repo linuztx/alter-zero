@@ -417,8 +417,9 @@ pub fn footer_workspace_line(app: &App, width: u16) -> Line<'static> {
         ]]
     });
     let forms = mode.as_ref().map_or(&[][..], |forms| &forms[..]);
-    // `▸` leads the row in the cwd's green, as `◆` leads the model row:
-    // never shed or cut, so the path and branch share what it leaves.
+    // `▸` leads the row in the colour of the cwd's name, as `◆` leads the
+    // model row: never shed or cut, so the path and branch share what it
+    // leaves.
     let mut left = vec![
         Span::styled(FOOTER_CWD_MARK, Style::new().fg(footer_cwd_color())),
         Span::raw(" "),
@@ -470,16 +471,16 @@ fn gauge_forms(used: u64, window: u64, threshold: Option<u64>) -> [Vec<Span<'sta
     [full, compact, vec![Span::styled(percent, words)]]
 }
 
-/// The workspace row's left chain in `budget` columns: the cwd in green and,
-/// behind a dim `⎇`, the branch in its own ink. When the two don't both fit
-/// they share the room: each may take half of what the mark leaves, and the
-/// shorter keeps all of itself and hands the rest to the other — the path
-/// cut from its start (its last components say the most), the branch from
-/// its end. Where there is no room for a `…` of each, the path goes alone.
+/// The workspace row's left chain in `budget` columns: the cwd in its dress
+/// ([`cwd_spans`]) and, behind a dim `⎇`, the branch, dim too. When the two
+/// don't both fit they share the room: each may take half of what the mark
+/// leaves, and the shorter keeps all of itself and hands the rest to the
+/// other — the path cut from its start (its last components say the most),
+/// the branch from its end. Where there is no room for a `…` of each, the
+/// path goes alone.
 fn workspace_chain(cwd: &str, branch: Option<&str>, budget: usize) -> Vec<Span<'static>> {
-    let path = |text: String| Span::styled(text, Style::new().fg(footer_cwd_color()));
     let Some(branch) = branch else {
-        return vec![path(ellipsize_start(cwd, budget))];
+        return cwd_spans(cwd, budget);
     };
     let (path_cols, branch_cols) = (cols(cwd), cols(branch));
     let room = budget.saturating_sub(cols(FOOTER_BRANCH_SEPARATOR));
@@ -497,16 +498,55 @@ fn workspace_chain(cwd: &str, branch: Option<&str>, budget: usize) -> Vec<Span<'
         }
     };
     if path_room == 0 || branch_room == 0 {
-        return vec![path(ellipsize_start(cwd, budget))];
+        return cwd_spans(cwd, budget);
     }
-    vec![
-        path(ellipsize_start(cwd, path_room)),
-        Span::styled(FOOTER_BRANCH_SEPARATOR, Style::new().fg(footer_color())),
-        Span::styled(
-            ellipsize(branch, branch_room),
-            Style::new().fg(footer_branch_color()),
-        ),
-    ]
+    let mut chain = cwd_spans(cwd, path_room);
+    chain.push(Span::styled(
+        FOOTER_BRANCH_SEPARATOR,
+        Style::new().fg(footer_color()),
+    ));
+    chain.push(Span::styled(
+        ellipsize(branch, branch_room),
+        Style::new().fg(footer_branch_color()),
+    ));
+    chain
+}
+
+/// The working directory as both ends of the screen dress it — the
+/// footer's workspace row and the banner's cwd row: the folders above it dim
+/// ([`footer_cwd_parent_color`]), context the eye skips, and its own name,
+/// the part the eye looks for, bold in [`footer_cwd_color`]. Cut from its
+/// start to `room` columns ([`ellipsize_start`]), a cut's `…` goes with the
+/// folders, even when it reaches into the name; a path with no folder above
+/// it (`~`, `/`) is all name.
+pub(super) fn cwd_spans(cwd: &str, room: usize) -> Vec<Span<'static>> {
+    let shown = ellipsize_start(cwd, room);
+    let cut = if shown == cwd {
+        0
+    } else {
+        shown.chars().next().map_or(0, char::len_utf8)
+    };
+    let split = match shown.rfind('/') {
+        Some(slash) if slash + 1 < shown.len() => slash + 1,
+        _ => cut,
+    };
+    let (folders, name) = shown.split_at(split);
+    let mut spans = Vec::with_capacity(2);
+    if !folders.is_empty() {
+        spans.push(Span::styled(
+            folders.to_string(),
+            Style::new().fg(footer_cwd_parent_color()),
+        ));
+    }
+    if !name.is_empty() {
+        spans.push(Span::styled(
+            name.to_string(),
+            Style::new()
+                .fg(footer_cwd_color())
+                .add_modifier(Modifier::BOLD),
+        ));
+    }
+    spans
 }
 
 /// Choose what a footer row pins at its right edge: the widest of `forms`

@@ -130,7 +130,7 @@ tell them apart before a name is read, as ` ⎇ ` says a branch follows and
 `⏵⏵` a mode.
 
 - Each mark wears the colour of the name it leads: `◆` the model's accent,
-  `▸` the cwd's green (*Colour*).
+  `▸` the blue of the cwd's name, without its bold (*Colour*).
 - A mark is never shed or cut. Its two columns count toward the room the
   gauge's form is chosen in, so a narrow row sheds the gauge's clauses and
   then cuts the names behind the mark (`◆ dummy_mod…`,
@@ -198,7 +198,8 @@ The row takes the widest form beside which the mark and the chain fit whole.
 
 `▸ {cwd} ⎇ {branch}` on the left, the mode at the right edge:
 
-- The **cwd** is `display_cwd`'s form; cut, it gives way from its start
+- The **cwd** is `display_cwd`'s form, its folders dim and its name bold in
+  the link blue (*Colour*); cut, it gives way from its start
   (`…ust/alter-zero` — `wrap::ellipsize_start`), since its last components say
   the most.
 - The **branch** follows `FOOTER_BRANCH_SEPARATOR` (` ⎇ `): the alternative
@@ -253,8 +254,9 @@ shows from the next turn.
 
 Codex's status line with its theme colours on — *cyan model, green path* —
 read off the active `/theme` palette, so the rows follow every theme the way
-the banner does (`docs/rendering/theme.md`). Colour marks what the rows
-**name**; the punctuation between the names stays dim:
+the banner does (`docs/rendering/theme.md`); the path parts from codex's
+green (below). Colour marks what the rows **name**; the punctuation between
+the names stays dim:
 
 - **model** — `footer_model_color()`, the accent: what the session talks to
   is the first fact. A subagent's pinned model wears it too, and so does the
@@ -264,14 +266,24 @@ the banner does (`docs/rendering/theme.md`). Colour marks what the rows
   Ctrl+T and a tier's command turn; the `Thinking for Ns` clause above the
   box wears the same hue, so the effort and the thinking it buys read as one
   fact (`docs/screen/status-indicator.md`).
-- **cwd** — `footer_cwd_color()`, the success green, codex's path colour; the
-  banner's cwd row wears it too (`header_cwd_color()`, `docs/screen/header.md`),
-  so the path is one colour wherever the app names it. The `▸` before it
-  wears it as well.
-- **branch** — `footer_branch_color()`, the muted ink a settings value wears
-  (`model_id_color()`): a value read off the checkout, apart in every theme
-  from the green path before it and from each colour the mode after it can
-  take. Codex's branch is magenta, which here is the thinking purple.
+- **cwd** — two parts, split at the last `/` by `footer::cwd_spans`. The
+  folders above the working directory (`~/Codes/rust/`) take
+  `footer_cwd_parent_color()`, the row's dim: context the eye skips. The
+  directory's own name (`alter-zero`), the part the eye looks for, is bold in
+  `footer_cwd_color()`, the link blue: GNU `ls` paints a directory bold blue
+  (`dircolors`' `DIR 01;34`), and the blue is the far end of the banner's
+  gradient. The `▸` before it wears the blue without the bold. Not codex's
+  green: green says how something ended — a finished tool's `●`, a diff's
+  `+` — and once a diff was on screen a green path read as one more line of
+  it. A cut path keeps its dress: the `…` goes with the dim folders, even
+  where the cut reaches into the name (`▸ …-zero`), and a path with no
+  folder above it (`~`, `/`) is all name. The banner's cwd row is built by
+  the same helper (`docs/screen/header.md`), so the path reads the same at
+  both ends of the screen.
+- **branch** — `footer_branch_color()`, the row's dim, like the ` ⎇ ` before
+  it: a fact read off the checkout, quiet beside the bold name it follows, so
+  the eye lands on the name first. Codex's branch is magenta, which here is
+  the thinking purple.
 - **context gauge** — the words `footer_gauge_color(used, window,
   threshold)`: the `/context` page's share rule, shared rather than copied
   (`context_fill_color`, which that page's subtitle calls too): dim while
@@ -291,7 +303,9 @@ the banner does (`docs/rendering/theme.md`). Colour marks what the rows
   mode's colour too. The alternatives were mocked first and lost on the
   same rows' own colours: a purple `edit` (Claude Code's
   accept-edits colour) repeats the thinking mode's purple, a cyan one the
-  model's accent, and a green one the path's.
+  model's accent, and a green one a finished tool's. The blue it keeps is
+  the directory name's too; the two sit at opposite ends of the row, and
+  the mode leads with its `⏵⏵`.
 - the ` · ` and ` ⎇ ` separators, the bar's hollow cells, the `…` cut and an
   unfocused shell count stay `footer_color()`.
 
@@ -321,8 +335,12 @@ accounts for both rows.
   the share alone on a narrow row.
 - **The branch from files.** Codex asks `git branch --show-current` off the
   render path; ours reads `HEAD` (*The branch*), so no process runs per
-  tool call, at the cost of polling nothing while idle. Its colour is the
-  muted ink, not magenta.
+  tool call, at the cost of polling nothing while idle. It is dim, not
+  magenta.
+- **A blue name, not a green path.** Codex paints the whole path green;
+  ours dims the folders above the working directory and paints its name
+  bold in the link blue, since green here says how something ended
+  (*Colour*).
 - **Fewer footer modes.** Codex multiplexes quit reminders, Esc hints, and
   queue hints through the same row; our model row has exactly four
   occupants (*What we build*), plus the bands that displace the whole slot.
@@ -356,8 +374,9 @@ accounts for both rows.
   percent, its colours resting and warming, its fill apart from its track
   and from every hue in every theme; a narrow model row sheds the counts,
   then the bar, then cuts the model, never wider than the width; the
-  workspace row's cwd in green, the branch after it in its own ink apart
-  from everything else on the row in every theme, no mark without a branch,
+  workspace row's cwd with its folders dim and its name bold in the link
+  blue in every theme, cut or whole, a path with no folder all name, the
+  branch after it dim, no mark without a branch,
   the path and branch sharing a narrow row; the mode pinned at the workspace
   row's right edge, whole beside a long path or branch, in its four colours,
   `⏵⏵` before every mode, manual included, in the mode's colour; a ↓-focused

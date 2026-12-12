@@ -28,10 +28,10 @@ key, the committed rows repainted in place (`docs/screen/mascot-animation.md`).
 - **Title** — `Alter Zero` **bold**, then `(v{CARGO_PKG_VERSION})` dim.
 - **cwd** — the same `~`-relative display string the footer uses
   (`App::session.cwd`, produced by `ui::display_cwd` at the boundary), in the
-  footer's path colour too — the theme's success green
-  (`header_cwd_color()` is `footer_cwd_color()`, `docs/screen/footer.md`), so the
-  path is one colour at both ends of the screen. Skipped when no session info
-  is injected.
+  footer's path dress too: the folders dim and the directory's name bold in
+  the link blue, built by the footer's own `footer::cwd_spans`
+  (`docs/screen/footer.md` *Colour*), so the path reads the same at both ends
+  of the screen. Skipped when no session info is injected.
 - **Hint** — the composer's three keys, `/ commands  @ files  ? shortcuts`:
   each key in the cyan accent one space from its label in the dim — the
   `?` band's own dress for its entries (`docs/input/shortcuts.md`), under every
@@ -198,7 +198,7 @@ other phases key on (`for commands`, `dummy_model_name`, `Happy`, `⎿`,
   trailing pad on meta-less rows); the metadata block seats lower beside a
   taller mascot (every mascot's session-less banner puts its two rows at
   1–2, art alone above); it follows `App::mascot`; the title is bold-name + dim-version,
-  the cwd in the footer's path colour, the hint's keys in the accent beside
+  the cwd in the footer's path dress, the hint's keys in the accent beside
   dim labels — the `?` band's dress — under every theme, the pairs the
   band's narrowest gutter apart, and each key it shows opens what its
   label names from a fresh composer

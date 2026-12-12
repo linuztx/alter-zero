@@ -3575,19 +3575,27 @@ pub(super) fn footer_qualifier_color() -> Color {
     status_thinking_color()
 }
 
-/// The working directory — green, codex's path colour. The banner's cwd row
-/// wears it too ([`header_cwd_color`]), so the path is one colour wherever
+/// The working directory's own name, bold, and the `▸` before it — the
+/// link blue, as GNU `ls` paints a directory bold blue. Not codex's green:
+/// green says how something ended (a finished tool, a diff's `+`), and a
+/// green path read as one more of them. The banner's cwd row wears the
+/// same dress (`footer::cwd_spans`), so the path reads the same wherever
 /// the app names it.
 pub(super) fn footer_cwd_color() -> Color {
-    tool_ok_color()
+    palette().link
 }
 
-/// The branch checked out in the cwd — the muted ink a settings value
-/// wears ([`model_id_color`]): a value read off the checkout, apart from
-/// the green path before it and from every colour the mode after it can
-/// take. Codex's branch is magenta, which here means *reasoning*.
+/// The folders above the working directory (`~/src/`) — the row's dim
+/// ([`footer_color`]): context the eye skips on its way to the name.
+pub(super) fn footer_cwd_parent_color() -> Color {
+    footer_color()
+}
+
+/// The branch checked out in the cwd — the row's dim, like the `⎇` before
+/// it: a fact read off the checkout, quiet beside the bold name it follows.
+/// Codex's branch is magenta, which here means *reasoning*.
 pub(super) fn footer_branch_color() -> Color {
-    model_id_color()
+    footer_color()
 }
 
 /// The context gauge's words for `used` of a `window`-token window that
@@ -3848,12 +3856,6 @@ pub(super) fn mascot_shine_color() -> Color {
 /// the cyan accent, so they pop.
 pub(super) fn header_accent_color() -> Color {
     inline_code_color()
-}
-
-/// The banner's cwd row — the footer's path colour ([`footer_cwd_color`]),
-/// so the path reads the same at both ends of the screen.
-pub(super) fn header_cwd_color() -> Color {
-    footer_cwd_color()
 }
 
 /// The tagline / cwd / separator colour — dim, like the footer.

@@ -59,12 +59,11 @@ pub(super) struct Palette {
     /// ask-question chip, the agent session view's composer label).
     pub on_accent: Color,
     /// The secondary accent: a link's URL, an ordered list's marker, the
-    /// context view's user tag, the footer's `edit` mode — and the
-    /// gradient's far end.
+    /// context view's user tag, the cwd's name in the footer and the banner,
+    /// the footer's `▸` and `edit` mode — and the gradient's far end.
     pub link: Color,
     /// Success: the finished tool bullet, a diff's `+`, the active model's
-    /// ✓, a completed task, a background notice that went well, the path in
-    /// the footer and the banner.
+    /// ✓, a completed task, a background notice that went well.
     pub success: Color,
     /// Failure: the error bullet, a failed tool, a diff's `-`, the `!` shell
     /// mode's red, the footer's `master` mode and a context gauge past the

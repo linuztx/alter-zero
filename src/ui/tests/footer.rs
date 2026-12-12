@@ -223,9 +223,10 @@ fn a_narrow_footer_truncates_the_left_content_never_the_mode() {
 #[test]
 fn the_workspace_row_names_the_branch_after_the_cwd() {
     // `{cwd} ⎇ {branch}`: the branch the checkout is on follows the path it
-    // is checked out at, the `⎇` dim like the row's other punctuation, the
-    // branch in its own ink — and no branch (outside a checkout, a detached
-    // HEAD) leaves the cwd alone, with no dangling mark.
+    // is checked out at, the `⎇` and the branch dim like the row's other
+    // punctuation, behind the directory's bold blue name — and no branch
+    // (outside a checkout, a detached HEAD) leaves the cwd alone, with no
+    // dangling mark.
     let mut app = with_session();
     assert_eq!(plain(&footer_workspace_line(&app, 60)), "  ▸ ~/alter-zero");
     app.set_git_branch(Some("feat/two-row-footer".to_string()));
@@ -240,33 +241,110 @@ fn the_workspace_row_names_the_branch_after_the_cwd() {
             .style
             .fg
     };
-    assert_eq!(span("~/alter-zero"), Some(footer_cwd_color()));
+    assert_eq!(span("alter-zero"), Some(footer_cwd_color()));
     assert_eq!(span(FOOTER_BRANCH_SEPARATOR), Some(footer_color()));
     assert_eq!(span("feat/two-row-footer"), Some(footer_branch_color()));
+    assert_eq!(footer_branch_color(), footer_color());
     app.set_git_branch(None);
     assert_eq!(plain(&footer_workspace_line(&app, 60)), "  ▸ ~/alter-zero");
 }
 
+/// The workspace row's spans after the indent and the `▸ `, each as its
+/// text, colour and whether it is bold.
+fn path_dress(line: &Line<'_>) -> Vec<(String, Option<Color>, bool)> {
+    use ratatui::style::Modifier;
+    line.spans
+        .iter()
+        .skip(3)
+        .map(|span| {
+            let bold = span.style.add_modifier.contains(Modifier::BOLD);
+            (span.content.to_string(), span.style.fg, bold)
+        })
+        .collect()
+}
+
 #[test]
-fn the_branch_reads_apart_from_everything_else_on_its_row() {
-    // The branch shares its row with the green path, the dim punctuation and
-    // the mode in whichever of its four colours: every theme paints the
-    // branch apart from all of them.
-    use crate::permission::PermissionMode;
+fn the_path_dims_its_parent_folders_and_bolds_its_name_in_the_link_blue() {
+    // `▸ ~/Codes/rust/alter-zero ⎇ main`: the parent folders are context,
+    // dim like the row's punctuation; the directory's name, the part the
+    // eye looks for, is bold in the link blue, which the `▸` before it
+    // wears too; the branch is dim like the `⎇` (docs/screen/footer.md
+    // *Colour*). Green and red stay the colours of how something ended.
+    let mut app = App::new();
+    app.set_session_info("dummy_model_name", "~/Codes/rust/alter-zero");
+    app.set_git_branch(Some("main".to_string()));
     for theme in Theme::ALL {
         with_theme(theme, || {
-            let branch = footer_branch_color();
-            assert_ne!(branch, footer_cwd_color(), "{theme:?}: the path");
-            assert_ne!(branch, footer_color(), "{theme:?}: the dim");
-            for mode in [
-                PermissionMode::Manual,
-                PermissionMode::Edit,
-                PermissionMode::Auto,
-                PermissionMode::Master,
-            ] {
-                assert_ne!(branch, footer_mode_color(mode), "{theme:?}: {mode:?}");
-            }
+            let line = footer_workspace_line(&app, 80);
+            assert_eq!(plain(&line), "  ▸ ~/Codes/rust/alter-zero ⎇ main");
+            let (link, dim) = (palette().link, footer_color());
+            assert_eq!(line.spans[1].content, FOOTER_CWD_MARK, "{theme:?}");
+            assert_eq!(line.spans[1].style.fg, Some(link), "{theme:?}");
+            assert_eq!(
+                path_dress(&line),
+                [
+                    ("~/Codes/rust/".to_string(), Some(dim), false),
+                    ("alter-zero".to_string(), Some(link), true),
+                    (FOOTER_BRANCH_SEPARATOR.to_string(), Some(dim), false),
+                    ("main".to_string(), Some(dim), false),
+                ],
+                "{theme:?}"
+            );
+            assert_ne!(link, dim, "{theme:?}: the name stands out");
+            assert_ne!(link, palette().success, "{theme:?}: green is an ending");
+            assert_ne!(link, palette().error, "{theme:?}: red is an ending");
         });
+    }
+}
+
+#[test]
+fn a_cut_path_keeps_its_cut_dim_and_its_name_bold_and_blue() {
+    // Cut from its start, the path gives up parent folders first: the `…`
+    // and what is left of them stay dim, the name bold and blue. A cut that
+    // reaches into the name leaves its `…` dim all the same.
+    let mut app = App::new();
+    app.set_session_info("dummy_model_name", "~/Codes/rust/alter-zero");
+    app.set_git_branch(Some("main".to_string()));
+    let (link, dim) = (palette().link, footer_color());
+    let line = footer_workspace_line(&app, 30);
+    assert_eq!(plain(&line), "  ▸ …es/rust/alter-zero ⎇ main");
+    assert_eq!(
+        path_dress(&line)[..2],
+        [
+            ("…es/rust/".to_string(), Some(dim), false),
+            ("alter-zero".to_string(), Some(link), true),
+        ]
+    );
+    let line = footer_workspace_line(&app, 17);
+    assert_eq!(plain(&line), "  ▸ …-zero ⎇ main");
+    assert_eq!(
+        path_dress(&line)[..2],
+        [
+            ("…".to_string(), Some(dim), false),
+            ("-zero".to_string(), Some(link), true),
+        ]
+    );
+}
+
+#[test]
+fn a_path_with_no_parent_folder_is_all_name() {
+    // Home itself, the root and a folder at the root: what follows the
+    // last `/` is the name, and a path that is only a name is all bold blue.
+    let (link, dim) = (Some(palette().link), Some(footer_color()));
+    for (cwd, dress) in [
+        ("~", vec![("~", link, true)]),
+        ("/", vec![("/", link, true)]),
+        ("/srv", vec![("/", dim, false), ("srv", link, true)]),
+    ] {
+        let mut app = App::new();
+        app.set_session_info("dummy_model_name", cwd);
+        let line = footer_workspace_line(&app, 40);
+        assert_eq!(plain(&line), format!("  ▸ {cwd}"));
+        let dress: Vec<_> = dress
+            .into_iter()
+            .map(|(text, fg, bold)| (text.to_string(), fg, bold))
+            .collect();
+        assert_eq!(path_dress(&line), dress, "{cwd:?}");
     }
 }
 
@@ -937,13 +1015,14 @@ fn an_occupant_takes_the_model_row_and_leaves_the_workspace_row() {
 }
 
 #[test]
-fn the_footer_names_the_model_in_the_accent_and_the_cwd_in_green() {
+fn the_footer_names_the_model_in_the_accent_and_the_cwd_in_the_link_blue() {
     let app = with_session();
     let line = footer_model_line(&app, 60);
     assert_eq!(plain(&line), "  ◆ dummy_model_name");
-    // codex's status line with theme colours on: the model in the accent,
-    // the path in green, each behind its row's mark in the same colour, the
-    // indent unstyled (docs/screen/footer.md).
+    // codex's status line with theme colours on: the model in the accent;
+    // the directory's name in the link blue, not codex's green, which says
+    // how something ended; each behind its row's mark in the same colour,
+    // the indent unstyled (docs/screen/footer.md).
     let fg = |line: &Line<'static>, text: &str| {
         line.spans
             .iter()
@@ -959,7 +1038,7 @@ fn the_footer_names_the_model_in_the_accent_and_the_cwd_in_green() {
     assert_eq!(plain(&line), "  ▸ ~/alter-zero");
     assert_eq!(line.spans[0].style.fg, None);
     assert_eq!(fg(&line, FOOTER_CWD_MARK), Some(footer_cwd_color()));
-    assert_eq!(fg(&line, "~/alter-zero"), Some(footer_cwd_color()));
+    assert_eq!(fg(&line, "alter-zero"), Some(footer_cwd_color()));
     // Every theme paints the two apart from each other and from the dim.
     for theme in Theme::ALL {
         with_theme(theme, || {
