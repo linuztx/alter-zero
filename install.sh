@@ -795,7 +795,10 @@ fit_path() {
 			return 0
 		fi
 	done
-	# One name longer than the row (a host, a folder): its end.
+	# One name longer than the row (a host, a folder): its end. An ellipsis
+	# it opens with (an address hidden up to an `@`) goes first, whole: dash
+	# cuts by the byte, and a cut inside one would paint a byte of it alone.
+	fp=${fp#"$ell"}
 	while [ -n "$fp" ] && [ $((ell_w + ${#fp})) -gt "$2" ]; do fp=${fp#?}; done
 	h="$ell$fp"
 }
@@ -807,7 +810,10 @@ fit_path() {
 # (curl takes `http:///host` and `http:/host`; `http:host` and a bare
 # `host` have no scheme here, the colon going with the credentials), and
 # the authority up to the next `/`, `?` or `#`, its credentials up to its
-# last `@`.
+# last `@`. An `@` left after that is one this reading doesn't place: in a
+# path, or in an address curl reads otherwise or refuses (a leading space, a
+# raw `/`, `?` or `#` in a password). What comes before it could be a
+# credential, so it goes, behind the ellipsis.
 public_url() {
 	pu_head='' pu_rest=$1
 	pu_scheme=${1%%:*}
@@ -830,6 +836,12 @@ public_url() {
 	*@*) pu_rest="${pu_auth##*@}${pu_rest#"$pu_auth"}" ;;
 	esac
 	h="$pu_head$pu_rest" bare=$pu_rest
+	case "$h" in
+	*@*)
+		bare="$ell@${h##*@}"
+		h=$bare
+		;;
+	esac
 }
 
 # short_hash HASH HEAD TAIL — in `h`, HASH's first HEAD and last TAIL digits

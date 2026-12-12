@@ -705,6 +705,19 @@ EOF
 				expect_contains "…which curl still reaches" "$OUT" "no release asset"
 				expect_lacks "…keeping them off the screen" "$OUT" "s3cret"
 			done
+			# An address curl refuses can carry them where no reading of it
+			# places them: a leading space, a raw / in the password. Whatever
+			# comes before an @ it doesn't place stays off the screen too.
+			for spelling in 'a leading space' 'a raw slash in the password'; do
+				case "$spelling" in
+				'a leading space') mirror=" http://mirror:s3cret@${base#http://}" ;;
+				'a raw slash in the password') mirror="http://mirror:s3cr/et@${base#http://}" ;;
+				esac
+				expect_fail "…or with $spelling" env ALTER_ZERO_INSTALL_BASE_URL="$mirror" ALTER_ZERO_INSTALL_DIR="$T/home/bin3" sh "$CHECKOUT/install.sh"
+				expect_contains "…which curl refuses" "$OUT" "curl: (3)"
+				expect_contains "…still naming the host it asked" "$OUT" "@${base#http://}/releases/latest"
+				expect_lacks "…and nothing before it" "$OUT" "s3cr"
+			done
 			# A transfer that fails for want of a connection says so in curl's
 			# words, and doesn't blame the release.
 			expect_fail "install.sh where the download can't connect" env ALTER_ZERO_INSTALL_BASE_URL=http://127.0.0.1:1 ALTER_ZERO_VERSION=v0.4.2 ALTER_ZERO_INSTALL_DIR="$T/home/bin3" sh "$CHECKOUT/install.sh"
@@ -854,12 +867,22 @@ EOF
 			expect_eq "…and from one given three slashes after its scheme, as curl takes it" 1 "$(on_tty held3 env -u NO_COLOR -u COLORFGBG -u ALTER_ZERO_MASCOT_ANIMATION TERM=xterm-256color COLORTERM=truecolor LC_ALL=C.UTF-8 ALTER_ZERO_INSTALL_BASE_URL="http:///mirror:s3cret@127.0.0.1:$held" ALTER_ZERO_INSTALL_DIR="$T/home/bin-held" sh "$CHECKOUT/install.sh")"
 			expect_contains "…waiting on the lookup" "$(tty_text held3)" "Resolving the latest release"
 			expect_lacks "…without the credentials" "$(cat "$T/held3.tty")" "s3cret"
+			expect_eq "…and from one curl refuses, given a leading space" 1 "$(on_tty spaced env -u NO_COLOR -u COLORFGBG -u ALTER_ZERO_MASCOT_ANIMATION TERM=xterm-256color COLORTERM=truecolor LC_ALL=C.UTF-8 ALTER_ZERO_INSTALL_BASE_URL=" http://mirror:s3cret@127.0.0.1:$held" ALTER_ZERO_INSTALL_DIR="$T/home/bin-held" sh "$CHECKOUT/install.sh")"
+			expect_contains "…failing in curl's words" "$(tty_text spaced)" "curl: (3)"
+			expect_lacks "…without the credentials in any frame" "$(cat "$T/spaced.tty")" "s3cret"
 			# The rows stop a column short of the edge whatever they are given,
 			# here a path too long for its row: a row that wrapped would move
 			# every repaint after it.
 			python3 "$STEPS/pty_run.py" 60 30 "$T/held-narrow.tty" env -u NO_COLOR -u COLORFGBG -u ALTER_ZERO_MASCOT_ANIMATION TERM=xterm-256color COLORTERM=truecolor LC_ALL=C.UTF-8 ALTER_ZERO_INSTALL_BASE_URL="http://127.0.0.1:$held/a-mirror-folder-whose-name-is-longer-than-the-row" ALTER_ZERO_INSTALL_DIR="$T/home/bin-held" sh "$CHECKOUT/install.sh" >/dev/null 2>&1
 			expect_contains "…on a 60-column terminal" "$(tty_text held-narrow)" "Resolving the latest release"
 			expect_eq "…keeps a path too long for its row inside it" "" "$(wide_rows held-narrow 59)"
+			# An address hidden up to an @ is cut on that row by the ellipsis
+			# hiding it, whole: dash cuts by the byte, and a cut inside the …
+			# paints a byte of it alone. 43 more is one byte past the row.
+			unplaced="$(printf 'x%.0s' {1..43})"
+			python3 "$STEPS/pty_run.py" 60 30 "$T/held-cut.tty" env -u NO_COLOR -u COLORFGBG -u ALTER_ZERO_MASCOT_ANIMATION TERM=xterm-256color COLORTERM=truecolor LC_ALL=C.UTF-8 ALTER_ZERO_INSTALL_BASE_URL="http://127.0.0.1:$held/x@$unplaced" ALTER_ZERO_INSTALL_DIR="$T/home/bin-held" sh "$CHECKOUT/install.sh" >/dev/null 2>&1
+			expect_contains "…and shows one hidden up to an @ from its ellipsis" "$(cat "$T/held-cut.tty")" "…@$unplaced${esc}["
+			if python3 -c 'import sys; open(sys.argv[1], "rb").read().decode("utf-8")' "$T/held-cut.tty" 2>/dev/null; then pass "…cut between characters, never inside one"; else flunk "…but painted a byte of a character alone"; fi
 			stop_release
 			base="http://127.0.0.1:$(serve_release "$T/dist" v0.4.2)"
 			expect_eq "install.sh on a terminal installs" 0 "$(on_tty live env -u NO_COLOR -u COLORFGBG -u ALTER_ZERO_MASCOT_ANIMATION TERM=xterm-256color COLORTERM=truecolor LC_ALL=C.UTF-8 ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-tty" sh "$CHECKOUT/install.sh" --no-az)"

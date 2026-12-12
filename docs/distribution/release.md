@@ -236,7 +236,8 @@ a mirror that never answers, its credentials kept off the screen, rows that
 stay inside a 60-column terminal, and no colour, no escapes or no UTF-8
 where the terminal says so), a download that can't connect failing in
 curl's words rather than as a missing asset, a mirror's password kept out
-of the transcript in each spelling curl takes for its address,
+of the transcript in each spelling curl takes for its address and in ones
+it refuses,
 and a byte-level scan for the
 one shape bash 3.2 misreads — a bare `$name` touching a non-ASCII byte:
 `$dim` against `·` asked macOS's `/bin/sh` for a variable named `dim` plus

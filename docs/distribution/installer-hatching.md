@@ -232,7 +232,12 @@ address takes its place. An address is always shown without the
 `user:password@` a mirror's address can carry, found where curl finds it:
 curl takes `http:///user:pw@host`, `http:/user:pw@host`,
 `http:user:pw@host` and a bare `user:pw@host` alike (a scheme counts only
-where a `/` follows its colon), and none of them shows the password.
+where a `/` follows its colon), and none of them shows the password. An `@`
+that reading leaves is one it can't place: in a path, or in an address curl
+refuses, such as one with a leading space or a raw `/` in its password.
+Whatever comes before it could be a credential, so everything up to the
+last `@` is hidden behind the ellipsis: ` http://user:pw@host` shows as
+`…@host`.
 
 ## The plain transcript
 
@@ -278,10 +283,12 @@ to the archives it serves, so one run shows the gauge, the meter and the
 stall, and the bytes counted before it. `RELEASE_SERVER_HOLD` (seconds)
 makes it take every connection and answer nothing: a run against it holds
 the banner on the lookup, beside an address given with credentials that
-must not reach the screen (again with three slashes after its scheme), and
-fails in curl's words; on a 60-column
-terminal a mirror path and a pinned tag too long for their rows must still
-fit them, every painted row's width read from the bytes. `pty_run.py
+must not reach the screen (again with three slashes after its scheme, and
+with a leading space curl refuses, every frame painted read for it), and
+fails in curl's words; on a 60-column terminal a mirror path and a pinned
+tag too long for their rows must still fit them, every painted row's width
+read from the bytes, and an address hidden up to its `@` one byte past its
+row must be cut between characters, as dash cuts by the byte. `pty_run.py
 --type WHEN KEYS` types on the terminal once the installer has written
 `WHEN`, as a person would:
 the slow run gets two Enters and a word, which must not reach the banner,
