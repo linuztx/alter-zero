@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::app::Mascot;
-use crate::ui::theme::header_meta_color;
+use crate::ui::palette::palette;
+use crate::ui::theme::{footer_color, header_meta_color};
 use crate::ui::wrap::cols;
 
 #[test]
@@ -167,25 +168,35 @@ fn header_title_is_bold_name_over_dim_version() {
 }
 
 #[test]
-fn header_cwd_wears_the_footers_path_colour() {
-    // The path is one colour wherever the app names it — the banner's cwd
-    // row and the footer's cwd segment (docs/screen/header.md, docs/screen/footer.md).
-    let lines = header_lines(&with_session(), 90);
-    let cwd = lines[1]
-        .spans
-        .iter()
-        .find(|s| s.content.contains("~/alter-zero"))
-        .expect("the cwd span");
-    assert_eq!(cwd.style.fg, Some(crate::ui::theme::header_cwd_color()));
+fn header_cwd_wears_the_footers_path_dress() {
+    // The path reads the same at both ends of the screen: the banner's cwd
+    // row dresses it as the footer's workspace row does, the parent folders
+    // dim and the directory's name bold in the link blue
+    // (docs/screen/header.md, docs/screen/footer.md).
+    use ratatui::style::Modifier;
+    let app = with_session();
+    let lines = header_lines(&app, 90);
+    let dress = |spans: &[Span<'_>]| -> Vec<(String, Option<Color>, bool)> {
+        spans
+            .iter()
+            .filter(|s| s.content == "~/" || s.content == "alter-zero")
+            .map(|s| {
+                let bold = s.style.add_modifier.contains(Modifier::BOLD);
+                (s.content.to_string(), s.style.fg, bold)
+            })
+            .collect()
+    };
+    let banner = dress(&lines[1].spans);
+    let (dim, link) = (Some(footer_color()), Some(palette().link));
     assert_eq!(
-        crate::ui::theme::header_cwd_color(),
-        crate::ui::theme::footer_cwd_color()
+        banner,
+        [
+            ("~/".to_string(), dim, false),
+            ("alter-zero".to_string(), link, true)
+        ]
     );
-    assert_ne!(
-        crate::ui::theme::header_cwd_color(),
-        crate::ui::theme::header_meta_color(),
-        "the path stands out from the dim version beside the title"
-    );
+    let footer = crate::ui::footer_workspace_line(&app, 90);
+    assert_eq!(banner, dress(&footer.spans), "the footer's dress");
 }
 
 #[test]

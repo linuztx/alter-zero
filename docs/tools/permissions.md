@@ -399,7 +399,7 @@ scope is the exact command.
 
 The session has a **permission posture**, `permission::PermissionMode`, pinned
 flush at the **right edge** of the footer's workspace row, under the gauge
-(`{cwd} ⎇ {branch}   ⏵⏵ auto` — its own zone, reserved off the left chain's
+(`▸ {cwd} ⎇ {branch}   ⏵⏵ auto` — its own zone, reserved off the left chain's
 truncation budget so a long cwd's `…` cut can never eat it;
 `docs/screen/footer.md`) and **cycled** with **Shift+Tab** from the
 composer, one step per press in increasing autonomy. The label's colour

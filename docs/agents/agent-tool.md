@@ -21,8 +21,8 @@ user can **enter a subagent's own inline session and chat with it**.
 ──────────────────────────────────────────────────────────────
 ❯
 ──────────────────────────────────────────────────────────────
-  kimi-k3 medium                        ▰▱▱▱▱▱▱▱ 1.8k/1M (<1%)
-  ~/repo ⎇ main                                        ⏵⏵ auto
+  ◆ kimi-k3 medium                      ▰▱▱▱▱▱▱▱ 1.8k/1M (<1%)
+  ▸ ~/repo ⎇ main                                      ⏵⏵ auto
 
   ● main
   ◯ general-purpose  Fetch current weather and time in… 48s · ↓ 16.5k tokens

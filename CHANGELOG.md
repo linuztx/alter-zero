@@ -128,16 +128,23 @@ release heading when a version is cut.
 ### Changed
 
 - **A two-row footer, with your branch and a bar for the context.** The
-  footer under the composer now takes two rows. The top one names the model,
-  its thinking level and speed tier and any background shells, and ends on a
-  bar of how full the context window is, beside the counts and a whole
-  percent (`▰▱▱▱▱▱▱▱ 18k/300k (6%)`); on a narrow terminal it drops the
-  counts, then the bar, before it cuts anything else. The row under it names
-  the directory and, inside a git checkout, the branch you're on
-  (`~/repo ⎇ main`), with the permission mode at its end behind `⏵⏵`
-  (`⏵⏵ auto`). The branch follows a switch you or the model make as soon as
-  the command finishes, and one made in another terminal from your next
-  message; a detached HEAD shows no branch (`docs/screen/footer.md`).
+  footer under the composer now takes two rows, each led by a mark. The top
+  one, behind `◆`, names the model, its thinking level and speed tier and
+  any background shells, and ends on a bar of how full the context window
+  is, beside the counts and a whole percent (`▰▱▱▱▱▱▱▱ 18k/300k (6%)`); on a
+  narrow terminal it drops the counts, then the bar, before it cuts anything
+  else. The row under it, behind `▸`, names the directory and, inside a git
+  checkout, the branch you're on (`▸ ~/repo ⎇ main`), with the permission
+  mode at its end behind `⏵⏵` (`⏵⏵ auto`). The branch follows a switch you
+  or the model make as soon as the command finishes, and one made in another
+  terminal from your next message; a detached HEAD shows no branch
+  (`docs/screen/footer.md`).
+- **Your directory's name stands out in blue.** The footer and the banner
+  used to show the whole working directory in green, the colour of a
+  finished tool and of a line added in a diff. Now the folders above it are
+  dim and the directory's own name is bold in blue (`~/src/` dim,
+  `alter-zero` bold), and the footer's branch is dim too, so the name is what
+  your eye lands on (`docs/screen/footer.md`).
 - **Only the gem glows.** The other five banner mascots no longer light up
   from inside once a round. The light still crosses them in the sweep and
   the glints, they still glitter, and their entrances keep their light. A

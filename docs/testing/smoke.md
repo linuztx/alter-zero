@@ -160,7 +160,7 @@ was not a safe transformation until each carried its own.
 | `note TITLE` / `dump TITLE CONTENT` | a `==== Phase N: TITLE ====` section marker (over a captured pane) in the log |
 | `work_dir [NAME]` | a short working directory under the phase's isolated HOME, so the footer's workspace row renders the cwd as `~/{NAME}`. A phase asserting that row's path or the branch after it must launch in one, with `$APP_ABS`/`$BIN_ABS` |
 | `smoke_on_exit CMD…` | run at teardown — a stub server to kill |
-| `FOOTER_RE` / `footer_model_re CHAIN` / `footer_mode_re MODE` / `footer_end CAPTURE` | the session footer's rows (`docs/screen/footer.md`): the dummy's model row; a model row whose left side reads exactly CHAIN, which a page naming the model on its own row (`stub-model · ≈…`) never matches; the workspace row ending on a permission mode; the line number of the footer's last row, for "flush at the bottom" |
+| `FOOTER_RE` / `footer_model_re CHAIN` / `footer_mode_re MODE` / `footer_end CAPTURE` | the session footer's rows (`docs/screen/footer.md`): the dummy's model row behind its `◆`; a model row whose names behind `◆` read exactly CHAIN, which a page naming the model on its own row (`stub-model · ≈…`) never matches; the workspace row, behind its `▸`, ending on a permission mode; the line number of the footer's last row, for "flush at the bottom" |
 | `count_bare_prompts` / `count_rules` / `count_footers` / `count_msg_lines` | the "exactly one input box on screen" counters the resize phases share |
 
 A turn's summary wears the past tense of the status verb it ended on
@@ -244,8 +244,8 @@ wait_for 3 "$S116" -E "$FOOTER_RE" || fail "Esc did not close the page"
   path cut `· 1 shell` to `· 1 sh…` at 80 columns, failing Phase 42 and
   silently timing out Phase 43's wait for the same text.
 - **Anchor on the footer's rows, not on what used to sit beside them.** The
-  model row ends on the model's modes, ` · N shells` or the gap before the
-  gauge; the workspace row starts with the cwd. A pattern that leans on a
+  model row opens on `◆` and ends on the model's modes, ` · N shells` or the
+  gap before the gauge; the workspace row opens on `▸` and the cwd. A pattern that leans on a
   neighbour (`stub-model · ~/ctx`, from the one-row footer) times out the day
   the neighbour moves. `FOOTER_RE`, `footer_model_re` and `footer_mode_re`
   name each row by its own shape.

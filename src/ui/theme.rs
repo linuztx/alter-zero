@@ -3575,19 +3575,27 @@ pub(super) fn footer_qualifier_color() -> Color {
     status_thinking_color()
 }
 
-/// The working directory — green, codex's path colour. The banner's cwd row
-/// wears it too ([`header_cwd_color`]), so the path is one colour wherever
+/// The working directory's own name, bold, and the `▸` before it — the
+/// link blue, as GNU `ls` paints a directory bold blue. Not codex's green:
+/// green says how something ended (a finished tool, a diff's `+`), and a
+/// green path read as one more of them. The banner's cwd row wears the
+/// same dress (`footer::cwd_spans`), so the path reads the same wherever
 /// the app names it.
 pub(super) fn footer_cwd_color() -> Color {
-    tool_ok_color()
+    palette().link
 }
 
-/// The branch checked out in the cwd — the muted ink a settings value
-/// wears ([`model_id_color`]): a value read off the checkout, apart from
-/// the green path before it and from every colour the mode after it can
-/// take. Codex's branch is magenta, which here means *reasoning*.
+/// The folders above the working directory (`~/src/`) — the row's dim
+/// ([`footer_color`]): context the eye skips on its way to the name.
+pub(super) fn footer_cwd_parent_color() -> Color {
+    footer_color()
+}
+
+/// The branch checked out in the cwd — the row's dim, like the `⎇` before
+/// it: a fact read off the checkout, quiet beside the bold name it follows.
+/// Codex's branch is magenta, which here means *reasoning*.
 pub(super) fn footer_branch_color() -> Color {
-    model_id_color()
+    footer_color()
 }
 
 /// The context gauge's words for `used` of a `window`-token window that
@@ -3628,6 +3636,18 @@ pub(super) fn footer_mode_color(mode: crate::permission::PermissionMode) -> Colo
 /// its own modes (`⏵⏵ accept edits on`), worn by every mode here, manual
 /// included, so the segment reads as the mode whichever it is.
 pub(super) const FOOTER_MODE_MARK: &str = "⏵⏵";
+
+/// Before the model on the footer's model row — `◆ gpt-5.5` — in the
+/// model's accent, one space between: the row's bullet, saying what follows
+/// is the model the session talks to, as a cell's `●` wears the colour of
+/// what it is. Never shed or cut: a row too narrow cuts the names behind it.
+pub(super) const FOOTER_MODEL_MARK: &str = "◆";
+
+/// Before the working directory on the footer's workspace row —
+/// `▸ ~/repo ⎇ main` — in the cwd's green, one space between: the row's
+/// bullet, saying what follows is where the work happens, as
+/// [`FOOTER_MODEL_MARK`] says what it talks to. Never shed or cut.
+pub(super) const FOOTER_CWD_MARK: &str = "▸";
 
 /// The least gap kept between a footer row's left chain and what is pinned
 /// at its right edge — the gauge, the permission mode. The pinned segment's
@@ -3836,12 +3856,6 @@ pub(super) fn mascot_shine_color() -> Color {
 /// the cyan accent, so they pop.
 pub(super) fn header_accent_color() -> Color {
     inline_code_color()
-}
-
-/// The banner's cwd row — the footer's path colour ([`footer_cwd_color`]),
-/// so the path reads the same at both ends of the screen.
-pub(super) fn header_cwd_color() -> Color {
-    footer_cwd_color()
 }
 
 /// The tagline / cwd / separator colour — dim, like the footer.

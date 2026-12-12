@@ -13,8 +13,8 @@ how it rides the request, and how it persists.
 ```
   ❯ ask something…
 ────────────────────────────────────────────────
-  qwen3-5-35b-a3b medium                           (the footer's model row: {model} {mode})
-  ~/alter-zero ⎇ main
+  ◆ qwen3-5-35b-a3b medium                         (the footer's model row: {model} {mode})
+  ▸ ~/alter-zero ⎇ main
 ```
 
 Pressing Ctrl+T cycles `off → low → medium → high → off …` (whatever the

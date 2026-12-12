@@ -217,10 +217,11 @@ pub(super) fn page_title_line(text: &str, width: u16) -> Line<'static> {
 }
 
 /// The metadata column beside the mascot, one span-row each: the bold name +
-/// dim `(v…)` version, the cwd in the footer's path colour (only with
-/// session info), and the key hint — `/ commands  @ files  ? shortcuts`,
-/// each key in the accent beside its dim label ([`HEADER_HINT`]), the pairs
-/// [`HEADER_HINT_GAP`] columns apart.
+/// dim `(v…)` version; the cwd in the footer's path dress, its folders dim
+/// and its name bold in the link blue (only with session info); and the key
+/// hint — `/ commands  @ files  ? shortcuts`, each key in the accent beside
+/// its dim label ([`HEADER_HINT`]), the pairs [`HEADER_HINT_GAP`] columns
+/// apart.
 fn meta_rows(app: &App) -> Vec<Vec<Span<'static>>> {
     let accent = Style::new().fg(header_accent_color());
     let dim = Style::new().fg(header_meta_color());
@@ -229,10 +230,8 @@ fn meta_rows(app: &App) -> Vec<Vec<Span<'static>>> {
         Span::styled(format!(" (v{})", env!("CARGO_PKG_VERSION")), dim),
     ]];
     if let Some(session) = &app.session {
-        rows.push(vec![Span::styled(
-            session.cwd.clone(),
-            Style::new().fg(header_cwd_color()),
-        )]);
+        // Whole: the banner cuts its rows from their end.
+        rows.push(super::footer::cwd_spans(&session.cwd, cols(&session.cwd)));
     }
     let mut hint: Vec<Span<'static>> = Vec::new();
     for (i, &(key, label)) in HEADER_HINT.iter().enumerate() {

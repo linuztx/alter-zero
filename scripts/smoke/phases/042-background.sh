@@ -128,7 +128,7 @@ expect_has "$bg_cell_pane" -F "· 1 shell" "the footer never counted the running
 # ↓ must FOCUS the footer's count, not open the band: the whole model row
 # survives (model · 1 shell), the count is painted on the cyan background,
 # and the manager's list is nowhere on screen yet.
-expect_has "$bg_focus_pane" -E '^  dummy_model_name · 1 shell' "↓ did not keep the whole model row (model · 1 shell) while highlighting the indicator"
+expect_has "$bg_focus_pane" -E '^  ◆ dummy_model_name · 1 shell' "↓ did not keep the whole model row (model · 1 shell) while highlighting the indicator"
 expect_lacks "$bg_focus_pane" -F "1 active shell" "↓ opened the manager band outright (it must light the footer indicator and wait for Enter)"
 expect_has "$bg_focus_ansi" '48;2;137;220;235' "the focused shell indicator is not painted on the cyan background"
 if ! printf '%s' "$bg_list_pane" | grep -qF "Background" \

@@ -293,10 +293,12 @@ TOML
 	press Enter
 	wait_screen "layout-model" 30
 	press Enter
-	# The footer's model row names the model once the session runs on it: the
-	# name at the row's inset, then the gap before the gauge, or nothing (the
-	# picker's row goes on with its provider).
-	wait_screen "^  layout-model( {2,}|$)" 30
+	# The footer names the model once the session runs on it, at the row's
+	# two-column inset, where no picker row starts: behind the row's `◆`, or
+	# bare in a build from before the mark, then the gap before the gauge, the
+	# row's end, or the ` · ` of the one-row footer before that. Any of those
+	# builds can then be measured as a baseline.
+	wait_screen "^  (◆ )?layout-model( {2,}| ·|$)" 30
 	type_text "hello"
 	press Enter
 	wait_screen "Stub reply" 60

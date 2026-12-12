@@ -56,8 +56,8 @@ never repainted; only the live region at the bottom is redrawn.
 ─────────────────────────────── fix the wrap bug ─  the composer; its top rule
 ❯ type here                                         carries the thread's title
 ──────────────────────────────────────────────────
-  gpt-5.5 medium · 1 shell  ▰▱▱▱▱▱▱▱ 18k/300k (6%)  the footer: what the session
-  ~/src/alter-zero ⎇ main                  ⏵⏵ auto  talks to and where; or one band
+  ◆ gpt-5.5 high · 1 shell  ▰▱▱▱▱▱▱▱ 18k/300k (6%)  the footer: what the session
+  ▸ ~/src/alter-zero ⎇ main                ⏵⏵ auto  talks to and where; or one band
 ```
 
 - A page replaces the box and nothing else: the strip keeps its rows above
@@ -92,15 +92,15 @@ Reach for the role, then for the accessor a sibling already uses.
 | role | what wears it |
 | --- | --- |
 | `text` | the reply, typed text, a tool's output, the slider's knob (`ai_color()`) |
-| `text_muted` | a list row not selected, a settings value, the footer's branch and its gauge's resting fill (`model_id_color()`) |
-| `dim` | everything secondary: subtitles, descriptions, counters, hints, placeholders, the `⎿` corner, a toast, a waiting or running bullet, a settled summary, a reply's table borders and quote bar (`tool_dim_color()`; `model_meta_color()` and `menu_dim_color()` over it) |
+| `text_muted` | a list row not selected, a settings value, the footer gauge's resting fill (`model_id_color()`) |
+| `dim` | everything secondary: subtitles, descriptions, counters, hints, placeholders, the `⎿` corner, a toast, a waiting or running bullet, a settled summary, a reply's table borders and quote bar, the folders above the cwd and the branch (`tool_dim_color()`; `model_meta_color()` and `menu_dim_color()` over it) |
 | `border` | every rule (`border_color()`) |
 | `user_fg` / `user_bg` | the user's message on its muted bubble |
 | `selection_bg` | `/resume`'s selected row |
-| `accent` | what is selected or acted on: a selection, a hint's key, the system `●`, the footer's model, inline code (`menu_selected_color()`); the title gradient's near end |
+| `accent` | what is selected or acted on: a selection, a hint's key, the system `●`, the footer's `◆` and model, inline code (`menu_selected_color()`); the title gradient's near end |
 | `on_accent` | ink on an `accent` chip: the ↓-focused footer chip, the composer rule's label, Ctrl+D's role chip |
-| `link` | a link, a list marker; the title gradient's far end |
-| `success` | done or accepted: a finished tool's `●`, `✔`/`✓`, a diff's `+`, the cwd (`tool_ok_color()`) |
+| `link` | a link, a list marker, the cwd's name and its `▸`; the title gradient's far end |
+| `success` | done or accepted: a finished tool's `●`, `✔`/`✓`, a diff's `+` (`tool_ok_color()`) |
 | `error` | someone said no or something broke: a failed tool, a rejection, a diff's `-`, shell mode, a page's error (`error_color()`) |
 | `warning` | attention while nothing has failed: waiting for input, retrying or offline, a gauge past its first threshold, an unanswered question (`status_retry_color()`) |
 | `purple` | reasoning: `Thinking for`, the thinking and speed modes (`status_thinking_color()`) |
@@ -121,7 +121,8 @@ Reach for the role, then for the accessor a sibling already uses.
 - **Secondary text is the `dim` role.** `Modifier::DIM` appears once, on a
   removed diff row's text (`ui::file_cell`).
 - **Modifiers**: bold for a title, a bullet, the selected row's label, the
-  characters a filter matched, the task in progress, markdown's strong;
+  characters a filter matched, the task in progress, the working
+  directory's name, markdown's strong;
   italic for a thought, a reply's quote and markdown's emphasis, which
   stands upright in italic text so it still shows; underline for exactly a
   link's clickable run; reverse for the Ctrl+R match
@@ -142,6 +143,8 @@ Each glyph means one thing everywhere; reuse its const, never retype it.
 | `⎿` | a result or detail hung under a header or the status line | `TOOL_RESULT_PREFIX`, `TIP_LABEL` |
 | `…` | cut, or still under way (`Running…`); one character, never `...` | `TOOL_HEADER_ELLIPSIS`, `TOOL_MORE_PREFIX` |
 | `·` | between facts on one row, spaced | `FOOTER_SEPARATOR` |
+| `◆` | the model follows, leading the footer's model row: `◆ gpt-5.5` | `FOOTER_MODEL_MARK` |
+| `▸` | the working directory follows, leading the footer's workspace row: `▸ ~/repo` | `FOOTER_CWD_MARK` |
 | `⎇` | a git branch follows: `~/repo ⎇ main` | `FOOTER_BRANCH_SEPARATOR`, `RESUME_BRANCH_GLYPH` |
 | `⏵⏵` | a permission mode follows: `⏵⏵ auto` | `FOOTER_MODE_MARK` |
 | `—` | before a consequence or next step, spaced: `Checkpoints off — {reason}` | |
@@ -415,13 +418,15 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   whole selected row in the accent, a centred window over a dim `(n/total)`
   (`ui::menu_rows`). The `?` band is a grid of accent keys over dim labels
   (`docs/input/shortcuts.md`).
-- **The footer** is two rows. The model row: the model in the accent, its
-  thinking and speed modes in purple, `· N shells`, and pinned right the
-  context gauge — a bar of `▰` over `▱`, the counts, the whole percent — dim,
-  then amber, then red. The workspace row: the cwd green, ` ⎇ ` and the
-  branch in the muted ink, and pinned right the permission mode, warming
-  with its autonomy, behind `⏵⏵`. What is pinned is never cut: the gauge
-  sheds its counts, then its bar, and the path and branch share their row
+- **The footer** is two rows, each led by its mark in the colour of the name
+  it leads. The model row: `◆` and the model in the accent, its thinking and
+  speed modes in purple, `· N shells`, and pinned right the context gauge — a
+  bar of `▰` over `▱`, the counts, the whole percent — dim, then amber, then
+  red. The workspace row: `▸` in the link blue and the cwd's name bold in
+  it, its folders, ` ⎇ ` and the branch dim (the banner's cwd wears the
+  same), and pinned right the permission mode, warming with its autonomy,
+  behind `⏵⏵`. A mark and what is pinned are never cut: the gauge sheds
+  its counts, then its bar, and the path and branch share their row
   (`docs/screen/footer.md`).
 - A running tool's delayed Ctrl+B hint is dim and shares its last preview
   row when it fits. Omit the hint rather than grow the cell or cut its clock

@@ -1805,10 +1805,11 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   `App.session` and the branch default unset and their setters store the
   strings; `footer_rows` 0 without session info / `FOOTER_ROWS` with it / 0
   when a band is open, and `footer_lines` as many; `footer_model_line`
-  renders `  {model}` in the accent with its modes and the gauge's bar,
+  renders `  ◆ {model}` in the accent with its modes and the gauge's bar,
   counts and whole percent pinned right, shedding the counts, then the bar,
-  at narrow widths; `footer_workspace_line` renders `  {cwd} ⎇ {branch}` — the
-  cwd green, the branch in the muted ink (`docs/screen/footer.md` *Colour*) —
+  at narrow widths; `footer_workspace_line` renders
+  `  ▸ {cwd} ⎇ {branch}` — the `▸` in the link blue and the cwd's name bold
+  in it, its folders and the branch dim (`docs/screen/footer.md` *Colour*) —
   with the mode pinned right; `display_cwd` maps home → `~`, under-home →
   `~/sub` (component-wise), else absolute; `live_height` adds the rows;
   `render_live` paints them on the last two rows (idle and mid-stream, never

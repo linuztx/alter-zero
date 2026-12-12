@@ -313,15 +313,15 @@ pub fn backtrack_hint_line() -> Line<'static> {
 }
 
 /// The footer's model row — what the session talks to: the
-/// `FOOTER_INDENT`, the model in the accent (codex's status line with theme
-/// colours on), a reasoning-capable model's thinking mode (Ctrl+T,
-/// `docs/llm/reasoning.md`) and a selected speed tier
+/// `FOOTER_INDENT`, `◆` (`FOOTER_MODEL_MARK`) and the model in the accent
+/// (codex's status line with theme colours on), a reasoning-capable model's
+/// thinking mode (Ctrl+T, `docs/llm/reasoning.md`) and a selected speed tier
 /// (`docs/llm/fast-mode.md`) beside it in the status line's thinking colour,
 /// then ` · {n} shell(s)` while background shells run — and the context
 /// gauge pinned at the right edge, over the permission mode. Too narrow, the
-/// gauge sheds its counts, then its bar, and only then is the left chain cut
-/// with a trailing `…` (`docs/screen/footer.md`). Empty when no session info
-/// has been injected.
+/// gauge sheds its counts, then its bar, and only then is the chain behind
+/// the mark cut with a trailing `…`; the mark never is
+/// (`docs/screen/footer.md`). Empty when no session info has been injected.
 #[must_use]
 pub fn footer_model_line(app: &App, width: u16) -> Line<'static> {
     let Some(session) = &app.session else {
@@ -378,19 +378,26 @@ pub fn footer_model_line(app: &App, width: u16) -> Line<'static> {
         .context_gauge()
         .map(|(used, window)| gauge_forms(used, window, app.context_usage_threshold()));
     let forms = gauge.as_ref().map_or(&[][..], |forms| &forms[..]);
-    let (form, budget) = pin(spans_cols(&chain), forms, width);
-    seat(cut_chain(chain, budget), form, width)
+    // `◆` leads the row in the model's accent, one space before the chain:
+    // the row's bullet, never shed or cut, so it counts toward the room the
+    // gauge's form is chosen in, and the names behind it take any cut.
+    let mut left = vec![Span::styled(FOOTER_MODEL_MARK, model_style), Span::raw(" ")];
+    let mark_cols = spans_cols(&left);
+    let (form, budget) = pin(mark_cols + spans_cols(&chain), forms, width);
+    left.extend(cut_chain(chain, budget.saturating_sub(mark_cols)));
+    seat(left, form, width)
 }
 
 /// The footer's workspace row — where the work happens: the
-/// `FOOTER_INDENT`, the cwd in green, then ` ⎇ {branch}` while it is a
-/// checkout on a branch ([`App::git_branch`]) — and the permission mode
-/// pinned at the right edge, under the gauge. Too narrow, the path and the
-/// branch share what room the mode leaves (`workspace_chain`); the mode is
-/// never cut (`docs/tools/permissions.md`). Absent while permissions are
-/// disabled: nothing asks, and a mode would be a lie. An agent's session
-/// view keeps this row: the agent works in the session's checkout. Empty
-/// when no session info has been injected.
+/// `FOOTER_INDENT`, `▸` (`FOOTER_CWD_MARK`) and the cwd in green, then
+/// ` ⎇ {branch}` while it is a checkout on a branch ([`App::git_branch`]) —
+/// and the permission mode pinned at the right edge, under the gauge. Too
+/// narrow, the path and the branch share what room the mark and the mode
+/// leave (`workspace_chain`); the mode is never cut
+/// (`docs/tools/permissions.md`). Absent while permissions are disabled:
+/// nothing asks, and a mode would be a lie. An agent's session view keeps
+/// this row: the agent works in the session's checkout. Empty when no
+/// session info has been injected.
 #[must_use]
 pub fn footer_workspace_line(app: &App, width: u16) -> Line<'static> {
     let Some(session) = &app.session else {
@@ -410,8 +417,21 @@ pub fn footer_workspace_line(app: &App, width: u16) -> Line<'static> {
         ]]
     });
     let forms = mode.as_ref().map_or(&[][..], |forms| &forms[..]);
-    let (form, budget) = pin(chain_cols, forms, width);
-    seat(workspace_chain(&session.cwd, branch, budget), form, width)
+    // `▸` leads the row in the colour of the cwd's name, as `◆` leads the
+    // model row: never shed or cut, so the path and branch share what it
+    // leaves.
+    let mut left = vec![
+        Span::styled(FOOTER_CWD_MARK, Style::new().fg(footer_cwd_color())),
+        Span::raw(" "),
+    ];
+    let mark_cols = spans_cols(&left);
+    let (form, budget) = pin(mark_cols + chain_cols, forms, width);
+    left.extend(workspace_chain(
+        &session.cwd,
+        branch,
+        budget.saturating_sub(mark_cols),
+    ));
+    seat(left, form, width)
 }
 
 /// The context gauge's forms, widest first, for `used` of a `window`-token
@@ -451,16 +471,16 @@ fn gauge_forms(used: u64, window: u64, threshold: Option<u64>) -> [Vec<Span<'sta
     [full, compact, vec![Span::styled(percent, words)]]
 }
 
-/// The workspace row's left chain in `budget` columns: the cwd in green and,
-/// behind a dim `⎇`, the branch in its own ink. When the two don't both fit
-/// they share the room: each may take half of what the mark leaves, and the
-/// shorter keeps all of itself and hands the rest to the other — the path
-/// cut from its start (its last components say the most), the branch from
-/// its end. Where there is no room for a `…` of each, the path goes alone.
+/// The workspace row's left chain in `budget` columns: the cwd in its dress
+/// ([`cwd_spans`]) and, behind a dim `⎇`, the branch, dim too. When the two
+/// don't both fit they share the room: each may take half of what the mark
+/// leaves, and the shorter keeps all of itself and hands the rest to the
+/// other — the path cut from its start (its last components say the most),
+/// the branch from its end. Where there is no room for a `…` of each, the
+/// path goes alone.
 fn workspace_chain(cwd: &str, branch: Option<&str>, budget: usize) -> Vec<Span<'static>> {
-    let path = |text: String| Span::styled(text, Style::new().fg(footer_cwd_color()));
     let Some(branch) = branch else {
-        return vec![path(ellipsize_start(cwd, budget))];
+        return cwd_spans(cwd, budget);
     };
     let (path_cols, branch_cols) = (cols(cwd), cols(branch));
     let room = budget.saturating_sub(cols(FOOTER_BRANCH_SEPARATOR));
@@ -478,16 +498,59 @@ fn workspace_chain(cwd: &str, branch: Option<&str>, budget: usize) -> Vec<Span<'
         }
     };
     if path_room == 0 || branch_room == 0 {
-        return vec![path(ellipsize_start(cwd, budget))];
+        return cwd_spans(cwd, budget);
     }
-    vec![
-        path(ellipsize_start(cwd, path_room)),
-        Span::styled(FOOTER_BRANCH_SEPARATOR, Style::new().fg(footer_color())),
-        Span::styled(
-            ellipsize(branch, branch_room),
-            Style::new().fg(footer_branch_color()),
-        ),
-    ]
+    let mut chain = cwd_spans(cwd, path_room);
+    chain.push(Span::styled(
+        FOOTER_BRANCH_SEPARATOR,
+        Style::new().fg(footer_color()),
+    ));
+    chain.push(Span::styled(
+        ellipsize(branch, branch_room),
+        Style::new().fg(footer_branch_color()),
+    ));
+    chain
+}
+
+/// The working directory as both ends of the screen dress it — the
+/// footer's workspace row and the banner's cwd row: the folders above it dim
+/// ([`footer_cwd_parent_color`]), context the eye skips, and its own name,
+/// the part the eye looks for, bold in [`footer_cwd_color`]. Cut from its
+/// start to `room` columns ([`ellipsize_start`]), a cut's `…` goes with the
+/// folders, even when it reaches into the name; a path with no folder above
+/// it (`~`, `/`) is all name.
+pub(super) fn cwd_spans(cwd: &str, room: usize) -> Vec<Span<'static>> {
+    let shown = ellipsize_start(cwd, room);
+    let cut = if shown == cwd {
+        0
+    } else {
+        shown.chars().next().map_or(0, char::len_utf8)
+    };
+    // After the last separator (`\` as well as `/` on Windows), and after
+    // any mark that combines with it, so the split never parts a grapheme.
+    let split = shown
+        .grapheme_indices(true)
+        .rfind(|(_, grapheme)| grapheme.starts_with(std::path::is_separator))
+        .map(|(start, grapheme)| start + grapheme.len())
+        .filter(|&end| end < shown.len())
+        .unwrap_or(cut);
+    let (folders, name) = shown.split_at(split);
+    let mut spans = Vec::with_capacity(2);
+    if !folders.is_empty() {
+        spans.push(Span::styled(
+            folders.to_string(),
+            Style::new().fg(footer_cwd_parent_color()),
+        ));
+    }
+    if !name.is_empty() {
+        spans.push(Span::styled(
+            name.to_string(),
+            Style::new()
+                .fg(footer_cwd_color())
+                .add_modifier(Modifier::BOLD),
+        ));
+    }
+    spans
 }
 
 /// Choose what a footer row pins at its right edge: the widest of `forms`

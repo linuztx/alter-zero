@@ -282,9 +282,9 @@ while every other footer segment keeps its text *and* its own styling:
 ────────────────────────────────────────────────────────────────────
 ❯
 ────────────────────────────────────────────────────────────────────
-  kimi-k3 medium · 1 shell                    ▰▱▱▱▱▱▱▱ 1.8k/1M (<1%)
-                   ▔▔▔▔▔▔▔ cyan
-  ~/Codes/rust/alter-zero ⎇ main                             ⏵⏵ auto
+  ◆ kimi-k3 medium · 1 shell                  ▰▱▱▱▱▱▱▱ 1.8k/1M (<1%)
+                     ▔▔▔▔▔▔▔ cyan
+  ▸ ~/Codes/rust/alter-zero ⎇ main                           ⏵⏵ auto
 ```
 
 - `App::background_focus` is the pure flag (`App::background_focused()` feeds
