@@ -18,6 +18,9 @@ RELEASE_SERVER_RATE (bytes a second) sends each archive slowly, in tenths
 of a second, and RELEASE_SERVER_STALL (seconds) pauses it halfway through,
 so a test on a terminal sees the installer's progress and its stall
 (docs/distribution/installer-hatching.md). Other files go out at once.
+RELEASE_SERVER_HOLD (seconds) answers nothing: every request is held that
+long and its connection closed, as a server gone quiet, so a test sees the
+installer wait on it and then fail.
 """
 import http.server
 import os
@@ -29,6 +32,7 @@ DIST, TAG = sys.argv[1], sys.argv[2]
 INSTALLER = sys.argv[3] if len(sys.argv) > 3 else None
 RATE = int(os.environ.get("RELEASE_SERVER_RATE") or 0)
 STALL = float(os.environ.get("RELEASE_SERVER_STALL") or 0)
+HOLD = float(os.environ.get("RELEASE_SERVER_HOLD") or 0)
 ARCHIVES = (".tar.gz", ".zip")
 
 
@@ -61,6 +65,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             time.sleep(0.1)
 
     def _route(self, head):
+        if HOLD > 0:
+            time.sleep(HOLD)
+            self.close_connection = True
+            return None
         path = self.path.split("?", 1)[0]
         if path == "/releases/latest":
             return self._send(302, head=head, location=f"/releases/tag/{TAG}")

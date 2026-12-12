@@ -69,7 +69,7 @@ each row is cut to the terminal's width at start, never wrapped.
 | Phase | Row 1 | Row 2 | The egg |
 | --- | --- | --- | --- |
 | start | | | rolls in, rocks once, stands |
-| resolving the latest tag | `Resolving the latest release…` | where from, dim | stands |
+| resolving the latest tag | `Resolving the latest release…` | where from, dim, without the `user:password@` a mirror's address can carry | stands |
 | downloading | `Hatching…`, the gauge, the percentage | `2.1 of 9.4 MB · 3.6 MB/s · 3s left`, dim, from the first byte or the total | rocks, faster as it fills |
 | stalled (2 s without a byte) | `Hatching…` in amber, no shimmer | `… · stalled for 4s`, the stall in amber; `stalled for 4s` alone before the first byte | holds still |
 | verifying | `Verifying…` | `SHA256SUMS` while it is fetched, then the published `sha256`, cut as `4138a7d0bec3…416df5fc` | cracked |
@@ -217,6 +217,9 @@ first line is the explanation. A reason too long for the row becomes
 `✘ Couldn't install Alter Zero` there and is printed in full below. A
 mistake in the options fails before the banner and reads as it always did.
 
+An address in a failure is shown without the `user:password@` a mirror's
+can carry.
+
 ## The plain transcript
 
 In a pipe — CI, `| tee`, `alter-zero update`'s smoke phase — and wherever
@@ -258,8 +261,11 @@ sh`, and the plain transcript where `stty` can't measure. For the frames
 between, the stand-in server can be slowed: `RELEASE_SERVER_RATE` (bytes a
 second) and `RELEASE_SERVER_STALL` (seconds to pause halfway through) apply
 to the archives it serves, so one run shows the gauge, the meter and the
-stall, and the bytes counted before it. `pty_run.py --type WHEN KEYS` types
-on the terminal once the installer has written `WHEN`, as a person would:
+stall, and the bytes counted before it. `RELEASE_SERVER_HOLD` (seconds)
+makes it take every connection and answer nothing: a run against it holds
+the banner on the lookup, beside an address given with credentials that
+must not reach the screen. `pty_run.py --type WHEN KEYS` types on the
+terminal once the installer has written `WHEN`, as a person would:
 the slow run gets two Enters and a word, which must not reach the banner,
 and two more runs are stopped with Ctrl+C and Ctrl+\\ while they download,
 where neither the key nor the shell's report of what it ended (`Quit`) may

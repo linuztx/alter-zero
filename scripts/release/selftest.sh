@@ -673,6 +673,10 @@ EOF
 			expect_fail "install.sh refuses a release with no asset for the machine" env ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_VERSION=v9.9.9 ALTER_ZERO_INSTALL_DIR="$T/home/bin3" sh "$CHECKOUT/install.sh"
 			expect_contains "…saying so" "$OUT" "no release asset"
 			if [ ! -e "$T/home/bin3/alter-zero" ]; then pass "…and installing nothing"; else flunk "…but left a binary behind"; fi
+			# A mirror's credentials are for the request, never the screen.
+			expect_fail "install.sh with credentials in the mirror's address" env ALTER_ZERO_INSTALL_BASE_URL="http://mirror:s3cret@${base#http://}" ALTER_ZERO_VERSION=v9.9.9 ALTER_ZERO_INSTALL_DIR="$T/home/bin3" sh "$CHECKOUT/install.sh"
+			expect_contains "…names where it looked" "$OUT" "Looked for $base/releases/download/v9.9.9/"
+			expect_lacks "…without them" "$OUT" "s3cret"
 			# `az` beside `alter-zero` (docs/distribution/command-name.md).
 			# The cases run on a PATH of links to the installer's tools alone:
 			# a CI runner has the Azure CLI's own `az` on its PATH, which the
@@ -794,6 +798,15 @@ EOF
 			garbled="${TXT#*"Could not extract alter-zero-v0.4.2-$host.tar.gz"}"
 			garbled="${garbled#*"Nothing was installed."}"
 			if [[ $garbled =~ (gzip|tar):\  ]]; then pass "…with tar's reason under it"; else flunk "…but not tar's reason under it"; fi
+			stop_release
+			# A mirror that takes the connection and never answers holds the
+			# banner on the lookup, beside where it asked, until curl gives up.
+			held="$(RELEASE_SERVER_HOLD=1 serve_release "$T/dist" v0.4.2)"
+			expect_eq "install.sh on a terminal, from a mirror that never answers" 1 "$(on_tty held env -u NO_COLOR -u COLORFGBG -u ALTER_ZERO_MASCOT_ANIMATION TERM=xterm-256color COLORTERM=truecolor LC_ALL=C.UTF-8 ALTER_ZERO_INSTALL_BASE_URL="http://mirror:s3cret@127.0.0.1:$held" ALTER_ZERO_INSTALL_DIR="$T/home/bin-held" sh "$CHECKOUT/install.sh")"
+			TTY="$(cat "$T/held.tty")" TXT="$(tty_text held)"
+			expect_contains "…waiting on the lookup in the banner" "$TXT" "Resolving the latest release"
+			expect_contains "…beside where it asked" "$TXT" "127.0.0.1:$held"
+			expect_lacks "…without the credentials in its address" "$TTY" "s3cret"
 			stop_release
 			base="http://127.0.0.1:$(serve_release "$T/dist" v0.4.2)"
 			expect_eq "install.sh on a terminal installs" 0 "$(on_tty live env -u NO_COLOR -u COLORFGBG -u ALTER_ZERO_MASCOT_ANIMATION TERM=xterm-256color COLORTERM=truecolor LC_ALL=C.UTF-8 ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-tty" sh "$CHECKOUT/install.sh" --no-az)"

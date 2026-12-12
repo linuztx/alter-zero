@@ -495,7 +495,7 @@ open_banner() {
 		printf '\n'
 		return 0
 	fi
-	from=${BASE_URL#*://}
+	from=${base_shown#*://}
 	clock
 	t0=$now painting=1 cursor_off=1
 	# Echo is off while the banner is live: a key typed meanwhile would echo
@@ -787,6 +787,21 @@ fit_path() {
 	h="$ell/$fp"
 }
 
+# public_url URL — in `h`, URL without the user:password@ a mirror's address
+# can carry: the credentials are for the request, never the screen.
+public_url() {
+	h=$1
+	case "$1" in
+	*://*@*)
+		pu_rest=${1#*://}
+		pu_host=${pu_rest%%/*}
+		case "$pu_host" in
+		*@*) h="${1%%://*}://${pu_host##*@}${pu_rest#"$pu_host"}" ;;
+		esac
+		;;
+	esac
+}
+
 # short_hash HASH HEAD TAIL — in `h`, HASH's first HEAD and last TAIL digits
 # with the ellipsis between.
 short_hash() {
@@ -989,7 +1004,7 @@ resolve_latest() {
 		bg /dev/null "$tmp/latest" wget -q -S --spider --max-redirect=10 "$BASE_URL/releases/latest"
 		final=$(awk 'tolower($1) == "location:" { url = $2 } END { print url }' "$tmp/latest") || final=''
 	fi
-	[ -n "$final" ] || fail "could not reach $BASE_URL/releases/latest" "Check your connection, or pin a release with ALTER_ZERO_VERSION=vX.Y.Z."
+	[ -n "$final" ] || fail "could not reach $base_shown/releases/latest" "Check your connection, or pin a release with ALTER_ZERO_VERSION=vX.Y.Z."
 	tag=${final##*/}
 	case "$tag" in v[0-9]*) ;; *) fail "could not work out the latest release" "The redirect ended at '$tag'. Pin one with ALTER_ZERO_VERSION=vX.Y.Z." ;; esac
 }
@@ -1009,7 +1024,7 @@ download() {
 	else
 		bg /dev/null "$hdrs" wget -q -S -O "$archive" "$url"
 	fi
-	[ "$st" -eq 0 ] || fail "no release asset for $target at $tag" "Looked for $url"
+	[ "$st" -eq 0 ] || fail "no release asset for $target at $tag" "Looked for $base_shown/releases/download/$tag/$asset.tar.gz"
 	clock
 	dl_ms=$((now - dl_t))
 	got=$(wc -c <"$archive")
@@ -1154,6 +1169,8 @@ main() {
 	got=0 total=0 speed=0 stalled=0 s1='' s2=''
 	job='' tmp='' placed=0 opened=0 painting=0 cursor_off=0 captured=0 tty_state='' tty_quiet='' gap=0
 	shown=$(pretty "$dir/$BIN")
+	public_url "$BASE_URL"
+	base_shown=$h
 	trap cleanup EXIT
 	trap 'interrupted 130' INT
 	trap 'interrupted 131' QUIT
@@ -1206,7 +1223,7 @@ main() {
 	else
 		bg /dev/null "$tmp/err" wget -q -O "$sums" "$sums_url"
 	fi
-	[ "$st" -eq 0 ] || fail "the checksum file for this release is missing" "Refusing to install an unverified download. Looked for $sums_url"
+	[ "$st" -eq 0 ] || fail "the checksum file for this release is missing" "Refusing to install an unverified download. Looked for $base_shown/releases/download/$tag/SHA256SUMS"
 
 	expected=$(awk -v name="$asset.tar.gz" '$2 == name { print $1; exit }' "$sums")
 	[ -n "$expected" ] || fail "SHA256SUMS does not list $asset.tar.gz" "Refusing to install an unverified download. It lists: $(awk '{ print $2 }' "$sums" | paste -sd ' ' - | cut -c1-160)"
