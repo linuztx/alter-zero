@@ -217,8 +217,15 @@ first line is the explanation. A reason too long for the row becomes
 `✘ Couldn't install Alter Zero` there and is printed in full below. A
 mistake in the options fails before the banner and reads as it always did.
 
-An address in a failure is shown without the `user:password@` a mirror's
-can carry.
+A download that fails says which way. Where the server answered 404 the
+release has no such file: `No release asset for x86_64-unknown-linux-gnu at
+v9.9.9`, or the checksum file is missing, with the address it looked at.
+Anything else — no connection, a proxy, TLS — couldn't be downloaded
+(`Could not download alter-zero-v0.22.0-….tar.gz`, `Could not reach
+…/releases/latest`), and curl's first line says why: `curl: (6) Could not
+resolve host: github.com`. wget, run with `-q`, says nothing, so the
+address takes its place. An address is always shown without the
+`user:password@` a mirror's can carry.
 
 ## The plain transcript
 
@@ -264,8 +271,9 @@ to the archives it serves, so one run shows the gauge, the meter and the
 stall, and the bytes counted before it. `RELEASE_SERVER_HOLD` (seconds)
 makes it take every connection and answer nothing: a run against it holds
 the banner on the lookup, beside an address given with credentials that
-must not reach the screen. `pty_run.py --type WHEN KEYS` types on the
-terminal once the installer has written `WHEN`, as a person would:
+must not reach the screen, and fails in curl's words. `pty_run.py --type
+WHEN KEYS` types on the terminal once the installer has written `WHEN`, as a
+person would:
 the slow run gets two Enters and a word, which must not reach the banner,
 and two more runs are stopped with Ctrl+C and Ctrl+\\ while they download,
 where neither the key nor the shell's report of what it ended (`Quit`) may

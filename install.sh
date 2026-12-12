@@ -1004,7 +1004,11 @@ resolve_latest() {
 		bg /dev/null "$tmp/latest" wget -q -S --spider --max-redirect=10 "$BASE_URL/releases/latest"
 		final=$(awk 'tolower($1) == "location:" { url = $2 } END { print url }' "$tmp/latest") || final=''
 	fi
-	[ -n "$final" ] || fail "could not reach $base_shown/releases/latest" "Check your connection, or pin a release with ALTER_ZERO_VERSION=vX.Y.Z."
+	if [ -z "$final" ]; then
+		why=''
+		if [ "$fetcher" = curl ]; then why=$(reason_in "$tmp/err"); fi
+		fail "could not reach $base_shown/releases/latest" "${why:-Check your connection, or pin a release with ALTER_ZERO_VERSION=vX.Y.Z.}"
+	fi
 	tag=${final##*/}
 	case "$tag" in v[0-9]*) ;; *) fail "could not work out the latest release" "The redirect ended at '$tag'. Pin one with ALTER_ZERO_VERSION=vX.Y.Z." ;; esac
 }
@@ -1024,11 +1028,24 @@ download() {
 	else
 		bg /dev/null "$hdrs" wget -q -S -O "$archive" "$url"
 	fi
-	[ "$st" -eq 0 ] || fail "no release asset for $target at $tag" "Looked for $base_shown/releases/download/$tag/$asset.tar.gz"
+	[ "$st" -eq 0 ] || fetch_failed "$hdrs" "$asset.tar.gz" "$base_shown/releases/download/$tag/$asset.tar.gz" "no release asset for $target at $tag"
 	clock
 	dl_ms=$((now - dl_t))
 	got=$(wc -c <"$archive")
 	got=${got##* }
+}
+
+# fetch_failed HEADERS NAME URL MISSING [WHY] — a download that failed, told
+# as what it was: where the server answered 404, MISSING, then WHY and where
+# it looked (URL, as it may be shown); else that NAME couldn't be downloaded,
+# and why in curl's words. wget, run quiet, says nothing, so where it looked.
+fetch_failed() {
+	if [ "$(awk '$1 ~ /^HTTP\// { s = $2 } END { print s }' "$1" 2>/dev/null)" = 404 ]; then
+		fail "$4" "${5:+$5 }Looked for $3"
+	fi
+	why=''
+	if [ "$fetcher" = curl ]; then why=$(reason_in "$tmp/err"); fi
+	fail "could not download $2" "${why:-Looked for $3}"
 }
 
 sha256_of() {
@@ -1219,11 +1236,11 @@ main() {
 	sums="$tmp/SHA256SUMS"
 	sums_url="$BASE_URL/releases/download/$tag/SHA256SUMS"
 	if [ "$fetcher" = curl ]; then
-		bg /dev/null "$tmp/err" curl -fsSL -o "$sums" "$sums_url"
+		bg /dev/null "$tmp/err" curl -fsSL -D "$tmp/sums-headers" -o "$sums" "$sums_url"
 	else
-		bg /dev/null "$tmp/err" wget -q -O "$sums" "$sums_url"
+		bg /dev/null "$tmp/sums-headers" wget -q -S -O "$sums" "$sums_url"
 	fi
-	[ "$st" -eq 0 ] || fail "the checksum file for this release is missing" "Refusing to install an unverified download. Looked for $base_shown/releases/download/$tag/SHA256SUMS"
+	[ "$st" -eq 0 ] || fetch_failed "$tmp/sums-headers" SHA256SUMS "$base_shown/releases/download/$tag/SHA256SUMS" "the checksum file for this release is missing" "Refusing to install an unverified download."
 
 	expected=$(awk -v name="$asset.tar.gz" '$2 == name { print $1; exit }' "$sums")
 	[ -n "$expected" ] || fail "SHA256SUMS does not list $asset.tar.gz" "Refusing to install an unverified download. It lists: $(awk '{ print $2 }' "$sums" | paste -sd ' ' - | cut -c1-160)"

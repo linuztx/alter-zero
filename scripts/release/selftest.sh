@@ -677,6 +677,15 @@ EOF
 			expect_fail "install.sh with credentials in the mirror's address" env ALTER_ZERO_INSTALL_BASE_URL="http://mirror:s3cret@${base#http://}" ALTER_ZERO_VERSION=v9.9.9 ALTER_ZERO_INSTALL_DIR="$T/home/bin3" sh "$CHECKOUT/install.sh"
 			expect_contains "…names where it looked" "$OUT" "Looked for $base/releases/download/v9.9.9/"
 			expect_lacks "…without them" "$OUT" "s3cret"
+			# A transfer that fails for want of a connection says so in curl's
+			# words, and doesn't blame the release.
+			expect_fail "install.sh where the download can't connect" env ALTER_ZERO_INSTALL_BASE_URL=http://127.0.0.1:1 ALTER_ZERO_VERSION=v0.4.2 ALTER_ZERO_INSTALL_DIR="$T/home/bin3" sh "$CHECKOUT/install.sh"
+			expect_contains "…naming what it could not download" "$OUT" "could not download alter-zero-v0.4.2-$host.tar.gz"
+			expect_contains "…in curl's words" "$OUT" "curl: (7)"
+			expect_lacks "…not that the release has no asset" "$OUT" "no release asset"
+			expect_fail "install.sh where the latest release can't be looked up" env ALTER_ZERO_INSTALL_BASE_URL=http://127.0.0.1:1 ALTER_ZERO_INSTALL_DIR="$T/home/bin3" sh "$CHECKOUT/install.sh"
+			expect_contains "…saying so" "$OUT" "could not reach http://127.0.0.1:1/releases/latest"
+			expect_contains "…in curl's words" "$OUT" "curl: (7)"
 			# `az` beside `alter-zero` (docs/distribution/command-name.md).
 			# The cases run on a PATH of links to the installer's tools alone:
 			# a CI runner has the Azure CLI's own `az` on its PATH, which the
@@ -763,6 +772,12 @@ EOF
 			expect_ok "…and ALTER_ZERO_INSTALL_AZ=' Off ' takes it back" env PATH="$T/tools" ALTER_ZERO_INSTALL_AZ=" Off " ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-off" sh "$CHECKOUT/install.sh"
 			if [ ! -e "$T/home/bin-off/az" ] && [ ! -L "$T/home/bin-off/az" ]; then pass "…removing the link"; else flunk "…but left $T/home/bin-off/az"; fi
 			stop_release
+			mkdir -p "$T/dist-nosums"
+			cp "$T/dist"/*.tar.gz "$T/dist-nosums/"
+			base="http://127.0.0.1:$(serve_release "$T/dist-nosums" v0.4.2)"
+			expect_fail "install.sh refuses a release that publishes no SHA256SUMS" env ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin4" sh "$CHECKOUT/install.sh"
+			expect_contains "…saying the checksum file is missing" "$OUT" "the checksum file for this release is missing"
+			stop_release
 			base="http://127.0.0.1:$(serve_release "$T/dist-badsum" v0.4.2)"
 			expect_fail "install.sh refuses a download whose checksum does not match" env ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin4" sh "$CHECKOUT/install.sh"
 			expect_contains "…naming the mismatch" "$OUT" "checksum mismatch"
@@ -807,6 +822,7 @@ EOF
 			expect_contains "…waiting on the lookup in the banner" "$TXT" "Resolving the latest release"
 			expect_contains "…beside where it asked" "$TXT" "127.0.0.1:$held"
 			expect_lacks "…without the credentials in its address" "$TTY" "s3cret"
+			expect_contains "…and failing in curl's words" "$TXT" "curl: (52)"
 			stop_release
 			base="http://127.0.0.1:$(serve_release "$T/dist" v0.4.2)"
 			expect_eq "install.sh on a terminal installs" 0 "$(on_tty live env -u NO_COLOR -u COLORFGBG -u ALTER_ZERO_MASCOT_ANIMATION TERM=xterm-256color COLORTERM=truecolor LC_ALL=C.UTF-8 ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-tty" sh "$CHECKOUT/install.sh" --no-az)"

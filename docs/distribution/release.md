@@ -233,7 +233,8 @@ live banner on a pseudo-terminal (`pty_run.py`: the hatch, the checksum
 failure in the banner, a slowed download's gauge and stall, keys typed and
 Ctrl+C or Ctrl+\\ pressed while it downloads, the cursor and echo put back,
 a mirror that never answers, its credentials kept off the screen, and no
-colour, no escapes or no UTF-8 where the terminal says so),
+colour, no escapes or no UTF-8 where the terminal says so), a download that
+can't connect failing in curl's words rather than as a missing asset,
 and a byte-level scan for the
 one shape bash 3.2 misreads — a bare `$name` touching a non-ASCII byte:
 `$dim` against `·` asked macOS's `/bin/sh` for a variable named `dim` plus
