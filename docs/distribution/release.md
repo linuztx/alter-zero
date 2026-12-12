@@ -202,10 +202,14 @@ whatever `sh` is (bash 3.2 in POSIX mode on macOS, dash on Debian, busybox
 on a container), and the whole file is functions with a single `main "$@"`
 on the last line, so a connection that drops mid-download hands `sh` an
 incomplete file that defines nothing and runs nothing. The
-output wears the app's own look: the `crest` mascot in the banner gradient
-(truecolor when `COLORTERM` says so, the terminal's cyan otherwise), the
-`→`/`✔`/`✘` step glyphs, and none of it — no colour, ASCII glyphs — in a
-pipe, under `NO_COLOR`, or outside a UTF-8 locale.
+output tells the install the way the app tells a turn: under the `crest`
+mascot and the title, each step settles into a `●` cell, and on a terminal
+the app's own status line (the `gravity` spinner, a shimmering verb, the
+download's numbers) runs under the cells while a step is under way, with the
+download's bar hung under it on `⎿`
+(`docs/distribution/installer-transcript.md`). In a pipe the cells are the
+same, nothing is repainted and there are no escape codes; under `NO_COLOR`
+there is no colour; outside a UTF-8 locale every glyph is ASCII.
 
 The script is served from `main` rather than attached to each release
 because the URL then never changes: an asset's name carries the version,
@@ -225,7 +229,12 @@ never laid over a file or any other link in the directory, and taken back by
 of the installer's tools alone, `--help`, an unknown
 flag or one missing its value (`main` sets the looks up before it reads an
 option, since `fail` prints in them: called first, it died under `set -u`
-on `red: parameter not set`, exit 2, instead of naming the option), and a
+on `red: parameter not set`, exit 2, instead of naming the option), the
+live status line on a pseudo-terminal (`pty_run.py`: the cells, the spinner,
+a slowed download's bar, its facts shed on a narrow terminal and its stall,
+the checksum failure and an archive `tar` can't read as cells, keys typed and
+Ctrl+C or Ctrl+\\ pressed while it downloads, the cursor and echo put back,
+and no colour, no escapes or no UTF-8 where the terminal says so), and a
 byte-level scan for the
 one shape bash 3.2 misreads — a bare `$name` touching a non-ASCII byte:
 `$dim` against `·` asked macOS's `/bin/sh` for a variable named `dim` plus

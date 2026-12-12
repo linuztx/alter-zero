@@ -29,17 +29,20 @@ curl -fsSL https://raw.githubusercontent.com/linuztx/alter-zero/main/install.sh 
 The script picks the build for your machine, downloads the latest release,
 checks its SHA-256 against the checksum file published with the release, and
 installs `alter-zero` into `~/.local/bin`, with `az` beside it as a shorter
-way to type it:
+way to type it. Each step it finishes is written as a line, the way Alter
+Zero writes a turn:
 
 ```text
-  Alter Zero  the one-line installer
+   ▙▄▙▄▟▄▟
+  ▝▜▄███▄▛▘  Alter Zero
+    ▘▘ ▝▝    the one-line installer
 
-  →  Platform  Linux x86_64 · glibc 2.39 (x86_64-unknown-linux-gnu)
-  →  Release   v0.21.0 · latest
-  →  Download  alter-zero-v0.21.0-x86_64-unknown-linux-gnu.tar.gz
-  ✔  Checksum  sha256 4138a7d0bec3…416df5fc matches the published value (9.2 MB)
-  ✔  Installed ~/.local/bin/alter-zero · alter-zero 0.21.0
-  ✔  Linked    ~/.local/bin/az → alter-zero
+  ● Detected Linux x86_64 · glibc 2.39 (x86_64-unknown-linux-gnu)
+  ● Resolved v0.21.0 · latest
+  ● Downloaded alter-zero v0.21.0 (9.2 MB in 2s)
+  ● Verified sha256 4138a7d0bec3…416df5fc matches the published value
+  ● Installed ~/.local/bin/alter-zero
+  ● Linked ~/.local/bin/az → alter-zero
 
   Alter Zero v0.21.0 is ready. Start it with
 
@@ -47,6 +50,21 @@ way to type it:
 
   then /login to connect a provider and /model to choose a model.
 ```
+
+In a terminal, Alter Zero's own status line runs under those lines while a
+step is under way. While the archive downloads, it shows the size, the speed
+and the time left, with a progress bar under it, and it says so if the
+download stalls:
+
+```text
+  ⣀⣀⣀⣀⣤⣀⣀⣀ Downloading… (1s · ↓ 4.5 of 9.2 MB · 4.4 MB/s · 2s left)
+    ⎿  ━━━━━━━━━━━━━━━━━━━━━━━━╸━━━━━━━━━━━━━━━━━━━━━━━━━   48%
+```
+
+When the output goes to a pipe or a log, as in CI, the script writes the same
+lines without colours or a status line, plus one before the download that
+names the archive. `NO_COLOR=1` turns off the colours but keeps the status
+line. A terminal narrower than 50 columns gets no status line.
 
 It needs `curl` or `wget`, `tar`, and one of `sha256sum`, `shasum` or
 `openssl`, which most systems already have. It never uses `sudo`, never edits
@@ -57,8 +75,8 @@ If `~/.local/bin` isn't on your `PATH`, the script says so and prints the line
 to add for your shell, for example:
 
 ```text
-  !  ~/.local/bin is not on your PATH. Add it to your shell's startup file:
-     echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
+  ! ~/.local/bin is not on your PATH. Add it to your shell's startup file:
+    echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
 ```
 
 Run that line, then open a new terminal.
@@ -73,7 +91,7 @@ other `az`, the script leaves it alone, says so, and tells you to start Alter
 Zero with `alter-zero`:
 
 ```text
-  !  az is already another program, /usr/bin/az, so it was left alone
+  ! az is already another program, /usr/bin/az, so it was left alone
 ```
 
 If you install the Azure CLI later, the link stays, and the next install or

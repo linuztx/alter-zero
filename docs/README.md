@@ -108,7 +108,7 @@ For a whole area:
 | `providers.toml` | [llm/llm](llm/llm.md), [providers/user-providers](providers/user-providers.md) |
 | `prompts/` (persona, environment, classifier, compaction, the thread title, the subagent and fork notes) | [context/environment](context/environment.md), [context/system-prompt](context/system-prompt.md), [tools/permissions](tools/permissions.md), [context/compact](context/compact.md), [screen/thread-title](screen/thread-title.md), [agents/agent-tool](agents/agent-tool.md), [agents/fork-agent](agents/fork-agent.md) |
 | `scripts/smoke.sh`, `scripts/smoke/` | [testing/smoke](testing/smoke.md) |
-| `scripts/release.sh`, `scripts/release/`, `install.sh`, `install.ps1`, `.github/workflows/` | [distribution/release](distribution/release.md), [distribution/command-name](distribution/command-name.md), [architecture/windows](architecture/windows.md) for native Windows |
+| `scripts/release.sh`, `scripts/release/`, `install.sh`, `install.ps1`, `.github/workflows/` | [distribution/release](distribution/release.md), [distribution/installer-transcript](distribution/installer-transcript.md) for what `install.sh` draws, [distribution/command-name](distribution/command-name.md), [architecture/windows](architecture/windows.md) for native Windows |
 | `npm/`, `aur/`, `docker/`, `telemetry/` | [distribution/npm](distribution/npm.md), [distribution/aur](distribution/aur.md), [distribution/docker](distribution/docker.md), [distribution/telemetry](distribution/telemetry.md) |
 | `tests/*_memory.rs`, `examples/*_probe.rs` | [performance/memory](performance/memory.md), [performance/input-latency](performance/input-latency.md), [performance/startup](performance/startup.md) |
 | `vendor/` | [`vendor/README.md`](../vendor/README.md), [performance/input-latency](performance/input-latency.md) |
@@ -240,6 +240,7 @@ message — is the page of that name below.
 | [input-history](input/input-history.md) | input |
 | [input-latency](performance/input-latency.md) | performance |
 | [installation](guides/installation.md) | guides |
+| [installer-transcript](distribution/installer-transcript.md) | distribution |
 | [interactive-shell](tools/interactive-shell.md) | tools |
 | [interrupt](input/interrupt.md) | input |
 | [links](rendering/links.md) | rendering |

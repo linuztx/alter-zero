@@ -215,6 +215,21 @@ release heading when a version is cut.
   takes the two columns `> ` did. `/copy` still copies the quote as
   markdown, `>` and all, while `/export` saves it as the screen shows it
   (`docs/rendering/markdown.md`).
+- **The install script shows its progress the way Alter Zero shows a turn.**
+  Each step it finishes is written as a `●` line, such as
+  `● Downloaded alter-zero v0.22.0 (9.4 MB in 2s)`, under the mascot. While a
+  step is under way, the app's own status line runs under those lines: the
+  spinner, a shimmering `Downloading…`, and the size, speed and time left
+  (`1s · ↓ 4.6 of 9.4 MB · 4.4 MB/s · 2s left`), with a progress bar under
+  it. It says so when the download stalls. This replaces curl's plain
+  `####… 100.0%` bar. With wget, which showed nothing, you now see the same
+  progress. A checksum that doesn't match, or any other failure, is a red
+  line with the reason under it, and Ctrl+C or Ctrl+\ leaves
+  `● Cancelled` over `Nothing was installed.` and the terminal as it was.
+  In a pipe or a log, as in CI, the lines are the same, without colours or a
+  status line. `NO_COLOR` turns the colours off and keeps the status line.
+  `alter-zero update` runs the same script
+  (`docs/distribution/installer-transcript.md`).
 
 ### Fixed
 

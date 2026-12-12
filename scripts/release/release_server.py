@@ -13,29 +13,52 @@ the app's update check both read the tag off that redirect), answers
 prints it on the first line of stdout; the selftest and the smoke suite point
 ALTER_ZERO_INSTALL_BASE_URL / ALTER_ZERO_UPDATE_URL at it, as does
 `scripts/release.sh download --from`.
+
+RELEASE_SERVER_RATE (bytes a second) sends each archive slowly, in tenths
+of a second, and RELEASE_SERVER_STALL (seconds) pauses it halfway through,
+so a test on a terminal sees the installer's progress and its stall
+(docs/distribution/installer-transcript.md). Other files go out at once.
 """
 import http.server
 import os
 import socketserver
 import sys
+import time
 
 DIST, TAG = sys.argv[1], sys.argv[2]
 INSTALLER = sys.argv[3] if len(sys.argv) > 3 else None
+RATE = int(os.environ.get("RELEASE_SERVER_RATE") or 0)
+STALL = float(os.environ.get("RELEASE_SERVER_STALL") or 0)
+ARCHIVES = (".tar.gz", ".zip")
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *_args):  # quiet
         pass
 
-    def _send(self, status, body=b"", ctype="application/octet-stream", head=False, location=None):
+    def _send(self, status, body=b"", ctype="application/octet-stream", head=False, location=None, slow=False):
         self.send_response(status)
         if location:
             self.send_header("Location", location)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        if not head:
+        if head:
+            return
+        if not (slow and RATE > 0):
             self.wfile.write(body)
+            return
+        step = max(1, RATE // 10)
+        sent = 0
+        stalled = STALL <= 0
+        while sent < len(body):
+            if not stalled and sent >= len(body) // 2:
+                time.sleep(STALL)
+                stalled = True
+            self.wfile.write(body[sent:sent + step])
+            self.wfile.flush()
+            sent += step
+            time.sleep(0.1)
 
     def _route(self, head):
         path = self.path.split("?", 1)[0]
@@ -52,7 +75,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             full = os.path.join(DIST, name)
             if os.path.isfile(full):
                 with open(full, "rb") as fh:
-                    return self._send(200, fh.read(), head=head)
+                    return self._send(200, fh.read(), head=head, slow=name.endswith(ARCHIVES))
         return self._send(404, b"not found", "text/plain", head)
 
     def do_GET(self):
