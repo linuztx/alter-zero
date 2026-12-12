@@ -184,6 +184,22 @@ fn the_checked_in_list_is_valid_sorted_and_names_no_instance_by_its_hash() {
     }
 }
 
+#[test]
+fn the_idle_profile_does_not_pull_in_every_stable_sort() {
+    // Collecting 22 built-in skill files into a BTreeMap crossed the
+    // insertion-sort threshold. One driftsort then brought 86 copies of
+    // its code along. Check the generated profile, not a noisy RSS limit.
+    for group in groups(LIST).unwrap() {
+        for pattern in group.patterns {
+            assert!(
+                !pattern.starts_with("_ZN4core5slice4sort6stable"),
+                "[{}] includes {pattern}: check the startup sort and reprofile (docs/performance/text-layout.md)",
+                group.name
+            );
+        }
+    }
+}
+
 /// The binary under test, as its ELF section headers describe it: each
 /// section's name, address, size and flags.
 #[cfg(target_os = "linux")]

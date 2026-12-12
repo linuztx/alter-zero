@@ -471,13 +471,17 @@ pub fn plan_sync(
         .filter_map(|key| key.strip_prefix(prefix.as_str()))
         .filter(|relative| !files.iter().any(|(file, _)| file == relative))
         .collect();
-    // What each path the seed owns holds, read once.
-    let disk: BTreeMap<&str, OnDisk> = files
+    // Read each path once. Insert directly: collecting a BTreeMap first
+    // sorts all the entries, pulling every instance of the large stable
+    // sort into the idle layout (docs/performance/text-layout.md).
+    let mut disk = BTreeMap::new();
+    for relative in files
         .iter()
         .map(|(file, _)| *file)
         .chain(retired.iter().copied())
-        .map(|relative| (relative, read(relative)))
-        .collect();
+    {
+        disk.insert(relative, read(relative));
+    }
     let ours = |relative: &str, hash: &str| history.knows(&kind.history_key(relative), hash);
     // The built-ins one of whose files the user edited: they keep every file
     // a release retired, since an edited file may still use one.
