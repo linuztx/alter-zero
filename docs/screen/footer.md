@@ -266,8 +266,11 @@ the names stays dim:
   Ctrl+T and a tier's command turn; the `Thinking for Ns` clause above the
   box wears the same hue, so the effort and the thinking it buys read as one
   fact (`docs/screen/status-indicator.md`).
-- **cwd** — two parts, split at the last `/` by `footer::cwd_spans`. The
-  folders above the working directory (`~/Codes/rust/`) take
+- **cwd** — two parts, split by `footer::cwd_spans` after the last
+  separator: the platform's own, so a `\` on Windows as well as a `/`, and
+  after any mark that combines with it, since a mark left to open a span
+  alone is a zero-width grapheme the paint drops. The folders above the
+  working directory (`~/Codes/rust/`) take
   `footer_cwd_parent_color()`, the row's dim: context the eye skips. The
   directory's own name (`alter-zero`), the part the eye looks for, is bold in
   `footer_cwd_color()`, the link blue: GNU `ls` paints a directory bold blue
@@ -375,8 +378,9 @@ accounts for both rows.
   and from every hue in every theme; a narrow model row sheds the counts,
   then the bar, then cuts the model, never wider than the width; the
   workspace row's cwd with its folders dim and its name bold in the link
-  blue in every theme, cut or whole, a path with no folder all name, the
-  branch after it dim, no mark without a branch,
+  blue in every theme, cut or whole, a path with no folder all name, split
+  at the platform's separator and never inside a grapheme, the branch after
+  it dim, no mark without a branch,
   the path and branch sharing a narrow row; the mode pinned at the workspace
   row's right edge, whole beside a long path or branch, in its four colours,
   `⏵⏵` before every mode, manual included, in the mode's colour; a ↓-focused

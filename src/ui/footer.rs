@@ -526,10 +526,14 @@ pub(super) fn cwd_spans(cwd: &str, room: usize) -> Vec<Span<'static>> {
     } else {
         shown.chars().next().map_or(0, char::len_utf8)
     };
-    let split = match shown.rfind('/') {
-        Some(slash) if slash + 1 < shown.len() => slash + 1,
-        _ => cut,
-    };
+    // After the last separator (`\` as well as `/` on Windows), and after
+    // any mark that combines with it, so the split never parts a grapheme.
+    let split = shown
+        .grapheme_indices(true)
+        .rfind(|(_, grapheme)| grapheme.starts_with(std::path::is_separator))
+        .map(|(start, grapheme)| start + grapheme.len())
+        .filter(|&end| end < shown.len())
+        .unwrap_or(cut);
     let (folders, name) = shown.split_at(split);
     let mut spans = Vec::with_capacity(2);
     if !folders.is_empty() {

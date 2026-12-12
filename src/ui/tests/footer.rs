@@ -349,6 +349,58 @@ fn a_path_with_no_parent_folder_is_all_name() {
 }
 
 #[test]
+fn the_path_splits_at_the_platforms_own_separator() {
+    // `display_cwd` joins a path with the platform's separator, a `\` on
+    // native Windows, so the dress splits at the last of those: the folders
+    // dim on every platform. On Unix a `\` is an ordinary character of a
+    // name, never a split.
+    let sep = std::path::MAIN_SEPARATOR;
+    let (link, dim) = (Some(palette().link), Some(footer_color()));
+    let mut app = App::new();
+    app.set_session_info("dummy_model_name", format!("~{sep}src{sep}alter-zero"));
+    assert_eq!(
+        path_dress(&footer_workspace_line(&app, 60)),
+        [
+            (format!("~{sep}src{sep}"), dim, false),
+            ("alter-zero".to_string(), link, true)
+        ]
+    );
+    #[cfg(unix)]
+    {
+        app.set_session_info("dummy_model_name", r"~/odd\name");
+        assert_eq!(
+            path_dress(&footer_workspace_line(&app, 60)),
+            [
+                ("~/".to_string(), dim, false),
+                (r"odd\name".to_string(), link, true)
+            ]
+        );
+    }
+}
+
+#[test]
+fn a_mark_that_combines_with_the_last_separator_stays_on_screen() {
+    // A name that opens on a combining mark (`/tmp/a/\u{301}b`) shares one
+    // grapheme with the `/` before it. Split between the two, the mark would
+    // open the name's span alone, and the painted row drops a zero-width
+    // grapheme it can't seat: the split comes after the whole grapheme.
+    let mut app = App::new();
+    app.set_session_info("dummy_model_name", "/tmp/a/\u{301}b");
+    let line = footer_workspace_line(&app, 40);
+    let mut buf = Buffer::empty(Rect::new(0, 0, 40, 1));
+    Paragraph::new(line.clone()).render(buf.area, &mut buf);
+    assert_eq!(row(&buf, 0, 40).trim_end(), "  ▸ /tmp/a/\u{301}b");
+    let (link, dim) = (Some(palette().link), Some(footer_color()));
+    assert_eq!(
+        path_dress(&line),
+        [
+            ("/tmp/a/\u{301}".to_string(), dim, false),
+            ("b".to_string(), link, true)
+        ]
+    );
+}
+
+#[test]
 fn the_mode_stays_whole_beside_a_branch_too_long_for_the_row() {
     let mut app = with_session();
     app.set_git_branch(Some(
