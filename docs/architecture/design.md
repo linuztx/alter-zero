@@ -703,7 +703,9 @@ an installer.
   answered carried, as the conversation's own copies; never both.
 - **A release reaches the built-ins it changed** (`docs/extensions/builtin-updates.md`):
   every launch syncs the built-in skills and agent types before the walks
-  read them. A copy whose bytes `prompts/shipped.sha256` lists — every
+  read them. The sync indexes the files as it reads them, without a bulk
+  sort at startup (`docs/performance/text-layout.md`). A copy whose bytes
+  `prompts/shipped.sha256` lists — every
   version of every built-in file the binary has carried, appended to by the
   change that makes a new one, a test naming the command — is one nobody
   edited, and is replaced with this release's; any other copy is the user's

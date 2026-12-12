@@ -52,6 +52,13 @@ sync hashes nothing (`docs/performance/startup.md`); the tests
 `the_build_hashed_every_built_in_skill_file_as_embedded` and its agents'
 twin hold the build's table to the bytes the binary carries.
 
+`builtins::plan_sync` reads each current or retired path once, inserting
+its state straight into the lookup table. Collecting the iterator into a
+`BTreeMap` would first sort a temporary vector of entries and bring a large
+family of sort routines into the idle layout on Linux
+(`docs/performance/text-layout.md`). The plan still follows the shipped
+file order, not the table's key order.
+
 **Keeping it complete is a test's job.** `every_built_in_file_is_in_the_shipped_history`
 (in `llm::skill` and in `llm::subagent`) fails when a built-in file's current
 bytes are not listed, and names the command that fixes it — every changed

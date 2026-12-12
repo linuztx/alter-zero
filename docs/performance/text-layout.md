@@ -21,8 +21,8 @@ read back from disk.
 
 ## The measurement
 
-Everything here ran on one x86_64 Linux machine (4 cores, 15 GB, kernel
-6.18, ext4, rustc 1.94.1 linking with its bundled `rust-lld`), with
+The original layout comparison ran on one x86_64 Linux machine (4 cores,
+15 GB, kernel 6.18, ext4, rustc 1.94.1 linking with its bundled `rust-lld`), with
 `scripts/text_layout.sh`, which is checked in so the numbers can be taken
 again:
 
@@ -164,9 +164,9 @@ names is renamed.
 **The list is in groups, and a group is one run of code.** A linker places
 the sections one input statement matches together, so each `[group]` of the
 list is a statement of its own, in the list's order: `[a configured
-session]` first — everything such a session runs, 1,419 functions — then
+session]` first — everything such a session runs, 1,497 patterns — then
 `[a first run]`, the 21 only the offline demo adds, then `[with plugins]`,
-the 126 a session with a plugin on adds. A session keeps resident the
+the 125 a session with a plugin on adds. A session keeps resident the
 groups it runs: a configured one the first, one with plugins the first and
 the last, and neither pays for the other's. That is also how a new
 always-on feature should join the list — as a group, profiled in a scenario
@@ -244,6 +244,42 @@ the linker's order happened to cost that day.
 - **Binary size.** 8 bytes in `release`, 72 in `dist`.
 - **Nothing at run time.** The same functions, in a different order. If
   anything the ones that run together now share pages and TLB entries.
+
+## When a small sort brings in a large one
+
+Two new files in `BUILTIN_SKILL_FILES` took the list from 20 to 22.
+`builtins::plan_sync` collected the files' states into a `BTreeMap` at
+startup. On the pinned Rust toolchain that collects into a vector and
+stable-sorts it, switching from insertion sort to driftsort above 20
+entries. Callgrind traced one call to `driftsort_main` to this collection,
+not to the mascot. In a Linux x86_64 `release` build the five new sort
+patterns brought 486,007 bytes into `.text.idle` for 6,102 bytes of
+functions that ran. The three `sort::stable` patterns matched 86 instances
+each.
+
+The planner now inserts the states directly. This keeps the same lookups
+and read order without a bulk sort. Regenerating the profile also brought
+the mascot's entrance and the footer's `cwd_spans` into the idle section.
+`tests/text_layout.rs` flags a profile that brings the large stable sort
+back. Check the caller then, rather than filtering out sort symbols: the
+list must describe what really runs.
+
+The sync change and the refreshed layout together, against `085b5044`
+(x86_64 Linux 7.3, Btrfs, rustc 1.94.1). These are medians of nine
+configured launches per build with the mascot on, using the fixture and
+eight-second wait above but alternating builds and taking a fresh copy on
+disk for **each** launch. The `v0.22.0` tag measured 11,400 KiB RSS in
+`release` under the same conditions.
+
+| Build | `.text.idle` (KiB) | Idle RSS (KiB) | Anonymous (KiB) |
+|---|---:|---:|---:|
+| `release` | 5,124 → 4,650 | 12,952 → 11,456 | 1,440 → 1,440 |
+| `dist` | 4,000 → 3,510 | 11,336 → 10,040 | 1,208 → 1,208 |
+
+The saving is in file-backed pages, not the heap. RSS can fall by more
+than the section shrank because the newly grouped functions no longer
+bring in the pages that used to surround them. The exact saving depends
+on the page cache; it is not a test threshold.
 
 ## What it leaves
 
