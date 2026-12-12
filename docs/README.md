@@ -240,6 +240,7 @@ message — is the page of that name below.
 | [input-history](input/input-history.md) | input |
 | [input-latency](performance/input-latency.md) | performance |
 | [installation](guides/installation.md) | guides |
+| [installer-hatching](distribution/installer-hatching.md) | distribution |
 | [interactive-shell](tools/interactive-shell.md) | tools |
 | [interrupt](input/interrupt.md) | input |
 | [links](rendering/links.md) | rendering |
