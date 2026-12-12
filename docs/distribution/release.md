@@ -202,10 +202,13 @@ whatever `sh` is (bash 3.2 in POSIX mode on macOS, dash on Debian, busybox
 on a container), and the whole file is functions with a single `main "$@"`
 on the last line, so a connection that drops mid-download hands `sh` an
 incomplete file that defines nothing and runs nothing. The
-output wears the app's own look: the `crest` mascot in the banner gradient
-(truecolor when `COLORTERM` says so, the terminal's cyan otherwise), the
-`→`/`✔`/`✘` step glyphs, and none of it — no colour, ASCII glyphs — in a
-pipe, under `NO_COLOR`, or outside a UTF-8 locale.
+output wears the app's own look. On a terminal the banner is the progress:
+the `crest` mascot's egg rocks as the archive downloads, cracks while the
+checksum is checked and hatches once the binary is in place, with the
+release, a gauge and the speed in three rows beside it
+(`docs/distribution/installer-hatching.md`). In a pipe it is a plain
+transcript, one `●` line per step and no escape codes; outside a UTF-8
+locale every glyph is ASCII.
 
 The script is served from `main` rather than attached to each release
 because the URL then never changes: an asset's name carries the version,
@@ -225,8 +228,12 @@ never laid over a file or any other link in the directory, and taken back by
 of the installer's tools alone, `--help`, an unknown
 flag or one missing its value (`main` sets the looks up before it reads an
 option, since `fail` prints in them: called first, it died under `set -u`
-on `red: parameter not set`, exit 2, instead of naming the option), and a
-byte-level scan for the
+on `red: parameter not set`, exit 2, instead of naming the option), the
+live banner on a pseudo-terminal (`pty_run.py`: the hatch, the checksum
+failure in the banner, a slowed download's gauge and stall, keys typed and
+Ctrl+C or Ctrl+\\ pressed while it downloads, the cursor and echo put back,
+and no colour, no escapes or no UTF-8 where the terminal says so),
+and a byte-level scan for the
 one shape bash 3.2 misreads — a bare `$name` touching a non-ASCII byte:
 `$dim` against `·` asked macOS's `/bin/sh` for a variable named `dim` plus
 the first byte of `·`, and `set -u` aborted the install there.

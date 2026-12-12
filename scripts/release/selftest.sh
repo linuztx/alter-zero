@@ -119,6 +119,31 @@ expect_lacks() {
 	esac
 }
 section() { printf '%s%s%s\n' "$_c_dim" "$*" "$_c_off"; }
+# on_tty NAME CMD… — CMD on a 100x30 terminal of its own (pty_run.py), every
+# byte it wrote kept in $T/NAME.tty; prints CMD's exit status.
+on_tty() {
+	local name="$1"
+	shift
+	python3 "$STEPS/pty_run.py" 100 30 "$T/$name.tty" "$@" >/dev/null 2>&1
+	printf '%s\n' "$?"
+}
+# on_tty_typing NAME WHEN KEYS CMD… — on_tty, with KEYS typed on the
+# terminal once CMD has written WHEN (escape codes aside).
+on_tty_typing() {
+	local name="$1" when="$2" keys="$3"
+	shift 3
+	python3 "$STEPS/pty_run.py" --type "$when" "$keys" 100 30 "$T/$name.tty" "$@" >/dev/null 2>&1
+	printf '%s\n' "$?"
+}
+# tty_text NAME — the words and art in $T/NAME.tty, its escape codes and
+# carriage returns taken out: the banner gradient puts a colour before every
+# cell, so `▟█▙` is three cells apart in the bytes. Escape codes themselves
+# are read in the bytes.
+tty_text() {
+	local esc
+	esc="$(printf '\033')"
+	tr -d '\r' <"$T/$1.tty" | sed "s/${esc}\[[0-9;?]*[A-Za-z]//g"
+}
 
 # craft_header TARGET FILE — an executable whose first bytes file(1) reads as
 # TARGET's (an ELF, Mach-O, or PE header and zeros): a binary `verify` accepts
@@ -599,10 +624,17 @@ EOF
 		expect_contains "…pointing to the PowerShell installer" "$OUT" "docs/guides/installation.md#install-on-windows"
 		if command -v python3 >/dev/null 2>&1; then
 			base="http://127.0.0.1:$(serve_release "$T/dist" v0.4.2)"
-			expect_ok "install.sh installs the latest release from the stand-in server" env ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin" sh "$CHECKOUT/install.sh"
-			expect_contains "…reading the tag off the /releases/latest redirect" "$OUT" "v0.4.2 · latest"
-			expect_contains "…verifying the checksum" "$OUT" "matches the published value"
-			expect_contains "…and reporting the install" "$OUT" "Installed"
+			expect_ok "install.sh installs the latest release from the stand-in server" env LC_ALL=C.UTF-8 ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin" sh "$CHECKOUT/install.sh"
+			# Piped, it tells the install as a plain transcript, one past-tense
+			# line a step (docs/distribution/installer-hatching.md).
+			expect_contains "…saying what machine it is on" "$OUT" "● Detected "
+			expect_contains "…reading the tag off the /releases/latest redirect" "$OUT" "● Resolved v0.4.2 · latest"
+			expect_contains "…naming the archive it downloads" "$OUT" "● Downloading alter-zero-v0.4.2-$host.tar.gz…"
+			expect_contains "…and when it has" "$OUT" "● Downloaded "
+			expect_contains "…verifying the checksum" "$OUT" "● Verified sha256 "
+			expect_contains "…against the published value" "$OUT" "matches the published value"
+			expect_contains "…and reporting the install" "$OUT" "● Installed $T/home/bin/alter-zero · alter-zero 0.4.2"
+			expect_lacks "…in lines, not the old step rows" "$OUT" "Platform"
 			expect_contains "…with the PATH hint for a directory not on it" "$OUT" "is not on your PATH"
 			expect_lacks "…and no colour codes when piped" "$OUT" "$(printf '\033')"
 			if [ -x "$T/home/bin/alter-zero" ]; then pass "…the binary is executable"; else flunk "no executable at $T/home/bin/alter-zero"; fi
@@ -613,12 +645,12 @@ EOF
 			# stand-in — would be answered with the real repository's newest tag.
 			# A PATH of links to everything the installer runs, minus curl.
 			mkdir -p "$T/nocurl"
-			for tool in sh uname ldd wget tar gzip sha256sum shasum openssl awk sed mktemp rm wc tr cut paste head cp chmod mv mkdir basename ln readlink; do
+			for tool in sh uname ldd wget tar gzip sha256sum shasum openssl awk sed mktemp rm wc tr cut paste head cp chmod mv mkdir basename ln readlink date sleep stty; do
 				tool_path=$(command -v "$tool" 2>/dev/null) && ln -s "$tool_path" "$T/nocurl/$tool"
 			done
 			if [ -x "$T/nocurl/wget" ]; then
-				expect_ok "install.sh resolves and downloads with wget where there is no curl" env PATH="$T/nocurl" ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-wget" sh "$CHECKOUT/install.sh"
-				expect_contains "…reading the tag off the same redirect" "$OUT" "v0.4.2 · latest"
+				expect_ok "install.sh resolves and downloads with wget where there is no curl" env PATH="$T/nocurl" LC_ALL=C.UTF-8 ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-wget" sh "$CHECKOUT/install.sh"
+				expect_contains "…reading the tag off the same redirect" "$OUT" "● Resolved v0.4.2 · latest"
 				expect_contains "…verifying the checksum" "$OUT" "matches the published value"
 				expect_eq "…and installing a binary that runs" "alter-zero 0.4.2" "$("$T/home/bin-wget/alter-zero" --version 2>&1)"
 			else
@@ -635,8 +667,8 @@ EOF
 			if [ -x "$T/home/bin-pub/alter-zero" ]; then pass "…and installing the binary"; else flunk "no executable at $T/home/bin-pub/alter-zero"; fi
 			stop_release
 			base="http://127.0.0.1:$(serve_release "$T/dist" v0.4.2)"
-			expect_ok "install.sh takes --version and --dir" env ALTER_ZERO_INSTALL_BASE_URL="$base" sh "$CHECKOUT/install.sh" --version 0.4.2 --dir "$T/home/bin2"
-			expect_contains "…as a pinned release" "$OUT" "v0.4.2 · pinned"
+			expect_ok "install.sh takes --version and --dir" env LC_ALL=C.UTF-8 ALTER_ZERO_INSTALL_BASE_URL="$base" sh "$CHECKOUT/install.sh" --version 0.4.2 --dir "$T/home/bin2"
+			expect_contains "…as a pinned release" "$OUT" "● Resolved v0.4.2 · pinned"
 			expect_ok "…installing over itself again" env ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin2" sh "$CHECKOUT/install.sh"
 			expect_fail "install.sh refuses a release with no asset for the machine" env ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_VERSION=v9.9.9 ALTER_ZERO_INSTALL_DIR="$T/home/bin3" sh "$CHECKOUT/install.sh"
 			expect_contains "…saying so" "$OUT" "no release asset"
@@ -646,7 +678,7 @@ EOF
 			# a CI runner has the Azure CLI's own `az` on its PATH, which the
 			# installer must leave alone (the second case).
 			mkdir -p "$T/tools"
-			for tool in sh uname ldd curl wget tar gzip sha256sum shasum openssl awk sed mktemp rm wc tr cut paste head cp chmod mv mkdir basename ln readlink; do
+			for tool in sh uname ldd curl wget tar gzip sha256sum shasum openssl awk sed mktemp rm wc tr cut paste head cp chmod mv mkdir basename ln readlink date sleep stty; do
 				tool_path=$(command -v "$tool" 2>/dev/null) && ln -s "$tool_path" "$T/tools/$tool"
 			done
 			starts_az="$(printf 'Start it with\n\n      az\n')"
@@ -654,13 +686,15 @@ EOF
 			expect_ok "install.sh adds az beside alter-zero where nothing else answers to az" env PATH="$T/tools" LC_ALL=C.UTF-8 ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-az" sh "$CHECKOUT/install.sh"
 			expect_eq "…as a link to the alter-zero beside it" "alter-zero" "$(readlink "$T/home/bin-az/az")"
 			expect_eq "…that runs the binary" "alter-zero 0.4.2" "$("$T/home/bin-az/az" --version 2>&1)"
-			expect_contains "…reporting the link" "$OUT" "Linked    $T/home/bin-az/az → alter-zero"
+			expect_contains "…reporting the link" "$OUT" "● Linked $T/home/bin-az/az → alter-zero"
 			expect_contains "…starting it as az" "$OUT" "$starts_az"
 			expect_contains "…and removing both to uninstall" "$OUT" "rm $T/home/bin-az/alter-zero $T/home/bin-az/az"
 			expect_ok "…keeping the link on a reinstall" env PATH="$T/tools" LC_ALL=C ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-az" sh "$CHECKOUT/install.sh"
 			expect_eq "…still a link to alter-zero" "alter-zero" "$(readlink "$T/home/bin-az/az")"
 			expect_contains "…still starting it as az" "$OUT" "$starts_az"
-			expect_contains "…reported in ASCII outside a UTF-8 locale, as every row is" "$OUT" "Linked    $T/home/bin-az/az -> alter-zero"
+			expect_contains "…reported in ASCII outside a UTF-8 locale" "$OUT" "* Linked $T/home/bin-az/az -> alter-zero"
+			expect_contains "…as every line is" "$OUT" "* Resolved v0.4.2 - latest"
+			expect_eq "…with not one byte outside ASCII" 0 "$(printf '%s' "$OUT" | LC_ALL=C tr -d '\000-\177' | wc -c | tr -d ' ')"
 			mkdir -p "$T/azure"
 			printf '#!/bin/sh\necho azure\n' >"$T/azure/az"
 			chmod +x "$T/azure/az"
@@ -730,6 +764,140 @@ EOF
 			expect_contains "…naming the mismatch" "$OUT" "checksum mismatch"
 			expect_contains "…and that nothing was installed" "$OUT" "Nothing was installed"
 			if [ ! -e "$T/home/bin4/alter-zero" ]; then pass "…truly"; else flunk "…but left a binary behind"; fi
+
+			# On a terminal the banner is the progress: the egg rocks as the
+			# archive downloads, cracks while the checksum is checked and
+			# hatches once the binary is in place, repainted in place
+			# (docs/distribution/installer-hatching.md). pty_run.py gives the
+			# installer a 100x30 terminal of its own and keeps every byte.
+			section "install.sh on a terminal"
+			esc="$(printf '\033')"
+			expect_eq "…the checksum failure: the egg's own failure, in its rows" 1 "$(on_tty badsum env -u NO_COLOR -u COLORFGBG -u ALTER_ZERO_MASCOT_ANIMATION TERM=xterm-256color COLORTERM=truecolor LC_ALL=C.UTF-8 ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-tty-bad" sh "$CHECKOUT/install.sh")"
+			TTY="$(cat "$T/badsum.tty")" TXT="$(tty_text badsum)"
+			expect_contains "…the egg cracked" "$TXT" "▝▞▞▞▖"
+			expect_contains "…saying what happened and what didn't" "$TXT" "Checksum mismatch — nothing was installed"
+			expect_contains "…setting the two sums side by side" "$TXT" "· computed "
+			expect_contains "…and why it matters" "$TXT" "The download is corrupt or was tampered with."
+			expect_contains "…the cursor shown again" "${TTY##*"${esc}[?25l"}" "${esc}[?25h"
+			if [ ! -e "$T/home/bin-tty-bad/alter-zero" ]; then pass "…and nothing installed"; else flunk "…but left a binary behind"; fi
+			stop_release
+			base="http://127.0.0.1:$(serve_release "$T/dist" v0.4.2)"
+			expect_eq "install.sh on a terminal installs" 0 "$(on_tty live env -u NO_COLOR -u COLORFGBG -u ALTER_ZERO_MASCOT_ANIMATION TERM=xterm-256color COLORTERM=truecolor LC_ALL=C.UTF-8 ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-tty" sh "$CHECKOUT/install.sh" --no-az)"
+			TTY="$(cat "$T/live.tty")" TXT="$(tty_text live)"
+			expect_contains "…hiding the cursor while the banner is live" "$TTY" "${esc}[?25l"
+			expect_contains "…and showing it again after" "${TTY##*"${esc}[?25l"}" "${esc}[?25h"
+			expect_contains "…repainting in place" "$TTY" "${esc}[3A"
+			expect_contains "…drawing the egg" "$TXT" "▟█▙"
+			expect_contains "…that bursts" "$TXT" "✶▙▙▙▄▟▟▟✶"
+			expect_contains "…into the crest at rest" "$TXT" "▙▄▙▄▟▄▟"
+			expect_contains "…saying so" "$TXT" "Hatched in "
+			expect_contains "…verified" "$TXT" "sha256 verified"
+			expect_contains "…in the banner gradient, in truecolor" "$TTY" "${esc}[38;2;"
+			expect_lacks "…with no curl bar" "$TXT" "100.0%"
+			expect_lacks "…and no plain transcript" "$TXT" "● Detected"
+			expect_contains "…then what to do next" "$TXT" "is ready. Start it with"
+			expect_eq "…and the binary runs" "alter-zero 0.4.2" "$("$T/home/bin-tty/alter-zero" --version 2>&1)"
+			expect_eq "install.sh under NO_COLOR keeps the motion" 0 "$(on_tty nocolor env -u COLORFGBG -u ALTER_ZERO_MASCOT_ANIMATION NO_COLOR=1 TERM=xterm-256color COLORTERM=truecolor LC_ALL=C.UTF-8 ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-tty" sh "$CHECKOUT/install.sh" --no-az)"
+			TTY="$(cat "$T/nocolor.tty")" TXT="$(tty_text nocolor)"
+			expect_contains "…live" "$TTY" "${esc}[?25l"
+			if [[ $TTY =~ ${esc}\[[0-9\;]*m ]]; then flunk "…but drew in colour: ${BASH_REMATCH[0]}"; else pass "…and draws no colour"; fi
+			expect_contains "…hatching all the same" "$TXT" "Hatched in "
+			expect_eq "install.sh in the C locale on a terminal" 0 "$(on_tty ascii env -u NO_COLOR -u COLORFGBG -u ALTER_ZERO_MASCOT_ANIMATION TERM=xterm-256color LC_ALL=C ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-tty" sh "$CHECKOUT/install.sh" --no-az)"
+			TTY="$(cat "$T/ascii.tty")" TXT="$(tty_text ascii)"
+			expect_contains "…is live" "$TTY" "${esc}[?25l"
+			expect_eq "…with not one byte outside ASCII" 0 "$(printf '%s' "$TTY" | LC_ALL=C tr -d '\000-\177' | wc -c | tr -d ' ')"
+			expect_contains "…and says it hatched" "$TXT" "+ Hatched in "
+			expect_eq "install.sh with ALTER_ZERO_MASCOT_ANIMATION=0" 0 "$(on_tty still env -u NO_COLOR -u COLORFGBG TERM=xterm-256color COLORTERM=truecolor LC_ALL=C.UTF-8 ALTER_ZERO_MASCOT_ANIMATION=0 ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-tty" sh "$CHECKOUT/install.sh" --no-az)"
+			TXT="$(tty_text still)"
+			expect_lacks "…plays no burst" "$TXT" "✶"
+			expect_lacks "…nor rolls the egg in" "$TXT" "█▖"
+			expect_contains "…and ends on the crest at rest" "$TXT" "▙▄▙▄▟▄▟"
+			expect_eq "install.sh under TERM=dumb" 0 "$(on_tty dumb env -u NO_COLOR -u COLORFGBG -u ALTER_ZERO_MASCOT_ANIMATION TERM=dumb LC_ALL=C.UTF-8 ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-tty" sh "$CHECKOUT/install.sh" --no-az)"
+			TTY="$(cat "$T/dumb.tty")"
+			expect_lacks "…sends no escape codes" "$TTY" "$esc"
+			expect_contains "…telling it as the plain transcript" "$TTY" "● Detected "
+			expect_eq "install.sh on a 50-column terminal" 0 "$(python3 "$STEPS/pty_run.py" 50 30 "$T/narrow.tty" env -u NO_COLOR -u COLORFGBG -u ALTER_ZERO_MASCOT_ANIMATION TERM=xterm-256color LC_ALL=C.UTF-8 ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-tty" sh "$CHECKOUT/install.sh" --no-az >/dev/null 2>&1; echo "$?")"
+			TTY="$(cat "$T/narrow.tty")" TXT="$(tty_text narrow)"
+			expect_lacks "…too narrow for the banner's rows, does not repaint" "$TTY" "${esc}[?25l"
+			expect_contains "…but tells the plain transcript" "$TXT" "● Detected "
+			expect_contains "…in colour" "$TTY" "${esc}[32m"
+			# Under `curl | sh` the script's standard input is the pipe it came
+			# down, so the terminal is measured on its standard output.
+			# shellcheck disable=SC2016 # $0 is the inner sh's: the script
+			expect_eq "install.sh piped to sh on a terminal, as curl | sh runs it" 0 "$(on_tty piped env -u NO_COLOR -u COLORFGBG -u ALTER_ZERO_MASCOT_ANIMATION TERM=xterm-256color COLORTERM=truecolor LC_ALL=C.UTF-8 ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-tty" sh -c 'cat "$0" | sh -s -- --no-az' "$CHECKOUT/install.sh")"
+			TTY="$(cat "$T/piped.tty")" TXT="$(tty_text piped)"
+			expect_contains "…measures the terminal and is live" "$TTY" "${esc}[?25l"
+			expect_contains "…hatching" "$TXT" "Hatched in "
+			# A terminal stty can't measure gets the plain transcript: tput,
+			# which reads no terminal from the pipe, answers its terminfo's 80
+			# columns whatever the width, and rows that wrap can't be repainted.
+			mkdir -p "$T/stty-fails"
+			printf '#!/bin/sh\nexit 1\n' >"$T/stty-fails/stty"
+			chmod +x "$T/stty-fails/stty"
+			# shellcheck disable=SC2016 # $0 is the inner sh's: the script
+			expect_eq "install.sh on a terminal stty can't measure" 0 "$(on_tty unmeasured env -u NO_COLOR -u COLORFGBG -u ALTER_ZERO_MASCOT_ANIMATION PATH="$T/stty-fails:$PATH" TERM=xterm-256color COLORTERM=truecolor LC_ALL=C.UTF-8 ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-tty" sh -c 'cat "$0" | sh -s -- --no-az' "$CHECKOUT/install.sh")"
+			TTY="$(cat "$T/unmeasured.tty")" TXT="$(tty_text unmeasured)"
+			expect_lacks "…does not repaint" "$TTY" "${esc}[?25l"
+			expect_contains "…but tells the plain transcript" "$TXT" "● Detected "
+			stop_release
+			# A slow archive, paused halfway: the frames between. Someone presses
+			# Enter twice and types a word once the gauge is up: the terminal
+			# would echo them where the cursor waits under the banner, and an
+			# Enter moved it a row down, so every frame after landed a row low
+			# and left a copy of the title row above. Each run below then reports
+			# the terminal it leaves behind: `stty -a` after the marker, from a
+			# wrapper that outlives the signals sent to the installer.
+			# shellcheck disable=SC2016 # $0 is the inner sh's: the script
+			after='trap : INT QUIT; sh "$0" --no-az; st=$?; echo "[terminal after]"; stty -a; exit "$st"'
+			base="http://127.0.0.1:$(RELEASE_SERVER_RATE=1000 RELEASE_SERVER_STALL=3 serve_release "$T/dist" v0.4.2)"
+			expect_eq "install.sh on a terminal over a slow link" 0 "$(on_tty_typing slow ▱ "$(printf '\r\rhello')" env -u NO_COLOR -u COLORFGBG -u ALTER_ZERO_MASCOT_ANIMATION TERM=xterm-256color COLORTERM=truecolor LC_ALL=C.UTF-8 ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-tty" sh -c "$after" "$CHECKOUT/install.sh")"
+			TXT="$(tty_text slow)"
+			expect_lacks "…keeping keys typed meanwhile off the banner" "${TXT%%"[terminal after]"*}" "hello"
+			if [[ ${TXT#*"[terminal after]"} =~ (^|[[:space:]])echo([[:space:]]|$) ]]; then pass "…and echoing them again once it settles"; else flunk "…but left echo off"; fi
+			expect_contains "…hatching as it downloads" "$TXT" "Hatching…"
+			expect_contains "…a gauge filling" "$TXT" "▰"
+			expect_contains "…from empty" "$TXT" "▱"
+			# At the stall, halfway, half the archive is on disk: curl holds
+			# what it writes in a buffer unless run with -N, and the count read
+			# 0 throughout, the stall included.
+			if [[ $TXT =~ [1-9][0-9]*\ of\ [0-9]+\ KB\ ·\ stalled\ for ]]; then pass "…counting what came before the stall against the total"; else flunk "…but counted nothing before the stall"; fi
+			expect_contains "…naming the stall" "$TXT" "stalled for "
+			expect_contains "…and hatching at the end" "$TXT" "Hatched in "
+			# Ctrl+C and Ctrl+\ while it downloads settle the banner on what was
+			# done and put the terminal back as they found it.
+			for name in cancel quit; do
+				case "$name" in
+				cancel) label='Ctrl+C' key="$(printf '\003')" status=130 ;;
+				quit) label="Ctrl+\\" key="$(printf '\034')" status=131 ;;
+				esac
+				expect_eq "$label on a terminal while it downloads" "$status" "$(on_tty_typing "$name" ▱ "$key" env -u NO_COLOR -u COLORFGBG -u ALTER_ZERO_MASCOT_ANIMATION TERM=xterm-256color COLORTERM=truecolor LC_ALL=C.UTF-8 ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-$name" sh -c "$after" "$CHECKOUT/install.sh")"
+				TTY="$(cat "$T/$name.tty")" TXT="$(tty_text "$name")"
+				expect_contains "…settling the banner" "$TXT" "Cancelled — nothing was installed"
+				expect_lacks "…with no echo of the key in it" "${TXT%%"[terminal after]"*}" "^"
+				expect_contains "…the cursor shown again" "${TTY##*"${esc}[?25l"}" "${esc}[?25h"
+				if [[ ${TXT#*"[terminal after]"} =~ (^|[[:space:]])echo([[:space:]]|$) ]]; then pass "…echo on again"; else flunk "…but left echo off"; fi
+				if [ ! -e "$T/home/bin-$name/alter-zero" ]; then pass "…and nothing installed"; else flunk "…but installed $T/home/bin-$name/alter-zero"; fi
+			done
+			# Echo comes back only to a terminal still as the banner left it.
+			# Ctrl+C during `alter-zero update` ends the parent at once, and its
+			# shell takes the terminal back, its own settings and all, while the
+			# installer is still settling; putting the settings from before the
+			# banner over them would break the line being typed at the prompt.
+			# Here a stand-in turns canonical input off once echo is off.
+			cat >"$T/retake.sh" <<'EOF'
+i=0
+until stty -a | grep -qE '(^|[[:space:]])-echo([[:space:]]|$)'; do
+	i=$((i + 1))
+	if [ "$i" -gt 400 ]; then exit 1; fi
+	sleep 0.05
+done
+stty -icanon
+EOF
+			# shellcheck disable=SC2016 # $0 and $1 are the inner sh's
+			expect_eq "install.sh on a terminal another program changes meanwhile" 0 "$(on_tty retaken env -u NO_COLOR -u COLORFGBG -u ALTER_ZERO_MASCOT_ANIMATION TERM=xterm-256color COLORTERM=truecolor LC_ALL=C.UTF-8 ALTER_ZERO_INSTALL_BASE_URL="$base" ALTER_ZERO_INSTALL_DIR="$T/home/bin-tty" sh -c 'sh "$1" </dev/tty & sh "$0" --no-az; st=$?; wait; echo "[terminal after]"; stty -a; exit "$st"' "$CHECKOUT/install.sh" "$T/retake.sh")"
+			TXT="$(tty_text retaken)"
+			expect_contains "…hatching" "$TXT" "Hatched in "
+			if [[ ${TXT#*"[terminal after]"} =~ (^|[[:space:]])-icanon([[:space:]]|$) ]]; then pass "…and leaving the terminal as that program set it"; else flunk "…but put the settings from before the banner over it"; fi
 			stop_release
 
 			section "download"
@@ -798,6 +966,7 @@ EOF
 			expect_fail "install.sh refuses --dir with nothing after it" sh "$CHECKOUT/install.sh" --dir
 			expect_contains "…saying what it needs" "$OUT" "--dir needs a directory"
 			expect_ok "release_server.py parses" python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$STEPS/release_server.py"
+			expect_ok "pty_run.py parses" python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$STEPS/pty_run.py"
 		else
 			warn "no python3 — skipping the install.sh cases"
 		fi

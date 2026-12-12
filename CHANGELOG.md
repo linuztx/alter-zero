@@ -215,6 +215,22 @@ release heading when a version is cut.
   takes the two columns `> ` did. `/copy` still copies the quote as
   markdown, `>` and all, while `/export` saves it as the screen shows it
   (`docs/rendering/markdown.md`).
+- **The install script hatches.** On a terminal, the banner is now the
+  progress: the crest rolls in as an egg beside the title and rocks while the
+  archive downloads, beside a bar with the size, the speed and the time left
+  (`2.1 of 9.4 MB · 3.6 MB/s · 3s left`), and says so when the download
+  stalls. It cracks while the checksum is checked, and once Alter Zero is in
+  place the crest bursts out and the banner settles on the result:
+  `✔ Hatched in 4s · 9.4 MB · sha256 verified`, and where it went. A checksum
+  that doesn't match, or any other failure, is told in the banner, and Ctrl+C
+  leaves `✘ Cancelled — nothing was installed` and the terminal as it was.
+  This replaces curl's plain `####… 100.0%` bar; with wget, which showed
+  nothing, you see the same progress. In a pipe or a log, as in CI, and in a
+  terminal narrower than 60 columns, the script writes one line per step
+  instead, without colour. `NO_COLOR` turns the colours off and keeps the
+  animation, and `ALTER_ZERO_MASCOT_ANIMATION=0` keeps the egg still.
+  `alter-zero update` runs the same script
+  (`docs/distribution/installer-hatching.md`).
 
 ### Fixed
 

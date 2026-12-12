@@ -29,17 +29,15 @@ curl -fsSL https://raw.githubusercontent.com/linuztx/alter-zero/main/install.sh 
 The script picks the build for your machine, downloads the latest release,
 checks its SHA-256 against the checksum file published with the release, and
 installs `alter-zero` into `~/.local/bin`, with `az` beside it as a shorter
-way to type it:
+way to type it. In a terminal, the banner shows the progress. While the
+archive downloads, an egg rocks beside a progress bar, with the size, speed
+and time left. It cracks while the checksum is checked and hatches once Alter
+Zero is installed:
 
 ```text
-  Alter Zero  the one-line installer
-
-  →  Platform  Linux x86_64 · glibc 2.39 (x86_64-unknown-linux-gnu)
-  →  Release   v0.21.0 · latest
-  →  Download  alter-zero-v0.21.0-x86_64-unknown-linux-gnu.tar.gz
-  ✔  Checksum  sha256 4138a7d0bec3…416df5fc matches the published value (9.2 MB)
-  ✔  Installed ~/.local/bin/alter-zero · alter-zero 0.21.0
-  ✔  Linked    ~/.local/bin/az → alter-zero
+   ▙▄▙▄▟▄▟   Alter Zero v0.21.0 · Linux x86_64
+  ▝▜▄███▄▛▘  ✔ Hatched in 4s · 9.2 MB · sha256 verified
+    ▘▘ ▝▝    ~/.local/bin/alter-zero · az → alter-zero
 
   Alter Zero v0.21.0 is ready. Start it with
 
@@ -47,6 +45,24 @@ way to type it:
 
   then /login to connect a provider and /model to choose a model.
 ```
+
+When the output goes to a pipe or a log, as in CI, the script writes one line
+per step instead, with no colours:
+
+```text
+  ● Detected Linux x86_64 · glibc 2.39 (x86_64-unknown-linux-gnu)
+  ● Resolved v0.21.0 · latest
+  ● Downloading alter-zero-v0.21.0-x86_64-unknown-linux-gnu.tar.gz…
+  ● Downloaded 9.2 MB in 2s
+  ● Verified sha256 4138a7d0bec3…416df5fc matches the published value
+  ● Installed ~/.local/bin/alter-zero · alter-zero 0.21.0
+  ● Linked ~/.local/bin/az → alter-zero
+```
+
+`NO_COLOR=1` turns off the colours but keeps the animation, and
+`ALTER_ZERO_MASCOT_ANIMATION=0` keeps the egg still, as it does for the app's
+mascot. The script also writes one line per step in a terminal narrower than
+60 columns.
 
 It needs `curl` or `wget`, `tar`, and one of `sha256sum`, `shasum` or
 `openssl`, which most systems already have. It never uses `sudo`, never edits

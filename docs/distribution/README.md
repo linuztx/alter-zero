@@ -8,6 +8,7 @@ user's calls to run — see [AGENTS.md](../../AGENTS.md) *Don't*.
 | Page | What it covers | Code |
 | --- | --- | --- |
 | [release.md](release.md) | Cutting a release: the tag, the workflow, the archives and their checksums, the notes, and the installers | `scripts/release.sh`, `scripts/release/`, `install.sh`, `install.ps1`, `.github/workflows/release.yml` |
+| [installer-hatching.md](installer-hatching.md) | The one-line installer on a terminal: the egg that hatches as the download runs, the plain transcript in a pipe, and how both are tested | `install.sh` (`setup_looks`, `animate`, `paint`), `scripts/release/pty_run.py` |
 | [command-name.md](command-name.md) | `az`, the short command the install scripts add beside `alter-zero`: why the binary keeps its name, where each install method stands, and the app naming itself as it was run | `install.sh` (`link_short`), `install.ps1`, `src/cli.rs` (`bin_name`), `src/tui/update_cli.rs` (`running_binary`) |
 | [npm.md](npm.md) | The npm launcher package and its four platform packages | `npm/`, `scripts/release/npm.sh` |
 | [aur.md](aur.md) | The Arch User Repository recipes, source and binary | `aur/` |
