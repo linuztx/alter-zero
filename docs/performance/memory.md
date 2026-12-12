@@ -1130,7 +1130,11 @@ And a seventh for the code itself: **what runs at startup is resident for
 good, with whatever the linker left beside it.** Keep the functions an idle
 session runs listed (`layout/idle-functions.txt`, `docs/performance/text-layout.md`),
 so a session keeps in memory the megabyte it runs and not the eight around
-it, and take the list again when startup changes.
+it, and take the list again when startup changes. A generic function run at
+startup brings every instance of itself along, so keep startup's sorts to 20
+items — std sorts those by insertion — and build a map that may hold more by
+insertion rather than by collecting it: one sort of 22 names kept half a
+megabyte of sorting code resident.
 
 And an eighth for anything a session reads: **read what you need, a line at a
 time, never the whole file to take a part of it.** A log the model reads

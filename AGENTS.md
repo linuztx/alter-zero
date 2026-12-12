@@ -337,7 +337,10 @@ before changing anything a user sees. The rules that drift first:
   never decode a picture whole to make a small one; never allocate anything
   picture-sized per turn (attachments are encoded once, request bodies stream by
   reference through `llm::body::streamed_request`); bound network reads. The
-  `tests/*_memory.rs` gates hold it (`docs/performance/memory.md`).
+  `tests/*_memory.rs` gates hold it (`docs/performance/memory.md`). At startup,
+  sort no more than 20 items, a `BTreeMap` or `BTreeSet` collected from an
+  iterator included: past that, std's stable sort runs and every instance of it
+  in the binary stays resident, half a megabyte (`docs/performance/text-layout.md`).
 - **Pictures are reserved in `ui` and drawn at the boundary**: builders emit
   marked rows (`images::place`) and never open a file, `ImageStore::stamp` draws
   them in all four paint paths, and `fit_cells` must keep agreeing with
