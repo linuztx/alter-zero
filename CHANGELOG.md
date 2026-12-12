@@ -224,6 +224,10 @@ release heading when a version is cut.
   builders and thread starters used at launch, leaving most unused copies
   off the startup pages (`docs/performance/text-layout.md`).
 
+- **Smaller code transcripts.** Ctrl+O and Ctrl+D use less space for short
+  highlighted tokens without dropping any output or changing how it looks
+  (`docs/performance/memory.md`).
+
 - **The composer no longer jumps when a command like `sleep 3` finishes.**
   The delayed Ctrl+B hint shares the command's existing row when it fits,
   instead of briefly adding a row just as the command exits.

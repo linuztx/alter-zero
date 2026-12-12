@@ -242,7 +242,8 @@ an installer.
   pinned to the bottom** and tail-follows new content as it streams in (scroll up
   to read back; scrolling to the bottom re-engages following). Committed rows
   stay pre-warmed in compact storage: one text slab, interned styles and
-  encoded span lengths. Refreshing the live tail releases unused trailing
+  encoded spans. A short syntax token's length and style index usually
+  share a single byte. Refreshing the live tail releases unused trailing
   styles while preserving the IDs of retained spans. The pager expands only
   its visible rows, preserving instant opens and complete output while
   reducing retained memory

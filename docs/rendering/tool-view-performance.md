@@ -107,8 +107,11 @@ Retaining expanded ratatui rows made each highlighted token a separate text
 allocation plus a full `Style`. A code-heavy session kept thousands of those
 objects even with the overlay closed. `ui::cached_lines::CachedLines` now packs
 each rendered item's text into a shared UTF-8 slab and interns repeated styles.
-Span lengths and style indexes use lossless base-128 `usize` encodings; row
-offsets permit direct access to any viewport without scanning earlier rows.
+A 1–4 byte span in one of the first 32 styles needs one byte for its length
+and style together. Other spans keep both numbers at full `usize` range
+(`docs/performance/memory.md`). When a worker's rows are appended, the text
+is copied whole and each span is encoded again with the destination's style
+index. Row offsets count encoded bytes, so any viewport can be read directly.
 Empty spans, row alignment, line styles and invisible image/link carriers all
 round-trip exactly. Backtrack selection changes the row's style index.
 

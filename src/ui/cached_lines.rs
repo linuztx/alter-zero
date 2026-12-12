@@ -14,9 +14,8 @@ use ratatui::text::{Line, Span};
 #[derive(Default, Clone, Debug)]
 pub(super) struct CachedLines {
     text: String,
-    /// Each span's text length then style id, encoded as full-width usize
-    /// varints. Most highlighted tokens need only two bytes together,
-    /// rather than a String and a Style (40 bytes before their text).
+    /// Each span's text length and style id, packed together for short
+    /// syntax tokens. See `write_span`; offsets count bytes, not spans.
     spans: Vec<u8>,
     rows: Vec<CachedLine>,
     styles: Vec<Style>,
@@ -150,8 +149,7 @@ impl CachedLines {
             for span in line.spans {
                 self.text.push_str(&span.content);
                 let style = self.intern_style(span.style);
-                write_index(&mut self.spans, span.content.len());
-                write_index(&mut self.spans, style);
+                write_span(&mut self.spans, span.content.len(), style);
             }
             let style = self.intern_style(line.style);
             self.rows.push(CachedLine::new(
@@ -196,11 +194,9 @@ impl CachedLines {
         let mut cursor = 0;
         for row in &other.rows {
             while cursor < row.end() {
-                let len = read_index(&other.spans, &mut cursor);
-                let style = read_index(&other.spans, &mut cursor);
+                let (len, style) = read_span(&other.spans, &mut cursor);
                 let style = mapped(self, style);
-                write_index(&mut self.spans, len);
-                write_index(&mut self.spans, style);
+                write_span(&mut self.spans, len, style);
             }
             let style = mapped(self, row.style());
             self.rows.push(CachedLine::new(
@@ -227,8 +223,7 @@ impl CachedLines {
         }
         let mut cursor = span_end;
         while cursor < self.spans.len() {
-            let _len = read_index(&self.spans, &mut cursor);
-            let style = read_index(&self.spans, &mut cursor);
+            let (_, style) = read_span(&self.spans, &mut cursor);
             self.style_refs[style] -= 1;
         }
         self.text.truncate(text_end);
@@ -250,8 +245,7 @@ impl CachedLines {
             .map(|row| {
                 let mut spans = Vec::new();
                 while span_start < row.end() {
-                    let len = read_index(&self.spans, &mut span_start);
-                    let style = read_index(&self.spans, &mut span_start);
+                    let (len, style) = read_span(&self.spans, &mut span_start);
                     let end = text_start + len;
                     spans.push(Span::styled(
                         &self.text[text_start..end],
@@ -323,6 +317,35 @@ impl CachedLines {
             // the map at twice its usable capacity for unoccupied buckets.
             + self.style_ids.capacity() * (size_of::<(Style, usize)>() + 1) * 2
     }
+}
+
+/// With the high bit set, two bits hold a 1–4 byte token's length minus
+/// one and five its style id. Otherwise the byte is the length (127 escapes
+/// to a full varint) and a style varint follows, even for an empty span.
+fn write_span(bytes: &mut Vec<u8>, len: usize, style: usize) {
+    if (1..=4).contains(&len) && style < 32 {
+        bytes.push(0x80 | ((len - 1) << 5) as u8 | style as u8);
+    } else {
+        bytes.push(len.min(127) as u8);
+        if len >= 127 {
+            write_index(bytes, len);
+        }
+        write_index(bytes, style);
+    }
+}
+
+fn read_span(bytes: &[u8], cursor: &mut usize) -> (usize, usize) {
+    let tag = bytes[*cursor];
+    *cursor += 1;
+    if tag & 0x80 != 0 {
+        return (usize::from((tag >> 5) & 3) + 1, usize::from(tag & 31));
+    }
+    let len = if tag == 127 {
+        read_index(bytes, cursor)
+    } else {
+        usize::from(tag)
+    };
+    (len, read_index(bytes, cursor))
 }
 
 /// Unsigned base-128 encoding of an internally generated usize. No offset is
@@ -719,6 +742,42 @@ mod tests {
                         assert_eq!(restyled.alignment(), alignment);
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn short_tokens_use_one_byte_per_span_even_after_a_worker_splice() {
+        let line = Line::from(
+            (0..32)
+                .map(|i| Span::styled("let", Style::new().fg(Color::Indexed(i))))
+                .collect::<Vec<_>>(),
+        );
+        let mut chunk = CachedLines::default();
+        chunk.extend([line.clone()]);
+        assert_eq!(chunk.spans.len(), line.spans.len());
+
+        // The worker's first style is the destination's last, and vice versa.
+        let mut reversed = line.clone();
+        reversed.spans.reverse();
+        let mut cache = CachedLines::default();
+        cache.extend([reversed.clone()]);
+        cache.append(chunk);
+        assert_eq!(cache.spans.len(), 2 * line.spans.len());
+        assert_eq!(cache.range(0..2), [reversed, line]);
+        cache.truncate(0);
+        assert!(cache.styles.is_empty());
+    }
+
+    #[test]
+    fn span_tags_keep_both_numbers_at_every_encoding_boundary() {
+        let mut bytes = Vec::new();
+        let mut cursor = 0;
+        for len in [0, 1, 2, 3, 4, 5, 126, 127, 128, 16_384, usize::MAX] {
+            for style in [0, 1, 31, 32, 127, 128, usize::MAX] {
+                write_span(&mut bytes, len, style);
+                assert_eq!(read_span(&bytes, &mut cursor), (len, style));
+                assert_eq!(cursor, bytes.len());
             }
         }
     }
