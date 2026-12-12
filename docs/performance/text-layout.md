@@ -172,11 +172,14 @@ outside `.text.idle` even though their reported names were listed.
 **The fallback** is `layout/idle-functions-legacy.txt`. Cargo's environment
 flags can replace the checkout's flags, and a package built from another
 working directory may not read them. `build.rs` uses the flags Cargo actually
-passed, not the presence of the config file, to choose the list. Legacy Rust
-names end in `17h{16 hex}E`; only that hash distinguishes instances, and it
-changes with the crate version. Keep the old path-and-wildcard layout for
-these builds and for the precompiled standard library in a v0 build. Neither
-layout changes which code is linked or when anything runs.
+passed, not the presence of the config file, to choose the list. Both
+`-Csymbol-mangling-version=v0` and `--codegen=symbol-mangling-version=v0`
+select the v0 list, whether joined or split. The last mangling option wins.
+Legacy Rust names end in `17h{16 hex}E`; only that hash distinguishes
+instances, and it changes with the crate version. Keep the old
+path-and-wildcard layout for these builds and for the precompiled standard
+library in a v0 build. Neither layout changes which code is linked or when
+anything runs.
 
 **The list is in groups, and a group is one run of code.** A linker places
 the sections one input statement matches together, so each `[group]` of the

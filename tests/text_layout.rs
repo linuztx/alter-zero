@@ -18,8 +18,14 @@ fn the_layout_follows_cargos_actual_flags() {
     let v0 = "layout/idle-functions.txt";
     let legacy = "layout/idle-functions-legacy.txt";
     let flag = "-Csymbol-mangling-version=v0";
-    assert_eq!(script::profile_path(flag), v0);
-    assert_eq!(script::profile_path("-C\x1fsymbol-mangling-version=v0"), v0);
+    for flags in [
+        flag,
+        "-C\x1fsymbol-mangling-version=v0",
+        "--codegen=symbol-mangling-version=v0",
+        "--codegen\x1fsymbol-mangling-version=v0",
+    ] {
+        assert_eq!(script::profile_path(flags), v0, "{flags:?}");
+    }
     assert_eq!(script::profile_path(""), legacy);
     assert_eq!(script::profile_path("--cap-lints=warn"), legacy);
     assert_eq!(

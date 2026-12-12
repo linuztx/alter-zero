@@ -20,11 +20,12 @@ pub const SECTION: &str = ".text.idle";
 
 /// Cargo's environment flags replace the checkout's Linux rustflags, and
 /// builds outside the checkout may not read its config at all. Follow the
-/// last mangling option rustc sees, in joined or split `-C` form.
+/// last mangling option rustc sees, whether `-C` or `--codegen`, joined or split.
 #[must_use]
 pub fn profile_path(flags: &str) -> &'static str {
     let mangling = flags.split('\x1f').rev().find_map(|flag| {
         flag.strip_prefix("-C")
+            .or_else(|| flag.strip_prefix("--codegen="))
             .unwrap_or(flag)
             .strip_prefix("symbol-mangling-version=")
     });
