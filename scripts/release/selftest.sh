@@ -1039,6 +1039,9 @@ EOF
 			expect_contains "…saying what it needs" "$OUT" "--dir needs a directory"
 			expect_ok "release_server.py parses" python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$STEPS/release_server.py"
 			expect_ok "pty_run.py parses" python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$STEPS/pty_run.py"
+			# A command can close its side of the terminal and go on running:
+			# the deadline still stops it.
+			expect_eq "pty_run.py stops a command that closed its terminal, at the deadline" 124 "$(python3 "$STEPS/pty_run.py" --limit 1 100 30 "$T/closed.tty" sh -c 'exec </dev/null >/dev/null 2>&1; sleep 5' >/dev/null 2>&1; echo "$?")"
 		else
 			warn "no python3 — skipping the install.sh cases"
 		fi

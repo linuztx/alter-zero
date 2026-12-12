@@ -286,7 +286,8 @@ reach the screen. Each reports `stty -a` after it, so a run that leaves echo
 off fails. One
 more run has a stand-in turn canonical input off while the banner is live,
 as a shell taking the terminal back would, and the installer must leave it
-off.
+off. `pty_run.py` kills a command still running at its deadline (60 s,
+`--limit SECONDS`) even after it has closed the terminal.
 
 ## Limits
 
