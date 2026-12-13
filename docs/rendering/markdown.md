@@ -719,15 +719,20 @@ single-line reply must stream in linear time (the `commit` amortizer +
 `preview` of a huge code line must stay inside a frame budget (the 4 KB
 highlight cap), and the amortizer must never hide rows from the screen — the
 commits it defers stay visible in the strip, which is what makes deferring
-them safe (`the_commit_amortizer_never_hides_rows_from_the_screen`). One
-**known linear bound** is pinned rather than engineered away
-(`the_strip_redraw_stays_inside_a_frame_on_a_huge_prose_line`): a huge
-*prose* line has no equivalent of the syntect cap, so each frame that lands
-on a new chunk re-renders it through `parse_inline`/`wrap_inline` — measured
-~6 ms per frame at 130 KB against the ~32 ms cadence. It cannot be cached
-incrementally in general, because a later emphasis marker restyles text
-already wrapped (the very reason `commit` withholds such a line), so the test
-fixes a ceiling that catches a regression into a visible freeze.
+them safe (`the_commit_amortizer_never_hides_rows_from_the_screen`). A huge
+*prose* line has no equivalent of the syntect cap: a new chunk re-renders the
+trailing line through `parse_inline`/`wrap_inline`, since a later emphasis
+marker can restyle text already wrapped. The stress test counts one source
+line render per new chunk and none on animation-only frames, regardless of
+runner scheduling. To measure actual cache-miss redraw time on a roughly
+130 KB line, run the offline probe:
+
+```sh
+cargo run --release --example perf_probe -- --huge-prose
+```
+
+It reports the average, 95th percentile and maximum rather than failing CI on
+one wall-clock outlier.
 
 `tests/live_openrouter.rs`'s
 `live_streamed_reply_render_is_prefix_stable_at_real_chunk_boundaries` and

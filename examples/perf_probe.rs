@@ -7,6 +7,7 @@
 //! OpenRouter stream when `OPENROUTER_API_KEY` is set.
 //!
 //! Run:  cargo run --release --example perf_probe
+//! Run only the offline prose preview: cargo run --release --example perf_probe -- --huge-prose
 
 use std::time::{Duration, Instant};
 
@@ -278,7 +279,36 @@ fn part_b() {
     }
 }
 
+/// Time cache misses for a single growing prose line, without a pass/fail
+/// threshold: wall-clock outliers also include scheduler delays.
+fn huge_prose_preview() {
+    let doc = "the quick brown fox jumps over the lazy dog and keeps going ".repeat(2200);
+    let mut render = StreamRender::new();
+    let mut samples = Vec::new();
+    for end in (512..doc.len()).step_by(512).chain([doc.len()]) {
+        let prefix = &doc[..end];
+        let _ = render.commit(prefix, 80);
+        let start = Instant::now();
+        std::hint::black_box(render.preview(prefix, 80, 8));
+        samples.push(start.elapsed());
+    }
+    samples.sort_unstable();
+    let total: Duration = samples.iter().sum();
+    let frames = u32::try_from(samples.len()).expect("frame count fits in u32");
+    println!(
+        "{}-byte prose line: {frames} frames, avg {:?}, p95 {:?}, max {:?}",
+        doc.len(),
+        total / frames,
+        samples[(samples.len() - 1) * 95 / 100],
+        samples.last().expect("at least one frame"),
+    );
+}
+
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--huge-prose") {
+        huge_prose_preview();
+        return;
+    }
     part_a();
     part_b();
 }

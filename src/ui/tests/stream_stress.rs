@@ -963,57 +963,26 @@ fn a_degenerate_terminal_width_is_survivable() {
 }
 
 #[test]
-fn the_strip_redraw_stays_inside_a_frame_on_a_huge_prose_line() {
-    // The other half of the huge-line story, which
-    // `huge_single_line_reply_stays_responsive` does not measure: that test
-    // drives only `commit`, whose evaluation is amortized. The draw tick also
-    // calls `preview`, and its memo key carries the tail length — so every
-    // frame that lands on a new chunk re-renders the whole trailing line.
-    //
-    // A huge **prose** line is the worst case: the 4 KB syntect cap bounds a
-    // code line, but prose goes through `parse_inline`/`wrap_inline` over the
-    // whole line, and that is O(line) with no cap. It cannot be cached
-    // incrementally in general — an emphasis marker arriving later restyles
-    // text already wrapped, which is exactly why `commit` withholds such a
-    // line — so this is a **known linear bound**, pinned here rather than
-    // engineered away: a 130 KB single-line reply costs a few ms per frame
-    // against the ~32 ms animation cadence, and the ceilings below catch a
-    // regression that would turn that into a visible freeze.
-    let word = "the quick brown fox jumps over the lazy dog and keeps going ";
-    let doc: String = word.repeat(2200); // ~130 KB, one prose line
-    assert!(doc.len() > 120_000, "the fixture is huge: {}", doc.len());
-    let width = 80u16;
+fn a_huge_prose_line_is_rendered_once_per_new_chunk_not_per_frame() {
+    use crate::ui::assistant::fed_lines;
+
+    // A later emphasis marker can restyle an earlier row, so a new chunk
+    // needs a fresh render of this unbroken tail. Animation-only frames
+    // must reuse it rather than feeding the whole line again.
+    let doc = "the quick brown fox jumps over the lazy dog and keeps going ".repeat(2200);
+    let width = 80;
     let mut render = StreamRender::new();
-    let mut end = 0usize;
-    let mut frames = 0u32;
-    let mut total = std::time::Duration::ZERO;
-    let mut worst = std::time::Duration::ZERO;
-    while end < doc.len() {
-        end = (end + 512).min(doc.len());
-        while !doc.is_char_boundary(end) {
-            end += 1;
-        }
+    for end in (512..doc.len()).step_by(512).chain([doc.len()]) {
         let prefix = &doc[..end];
         let _ = render.commit(prefix, width);
-        let t = std::time::Instant::now();
-        let _ = render.preview(prefix, width, 8);
-        let d = t.elapsed();
-        total += d;
-        worst = worst.max(d);
-        frames += 1;
+        let before = fed_lines();
+        let rows = render.preview(prefix, width, 8);
+        assert_eq!(fed_lines() - before, 1, "new chunk at byte {end}");
+        for _ in 0..3 {
+            assert_eq!(render.preview(prefix, width, 8), rows);
+        }
+        assert_eq!(fed_lines() - before, 1, "idle frames at byte {end}");
     }
-    let avg = total / frames.max(1);
-    println!("huge prose line: {frames} frames, avg {avg:?}, worst {worst:?}");
-    assert!(
-        avg < std::time::Duration::from_millis(25),
-        "the average strip redraw on a 130 KB prose line is {avg:?} — the \
-         per-frame preview has regressed badly"
-    );
-    assert!(
-        worst < std::time::Duration::from_millis(60),
-        "a single strip redraw took {worst:?} — the draw tick would visibly \
-         stall the status animation"
-    );
 }
 
 // ===== The agent session view's frontier (docs/agents/agent-view-streaming.md) =====
