@@ -45,6 +45,34 @@ session it recorded, which the other does not reach; `--wrap` runs the
 binary under a prefix command and `--massif-snapshots DIR` takes a massif
 snapshot per stage through `vgdb`.
 
+## Idle RAM across configured coding harnesses
+
+Measured in this repository on 2026-12-13 (Linux 7.3.6-17-omarchy x86_64,
+tmux 3.8), before sending a message:
+
+| Harness | Command | Version | PSS (MiB) | RSS (MiB) |
+| --- | --- | --- | ---: | ---: |
+| Alter Zero | `az` | 0.23.0 | 6.03 | 12.45 |
+| Claude Code | `claude` | 2.1.345 | 184.27 | 187.62 |
+| Codex CLI | `codex` | 0.177.1 | 260.80 | 271.06 |
+| OpenCode | `opencode` | 2.5.1 | 150.04 | 171.79 |
+
+Run `python3 scripts/idle_mem.py` from a trusted checkout on Linux with
+Python 3, tmux, procps and all four commands on `PATH`. First finish login,
+trust and onboarding for each CLI in that directory. This uses your normal
+profiles: startup can contact services and run configured hooks. The probe
+sends no input. It checks for an English prompt before and during sampling;
+if a prompt changes or a dialog blocks it, inspect startup manually.
+
+Each of three rounds launches the tools one at a time in fresh 120×36 tmux
+panes. After the prompt appears, wait eight seconds, then take five samples
+one second apart. Report the median of the three per-launch medians for
+each metric. Sum `/proc/<pid>/smaps_rollup` over the pane process and its
+live descendants, including launchers and helpers but not tmux or external
+servers. PSS divides shared pages among their users; RSS counts them in
+full for each process. Other running instances can therefore lower PSS.
+This compares configured sessions, not clean installs or peak memory.
+
 ## What was wrong
 
 `llm::models::parse_models` deserialized the response into

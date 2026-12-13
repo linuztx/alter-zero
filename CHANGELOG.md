@@ -12,6 +12,11 @@ release heading when a version is cut.
 
 ## [Unreleased]
 
+### Added
+
+- A [Linux idle RAM benchmark](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses)
+  comparing configured Alter Zero, Claude Code, Codex CLI and OpenCode sessions.
+
 ## [0.23.0] - 2026-12-13
 
 ### Added
