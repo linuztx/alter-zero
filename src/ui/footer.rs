@@ -383,7 +383,21 @@ pub fn footer_model_line(app: &App, width: u16) -> Line<'static> {
     // gauge's form is chosen in, and the names behind it take any cut.
     let mut left = vec![Span::styled(FOOTER_MODEL_MARK, model_style), Span::raw(" ")];
     let mark_cols = spans_cols(&left);
-    let (form, budget) = pin(mark_cols + spans_cols(&chain), forms, width);
+    let used = mark_cols + spans_cols(&chain);
+    let (form, budget) = pin(used, forms, width);
+    // Never choose a smaller gauge or truncate a name to advertise a key.
+    if app.agent_center_available()
+        && !app.background_focused()
+        && used + cols(FOOTER_SEPARATOR) + cols(AGENT_CENTER_KEY) + cols(AGENT_CENTER_HINT)
+            <= budget
+    {
+        chain.push(Span::styled(FOOTER_SEPARATOR, dim));
+        chain.push(Span::styled(
+            AGENT_CENTER_KEY,
+            Style::new().fg(menu_selected_color()),
+        ));
+        chain.push(Span::styled(AGENT_CENTER_HINT, dim));
+    }
     left.extend(cut_chain(chain, budget.saturating_sub(mark_cols)));
     seat(left, form, width)
 }

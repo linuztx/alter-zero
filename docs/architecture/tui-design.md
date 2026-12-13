@@ -70,7 +70,9 @@ never repainted; only the live region at the bottom is redrawn.
   the box is reserved below it, so the box and caret never move.
 - A modal (the permission prompt, the ask modal) replaces the whole region,
   never the cells that raised it. The pagers — Ctrl+O, Ctrl+D, `/resume`,
-  `/diff`, `/agents` — take the alternate screen.
+  `/diff`, `/agents` — take the alternate screen. On an empty composer,
+  `← for agents` uses only spare space on the model row; it never displaces
+  the context gauge, the shell count or the name.
 - A new strip element or band joins exactly one shared sum (`ui::hang_rows`,
   `ui::menu_rows`, `live::strip_lines`), counted by the builder that paints
   it, so reserved and painted rows agree; the box keeps `LIVE_MIN_HEIGHT` and

@@ -499,7 +499,7 @@ fn render_live_paints_the_footer_on_the_last_rows() {
     render_live(buf.area, &mut buf, &app);
     assert_eq!(
         row(&buf, h - 2, 60).trim_end(),
-        "  ◆ dummy_model_name",
+        "  ◆ dummy_model_name · ← for agents",
         "the model row right under the box, inset two columns"
     );
     assert_eq!(

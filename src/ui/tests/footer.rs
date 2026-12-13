@@ -503,7 +503,10 @@ fn the_footer_omits_the_gauge_without_a_window() {
     let mut app = App::new();
     app.set_session_info("some-model", "~/x");
     let text = plain(&footer_model_line(&app, 120));
-    assert_eq!(text, "  ◆ some-model", "no window, no gauge: {text:?}");
+    assert_eq!(
+        text, "  ◆ some-model · ← for agents",
+        "no window, no gauge: {text:?}"
+    );
 }
 
 #[test]
@@ -697,14 +700,14 @@ fn an_agent_pinned_to_another_model_names_it_in_its_views_footer() {
         "the pinned model wears the model colour"
     );
     let view = plain(&view_line);
-    assert_eq!(view, "  ◆ deepseek-v3.2", "{view}");
+    assert_eq!(view, "  ◆ deepseek-v3.2 · ← for agents", "{view}");
     assert!(
         !view.contains("medium"),
         "no mode beside a pinned model: {view}"
     );
     app.set_agent_model(None);
     let inherit = plain(&footer_model_line(&app, 120));
-    assert_eq!(inherit, "  ◆ kimi-k3 medium", "{inherit}");
+    assert_eq!(inherit, "  ◆ kimi-k3 medium · ← for agents", "{inherit}");
     // The workspace row is the session's whoever is on screen: an agent
     // works in the session's checkout.
     assert_eq!(plain(&footer_workspace_line(&app, 120)), "  ▸ ~");
@@ -1070,7 +1073,7 @@ fn an_occupant_takes_the_model_row_and_leaves_the_workspace_row() {
 fn the_footer_names_the_model_in_the_accent_and_the_cwd_in_the_link_blue() {
     let app = with_session();
     let line = footer_model_line(&app, 60);
-    assert_eq!(plain(&line), "  ◆ dummy_model_name");
+    assert_eq!(plain(&line), "  ◆ dummy_model_name · ← for agents");
     // codex's status line with theme colours on: the model in the accent;
     // the directory's name in the link blue, not codex's green, which says
     // how something ended; each behind its row's mark in the same colour,
@@ -1111,7 +1114,7 @@ fn each_footer_row_leads_with_its_mark_in_its_first_names_colour() {
     app.set_git_branch(Some("main".to_string()));
     app.set_permission_mode(Some(crate::permission::PermissionMode::Auto));
     let model = footer_model_line(&app, 60);
-    assert_eq!(plain(&model), "  ◆ dummy_model_name");
+    assert_eq!(plain(&model), "  ◆ dummy_model_name · ← for agents");
     let workspace = footer_workspace_line(&app, 60);
     let text = plain(&workspace);
     assert!(text.starts_with("  ▸ ~/alter-zero ⎇ main "), "{text:?}");
@@ -1174,7 +1177,7 @@ fn the_model_row_shows_the_thinking_mode_beside_the_model() {
         ThinkingMode::Effort(ReasoningEffort::Medium),
     )));
     let line = footer_model_line(&app, 60);
-    assert_eq!(plain(&line), "  ◆ dummy_model_name medium");
+    assert_eq!(plain(&line), "  ◆ dummy_model_name medium · ← for agents");
     // The mode wears the status line's thinking colour, so the effort and
     // the `Thinking for` clause it buys read as one fact.
     let mode = line
@@ -1194,7 +1197,7 @@ fn the_model_row_shows_the_thinking_mode_beside_the_model() {
     app.thinking.as_mut().unwrap().mode = ThinkingMode::Off;
     assert_eq!(
         plain(&footer_model_line(&app, 60)),
-        "  ◆ dummy_model_name off"
+        "  ◆ dummy_model_name off · ← for agents"
     );
 }
 
@@ -1255,7 +1258,7 @@ fn the_footer_stays_while_a_turn_streams() {
     render_live(buf.area, &mut buf, &app);
     assert_eq!(
         row(&buf, h - 2, 60).trim_end(),
-        "  ◆ dummy_model_name",
+        "  ◆ dummy_model_name · ← for agents",
         "the footer is ambient — present mid-turn too"
     );
     assert_eq!(
@@ -1514,18 +1517,27 @@ fn backtrack_hint_line_names_the_second_esc() {
 fn the_model_row_appends_the_running_shell_count() {
     let mut app = App::new();
     app.set_session_info("kimi-k2", "~/repo");
-    assert_eq!(plain(&footer_model_line(&app, 80)), "  ◆ kimi-k2");
+    assert_eq!(
+        plain(&footer_model_line(&app, 80)),
+        "  ◆ kimi-k2 · ← for agents"
+    );
     app.bg_started("bash_1", "ping x.com", None, true, None);
-    assert_eq!(plain(&footer_model_line(&app, 80)), "  ◆ kimi-k2 · 1 shell");
+    assert_eq!(
+        plain(&footer_model_line(&app, 80)),
+        "  ◆ kimi-k2 · 1 shell · ← for agents"
+    );
     app.bg_started("bash_2", "ping y.com", None, true, None);
     assert_eq!(
         plain(&footer_model_line(&app, 80)),
-        "  ◆ kimi-k2 · 2 shells"
+        "  ◆ kimi-k2 · 2 shells · ← for agents"
     );
     // The count sits with the model, ahead of a gauge pinned right.
     app.set_context_window(Some(100_000));
     let text = plain(&footer_model_line(&app, 80));
-    assert!(text.starts_with("  ◆ kimi-k2 · 2 shells  "), "{text}");
+    assert!(
+        text.starts_with("  ◆ kimi-k2 · 2 shells · ← for agents  "),
+        "{text}"
+    );
     assert!(text.ends_with(" 0/100k (0%)"), "{text}");
 }
 
@@ -1671,12 +1683,15 @@ fn the_model_row_shows_the_speed_tier_beside_the_thinking_mode() {
     app.set_speed(SpeedState::new(vec![fast], None));
     assert_eq!(
         plain(&footer_model_line(&app, 60)),
-        "  ◆ dummy_model_name medium",
+        "  ◆ dummy_model_name medium · ← for agents",
         "standard: no tier word"
     );
     app.speed.as_mut().unwrap().toggle("priority");
     let line = footer_model_line(&app, 60);
-    assert_eq!(plain(&line), "  ◆ dummy_model_name medium fast");
+    assert_eq!(
+        plain(&line),
+        "  ◆ dummy_model_name medium fast · ← for agents"
+    );
     // Both qualifiers — what Ctrl+T and the tier's command turn — wear one
     // colour beside the model's.
     for word in [" medium", " fast"] {
@@ -1691,7 +1706,7 @@ fn the_model_row_shows_the_speed_tier_beside_the_thinking_mode() {
     app.set_thinking(None);
     assert_eq!(
         plain(&footer_model_line(&app, 60)),
-        "  ◆ dummy_model_name fast"
+        "  ◆ dummy_model_name fast · ← for agents"
     );
     // Whatever tier a record lists wears its own name there — the word is
     // the selection's label, so a new tier needs nothing of the footer.
@@ -1705,6 +1720,27 @@ fn the_model_row_shows_the_speed_tier_beside_the_thinking_mode() {
     ));
     assert_eq!(
         plain(&footer_model_line(&app, 60)),
-        "  ◆ dummy_model_name ultrafast"
+        "  ◆ dummy_model_name ultrafast · ← for agents"
     );
+}
+
+#[test]
+fn left_for_agents_uses_only_room_to_spare_and_yields_to_editing() {
+    let mut app = gauged("some-model", 18_000, 300_000);
+    let line = |app: &App, w| plain(&footer_model_line(app, w));
+    let full = line(&app, 100);
+    assert!(full.contains(" · ← for agents"), "{full}");
+    assert!(full.ends_with("18k/300k (6%)"));
+    let tight = line(&app, 40);
+    assert!(!tight.contains('←'));
+    app.input.set_text(" ");
+    assert!(!line(&app, 100).contains('←'));
+    assert_eq!(
+        line(&app, 40),
+        tight,
+        "a hint never shrinks the model or gauge"
+    );
+    app.input.clear();
+    app.shell_mode = true;
+    assert!(!line(&app, 100).contains('←'));
 }

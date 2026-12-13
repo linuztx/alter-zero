@@ -7,7 +7,7 @@
 # git branch checked out there, the permission mode pinned under the gauge.
 # In order:
 #   1. at startup, in a checkout on `main`, under a forced window: right under
-#      the box's bottom rule the model row leads with `◆` and ends on a hollow
+#      the box's bottom rule the model row carries `← for agents` and ends on a hollow
 #      bar and `0/100k (0%)`, and the workspace row under it reads
 #      `▸ ~/repo ⎇ main` with the mode last;
 #   2. a `!git checkout -b` moves the branch, and the row follows as the
@@ -25,7 +25,7 @@ S192="${S}_footerrows"
 W192="$(work_dir repo)"
 git -C "$W192" init -q
 git -C "$W192" symbolic-ref HEAD refs/heads/main
-F192_MODEL='^  ◆ dummy_model_name +▱▱▱▱▱▱▱▱ 0/100k \(0%\)$'
+F192_MODEL='^  ◆ dummy_model_name · ← for agents +▱▱▱▱▱▱▱▱ 0/100k \(0%\)$'
 
 launch -c "$W192" "$S192" 100 24 "env ALTER_ZERO_CONTEXT_WINDOW=100000 $APP_ABS"
 
@@ -52,6 +52,6 @@ f192_detached="$(wait_summaries 20 "$S192" 1)" || fail "the turn never settled"
 dump "after a turn on a detached HEAD" "$f192_detached"
 expect_has "$f192_detached" -E '^  ▸ ~/repo +⏵⏵ manual$' "a detached HEAD still shows a branch, or a dangling mark"
 expect_lacks "$f192_detached" -F "⎇" "the mark stayed with no branch after it"
-expect_has "$f192_detached" -E '^  ◆ dummy_model_name +▰▱▱▱▱▱▱▱ [0-9.]+k?/100k \((<1|[0-9]+)%\)$' "the turn's context did not fill the gauge's first cell"
+expect_has "$f192_detached" -E '^  ◆ dummy_model_name · ← for agents +▰▱▱▱▱▱▱▱ [0-9.]+k?/100k \((<1|[0-9]+)%\)$' "the turn's context did not fill the gauge's first cell"
 
 tmux kill-session -t "$S192" 2>/dev/null

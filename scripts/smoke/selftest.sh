@@ -151,5 +151,14 @@ else
 		"$(smoke_selected "$PHASE"; echo $?)"
 fi
 
+section "the footer's model chain"
+model_re="$(footer_model_re 'stub-model high')"
+expect_eq "a hint after the chain is not another model mode" 0 \
+	"$(has '  ◆ stub-model high · ← for agents    1%' -E "$model_re"; echo $?)"
+expect_eq "a narrow footer can omit the hint" 0 \
+	"$(has '  ◆ stub-model high' -E "$model_re"; echo $?)"
+expect_eq "an extra speed tier is still part of the chain" 1 \
+	"$(has '  ◆ stub-model high fast · ← for agents' -E "$model_re"; echo $?)"
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAILED"
 [ "$FAILED" -eq 0 ]

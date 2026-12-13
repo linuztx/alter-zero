@@ -21,7 +21,7 @@ user can **enter a subagent's own inline session and chat with it**.
 ──────────────────────────────────────────────────────────────
 ❯
 ──────────────────────────────────────────────────────────────
-  ◆ kimi-k3 medium                      ▰▱▱▱▱▱▱▱ 1.8k/1M (<1%)
+  ◆ kimi-k3 medium · ← for agents       ▰▱▱▱▱▱▱▱ 1.8k/1M (<1%)
   ▸ ~/repo ⎇ main                                      ⏵⏵ auto
 
   ● main

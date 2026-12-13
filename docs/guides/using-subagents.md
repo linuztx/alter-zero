@@ -56,7 +56,8 @@ hint `ctrl+b to run in background` appears after three seconds.
 ## Agent command center
 
 Press **←** on an empty composer or run `/agents` (`/ag`), even while the
-agent works or before the first subagent starts.
+agent works or before the first subagent starts. The footer shows
+`← for agents` when the model row has room.
 
 The full-screen list starts on **All**, with your current chat selected.
 Press **Tab** for **Needs you**: unanswered questions, active or queued

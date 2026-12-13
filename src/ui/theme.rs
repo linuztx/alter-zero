@@ -3550,6 +3550,9 @@ pub(super) const FOOTER_INDENT: &str = "  ";
 
 /// Separator between the footer's segments (codex's dim ` · `).
 pub(super) const FOOTER_SEPARATOR: &str = " · ";
+/// The empty composer's invitation, only in spare room (`docs/agents/agent-center.md`).
+pub(super) const AGENT_CENTER_KEY: &str = "←";
+pub(super) const AGENT_CENTER_HINT: &str = " for agents";
 
 /// Between the cwd and the branch checked out there — `~/repo ⎇ main`. The
 /// `⎇` (alternative key) is the prompts' and editors' branch mark, and on

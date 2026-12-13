@@ -153,6 +153,10 @@ tell them apart before a name is read, as ` ⎇ ` says a branch follows and
   wearing whatever name the model's listing gave the tier its command
   selected (`/fast`, `/ultrafast`, `docs/llm/fast-mode.md`); standard shows
   nothing.
+- **`← for agents`** (`docs/agents/agent-center.md`) follows the last fact
+  on an empty composer, with the arrow in the accent. Choose the gauge and
+  fit the names and shells first; add the whole hint only if there is room
+  left. A shell highlight or any draft hides it. No extra row is reserved.
 - The running **background shell** count, ` · 1 shell` (`docs/tools/background.md`),
   is the row's one **focusable** segment: ↓ from an idle composer lights it
   on the palette cyan (`footer_focus_bg()`/`footer_focus_fg()`) and Enter
