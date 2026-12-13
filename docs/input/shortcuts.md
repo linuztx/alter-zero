@@ -238,7 +238,10 @@ backtrack to.
   want to spend. The startup banner names the key instead, once, at launch:
   its hint row is three of this band's entries in its terse wording and
   dress, `/ commands  @ files  ? shortcuts` (`docs/screen/header.md`). The band
-  itself is the documentation once found.
+  itself is the documentation once found. Codex's line also opens with
+  `← for agents` while there are agents to show; ours is pinned to the agent
+  roster's `● main` row, which is on screen only while there are agents
+  (`docs/agents/command-center.md`).
 - **No paste-burst guard**: our `paste::PasteBurst` lives at the I/O boundary
   and only times redraws — the pure `App` can't see it. A non-bracketed paste
   beginning with `?` into an empty composer briefly toggles the band (the

@@ -295,6 +295,23 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
             term_height,
         ));
     }
+    if let Some(center) = &app.agent_center {
+        // The agent command center ticks between keystrokes — its ages
+        // advance, its agents' statuses and activity move as they work — so,
+        // like the `/spinner` picker, it signs **where the user is on it**
+        // (its tab and highlighted row) rather than its rows. Its ladder
+        // ends on its title alone, so it fits every terminal and never has
+        // rows to flow; the arm is what keeps the strip above it squeezed
+        // under the page rather than flowed as though the composer were
+        // there (`docs/agents/command-center.md`).
+        let mut hasher = DefaultHasher::new();
+        center.hash(&mut hasher);
+        return Some(FlowPage {
+            lines: super::agent_center_view::agent_center_view_lines(app, width, term_height),
+            sign: FlowSign::Frozen(hasher.finish()),
+            painted: term_height.max(1),
+        });
+    }
     if app.effort_picker.is_some() {
         // The `/effort` slider is still — it changes on a keystroke, or
         // when the capability probe's answer replaces its ladder — and

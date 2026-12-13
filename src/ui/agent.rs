@@ -673,11 +673,28 @@ pub fn agent_list_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     if main_viewed {
         main_style = main_style.add_modifier(Modifier::BOLD);
     }
-    lines.push(Line::from(vec![
+    let mut main_row = vec![
         Span::styled(marker.to_string(), Style::new().fg(menu_selected_color())),
         Span::styled(bullet.to_string(), main_style),
         Span::styled(AGENT_MAIN_LABEL.to_string(), main_style),
-    ]));
+    ];
+    // `← for agents`, pinned right while `←` would open the command center
+    // (docs/agents/command-center.md) — dropped whole when it doesn't fit.
+    let (key, words) = AGENT_CENTER_ROSTER_HINT;
+    let used = cols(marker) + cols(bullet) + cols(AGENT_MAIN_LABEL);
+    let hint = cols(key) + cols(words);
+    if app.agent_center_openable() && used + AGENT_CENTER_ROSTER_HINT_GAP + hint <= width as usize {
+        main_row.push(Span::raw(" ".repeat(width as usize - used - hint)));
+        main_row.push(Span::styled(
+            key.to_string(),
+            Style::new().fg(shortcuts_key_color()),
+        ));
+        main_row.push(Span::styled(
+            words.to_string(),
+            Style::new().fg(footer_color()),
+        ));
+    }
+    lines.push(Line::from(main_row));
     for (i, run) in agents.iter().enumerate() {
         let selected = selection == Some(i + 1);
         let viewed = app.agent_view.as_deref() == Some(run.id.as_str());

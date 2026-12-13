@@ -25,6 +25,7 @@ context.
 | `/effort` | Choose how much the model thinks |
 | `/fork` | Continue in a copy of the conversation, the original kept |
 | `/worktree` | Work in a separate git worktree of the repository |
+| `/agents` | Open the agent command center: the conversation and its subagents, to switch between them |
 | `/diff` | Review the git changes in a full-screen viewer |
 | `/login` | Sign in, add an API key, or connect a local model |
 | `/settings` | Open the settings menu |
@@ -62,6 +63,7 @@ that starts with `!` runs a shell command.
 | Shift+Tab | Cycle the permission mode |
 | Ctrl+B | Move a running command or agent to the background |
 | ↓ in an empty composer | Manage background shells and agents |
+| ← in an empty composer | Open the agent command center, once the conversation has subagents |
 | Ctrl+V | Paste an image |
 | ? in an empty composer | List the shortcuts |
 | Ctrl+C | Clear the draft; on an empty composer, quit |

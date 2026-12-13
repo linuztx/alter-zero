@@ -135,6 +135,11 @@ pub enum CommandEffect {
     /// and a [`WORKTREE_BACKGROUND_NOTICE`] one while a background shell or
     /// subagent runs. See `docs/sessions/worktree.md`.
     Worktree,
+    /// Open the agent command center: the conversation and every agent it
+    /// started, to switch the screen to any of them (`/agents`, codex's).
+    /// Rejected with an [`AGENT_CENTER_EMPTY_NOTICE`] toast when there is no
+    /// agent to list. See `docs/agents/command-center.md`.
+    Agents,
     /// Review the working tree and index in a full-screen Git diff viewer.
     Diff,
     /// Open the inline `/model` picker. Works **mid-turn** — it only replaces the
@@ -355,6 +360,13 @@ pub const COMMANDS: &[SlashCommand] = &[
         "worktree",
         "Work in a separate git worktree of this repository",
         CommandEffect::Worktree,
+    ),
+    // After /worktree, so `/a` and Enter still reach /archive, listed first
+    // (docs/agents/command-center.md).
+    SlashCommand::builtin(
+        "agents",
+        "Open the agent command center",
+        CommandEffect::Agents,
     ),
     SlashCommand::builtin("diff", "Review Git changes", CommandEffect::Diff),
     SlashCommand::builtin(
@@ -658,6 +670,16 @@ impl App {
                 match self.worktree_refusal() {
                     Some(notice) => Action::Toast(notice.to_string()),
                     None => self.open_worktree_page(),
+                }
+            }
+            CommandEffect::Agents => {
+                // Works mid-turn, as every page does: it only replaces the
+                // composer (docs/agents/command-center.md).
+                if self.has_center_agents() {
+                    self.open_agent_center();
+                    Action::OpenAgentCenter
+                } else {
+                    Action::Toast(AGENT_CENTER_EMPTY_NOTICE.to_string())
                 }
             }
             CommandEffect::Model => {

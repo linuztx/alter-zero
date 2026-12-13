@@ -151,6 +151,11 @@ impl App {
         if self.view == View::Conversation && self.background_view.is_some() {
             return self.on_key_background(key);
         }
+        // …and the agent command center, the ↓ manager's sibling. See
+        // `docs/agents/command-center.md`.
+        if self.view == View::Conversation && self.agent_center.is_some() {
+            return self.on_key_agent_center(key);
+        }
         // A lit footer shell indicator (↓ pressed, the band not open yet)
         // claims a handful of keys first — Enter opens the band, Esc/↑/Ctrl+C
         // dismiss the highlight — and lets every other key through after
@@ -558,6 +563,13 @@ impl App {
             {
                 self.input.move_word_right();
                 Action::None
+            }
+            // `←` on an empty composer opens the agent command center
+            // (codex's door); with a draft, a modifier or no agent to list it
+            // moves the caret as ever. See docs/agents/command-center.md.
+            KeyCode::Left if key.modifiers.is_empty() && self.agent_center_openable() => {
+                self.open_agent_center();
+                Action::OpenAgentCenter
             }
             KeyCode::Left => {
                 self.input.move_left();

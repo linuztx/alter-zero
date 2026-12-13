@@ -24,7 +24,7 @@ user can **enter a subagent's own inline session and chat with it**.
   ◆ kimi-k3 medium                      ▰▱▱▱▱▱▱▱ 1.8k/1M (<1%)
   ▸ ~/repo ⎇ main                                      ⏵⏵ auto
 
-  ● main
+  ● main                                                ← for agents
   ◯ general-purpose  Fetch current weather and time in… 48s · ↓ 16.5k tokens
   ◯ general-purpose  Fetch current weather and time in… 48s · ↓ 15.9k tokens
 ```
@@ -194,7 +194,8 @@ again (`docs/agents/agent-tools.md` *A resume is news when it starts*).
   `background_focus` contract). The footer's model row swaps to the hint
   (`↑/↓ to select · Enter to view` on main, `Enter to view · x to stop` on a
   running agent, `x to clear` once it has settled) while the selection is
-  active; the workspace row stays under it.
+  active; the workspace row stays under it. `←` opens the agent command
+  center on the selected row (`docs/agents/command-center.md`).
 - `App::agent_selection_memory: Option<String>` — the **last picked** row, so
   the roster is a cursor rather than a menu that reopens at the top: ↓ lands
   on the remembered agent (`App::agent_selection_start`, consulted by both
@@ -419,7 +420,10 @@ again (`docs/agents/agent-tools.md` *A resume is news when it starts*).
   back to the composer. A finished agent's bullet turns green/red for the
   30s linger window — a user `x` is what turns it red, and the row stays
   there (with the hint's `x to clear`) until the second `x` or the 30s
-  sweep. The
+  sweep. While `←` would open the agent command center
+  (`App::agent_center_openable`), the main row pins `← for agents` to its
+  right in the keyed dialect, dropped when the row has no room for it
+  (`docs/agents/command-center.md`). The
   rows are a fifth `live_layout` area, so `live_height`, the cursor seat, and
   the overlays are untouched.
 

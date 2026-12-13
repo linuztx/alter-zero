@@ -294,7 +294,7 @@ an installer.
   a space/newline — a scrollable command **palette opens below the input box** (a
   third band in the live region). It lists a registry of `SlashCommand`s
   (`app::COMMANDS`: name + description + effect — currently `/clear`,
-  `/copy`, `/export`, `/diff`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/model`, `/effort`, `/fork`, `/worktree`, `/login`, `/settings`,
+  `/copy`, `/export`, `/diff`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/model`, `/effort`, `/fork`, `/worktree`, `/agents`, `/login`, `/settings`,
   `/theme`, `/mascot`, `/spinner`, `/hooks`, `/skills`, `/mcp`, `/plugins`, `/donate`, `/sponsor`, `/discord`, `/secrets`, and `/quit`),
   filtered by name-prefix as you type after the `/`; `/` alone matches everything.
   ↑/↓ move the highlight, and the list shows at most `MENU_MAX_COMMANDS` (5)
@@ -873,6 +873,18 @@ an installer.
   it from /resume` toast. A move that is refused or fails keeps the
   conversation on screen under an error toast. It lists right before
   `/resume`.
+- **The agent command center lists every session** (`docs/agents/command-center.md`).
+  ← on an empty composer, while the conversation has agents to list, or
+  `/agents` opens it in the composer's place: `main`, the roster's agents
+  and the ones the linger sweep retired, each row derived from the roster
+  when it is drawn (`App::agent_center_rows`), never a copy kept beside it,
+  under All, Working, Ready and Inactive tabs. Enter switches the screen as
+  the roster's Enter does (`Action::ViewAgent`, `Action::LeaveAgentView`) —
+  an inactive agent first rejoins the roster (`App::revive_agent`) — and `x`
+  stops through `Action::StopAgent` or hides a retired agent. It opens
+  mid-turn and over an agent's session view, and defers no commit of its
+  own (`Session::commits_allowed`): it sheds to every height instead of
+  flowing.
 - **One conversation, one alter-zero** (`docs/sessions/session-lock.md`,
   codex's writer lock). The process that records a conversation holds an OS
   lock on a hidden file beside its rollout (`tui::session_lock`). It takes

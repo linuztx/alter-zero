@@ -4007,6 +4007,81 @@ pub(super) const AGENT_HINT_AGENT: &[(&str, &str)] = &[("Enter", " to view"), ("
 pub(super) const AGENT_HINT_AGENT_DONE: &[(&str, &str)] =
     &[("Enter", " to view"), ("x", " to clear")];
 
+/// The `● main` row's pinned hint while `←` would open the agent command
+/// center (`docs/agents/command-center.md`): the key in the accent, its
+/// words dim — the keyed dialect, as the selection's hints are.
+pub(super) const AGENT_CENTER_ROSTER_HINT: (&str, &str) = ("←", " for agents");
+
+/// The fewest blank columns between `main` and its pinned hint.
+pub(super) const AGENT_CENTER_ROSTER_HINT_GAP: usize = 2;
+
+// --- The agent command center (docs/agents/command-center.md): a menu after
+// the ↓ manager's list (`background_view`) — running things to view and
+// stop, the `❯` on the highlighted row, the spoken hint — in `/worktree`'s
+// frame and shedding, with `/plugins`' tab strip (`model_view::chip_strip`).
+// The bullets are the roster's: `●` the session in view, `◯` the others,
+// green once done and red once failed or stopped. ---
+
+/// The page's title, codex's words.
+pub(super) const AGENT_CENTER_TITLE: &str = "Agent command center";
+
+/// The dim line under the title: what the page holds and what Enter does.
+pub(super) const AGENT_CENTER_BLURB: &str =
+    "The conversation and the agents it started. Enter switches to one.";
+
+/// The kind column of the main row — the roster's name for it.
+pub(super) const AGENT_CENTER_MAIN_KIND: &str = AGENT_MAIN_LABEL;
+
+/// The widest the kind column grows; a longer agent type is `…`-cut.
+pub(super) const AGENT_CENTER_KIND_MAX_COLS: usize = 20;
+
+/// The narrowest a row's title may get before the row sheds a column: the
+/// kind, then the time, then the status.
+pub(super) const AGENT_CENTER_TITLE_MIN_COLS: usize = 12;
+
+/// Blank columns between two of a row's columns.
+pub(super) const AGENT_CENTER_COLUMN_GAP: &str = "  ";
+
+/// The time column's width, right-aligned: `format_elapsed`'s widest
+/// reading under a hundred hours (`59m 59s`, `23h 59m`).
+pub(super) const AGENT_CENTER_TIME_COLS: usize = 7;
+
+/// The most rows the highlighted row's first detail wraps to before its
+/// `…`.
+pub(super) const AGENT_CENTER_DETAIL_ROWS: usize = 2;
+
+/// What names the agent at the head of the command center's facts row —
+/// `Agent a7k2m9x4q · 2 tool uses · 1.2k tokens` — the id the lead and the
+/// Ctrl+O cell know it by (`AGENT_ID_SEPARATOR`'s), said as what it is.
+pub(super) const AGENT_CENTER_ID_LABEL: &str = "Agent ";
+
+/// The detail under a stopped agent.
+pub(super) const AGENT_CENTER_STOPPED: &str = "Stopped before it finished";
+
+/// What an empty tab shows in the rows' place.
+pub(super) const AGENT_CENTER_NO_WORKING: &str = "No working agents";
+
+pub(super) const AGENT_CENTER_NO_READY: &str = "No ready agents";
+
+pub(super) const AGENT_CENTER_NO_INACTIVE: &str = "No inactive agents";
+
+/// The hint's clauses, the ↓ manager's words (`BG_LIST_HINTS`), joined by
+/// [`FOOTER_SEPARATOR`] in this order; a narrow terminal drops
+/// [`AGENT_CENTER_HINT_FILTER`], then [`AGENT_CENTER_HINT_MOVE`], then the
+/// `x` clause, then [`AGENT_CENTER_HINT_VIEW`], and keeps
+/// [`AGENT_CENTER_HINT_CLOSE`].
+pub(super) const AGENT_CENTER_HINT_MOVE: &str = "↑/↓ to select";
+
+pub(super) const AGENT_CENTER_HINT_VIEW: &str = "Enter to view";
+
+pub(super) const AGENT_CENTER_HINT_STOP: &str = "x to stop";
+
+pub(super) const AGENT_CENTER_HINT_CLEAR: &str = "x to clear";
+
+pub(super) const AGENT_CENTER_HINT_FILTER: &str = "Tab to filter";
+
+pub(super) const AGENT_CENTER_HINT_CLOSE: &str = "Esc to close";
+
 // --- the inline tool-permission prompt (docs/tools/permissions.md) ---
 
 /// The prompt's outer frame: a full-width rule above and below, in the input

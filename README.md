@@ -306,6 +306,7 @@ The essentials are always one keystroke away: `/` opens commands, and `?` in an 
 | `/effort` | Choose how much the model thinks: its levels on a slider, each one described, the model's default marked |
 | `/fork` | Continue in a copy of the current chat, the original kept to resume |
 | `/worktree` | Work in a separate git worktree: continue this chat or start a new one in a new checkout, or switch to or remove one |
+| `/agents` | Open the agent command center: the chat and every subagent it started, filtered by status, to switch between them (also ← on an empty composer) |
 | `/login` | Sign in, add an API key, or connect a local model |
 | `/settings` | Open the settings menu |
 | `/theme` | Choose the colour theme |

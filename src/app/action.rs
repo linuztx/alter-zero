@@ -453,6 +453,14 @@ pub enum Action {
     /// `/clear` does — or, if the file stays, keeps the conversation under
     /// an error toast. See `docs/sessions/archive.md`.
     ArchiveConversation,
+    /// The agent command center opened (`←` on an empty composer, `/agents`):
+    /// the pure open already happened — its rows derive from the roster —
+    /// so the loop just repaints. See `docs/agents/command-center.md`.
+    OpenAgentCenter,
+    /// The command center closed without switching the screen (Esc, Ctrl+C,
+    /// or Enter on the session already in view): [`App::agent_center`] is
+    /// already cleared; the loop repaints the collapsed region.
+    CloseAgentCenter,
     /// `/worktree` opened its page on `Reading the repository…`: the loop
     /// reads the repository's checkouts on a worker and answers through
     /// [`App::worktree_read`] under `round`. See `docs/sessions/worktree.md`.

@@ -26,6 +26,7 @@ use crate::textarea::TextArea;
 
 mod action;
 mod agent;
+mod agent_center;
 mod archive;
 mod ask;
 mod background;
@@ -81,6 +82,9 @@ pub use self::agent::{
     AGENT_STOPPED_OUTPUT, AgentGroup, AgentGroupEntry, AgentGroupLive, AgentNotice, AgentStop,
 };
 pub(crate) use self::agent::{file_tool_header, tool_header_text};
+pub use self::agent_center::{
+    AGENT_CENTER_EMPTY_NOTICE, AgentCenter, AgentCenterRow, AgentCenterStatus, AgentCenterTab,
+};
 pub use self::archive::{ARCHIVE_EMPTY_NOTICE, ARCHIVED_NOTICE, ArchiveChoice, ArchiveConfirm};
 pub use self::ask::{AskAnswerState, AskInput, AskPrompt, AskRow, ask_row_number, ask_rows};
 pub use self::background::{BackgroundNotice, BackgroundShell, BackgroundView, BgCompletion, Held};
@@ -1059,6 +1063,10 @@ pub struct App {
     /// agent's own conversation (the composer chats with it; Esc returns).
     /// See `docs/agents/agent-tool.md`.
     pub agent_view: Option<String>,
+    /// The agent command center (`←` on an empty composer, `/agents`):
+    /// `Some` while the page is open in the composer's place. See
+    /// `docs/agents/command-center.md`.
+    pub agent_center: Option<AgentCenter>,
     /// Background-agent completions held until the lead reads them —
     /// settled beside [`pending_bg`](Self::pending_bg) (same sites, same
     /// rules).
@@ -1539,6 +1547,7 @@ impl App {
         self.agent_selection = None;
         self.agent_selection_memory = None;
         self.agent_view = None;
+        self.agent_center = None;
         self.pending_agents.clear();
         // The blocked tool threads are reaped by the loop's Clear arm (their
         // cancel token trips); the prompt they were waiting on goes with them

@@ -483,6 +483,12 @@ fn the_transcript_expands_agent_groups_and_notices() {
     );
 }
 
+/// The `● main` row without the command center's pinned `← for agents`
+/// hint (tested on its own below).
+fn without_center_hint(row: &str) -> &str {
+    row.trim_end_matches("← for agents").trim_end()
+}
+
 #[test]
 fn the_footer_roster_lists_main_and_the_agents() {
     let mut app = App::new();
@@ -503,7 +509,7 @@ fn the_footer_roster_lists_main_and_the_agents() {
     assert_eq!(agent_list_rows(&app), 3, "blank + main + one agent");
     let texts: Vec<String> = agent_list_lines(&app, 100).iter().map(plain).collect();
     assert_eq!(texts[0], "");
-    assert_eq!(texts[1], "  ● main");
+    assert_eq!(without_center_hint(&texts[1]), "  ● main");
     assert!(
         texts[2].starts_with("  ◯ general-purpose  Fetch current weather and time in Warsaw"),
         "{}",
@@ -514,6 +520,40 @@ fn the_footer_roster_lists_main_and_the_agents() {
     let narrow: Vec<String> = agent_list_lines(&app, 46).iter().map(plain).collect();
     assert!(narrow[2].contains('…'), "{}", narrow[2]);
     assert!(narrow[2].ends_with(" 48s"), "{}", narrow[2]);
+}
+
+#[test]
+fn the_main_row_pins_left_for_agents_while_left_would_open_the_center() {
+    // The command center's door (docs/agents/command-center.md): the hint is
+    // there exactly when `←` would open the page — keyed, pinned right — and
+    // dropped whole when the row is too narrow for it.
+    use crate::ui::theme::{footer_color, shortcuts_key_color};
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_agent_group(false, &[spec("a1", "Count to ten", false)]);
+    let lines = agent_list_lines(&app, 60);
+    let main = plain(&lines[1]);
+    assert!(main.starts_with("  ● main"), "{main:?}");
+    assert!(main.ends_with("← for agents"), "{main:?}");
+    assert_eq!(cols(&main), 60, "pinned to the right edge");
+    let key = lines[1]
+        .spans
+        .iter()
+        .find(|span| span.content == "←")
+        .expect("the key span");
+    assert_eq!(key.style.fg, Some(shortcuts_key_color()));
+    let words = lines[1]
+        .spans
+        .iter()
+        .find(|span| span.content == " for agents")
+        .expect("the words span");
+    assert_eq!(words.style.fg, Some(footer_color()));
+    // Too narrow for it: dropped whole.
+    assert_eq!(plain(&agent_list_lines(&app, 20)[1]), "  ● main");
+    // A draft: `←` moves the caret, so the hint goes.
+    app.on_key(KeyEvent::new(KeyCode::Char('h'), KeyModifiers::NONE));
+    assert_eq!(plain(&agent_list_lines(&app, 60)[1]), "  ● main");
 }
 
 #[test]
@@ -586,7 +626,7 @@ fn the_roster_highlight_follows_the_viewed_session_and_the_marker_the_selection(
     // Main session in view: `● main` white-bold, the agent row a dim `◯`,
     // and — with no selection active — no `❯` anywhere.
     let texts: Vec<String> = agent_list_lines(&app, 100).iter().map(plain).collect();
-    assert_eq!(texts[1], "  ● main");
+    assert_eq!(without_center_hint(&texts[1]), "  ● main");
     assert!(texts[2].starts_with("  ◯ general-purpose"), "{}", texts[2]);
     assert!(
         !texts.iter().any(|t| t.contains('❯')),
@@ -596,7 +636,11 @@ fn the_roster_highlight_follows_the_viewed_session_and_the_marker_the_selection(
     app.open_agent_view("a1");
     let lines = agent_list_lines(&app, 100);
     let texts: Vec<String> = lines.iter().map(plain).collect();
-    assert_eq!(texts[1], "  ◯ main", "main loses the filled bullet");
+    assert_eq!(
+        without_center_hint(&texts[1]),
+        "  ◯ main",
+        "main loses the filled bullet"
+    );
     assert!(
         texts[2].starts_with("  ● general-purpose"),
         "the viewed agent gains it: {}",

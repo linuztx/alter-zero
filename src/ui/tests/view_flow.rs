@@ -692,3 +692,55 @@ fn a_streaming_writes_flow_holds_while_lines_arrive_and_re_signs_when_it_finishe
         "the flip from tail to head replaces every row, so it re-signs"
     );
 }
+
+/// [`streaming_bash_app`] after the turn launched a background agent — the
+/// agent command center has a row to list (`docs/agents/command-center.md`).
+fn streaming_bash_app_with_an_agent() -> App {
+    let mut app = streaming_bash_app();
+    let spec = crate::stream::AgentSpec {
+        id: "a1".to_string(),
+        description: "Fetch the weather".to_string(),
+        agent_type: crate::agents::GENERAL_PURPOSE.to_string(),
+        prompt: "Fetch the weather".to_string(),
+        background: true,
+        call_id: None,
+        arguments: None,
+    };
+    app.start_agent_group(true, std::slice::from_ref(&spec));
+    app.finish_agent_group(
+        true,
+        &[crate::stream::AgentCallDone {
+            id: "a1".into(),
+            output: "launched".into(),
+            ok: true,
+        }],
+    );
+    app.start_tool("Bash", "ping google.com -c 100 -4", None);
+    for i in 1..=20 {
+        app.push_tool_output(&format!("64 bytes from 1e100.net: icmp_seq={i}\n"));
+    }
+    app
+}
+
+#[test]
+fn the_agent_center_sheds_and_the_strip_above_it_is_squeezed_not_flowed() {
+    // The agent command center sheds to every height, like the pickers, so
+    // its page never flows. It is the painted view while it is open, so the
+    // running cell above it is squeezed by `view_split` the way every page
+    // squeezes it — never flowed as though the composer were on screen,
+    // which would commit rows the paint is not hiding.
+    let width = 60u16;
+    let streaming = streaming_bash_app_with_an_agent();
+    assert!(
+        view_flow(&streaming, width, 11, NO_CAP).is_some(),
+        "the fixture's strip overflows under the composer"
+    );
+    let mut app = streaming_bash_app_with_an_agent();
+    app.open_agent_center();
+    for height in 1..=40 {
+        assert!(
+            view_flow(&app, width, height, NO_CAP).is_none(),
+            "{height} rows: the page sheds, the strip squeezes"
+        );
+    }
+}

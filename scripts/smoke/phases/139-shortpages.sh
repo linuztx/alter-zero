@@ -11,8 +11,9 @@ smoke_begin
 # row Enter would act on was off screen. Each picker now sheds what its
 # choices don't need and keeps its title, the search line, three rows between
 # the ↑/↓ overflow slots, and the hint — /donate and /secrets their
-# highlighted entry, and the AskUserQuestion modal its question
-# (docs/tools/ask.md). Drive each one on a 12-row pane. Counts are matched loosely where a catalog grows with each
+# highlighted entry, the AskUserQuestion modal its question
+# (docs/tools/ask.md), and the agent command center its highlighted row
+# (docs/agents/command-center.md). Drive each one on a 12-row pane. Counts are matched loosely where a catalog grows with each
 # new feature, which must not fail this phase instead of that feature's own.
 S139="${S}_shortpages"
 # Eight secrets for /secrets to window (docs/slash-commands/secrets.md).
@@ -332,4 +333,40 @@ expect_has "$tiny_model" -F "Stub: Model 0" "/model on 7 rows lost the highlight
 expect_eq "$(tmux display-message -p -t "$S139" '#{cursor_x},#{cursor_y}')" "4,1" "/model on 7 rows: the caret is not on the search line"
 tmux send-keys -t "$S139" Escape
 sleep 0.4
+tmux kill-session -t "$S139" 2>/dev/null
+# The agent command center sheds as /worktree does
+# (docs/agents/command-center.md *Short and narrow terminals*): on 12 rows
+# its details go and the rest fits; on 7 its blurb and tabs go too, its
+# title standing over the rows — the highlighted one, where the hidden
+# caret sits, always on screen.
+launch "$S139" 90 12
+submit "$S139" "call background agents for the weather"
+wait_summaries 20.1 "$S139" 1 -S -60 >/dev/null || fail "the agents' turn never settled on 12 rows"
+keys "$S139" Left
+short_center="$(wait_pane 5 "$S139" -F "Esc to close")" || fail "← did not open the command center on 12 rows"
+echo "==== Phase 139: the agent command center on 12 rows ===="
+printf '%s\n' "$short_center"
+expect_has "$short_center" -E '^  Agent command center *$' "the command center lost its title on 12 rows"
+expect_has "$short_center" -E '^ +All \(3\) ' "the command center lost its tabs on 12 rows"
+expect_has "$short_center" -E '^  ❯ ● main ' "the command center lost its highlighted row on 12 rows"
+expect_eq "$(printf '%s\n' "$short_center" | grep -c 'general-purpose  Fetch')" "2" "the command center lost an agent's row on 12 rows"
+expect_lacks "$short_center" -F "Both reported back" "the command center kept its details on 12 rows"
+keys "$S139" Down
+wait_for 5 "$S139" -E '^  ❯ ◯ general-purpose  Fetch' || fail "↓ did not move the command center's highlight on 12 rows"
+expect_eq "$(tmux display-message -p -t "$S139" '#{cursor_x},#{cursor_y}')" "2,7" "the command center's caret is not seated on its highlighted row"
+tmux send-keys -t "$S139" Escape
+wait_for 5 "$S139" -E "$FOOTER_RE" || fail "Esc did not close the command center on 12 rows"
+tmux kill-session -t "$S139" 2>/dev/null
+launch "$S139" 90 7
+submit "$S139" "call background agents for the weather"
+wait_summaries 20.1 "$S139" 1 -S -60 >/dev/null || fail "the agents' turn never settled on 7 rows"
+keys "$S139" Left
+tiny_center="$(wait_pane 5 "$S139" -F "Esc to close")" || fail "← did not open the command center on 7 rows"
+echo "==== Phase 139: the agent command center on 7 rows ===="
+printf '%s\n' "$tiny_center"
+expect_eq "$(printf '%s\n' "$tiny_center" | sed -n 2p | sed 's/[[:space:]]*$//')" "  Agent command center" "the command center on 7 rows does not put its title under the rule"
+expect_has "$tiny_center" -E '^  ❯ ● main ' "the command center on 7 rows lost its highlighted row"
+expect_lacks "$tiny_center" -F "The conversation and the agents it started" "the command center on 7 rows kept its blurb"
+tmux send-keys -t "$S139" Escape
+wait_for 5 "$S139" -E "$FOOTER_RE" || fail "Esc did not close the command center on 7 rows"
 tmux kill-session -t "$S139" 2>/dev/null

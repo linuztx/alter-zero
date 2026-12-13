@@ -53,6 +53,29 @@ When the main agent waits for its subagents instead, their progress shows live
 in the conversation. **Ctrl+B** sends that group to the background, and the
 hint `ctrl+b to run in background` appears after three seconds.
 
+## See every agent at once
+
+**←** on an empty composer, or `/agents`, opens the agent command center
+once the conversation has started a subagent; the list under the footer says
+`← for agents` while it would. It lists the main conversation and every
+subagent, the finished ones that have left the list under the footer too,
+each with its status — **Working**, **Ready**, **Done**, **Failed** or
+**Stopped** — and how long it ran. Under the list is what the highlighted one
+is doing, or how it ended.
+
+| Key | What it does |
+| --- | --- |
+| **↑** / **↓** | Choose |
+| **Enter** | Switch to it: open that agent's view, or, on `main`, go back to the main conversation |
+| **x** | Stop a running agent, or clear a finished one |
+| **Tab** / **Shift+Tab** | Show all of them, or only the working, ready or inactive ones |
+| **Esc** | Close |
+
+**←** works inside an agent's view too, and in the list under the footer it
+opens the command center on the agent you highlighted. **Inactive** holds the
+finished agents that have left that list; **Enter** on one brings it back, so
+you can read its conversation or message it again.
+
 ## Talk to a subagent
 
 An agent's view shows its own conversation, and the composer's top edge names
@@ -72,7 +95,7 @@ isn't surprised by the results.
 
 ## Stop a subagent
 
-- **x** on its row in the list stops it.
+- **x** on its row in the list, or in the agent command center, stops it.
 - Asking the main agent to stop it works too.
 - **Esc** in the main conversation stops the subagents the main agent is
   waiting for. Background agents keep running.

@@ -16,6 +16,15 @@ release heading when a version is cut.
 
 - A [Linux idle RAM benchmark](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses)
   comparing configured Alter Zero, Claude Code, Codex CLI and OpenCode sessions.
+- **An agent command center.** ← on an empty composer, or `/agents`, opens a
+  page that lists the conversation and every subagent it started, the
+  finished ones that have left the list under the footer included, each with
+  its status and how long it ran, filtered by All, Working, Ready or Inactive.
+  Enter switches to the highlighted one, an agent's own view or back to the
+  main conversation; `x` stops a running agent or clears a finished one; and
+  an inactive agent comes back when you open it. The list under the footer
+  says `← for agents` while ← would open it
+  ([docs](docs/agents/command-center.md)).
 
 ## [0.23.0] - 2026-12-13
 

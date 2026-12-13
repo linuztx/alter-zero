@@ -17,13 +17,16 @@ fn ms(n: u64) -> Duration {
 
 /// Every clock the boundary injects before a draw that these states can
 /// show — the pulse phase (which the open group's hint row steps on too),
-/// the running command's own elapsed, each running agent's runtime, each
-/// background shell's, and the wall clock an open `/model` picker dates its
-/// lists by — read together, `later` after the base readings, the way one
-/// draw tick reads them (`Session::update_status_times`).
+/// the main turn's elapsed, the running command's own, each running agent's
+/// runtime, each background shell's, and the wall clock an open `/model`
+/// picker dates its lists by — read together, `later` after the base
+/// readings, the way one draw tick reads them (`Session::update_status_times`).
 #[derive(Clone, Default)]
 struct Clocks {
     pulse: Duration,
+    /// The main turn's elapsed, as its status line counts it
+    /// (`App::set_status_times`).
+    status: Option<Duration>,
     command: Option<Duration>,
     agents: Vec<(&'static str, Duration)>,
     shells: Vec<(&'static str, Duration)>,
@@ -50,6 +53,9 @@ impl Clocks {
     fn inject(&self, app: &mut App, later: Duration) {
         app.set_pulse(self.pulse + later);
         app.advance_group_hint(self.pulse + later);
+        if let Some(elapsed) = self.status {
+            app.set_status_times(elapsed + later, None);
+        }
         app.set_command_elapsed(self.command.map(|elapsed| elapsed + later));
         for (id, runtime) in &self.agents {
             app.set_agent_runtime(id, *runtime + later);
@@ -358,6 +364,24 @@ fn a_finished_agents_session_view_books_only_its_siblings_counters() {
     assert_eq!(booked(&mut app, &clocks), Some(ms(50)));
     finish(&mut app, "a2");
     assert_eq!(booked(&mut app, &Clocks::pulse(ms(1234))), None);
+}
+
+#[test]
+fn the_agent_center_books_mains_clock_where_no_status_line_counts_it() {
+    // The command center's main row counts the main turn's elapsed. On the
+    // main screen the status line above the page already animates; inside a
+    // settled agent's session view nothing else counts it, so the page
+    // books main's next second itself (`docs/agents/command-center.md`).
+    let mut app = background_agents(&["a1"]);
+    finish(&mut app, "a1");
+    app.open_agent_view("a1");
+    app.begin_stream();
+    app.open_agent_center();
+    let clocks = Clocks {
+        status: Some(ms(2300)),
+        ..Clocks::pulse(ms(1234))
+    };
+    assert_eq!(booked(&mut app, &clocks), Some(ms(700)));
 }
 
 #[test]

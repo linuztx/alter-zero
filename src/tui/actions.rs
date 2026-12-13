@@ -348,6 +348,16 @@ impl Session<'_> {
                 // collapses back to the composer on the next draw.
             }
             Action::ArchiveConversation => self.archive_conversation()?,
+            Action::OpenAgentCenter => {
+                // The pure open already happened (the rows are derived from
+                // the roster — nothing to fetch); after_key schedules the
+                // frame (docs/agents/command-center.md).
+            }
+            Action::CloseAgentCenter => {
+                // Esc/Ctrl+C dismissed the page, or Enter picked the session
+                // already in view: nothing to reap; the region collapses
+                // back to the composer on the next draw.
+            }
             // The `/worktree` page (docs/sessions/worktree.md): its git runs
             // on workers, answering with the round they were asked under.
             Action::ReadWorktrees { round } => self.read_worktrees(round),
@@ -755,8 +765,10 @@ impl Session<'_> {
             View::Conversation if self.app.context_usage.is_some() => {}
             // …nor the `/usage` page (docs/slash-commands/usage.md)…
             View::Conversation if self.app.usage_page.is_some() => {}
-            // …nor the `/worktree` page (docs/sessions/worktree.md).
+            // …nor the `/worktree` page (docs/sessions/worktree.md)…
             View::Conversation if self.app.worktree_page.is_some() => {}
+            // …nor the agent command center (docs/agents/command-center.md).
+            View::Conversation if self.app.agent_center.is_some() => {}
             // The `/secrets` form takes pastes — a credential is pasted far
             // more often than typed — into its focused field, never the
             // composer draft underneath (docs/slash-commands/secrets.md).

@@ -234,10 +234,10 @@ pub(super) fn model_compact_list(
 }
 
 /// A strip of chips, one per label, the `current` one lit in the accent —
-/// the ask modal's chips, as `/plugins`' tabs wear them. One too wide for
-/// the terminal shows a window around the current chip, a dim `‹`/`›`
-/// saying chips are hidden on that side (codex's selection tabs), so the
-/// current chip is always on screen.
+/// the ask modal's chips, as `/plugins`' tabs and the agent command center's
+/// filters wear them. One too wide for the terminal shows a window around
+/// the current chip, a dim `‹`/`›` saying chips are hidden on that side
+/// (codex's selection tabs), so the current chip is always on screen.
 pub(super) fn chip_strip(labels: &[String], current: usize, width: u16) -> Line<'static> {
     let room = usize::from(width).saturating_sub(cols(MODEL_INDENT));
     let gap = cols(ASK_CHIP_GAP);

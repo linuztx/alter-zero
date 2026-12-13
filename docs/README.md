@@ -47,7 +47,7 @@ use and extending the agent. Every other folder here is design notes.
 | [providers/](providers/) | Each provider and its sign-in: the `/login` fork and Copilot, ChatGPT, Anthropic, Cline, Antigravity, xAI, Venice, Ollama, local servers, your own `providers.toml` |
 | [context/](context/) | What the model sees: the derived context and Ctrl+D, compaction, `/context`, `AGENTS.md`, the system prompt's blocks, token estimates |
 | [tools/](tools/) | The agent's tools and their loop: file tools, the bash tools and terminal engine, streaming, groups, background shells, tasks, questions, imagegen, the scratchpad, permissions, tool search |
-| [agents/](agents/) | Subagents: the `Agent` tool, its companion tools, progress, the session view, `agents/*.md` definitions, the `fork` type |
+| [agents/](agents/) | Subagents: the `Agent` tool, its companion tools, progress, the session view, the command center, `agents/*.md` definitions, the `fork` type |
 | [extensions/](extensions/) | Hooks, MCP servers, skills, plugins, and built-ins kept current |
 | [config/](config/) | `/settings`, per-directory state, the project `.alter-zero/` layer, the trust review, `.agents/` |
 | [sessions/](sessions/) | Rollout files and `/resume`, `/fork`, `/archive`, rollout records, filesystem checkpoints, the per-session model, `/worktree` |
@@ -88,6 +88,7 @@ For a whole area:
 | `src/background.rs` | [tools/background](tools/background.md), [performance/idle-cpu](performance/idle-cpu.md) (the monitor's backoff) |
 | `src/ask.rs`, `src/tasks.rs`, `src/scratchpad.rs` | [tools/ask](tools/ask.md), [tools/task-tools](tools/task-tools.md), [tools/scratchpad](tools/scratchpad.md) |
 | `src/agents.rs`, `src/subagents.rs`, `src/llm/subagent.rs`, `src/llm/agent_tools.rs` | [agents/](agents/) |
+| `src/app/agent_center.rs`, `src/ui/agent_center_view.rs` | [agents/command-center](agents/command-center.md) |
 | `src/hooks/`, `src/llm/hooks.rs` | [extensions/hooks](extensions/hooks.md), [extensions/hooks-menu](extensions/hooks-menu.md) |
 | `src/mcp/`, `src/llm/mcp/` | [extensions/mcp](extensions/mcp.md), [cli/mcp-cli](cli/mcp-cli.md) |
 | `src/skills.rs`, `src/llm/skill.rs`, `src/frontmatter.rs` | [extensions/skills](extensions/skills.md) |
@@ -131,6 +132,7 @@ For a whole area:
 | `/fast` and other speed tiers | [llm/fast-mode](llm/fast-mode.md) |
 | `/fork` | [sessions/fork](sessions/fork.md) |
 | `/worktree` | [sessions/worktree](sessions/worktree.md) |
+| `/agents` | [agents/command-center](agents/command-center.md) |
 | `/diff` | [slash-commands/diff](slash-commands/diff.md) |
 | `/login` | [providers/copilot](providers/copilot.md) (the fork), then the provider's own page |
 | `/settings` | [config/settings](config/settings.md) |
@@ -160,6 +162,7 @@ For a whole area:
 | Ctrl+D | [context/context](context/context.md) |
 | Ctrl+T | [llm/reasoning](llm/reasoning.md) |
 | Ctrl+B, ↓ to the shells | [tools/background](tools/background.md) |
+| ← from an empty composer while agents are listed | [agents/command-center](agents/command-center.md) |
 | Shift+Tab | [tools/permissions](tools/permissions.md) |
 | `r`, `f`, `n`, Esc, `q` on *This conversation is open in another app* | [sessions/session-lock](sessions/session-lock.md) |
 | Ctrl+O, Ctrl+E, Ctrl+A, Ctrl+T, Ctrl+P, Ctrl+N in the `/resume` picker | [sessions/resume](sessions/resume.md) |
@@ -197,6 +200,7 @@ message — is the page of that name below.
 | [claude](providers/claude.md) | providers |
 | [cli](cli/cli.md) | cli |
 | [cline](providers/cline.md) | providers |
+| [command-center](agents/command-center.md) | agents |
 | [command-name](distribution/command-name.md) | distribution |
 | [commands-and-keys](guides/commands-and-keys.md) | guides |
 | [compact](context/compact.md) | context |

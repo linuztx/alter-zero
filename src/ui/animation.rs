@@ -56,6 +56,7 @@ pub fn animation_frame_in(app: &App) -> Option<Duration> {
         command_tick_in(app),
         hint_in(app),
         roster_tick_in(app),
+        center_tick_in(app),
         shell_tick_in(app),
         app.model_picker.as_ref().and_then(model_age_change_in),
     ]
@@ -141,6 +142,16 @@ fn roster_tick_in(app: &App) -> Option<Duration> {
         .filter(|run| !run.status.is_final())
         .map(|run| elapsed_change_in(run.runtime))
         .min()
+}
+
+/// The next turn of the main turn's elapsed on the agent command center's
+/// main row. The page's agents tick with the roster ([`roster_tick_in`]),
+/// and on the main screen the status line above it animates anyway; this
+/// is for a page opened over an agent's session view, where nothing else
+/// counts main's clock (`docs/agents/command-center.md`).
+fn center_tick_in(app: &App) -> Option<Duration> {
+    app.agent_center.as_ref()?;
+    app.status().map(|status| elapsed_change_in(status.elapsed))
 }
 
 /// The next turn of the Runtime the ↓ manager's details page shows for the

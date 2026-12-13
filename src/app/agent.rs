@@ -900,6 +900,41 @@ impl App {
         self.clamp_agent_selection();
     }
 
+    /// Bring a swept agent back onto the roster **as it was** — the command
+    /// center's Enter on an inactive row (`docs/agents/command-center.md`),
+    /// so its session view can open. Unlike [`resume_agent`](App::resume_agent),
+    /// the lead's resume, nothing about the run changes: it is a settled
+    /// agent again, which lingers and is swept once its view is left. `false`
+    /// when no retired entry has the id.
+    pub fn revive_agent(&mut self, id: &str) -> bool {
+        let Some(index) = self.retired_agents.iter().position(|agent| agent.id == id) else {
+            return false;
+        };
+        let Some(run) = self.retired_agents.remove(index) else {
+            return false;
+        };
+        self.agents.push(run);
+        self.agents_generation += 1;
+        true
+    }
+
+    /// `x` on a swept agent in the command center: the clear, as on a
+    /// settled roster row — the entry is hidden, so no page lists it again,
+    /// while its transcript stays for a resume by the lead. `false` when no
+    /// listed retired entry has the id.
+    pub fn clear_retired_agent(&mut self, id: &str) -> bool {
+        let Some(run) = self
+            .retired_agents
+            .iter_mut()
+            .find(|agent| agent.id == id && !agent.hidden)
+        else {
+            return false;
+        };
+        run.hidden = true;
+        self.agents_generation += 1;
+        true
+    }
+
     /// A background agent completed: update its recorded group entry's
     /// display fields (status, counters, response) so the Ctrl+O cell shows
     /// the final state — the one sanctioned mutation of a committed item,
@@ -1332,6 +1367,15 @@ impl App {
                     return Some(Action::ViewAgent(id));
                 }
                 Some(Action::None)
+            }
+            // `←` opens the command center on the row the `❯` is on
+            // (docs/agents/command-center.md).
+            KeyCode::Left if key.modifiers.is_empty() => {
+                let id = selected
+                    .checked_sub(1)
+                    .and_then(|index| self.visible_agents().get(index).map(|a| a.id.clone()));
+                self.open_agent_center_on(id);
+                Some(Action::OpenAgentCenter)
             }
             KeyCode::Char('x') if selected > 0 => {
                 let id = self

@@ -269,8 +269,9 @@ Reach for these before writing a builder.
   (`model_view::search_line`), the window, counter, detail and hint. Typing
   filters; `/settings` and `/skills` match a row's description too.
 - **Menus** — `/hooks`, `/mcp`, the startup review, `/export`, `/secrets`,
-  `/worktree`, the ↓ manager, `/login`'s questions: no search line, the `❯`
-  on the highlighted row, short answer lists numbered (`1. Yes`).
+  `/worktree`, the ↓ manager, the agent command center, `/login`'s
+  questions: no search line, the `❯` on the highlighted row, short answer
+  lists numbered (`1. Yes`).
 - **Boxed pages** — `/donate`, `/sponsor`, `/discord`: a `♥` and the title, a
   dim blurb, numbered rows each over its value in a rounded box, the
   highlighted box in the accent, a caution only where a mistake can't be
@@ -299,8 +300,8 @@ Reach for these before writing a builder.
   page flows, commits wait (AGENTS.md invariant 4).
 - A page **sheds rows before it would flow** where its family does
   (`model_view::first_page_that_fits`): the pickers, the boxed and info
-  pages, `/secrets`, `/worktree`, the startup review and the open-elsewhere
-  notice. A picker's descriptions go to one row, then description, preview
+  pages, `/secrets`, `/worktree`, the agent command center, the startup
+  review and the open-elsewhere notice. A picker's descriptions go to one row, then description, preview
   and counter go and the list becomes `COMPACT_LIST_ROWS` between `↑`/`↓`
   overflow slots (`model_view::compact_page_with_header`), then the header,
   then the `compact_page` ladder (`COMPACT_RUNGS`) down to the search line
@@ -320,9 +321,9 @@ clauses (`REVIEW_HINT_SEPARATOR`). Five dialects ship; write your sibling's.
 
 | dialect | shape | where |
 | --- | --- | --- |
-| spoken | dim `{Key} to {verb}` joined by ` · `; `Enter`, `Esc`, `Tab` capitalised, `↑/↓` | `/settings`, `/theme`, `/mascot`, `/spinner`, `/effort`, `/hooks`, `/mcp`, the startup review, the ↓ manager, `/login`'s forms, `/plugins`' pages |
+| spoken | dim `{Key} to {verb}` joined by ` · `; `Enter`, `Esc`, `Tab` capitalised, `↑/↓` | `/settings`, `/theme`, `/mascot`, `/spinner`, `/effort`, `/hooks`, `/mcp`, the startup review, the ↓ manager, the agent command center, `/login`'s forms, `/plugins`' pages |
 | terse | dim `{key} {verb}` joined by two spaces; lower-case, `↑↓` | `/login`'s lists and wait pages, the boxed pages, `/secrets`, `/export`, `/archive`, `/worktree`, `/context`, `/usage` |
-| keyed | each key in the accent beside its dim label, joined by ` · ` | the modals (`Esc to cancel · Tab to amend`), `/resume`, `/diff`, the open-elsewhere notice, the `?` band, the banner |
+| keyed | each key in the accent beside its dim label, joined by ` · ` | the modals (`Esc to cancel · Tab to amend`), `/resume`, `/diff`, the open-elsewhere notice, the `?` band, the banner, the agent roster (`← for agents`) |
 | pager | lower-case `{key} to {verb}` three spaces apart | Ctrl+O, Ctrl+D (`TOOL_VIEW_HINT_KEYS`) |
 | in-cell | parenthesised, lower-case, after what it acts on | `(ctrl+o to expand)`, `(↓ to manage)`, the status line's `esc to interrupt` |
 
@@ -491,6 +492,7 @@ says why. A new page adds its row in the same commit.
 
 | module | page | family, built from | hint | doc |
 | --- | --- | --- | --- | --- |
+| `agent_center_view` | `←`, `/agents` | menu, `background_view`; tabs of `plugins_view`; sheds as `worktree_view` | spoken | `docs/agents/command-center.md` |
 | `archive_view` | `/archive` | confirmation, `export_view` | terse | `docs/sessions/archive.md` |
 | `ask_view` | ask modal | modal, `permission_view` | keyed | `docs/tools/ask.md` |
 | `background_view` | ↓ manager | menu (the first) | spoken | `docs/tools/background.md` |

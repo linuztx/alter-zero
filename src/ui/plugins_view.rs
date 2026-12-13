@@ -250,7 +250,8 @@ fn tab_label(menu: &PluginsMenu, tab: &PluginsTab) -> String {
 }
 
 /// The tab strip: a chip per tab, the current one lit in the accent — the
-/// ask modal's chips, in the kit's strip ([`chip_strip`]).
+/// shared strip ([`chip_strip`]), which the agent command center's filters
+/// wear too.
 fn tab_strip(menu: &PluginsMenu, width: u16) -> Line<'static> {
     let tabs = menu.tabs();
     let labels: Vec<String> = tabs.iter().map(|tab| tab_label(menu, tab)).collect();

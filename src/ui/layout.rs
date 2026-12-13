@@ -891,6 +891,7 @@ pub fn cursor_visible(app: &App) -> bool {
         || app.export_picker.is_some()
         || app.archive_confirm.is_some()
         || app.worktree_page.is_some()
+        || app.agent_center.is_some()
         || app.effort_picker.is_some()
         || app.context_usage.is_some()
         || app.usage_page.is_some()
@@ -1246,6 +1247,13 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
     // while git works and nothing is highlighted (docs/sessions/worktree.md).
     if app.worktree_page.is_some() {
         let lines = super::worktree_view::worktree_view_lines(app, area.width, area.height);
+        return menu_marker_seat(&lines, area);
+    }
+    // …and the agent command center, on its highlighted row — or after its
+    // hint when a tab has no rows to highlight
+    // (docs/agents/command-center.md).
+    if app.agent_center.is_some() {
+        let lines = super::agent_center_view::agent_center_view_lines(app, area.width, area.height);
         return menu_marker_seat(&lines, area);
     }
     // The `/effort` slider has no `❯` row: what its keys move is the knob,
