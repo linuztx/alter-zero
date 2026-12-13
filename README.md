@@ -59,6 +59,17 @@ Alter Zero is an open-source AI coding agent written in Rust, inspired by Claude
 | **Room to extend** | Add specialist subagents, reusable skills, lifecycle hooks, and MCP servers to fit your workflow. |
 | **A native terminal experience** | A single Rust binary designed with a small memory footprint, persistent sessions, inline images, and keyboard-driven controls. |
 
+**Idle RAM.** On the same Linux machine, with each agent configured and waiting for its first message in this repository, we measured:
+
+| Coding agent | Version | Median idle RAM (RSS) |
+| --- | --- | ---: |
+| **Alter Zero** | **0.23.0** | **12.45 MiB** |
+| OpenCode | 2.5.1 | 171.79 MiB |
+| Claude Code | 2.1.345 | 187.62 MiB |
+| Codex CLI | 0.177.1 | 271.06 MiB |
+
+See the [idle RAM benchmark](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses) for shared memory accounting, test conditions, and how to reproduce the results.
+
 ## Quick start
 
 Alter Zero runs on **Linux** (x86_64, arm64), **macOS** (Intel, Apple silicon), and **Windows** (x64, ARM64) in a modern terminal. The native Windows build uses PowerShell; inside WSL, use the Linux build.
