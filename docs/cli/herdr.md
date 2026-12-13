@@ -32,7 +32,7 @@ into what herdr is told — first match wins:
 | `blocked` | A permission prompt or an `AskUserQuestion` modal is open (`App::modal_open`) — whoever raised it, a background subagent included — or the startup review of hooks and project MCP servers waits for an answer ([config-review.md](../config/config-review.md)): nothing it asks about runs until then. Or the conversation on screen is open in another alter-zero, shown read-only under the open-elsewhere notice ([session-lock.md](../sessions/session-lock.md)): nothing is sent until R takes it, f forks it or n leaves it for a new conversation. |
 | `working` | A turn is in flight — a reply, a `!` command, a `/compact` or `/init`. |
 | `blocked` | The last turn failed on a backend error — until a turn starts again, or the conversation is replaced or rewound (`/clear`, `/resume`, a backtrack). |
-| `working` | A subagent is at work — running, or settled with a message or a Tab follow-up queued for it. |
+| `working` | A subagent is at work — running, or settled with a message or a Tab follow-up queued for it — or another conversation the process holds is at work: a turn or an agent of its own. |
 | `idle` | Otherwise. |
 
 herdr derives the fourth state itself: **done** is idle the user has not
@@ -73,6 +73,18 @@ rule:
   good. An open modal still outranks it, and it outranks a subagent still at
   work beside it. Only the lead's turn holds: a subagent's failure is the
   lead's to read.
+- **One pane, every conversation.** One process can hold several
+  conversations, one on screen and the rest at work behind it
+  ([background-conversations.md](../sessions/background-conversations.md)),
+  and herdr sees one pane. So the report is the shown conversation's
+  activity merged with every background row's (`herdr::merge`, over
+  `herdr::background_activity`): a turn or an agent at work anywhere is
+  `working`, and a prompt waiting in the background is `blocked` with its
+  message while nothing on screen asks. A background conversation's failed
+  turn is its row's `Turn failed: …` and reports the same way, until a
+  switch shows it. Switching drops the shown conversation's held failure
+  with it (`Tracker::switched`), as a `/resume` does, and the report names
+  the session now on screen.
 
 A blocked report carries what it waits on in one line — `Bash command: cargo
 test`, `Create file: src/hello.py` (the path as the prompt's own target row

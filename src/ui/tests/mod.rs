@@ -52,6 +52,7 @@ mod open_elsewhere_view;
 mod palette;
 mod permission_view;
 mod plugins_view;
+mod quit_view;
 mod reasoning;
 mod resume_view;
 mod secrets_view;

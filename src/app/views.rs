@@ -355,7 +355,9 @@ impl App {
     /// Everything it animates lives in the **inline** live region: the
     /// spinner, the elapsed counter, the pulsing tool bullet, a background
     /// shell's ticking runtime, the agent roster's counters and linger sweep,
-    /// the `/model` picker's `updated 2h ago` (`docs/llm/model-cache.md`) —
+    /// a background conversation's turn in the agent command center
+    /// (`docs/agents/agent-command-center.md`), the `/model` picker's
+    /// `updated 2h ago` (`docs/llm/model-cache.md`) —
     /// and the `/spinner` picker's live page, whose every row and preview
     /// turn at the status cadence with no turn running (`docs/screen/spinner.md`).
     /// Under an alternate-screen overlay none of that is on screen, and the
@@ -373,7 +375,12 @@ impl App {
                 || self.background_view.is_some()
                 || self.spinner_picker.is_some()
                 || self.model_picker.is_some()
-                || !self.agents().is_empty())
+                || !self.agents().is_empty()
+                || (self.agents_page.is_some()
+                    && self
+                        .background_conversations()
+                        .iter()
+                        .any(|conversation| conversation.turn_running)))
     }
 
     /// Settle the tool-view scroll for a draw given the largest offset the current

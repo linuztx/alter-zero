@@ -19,7 +19,7 @@ use alter_zero::app::ToastKind;
 use alter_zero::checkpoint;
 use alter_zero::images::{self, DEFAULT_FONT_SIZE, ImagePolicy};
 use alter_zero::project_doc;
-use alter_zero::settings::{SettingAvailability, SettingKey};
+use alter_zero::settings::{SessionSettings, SettingAvailability, SettingKey};
 
 use super::{Session, config, host};
 
@@ -266,6 +266,68 @@ impl Session<'_> {
     /// streams on its own thread, untouched (the `/model` switch's rule).
     pub(crate) fn apply_setting(&mut self, key: SettingKey) -> io::Result<()> {
         let settings = *self.app.settings();
+        let Effect { rebuild, refused } = self.setting_effect(key, Cycled::Here);
+        // Persist this directory's entry as a read-modify-write over the file
+        // itself, moving across only the key the user cycled — so an
+        // `ALTER_ZERO_*` override merged in at startup never sticks, and two
+        // sessions in two directories never clobber each other
+        // (`docs/config/settings.md`, `docs/config/per-directory-state.md`). The Telemetry
+        // and Show tips rows were written above, to their own files: a
+        // user's choice, not a directory's.
+        // A row that went unavailable under the cycle is not written, like
+        // any unavailable row (`docs/config/settings.md`).
+        if !refused && !matches!(key, SettingKey::Telemetry | SettingKey::Tips) {
+            config::save_setting(
+                self.settings_path.as_deref(),
+                &self.started_in.display().to_string(),
+                key,
+                &settings,
+            );
+        }
+        // Read back after the arm: what the row shows now, which a refusal
+        // above has changed.
+        let value = self
+            .app
+            .settings()
+            .value_text(key, self.app.permission_mode());
+        self.toast(format!("{}: {value}", key.label()), ToastKind::Info);
+        // Turned on, a config problem MCP kept quiet about while it was off
+        // is said now — after the row's own toast, which it outranks.
+        if key == SettingKey::Mcp && settings.mcp_active() {
+            self.report_mcp_errors();
+        }
+        // After the toast, so the rebuilt frame already carries it (the
+        // `/mascot` switch's ordering).
+        if rebuild {
+            self.repaint_active_view()?;
+        }
+        Ok(())
+    }
+
+    /// A switch shows this conversation
+    /// (`docs/sessions/background-conversations.md`): every `/settings` knob
+    /// another conversation changed meanwhile is carried from `live`, the
+    /// settings of the one left, and made true here as the page makes it —
+    /// quietly, since the page that cycled it saved it, said so and asked
+    /// what it had to, and the switch's purge rebuild repaints. The
+    /// permission mode is each conversation's own.
+    pub(crate) fn adopt_settings(&mut self, live: &SessionSettings) {
+        let mut settings = *self.app.settings();
+        let changed = settings.carry_from(live);
+        *self.app.settings_mut() = settings;
+        for key in changed {
+            self.setting_effect(key, Cycled::Elsewhere);
+        }
+    }
+
+    /// Make the value `key` holds now true of the running session — the
+    /// backend rebuilt, a store flipped, a listing re-rendered. `cycled`
+    /// says whether the knob changed on this conversation's page, which
+    /// alone asks what turning it on needs asked and runs the per-user
+    /// rows' first ping and check.
+    fn setting_effect(&mut self, key: SettingKey, cycled: Cycled) -> Effect {
+        let here = cycled == Cycled::Here;
+        let settings = *self.app.settings();
         // The two display rows change how many rows every committed picture
         // occupies, so the conversation has to be rebuilt from history for
         // the change to be visible at all — the `/mascot` switch's rule, and
@@ -326,7 +388,7 @@ impl Session<'_> {
                 // Turned on over hooks that wait for trust: ask now, rather
                 // than leaving them silent until the next launch
                 // (`docs/config/config-review.md`).
-                if settings.hooks_active() {
+                if here && settings.hooks_active() {
                     self.open_hooks_review();
                 }
             }
@@ -339,7 +401,7 @@ impl Session<'_> {
             }
             // Off stops every server and withdraws their tools; on connects
             // the ones the user has enabled in `/mcp` (docs/extensions/mcp.md).
-            SettingKey::Mcp => self.apply_mcp_setting(settings.mcp_active()),
+            SettingKey::Mcp => self.apply_mcp_setting(settings.mcp_active(), here),
             // The tool rides the backend build, and the skill that teaches it
             // is read only while it is offered — so the row does both
             // (docs/tools/imagegen.md).
@@ -391,10 +453,12 @@ impl Session<'_> {
             SettingKey::PermissionMode => {}
             // The one per-user row: its file is telemetry.json, and turning
             // it on sends today's ping if none has gone (docs/distribution/telemetry.md).
-            SettingKey::Telemetry => self.apply_telemetry_setting(),
+            // Carried from another conversation, it was applied there.
+            SettingKey::Telemetry if here => self.apply_telemetry_setting(),
             // Its twin: update.json, and turning it on runs today's check if
             // none has (docs/distribution/update.md).
-            SettingKey::UpdateCheck => self.apply_update_setting(),
+            SettingKey::UpdateCheck if here => self.apply_update_setting(),
+            SettingKey::Telemetry | SettingKey::UpdateCheck => {}
             // Per user too: tips.json, beside the walk's position. Nothing to
             // redraw by hand — the next frame reads the row (docs/screen/tips.md).
             SettingKey::Tips => {
@@ -403,40 +467,23 @@ impl Session<'_> {
                 });
             }
         }
-        // Persist this directory's entry as a read-modify-write over the file
-        // itself, moving across only the key the user cycled — so an
-        // `ALTER_ZERO_*` override merged in at startup never sticks, and two
-        // sessions in two directories never clobber each other
-        // (`docs/config/settings.md`, `docs/config/per-directory-state.md`). The Telemetry
-        // and Show tips rows were written above, to their own files: a
-        // user's choice, not a directory's.
-        // A row that went unavailable under the cycle is not written, like
-        // any unavailable row (`docs/config/settings.md`).
-        if !refused && !matches!(key, SettingKey::Telemetry | SettingKey::Tips) {
-            config::save_setting(
-                self.settings_path.as_deref(),
-                &self.started_in.display().to_string(),
-                key,
-                &settings,
-            );
-        }
-        // Read back after the arm: what the row shows now, which a refusal
-        // above has changed.
-        let value = self
-            .app
-            .settings()
-            .value_text(key, self.app.permission_mode());
-        self.toast(format!("{}: {value}", key.label()), ToastKind::Info);
-        // Turned on, a config problem MCP kept quiet about while it was off
-        // is said now — after the row's own toast, which it outranks.
-        if key == SettingKey::Mcp && settings.mcp_active() {
-            self.report_mcp_errors();
-        }
-        // After the toast, so the rebuilt frame already carries it (the
-        // `/mascot` switch's ordering).
-        if rebuild {
-            self.repaint_active_view()?;
-        }
-        Ok(())
+        Effect { rebuild, refused }
     }
+}
+
+/// Where a `/settings` knob changed ([`Session::setting_effect`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Cycled {
+    /// On this conversation's page.
+    Here,
+    /// In another conversation, which a switch carries it from.
+    Elsewhere,
+}
+
+/// What applying a knob left for its caller.
+struct Effect {
+    /// The conversation must be rebuilt from history to show it.
+    rebuild: bool,
+    /// Turning checkpoints on found a git that does not run.
+    refused: bool,
 }

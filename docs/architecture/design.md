@@ -349,9 +349,9 @@ an installer.
   elsewhere) and confirming with a toast; with no response yet the command is
   `Toast(COPY_EMPTY_NOTICE)` instead, `/compact`'s empty rule — see
   `docs/slash-commands/copy.md`), and `/resume` →
-  `OpenResumePicker` idle or `Toast(RESUME_BUSY_NOTICE)` mid-turn
-  (codex blocks it while a task runs — see `docs/sessions/resume.md` and the /resume
-  bullet below), and `/init` → `Submit(INIT_PROMPT.trim_end())` idle
+  `OpenResumePicker`, mid-turn too — a pick made while the conversation
+  runs opens beside it (`docs/sessions/background-conversations.md`; see
+  `docs/sessions/resume.md` and the /resume bullet below), and `/init` → `Submit(INIT_PROMPT.trim_end())` idle
   (codex's `/init`:
   the canned `prompts/init.md` prompt — generate an `AGENTS.md` contributor
   guide, never overwriting an existing one — submitted as a regular user
@@ -492,7 +492,7 @@ an installer.
   it as its own (`docs/config/per-directory-state.md`) — and into the session's own
   rollout, so a resumed conversation comes back on the model it was on rather
   than the directory's current entry (`docs/sessions/session-model.md`). With no provider configured it shows a cyan
-  `run /login` hint instead of a list. **Opens mid-turn** (unlike `/resume`) —
+  `run /login` hint instead of a list. **Opens mid-turn** —
   and replaces the composer *only*: the streaming strip keeps its rows above
   the picker, so the running turn's status line and live tool cell stay
   visible while you browse (the ↓ manager band's geometry —
@@ -841,8 +841,8 @@ an installer.
   names the original and `SessionStart(resume)` the fork. It lists after
   `/effort`, behind the speed tiers, so `/f` + Enter still toggles `/fast`.
 - **`/worktree` moves the session into another checkout**
-  (`docs/sessions/worktree.md`). Idle, with no background shell or subagent
-  running, it opens a page in the composer's place that reads the repository
+  (`docs/sessions/worktree.md`). Idle, with no background shell, subagent or
+  other conversation running, it opens a page in the composer's place that reads the repository
   on a worker, then offers to continue this conversation or start a new one in
   a new worktree (detached at HEAD, under `<config home>/worktrees/<bucket>/`),
   or to browse the checkouts git lists, each with its branch, changes and
@@ -860,6 +860,22 @@ an installer.
   time limit and a process group of its own, stopped with SIGTERM then
   SIGKILL on Esc, and a checkout made for a page that has moved on is removed
   again.
+- **One process holds several conversations**
+  (`docs/sessions/background-conversations.md`): the agent command center
+  (← on an empty composer, `/agents`, `docs/agents/agent-command-center.md`)
+  lists the conversation on screen with its agents, the others the process
+  runs, and this directory's saved ones. Enter on another shows it, mid-turn
+  included, and the one left keeps working in the background; `n` starts a
+  new one; `/resume` mid-turn opens its pick beside the running one. Each
+  conversation is a whole `Session` of its own (`tui::conversations`), so
+  every handler runs as it did with one: a background session paints into a
+  viewport that drops everything (`Screen::Parked`), and a switch moves the
+  terminal's viewport, the one `EventStream`, the herdr pane and the MCP
+  event channel to the session shown, which purge-rebuilds. Its prompts
+  wait in it (the **Needs you** tab, a toast), its turn's end or failure is
+  a toast, idle ones past four close, and quitting while one runs asks
+  first. They share the working directory, the MCP servers and the secrets;
+  a switch never restores files, and `/resume` doesn't while another runs.
 - **`/archive` puts the conversation away** (`docs/sessions/archive.md`).
   With something said, it opens a confirmation page — No highlighted, the
   warning saying a running turn will stop — and works mid-turn, as `/clear`
@@ -1436,7 +1452,9 @@ XTVERSION, written ahead of the cursor query; the keys typed while it waited are
 replayed before the loop's first `select!` — `docs/rendering/images.md`). The reply backend
 runs on a background thread that only *sends* on its channel — it never reads stdin.
 A `/worktree` switch hands the `EventStream` to the next session rather than
-making another (`docs/sessions/worktree.md`).
+making another (`docs/sessions/worktree.md`), and showing another conversation
+hands it to that conversation's session, which reads stdin only while it is
+on screen (`docs/sessions/background-conversations.md`).
 A second stdin reader would steal the cursor-position (DSR) reply — the cause of the
 "cursor position could not be read" error. (`insert_before` tracks the viewport row
 itself and never queries the cursor.)

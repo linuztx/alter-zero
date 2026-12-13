@@ -884,6 +884,7 @@ pub fn cursor_visible(app: &App) -> bool {
     // exception again.
     if app.hooks_menu.is_some()
         || app.config_review.is_some()
+        || app.quit_confirm.is_some()
         || app.open_elsewhere.is_some()
         || app.donate_picker.is_some()
         || app.sponsor_page.is_some()
@@ -1146,6 +1147,12 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
     // (`docs/config/config-review.md`).
     if app.config_review.is_some() {
         let lines = super::config_review_view::config_review_lines(app, area.width, area.height);
+        return menu_marker_seat(&lines, area);
+    }
+    // The quit confirmation, next in the render order: the `/archive` way,
+    // on its highlighted `❯` (`docs/sessions/background-conversations.md`).
+    if app.quit_confirm.is_some() {
+        let lines = super::quit_view::quit_view_lines(app, area.width);
         return menu_marker_seat(&lines, area);
     }
     // The open-elsewhere notice, next in the render order, has no `❯` row:

@@ -586,6 +586,43 @@ fn copy_value_moves_exactly_one_setting_and_never_the_environment() {
 }
 
 #[test]
+fn a_switch_carries_every_changed_knob_but_the_mode_and_the_host() {
+    // The conversation shown takes on what the user changed in the one they
+    // left (docs/sessions/background-conversations.md *Switching*): every
+    // knob, the per-user rows included, named so each is applied as the
+    // `/settings` page applies it.
+    let left = SessionSettings {
+        verbose: true,
+        error_retry: 10,
+        tips: false,
+        ..SessionSettings::default()
+    };
+    let mut shown = SessionSettings {
+        availability: SettingAvailability {
+            checkpoints: false,
+            ..SettingAvailability::default()
+        },
+        ..SessionSettings::default()
+    };
+    let changed = shown.carry_from(&left);
+    assert_eq!(
+        changed,
+        [
+            SettingKey::Verbose,
+            SettingKey::ErrorRetry,
+            SettingKey::Tips
+        ]
+    );
+    assert!(shown.verbose && !shown.tips);
+    assert_eq!(shown.error_retry, 10);
+    assert!(
+        !shown.availability.checkpoints,
+        "what this host can run is its own"
+    );
+    assert_eq!(shown.carry_from(&left), [], "nothing left to carry");
+}
+
+#[test]
 fn availability_is_never_persisted() {
     // It is a fact about the host, re-derived every run — writing it would let
     // one bad session teach the file a lie.

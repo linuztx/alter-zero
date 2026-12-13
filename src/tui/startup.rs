@@ -324,9 +324,11 @@ fn load_session(path: PathBuf, headless: bool) -> Result<StartupSession, String>
 }
 
 /// [`load_session`]'s lock and read, for whoever opens a conversation
-/// before its session exists: the launch, and a `/worktree` switch that
+/// before its session exists: the launch, a `/worktree` switch that
 /// resumes the conversation recorded in another checkout
-/// (`docs/sessions/worktree.md`).
+/// (`docs/sessions/worktree.md`), and a conversation opened beside the one
+/// on screen, which refuses one held elsewhere as `headless` does
+/// (`docs/sessions/background-conversations.md`).
 pub(crate) fn take_session(path: PathBuf, headless: bool) -> Result<LoadedSession, String> {
     let lock = session_lock::acquire(&path);
     if headless && lock.is_err() {

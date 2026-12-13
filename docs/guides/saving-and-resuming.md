@@ -78,7 +78,11 @@ directory before the title.
 - **Enter** resumes. **Esc** clears the search and keeps your place, then closes
   the picker.
 
-`/resume` works between turns, not while one is running. The picker reads the
+`/resume` works mid-turn too: the conversation you pick then opens beside
+the running one, which keeps working in the background, and the agent
+command center (**←**) switches between them
+([Subagents](using-subagents.md#other-conversations)). Picking a conversation
+that is already open there switches to it. The picker reads the
 200 most recent conversations, and as many archived ones. It can't delete
 one; to do that, delete its file. `-c` and `-r` with an id don't find an
 archived conversation; put it back first, or give `-r` its file's path.
@@ -104,7 +108,8 @@ What a resumed conversation brings back:
 - With checkpoints on, your files as the session left them. That restore
   overwrites anything changed since, so see
   [checkpoints](permissions-and-safety.md#undo-file-changes-with-checkpoints)
-  first.
+  first. While another conversation is running beside it, the files are left
+  as they are, and a toast says so.
 
 Resuming doesn't change directory. Start Alter Zero in the project the
 conversation belongs to.

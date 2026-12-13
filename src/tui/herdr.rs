@@ -45,6 +45,13 @@ impl HerdrReporter {
         self.tracker.set_dir(dir.as_deref());
     }
 
+    /// The screen moved to another conversation the process holds
+    /// (`docs/sessions/background-conversations.md`): a failed turn's hold
+    /// stays with the conversation left.
+    pub(crate) fn switched(&mut self) {
+        self.tracker.switched();
+    }
+
     /// Hand the pane back to herdr on the way out, waiting at most
     /// `herdr::RELEASE_WAIT` for it to land. (Dropping the reporter releases
     /// it too, which is what covers a loop that bails out on an error.)
@@ -57,12 +64,21 @@ impl Session<'_> {
     /// Tell herdr what the session is doing now, when that changed — run at
     /// every loop bottom (after the recorder's sync, so a conversation's
     /// first message names the session its file was just created under) and
-    /// once at the end of bootstrap. A no-op outside herdr.
+    /// once at the end of bootstrap. A no-op outside herdr, and in the
+    /// background, where no pane is held. The report covers the
+    /// conversations running beside this one too, as their rows last read
+    /// (`docs/sessions/background-conversations.md`).
     pub(crate) fn sync_herdr(&mut self) {
         let Some(herdr) = self.herdr.as_mut() else {
             return;
         };
-        let activity = herdr::activity(&self.app);
+        let activity = herdr::merge(
+            herdr::activity(&self.app),
+            self.app
+                .background_conversations()
+                .iter()
+                .map(herdr::background_activity),
+        );
         if let Some(report) = herdr.tracker.update(&activity, self.recorder.session_id()) {
             herdr.reporter.post(report);
         }
@@ -71,8 +87,13 @@ impl Session<'_> {
     /// The turn ended on a backend `error`: hold the pane blocked on it —
     /// what herdr flags as needing attention, where idle would announce the
     /// work done — until a turn starts again or the conversation is replaced
-    /// or rewound.
+    /// or rewound. A conversation in the background holds it for its row
+    /// instead, which the pane's report then carries.
     pub(crate) fn herdr_turn_failed(&mut self, error: &str) {
+        if self.term.is_parked() {
+            self.hold_turn_failure(error);
+            return;
+        }
         if let Some(herdr) = self.herdr.as_mut() {
             herdr.tracker.fail(error, self.app.history_generation());
         }

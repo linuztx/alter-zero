@@ -179,6 +179,9 @@ pub struct Activity {
     /// [`App::history_generation`]). A failed turn's hold lasts no longer
     /// than the conversation it ended.
     pub conversation: u64,
+    /// Another conversation the process holds is at work: a turn, or an
+    /// agent of its own ([`merge`]).
+    pub background: bool,
 }
 
 /// What `app` is doing, for herdr.
@@ -189,7 +192,39 @@ pub fn activity(app: &App) -> Activity {
         agents: app.agents().iter().any(agent_busy),
         waiting: waiting_message(app),
         conversation: app.history_generation(),
+        background: false,
     }
+}
+
+/// A conversation in the background as its row reads
+/// ([`crate::app::BackgroundConversation`]), for [`merge`]: its turn, its
+/// agents at work, and what it waits on — a prompt, or a failed turn's
+/// reason.
+#[must_use]
+pub fn background_activity(conversation: &crate::app::BackgroundConversation) -> Activity {
+    Activity {
+        turn: conversation.turn_running,
+        agents: conversation.agents > 0,
+        waiting: conversation.waiting.clone(),
+        ..Activity::default()
+    }
+}
+
+/// One pane's activity over every conversation the process holds
+/// (`docs/sessions/background-conversations.md`): `shown`, the one on screen,
+/// with whether any of `background` is at work, and the first prompt among
+/// them while nothing on screen asks. The turn and the conversation stay the
+/// shown one's, since a held failure is that conversation's
+/// ([`Tracker::fail`]): work elsewhere is not the user moving past it.
+#[must_use]
+pub fn merge(shown: Activity, background: impl IntoIterator<Item = Activity>) -> Activity {
+    background.into_iter().fold(shown, |mut merged, other| {
+        merged.background |= other.turn || other.agents || other.background;
+        if merged.waiting.is_none() {
+            merged.waiting = other.waiting;
+        }
+        merged
+    })
 }
 
 /// What the session waits on, in one line: a permission prompt's
@@ -428,6 +463,15 @@ impl Tracker {
         });
     }
 
+    /// The screen moved to another conversation the process holds
+    /// (`docs/sessions/background-conversations.md`): a failed turn's hold
+    /// goes with the conversation it ended, as a `/resume` takes it. Two
+    /// conversations can share a history generation, so
+    /// [`Activity::conversation`] alone can't tell.
+    pub fn switched(&mut self) {
+        self.failure = None;
+    }
+
     /// The report for `activity` in the recorded `session` (the rollout id,
     /// once the conversation has a file), or `None` when herdr already holds
     /// exactly that.
@@ -468,7 +512,8 @@ impl Tracker {
     }
 
     /// The state `activity` puts the pane in, and the message that explains
-    /// a block: a modal, then a turn, then a held failure, then a subagent.
+    /// a block: a modal, then a turn, then a held failure, then a subagent
+    /// or another conversation at work.
     fn desired<'a>(&'a self, activity: &'a Activity) -> (State, Option<&'a str>) {
         if let Some(waiting) = &activity.waiting {
             (State::Blocked, Some(waiting))
@@ -476,7 +521,7 @@ impl Tracker {
             (State::Working, None)
         } else if let Some(failure) = &self.failure {
             (State::Blocked, Some(&failure.message))
-        } else if activity.agents {
+        } else if activity.agents || activity.background {
             (State::Working, None)
         } else {
             (State::Idle, None)
@@ -1726,6 +1771,7 @@ mod tests {
             agents: true,
             waiting: Some("Question: which?".to_string()),
             conversation: 0,
+            background: true,
         };
         assert_eq!(
             told(tracker.update(&everything, None)),
@@ -1814,6 +1860,138 @@ mod tests {
                 status: status(State::Working, None),
                 resume: None,
             })
+        );
+    }
+
+    // ===== every conversation the process holds =====
+
+    #[test]
+    fn a_background_conversation_at_work_keeps_the_pane_working() {
+        let mut tracker = tracker();
+        tracker.update(&idle(), None);
+        assert_eq!(
+            told(tracker.update(&merge(idle(), [idle(), turn()]), None)),
+            (State::Working, None)
+        );
+        assert_eq!(
+            tracker.update(&merge(idle(), [agents()]), None),
+            None,
+            "its turn ended but one of its agents still works: no change"
+        );
+        assert_eq!(
+            told(tracker.update(&merge(idle(), [idle()]), None)),
+            (State::Idle, None)
+        );
+    }
+
+    #[test]
+    fn a_background_prompt_blocks_the_pane_while_nothing_on_screen_asks() {
+        let asked = merge(
+            idle(),
+            [turn(), modal("Edit file: a.rs"), modal("Question: which?")],
+        );
+        assert_eq!(asked.waiting.as_deref(), Some("Edit file: a.rs"));
+        let both = merge(modal("Bash command: ls"), [modal("Edit file: a.rs")]);
+        assert_eq!(
+            both.waiting.as_deref(),
+            Some("Bash command: ls"),
+            "the prompt on screen is the one the user can answer here"
+        );
+        let mut tracker = tracker();
+        assert_eq!(
+            told(tracker.update(&asked, None)),
+            (State::Blocked, Some("Edit file: a.rs".to_string()))
+        );
+    }
+
+    #[test]
+    fn a_held_failure_outlasts_work_in_the_background() {
+        // A turn elsewhere is not the user moving past the failure on screen:
+        // the failure stays the conversation's it ended.
+        let shown = Activity {
+            conversation: 3,
+            ..idle()
+        };
+        let merged = merge(
+            shown.clone(),
+            [Activity {
+                conversation: 3,
+                ..turn()
+            }],
+        );
+        assert!(!merged.turn, "the turn is the shown conversation's");
+        assert_eq!(merged.conversation, 3);
+        let mut tracker = tracker();
+        tracker.fail("boom", 3);
+        assert_eq!(
+            told(tracker.update(&merged, None)),
+            (State::Blocked, Some("Turn failed: boom".to_string()))
+        );
+        assert_eq!(
+            tracker.update(&merge(shown.clone(), [agents()]), None),
+            None,
+            "still held while an agent elsewhere works"
+        );
+        assert_eq!(tracker.update(&shown, None), None, "and once it is done");
+    }
+
+    #[test]
+    fn a_background_conversation_reports_what_its_row_reads() {
+        let row = crate::app::BackgroundConversation {
+            id: 7,
+            title: "Port the theme picker".to_string(),
+            state: crate::app::ConversationState::NeedsYou,
+            runtime: std::time::Duration::from_secs(48),
+            waiting: Some("Bash command: cargo test".to_string()),
+            agents: 2,
+            shells: 1,
+            running: true,
+            turn_running: true,
+            failed: false,
+            path: None,
+        };
+        assert_eq!(
+            background_activity(&row),
+            Activity {
+                turn: true,
+                agents: true,
+                waiting: Some("Bash command: cargo test".to_string()),
+                ..Activity::default()
+            }
+        );
+        // A failed turn blocks the pane on its reason, as on screen.
+        let failed = crate::app::BackgroundConversation {
+            waiting: Some("Turn failed: boom".to_string()),
+            agents: 0,
+            turn_running: false,
+            failed: true,
+            ..row
+        };
+        assert_eq!(
+            background_activity(&failed),
+            Activity {
+                waiting: Some("Turn failed: boom".to_string()),
+                ..Activity::default()
+            }
+        );
+    }
+
+    #[test]
+    fn a_switch_takes_the_held_failure_with_the_conversation_left() {
+        // Two conversations can share a history generation: the switch, not
+        // the number, says the failed turn left the screen.
+        let mut tracker = tracker();
+        tracker.fail("boom", 0);
+        assert_eq!(told(tracker.update(&idle(), Some("a"))).0, State::Blocked);
+        tracker.switched();
+        assert_eq!(
+            told(tracker.update(&merge(idle(), [idle()]), Some("b"))),
+            (State::Idle, None)
+        );
+        assert_eq!(
+            tracker.update(&idle(), Some("b")),
+            None,
+            "gone for good, not hidden until the next update"
         );
     }
 

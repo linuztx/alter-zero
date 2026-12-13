@@ -2,8 +2,11 @@
 //! frame, tabs, rows, detail and hint, how it sheds on a short terminal, and
 //! the roster's `← for agents`.
 
+use std::path::PathBuf;
+
 use super::*;
-use crate::app::AgentsRowId;
+use crate::app::{AgentsRowId, BackgroundConversation, ConversationState};
+use crate::session::SessionSummary;
 use crate::stream::{AgentCallDone, AgentSpec, StreamEvent};
 use crate::ui::agents_view::{agents_page_height, agents_view_lines, render_agents_page};
 use crate::ui::theme::{
@@ -62,7 +65,55 @@ fn many(count: usize) -> App {
 }
 
 fn highlight(app: &mut App, id: &str) {
-    app.agents_page.as_mut().expect("open").selected = AgentsRowId::Agent(id.to_string());
+    highlight_row(app, AgentsRowId::Agent(id.to_string()));
+}
+
+fn highlight_row(app: &mut App, id: AgentsRowId) {
+    app.agents_page.as_mut().expect("open").selected = id;
+}
+
+/// A conversation in the background: one that works or needs you has a
+/// turn 3m 10s in.
+fn background(id: u64, title: &str, state: ConversationState) -> BackgroundConversation {
+    let busy = state != ConversationState::Ready;
+    BackgroundConversation {
+        id,
+        title: title.to_string(),
+        state,
+        runtime: Duration::from_secs(190),
+        waiting: None,
+        agents: 0,
+        shells: 0,
+        running: busy,
+        turn_running: busy,
+        failed: false,
+        path: Some(PathBuf::from(format!("/sessions/{id}.jsonl"))),
+    }
+}
+
+/// A saved conversation of this directory, last written `age` seconds ago.
+fn saved(name: &str, age: u64) -> SessionSummary {
+    SessionSummary {
+        path: PathBuf::from(format!("/sessions/{name}.jsonl")),
+        updated_secs: age,
+        preview: name.to_string(),
+        ..SessionSummary::default()
+    }
+}
+
+/// [`two_agents`] with conversation 7 needing you and 8 ready in the
+/// background, one saved conversation listed, and the page open on `main`.
+fn with_conversations() -> App {
+    let mut app = two_agents();
+    app.set_background_conversations(vec![
+        background(7, "Port the theme picker", ConversationState::NeedsYou),
+        background(8, "Explore the wrap code", ConversationState::Ready),
+    ]);
+    let crate::app::Action::ListConversations(round) = app.open_agents_page() else {
+        panic!("opening asks for the saved conversations");
+    };
+    app.set_saved_conversations(round, vec![saved("Rename the config dir", 172_800)]);
+    app
 }
 
 fn finish(app: &mut App, id: &str, answer: &str) {
@@ -120,7 +171,7 @@ fn the_title_wears_the_title_dress_over_what_a_row_opens() {
     assert!(wears_the_title_dress(&lines[1]), "{:?}", lines[1]);
     assert_eq!(
         plain(&lines[2]).trim(),
-        "This conversation and its agents — open one to follow its work or talk to it"
+        "Your conversations and this one's agents — open one to follow its work or talk to it"
     );
     assert_eq!(lines[2].spans[1].style.fg, Some(model_meta_color()));
 }
@@ -134,19 +185,19 @@ fn the_whole_page_reads_header_tabs_list_detail_hint() {
         [
             "─".repeat(100).as_str(),
             "  Agent command center",
-            "  This conversation and its agents — open one to follow its work or talk to it",
+            "  Your conversations and this one's agents — open one to follow its work or talk to it",
             "",
-            "   All 3   Working 2   Ready 1   Inactive 0",
+            "   All 3   Needs you 0   Working 2   Ready 1   Inactive 0",
             "",
-            "    ● main                     Ready",
-            "  ❯ ◯ Fetch weather in Warsaw  Working  48s",
-            "    ◯ Fetch time in Manila     Working  0s",
+            "    ● main                       Ready",
+            "  ❯   ◯ Fetch weather in Warsaw  Working    48s",
+            "      ◯ Fetch time in Manila     Working    0s",
             "",
             "    general-purpose agent",
             "    Initializing…",
             "    Task: task?",
             "",
-            "  ↑/↓ to select · Enter to view · x to stop · Tab to filter · Esc to close",
+            "  ↑/↓ to select · Enter to view · x to stop · n to start new · Tab to filter · Esc to close",
             "─".repeat(100).as_str(),
         ]
     );
@@ -157,7 +208,7 @@ fn every_page_fits_the_width_and_hugs_its_frame() {
     // Whichever page a height builds, nothing overflows, no blank row meets
     // a rule or another blank, and the page never outgrows the terminal,
     // so it never has rows to flow (docs/architecture/view-flow.md).
-    for app in [open(), many(12)] {
+    for app in [open(), many(12), with_conversations()] {
         for width in [20u16, 30, 60, 100] {
             for height in 1..=40u16 {
                 let what = format!("width {width} on {height} rows");
@@ -206,7 +257,10 @@ fn the_chosen_tab_is_a_lit_chip_and_the_rest_are_dim() {
     ));
     let lines = agents_view_lines(&app, 100, TALL);
     let tabs = line_of(&lines, "All 3");
-    assert_eq!(span_of(tabs, "Working 2").style.bg, Some(resume_focus_bg()));
+    assert_eq!(
+        span_of(tabs, "Needs you 0").style.bg,
+        Some(resume_focus_bg())
+    );
     assert_eq!(span_of(tabs, "All 3").style.bg, None);
 }
 
@@ -220,13 +274,18 @@ fn a_tab_lists_only_its_rows_or_says_it_has_none() {
     app.agents_page.as_mut().unwrap().filter = crate::app::AgentsFilter::Inactive;
     let inactive = texts(&app);
     assert!(
-        inactive.contains(&"  No inactive agents".to_string()),
+        inactive.contains(&"  Nothing inactive".to_string()),
         "{inactive:#?}"
     );
-    assert_eq!(hint(&app, 100), "Tab to filter · Esc to close");
+    assert_eq!(
+        hint(&app, 100),
+        "n to start new · Tab to filter · Esc to close"
+    );
     let lines = agents_view_lines(&app, 100, TALL);
-    let none = line_of(&lines, "No inactive agents");
+    let none = line_of(&lines, "Nothing inactive");
     assert_eq!(none.spans[1].style.fg, Some(model_meta_color()));
+    app.agents_page.as_mut().unwrap().filter = crate::app::AgentsFilter::NeedsYou;
+    assert!(texts(&app).contains(&"  Nothing needs you".to_string()));
 }
 
 #[test]
@@ -265,14 +324,14 @@ fn the_bullet_marks_the_conversation_on_screen_and_how_an_agent_ended() {
         "main is on screen"
     );
     let running = line_of(&lines, "◯ Fetch time in Manila");
-    assert_eq!(running.spans[2].style.fg, Some(tool_dim_color()));
+    assert_eq!(span_of(running, "◯").style.fg, Some(tool_dim_color()));
     // Inside an agent's view the filled bullet moves to that agent.
     app.open_agent_view("a2");
     let texts = texts(&app);
     assert!(
         texts
             .iter()
-            .any(|t| t.ends_with("◯ main                     Ready"))
+            .any(|t| t.ends_with("◯ main                       Ready"))
     );
     assert!(texts.iter().any(|t| t.contains("● Fetch time in Manila")));
     // A finished agent's bullet is green, a stopped one's red.
@@ -281,9 +340,9 @@ fn the_bullet_marks_the_conversation_on_screen_and_how_an_agent_ended() {
     app.stop_agent("a2");
     let lines = agents_view_lines(&app, 100, TALL);
     let done = line_of(&lines, "◯ Fetch weather in Warsaw");
-    assert_eq!(done.spans[2].style.fg, Some(tool_ok_color()));
+    assert_eq!(span_of(done, "◯").style.fg, Some(tool_ok_color()));
     let stopped = line_of(&lines, "◯ Fetch time in Manila");
-    assert_eq!(stopped.spans[2].style.fg, Some(tool_fail_color()));
+    assert_eq!(span_of(stopped, "◯").style.fg, Some(tool_fail_color()));
 }
 
 #[test]
@@ -299,16 +358,18 @@ fn a_settled_row_says_how_it_ended() {
     app.open_agents_page();
     let texts = texts(&app);
     for expect in [
-        "    ◯ Fetch weather in Warsaw  Ready    0s",
-        "    ◯ Fetch time in Manila     Failed   0s",
-        "    ◯ Read the logs            Stopped  0s",
+        "      ◯ Fetch weather in Warsaw  Ready      0s",
+        "      ◯ Fetch time in Manila     Failed     0s",
+        "      ◯ Read the logs            Stopped    0s",
     ] {
         assert!(
             texts.contains(&expect.to_string()),
             "{expect:?}: {texts:#?}"
         );
     }
-    assert!(texts.contains(&"   All 4   Working 0   Ready 2   Inactive 2".to_string()));
+    assert!(
+        texts.contains(&"   All 4   Needs you 0   Working 0   Ready 2   Inactive 2".to_string())
+    );
 }
 
 #[test]
@@ -416,6 +477,100 @@ fn mains_detail_is_the_conversations_title() {
     assert!(detail(&app, 100, "Fetch time in Manila").is_empty());
 }
 
+// ===== the other conversations =====
+
+#[test]
+fn other_conversations_list_at_mains_level_after_its_agents() {
+    let app = with_conversations();
+    assert_eq!(
+        texts(&app)[4..12],
+        [
+            "   All 6   Needs you 1   Working 2   Ready 2   Inactive 1",
+            "",
+            "  ❯ ● main                       Ready",
+            "      ◯ Fetch weather in Warsaw  Working    48s",
+            "      ◯ Fetch time in Manila     Working    0s",
+            "    ◯ Port the theme picker      Needs you  3m 10s",
+            "    ◯ Explore the wrap code      Ready",
+            "    ◯ Rename the config dir      Saved      2d ago",
+        ],
+        "a turn's runtime while it runs, a saved one's age"
+    );
+    let lines = agents_view_lines(&app, 100, TALL);
+    let other = line_of(&lines, "◯ Port the theme picker");
+    assert_eq!(span_of(other, "◯").style.fg, Some(tool_dim_color()));
+    assert_eq!(
+        span_of(other, "Port the theme picker").style.fg,
+        Some(model_id_color())
+    );
+    assert_eq!(
+        span_of(other, "Needs you").style.fg,
+        Some(model_meta_color())
+    );
+}
+
+#[test]
+fn a_conversations_detail_is_its_title_over_what_it_waits_on() {
+    let mut app = with_conversations();
+    app.set_background_conversations(vec![
+        BackgroundConversation {
+            waiting: Some("Bash wants to run cargo test".to_string()),
+            ..background(7, "Port the theme picker", ConversationState::NeedsYou)
+        },
+        BackgroundConversation {
+            agents: 2,
+            shells: 1,
+            ..background(8, "Explore the wrap code", ConversationState::Working)
+        },
+    ]);
+    highlight_row(&mut app, AgentsRowId::Conversation(7));
+    assert_eq!(
+        detail(&app, 100, "Rename the config dir"),
+        [
+            "    Port the theme picker",
+            "    Bash wants to run cargo test"
+        ]
+    );
+    highlight_row(&mut app, AgentsRowId::Conversation(8));
+    assert_eq!(
+        detail(&app, 100, "Rename the config dir"),
+        ["    Explore the wrap code", "    2 agents · 1 shell"],
+        "or what it has running"
+    );
+    highlight_row(
+        &mut app,
+        AgentsRowId::Saved(PathBuf::from("/sessions/Rename the config dir.jsonl")),
+    );
+    assert_eq!(
+        detail(&app, 100, "Rename the config dir"),
+        ["    Rename the config dir"]
+    );
+}
+
+#[test]
+fn the_hint_says_what_enter_does_to_another_conversation() {
+    let mut app = with_conversations();
+    highlight_row(&mut app, AgentsRowId::Conversation(7));
+    assert_eq!(
+        hint(&app, 100),
+        "↑/↓ to select · Enter to switch · x to stop · n to start new · Tab to filter · Esc to close",
+        "its turn runs, so x stops it"
+    );
+    highlight_row(&mut app, AgentsRowId::Conversation(8));
+    assert_eq!(
+        hint(&app, 100),
+        "↑/↓ to select · Enter to switch · n to start new · Tab to filter · Esc to close"
+    );
+    highlight_row(
+        &mut app,
+        AgentsRowId::Saved(PathBuf::from("/sessions/Rename the config dir.jsonl")),
+    );
+    assert_eq!(
+        hint(&app, 100),
+        "↑/↓ to select · Enter to open · n to start new · Tab to filter · Esc to close"
+    );
+}
+
 // ===== the hint =====
 
 #[test]
@@ -423,18 +578,18 @@ fn the_hint_says_what_x_does_to_the_highlighted_row() {
     let mut app = open();
     assert_eq!(
         hint(&app, 100),
-        "↑/↓ to select · Enter to view · Tab to filter · Esc to close",
+        "↑/↓ to select · Enter to view · n to start new · Tab to filter · Esc to close",
         "main takes no x"
     );
     highlight(&mut app, "a1");
     assert_eq!(
         hint(&app, 100),
-        "↑/↓ to select · Enter to view · x to stop · Tab to filter · Esc to close"
+        "↑/↓ to select · Enter to view · x to stop · n to start new · Tab to filter · Esc to close"
     );
     finish(&mut app, "a1", "It is sunny.");
     assert_eq!(
         hint(&app, 100),
-        "↑/↓ to select · Enter to view · x to clear · Tab to filter · Esc to close"
+        "↑/↓ to select · Enter to view · x to clear · n to start new · Tab to filter · Esc to close"
     );
     let lines = agents_view_lines(&app, 100, TALL);
     let row = &lines[lines.len() - 2];
@@ -452,8 +607,9 @@ fn a_narrow_hint_gives_up_whole_clauses() {
     let mut app = open();
     highlight(&mut app, "a1");
     let forms = [
-        "↑/↓ to select · Enter to view · x to stop · Tab to filter · Esc to close",
-        "↑/↓ to select · Enter to view · x to stop · Esc to close",
+        "↑/↓ to select · Enter to view · x to stop · n to start new · Tab to filter · Esc to close",
+        "↑/↓ to select · Enter to view · x to stop · n to start new · Esc to close",
+        "Enter to view · x to stop · n to start new · Esc to close",
         "Enter to view · x to stop · Esc to close",
         "Enter to view · Esc to close",
         "Esc to close",
@@ -487,10 +643,10 @@ fn a_short_terminal_sheds_the_detail_then_the_subtitle_then_windows_the_list() {
         !less.iter().any(|t| t.starts_with("    Task: ")),
         "the detail goes first"
     );
-    assert!(less.iter().any(|t| t.starts_with("  This conversation")));
+    assert!(less.iter().any(|t| t.starts_with("  Your conversations")));
     let fewer = texts_at(&app, 100, u16::try_from(less.len()).unwrap() - 1);
     assert!(
-        !fewer.iter().any(|t| t.starts_with("  This conversation")),
+        !fewer.iter().any(|t| t.starts_with("  Your conversations")),
         "then the subtitle"
     );
     assert!(fewer.iter().any(|t| t.contains("All 7")), "the tabs stay");
@@ -506,7 +662,7 @@ fn a_short_terminal_sheds_the_detail_then_the_subtitle_then_windows_the_list() {
         "{windowed:#?}"
     );
     assert!(
-        windowed.iter().any(|t| t.contains("❯ ◯ Agent number 3")),
+        windowed.iter().any(|t| t.contains("❯   ◯ Agent number 3")),
         "{windowed:#?}"
     );
     assert!(
@@ -526,7 +682,7 @@ fn the_highlighted_row_stays_on_every_page_that_has_rows() {
     for height in 2..=40u16 {
         let texts = texts_at(&app, 80, height);
         assert!(
-            texts.iter().any(|t| t.contains("❯ ◯ Agent number 5")),
+            texts.iter().any(|t| t.contains("❯   ◯ Agent number 5")),
             "{height}: {texts:#?}"
         );
     }

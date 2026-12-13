@@ -75,7 +75,7 @@ impl App {
             return action;
         }
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
-            return Action::Quit;
+            return self.quit_or_ask();
         }
         if key
             .modifiers
@@ -90,7 +90,7 @@ impl App {
                 self.clear_conversation();
                 Action::Clear
             }
-            KeyCode::Char('q' | 'Q') => Action::Quit,
+            KeyCode::Char('q' | 'Q') => self.quit_or_ask(),
             KeyCode::Esc => Action::OpenResumePicker,
             _ => Action::None,
         }

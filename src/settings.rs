@@ -757,6 +757,29 @@ impl SessionSettings {
         }
     }
 
+    /// Take on every knob `live` differs in, and name them: the settings of
+    /// the conversation left, carried to the one a switch shows
+    /// (`docs/sessions/background-conversations.md`), so the boundary
+    /// applies each as the `/settings` page would. The per-user rows travel
+    /// too; the permission mode does not, since each conversation keeps its
+    /// own, and availability is a host fact and never travels.
+    pub fn carry_from(&mut self, live: &Self) -> Vec<SettingKey> {
+        let mut changed = Vec::new();
+        for &key in SettingKey::ALL {
+            let before = *self;
+            match key {
+                SettingKey::Telemetry => self.telemetry = live.telemetry,
+                SettingKey::UpdateCheck => self.update_check = live.update_check,
+                SettingKey::Tips => self.tips = live.tips,
+                _ => self.copy_value(key, live),
+            }
+            if *self != before {
+                changed.push(key);
+            }
+        }
+        changed
+    }
+
     /// Parse a `settings.json` body, best-effort: malformed or empty JSON
     /// yields the defaults rather than an error, so a corrupt file never blocks
     /// startup (`llm::Settings::parse`'s posture).

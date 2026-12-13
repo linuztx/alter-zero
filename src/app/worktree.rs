@@ -27,6 +27,12 @@ pub const WORKTREE_BUSY_NOTICE: &str = "/worktree is disabled while a task is in
 pub const WORKTREE_BACKGROUND_NOTICE: &str =
     "/worktree is disabled while background shells or agents are running";
 
+/// The toast `/worktree` raises while another conversation of the process
+/// is running (`docs/sessions/background-conversations.md`): it runs in
+/// this directory too. Idle ones the switch ends, as a quit would.
+pub const WORKTREE_CONVERSATIONS_NOTICE: &str =
+    "/worktree is disabled while another conversation is running";
+
 /// The repository as the loop's git runs read it when the page opened.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WorktreeRepo {
@@ -280,7 +286,8 @@ const CONFIRM_ROWS: usize = 2;
 impl App {
     /// Why `/worktree` can't run now, as its toast — `None` when it can. The
     /// whole process changes directory, so nothing that resolves a path may
-    /// be running: no turn, no background shell, no subagent.
+    /// be running: no turn, no background shell, no subagent, and no other
+    /// conversation at work.
     #[must_use]
     pub fn worktree_refusal(&self) -> Option<&'static str> {
         if self.turn_active() {
@@ -289,6 +296,8 @@ impl App {
             || self.agents.iter().any(|agent| !agent.status.is_final())
         {
             Some(WORKTREE_BACKGROUND_NOTICE)
+        } else if self.running_conversations() > 0 {
+            Some(WORKTREE_CONVERSATIONS_NOTICE)
         } else {
             None
         }

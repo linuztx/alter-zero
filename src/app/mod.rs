@@ -36,6 +36,7 @@ mod compact;
 mod composer;
 mod config_review;
 mod context_usage;
+mod conversations;
 mod diff;
 mod discord;
 mod donate;
@@ -56,6 +57,7 @@ mod open_elsewhere;
 mod permission;
 mod plugins_menu;
 mod queue;
+mod quit;
 mod reasoning;
 mod resume;
 mod secrets;
@@ -83,7 +85,8 @@ pub use self::agent::{
 };
 pub(crate) use self::agent::{file_tool_header, tool_header_text};
 pub use self::agents_page::{
-    AGENTS_EMPTY_NOTICE, AgentsFilter, AgentsGroup, AgentsPage, AgentsRow, AgentsRowId,
+    AgentsFilter, AgentsGroup, AgentsPage, AgentsRow, AgentsRowId, BackgroundConversation,
+    CONVERSATIONS_SAVED_MAX, ConversationState,
 };
 pub use self::archive::{ARCHIVE_EMPTY_NOTICE, ARCHIVED_NOTICE, ArchiveChoice, ArchiveConfirm};
 pub use self::ask::{AskAnswerState, AskInput, AskPrompt, AskRow, ask_row_number, ask_rows};
@@ -92,12 +95,16 @@ pub use self::backtrack::{Backtrack, CHECKPOINT_RESTORED_NOTICE, CHECKPOINT_REWO
 pub use self::commands::{
     COMMANDS, COMPACT_BUSY_NOTICE, COMPACT_EMPTY_NOTICE, COPY_EMPTY_NOTICE, COPY_OK_NOTICE,
     CommandEffect, CommandMenu, FORK_BUSY_NOTICE, FORK_EMPTY_NOTICE, INIT_BUSY_NOTICE, INIT_PROMPT,
-    RESUME_BUSY_NOTICE, SlashCommand, command_query, matching_commands,
+    SlashCommand, command_query, matching_commands,
 };
 pub use self::compact::{BackgroundCompaction, COMPACT_VERB, Compaction, CompactionRow};
 pub(crate) use self::compact::{estimate_messages_tokens, message_tokens};
 pub use self::composer::{SHELL_EMPTY_NOTICE, shell_query};
 pub use self::context_usage::{ContextUsagePage, ContextUsageRow};
+pub use self::conversations::{
+    CHECKPOINT_LEFT_NOTICE, CONVERSATION_UNTITLED, ConversationFacts, conversation_news,
+    left_working_notice,
+};
 pub use self::diff::{DiffFilter, DiffFocus, DiffReview};
 pub use self::discord::{DISCORD_COPIED_NOTICE, DISCORD_INVITE, DiscordPage};
 pub use self::donate::{DONATION_ADDRESSES, DonatePicker, DonationAddress};
@@ -126,6 +133,7 @@ pub use self::open_elsewhere::{
 };
 pub use self::permission::PermissionPrompt;
 pub use self::queue::QueuedTurn;
+pub use self::quit::{QuitChoice, QuitConfirm};
 pub use self::reasoning::{LiveThought, Reasoning};
 // Crate-internal: `agents::AgentRun` runs the same reasoning-token snap over
 // its own transcript (`docs/agents/agent-view-streaming.md`).
@@ -178,9 +186,10 @@ pub use self::usage::{
     USAGE_EMPTY_NOTICE, USAGE_REFRESH_SECS, UsagePage, UsageSection, UsageTarget,
 };
 pub use self::worktree::{
-    SwitchConversation, WORKTREE_BACKGROUND_NOTICE, WORKTREE_BUSY_NOTICE, WorktreeAction,
-    WorktreeCheckout, WorktreeChoice, WorktreeConversation, WorktreeCreated, WorktreePage,
-    WorktreeRepo, WorktreeRow, WorktreeScreen, WorktreeSource, WorktreeSwitch,
+    SwitchConversation, WORKTREE_BACKGROUND_NOTICE, WORKTREE_BUSY_NOTICE,
+    WORKTREE_CONVERSATIONS_NOTICE, WorktreeAction, WorktreeCheckout, WorktreeChoice,
+    WorktreeConversation, WorktreeCreated, WorktreePage, WorktreeRepo, WorktreeRow, WorktreeScreen,
+    WorktreeSource, WorktreeSwitch,
 };
 
 /// All mutable conversation state: the editable input line, the reply currently
@@ -740,11 +749,22 @@ pub struct App {
     /// browses, copies or removes them. See `docs/sessions/worktree.md`.
     pub worktree_page: Option<WorktreePage>,
     /// The open agent command center; `None` when closed. A
-    /// composer-replacing page with no text entry listing the conversation
-    /// and every agent it launched, by what each is doing — opened with ←
-    /// on an empty composer or `/agents`. See
+    /// composer-replacing page with no text entry listing the conversation,
+    /// every agent it launched and the other conversations, by what each is
+    /// doing — opened with ← on an empty composer or `/agents`. See
     /// `docs/agents/agent-command-center.md`.
     pub agents_page: Option<AgentsPage>,
+    /// The round of the latest command center's saved listing
+    /// ([`Action::ListConversations`]): an answer under any other round is
+    /// dropped.
+    agents_page_round: u64,
+    /// The conversations the process runs beside this one, as the boundary
+    /// last reported them (`docs/sessions/background-conversations.md`).
+    background_conversations: Vec<BackgroundConversation>,
+    /// The open quit confirmation; `None` when closed. Quitting while
+    /// another conversation is running asks on it first
+    /// (`docs/sessions/background-conversations.md` *Quitting*).
+    pub quit_confirm: Option<QuitConfirm>,
     /// The round of the latest `/worktree` request: an answer the loop
     /// brings back under any other round is dropped.
     worktree_round: u64,

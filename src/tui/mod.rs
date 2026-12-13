@@ -30,6 +30,7 @@
 //! |--------|-------|
 //! | `mod.rs` | The [`Session`] struct and [`StatusClocks`] — the shared state. |
 //! | [`event_loop`] | [`event_loop::run`]: the `select!` over every source that wakes the loop, the loop-bottom work, the teardown. |
+//! | [`conversations`] | The conversations the process holds, one session each: the loop that drives them all, switching which is on screen, opening and closing them (`docs/sessions/background-conversations.md`). |
 //! | [`actions`] | The [`alter_zero::app::Action`] dispatch — one method per key-press outcome. |
 //! | [`turn`] | Starting and ending turns: user, queued, `!` shell, background follow-up, `/compact`. |
 //! | [`stream`] | Folding one streamed reply event into `App` + scrollback. |
@@ -61,6 +62,7 @@
 //! | [`host`] | Clocks, dates, the OS string, ids — the raw impurities. |
 
 use std::collections::HashMap;
+use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
 use std::thread::JoinHandle;
 use std::time::Instant;
@@ -93,6 +95,7 @@ pub(crate) mod commit;
 pub(crate) mod compaction;
 pub(crate) mod config;
 pub(crate) mod context_usage;
+pub(crate) mod conversations;
 pub(crate) mod diff;
 pub(crate) mod discord;
 pub(crate) mod donate;
@@ -144,8 +147,10 @@ pub(crate) mod worktree;
 /// terminal even if the loop returns an error.
 pub(crate) struct Session<'t> {
     /// The custom inline viewport: scrollback commits, the live region, the
-    /// alternate-screen overlays.
-    term: &'t mut InlineViewport,
+    /// alternate-screen overlays — the terminal's while this conversation is
+    /// on screen, one that drops everything while it runs in the background
+    /// ([`Screen`]).
+    term: Screen<'t>,
     /// The pure conversation state — the only thing that *decides* anything.
     app: App,
     /// Who replies, and how (`docs/llm/llm.md`).
@@ -321,6 +326,19 @@ pub(crate) struct Session<'t> {
     /// A `/worktree` switch, checked, that the loop ended for: the session
     /// `event_loop::run` starts next.
     next_session: Option<worktree::NextSession>,
+    /// The agent command center's saved conversations, read on a worker
+    /// under the round of the page that asked (`Action::ListConversations`,
+    /// `docs/sessions/background-conversations.md`).
+    saved_tx: tokio::sync::mpsc::UnboundedSender<resume::SavedList>,
+    saved_rx: tokio::sync::mpsc::UnboundedReceiver<resume::SavedList>,
+    /// What the conversation asked of the others: to show one, to open a
+    /// new or saved one beside it, to stop one's turn. The loop that drives
+    /// them all takes it at the loop bottom ([`conversations`]).
+    conversation_request: Option<conversations::Request>,
+    /// Why this conversation's last turn failed while it ran in the
+    /// background, until it is shown or its next turn starts: its row needs
+    /// you until then (`docs/sessions/background-conversations.md`).
+    turn_failure: Option<String>,
     /// The probe's sender is kept because a probe is spawned more than
     /// once: at bootstrap, and by a resume whose recorded model has facts
     /// this session never learned (`docs/sessions/session-model.md`).
@@ -539,6 +557,52 @@ pub(crate) struct Session<'t> {
     /// `/worktree` switch, which leaves it where it was
     /// (`docs/sessions/worktree.md`).
     started_in: PathBuf,
+}
+
+/// The viewport a session paints into (`docs/sessions/background-conversations.md`).
+/// The conversation on screen borrows the terminal's from `main`; one in the
+/// background owns a viewport that drops everything, as a headless run's
+/// does ([`InlineViewport::headless`]), so its commits, reflows and draws go
+/// nowhere and the four invariants hold for it by construction. A switch
+/// swaps the two between the sessions.
+pub(crate) enum Screen<'t> {
+    /// The terminal's viewport, borrowed from `main`.
+    Terminal(&'t mut InlineViewport),
+    /// A viewport that drops everything, for a conversation in the
+    /// background.
+    Parked(Box<InlineViewport>),
+}
+
+impl Screen<'_> {
+    /// A viewport that drops everything.
+    pub(crate) fn parked() -> Self {
+        Self::Parked(Box::new(InlineViewport::headless()))
+    }
+
+    /// Is this a background conversation's viewport?
+    pub(crate) const fn is_parked(&self) -> bool {
+        matches!(self, Self::Parked(_))
+    }
+}
+
+impl Deref for Screen<'_> {
+    type Target = InlineViewport;
+
+    fn deref(&self) -> &InlineViewport {
+        match self {
+            Self::Terminal(term) => term,
+            Self::Parked(term) => term,
+        }
+    }
+}
+
+impl DerefMut for Screen<'_> {
+    fn deref_mut(&mut self) -> &mut InlineViewport {
+        match self {
+            Self::Terminal(term) => term,
+            Self::Parked(term) => term,
+        }
+    }
 }
 
 /// The live status indicator's clocks, bundled (the impurity kept at the

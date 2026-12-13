@@ -2250,6 +2250,35 @@ pub(super) const ARCHIVE_DESC: &str =
 /// The dim key hint — the `/export` page's grammar.
 pub(super) const ARCHIVE_HINT: &str = "↑↓ navigate  enter select  esc close";
 
+// --- the quit confirmation (docs/sessions/background-conversations.md
+// *Quitting*). The /archive confirmation's page: the question as its title,
+// the warning under it, the two answers, the highlighted one's description
+// and the same hint.
+
+/// The title's noun, after the count of conversations a quit would stop:
+/// `Quit and stop 2 running conversations?`.
+pub(super) const QUIT_TITLE_NOUN: &str = "running conversation";
+
+/// The dim warning under the title: what quitting does to them.
+pub(super) const QUIT_WARNING: &str = "Quitting stops every running turn, agent and shell.";
+
+/// The safe answer, first and highlighted, which names the app
+/// (`alter_zero::APP_NAME`).
+pub(super) const QUIT_STAY_PREFIX: &str = "Stay in ";
+
+/// The answer that quits.
+pub(super) const QUIT_STOP: &str = "Stop and quit";
+
+/// The Stay row's description.
+pub(super) const QUIT_STAY_DESC: &str = "Return to the conversation and leave the rest running.";
+
+/// The quit row's description: where the conversations can be found again.
+pub(super) const QUIT_STOP_DESC: &str =
+    "Each conversation stays saved, and /resume opens it again.";
+
+/// The key hint, `/archive`'s.
+pub(super) const QUIT_HINT: &str = ARCHIVE_HINT;
+
 // --- the /worktree page (docs/sessions/worktree.md). The /export page's
 // frame — the family's indent, its `❯` marker, the dim meta ink — over each
 // of the page's screens: the read, the menu, the checkouts, a checkout's
@@ -3670,7 +3699,7 @@ pub(super) fn footer_focus_fg() -> Color {
 }
 
 // --- The transient toast: a one-line, self-clearing status message pinned just
-// above the box (`Copied last message to clipboard`, `/resume is disabled …`).
+// above the box (`Copied last message to clipboard`, `/compact is disabled …`).
 // It occupies the bottom of the strip, directly above the box's top rule, and
 // fades after a few seconds (the expiry timed at the I/O boundary). See
 // docs/screen/toast.md. ---
@@ -4025,11 +4054,13 @@ pub(super) const AGENTS_TITLE: &str = "Agent command center";
 
 /// What opening a row does, under the title.
 pub(super) const AGENTS_SUBTITLE: &str =
-    "This conversation and its agents — open one to follow its work or talk to it";
+    "Your conversations and this one's agents — open one to follow its work or talk to it";
 
 /// The tabs, in the order Tab walks them. A row's word is its tab's (the
-/// Inactive rows say why they ended instead).
+/// Inactive rows say why they ended, or that they are saved, instead).
 pub(super) const AGENTS_TAB_ALL: &str = "All";
+
+pub(super) const AGENTS_TAB_NEEDS_YOU: &str = "Needs you";
 
 pub(super) const AGENTS_TAB_WORKING: &str = "Working";
 
@@ -4047,6 +4078,13 @@ pub(super) const AGENTS_STOPPED: &str = "Stopped";
 /// …or a failure.
 pub(super) const AGENTS_FAILED: &str = "Failed";
 
+/// A saved conversation's word, before its age (`2d ago`).
+pub(super) const AGENTS_SAVED: &str = "Saved";
+
+/// Before an agent's bullet: the agents of the conversation on screen hang
+/// two columns under `main`, as codex folds a task's subagents into it.
+pub(super) const AGENTS_CHILD_INDENT: &str = "  ";
+
 /// Between the list's columns: the label, the word, the runtime.
 pub(super) const AGENTS_COLUMN_GAP: &str = "  ";
 
@@ -4056,11 +4094,18 @@ pub(super) const AGENTS_COLUMN_GAP: &str = "  ";
 pub(super) const AGENTS_RUNTIME_COLS: usize = 7;
 
 /// What a tab that lists nothing says in the list's place.
-pub(super) const AGENTS_NONE_WORKING: &str = "No working agents";
+pub(super) const AGENTS_NONE_NEEDS_YOU: &str = "Nothing needs you";
 
-pub(super) const AGENTS_NONE_READY: &str = "No ready agents";
+pub(super) const AGENTS_NONE_WORKING: &str = "Nothing working";
 
-pub(super) const AGENTS_NONE_INACTIVE: &str = "No inactive agents";
+pub(super) const AGENTS_NONE_READY: &str = "Nothing ready";
+
+pub(super) const AGENTS_NONE_INACTIVE: &str = "Nothing inactive";
+
+/// A conversation's detail, under its title: what it has running.
+pub(super) const AGENTS_AGENT_NOUN: &str = "agent";
+
+pub(super) const AGENTS_SHELL_NOUN: &str = "shell";
 
 /// The detail's first row: the agent's type, before its counters —
 /// `general-purpose agent · 4 tool uses · 16.5k tokens`.
@@ -4076,11 +4121,18 @@ pub(super) const AGENTS_TASK_ROWS: usize = 2;
 pub(super) const AGENTS_STOPPED_BY_YOU: &str = "Stopped by you";
 
 /// The hint's clauses, in the order they read: move, act, leave. A narrow
-/// terminal drops the filter's first, then the move's, then the `x`'s, then
-/// the open's; the close's stays.
+/// terminal drops the filter's first, then the move's, then the `n`'s, then
+/// the `x`'s, then the open's; the close's stays. The open's says what
+/// Enter does to the highlighted row.
 pub(super) const AGENTS_HINT_SELECT: &str = "↑/↓ to select";
 
 pub(super) const AGENTS_HINT_VIEW: &str = "Enter to view";
+
+pub(super) const AGENTS_HINT_SWITCH: &str = "Enter to switch";
+
+pub(super) const AGENTS_HINT_OPEN: &str = "Enter to open";
+
+pub(super) const AGENTS_HINT_NEW: &str = "n to start new";
 
 pub(super) const AGENTS_HINT_STOP: &str = "x to stop";
 

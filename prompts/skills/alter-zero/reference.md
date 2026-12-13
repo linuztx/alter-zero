@@ -18,9 +18,9 @@ context.
 | `/compact` | Summarize the conversation to free up context |
 | `/context` | Show what fills the context window, and the cache hit rate |
 | `/usage` | Show the subscriptions' usage limits and when they reset |
-| `/agents` | See every agent the conversation launched, and open or stop one |
+| `/agents` | See your conversations and every agent this one launched; switch to, start, open or stop one |
 | `/archive` | Archive the conversation and start a new one |
-| `/resume` | Resume a saved conversation |
+| `/resume` | Resume a saved conversation; mid-turn, it opens beside the running one |
 | `/model` | Switch the model |
 | `/fast`, and any other tier by its name | Switch the model's speed tier, listed only for a model that has tiers |
 | `/effort` | Choose how much the model thinks |

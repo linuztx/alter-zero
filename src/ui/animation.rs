@@ -132,15 +132,27 @@ fn hint_in(app: &App) -> Option<Duration> {
 
 /// The next turn of a running agent's roster counter, its row's
 /// `{elapsed}` (`docs/agents/agent-tool.md`), and of the same runtime in the
-/// agent command center's list (`docs/agents/agent-command-center.md`). A
-/// settled row's counter is stopped. Any other composer-replacing page hides
-/// the roster, and the frames it books then are spare ones — a page open over
-/// agents at work is rare, and the counters are back the moment it closes.
+/// agent command center's list (`docs/agents/agent-command-center.md`) —
+/// where, while it is open, a background conversation's running turn ticks
+/// too. A settled row's counter is stopped. Any other composer-replacing
+/// page hides the roster, and the frames it books then are spare ones — a
+/// page open over agents at work is rare, and the counters are back the
+/// moment it closes.
 fn roster_tick_in(app: &App) -> Option<Duration> {
+    let listed = if app.agents_page.is_some() {
+        app.background_conversations()
+    } else {
+        &[]
+    };
+    let conversations = listed
+        .iter()
+        .filter(|conversation| conversation.turn_running)
+        .map(|conversation| elapsed_change_in(conversation.runtime));
     app.visible_agents()
         .into_iter()
         .filter(|run| !run.status.is_final())
         .map(|run| elapsed_change_in(run.runtime))
+        .chain(conversations)
         .min()
 }
 

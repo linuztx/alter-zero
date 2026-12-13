@@ -19,12 +19,23 @@ release heading when a version is cut.
 - **The agent command center.** Press **←** on an empty composer, or run
   `/agents`, to see the conversation and every subagent it launched on one
   page, including finished agents the footer's list has already dropped.
-  Tabs sort them into Working, Ready and Inactive, and the highlighted agent
-  shows its task, what it is doing or how it ended, and its tool uses and
-  tokens. **Enter** opens an agent's view, **x** stops or clears it, and
-  **Tab** switches tabs. The footer's `● main` row reads `← for agents`
-  whenever **←** would open the page
+  Tabs sort them into Needs you, Working, Ready and Inactive, and the
+  highlighted agent shows its task, what it is doing or how it ended, and
+  its tool uses and tokens. **Enter** opens an agent's view, **x** stops or
+  clears it, and **Tab** switches tabs. The footer's `● main` row reads
+  `← for agents` whenever **←** would open the page
   ([guide](docs/guides/using-subagents.md#the-agent-command-center)).
+- **Switch conversations while one works.** The agent command center also
+  lists this directory's conversations. **Enter** on one shows it, even
+  mid-turn: the conversation you leave keeps working in the background, its
+  reply streaming, its tools and agents running and its queued messages
+  starting, and a toast says when it finishes, fails or needs you. A
+  permission prompt or question from a background conversation waits under
+  **Needs you** until you switch to it. **n** starts a new conversation
+  beside the others, a saved one opens from the **Inactive** tab, `/resume`
+  works mid-turn by opening the pick beside the running conversation, and
+  quitting while another conversation works asks first
+  ([guide](docs/guides/using-subagents.md#other-conversations)).
 
 ## [0.23.0] - 2026-12-13
 

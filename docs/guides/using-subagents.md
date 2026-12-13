@@ -56,23 +56,45 @@ hint `ctrl+b to run in background` appears after three seconds.
 ## The agent command center
 
 **←** on an empty composer, or `/agents`, opens the agent command center: the
-conversation and every agent it launched, on one page. That includes the
-finished agents the footer's list has already let go. Tabs sort them into
-**Working**, **Ready** (finished, with an answer you can read or continue) and
-**Inactive** (stopped or failed). Under the list, the highlighted agent shows
-its task, what it is doing or how it ended, and its tool uses and tokens. The
-footer's `● main` row reads `← for agents` whenever **←** would open the page.
+conversation and every agent it launched, on one page, with your other
+conversations in this directory under them. That includes the finished
+agents the footer's list has already let go. Tabs sort the rows into
+**Needs you** (another conversation waits on a prompt, or its turn failed),
+**Working**, **Ready** (finished, with an answer you can read or continue)
+and **Inactive** (stopped or failed, and saved conversations). Under the
+list, the highlighted agent shows its task, what it is doing or how it
+ended, and its tool uses and tokens. The footer's `● main` row reads
+`← for agents` whenever **←** would open the page.
 
 | Key | What it does |
 | --- | --- |
 | **↑** / **↓** | Choose a row |
 | **Tab** / **Shift+Tab** | Switch tabs |
-| **Enter** or **→** | Open that agent's view. On `main`, go back to the main conversation |
-| **x** | Stop a running agent, or clear a finished one |
+| **Enter** or **→** | Open that agent's view, or switch to that conversation. On `main`, go back to the main conversation |
+| **x** | Stop a running agent, or clear a finished one; stop another conversation's turn |
+| **n** | Start a new conversation |
 | **←**, **Esc** | Close the page |
 
 **←** works from an agent's view too, so moving to another agent is **←**, a
 row, then **Enter**.
+
+### Other conversations
+
+You can switch to another conversation while this one is working. **Enter**
+on a conversation's row shows it, and the one you leave keeps going in the
+background: its reply streams, its tools and agents run, and its queued
+messages start when its turn ends. **n** starts a new conversation, and a
+saved one opens from its row under **Inactive**. `/resume` works mid-turn the
+same way: the conversation you pick opens beside the running one.
+
+A toast tells you when a conversation in the background finishes, fails or
+needs you. A permission prompt or question from it waits there until you
+switch to it, and the row reads **Needs you**. Quitting while another
+conversation is working asks first.
+
+All conversations share the working directory and the MCP servers. Switching
+never rewinds files, and `/resume` leaves them as they are while another
+conversation is running. `/worktree` waits until the others have finished.
 
 ## Talk to a subagent
 
@@ -97,7 +119,8 @@ isn't surprised by the results.
 - Asking the main agent to stop it works too.
 - **Esc** in the main conversation stops the subagents the main agent is
   waiting for. Background agents keep running.
-- `/clear` and quitting stop them all.
+- `/clear` and quitting stop them all. Switching to another conversation
+  doesn't: they keep working in the background with their conversation.
 
 Up to 16 finished agents stay available to message again. None survive a
 restart.
@@ -160,5 +183,7 @@ with the new version saved beside it as `<name>.md.new`.
 - [docs/agents/subagents.md](../agents/subagents.md): how subagents are built.
 - [docs/agents/agent-command-center.md](../agents/agent-command-center.md): how
   the agent command center lists and sorts them.
+- [docs/sessions/background-conversations.md](../sessions/background-conversations.md):
+  how conversations keep running while another is on screen.
 - [docs/agents/fork-agent.md](../agents/fork-agent.md): how a fork starts from
   the conversation.

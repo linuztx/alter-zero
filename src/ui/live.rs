@@ -772,6 +772,15 @@ pub fn render_live_with_preview(
         render_config_review(body, buf, app);
         return;
     }
+    // The quit confirmation next — the key routing's order again: it can be
+    // raised from the open-elsewhere notice below, which it covers
+    // (`docs/sessions/background-conversations.md`).
+    if app.quit_confirm.is_some() {
+        let [strip, body] = view_split(area, super::quit_view::quit_menu_rows(app, area.width));
+        render_strip_above(strip, buf, app, stream_preview);
+        super::quit_view::render_quit_confirm(body, buf, app);
+        return;
+    }
     // The open-elsewhere notice next — the key routing's order again: it
     // owns every key the startup review leaves it (`docs/sessions/session-lock.md`).
     // The strip keeps its rows above it, so a retry's toast shows over it.

@@ -3,7 +3,11 @@
 
 use super::*;
 
+use std::path::PathBuf;
+use std::time::Duration;
+
 use crate::agents::AgentStatus;
+use crate::session::SessionSummary;
 
 /// An idle conversation whose turn launched two background agents, `a1` and
 /// `a2`, both still working.
@@ -45,10 +49,81 @@ fn highlighted(app: &App) -> Option<AgentsRowId> {
     app.agents_page_highlight().map(|index| rows[index].id())
 }
 
+/// The rollout file of conversation `n`.
+fn rollout(n: u64) -> PathBuf {
+    PathBuf::from(format!("/sessions/rollout-{n}.jsonl"))
+}
+
+/// A conversation the process runs in the background, as the boundary
+/// reports it: one that works or needs you has a turn running.
+fn background(id: u64, title: &str, state: ConversationState) -> BackgroundConversation {
+    let busy = state != ConversationState::Ready;
+    BackgroundConversation {
+        id,
+        title: title.to_string(),
+        state,
+        runtime: Duration::from_secs(48),
+        waiting: None,
+        agents: 0,
+        shells: 0,
+        running: busy,
+        turn_running: busy,
+        failed: false,
+        path: Some(rollout(id)),
+    }
+}
+
+/// A saved conversation of this directory, last written `age` seconds ago.
+fn saved(n: u64, title: &str, age: u64) -> SessionSummary {
+    SessionSummary {
+        path: rollout(n),
+        updated_secs: age,
+        preview: title.to_string(),
+        ..SessionSummary::default()
+    }
+}
+
+fn conversation(id: u64) -> AgentsRowId {
+    AgentsRowId::Conversation(id)
+}
+
+fn saved_row(n: u64) -> AgentsRowId {
+    AgentsRowId::Saved(rollout(n))
+}
+
+/// [`center_app`] with three conversations in the background: 7 needs you,
+/// 8 works, 9 is ready.
+fn conversations_app() -> App {
+    let mut app = center_app();
+    app.set_background_conversations(vec![
+        background(7, "Port the theme picker", ConversationState::NeedsYou),
+        background(8, "Fix the wrap bug", ConversationState::Working),
+        background(9, "Rename the config dir", ConversationState::Ready),
+    ]);
+    app
+}
+
+/// Open the page and answer the listing it asks for with `list`, as the
+/// boundary's worker does.
+fn open_with_saved(app: &mut App, list: Vec<SessionSummary>) {
+    let Action::ListConversations(round) = app.open_agents_page() else {
+        panic!("opening asks for the saved conversations");
+    };
+    app.set_saved_conversations(round, list);
+}
+
+/// The open page's tab.
+fn tab(app: &App) -> Option<AgentsFilter> {
+    app.agents_page.as_ref().map(|page| page.filter)
+}
+
 #[test]
 fn left_on_an_empty_composer_opens_the_page_on_main() {
     let mut app = center_app();
-    assert_eq!(app.on_key(key(KeyCode::Left)), Action::None);
+    assert!(matches!(
+        app.on_key(key(KeyCode::Left)),
+        Action::ListConversations(_)
+    ));
     let page = app.agents_page.as_ref().expect("← opened the page");
     assert_eq!(page.filter, AgentsFilter::All);
     assert_eq!(highlighted(&app), Some(AgentsRowId::Main));
@@ -59,11 +134,16 @@ fn left_on_an_empty_composer_opens_the_page_on_main() {
 }
 
 #[test]
-fn left_with_no_agent_to_list_stays_the_cursor_key() {
+fn left_with_no_agent_opens_the_page_on_main_alone() {
+    // `main` is always a row and `n` starts another conversation, so the
+    // page always has something to do, as codex's does.
     let mut app = App::new();
-    assert_eq!(app.on_key(key(KeyCode::Left)), Action::None);
-    assert!(app.agents_page.is_none());
-    assert!(!app.agents_page_available());
+    assert!(matches!(
+        app.on_key(key(KeyCode::Left)),
+        Action::ListConversations(_)
+    ));
+    assert!(app.agents_page.is_some());
+    assert_eq!(listed(&app), vec![AgentsRowId::Main]);
 }
 
 #[test]
@@ -141,28 +221,31 @@ fn the_hint_shows_exactly_while_left_would_open_the_page() {
     app.shell_mode = true;
     assert!(!app.agents_hint_shown(), "a ! line");
     app.shell_mode = false;
-    // …and a conversation with no agent at all.
-    assert!(!App::new().agents_hint_shown());
+    // A conversation with no agent opens the page too.
+    assert!(App::new().agents_hint_shown());
 }
 
 #[test]
 fn slash_agents_opens_the_page() {
     let mut app = center_app();
     type_chars(&mut app, "/agents");
-    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
+    assert!(matches!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::ListConversations(_)
+    ));
     assert!(app.agents_page.is_some());
     assert_eq!(app.input.text(), "", "the command was consumed");
 }
 
 #[test]
-fn slash_agents_with_no_agent_opens_nothing_and_says_so() {
+fn slash_agents_with_no_agent_opens_the_page_too() {
     let mut app = App::new();
     type_chars(&mut app, "/agents");
-    assert_eq!(
+    assert!(matches!(
         app.on_key(key(KeyCode::Enter)),
-        Action::Toast(AGENTS_EMPTY_NOTICE.to_string())
-    );
-    assert!(app.agents_page.is_none());
+        Action::ListConversations(_)
+    ));
+    assert_eq!(listed(&app), vec![AgentsRowId::Main]);
 }
 
 #[test]
@@ -253,6 +336,7 @@ fn the_counts_cover_every_row() {
     finish(&mut app, "a1");
     app.open_agents_page();
     assert_eq!(app.agents_filter_count(AgentsFilter::All), 3);
+    assert_eq!(app.agents_filter_count(AgentsFilter::NeedsYou), 0);
     assert_eq!(app.agents_filter_count(AgentsFilter::Working), 1, "a2");
     assert_eq!(app.agents_filter_count(AgentsFilter::Ready), 2, "main, a1");
     assert_eq!(app.agents_filter_count(AgentsFilter::Inactive), 0);
@@ -262,18 +346,18 @@ fn the_counts_cover_every_row() {
 fn tab_walks_the_tabs_and_shift_tab_walks_back() {
     let mut app = center_app();
     app.open_agents_page();
-    let filter = |app: &App| app.agents_page.as_ref().map(|page| page.filter);
     for expected in [
+        AgentsFilter::NeedsYou,
         AgentsFilter::Working,
         AgentsFilter::Ready,
         AgentsFilter::Inactive,
         AgentsFilter::All,
     ] {
         app.on_key(key(KeyCode::Tab));
-        assert_eq!(filter(&app), Some(expected));
+        assert_eq!(tab(&app), Some(expected));
     }
     app.on_key(backtab());
-    assert_eq!(filter(&app), Some(AgentsFilter::Inactive));
+    assert_eq!(tab(&app), Some(AgentsFilter::Inactive));
 }
 
 #[test]
@@ -281,6 +365,8 @@ fn a_tab_lists_only_its_rows() {
     let mut app = center_app();
     finish(&mut app, "a1");
     app.open_agents_page();
+    app.on_key(key(KeyCode::Tab));
+    assert!(listed(&app).is_empty(), "nothing needs you");
     app.on_key(key(KeyCode::Tab));
     assert_eq!(listed(&app), vec![agent("a2")], "Working");
     app.on_key(key(KeyCode::Tab));
@@ -314,6 +400,7 @@ fn the_highlight_stays_on_its_agent_as_rows_change() {
     let mut app = center_app();
     app.open_agents_page();
     app.on_key(key(KeyCode::Tab));
+    app.on_key(key(KeyCode::Tab));
     assert_eq!(listed(&app), vec![agent("a1"), agent("a2")]);
     app.on_key(key(KeyCode::Down));
     assert_eq!(highlighted(&app), Some(agent("a2")));
@@ -326,6 +413,7 @@ fn the_highlight_stays_on_its_agent_as_rows_change() {
 fn a_highlight_whose_row_left_the_tab_falls_to_the_first_row() {
     let mut app = center_app();
     app.open_agents_page();
+    app.on_key(key(KeyCode::Tab));
     app.on_key(key(KeyCode::Tab));
     assert_eq!(highlighted(&app), Some(agent("a1")), "main isn't working");
     finish(&mut app, "a1");
@@ -508,6 +596,7 @@ fn a_stop_on_the_working_tab_moves_the_highlight_to_the_next_agent() {
     app.end_turn(1);
     app.open_agents_page();
     app.on_key(key(KeyCode::Tab));
+    app.on_key(key(KeyCode::Tab));
     assert_eq!(listed(&app), vec![agent("a1"), agent("a2"), agent("a3")]);
     app.on_key(key(KeyCode::Down));
     assert_eq!(
@@ -596,4 +685,205 @@ fn the_page_blanks_the_ctrl_b_hint_it_would_swallow() {
     assert_eq!(app.background_hint_elapsed(), None);
     app.close_agents_page();
     assert!(app.background_hint_elapsed().is_some());
+}
+
+#[test]
+fn background_conversations_list_after_main_and_its_agents() {
+    let mut app = conversations_app();
+    app.open_agents_page();
+    assert_eq!(
+        listed(&app),
+        vec![
+            AgentsRowId::Main,
+            agent("a1"),
+            agent("a2"),
+            conversation(7),
+            conversation(8),
+            conversation(9),
+        ]
+    );
+}
+
+#[test]
+fn a_background_conversation_lists_under_its_state() {
+    let mut app = conversations_app();
+    app.open_agents_page();
+    assert_eq!(app.agents_filter_count(AgentsFilter::NeedsYou), 1, "7");
+    assert_eq!(
+        app.agents_filter_count(AgentsFilter::Working),
+        3,
+        "a1, a2 and 8"
+    );
+    assert_eq!(app.agents_filter_count(AgentsFilter::Ready), 2, "main, 9");
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(tab(&app), Some(AgentsFilter::NeedsYou));
+    assert_eq!(listed(&app), vec![conversation(7)]);
+    assert_eq!(highlighted(&app), Some(conversation(7)));
+}
+
+#[test]
+fn saved_conversations_join_the_list_once_listed() {
+    let mut app = conversations_app();
+    open_with_saved(
+        &mut app,
+        vec![
+            saved(1, "Add /usage", 172_800),
+            saved(2, "Rename it", 400_000),
+        ],
+    );
+    let rows = listed(&app);
+    assert_eq!(rows[rows.len() - 2..], [saved_row(1), saved_row(2)]);
+    assert_eq!(
+        app.agents_filter_count(AgentsFilter::Inactive),
+        2,
+        "a saved conversation is inactive"
+    );
+}
+
+#[test]
+fn a_listing_for_an_earlier_page_is_dropped() {
+    let mut app = center_app();
+    let Action::ListConversations(first) = app.open_agents_page() else {
+        panic!("opening asks for the saved conversations");
+    };
+    app.close_agents_page();
+    let Action::ListConversations(second) = app.open_agents_page() else {
+        panic!("opening asks for the saved conversations");
+    };
+    assert_ne!(first, second, "each page asks under its own round");
+    app.set_saved_conversations(first, vec![saved(1, "Stale", 60)]);
+    assert!(!listed(&app).contains(&saved_row(1)), "an earlier page's");
+    app.set_saved_conversations(second, vec![saved(2, "Fresh", 60)]);
+    assert!(listed(&app).contains(&saved_row(2)));
+    app.close_agents_page();
+    app.set_saved_conversations(second, vec![saved(3, "Late", 60)]);
+    assert!(app.agents_page.is_none(), "a late listing opens nothing");
+}
+
+#[test]
+fn a_conversation_live_in_the_background_is_not_listed_as_saved() {
+    let mut app = conversations_app();
+    open_with_saved(
+        &mut app,
+        vec![saved(8, "Fix the wrap bug", 30), saved(1, "Add /usage", 60)],
+    );
+    let rows = listed(&app);
+    assert!(rows.contains(&conversation(8)));
+    assert!(!rows.contains(&saved_row(8)), "live, so not saved");
+    assert!(rows.contains(&saved_row(1)));
+}
+
+#[test]
+fn the_saved_rows_stop_at_their_cap() {
+    let mut app = App::new();
+    let max = u64::try_from(CONVERSATIONS_SAVED_MAX).expect("small");
+    let list = (0..max + 3).map(|n| saved(n, "Saved", n * 60)).collect();
+    open_with_saved(&mut app, list);
+    let rows = listed(&app);
+    assert_eq!(rows.len(), 1 + CONVERSATIONS_SAVED_MAX, "main and the cap");
+    assert_eq!(rows[1], saved_row(0), "the newest first");
+}
+
+#[test]
+fn n_starts_a_new_conversation_and_closes_the_page() {
+    let mut app = center_app();
+    app.open_agents_page();
+    assert_eq!(app.on_key(key(KeyCode::Char('n'))), Action::NewConversation);
+    assert!(app.agents_page.is_none());
+}
+
+#[test]
+fn enter_on_a_background_conversation_switches_to_it() {
+    let mut app = conversations_app();
+    app.open_agents_page();
+    app.on_key(key(KeyCode::End));
+    assert_eq!(highlighted(&app), Some(conversation(9)));
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::ShowConversation(9));
+    assert!(app.agents_page.is_none());
+}
+
+#[test]
+fn enter_on_a_saved_conversation_opens_it() {
+    let mut app = App::new();
+    open_with_saved(&mut app, vec![saved(1, "Add /usage", 60)]);
+    app.on_key(key(KeyCode::End));
+    assert_eq!(highlighted(&app), Some(saved_row(1)));
+    assert_eq!(
+        app.on_key(key(KeyCode::Right)),
+        Action::OpenConversation(rollout(1))
+    );
+    assert!(app.agents_page.is_none());
+}
+
+#[test]
+fn x_on_a_conversation_stops_its_turn_and_the_page_stays() {
+    // 7 needs you mid-turn: `x` stops the turn its prompt waits in.
+    let mut app = conversations_app();
+    app.open_agents_page();
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(highlighted(&app), Some(conversation(7)));
+    assert_eq!(
+        app.on_key(key(KeyCode::Char('x'))),
+        Action::StopConversation(7)
+    );
+    assert!(app.agents_page.is_some());
+}
+
+#[test]
+fn x_on_a_conversation_with_no_turn_running_does_nothing() {
+    let mut app = conversations_app();
+    app.open_agents_page();
+    app.on_key(key(KeyCode::End));
+    assert_eq!(highlighted(&app), Some(conversation(9)));
+    assert_eq!(app.on_key(key(KeyCode::Char('x'))), Action::None);
+    assert_eq!(highlighted(&app), Some(conversation(9)));
+}
+
+#[test]
+fn x_on_a_saved_conversation_does_nothing() {
+    let mut app = App::new();
+    open_with_saved(&mut app, vec![saved(1, "Add /usage", 60)]);
+    app.on_key(key(KeyCode::End));
+    assert_eq!(app.on_key(key(KeyCode::Char('x'))), Action::None);
+    assert_eq!(listed(&app), vec![AgentsRowId::Main, saved_row(1)]);
+}
+
+#[test]
+fn a_stop_on_the_working_tab_hands_the_highlight_to_the_next_row() {
+    // A stopped conversation is ready, so it leaves the Working tab: the
+    // row below takes the highlight, as after an agent's stop.
+    let mut app = App::new();
+    app.set_background_conversations(vec![
+        background(7, "Port the theme picker", ConversationState::Working),
+        background(8, "Fix the wrap bug", ConversationState::Working),
+    ]);
+    app.open_agents_page();
+    app.on_key(key(KeyCode::Tab));
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(listed(&app), vec![conversation(7), conversation(8)]);
+    assert_eq!(
+        app.on_key(key(KeyCode::Char('x'))),
+        Action::StopConversation(7)
+    );
+    // The boundary stops its turn and reports it ready.
+    app.set_background_conversations(vec![
+        background(7, "Port the theme picker", ConversationState::Ready),
+        background(8, "Fix the wrap bug", ConversationState::Working),
+    ]);
+    assert_eq!(highlighted(&app), Some(conversation(8)));
+}
+
+#[test]
+fn the_highlight_follows_its_conversation_as_the_list_changes() {
+    let mut app = conversations_app();
+    app.open_agents_page();
+    app.on_key(key(KeyCode::End));
+    app.on_key(key(KeyCode::Up));
+    assert_eq!(highlighted(&app), Some(conversation(8)));
+    // 7 closed in the background, and 8 finished its turn.
+    app.set_background_conversations(vec![
+        background(9, "Rename the config dir", ConversationState::Ready),
+        background(8, "Fix the wrap bug", ConversationState::Ready),
+    ]);
+    assert_eq!(highlighted(&app), Some(conversation(8)));
 }

@@ -27,6 +27,7 @@ use alter_zero::app::{
 use alter_zero::checkpoint;
 use alter_zero::clipboard;
 
+use super::conversations::Request;
 use super::turn::TurnInput;
 use super::{Session, workers};
 
@@ -168,6 +169,21 @@ impl Session<'_> {
             Action::KillBackground(id) => self.kill_background(&id),
             Action::MoveToBackground => self.move_to_background(),
             Action::StopAgent(id) => self.stop_agent(&id)?,
+            // The agent command center's conversations
+            // (docs/sessions/background-conversations.md): the listing is a
+            // worker's; the rest is the loop's over every conversation, which
+            // takes the request at this one's loop bottom.
+            Action::ListConversations(round) => self.list_conversations(round),
+            Action::NewConversation => self.conversation_request = Some(Request::New),
+            Action::ShowConversation(id) => {
+                self.conversation_request = Some(Request::Show(id));
+            }
+            Action::OpenConversation(path) => {
+                self.conversation_request = Some(Request::Open(path));
+            }
+            Action::StopConversation(id) => {
+                self.conversation_request = Some(Request::Stop(id));
+            }
             Action::ViewAgent(_) => self.enter_agent_view()?,
             Action::LeaveAgentView => self.leave_agent_view()?,
             Action::AgentChat { id, text } => self.agent_chat(&id, &text),
@@ -460,7 +476,7 @@ impl Session<'_> {
     /// fresh reply channel, so any stale event it still emits (a final chunk, or a
     /// ToolStart that would otherwise wedge a phantom running tool) lands on the
     /// dropped receiver and can't reach the next turn. See `docs/input/interrupt.md`.
-    fn interrupt_turn(&mut self) -> std::io::Result<()> {
+    pub(crate) fn interrupt_turn(&mut self) -> std::io::Result<()> {
         // The turn's clock, read before `abandon_inflight` stops it: a kept
         // turn's receipt says how long the turn ran (docs/input/interrupt.md).
         let elapsed = self
@@ -717,9 +733,11 @@ impl Session<'_> {
             View::Conversation if self.app.ask().is_some() => {
                 self.app.paste_into_ask(pasted);
             }
-            // The open-elsewhere notice owns every key, so it swallows pastes
-            // too: nothing reaches the draft out of sight under it
-            // (docs/sessions/session-lock.md).
+            // The quit confirmation owns every key, so it swallows pastes too
+            // (docs/sessions/background-conversations.md)…
+            View::Conversation if self.app.quit_confirm.is_some() => {}
+            // …and so does the open-elsewhere notice: nothing reaches the
+            // draft out of sight under it (docs/sessions/session-lock.md).
             View::Conversation if self.app.open_elsewhere.is_some() => {}
             View::Conversation if self.app.key_onboarding.is_some() => {
                 self.app.paste_into_key_onboarding(pasted);

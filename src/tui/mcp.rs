@@ -174,12 +174,14 @@ impl Session<'_> {
     /// (`refresh_mcp` rebuilds the next turn's backend when the set moved;
     /// servers that connect later rebuild it as their events land), and
     /// turned on over project servers that wait for the startup review, the
-    /// review asks now — the **Hooks** row's rule (`docs/config/config-review.md`).
-    pub(crate) fn apply_mcp_setting(&mut self, on: bool) {
+    /// review asks now — the **Hooks** row's rule (`docs/config/config-review.md`)
+    /// — when `review`: not for a row carried from another conversation,
+    /// which asked there.
+    pub(crate) fn apply_mcp_setting(&mut self, on: bool, review: bool) {
         self.mcp.set_active(on);
         self.models.refresh_mcp();
         self.sync_listings();
-        if on {
+        if on && review {
             self.open_servers_review();
         }
     }

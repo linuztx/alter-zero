@@ -553,7 +553,7 @@ fn render_live_paints_the_toast_below_the_status_while_streaming() {
     app.push_chunk("hi");
     app.set_status_times(Duration::from_secs(1), None);
     app.show_toast(
-        "/resume is disabled while a task is in progress",
+        "/compact is disabled while a task is in progress",
         ToastKind::Info,
     );
     let h = live_height(&app.input, 60, 24, true, 1, 0, 0, toast_rows(&app), 0, 0, 0);
@@ -566,7 +566,7 @@ fn render_live_paints_the_toast_below_the_status_while_streaming() {
         .expect("the box has a top rule");
     assert!(top_rule >= 1);
     assert!(
-        row(&buf, top_rule - 1, 60).contains("/resume is disabled"),
+        row(&buf, top_rule - 1, 60).contains("/compact is disabled"),
         "the toast is the row just above the box: {:?}",
         row(&buf, top_rule - 1, 60)
     );

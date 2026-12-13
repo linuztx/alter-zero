@@ -1,13 +1,24 @@
 //! The async event loop: a `select!` over every source that can wake the app.
 //!
-//! Nineteen sources fan onto one thread — terminal input, coalesced draw
-//! ticks, the streamed reply, `@` file-search results, finished Ctrl+V
-//! clipboard reads, the git review's workers, the `/login` sign-in worker,
-//! `/usage` reads, the `/plugins` page's jobs, `/model` list fetches, the
-//! startup capability probe, background-shell events, subagent events, MCP
-//! server events, the background summary's worker, the telemetry ping's
-//! report, the update check's, the rows the transcript worker has
-//! rendered, and the `/worktree` page's git runs.
+//! Some two dozen sources fan onto one thread — terminal input, coalesced
+//! draw ticks, the streamed reply, `@` file-search results, finished Ctrl+V
+//! clipboard reads, the git review's workers, the `/resume` picker's reads,
+//! the `/login` sign-in worker, `/usage` reads, the `/plugins` page's jobs,
+//! `/model` list fetches, the startup capability probe, background-shell
+//! events, subagent events, MCP server events, the background summary's
+//! worker, the thread title's answers, the telemetry ping's report, the
+//! update check's, the rows the transcript worker has rendered, the
+//! `/worktree` page's git runs, and the saved conversations the agent
+//! command center lists.
+//!
+//! **One loop drives every conversation the process holds**
+//! (`docs/sessions/background-conversations.md`). Each is a whole
+//! [`Session`]; [`super::conversations`] owns them and runs the `select!`
+//! described here: the shown session's input and due frame first, then one
+//! wake off the shown session's channels or any parked session's. This
+//! module keeps what one session brings to it — its sources ([`split`]),
+//! the wake they answer with ([`next_wake`]) and its handler
+//! ([`Session::on_wake`]).
 //!
 //! **Input and a due frame come first, in that order** (`biased`), and every
 //! other source is chosen fairly among the rest ([`next_wake`]'s own
@@ -34,7 +45,9 @@
 //! synchronously, before that stream existed — a second reader would steal the
 //! reply. Nothing here (and nothing in `workers`) may read stdin. The keys that
 //! read took in on the way (typed while it waited) are replayed before the
-//! first `select!`, through the same handler.
+//! first `select!`, through the same handler. There is one stream however
+//! many conversations run: a switch hands it to the session it shows, and a
+//! parked session's is `None`.
 //!
 //! ```text
 //! keyboard / resize ──► EventStream ─┐  first
@@ -61,15 +74,18 @@ use alter_zero::term::InlineViewport;
 use alter_zero::thread_title::TitleAnswer;
 use alter_zero::ui;
 
+use ratatui::crossterm::event::EventStream;
+
 use super::Session;
 use super::actions::Flow;
+use super::conversations::Conversations;
 use super::diff::DiffResult;
 use super::plugins::PluginResult;
-use super::resume::{ExcerptResult, PreviewResult};
+use super::resume::{ExcerptResult, PreviewResult, SavedList};
 use super::startup::Startup;
 use super::usage::UsageResult;
 use super::workers::{CompactionDone, DeviceEvent, FileSearchResult, ModelFetch, ProbeFetch};
-use super::worktree::{NextSession, WorktreeResult};
+use super::worktree::WorktreeResult;
 
 /// Run the app to completion.
 ///
@@ -84,7 +100,8 @@ use super::worktree::{NextSession, WorktreeResult};
 /// A session that ends for a `/worktree` switch is taken apart and the next
 /// one built in the new directory, on the same terminal, with the same
 /// stdin reader (`docs/sessions/worktree.md`): everything the directory
-/// decides is decided again the way a launch decides it.
+/// decides is decided again the way a launch decides it. Conversations
+/// opened beside it close first; the switch is refused while one works.
 pub(crate) async fn run(
     term: &mut InlineViewport,
     startup: Startup,
@@ -95,90 +112,88 @@ pub(crate) async fn run(
     let mut startup = startup;
     let mut carried = None;
     loop {
-        let mut session = Session::bootstrap(&mut *term, startup, carried.take(), launch_dir)?;
-        let Some(next) = drive(&mut session).await? else {
-            return Ok(session.shutdown());
+        let session = Session::bootstrap(&mut *term, startup, carried.take(), launch_dir)?;
+        // The conversations the process holds: this one on screen, and any
+        // opened beside it (docs/sessions/background-conversations.md).
+        let mut conversations = Conversations::new(session, system_prompt.clone());
+        let Some(next) = conversations.drive().await? else {
+            return Ok(conversations.shutdown());
         };
-        let (next_startup, next_carried) = session.hand_over(next, system_prompt.clone());
+        let (next_startup, next_carried) = conversations.hand_over(next);
         startup = next_startup;
         carried = Some(next_carried);
     }
 }
 
-/// Run `session`'s loop until it ends: `None` for a quit, or the session a
-/// `/worktree` switch asked for.
-async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
-    // Keys typed while `InlineViewport::init`'s startup read waited on the
-    // terminal: that read took them in, so they go first — through the same
-    // handler, and ahead of anything the EventStream reads (`term::query`).
-    for event in session.term.take_typeahead() {
-        if session.on_terminal_event(event)? == Flow::Quit {
-            return Ok(session.take_next_session());
-        }
-        session.after_iteration();
-    }
-    loop {
-        tokio::select! {
-            biased;
-
-            // 1. Terminal input, ahead of everything: a key waits behind
-            //    nothing. The branch always matches (it binds the Option), so
-            //    `select!` can never run out of armed branches.
-            maybe_read = next_event(&mut session.events) => {
-                // Stdin closing (or `read?` bailing below) can leave the loop
-                // with an overlay still up — no exit_overlay runs on these
-                // paths, so main's term.restore() leaves the alternate screen
-                // itself (term::OVERLAY_ACTIVE, the panic hook's net).
-                let Some(read) = maybe_read else { break }; // stdin closed
-                if session.on_terminal_event(read?)? == Flow::Quit {
-                    break;
-                }
-            }
-
-            // 2. A coalesced draw tick, ahead of whatever it would show:
-            //    refresh the injected times, then paint. The scheduler emits
-            //    at most one per frame floor, so painting first costs the
-            //    sources below nothing they would notice.
-            Some(()) = session.draw_rx.recv() => session.on_draw_tick()?,
-
-            // 3. Every other source, fairly among themselves.
-            wake = next_wake(Sources {
-                reply: &mut session.reply_rx,
-                file: &mut session.file_rx,
-                image: &mut session.img_rx,
-                diff: &mut session.diff_rx,
-                excerpt: &mut session.excerpt_rx,
-                preview: &mut session.preview_rx,
-                device: &mut session.device_rx,
-                usage: &mut session.usage_rx,
-                plugin: &mut session.plugin_rx,
-                model: &mut session.model_rx,
-                probe: &mut session.probe_rx,
-                probe_pending: session.models.probe_pending(),
-                background: &mut session.bg_rx,
-                agent: &mut session.agent_rx,
-                mcp: &mut session.mcp_rx,
-                compaction: &mut session.compaction_rx,
-                title: &mut session.title_rx,
-                telemetry: &mut session.telemetry_rx,
-                update: &mut session.update_rx,
-                transcript: &mut session.transcript_rx,
-                transcript_open: session.transcript_worker.is_some(),
-                worktree: &mut session.worktree_rx,
-            }) => {
-                if session.on_wake(wake)? == Flow::Quit {
-                    break;
-                }
-            }
-        }
-        session.after_iteration();
-    }
-    Ok(session.take_next_session())
+/// A session's stdin reader, its frame ticks and its data channels, each
+/// borrowed by its own field, so the loop's `select!` can hold all three at
+/// once (the module docs). A background conversation's reader is `None`.
+pub(super) fn split<'a>(
+    session: &'a mut Session<'_>,
+) -> (
+    &'a mut Option<EventStream>,
+    &'a mut UnboundedReceiver<()>,
+    Sources<'a>,
+) {
+    let Session {
+        events,
+        draw_rx,
+        reply_rx,
+        file_rx,
+        img_rx,
+        diff_rx,
+        excerpt_rx,
+        preview_rx,
+        device_rx,
+        usage_rx,
+        plugin_rx,
+        model_rx,
+        probe_rx,
+        models,
+        bg_rx,
+        agent_rx,
+        mcp_rx,
+        compaction_rx,
+        title_rx,
+        telemetry_rx,
+        update_rx,
+        transcript_rx,
+        transcript_worker,
+        worktree_rx,
+        saved_rx,
+        ..
+    } = session;
+    let sources = Sources {
+        reply: reply_rx,
+        file: file_rx,
+        image: img_rx,
+        diff: diff_rx,
+        excerpt: excerpt_rx,
+        preview: preview_rx,
+        device: device_rx,
+        usage: usage_rx,
+        plugin: plugin_rx,
+        model: model_rx,
+        probe: probe_rx,
+        probe_pending: models.probe_pending(),
+        background: bg_rx,
+        agent: agent_rx,
+        mcp: mcp_rx,
+        compaction: compaction_rx,
+        title: title_rx,
+        telemetry: telemetry_rx,
+        update: update_rx,
+        transcript: transcript_rx,
+        transcript_open: transcript_worker.is_some(),
+        worktree: worktree_rx,
+        saved: saved_rx,
+    };
+    (events, draw_rx, sources)
 }
 
 /// What woke the loop besides a key or a frame — one event off one of the
 /// data channels ([`next_wake`]).
-enum Wake {
+pub(super) enum Wake {
     /// A streamed reply event. App state is always updated; lines are only
     /// committed to scrollback in the conversation view (in an overlay we
     /// hold off and repaint on return).
@@ -230,12 +245,15 @@ enum Wake {
     Transcript(Option<ui::RenderedTranscriptItem>),
     /// A `/worktree` git run answered (`docs/sessions/worktree.md`).
     Worktree(WorktreeResult),
+    /// This directory's saved conversations, read for the agent command
+    /// center (`docs/sessions/background-conversations.md`).
+    Saved(SavedList),
 }
 
 /// The data channels [`next_wake`] waits on — each receiver borrowed by its
 /// own field, so the loop's `select!` can hold them beside the terminal's
 /// events and the draw ticks (the module docs).
-struct Sources<'a> {
+pub(super) struct Sources<'a> {
     reply: &'a mut UnboundedReceiver<StreamEvent>,
     file: &'a mut UnboundedReceiver<FileSearchResult>,
     image: &'a mut UnboundedReceiver<Result<PathBuf, String>>,
@@ -263,13 +281,14 @@ struct Sources<'a> {
     /// has none, and its closed channel is nobody's news.
     transcript_open: bool,
     worktree: &'a mut UnboundedReceiver<WorktreeResult>,
+    saved: &'a mut UnboundedReceiver<SavedList>,
 }
 
 /// The next event off any data channel. `select!` polls these branches in
 /// randomized order, so none of them can starve another — the round-robin
 /// fairness codex builds explicitly, kept among the sources that can each
 /// arrive in a flood (a reply, a subagent's own stream, a shell's output).
-async fn next_wake(sources: Sources<'_>) -> Wake {
+pub(super) async fn next_wake(sources: Sources<'_>) -> Wake {
     tokio::select! {
         Some(event) = sources.reply.recv() => Wake::Reply(event),
         Some(result) = sources.file.recv() => Wake::File(result),
@@ -292,6 +311,7 @@ async fn next_wake(sources: Sources<'_>) -> Wake {
         // No `Some(…)` pattern: this channel closing is itself the event.
         done = sources.transcript.recv(), if sources.transcript_open => Wake::Transcript(done),
         Some(result) = sources.worktree.recv() => Wake::Worktree(result),
+        Some(list) = sources.saved.recv() => Wake::Saved(list),
         // Every channel closed (the session holds a sender of each, so this
         // is the teardown's own business): nothing more will arrive, and the
         // loop goes on serving keys and frames.
@@ -303,7 +323,7 @@ impl Session<'_> {
     /// Handle one data-channel event — the routing table from a [`Wake`] to
     /// the method of the area that owns it. [`Flow::Quit`] when the session
     /// ends: a `/worktree` creation's answer switches into the new checkout.
-    fn on_wake(&mut self, wake: Wake) -> io::Result<Flow> {
+    pub(super) fn on_wake(&mut self, wake: Wake) -> io::Result<Flow> {
         match wake {
             Wake::Reply(event) => self.on_reply_event(event),
             Wake::File(result) => self.on_file_matches(result),
@@ -332,6 +352,7 @@ impl Session<'_> {
                 return Err(io::Error::other("the transcript worker stopped"));
             }
             Wake::Worktree(result) => return self.on_worktree_result(result),
+            Wake::Saved(list) => self.on_saved_conversations(list),
         }
         Ok(Flow::Continue)
     }
@@ -340,7 +361,7 @@ impl Session<'_> {
 /// The next terminal event — or never, for a session with no terminal (a
 /// headless one never comes through this loop; the arm stays armed either
 /// way, so `select!` can never run out of branches).
-async fn next_event(
+pub(super) async fn next_event(
     events: &mut Option<ratatui::crossterm::event::EventStream>,
 ) -> Option<io::Result<ratatui::crossterm::event::Event>> {
     match events {

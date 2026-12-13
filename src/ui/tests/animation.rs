@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use super::*;
-use crate::app::{BackgroundView, View};
+use crate::app::{BackgroundConversation, BackgroundView, ConversationState, View};
 use crate::ask::{AskOption, AskQuestion, AskRequest};
 use crate::permission::{PermissionKind, PermissionRequest};
 use crate::stream::{AgentCallDone, StreamEvent, ToolCallSummary};
@@ -30,6 +30,9 @@ struct Clocks {
     /// Whole Unix seconds, as the boundary reads them
     /// (`App::set_model_picker_now`).
     wall: Option<i64>,
+    /// The background conversations, each at its turn's runtime, as the
+    /// boundary reports them (`App::set_background_conversations`).
+    conversations: Vec<BackgroundConversation>,
 }
 
 impl Clocks {
@@ -61,6 +64,38 @@ impl Clocks {
             let later = i64::try_from(later.as_secs()).expect("a wait a test can name");
             app.set_model_picker_now(wall + later);
         }
+        if !self.conversations.is_empty() {
+            app.set_background_conversations(
+                self.conversations
+                    .iter()
+                    .cloned()
+                    .map(|mut conversation| {
+                        if conversation.turn_running {
+                            conversation.runtime += later;
+                        }
+                        conversation
+                    })
+                    .collect(),
+            );
+        }
+    }
+}
+
+/// A conversation in the background, its turn `runtime` in while it works.
+fn conversation(id: u64, state: ConversationState, runtime: Duration) -> BackgroundConversation {
+    let busy = state != ConversationState::Ready;
+    BackgroundConversation {
+        id,
+        title: format!("Conversation {id}"),
+        state,
+        runtime,
+        waiting: None,
+        agents: 0,
+        shells: 0,
+        running: busy,
+        turn_running: busy,
+        failed: false,
+        path: None,
     }
 }
 
@@ -332,6 +367,34 @@ fn a_running_agents_counter_books_its_next_second() {
         ..Clocks::pulse(ms(1234))
     };
     assert_eq!(booked(&mut app, &clocks), Some(ms(700)), "then a1");
+}
+
+#[test]
+fn a_working_conversations_runtime_books_its_next_second_while_the_page_lists_it() {
+    // The agent command center shows the running turn's runtime of each
+    // conversation at work in the background, on the roster's cadence
+    // (`docs/agents/agent-command-center.md` *Live*). Nothing else shows it.
+    let mut app = App::new();
+    let clocks = Clocks {
+        conversations: vec![
+            conversation(7, ConversationState::Working, ms(4300)),
+            conversation(8, ConversationState::NeedsYou, ms(2950)),
+            conversation(9, ConversationState::Ready, Duration::ZERO),
+        ],
+        ..Clocks::pulse(ms(1234))
+    };
+    assert_eq!(booked(&mut app, &clocks), None, "the page is closed");
+    let _ = app.open_agents_page();
+    assert_eq!(
+        booked(&mut app, &clocks),
+        Some(ms(50)),
+        "8's turn runs while its prompt waits"
+    );
+    let clocks = Clocks {
+        conversations: vec![conversation(9, ConversationState::Ready, Duration::ZERO)],
+        ..Clocks::pulse(ms(1234))
+    };
+    assert_eq!(booked(&mut app, &clocks), None, "a ready one is still");
 }
 
 #[test]

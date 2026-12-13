@@ -299,7 +299,7 @@ The essentials are always one keystroke away: `/` opens commands, and `?` in an 
 | `/compact` | Summarise the conversation to free up context |
 | `/context` | See what fills the context window: tokens per category, the free space and the cache hit rate |
 | `/usage` | See your subscriptions' usage limits: each window's share used and when it resets |
-| `/agents` | Open the agent command center: the conversation and every agent it launched, to open, stop or clear one |
+| `/agents` | Open the agent command center: your conversations and every agent this one launched, to switch to, start, open or stop one |
 | `/archive` | Archive the current chat and start a new one; `/resume` lists it under **Archived** |
 | `/resume` | Resume a saved chat |
 | `/model` | Switch the active model |

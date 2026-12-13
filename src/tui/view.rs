@@ -870,6 +870,12 @@ fn live_region_height(app: &App, screen: ratatui::layout::Rect) -> u16 {
     if let Some(height) = ui::config_review_height(app, screen.width, screen.height) {
         return height;
     }
+    // The quit confirmation next, its render branch's order too: it covers
+    // the open-elsewhere notice it can be raised from
+    // (docs/sessions/background-conversations.md).
+    if let Some(height) = ui::quit_confirm_height(app, screen.width, screen.height) {
+        return height;
+    }
     // The open-elsewhere notice next, its render branch's order too
     // (docs/sessions/session-lock.md).
     if let Some(height) = ui::open_elsewhere_height(app, screen.width, screen.height) {
@@ -1092,6 +1098,17 @@ impl Session<'_> {
             self.frame.schedule_frame_in(DEVICE_TICK_INTERVAL);
         }
         Ok(())
+    }
+
+    /// A background conversation's frame tick
+    /// (`docs/sessions/background-conversations.md`): nothing is painted and
+    /// no animation frame is booked. Only what its state waits on moves —
+    /// the roster's sweep and the follow-ups waiting on its agents — and a
+    /// toast expires on time, so none is stale when it is shown.
+    pub(crate) fn on_background_tick(&mut self) {
+        self.tick_agent_roster();
+        self.expire_toast();
+        self.schedule_roster_frames();
     }
 
     /// Expire the transient toast when its deadline passes (so this very frame

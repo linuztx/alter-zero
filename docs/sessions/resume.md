@@ -385,13 +385,17 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   pastes and the row keys (Ctrl+O, Ctrl+E, Ctrl+A) rest; Ctrl+C still
   closes the picker.
 - `COMMANDS` gains `resume` ("Resume a saved chat") →
-  `CommandEffect::Resume`. Running it while a turn is active returns
-  `Action::Toast(RESUME_BUSY_NOTICE)` — a transient toast above the box (codex
-  rejects mid-task; it swaps the whole conversation, racing the stream), *not* a
-  committed message (updated 2026-07-08; was `Action::ErrorNotice`, see
-  `docs/screen/toast.md`). Idle it returns `Action::OpenResumePicker` — the *loop* scans
+  `CommandEffect::Resume`, which returns `Action::OpenResumePicker` — the *loop* scans
   the disk and calls `App::open_resume_picker(sessions)` (sets the view, resets
-  the backtrack prime, like `toggle_tool_view`).
+  the backtrack prime, like `toggle_tool_view`). Mid-turn too: it was refused
+  with a `RESUME_BUSY_NOTICE` toast while a turn ran (codex rejects it
+  mid-task, since it swaps the whole conversation), until the process could
+  hold several conversations. Now a pick made while the conversation on
+  screen is running opens **beside** it, and the running one keeps working
+  in the background (`docs/sessions/background-conversations.md`). A pick of
+  a conversation already live in the process switches to it, and a resume in
+  place leaves the files as they are while another conversation runs
+  (`CHECKPOINT_LEFT_NOTICE`).
 - `on_key_resume_picker`: ↑/↓ (and the composer's Ctrl+P/Ctrl+N) wrapping
   moves (`wrap_step`); PageUp/PageDown by a page, `ResumePicker::page`:
   the sessions the list shows at once, which the boundary measures at each
@@ -841,8 +845,9 @@ Ctrl+O's two-line rows, in place of those:
   fragment a mid-file read starts in, takes only a title record (not a
   message quoting one, a malformed record, bad bytes or a torn tail) and
   cleans it; a session is named by its title, else its first message.
-- `app`: the `/resume` palette entry runs to `OpenResumePicker` idle and a
-  `Toast(RESUME_BUSY_NOTICE)` mid-turn (2026-07-08; was `ErrorNotice`);
+- `app`: the `/resume` palette entry runs to `OpenResumePicker`, idle or
+  mid-turn (it was a `Toast(RESUME_BUSY_NOTICE)` mid-turn until background
+  conversations, `docs/sessions/background-conversations.md`);
   `open_resume_picker` enters the view (and resets a
   primed backtrack) with the defaults (filter `Cwd`, sort `Updated`,
   focus `Filter`); picker keys — ↑/↓ and Ctrl+P/Ctrl+N wrap,

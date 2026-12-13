@@ -75,8 +75,9 @@ pub(super) struct PluginsBuild {
 /// `(column, row within the block)`.
 type Block = (Vec<Line<'static>>, Option<(usize, usize)>);
 
-/// `{n} {noun}`, the noun plural for anything but one.
-fn counted(n: usize, noun: &str) -> String {
+/// `{n} {noun}`, the noun plural for anything but one. The agent command
+/// center counts a conversation's agents and shells with it too.
+pub(super) fn counted(n: usize, noun: &str) -> String {
     if n == 1 {
         format!("{n} {noun}")
     } else {

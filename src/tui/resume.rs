@@ -33,15 +33,17 @@ use std::path::{Path, PathBuf};
 use std::io::{Read, Seek, SeekFrom};
 
 use alter_zero::app::{
-    CHECKPOINT_RESTORED_NOTICE, FORKED_NOTICE, HistoryItem, ResumeDensity, ResumeExcerpt,
-    ResumePreviewState, ResumeRepo, STILL_OPEN_ELSEWHERE_NOTICE, ToastKind,
+    CHECKPOINT_LEFT_NOTICE, CHECKPOINT_RESTORED_NOTICE, FORKED_NOTICE, HistoryItem, ResumeDensity,
+    ResumeExcerpt, ResumePreviewState, ResumeRepo, STILL_OPEN_ELSEWHERE_NOTICE, ToastKind,
 };
 use alter_zero::checkpoint;
 use alter_zero::session::{self, Rollout, SessionSummary};
 use alter_zero::stream::CancelToken;
 use alter_zero::ui::{self, SessionTranscript, SessionTranscriptJob};
 
+use super::conversations::Request;
 use super::session_lock::{self, OpenElsewhere, SessionLock};
+use super::startup::take_session;
 use super::{Session, config};
 
 /// How many candidate paths the `/resume` walk will collect before stopping —
@@ -81,6 +83,11 @@ pub(crate) type ExcerptResult = (u64, PathBuf, ResumeExcerpt);
 /// for (its round), the session file, the width it rendered at, and what
 /// came of it.
 pub(crate) type PreviewResult = (u64, PathBuf, u16, PreviewRender);
+
+/// A worker's answer for the agent command center: the page it was asked
+/// for (its round) and this directory's saved conversations, newest first
+/// (`docs/sessions/background-conversations.md`).
+pub(crate) type SavedList = (u64, Vec<SessionSummary>);
 
 /// What came of a transcript preview's read.
 pub(crate) enum PreviewRender {
@@ -539,6 +546,9 @@ fn numeric_dirs_desc(dir: &Path) -> Vec<PathBuf> {
 /// its model could not be restored.
 struct Resumed {
     restored: bool,
+    /// The restore was skipped, since another conversation is running in
+    /// the tree (`docs/sessions/background-conversations.md`).
+    left: bool,
     failure: Option<String>,
 }
 
@@ -671,6 +681,33 @@ impl Session<'_> {
         self.resume_preview = None;
         self.term.enter_overlay()?;
         self.draw_resume_picker()
+    }
+
+    /// The agent command center opened (`docs/sessions/background-conversations.md`):
+    /// list this directory's saved conversations on a worker, as `/resume`
+    /// lists every directory's, and answer under the page's `round`
+    /// ([`Session::on_saved_conversations`]).
+    pub(crate) fn list_conversations(&self, round: u64) {
+        let root = self.recorder.root().map(Path::to_path_buf);
+        let active = self.recorder.active_path().map(Path::to_path_buf);
+        let titles = Titles::shown(self.app.settings().thread_title);
+        // The form the recorder writes into each session's meta line.
+        let cwd = self.cwd.display().to_string();
+        let tx = self.saved_tx.clone();
+        std::thread::spawn(move || {
+            let saved = list_sessions(root.as_deref(), active.as_deref(), titles)
+                .into_iter()
+                .filter(|summary| summary.cwd == cwd)
+                .collect();
+            let _ = tx.send((round, saved));
+        });
+    }
+
+    /// The saved conversations [`Session::list_conversations`] read, handed
+    /// to the page that asked, if it is still open.
+    pub(crate) fn on_saved_conversations(&mut self, (round, saved): SavedList) {
+        self.app.set_saved_conversations(round, saved);
+        self.frame.schedule_frame();
     }
 
     /// The picker's Status control turned to Archived for the first time:
@@ -910,14 +947,39 @@ impl Session<'_> {
         // read still out is stopped.
         self.resume_preview = None;
         self.settle_resume_transcript();
+        // A conversation this process runs beside this one is shown, never
+        // opened a second time: taking its lock again would see it held
+        // elsewhere (docs/sessions/background-conversations.md).
+        let live = self
+            .app
+            .background_conversations()
+            .iter()
+            .find(|conversation| conversation.path.as_deref() == Some(path.as_path()))
+            .map(|conversation| conversation.id);
+        if let Some(id) = live {
+            self.leave_resume_picker()?;
+            self.conversation_request = Some(Request::Show(id));
+            return Ok(());
+        }
+        // This one still running, the pick opens beside it and this one
+        // carries on in the background — taken and read first, so a
+        // failure leaves the screen as it was.
+        if self.conversation_running() {
+            self.leave_resume_picker()?;
+            match take_session(path, true) {
+                Ok(loaded) => {
+                    self.conversation_request = Some(Request::OpenLoaded(Box::new(loaded)));
+                }
+                Err(refusal) => self.toast(refusal, ToastKind::Error),
+            }
+            return Ok(());
+        }
         // The lock before the read, so what is read is what this process will
         // extend: read first, and the holder could append and quit in between,
         // leaving a stale read whose next rewrite drops what it wrote.
         let lock = session_lock::acquire(&path);
         let Some(rollout) = read_rollout(&path) else {
-            self.app.close_resume_picker();
-            self.term.exit_overlay()?;
-            self.overlay_return_repaint()?;
+            self.leave_resume_picker()?;
             self.commit_error_notice(&format!("Failed to load session: {}", path.display()));
             return Ok(());
         };
@@ -946,6 +1008,14 @@ impl Session<'_> {
             self.toast_resumed(resumed);
         }
         Ok(())
+    }
+
+    /// Close the picker without a resume: back on the conversation, the
+    /// overlay left and the inline view caught up.
+    fn leave_resume_picker(&mut self) -> std::io::Result<()> {
+        self.app.close_resume_picker();
+        self.term.exit_overlay()?;
+        self.overlay_return_repaint()
     }
 
     /// Make the conversation in `rollout` — read from `path` under `lock` —
@@ -980,8 +1050,12 @@ impl Session<'_> {
         // the session's *final* checkpoint so the files match the transcript
         // being loaded. Back up the current tree first (recoverable via the
         // store's reflog); an unknown commit (a session from a different cwd) or
-        // no checkpoints leave the code untouched.
-        let restored = self.restore_final_checkpoint(&session_checkpoints);
+        // no checkpoints leave the code untouched. Never under a conversation
+        // running beside this one, whose work the tree holds too
+        // (docs/sessions/background-conversations.md).
+        let running = self.app.running_conversations() > 0;
+        let left = running && !session_checkpoints.is_empty();
+        let restored = !running && self.restore_final_checkpoint(&session_checkpoints);
         self.app.load_session(items);
         // …under the name its file records (docs/screen/thread-title.md).
         self.app.restore_thread_title(title.clone());
@@ -1021,6 +1095,7 @@ impl Session<'_> {
         self.models.begin_conversation("resume");
         Resumed {
             restored,
+            left,
             failure: model.failure,
         }
     }
@@ -1029,6 +1104,9 @@ impl Session<'_> {
     fn toast_resumed(&mut self, resumed: Resumed) {
         if resumed.restored {
             self.toast(CHECKPOINT_RESTORED_NOTICE, ToastKind::Info);
+        }
+        if resumed.left {
+            self.toast(CHECKPOINT_LEFT_NOTICE, ToastKind::Info);
         }
         // Last, so the actionable failure outranks the confirmation.
         if let Some(failure) = resumed.failure {

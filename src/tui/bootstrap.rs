@@ -49,6 +49,7 @@ use alter_zero::stream::StreamEvent;
 use alter_zero::term::InlineViewport;
 use alter_zero::ui;
 
+use super::conversations::Sibling;
 use super::history_store::InputHistoryStore;
 use super::models::{HookSetup, ModelSession};
 use super::permission::PermissionStore;
@@ -58,7 +59,7 @@ use super::startup::{LoadedSession, Startup, StartupSession};
 use super::view::RESIZE_REFLOW_MAX_ROWS;
 use super::workers::{ModelFetch, ProbeFetch, spawn_file_search_worker, spawn_transcript_worker};
 use super::worktree::Carried;
-use super::{Session, StatusClocks, config, host};
+use super::{Screen, Session, StatusClocks, config, host};
 
 impl<'t> Session<'t> {
     /// Build the session — both ends of every channel included — then paint the
@@ -86,6 +87,31 @@ impl<'t> Session<'t> {
         carried: Option<Carried>,
         launch_dir: Option<&Path>,
     ) -> io::Result<Self> {
+        Self::build(Screen::Terminal(term), startup, carried, launch_dir, None)
+    }
+
+    /// Build a conversation beside the ones the process holds
+    /// (`docs/sessions/background-conversations.md`): a new one, or the
+    /// saved one `startup` loads, already locked and read. It is built in
+    /// the background, painting nowhere until the loop shows it, and shares
+    /// what [`Sibling`] holds rather than starting it again. What a launch
+    /// does once a process — the built-ins' sync, the startup review, the
+    /// first frame, the telemetry ping, the update check, the herdr pane —
+    /// it does not do, and it never restores the code: the working tree may
+    /// hold another conversation's work.
+    pub(crate) fn bootstrap_sibling(startup: Startup, sibling: Sibling) -> io::Result<Self> {
+        Self::build(Screen::parked(), startup, None, None, Some(sibling))
+    }
+
+    /// [`bootstrap`](Self::bootstrap) and
+    /// [`bootstrap_sibling`](Self::bootstrap_sibling)'s one sequence.
+    fn build(
+        term: Screen<'t>,
+        startup: Startup,
+        carried: Option<Carried>,
+        launch_dir: Option<&Path>,
+        sibling: Option<Sibling>,
+    ) -> io::Result<Self> {
         let Startup {
             session: startup,
             prompt,
@@ -103,6 +129,9 @@ impl<'t> Session<'t> {
             None => (None, None, None, None),
         };
         let switched = landing.is_some();
+        // A conversation opened beside the others: it shares their services
+        // and skips what a process does once.
+        let beside = sibling.is_some();
         // A headless run (docs/cli/headless.md): the same session, with nothing
         // shown and nobody to ask. Its prompt is the headless loop's to
         // submit; what it changes here is what a screen alone needs.
@@ -136,14 +165,18 @@ impl<'t> Session<'t> {
         let hist_store = InputHistoryStore::new();
         // A headless prompt is no recall entry (docs/cli/headless.md), so its
         // session has none to seed either.
-        let history_load = (!headless).then(|| hist_store.load_in_background());
+        // Nor does a conversation opened beside the others: the history
+        // follows the screen, and is handed to it when it is shown.
+        let history_load = (!headless && !beside).then(|| hist_store.load_in_background());
         // The directory the run started in keys every per-directory file below
         // (docs/config/per-directory-state.md) — the two looks here, the `/model`
         // selection and `/settings` knobs further down, the permission rules.
         // It is the working directory, except after a `/worktree` switch, which
         // carries it over (docs/sessions/worktree.md).
         let cwd = std::env::current_dir().unwrap_or_default();
-        let started_in = carried_start.unwrap_or_else(|| cwd.clone());
+        let started_in = carried_start
+            .or_else(|| sibling.as_ref().map(|sibling| sibling.started_in.clone()))
+            .unwrap_or_else(|| cwd.clone());
         let project = started_in.display().to_string();
         // The banner mascot (docs/screen/mascot.md): this directory's saved `/mascot`
         // choice — or, launched in for the first time, the last choice made
@@ -174,7 +207,11 @@ impl<'t> Session<'t> {
         if let Some(theme) = config::load_theme(config::theme_json_path().as_deref()) {
             app.set_theme(theme);
         }
-        alter_zero::ui::activate_theme(app.theme());
+        // The palette is the process's: a conversation opened beside the
+        // others takes on the looks of the one on screen when it is shown.
+        if !beside {
+            alter_zero::ui::activate_theme(app.theme());
+        }
         // How a reply's `[label](url)` links read (docs/rendering/links.md *Labelled
         // links*): the label alone where this terminal is known to open
         // hyperlinks, `label (url)` anywhere else — decided once, from the
@@ -182,7 +219,7 @@ impl<'t> Session<'t> {
         // before anything is rendered, so a resumed transcript and the first
         // reply agree. A headless run draws nothing that carries a hyperlink
         // and keeps the renderer's default, the address spelled out.
-        if !headless {
+        if !headless && !beside {
             alter_zero::links::set_target_display(alter_zero::links::detect_target_display(
                 |name| std::env::var(name).ok(),
                 term.terminal_name(),
@@ -228,12 +265,19 @@ impl<'t> Session<'t> {
         let paste_dir = config::paste_store_dir(&session_id);
         // The store is durable, so it needs a bound: the oldest sessions'
         // folders go once it outgrows its cap (docs/input/image-paste.md).
-        config::sweep_image_cache(&paste_dir);
+        // Not beside the others: a sweep could take a live one's folder.
+        if !beside {
+            config::sweep_image_cache(&paste_dir);
+        }
         // Beside it, `images/` (docs/rendering/images.md "Memory"): the backend re-sends
         // every attached picture on every later turn, so the shrunk copy it
         // builds is kept here and read back instead of being decoded from the
         // original each time.
-        alter_zero::images::set_payload_cache_dir(config::prepare_image_cache(&session_tmp));
+        // The first conversation's: the cache is the process's, keyed by
+        // what each picture is.
+        if !beside {
+            alter_zero::images::set_payload_cache_dir(config::prepare_image_cache(&session_tmp));
+        }
 
         // The background-shell registry (docs/tools/background.md): processes launched
         // by the model's `run_in_background` bash calls (or moved back with
@@ -262,14 +306,21 @@ impl<'t> Session<'t> {
         // the `!` runner and every backend build, so a command's output is
         // redacted from the first call. A file that won't parse is a red
         // toast below and an empty store — never a silent one.
-        let (secrets, secrets_error) = match config::secrets_json_path()
-            .map(|path| alter_zero::llm::keystore::load_secrets_file(&path))
-        {
-            Some(Ok(store)) => (store, None),
-            Some(Err(error)) => (alter_zero::secrets::SecretStore::new(), Some(error)),
-            None => (alter_zero::secrets::SecretStore::new(), None),
+        // A conversation beside the others shares their store, which the
+        // `/secrets` page edits in place.
+        let (secrets, secrets_error) = match &sibling {
+            Some(sibling) => (sibling.secrets.clone(), None),
+            None => {
+                let (store, error) = match config::secrets_json_path()
+                    .map(|path| alter_zero::llm::keystore::load_secrets_file(&path))
+                {
+                    Some(Ok(store)) => (store, None),
+                    Some(Err(error)) => (alter_zero::secrets::SecretStore::new(), Some(error)),
+                    None => (alter_zero::secrets::SecretStore::new(), None),
+                };
+                (alter_zero::secrets::SecretRegistry::new(store), error)
+            }
         };
-        let secrets = alter_zero::secrets::SecretRegistry::new(secrets);
 
         // The subagent registry (docs/agents/agent-tool.md): the model's `agent` tool
         // launches run their own loops on their own threads, reporting on a
@@ -327,8 +378,11 @@ impl<'t> Session<'t> {
         // ALTER_ZERO_SKILLS_DIR replaced the roots. A headless run makes no
         // offer beside an edit: the offer is made once, and it has no screen
         // to make it on, so the next interactive launch makes it.
+        // Once a process: a conversation beside the others finds the
+        // built-ins the launch synced.
         let skill_sync =
             alter_zero::llm::skill::resolved_builtin_skills_dir(config::config_home().as_deref())
+                .filter(|_| !beside)
                 .map(|root| alter_zero::llm::skill::sync_builtin_skills(&root, !headless));
         let mut skill_errors = skill_sync
             .as_ref()
@@ -397,15 +451,15 @@ impl<'t> Session<'t> {
         // the `<system-reminder>` listing agree from the first turn. A file
         // that will not parse is collected, not thrown, and becomes the
         // startup toast.
-        let agent_sync = alter_zero::llm::subagent::user_agents_dir(
-            config::config_home().as_deref(),
-        )
-        .map(|dir| {
-            alter_zero::llm::subagent::sync_builtin_agents(
-                &dir,
-                alter_zero::llm::subagent::agents_reach(!headless),
-            )
-        });
+        let agent_sync =
+            alter_zero::llm::subagent::user_agents_dir(config::config_home().as_deref())
+                .filter(|_| !beside)
+                .map(|dir| {
+                    alter_zero::llm::subagent::sync_builtin_agents(
+                        &dir,
+                        alter_zero::llm::subagent::agents_reach(!headless),
+                    )
+                });
         let mut agent_errors = agent_sync
             .as_ref()
             .map(|report| report.errors.clone())
@@ -496,16 +550,31 @@ impl<'t> Session<'t> {
         // with the row off in this directory (or `ALTER_ZERO_MCP` falsy for
         // the run), nothing connects at all. The event channel is a select!
         // source like the background shells'.
+        // A conversation beside the others shares their servers, whose
+        // events reach the conversation on screen: its own channel is closed
+        // until a switch hands it that one.
         let (mcp_tx, mcp_rx) = tokio::sync::mpsc::unbounded_channel();
-        let mcp_manager = alter_zero::llm::mcp::McpManager::new(
-            mcp_tx,
-            super::mcp::load_mcp_sources(&cwd, &project, &trust, &plugins, &startup_providers.0),
-        );
-        if settings.mcp {
-            mcp_manager.start_connections();
-        } else {
-            mcp_manager.set_active(false);
-        }
+        let mcp_manager = match &sibling {
+            Some(sibling) => sibling.mcp.clone(),
+            None => {
+                let manager = alter_zero::llm::mcp::McpManager::new(
+                    mcp_tx,
+                    super::mcp::load_mcp_sources(
+                        &cwd,
+                        &project,
+                        &trust,
+                        &plugins,
+                        &startup_providers.0,
+                    ),
+                );
+                if settings.mcp {
+                    manager.start_connections();
+                } else {
+                    manager.set_active(false);
+                }
+                manager
+            }
+        };
 
         // The rollout path is created lazily on the first recorded item, so
         // the payloads' `transcript_path` rides a shared cell the recorder
@@ -646,6 +715,9 @@ impl<'t> Session<'t> {
         // below): a `--resume` may replace the queued probe with its own
         // model's (docs/sessions/session-model.md).
         let (probe_tx, probe_rx) = tokio::sync::mpsc::unbounded_channel::<ProbeFetch>();
+        // The agent command center's saved conversations, read on a worker
+        // (docs/sessions/background-conversations.md).
+        let (saved_tx, saved_rx) = tokio::sync::mpsc::unbounded_channel();
 
         // The /resume session recorder (docs/sessions/resume.md): mirrors App::history to a
         // rollout file, lazily created on the first recorded item so empty
@@ -730,7 +802,9 @@ impl<'t> Session<'t> {
             // A headless run creates none: building one opens the controlling
             // terminal, which a cron job or a CI step does not have. A
             // `/worktree` switch hands on the last session's, never a second.
-            events: carried_events.unwrap_or_else(|| (!headless).then(EventStream::new)),
+            // A conversation beside the others has none until it is shown,
+            // when the one on screen hands it on.
+            events: carried_events.unwrap_or_else(|| (!headless && !beside).then(EventStream::new)),
             headless,
             headless_verbose,
             round_budget,
@@ -777,6 +851,10 @@ impl<'t> Session<'t> {
             plugins,
             probe_tx,
             probe_rx,
+            saved_tx,
+            saved_rx,
+            conversation_request: None,
+            turn_failure: None,
             bg_rx,
             agent_rx,
             mcp_rx,
@@ -860,6 +938,7 @@ impl<'t> Session<'t> {
         // is why `/login` and `/model` say it again whenever they open.
         let provider_issues = session.models.take_provider_issues();
         session.report_provider_issues(&provider_issues);
+        let loading = matches!(startup, Some(StartupSession::Load(_)));
         let picker = session.apply_startup(startup);
         // A `/worktree` switch's conversation carried on, recorded anew in
         // this directory — before the probe, which may follow its model.
@@ -873,6 +952,16 @@ impl<'t> Session<'t> {
         // no herdr pane. SessionStart fires as the session opens, as in the
         // TUI, and the headless loop submits the prompt.
         if headless {
+            session.models.fire_session_start();
+            return Ok(session);
+        }
+        // A conversation beside the others stops here too: the loop shows
+        // it, which paints it. A new one begins as a `/clear` does
+        // (docs/extensions/hooks.md); a saved one, as a resume.
+        if beside {
+            if !loading {
+                session.models.set_session_source("clear");
+            }
             session.models.fire_session_start();
             return Ok(session);
         }
@@ -1238,8 +1327,12 @@ impl<'t> Session<'t> {
                 // pipeline the tree is whatever the pipeline made it, and
                 // reverting it to the conversation's last checkpoint would
                 // undo that silently (docs/cli/headless.md *Resume*).
-                let restored =
-                    !self.headless && self.restore_final_checkpoint(&session_checkpoints);
+                // Nor does a conversation opened beside the others: the
+                // tree may hold another conversation's work
+                // (docs/sessions/background-conversations.md).
+                let restored = !self.headless
+                    && !self.term.is_parked()
+                    && self.restore_final_checkpoint(&session_checkpoints);
                 let count = items.len();
                 self.app.load_session(items);
                 // …under the name its file records, on the first frame
@@ -1384,11 +1477,39 @@ impl<'t> Session<'t> {
     }
 
     /// What every end of a session owes, a quit's and a `/worktree`
-    /// switch's alike (`docs/sessions/worktree.md`): the last records
-    /// written and the conversation let go, everything still running
-    /// stopped, and `SessionEnd` with `reason`. The terminal, the stdin
-    /// reader and the herdr pane are left to the caller.
+    /// switch's alike (`docs/sessions/worktree.md`): the conversation wound
+    /// down ([`wind_down_conversation`](Self::wind_down_conversation)), then
+    /// the MCP servers every conversation of the process shares. The
+    /// terminal, the stdin reader and the herdr pane are left to the caller.
     pub(crate) fn wind_down(&mut self, reason: &str) {
+        self.wind_down_conversation(reason);
+        // Tear down the MCP connections (docs/extensions/mcp.md): drops every transport
+        // — killing the stdio children synchronously — and cancels a running
+        // auth flow, so quitting can't orphan a server process.
+        self.mcp.shutdown();
+        // Last, so the wait overlaps everything above: the `/worktree`
+        // creation stopped above, or a checkout being discarded, gets a
+        // bounded window to stop its git and remove what it made. git runs
+        // detached and would outlive the quit, finishing a checkout no one
+        // then removes (docs/sessions/worktree.md).
+        self.settle_worktree_jobs();
+    }
+
+    /// End a conversation the process holds beside others — one closed in
+    /// the background, or every background one when the process quits
+    /// (`docs/sessions/background-conversations.md`): wound down as a quit
+    /// winds one down, `SessionEnd` with `reason`, but the MCP servers the
+    /// others share keep running.
+    pub(crate) fn close(mut self, reason: &str) {
+        self.cancel_device_login();
+        self.wind_down_conversation(reason);
+        self.settle_worktree_jobs();
+    }
+
+    /// What ending one conversation owes: the last records written and the
+    /// conversation let go, everything still running stopped, and
+    /// `SessionEnd` with `reason`.
+    fn wind_down_conversation(&mut self, reason: &str) {
         // A history still being read finishes, so a compaction the read
         // started is never cut off part way.
         self.settle_input_history();
@@ -1454,16 +1575,6 @@ impl<'t> Session<'t> {
         // never hangs on a hook. A conversation shown read-only never began
         // here, so it does not end (docs/sessions/session-lock.md).
         self.end_shown_conversation(reason);
-        // Tear down the MCP connections (docs/extensions/mcp.md): drops every transport
-        // — killing the stdio children synchronously — and cancels a running
-        // auth flow, so quitting can't orphan a server process.
-        self.mcp.shutdown();
-        // Last, so the wait overlaps everything above: the `/worktree`
-        // creation stopped above, or a checkout being discarded, gets a
-        // bounded window to stop its git and remove what it made. git runs
-        // detached and would outlive the quit, finishing a checkout no one
-        // then removes (docs/sessions/worktree.md).
-        self.settle_worktree_jobs();
     }
 
     /// The loop-bottom bookkeeping, run after every event: the context gauge's
@@ -1491,12 +1602,18 @@ impl<'t> Session<'t> {
         // starts compacted — or one starts once the conversation is past the
         // start line. A running turn compacts at its own round tops.
         self.tick_background_compaction(/*idle_start=*/ true);
-        // A newer release the check found mid-turn is announced here, at the
-        // first idle loop bottom, never inside a streaming reply (docs/distribution/update.md).
-        self.flush_pending_update_notice();
-        // …and the built-in card a bare `--resume` held behind its picker
-        // (docs/extensions/builtin-updates.md).
-        self.flush_builtin_offers();
+        // What only a screen needs waits until the conversation is shown
+        // (docs/sessions/background-conversations.md).
+        let shown = !self.term.is_parked();
+        if shown {
+            // A newer release the check found mid-turn is announced here, at
+            // the first idle loop bottom, never inside a streaming reply
+            // (docs/distribution/update.md).
+            self.flush_pending_update_notice();
+            // …and the built-in card a bare `--resume` held behind its
+            // picker (docs/extensions/builtin-updates.md).
+            self.flush_builtin_offers();
+        }
         // Release any permission request dropped without an answer (Esc,
         // `/clear`): the tool thread parked on it would otherwise wait for a
         // decision that is never coming — a cancelled turn's reaps itself, but a
@@ -1542,8 +1659,11 @@ impl<'t> Session<'t> {
         // did, the whole loaded history a window at a time after a `/resume`
         // swapped it in. The overlay still never opens cold — and the
         // grammar-highlight that pays for that no longer runs here, between
-        // two keystrokes (docs/performance/input-latency.md).
-        self.warm_transcript();
+        // two keystrokes (docs/performance/input-latency.md). Not in the
+        // background, at a viewport's width no one sees.
+        if shown {
+            self.warm_transcript();
+        }
         // Reap detached backend threads (interrupt / `/clear` abandonments) that
         // have finished. `is_finished()` never blocks, so this can't stall the
         // loop; a thread still parked in its final network read is left until it

@@ -37,6 +37,13 @@ impl App {
         if self.view == View::Conversation && self.config_review.is_some() {
             return self.on_key_config_review(key);
         }
+        // The quit confirmation owns every key next: a quit asked while
+        // another conversation runs waits on its answer, and it can be
+        // raised from the open-elsewhere notice below, which it covers.
+        // See `docs/sessions/background-conversations.md`.
+        if self.view == View::Conversation && self.quit_confirm.is_some() {
+            return self.on_key_quit_confirm(key);
+        }
         // The open-elsewhere notice owns every key next: the conversation on
         // screen is another process's, so nothing typed may reach a composer
         // that would send into it. See `docs/sessions/session-lock.md`.
@@ -209,7 +216,7 @@ impl App {
                 self.skill_picker = None; // …nor a $mention
                 return Action::None;
             }
-            return Action::Quit;
+            return self.quit_or_ask();
         }
         // Ctrl+O / Ctrl+D toggle the two full-screen views — from either
         // screen, even mid-stream, so the conversation keeps updating
@@ -332,7 +339,7 @@ impl App {
             // work away — Ctrl+C is the composer-clear, Ctrl+C/`/quit` the
             // exits. Quit below needs an *empty* composer with no target.
             KeyCode::Esc if !self.input.is_empty() => Action::None,
-            KeyCode::Esc => Action::Quit,
+            KeyCode::Esc => self.quit_or_ask(),
             // Shift+Tab cycles the permission mode (docs/tools/permissions.md) —
             // Claude Code's key for it, freeing Ctrl+A for the terminal's
             // line-start. Legacy terminals report it as BackTab (`ESC[Z`), the
@@ -569,8 +576,7 @@ impl App {
             // with a draft, an open band or a `!` line it stays the cursor
             // key (docs/agents/agent-command-center.md).
             KeyCode::Left if key.modifiers.is_empty() && self.agents_hint_shown() => {
-                self.open_agents_page();
-                Action::None
+                self.open_agents_page()
             }
             KeyCode::Left => {
                 self.input.move_left();

@@ -156,6 +156,15 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
             term_height,
         ));
     }
+    if app.quit_confirm.is_some() {
+        // The quit confirmation is the `/archive` page: it changes when a
+        // background conversation stops running, not on a clock, so it
+        // signs its rows (`docs/sessions/background-conversations.md`).
+        return Some(FlowPage::framed(
+            super::quit_view::quit_view_lines(app, width),
+            term_height,
+        ));
+    }
     if app.open_elsewhere.is_some() {
         // The open-elsewhere notice opens on the first frame too, and its
         // ladder ends on the title cut to one row, so it fits every terminal

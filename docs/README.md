@@ -50,7 +50,7 @@ use and extending the agent. Every other folder here is design notes.
 | [agents/](agents/) | Subagents: the `Agent` tool, its companion tools, progress, the session view, the agent command center, `agents/*.md` definitions, the `fork` type |
 | [extensions/](extensions/) | Hooks, MCP servers, skills, plugins, and built-ins kept current |
 | [config/](config/) | `/settings`, per-directory state, the project `.alter-zero/` layer, the trust review, `.agents/` |
-| [sessions/](sessions/) | Rollout files and `/resume`, `/fork`, `/archive`, rollout records, filesystem checkpoints, the per-session model, `/worktree` |
+| [sessions/](sessions/) | Rollout files and `/resume`, `/fork`, `/archive`, rollout records, filesystem checkpoints, the per-session model, `/worktree`, background conversations |
 | [cli/](cli/) | Flags, `--help`, `--continue`/`--resume`, `[PROMPT]`, headless `-p`, the `mcp` subcommand, running inside herdr |
 | [distribution/](distribution/) | Releases and install scripts, the `az` command, npm, AUR, Docker, the update check, telemetry |
 | [performance/](performance/) | Measured budgets: memory, idle CPU, the idle text layout, input latency, startup, binary size, build time |
@@ -98,6 +98,7 @@ For a whole area:
 | `src/session.rs`, `src/checkpoint.rs` | [sessions/](sessions/) |
 | `src/env_paths.rs`, a path an `ALTER_ZERO_*` variable names | [sessions/worktree](sessions/worktree.md), [guides/configuration](guides/configuration.md) |
 | `src/tui/session_lock.rs`, `src/app/open_elsewhere.rs`, `src/ui/open_elsewhere_view.rs` | [sessions/session-lock](sessions/session-lock.md) |
+| `src/tui/conversations.rs`, `src/app/quit.rs`, `src/ui/quit_view.rs` | [sessions/background-conversations](sessions/background-conversations.md) |
 | `src/settings.rs`, `src/trust.rs` | [config/](config/) |
 | `src/cli.rs`, `src/headless.rs` | [cli/](cli/) |
 | `src/secrets.rs`, `src/git_diff.rs` | [slash-commands/secrets](slash-commands/secrets.md), [slash-commands/diff](slash-commands/diff.md) |
@@ -125,7 +126,7 @@ For a whole area:
 | `/compact` | [context/compact](context/compact.md), [context/background-compaction](context/background-compaction.md) |
 | `/context` | [context/context-usage](context/context-usage.md) |
 | `/usage` | [slash-commands/usage](slash-commands/usage.md) |
-| `/agents` | [agents/agent-command-center](agents/agent-command-center.md) |
+| `/agents` | [agents/agent-command-center](agents/agent-command-center.md), [sessions/background-conversations](sessions/background-conversations.md) |
 | `/archive` | [sessions/archive](sessions/archive.md) |
 | `/resume` | [sessions/resume](sessions/resume.md), [screen/thread-title](screen/thread-title.md) |
 | `/model` | [llm/llm](llm/llm.md), [llm/model-cache](llm/model-cache.md) |
@@ -163,6 +164,8 @@ For a whole area:
 | Ctrl+T | [llm/reasoning](llm/reasoning.md) |
 | Ctrl+B, ↓ to the shells | [tools/background](tools/background.md) |
 | ← from an empty composer; ↑↓, Enter, →, `x`, Tab, Esc in the agent command center | [agents/agent-command-center](agents/agent-command-center.md) |
+| `n` in the agent command center; Enter on another conversation | [sessions/background-conversations](sessions/background-conversations.md) |
+| ↑↓, Enter, **1**/**2**, Esc on *Quit and stop … running conversations?* | [sessions/background-conversations](sessions/background-conversations.md) |
 | Shift+Tab | [tools/permissions](tools/permissions.md) |
 | `r`, `f`, `n`, Esc, `q` on *This conversation is open in another app* | [sessions/session-lock](sessions/session-lock.md) |
 | Ctrl+O, Ctrl+E, Ctrl+A, Ctrl+T, Ctrl+P, Ctrl+N in the `/resume` picker | [sessions/resume](sessions/resume.md) |
@@ -190,6 +193,7 @@ message — is the page of that name below.
 | [aur](distribution/aur.md) | distribution |
 | [background](tools/background.md) | tools |
 | [background-compaction](context/background-compaction.md) | context |
+| [background-conversations](sessions/background-conversations.md) | sessions |
 | [backtrack](input/backtrack.md) | input |
 | [bash-tools](tools/bash-tools.md) | tools |
 | [binary-size](performance/binary-size.md) | performance |

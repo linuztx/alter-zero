@@ -279,9 +279,10 @@ Reach for these before writing a builder.
   undone; copying keeps the page open, with a toast.
 - **Info pages** — `/context`, `/usage`: read-only, usable mid-turn;
   freshness reads `updated 3m ago` or `refreshing…`.
-- **Confirmations** — `/archive`, `/worktree`'s removal: the question as the
-  title, what it does as the dim line under it, the safe answer first and
-  highlighted, so an Enter straight away changes nothing.
+- **Confirmations** — `/archive`, `/worktree`'s removal, the quit
+  confirmation: the question as the title, what it does as the dim line
+  under it, the safe answer first and highlighted, so an Enter straight
+  away changes nothing.
 - **Forms** — `/login`'s key and server pages, `/secrets`' form, `/mcp`'s
   client form: a field per row, introduced by what it asks for; a secret is
   masked in the builder, never at paint time; a failure stays on the page.
@@ -520,6 +521,7 @@ says why. A new page adds its row in the same commit.
 | `open_elsewhere_view` | open elsewhere | notice; sheds | keyed | `docs/sessions/session-lock.md` |
 | `permission_view` | permission prompt | modal (the first) | keyed | `docs/tools/permissions.md` |
 | `plugins_view` | `/plugins` | picker, ask chips; pages `mcp_view` | mixed; pages spoken | `docs/extensions/plugins.md` |
+| `quit_view` | quitting while another conversation runs | confirmation, `archive_view` | terse | `docs/sessions/background-conversations.md` |
 | `resume_view` | `/resume` | pager picker | keyed | `docs/sessions/resume.md` |
 | `secrets_view` | `/secrets` | menu and form, `donate_view` | terse | `docs/slash-commands/secrets.md` |
 | `settings_view` | `/settings` | picker, `model_view` | spoken | `docs/config/settings.md` |

@@ -27,7 +27,6 @@ there" and fades it after a few seconds.
 | `/copy` with no reply yet | `No agent response to copy` | info |
 | `/copy` clipboard write fails | `Copy failed: {reason}` | error |
 | `/export` with an empty conversation | `Nothing to export` | info |
-| `/agents` with no agent launched | `No agents yet — ask the model to launch one` | info |
 | `/archive` with nothing said yet | `Nothing to archive` | info |
 | `/archive` answered Yes | `Conversation archived — restore it from /resume` | info |
 | `/archive` refused, or its move failed | `Can't archive: {reason}` | error |
@@ -35,7 +34,13 @@ there" and fades it after a few seconds.
 | `/model` switch with no key | `Can't switch to {id}: run /login to set {ENV}` | error |
 | `/login` key saved | `Saved {ENV} — run /model to use {provider}` | info |
 | `/login` write fails | `Couldn't write {path}: {e}` | error |
-| `/resume` run mid-turn | `/resume is disabled while a task is in progress` | info |
+| `/resume` restores nothing while another conversation runs | `Code left as it is — another conversation is running` | info |
+| `/worktree` while another conversation runs | `/worktree is disabled while another conversation is running` | info |
+| switching away from a working conversation | `"{title}" continues in the background` | info |
+| a background conversation's turn ends | `"{title}" finished` | info |
+| a background conversation's prompt opens | `"{title}" needs you` | info |
+| a background conversation's turn fails | `"{title}" failed: {reason}` | error |
+| opening a saved conversation another alter-zero holds | `This conversation is open in another app (session {id}). Close it there and try again.` | error |
 | `/init` run mid-turn | `/init is disabled while a task is in progress` | info |
 | `/compact` run mid-turn | `/compact is disabled while a task is in progress` | info |
 | `/compact` with an empty context | `Nothing to compact` | info |
@@ -99,11 +104,13 @@ after the wipe, so that toast is the one its new slate shows
 (`docs/sessions/archive.md`).
 
 The slash-command dispatch returns `Action::Toast(String)` for the palette's
-soft rejections — the mid-turn busy notices (`/resume`, `/init`, `/compact`)
-and the commands that find nothing to act on yet: `/compact`'s
+soft rejections — the mid-turn busy notices (`/init`, `/compact`, `/fork`,
+`/worktree`) and the commands that find nothing to act on yet: `/compact`'s
 `Nothing to compact`, `/export`'s `Nothing to export`, `/archive`'s
-`Nothing to archive`, `/agents`' `No agents yet — ask the model to launch one`
-and `/copy`'s `No agent response to copy`. The boundary shows every `Action::Toast` as an
+`Nothing to archive` and `/copy`'s `No agent response to copy`. A
+conversation's news — another conversation finishing, failing or needing
+you in the background — is raised by the boundary over the conversation on
+screen (`docs/sessions/background-conversations.md`). The boundary shows every `Action::Toast` as an
 info toast, so a pure-core rejection can never come out red. Every other
 toast is raised by the boundary directly (it already owns the clipboard /
 backend / `.env` I/O those confirm).

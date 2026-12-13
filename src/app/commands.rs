@@ -30,16 +30,10 @@ pub const COPY_OK_NOTICE: &str = "Copied last message to clipboard";
 /// act on. See `docs/slash-commands/copy.md`, `docs/screen/toast.md`.
 pub const COPY_EMPTY_NOTICE: &str = "No agent response to copy";
 
-/// The transient toast shown when `/resume` is run while a turn is active —
-/// codex blocks the command mid-task (`slash_command_blocked_by_active_task`)
-/// instead of racing the stream (it would swap the whole conversation). Shown as
-/// an [`Action::Toast`] rather than a committed message — a soft rejection the
-/// user needn't keep. See `docs/sessions/resume.md` / `docs/screen/toast.md`.
-pub const RESUME_BUSY_NOTICE: &str = "/resume is disabled while a task is in progress";
-
 /// The transient toast shown when `/fork` is run while a turn is active —
 /// codex refuses its `/fork` mid-task too: the copy would be taken of a
-/// conversation the stream is still writing. The `/resume` toast pattern.
+/// conversation the stream is still writing. Shown as an [`Action::Toast`]
+/// rather than a committed message — a soft rejection the user needn't keep.
 /// See `docs/sessions/fork.md` / `docs/screen/toast.md`.
 pub const FORK_BUSY_NOTICE: &str = "/fork is disabled while a task is in progress";
 
@@ -64,7 +58,8 @@ pub const INIT_BUSY_NOTICE: &str = "/init is disabled while a task is in progres
 
 /// The transient toast shown when `/compact` is run while a turn is active —
 /// codex disables it during a task (`available_during_task`); ours rejects with
-/// the `/resume` toast pattern. See `docs/context/compact.md` / `docs/screen/toast.md`.
+/// the busy toast `/init` and `/fork` share. See `docs/context/compact.md` /
+/// `docs/screen/toast.md`.
 pub const COMPACT_BUSY_NOTICE: &str = "/compact is disabled while a task is in progress";
 
 /// The transient toast shown when `/compact` finds nothing to summarize — an
@@ -111,11 +106,10 @@ pub enum CommandEffect {
     /// like `/context` — it only replaces the composer, and it is live. See
     /// `docs/slash-commands/usage.md`.
     Usage,
-    /// Open the agent command center (`/agents`, codex's): the conversation
-    /// and every agent it launched, by what each is doing, to open one or
-    /// stop it — what ← on an empty composer opens. Works **mid-turn**: it
-    /// only replaces the composer. With no agent to list it opens nothing
-    /// and says so with an [`AGENTS_EMPTY_NOTICE`] toast. See
+    /// Open the agent command center (`/agents`, codex's): the conversation,
+    /// every agent it launched and the other conversations, by what each is
+    /// doing, to open one or stop it — what ← on an empty composer opens.
+    /// Works **mid-turn**: it only replaces the composer. See
     /// `docs/agents/agent-command-center.md`.
     Agents,
     /// Ask whether to put the conversation away (`/archive`): the
@@ -125,9 +119,10 @@ pub enum CommandEffect {
     /// with an [`ARCHIVE_EMPTY_NOTICE`] toast before the user has said
     /// anything. See `docs/sessions/archive.md`.
     Archive,
-    /// Open the `/resume` session picker — or reject with a
-    /// [`RESUME_BUSY_NOTICE`] toast while a turn is active (codex blocks it
-    /// mid-task; it swaps the whole conversation). See `docs/sessions/resume.md`.
+    /// Open the `/resume` session picker, mid-turn too: a pick made while
+    /// the conversation runs opens beside it, which keeps running in the
+    /// background. See `docs/sessions/resume.md` and
+    /// `docs/sessions/background-conversations.md`.
     Resume,
     /// Continue in a copy of the conversation (`/fork`, codex's): the loop
     /// records it on to a file of its own under a new id, and the original
@@ -138,9 +133,10 @@ pub enum CommandEffect {
     Fork,
     /// Move the session into another checkout of the repository — a new git
     /// worktree or one that exists — or browse and remove them (`/worktree`).
-    /// Rejected with a [`WORKTREE_BUSY_NOTICE`] toast while a turn is active
-    /// and a [`WORKTREE_BACKGROUND_NOTICE`] one while a background shell or
-    /// subagent runs. See `docs/sessions/worktree.md`.
+    /// Rejected with a [`WORKTREE_BUSY_NOTICE`] toast while a turn is active,
+    /// a [`WORKTREE_BACKGROUND_NOTICE`] one while a background shell or
+    /// subagent runs, and a [`WORKTREE_CONVERSATIONS_NOTICE`] one while
+    /// another conversation does. See `docs/sessions/worktree.md`.
     Worktree,
     /// Review the working tree and index in a full-screen Git diff viewer.
     Diff,
@@ -617,7 +613,7 @@ impl App {
             CommandEffect::Compact => {
                 // Codex disables /compact while a task runs (the summarize
                 // request would race the stream over the same history); the
-                // rejection is a transient toast like /resume's. An empty
+                // rejection is a transient toast like /init's. An empty
                 // derived context has nothing to summarize. See
                 // docs/context/compact.md / docs/screen/toast.md.
                 if self.turn_active() {
@@ -628,18 +624,11 @@ impl App {
                     Action::Compact
                 }
             }
-            CommandEffect::Agents => {
-                // Works mid-turn: the page only replaces the composer, and
-                // everything it lists is the roster's, derived as it draws.
-                // With no agent to list it never opens on `main` alone
-                // (docs/agents/agent-command-center.md).
-                if self.agents_page_available() {
-                    self.open_agents_page();
-                    Action::None
-                } else {
-                    Action::Toast(AGENTS_EMPTY_NOTICE.to_string())
-                }
-            }
+            // Works mid-turn: the page only replaces the composer, and what
+            // it lists is derived as it draws; `main` is always there, and
+            // `n` starts another conversation
+            // (docs/agents/agent-command-center.md).
+            CommandEffect::Agents => self.open_agents_page(),
             CommandEffect::Archive => {
                 // Asked first, since it takes the conversation off the
                 // screen. Mid-turn it opens too: like /clear it stops the
@@ -654,17 +643,12 @@ impl App {
                     Action::OpenArchiveConfirm
                 }
             }
-            CommandEffect::Resume => {
-                // Codex blocks /resume while a task runs (it swaps the whole
-                // conversation, racing the stream); the rejection is a transient
-                // toast. Idle, the *loop* scans the sessions dir and opens the
-                // picker. See docs/sessions/resume.md / docs/screen/toast.md.
-                if self.turn_active() {
-                    Action::Toast(RESUME_BUSY_NOTICE.to_string())
-                } else {
-                    Action::OpenResumePicker
-                }
-            }
+            // The *loop* scans the sessions dir and opens the picker, mid-turn
+            // too: a pick made while this conversation runs opens beside it,
+            // and this one keeps running in the background (codex blocks
+            // /resume mid-turn; it has no conversation to keep running). See
+            // docs/sessions/resume.md, docs/sessions/background-conversations.md.
+            CommandEffect::Resume => Action::OpenResumePicker,
             CommandEffect::Fork => {
                 // Codex refuses /fork while a task runs, and before there is
                 // a turn to fork. Idle, the *loop* moves the recording on to
@@ -814,7 +798,7 @@ impl App {
                 self.open_secrets_page();
                 Action::OpenSecretsPage
             }
-            CommandEffect::Quit => Action::Quit,
+            CommandEffect::Quit => self.quit_or_ask(),
         }
     }
 }

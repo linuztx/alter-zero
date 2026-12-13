@@ -214,6 +214,44 @@ fn slash_worktree_waits_for_background_agents_to_finish() {
     ));
 }
 
+#[test]
+fn slash_worktree_waits_for_the_other_conversations_to_finish() {
+    // The whole process moves directory, and a conversation running in the
+    // background runs in this one (docs/sessions/background-conversations.md).
+    let mut app = App::new();
+    let conversation = |running: bool| BackgroundConversation {
+        id: 7,
+        title: "Fix the wrap bug".to_string(),
+        state: if running {
+            ConversationState::Working
+        } else {
+            ConversationState::Ready
+        },
+        runtime: std::time::Duration::ZERO,
+        waiting: None,
+        agents: 0,
+        shells: 0,
+        running,
+        turn_running: running,
+        failed: false,
+        path: None,
+    };
+    app.set_background_conversations(vec![conversation(true)]);
+    type_chars(&mut app, "/worktree");
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::Toast(WORKTREE_CONVERSATIONS_NOTICE.to_string())
+    );
+    assert!(app.worktree_page.is_none());
+    // An idle one is ended by the switch, as a quit would end it.
+    app.set_background_conversations(vec![conversation(false)]);
+    type_chars(&mut app, "/worktree");
+    assert!(matches!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::ReadWorktrees { .. }
+    ));
+}
+
 // ===== reading the repository =====
 
 #[test]

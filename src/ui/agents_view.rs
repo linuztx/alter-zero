@@ -1,4 +1,5 @@
-//! The agent command center. See `docs/agents/agent-command-center.md`.
+//! The agent command center. See `docs/agents/agent-command-center.md`;
+//! its other conversations, `docs/sessions/background-conversations.md`.
 //!
 //! The `/worktree` page's list of checkouts ([`super::worktree_view`])
 //! lends the frame: the family's rules and inset, blocks one blank row
@@ -17,18 +18,20 @@ use super::model_view::{
     Description, compact_page, first_page_that_fits, framed, list_window, model_compact_list,
     model_description_rows, model_placeholder_row, model_rule, picker_header, placeholder_window,
 };
+use super::plugins_view::counted;
 use super::theme::*;
 use super::tool::shown_args;
 use super::wrap::{clamp_spans, cols, ellipsize, spans_cols, wrap_text};
 use super::*;
 
 use crate::agents::{AgentRun, AgentStatus};
-use crate::app::{AgentsFilter, AgentsPage, AgentsRow};
+use crate::app::{AgentsFilter, AgentsPage, AgentsRow, BackgroundConversation, ConversationState};
 
 /// A tab's name on its chip.
 const fn tab_label(filter: AgentsFilter) -> &'static str {
     match filter {
         AgentsFilter::All => AGENTS_TAB_ALL,
+        AgentsFilter::NeedsYou => AGENTS_TAB_NEEDS_YOU,
         AgentsFilter::Working => AGENTS_TAB_WORKING,
         AgentsFilter::Ready => AGENTS_TAB_READY,
         AgentsFilter::Inactive => AGENTS_TAB_INACTIVE,
@@ -38,6 +41,7 @@ const fn tab_label(filter: AgentsFilter) -> &'static str {
 /// What a tab that lists nothing says in the list's place.
 const fn empty_label(filter: AgentsFilter) -> &'static str {
     match filter {
+        AgentsFilter::NeedsYou => AGENTS_NONE_NEEDS_YOU,
         AgentsFilter::Working => AGENTS_NONE_WORKING,
         AgentsFilter::Inactive => AGENTS_NONE_INACTIVE,
         // `All` always lists `main`; this is for completeness.
@@ -46,7 +50,7 @@ const fn empty_label(filter: AgentsFilter) -> &'static str {
 }
 
 /// The tabs row: every tab's chip with its count, the chosen one lit
-/// (`/resume`'s toolbar chip) — or, too narrow for all four, the chosen
+/// (`/resume`'s toolbar chip) — or, too narrow for all five, the chosen
 /// one alone.
 fn tabs_line(app: &App, page: &AgentsPage, width: u16) -> Line<'static> {
     let chip = |filter: AgentsFilter| {
@@ -72,20 +76,32 @@ fn tabs_line(app: &App, page: &AgentsPage, width: u16) -> Line<'static> {
     )
 }
 
-/// A row's label: `main`, or the agent's description on one line.
+/// `text` on one line, its runs of whitespace one space.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A row's label: `main`, the agent's description, or the conversation's
+/// name, on one line.
 fn label_text(row: &AgentsRow<'_>) -> String {
     match row {
         AgentsRow::Main { .. } => AGENT_MAIN_LABEL.to_string(),
-        AgentsRow::Agent { run, .. } => run
-            .description
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" "),
+        AgentsRow::Agent { run, .. } => one_line(&run.description),
+        AgentsRow::Conversation(conversation) => one_line(&conversation.title),
+        AgentsRow::Saved(summary) => one_line(summary.name()),
+    }
+}
+
+/// What stands before a row's bullet: an agent hangs under `main`.
+const fn row_indent(row: &AgentsRow<'_>) -> &'static str {
+    match row {
+        AgentsRow::Agent { .. } => AGENTS_CHILD_INDENT,
+        _ => "",
     }
 }
 
 /// The word a row reads beside its label — its tab's, or, for an agent
-/// that ended early, why.
+/// that ended early, why, and for a saved conversation that it is saved.
 const fn row_word(row: &AgentsRow<'_>) -> &'static str {
     match row {
         AgentsRow::Main { working: true } => AGENTS_TAB_WORKING,
@@ -96,6 +112,25 @@ const fn row_word(row: &AgentsRow<'_>) -> &'static str {
             AgentStatus::Interrupted => AGENTS_STOPPED,
             AgentStatus::Failed => AGENTS_FAILED,
         },
+        AgentsRow::Conversation(conversation) => match conversation.state {
+            ConversationState::Working => AGENTS_TAB_WORKING,
+            ConversationState::NeedsYou => AGENTS_TAB_NEEDS_YOU,
+            ConversationState::Ready => AGENTS_TAB_READY,
+        },
+        AgentsRow::Saved(_) => AGENTS_SAVED,
+    }
+}
+
+/// What a row reads in its last column: an agent's runtime, a background
+/// conversation's running turn's, a saved conversation's age — or nothing.
+fn row_time(row: &AgentsRow<'_>) -> Option<String> {
+    match row {
+        AgentsRow::Main { .. } => None,
+        AgentsRow::Agent { run, .. } => Some(format_elapsed(run.runtime.as_secs())),
+        AgentsRow::Conversation(conversation) => conversation
+            .turn_running
+            .then(|| format_elapsed(conversation.runtime.as_secs())),
+        AgentsRow::Saved(summary) => Some(crate::session::relative_age(summary.updated_secs)),
     }
 }
 
@@ -103,10 +138,12 @@ const fn row_word(row: &AgentsRow<'_>) -> &'static str {
 /// changing state never moves the runtime beside it.
 fn word_cols() -> usize {
     [
+        AGENTS_TAB_NEEDS_YOU,
         AGENTS_TAB_WORKING,
         AGENTS_TAB_READY,
         AGENTS_STOPPED,
         AGENTS_FAILED,
+        AGENTS_SAVED,
     ]
     .iter()
     .map(|word| cols(word))
@@ -114,14 +151,15 @@ fn word_cols() -> usize {
     .unwrap_or_default()
 }
 
-/// The label column's width: the widest label of every row the page can
-/// list, whatever the tab, so a tab switch or a row leaving never moves
-/// the columns — cut to what the row leaves beside its word and runtime.
+/// The label column's width — an agent's indent included: the widest label
+/// of every row the page can list, whatever the tab, so a tab switch or a
+/// row leaving never moves the columns — cut to what the row leaves beside
+/// its word and runtime.
 fn label_cols(app: &App, width: u16) -> usize {
     let widest = app
         .agents_rows()
         .iter()
-        .map(|row| cols(&label_text(row)))
+        .map(|row| cols(row_indent(row)) + cols(&label_text(row)))
         .max()
         .unwrap_or_default();
     let fixed = cols(MODEL_INDENT)
@@ -135,11 +173,12 @@ fn label_cols(app: &App, width: u16) -> usize {
 }
 
 /// Is `row` the conversation on screen — `main`, or the agent whose view
-/// is open?
+/// is open? Another conversation never is.
 fn on_screen(app: &App, row: &AgentsRow<'_>) -> bool {
     match row {
         AgentsRow::Main { .. } => app.agent_view.is_none(),
         AgentsRow::Agent { run, .. } => app.agent_view.as_deref() == Some(run.id.as_str()),
+        AgentsRow::Conversation(_) | AgentsRow::Saved(_) => false,
     }
 }
 
@@ -162,9 +201,10 @@ fn bullet_style(row: &AgentsRow<'_>, selected: bool, viewed: bool) -> Style {
     }
 }
 
-/// One row: `❯ ● main  Ready` or `◯ Fetch weather in Warsaw  Working  48s`
-/// — the marker and the label in the accent on the highlighted row, the
-/// label bold; the word and the runtime dim either way.
+/// One row: `❯ ● main  Ready`, `◯ Fetch weather in Warsaw  Working  48s`
+/// two columns in, or `◯ Rename the config dir  Saved  2d ago` — the marker
+/// and the label in the accent on the highlighted row, the label bold; the
+/// word and the time dim either way.
 fn list_row(
     app: &App,
     row: &AgentsRow<'_>,
@@ -189,25 +229,29 @@ fn list_row(
     } else {
         AGENT_ROW_BULLET
     };
-    let label = ellipsize(&label_text(row), label_cols);
+    let indent = row_indent(row);
+    let room = label_cols.saturating_sub(cols(indent)).max(1);
+    let label = ellipsize(&label_text(row), room);
     let word = row_word(row);
-    let mut spans = vec![
-        Span::raw(MODEL_INDENT),
-        Span::styled(marker, marker_style),
+    let mut spans = vec![Span::raw(MODEL_INDENT), Span::styled(marker, marker_style)];
+    if !indent.is_empty() {
+        spans.push(Span::raw(indent));
+    }
+    spans.extend([
         Span::styled(bullet, bullet_style(row, selected, viewed)),
         Span::styled(label.clone(), label_style),
         Span::raw(format!(
             "{}{AGENTS_COLUMN_GAP}",
-            " ".repeat(label_cols.saturating_sub(cols(&label)))
+            " ".repeat(room.saturating_sub(cols(&label)))
         )),
         Span::styled(word, dim),
-    ];
-    if let AgentsRow::Agent { run, .. } = row {
+    ]);
+    if let Some(time) = row_time(row) {
         spans.push(Span::raw(format!(
             "{}{AGENTS_COLUMN_GAP}",
             " ".repeat(word_cols().saturating_sub(cols(word)))
         )));
-        spans.push(Span::styled(format_elapsed(run.runtime.as_secs()), dim));
+        spans.push(Span::styled(time, dim));
     }
     clamp_spans(spans, usize::from(width))
 }
@@ -264,12 +308,41 @@ fn task_rows(prompt: &str, width: u16) -> Vec<Line<'static>> {
         .collect()
 }
 
+/// What a background conversation's detail says under its title: what it
+/// waits on, or else what it has running (`2 agents · 1 shell`).
+fn conversation_state_row(conversation: &BackgroundConversation) -> Option<String> {
+    if let Some(waiting) = &conversation.waiting {
+        return Some(one_line(waiting));
+    }
+    let counts: Vec<String> = [
+        (conversation.agents, AGENTS_AGENT_NOUN),
+        (conversation.shells, AGENTS_SHELL_NOUN),
+    ]
+    .into_iter()
+    .filter(|(count, _)| *count > 0)
+    .map(|(count, noun)| counted(count, noun))
+    .collect();
+    (!counts.is_empty()).then(|| counts.join(FOOTER_SEPARATOR))
+}
+
 /// The highlighted row's detail, under the list: for an agent its type and
 /// counters, what it is doing or how it ended, and its task; for `main` the
-/// conversation's title, when it has one.
+/// conversation's title, when it has one; for another conversation its
+/// name, wrapped whole, over what it waits on or has running.
 fn detail(app: &App, row: Option<&AgentsRow<'_>>, width: u16) -> Vec<Line<'static>> {
     match row {
         None => Vec::new(),
+        Some(AgentsRow::Conversation(conversation)) => {
+            let mut lines =
+                model_description_rows(&one_line(&conversation.title), Description::Wrapped, width);
+            if let Some(state) = conversation_state_row(conversation) {
+                lines.extend(model_description_rows(&state, Description::OneRow, width));
+            }
+            lines
+        }
+        Some(AgentsRow::Saved(summary)) => {
+            model_description_rows(&one_line(summary.name()), Description::Wrapped, width)
+        }
         Some(AgentsRow::Main { .. }) => app.thread_title().map_or_else(Vec::new, |title| {
             model_description_rows(title, Description::Wrapped, width)
         }),
@@ -296,19 +369,29 @@ fn detail(app: &App, row: Option<&AgentsRow<'_>>, width: u16) -> Vec<Line<'stati
 }
 
 /// The hint, in the ↓ manager's spoken dialect: the keys the highlighted
-/// row takes, what `x` does to it now, and, too wide, whole clauses dropped
-/// — the filter's, then the move's, then the `x`'s, then the open's.
+/// row takes, what Enter and `x` do to it now, and, too wide, whole clauses
+/// dropped — the filter's, then the move's, then the `n`'s, then the
+/// `x`'s, then the open's.
 fn hint_line(row: Option<&AgentsRow<'_>>, width: u16) -> Line<'static> {
+    let open = match row {
+        Some(AgentsRow::Conversation(_)) => AGENTS_HINT_SWITCH,
+        Some(AgentsRow::Saved(_)) => AGENTS_HINT_OPEN,
+        _ => AGENTS_HINT_VIEW,
+    };
     let x = match row {
         Some(AgentsRow::Agent { run, .. }) if run.status.is_final() => Some(AGENTS_HINT_CLEAR),
         Some(AgentsRow::Agent { .. }) => Some(AGENTS_HINT_STOP),
+        Some(AgentsRow::Conversation(conversation)) if conversation.turn_running => {
+            Some(AGENTS_HINT_STOP)
+        }
         _ => None,
     };
     let mut clauses: Vec<&str> = if row.is_some() {
         [
             Some(AGENTS_HINT_SELECT),
-            Some(AGENTS_HINT_VIEW),
+            Some(open),
             x,
+            Some(AGENTS_HINT_NEW),
             Some(AGENTS_HINT_FILTER),
             Some(AGENTS_HINT_CLOSE),
         ]
@@ -316,14 +399,15 @@ fn hint_line(row: Option<&AgentsRow<'_>>, width: u16) -> Line<'static> {
         .flatten()
         .collect()
     } else {
-        vec![AGENTS_HINT_FILTER, AGENTS_HINT_CLOSE]
+        vec![AGENTS_HINT_NEW, AGENTS_HINT_FILTER, AGENTS_HINT_CLOSE]
     };
     let room = usize::from(width).saturating_sub(cols(MODEL_INDENT));
     for shed in [
         Some(AGENTS_HINT_FILTER),
         Some(AGENTS_HINT_SELECT),
+        Some(AGENTS_HINT_NEW),
         x,
-        Some(AGENTS_HINT_VIEW),
+        Some(open),
     ]
     .into_iter()
     .flatten()

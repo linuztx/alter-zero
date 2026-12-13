@@ -316,10 +316,12 @@ Open it in `/mcp`: the `Error:` line says what went wrong, and
 **Authenticate** signs in. [MCP servers](using-mcp-servers.md#when-a-server-doesnt-work)
 covers the common causes.
 
-### `/resume is disabled while a task is in progress`
+### `/compact is disabled while a task is in progress`
 
-`/resume`, `/compact` and `/init` work between turns. Wait for the turn to
-finish, or press **Esc** to stop it.
+`/compact`, `/init`, `/fork` and `/worktree` work between turns. Wait for the
+turn to finish, or press **Esc** to stop it. `/resume` works mid-turn: the
+conversation you pick opens beside the running one, which keeps working in
+the background ([Using subagents](using-subagents.md#other-conversations)).
 
 ## Still stuck?
 

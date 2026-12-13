@@ -589,6 +589,28 @@ pub enum Action {
     /// ([`App::agent_view`] is already cleared): the loop purge-rebuilds the
     /// main transcript, mid-stream partial included. See `docs/agents/agent-tool.md`.
     LeaveAgentView,
+    /// The agent command center opened under this round: the loop lists
+    /// this directory's saved conversations on a worker and hands them back
+    /// through [`App::set_saved_conversations`]. See
+    /// `docs/agents/agent-command-center.md`.
+    ListConversations(u64),
+    /// `n` in the agent command center: start a new conversation beside
+    /// this one, which keeps running in the background, and show it. See
+    /// `docs/sessions/background-conversations.md`.
+    NewConversation,
+    /// Enter on a background conversation in the agent command center: show
+    /// the conversation with this id; the one on screen goes to the
+    /// background, still running. See
+    /// `docs/sessions/background-conversations.md`.
+    ShowConversation(u64),
+    /// Enter on a saved conversation in the agent command center: open the
+    /// conversation in this rollout beside this one and show it, without
+    /// restoring its code. See `docs/sessions/background-conversations.md`.
+    OpenConversation(PathBuf),
+    /// `x` on a background conversation in the agent command center: stop
+    /// the turn of the conversation with this id, as Esc would on screen.
+    /// See `docs/sessions/background-conversations.md`.
+    StopConversation(u64),
     /// Enter inside an agent session view: send `text` to that agent —
     /// queued into its running loop at the next round boundary, or spawning
     /// a chat continuation over its stored conversation when idle (the

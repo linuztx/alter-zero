@@ -273,7 +273,7 @@ pub struct SessionInfo {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToastKind {
     /// A neutral confirmation or soft rejection (dim) — `Copied last message to
-    /// clipboard`, `Switched model to …`, `/resume is disabled …`, `No agent
+    /// clipboard`, `Switched model to …`, `/compact is disabled …`, `No agent
     /// response to copy`.
     Info,
     /// A failure (the theme's red softened toward the dim) — `Copy failed: …`,

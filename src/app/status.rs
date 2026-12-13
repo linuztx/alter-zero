@@ -495,6 +495,7 @@ impl App {
             || self.mcp_menu.is_some()
             || self.plugins_menu.is_some()
             || self.config_review.is_some()
+            || self.quit_confirm.is_some()
             || self.open_elsewhere.is_some()
         {
             return None;
